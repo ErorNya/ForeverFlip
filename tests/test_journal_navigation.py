@@ -13,10 +13,10 @@ local journal = analytics.subs[3]
 
 
 class JournalNavigationTests(unittest.TestCase):
-    def test_journal_opens_eight_children_and_selects_all_by_default(self):
+    def test_journal_opens_nine_children_and_selects_all_by_default(self):
         # The menu shows as many rows as fit above the summary; the rest are a scroll away.
         run(NAV + '''UI.show('journal')
-        assert(#journal.kids == 8 and journal.selected:IsShown())
+        assert(#journal.kids == 9 and journal.selected:IsShown())
         assert(journal.kids[1]:IsShown(), 'the selected view is in sight')
         local seen = {}
         for _ = 1, 30 do
@@ -26,7 +26,7 @@ class JournalNavigationTests(unittest.TestCase):
             end
             UI.menuArrows[2]:Click()
         end
-        for i = 1, 8 do assert(seen[i], 'view ' .. i .. ' can be scrolled to') end
+        for i = 1, 9 do assert(seen[i], 'view ' .. i .. ' can be scrolled to') end
         assert(UI.pages.journal:IsShown() and UI.journalFilter == 'all')''')
 
     def test_each_child_click_selects_it_and_saves_the_view(self):

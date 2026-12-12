@@ -197,6 +197,7 @@ UI.BUTTON_HEIGHT = 22
 
 local MESSAGES = {
     nothing_to_post = "Nothing bought for resale is waiting in the bags.",
+    price_unknown = "No price for this item yet: type one, or press Check all.",
     nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
     bid_placed = "Bid placed. If nobody bids more, the item arrives by mail when the auction ends.",
     bid_won = "Auction won: the item is booked as stock.",
@@ -281,7 +282,7 @@ local MESSAGES = {
     not_number = "A box did not hold a number and kept its old value; the others were saved.",
     confirm = "The game asks for a confirmation: press Post again.",
     cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-    spend_limit = "The spending limit of this auction house visit is reached (Settings, General, Limits).",
+    spend_limit = "The spending limit of this auction house visit is reached (Settings, Deals and scanning, Limits).",
     no_deal = "No deal to buy right now.",
     run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
     run_checking = "Checking the current price first: press again when it is ready.",
@@ -995,24 +996,40 @@ end
 -- from its cache and loads them again: their names were "item:12047" for a moment, then came back.
 UI.shownNames = {}
 
-local function nameOf(key, link)
-    -- A link with an empty name (the item not loaded yet) would show as "|...".
-    local shown = U.linkName(link)
-    if shown and shown ~= "" then
+-- Names come from the client, in its language: a link or a name saved by an earlier session (the
+-- journal, the shopping list, recipes) may be in another one, and showed Russian names on an English
+-- client. `stored` is used only while the client has not loaded the item.
+local function nameOf(key, link, stored)
+    -- A stored link is asked again: the client answers with its own words, the suffix kept.
+    if U.linkName(link) and U.linkName(link) ~= "" then
+        local _, live = U.itemInfo(link)
+        if U.linkName(live) and U.linkName(live) ~= "" then
+            UI.shownNames[key] = live
+            return live
+        end
         UI.shownNames[key] = link
         return link
     end
     local item = U.parseKey(key)
     if item then
+        -- A gear name saved with its suffix ("of the Eagle") is kept: the item's own name drops it.
+        if stored and item.kind == "gear" then
+            return stored
+        end
         local name, itemLink = U.itemInfo(item.id)
         local found = itemLink or name
         if found and U.linkName(found) ~= "" then
             UI.shownNames[key] = found
             return found
         end
-        return UI.shownNames[key] or ("item:" .. item.id)
+        -- Not loaded yet (Between houses lists items never seen here): asked for, the next
+        -- refresh names it.
+        if F.AH.requestItem then
+            F.AH.requestItem(item.id)
+        end
+        return UI.shownNames[key] or stored or ("item:" .. item.id)
     end
-    return key
+    return stored or key
 end
 
 -- count: the units a row holds (My items), so its tooltip counts the stack as the bag's does.
@@ -1222,6 +1239,12 @@ function UI.scrollBar(parent, anchor, height, onScroll, wheel)
         thumb:ClearAllPoints()
         thumb:SetPoint("TOP", track, "TOP", 0, -math.floor((trackHeight - state.thumb) * offset / state.max + 0.5))
         thumb:Show()
+    end
+    -- A list whose window grows (the simple window takes the auction house's height) grows its bar.
+    function bar.resize(h)
+        bar:SetHeight(h)
+        trackHeight = h - 2 * TRACK_GAP
+        track:SetHeight(trackHeight)
     end
     bar.thumb, bar.track = thumb, track
     return bar
@@ -1551,6 +1574,16 @@ local function table_(parent, columns, rows, onClick, onSort, size)
     end
     -- The part of a sorted list the rows show, from the scroll offset; the first header counts.
     function t.window(list)
+        -- No more rows than the card has room for: the By item page's lists ran past its card and
+        -- out of the window. The rows past it stay empty (and hidden by the page's fill).
+        local room = tonumber((parent:GetHeight()))
+        if room and room > 0 then
+            local fit = math.max(1, math.min(rows, math.floor((room - HEAD - 8) / ROW)))
+            if fit ~= t.size then
+                t.size = fit
+                bar.resize(fit * ROW)
+            end
+        end
         local total = #list
         local label = L(columns[1][1])
         if total <= t.size then
@@ -1561,9 +1594,8 @@ local function table_(parent, columns, rows, onClick, onSort, size)
         end
         t.offset = math.max(0, math.min(t.offset or 0, total - t.size))
         bar.update(t.offset, total, t.size)
-        first:SetText(
-            string.format("%s " .. UI.C.dim .. "(%d-%d / %d)|r", label, t.offset + 1, t.offset + t.size, total)
-        )
+        -- The model's head is the column's name alone; the scroll bar shows where the rows are.
+        first:SetText(label)
         local out = {}
         for i = 1, t.size do
             out[i] = list[t.offset + i]
@@ -1834,12 +1866,7 @@ function UI.create()
         -- The model keeps the scan button violet while it runs (Stop scan) and fills it from the left
         -- with a light layer as far as the scan has come (UI.paintScan).
         theme.variant(UI.scanButton, "primary", true)
-        UI.scanFill = UI.scanButton:CreateTexture(nil, "ARTWORK")
-        UI.scanFill:SetColorTexture(1, 1, 1, 0.18)
-        UI.scanFill:SetPoint("TOPLEFT", UI.scanButton, "TOPLEFT", 1, -1)
-        UI.scanFill:SetPoint("BOTTOMLEFT", UI.scanButton, "BOTTOMLEFT", 1, 1)
-        UI.scanFill:SetWidth(1)
-        UI.scanFill:Hide()
+        UI.scanFill = theme.progressFill(UI.scanButton)
     end
     if theme and theme.buttonIcon then
         theme.buttonIcon(UI.scanButton, "search")
@@ -1876,6 +1903,10 @@ function UI.create()
         if GameTooltip and shown and shown ~= "" then
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             GameTooltip:SetText(shown, 1, 0.82, 0, 1, true)
+            -- While a full scan runs, the phase it is in (the line itself is the model's one).
+            if UI.scanPhase and F.Scan.busy() then
+                GameTooltip:AddLine(UI.scanPhase, 1, 1, 1, true)
+            end
             if F.Deals.busy() then
                 GameTooltip:AddLine(L("Stop ends all running checks, the scan and the merchant sale."), 1, 1, 1, true)
             end
@@ -1946,6 +1977,9 @@ function UI.create()
                     local k = category(chips, kid[2], function()
                         UI.show(kid[1])
                     end, true)
+                    if UI.NAV_ICONS[kid[1]] then
+                        navIcon(k, UI.NAV_ICONS[kid[1]])
+                    end
                     if theme then
                         theme.chip(k)
                     else
@@ -2152,6 +2186,16 @@ UI.NAV_ICONS = {
     Advisor = "lightbulb",
     Settings = "settings",
     ["deals:all"] = "layout-grid",
+    -- The Journal's chips carry the icons of the Deals tabs of the same strategy, as the model's.
+    ["journal:all"] = "layout-grid",
+    ["journal:flip"] = "refresh-cw",
+    ["journal:median"] = "layers",
+    ["journal:bid"] = "gavel",
+    ["journal:vendor"] = "shopping-bag",
+    ["journal:transfer"] = "house",
+    ["journal:disenchant"] = "sparkles",
+    ["journal:craft"] = "hammer",
+    ["journal:level"] = "trending-up",
     ["deals:flip"] = "refresh-cw",
     ["deals:median"] = "layers",
     bids = "gavel",
@@ -2190,16 +2234,8 @@ do
         end
         journal[#journal + 1] = { "journal:" .. st.id, st.label }
     end
-    -- As the model: Disenchant, Crafting and Levelling are tabs of Deals (Professions left the menu).
-    local hasDisenchant
-    for _, page in ipairs(deals) do
-        hasDisenchant = hasDisenchant or page[1] == "deals:disenchant"
-    end
-    if not hasDisenchant then
-        deals[#deals + 1] = { "deals:disenchant", "Disenchant" }
-    end
-    deals[#deals + 1] = { "crafting", "Crafting" }
-    deals[#deals + 1] = { "levelling", "Levelling" }
+    -- As the model: Disenchant, Crafting and Levelling are tabs of Deals (Professions left the menu);
+    -- they come from F.STRATEGIES with the others.
     UI.GROUPS[1].pages = deals
     for _, g in ipairs(UI.GROUPS) do
         for _, page in ipairs(g.pages) do
@@ -2957,8 +2993,9 @@ UI.shared.text = text
 UI.shared.button = button
 
 -- A Duration button's label: its hours on this client (Trade.DURATION_HOURS), or Auto.
+-- The model's cells: "2 h", "8 h", "24 h", "Auto".
 function UI.durationLabel(d)
-    return d == 0 and "Auto" or tostring(F.Trade.DURATION_HOURS[d])
+    return d == 0 and "Auto" or string.format(L("%d h"), F.Trade.DURATION_HOURS[d])
 end
 UI.shared.editbox = editbox
 UI.shared.place = place

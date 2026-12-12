@@ -1358,7 +1358,9 @@ function UI.createAutoSettings(p)
     note:SetPoint("RIGHT", p, "RIGHT", -14, 0)
     note:SetJustifyH("LEFT")
     note:SetText(
-        UI.C.dim .. L("The smallest profit that sounds a notice is set on General (Sound notice from).") .. "|r"
+        UI.C.dim
+            .. L("The smallest profit that sounds a notice is Sound notice from, under Minimum profit on this page.")
+            .. "|r"
     )
 end
 

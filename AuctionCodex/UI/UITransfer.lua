@@ -110,14 +110,16 @@ function UI.refreshTransfer()
     local trip = F.Transfer.trip()
     local t = state.table
     local shown = t.sort(list, function(e, column)
-        return ({ e.name, e.qty, e.max, e.sell, e.profit })[column]
+        local item = U.parseKey(e.key)
+        local stored = item and e.name ~= "item:" .. item.id and e.name or nil
+        return ({ S.nameOf(e.key, nil, stored), e.qty, e.max, e.sell, e.profit })[column]
     end)
     for i, r in ipairs(t.rows) do
         local e = shown[i]
         if e then
             local item = U.parseKey(e.key)
             r.icon:SetTexture(icon(item.id))
-            r.name:SetText(e.name)
+            r.name:SetText(S.nameOf(e.key, nil, e.name ~= "item:" .. item.id and e.name or nil))
             r.cols[1]:SetText(trip and e.bought .. " / " .. e.qty or tostring(e.qty))
             r.cols[2]:SetText(U.money(e.max))
             r.cols[3]:SetText(U.money(e.sell))

@@ -110,6 +110,26 @@ local function quickOffered(cooldown)
     return (cooldown > 0 or not F.Compat.caps.fullScan) and F.Sniper.canQuick()
 end
 
+-- What the scan button says when no full scan runs; Simple mode's button says the same.
+function UI.scanCaption()
+    if scanWork() then
+        return L("Stop scan")
+    end
+    local cooldown = math.floor(F.Scan.cooldown())
+    local quickOffer = quickOffered(cooldown)
+    return F.Scan.rebuilding() and L("Rebuilding sales statistics…")
+        or F.Sniper.quick and L("Stop quick scan")
+        or quickOffer and cooldown > 0 and string.format(
+            L("Quick scan (full %d:%02d)"),
+            math.floor(cooldown / 60),
+            cooldown % 60
+        )
+        or quickOffer and L("Quick scan")
+        or not F.Compat.caps.fullScan and L("No full scan")
+        or cooldown > 0 and string.format(L("Full scan in %d:%02d"), math.floor(cooldown / 60), cooldown % 60)
+        or L("Full scan")
+end
+
 -- Whether a press of the scan button does something now.
 function UI.scanReady()
     local op = F.Trade.op
@@ -143,7 +163,7 @@ function UI.paintScan()
     end
     local fill = UI.scanFill
     if fill then
-        local w = (UI.scanButton:GetWidth() or 0) - 2
+        local w = tonumber((UI.scanButton:GetWidth())) or 0
         fill:SetWidth(math.max(1, w * share))
         fill:SetShown(share > 0)
     end
@@ -199,7 +219,10 @@ function UI.refreshStatus()
     end
     local scanLine, scanShare = scanWork()
     if scanLine then
-        UI.status:SetText(scanLine)
+        -- The model's line while a full scan runs; how far it is shows on the scan button's fill
+        -- and the bar under the scan figures, the phase in the button's tooltip.
+        UI.status:SetText(L("The full scan is being processed. Deals appear when it ends."))
+        UI.scanPhase = scanLine
         UI.progress:SetValue(scanShare)
         -- The scan's own Stop: the button beside the progress offers it while a scan runs (Check
         -- all no longer does, since it means "check the page" during one). Its tooltip says so.
@@ -207,24 +230,9 @@ function UI.refreshStatus()
         return
     end
     UI.progress:SetValue(0)
-    local cooldown = math.floor(F.Scan.cooldown())
-    local Sn = F.Sniper
     -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
     -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
-    local quickOffer = quickOffered(cooldown)
-    UI.scanButton:SetText(
-        F.Scan.rebuilding() and L("Rebuilding sales statistics…")
-            or Sn.quick and L("Stop quick scan")
-            or quickOffer and cooldown > 0 and string.format(
-                L("Quick scan (full %d:%02d)"),
-                math.floor(cooldown / 60),
-                cooldown % 60
-            )
-            or quickOffer and L("Quick scan")
-            or not F.Compat.caps.fullScan and L("No full scan")
-            or cooldown > 0 and string.format(L("Full scan in %d:%02d"), math.floor(cooldown / 60), cooldown % 60)
-            or L("Full scan")
-    )
+    UI.scanButton:SetText(UI.scanCaption())
     local quickLine = quickWork()
     if quickLine then
         UI.status:SetText(quickLine)
@@ -297,14 +305,20 @@ function UI.refreshStatus()
     end
 end
 
--- The open auction house in short, and its colour: Alliance blue, Horde red, neutral gold, the
--- server's house of both factions (Retail) white.
+-- The open auction house in short, and its colour as the model's faction dot: Alliance blue, Horde
+-- red, neutral gold, the server's house of both factions (Retail) white.
 local HOUSES = {
-    Neutral = { "Neutral AH, 15% cut", "E8B64C" },
+    Neutral = { "Neutral AH, 15% cut", "D6B04A" },
     Server = { "Server AH", "ECECF2" },
-    Horde = { "Horde AH", "E5534B" },
-    Alliance = { "Alliance AH", "9784FF" },
+    Horde = { "Horde AH", "E0443A" },
+    Alliance = { "Alliance AH", "4A7CF0" },
 }
+-- The house as the window's header names it: the side alone, its cut under it.
+function UI.houseShort()
+    local side = F.Engine.side()
+    local name = HOUSES[side] and side or "Alliance"
+    return L(name == "Server" and "Server AH" or name), math.floor((F.Market.CUT or 0.05) * 100 + 0.5)
+end
 function UI.houseName()
     local h = HOUSES[F.Engine.side()] or HOUSES.Alliance
     return L(h[1]), h[2]

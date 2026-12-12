@@ -95,6 +95,13 @@ end
 function rec.SetJustifyH(self, j)
     self.justify = j
 end
+-- The game wraps a string that has a width at word ends unless told not to; render.py needs to know.
+function rec.SetWordWrap(self, on)
+    self.wordWrap = not not on
+end
+function rec.SetMaxLines(self, n)
+    self.maxLines = type(n) == "number" and n or nil
+end
 function rec.SetFrameLevel(self, n)
     self.level = n
 end
@@ -114,6 +121,9 @@ local function region(kind)
     return function(self, name, layer, template, sub)
         local r = make(self)
         r.layer, r.sub = layer or (kind == "Texture" and "ARTWORK" or "OVERLAY"), sub or 0
+        if kind == "FontString" then
+            r.isFontString = true
+        end
         if kind == "FontString" and type(template) == "string" then
             r.fontObject = _G[template]
         end
@@ -154,6 +164,14 @@ function CreateFrame(kind, name, parent, template)
         l[#l + 1] = w
     end
     w.name = name
+    -- A template's own textures that the mock makes outside CreateTexture (a table header's sort
+    -- Arrow) are drawn as the game draws them.
+    local arrow = rawget(w, "Arrow")
+    if type(arrow) == "table" then
+        rawset(arrow, "layer", rawget(arrow, "layer") or "OVERLAY")
+        local l = list(w, "regions")
+        l[#l + 1] = arrow
+    end
     if template == "UIPanelScrollFrameTemplate" then
         local bar = CreateFrame("Slider", nil, w)
         bar:SetPoint("TOPLEFT", w, "TOPRIGHT", 6, -16)

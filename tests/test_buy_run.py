@@ -52,6 +52,16 @@ class BuyRunTests(unittest.TestCase):
         UI.show('deals:flip'); UI.refresh()
         assert(not UI.runButton:IsShown(), 'only on To vendor')''')
 
+    def test_buy_first_takes_buys_place_in_the_footer_until_a_lot_is_selected(self):
+        # Above the footer the two buttons covered the chart's facts card.
+        run(RUN + '''local bar = UI.buyButton:GetParent()
+        assert(UI.runButton:GetParent() == bar and UI.runStop:GetParent() == bar)
+        assert(UI.runButton:IsShown() and not UI.buyButton:IsShown(), 'nothing selected: Buy first')
+        UI.selectDeal(D.list[1].key); UI.refresh()
+        assert(UI.buyButton:IsShown() and not UI.runButton:IsShown(), 'a lot selected: Buy')
+        UI.show('deals:all'); UI.refresh()
+        assert(UI.buyButton:IsShown() and not UI.runButton:IsShown())''')
+
     def test_a_busy_moment_does_not_skip_a_checked_deal(self):
         run(RUN + '''T.runClick(); answer(); run(0.1)
         local key = T.run.key

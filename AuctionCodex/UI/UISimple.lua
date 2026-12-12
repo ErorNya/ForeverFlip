@@ -12,6 +12,7 @@ local MESSAGES = S.MESSAGES
 local icon = S.icon
 local nameOf = S.nameOf
 local button = S.button
+local editbox = S.editbox
 local inset = S.inset
 local text = S.text
 
@@ -20,9 +21,17 @@ local text = S.text
 -- The model's .swin (its CSS sizes): 16 in at the sides; the header to 56, the tabs 37 high with 10
 -- under them, Full scan and Check all 36 high with 10 under them, rows of 38, the status line 34
 -- high and the big button 50 high, 16 over the foot.
-local WIDTH, HEIGHT, ROWS, ROW = 400, 538, 7, 38
+-- 599 high: nine rows of 38 under the tools, as the model's window fits (538, the old auction house's
+-- height, left seven and an empty band above the status line).
+local WIDTH, HEIGHT, ROWS, ROW = 400, 599, 9, 38
+-- Rows made: the window takes the auction house's height, so the list shows as many as fit.
+local MAX_ROWS = 20
 local PAD, TABS_TOP, TOOLS_TOP = 16, 56, 103
 local LIST_TOP = 149
+-- The Sell tab's post bar (the model's .postbar.compact): Sale over Price and Quantity (3 : 1) over
+-- Duration, cells 32 high with their 9 px caption 5 over them, 8 apart; it sits over the status line.
+local CELL_H, CAPTION, POST_GAP = 32, 14, 8
+local POST_H = 3 * (CELL_H + CAPTION) + 2 * POST_GAP
 -- The theme's face for one of the game's fonts, so no text in this window keeps the game's own.
 local function face(name)
     return UI.theme and UI.theme.fontName(name) or name
@@ -41,14 +50,15 @@ end
 local function window(name, width, height, title)
     local w = CreateFrame("Frame", name, UIParent, "PortraitFrameTemplate")
     w:SetSize(width, height)
-    w:SetFrameStrata("HIGH")
+    -- Over the auction house frame (HIGH, in our window), whose search bar covered its header.
+    w:SetFrameStrata(name == "AuctionCodexSimple" and "DIALOG" or "HIGH")
     w:SetClampedToScreen(true)
     w:EnableMouse(true)
     w:SetMovable(true)
     w:RegisterForDrag("LeftButton")
     local portrait = rawget(w, "PortraitContainer")
     if portrait and portrait.portrait then
-        portrait.portrait:SetTexture(LOGO)
+        portrait.portrait:SetTexture(LOGO, nil, nil, "TRILINEAR")
     end
     local bar = rawget(w, "TitleContainer")
     local caption = bar and bar.TitleText
@@ -238,15 +248,17 @@ UI.simpleState = state
 local function dealRows()
     local out = {}
     for _, d in ipairs(F.Deals.list) do
-        -- As the model's row: the name and how many, what the deal costs, its state under it.
+        -- As the model's row: the name and how many, what the deal earns, its state under it. The
+        -- cost shows on the Buy button when it asks to confirm.
+        local profit = U.finite(d.profit) and d.profit or nil
         out[#out + 1] = {
             key = d.key,
             link = d.link,
             qty = d.qty or 1,
             detail = UI.dealStateText and UI.dealStateText(d)
                 or string.format(L("Buy %d for %s"), d.qty or 1, U.money(d.cost or 0)),
-            value = U.money(d.cost or 0),
-            good = true,
+            value = profit and ((profit < 0 and "-" or "") .. U.money(math.abs(profit))) or U.money(d.cost or 0),
+            good = profit == nil or profit >= 0,
         }
     end
     return out
@@ -255,14 +267,17 @@ end
 local function sellRows(list)
     local out, counts = {}, F.Trade.bagCounts()
     for _, item in ipairs(list) do
-        -- What a click posts at; without a fresh price the Sell page's estimate, marked "~".
+        -- As the model's row: the name and how many are in the bags, what a click posts at (without
+        -- a fresh price the Sell page's estimate, marked "~"), and the route under it.
         local price = F.Trade.clickPrice(item)
         local quote = not price and F.Trade.quote(item.key, item.id)
         local guess = quote and U.finite(quote.post) and quote.post > 0 and "~ " .. U.money(quote.post)
+        local vendor = F.Trade.sellWay(item.key, item.id) == "vendor"
         out[#out + 1] = {
             key = item.key,
             link = item.link,
-            detail = string.format(L("%d in your bags"), counts[item.key] or 0),
+            qty = counts[item.key] or 0,
+            detail = vendor and (UI.C.warn .. L("Vendor") .. "|r") or (UI.C.good .. L("AH") .. "|r"),
             value = price and U.money(price) or guess or L("price not checked"),
             good = price ~= nil,
         }
@@ -276,11 +291,14 @@ local function auctionRows()
     local out = {}
     for _, a in ipairs(F.Trade.owned or {}) do
         local status = F.Trade.ownedStatus(a)
+        -- As the model's row: the name and how many, the price of one, the state under it.
         out[#out + 1] = {
             key = a.key or ("i:" .. a.id),
             link = a.link,
-            detail = string.format(L("%d at %s each"), a.qty, U.money(a.price or 0)),
-            value = (status == "undercut" and UI.C.bad or UI.C.good) .. L(STATUS[status] or "not checked") .. "|r",
+            qty = a.qty,
+            auction = a,
+            detail = (status == "undercut" and UI.C.bad or UI.C.good) .. L(STATUS[status] or "not checked") .. "|r",
+            value = U.money(a.price or 0),
             good = status ~= "undercut",
         }
     end
@@ -341,15 +359,83 @@ local function say(why)
     end
 end
 
+-- The item Post acts on: the selected one, else the next of the list (the model's .next row).
+local function sellTarget(list)
+    list = list or F.Trade.toPostAll(true)
+    for _, item in ipairs(list) do
+        if item.key == state.selected then
+            return item, true
+        end
+    end
+    return list[1], false
+end
+
+-- What the post bar's boxes hold: the price typed in the coin boxes and the quantity, or nil.
+local function typed(w)
+    local post = w and w.post
+    if not post then
+        return nil, nil
+    end
+    local g, any = {}, false
+    for i, box in ipairs(post.coins) do
+        g[i] = tonumber(box:GetText())
+        any = any or g[i] ~= nil
+    end
+    local price = any and ((g[1] or 0) * 10000 + (g[2] or 0) * 100 + (g[3] or 0)) or nil
+    return price and price > 0 and price or nil, tonumber(post.qty:GetText())
+end
+
+local function clearTyped(w)
+    if w and w.post then
+        for _, box in ipairs(w.post.coins) do
+            box:SetText("")
+        end
+        w.post.qty:SetText("")
+    end
+end
+
+-- The auction Cancel auction acts on: the selected one, else the first that is undercut.
+local function cancelTarget()
+    for _, a in ipairs(F.Trade.owned or {}) do
+        if not a.sold and (a.key or ("i:" .. a.id)) == state.selected then
+            return a
+        end
+    end
+end
+
 local function primary()
     if state.tab == "buy" then
         if state.selected then
             UI.buyDeal(state.selected)
         end
     elseif state.tab == "sell" then
+        local w = UI.simple
+        local price, qty = typed(w)
+        local item, chosen = sellTarget()
+        if item and (chosen or price or qty) then
+            -- A chosen item or a typed price or quantity: this one item, as the player set it.
+            price = price or F.Trade.clickPrice(item)
+            if not price then
+                say("price_unknown")
+                return
+            end
+            local ok, why = F.Trade.post(item, qty, price, F.Trade.durationFor(item.key, qty, price))
+            say(why)
+            if ok then
+                clearTyped(w)
+                select_(nil)
+            end
+            return
+        end
         local _, why = F.Trade.postAll(true)
         say(why)
     else
+        local a = cancelTarget()
+        if a then
+            F.Trade.cancelAuction(a)
+            select_(nil)
+            return
+        end
         local _, why = F.Trade.cancelNextUndercut()
         say(why)
     end
@@ -474,15 +560,30 @@ local function createRow(page, i)
     local th = UI.theme
     local hover = th.rect(r, "HIGHLIGHT", 0, th.rgb.white, 0.04)
     hover:SetAllPoints(r)
-    local mark = CreateFrame("Frame", nil, r)
-    mark:SetAllPoints(r)
-    local fill = th.rect(mark, "BACKGROUND", 0, th.rgb.accentSoft)
-    fill:SetAllPoints(mark)
-    local bar = th.rect(mark, "ARTWORK", 0, th.rgb.blue)
+    -- Drawn on the row itself: a child frame's fill lay over the row's name and figures and hid them.
+    local fill = th.rect(r, "BACKGROUND", 1, th.rgb.accentSoft)
+    fill:SetAllPoints(r)
+    local bar = th.rect(r, "ARTWORK", -1, th.rgb.blue)
     bar:SetWidth(3)
-    bar:SetPoint("TOPLEFT", mark, "TOPLEFT", 0, 0)
-    bar:SetPoint("BOTTOMLEFT", mark, "BOTTOMLEFT", 0, 0)
-    r.mark = mark
+    bar:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+    bar:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+    fill:Hide()
+    bar:Hide()
+    r.mark = {
+        SetShown = function(_, on)
+            fill:SetShown(on)
+            bar:SetShown(on)
+        end,
+        IsShown = function()
+            return fill:IsShown()
+        end,
+    }
+    -- The row Post next takes while nothing is selected (.srow.next): a 3 px grey bar at its left.
+    r.nextMark = th.rect(r, "ARTWORK", 0, th.rgb.hair)
+    r.nextMark:SetWidth(3)
+    r.nextMark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+    r.nextMark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+    r.nextMark:Hide()
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(28, 28)
     r.icon:SetPoint("LEFT", r, "LEFT", 8, 0)
@@ -607,6 +708,164 @@ local function wheelPost(w)
     w.wheelPress = press
 end
 
+local function createPostBar(w)
+    local th = UI.theme
+    local bar = CreateFrame("Frame", nil, w)
+    local width = WIDTH - PAD * 2
+    bar:SetSize(width, POST_H)
+    bar:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", PAD, PAD + 50 + 34 + 6)
+    local function caption(anchor, label, x)
+        local t = text(bar, "GameFontDisableSmall")
+        t:SetFontObject(th.face("CodexFieldCaps", 9, th.rgb.dim))
+        t:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", x or 0, 5)
+        t:SetText(L(label):upper())
+        return t
+    end
+    local function cell(label, cellWidth, onClick)
+        local b = button(bar, label, cellWidth, function()
+            F.Engine.input()
+            onClick()
+            F.Engine.changed()
+            UI.refresh()
+        end)
+        b:SetHeight(CELL_H)
+        b.labelHeight = CELL_H
+        return b
+    end
+    local row = CELL_H + CAPTION + POST_GAP
+    -- Sale: Quick and Patient across the width.
+    bar.modes = {}
+    local half = (width - 4) / 2
+    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" } }) do
+        local b = cell(mode[2], half, function()
+            F.db.settings.saleMode = mode[1]
+        end)
+        b.mode = mode[1]
+        b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", (i - 1) * (half + 4), 2 * row)
+        bar.modes[i] = b
+    end
+    caption(bar.modes[1], "Sale")
+    UI.tip(bar.modes[1], "Quick", "Quick sale: at the Sells at price. It goes soon.", "ANCHOR_TOP")
+    UI.tip(bar.modes[2], "Patient", "Patient sale: at the price sales usually reach. It takes longer.", "ANCHOR_TOP")
+    -- Price per unit in gold, silver and copper, then Quantity: what is typed posts the item; the
+    -- grey hints say what Post would post without it.
+    local priceWidth = (width - POST_GAP) * 3 / 4
+    local coinWidth = (priceWidth - 8) / 3
+    local ICON = {
+        "Interface\\MoneyFrame\\UI-GoldIcon",
+        "Interface\\MoneyFrame\\UI-SilverIcon",
+        "Interface\\MoneyFrame\\UI-CopperIcon",
+    }
+    local function ghosted(box)
+        local ghost = box:CreateFontString(nil, "OVERLAY")
+        ghost:SetFontObject(th.face("CodexCoinHint", 12, th.rgb.dim))
+        ghost:SetJustifyH("RIGHT")
+        box.ghost = ghost
+        box:HookScript("OnTextChanged", function(self)
+            ghost:SetShown((self:GetText() or "") == "")
+        end)
+        return ghost
+    end
+    bar.coins = {}
+    for i = 1, 3 do
+        -- The skin's field reaches 6 px left and 2 right of an edit box (T.editbox): the boxes are
+        -- set in by that much so the fields line up with the cells above and below.
+        local box = editbox(bar, coinWidth - 8)
+        box:SetHeight(CELL_H)
+        box:ClearAllPoints()
+        box:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6 + (i - 1) * (coinWidth + 4), row)
+        if box.SetNumeric then
+            box:SetNumeric(true)
+        end
+        if box.SetMaxLetters then
+            box:SetMaxLetters(i == 1 and 7 or 2)
+        end
+        if box.SetJustifyH then
+            box:SetJustifyH("RIGHT")
+        end
+        if box.SetTextInsets then
+            box:SetTextInsets(4, 20, 0, 0)
+        end
+        local coin = box:CreateTexture(nil, "OVERLAY")
+        coin:SetTexture(ICON[i])
+        coin:SetSize(12, 12)
+        coin:SetPoint("RIGHT", box, "RIGHT", -5, 0)
+        ghosted(box):SetPoint("RIGHT", box, "RIGHT", -20, 0)
+        bar.coins[i] = box
+    end
+    caption(bar.coins[1], "Price per unit", -6)
+    bar.qty = editbox(bar, width - priceWidth - POST_GAP - 8)
+    bar.qty:SetHeight(CELL_H)
+    bar.qty:ClearAllPoints()
+    bar.qty:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -2, row)
+    if bar.qty.SetNumeric then
+        bar.qty:SetNumeric(true)
+    end
+    if bar.qty.SetMaxLetters then
+        bar.qty:SetMaxLetters(4)
+    end
+    if bar.qty.SetJustifyH then
+        bar.qty:SetJustifyH("RIGHT")
+    end
+    ghosted(bar.qty):SetPoint("RIGHT", bar.qty, "RIGHT", -6, 0)
+    caption(bar.qty, "Quantity", -6)
+    -- Duration: 2 h, 8 h, 24 h and Auto, as the settings' choice.
+    bar.durations = {}
+    local quarter = (width - 12) / 4
+    for i, value in ipairs({ 1, 2, 3, 0 }) do
+        local b = cell(UI.durationLabel(value), quarter, function()
+            F.db.settings.duration = value
+        end)
+        b.value = value
+        b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", (i - 1) * (quarter + 4), 0)
+        bar.durations[i] = b
+    end
+    caption(bar.durations[1], "Duration")
+    bar:Hide()
+    return bar
+end
+
+-- The post bar's cells and hints for the item Post acts on.
+local function refreshPostBar(w, list)
+    local bar = w.post
+    if not bar then
+        return
+    end
+    bar:SetShown(state.tab == "sell")
+    if state.tab ~= "sell" then
+        return
+    end
+    local th = UI.theme
+    for _, b in ipairs(bar.modes) do
+        th.variant(b, UI.saleMode() == b.mode and "cell-on" or "cell", true)
+    end
+    local chosen = tonumber(F.db.settings.duration) or 0
+    for _, b in ipairs(bar.durations) do
+        b:SetText(L(UI.durationLabel(b.value)))
+        th.variant(b, chosen == b.value and "cell-on" or "cell", true)
+    end
+    local item = sellTarget(list)
+    -- Another item: what was typed for the last one goes, as the model's bar forgets it.
+    local key = item and item.key
+    if bar.typedFor ~= key then
+        bar.typedFor = key
+        for _, box in ipairs(bar.coins) do
+            box:SetText("")
+        end
+        bar.qty:SetText("")
+    end
+    local price = item and F.Trade.clickPrice(item)
+    local copper = U.finite(price) and price > 0 and price or 0
+    local parts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
+    for i, box in ipairs(bar.coins) do
+        box.ghost:SetText(copper > 0 and (i == 1 and tostring(parts[1]) or string.format("%02d", parts[i])) or "0")
+        box.ghost:SetShown((box:GetText() or "") == "")
+    end
+    local stack = item and F.Trade.bagCount(item.key) or 0
+    bar.qty.ghost:SetText(stack > 0 and tostring(stack) or "")
+    bar.qty.ghost:SetShown((bar.qty:GetText() or "") == "")
+end
+
 local function createSimple()
     local w = window("AuctionCodexSimple", WIDTH, HEIGHT, "Auction Codex")
     w.remember = "simpleAt"
@@ -702,7 +961,7 @@ local function createSimple()
         UI.refresh()
     end, wheel)
     w.rows = {}
-    for i = 1, ROWS do
+    for i = 1, MAX_ROWS do
         w.rows[i] = createRow(page, i)
     end
     w:EnableMouseWheel(true)
@@ -732,8 +991,21 @@ local function createSimple()
         th.box(w.close, "BACKGROUND", 0, "chip")
     end
     UI.tip(w.expert, nil, "Expert mode: the full Auction Codex tab", "ANCHOR_BOTTOM")
-    if UI.theme and UI.theme.glyph then
-        UI.theme.glyph(w.expert, "layout-grid", 15)
+    -- The model's expert-mode icon, drawn with lines as the header's simple-mode one is: a window
+    -- with a title bar and a side panel under it (the atlas has no such icon).
+    if th and th.rect then
+        local function line(lw, lh, x, y)
+            local t = th.rect(w.expert, "ARTWORK", 0, th.rgb.muted)
+            t.codex = true
+            t:SetSize(lw, lh)
+            t:SetPoint("TOPLEFT", w.expert, "CENTER", x, y)
+        end
+        line(14, 2, -7, 6)
+        line(14, 2, -7, -5)
+        line(2, 13, -7, 6)
+        line(2, 13, 5, 6)
+        line(14, 2, -7, 2)
+        line(2, 9, -3, 2)
     end
     -- The big button across the whole width.
     w.main = action(w, "Buy", WIDTH - PAD * 2, primary)
@@ -764,6 +1036,7 @@ local function createSimple()
         state.hover, state.asked = nil, nil
         select_(nil)
     end)
+    w.post = createPostBar(w)
     UI.simple = w
     return w
 end
@@ -787,6 +1060,9 @@ local function advice(rows)
         return state.selected and L("Press Buy when it is ready.") or L("Pick a deal below.")
     elseif state.tab == "sell" then
         return L("One item per click or wheel notch.")
+    end
+    if state.selected then
+        return L("Cancel auction takes the selected one off the auction house.")
     end
     return L("Each click cancels one undercut auction.")
 end
@@ -824,6 +1100,15 @@ function UI.refreshSimple()
     readSellPrices(list)
     local tab = tabOf(state.tab)
     local rows = tab.rows(list)
+    -- As many rows as the list has room for, from under the tools down to the status line.
+    local height = tonumber((w:GetHeight())) or HEIGHT
+    local bar = state.tab == "sell" and POST_H + 6 or 0
+    local fit = math.floor((height - LIST_TOP - PAD - 50 - 34 - 8 - bar) / ROW)
+    local ROWS = math.max(state.tab == "sell" and 3 or ROWS, math.min(MAX_ROWS, fit))
+    if w.shownRows ~= ROWS then
+        w.shownRows = ROWS
+        w.bar.resize(ROWS * ROW)
+    end
     state.offset = math.max(0, math.min(state.offset, #rows - ROWS))
     local found = false
     for _, e in ipairs(rows) do
@@ -837,13 +1122,20 @@ function UI.refreshSimple()
     w.say:SetText(status and status ~= "" and status or advice(#rows))
     w.sub:SetText(UI.houseName())
     refreshProgress(w)
-    w.scan:SetText(F.Scan.busy() and L("Stop scan") or F.Scan.cooldown() > 0 and L("Quick scan") or L("Full scan"))
+    -- The expert toolbar's caption (UI.scanCaption): "Quick scan (full 5:19)" only when a quick scan
+    -- can run, else "Full scan in 5:19"; the model's two windows say the same.
+    w.scan:SetText(UI.scanCaption and UI.scanCaption() or L("Full scan"))
     w.scan:SetEnabled(UI.scanReady())
     for _, t in ipairs(TABS) do
         paintTab(w.tabs[t.id], t.id == state.tab)
     end
+    local target, chosen = nil, false
+    if state.tab == "sell" then
+        target, chosen = sellTarget(list)
+    end
+    local next_ = target and not chosen and target.key or nil
     for i, r in ipairs(w.rows) do
-        local e = rows[i + state.offset]
+        local e = i <= ROWS and rows[i + state.offset]
         if e then
             local item = U.parseKey(e.key)
             r.key, r.link = e.key, e.link
@@ -853,12 +1145,15 @@ function UI.refreshSimple()
             r.detail:SetText(e.detail)
             r.value:SetText(e.value)
             r.mark:SetShown(e.key == state.selected)
+            r.nextMark:SetShown(next_ ~= nil and e.key == next_)
             r:Show()
         else
             r.key, r.link = nil, nil
+            r.nextMark:Hide()
             r:Hide()
         end
     end
+    refreshPostBar(w, list)
     w.bar.update(state.offset, #rows, ROWS)
     w.column:SetText(
         #rows > ROWS
@@ -891,13 +1186,16 @@ function UI.refreshSimple()
         w.main:SetText(caption)
         w.main:SetEnabled(ready)
     elseif state.tab == "sell" then
+        -- As the model's button: Post for the chosen item, Post next for the next one.
+        local price, qty = typed(w)
         w.main:SetText(
-            F.Trade.postReady(list) and string.format(L("Post next (%d)"), #list) or L("Check prices, then post")
+            (chosen or price or qty) and L("Post")
+                or F.Trade.postReady(list) and L("Post next")
+                or L("Check prices, then post")
         )
         w.main:SetEnabled(#list > 0 and not F.Trade.posting and F.Trade.wayReady())
     else
-        local n = #F.Trade.undercutList()
-        w.main:SetText(string.format(L("Cancel undercut (%d)"), n))
-        w.main:SetEnabled(n > 0)
+        w.main:SetText(L("Cancel auction"))
+        w.main:SetEnabled(cancelTarget() ~= nil or #F.Trade.undercutList() > 0)
     end
 end

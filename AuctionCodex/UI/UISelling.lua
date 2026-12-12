@@ -100,8 +100,8 @@ function UI.createSell(p)
             { "Best", 80 },
             { "Sells at", 125 },
             { "Patient", 110 },
-            { "Sure", 80 },
-            { "Note", 95, "LEFT" },
+            { "Sure", 95 }, -- the figure and its bar, "100%" whole
+            { "Note", 80, "LEFT" },
         },
         SELL_ROWS,
         function(row)
@@ -110,6 +110,7 @@ function UI.createSell(p)
         nil,
         UI.PAGE_SIZE
     )
+    UI.addSureBars(UI.sellTable, 5)
     UI.sellInsight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
     UI.tip(
         UI.sellTable.headers[5],
@@ -478,6 +479,14 @@ function UI.createSell(p)
     fieldLabel(UI.durations[1], "Duration")
     UI.sellQty:ClearAllPoints()
     UI.sellQty:SetHeight(UI.PAGE_ROW)
+    -- The stack Post takes when the box is empty, in grey as the model's placeholder.
+    UI.sellQtyGhost = UI.sellQty:CreateFontString(nil, "OVERLAY")
+    UI.sellQtyGhost:SetFontObject(UI.theme and UI.theme.face("CodexCoinHint", 12, UI.theme.rgb.dim) or GameFontDisable)
+    UI.sellQtyGhost:SetPoint("RIGHT", UI.sellQty, "RIGHT", -6, 0)
+    UI.sellQtyGhost:SetJustifyH("RIGHT")
+    UI.sellQty:HookScript("OnTextChanged", function(self)
+        UI.sellQtyGhost:SetShown((self:GetText() or "") == "")
+    end)
     UI.sellQty:SetPoint("BOTTOMRIGHT", UI.durations[1], "BOTTOMLEFT", -13, 0)
     fieldLabel(UI.sellQty, "Quantity")
     UI.sellPrice:ClearAllPoints()
@@ -1112,6 +1121,9 @@ local function refreshSell()
     UI.sellSureReset:Hide()
     UI.sellHide:SetEnabled(UI.sellSelected ~= nil)
     UI.ruleToggle:SetEnabled(UI.sellSelected ~= nil and not hiddenView)
+    -- Hidden items get no rule, and the wider Return to sale needs Rule's place: shown, it sat under
+    -- the Quick and Patient switch.
+    UI.ruleToggle:SetShown(not hiddenView)
     local rule = UI.sellSelected and F.Trade.rule(UI.sellSelected.key)
     UI.ruleToggle:SetText(L("Rule") .. (rule and " " .. UI.C.good .. "*|r" or ""))
     if not UI.sellSelected or hiddenView then
@@ -1147,17 +1159,27 @@ local function refreshSell()
                 patientMode and patient and UI.C.dim .. quickText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r"
                     or quickText
             )
+            -- Coins as every price column; grey in Quick mode, as the model's dimmed cell.
+            local patientText = patient and U.money(patient) or "-"
             r.cols[4]:SetText(
-                patient and (patientMode and U.money(patient) or UI.C.dim .. U.plainMoney(patient) .. "|r") or "-"
+                patient
+                        and not patientMode
+                        and UI.C.dim .. patientText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r"
+                    or patientText
             )
             local ah = w.name == "auction" or w.name == "undecided"
             local sure, approx = sureOf(item)
+            -- A merchant pays at once: the model's 100%, as Deals shows for a vendor deal.
+            local merchant = not item.away and not ah and w.name == "vendor"
             r.cols[5]:SetText(
-                (item.away or not ah) and "-"
+                merchant and UI.sureText(1)
+                    or (item.away or not ah) and "-"
                     or approx and (UI.C.dim .. "~" .. UI.pct(sure) .. "%|r")
                     or UI.sureText(sure)
             )
+            UI.paintSureBar(r, merchant and 1 or (not item.away and ah) and sure or nil)
             if checked and UI.sellSelected.key == item.key then
+                UI.paintSureBar(r, checked.sure)
                 r.cols[5]:SetText(UI.sureText(checked.sure) .. (checked.thin and UI.C.warn .. "?|r" or ""))
                 r.cols[6]:SetText(UI.C.info .. U.money(checked.price) .. "|r")
             elseif hiddenView then
@@ -1220,9 +1242,11 @@ local function refreshSell()
     for _, b in ipairs(UI.durations) do
         local on = F.db.settings.duration == b.value
         local label = L(UI.durationLabel(b.value))
-        if on and b.value == 0 and UI.sellSelected and cells then
-            -- Auto names the duration it picks for the selected item (Auto · 24).
-            local d = F.Trade.durationFor(UI.sellSelected.key, nil, U.parseMoney(UI.sellPrice:GetText()))
+        local target = UI.sellSelected or UI.sellTable.sorted and UI.sellTable.sorted[1]
+        if on and b.value == 0 and target and target.key and cells then
+            -- Auto names the duration it picks for the item Post posts (Auto · 24): the selected one,
+            -- else the next, as the model's cell does.
+            local d = F.Trade.durationFor(target.key, nil, U.parseMoney(UI.sellPrice:GetText()))
             local hours = d and F.Trade.DURATION_HOURS[d]
             if hours then
                 label = label .. " · " .. hours
@@ -1433,6 +1457,21 @@ function UI.refreshSell()
     UI.postNext:SetShown(item == nil)
     -- The chart: the selected item, else the first of the list.
     local shown = item or UI.sellTable.sorted and UI.sellTable.sorted[1]
+    -- Nothing selected: the boxes' grey hints show what Post next posts, its price and whole stack, as
+    -- the model's do. What the player types is left alone.
+    if not item and UI.sellCoins then
+        local price = shown and shown.key and F.Trade.clickPrice(shown)
+        local copper = U.finite(price) and price > 0 and price or 0
+        local parts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
+        for i, box in ipairs(UI.sellCoins) do
+            box.ghost:SetText(copper > 0 and (i == 1 and tostring(parts[1]) or string.format("%02d", parts[i])) or "0")
+        end
+    end
+    if UI.sellQtyGhost then
+        local stack = (item or shown) and ((item or shown).count or 0) or 0
+        UI.sellQtyGhost:SetText(stack > 0 and tostring(stack) or "")
+        UI.sellQtyGhost:SetShown((UI.sellQty:GetText() or "") == "")
+    end
     if shown and shown.key then
         local count = shown.count or 0
         local source = string.format(L(item and "In your bags · %d" or "Next to post · %d in bags"), count)
@@ -1513,6 +1552,15 @@ end
 
 -- Selling, Undercuts (anti-undercut): every undercut auction, the advice, and every option priced
 -- (T.fightPlan); the player picks one with its button.
+-- The Advice column as the model writes it (advice()): the answer's own name, coloured by what it
+-- does: waiting grey, buying green, undercutting soft, a merchant amber.
+local ADVICE = {
+    wait = { UI.C.dim, "Wait" },
+    undercut = { UI.C.soft, "Undercut" },
+    buyout = { UI.C.good, "Buy out" },
+    raise = { UI.C.good, "Raise" },
+    vendor = { UI.C.warn, "To a vendor" },
+}
 local OPTION = {
     wait = { UI.C.gold, "wait" },
     undercut = { UI.C.good, "undercut" },
@@ -1549,7 +1597,7 @@ function UI.createUndercuts(p)
             { "My price", 110 },
             { "Cheapest other", 130 },
             { "Their qty", 80 },
-            { "Advice", 120, "LEFT" },
+            { "Advice", 120 },
         },
         7,
         function(row)
@@ -1825,7 +1873,7 @@ function UI.refreshUndercuts()
             r.cols[2]:SetText(U.money(a.price or 0))
             r.cols[3]:SetText(U.money(plan.cheapest))
             r.cols[4]:SetText(plan.ahead)
-            local v = OPTION[plan.verdict]
+            local v = ADVICE[plan.verdict] or OPTION[plan.verdict]
             -- A running buy-out is not an advice any more: the decision is taken and the cheaper
             -- units are being bought. The row stays so the button can carry it on.
             -- An auction the player chose to leave (wait, or a buy-out order that ended) is skipped
@@ -1835,7 +1883,7 @@ function UI.refreshUndercuts()
             r.cols[5]:SetText(
                 plan.ordering and (UI.C.info .. L("buy out running") .. "|r")
                     or bought and (UI.C.dim .. L("bought") .. "|r")
-                    or left and (UI.C.dim .. L(OPTION.wait[2]) .. "|r")
+                    or left and (UI.C.dim .. L(ADVICE.wait[2]) .. "|r")
                     or (v[1] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
             )
             if plan == selected then
@@ -2014,7 +2062,7 @@ local function refreshAuctions()
             else
                 r.cols[4]:SetText(UI.C.dim .. L("not checked") .. "|r")
             end
-            r.cols[5]:SetText(a.sold and "" or a.timeLeft and UI.duration(a.timeLeft) or "-")
+            r.cols[5]:SetText(a.sold and "" or a.timeLeft and UI.timeBand(a.timeLeft) or "-")
             if a.auctionID == UI.ownedSelected then
                 r.selected:Show()
                 selected = a

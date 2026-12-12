@@ -169,7 +169,7 @@ local function headerTab(parent, key, label, onClick)
     -- Only the auction house's tabs and ours have an icon (the merchant's own tabs have none).
     local iw = 0
     if key == "codex" then
-        icon:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo")
+        icon:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo", nil, nil, "TRILINEAR")
         icon:SetSize(18, 18)
         iw = 18 + 7
     elseif TAB_ICON[key] then
@@ -350,7 +350,7 @@ local function buildHeader(win)
     -- The brand: emblem, wordmark and the tagline under it.
     local emblem = head:CreateTexture(nil, "OVERLAY")
     emblem.codex = true
-    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo")
+    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo", nil, nil, "TRILINEAR")
     emblem:SetSize(34, 34)
     emblem:SetPoint("LEFT", head, "LEFT", 18, 0)
     local mark = head:CreateFontString(nil, "OVERLAY")
@@ -445,26 +445,33 @@ local function buildHeader(win)
     line:SetSize(1, 34)
     line:SetPoint("RIGHT", purse, "LEFT", -16, 0)
 
-    -- The house: its name with a dot in its colour, the cut under it.
+    -- The house as the model's .faction: the side in white mono capitals after a round dot in its
+    -- colour, the cut in small grey under it, both at the right.
     local faction = head:CreateFontString(nil, "OVERLAY")
     faction:SetFontObject(th.mono("CodexFaction", 12, C.white) or GameFontHighlight)
-    faction:SetPoint("RIGHT", line, "LEFT", -16, 0)
+    faction:SetPoint("BOTTOMRIGHT", line, "LEFT", -16, 1)
     faction:SetJustifyH("RIGHT")
-    local dot = th.rect(head, "OVERLAY", 0, C.white)
+    local cut = head:CreateFontString(nil, "OVERLAY")
+    cut:SetFontObject(th.face("CodexFactionCut", 11, C.dim) or GameFontDisableSmall)
+    cut:SetPoint("TOPRIGHT", line, "LEFT", -16, -3)
+    cut:SetJustifyH("RIGHT")
+    local dot = head:CreateTexture(nil, "OVERLAY")
+    dot:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Codex-dot", nil, nil, "TRILINEAR")
     dot:SetSize(7, 7)
     dot:SetPoint("RIGHT", faction, "LEFT", -7, 0)
-    W.faction, W.factionDot = faction, dot
+    W.faction, W.factionDot, W.factionCut = faction, dot, cut
 end
 
 function W.refreshHouse()
     if not W.faction then
         return
     end
-    local name, color = UI.houseName()
+    local _, color = UI.houseName()
+    local name, cut = UI.houseShort()
     W.faction:SetText(string.upper(name))
+    W.factionCut:SetText(string.format(L("%d%% cut"), cut))
     local r, g, b = tonumber(color:sub(1, 2), 16), tonumber(color:sub(3, 4), 16), tonumber(color:sub(5, 6), 16)
-    W.faction:SetTextColor(r / 255, g / 255, b / 255)
-    W.factionDot:SetColorTexture(r / 255, g / 255, b / 255, 1)
+    W.factionDot:SetVertexColor(r / 255, g / 255, b / 255, 1)
 end
 
 -- The window -----------------------------------------------------------------------------------------

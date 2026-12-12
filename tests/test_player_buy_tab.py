@@ -90,6 +90,19 @@ class PlayerBuyTabTests(unittest.TestCase):
         browse:Hide();run(3)
         assert(#queriesSince(n)>0,'Buy list hidden: the sniper goes on')''')
 
+    def test_the_games_pages_under_auction_codex_do_not_pause_it(self):
+        lua = runtime()
+        lua.execute(BUY + '''
+        -- The auction house opens on Auction Codex's page; the game's window stays shown under it
+        -- with its Buy list (and a purchase page the player left) still reading as shown.
+        AuctionHouseFrame.BrowseResultsFrame=CreateFrame('Frame')
+        AuctionHouseFrame.ItemBuyFrame=CreateFrame('Frame')
+        F.UI.frame:Show()
+        assert(A.playerUse()==nil,tostring(A.playerUse()))
+        assert(not Sn.paused(),tostring(Sn.paused()))
+        F.UI.frame:Hide()
+        assert(A.playerUse()=='purchase','the game window in view: its pages count again')''')
+
     def test_auction_codex_own_queries_are_not_the_players(self):
         lua = runtime()
         lua.execute(BUY + '''

@@ -97,11 +97,12 @@ class Layout:
         return (file or "Fonts\\FRIZQT__.TTF", size or 12, flags or "", c)
 
     def pil_font(self, file, size):
-        if "INTER-" in str(file).upper():
-            k = (str(file), size)
+        # The addon's own fonts (Inter, Cascadia Mono, Carlito) are drawn from their files in Media/.
+        own_file = ADDON / "Media" / str(file).replace("/", "\\").split("\\")[-1]
+        if "AUCTIONCODEX\\MEDIA\\" in str(file).replace("/", "\\").upper() and own_file.is_file():
+            k = (str(own_file), size)
             if k not in self.fonts:
-                path = ADDON / "Media" / str(file).replace("/", "\\").split("\\")[-1]
-                self.fonts[k] = ImageFont.truetype(str(path), max(int(round(size)), 6))
+                self.fonts[k] = ImageFont.truetype(str(own_file), max(int(round(size)), 6))
             return self.fonts[k]
         own = "CARLITO" in str(file).upper()
         narrow = "ARIALN" in str(file).upper()
@@ -116,16 +117,29 @@ class Layout:
         return self.fonts[k]
 
     def text_width(self, w):
-        txt = strip_codes(str(get(w, "text", "") or ""))
+        raw = str(get(w, "text", "") or "")
+        txt = strip_codes(raw)
         parent = get(w, "parent")
         if not txt and parent is not None and get(parent, "fontString") is not None and self.ident(get(parent, "fontString")) == self.ident(w):
             # In the game a button's caption is its font string's text; the mock keeps it on the
             # button, so the font string (and what is anchored to it) takes the button's caption.
-            txt = strip_codes(str(get(parent, "text", "") or ""))
+            raw = str(get(parent, "text", "") or "")
+            txt = strip_codes(raw)
             file, size, _, _ = self.font_of(parent)
-            return self.pil_font(file, size).getlength(txt) if txt else 0
+            return self.pil_font(file, size).getlength(txt) + self.pictures(raw, size) if txt else 0
         file, size, _, _ = self.font_of(w)
-        return self.pil_font(file, size).getlength(txt) if txt else 0
+        return self.pil_font(file, size).getlength(txt) + self.pictures(raw, size) if txt else 0
+
+    @staticmethod
+    def pictures(raw, size):
+        """The width the game gives the pictures in a text (|T...|t, the coins): their own width, or the
+        font's height when it is 0, and the 2 px the coin strings leave beside them."""
+        total = 0
+        for m in re.finditer(r"\|T[^|]*?(?::(\d+))?(?::(\d+))?[^|]*\|t", raw):
+            dims = re.search(r":(\d+):(\d+)", m.group(0))
+            wide = int(dims.group(1)) if dims and int(dims.group(1)) else size
+            total += wide + 2
+        return total
 
     def rect(self, w, stack=()):
         k = self.ident(w)
@@ -273,10 +287,39 @@ class Painter:
                 rawset(fs, "text", get(w, "text"))
                 self.draw_text(fs, a)
                 rawset(fs, "text", None)
+            elif kind == "Button" and get(w, "fontString") is not None and get(get(w, "fontString"), "points"):
+                # A caption the addon anchored itself (moved right of an icon, T.buttonIcon) is drawn where
+                # its font string stands, in the button's font, as the game does.
+                fs = get(w, "fontString")
+                rawset = LUA.eval("rawset")
+                own = get(fs, "font"), get(fs, "fontObject")
+                rawset(fs, "text", get(w, "text"))
+                if own[0] is None and own[1] is None:
+                    rawset(fs, "fontObject", get(w, "normalFont"))
+                if not get(fs, "justify"):
+                    rawset(fs, "justify", "CENTER")
+                    self.draw_text(fs, a)
+                    rawset(fs, "justify", None)
+                else:
+                    self.draw_text(fs, a)
+                rawset(fs, "text", None)
+                rawset(fs, "fontObject", own[1])
             else:
                 self.draw_text(w, a, centre=kind == "Button")
+        # A scroll frame shows its child only inside its own box, as the game clips it: drawn whole, the
+        # Settings pages ran far below the window.
+        clip = get(w, "kind") == "ScrollFrame" or get(w, "scrollChild") is not None
+        before = self.img.copy() if clip else None
         for c in (get(w, "children") or {}).values():
             self.draw_frame(c, a)
+        if clip:
+            x0, y0, x1, y1 = self.box(w)
+            W, H = self.img.size
+            x0, y0 = max(0, int(round(x0))), max(0, int(round(y0)))
+            x1, y1 = min(W, int(round(x1))), min(H, int(round(y1)))
+            if x1 > x0 and y1 > y0:
+                before.paste(self.img.crop((x0, y0, x1, y1)), (x0, y0))
+            self.img = before
 
     def draw_region(self, r, alpha):
         if get(r, "shown") is False or get(r, "layer") == "HIGHLIGHT":
@@ -339,11 +382,53 @@ class Painter:
             piece.putalpha(piece.getchannel(3).point(lambda p: int(p * a)))
         self.img.alpha_composite(piece, (max(x0, 0), max(y0, 0))) if x0 >= 0 and y0 >= 0 else self.img.paste(piece, (x0, y0), piece)
 
+    def wrap(self, w, txt):
+        """The lines the game shows for a font string with a width: broken at spaces to fit, as many as
+        its height or SetMaxLines allows (the last one is then cut with "..." by draw_line)."""
+        if not get(w, "isFontString") or get(w, "wordWrap") is False:
+            return txt.split(chr(10))
+        if not (get(w, "width") or len(get(w, "points") or {}) >= 2):
+            return txt.split(chr(10))
+        x0, y0, x1, y1 = self.box(w)
+        room = x1 - x0
+        if room <= 0:
+            return txt.split(chr(10))
+        file, size, _, _ = self.lay.font_of(w)
+        size = size * self.z
+        font = self.lay.pil_font(file, size)
+        code = re.compile(r"\|c[0-9a-fA-F]{8}|\|r|\|H.*?\|h|\|h|\|T.*?\|t")
+
+        def width(t):
+            # A texture in the text (a coin) is about one letter high and wide.
+            return font.getlength(code.sub("", t)) + size * 0.9 * len(re.findall(r"\|T.*?\|t", t))
+
+        out = []
+        for para in txt.split(chr(10)):
+            line, colour = "", ""
+            for word in para.split(" "):
+                probe = (line + " " + word) if line else word
+                if line and width(probe) > room:
+                    out.append(line)
+                    line = colour + word
+                else:
+                    line = probe
+                for c in re.findall(r"\|c[0-9a-fA-F]{8}|\|r", word):
+                    colour = "" if c == "|r" else c
+            out.append(line)
+        most = get(w, "maxLines") or 0
+        height = get(w, "height")
+        if height:
+            fit = max(1, int((y1 - y0 + size * 0.3) // (size * 1.18)))
+            most = min(most, fit) if most else fit
+        if most and len(out) > most:
+            out = out[: most - 1] + [" ".join(out[most - 1 :])]
+        return out
+
     def draw_text(self, w, alpha, centre=False):
         txt = str(get(w, "text", ""))
         if not txt:
             return
-        lines = txt.split(chr(10))
+        lines = self.wrap(w, txt)
         if len(lines) > 1:
             # Several lines: each one under the last, from the top of the box.
             size = self.lay.font_of(w)[1] * self.z
@@ -371,7 +456,7 @@ class Painter:
                 cur = colour
             elif p.startswith("|T"):
                 rule = re.search(r"Codex-tooltip-rule:2:(\d+)\|t", p)
-                icon = re.search(r"Codex-icons:(\d+):\d+:0:0:256:256:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
+                icon = re.search(r"Codex-icons:(\d+):\d+:0:0:512:512:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
                 if rule:
                     runs.append(("rule", int(rule[1])))
                 elif icon:
@@ -454,7 +539,35 @@ for i,g in ipairs(goods) do
 end
 addItem(200,'Belt of the Whale',9000,'gear');addAuction(200,5000,1,'Seller','Belt of the Whale')
 addItem(201,'Glimmering Gloves',8800,'gear');addAuction(201,3000,1,'Seller','Glimmering Gloves')
+-- Resale deals with sales seen, so Resale, Sure, Est./day and the chart have something to show: a few
+-- cheap units under a wall that sells just below it every day.
+local resale={{301,'Heavy Hide',60,560,12,840,30,839,22},{302,'Wool Cloth',8,30,80,61,200,60,300},
+    {303,'Iron Bar',50,280,20,410,40,409,40}}
+for _,r in ipairs(resale) do
+    addItem(r[1],r[2],r[3],'commodity');addAuction(r[1],r[4],r[5]);addAuction(r[1],r[6],r[7])
+end
+-- The bags hold things to sell, and two of your auctions are on sale, one of them undercut.
+putBag(0,1,301,6);putBag(0,2,302,40);putBag(0,3,108,8)
+owned={{auctionID=901,itemKey={itemID=302},itemLink=link(302),quantity=20,buyoutAmount=70,status=0,timeLeftSeconds=43200},
+    {auctionID=902,itemKey={itemID=303},itemLink=link(303),quantity=10,buyoutAmount=400,status=0,timeLeftSeconds=86400}}
 fullScan()
+local F,M,D=AuctionCodex,AuctionCodex.Market,AuctionCodex.Deals
+local history=F.Data.market(F.db,F.Engine.scope()).history
+local list={}
+for _,d in ipairs(D.list) do list[#list+1]=d end
+for _,r in ipairs(resale) do
+    local key='c:'..r[1]
+    local h=history[key] or {}
+    M.recordSales(h,{[r[8]]=r[9]},24*3600,now);h.sales.pairs=4
+    history[key]=h
+    local rows={{unit=r[4],qty=r[5]},{unit=r[6],qty=r[7]}}
+    local d=D.evaluate({key=key,kind='commodity',id=r[1],link=link(r[1]),market=r[6],rows=rows},r[3],h,now)
+    if d then list[#list+1]=d end
+end
+D.replace(list,F.Engine.scope())
+F.Trade.prices=F.Trade.prices or {}
+F.Trade.prices['c:302']={rows={{unit=58,qty=40}},at=now}
+fire('OWNED_AUCTIONS_UPDATED');fire('BAG_UPDATE_DELAYED')
 """
 
 DETAILS = """
@@ -472,8 +585,9 @@ local today = math.floor(now / 86400)
 local history = F.Data.market(F.db, F.Engine.scope()).history
 local series = history["c:101"]
 series.days = {}
-for i, m in ipairs({ 25, 28, 27, 24, 30, 31, 28, 29, 33, 35, 33, 36, 39, 38 }) do
-    series.days[i] = { d = today - 14 + i, m = m, min = m - 4, s = i, n = i + 2 }
+-- Fourteen days ending at the price the scan saw (13c), so the lowest of today is not above the median.
+for i, m in ipairs({ 21, 20, 22, 19, 18, 19, 17, 18, 16, 15, 16, 14, 14, 13 }) do
+    series.days[i] = { d = today - 14 + i, m = m, min = math.max(13, m - 2), s = i, n = i + 2 }
 end
 ui.showHistory("c:101")
 place(ui.historyFrame, 680, 20)
@@ -538,6 +652,8 @@ for i, label in ipairs({ "Merchant", "Buyback" }) do
     tab:SetSize(86, 24)
     tab:SetPoint("TOPLEFT", MerchantFrame, "BOTTOMLEFT", 8 + (i - 1) * 90, 0)
 end
+-- Goods on the shelf: two the auction house pays more for (one of them limited), one dearer here.
+merchantItems = { { id = 303, price = 100 }, { id = 302, price = 20, available = 3 }, { id = 301, price = 50000 } }
 ui.merchant(true)
 ui.merchantSelect(true)
 """

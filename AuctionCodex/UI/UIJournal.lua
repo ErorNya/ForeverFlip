@@ -151,7 +151,7 @@ end
 -- Each line is one observed movement, with the purchase's original intent kept on the buy.
 -- Old aggregate totals are never presented as invented historical transactions.
 function UI.lotHistory(lot)
-    local lines = { lot.name or nameOf(lot.key or "") }
+    local lines = { nameOf(lot.key or "", nil, lot.name) }
     if lot.historyIncomplete then
         lines[#lines + 1] = L("History incomplete: older movements were not retained; totals may include them.")
     end
@@ -373,7 +373,7 @@ function UI.refreshJournal()
         local row = UI.lotRow(lot)
         local st = F.STRATEGY[UI.lotKind(lot)]
         return ({
-            lot.name or "",
+            nameOf(lot.key or "", nil, lot.name),
             st and st.order or 99,
             lot.sold,
             row.each,
@@ -392,7 +392,7 @@ function UI.refreshJournal()
             r.key = lot.key
             r.lotID = lot.id
             r.icon:SetTexture(icon(item and item.id))
-            r.name:SetText(date("%d.%m ", lot.at or 0) .. (lot.name or nameOf(lot.key or "")))
+            r.name:SetText(date("%d.%m ", lot.at or 0) .. nameOf(lot.key or "", nil, lot.name))
             local st = F.STRATEGY[UI.lotKind(lot)]
             r.cols[1]:SetText(st and L(st.label) or "-")
             r.cols[2]:SetText(row.sold)

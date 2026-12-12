@@ -6,14 +6,17 @@ F.version = "3.5.0-beta.1"
 -- profit, the Selling note). `id` is the saved name (positions, lots, the log: old names kept, so
 -- "flip" is Resale and "median" is Market reset), `label` the page's name, `note` the word on
 -- Selling -> My items, `page` the Deals page that buys it (nil: made by the player's own work).
+-- In the model's order (Deals' tabs, the Journal's chips, Profit by strategy): Resale, Market reset,
+-- Bids, To vendor, Between houses, Disenchant, Crafting, Levelling.
 F.STRATEGIES = {
     { id = "flip", label = "Resale", note = "resale", page = "deals:flip" },
     { id = "median", label = "Market reset", note = "market reset", page = "deals:median" },
     { id = "bid", label = "Bids", note = "bid", page = "bids" },
     { id = "vendor", label = "To vendor", note = "vendor deal", page = "deals:vendor" },
-    { id = "craft", label = "Crafting", note = "crafting" },
-    { id = "disenchant", label = "Disenchant", note = "disenchant" },
     { id = "transfer", label = "Between houses", note = "between houses", page = "transfer" },
+    { id = "disenchant", label = "Disenchant", note = "disenchant", page = "deals:disenchant" },
+    { id = "craft", label = "Crafting", note = "crafting", page = "crafting" },
+    { id = "level", label = "Levelling", note = "levelling", page = "levelling" },
 }
 F.STRATEGY = {}
 for i, st in ipairs(F.STRATEGIES) do

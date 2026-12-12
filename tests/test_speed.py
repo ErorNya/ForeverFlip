@@ -61,9 +61,10 @@ class CheckAllGivesWayTests(unittest.TestCase):
     def test_check_all_pauses_while_the_game_page_is_shown(self):
         run(self.BATCH + '''UI.show('deals'); D.startBatch('deals:all', keys, true)
         if D.search then answer() end
-        AuctionHouseFrame.BrowseResultsFrame = CreateFrame('Frame')
+        -- The player opens the game's Buy tab: Auction Codex's page is hidden for it.
+        AuctionHouseFrame.BrowseResultsFrame = CreateFrame('Frame'); UI.frame:Hide()
         run(1); assert(not D.search, 'the game Buy tab is not overwritten')
-        AuctionHouseFrame.BrowseResultsFrame:Hide(); run(0.3)
+        AuctionHouseFrame.BrowseResultsFrame:Hide(); UI.show('deals'); run(0.3)
         assert(D.search or not select(3, D.batchProgress()))''')
 
     def test_a_click_goes_while_a_full_scan_waits(self):

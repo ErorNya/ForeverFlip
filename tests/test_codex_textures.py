@@ -19,13 +19,14 @@ class CodexTextureTests(unittest.TestCase):
     def test_the_kit_is_its_pictures_and_the_logo(self):
         # The whole look is drawn from these: a cut-corner fill and its outline for cards, the same for
         # windows with the lit corners, a glow line, the icon sheet, and the web model's CSS layers
-        # (the window's light, hatch and shadow, the buttons' gradients, a tile's glow).
+        # (the window's light, hatch and shadow, the buttons' gradients, a tile's glow), and the house's round dot.
         pictures = sorted(p.name for p in (ADDON / "Media").glob("*.tga"))
         self.assertEqual(
             pictures,
             [
                 "Codex-btn-primary.tga",
                 "Codex-btn.tga",
+                "Codex-dot.tga",
                 "Codex-frame-lit.tga",
                 "Codex-frame-ring.tga",
                 "Codex-frame.tga",

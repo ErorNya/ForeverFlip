@@ -62,7 +62,16 @@ function UI.refreshStats()
     end
     local all = F.Trade.itemStats()
     local stats = UI.statsTable.sort(all, function(s, column)
-        return ({ s.name, s.bought, s.sold, s.stock, s.sold > 0 and s.profit or nil, s.days, s.rate })[column]
+        local shown = column == 1 and nameOf(s.key, nil, s.name)
+        return ({
+            U.linkName(shown) or shown,
+            s.bought,
+            s.sold,
+            s.stock,
+            s.sold > 0 and s.profit or nil,
+            s.days,
+            s.rate,
+        })[column]
     end)
     local stale = 0
     for i, r in ipairs(UI.statsTable.rows) do
@@ -71,7 +80,8 @@ function UI.refreshStats()
             local item = U.parseKey(s.key)
             r.key, r.link = s.key, nil
             r.icon:SetTexture(item and icon(item.id) or 134400)
-            r.name:SetText(s.name)
+            -- The journal keeps the name the client gave at the time, maybe in another language.
+            r.name:SetText(nameOf(s.key, nil, s.name))
             r.cols[1]:SetText(s.bought > 0 and s.bought or "-")
             r.cols[2]:SetText(s.sold > 0 and s.sold or "-")
             -- Stock that has not sold for 3 days or more is red.
@@ -179,7 +189,7 @@ function UI.createAnalytics(p)
         UI.analyticsKpis = UI.theme.kpis(p, {
             { "trending-up", L("Earned"), "green" },
             { "coins", L("On sale now"), "blue" },
-            { "tag", L("Undercut auctions"), "red" },
+            { "tag", L("Undercut"), "red" },
             { "target", L("Deals expected"), "amber" },
         }, UI.KPI_HEIGHT)
         UI.analyticsKpis:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
@@ -552,7 +562,7 @@ function UI.refreshOverview(r, days)
             row[k]:SetShown(shown)
         end
         if item then
-            local name = item.name or nameOf(item.key)
+            local name = nameOf(item.key, nil, item.name)
             row.name:SetText(U.linkName(name) or name or item.key)
             local w = (row.bar:GetWidth() or 0) * item.profit / top
             row.fill:SetWidth(math.max(1, w))
@@ -779,18 +789,31 @@ function UI.analyticsTiles(r)
             listed = listed + 1
         end
     end
-    local under = F.Trade.undercutList and #F.Trade.undercutList() or 0
+    local undercut = F.Trade.undercutList and F.Trade.undercutList() or {}
+    local under, waiting = #undercut, 0
+    for _, a in ipairs(undercut) do
+        waiting = waiting + (a.total or (a.price or 0) * (a.qty or 1))
+    end
     local expected = 0
     for _, d in ipairs(F.Deals.list or {}) do
         expected = expected + (U.finite(d.ev) and d.ev or tonumber(d.profit) or 0)
     end
+    -- As the model's tiles: the figures white (a loss red), a line under each.
     tiles[1]:set(
         (r.profit < 0 and "-" or "") .. U.money(math.abs(r.profit)),
-        r.profit < 0 and rgb.red or rgb.green,
-        (r.spent or 0) > 0 and string.format(L("on %s spent"), U.money(r.spent)) or nil
+        r.profit < 0 and rgb.red or nil,
+        string.format(
+            L("after the %d%% cut, on %s spent"),
+            math.floor((F.Market.CUT or 0.05) * 100 + 0.5),
+            U.money(r.spent or 0)
+        )
     )
     tiles[2]:set(listed > 0 and U.money(onSale) or "-", nil, string.format(L("%d auctions"), listed))
-    tiles[3]:set(tostring(under), under > 0 and rgb.red or nil, under == 0 and L("you are the cheapest") or nil)
+    tiles[3]:set(
+        tostring(under),
+        nil,
+        under == 0 and L("you are the cheapest") or string.format(L("%s waits on them"), U.money(waiting))
+    )
     local ev = math.floor(expected + 0.5)
     tiles[4]:set(ev > 0 and U.money(ev) or "-", nil, L("weighed by Sure"))
 end
@@ -866,7 +889,9 @@ function UI.refreshAnalytics()
     local function names(list, level)
         local out = {}
         for _, item in ipairs(list) do
-            out[#out + 1] = (item.name or item.key) .. " " .. UI.compactMoney(math.abs(item.profit), level)
+            out[#out + 1] = (U.linkName(nameOf(item.key, nil, item.name)) or nameOf(item.key, nil, item.name))
+                .. " "
+                .. UI.compactMoney(math.abs(item.profit), level)
         end
         return table.concat(out, ", ")
     end
@@ -1049,7 +1074,7 @@ function UI.refreshResults(r)
     end
     local list = UI.marketTable.sort(r.items or {}, function(e, column)
         if column == 1 then
-            return e.name or nameOf(e.key)
+            return nameOf(e.key, nil, e.name)
         elseif column == 2 then
             return e.profit
         elseif column == 3 then

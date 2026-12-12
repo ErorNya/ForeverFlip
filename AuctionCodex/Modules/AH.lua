@@ -1078,6 +1078,11 @@ function A.playerUse()
     if not f or not f.IsShown or not f:IsShown() then
         return nil
     end
+    -- Auction Codex's page stands over the game's window, which stays shown under it with the page
+    -- the player last left: none of its pages is in view, whatever IsShown says.
+    if F.Engine.screen().covers then
+        return nil
+    end
     if anyShown(PURCHASE) then
         return "purchase"
     end

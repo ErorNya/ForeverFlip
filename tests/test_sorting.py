@@ -43,7 +43,7 @@ class SortingTests(unittest.TestCase):
         D.addPosition(c,'c:10','Linen Cloth',2,100,'flip',100,now);D.sale(c,'c:10','Linen Cloth',2,500,now)
         D.addPosition(c,'i:30','Linen Bag',1,100,'flip',100,now);D.sale(c,'i:30','Linen Bag',1,9000,now)
         UI.show('stats');header(UI.statsTable,'Profit'):Click()
-        assert(UI.statsTable.rows[1].name:GetText()=='Linen Bag')''')
+        assert(UI.statsTable.rows[1].name:GetText():find('Linen Bag',1,true))''')
 
     def test_market_list_is_sorted_as_a_copy(self):
         run(SORT + '''fullScan();UI.show('analytics')

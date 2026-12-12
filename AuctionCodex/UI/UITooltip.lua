@@ -175,11 +175,19 @@ function UI.tipTextWidth(text)
         UI.tipMeter = frame:CreateFontString(nil, "OVERLAY", "GameTooltipText")
     end
     local meter = UI.tipMeter
-    meter:SetText(text or "")
+    -- The sparkline's bars are measured by their own widths: the hidden meter took the line of
+    -- inline textures for hundreds of pixels and the rules made the tooltip as wide as the screen.
+    local bars = 0
+    text = tostring(text or ""):gsub("|T[^|]*WHITE8X8:%d+:(%d+):[^|]*|t", function(width)
+        bars = bars + (tonumber(width) or 0)
+        return ""
+    end)
+    meter:SetText(text)
     local w = meter.GetUnboundedStringWidth and meter:GetUnboundedStringWidth() or meter:GetStringWidth()
     if not U.finite(w) then
         return nil
     end
+    w = w + bars
     -- A coin icon is written "|T...:0:0:2:0|t": moved 2 px right, which the measure of a hidden
     -- string leaves out. A price line has up to three of them: the rules came out a sign short.
     for x in tostring(text or ""):gmatch("|T[^|]-:%-?%d+:%-?%d+:(%-?%d+):%-?%d+|t") do
@@ -316,6 +324,38 @@ function UI.learnTipSkew(seen)
     F.db.tipSkew[font] = U.finite(old) and old * 0.7 + seen * 0.3 or seen
 end
 
+-- The model's tooltip colours (.gtip): the header, the recommendation and the X in its text gold,
+-- the section names in its info blue, the house in its faction's colour. UI.C.gold is the window's
+-- violet, which made the tooltip's block purple.
+local TIP_GOLD, TIP_HEAD = "|cffE6B84D", "|cff8CACE0"
+local TIP_HOUSE = { E5534B = "E0443A", E8B64C = "D6B04A", ["9784FF"] = "4A7CF0" }
+
+-- Bars of the last 14 daily prices in one line of inline textures; nil under three days.
+local SPARK_H, SPARK_W = 12, 4
+function UI.tipSpark(points)
+    if type(points) ~= "table" or #points < 3 then
+        return nil
+    end
+    local from = math.max(1, #points - 13)
+    local low, high = math.huge, 0
+    for i = from, #points do
+        low, high = math.min(low, points[i].v), math.max(high, points[i].v)
+    end
+    local out = {}
+    for i = from, #points do
+        local share = high > low and (points[i].v - low) / (high - low) or 0.5
+        local h = math.max(2, math.floor(2 + share * (SPARK_H - 2) + 0.5))
+        out[#out + 1] = string.format(
+            "|TInterface\\Buttons\\WHITE8X8:%d:%d:0:%d:8:8:0:8:0:8:165:163:255|t",
+            h,
+            SPARK_W,
+            math.floor((h - SPARK_H) / 2)
+        )
+    end
+    -- A 2 px gap between the bars: a texture of the tooltip's own black.
+    return table.concat(out, "|TInterface\\Buttons\\WHITE8X8:1:2:0:0:8:8:0:8:0:8:0:0:0|t")
+end
+
 -- Writes Auction Codex's block into the tooltip: the header, the recorded lines, the footer.
 function UI.tipBlock(tooltip, calls, house, colour)
     local head = " AUCTION CODEX: " .. house:upper() .. " "
@@ -377,15 +417,15 @@ function UI.tipBlock(tooltip, calls, house, colour)
         hl, hr, hb, ha, w1 = rule(head, target, eq)
         fl, fr, fb, fa, w2 = rule(" X ", target - skew, eq)
         UI.tipFit = { head = w1, foot = w2, skew = skew }
-        bottom = drawRule(fl) .. string.rep(" ", fb) .. " X " .. string.rep(" ", fa) .. drawRule(fr)
+        bottom = drawRule(fl) .. string.rep(" ", fb) .. TIP_GOLD .. " X |r" .. string.rep(" ", fa) .. drawRule(fr)
     else
         bottom = UI.C.rule .. bottom .. "|r"
     end
     local heading = drawRule(hl)
         .. string.rep(" ", hb)
-        .. UI.C.gold
+        .. TIP_GOLD
         .. " AUCTION CODEX:|r |cff"
-        .. (colour or "ffffff")
+        .. (TIP_HOUSE[colour or ""] or colour or "ffffff")
         .. house:upper()
         .. "|r "
         .. string.rep(" ", ha)
@@ -423,7 +463,7 @@ local function staleWarning(tooltip, at)
     local orange = function(text)
         tooltip:AddLine("  " .. text, 1, 0.6, 0.3, true)
     end
-    tooltip:AddLine(UI.C.gold .. "Auction Codex|r  " .. UI.C.warn .. L("data out of date, not shown") .. "|r")
+    tooltip:AddLine(TIP_GOLD .. "Auction Codex|r  " .. UI.C.warn .. L("data out of date, not shown") .. "|r")
     orange(
         at and string.format(L("Last auction scan data: %s."), UI.age(at))
             or L("No auction scan data of this house yet.")
@@ -845,7 +885,7 @@ local function tooltipLines(tooltip, data)
     local target = tooltip
     tooltip = UI.tipRecorder()
     local function section(title)
-        tooltip:AddLine(UI.C.head .. L(title) .. "|r")
+        tooltip:AddLine(TIP_HEAD .. L(title) .. "|r")
     end
     local function grey(s)
         return UI.C.dim .. s .. "|r"
@@ -990,12 +1030,12 @@ local function tooltipLines(tooltip, data)
     end
     if best then
         -- "Auction at 5g"; the reason only when another route pays nearly as much.
-        tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. best .. "|r", 1, 0.82, 0)
+        tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. best .. "|r", 0.9, 0.72, 0.3)
         if close and bestRoute == "auction" and why then
             tooltip:AddLine("    " .. why, 1, 1, 1, true)
         end
     elseif bestEntry and bestEntry.unlikely then
-        tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. L("hold, nothing sells now") .. "|r", 1, 0.82, 0)
+        tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. L("hold, nothing sells now") .. "|r", 0.9, 0.72, 0.3)
         tooltip:AddLine(
             "    "
                 .. grey(
@@ -1062,6 +1102,12 @@ local function tooltipLines(tooltip, data)
             parts[#parts + 1] = t.change and refPercent(t.change) or "-"
         end
         line("Trend 3d / 7d / 14d", table.concat(parts, " / "))
+        -- The model's sparkline under the trend: the last 14 days' prices as small bars, drawn with
+        -- the game's plain white texture tinted the model's violet, bottom-aligned on the line.
+        local spark = UI.tipSpark((F.Market.rangePrices(h, now, "month")))
+        if spark then
+            tipLine(tooltip, " ", spark, 1, 1, 1)
+        end
         -- The usual price against the long 30-day one (Market.longTrend), once it is a week old.
         local trend, ratio, long = F.Market.longTrend(h, now)
         if trend then

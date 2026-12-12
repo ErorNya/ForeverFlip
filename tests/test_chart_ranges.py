@@ -51,5 +51,20 @@ class ChartRanges(unittest.TestCase):
         self.assertEqual(out, '2 3600 7 86400 15 777')
 
 
+    def test_a_range_gives_its_first_and_last_slot(self):
+        out = run('''
+            local M = AuctionCodex.Market
+            local now = 400 * 86400 + 5 * 3600
+            local hour = math.floor(now / 3600)
+            local h = { days = {}, hr = M.ringPut(M.ringPut(nil, hour - 1, 11, 24), hour, 13, 24) }
+            local _, _, hf, ht = M.rangePrices(h, now, 'hours')
+            local _, _, wf, wt = M.rangePrices(h, now, 'week')
+            local _, _, mf, mt = M.rangePrices(nil, now, 'month')
+            return (ht - hf) .. ' ' .. (hour - ht) .. ' ' .. (wt - wf) .. ' ' .. wt .. ' ' .. (mt - mf)
+        ''')
+        # Two hours of prices are drawn at the right end of a 24-hour axis, not over all of it.
+        self.assertEqual(out, '23 0 6 400 30')
+
+
 if __name__ == '__main__':
     unittest.main()

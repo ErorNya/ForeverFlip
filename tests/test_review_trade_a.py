@@ -335,6 +335,7 @@ class ConfirmTests(unittest.TestCase):
 class RecountTests(unittest.TestCase):
     def test_the_recount_waits_for_merchant_prices_by_time(self):
         run(BASE + '''addItem(40, 'Bolt of Silk Cloth', 5000, 'item'); items[40].cached = false; F.db.vendor[40] = nil
+        F.db.settings.duration = 3 -- 24 h chosen (the default is Auto, which counts 8 h here)
         local last
         F.Data.recount = function(_, deposit) last = deposit('i:40', 20); return last ~= nil end
         c.recount = nil

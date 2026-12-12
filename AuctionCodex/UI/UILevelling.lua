@@ -53,8 +53,8 @@ end
 function UI.createLevelling(p)
     local function area()
         local f = CreateFrame("Frame", nil, p)
-        f:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-        f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 108)
+        f:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -(UI.PAGE_ROW + UI.PAGE_GAP))
+        f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 120)
         return f
     end
     state.routeFrame, state.buyFrame = area(), area()
@@ -73,9 +73,15 @@ function UI.createLevelling(p)
         { "Each", 86 },
         { "Cost", 96 },
     }, ROWS, function() end, function() end)
-    local bar = footer(p, 104)
+    -- The plan's inputs in a row over the tables, as the model's pages put their field on top; the
+    -- footer keeps the plan's summary and the row of buttons, 33 high as on every page.
+    local top = CreateFrame("Frame", nil, p)
+    top:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+    top:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
+    top:SetHeight(UI.PAGE_ROW)
+    local bar = footer(p, 116)
     UI.levelText = bar.text
-    UI.levelProfession = button(bar, "Profession", 160, function()
+    UI.levelProfession = button(top, "Profession", 160, function()
         local lines = F.Levelling.LINES
         local at = 1
         for i, line in ipairs(lines) do
@@ -86,8 +92,7 @@ function UI.createLevelling(p)
         choose(lines[at % #lines + 1])
         UI.refresh()
     end)
-    UI.levelProfession:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 30)
-    UI.levelRoute = button(bar, "Cheapest", 110, function()
+    UI.levelRoute = button(top, "Cheapest", 110, function()
         for i, route in ipairs(F.Levelling.ROUTES) do
             if route == state.route then
                 state.route = F.Levelling.ROUTES[i % #F.Levelling.ROUTES + 1]
@@ -97,25 +102,30 @@ function UI.createLevelling(p)
         state.plan = nil
         UI.refresh()
     end)
-    UI.levelRoute:SetPoint("LEFT", UI.levelProfession, "RIGHT", 4, 0)
-    local fromLabel = text(bar, "GameFontNormal")
-    fromLabel:SetPoint("LEFT", UI.levelRoute, "RIGHT", 10, 0)
+    UI.levelPlan = button(top, "Plan", 90, UI.planLevelling)
+    UI.buttonRow(top, { UI.levelProfession, UI.levelRoute }, { UI.levelPlan })
+    local fromLabel = text(top, "GameFontNormal")
+    fromLabel:SetPoint("LEFT", UI.levelRoute, "RIGHT", 16, 0)
     fromLabel:SetText(L("From"))
-    UI.levelFrom = editbox(bar, 40)
+    UI.levelFrom = editbox(top, 50)
     UI.levelFrom:SetPoint("LEFT", fromLabel, "RIGHT", 8, 0)
-    local toLabel = text(bar, "GameFontNormal")
-    toLabel:SetPoint("LEFT", UI.levelFrom, "RIGHT", 8, 0)
+    local toLabel = text(top, "GameFontNormal")
+    toLabel:SetPoint("LEFT", UI.levelFrom, "RIGHT", 12, 0)
     toLabel:SetText(L("To"))
-    UI.levelTo = editbox(bar, 40)
+    UI.levelTo = editbox(top, 50)
     UI.levelTo:SetPoint("LEFT", toLabel, "RIGHT", 8, 0)
     UI.levelTo:SetText(tostring(F.Levelling.MAX_SKILL))
-    UI.levelPlan = button(bar, "Plan", 90, UI.planLevelling)
-    UI.levelPlan:SetPoint("LEFT", UI.levelTo, "RIGHT", 10, 0)
+    for _, box in ipairs({ UI.levelFrom, UI.levelTo }) do
+        box:SetHeight(UI.PAGE_ROW)
+    end
+    if UI.theme and UI.theme.labelFont and UI.theme.labelFont() then
+        fromLabel:SetFontObject(UI.theme.labelFont())
+        toLabel:SetFontObject(UI.theme.labelFont())
+    end
     UI.levelView = button(bar, "Materials", 130, function()
         state.view = state.view == "route" and "buy" or "route"
         UI.refresh()
     end)
-    UI.levelView:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
     UI.levelShop = button(bar, "Shop materials", 150, function()
         if not state.plan then
             return
@@ -128,7 +138,7 @@ function UI.createLevelling(p)
         end
         F.Engine.notify(F.Crafting.shopNeeds(needs) > 0 and "craft_saved" or "craft_nothing")
     end)
-    UI.levelShop:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
+    UI.buttonRow(bar, { UI.levelView }, { UI.levelShop })
 end
 
 local function stepName(s)

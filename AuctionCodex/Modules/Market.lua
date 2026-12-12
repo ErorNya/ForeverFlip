@@ -2607,15 +2607,19 @@ end
 
 -- The chart's points of an item for one range: "hours" (the last 24 hours, one point an hour),
 -- "week" or "month" (the last 7 or 31 days, one a day; the days' own records fill the days the
--- month string has not seen yet). Oldest first: { { d, v } }; `unit` 3600 or 86400.
+-- month string has not seen yet). Oldest first: { { d, v } }; `unit` 3600 or 86400; then the
+-- range's first and last slot, so the chart sets each point at its own time across the whole range.
 function M.rangePrices(h, now, range)
+    local unit = range == "hours" and 3600 or 86400
+    local size = range == "hours" and M.HOURS_KEPT or range == "month" and M.MONTH_KEPT or 7
+    local top = math.floor((now or 0) / unit)
     if type(h) ~= "table" then
-        return {}, 86400
+        return {}, unit, top - size + 1, top
     end
     if range == "hours" then
-        return M.ringPoints(h.hr, math.floor(now / 3600), M.HOURS_KEPT), 3600
+        return M.ringPoints(h.hr, top, size), unit, top - size + 1, top
     end
-    local span = range == "month" and M.MONTH_KEPT or 7
+    local span = size
     local byday = {}
     for _, p in ipairs(M.dayPrices(h.days, now, span, "m")) do
         byday[p.d] = p.v
@@ -2630,7 +2634,7 @@ function M.rangePrices(h, now, range)
     table.sort(out, function(a, b)
         return a.d < b.d
     end)
-    return out, 86400
+    return out, unit, top - size + 1, top
 end
 
 -- The day records' `field` prices of the last `span` days before `now` (today included), oldest

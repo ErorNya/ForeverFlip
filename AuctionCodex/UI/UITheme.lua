@@ -339,7 +339,9 @@ end
 local PATH = "Interface\\AddOns\\AuctionCodex\\Media\\Codex-"
 T.PATH = PATH
 local ICONS = UI.ICONS or {}
-local ICON_GRID, ICON_CELL = 8, 1 / 8
+-- The sheet is 512 px: 8 x 8 cells of 64, each icon 56 px in its cell with 4 px clear round it
+-- (tools/icons/render.mjs); the coordinates cut the icon itself, not its margin.
+local ICON_GRID, ICON_CELL, ICON_PAD, ICON_SHEET = 8, 1 / 8, 4 / 512, 512
 
 -- What each block of the look is: its fill, and the colour of its outline (none when absent).
 -- A fifth field "frame" cuts the block from the windows' deeper corner (Codex-frame*).
@@ -430,7 +432,10 @@ function T.iconCoord(name)
         return nil
     end
     local col, row = n % ICON_GRID, math.floor(n / ICON_GRID)
-    return col * ICON_CELL, (col + 1) * ICON_CELL, row * ICON_CELL, (row + 1) * ICON_CELL
+    return col * ICON_CELL + ICON_PAD,
+        (col + 1) * ICON_CELL - ICON_PAD,
+        row * ICON_CELL + ICON_PAD,
+        (row + 1) * ICON_CELL - ICON_PAD
 end
 
 -- An icon inline in a text, as the game's |T escape: `size` pixels, tinted `color` (0-1 each).
@@ -440,14 +445,14 @@ function T.iconText(name, size, color)
         return ""
     end
     local c = color or C.white
-    return ("|T%sicons:%d:%d:0:0:256:256:%d:%d:%d:%d:%d:%d:%d|t"):format(
+    return ("|T%sicons:%d:%d:0:0:512:512:%d:%d:%d:%d:%d:%d:%d|t"):format(
         PATH,
         size,
         size,
-        l * 256,
-        r * 256,
-        t * 256,
-        b * 256,
+        l * ICON_SHEET,
+        r * ICON_SHEET,
+        t * ICON_SHEET,
+        b * ICON_SHEET,
         math.floor(c[1] * 255 + 0.5),
         math.floor(c[2] * 255 + 0.5),
         math.floor(c[3] * 255 + 0.5)
@@ -467,6 +472,29 @@ local function sliced(texture, file)
     if texture.SetTextureSliceMode then
         try(texture.SetTextureSliceMode, texture, 0)
     end
+end
+
+-- The model's .btn .fill: a light layer over the button from its left edge as far as the work has
+-- come, cut to the button's own shape. A plain rectangle stood out over the button's cut corner, so
+-- the layer is the button's picture tinted white, shown through a frame that clips it to the width.
+function T.progressFill(button)
+    local clip = CreateFrame("Frame", nil, button)
+    clip:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+    clip:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+    clip:SetWidth(1)
+    if clip.SetClipsChildren then
+        clip:SetClipsChildren(true)
+    end
+    local inner = CreateFrame("Frame", nil, clip)
+    inner:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+    inner:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
+    local tex = inner:CreateTexture(nil, "ARTWORK")
+    tex.codex = true
+    sliced(tex, "btn")
+    tex:SetAllPoints(inner)
+    tex:SetVertexColor(1, 1, 1, 0.18)
+    clip:Hide()
+    return clip
 end
 
 -- Paints one texture as a named piece of the look: an icon, a rounded fill, a glow, a bar.
@@ -730,11 +758,19 @@ local DANGER = { "Reset all", "Delete", "Cancel auction" }
 local WARN = { "Stop" }
 local ON = { "Sniper: ON" }
 local PRIMARY = { "Full scan", "Quick scan", "Buy", "Post all", "Post AH-worthy", "Continue", "Sync now" }
+-- Captions that start like a primary one but are one choice among equals: Buy out on Undercuts and
+-- My bids sits beside Wait, Raise or Bid again, so the model draws it plain.
+local PLAIN = { "Buy out" }
 local function variantFor(text)
     text = tostring(text or "")
     local function matches(key)
         local translated = F.Locale.text(key)
         return text:sub(1, #key) == key or (translated and text:sub(1, #translated) == translated)
+    end
+    for _, k in ipairs(PLAIN) do
+        if matches(k) then
+            return nil
+        end
     end
     for _, k in ipairs(PRIMARY) do
         if matches(k) then
@@ -890,6 +926,14 @@ function T.editbox(e)
     if rawget(e, "codexBg") then
         return e
     end
+    -- The template's gold-edged field (InputBoxTemplate's Left, Middle, Right) under ours showed as
+    -- a black box with a brown frame: our own edit box, so its pieces are emptied.
+    for _, key in ipairs({ "Left", "Middle", "Right", "LeftDisabled", "MiddleDisabled", "RightDisabled" }) do
+        local piece = rawget(e, key)
+        if type(piece) == "table" and piece.SetAlpha then
+            piece:SetAlpha(0)
+        end
+    end
     -- A rounded dark field; the outline turns violet while typing and back to its rest colour after.
     local box = T.box(e, "BACKGROUND", -7, "field", e, nil, 0)
     box.m:ClearAllPoints()
@@ -932,7 +976,13 @@ function T.check(box)
     local rgb = T.rgb
     local track = box:CreateTexture(nil, "BORDER")
     track:SetSize(38, 18)
-    track:SetPoint("CENTER", box, "CENTER", 0, 0)
+    -- A box with its own caption (the game's Buyout Mode) keeps the caption clear: the track,
+    -- wider than the box, ends 4 px before the box's right edge and grows to the left.
+    if rawget(box, "Text") then
+        track:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+    else
+        track:SetPoint("CENTER", box, "CENTER", 0, 0)
+    end
     local knob = box:CreateTexture(nil, "ARTWORK")
     knob:SetSize(14, 14)
     local function show()
@@ -995,7 +1045,7 @@ local function header(w, size, x, y)
     -- The emblem (Media/Logo.tga, the addon's icon) left of the wordmark, a hairline between them.
     local emblem = w:CreateTexture(nil, "OVERLAY")
     emblem.codex = true
-    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo")
+    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo", nil, nil, "TRILINEAR")
     emblem:SetSize(size + 16, size + 16)
     emblem:SetPoint("TOPLEFT", w, "TOPLEFT", x, y - 2)
     w.codexEmblem = emblem
@@ -2004,7 +2054,7 @@ end
 
 -- A button or an edit box of the game's: recognised by the pieces of its template.
 local HOUSE_GLYPHS = { RefreshButton = { "control-refresh", 17 }, ClearFiltersButton = { "control-close", 12 } }
-local function restyleChildren(frame, depth, seen)
+local function restyleChildren(frame, depth, seen, inList)
     if
         type(frame) ~= "table"
         or seen[frame]
@@ -2035,7 +2085,10 @@ local function restyleChildren(frame, depth, seen)
         T.check(buyout)
     end
     local kind = frame.GetObjectType and frame:GetObjectType()
-    if kind == "Button" and rawget(frame, "Left") and rawget(frame, "Middle") and rawget(frame, "Right") then
+    if kind == "Button" and rawget(frame, "Arrow") and rawget(frame, "Left") and rawget(frame, "Middle") then
+        -- A column header of the game's lists: the model's mono capitals on the bare header row.
+        T.headerCell(frame)
+    elseif kind == "Button" and rawget(frame, "Left") and rawget(frame, "Middle") and rawget(frame, "Right") then
         -- A tab (it has an active face) is not a button: as one it took the gray caption of a
         -- disabled button whenever it was the open tab, and a second plate under its own.
         local tab = rawget(frame, "LeftActive") or rawget(frame, "isTopTab") or rawget(frame, "codexTabPlate")
@@ -2064,9 +2117,132 @@ local function restyleChildren(frame, depth, seen)
         end
     end
     if depth > 0 and frame.GetChildren then
+        local list = inList or rawget(frame, "ScrollTarget") ~= nil
         for _, child in ipairs({ frame:GetChildren() }) do
-            restyleChildren(child, depth - 1, seen)
+            restyleChildren(child, depth - 1, seen, list)
         end
+    end
+    -- The page's one action in the model's violet: Search on Buy, Create Auction on Sell.
+    for _, key in ipairs({ "SearchButton", "PostButton" }) do
+        local b = rawget(frame, key)
+        if type(b) == "table" and rawget(b, "codexSlice") and not rawget(b, "codexPrimary") then
+            b.codexPrimary = true
+            try(T.variant, b, "primary", true)
+        end
+    end
+    -- The static captions of a page (Quantity, Buyout Price, Duration, Deposit...) in the model's
+    -- muted grey instead of the game's gold. Lists (a ScrollBox's rows) are the game's own and are
+    -- left alone.
+    if not inList and not rawget(frame, "ScrollTarget") and frame.GetRegions then
+        for _, r in ipairs({ frame:GetRegions() }) do
+            if
+                type(r) == "table"
+                and not rawget(r, "codex")
+                and r.GetObjectType
+                and r:GetObjectType() == "FontString"
+            then
+                local red, green, blue = r:GetTextColor()
+                if
+                    U.finite(red)
+                    and red > 0.95
+                    and U.finite(green)
+                    and green > 0.75
+                    and green < 0.88
+                    and U.finite(blue)
+                    and blue < 0.1
+                then
+                    r:SetTextColor(C.soft[1], C.soft[2], C.soft[3])
+                end
+            end
+        end
+    end
+end
+
+-- The game's own lists in the model's look -----------------------------------------------------------
+-- The player chose this over the rule of not touching the game's rows (12 December 2026): the
+-- category buttons and the column headers are the game's pooled frames, restyled after the game
+-- sets them up, through post-hooks only. What a row shows and does stays the game's.
+
+-- A column header: no plate, the caption in grey monospaced capitals. The game writes the caption
+-- on each layout (Init calls SetText), so the capitals follow every SetText.
+function T.headerCell(h)
+    if rawget(h, "codexHeader") then
+        return
+    end
+    h.codexHeader = true
+    for _, key in ipairs({ "Left", "Middle", "Right" }) do
+        local piece = rawget(h, key)
+        if type(piece) == "table" and piece.SetAlpha then
+            piece:SetAlpha(0)
+        end
+    end
+    local fs = rawget(h, "Text") or (h.GetFontString and h:GetFontString())
+    local font = T.mono("CodexListHead", 10, C.muted)
+    local function look()
+        if not (fs and fs.GetText) then
+            return
+        end
+        if font and fs.SetFontObject then
+            fs:SetFontObject(font)
+        end
+        local shown = fs:GetText()
+        if type(shown) == "string" and shown ~= "" and shown ~= shown:upper() then
+            fs:SetText(T.caps(shown))
+        end
+    end
+    look()
+    if hooksecurefunc then
+        try(hooksecurefunc, h, "SetText", look)
+    end
+end
+
+-- A category button (AuctionHouseFilterButton_SetUp sets it up for its row each time): the model's
+-- plain list, white names, sub-categories grey, the open one on the accent's soft fill.
+local categoryFonts
+function T.categoryLook(button, info)
+    if type(button) ~= "table" then
+        return
+    end
+    categoryFonts = categoryFonts
+        or {
+            top = face("CodexCategory", 13, C.white),
+            sub = face("CodexSubCategory", 12, C.soft),
+            hover = face("CodexCategoryHover", 13, C.white),
+        }
+    local normal = rawget(button, "NormalTexture")
+    if normal and normal.SetAlpha then
+        normal:SetAlpha(0)
+    end
+    local selected = rawget(button, "SelectedTexture")
+    if selected and selected.SetColorTexture then
+        selected:SetColorTexture(C.accentSoft[1], C.accentSoft[2], C.accentSoft[3], 1)
+        selected:SetBlendMode("BLEND")
+        selected:ClearAllPoints()
+        selected:SetAllPoints(button)
+    end
+    local light = rawget(button, "HighlightTexture")
+    if light and light.SetColorTexture then
+        light:SetColorTexture(1, 1, 1, 0.04)
+        light:SetBlendMode("BLEND")
+        light:ClearAllPoints()
+        light:SetAllPoints(button)
+    end
+    local top = type(info) ~= "table" or info.type == "category"
+    if button.SetNormalFontObject then
+        button:SetNormalFontObject(top and categoryFonts.top or categoryFonts.sub)
+        button:SetHighlightFontObject(categoryFonts.hover)
+    end
+end
+
+function T.houseLists()
+    if T.listsHooked or not hooksecurefunc then
+        return
+    end
+    if type(_G.AuctionHouseFilterButton_SetUp) == "function" then
+        T.listsHooked = true
+        try(hooksecurefunc, "AuctionHouseFilterButton_SetUp", function(button, info)
+            try(T.categoryLook, button, info)
+        end)
     end
 end
 
@@ -2145,7 +2321,9 @@ function T.tabs()
     for _, key in ipairs({ "AuctionsTab", "BidsTab" }) do
         local tab = type(sub) == "table" and rawget(sub, key)
         if tab then
-            houseTabLook(tab, true)
+            -- The model's Auctions and Bids are flat captions with the accent line, as the
+            -- header's tabs: not the gold-edged plates of the game.
+            houseTabLook(tab)
         end
     end
     T.houseTabsUp(house)
@@ -2324,6 +2502,7 @@ function T.house()
             end
         end
         restyleChildren(house, 6, {})
+        T.houseLists()
         T.tabs()
         T.houseBrand()
     end)

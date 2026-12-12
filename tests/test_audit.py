@@ -507,9 +507,9 @@ class MerchantScrollTests(unittest.TestCase):
         end
         MerchantFrame:Show(); fire('MERCHANT_SHOW'); UI.merchantTab:Click()
         local view = UI.merchantView
-        assert(view.buyTitle:GetText():find('1%-4 / 7'), view.buyTitle:GetText())
+        assert(view.buyTitle:GetText():find('1%-3 / 7'), view.buyTitle:GetText())
         view.buyWheel(nil, -1); view.buyWheel(nil, -1); view.buyWheel(nil, -1); view.buyWheel(nil, -1)
-        assert(view.buyTitle:GetText():find('4%-7 / 7'), 'scrolled to the end: ' .. view.buyTitle:GetText())''')
+        assert(view.buyTitle:GetText():find('5%-7 / 7'), 'scrolled to the end: ' .. view.buyTitle:GetText())''')
 
     def test_a_price_line_too_wide_for_the_row_drops_its_labels(self):
         # Vendor 36s 40c • AH 46s 00c ran onto a second line, over the next offer.
@@ -547,7 +547,7 @@ class MerchantScrollTests(unittest.TestCase):
         UI.runStop.GetLeft = function() return 300 end
         UI.runButton.GetLeft = function() return 380 end
         UI.fitPageText()
-        assert(fs.width == 300 - 100 - UI.PAGE_TEXT_GAP, 'To vendor: before Stop, the leftmost')''')
+        assert(fs.width == 0, 'Buy first and Stop are in the footer, not on this line')''')
 
 class CoinTests(unittest.TestCase):
     def test_money_shows_coins_and_edit_boxes_get_plain_text(self):

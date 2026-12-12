@@ -14,8 +14,11 @@ local icon = S.icon
 -- The Auction Codex page of our merchant window: what to sell to this merchant (one button sells it
 -- all) and what to buy here for the auction house. The goods page has a header button that sells the
 -- same list at once.
-local MERCHANT_SELL_ROWS, MERCHANT_BUY_ROWS = 5, 4
-local MERCHANT_BUY_HEIGHT = 44
+-- As the model's merchant tab (.mcx): the sell list in a bordered panel of 28 px rows, its two
+-- buttons side by side, then the offers as cards of four lines (.offer). The model fits four to a
+-- page in a taller pane; this window has room for three.
+local MERCHANT_SELL_ROWS, MERCHANT_BUY_ROWS = 3, 3
+local SELL_ROW, MERCHANT_BUY_HEIGHT, OFFER_GAP = 28, 68, 4
 
 -- Sets one line of a buy row: `full` when it fits beside the Buy button, else `short` (a large
 -- price ran onto a second line, over the next row).
@@ -28,16 +31,17 @@ local function fitLine(fs, full, short)
     end
 end
 
-local function merchantRow(parent, y, withButton)
+local function merchantRow(parent, y, withButton, inset)
     local row = CreateFrame("Frame", nil, parent)
-    row:SetHeight(withButton and 28 or 18)
-    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, y)
-    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -8, y)
+    inset = inset or 8
+    row:SetHeight(withButton and MERCHANT_BUY_HEIGHT or SELL_ROW)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", inset, y)
+    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -inset, y)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(withButton and 22 or 16, withButton and 22 or 16)
-    row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
+    row.icon:SetSize(withButton and 22 or 20, withButton and 22 or 20)
+    row.icon:SetPoint("LEFT", row, "LEFT", withButton and 0 or 10, 0)
     row.text = text(row, "GameFontHighlightSmall")
-    row.text:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.text:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(withButton and true or false)
     row.value = text(row, "GameFontHighlightSmall")
@@ -65,10 +69,12 @@ local function merchantRow(parent, y, withButton)
         end
     end)
     if withButton then
-        row:SetHeight(MERCHANT_BUY_HEIGHT - 2)
-        row.icon:SetSize(32, 32)
+        -- A card: the icon over the four lines' height, the name, the prices, the gain, the cost,
+        -- and the Buy button at the right, in the middle.
+        UI.theme.box(row, "BACKGROUND", 0, "tile")
+        row.icon:SetSize(36, 36)
         row.icon:ClearAllPoints()
-        row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
+        row.icon:SetPoint("LEFT", row, "LEFT", 12, 0)
         row.buy = button(row, "Buy", 74, function(self)
             local ok, why = F.Merchant.buy(self.offer)
             if not ok and why then
@@ -76,13 +82,16 @@ local function merchantRow(parent, y, withButton)
             end
             UI.merchant(true)
         end)
-        row.buy:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -2)
-        row.cost = text(row, "GameFontHighlightSmall")
-        row.cost:SetPoint("TOP", row.buy, "BOTTOM", 0, -2)
+        row.buy.labelHeight = 32
+        row.buy:SetHeight(32)
+        row.buy:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+        if UI.theme.variant then
+            UI.theme.variant(row.buy, "primary", true)
+        end
         row.text:ClearAllPoints()
         row.text:SetFontObject(UI.theme and UI.theme.fontObject("GameFontNormal") or GameFontNormal)
-        row.text:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 1)
-        row.text:SetPoint("RIGHT", row.buy, "LEFT", -6, 0)
+        row.text:SetPoint("TOPLEFT", row, "TOPLEFT", 60, -6)
+        row.text:SetPoint("RIGHT", row.buy, "LEFT", -12, 0)
         row.text:SetWordWrap(false)
         row.prices = text(row, "GameFontHighlightSmall")
         row.prices:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -1)
@@ -94,13 +103,11 @@ local function merchantRow(parent, y, withButton)
         row.gain:SetPoint("RIGHT", row.buy, "LEFT", -6, 0)
         row.gain:SetJustifyH("LEFT")
         row.gain:SetWordWrap(false)
-        local line = row:CreateTexture(nil, "ARTWORK")
-        line:SetColorTexture(1, 0.82, 0, 0.12)
-        line:SetHeight(1)
-        line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, -2)
-        line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, -2)
+        row.cost = text(row, "GameFontHighlightSmall")
+        row.cost:SetPoint("TOPLEFT", row.gain, "BOTTOMLEFT", 0, -1)
+        row.cost:SetJustifyH("LEFT")
     else
-        row.value:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        row.value:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         row.text:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     end
     UI.theme.itemRim(row, row.icon)
@@ -353,7 +360,7 @@ local function buildWindow()
     rule:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", 1, 0)
     rule:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", -1, 0)
     local emblem = head:CreateTexture(nil, "OVERLAY")
-    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo")
+    emblem:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo", nil, nil, "TRILINEAR")
     emblem:SetSize(30, 30)
     emblem:SetPoint("LEFT", head, "LEFT", 16, 0)
     local name = head:CreateFontString(nil, "OVERLAY")
@@ -510,7 +517,7 @@ local function createMerchantTab()
         end
         local mark = view:CreateTexture(nil, "OVERLAY")
         mark.codex = true
-        mark:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo")
+        mark:SetTexture("Interface\\AddOns\\AuctionCodex\\Media\\Logo", nil, nil, "TRILINEAR")
         mark:SetSize(18, 18)
         mark:SetPoint("RIGHT", fs, "LEFT", -7, 0)
         local set = fs.SetText
@@ -522,29 +529,57 @@ local function createMerchantTab()
     sellTitle:SetPoint("TOPLEFT", view, "TOPLEFT", 41, -14)
     sectionTitle(sellTitle)
     sellTitle:SetText(L("Sell to this merchant"))
+    -- The list (.mlist): a bordered panel, its rows striped every second one; the wheel scrolls it.
+    local LIST_TOP = -37
+    view.sellList = CreateFrame("Frame", nil, view)
+    view.sellList:SetPoint("TOPLEFT", view, "TOPLEFT", 16, LIST_TOP)
+    view.sellList:SetPoint("TOPRIGHT", view, "TOPRIGHT", -16, LIST_TOP)
+    view.sellList:SetHeight(MERCHANT_SELL_ROWS * SELL_ROW + 2)
+    th().box(view.sellList, "BACKGROUND", 0, "panel")
+    view.sellOffset = 0
+    local function sellWheel(_, delta)
+        view.sellOffset = math.max(0, (view.sellOffset or 0) - delta)
+        UI.merchant(true)
+    end
+    view.sellWheel = sellWheel
     view.sellRows = {}
     for i = 1, MERCHANT_SELL_ROWS do
-        view.sellRows[i] = merchantRow(view, -34 - (i - 1) * 18, false)
+        local row = merchantRow(view.sellList, -1 - (i - 1) * SELL_ROW, false, 1)
+        if i % 2 == 0 then
+            local stripe = th().rect(row, "BACKGROUND", 1, th().rgb.white, 0.025)
+            stripe:SetAllPoints(row)
+        end
+        if row.EnableMouseWheel then
+            row:EnableMouseWheel(true)
+            row:SetScript("OnMouseWheel", sellWheel)
+        end
+        view.sellRows[i] = row
     end
-    local below = -40 - MERCHANT_SELL_ROWS * 18
-    view.sellAll = button(view, "Sell all", 200, sellAll)
-    view.sellAll:SetPoint("TOPRIGHT", view, "TOPRIGHT", -14, below)
+    local below = LIST_TOP - MERCHANT_SELL_ROWS * SELL_ROW - 2 - 9
+    -- The two buttons share the width (.mbtns): gear the class cannot use, then Sell all.
+    local half = (WIN_W - 32 - 8) / 2
+    view.sellAll = button(view, "Sell all", half, sellAll)
+    view.sellAll:SetPoint("TOPRIGHT", view, "TOPRIGHT", -16, below)
     -- The one action of the section: violet, as the model's Sell all.
     if th().variant then
         th().variant(view.sellAll, "primary", true)
     end
     -- Gear the class cannot use: its own button (bound pieces are never on the list above).
-    view.sellGear = button(view, "Sell gear I can't use", 180, sellGear)
-    view.sellGear:SetPoint("TOPLEFT", view, "TOPLEFT", 14, below)
+    view.sellGear = button(view, "Sell gear I can't use", half, sellGear)
+    view.sellGear:SetPoint("TOPLEFT", view, "TOPLEFT", 16, below)
+    for _, b in ipairs({ view.sellAll, view.sellGear }) do
+        b.labelHeight = 34
+        b:SetHeight(34)
+    end
     view.sellNote = text(view, "GameFontDisableSmall")
     view.sellNote:SetJustifyH("LEFT")
     view.sellNote:SetWordWrap(true)
     local line = th().rect(view, "ARTWORK", 0, th().rgb.line)
     line:SetHeight(1)
-    line:SetPoint("TOPLEFT", view, "TOPLEFT", 12, below - 32)
-    line:SetPoint("TOPRIGHT", view, "TOPRIGHT", -12, below - 32)
+    line:SetPoint("TOPLEFT", view, "TOPLEFT", 16, below - 34 - 9)
+    line:SetPoint("TOPRIGHT", view, "TOPRIGHT", -16, below - 34 - 9)
     local buyTitle = text(view, "GameFontNormal")
-    local buyTop = below - 42
+    local buyTop = below - 34 - 21
     view.noteBelow = below
     buyTitle:SetPoint("TOPLEFT", view, "TOPLEFT", 41, buyTop)
     sectionTitle(buyTitle)
@@ -552,7 +587,7 @@ local function createMerchantTab()
     view.buyTitle = buyTitle
     view.rows = {}
     for i = 1, MERCHANT_BUY_ROWS do
-        view.rows[i] = merchantRow(view, buyTop - 22 - (i - 1) * MERCHANT_BUY_HEIGHT, true)
+        view.rows[i] = merchantRow(view, buyTop - 24 - (i - 1) * (MERCHANT_BUY_HEIGHT + OFFER_GAP), true, 16)
     end
     view.buyNote = text(view, "GameFontDisableSmall")
     view.buyNote:SetPoint("TOPLEFT", view, "TOPLEFT", 16, buyTop - 26)
@@ -570,6 +605,18 @@ local function createMerchantTab()
         end
     end
     view.buyWheel = wheel
+    -- The pager at the right of the title (.pager): a page of offers back or on.
+    view.pager = {}
+    for i, step in ipairs({ -1, 1 }) do
+        local b = button(view, step < 0 and "<" or ">", 26, function()
+            view.buyOffset = math.max(0, (view.buyOffset or 0) + step * MERCHANT_BUY_ROWS)
+            UI.merchant(true)
+        end)
+        b.labelHeight = 22
+        b:SetSize(26, 22)
+        b:SetPoint("TOPRIGHT", view, "TOPRIGHT", -16 - (2 - i) * 30, buyTop + 4)
+        view.pager[i] = b
+    end
 
     -- On the goods page the header has the quick sale: "Sell (14): 2700g", what it does on hover.
     UI.merchantButton = button(MW.head, "Sell to vendor", 90, sellAll)
@@ -744,11 +791,13 @@ function UI.merchant(open)
     end
     view.sellNote:ClearAllPoints()
     if #list == 0 then
-        view.sellNote:SetPoint("TOPLEFT", view, "TOPLEFT", 8, -30)
-        view.sellNote:SetPoint("TOPRIGHT", view, "TOPRIGHT", -8, -30)
+        view.sellNote:SetPoint("TOPLEFT", view, "TOPLEFT", 16, -40)
+        view.sellNote:SetPoint("TOPRIGHT", view, "TOPRIGHT", -16, -40)
     end
+    view.sellOffset = math.max(0, math.min(view.sellOffset or 0, #list - MERCHANT_SELL_ROWS))
+    view.sellList:SetShown(#list > 0)
     for i, row in ipairs(view.sellRows) do
-        local v = list[i]
+        local v = list[i + view.sellOffset]
         if v then
             row.icon:SetTexture(icon(v.id))
             row.bag, row.slot = v.bag, v.slot
@@ -821,13 +870,22 @@ function UI.merchant(open)
                     .. U.money(o.exit),
                 U.money(o.unit) .. " " .. UI.C.dim .. "->|r " .. U.money(o.exit)
             )
-            local gain = UI.C.good .. "+" .. U.money(math.floor(o.each)) .. "|r"
+            -- The model's line is green throughout: the gain, "each" and the sales a day.
+            local gain = "+" .. U.money(math.floor(o.each))
             local perDay = string.format("~%.1f/%s", o.perDay, L("day"))
-            fitLine(row.gain, gain .. " " .. UI.C.soft .. L("each") .. "|r" .. dot .. perDay, gain .. dot .. perDay)
-            row.cost:SetText(L("Cost") .. ": " .. U.money(math.ceil(o.unit * o.qty)))
+            local sep = " " .. L("•") .. " "
+            fitLine(
+                row.gain,
+                UI.C.good .. gain .. " " .. L("each") .. sep .. perDay .. "|r",
+                UI.C.good .. gain .. sep .. perDay .. "|r"
+            )
+            row.cost:SetText(UI.C.soft .. L("Cost") .. ":|r " .. U.money(math.ceil(o.unit * o.qty)))
             row.buy.offer = o
             row.index, row.link = o.index, o.link
             row.buy:SetText(L("Buy") .. " " .. o.qty)
+            if row.buy.fitWidth then
+                row.buy.fitWidth()
+            end
             row:Show()
         else
             row:Hide()
@@ -838,5 +896,9 @@ function UI.merchant(open)
     else
         view.buyNote:Hide()
     end
+    view.pager[1]:SetShown(#offers > MERCHANT_BUY_ROWS)
+    view.pager[2]:SetShown(#offers > MERCHANT_BUY_ROWS)
+    view.pager[1]:SetEnabled(view.buyOffset > 0)
+    view.pager[2]:SetEnabled(view.buyOffset + MERCHANT_BUY_ROWS < #offers)
     view.buyNote:SetText(L("Nothing here sells for more on the auction house."))
 end

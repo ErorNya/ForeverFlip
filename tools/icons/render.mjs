@@ -4,7 +4,8 @@
 //
 //     cd tools/icons && npm install && node render.mjs
 //
-// Each icon is drawn white on transparent in a 32 x 32 cell of an 8 x 8 sheet; the game tints it with
+// Each icon is drawn white on transparent, 56 px inside a 64 x 64 cell of an 8 x 8 sheet (4 px clear
+// round it, so the game's smaller copies of the sheet do not blur one icon into the next); the game tints it with
 // SetVertexColor and cuts its cell with SetTexCoord. Writes AuctionCodex/Media/Codex-icons.tga (32-bit,
 // alpha, origin top left), AuctionCodex/UI/UIIcons.lua (which cell holds which icon) and
 // tools/mockup/png/icon-<name>.png (each icon alone, to look at).
@@ -17,10 +18,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
 const MEDIA = join(ROOT, "AuctionCodex", "Media");
 const PNG = join(ROOT, "tools", "mockup", "png");
-const CELL = 32;
+const CELL = 64;
+const PAD = 4;
 const GRID = 8;
-// The concept's icons are drawn a little lighter than Lucide's 2 px stroke.
-const STROKE = "1.75";
+// The model draws Lucide's own 2 px stroke; at 32 px cells 1.75 came out thin and grey at 13 px.
+const STROKE = "2";
 
 function tga(width, height, rgba) {
     const header = Buffer.alloc(18);
@@ -51,9 +53,9 @@ names.forEach((name, n) => {
     const svg = readFileSync(join(HERE, "svg", `${name}.svg`), "utf8")
         .replaceAll("currentColor", "#ffffff")
         .replace(/stroke-width="2"/, `stroke-width="${STROKE}"`);
-    const image = new Resvg(svg, { fitTo: { mode: "width", value: CELL }, background: "rgba(0,0,0,0)" }).render();
-    const cx = (n % GRID) * CELL;
-    const cy = Math.floor(n / GRID) * CELL;
+    const image = new Resvg(svg, { fitTo: { mode: "width", value: CELL - 2 * PAD }, background: "rgba(0,0,0,0)" }).render();
+    const cx = (n % GRID) * CELL + PAD;
+    const cy = Math.floor(n / GRID) * CELL + PAD;
     for (let y = 0; y < image.height; y++) {
         for (let x = 0; x < image.width; x++) {
             const from = (y * image.width + x) * 4;

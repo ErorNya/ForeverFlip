@@ -159,7 +159,7 @@ class RefreshTests(unittest.TestCase):
 
 
 class AgeTextTests(unittest.TestCase):
-    def test_my_auctions_time_left_is_a_translated_duration(self):
+    def test_my_auctions_time_left_is_the_games_translated_band(self):
         run(BASE + r'''F.Locale.apply('uk'); fullScan()
         owned = {
             { auctionID = 6, itemKey = { itemID = 30 }, quantity = 1, buyoutAmount = 25000, status = 0,
@@ -172,7 +172,8 @@ class AgeTextTests(unittest.TestCase):
         for _, r in ipairs(UI.auctionTable.rows) do
             if r:IsShown() then got[r.cols[5]:GetText()] = true; cells[#cells + 1] = r.cols[5]:GetText() end
         end
-        assert(got['1 хв'] and got['1.5 год'], table.concat(cells, ' | '))''')
+        -- The game's bands, as its Auctions tab and the model: under 30 min Short, under 2 h Medium.
+        assert(got['Короткий'] and got['Середній'], table.concat(cells, ' | '))''')
 
     def test_scan_age_reads_in_days_not_thousands_of_minutes(self):
         run(BASE + r'''fullScan(); F.Scan.last.at = F.Engine.clock() - 2 * 86400 - 60

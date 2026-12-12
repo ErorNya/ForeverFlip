@@ -229,7 +229,7 @@ function A.lotKind(lot)
     if lot.bid then
         return "bid"
     end
-    if lot.strategy == "median" or lot.strategy == "transfer" then
+    if lot.strategy == "median" or lot.strategy == "transfer" or lot.strategy == "level" then
         return lot.strategy
     end
     if lot.mode == "disenchant" then

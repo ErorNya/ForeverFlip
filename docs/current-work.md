@@ -225,6 +225,91 @@ measured in the browser times 0.903.
   are anchored right against the window's buttons.
 - render.py: `simple` switches mode after the house opens (it opens on the big window now).
 
+### QA against the HTML in the Studio (12 December 2026, late night; not committed, not checked in game)
+
+The report is `ACX/docs/qa-web-model-vs-studio.md`. Fixed from it:
+- To vendor: Buy first takes Buy's place in the footer while nothing is selected or a run goes,
+  Stop sits before Check price (`UI.refreshRun`); above the footer they covered the facts card.
+- Selling, Hidden: Rule is hidden there, so Return to sale no longer runs under Quick/Patient.
+- Buy out is a plain button (`T.variantFor`, PLAIN), not primary by its "Buy" prefix.
+- The stale "General" references in Settings notes and the spend-limit message.
+- Simple mode lists the deal's profit, as the model does (it showed the cost).
+- The chart card says "Market reference" / "Preview · market", no "14 days" beside 24 H / 7 D / 31 D.
+- Crafting and Levelling use the page row of 33 px buttons; Levelling's inputs are a row over the
+  tables; Crafting shows 14 rows.
+- tools/render: font strings wrap at word ends as in the game (SetWordWrap, SetMaxLines, height),
+  scroll frames clip their child, and the sample data has three resale deals with sales, items in
+  the bags and two own auctions that are undercut; the tooltip scene's days end at the scan price.
+- The Studio's live game answers price checks, the commodity quote and the purchase
+  (`studio/addon/live.py`), so Buy and Confirm can be tried there.
+- The HTML model posts for 2, 8 or 24 hours, as WoW Forever does.
+
+In game check: Buy first and Stop on To vendor, Hidden's footer, Levelling's input row.
+
+Second round from section 5 of the report:
+- Sell: Sure has the bar (`UI.addSureBars`, shared with Deals and Bids); a merchant route shows
+  100%. Durations read "2 h / 8 h / 24 h"; Auto names its hours for the selected or next item and
+  is the default for new settings (`duration = 0`). With nothing selected the price and quantity
+  boxes show the next item's price and stack in grey.
+- My auctions: Time is the game's band (Short, Medium, Long, Very long), not "12.0 h".
+- Undercuts: Advice is right-aligned and named as the model (Wait, Undercut, Buy out, Raise, To a
+  vendor), coloured by what it does.
+- Analytics: tiles in white with "after the N% cut, on X spent" and "X waits on them"; the tile is
+  "Undercut". F.STRATEGIES is in the model's order with Levelling (lot strategy "level"), so Deals,
+  Journal (now 9 chips, with icons) and Profit by strategy agree.
+- Advisor: every first column is "Name". Bids: the model's tiles, deal columns (Qty, Buy at, Sells
+  at, Profit, Est./day, Sure with bar, Status) and Ignore item / Check price / Place bid in the page row.
+- tools/render counts coin pictures in text widths, so the gold legend no longer overlaps.
+
+Not done: the game's own Buy, Sell and Auctions pages keep the game's look, because restyling them
+means calling its methods on its frames, which this project does not do.
+In game check: Bids' tiles and Ignore item, the grey hints on Sell, the Journal's ninth chip.
+
+Third round:
+- Simple mode, Sell: rows "name ×count", price, AH or Vendor under it; the next item's row is
+  marked; the model's compact post bar (Sale, Price per unit, Quantity, Duration) sits over the
+  status line. Post posts the selected item, or the next one with what was typed; Post next
+  otherwise. My auctions: price with undercut or cheapest under it; Cancel auction cancels the
+  selected auction, else the next undercut one.
+- Simple mode's selected row no longer hides its own name: the fill is drawn on the row, not on a
+  child frame over it.
+- Sell page: the Patient price is grey in Quick mode, as the model's.
+- Merchant tab: the sell list is a bordered panel of 28 px rows (wheel scrolls it), the two buttons
+  share the width, offers are cards with Buy in them, three to a page with a pager.
+- Bids: the first tile counts checked and ready bids apart.
+
+In game check: Simple Sell's post bar and Post on a selected item, the merchant tab's cards.
+
+### In-game round (12 December 2026, afternoon; not committed, not checked in game)
+
+- Names come from the client in its language: nameOf asks the client again for a stored link,
+  and saved names (journal, shopping list, analytics, Between houses) are used only until the
+  item loads; recipe names come from the spell. Items never seen are requested (AH.requestItem).
+- Simple window: DIALOG strata, so the house's search bar no longer covers it and it can be
+  dragged; the list shows as many 38 px rows as the window's height allows (up to 20).
+- Full scan: the status line is the model's sentence while it runs; the phase (waiting, reading,
+  item data) is in the status line's hover. The button's fill and the scan bar show progress.
+- Tooltip: the model's colours (gold header, recommendation and X; info-blue section names; the
+  house in its faction colour) and a 14-day sparkline under the trend.
+- Deal card: the range pills moved under the view pills; metric values stop before their caption.
+- Edit boxes: the template's gold-edged field is emptied under ours.
+- Tables never show more rows than their card holds (By item page ran out of the window).
+- Icons: the sheet is 512 px (64 px cells, the icon 56 px with a 4 px margin) at Lucide's 2 px
+  stroke; the emblem is drawn with trilinear filtering.
+- Scan button fill (T.progressFill): the button's own picture tinted white, clipped to the share
+  done, so it no longer shows a square over the cut corner.
+- Tooltip: the sparkline's bars are measured by their own width (UI.tipTextWidth); the meter took
+  them for hundreds of pixels and the tooltip was as wide as the screen.
+- The game's pages: Search and Create Auction are violet; static gold captions are grey (lists are
+  left alone); Auctions and Bids take the header's flat tabs; Buyout Mode's switch stays clear of
+  its caption. The category list and the result lists are the game's rows and keep its look.
+- Seen once in game, not reproduced: a gold bar across the screen on the Auctions page.
+- The game's lists restyled at the player's choice (accepting the risk of touching the game's
+  pooled frames): category buttons through a post-hook on AuctionHouseFilterButton_SetUp (plain
+  white names, grey sub-categories, the accent's soft fill when open, a faint hover); column
+  headers lose their plates and take grey mono capitals (T.headerCell, a hook on each SetText).
+  Watch for taint errors ("blocked action", "interface action failed") after a buy or a post.
+
 ## Current priorities
 
 - Check the Auction Codex look in game (it was only run against the simulated client): every window

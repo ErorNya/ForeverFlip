@@ -14,8 +14,9 @@ HEADER, ROW = 24, 20
 PAGE_MODEL = 640  # the page in the model's window, 780 x 640 after the top bar
 
 # (rows constant, the function creating the page)
+# Bids has the model's tiles over its list now, as Deals; its table shows the rows its card has room
+# for (UI.table_), so it is not counted here.
 PAGES = [
-    ('BID_ROWS', 'createBids'),
     ('DEAL_ROWS', 'createDeals'),
     ('CRAFT_ROWS', 'createCrafting'),
 ]

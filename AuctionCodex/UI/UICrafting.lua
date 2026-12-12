@@ -5,6 +5,16 @@ local UI = AuctionCodex.UI
 local S = UI.shared
 local F = S.F
 local U = S.U
+
+-- A recipe's name in the client's language: the saved one is from the session that read the
+-- profession and may be in another (Russian names on an English client).
+local function recipeName(e)
+    local live = e.id and F.Compat.spellName(e.id)
+    if type(live) == "string" and live ~= "" then
+        return live
+    end
+    return e.name or ("#" .. e.id)
+end
 local L = S.L
 local button = S.button
 local icon = S.icon
@@ -13,11 +23,11 @@ local footer = S.footer
 local gold = S.gold
 
 -- Crafting page ------------------------------------------------------------------------------------
-local CRAFT_ROWS = 15
+local CRAFT_ROWS = 14 -- the footer is 116 high since its buttons are the page row (33)
 function UI.createCrafting(p)
     local list = CreateFrame("Frame", nil, p)
     list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-    list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 108)
+    list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 120)
     UI.craftTable = table_(
         list,
         {
@@ -41,10 +51,10 @@ function UI.createCrafting(p)
             return true
         end
     end
-    -- 104 px: four text rows of 14 from 20 below the top end at 76, above the buttons (22 high, 4
-    -- above the bottom: their top is 78). At 72 px the rows and the bar ran into the buttons. The
-    -- table keeps its 15 rows: 432 - 108 = 324 = 24 + 15 x 20.
-    local bar = footer(p, 104)
+    -- 116 px: four text rows of 14 from 20 below the top end at 76, above the page's row of buttons
+    -- (33 high, as on every page of the model: their top is 83). The table fits the rows it has room
+    -- for (UI.table_).
+    local bar = footer(p, 116)
     UI.craftText = bar.text
     -- The professions are a list as long as the character has professions: a plain font string ran
     -- off the bottom of the window. The scrolling block reaches every line (the box height is its 4
@@ -54,7 +64,6 @@ function UI.createCrafting(p)
         UI.craftProfOpen = not UI.craftProfOpen
         UI.refreshCrafting()
     end)
-    UI.craftProfButton:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
     -- Recipes the character has not learned cannot be crafted: this leaves them out of the table.
     -- The label carries the count, so the player sees what is hidden before turning it off.
     UI.craftHideButton = button(bar, "Learned recipes only", 160, function()
@@ -63,7 +72,6 @@ function UI.createCrafting(p)
         F.Engine.changed()
         UI.refresh()
     end)
-    UI.craftHideButton:SetPoint("LEFT", UI.craftProfButton, "RIGHT", 4, 0)
     -- The plan under the table (F.Crafting.plan) goes on the shopping list: the units to buy of
     -- each material, at the dearest price that keeps the crafts paying.
     UI.craftShop = button(bar, "Shop materials", 150, function()
@@ -73,7 +81,6 @@ function UI.createCrafting(p)
             F.Engine.notify(n > 0 and "craft_saved" or "craft_nothing")
         end
     end)
-    UI.craftShop:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
     -- The plan's crafts go to the Advisor's queue (Advisor -> Plan): its materials are bought from
     -- there, and each cast of the recipe takes one off.
     UI.craftQueue = button(bar, "Queue", 80, function()
@@ -84,12 +91,14 @@ function UI.createCrafting(p)
             F.Engine.notify("craft_queued")
         end
     end)
-    UI.craftQueue:SetPoint("RIGHT", UI.craftShop, "LEFT", -4, 0)
+    -- The model's page row: what the list shows at the left, what to do with the selected recipe at
+    -- the right, Shop materials the primary.
+    UI.buttonRow(bar, { UI.craftProfButton, UI.craftHideButton }, { UI.craftQueue, UI.craftShop })
 end
 
 function UI.refreshCrafting()
     local rows = UI.craftTable.sort(F.Crafting.profits(), function(e, column)
-        return ({ e.name, e.cost, e.value, e.profit, e.perDay, e.route ~= "vendor" and e.sure or -1, e.route })[column]
+        return ({ recipeName(e), e.cost, e.value, e.profit, e.perDay, e.route ~= "vendor" and e.sure or -1, e.route })[column]
     end)
     for i, r in ipairs(UI.craftTable.rows) do
         local e = rows[i]
@@ -98,7 +107,7 @@ function UI.refreshCrafting()
             r.icon:SetTexture(icon(e.out))
             -- A recipe not learned is greyed with a mark: with the setting off it is still listed,
             -- and the player must be able to tell it apart from one that can be crafted.
-            local name = e.name or ("#" .. e.id)
+            local name = recipeName(e)
             r.name:SetText(
                 e.learned == false and (UI.C.dim .. name .. "|r " .. UI.C.dim .. L("(not learned)") .. "|r") or name
             )
@@ -212,9 +221,9 @@ function UI.craftTooltip(owner, e)
     end
     tip:SetOwner(owner, "ANCHOR_RIGHT")
     if e.learned == false then
-        tip:SetText(e.name or ("#" .. e.id), 0.6, 0.6, 0.6)
+        tip:SetText(recipeName(e), 0.6, 0.6, 0.6)
     else
-        tip:SetText(e.name or ("#" .. e.id), 1, 1, 1)
+        tip:SetText(recipeName(e), 1, 1, 1)
     end
     tip:AddLine(UI.C.gold .. "Auction Codex|r  " .. grey(L("Crafting")))
     if e.learned == false then
@@ -317,7 +326,7 @@ function UI.craftPlanLines(s)
     }
     if plan.crafts > 0 then
         for _, mat in ipairs(plan.materials) do
-            local name = mat.name or ("#" .. mat.id)
+            local name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id)
             local line = string.format(
                 L("%s: %d needed, %d held, buy %d"),
                 name,

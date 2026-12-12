@@ -19,7 +19,7 @@ UI.advisorStock = "chars"
 
 local VIEWS = {
     plan = {
-        { "Action", nil, nil, "What to do now, the most gold a minute first. Click a row to go there." },
+        { "Name", nil, nil, "What to do now, the most gold a minute first. Click a row to go there." },
         {
             "Gold",
             110,
@@ -68,7 +68,7 @@ local VIEWS = {
         { "Seen", 70, nil, "How long ago the buy price was seen. Grey: more than a day ago, it may be gone." },
     },
     rivals = {
-        { "Seller", nil, nil, "Sellers who were the cheapest when you checked the price of your items." },
+        { "Name", nil, nil, "Sellers who were the cheapest when you checked the price of your items." },
         { "Your item", 140, "LEFT", "Your item they were last cheapest on; +N: how many more." },
         { "Undercut you", 86, nil, "Times their lot was under your last price in the last 7 days." },
         { "Cheapest", 74, nil, "Times they were the cheapest seller of your items." },
@@ -534,7 +534,7 @@ end
 function refresh.positions(t)
     local all = F.Advisor.positions()
     local list = t.sort(all, function(e, column)
-        return ({ e.name, e.qty, e.unit, e.exit, e.result, e.days, VERDICT[e.verdict] })[column]
+        return ({ nameOf(e.key, nil, e.name), e.qty, e.unit, e.exit, e.result, e.days, VERDICT[e.verdict] })[column]
     end)
     local loss, now = 0, 0
     for _, e in ipairs(all) do
@@ -547,7 +547,7 @@ function refresh.positions(t)
         local item = U.parseKey(e.key)
         r.key, r.stockKey = e.key, e.key
         r.icon:SetTexture(item and icon(item.id) or 134400)
-        r.name:SetText(e.name)
+        r.name:SetText(nameOf(e.key, nil, e.name))
         r.cols[1]:SetText(e.qty)
         r.cols[2]:SetText(money(e.unit))
         r.cols[3]:SetText(e.floored and UI.C.warn .. money(e.exit) .. "|r" or money(e.exit))
@@ -742,12 +742,12 @@ end
 function refresh.merchants(t)
     local all = F.Advisor.limited()
     local list = t.sort(all, function(e, column)
-        return ({ e.name, e.npc, e.zone, e.price, e.visit })[column]
+        return ({ e.key and nameOf(e.key, nil, e.name) or e.name, e.npc, e.zone, e.price, e.visit })[column]
     end)
     fillRows(t, list, function(r, e)
         r.key = e.key
         r.icon:SetTexture(icon(e.id))
-        r.name:SetText(e.name)
+        r.name:SetText(e.key and nameOf(e.key, nil, e.name) or e.name)
         r.cols[1]:SetText(e.npc or "-")
         r.cols[2]:SetText(e.zone or "-")
         r.cols[3]:SetText(money(e.price))

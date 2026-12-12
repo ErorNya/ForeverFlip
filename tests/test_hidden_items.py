@@ -179,15 +179,16 @@ class ScrollTests(unittest.TestCase):
         local function shown() local n, names = 0, {} for _, r in ipairs(UI.sellTable.rows) do if r:IsShown() then n = n + 1; names[r.key] = true end end return n, names end
         local n, names = shown()
         assert(n == 11, 'eleven rows: ' .. n)
-        assert(UI.sellTable.headers[1]:GetText():find('1%-11 / 15'), UI.sellTable.headers[1]:GetText())
+        assert(UI.sellTable.offset == 0, 'from the first row')
         UI.sellTable.wheel(nil, -1); UI.sellTable.wheel(nil, -1)
         n, names = shown()
-        assert(UI.sellTable.headers[1]:GetText():find('5%-15 / 15'), UI.sellTable.headers[1]:GetText())
+        assert(UI.sellTable.offset == 4, 'two notches: rows 5 to 15, ' .. tostring(UI.sellTable.offset))
         local seen = 0
         for i = 1, 15 do if names['i:' .. (700 + i)] then seen = seen + 1 end end
         assert(n == 11 and seen >= 1, 'the last items are reachable')
         UI.sellTable.wheel(nil, 5)
-        assert(UI.sellTable.headers[1]:GetText():find('1%-11'), 'back to the top')""")
+        UI.refresh()
+        assert(UI.sellTable.offset == 0, 'back to the top')""")
 
 
 class ScanPriceTests(unittest.TestCase):

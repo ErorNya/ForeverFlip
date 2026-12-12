@@ -1,5 +1,5 @@
 -- Written by tools/icons/render.mjs: the cell of each line icon in Media/Codex-icons.tga, counted
--- from 0, left to right and top to bottom, 8 cells of 32 px a row.
+-- from 0, left to right and top to bottom, 8 cells of 64 px a row.
 AuctionCodex.UI.ICONS = {
     ["arrow-down"] = 0,
     ["arrow-up"] = 1,

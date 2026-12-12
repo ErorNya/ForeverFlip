@@ -18,7 +18,8 @@ D.DEFAULTS = {
     minROI = F.Market.THRESHOLDS.minROI, -- resale return on the money spent
     sellMinReturn = 0.05, -- the least a sale of own stock brings over its real cost (price, lost deposits)
     spendShare = 0.8, -- share of the money on hand one deal may use
-    duration = 3, -- 1 = 2 h, 2 = 8 h, 3 = 24 h, 0 = automatic from the item's sales
+    -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
+    duration = 0,
     -- Nothing runs on its own for a new player: automatic scans, the sniper and automatic deal
     -- checks are switched on in Settings.
     autoScan = false, -- full scan every 15 minutes while the auction house is open
