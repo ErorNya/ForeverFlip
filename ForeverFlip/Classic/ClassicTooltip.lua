@@ -63,26 +63,70 @@ ForeverFlip.classicWindow(function()
         return nil
     end
 
-    -- Fit complete strings in the tooltip font. Never divide by the reported
-    -- width of a single "=" (it can be nearly zero on a hidden FontString).
-    -- The hard limit is independent of the meter and of any previous hover.
-    local function fitRule(middle, target, plain)
-        local lo, hi, best, measured = 1, 66, middle, plain
-        while lo <= hi do
-            local n = math.floor((lo + hi) / 2)
-            local left = math.floor(n / 2)
-            local text = UI.C.gold
-                .. string.rep("=", left)
-                .. "|r"
-                .. middle
-                .. UI.C.gold
-                .. string.rep("=", n - left)
-                .. "|r"
-            local size = UI.tipTextWidth(text)
-            if size and size >= plain + n * 2 and size <= target then
-                best, measured, lo = text, size, n + 1
-            else
-                hi = n - 1
+    -- A rule: n signs split around the middle, and `spaces` more spaces around it (a space is about
+    -- half a sign wide, so the width moves in half steps). Measured in the tooltip font; never
+    -- divided by the reported width of one "=" (it can be nearly zero on a hidden FontString).
+    local MAX_SIGNS = 66
+    local function rule(middle, n, spaces)
+        local left, pad = math.floor(n / 2), math.floor(spaces / 2)
+        local text = UI.C.gold
+            .. string.rep("=", left)
+            .. "|r"
+            .. string.rep(" ", pad)
+            .. middle
+            .. string.rep(" ", spaces - pad)
+            .. UI.C.gold
+            .. string.rep("=", n - left)
+            .. "|r"
+        return text, UI.tipTextWidth(text)
+    end
+
+    -- The rule nearest `target` within `limit`: with `over`, the narrowest one at least as wide (the
+    -- header must reach the tooltip's edge: a short one stopped a sign or two before it); else the
+    -- nearest either way, not past target + 1. A sign wider is the fallback when the meter is wrong.
+    local function fitRule(middle, plain, target, limit, over)
+        local function measure(n, spaces)
+            local text, size = rule(middle, n, spaces)
+            -- A width under two pixels a sign is a meter that cannot see the signs.
+            if size and size >= plain + n * 2 then
+                return text, size
+            end
+        end
+        -- The widest rule of this spacing no wider than `cap`.
+        local function widest(spaces, cap)
+            local lo, hi, text, size = 1, MAX_SIGNS, nil, nil
+            while lo <= hi do
+                local n = math.floor((lo + hi) / 2)
+                local t, s = measure(n, spaces)
+                if t and s <= cap then
+                    text, size, lo = t, s, n + 1
+                else
+                    hi = n - 1
+                end
+            end
+            return text, size, hi + 1
+        end
+        local best, measured, miss
+        local function consider(text, size)
+            if not text then
+                return
+            end
+            local off = size - target
+            -- Rank: with `over`, reaching the target comes first; then the distance to it.
+            local score = (over and off < 0) and (1000 - off) or math.abs(off)
+            if not miss or score < miss then
+                best, measured, miss = text, size, score
+            end
+        end
+        for spaces = 0, 2 do
+            local text, size, next = widest(spaces, over and target or math.min(limit, target + 1))
+            consider(text, size)
+            -- One sign more: the narrowest rule of this spacing past the target.
+            if next <= MAX_SIGNS and (not size or size < target) then
+                local t, s = measure(next, spaces)
+                if t and s <= limit then
+                    consider(t, s)
+                end
             end
         end
         return best, measured
@@ -105,9 +149,20 @@ ForeverFlip.classicWindow(function()
         local skew = UI.tipSkew()
         local target = math.min(UI.TIP_WIDTH_MAX, math.max(width, title + 54))
         local topWidth, bottomWidth
-        layout.bottom, bottomWidth = fitRule(foot, math.min(UI.TIP_WIDTH_MAX, target - skew), ending)
-        -- With a narrow font the footer can hit the sign limit first.
-        layout.head, topWidth = fitRule(head, math.min(target, bottomWidth + skew + 3), title)
+        -- The header reaches the widest line; the X line then matches the header as drawn.
+        layout.head, topWidth = fitRule(head, title, target, UI.TIP_WIDTH_MAX, true)
+        if not layout.head then
+            layout.head, topWidth = head, title
+        end
+        layout.bottom, bottomWidth = fitRule(foot, ending, topWidth - skew, UI.TIP_WIDTH_MAX)
+        if not layout.bottom then
+            layout.bottom, bottomWidth = foot, ending
+        end
+        -- With a narrow font the X line can hit the sign limit first: the header follows it.
+        if bottomWidth + skew < topWidth - 3 then
+            layout.head, topWidth = fitRule(head, title, bottomWidth + skew, UI.TIP_WIDTH_MAX)
+            layout.head, topWidth = layout.head or head, topWidth or title
+        end
         layout.fit = { head = topWidth, foot = bottomWidth, skew = skew }
     end
 

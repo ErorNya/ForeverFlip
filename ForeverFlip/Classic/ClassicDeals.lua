@@ -1189,10 +1189,9 @@ ForeverFlip.classicWindow(function()
     function UI.createShop(p)
         local list = CreateFrame("Frame", nil, p)
         list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-        -- The planner controls occupy a compact third line below the item
-        -- editor. Keep the table clear of them so long item names never run
-        -- into the controls.
-        list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 130)
+        -- Four rows of controls under the table: the item, its price and amount, the plan, and the
+        -- list's own buttons. The 13 rows still fit above them (20 px a row and the heading).
+        list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 150)
         UI.createShoppingActions(p, list)
         UI.shopTable = table_(
             list,
@@ -1215,17 +1214,19 @@ ForeverFlip.classicWindow(function()
                 end
             end
         )
-        -- Compact. The two-line note on top, the item row right under it, and the price, quantity,
-        -- Add and Remove on one row (Remove had a row of its own, with an empty band above the inputs).
-        local bar = footer(p, 126)
+        -- The two-line note on top, then a row each: the item with Ignore item on the right edge, its
+        -- price and amount with Add, the plan, and Import, Export, Remove all and Remove. Each row's
+        -- buttons stand 22 px high on its baseline (4, 30, 56, 82); a label sits on its middle.
+        -- One row held Add, Import and Export, which ran into each other in the 640 px page.
+        local bar = footer(p, 146)
         UI.shopText = bar.text
         local itemLabel = text(bar, "GameFontNormal")
-        itemLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 70)
+        itemLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 87)
         itemLabel:SetText(L("Item (Shift-click a link or type a name)"))
         UI.shopItem = editbox(bar, 300)
         UI.shopItem:SetPoint("LEFT", itemLabel, "RIGHT", 8, 0)
         local maxLabel = text(bar, "GameFontNormal")
-        maxLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 40)
+        maxLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 61)
         maxLabel:SetText(L("Up to, each (or 80%)"))
         UI.shopMax = editbox(bar, 90)
         UI.shopMax:SetPoint("LEFT", maxLabel, "RIGHT", 8, 0)
@@ -1252,7 +1253,9 @@ ForeverFlip.classicWindow(function()
                 F.Engine.notify("saved")
             end)
         end)
-        UI.shopIgnore:SetPoint("LEFT", UI.shopItem, "RIGHT", 10, 0)
+        -- The box takes the width the label leaves (a translation may be longer).
+        UI.shopIgnore:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 82)
+        UI.shopItem:SetPoint("RIGHT", UI.shopIgnore, "LEFT", -10, 0)
         UI.shopRemove = button(bar, "Remove", 100, function()
             if UI.shopSelected then
                 if F.Shopping.saved(UI.shopSelected) then
@@ -1289,7 +1292,7 @@ ForeverFlip.classicWindow(function()
         UI.shopExport = button(bar, "Export", 80, function()
             UI.showText(L("Shopping list as text: press Ctrl+C to copy."), F.Shopping.export())
         end)
-        UI.shopExport:SetPoint("BOTTOMRIGHT", UI.shopRemove, "TOPRIGHT", 0, 4)
+        UI.shopExport:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 92, 4)
         UI.shopImport = button(bar, "Import", 80, function()
             UI.showText(L("Paste a shopping list (Ctrl+V), then press Import."), "", function(value)
                 local taken, skipped = F.Shopping.import(value)
@@ -1297,13 +1300,13 @@ ForeverFlip.classicWindow(function()
                 return taken > 0
             end)
         end)
-        UI.shopImport:SetPoint("RIGHT", UI.shopExport, "LEFT", -6, 0)
+        UI.shopImport:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
 
         -- Purchase planner. These are optional bounds for the selected saved
         -- rule. A blank field removes that bound, while From/To describe an
         -- hour window and Budget/Day limit spend and purchases respectively.
         local planLabel = text(bar, "GameFontNormal")
-        planLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 12)
+        planLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 35)
         planLabel:SetText(L("Plan"))
         UI.shopFrom = editbox(bar, 34)
         UI.shopFrom:SetNumeric(true)
@@ -1637,7 +1640,9 @@ ForeverFlip.classicWindow(function()
         local bar = myBidBar
         UI.myBidText = bar.text
         local searchLabel = text(bar, "GameFontNormalSmall")
-        searchLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 48)
+        -- Three rows: the search and the bid limit, the plan, then Refresh with the answers to a bid.
+        -- The plan shared the bottom row with them and ran over Refresh and Bid again.
+        searchLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 75)
         searchLabel:SetText(L("Search"))
         UI.myBidSearch = editbox(bar, 260)
         UI.myBidSearch:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
@@ -1670,7 +1675,7 @@ ForeverFlip.classicWindow(function()
         end)
         UI.myBidCapSave:SetPoint("LEFT", UI.myBidCap, "RIGHT", 5, 0)
         local planLabel = text(bar, "GameFontNormalSmall")
-        planLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 12)
+        planLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 44)
         planLabel:SetText(L("Plan"))
         UI.myBidFrom = editbox(bar, 32)
         UI.myBidFrom:SetNumeric(true)

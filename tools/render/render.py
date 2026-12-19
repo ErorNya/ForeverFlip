@@ -7,7 +7,8 @@ its fonts, and anything that needs the client; those places stay empty here.
     python tools/render/render.py OUT.png [what]
 
 what: expert (Deals, default), simple, details (export, history, tooltip and confirmation), merchant
-(merchant:goods, merchant:buyback for those tabs).
+(merchant:goods, merchant:buyback for those tabs), classic (the Classic 3.5 window; classic:<page id>
+opens a page, as expert:<page id> does). The game's own frame art is not drawn, only its layout.
 """
 
 import math
@@ -34,7 +35,7 @@ LAYERS = {"BACKGROUND": 0, "BORDER": 1, "ARTWORK": 2, "OVERLAY": 3}
 LUA = None
 
 
-def load():
+def load(classic=False):
     global LUA, RAW
     lua = LUA = lupa.LuaRuntime(unpack_returned_tuples=True)
     RAW = None
@@ -49,6 +50,8 @@ def load():
     for line in toc.splitlines():
         if line.strip().endswith(".lua") and not line.startswith("#"):
             lua.execute((ADDON / line.strip().replace("\\", "/")).read_text(encoding="utf-8"))
+    if classic:
+        lua.execute("ForeverFlipData = {settings = {classicUI = true}}")
     lua.execute("fire('ADDON_LOADED','ForeverFlip')")
     lua.execute("local s=ForeverFlip.db.settings;s.sniper=false;s.mode='expert'")
     lua.execute("ForeverFlip.db.introSeen=true ForeverFlip.db.seenVersion=ForeverFlip.version")
@@ -717,6 +720,11 @@ def build(lua, what):
     if what != "simple":
         lua.execute("ForeverFlip.UI.frame:Show()")
     lua.execute("ForeverFlip.UI.refresh()")
+    if what == "classic":
+        if page:
+            lua.execute("ForeverFlip.UI.show(...)", page)
+        settle(lua)
+        return
     # The mock knows no frame heights: the menu panel is given the height the layout works out, so
     # the summary under the menu keeps only the lines that fit, as in the game.
     left = lua.eval("ForeverFlip.UI.leftPanel")
@@ -766,13 +774,14 @@ def settle(lua):
     )
 
 def main(out, what="expert"):
-    lua = load()
+    lua = load(classic=what.startswith("classic"))
     build(lua, what)
-    what = what.partition(":")[0] if what.startswith(("expert", "merchant")) else what
+    what = what.partition(":")[0] if what.startswith(("expert", "merchant", "classic")) else what
     g = lua.globals()
     # Expert mode is Forever Flip's own window (1180 x 740 where the player left it); the game's frame
     # is out of sight under it, so it is not drawn.
-    sizes = {"merchant": (900, 900), "details": (1500, 894), "expert": (1260, 900), "simple": (1640, 900)}
+    sizes = {"merchant": (900, 900), "details": (1500, 894), "expert": (1260, 900), "simple": (1640, 900),
+             "classic": (1100, 800)}
     # The simple window is drawn at the UI scale of a 1080p screen (1.2), as it looks in the game.
     zoom = 1.0 if what in sizes else 1.2
     p = Painter(lua, sizes.get(what, (1040, 600)), zoom)

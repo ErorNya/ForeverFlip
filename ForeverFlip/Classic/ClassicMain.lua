@@ -839,6 +839,10 @@ ForeverFlip.classicWindow(function()
             state.max = math.max(0, total - visible)
             bar.back:SetEnabled(offset > 0)
             bar.forward:SetEnabled(offset < state.max)
+            -- A list that asks for it (the Buy materials window) shows no bar while everything fits.
+            if bar.autoHide then
+                bar:SetShown(state.max > 0)
+            end
             if state.max <= 0 then
                 thumb:Hide()
                 return
@@ -850,6 +854,14 @@ ForeverFlip.classicWindow(function()
             thumb:ClearAllPoints()
             thumb:SetPoint("TOP", track, "TOP", 0, -math.floor((trackHeight - state.thumb) * offset / state.max + 0.5))
             thumb:Show()
+        end
+        -- The shared Buy materials window sizes its list to the materials, as the Modern bar allows.
+        -- Without it the window stopped before its rows and footer: the game has no such method.
+        function bar.resize(h)
+            bar:SetHeight(h)
+            trackHeight = math.max(1, h - 2 * TRACK_GAP)
+            track:SetSize(CAP, trackHeight)
+            bar.update(state.offset, state.total, state.visible)
         end
         bar.thumb, bar.track = thumb, track
         return bar

@@ -14,6 +14,15 @@ All notable changes are listed here. The format follows
   order are marked. Rows have stripes, a hover highlight and the item icon ring, and a switched-off
   material dims across the whole row. A Status column appears only while the purchases run, and it
   marks the material being bought.
+- **Classic 3.5: Buy materials lists the materials again.** The window stopped before its rows and
+  its Cancel and Buy materials buttons, so nothing could be bought from it in Classic.
+- **Classic 3.5: the Shopping list's controls no longer run into each other.** My list puts the
+  item, its price and amount, the plan and the list's buttons on rows of their own, and Ignore item
+  stays inside the window. On My bids the plan no longer covers Refresh and Bid again.
+- **Classic 3.5: the Automation settings fit in the window.** The last options no longer run
+  below it.
+- **Classic 3.5: the item tooltip's ==== lines reach the edge.** The header and the X line were a
+  sign or two short of the lines between them and ended apart; now both span the tooltip.
 
 ### Changed
 
@@ -34,6 +43,9 @@ All notable changes are listed here. The format follows
   unused `Inter-*.ttf` copies and the `Codex-emblem` duplicate of `Logo` are gone, and the
   renderer's Carlito moved to `tools/render/fonts/`.
 - Removed functions, translations and field writes that nothing reads.
+- `tools/render/render.py classic[:page]` draws the Classic window, and `tools/render/overlaps.py`
+  lists controls that overlap or leave it; `tests/test_classic_layout.py` keeps the Classic
+  Shopping list, My bids and Settings pages apart and inside the window.
 
 ## [3.6.0] - 2026-12-19
 

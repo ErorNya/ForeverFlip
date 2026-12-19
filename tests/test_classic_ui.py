@@ -559,6 +559,34 @@ class ClassicUI(unittest.TestCase):
                 """)
                 clean(lua)
 
+    def test_classic_tooltip_rules_reach_the_widest_line_and_end_together(self):
+        # The header and the X line stopped a sign or two short of the lines: they were fitted from
+        # below and the header was then cut down to the X line. "=" is 9 px here, a space 3, a letter 7.
+        lua = classic()
+        lua.execute(r"""
+            UI.tipTextWidth = function(text)
+                local plain = tostring(text or ''):gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+                local _, signs = plain:gsub('=', '')
+                local _, spaces = plain:gsub(' ', '')
+                local _, letters = plain:gsub('[^= \128-\191]', '')
+                return signs * 9 + spaces * 3 + letters * 7
+            end
+            for _, house in ipairs({ 'Alliance AH', 'Horde AH', 'Neutral AH, 15% cut' }) do
+                -- A header is never narrower than its words and 54 px of signs.
+                local least = UI.tipTextWidth(' FOREVER FLIP: ' .. house:upper() .. ' ') + 54
+                for width = 250, 400, 7 do
+                    local layout = { house = house, colour = 'ffffff' }
+                    UI.fitTipRules(layout, width)
+                    local top, bottom = UI.tipTextWidth(layout.head), UI.tipTextWidth(layout.bottom)
+                    local target = math.max(width, least)
+                    assert(top >= target and top < target + 9, house .. ' ' .. width .. ': header ' .. top)
+                    assert(math.abs(top - bottom) <= 2, house .. ' ' .. width .. ': ' .. top .. ' / ' .. bottom)
+                    assert(layout.bottom:find(' X ', 1, true) and layout.head:find('FOREVER FLIP', 1, true))
+                end
+            end
+        """)
+        clean(lua)
+
     def test_classic_tooltip_wraps_wide_pairs_and_bounds_unreliable_measurements(self):
         lua = classic()
         lua.execute("""

@@ -1204,7 +1204,8 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.createAutoSettings(p)
-        local y = optionPage(p, AUTO_OPTIONS)
+        -- Ten options and three headings: at the 40 px step the last ones ran below the window.
+        local y = optionPage(p, AUTO_OPTIONS, 32)
         -- The smallest profit with a sound is a box of General (it is saved with the others).
         local note = text(p, "GameFontHighlightSmall")
         note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y)
