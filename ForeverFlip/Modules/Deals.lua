@@ -1137,9 +1137,9 @@ function D.saleability(key, h, price, now, history)
     now = now or clock()
     local sale = F.Market.saleability(h, price, now)
     local own = sale.known and U.finite(sale.perDay) and F.Market.lotDemand(h, price)
-    local peer, n
+    local peer
     if own then
-        peer, n = D.peerRate(key, h, history)
+        peer = D.peerRate(key, h, history)
     end
     if peer then
         -- Never past the upper 80% limit of the item's own sales: a commodity in a busy cell read
@@ -1147,7 +1147,7 @@ function D.saleability(key, h, price, now, history)
         local _, high = F.Market.rateRange(own.sold, own.hours)
         peer = math.min(peer * math.min(1, F.Market.usual(h) / price), high or peer)
         sale.perDay = F.Market.withPeers(own.sold, own.hours, peer)
-        sale.prior, sale.priorN, sale.priorPeers = peer, n, true
+        sale.prior, sale.priorPeers = peer, true
     elseif sale.known and U.finite(sale.perDay) then
         local q = F.Market.quality(h, price, now)
         if not q.reliable then
@@ -1155,7 +1155,7 @@ function D.saleability(key, h, price, now, history)
             local community, siteAt = importedRate(key, h, price, now, history)
             if other and U.finite(other.perDay) and other.perDay > 0 then
                 sale.perDay = F.Market.withPrior(sale.perDay, sale.hours, other.perDay)
-                sale.prior, sale.priorN, sale.priorPeers = other.perDay, other.n, other.peers
+                sale.prior, sale.priorPeers = other.perDay, other.peers
             elseif community and not (siteAt and now - siteAt > 3 * 3600 and not sale.stale) then
                 -- Vanished listings also include cancellations. Use them only
                 -- as a prior, bounded by the local sample's upper 80% limit.
@@ -4664,7 +4664,6 @@ function D.preStep(batch)
     end
     batch.pre = nil
     local low = pre.full and not pre.foreign and not pre.failed and pre.house == F.Engine.scope() and lowestOf(pre)
-    batch.preAnswered = pre.answered or false
     if low and pre.prices then
         batch.prices = batch.prices or {}
         for id, prices in pairs(pre.prices) do

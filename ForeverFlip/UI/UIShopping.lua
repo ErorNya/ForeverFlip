@@ -233,7 +233,6 @@ local function segmented(parent, choices, width, onPick)
             if UI.theme and UI.theme.variant then
                 UI.theme.variant(b, on and "cell-on" or "cell", true)
             end
-            b.ffOn = on
         end
     end
     function seg.width()
@@ -1035,7 +1034,7 @@ local function checkMaterial(run, it, qty)
     local D = F.Deals
     local item = U.parseKey(it.key)
     local request = { key = it.key, scope = run.scope, qty = item.kind == "commodity" and qty or 1, partial = true }
-    it.request, it.deal, it.failed, it.repriced = request, nil, nil, nil
+    it.request, it.deal, it.failed = request, nil, nil
     local function receive(_, rows, complete)
         if UI.materialRun ~= run or run.items[run.i] ~= it or it.request ~= request then
             return
@@ -1049,7 +1048,6 @@ local function checkMaterial(run, it, qty)
             it.deal = d
             D.holdUntil = math.max(D.holdUntil or 0, F.Engine.clock() + D.SELECTED_HOLD)
             if d.maxUnit > it.max or d.cost > it.budget or d.qty < qty then
-                it.repriced = true
                 F.Engine.notify(
                     string.format(
                         L("The planned price for %s is gone. Buy %d for %s at the current price (up to %s each)."),
@@ -1824,10 +1822,6 @@ local function suggestNames()
     end
     suggestIndex = { scope = scope, list = list }
     return list
-end
-
-function UI.forgetShopSuggestions()
-    suggestIndex = nil
 end
 
 local function suggestFrame(entry)

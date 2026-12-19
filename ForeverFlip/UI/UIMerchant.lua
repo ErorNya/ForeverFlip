@@ -534,7 +534,6 @@ local function goodsRow(parent, index)
     if index and index % 2 == 0 then
         local stripe = th().rect(r, "BACKGROUND", -6, C.grayB, 0.18)
         stripe:SetAllPoints()
-        r.ffStripe = stripe
     end
     local hover = th().rect(r, "HIGHLIGHT", 0, C.white, 0.05)
     hover:SetAllPoints()

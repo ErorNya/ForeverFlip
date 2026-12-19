@@ -121,7 +121,7 @@ local FONT_MAP = {
     GameFontDisableSmall = { "ForeverFlipOffSmall", C.muted },
     GameFontDisableLarge = { "ForeverFlipOffLarge", C.muted },
 }
--- The concept's text is Inter (SIL OFL, Media/Inter-*.ttf, Latin and Cyrillic): Regular for text and
+-- The concept's text is Inter (SIL OFL, Media/Codex-Regular and SemiBold.ttf, Latin and Cyrillic): Regular for text and
 -- numbers, SemiBold for the violet headings and labels. A client whose language needs other letters
 -- keeps the game's fonts.
 local INTER = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Regular.ttf"
@@ -130,7 +130,6 @@ local INTER_BOLD = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-SemiBold.ttf"
 -- Media/CascadiaMono.ttf, Latin and Cyrillic).
 local MONO = "Interface\\AddOns\\ForeverFlip\\Media\\CascadiaMono.ttf"
 local TRACKED = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Mono.ttf"
-local CHART = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Chart.ttf"
 local CAPTION = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Caption.ttf"
 T.DISPLAY = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Display.ttf"
 local BODY = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Body.ttf"
@@ -222,7 +221,6 @@ local pixelSizes = {
     ForeverFlipSummaryCaption = 11,
     ForeverFlipSummaryLabel = 11,
     ForeverFlipKpiLabel = 10,
-    ForeverFlipChartTab = 10,
     ForeverFlipChipCount = 10,
     ForeverFlipCompactTab = 11,
 }
@@ -304,7 +302,6 @@ local function nativeFont(key, base, color, size, flags, fontFile, mono)
             or (mono == "status" and ownFace(color) and STATUS)
             or (mono == "figures" and ownFace(color) and FIGURES)
             or (mono == "caption" and ownMono() and CAPTION)
-            or (mono == "chart" and ownMono() and CHART)
             or (mono == "tracked" and ownMono() and TRACKED)
             or (mono == "bold" and ownFace(color) and INTER_BOLD)
             or (mono == true and ownMono())
@@ -350,9 +347,6 @@ end
 function T.tracked(key, size, color)
     return nativeFont(key, GameFontHighlightSmall, color or C.muted, size, "", nil, "tracked")
 end
-function T.chartFont()
-    return nativeFont("ForeverFlipChartTab", GameFontHighlightSmall, C.muted, 8.45, "", nil, "chart")
-end
 function T.caption(key, size, color)
     return nativeFont(key, GameFontHighlightSmall, color or C.muted, size, "", nil, "caption")
 end
@@ -382,12 +376,6 @@ end
 
 function T.mono(key, size, color)
     return nativeFont(key, GameFontHighlightSmall, color or C.muted, size or 10, "", nil, true)
-end
-
--- The scan summary under the menu is set a size below the menu and a little further apart, as in the
--- concept: at the menu's size its seven lines do not fit above the Simple mode button.
-function T.summaryFont()
-    return face("ForeverFlipSummary", 10, C.white)
 end
 
 -- A field's gold label beside its box (Sell at): the concept sets it in the regular weight.
@@ -1755,7 +1743,6 @@ function T.button(b, label)
         end
     end
     b.ffSlice = T.slice3(b, "BACKGROUND", -6, nil, "btn-gray")
-    b.ffFill = b.ffSlice.m
     T.slice3(b, "HIGHLIGHT", 0, nil, "btn-light")
     T.slice3(b, "HIGHLIGHT", 1, nil, "btn-hover")
     local pressed = T.slice3(b, "BACKGROUND", -4, nil, "btn-pressed")
@@ -1828,35 +1815,6 @@ function T.toolbarButton(b, u, width, left, style, v, height)
     art:SetPoint("TOPLEFT", b, "TOPLEFT", left - 2, 2)
     slice.artStyle, slice.artWidth, slice.artHeight = style, width + left, height
     slice:show(slice.on)
-end
-
--- Only the three fixed-size tabs share the filtered panel background.
--- Keep the sliced fill for wider translations, other scales and palettes.
-local chartWidths = { 93.712, 111.934, 118.008 }
-function T.chartButton(b, slice, index, card)
-    local rules = rawget(card, "ffRules")
-    local width = rules and rules.origin and rules.width
-    local gutter = width and math.abs(width - 629.72) < 0.5
-    if not width or (not gutter and math.abs(width - 633) >= 0.5) then
-        slice.artStyle = nil
-        return
-    end
-    slice.artStyle = "chart-on"
-    if not slice.art then
-        local art = b:CreateTexture(nil, "BACKGROUND", nil, 0)
-        art.ff = true
-        art:SetTexture(PATH .. "toolbar")
-        art:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
-        slice.art, slice.artWidth, slice.artHeight = art, chartWidths[index], 18.45
-    end
-    if slice.gutter == gutter then
-        return
-    end
-    slice.gutter = gutter
-    local u, v = 128 * index + 2, gutter and 466 or 434
-    local w, h = math.floor(slice.artWidth + 0.5) + 4, gutter and 24 or 23
-    slice.art:SetTexCoord(u / 1024, (u + w) / 1024, v / 512, (v + h) / 512)
-    slice.art:SetSize(w, h)
 end
 
 -- Edit boxes and check boxes
@@ -2171,7 +2129,7 @@ local function header(w, size, x, y)
     -- The emblem (Media/Logo.tga, the addon's icon) left of the wordmark, a hairline between them.
     local emblem = w:CreateTexture(nil, "OVERLAY")
     emblem.ff = true
-    emblem:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\Codex-emblem", nil, nil, "TRILINEAR")
+    emblem:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\Logo", nil, nil, "TRILINEAR")
     emblem:SetSize(size + 16, size + 16)
     emblem:SetPoint("TOPLEFT", w, "TOPLEFT", x, y - 2)
     w.ffEmblem = emblem
@@ -2493,13 +2451,14 @@ local function chipEdges(row, on)
         end
         pair.startCap, pair.endCap = cap(), cap()
     end
-    -- Both sides follow the direction of the window's diagonal hatch.
-    -- The right border sits just inside its snapped design coordinate.
+    -- Each end lies over the window's hatch: make_kit.chip_edges keeps one cell per sub-pixel
+    -- phase (72 design pixels make 59 of the game's). The right border sits just inside its
+    -- snapped design coordinate.
     local function place(edge, boundary, kind)
         local center = math.floor(boundary * scale + 0.5)
-        local slot = (boundary - 303) * 3 + kind
-        local u, v = 1 + (slot % 113) * 9, 1 + math.floor(slot / 113) * 34
-        edge:SetTexCoord(u / 1024, (u + 7) / 1024, v / 1024, (v + 32) / 1024)
+        local slot = (boundary % 72) * 3 + kind
+        local u, v = 1 + (slot % 56) * 9, 1 + math.floor(slot / 56) * 34
+        edge:SetTexCoord(u / 512, (u + 7) / 512, v / 256, (v + 32) / 256)
         edge:ClearAllPoints()
         edge:SetPoint("TOPLEFT", row, "TOPLEFT", center - pair.left - (kind == 1 and 5 or 2), pair.origin - 110)
         edge:Show()

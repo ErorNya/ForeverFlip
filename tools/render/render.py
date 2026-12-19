@@ -22,10 +22,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ADDON = ROOT / "ForeverFlip"
 TESTS = ROOT / "tests"
-# Arial stands in for the game's own fonts; where it is missing (Linux CI) the addon's Carlito does.
+# Arial stands in for the game's own fonts; where it is missing (Linux CI) Carlito does. Carlito is
+# the renderer's own (tools/render/fonts): the addon never loads it, so it does not ship in Media.
 FONT_FILE = "C:/Windows/Fonts/arial.ttf"
 if not pathlib.Path(FONT_FILE).is_file():
-    FONT_FILE = str(ADDON / "Media" / "Carlito-Regular.ttf")
+    FONT_FILE = str(HERE / "fonts" / "Carlito-Regular.ttf")
 FONT_BOLD = "C:/Windows/Fonts/arialbd.ttf"
 LAYERS = {"BACKGROUND": 0, "BORDER": 1, "ARTWORK": 2, "OVERLAY": 3}
 
@@ -99,7 +100,7 @@ class Layout:
         return (file or "Fonts\\FRIZQT__.TTF", size or 12, flags or "", c)
 
     def pil_font(self, file, size):
-        # The addon's own fonts (Inter, Cascadia Mono, Carlito) are drawn from their files in Media/.
+        # The addon's own fonts (Inter, Cascadia Mono) are drawn from their files in Media/.
         own_file = ADDON / "Media" / str(file).replace("/", "\\").split("\\")[-1]
         if "FOREVERFLIP\\MEDIA\\" in str(file).replace("/", "\\").upper() and own_file.is_file():
             k = (str(own_file), size)
@@ -112,7 +113,7 @@ class Layout:
         k = (own, narrow, weight, size)
         if k not in self.fonts:
             if own:
-                path = ADDON / "Media" / ("Carlito-%s.ttf" % weight)
+                path = HERE / "fonts" / ("Carlito-%s.ttf" % weight)
                 self.fonts[k] = ImageFont.truetype(str(path), max(int(round(size)), 6))
             else:
                 self.fonts[k] = ImageFont.truetype(FONT_FILE, max(int(round(size * (0.9 if narrow else 1.0))), 6))

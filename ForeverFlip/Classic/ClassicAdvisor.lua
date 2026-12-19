@@ -136,12 +136,6 @@ ForeverFlip.classicWindow(function()
         goodday = "Interface\\Icons\\INV_Misc_PocketWatch_02",
     }
 
-    local MODE = {
-        start = "Under 50 gold: sell your own loot and what you gather first; buy only what sells within a day.",
-        grow = "50 to 250 gold: the sniper and resale pay best; hold only stock that sells within a day or two.",
-        scale = "Over 250 gold: resale alone runs out on one house; Market reset and crafting take the rest.",
-    }
-
     local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
 
     local function money(c)

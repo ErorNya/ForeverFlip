@@ -2446,7 +2446,6 @@ function UI.createDisplaySettings(p)
         end,
         "Smaller icons and less space between items"
     )
-    UI.compactRowsBox = compact
     choices[#choices + 1] = function()
         compact:SetChecked(F.db.settings.compactRows or false)
     end
@@ -2583,7 +2582,6 @@ function UI.createTooltipSettings(p)
         modeButtons[pair[1]] = b
         previous = b
     end
-    UI.tooltipModeButtons = modeButtons
     local compact = cardCheck(
         options,
         "Compact tooltip",
@@ -2596,7 +2594,6 @@ function UI.createTooltipSettings(p)
         end
     )
     hint(compact, "Compact tooltip", "Show only the key price, profit and risk lines.")
-    UI.tooltipCompactBox = compact
     options = block(p, "Prices and advice", 1, 4, 42)
     option("tooltipHeading", "Header line with the faction", true)
     option("tooltipSelling", "Selling: vendor, lowest, median, sales reach", true)
@@ -2647,7 +2644,6 @@ function UI.createDataSettings(p)
     ignoredLabel:SetPoint("RIGHT", ignored, "LEFT", -8, 0)
     hint(ignored, "Hidden", "Show ignored items")
     local ignoredMid, sellerLabel = resets.row("Seller exclusions")
-    UI.ignoredSettings = ignored
     UI.ignoredSellers = button(resets, "Ignored sellers", 156, function()
         UI.showSellers()
     end)

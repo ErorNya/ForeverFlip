@@ -291,13 +291,6 @@ function A.stats()
     return s
 end
 
--- Forgets what was measured, so the figures start again.
-function A.resetSniper()
-    F.db.sniperStats = nil
-    A.foundAt, A.boughtOf, A.foundCount = {}, {}, 0
-    cache.plan = nil
-end
-
 A.FOUND_AGAIN = 600 -- the same item found again within 10 minutes is the same lot
 A.foundAt, A.boughtOf = {}, {}
 function A.onFound(d)
@@ -381,22 +374,6 @@ function A.tick(elapsed)
         A.bagsDirty = nil
         A.snapshot(false)
     end
-end
-
-function A.goldPerHour(days)
-    days = days or 7
-    local c = char()
-    local today = math.floor(clock() / 86400)
-    local seconds, profit = 0, 0
-    for day = today - days + 1, today do
-        seconds = seconds + ((c.activity and c.activity[day]) or 0)
-        local d = c.daily and c.daily[day]
-        profit = profit + (type(d) == "table" and d.profit or 0)
-    end
-    if seconds < 600 then
-        return nil, seconds, profit
-    end
-    return profit / (seconds / 3600), seconds, profit
 end
 
 -- Selling prices that learn

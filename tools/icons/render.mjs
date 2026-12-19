@@ -13,6 +13,7 @@ import { Resvg } from "@resvg/resvg-js";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tga } from "./tga.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -32,34 +33,19 @@ const price = [[9,35,53], [10,23,53], [11,52,34], [12,38,34], [13,23,38], [14,48
     [15,60], [16,57], [18], [20,1,39], [24,35,4], [32,1,4]];
 const samples = 8;
 
-function tga(width, height, rgba) {
-    const header = Buffer.alloc(18);
-    header[2] = 2; // uncompressed true colour
-    header.writeUInt16LE(width, 12);
-    header.writeUInt16LE(height, 14);
-    header[16] = 32;
-    header[17] = 0x28; // origin top left, 8 alpha bits
-    const data = Buffer.alloc(width * height * 4);
-    for (let i = 0; i < width * height; i++) {
-        data[i * 4] = rgba[i * 4 + 2];
-        data[i * 4 + 1] = rgba[i * 4 + 1];
-        data[i * 4 + 2] = rgba[i * 4];
-        data[i * 4 + 3] = rgba[i * 4 + 3];
-    }
-    return Buffer.concat([header, data]);
-}
 
 // The Terminal sketch supplies these paths. Keep existing cell numbers stable
 // when replacing the generic versions and append only the newly added symbols.
 // Render the addon's full-colour mark separately. The one-colour sheet is tinted at runtime.
 if (!atlasOnly) {
     for (const [source, size, outputs] of [
-        ["emblem", 128, ["Logo", "Codex-emblem"]],
+        ["emblem", 128, ["Logo"]],
         ["emblem-mini", 64, ["LogoMini"]],
     ]) {
         const svg = readFileSync(join(HERE, source + ".svg"), "utf8");
         const image = new Resvg(svg, {fitTo: {mode: "width", value: size}}).render();
-        const data = tga(image.width, image.height, image.pixels);
+        // Logo.tga is the AddOns list icon: it stays uncompressed (tools/tga.py).
+        const data = tga(image.width, image.height, image.pixels, source === "emblem");
         for (const name of outputs) writeFileSync(join(MEDIA, name + ".tga"), data);
     }
 }

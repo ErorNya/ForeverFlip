@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from test_addon import ADDON, run, runtime
+from test_addon import media_tga, run, runtime
 
 
 class HeaderGlyphTests(unittest.TestCase):
@@ -431,7 +431,7 @@ class HeaderGlyphTests(unittest.TestCase):
         """)
 
     def check_cells(self, name, width, height, cells):
-        data = (ADDON / "Media" / name).read_bytes()
+        data = media_tga(name)
         self.assertEqual(struct.unpack_from("<HHBB", data, 12), (width, height, 32, 40))
         alpha = bytearray(data[21::4])
         self.assertEqual(len(alpha), width * height)

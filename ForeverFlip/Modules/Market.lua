@@ -2029,19 +2029,15 @@ function M.poissonTail(lambda, k)
     return math.max(0, math.min(1, 1 - sum))
 end
 
--- How good the sales sample of an item is at `price`. `own` (optional): the player's own results of
--- the item, { sold = units sold by invoice, failed = units back unsold } (F.Trade.rate's record).
+-- How good the sales sample of an item is at `price`.
 -- { level = "none" | "low" | "ok", reliable, reason, pairs, watched, hours, age, stale, inferred,
---   partUnits, lotUnits, effective, perDay, perDayLow, perDayHigh, ownSold, ownFailed }
+--   partUnits, lotUnits, effective, perDay, perDayLow, perDayHigh }
 -- reason: "legacy" (measured by older formulas, kept by a rebuild that had no raw scan of the
 -- item), "no_data" (nothing compared yet), "flow_only" (only units that disappeared, which counts
 -- expired, cancelled and moved lots too), "few_pairs", "few_hours", "stale". Zero sales over enough
 -- hours is reliable data: Est./day 0 with an upper limit.
-function M.quality(h, price, now, own)
+function M.quality(h, price, now)
     local q = { level = "none", reliable = false, reason = "no_data", pairs = 0 }
-    if type(own) == "table" then
-        q.ownSold, q.ownFailed = own.sold or 0, own.failed or 0
-    end
     local s = type(h) == "table" and h.sales
     if type(s) ~= "table" or (s.pairs or 0) < 1 or not U.finite(s.hours) or s.hours <= 0 then
         local f = type(h) == "table" and h.flow

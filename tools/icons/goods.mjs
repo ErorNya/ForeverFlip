@@ -5,6 +5,7 @@ import { Resvg } from "@resvg/resvg-js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tga } from "./tga.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const output = process.argv[2] ?? join(here, "../../ForeverFlip/Media");
@@ -27,23 +28,8 @@ function draw({ svg, background, tint = "#d8c8a8" }) {
     return new Resvg(source).render().pixels;
 }
 
-function tga(pixels) {
-    const file = Buffer.alloc(18 + pixels.length);
-    file[2] = 2; // Uncompressed true colour
-    file.writeUInt16LE(size, 12);
-    file.writeUInt16LE(size, 14);
-    file[16] = 32;
-    file[17] = 0x28; // Top-left origin, 8 alpha bits
-    for (let i = 0; i < pixels.length; i += 4) {
-        file[18 + i] = pixels[i + 2];
-        file[19 + i] = pixels[i + 1];
-        file[20 + i] = pixels[i];
-        file[21 + i] = pixels[i + 3];
-    }
-    return file;
-}
 
 mkdirSync(output, { recursive: true });
 for (const [name, glyph] of Object.entries(goods)) {
-    writeFileSync(join(output, `Codex-goods-${name}.tga`), tga(draw(glyph)));
+    writeFileSync(join(output, `Codex-goods-${name}.tga`), tga(size, size, draw(glyph)));
 }

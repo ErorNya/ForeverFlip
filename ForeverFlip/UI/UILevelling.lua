@@ -109,7 +109,6 @@ function UI.createLevelling(p)
         [3] = "training costs",
         [4] = "vendor prices",
     })
-    UI.levelTotalsBar = state.summary
     state.insight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
     local listTop = UI.KPI_HEIGHT + UI.PAGE_GAP
     local function area()

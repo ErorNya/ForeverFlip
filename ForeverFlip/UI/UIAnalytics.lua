@@ -1244,13 +1244,11 @@ function UI.fitText(fs, build, width, rows, levels, sameSize)
         end
         out[i], used[i] = built[chosen][i], chosen
     end
-    fs.fitSize = base and base[2]
     if tooWide and base and not sameSize then
         local size = base[2]
         while size > 8 do
             size = size - 1
             fs:SetFont(base[1], size, base[3])
-            fs.fitSize = size
             local fits = true
             for i = 1, #out do
                 fits = fits and UI.textWidth(fs, out[i]) <= width * rows
@@ -1261,7 +1259,6 @@ function UI.fitText(fs, build, width, rows, levels, sameSize)
         end
     end
     fs:SetText(table.concat(out, "\n"))
-    fs.fitLevels = used
     return used
 end
 

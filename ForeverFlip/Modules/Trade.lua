@@ -3336,18 +3336,6 @@ function T.stepChecks()
     end
 end
 
--- The items of your unsold auctions, each once: what "Check prices" covers.
-function T.ownedKeys()
-    local keys, seen = {}, {}
-    for _, a in ipairs(T.owned or {}) do
-        if a.key and not a.sold and not seen[a.key] then
-            seen[a.key] = true
-            keys[#keys + 1] = a.key
-        end
-    end
-    return keys
-end
-
 -- Status of one own auction: "sold", "alone" (nobody else sells it), "cheapest", "undercut" (with
 -- the cheaper price), "no_answer", "pending", or nil (not checked).
 function T.ownedStatus(a)
@@ -3628,7 +3616,7 @@ function T.fightPlan(a)
     local function depositFor(units, at, d)
         return T.depositFor(a.key, units, d or T.durationFor(a.key, units, at)) or 0
     end
-    local deposit, estimated = cancelDeposit(char(), a, qty)
+    local deposit = cancelDeposit(char(), a, qty)
     local okCost, extra = pcall(F.AH.cancelCost, a.auctionID)
     local fee = okCost and U.finite(extra) and extra or 0
     local cancel = deposit + fee -- what cancelling gives up, for the page: the deposit and the fee

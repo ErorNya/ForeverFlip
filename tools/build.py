@@ -119,7 +119,6 @@ def package(version: str, files: list[str], output: pathlib.Path) -> pathlib.Pat
 
     entries = [TOC] + [ADDON / name for name in files] + ordered(ADDON.glob("*.xml")) + package_documents()
     # Pictures, the AddOns list icon, and the fonts with their Inter and Cascadia licences.
-    # Media's Carlito files are only the renderer's.
     entries += ordered((ADDON / "Media").glob("*.tga")) + ordered((ADDON / "Media").glob("Inter-*"))
     entries += ordered((ADDON / "Media").glob("Codex-*.ttf"))
     entries += ordered((ADDON / "Media").glob("Cascadia*"))

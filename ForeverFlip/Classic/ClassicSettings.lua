@@ -985,8 +985,6 @@ ForeverFlip.classicWindow(function()
                 GameTooltip:Hide()
             end
         end)
-        -- The Safety page's own Save, from before the pages were one.
-        UI.safetySave = UI.saveButton
         -- The Presets page holds eight of the boxes: a Save of its own, the same action. UI.saveButton
         -- is the one on the open page.
         local generalSave, presetSave = UI.saveButton, nil
@@ -1251,7 +1249,6 @@ ForeverFlip.classicWindow(function()
             modeButtons[pair[1]] = b
             previous = b
         end
-        UI.tooltipModeButtons = modeButtons
         -- Window size, language and interface: a label and its buttons a row each, under one rule.
         -- Headings with their own rules ran through the buttons of the row above.
         y = y - 70

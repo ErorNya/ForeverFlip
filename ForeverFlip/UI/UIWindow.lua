@@ -242,14 +242,14 @@ function W.placeHouse()
 end
 
 -- Header
-local function headerEmblem(icon, projected, tab, merchant)
+local function headerEmblem(icon, projected, tab)
     if projected then
         -- The fixed expert layout uses the two filtered sizes in make_kit.header_marks.
         local u, size = tab and 984 or 936, tab and 18 or 33
         icon:SetTexture(T().PATH .. "toolbar", nil, nil, "TRILINEAR")
         icon:SetTexCoord(u / 1024, (u + size) / 1024, 336 / 512, (336 + size) / 512)
     else
-        local mark = tab and "LogoMini" or merchant and "Logo" or "Codex-emblem"
+        local mark = tab and "LogoMini" or "Logo"
         icon:SetTexCoord(0, 1, 0, 1)
         icon:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\" .. mark, nil, nil, "TRILINEAR")
     end
@@ -336,7 +336,7 @@ local function headerTab(parent, key, label, onClick, merchant, projected, x)
         local side = exact and (key == "codex" and 18 or 14) or size
         icon:SetSize(side, side)
         if key == "codex" then
-            headerEmblem(icon, source == "toolbar", true, merchant)
+            headerEmblem(icon, source == "toolbar", true)
         else
             th.asset(icon, "icon-" .. TAB_ICON[key])
         end

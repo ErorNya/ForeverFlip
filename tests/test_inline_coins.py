@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from test_addon import ADDON, runtime
+from test_addon import media_tga, runtime
 
 
 class InlineCoinTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class InlineCoinTests(unittest.TestCase):
                 return ForeverFlip.Util
             end
         """)
-        alpha = (ADDON / "Media" / "Codex-icons.tga").read_bytes()[21::4]
+        alpha = media_tga("Codex-icons.tga")[21::4]
         fields = ("noteMoneyIcons", "moneyIcons", "rowMoneyIcons",
                   "tileMoneyIcons", "insightMoneyIcons", "largeMoneyIcons")
         for page, window, delta, sizes in (
@@ -58,7 +58,7 @@ class InlineCoinTests(unittest.TestCase):
                 return unpack(texture.box)
             end
         """)
-        data = (ADDON / "Media" / "Codex-icons.tga").read_bytes()
+        data = media_tga("Codex-icons.tga")
         self.assertEqual(struct.unpack_from("<HHBB", data, 12), (512, 512, 32, 40))
         alpha = data[21::4]
 

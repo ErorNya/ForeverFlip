@@ -15,6 +15,26 @@ All notable changes are listed here. The format follows
   material dims across the whole row. A Status column appears only while the purchases run, and it
   marks the material being bought.
 
+### Changed
+
+- **The addon folder is about a third of its size: 33 MB down to 12 MB.** The windows, tabs
+  and text look the same. Restart the game fully once after the update, because the client finds
+  new picture files only at start-up.
+
+### Development
+
+- Pictures in `Media/` are run-length encoded TGA (`tools/tga.py`, `tools/icons/tga.mjs`); the
+  game reads it and the pixels are unchanged. `Logo.tga` stays uncompressed for the AddOns list.
+  A palettized BLP with one bit of alpha showed WoW's green missing texture, so the window hatch
+  stays TGA.
+- The page tab ends (`Codex-chip`) are 216 overlay cells, one per sub-pixel phase, laid over the
+  window hatch instead of 3,345 baked tiles: 2.6 MB down to 167 KB.
+- Fonts keep only the letters WoW text can show (Latin up to Extended-B, Cyrillic, punctuation and
+  symbols); kept glyphs, widths and hinting are unchanged. `Codex-Chart`, `Codex-Merchant`, the
+  unused `Inter-*.ttf` copies and the `Codex-emblem` duplicate of `Logo` are gone, and the
+  renderer's Carlito moved to `tools/render/fonts/`.
+- Removed functions, translations and field writes that nothing reads.
+
 ## [3.6.0] - 2026-12-19
 
 **Forever Flip 0x36 + Sync 0xAD** brings the changes since 0x34 to the stable channel.

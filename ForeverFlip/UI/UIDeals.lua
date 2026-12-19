@@ -799,11 +799,6 @@ function UI.buildInsight(p, bottom)
             view.insightEmpty:SetPoint("TOPLEFT", chart, "TOPLEFT", 47, -plotTop)
         end
     end
-    view.chartTabInk = function()
-        for _, b in ipairs(chartTabs) do
-            tabInk(b, false)
-        end
-    end
     bar:SetScript("OnShow", function()
         layoutChartTabs()
     end)

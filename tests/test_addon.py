@@ -8,6 +8,20 @@ HERE = pathlib.Path(__file__).resolve().parent
 ADDON = HERE.parent / 'ForeverFlip'
 
 
+def media_tga(name):
+    """A picture of Media/ as plain top-down 32-bit TGA bytes: an 18-byte header, then BGRA rows.
+
+    The files are run-length encoded (tools/tga.py); the tests read pixels at fixed offsets."""
+    import struct
+    import sys
+
+    sys.path.insert(0, str(HERE.parent / 'tools'))
+    import tga
+
+    width, height, pixels = tga.read((ADDON / 'Media' / name).read_bytes())
+    return struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 32, 0x28) + pixels
+
+
 def toc_files():
     """The Lua files the TOC loads, in its order (the TOC writes its paths with the game's "\\")."""
     toc = (ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')

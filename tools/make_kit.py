@@ -22,7 +22,7 @@ CSS layer of studio/addon/sketches/forever_flip_web.html drawn as the browser dr
     Codex-allocation.tga    Overview bar colours, profit ramp and empty track
     Codex-rules.tga         filtered card and table dividers at fractional row positions
     Codex-sides.tga         vertical panel strokes over the expert window gradients
-    Codex-chip.tga          straight and cut ends of the page tabs at fractional positions
+    Codex-chip.tga          the ends of the page tabs at each sub-pixel phase, over the hatch
     Codex-toolbar.tga       button surfaces, selection gradients, panel edges and header emblems
     Codex-search.tga        Search and posting fields, blank button surfaces and warning edges
     Codex-simple-controls.tga  Simple window's tab strip and button gradients
@@ -34,17 +34,21 @@ CSS layer of studio/addon/sketches/forever_flip_web.html drawn as the browser dr
     Codex-orb.tga           tile corner glows, icon wells and a tintable fallback
     Codex-tooltip-rule.tga  the item tooltip's rules: a thin pale-gold line fading out at both ends
 
-    python tools/make_kit.py      writes them to ForeverFlip/Media (32-bit TGA, alpha, origin top left)
+    python tools/make_kit.py      writes them to ForeverFlip/Media (32-bit RLE TGA, alpha, origin top left)
 
 Run node tools/icons/render.mjs first when rebuilding from scratch or changing emblem.svg.
-The header uses its Codex-emblem.tga output.
+The header uses its Logo.tga output.
 """
 
 import pathlib
-import struct
+import sys
+
 import numpy as np
 
 from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import tga as tga_file  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MEDIA = ROOT / "ForeverFlip" / "Media"
@@ -54,11 +58,7 @@ FRAME, FRAME_CUT = 64, 18  # windows: sliced 20 px
 
 
 def tga(img, path):
-    img = img.convert("RGBA")
-    w, h = img.size
-    header = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 0x28)
-    r, g, b, a = img.split()
-    path.write_bytes(header + Image.merge("RGBA", (b, g, r, a)).tobytes())
+    tga_file.save(img, path)
 
 
 def white(mask):
@@ -343,7 +343,7 @@ def header_marks(atlas, compact=False):
     """Filter header emblems at their design size before scaling the window."""
     # tools/icons/render.mjs supplies the full-size artwork. Keep both versions
     # transparent so the tab can still be selected, hovered and recoloured.
-    with Image.open(MEDIA / "Codex-emblem.tga") as source:
+    with Image.open(MEDIA / "Logo.tga") as source:
         emblem = source.convert("RGBA")
     with Image.open(MEDIA / "LogoMini.tga") as source:
         mini = source.convert("RGBA")
@@ -806,53 +806,63 @@ def channel(value):
     return np.rint(np.floor(value * 4096 / 255) * 255 / 4096)
 
 
-def chip_edges():
-    """Filter the two outlines and the selected bevel over the window hatch.
+CHIP_TONE = 28  # the weave's tone behind the page tabs
 
-    Widths vary with captions, counts and locale. Project each possible
-    boundary of the tab strip, including its local gradient and shadow.
-    One repeated pixel around each cell keeps neighbouring strips apart.
+
+def chip_edges():
+    """The two outlines and the selected bevel of a page tab, as overlays on the window hatch.
+
+    Widths vary with captions, counts and locale. A boundary at design x projects to the game's
+    pixels with one of 72 sub-pixel phases (1440 / 1180 = 72 / 59), so 72 phases of the three ends
+    cover every tab. Each end is filtered as before, over a flat field of the weave's tone; its
+    colour and coverage then lay it over the real weave. The filter's lobes past white or below
+    the weave cover a little more of it, so the selected end keeps its dark halo.
+    One repeated pixel around each 7x32 cell keeps neighbouring cells apart.
     """
     sx, sy = 1180 / 1440, 787 / 960
-    atlas = np.zeros((1024, 1024, 4), dtype="uint8")
+    atlas = np.zeros((256, 512, 4), dtype="uint8")
     top, height, pad = 137, 34, 10
     y, x = np.ogrid[-pad:height+pad, -pad:pad]
     inside = (y >= 0) & (y < height)
     bevel = np.clip(x + y - 4.5, 0, 1)
-    accent = rgba("#7775ff")[:3]
-    first, end = 303, 1417
-
-    def edges(surface, selected):
-        if selected:
-            return
-        band = surface[top-pad:top+height+pad]
-        for boundary in range(first, end + 1):
-            center = int(boundary * sx + .5)
-            bare = band[:, boundary-pad:boundary+pad].astype("uint8")
-            for kind in range(3):
-                right = kind == 1
-                patch = bare.copy()
-                fill = inside & ((x < 0) if right else (x >= 0))
-                patch[fill] = 24
-                patch[fill & ((y == 0) | (y == height-1) | (x == (-1 if right else 0)))] = 43
-                if kind == 2:
-                    patch[fill & (x < 2)] = accent
-                    # The 2 px accent meets the 1 px bottom border at a
-                    # diagonal. Its final two samples cover 3/4 and 1/4.
-                    coverage = np.array([[.75], [.25]])
-                    patch[pad+height-1, pad:pad+2] = np.rint(43 + (np.array(accent) - 43) * coverage)
-                    patch = np.rint(bare + (patch.astype(float) - bare) * bevel[..., None]).astype("uint8")
-                left = (center - (5 if right else 2)) / sx - boundary + pad
-                start = 110 / sy - top + pad
-                box = left, start, left + 7 / sx, start + 32 / sy
-                strip = Image.fromarray(patch).resize((7, 32), Image.Resampling.LANCZOS, box=box)
-                slot = (boundary - first) * 3 + kind
-                u, v = slot % 113 * 9, slot // 113 * 34
-                tile = atlas[v:v+34, u:u+9]
-                tile[:, :, :3] = np.pad(np.asarray(strip), ((1, 1), (1, 1), (0, 0)), mode="edge")
-                tile[:, :, 3] = 255
-
-    weave(header=edges)
+    accent = np.array(rgba("#7775ff")[:3], float)
+    tone = float(CHIP_TONE)
+    for phase in range(72):
+        boundary = 303 + (phase - 303) % 72  # any boundary of this phase: the cell is the same
+        center = int(boundary * sx + .5)
+        for kind in range(3):
+            right = kind == 1
+            fill = inside & ((x < 0) if right else (x >= 0))
+            color = np.zeros((height + 2 * pad, 2 * pad, 3))
+            color[fill] = 24
+            color[fill & ((y == 0) | (y == height-1) | (x == (-1 if right else 0)))] = 43
+            cover = fill.astype(float)
+            if kind == 2:
+                color[fill & (x < 2)] = accent
+                # The 2 px accent meets the 1 px bottom border at a
+                # diagonal. Its final two samples cover 3/4 and 1/4.
+                coverage = np.array([[.75], [.25]])
+                color[pad+height-1, pad:pad+2] = np.rint(43 + (accent - 43) * coverage)
+                cover = cover * bevel
+            left = (center - (5 if right else 2)) / sx - boundary + pad
+            start = 110 / sy - top + pad
+            box = left, start, left + 7 / sx, start + 32 / sy
+            flat = np.full(color.shape, tone)
+            patch = np.where(fill[..., None], color, flat)
+            if kind == 2:
+                patch = np.rint(flat + (patch - flat) * bevel[..., None])
+            target = np.asarray(Image.fromarray(patch.astype("uint8")).resize(
+                (7, 32), Image.Resampling.LANCZOS, box=box)).astype(float)
+            alpha = np.asarray(Image.fromarray(cover.astype(np.float32), "F").resize(
+                (7, 32), Image.Resampling.LANCZOS, box=box))
+            need = np.maximum((target - tone) / (255 - tone), (tone - target) / tone).max(axis=2)
+            alpha = np.clip(np.maximum(alpha, need), 0, 1)
+            a = np.rint(alpha * 255) / 255
+            rgb = (target - tone * (1 - a[..., None])) / np.maximum(a[..., None], 1 / 255)
+            cell = np.dstack([np.clip(np.rint(rgb), 0, 255), np.rint(a * 255)]).astype("uint8")
+            slot = phase * 3 + kind
+            u, v = slot % 56 * 9, slot // 56 * 34
+            atlas[v:v+34, u:u+9] = np.pad(cell, ((1, 1), (1, 1), (0, 0)), mode="edge")
     return Image.fromarray(atlas)
 
 

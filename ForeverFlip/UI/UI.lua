@@ -2274,7 +2274,6 @@ function UI.create(deferPage)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
     UI.theme.refreshEdges()
-    f.ffSkip = true
     -- The site's layout: the menu runs down the left from the header to the foot; on the right the
     -- scan bar, the chips of the open group's pages and the page under them.
     local toolbar = CreateFrame("Frame", nil, f)
@@ -2286,7 +2285,6 @@ function UI.create(deferPage)
     bottom:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", layout.inset, 0)
     bottom:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -layout.inset, 0)
     bottom:SetHeight(1)
-    UI.expertFooter = bottom
     UI.expertWallet = text(f, "GameFontHighlightSmall")
     UI.expertWallet:SetPoint("BOTTOMRIGHT", toolbar, "TOPRIGHT", -40, 14)
     -- The chips of the open group's pages, under the scan bar (UI.layoutMenu fills them).
@@ -2883,7 +2881,6 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
         end
         row:Show()
     end
-    UI.menuCount = count
     local function scroll(step)
         local target = math.max(0, math.min(UI.menuMaxOffset or 0, (UI.menuOffset or 0) + step))
         if target == UI.menuOffset then

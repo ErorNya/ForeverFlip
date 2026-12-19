@@ -2,7 +2,7 @@
 
 import unittest
 
-from test_addon import ADDON, runtime
+from test_addon import media_tga, runtime
 
 
 class IconScaleTests(unittest.TestCase):
@@ -70,7 +70,7 @@ class IconScaleTests(unittest.TestCase):
                 return T.iconCoord(name, texture)
             end
         """)
-        pixels = (ADDON / "Media" / "Codex-icons.tga").read_bytes()[18:]
+        pixels = media_tga("Codex-icons.tga")[18:]
         used = set()
         for name in lua.globals().ForeverFlip.UI.ICONS.keys():
             if name.startswith("coin-"):
@@ -101,7 +101,7 @@ class IconScaleTests(unittest.TestCase):
     def test_small_grids_and_lists_have_separate_single_pixel_strokes(self):
         lua = runtime(False)
         get = lua.eval("function(name,size) return ForeverFlip.UI.theme.iconCoord(name,nil,size) end")
-        alpha = (ADDON / "Media" / "Codex-icons.tga").read_bytes()[21::4]
+        alpha = media_tga("Codex-icons.tga")[21::4]
 
         def mask(name, size):
             left, right, top, bottom = (round(512 * v) for v in get(name, size))

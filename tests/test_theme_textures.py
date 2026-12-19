@@ -4,7 +4,7 @@ import pathlib
 import re
 import struct
 import unittest
-from test_addon import run
+from test_addon import media_tga, run
 
 ADDON = pathlib.Path(__file__).resolve().parent.parent / "ForeverFlip"
 THEME = (ADDON / "UI" / "UITheme.lua").read_text(encoding="utf-8")
@@ -31,7 +31,6 @@ class ThemeTextureTests(unittest.TestCase):
                 "Codex-clip-ring.tga",
                 "Codex-dot.tga",
                 "Codex-edge.tga",
-                "Codex-emblem.tga",
                 "Codex-fade.tga",
                 "Codex-frame-lit.tga",
                 "Codex-frame-ring.tga",
@@ -77,13 +76,14 @@ class ThemeTextureTests(unittest.TestCase):
         for name in pictures:
             data = (ADDON / "Media" / name).read_bytes()
             width, height, depth, flags = struct.unpack_from("<HHBB", data, 12)
-            self.assertEqual((data[2], depth), (2, 32), name)
+            # Run-length encoded (tools/tga.py): the client reads it, and the file is a fraction of the size.
+            self.assertEqual((data[2], depth, flags), (2 if name == "Logo.tga" else 10, 32, 0x28), name)
             for size in (width, height):
                 self.assertGreater(size, 0, name)
                 self.assertEqual(size & (size - 1), 0, name)
 
     def test_merchant_background_extends_to_both_edges_and_matches_auction_cards(self):
-        data = (ADDON / "Media" / "Codex-merchant-light.tga").read_bytes()
+        data = media_tga("Codex-merchant-light.tga")
         width, height = struct.unpack_from("<HH", data, 12)
         self.assertEqual((width, height), (1024, 1024))
 
@@ -100,7 +100,7 @@ class ThemeTextureTests(unittest.TestCase):
                 self.assertEqual(pixel(x, top + 32), (shade, shade, shade, 255))
 
     def test_table_rules_leave_item_centres_clear_at_each_quarter_pixel(self):
-        data = (ADDON / "Media" / "Codex-rules.tga").read_bytes()
+        data = media_tga("Codex-rules.tga")
         width, height = struct.unpack_from("<HH", data, 12)
         self.assertEqual((width, height), (1024, 256))
         def alpha(x, y):
@@ -116,7 +116,7 @@ class ThemeTextureTests(unittest.TestCase):
         self.assertEqual(len(profiles), 4)
 
     def test_cut_card_has_only_straight_border_strokes(self):
-        data = (ADDON / "Media" / "Codex-clip-ring.tga").read_bytes()
+        data = media_tga("Codex-clip-ring.tga")
         width, height = struct.unpack_from("<HH", data, 12)
         def alpha(x, y):
             return data[18 + 4 * (y * width + x) + 3]
@@ -383,10 +383,11 @@ class ThemeTextureTests(unittest.TestCase):
             function edges.endCap:SetTexCoord(u, r, v, b) self.region = {u, r, v, b} end
             row.ffPaint(false)
             local function checkSlot(region, boundary, kind)
-                local slot = (boundary - 303) * 3 + kind
-                assert(region[1] * 1024 == 1 + (slot % 113) * 9)
-                assert(region[3] * 1024 == 1 + math.floor(slot / 113) * 34)
-                assert((region[2] - region[1]) * 1024 == 7 and (region[4] - region[3]) * 1024 == 32)
+                -- One cell per sub-pixel phase: 72 design pixels make 59 of the game's.
+                local slot = (boundary % 72) * 3 + kind
+                assert(region[1] * 512 == 1 + (slot % 56) * 9)
+                assert(region[3] * 256 == 1 + math.floor(slot / 56) * 34)
+                assert((region[2] - region[1]) * 512 == 7 and (region[4] - region[3]) * 256 == 32)
             end
             checkSlot(edges.startCap.region, 303, 0)
             checkSlot(edges.endCap.region, 425, 1)
@@ -458,40 +459,6 @@ class ThemeTextureTests(unittest.TestCase):
             assert(not s.art:IsShown() and s.ring:IsShown())
             s:set("btn-gray")
             assert(s.art:IsShown())
-        """)
-
-    def test_chart_tab_material_tracks_the_card_and_keeps_translated_widths(self):
-        run("""
-            local UI = ForeverFlip.UI
-            local T, card = UI.theme, UI.dealInsight.frame
-            local b, width = UI.dealInsight.tabs[1], 93.712
-            b.GetWidth = function() return width end
-            b.GetHeight = function() return 18.45 end
-            local s = T.box(b, "BACKGROUND", 0, "chart-on")
-            local function draw(span)
-                card.ffRules = { origin = 604, width = span }
-                T.chartButton(b, s, 1, card)
-                s:show(true)
-            end
-            draw(633)
-            assert(s.art:IsShown() and not s.ring:IsShown() and not s.gutter)
-            local art = s.art
-            draw(629.72)
-            assert(s.art == art and s.gutter and art:IsShown())
-            draw(600)
-            assert(not art:IsShown() and s.ring:IsShown())
-            width = 128
-            draw(633)
-            assert(not art:IsShown() and s.ring:IsShown())
-            width = 93.712
-            ForeverFlip.db.settings.accent = "emerald"
-            T.applyPreferences()
-            assert(not art:IsShown() and s.m:IsShown() and s.ring:IsShown())
-            ForeverFlip.db.settings.accent = "violet"
-            T.applyPreferences()
-            assert(art:IsShown() and not s.ring:IsShown())
-            s:show(false)
-            assert(not art:IsShown() and not s.m:IsShown() and not s.ring:IsShown())
         """)
 
     def test_settings_switches_follow_the_live_check_and_accent(self):

@@ -1142,7 +1142,6 @@ ForeverFlip.classicWindow(function()
             f:SetSize(800, 500)
             f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         end
-        UI.shownScale = scale
     end
 
     function UI.create()

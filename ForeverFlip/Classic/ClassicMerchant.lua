@@ -258,12 +258,11 @@ ForeverFlip.classicWindow(function()
         -- the two cut corners while its native merchant frame remains behind
         -- it for the game's own buyback, repair and page controls.
         if UI.theme and UI.theme.box then
-            view.merchantSurface = UI.theme.box(view, "BACKGROUND", -2, "window")
+            UI.theme.box(view, "BACKGROUND", -2, "window")
         else
             local bg = view:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
             bg:SetColorTexture(0.06, 0.05, 0.04, 0.97)
-            view.merchantSurface = { m = bg }
         end
         view:Hide()
         UI.merchantView = view
@@ -291,7 +290,6 @@ ForeverFlip.classicWindow(function()
         line:SetPoint("TOPRIGHT", view, "TOPRIGHT", -6, below - 28)
         local buyTitle = text(view, "GameFontNormal")
         local buyTop = below - 34
-        view.noteBelow = below
         buyTitle:SetPoint("TOPLEFT", view, "TOPLEFT", 8, buyTop)
         buyTitle:SetText(L("Buy here, sell on the auction house"))
         view.buyTitle = buyTitle

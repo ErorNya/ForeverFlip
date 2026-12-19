@@ -458,7 +458,7 @@ class ImprovementTests(unittest.TestCase):
         now = now + A.RIVAL_WEEK + 1
         for _, r in ipairs(A.rivals()) do assert(r.under == 0 and not r.avoid, 'a week later') end''')
 
-    def test_an_old_buy_price_of_another_house_is_marked_and_the_sniper_figures_reset(self):
+    def test_an_old_buy_price_of_another_house_is_marked(self):
         run(ADVISOR + '''
         local h = { days = {}, scan = { at = now - 2 * 86400, market = 100, low = 100 } }
         market.history['c:10'] = h
@@ -468,10 +468,7 @@ class ImprovementTests(unittest.TestCase):
         nh.scan = { at = now, market = 300, above = { 0, 0, 0, 0 } }
         neutral.history['c:10'] = nh
         local row = A.compareHouses()[1]
-        assert(row and row.fresh == false and row.at == now - 2 * 86400)
-        A.stats().found = 9
-        A.resetSniper()
-        assert(A.stats().found == 0)''')
+        assert(row and row.fresh == false and row.at == now - 2 * 86400)''')
 
     def test_a_stock_row_opens_the_item_on_my_items(self):
         run(ADVISOR + '''
