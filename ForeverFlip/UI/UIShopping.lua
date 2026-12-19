@@ -190,7 +190,12 @@ UI.common.clearMaterialRun = clearRun
 -- still waits for its own Confirm purchase.
 local materialPopup
 local MATERIAL_ROWS = 8
-local ROW_H = 44
+local ROW_H = 36
+local POPUP_W = 680
+-- Columns, from the row's left edge to each column's right edge; Status and Total from its right edge.
+local COL_HAVE, COL_BUY = 380, 452
+local STATUS_W, STATUS_PAD = 92, 10
+local TOTAL_PAD = 12
 local PADS = { { 0, "Plan price" }, { 0.1, "+10%" }, { 0.25, "+25%" } }
 local ORDERS = { { "list", "Plan order" }, { "cheap", "Cheapest first" }, { "dear", "Dearest first" } }
 
@@ -207,7 +212,8 @@ local function popupSettings()
     return okPad and pad or 0, okOrder and order or "list"
 end
 
--- A choice of a few buttons, the chosen one drawn as the active tab.
+-- A choice of a few buttons, the chosen one drawn as the post bar's chosen cell (the accent's soft
+-- fill in its edge), the others as its plain cells. Each button is as wide as its caption needs.
 local function segmented(parent, choices, width, onPick)
     local seg = { buttons = {} }
     for i, choice in ipairs(choices) do
@@ -225,10 +231,22 @@ local function segmented(parent, choices, width, onPick)
         for _, b in ipairs(seg.buttons) do
             local on = b.value == value
             if UI.theme and UI.theme.variant then
-                UI.theme.variant(b, on and "tab-active" or "chip")
+                UI.theme.variant(b, on and "cell-on" or "cell", true)
             end
             b.ffOn = on
         end
+    end
+    function seg.width()
+        local sum = 0
+        for _, b in ipairs(seg.buttons) do
+            local wide = b.GetWidth and b:GetWidth()
+            -- Before the client has sized it: the caption at about 7 px a character, as UI.fitButton.
+            if not wide or wide <= 0 then
+                wide = math.max(width, #tostring(b:GetText() or "") * 7 + 20)
+            end
+            sum = sum + wide
+        end
+        return sum + 4 * (#seg.buttons - 1)
     end
     return seg
 end
@@ -278,11 +296,39 @@ local function rowTotal(w, item)
     return copy and copy.total and U.money(copy.total) or "—"
 end
 
+-- A material row in the look of the main window's tables: a stripe on every other row, a rule
+-- under each, the hover wash, and the selected wash on the material the run is buying.
 local function materialRow(w, i)
     local theme, colors = UI.theme, UI.theme and UI.theme.rgb
-    local r = CreateFrame("Frame", nil, w, theme and nil or "InsetFrameTemplate")
+    local r = CreateFrame("Button", nil, w)
+    local atlas = UI.atlasTexture or function(texture, name)
+        texture:SetAtlas(name)
+    end
+    if i % 2 == 0 then
+        r.stripe = r:CreateTexture(nil, "BACKGROUND")
+        atlas(r.stripe, "auctionhouse-rowstripe-1")
+        r.stripe:SetAllPoints(r)
+    end
     if theme then
-        theme.surface(r, i % 2 == 0 and colors.panel2 or colors.panel, colors.hair)
+        r.rule = theme.rect(r, "BACKGROUND", 2, colors.line, 0.55)
+        r.rule:SetHeight(1)
+        r.rule:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+        r.rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
+    end
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    atlas(r.hl, "auctionhouse-ui-row-highlight")
+    r.hl:SetBlendMode("ADD")
+    r.hl:SetAllPoints(r)
+    r.selected = r:CreateTexture(nil, "ARTWORK")
+    atlas(r.selected, "auctionhouse-ui-row-select")
+    r.selected:SetBlendMode("ADD")
+    r.selected:SetAllPoints(r)
+    r.selected:Hide()
+    if r.EnableMouseWheel then
+        r:EnableMouseWheel(true)
+        r:SetScript("OnMouseWheel", function(_, delta)
+            w.scrollTo(w.offset - (delta or 0))
+        end)
     end
     r.pick = switch(r)
     r.pick:SetPoint("LEFT", r, "LEFT", 8, 0)
@@ -293,29 +339,45 @@ local function materialRow(w, i)
             w.paintRows()
         end
     end)
+    local metrics = theme and theme.metrics and theme.metrics.table
+    local side = metrics and math.floor(metrics.icon - 2 * metrics.rim + 0.5) or 24
     r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(30, 30)
-    r.icon:SetPoint("LEFT", r.pick, "RIGHT", 8, 0)
-    r.name = text(r, "GameFontHighlight")
-    if theme then
-        r.name:SetFontObject(theme.strong("ForeverFlipMaterialRow", 12, colors.white))
+    r.icon:SetSize(side, side)
+    r.icon:SetPoint("LEFT", r.pick, "RIGHT", 10, 0)
+    if theme and theme.itemRim then
+        r.rim = theme.itemRim(r, r.icon, false, false)
     end
-    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, -1)
+    r.name = text(r, "GameFontHighlight")
+    if theme and theme.tableFont then
+        r.name:SetFontObject(theme.tableFont())
+    end
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
     r.name:SetPoint("RIGHT", r, "LEFT", 300, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
-    r.detail = caption(r, 11, colors and colors.muted)
-    r.detail:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, 1)
+    r.detail = caption(r, 10, colors and colors.muted)
+    r.detail:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
     r.detail:SetPoint("RIGHT", r, "LEFT", 300, 0)
     r.detail:SetJustifyH("LEFT")
-    r.have = caption(r, 12, colors and colors.soft)
-    r.have:SetPoint("RIGHT", r, "LEFT", 350, 0)
-    r.have:SetJustifyH("RIGHT")
-    r.qty = edit(r, 52)
+    local function number(fs)
+        if theme and theme.numericFont then
+            fs:SetFontObject(theme.numericFont())
+        end
+        fs:SetWordWrap(false)
+        fs:SetJustifyH("RIGHT")
+        return fs
+    end
+    r.have = number(text(r, "GameFontHighlight"))
+    r.have:SetPoint("RIGHT", r, "LEFT", COL_HAVE, 0)
+    r.qty = edit(r, 60)
+    r.qty:SetHeight(26)
     r.qty:SetNumeric(true)
     r.qty:SetMaxLetters(5)
     r.qty:SetJustifyH("RIGHT")
-    r.qty:SetPoint("RIGHT", r, "LEFT", 420, 0)
+    if theme and theme.numericFont and r.qty.SetFontObject then
+        r.qty:SetFontObject(theme.numericFont())
+    end
+    r.qty:SetPoint("RIGHT", r, "LEFT", COL_BUY, 0)
     r.qty:SetScript("OnTextChanged", function(self, user)
         local item = r.item
         if user and item then
@@ -325,13 +387,11 @@ local function materialRow(w, i)
             w.paintTotals()
         end
     end)
-    r.total = caption(r, 12, colors and colors.white)
-    r.total:SetPoint("RIGHT", r, "RIGHT", -96, 0)
-    r.total:SetJustifyH("RIGHT")
+    r.total = number(text(r, "GameFontHighlight"))
     r.status = caption(r, 10, colors and colors.info)
-    r.status:SetPoint("RIGHT", r, "RIGHT", -10, 0)
+    r.status:SetPoint("RIGHT", r, "RIGHT", -STATUS_PAD, 0)
     r.status:SetJustifyH("RIGHT")
-    r.status:SetWidth(80)
+    r.status:SetWidth(STATUS_W)
     return r
 end
 
@@ -381,7 +441,8 @@ local function ensureMaterialPopup()
     w.pad, w.order = popupSettings()
     if theme then
         theme.panel(w, colors.panel, colors.line)
-        theme.box(w, "BACKGROUND", -8, "window")
+        -- The dialogs' own block: the plate in a hairline, the windows' deeper corner.
+        theme.box(w, "BACKGROUND", -8, "modal")
     end
 
     -- Header: icon, title, the plan in one line, close. Dragging it moves the window.
@@ -448,6 +509,7 @@ local function ensureMaterialPopup()
     w.quantityLabel = caption(w.quantityBox, 11, colors and colors.muted)
     w.quantityLabel:SetPoint("LEFT", w.quantityIcon, "RIGHT", 8, 0)
     w.quantity = edit(w.quantityBox, 64)
+    w.quantity:SetHeight(24)
     w.quantity:SetNumeric(true)
     w.quantity:SetMaxLetters(5)
     w.quantity:SetJustifyH("CENTER")
@@ -489,7 +551,7 @@ local function ensureMaterialPopup()
     w.padLabel = caption(w.optionsBox, 11, colors and colors.muted)
     w.padLabel:SetPoint("LEFT", w.optionsBox, "LEFT", 0, 0)
     w.padLabel:SetText(UI.theme and UI.theme.caps(L("Pay up to")) or L("Pay up to"))
-    w.padSeg = segmented(w.optionsBox, PADS, 70, function(value)
+    w.padSeg = segmented(w.optionsBox, PADS, 64, function(value)
         w.pad = value
         if F.db and F.db.settings then
             F.db.settings.materialPricePad = value
@@ -497,25 +559,58 @@ local function ensureMaterialPopup()
         w.padSeg.select(value)
         w.paintRows()
     end)
-    w.padSeg.buttons[1]:SetPoint("LEFT", w.padLabel, "RIGHT", 10, 0)
-    w.orderSeg = segmented(w.optionsBox, ORDERS, 92, function(value)
+    w.orderSeg = segmented(w.optionsBox, ORDERS, 80, function(value)
         w.order = value
         if F.db and F.db.settings then
             F.db.settings.materialOrder = value
         end
         w.orderSeg.select(value)
     end)
-    -- Right-aligned: drop segmented's left-to-right points first, or the buttons anchor in a circle.
+    -- w.layoutOptions anchors both groups; it drops segmented's left-to-right points first, or the
+    -- right-aligned buttons anchor in a circle.
     local orderButtons = w.orderSeg.buttons
-    for _, b in ipairs(orderButtons) do
-        b:ClearAllPoints()
-    end
-    orderButtons[3]:SetPoint("RIGHT", w.optionsBox, "RIGHT", 0, 0)
-    orderButtons[2]:SetPoint("RIGHT", orderButtons[3], "LEFT", -4, 0)
-    orderButtons[1]:SetPoint("RIGHT", orderButtons[2], "LEFT", -4, 0)
     w.orderLabel = caption(w.optionsBox, 11, colors and colors.muted)
-    w.orderLabel:SetPoint("RIGHT", w.orderSeg.buttons[1], "LEFT", -10, 0)
     w.orderLabel:SetText(UI.theme and UI.theme.caps(L("Buy order")) or L("Buy order"))
+    -- Both groups on one line when they fit the window's width, else Buy order on a line of its own:
+    -- a longer translation then never runs one group into the other. Returns the height taken.
+    function w.layoutOptions(width)
+        local function label(fs)
+            local wide = fs.GetStringWidth and fs:GetStringWidth()
+            if not wide or wide <= 0 then
+                wide = #tostring(fs:GetText() or "") * 7
+            end
+            return wide
+        end
+        local padText, orderText = label(w.padLabel), label(w.orderLabel)
+        local left = padText + 10 + w.padSeg.width()
+        local right = orderText + 10 + w.orderSeg.width()
+        w.optionsWrapped = left + 24 + right > width
+        local box, padFirst = w.optionsBox, w.padSeg.buttons[1]
+        for _, region in ipairs({ w.padLabel, padFirst, w.orderLabel, orderButtons[1], orderButtons[3] }) do
+            region:ClearAllPoints()
+        end
+        if w.optionsWrapped then
+            -- Two lines, the labels in one column and the choices in the next.
+            local col = math.max(padText, orderText) + 12
+            w.padLabel:SetPoint("LEFT", box, "TOPLEFT", 0, -14)
+            padFirst:SetPoint("LEFT", box, "TOPLEFT", col, -14)
+            w.orderLabel:SetPoint("LEFT", box, "TOPLEFT", 0, -46)
+            orderButtons[1]:SetPoint("LEFT", box, "TOPLEFT", col, -46)
+            orderButtons[2]:ClearAllPoints()
+            orderButtons[2]:SetPoint("LEFT", orderButtons[1], "RIGHT", 4, 0)
+            orderButtons[3]:SetPoint("LEFT", orderButtons[2], "RIGHT", 4, 0)
+        else
+            w.padLabel:SetPoint("LEFT", box, "LEFT", 0, 0)
+            padFirst:SetPoint("LEFT", w.padLabel, "RIGHT", 10, 0)
+            orderButtons[3]:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+            orderButtons[2]:ClearAllPoints()
+            orderButtons[2]:SetPoint("RIGHT", orderButtons[3], "LEFT", -4, 0)
+            orderButtons[1]:SetPoint("RIGHT", orderButtons[2], "LEFT", -4, 0)
+            w.orderLabel:SetPoint("RIGHT", orderButtons[1], "LEFT", -10, 0)
+        end
+        box:SetHeight(w.optionsWrapped and 60 or 28)
+        return w.optionsWrapped and 60 or 28
+    end
 
     -- The list's head: the switch that turns every row on or off, and the column names.
     w.listHead = CreateFrame("Frame", nil, w)
@@ -543,10 +638,26 @@ local function ensureMaterialPopup()
         end
         return fs
     end
-    head("Material", 104, "LEFT")
-    head("Have", 350, "RIGHT")
-    head("Buy", 420, "RIGHT")
+    head("Material", 92, "LEFT")
+    head("Have", COL_HAVE, "RIGHT")
+    head("Buy", COL_BUY, "RIGHT")
     w.totalHead = head("Total", 0, "RIGHT")
+    w.statusHead = head("Status", 0, "RIGHT")
+    w.statusHead:ClearAllPoints()
+    w.statusHead:SetPoint("RIGHT", w.listHead, "RIGHT", -STATUS_PAD, 0)
+    -- Status takes its column only while a run fills it; otherwise Total closes the row.
+    function w.showStatus(shown)
+        w.statusShown = shown and true or false
+        local pad = shown and (STATUS_PAD + STATUS_W + 8) or TOTAL_PAD
+        w.statusHead:SetShown(w.statusShown)
+        w.totalHead:ClearAllPoints()
+        w.totalHead:SetPoint("RIGHT", w.listHead, "RIGHT", -pad, 0)
+        for _, r in ipairs(w.rows) do
+            r.total:ClearAllPoints()
+            r.total:SetPoint("RIGHT", r, "RIGHT", -pad, 0)
+            r.status:SetShown(w.statusShown)
+        end
+    end
 
     -- The rows scroll with the addon's own bar and the mouse wheel.
     w.listAnchor = CreateFrame("Frame", nil, w)
@@ -576,6 +687,11 @@ local function ensureMaterialPopup()
     w.summary:SetJustifyH("LEFT")
     w.wallet = caption(w, 11, colors and colors.muted)
     w.wallet:SetJustifyH("LEFT")
+    -- The hairline that closes the list above the footer, as the main window's cards part sections.
+    w.footRule = theme and theme.rect(w, "ARTWORK", 0, colors.line, 1) or false
+    if w.footRule then
+        w.footRule:SetHeight(1)
+    end
     w.cancel = button(w, "Cancel", 120, function()
         w.running, w.completed = false, false
         if UI.materialRun and UI.materialRun.owner == w.owner then
@@ -651,7 +767,13 @@ local function ensureMaterialPopup()
                 r.icon:SetTexture(icon(item.id))
                 r.icon:SetDesaturated(not on)
                 r.name:SetText(item.name or U.itemInfo(item.id) or string.format(L("Item %d"), item.id))
-                r.name:SetAlpha(on and 1 or 0.45)
+                local alpha = on and 1 or 0.45
+                r.name:SetAlpha(alpha)
+                r.detail:SetAlpha(alpha)
+                r.have:SetAlpha(alpha)
+                r.total:SetAlpha(alpha)
+                r.icon:SetAlpha(on and 1 or 0.6)
+                r.selected:SetShown(w.running and UI.materialRun and UI.materialRun.i == index or false)
                 r.detail:SetText(
                     string.format(L("%s each"), unit and U.money(unit) or "?")
                         .. (w.product and ("  ·  " .. string.format(L("for %s"), w.product)) or "")
@@ -706,17 +828,15 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     w.optionsBox:ClearAllPoints()
     w.optionsBox:SetPoint("TOPLEFT", w, "TOPLEFT", 20, -top)
     w.optionsBox:SetPoint("TOPRIGHT", w, "TOPRIGHT", -20, -top)
-    top = top + 36
+    top = top + w.layoutOptions(POPUP_W - 40) + 8
     w.listHead:ClearAllPoints()
     w.listHead:SetPoint("TOPLEFT", w, "TOPLEFT", 20, -top)
     w.listHead:SetPoint("TOPRIGHT", w, "TOPRIGHT", -34, -top)
-    w.totalHead:ClearAllPoints()
-    w.totalHead:SetPoint("RIGHT", w.listHead, "RIGHT", -96, 0)
     top = top + 30
     local visible = math.min(#rows, MATERIAL_ROWS)
     local listHeight = math.max(1, visible) * ROW_H
-    local foot = 78
-    local width, height = 660, top + listHeight + foot
+    local foot = 86
+    local width, height = POPUP_W, top + listHeight + foot
     w:SetSize(width, height)
     if UI.scaleWindow then
         UI.scaleWindow(w, width, height)
@@ -748,7 +868,13 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", w, "TOPLEFT", 20, -top - (i - 1) * ROW_H)
         r:SetPoint("TOPRIGHT", w, "TOPRIGHT", -34, -top - (i - 1) * ROW_H)
-        r:SetHeight(ROW_H - 4)
+        r:SetHeight(ROW_H)
+    end
+    w.showStatus(UI.materialRun and UI.materialRun.owner == owner or false)
+    if rawget(w, "footRule") then
+        w.footRule:ClearAllPoints()
+        w.footRule:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 20, foot - 10)
+        w.footRule:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -20, foot - 10)
     end
     w.emptyNote:ClearAllPoints()
     w.emptyNote:SetPoint("TOPLEFT", w, "TOPLEFT", 28, -top - 12)
@@ -877,6 +1003,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
             end
         end
         w.all:SetEnabled(not busy)
+        w.showStatus(stepping)
         w.paintRows()
         if stepping then
             -- paintTotals leaves the run's own button state alone.

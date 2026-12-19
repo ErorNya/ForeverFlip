@@ -7,6 +7,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Buy materials window now looks like the addon's other tables.** Buy order no longer runs
+  into Pay up to: it moves to a line of its own when both do not fit. The chosen allowance and
+  order are marked. Rows have stripes, a hover highlight and the item icon ring, and a switched-off
+  material dims across the whole row. A Status column appears only while the purchases run, and it
+  marks the material being bought.
+
 ## [3.6.0] - 2026-12-19
 
 **Forever Flip 0x36 + Sync 0xAD** brings the changes since 0x34 to the stable channel.

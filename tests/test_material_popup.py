@@ -66,6 +66,27 @@ class MaterialPopupTests(unittest.TestCase):
         """)
         self.assertEqual(out, 88)
 
+    def test_the_window_reads_as_the_main_tables(self):
+        run(ITEMS + """
+            local w = F.UI.showMaterialPopup('level', { items[1], items[2] }, {}, function() end)
+            -- The chosen allowance and order stand out from the other choices.
+            assert(rawget(w.padSeg.buttons[1], 'ffVariant') == 'cell-on')
+            assert(rawget(w.padSeg.buttons[2], 'ffVariant') == 'cell')
+            w.orderSeg.buttons[2]:Click()
+            assert(rawget(w.orderSeg.buttons[2], 'ffVariant') == 'cell-on')
+            assert(rawget(w.orderSeg.buttons[1], 'ffVariant') == 'cell', 'order 1 plain')
+            -- Rows carry the item rim and the selected wash; Status shows only while a run fills it.
+            assert(rawget(w.rows[1], 'rim'), 'rim')
+            assert(not w.rows[1].selected:IsShown(), 'not selected')
+            assert(not w.statusHead:IsShown(), 'status head hidden')
+            assert(not w.rows[1].status:IsShown(), 'status hidden')
+            w.showStatus(true)
+            assert(w.statusHead:IsShown() and w.rows[1].status:IsShown())
+            -- The two option groups share a line when they fit, else Buy order takes a line of its own.
+            assert(w.layoutOptions(2000) == 28 and not w.optionsWrapped, 'one line when both fit')
+            assert(w.layoutOptions(300) == 60 and w.optionsWrapped, 'Buy order on its own line')
+        """)
+
     def test_a_greyed_buy_materials_says_why(self):
         run("""
             local F = ForeverFlip
