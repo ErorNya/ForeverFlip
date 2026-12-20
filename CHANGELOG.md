@@ -7,6 +7,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Discord and GitHub on the welcome window.** The Welcome step, which opens after an update,
+  has the same Community card as the first Settings page: Discord to talk with players and get
+  help, GitHub for support and Forever Flip Sync.
+- **Sync says when a new version is out.** From the next Sync on, a Windows notice comes once for
+  each new Forever Flip or Sync release, and GitHub updates shows Restart once a new Sync is
+  downloaded.
+
+
 ## [3.7.0-beta.1] - 2026-12-20
 
 ### Added

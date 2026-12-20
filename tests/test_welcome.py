@@ -28,6 +28,19 @@ class WelcomeTests(unittest.TestCase):
         fire('AUCTION_HOUSE_SHOW')
         assert(not w:IsShown(), 'once')""")
 
+    def test_the_welcome_step_offers_discord_and_github(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        local shown
+        UI.common.showLink = function(which) shown = which end
+        F.db.seenVersion = '3.4.0'
+        UI.showWelcome('update')
+        local w = UI.welcomeFrame
+        assert(w.discordButton:IsVisible() and w.githubButton:IsVisible(), 'beside the notes')
+        w.discordButton:Click()
+        assert(shown == 'discord')
+        w.githubButton:Click()
+        assert(shown == 'github')""")
+
     def test_hide_after_updates_survives_reload_and_manual_opening_can_restore_notices(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         F.db.seenVersion = '3.4.0'
