@@ -145,6 +145,23 @@ function T.readyToBuy(deal)
         and lotReady(deal)
 end
 
+-- Whether Buy is shown pressable, as T.wayShown is for Post and Cancel. The sniper and the automatic
+-- checks hold the way for a moment at a time, and Buy went grey with each of them: a player missed
+-- deals waiting for it. A click on a busy way is refused with "press Buy again" and makes the
+-- background rest (T.buy, T.wayFree), so the next click buys. The deal's own check, a search the
+-- player asked for and a post still turn it off.
+function T.buyShown(deal)
+    if T.readyToBuy(deal) then
+        return true
+    end
+    return T.canBuy(deal)
+            and not (deal.mode == "vendor" and deal.short)
+            and not F.Deals.pending(deal.key)
+            and lotReady(deal)
+            and T.wayShown()
+        or false
+end
+
 -- The same test without its side effect. Buttons use T.wayShown: a refused click ("the auction
 -- house is busy") makes background work rest (T.wayFree), so the click after it goes through.
 -- `peek` false (a click): the throttle watchdog is kept up to date (AH.ready).
@@ -3488,7 +3505,7 @@ function T.cancelAuction(a, acceptedFee)
         return false
     end
     if not T.wayFree() then
-        return false
+        return false, "post_busy"
     end
     local okFee, fee = pcall(F.AH.cancelCost, a.auctionID)
     if acceptedFee ~= nil and (not okFee or (not U.finite(fee) and F.AH.hasCancelCost())) then

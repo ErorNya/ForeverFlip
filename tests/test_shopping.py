@@ -85,6 +85,22 @@ class ShoppingTests(unittest.TestCase):
         assert(not F.db.errors or not F.db.errors[1])
         """)
 
+    def test_list_buy_stays_on_while_a_sniper_search_holds_the_way(self):
+        run(SHOP + """local UI=F.UI
+        Sh.add('c:10',90,20,'Linen Cloth')
+        UI.show('shop')
+        UI.shopTable.rows[1]:Click()
+        answer(); UI.refresh()
+        D.search={key='c:999',item={id=999,kind='commodity'},source='sniper',at=now,callbacks={}}
+        UI.refresh()
+        assert(UI.shopBuy:IsEnabled(), 'a sniper search keeps Buy on')
+        UI.shopBuy:Click()
+        assert(not T.op and F.Engine.message=='buy_busy' and not D.pending('c:10'), 'said, and the check is kept')
+        D.search=nil
+        UI.shopBuy:Click()
+        assert(T.op and T.op.route=='shop', 'the next click buys')
+        """)
+
     def test_selected_single_item_only_buys_its_checked_auction(self):
         run(SHOP + """local UI=F.UI
         Sh.add('i:30',31000,1,'Linen Bag')

@@ -269,8 +269,10 @@ The vendor price margin is under **Settings → Trading → Vendor safeguards**.
 
 ### The Buy button stays grey
 
-A deal can be bought only when it is **ready**, checked in the last 5 minutes, while no other search
-or purchase runs. Use **Check price** to refresh a listing. Rows marked **no sales** or
+A deal can be bought only when it is **ready**, checked in the last 5 minutes, while no purchase or
+post of yours runs and no search you asked for is waiting. The sniper and Check all do not turn Buy
+off: if the auction house is still answering one of their searches, the click says so and pauses
+them, and the next click buys. Use **Check price** to refresh a listing. Rows marked **no sales** or
 **below limits** are for review until they qualify.
 
 ### The scan does not start

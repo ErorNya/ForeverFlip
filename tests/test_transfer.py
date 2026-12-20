@@ -118,6 +118,26 @@ class TransferTests(unittest.TestCase):
         assert(not F.Transfer.trip() and t.swap:IsShown() and t.take:IsShown())
         """)
 
+    def test_trip_buy_follows_the_shown_rule_and_never_checks_a_ready_deal_again(self):
+        # While the sniper had a search out, the button read Check price and its click threw the check away.
+        run(SETUP + TWO_HOUSES + """
+        UI.show('transfer')
+        local t=UI.transferState
+        t.take:Click()
+        local T=F.Trade
+        local deal={key='c:100'}
+        F.Deals.forPurchase=function(key) if key=='c:100' then return deal end end
+        T.readyToBuy=function() return false end
+        T.buyShown=function(d) return d==deal end
+        local bought, checked
+        T.buy=function(key, mode) bought=key..':'..mode; return false, 'buy_busy' end
+        T.checkSelection=function() checked=true end
+        UI.refreshTransfer()
+        assert(t.check:GetText()=='Buy', t.check:GetText())
+        t.check:Click()
+        assert(bought=='c:100:shop' and not checked and F.Engine.message=='buy_busy')
+        """)
+
     def test_live_scan_date_updates_the_correct_side_of_the_route(self):
         run(SETUP + TWO_HOUSES + """
         F.Scan.last={scope=home, at=now}

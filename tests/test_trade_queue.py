@@ -103,6 +103,32 @@ class BuyBusyTests(unittest.TestCase):
         D.search = nil
         assert(T.buy('c:10'), 'the next click buys')''')
 
+    def test_buy_stays_pressable_while_only_background_work_holds_the_way(self):
+        # A player missed deals: Buy went grey with every search of the sniper and the automatic checks.
+        run(QUIET_SETUP + '''fullScan(); D.verify('c:10'); answer()
+        local d = D.get('c:10')
+        assert(T.readyToBuy(d) and select(2, UI.buyState(d)), 'a free way: Buy')
+        D.search = { key = 'c:999', item = { id = 999, kind = 'commodity' }, source = 'sniper', at = now, callbacks = {} }
+        local caption, ready = UI.buyState(d)
+        assert(not T.readyToBuy(d) and ready and not caption:find('queued'), 'a sniper search keeps Buy on: ' .. caption)
+        D.search = nil
+        F.Sniper.query = {}
+        assert(F.Sniper.inFlight() and select(2, UI.buyState(d)), 'so does a sniper browse on its way')
+        F.Sniper.query = nil
+        D.search = { key = 'c:999', item = { id = 999, kind = 'commodity' }, source = 'manual', at = now, callbacks = {} }
+        caption, ready = UI.buyState(d)
+        assert(not ready and caption:find('queued'), 'a search the player asked for still turns it off')
+        D.search = nil''')
+
+    def test_a_buy_click_on_a_busy_way_rests_the_background_and_the_next_one_buys(self):
+        run(QUIET_SETUP + '''fullScan(); D.verify('c:10'); answer()
+        D.search = { key = 'c:999', item = { id = 999, kind = 'commodity' }, source = 'sniper', at = now, callbacks = {} }
+        UI.buyDeal('c:10')
+        assert(not T.op and F.Engine.message == 'buy_busy' and D.holding(), 'said, and the background rests')
+        D.search = nil
+        UI.buyDeal('c:10')
+        assert(T.op and T.op.key == 'c:10', 'the next click buys')''')
+
 class BuyWayTests(unittest.TestCase):
     def test_a_busy_buy_click_holds_check_all_back(self):
         run(QUIET_SETUP + '''local D = F.Deals

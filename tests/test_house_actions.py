@@ -374,6 +374,27 @@ class OwnedAuctionTests(unittest.TestCase):
         assert(lastCall('CancelAuction')[2]==710 and not cancel:IsEnabled())
         """)
 
+    def test_a_busy_way_keeps_the_chosen_auction_for_the_next_click(self):
+        # The button was on while a search was out, and its click did nothing and said nothing.
+        run(BASE + """
+        C_AuctionHouse.GetCancelCost=function() return 0 end
+        owned={{auctionID=712,itemKey={itemID=30},quantity=1,buyoutAmount=220,timeLeftSeconds=3600}}
+        UI.win.show('mine')
+        fire('OWNED_AUCTIONS_UPDATED')
+        UI.refreshHousePage()
+        row():Click()
+        F.Deals.search={key='c:999',item={id=999,kind='commodity'},source='sniper',at=now,callbacks={}}
+        UI.refreshHousePage()
+        local cancel=assert(visible('Cancel Auction','Button'))
+        assert(cancel:IsEnabled(), 'a sniper search keeps Cancel on')
+        cancel:Click()
+        assert(not lastCall('CancelAuction') and (F.Deals.holdUntil or 0) > F.Engine.clock(), 'the background rests')
+        assert(visible('The auction house is busy. Try again in a moment.'), 'and the page says so')
+        F.Deals.search=nil
+        cancel:Click()
+        assert(lastCall('CancelAuction')[2]==712, 'the next click cancels the same auction')
+        """)
+
     def test_unavailable_cancel_fee_or_explicit_refusal_does_not_record_a_cancellation(self):
         run(BASE + """
         owned={{auctionID=711,itemKey={itemID=30},quantity=1,buyoutAmount=220,timeLeftSeconds=3600}}

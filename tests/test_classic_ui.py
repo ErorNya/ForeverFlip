@@ -364,6 +364,36 @@ class ClassicUI(unittest.TestCase):
         """)
         clean(lua)
 
+    def test_post_and_cancel_stay_on_while_a_sniper_search_holds_the_way(self):
+        # Modern keeps them on (T.wayShown); Classic still blinked with every search of the sniper.
+        lua = classic()
+        lua.execute("""
+            fullScan()
+            F.Scan.last.groups=nil
+            putBag(0,1,30,1)
+            UI.show('sell')
+            for _,row in ipairs(UI.sellTable.rows) do
+                if row.key=='i:30' then row:Click(); break end
+            end
+            run(1.1);answer();UI.refresh()
+            local sniper={key='c:999',item={id=999,kind='commodity'},source='sniper',at=now,callbacks={}}
+            F.Deals.search=sniper;UI.refresh()
+            assert(UI.postButton:IsEnabled(), 'Post stays on')
+            F.Deals.search=nil
+            owned={{auctionID=6,itemKey={itemID=10},quantity=20,buyoutAmount=150,status=0,timeLeftSeconds=7200}}
+            fire('OWNED_AUCTIONS_UPDATED')
+            UI.show('auctions')
+            UI.auctionTable.rows[1]:Click()
+            F.Deals.search=sniper;UI.refresh()
+            assert(UI.cancelAuction:IsEnabled(), 'Cancel stays on')
+            UI.cancelAuction:Click()
+            assert(not lastCall('CancelAuction') and F.Engine.message=='post_busy', 'the click says the way is busy')
+            F.Deals.search=nil
+            UI.cancelAuction:Click()
+            assert(lastCall('CancelAuction')[2]==6, 'the next click cancels')
+        """)
+        clean(lua)
+
     def test_summary_stops_above_the_mode_button_and_recovers(self):
         lua = classic()
         lua.execute(r"""

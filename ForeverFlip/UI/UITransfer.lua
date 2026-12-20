@@ -121,8 +121,12 @@ function UI.createTransfer(p)
                 T.confirmClick()
             else
                 local d = F.Deals.forPurchase(key, "shop")
-                if d and T.readyToBuy(d) then
-                    T.buy(key, "shop")
+                if d and T.buyShown(d) then
+                    -- A busy way says so and makes the background rest; the next click buys.
+                    local ok, why = T.buy(key, "shop")
+                    if not ok then
+                        F.Engine.notify(why)
+                    end
                 elseif not F.Deals.pending(key) and not T.busy() then
                     T.checkSelection(key)
                 end
@@ -315,7 +319,7 @@ function UI.refreshTransfer()
             state.check:SetText(L("Confirm") .. " " .. U.tradeMoney(op.cost))
         elseif matching and op.state == "quote" then
             state.check:SetText(L("Asking the price..."))
-        elseif purchase and Trade.readyToBuy(purchase) then
+        elseif purchase and Trade.buyShown(purchase) then
             state.check:SetText(L("Buy"))
         elseif F.Deals.pending(state.purchase) then
             state.check:SetText(L("Checking..."))

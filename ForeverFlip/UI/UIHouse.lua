@@ -1015,7 +1015,7 @@ local function buyListings(p, fav, close)
             and deal == ready
             and n == deal.qty
             and not stale()
-            and (T.matchesQuote(deal.key, "browse") or T.readyToBuy(deal))
+            and (T.matchesQuote(deal.key, "browse") or T.buyShown(deal))
         then
             bidConfirm = nil
             UI.buyDeal(deal.key, "browse")
@@ -1069,7 +1069,7 @@ local function buyListings(p, fav, close)
                     enabled = enabled and not T.confirmTooSoon()
                 end
             else
-                enabled = T.readyToBuy(ready)
+                enabled = T.buyShown(ready)
             end
         end
         if commodity then
@@ -2491,9 +2491,10 @@ local function mine()
     local p = page()
     ownedCategories(p, "Your auctions", "All Auctions")
     local bids, chosen = false, nil
-    local pending, notice, accepted, scope, waiting
+    -- busy: the last Cancel click found the way busy; the selection's fee line gives way to saying so.
+    local pending, notice, accepted, scope, waiting, busy
     local function clear()
-        chosen, accepted, notice = nil, nil, nil
+        chosen, accepted, notice, busy = nil, nil, nil, nil
     end
     local function request()
         if not A.isOpen() then
@@ -2580,9 +2581,12 @@ local function mine()
         end
     end
     local cancel = button(p.frame, 976, 687, 185, "Cancel Auction", function()
-        if not chosen or bids or scope ~= F.Engine.scope() or not T.wayReady() then
+        -- A busy way is T.cancelAuction's to answer: it makes the background rest. Returning here
+        -- before it left a pressable button doing nothing, and the next click found the way busy too.
+        if not chosen or bids or scope ~= F.Engine.scope() then
             return
         end
+        busy = nil
         local ok, auctions = pcall(A.owned)
         local current
         for _, a in ipairs(ok and auctions or {}) do
@@ -2602,10 +2606,15 @@ local function mine()
                 accepted, notice = fee, nil
             else
                 current.key = A.keyFor(current.id, current.link)
-                local sent = T.cancelAuction(current, fee)
-                clear()
-                notice = sent and L("Cancellation requested. Waiting for the auction house.")
-                    or L("Could not cancel this auction. Refresh and try again.")
+                local sent, why = T.cancelAuction(current, fee)
+                if why == "post_busy" then
+                    -- The auction stays chosen and its fee accepted, so the next click cancels it.
+                    busy = true
+                else
+                    clear()
+                    notice = sent and L("Cancellation requested. Waiting for the auction house.")
+                        or L("Could not cancel this auction. Refresh and try again.")
+                end
             end
         end
         p.refresh()
@@ -2671,6 +2680,8 @@ local function mine()
             message = selected.leading == true and L("You are the highest bidder.")
                 or selected.leading == false and L("You have been outbid.")
                 or name(selected)
+        elseif selected and busy then
+            message = L("The auction house is busy. Try again in a moment.")
         elseif selected and fee then
             message = accepted
                     and string.format(L("Confirm cancellation • Fee %s • The deposit is lost."), U.money(fee))

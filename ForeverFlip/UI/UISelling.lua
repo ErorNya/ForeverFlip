@@ -1608,7 +1608,11 @@ function UI.createAuctions(p)
     UI.cancelAuction = button(p, "Cancel auction", 112, function()
         for _, a in ipairs(F.Trade.owned) do
             if a.auctionID == UI.ownedSelected then
-                F.Trade.cancelAuction(a)
+                -- A busy way was refused without a word; the button stays on (T.wayShown).
+                local _, why = F.Trade.cancelAuction(a)
+                if why then
+                    F.Engine.notify(why)
+                end
             end
         end
     end)

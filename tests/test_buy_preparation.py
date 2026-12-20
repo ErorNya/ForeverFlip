@@ -27,7 +27,11 @@ class BuyPreparationTests(unittest.TestCase):
         run(BASE + '''UI.selectDeal(key);T.ownedDue=now+1000
         local forced=F.AH.forced or 0
         C_AuctionHouse.IsThrottledMessageSystemReady=function() return false end
-        UI.refresh();assert(not UI.buyButton:IsEnabled())
+        -- Buy stays on (T.buyShown): the throttle blinked off with every search of the sniper.
+        UI.refresh();assert(UI.buyButton:IsEnabled(),'a throttle no search of the player holds keeps Buy on')
+        UI.buyButton:Click()
+        assert(buys()==0 and F.Engine.message=='buy_busy','a click before the recovery buys nothing and says why')
+        assert((F.AH.forced or 0)==forced,'nor does it spend the allowance')
         run(7)
         for i=1,10 do UI.refresh() end
         assert(UI.buyButton:IsEnabled(),'the existing recovery allowance must remain reachable by a click')

@@ -50,6 +50,19 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Buy stays on while the sniper or Check all searches** (reported by ciollasma). Each of their
+  searches turned Buy grey for a moment, so a deal could be gone before it came back. Buy now stays
+  on for a checked deal: if the auction house is still answering a search, the click says so and
+  pauses the background, and the next click buys. This covers Deals, Simple mode, the Shopping list,
+  the Buy page and the Between houses trip, whose button also read Check price and checked the deal
+  again instead of buying it. A search you asked for, a post and the deal's own check still turn Buy
+  off.
+- **Cancel answers a click while the auction house is busy.** On the Auctions page the button looked
+  ready and did nothing; on the Selling page the click was refused without a word, and Simple mode
+  then forgot the selected auction and cancelled the next undercut instead. Each now says the
+  auction house is busy and keeps the auction, so the next click cancels it.
+- **Classic 3.5: Post and Cancel no longer blink while the sniper runs.** They stay on as in the
+  modern window, and a click on a busy auction house says so; the next one goes through.
 - **The addon's memory no longer climbs while you play, and /reload no longer stalls.** Analytics,
   Between houses, the estimates from similar items, the text of a shared scan and the merge of the
   site's prices read every item of the house and left each one unpacked until the repack minutes

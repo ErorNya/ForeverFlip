@@ -663,7 +663,7 @@ ForeverFlip.classicWindow(function()
             w.main:SetText(
                 F.Trade.postReady(list) and string.format(L("Post next (%d)"), #list) or L("Check prices, then post")
             )
-            w.main:SetEnabled(#list > 0 and not F.Trade.posting and F.Trade.wayReady())
+            w.main:SetEnabled(#list > 0 and not F.Trade.posting and F.Trade.wayShown())
         else
             local n = #F.Trade.undercutList()
             w.main:SetText(string.format(L("Cancel undercut (%d)"), n))

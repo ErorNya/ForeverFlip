@@ -883,7 +883,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.sellBox.set(lines, item.key)
         UI.sellSureButton:SetEnabled(U.parseMoney(UI.sellCheckPrice:GetText() or "") ~= nil)
-        UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayReady())
+        UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
         UI.refreshPostNext()
         UI.postButton:SetText(F.Trade.pendingPost and L("Confirm post") or L("Post"))
     end
@@ -922,7 +922,11 @@ ForeverFlip.classicWindow(function()
         UI.cancelAuction = button(bar, "Cancel auction", 140, function()
             for _, a in ipairs(F.Trade.owned) do
                 if a.auctionID == UI.ownedSelected then
-                    F.Trade.cancelAuction(a)
+                    -- A busy way was refused without a word; the button stays on (T.wayShown).
+                    local _, why = F.Trade.cancelAuction(a)
+                    if why then
+                        F.Engine.notify(why)
+                    end
                 end
             end
         end)
@@ -1489,7 +1493,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.auctionText:SetText(table.concat(lines, "  •  "))
         UI.searchOwned:SetEnabled(searchable and not F.Deals.pending(selected.key) or false)
-        UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayReady())
+        UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayShown())
         UI.checkOwned:SetEnabled(#owned > 0 and queue == 0)
     end
 end)

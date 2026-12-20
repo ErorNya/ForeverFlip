@@ -303,7 +303,8 @@ function UI.buyState(d, reviewList)
     elseif op and op.state == "quote" then
         return L("Asking the price..."), false
     end
-    local ready = d and F.Trade.readyToBuy(d)
+    -- Pressable while only background work holds the way: the click makes it rest (T.buyShown).
+    local ready = d and F.Trade.buyShown(d)
     -- Why a checked deal cannot be bought yet, for the trace.
     if d and not ready and F.Trade.canBuy(d) and not F.Deals.pending(d.key) then
         F.Log.trace(

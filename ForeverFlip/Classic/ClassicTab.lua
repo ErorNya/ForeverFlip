@@ -135,9 +135,9 @@ ForeverFlip.classicWindow(function()
             return L(name) .. " (" .. #list .. ")"
         end
         UI.postAll:SetText(label("Post all", allList))
-        UI.postAll:SetEnabled(all > 0 and not F.Trade.posting and F.Trade.wayReady())
+        UI.postAll:SetEnabled(all > 0 and not F.Trade.posting and F.Trade.wayShown())
         UI.postAuction:SetText(label("Post AH-worthy", worthyList))
-        UI.postAuction:SetEnabled(worthy > 0 and not F.Trade.posting and F.Trade.wayReady())
+        UI.postAuction:SetEnabled(worthy > 0 and not F.Trade.posting and F.Trade.wayShown())
     end
 
     -- The Best column of the Sell page: where one unit brings the most, and how much.
@@ -306,7 +306,7 @@ ForeverFlip.classicWindow(function()
     function UI.refreshPostNext()
         local n = #F.Trade.toPost()
         UI.postNext:SetText(L("Post next bought") .. " (" .. n .. ")")
-        UI.postNext:SetEnabled(n > 0 and not F.Trade.posting and F.Trade.wayReady())
+        UI.postNext:SetEnabled(n > 0 and not F.Trade.posting and F.Trade.wayShown())
     end
 
     -- How long ago a time was: "5 min ago", "3 h ago", "2 d ago".

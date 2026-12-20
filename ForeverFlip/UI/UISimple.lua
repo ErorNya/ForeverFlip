@@ -1050,8 +1050,12 @@ local function primary()
     else
         local a = cancelTarget()
         if a then
-            F.Trade.cancelAuction(a)
-            select_(nil)
+            local _, why = F.Trade.cancelAuction(a)
+            say(why)
+            -- A busy way keeps the auction selected, so the next click cancels it, not the next undercut.
+            if why ~= "post_busy" then
+                select_(nil)
+            end
             return
         end
         local _, why = F.Trade.cancelNextUndercut()

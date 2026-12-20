@@ -145,7 +145,7 @@ function UI.buyShopping()
         end
         return
     end
-    if not d or not T.readyToBuy(d) then
+    if not d or not T.buyShown(d) then
         UI.selectShopping(key)
         return
     end
