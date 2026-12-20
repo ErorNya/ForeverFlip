@@ -908,6 +908,15 @@ end
 local paint, marks, tick, ticks = 0, 0, 0, 0
 -- Seconds between whole redraws of the page that nothing asked for (Core's one-second tick).
 E.SLOW_REDRAW = 15
+-- The first time (E.clock) at which something the page drew changes by itself, such as a deal's
+-- check going stale. A page asks for it while it draws (E.wakeAt); the one-second tick redraws it
+-- then, so a status turns at its second and not up to E.SLOW_REDRAW seconds later.
+E.redrawAt = nil
+function E.wakeAt(t)
+    if U.finite(t) and (E.redrawAt == nil or t < E.redrawAt) then
+        E.redrawAt = t
+    end
+end
 -- Seconds between repaints for work in the background (Check all, the sniper).
 E.BACKGROUND_GAP = 1
 
@@ -1554,7 +1563,8 @@ function E.update(elapsed)
         tick = 0
         if onScreen() then
             ticks = ticks + 1
-            if E.lateDirty or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) or F.UI.classic then
+            local woken = E.redrawAt ~= nil and E.clock() >= E.redrawAt
+            if E.lateDirty or woken or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) or F.UI.classic then
                 E.dirty, E.lateDirty, ticks = true, false, 0
             elseif not E.dirty then
                 E.timersDue = true

@@ -143,8 +143,9 @@ OnUpdate (every frame, Engine.update)
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
   UI.highlightBrowse marks in the game's Buy tab, twice a second
-  UI.refresh         regular dirty refresh, at most 4 times a second; once a second with no change
-                     only UI.refreshTimers (toolbar, house pages), the whole page every 15 seconds
+  UI.refresh         at most 4 times a second for changes, once a second in Classic
+  UI.refreshTimers   toolbar and house pages each second while the Modern page is idle
+  Engine.wakeAt      redraw at the first status change or after 15 seconds if still idle
 
 Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / Share / Crafting / Merchant /
                               Disenchant / UI handlers
@@ -160,6 +161,11 @@ C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon star
 UI translates through `MESSAGES` and `F.Locale`. `F.Engine.emit(event, ...)` calls every function
 given to `F.Engine.listen(event, fn)`, in order, at once (the name `notify` was already the status
 message).
+
+Deals schedules a redraw for the first second after a check, a price or a scan expires.
+Each full redraw replaces the previous deadline. Sure reuses the costly sales calculation
+for 15 to 30 seconds. Each new calculation applies the age of the data. A change to the queue,
+the player's sale rate or the estimate from the site can force a new calculation sooner.
 
 `Data.open` fills defaults, then runs `D.migrate`: `db.schemaVersion` counts the applied
 `D.MIGRATIONS`; each runs once, in order, and is idempotent. A fresh file gets the current version;
@@ -302,6 +308,15 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
 8. **Every hang leaves a trace.** A batch that stops making progress gives up its item after
    `Deals.STALL_GIVEUP` seconds (`Deals.unstick`) and says what held it in the trace; a slow frame
    or action is traced with its time whether or not DEV mode is on.
+9. **Read item records by field name.** A record in `markets[scope].history[key]` can hold
+   daily rows in `h.dz` and the tables listed in `Data.COLD_FIELDS` in `h.z`. Reading `h.days`
+   or `h.sales` brings the table back. `pairs(h)`, `next(h)` and `rawget(h, "sales")` skip
+   the packed fields without reporting an error. Use `Data.ownDays(h)` to change daily rows
+   and `Data.openHistory(h)` before walking the whole record. Use `Data.reading` for a read-only
+   pass over a house because changes to its temporary tables disappear when the pass ends.
+   The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
+   `tests/test_packed_equivalence.py` plays the same market with packed and open records
+   and compares deals, Sure, Est./day, prices and shared scans.
 
 ## Adding a feature
 

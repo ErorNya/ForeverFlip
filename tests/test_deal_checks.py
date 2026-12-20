@@ -383,6 +383,55 @@ class SureCacheTests(unittest.TestCase):
         D.sureAt('c:10', 100, now + D.SURE_KEEP)
         assert(n == 2, 'still expires')''')
 
+    def test_kept_sure_and_limits_do_not_replay_the_sales_log(self):
+        run(BASE + '''local M, key, h = F.Market, 'c:10', {}
+        F.Data.market(F.db, F.Engine.scope()).history[key] = h
+        M.recordSales(h, {[90]=1, [100]=2, [120]=3}, 3600, now-21600)
+        h.sales.log = {'0:90:1:p', '0:100:2:l', '0:120:3:p'}
+        local first, original = D.sureAt(key, 120, now)
+        D.sureRange(key, 120, now)
+        local count = D.sureComputed
+        for i = 1, 10 do
+            local actual, detail = D.sureAt(key, 120, now+i)
+            local sure, low, high = D.sureRange(key, 120, now+i)
+            assert(actual == first and sure == first and detail == original)
+            assert(low and high and low <= sure and high >= sure)
+        end
+        assert(D.sureComputed == count and original.age == 21600)
+        local refreshed = D.sureAt(key, 120, now + D.SURE_KEEP)
+        assert(D.sureComputed == count + 1 and refreshed < first)''')
+
+    def test_queue_and_own_stock_expire_even_while_the_price_is_cached(self):
+        run(BASE + '''local M, key, h = F.Market, 'c:10', {lots='80:4:1'}
+        F.Data.market(F.db, F.Engine.scope()).history[key] = h
+        h.lotsAt = now - M.LISTED_AGE
+        M.recordSales(h, {[100]=3}, 3600, now)
+        local first = D.sureAt(key, 100, now)
+        local clear = D.sureAt(key, 100, now+1)
+        assert(clear > first and clear == M.confidence(h, 100, 1, now+1, 1))
+        local c = F.Engine.char()
+        c.positions[key] = {qty=1, since=now+1-86400}
+        local held = D.sureAt(key, 100, now+2)
+        assert(held < clear and held == M.confidence(h, 100, 1, now+2, 0.5))
+        c.stats[key] = {lastSale=now+2}
+        assert(D.sureAt(key, 100, now+2) == clear)''')
+
+    def test_the_site_rate_and_the_quantity_of_similar_items_can_change_between_draws(self):
+        run(BASE + '''local M, key, h = F.Market, 'c:10', {}
+        local m = F.Data.market(F.db, F.Engine.scope())
+        m.history[key], m.siteAt = h, now - 7*3600
+        h.community = {at=m.siteAt, s=2, h=24}
+        local old = D.siteSure(key, 100, 1, now)
+        local current = D.siteSure(key, 100, 1, now+1)
+        assert(old == current, 'site Sure stays cached for its short keep')
+        h.community.s, h.community.at, m.siteAt = 4, now, now
+        local changed = D.siteSure(key, 100, 1, now+1)
+        assert(changed ~= old and changed == M.rateConfidence(h, 2, 24, 100, 1, now+1, now, 1))
+        D.peerRate = function() return 2, 5 end
+        local single = D.otherEstimate(key, 100, 1, now)
+        local stack = D.otherEstimate(key, 100, 20, now)
+        assert(single.sure > stack.sure and single.perDay == stack.perDay)''')
+
     def test_prices_run_out_at_different_times_within_the_keep(self):
         run(BASE + '''fullScan()
         local n, conf = 0, F.Market.confidence

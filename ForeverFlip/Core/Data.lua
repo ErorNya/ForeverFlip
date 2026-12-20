@@ -331,6 +331,9 @@ D.MIGRATIONS = {
             end
         end
     end,
+    -- 12: mark files that can hold hz2 so an older addon warns about the unread history.
+    -- D.openChunks already read both formats before the migrations. The next logout writes hz2.
+    function() end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
 
@@ -785,16 +788,37 @@ local function hasCold(h)
 end
 D.Z_VERSION = "1"
 
+-- A saved history repeats the same field names and scan times thousands of times. Each chunk
+-- carries its own spelling for them so a new field needs no change to the reader. Leave the
+-- five value tags (n, s, T, F and the opening brace) and the closing brace out of this list.
+local letters = "ABCDEGHIJKLMNOPQRSUVWXYZabcdefghijklmopqrtuvwxyz0123456789"
+local function shortName(book, v)
+    local code = book.codes[v]
+    if not code and book.next <= #letters then
+        code = sub(letters, book.next, book.next)
+        book.next = book.next + 1
+        book.codes[v], book.names[code] = code, v
+    end
+    return code
+end
+
 -- A table of numbers, strings, booleans and such tables as one string: n<number>; s<length>:<text>
 -- T F, and {key value ...}. Nil for anything else, a table met twice or a metatable.
 -- Writes `v` into the reused list after position n (pieces, joined once by D.encodeValue: a long
 -- string is copied only into the result). Returns the new position, nil when `v` cannot be kept.
-local function encodeValue(v, seen, depth, n, precise)
+local function encodeValue(v, seen, depth, n, precise, book)
     local out = buffer
     local kind = type(v)
     if kind == "number" then
         if not U.finite(v) then
             return nil
+        end
+        if book and (v >= 0 and v <= 9 or v >= 1e9 and v < 1e10) and v == math.floor(v) then
+            local code = shortName(book, v)
+            if code then
+                out[n + 1] = code
+                return n + 1
+            end
         end
         out[n + 1], out[n + 2], out[n + 3] = "n", encodeNumber(v, precise, n + 2), ";"
         return n + 3
@@ -805,15 +829,22 @@ local function encodeValue(v, seen, depth, n, precise)
         out[n + 1] = v and "T" or "F"
         return n + 1
     elseif kind == "table" then
-        if seen[v] or depth > 12 or getmetatable(v) ~= nil then
+        local mt = getmetatable(v)
+        if seen[v] or depth > 12 or mt ~= nil and not (book and depth == 0 and mt == D.HISTORY_MT) then
             return nil
         end
         seen[v] = true
         n = n + 1
         out[n] = "{"
         for k, x in pairs(v) do
-            n = encodeValue(k, seen, depth + 1, n, precise)
-            n = n and encodeValue(x, seen, depth + 1, n, precise)
+            local code = book and type(k) == "string" and #k <= 32 and shortName(book, k)
+            if code then
+                n = n + 1
+                out[n] = code
+            else
+                n = encodeValue(k, seen, depth + 1, n, precise, book)
+            end
+            n = n and encodeValue(x, seen, depth + 1, n, precise, book)
             if not n then
                 return nil
             end
@@ -825,8 +856,8 @@ local function encodeValue(v, seen, depth, n, precise)
     return nil
 end
 
-function D.encodeValue(v, precise, depth)
-    local n = encodeValue(v, {}, depth or 0, 0, precise)
+function D.encodeValue(v, precise, depth, book)
+    local n = encodeValue(v, {}, depth or 0, 0, precise, book)
     if not n then
         for k in pairs(rounded) do
             rounded[k] = nil
@@ -841,9 +872,11 @@ function D.encodeValue(v, precise, depth)
     return joined(n)
 end
 
-local function decodeValue(s, i)
+local function decodeValue(s, i, names)
     local c = s:sub(i, i)
-    if c == "n" then
+    if names and names[c] ~= nil then
+        return names[c], i + 1
+    elseif c == "n" then
         local stop = s:find(";", i + 1, true)
         local n = stop and tonumber(s:sub(i + 1, stop - 1))
         if not n then
@@ -866,11 +899,11 @@ local function decodeValue(s, i)
         i = i + 1
         while s:sub(i, i) ~= "}" do
             local k, x
-            k, i = decodeValue(s, i)
+            k, i = decodeValue(s, i, names)
             if k == nil then
                 return nil
             end
-            x, i = decodeValue(s, i)
+            x, i = decodeValue(s, i, names)
             if x == nil then
                 return nil
             end
@@ -1398,97 +1431,139 @@ function D.openHistories(db)
     end)
 end
 
--- A house's item records saved together in a few long strings (markets[scope].hz), each holding
--- D.CHUNK_ITEMS records. The client reads the saved file as one chunk of at most 262 143 distinct
--- constants: with a string or two of its own per item, the 45 000 items a login's community import
--- brings exceeded it, and every logout dropped 18 000 to 28 000 of them (Data.fitSave) for the next
--- login's import to read again. A long string is one constant. An older Forever Flip sees an empty
--- history and keeps the strings; the next load of this one puts its records back, an item that
--- older version saved winning field by field.
+-- One string per item put large houses over the client's limit of 262 143 constants. Group
+-- records instead, starting another string after a large record even in a small house.
+-- Older builds clear hz after reading it, including versions they do not know. Keep the new
+-- strings in hz2 so a login with one of those builds leaves them alone.
 D.CHUNK_ITEMS = 2000
-D.HZ_VERSION = "1"
+D.CHUNK_BYTES = 1024 * 1024
+D.HZ_VERSION = "2"
 
 function D.chunkHistories(db)
     local n = 0
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then
-            local chunks, parts, count = type(m.hz) == "table" and m.hz or {}, {}, 0
+            local chunks = type(m.hz2) == "table" and m.hz2 or {}
+            local parts, book, bytes = { "" }, { codes = {}, names = {}, next = 1 }, 0
+            local function flush()
+                parts[1] = D.HZ_VERSION .. ":" .. D.encodeValue(book.names)
+                chunks[#chunks + 1] = table.concat(parts)
+                parts, book, bytes = { "" }, { codes = {}, names = {}, next = 1 }, 0
+            end
             local moved = {}
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
                     D.packHistory(h)
                     local body = D.encodeValue(key)
-                    -- A history has the lazy-record metatable after packing. Temporarily remove it
-                    -- so the codec can serialize the record directly. Copying all raw fields into a
-                    -- second table here allocated hundreds of megabytes on every reload/logout.
-                    local mt = getmetatable(h)
-                    if mt then
-                        setmetatable(h, nil)
-                    end
-                    local rec = body and D.encodeValue(h)
-                    if mt then
-                        setmetatable(h, mt)
-                    end
+                    local rec = body and D.encodeValue(h, false, 0, book)
                     if rec then
+                        -- Each letter and its name need at most 40 bytes. A record too large
+                        -- for a chunk of its own stays whole.
+                        if bytes > 0 and bytes + #body + #rec + 4 + 40 * #letters > D.CHUNK_BYTES then
+                            flush()
+                            rec = D.encodeValue(h, false, 0, book)
+                        end
                         -- Two pieces: joining them first copied every record's text once more.
                         parts[#parts + 1] = body
                         parts[#parts + 1] = rec
                         moved[#moved + 1] = key
-                        count = count + 1
-                        if count == D.CHUNK_ITEMS then
-                            chunks[#chunks + 1] = D.HZ_VERSION .. ":" .. table.concat(parts)
-                            parts, count = {}, 0
+                        bytes = bytes + #body + #rec
+                        if #parts >= 2 * D.CHUNK_ITEMS + 1 then
+                            flush()
                         end
                     end
                 end
             end
-            if count > 0 then
-                chunks[#chunks + 1] = D.HZ_VERSION .. ":" .. table.concat(parts)
+            if #parts > 1 then
+                flush()
             end
             for _, key in ipairs(moved) do
                 m.history[key] = nil
             end
-            m.hz = chunks[1] and chunks or nil
+            m.hz2 = chunks[1] and chunks or nil
             n = n + #moved
         end
     end
     return n
 end
 
--- At load, before the records are opened (D.openHistories): the saved strings become records again.
+local function openChunk(history, chunk)
+    if type(chunk) ~= "string" then
+        return nil
+    end
+    local names, i, n = nil, 3, 0
+    local tag = sub(chunk, 1, 2)
+    if tag == D.HZ_VERSION .. ":" then
+        names, i = decodeValue(chunk, i)
+        if type(names) ~= "table" then
+            return nil
+        end
+        for code, v in pairs(names) do
+            if
+                type(code) ~= "string"
+                or #code ~= 1
+                or not find(letters, code, 1, true)
+                or type(v) ~= "string" and not U.finite(v)
+            then
+                return nil
+            end
+        end
+    elseif tag ~= "1:" then
+        return nil
+    end
+    -- Check the entire chunk before merging it. A cut-off copy must never override a
+    -- complete record in the next string.
+    local records = {}
+    while i <= #chunk do
+        local key, rec
+        key, i = decodeValue(chunk, i)
+        if key == nil then
+            return nil
+        end
+        rec, i = decodeValue(chunk, i, names)
+        if type(rec) ~= "table" then
+            return nil
+        end
+        records[n + 1], records[n + 2] = key, rec
+        n = n + 2
+    end
+    for pos = 1, n, 2 do
+        local key, rec = records[pos], records[pos + 1]
+        local have = history[key]
+        if type(have) == "table" then
+            for k, v in pairs(rec) do
+                if rawget(have, k) == nil then
+                    rawset(have, k, v)
+                end
+            end
+        else
+            history[key] = rec
+        end
+    end
+    return n / 2
+end
+
+-- A build that wrote hz while hz2 waited has the newer measurements. As with ordinary
+-- history tables, keep those and fill in the fields it did not write.
 function D.openChunks(db)
     local n = 0
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
-        if type(m) == "table" and type(m.hz) == "table" then
-            m.history = type(m.history) == "table" and m.history or {}
-            for _, chunk in ipairs(m.hz) do
-                if type(chunk) == "string" and chunk:sub(1, #D.HZ_VERSION + 1) == D.HZ_VERSION .. ":" then
-                    local i, size = #D.HZ_VERSION + 2, #chunk
-                    while i <= size do
-                        local key, rec
-                        key, i = decodeValue(chunk, i)
-                        if key == nil then
-                            break
-                        end
-                        rec, i = decodeValue(chunk, i)
-                        if type(rec) ~= "table" then
-                            break
-                        end
-                        local have = m.history[key]
-                        if type(have) == "table" then
-                            for k, v in pairs(rec) do
-                                if rawget(have, k) == nil then
-                                    rawset(have, k, v)
-                                end
-                            end
+        if type(m) == "table" then
+            for _, field in ipairs({ "hz", "hz2" }) do
+                if type(m[field]) == "table" then
+                    m.history = type(m.history) == "table" and m.history or {}
+                    local unread = {}
+                    for _, chunk in ipairs(m[field]) do
+                        local count = openChunk(m.history, chunk)
+                        if count then
+                            n = n + count
                         else
-                            m.history[key] = rec
+                            unread[#unread + 1] = chunk
                         end
-                        n = n + 1
                     end
+                    m[field] = unread[1] and unread or nil
                 end
             end
-            m.hz = nil
         end
     end
     return n
@@ -1713,7 +1788,7 @@ end
 
 -- For the DEV reports (Log.memoryLines): per house, its item records, how many are open as tables
 -- (their daily rows read back, with the number of rows) or hold other open tables, and the saved
--- strings still waiting to be read (m.hz). rawget and pairs: counting opens nothing.
+-- strings still waiting to be read (m.hz and m.hz2). Counting opens nothing.
 function D.census(db)
     local out = {}
     for scope, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
@@ -1731,7 +1806,7 @@ function D.census(db)
                     end
                 end
             end
-            c.chunks = type(m.hz) == "table" and #m.hz or 0
+            c.chunks = (type(m.hz) == "table" and #m.hz or 0) + (type(m.hz2) == "table" and #m.hz2 or 0)
             out[#out + 1] = c
         end
     end

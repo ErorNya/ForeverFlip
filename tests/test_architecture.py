@@ -38,6 +38,30 @@ class LayerTests(unittest.TestCase):
         # Compat may ask whether a function exists, never call one.
         self.assertIsNone(re.search(r'C_AuctionHouse\.\w+\s*\(', code('Compat.lua')))
 
+    def test_packed_record_fields_are_read_raw_only_where_reviewed(self):
+        # A new raw read bypasses the metatable even when another read in that file goes away.
+        reviewed = {
+            'Raw.lua': [('rawset', 'community')],
+            'Scan.lua': [('rawget', 'days')],
+            'Share.lua': [('rawget', 'days'), ('rawget', 'dz')],
+            'Sniper.lua': [('rawget', k) for k in ('flow', 'sales', 'shared', 'z')],
+        }
+        fields = set(run('''local keys = {'days', 'dz', 'z'}
+            for k in pairs(ForeverFlip.Data.COLD_FIELDS) do keys[#keys+1] = k end
+            return table.concat(keys, ' ')''').split())
+        raw = re.compile(r"""\b(rawget|rawset)\s*\(\s*[^,()]+,\s*['"](\w+)['"]""")
+        walk = re.compile(r'\b(?:pairs|next)\s*\(\s*(?:h|(?:\w+\.)*history\s*\[[^]]+\])\s*[,)]')
+        found = {}
+        for path in toc_files():
+            if 'Libs' in path.parts or path.name == 'Data.lua':
+                continue
+            text = re.sub(r'--[^\n]*', '', path.read_text(encoding='utf-8'))
+            self.assertNotRegex(text, walk, f'{path.name}: use Data.openHistory before walking a record')
+            calls = sorted((op, key) for op, key in raw.findall(text) if key in fields)
+            if calls:
+                found[path.name] = calls
+        self.assertEqual(found, reviewed)
+
     def test_game_namespaces_stay_in_their_adapters(self):
         for path in toc_files():
             if 'Libs' in path.parts or path.name == 'Compat.lua':

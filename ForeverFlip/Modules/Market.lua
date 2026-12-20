@@ -1886,9 +1886,7 @@ local function confidenceAt(h, price, qty, now, trust, queue, war, prior)
         end
     end
     local sweep = 1 - math.min(1, (s.sweeps or 0) / math.max(1, s.pairsSeen or s.pairs or 1)) / 2
-    local age = U.finite(now) and U.finite(s.at) and math.max(0, now - s.at) or 0
-    local fresh = M.freshness(age)
-    return p * sweep * fresh,
+    return p * sweep,
         {
             p = p,
             units = units,
@@ -1900,14 +1898,26 @@ local function confidenceAt(h, price, qty, now, trust, queue, war, prior)
             share = share,
             war = war,
             warRisk = risk,
-            beforeWar = war and before * sweep * fresh or nil,
+            beforeWarBase = war and before * sweep or nil,
             listed = listed,
             ahead = ahead,
             sweep = sweep,
-            fresh = fresh,
-            age = age,
             prior = start > M.SURE_PRIOR and prior or nil,
         }
+end
+
+-- All prices from one sales log have the same age. Keep the lowest chance before that
+-- discount so Deals can update it without going through every sale again.
+function M.ageConfidence(parts, age)
+    local fresh = M.freshness(age)
+    parts.age, parts.fresh = age, fresh
+    if parts.flow then
+        return math.min(M.FLOW_SURE_MAX, parts.p * fresh)
+    elseif parts.daily or parts.site then
+        return math.min(M.RATE_SURE_MAX, parts.p * fresh)
+    end
+    parts.beforeWar = parts.beforeWarBase and parts.beforeWarBase * fresh
+    return parts.base * fresh
 end
 
 -- A lower price never reads less sure than a higher one. The size of a purchase is taken from the
@@ -1917,24 +1927,26 @@ function M.confidence(h, price, qty, now, trust, queue, rounds, prior)
     local war = M.priceWar(h, now, rounds)
     local sure, parts = confidenceAt(h, price, qty, now, trust, queue, war, prior)
     local s = type(h) == "table" and h.sales
-    if not sure or type(s) ~= "table" or type(s.log) ~= "table" then
+    if not sure or parts.flow then
         return sure, parts
     end
     local tried = {}
-    for _, entry in ipairs(s.log) do
+    for _, entry in ipairs(type(s.log) == "table" and s.log or {}) do
         local paid = tonumber(entry:match("^%d+:([%d%.]+):"))
         if paid and paid > 0 and paid < 0.95 * price and not tried[paid] then
             tried[paid] = true
             local lower, detail = confidenceAt(h, paid / 0.95 * (1 - 1e-9), qty, now, trust, queue, war, prior)
-            if parts.beforeWar and detail and detail.beforeWar then
-                parts.beforeWar = math.min(parts.beforeWar, detail.beforeWar)
+            if parts.beforeWarBase and detail and detail.beforeWarBase then
+                parts.beforeWarBase = math.min(parts.beforeWarBase, detail.beforeWarBase)
             end
             if lower and lower < sure then
                 sure = lower
             end
         end
     end
-    return sure, parts
+    parts.base = sure
+    local age = U.finite(now) and U.finite(s.at) and math.max(0, now - s.at) or 0
+    return M.ageConfidence(parts, age), parts
 end
 
 -- Undercuts of an item per hour: new lots posted below the cheapest lot, over the hours its lots

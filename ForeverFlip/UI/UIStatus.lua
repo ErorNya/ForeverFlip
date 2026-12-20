@@ -472,6 +472,7 @@ end
 function UI.refresh()
     local phase = F.Log.dev() and F.Log.uiStart()
     UI.countRound = (UI.countRound or 0) + 1 -- the deal counts are worked out again (UI.dealCount)
+    F.Engine.redrawAt = nil -- the pages drawn now ask again for the times they change (Engine.wakeAt)
     if UI.refreshHousePage then
         UI.refreshHousePage()
     end

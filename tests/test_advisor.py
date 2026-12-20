@@ -260,7 +260,7 @@ class CraftQueueTests(unittest.TestCase):
         run(ADVISOR + '''
         c.recipes = { [500] = { name = 'Bolt of Linen', out = 30, n = 1, r = { { 10, 2 } } } }
         c.craftQueue = { [500] = 3 }
-        F.db.schemaVersion = #F.Data.MIGRATIONS - 1
+        F.db.schemaVersion = 10  -- migration 11 removed the queue
         F.Data.migrate(F.db)
         assert(c.craftQueue == nil and F.db.schemaVersion == #F.Data.MIGRATIONS)
         assert(A.queueCraft == nil and A.queue == nil and A.shopQueue == nil)

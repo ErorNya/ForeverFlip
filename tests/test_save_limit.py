@@ -218,7 +218,7 @@ class SaveLimitTests(unittest.TestCase):
         for _ in pairs(m.history) do count = count + 1 end
         fire('PLAYER_LOGOUT')
         assert(not F.db.fitDropped, 'nothing dropped')
-        assert(next(m.history) == nil and #m.hz == 3, 'three strings of at most 2000 items')
+        assert(next(m.history) == nil and #m.hz2 == 3, 'three strings of at most 2000 items')
         assert(D.countConstants(F.db, ForeverFlipRaw) < 1000)
         local text = savedText(F.db)
         assert(loads(text))
@@ -228,7 +228,7 @@ class SaveLimitTests(unittest.TestCase):
         local back = F.db.markets['Realm-Alliance']
         local n = 0
         for _ in pairs(back.history) do n = n + 1 end
-        assert(n == count and back.hz == nil)
+        assert(n == count and back.hz == nil and back.hz2 == nil)
         local h = back.history['i:4321']
         assert(h.scan.market == 1000 + 4321 and h.sales.hours == D.round4(4321 / 7) and h.t.w[2] == D.round4(4321 / 29))
         ''')

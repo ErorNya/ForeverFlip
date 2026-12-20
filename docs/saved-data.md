@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`11`). Migration 9 removes per-item posting rules and groups, 10 records character identity and 11 removes the craft queue. A file from a newer schema is left as it is. |
+| `schemaVersion` | number | Number of completed migrations (`12`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue and 12 marks saves that can hold compact history. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -158,7 +158,8 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | Field | Meaning |
 |---|---|
 | `history[key]` | Per-item history, see below. Items not seen in a full scan for 14 days are removed. |
-| `hz` | The item records as saved: up to 2000 records per string, `"1:"` then each item key and its record in the `Data.encodeValue` format. Present only in the saved file: the load turns it back into `history` (`Data.openChunks`) and the logout writes it (`Data.chunkHistories`), because one string per item put a 45 000-item history past the client's limit of distinct constants in a saved file. An older Forever Flip sees an empty `history` and keeps the strings; the next load joins them, the records it saved winning field by field. |
+| `hz2` | On logout `Data.chunkHistories` groups up to 2,000 records per string to stay within the client's limit on distinct constants. It starts another string before 1 MiB unless a single record is larger. Each string starts with `"2:"` and a `Data.encodeValue` table mapping single characters to repeated field names, small integers and timestamps. Each item key uses the ordinary encoding. Its record can use the short names too. |
+| `hz` | Earlier builds wrote `"1:"` and pairs of item keys and records using `Data.encodeValue`. `Data.openChunks` reads both formats before the migrations. It keeps an unreadable string for recovery. |
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
 | `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows, `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
 
@@ -259,6 +260,11 @@ Not saved by the game: a global set by the **ForeverFlip_Shared** addon, which t
 It contains `{ generated = <time>, scans = { "FF3|...", ... }, uploaded = {...}, status = {...}, latest = { version, beta, page } }` when those fields are provided by Sync. `FF1` and `FF2` remain readable as older summary formats; `latest` lets the addon announce a newer release without accessing the internet. Imported scans are merged at login.
 
 ## Compatibility
+
+Going back to 0x36 can leave the price history looking empty because it cannot read the
+compact strings. It keeps those strings in the file. On returning to this build, the addon
+keeps any fields the older build wrote in `history` or `hz` and fills the gaps from `hz2`.
+The full scans in `ForeverFlipRaw` keep their original rows so Sync can still read them.
 
 Data from the pre-release builds that already used `ForeverFlipData` is kept and used as is. The
 older `ForeverFlipDB` and `ForeverFlipLegacyDB` tables are not read. If they are still in the file,

@@ -36,6 +36,77 @@ end
 
 
 class PackedHistoryTests(unittest.TestCase):
+    def test_short_names_save_space_and_keep_every_field_and_byte(self):
+        run(RECORD + r'''
+        local m = D.market(F.db, 'test')
+        local expected, old = {}, 0
+        for i = 1, 200 do
+            local key, h = 'g:' .. i .. ':Золото', record()
+            h.notes = 'n123;s1:x{}TF:2:ABC\"\\' .. i
+            h.flags = { [0]=false, [10]=true, name='sales', at=1800000010 }
+            D.packHistory(h)
+            expected[key] = F.Util.copy(h)
+            old = old + #D.encodeValue(key) + #D.encodeValue(expected[key])
+            m.history[key] = h
+        end
+        D.CHUNK_BYTES = 32768
+        assert(D.chunkHistories(F.db) == 200 and not next(m.history))
+        local size = 0
+        assert(#m.hz2 > 1)
+        for _, s in ipairs(m.hz2) do
+            assert(#s <= D.CHUNK_BYTES)
+            size = size + #s
+        end
+        assert(size < old * 0.94, size .. ' vs ' .. old)
+        assert(D.openChunks(F.db) == 200 and not m.hz2)
+        assert(same(m.history, expected))
+        D.openHistories(F.db)
+        for _, h in pairs(m.history) do
+            assert(not D.isOpen(h) and h.sales.hours == 4.25 and #h.days == 3)
+        end
+        ''')
+
+    def test_older_builds_can_add_items_while_the_compact_history_waits(self):
+        run(RECORD + '''
+        local m = D.market(F.db, 'test')
+        m.history.a = {scan={market=10}, lots='1:2:3', units=5}
+        m.history.b = record()
+        D.chunkHistories(F.db)
+        m.hz = {'1:' .. D.encodeValue('a') .. D.encodeValue({scan={market=20}, units=6})
+            .. D.encodeValue('c') .. D.encodeValue({hits=2})}
+        m.history.a = {units=7}
+        F.db.schemaVersion = 11
+        D.open(F.db)
+        assert(F.db.schemaVersion == D.SCHEMA_VERSION and D.SCHEMA_VERSION >= 12)
+        local h = m.history.a
+        assert(h.scan.market == 20 and h.lots == '1:2:3' and h.units == 7)
+        assert(m.history.b.shared.m == 22376 and m.history.c.hits == 2)
+        assert(not m.hz and not m.hz2)
+        ''')
+
+    def test_an_unknown_or_short_chunk_stays_intact_and_cannot_shadow_the_next_one(self):
+        run(RECORD + '''
+        local m = D.market(F.db, 'test')
+        local broken = '2:{}s1:a{s1:xn8;}s1:b{'
+        local future = '3:{data}'
+        m.hz2 = {broken, future, '2:{s1:An9;}s1:a{s1:xA}'}
+        assert(D.openChunks(F.db) == 1 and m.history.a.x == 9)
+        assert(same(m.hz2, {broken, future}))
+        assert(D.chunkHistories(F.db) == 1 and D.openChunks(F.db) == 1)
+        assert(same(m.hz2, {broken, future}) and m.history.a.x == 9)
+        ''')
+
+    def test_full_dictionary_and_oversize_items_do_not_drop_unusual_values(self):
+        run(RECORD + '''
+        local m = D.market(F.db, 'test')
+        local h = { [0]='zero', [false]=true, raw=string.rep('x', 5000) }
+        for i = 1, 100 do h['k' .. i] = 1800000000 + i end
+        m.history.a, m.history.b = h, {tooNew=function() end}
+        D.CHUNK_BYTES = 4096
+        assert(D.chunkHistories(F.db) == 1 and m.history.b.tooNew)
+        assert(D.openChunks(F.db) == 1 and same(m.history.a, h))
+        ''')
+
     def test_a_packed_record_reads_back_as_the_record_it_was(self):
         run(RECORD + r'''
         local h, want = record(), record()

@@ -2538,13 +2538,22 @@ function UI.exitWhy(d, h)
     return UI.priceWhy(d.exit, how, d.exitNext, h)
 end
 
+-- The last second still counts. The same check drives the row, the sort and the ready count.
+local function freshUntil(at, limit, now)
+    if at and now - at <= limit then
+        F.Engine.wakeAt(math.floor(at + limit) + 1)
+        return true
+    end
+    return false
+end
+
 local function statusText(d, compact)
     if d.pendingDeposit then
         return UI.C.warn .. L("deposit") .. "|r"
     end
     local now = F.Engine.clock()
     local asked = F.Deals.queued[d.key] or F.Deals.search and F.Deals.search.key == d.key and F.Deals.search
-    local fresh = not d.limitsChanged and d.verified and now - d.verified <= F.Deals.FRESH
+    local fresh = not d.limitsChanged and freshUntil(d.verified, F.Deals.FRESH, now)
     if asked and (asked.source == "manual" or asked.source == nil) then
         fresh = false
     end
@@ -2556,7 +2565,7 @@ local function statusText(d, compact)
     if d.checkFailed then
         return UI.C.bad .. L("retry") .. "|r"
     end
-    if d.provisional and now - d.provisional <= 1200 then
+    if freshUntil(d.provisional, 1200, now) then
         return UI.C.warn .. L(compact and "priced" or "price only") .. "|r"
     end
     if d.limitsChanged then
@@ -2580,7 +2589,7 @@ local function statusText(d, compact)
     if d.verified then
         return UI.C.soft .. L(compact and "recheck" or "check again") .. "|r"
     end
-    if now - (d.found or now) > 1200 then
+    if d.found and not freshUntil(d.found, 1200, now) then
         return UI.C.soft .. L("old scan") .. "|r"
     end
     if d.quick then
@@ -4186,7 +4195,7 @@ local function sortDeals(view, vendor, now, estimate, score)
             return 0
         elseif F.Deals.pending(d.key) then
             return 1
-        elseif d.verified and now - d.verified <= F.Deals.FRESH then
+        elseif freshUntil(d.verified, F.Deals.FRESH, now) then
             return 2
         elseif d.verified then
             return 3
@@ -4392,7 +4401,7 @@ function UI.refreshDeals(scrolled)
         for _, d in ipairs(list) do
             if d.verified then
                 checked = checked + 1
-                if now - d.verified <= (F.Deals.FRESH or 300) then
+                if freshUntil(d.verified, F.Deals.FRESH, now) then
                     ready = ready + 1
                 end
             end
@@ -5071,7 +5080,7 @@ end
 local function shoppingQuote(key, history, now, maximum, minimum)
     local cheap = F.Shopping.cheapest(key, history, now)
     local deal = F.Shopping.savedDeal(key)
-    local live = deal and deal.verified and now - deal.verified <= F.Deals.FRESH
+    local live = deal and freshUntil(deal.verified, F.Deals.FRESH, now)
     return cheap, live or F.Shopping.inRange(cheap, minimum, maximum), live
 end
 
