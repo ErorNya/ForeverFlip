@@ -160,6 +160,7 @@ ForeverFlip.classicWindow(function()
                 r.advisorPlan, r.advisorItem = nil, nil
                 r.advisorStockScope, r.advisorStockItem, r.advisorStockName = nil, nil, nil
                 r.advisorOwnStock = nil
+                r.advisorHideTab, r.advisorHideRow = nil, nil
                 fill(r, e)
                 if r.selected then
                     r.selected:Hide()
@@ -240,6 +241,11 @@ ForeverFlip.classicWindow(function()
         end
         UI.advisorTables.plan.rightClick = UI.advisorRightClick
         UI.advisorTables.positions.rightClick = UI.advisorRightClick
+        for tab in pairs(F.Advisor.HIDE_TABS) do
+            if UI.advisorTables[tab] then
+                UI.advisorTables[tab].rightClick = UI.advisorRightClick
+            end
+        end
         UI.advisorTables.positions.rowTooltip = function(row)
             if not (row.advisorStockScope or rawget(row, "advisorOwnStock")) then
                 return false
@@ -488,11 +494,12 @@ ForeverFlip.classicWindow(function()
 
     function refresh.gather(t)
         local g = UI.advisorGather
-        local all = F.Advisor.gathering(g)
+        local all = F.Advisor.visible("gather", F.Advisor.gathering(g))
         local list = t.sort(all, function(e, column)
             return ({ e.name, e.usual, e.perDay, e.market, e.have, e.long })[column]
         end)
         fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "gather", e
             r.key = e.key
             r.icon:SetTexture(icon(e.id))
             r.name:SetText(nameOf(e.key))
@@ -528,10 +535,12 @@ ForeverFlip.classicWindow(function()
 
     function refresh.houses(t)
         local all, scopes = F.Advisor.houses()
+        all = F.Advisor.visible("houses", all)
         local list = t.sort(all, function(e, column)
             return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
         end)
         fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "houses", e
             local item = U.parseKey(e.key)
             r.key = e.key
             r.icon:SetTexture(item and icon(item.id) or 134400)
@@ -570,7 +579,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.rivals(t)
-        local all = F.Advisor.rivals()
+        local all = F.Advisor.visible("rivals", F.Advisor.rivals())
         local list = t.sort(all, function(e, column)
             return ({
                 e.name,
@@ -582,6 +591,7 @@ ForeverFlip.classicWindow(function()
             })[column]
         end)
         fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "rivals", e
             local key = e.keys[1]
             local item = key and U.parseKey(key)
             r.icon:SetTexture(item and icon(item.id) or 134400)
@@ -620,12 +630,13 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.chars(t)
-        local all = F.Advisor.warehouse()
+        local all = F.Advisor.visible("chars", F.Advisor.warehouse())
         local holders = UI.common.holders
         local list = t.sort(all, function(e, column)
             return ({ e.name, holders(e), e.total, e.value })[column]
         end)
         fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "chars", e
             r.key = e.key
             r.icon:SetTexture(icon(e.id))
             r.name:SetText(nameOf(e.key))
@@ -642,11 +653,12 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.merchants(t)
-        local all = F.Advisor.limited()
+        local all = F.Advisor.visible("merchants", F.Advisor.limited())
         local list = t.sort(all, function(e, column)
             return ({ e.name, e.npc, e.zone, e.price, e.visit })[column]
         end)
         fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "merchants", e
             r.key = e.key
             r.icon:SetTexture(icon(e.id))
             r.name:SetText(e.name)

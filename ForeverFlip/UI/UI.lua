@@ -55,6 +55,14 @@ function UI.confirmAdvisorDelete(kind, label, onAccept)
     return true
 end
 
+-- The last tooltip line of a row Advisor can remove (Advisor.hideRow).
+function UI.advisorHint(row)
+    if GameTooltip and rawget(row, "advisorHideTab") then
+        GameTooltip:AddLine(L("Right-click to remove this row from Advisor."), 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end
+end
+
 function UI.advisorRightClick(row)
     local plan, item = rawget(row, "advisorPlan"), rawget(row, "advisorItem")
     if plan and item then
@@ -79,6 +87,15 @@ function UI.advisorRightClick(row)
         local label = rawget(row, "advisorStockName") or tostring(row.advisorStockItem)
         return UI.confirmAdvisorDelete("stock", label, function()
             if F.Plans.removeStock(row.advisorStockScope, row.advisorStockItem) then
+                F.Engine.notify("saved")
+                UI.refresh()
+            end
+        end)
+    elseif rawget(row, "advisorHideTab") and rawget(row, "advisorHideRow") then
+        local tab, e = row.advisorHideTab, row.advisorHideRow
+        local label = row.name and row.name:GetText() or tostring(F.Advisor.rowId(tab, e))
+        return UI.confirmAdvisorDelete("row", label, function()
+            if F.Advisor.hideRow(tab, e) then
                 F.Engine.notify("saved")
                 UI.refresh()
             end
@@ -1757,10 +1774,12 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
             end
             -- A table with a tooltip of its own for its rows (Crafting: UI.craftTooltip).
             if t.rowTooltip and t.rowTooltip(self) then
+                UI.advisorHint(self)
                 return
             end
             if self.key then
                 showTooltip(self, self.key, self.link, t == UI.sellTable and self.item and self.item.count or nil)
+                UI.advisorHint(self)
                 return
             end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1772,6 +1791,7 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
                     UI.tipPair(GameTooltip, L(columns[n][1]), value, 1, 0.82, 0)
                 end
             end
+            UI.advisorHint(self)
             UI.tipShow(GameTooltip)
         end)
         r:SetScript("OnLeave", function()

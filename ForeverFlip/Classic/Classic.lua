@@ -209,6 +209,7 @@ function F.selectInterface()
         warningLines = true,
         confirmAdvisorDelete = true,
         advisorRightClick = true,
+        advisorHint = true,
     }
     for k in pairs(UI) do
         if not keep[k] then

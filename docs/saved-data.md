@@ -43,6 +43,8 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `cuts` | table | `cuts[scope]` = the auction cut learned from invoices (for example `0.05` or `0.15`). |
 | `deposits` | table | `deposits[itemID][duration]` = deposit per unit the game charged for the last post of an item; `deposits[itemID].neutral[duration]` the same at a neutral house. |
 | `sharedSeen` | table | `sharedSeen["<scope>@<time>"]` = when a shared scan was merged, so each one is merged once (kept 7 days). |
+| `advisorHidden` | table | `advisorHidden[tab][row]` = when the player removed that row from an Advisor tab by right-click (`gather`, `houses`, `rivals`, `chars`, `merchants`; rows named by `Advisor.rowId`). Only the row is hidden; Settings → Data → Bring back clears the table. |
+| `communitySignature` | string | The shared scans (`"<scope>@<time>;..."`) of the last community import that ran to its end. While the helper's scans are the same and every one is in `sharedSeen`, the login import reads none of them again (`Raw.importCommunity`). |
 | `hiddenSell` | table | `hiddenSell[key]` = name of an item hidden from the Sell page and the posting queues. |
 | `routeChoice` | table, made when first needed | `routeChoice[key]` = `"auction"` or `"vendor"`: the route the player chose for an item both routes pay for (Best "AH / V"). Without one the item stays off the merchant's list. |
 | `lastPosted` | table | `lastPosted[key]` = the last unit price the player posted the item at. |
@@ -156,6 +158,7 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | Field | Meaning |
 |---|---|
 | `history[key]` | Per-item history, see below. Items not seen in a full scan for 14 days are removed. |
+| `hz` | The item records as saved: up to 2000 records per string, `"1:"` then each item key and its record in the `Data.encodeValue` format. Present only in the saved file: the load turns it back into `history` (`Data.openChunks`) and the logout writes it (`Data.chunkHistories`), because one string per item put a 45 000-item history past the client's limit of distinct constants in a saved file. An older Forever Flip sees an empty `history` and keeps the strings; the next load joins them, the records it saved winning field by field. |
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
 | `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows, `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
 
@@ -186,7 +189,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `lpAt` | Since when `lp` is kept; a peak or dip is told once it is a week old (`Market.longTrend`). |
 | `sales` | Lot-tracked sales: `{ hours, pairs, at, b = price histogram of sold units, watched, soldAt }`, decayed with a 3-day half-life; `watched` counts the hours watched without decay and `soldAt` when units last sold at each price (up to 8). The histogram is flat: `b[2k]` = units, `b[2k+1]` = cheapest price of 2% bucket k. |
 | `t` | Time-of-week pattern: `{ b = baseline, w = {7}, wn = {7}, p = {4}, pn = {4} }`, with factors and observation counts per weekday (`w`, Sunday first) and per part of the day (`p`); `ub`, `u`, `un` hold the same for the units listed. |
-| `dz`, `z` | The same record packed into strings, which is how it is saved and kept while unused (`Data.packHistory`): `dz` holds `days` as `"1:<day>;<day>"`, each day its fields in the order of `Data.DAY_KEYS` separated by commas, and `z` holds `sales`, `flow`, `hp`, `t`, `shared` and `community` as `"1:<value>"` (`Data.encodeValue`). Reading any of those fields brings the tables back; the frame loop packs a record again 5 minutes after that, never during a scan or import. A record with a field this format does not know keeps it as a table. `scan` is never packed, so an older Forever Flip still sees the item as seen and keeps it, with the strings it does not read; the next load joins them with what it wrote, its own tables winning. |
+| `dz`, `z` | The same record packed into strings, which is how it is saved and kept while unused (`Data.packHistory`): `dz` holds `days` as `"1:<day>;<day>"`, each day its fields in the order of `Data.DAY_KEYS` separated by commas, and `z` holds `sales`, `flow`, `hp`, `t`, `shared` and `community` as `"1:<value>"` (`Data.encodeValue`). Reading any of those fields brings the tables back; the frame loop packs a record again 5 minutes after that, never during a scan or import. A record with a field this format does not know keeps it as a table. `scan` is never packed. A record an older Forever Flip wrote beside the strings is joined with them at the next load, its own tables winning. |
 
 ## `chars[owner]`
 

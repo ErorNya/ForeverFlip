@@ -100,6 +100,71 @@ function A.hideStock(key)
     return true
 end
 
+-- Rows the player removed from the other Advisor tabs (right-click, after a confirmation), by tab
+-- and row: db.advisorHidden[tab][id] = when. Removing hides the row only; the prices, rivals and
+-- stock it was made of stay, and Settings > Data > Reset Advisor rows brings every one back.
+A.HIDE_TABS = { gather = true, houses = true, rivals = true, chars = true, merchants = true }
+
+function A.rowId(tab, e)
+    if type(e) ~= "table" then
+        return nil
+    end
+    if tab == "houses" then
+        return tostring(e.key) .. "|" .. tostring(e.from) .. "|" .. tostring(e.to)
+    elseif tab == "rivals" then
+        return e.name and tostring(e.name) or nil
+    elseif tab == "merchants" then
+        return tostring(e.key or e.name) .. "|" .. tostring(e.npc or "")
+    end
+    return e.key and tostring(e.key) or nil
+end
+
+local function hiddenOf(tab)
+    local all = F.db and type(F.db.advisorHidden) == "table" and F.db.advisorHidden
+    return all and type(all[tab]) == "table" and all[tab] or nil
+end
+
+-- `list` without the rows the player removed from tab `tab`.
+function A.visible(tab, list)
+    local hidden = hiddenOf(tab)
+    if not hidden or next(hidden) == nil or type(list) ~= "table" then
+        return list
+    end
+    local out = {}
+    for _, e in ipairs(list) do
+        local id = A.rowId(tab, e)
+        if not (id and hidden[id]) then
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+function A.hideRow(tab, e)
+    local id = A.HIDE_TABS[tab] and A.rowId(tab, e)
+    if not id or not F.db then
+        return false
+    end
+    F.db.advisorHidden = type(F.db.advisorHidden) == "table" and F.db.advisorHidden or {}
+    F.db.advisorHidden[tab] = type(F.db.advisorHidden[tab]) == "table" and F.db.advisorHidden[tab] or {}
+    F.db.advisorHidden[tab][id] = F.Engine.clock()
+    return true
+end
+
+-- How many rows are removed, over every tab; with `restore`, they all come back.
+function A.hiddenRows(restore)
+    local n = 0
+    for _, rows in pairs(F.db and type(F.db.advisorHidden) == "table" and F.db.advisorHidden or {}) do
+        for _ in pairs(type(rows) == "table" and rows or {}) do
+            n = n + 1
+        end
+    end
+    if restore and F.db then
+        F.db.advisorHidden = nil
+    end
+    return n
+end
+
 function A.capital()
     local cash = F.Engine.wallet()
     local stock = 0

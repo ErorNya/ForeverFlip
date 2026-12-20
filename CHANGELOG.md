@@ -13,6 +13,9 @@ All notable changes are listed here. The format follows
   Options → AddOns → Forever Flip say what each is for: Discord to talk with players and get help,
   GitHub for support and Forever Flip Sync, the app that updates prices every hour. A click shows
   the link ready to copy with Ctrl+C.
+- **Remove any row from any Advisor tab.** Right-click a row on Gathering, Houses, Rivals,
+  Warehouse or Merchants and confirm, as on Plan and Stock review. Only the row goes; the prices
+  and records behind it stay. Settings → Data → Bring back shows every removed row again.
 - **Remove stock you no longer have from Advisor → Stock review.** Right-click a row of your own
   stock (sold or used where Forever Flip did not see it) and confirm. The record stays for the
   Journal; the row returns if you buy the item again.
@@ -39,6 +42,15 @@ All notable changes are listed here. The format follows
   actions and the slowest ones). `/ff trace load` and `/ff trace actions` print the same.
 
 ### Fixed
+
+- **Every logout threw away up to 28,000 items, and every login read them back from the shared
+  scans.** The saved file can hold only so many separate values, so each logout dropped the items
+  seen longest ago; the next login then merged the twelve shared scans again to restore them, which
+  took minutes of frames, 700 MB of memory churn and a 14-second /reload. Each house's items are
+  now saved together in a few long strings: all 48,888 items of the house this was measured on stay,
+  and once the shared scans are merged a login does not read them again until Sync brings new ones.
+  If you go back to an older version, it starts with an empty item history (it keeps the saved data
+  untouched), and the history comes back when you update again.
 
 - **Classic 3.5 under ElvUI takes ElvUI's look on more of its parts.** Column headers, insets, the
   Forever Flip tabs, the Simple window and the Journal's CSV box no longer keep the game's art
@@ -72,9 +84,7 @@ All notable changes are listed here. The format follows
   text while unused, instead of dozens of small tables: on a file of 16,169 items the addon's data
   went from 176 MB to 66 MB and 567,000 tables to 74,000, so the game's memory clean-up has much
   less to walk through and stutters less, and the saved file reads in a fifth of the time. Nothing is lost: an item is read back the
-  first time a page, tooltip or scan needs it, and packed again five minutes later. If you go
-  back to an older version it keeps every item but shows only its last scan; the daily prices
-  come back when you update again.
+  first time a page, tooltip or scan needs it, and packed again five minutes later.
 - **A full scan takes 10 to 30% less time.** The deal checks no longer look up your character
   again for every item, and the sales estimate reads the 30-day chart without making a table per
   day. A scan of the same items gives the same deals and the same item records as before; only the

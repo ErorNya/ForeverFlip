@@ -180,8 +180,9 @@ class SaveLimitTests(unittest.TestCase):
         F.Analytics.recordGold = function() ran = ran + 1; error('gold broke') end
         F.Advisor.logout = function() ran = ran + 1; error('advisor broke') end
         F.Scan.save = function() ran = ran + 1; error('scan broke') end
+        F.Data.chunkHistories = function() ran = ran + 1; error('chunks broke') end
         fire('PLAYER_LOGOUT')
-        assert(ran == 3, 'every step ran: ' .. ran)
+        assert(ran == 4, 'every step ran: ' .. ran)
         assert(F.db.fitDropped and F.db.fitDropped.items > 0, 'the file was fitted anyway')
         assert(D.countConstants(F.db, ForeverFlipRaw) <= 300)''')
 
@@ -192,6 +193,8 @@ class SaveLimitTests(unittest.TestCase):
         local F, D = ForeverFlip, ForeverFlip.Data
         bigHouse(100, 1000000)
         D.SAVE_LIMIT, D.SAVE_TARGET = 300, 250
+        -- Without the long strings (Data.chunkHistories) the file holds too many constants.
+        D.chunkHistories = function() return 0 end
         fire('PLAYER_LOGOUT')
         assert(F.db.fitDropped and F.db.fitDropped.items > 0, 'dropped at logout')
         assert(D.countConstants(F.db, ForeverFlipRaw) <= 300)
@@ -204,6 +207,31 @@ class SaveLimitTests(unittest.TestCase):
         end
         assert(told, 'the player is told in the log')''')
 
+
+    def test_logout_keeps_every_item_in_a_few_strings(self):
+        lua = runtime()
+        lua.execute(WRITE)
+        lua.execute(r'''
+        local F, D = ForeverFlip, ForeverFlip.Data
+        local m = bigHouse(5000, 1000000)
+        local count = 0
+        for _ in pairs(m.history) do count = count + 1 end
+        fire('PLAYER_LOGOUT')
+        assert(not F.db.fitDropped, 'nothing dropped')
+        assert(next(m.history) == nil and #m.hz == 3, 'three strings of at most 2000 items')
+        assert(D.countConstants(F.db, ForeverFlipRaw) < 1000)
+        local text = savedText(F.db)
+        assert(loads(text))
+        ForeverFlipData = nil
+        loadstring(text)()
+        fire('ADDON_LOADED', 'ForeverFlip')
+        local back = F.db.markets['Realm-Alliance']
+        local n = 0
+        for _ in pairs(back.history) do n = n + 1 end
+        assert(n == count and back.hz == nil)
+        local h = back.history['i:4321']
+        assert(h.scan.market == 1000 + 4321 and h.sales.hours == D.round4(4321 / 7) and h.t.w[2] == D.round4(4321 / 29))
+        ''')
 
 if __name__ == '__main__':
     unittest.main()

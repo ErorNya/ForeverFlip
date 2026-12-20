@@ -180,6 +180,7 @@ function D.open(saved)
     db.characterIdentity = type(db.characterIdentity) == "table" and db.characterIdentity or {}
     db.identityCollisions = type(db.identityCollisions) == "table" and db.identityCollisions or {}
     -- Before the migrations: they read the packed records as lists (D.openHistories).
+    D.openChunks(db)
     D.openHistories(db)
     D.openItemKeys(db)
     D.migrate(db)
@@ -940,7 +941,96 @@ function D.openHistories(db)
     end)
 end
 
+-- A house's item records saved together in a few long strings (markets[scope].hz), each holding
+-- D.CHUNK_ITEMS records. The client reads the saved file as one chunk of at most 262 143 distinct
+-- constants: with a string or two of its own per item, the 45 000 items a login's community import
+-- brings exceeded it, and every logout dropped 18 000 to 28 000 of them (Data.fitSave) for the next
+-- login's import to read again. A long string is one constant. An older Forever Flip sees an empty
+-- history and keeps the strings; the next load of this one puts its records back, an item that
+-- older version saved winning field by field.
+D.CHUNK_ITEMS = 2000
+D.HZ_VERSION = "1"
+
+function D.chunkHistories(db)
+    local n = 0
+    for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
+        if type(m) == "table" and type(m.history) == "table" then
+            local chunks, parts, count = type(m.hz) == "table" and m.hz or {}, {}, 0
+            local moved = {}
+            for key, h in pairs(m.history) do
+                if type(h) == "table" then
+                    D.packHistory(h)
+                    local plain = {}
+                    for k, v in next, h do
+                        plain[k] = v
+                    end
+                    local body = D.encodeValue(key)
+                    local rec = body and D.encodeValue(plain)
+                    if rec then
+                        parts[#parts + 1] = body .. rec
+                        moved[#moved + 1] = key
+                        count = count + 1
+                        if count == D.CHUNK_ITEMS then
+                            chunks[#chunks + 1] = D.HZ_VERSION .. ":" .. table.concat(parts)
+                            parts, count = {}, 0
+                        end
+                    end
+                end
+            end
+            if count > 0 then
+                chunks[#chunks + 1] = D.HZ_VERSION .. ":" .. table.concat(parts)
+            end
+            for _, key in ipairs(moved) do
+                m.history[key] = nil
+            end
+            m.hz = chunks[1] and chunks or nil
+            n = n + #moved
+        end
+    end
+    return n
+end
+
+-- At load, before the records are opened (D.openHistories): the saved strings become records again.
+function D.openChunks(db)
+    local n = 0
+    for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
+        if type(m) == "table" and type(m.hz) == "table" then
+            m.history = type(m.history) == "table" and m.history or {}
+            for _, chunk in ipairs(m.hz) do
+                if type(chunk) == "string" and chunk:sub(1, #D.HZ_VERSION + 1) == D.HZ_VERSION .. ":" then
+                    local i, size = #D.HZ_VERSION + 2, #chunk
+                    while i <= size do
+                        local key, rec
+                        key, i = decodeValue(chunk, i)
+                        if key == nil then
+                            break
+                        end
+                        rec, i = decodeValue(chunk, i)
+                        if type(rec) ~= "table" then
+                            break
+                        end
+                        local have = m.history[key]
+                        if type(have) == "table" then
+                            for k, v in pairs(rec) do
+                                if rawget(have, k) == nil then
+                                    rawset(have, k, v)
+                                end
+                            end
+                        else
+                            m.history[key] = rec
+                        end
+                        n = n + 1
+                    end
+                end
+            end
+            m.hz = nil
+        end
+    end
+    return n
+end
+
 -- The item-version cache (db.itemKeys, AH.rememberKey): 6197 items held 48 000 small tables in one
+
 -- player's file, read only when that item is checked. Saved packed in db.itemKeysZ, one string
 -- "<at>:<entry>" per item (D.encodeValue), and read back into db.itemKeys on its first use. An
 -- older Forever Flip finds the cache empty and learns it again from the server; the strings it

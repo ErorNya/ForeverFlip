@@ -459,6 +459,25 @@ local function import(over, rest)
     local sales = type(data.sales) == "table" and data.sales or {}
     local revisions = type(data.revisions) == "table" and data.revisions or {}
     local accepted, unchanged, now = {}, {}, F.Engine.clock()
+    -- The same scans as at the last import that ran to its end, every one of them merged since: the
+    -- history already holds them and the community's sales made of them. Each login decoded all
+    -- twelve again (720 MB of tables, thousands of frames) to merge nothing.
+    local heads, quick = {}, true
+    local seenAt = type(F.db.sharedSeen) == "table" and F.db.sharedSeen or {}
+    for _, text in ipairs(data.scans) do
+        local raw, stamp
+        if type(text) == "string" then
+            raw, stamp = text:match("^FF[123]|([^|]+)|(%w+)|")
+        end
+        local at = stamp and tonumber(stamp, 36)
+        heads[#heads + 1] = tostring(raw) .. "@" .. tostring(at)
+        local seen = raw and at and not (official[raw] == at) and seenAt[F.Share.ownScope(raw) .. "@" .. at]
+        if raw and at and not (official[raw] == at) and not (U.finite(seen) and now - seen <= F.Share.MAX_AGE) then
+            quick = false
+        end
+    end
+    local signature = table.concat(heads, ";") .. (F.db.settings.shareReceive and "+" or "-")
+    quick = quick and F.db.communitySignature == signature
     local function take(text)
         if type(text) ~= "string" then
             return
@@ -499,6 +518,15 @@ local function import(over, rest)
             accepted[scope] = raw
             unchanged[scope] = full ~= scanRevision and market.siteSalesRevision == full
             market.syncScanAt = math.max(market.syncScanAt or 0, at)
+            return
+        end
+        if quick and not site then
+            -- What the merge of a scan already held does (S.mergeBegin: "duplicate").
+            if sent[raw .. "@" .. at] then
+                info.own = info.own + 1
+            else
+                market.syncScanAt = math.max(market.syncScanAt or 0, at)
+            end
             return
         end
         local reading = F.Share.decodeBegin(text, site)
@@ -603,6 +631,7 @@ local function import(over, rest)
         end
     end
     R.community = { generated = data.generated, scans = #data.scans, merged = merged, scopes = scopes }
+    F.db.communitySignature = signature
     return merged
 end
 

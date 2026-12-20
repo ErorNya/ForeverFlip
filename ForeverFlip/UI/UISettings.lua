@@ -2695,7 +2695,7 @@ function UI.createDataSettings(p)
     UI.safetyText:SetSpacing(3)
 
     -- The two clean starts: one card, a row each, the button at the row's right end.
-    local resets = block(p, "Ignored items and saved data", 2, 4)
+    local resets = block(p, "Ignored items and saved data", 2, 5)
     local itemMid, ignoredLabel = resets.row("")
     local ignored = button(resets, "Ignored items", 156, function()
         UI.show("shop:hidden")
@@ -2710,6 +2710,19 @@ function UI.createDataSettings(p)
     UI.ignoredSellers:SetPoint("RIGHT", resets, "TOPRIGHT", -12, ignoredMid)
     sellerLabel:SetPoint("RIGHT", UI.ignoredSellers, "LEFT", -8, 0)
     UI.ignoredSellers:SetHeight(28)
+    -- Rows removed from Advisor's tabs by right-click (Advisor.hideRow) come back here.
+    local advisorMid, advisorLabel = resets.row("")
+    UI.advisorRestore = button(resets, "Bring back", 156, function()
+        F.Advisor.hiddenRows(true)
+        F.Engine.notify("saved")
+        UI.refresh()
+        p:GetScript("OnShow")(p)
+    end)
+    UI.advisorRestore:SetPoint("RIGHT", resets, "TOPRIGHT", -12, advisorMid)
+    advisorLabel:SetPoint("RIGHT", UI.advisorRestore, "LEFT", -8, 0)
+    UI.advisorRestore:SetHeight(28)
+    hint(UI.advisorRestore, "Advisor rows", "Shows again every row you removed from Advisor's tabs by right-click.")
+    UI.advisorRestoreLabel = advisorLabel
     local function section(title, about, label, onClick)
         local note = title == "All settings" and "Restore the Careful preset" or "Delete prices, sales and journal"
         local mid, name, line = resets.row(title, note)
@@ -2739,6 +2752,12 @@ function UI.createDataSettings(p)
         ignoredLabel:SetText(
             n == 0 and UI.theme.code.dim .. L("No ignored items.") .. "|r" or string.format(L("Ignored items: %d"), n)
         )
+        local removed = F.Advisor.hiddenRows()
+        UI.advisorRestoreLabel:SetText(
+            removed == 0 and UI.theme.code.dim .. L("No rows removed from Advisor.") .. "|r"
+                or string.format(L("Rows removed from Advisor: %d"), removed)
+        )
+        UI.advisorRestore:SetEnabled(removed > 0)
         UI.refreshSafety()
     end)
 end

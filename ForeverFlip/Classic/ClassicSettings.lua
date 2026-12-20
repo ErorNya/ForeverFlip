@@ -1396,7 +1396,23 @@ ForeverFlip.classicWindow(function()
                 UI.confirmReset()
             end
         )
-        p:SetScript("OnShow", UI.refreshSafety)
+        -- Rows removed from Advisor's tabs by right-click (Advisor.hideRow) come back here.
+        UI.advisorRestore = section(
+            -356,
+            "Advisor rows",
+            "Shows again every row you removed from Advisor's tabs by right-click.",
+            "Bring back",
+            function()
+                F.Advisor.hiddenRows(true)
+                F.Engine.notify("saved")
+                UI.refresh()
+                UI.advisorRestore:SetEnabled(false)
+            end
+        )
+        p:SetScript("OnShow", function()
+            UI.advisorRestore:SetEnabled(F.Advisor.hiddenRows() > 0)
+            UI.refreshSafety()
+        end)
     end
 
     -- Settings back to a new profile's (Data.resetSettings), asked first.

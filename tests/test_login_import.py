@@ -57,6 +57,22 @@ class LoginImportTests(unittest.TestCase):
         assert(history['g:7:iron sword'],'this client reads it')
         assert(not history['g:7:8888819]'],'a Russian name on an English client')''')
 
+    def test_the_same_scans_merged_before_are_not_read_again(self):
+        run(BASE + '''assert(R.importCommunity()==2)
+        local decoded=0
+        local begin=S.decodeBegin
+        S.decodeBegin=function(...) decoded=decoded+1 return begin(...) end
+        local before=history['c:50'].community
+        assert(R.importCommunity()==0 and decoded==0, 'nothing decoded: '..decoded)
+        assert(history['c:50'].community==before, 'the sales made of them stay')
+        -- A new scan comes: everything is read again, so the sales are made of all of them.
+        ForeverFlipShared.scans[3]=scan(now-100)
+        assert(R.importCommunity()==1 and decoded==3, decoded)
+        -- A scan the history no longer holds is read again too.
+        decoded=0
+        F.db.sharedSeen[scope..'@'..(now-600)]=nil
+        assert(R.importCommunity()==1 and decoded==3, decoded)''')
+
 
 if __name__ == '__main__':
     unittest.main()

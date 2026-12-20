@@ -983,6 +983,8 @@ local function logout()
     E.try("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
     E.try("Scan.save", F.Scan.save)
+    -- Each house's item records as a few long strings: the file then keeps every item (D.chunkHistories).
+    E.try("Data.chunkHistories", F.Data.chunkHistories, F.db)
     -- Last: a file the client cannot read loses everything at the next logout (D.fitSave).
     local ok, count, dropped = pcall(F.Data.fitSave, F.db, ForeverFlipRaw)
     if not ok then

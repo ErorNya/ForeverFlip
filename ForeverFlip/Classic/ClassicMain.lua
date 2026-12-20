@@ -1099,11 +1099,13 @@ ForeverFlip.classicWindow(function()
                 end
                 -- A table with a tooltip of its own for its rows (Crafting: UI.craftTooltip).
                 if t.rowTooltip and t.rowTooltip(self) then
+                    UI.advisorHint(self)
                     return
                 end
                 if self.key then
                     showTooltip(self, self.key, self.link, t == UI.sellTable and self.item and self.item.count or nil)
                     GameTooltip:Show()
+                    UI.advisorHint(self)
                     return
                 end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1115,6 +1117,7 @@ ForeverFlip.classicWindow(function()
                         UI.tipPair(GameTooltip, L(columns[n][1]), value, 1, 0.82, 0)
                     end
                 end
+                UI.advisorHint(self)
                 GameTooltip:Show()
             end)
             r:SetScript("OnLeave", function()
