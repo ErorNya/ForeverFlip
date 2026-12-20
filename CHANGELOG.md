@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [3.7.0-beta.1] - 2026-12-20
+
 ### Added
 
 - **Auto sale on the Selling page, the new default.** Beside Quick and Patient, Auto picks one of
@@ -2900,7 +2902,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.6.0...HEAD
+[Unreleased]: ../../compare/v3.7.0-beta.1...HEAD
+[3.7.0-beta.1]: ../../compare/v3.6.0...v3.7.0-beta.1
 [3.6.0]: ../../compare/v3.6.0-beta.4...v3.6.0
 [3.6.0-beta.4]: ../../compare/v3.6.0-beta.3...v3.6.0-beta.4
 [3.6.0-beta.3]: ../../compare/v3.6.0-beta.2...v3.6.0-beta.3
