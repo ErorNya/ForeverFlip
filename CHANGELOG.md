@@ -18,6 +18,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Memory comes back within seconds after a full scan.** A scan of a large house leaves over a
+  gigabyte of short-lived data behind, and the game's collector took minutes to reach it, so the
+  Escape menu showed Forever Flip at 600 to 770 MB long after the scan. Once the memory has grown
+  that much, Forever Flip now gives the collector a few small steps each frame until it has caught
+  up: the same work, done sooner and spread over frames.
 - **The quick scan reads the auction house about a third faster.** A browse row priced above what
   any resale of the item could pay is passed over before its sales are worked out. Before, every
   ending of every piece of gear had its sales worked out from its daily records, and a quick scan
