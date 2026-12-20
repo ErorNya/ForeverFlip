@@ -7,13 +7,27 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **DEV mode measures what the addon costs the game.** Each click, key, menu choice and page change
+  is saved with the time in its handler and the time until the window drew the answer, and the
+  memory it allocated. Every event and every part of a frame is counted with its time and memory,
+  and every 30 seconds the trace gets the addon's memory and its time per frame from the game's
+  addon profiler. Settings > Developer has two new buttons: Addon load (memory, time per frame,
+  frames over 5 to 100 ms, then the processes by time and by memory) and Player actions (the last
+  actions and the slowest ones). `/ff trace load` and `/ff trace actions` print the same.
+
+
 ### Fixed
 
 - **The Buy materials window now looks like the addon's other tables.** Buy order no longer runs
   into Pay up to: it moves to a line of its own when both do not fit. The chosen allowance and
   order are marked. Rows have stripes, a hover highlight and the item icon ring, and a switched-off
   material dims across the whole row. A Status column appears only while the purchases run, and it
-  marks the material being bought.
+  marks the material being bought. Once everything is bought the window says how many materials
+  it bought and offers only Close, the bought rows are marked green, and its switches no longer
+  show the game's grey tick stretched over them while the purchase runs.
+
 - **Classic 3.5: Buy materials lists the materials again.** The window stopped before its rows and
   its Cancel and Buy materials buttons, so nothing could be bought from it in Classic.
 - **Classic 3.5: the Shopping list's controls no longer run into each other.** My list puts the

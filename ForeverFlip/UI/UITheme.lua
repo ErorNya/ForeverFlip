@@ -2035,7 +2035,16 @@ end
 -- on, grey with it at the left when off. The template's own textures are emptied (this is our own
 -- frame); the look follows SetChecked and clicks.
 function T.check(box)
-    for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetCheckedTexture" }) do
+    -- The disabled check too: the game's grey tick, stretched over the 40 px switch, showed on every
+    -- switched-off row of Buy materials while it bought.
+    for _, get in ipairs({
+        "GetNormalTexture",
+        "GetPushedTexture",
+        "GetHighlightTexture",
+        "GetCheckedTexture",
+        "GetDisabledTexture",
+        "GetDisabledCheckedTexture",
+    }) do
         local t = box[get] and box[get](box)
         if t then
             t:SetAlpha(0)
@@ -2057,6 +2066,8 @@ function T.check(box)
     snapContour(knob)
     local function show()
         local on = box:GetChecked() and true or false
+        -- A switch that cannot be changed now is dimmed, as the buttons are.
+        box:SetAlpha(box.IsEnabled and box:IsEnabled() == false and 0.45 or 1)
         local side = fontRatios.exact and 16 or 15
         knob:SetSize(side, side)
         if switch then
@@ -2082,7 +2093,17 @@ function T.check(box)
         set(self, on)
         show()
     end
+    for _, name in ipairs({ "SetEnabled", "Enable", "Disable" }) do
+        local original = box[name]
+        if original then
+            box[name] = function(self, ...)
+                original(self, ...)
+                show()
+            end
+        end
+    end
     box:SetScript("PostClick", show)
+
     checkPaint[show] = true
     show()
     return box

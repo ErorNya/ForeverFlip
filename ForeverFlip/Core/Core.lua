@@ -1212,13 +1212,16 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
     local args = { ... }
     local start = F.db and F.Log.dev() and F.Log.ms()
+    local kb0 = start and F.Log.kb()
     local ok, err = xpcall(function()
         E.handle(event, unpack(args))
     end, trace)
     if start then
+        -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
+        -- than a rare slow one.
         local duration = F.Log.ms() - start
+        F.Log.stat("event." .. event .. ".ms", duration, F.Log.kb() - kb0)
         if duration >= 12 then
-            F.Log.stat("event." .. event .. ".ms", duration)
             F.Log.trace("event.slow", "%s %.1f ms", event, duration)
         end
     end
@@ -1246,16 +1249,18 @@ end
 -- A part slower than F.Log.SLOW_MS is traced (a frame the game waited for): its name and time.
 local function part(dev, name, fn, ...)
     local t0 = F.Log.ms()
+    local kb0 = dev and F.Log.kb()
     local ok, err = pcall(fn, ...)
     if not ok then
         report(name .. ": " .. tostring(err))
     end
     local spent = F.Log.ms() - t0
+    local kb = kb0 and F.Log.kb() - kb0
     if spent >= F.Log.SLOW_MS then
-        F.Log.stat("slowframe." .. name .. ".ms", spent)
+        F.Log.stat("slowframe." .. name .. ".ms", spent, kb)
         F.Log.trace("slowframe", "%s %.0f ms", name, spent)
     elseif dev then
-        F.Log.stat("part." .. name .. ".ms", spent)
+        F.Log.stat("part." .. name .. ".ms", spent, kb)
     end
 end
 
@@ -1385,11 +1390,20 @@ local updateElapsed
 local function runUpdate()
     E.update(updateElapsed)
 end
+-- DEV mode measures the whole frame update too (time and memory), finishes the player's last
+-- action once the window has drawn it, and samples the addon's load now and then.
 frame:SetScript("OnUpdate", function(_, elapsed)
     updateElapsed = elapsed
+    local dev = F.db and F.Log.dev()
+    local t0, kb0 = dev and F.Log.ms(), dev and F.Log.kb()
     local ok, err = xpcall(runUpdate, trace)
     if not ok then
         report(err)
+    end
+    if dev then
+        F.Log.stat("frame.update.ms", F.Log.ms() - t0, F.Log.kb() - kb0)
+        F.Log.settle(E.dirty)
+        F.Log.sampleLoad(GetTime and GetTime() or E.clock())
     end
 end)
 

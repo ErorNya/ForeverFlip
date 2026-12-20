@@ -731,9 +731,18 @@ local function ensureMaterialPopup()
             total = total + (item.total or 0)
         end
         local gold = GetMoney and GetMoney() or 0
-        w.summary:SetText(
-            string.format(L("%d of %d materials  ·  up to %s"), #chosen, #w.items, U.money(math.floor(total + 0.5)))
-        )
+        if w.completed then
+            w.summary:SetText(string.format(L("Bought %d of %d materials"), #chosen, #w.items))
+        else
+            w.summary:SetText(
+                string.format(
+                    L("%d of %d materials  ·  up to %s"),
+                    #chosen,
+                    #w.items,
+                    U.money(math.floor(total + 0.5))
+                )
+            )
+        end
         local short = total > gold
         w.wallet:SetText(
             (short and UI.C.bad or "")
@@ -796,6 +805,14 @@ local function ensureMaterialPopup()
         w.paintTotals()
     end
     return w
+end
+
+-- A row's state in the Status column: bought in green, still waiting muted, the one at hand plain.
+local function boughtText()
+    return UI.C.good .. L("bought") .. "|r"
+end
+local function queuedText()
+    return "|cff8A8A8A" .. L("queued") .. "|r"
 end
 
 local function paintMaterialPopup(owner, items, options, onConfirm)
@@ -962,13 +979,13 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
                     or false
             )
             w.statusOf = function(index, item)
-                return index < run.i and L("bought")
-                    or index > run.i and L("queued")
+                return index < run.i and boughtText()
+                    or index > run.i and queuedText()
                     or item.request and L("Checking...")
                     or item.op and (item.op.state == "quoted" and L("Confirm purchase") or L("Buying…"))
-                    or item.failed and L("Check price")
+                    or item.failed and UI.C.warn .. L("Check price") .. "|r"
                     or item.deal and L("ready")
-                    or L("queued")
+                    or queuedText()
             end
             if run.i > w.offset + w.visible then
                 w.offset = run.i - w.visible
@@ -979,9 +996,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
         elseif w.completed then
             w.confirm:SetText(L("Completed"))
             w.confirm:SetEnabled(false)
-            w.statusOf = function()
-                return L("bought")
-            end
+            w.statusOf = boughtText
             stepping = true
         elseif w.running then
             -- Stopped: back to the plan as the player set it, which Buy materials applies.
@@ -991,6 +1006,10 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
         else
             w.confirm:SetText(L("Buy materials"))
         end
+        -- Once everything is bought there is nothing left to press but Close: a greyed-out
+        -- Completed next to Cancel read as if the purchase had failed.
+        w.confirm:SetShown(not w.completed)
+        w.cancel:SetText(w.completed and L("Close") or L("Cancel"))
         local busy = w.running or w.completed
         w.quantity:SetEnabled(not busy)
         for _, b in pairs(w.steps) do

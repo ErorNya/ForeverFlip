@@ -146,6 +146,75 @@ class TraceTests(unittest.TestCase):
         assert(not F.db.traceStats or not F.db.traceStats['search.batch.s'])
         ''')
 
+    def test_dev_times_each_action_until_the_window_draws_it_with_its_memory(self):
+        run(TRACE + '''Log.setDev(true)
+        local ms, kb = 0, 1000
+        Log.ms=function() return ms end
+        Log.kb=function() return kb end
+        Log.action('click Buy (3)', function() ms=ms+20; kb=kb+40 end)
+        assert(has('action click Buy %(3%) 20 ms, 40 KB'), 'handler time and memory')
+        local s=F.db.traceStats['action.click Buy (#).ms']
+        assert(s and s.n==1 and s.total==20 and s.kb==40, 'counted under its words without numbers')
+        ms, kb = ms+30, kb+10
+        Log.settle(true)
+        assert(not has('action%.drawn'), 'waits while the window still has a repaint')
+        Log.settle(false)
+        assert(has('action%.drawn click Buy %(3%) 50 ms until drawn %(20 ms in its handler%), 50 KB'))
+        assert(F.db.traceStats['action.click Buy (#).drawn.ms'].total==50)
+        Log.action('click Buy (4)', function() kb=kb-500 end)
+        assert(F.db.traceStats['action.click Buy (#).ms'].n==2, 'same kind')
+        assert(F.db.traceStats['action.click Buy (#).ms'].kb==40, 'a collection in between counts nothing')''')
+
+    def test_dev_counts_every_event_and_frame_part_with_its_memory(self):
+        run(TRACE + '''Log.setDev(true)
+        local kb=0
+        Log.kb=function() kb=kb+3 return kb end
+        F.frame.scripts.OnEvent(F.frame,'AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+        assert(F.db.traceStats['event.AUCTION_HOUSE_THROTTLED_SYSTEM_READY.ms'].kb==3, 'a quick event counts too')
+        F.frame.scripts.OnUpdate(F.frame, 0.016)
+        assert(F.db.traceStats['frame.update.ms'].kb and F.db.traceStats['part.Deals.step.ms'].kb==3)''')
+
+    def test_load_report_reads_the_game_profiler_and_lists_processes(self):
+        run(TRACE + '''Log.setDev(true)
+        local updated=false
+        UpdateAddOnMemoryUsage=function() updated=true end
+        GetAddOnMemoryUsage=function(name) assert(name=='ForeverFlip', name) return 20480 end
+        Enum.AddOnProfilerMetric={ RecentAverageTime=1, SessionAverageTime=0, PeakTime=4,
+            CountTimeOver5Ms=6, CountTimeOver10Ms=7, CountTimeOver50Ms=8, CountTimeOver100Ms=9 }
+        C_AddOnProfiler={ IsEnabled=function() return true end,
+            GetAddOnMetric=function(name, m) return ({[1]=0.5,[0]=0.25,[4]=120,[6]=12,[7]=4,[8]=1,[9]=0})[m] end,
+            GetOverallMetric=function() return 2 end }
+        Log.stat('part.Deals.step.ms', 30, 900)
+        Log.stat('event.BAG_UPDATE.ms', 5, 2000)
+        printed={}
+        SlashCmdList.FOREVERFLIP('trace load')
+        local all=table.concat(printed,'\\n')
+        assert(updated and all:find('memory: 20.0 MB',1,true), all)
+        assert(all:find('0.50 ms a frame lately (25% of all addons)',1,true) and all:find('120 ms',1,true), all)
+        assert(all:find('12 / 4 / 1 / 0',1,true), all)
+        local byKb=all:find('Processes by memory allocated')
+        assert(all:find('event.BAG_UPDATE.ms',byKb,true) < all:find('part.Deals.step.ms',byKb,true), 'most memory first')
+        C_AddOnProfiler=nil
+        printed={}
+        SlashCmdList.FOREVERFLIP('trace load')
+        assert(table.concat(printed):find('profiler does not answer'), table.concat(printed))
+        Log.sampleLoad(1000)
+        assert(has('load memory 20480 KB %(first%)'))
+        Log.sampleLoad(1010)
+        GetAddOnMemoryUsage=function() return 21480 end
+        Log.sampleLoad(1031)
+        assert(has('load memory 21480 KB %(%+1000%)'))''')
+
+    def test_the_player_actions_report_lists_clicks_and_page_changes(self):
+        run(TRACE + '''Log.setDev(true)
+        AuctionHouseFrame:Show(); fire('AUCTION_HOUSE_SHOW')
+        F.UI.show('settings:developer')
+        F.UI.traceClearButton:Click()
+        F.Engine.update(0.016)
+        local text=table.concat(Log.traceCommand('actions'),'\\n')
+        assert(text:find('action click Clear trace') and text:find('Slowest actions'), text)
+        assert(F.UI.loadButton and F.UI.actionsButton, 'buttons in Settings > Developer')''')
+
     def test_a_slow_action_is_traced_even_without_dev(self):
         run(TRACE + '''local t=0
         Log.ms=function() return t end

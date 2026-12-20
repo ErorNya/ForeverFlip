@@ -864,7 +864,7 @@ local function diagnosticButton(c, mid, label, action, right)
 end
 
 function UI.createDeveloperSettings(p)
-    local dev = block(p, "Developer", 1, 5)
+    local dev = block(p, "Developer", 1, 6)
     UI.traceBox = cardCheck(
         dev,
         "Trace searches, checks and slow moments",
@@ -905,6 +905,11 @@ function UI.createDeveloperSettings(p)
     diagnosticButton(dev, mid, "Deals", function()
         UI.show("settings")
     end, true)
+    -- What the addon costs the game (memory, time per frame, each process) and how long each of the
+    -- player's clicks took until the window answered; the processes are measured in DEV mode.
+    mid = dev.row()
+    UI.loadButton = diagnosticButton(dev, mid, "Addon load", report("Addon load", "load"))
+    UI.actionsButton = diagnosticButton(dev, mid, "Player actions", report("Player actions", "actions"), true)
 
     UI.scanMetrics = {}
     local timing = block(p, "Full scan timing", 1, 5, 40)

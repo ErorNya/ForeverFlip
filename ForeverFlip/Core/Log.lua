@@ -17,6 +17,10 @@
 -- A line repeated within REPEAT_GAP seconds counts up (x2, x3) on its entry instead of adding one,
 -- and is neither printed nor sounded again.
 local F = ForeverFlip
+
+local function finite(v)
+    return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
 local Log = {}
 F.Log = Log
 
@@ -358,6 +362,8 @@ function Log.setDev(on)
     s.dev = on and true or nil
     if on then
         s.trace = nil
+    else
+        Log.waiting, Log.loadAt = nil, nil
     end
 end
 
@@ -403,17 +409,67 @@ function Log.uiTime(stage, start, page)
     end
 end
 
+-- Kilobytes of Lua memory the game's interface holds now, every addon's together. The difference
+-- around one call is what that call allocated, unless the collector ran meanwhile (then it is
+-- negative and counts as nothing).
+function Log.kb()
+    return collectgarbage and collectgarbage("count") or 0
+end
+
+-- The statistics kind of a player's action: its words without numbers, so "Buy (3)" and "Buy (4)"
+-- add up, and short, so an item name in a label cannot grow the saved file.
+local function actionKind(what)
+    return "action." .. tostring(what):gsub("%d+", "#"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):sub(1, 48)
+end
+
+-- DEV mode: the player's last action until the window has drawn its answer (Log.settle).
+Log.SETTLE_MAX = 2
+Log.waiting = nil
+
 -- Log.action runs fn(...) and traces it as `what` with its time: always when it took Log.SLOW_MS
--- or more (the game waited for it), every time in DEV mode. It returns what fn returned.
-local function finishAction(what, start, ...)
+-- or more (the game waited for it), every time in DEV mode, with the memory it allocated. It
+-- returns what fn returned.
+local function finishAction(what, start, kb0, ...)
     local spent = Log.ms() - start
+    local kb = kb0 and math.max(0, Log.kb() - kb0)
     if spent >= Log.SLOW_MS then
         Log.stat("slowaction.ms", spent)
-        Log.trace("slowaction", "%s %.0f ms", what, spent)
-    elseif Log.dev() then
-        Log.trace("action", "%s %.0f ms", what, spent)
+        Log.trace("slowaction", "%s %.0f ms, %.0f KB", what, spent, kb or 0)
+    elseif kb then
+        Log.trace("action", "%s %.0f ms, %.0f KB", what, spent, kb)
+    end
+    if kb then
+        Log.stat(actionKind(what) .. ".ms", spent, kb)
+        Log.waiting = { what = what, start = start, ms = spent, kb0 = kb0, at = GetTime and GetTime() or clock() }
     end
     return ...
+end
+
+-- Called after each frame's update: once the window has no repaint left, the player's last action
+-- is traced with the time from the click to the drawn answer (what the player waited for). An
+-- answer still not drawn after Log.SETTLE_MAX seconds is traced as it stands.
+function Log.settle(dirty)
+    local w = Log.waiting
+    if not w then
+        return
+    end
+    local now = GetTime and GetTime() or clock()
+    if dirty and now - w.at < Log.SETTLE_MAX then
+        return
+    end
+    Log.waiting = nil
+    local total = Log.ms() - w.start
+    local kb = math.max(0, Log.kb() - w.kb0)
+    Log.stat(actionKind(w.what) .. ".drawn.ms", total, kb)
+    Log.trace(
+        "action.drawn",
+        "%s %.0f ms until drawn (%.0f ms in its handler), %.0f KB%s",
+        w.what,
+        total,
+        w.ms,
+        kb,
+        dirty and ", still not drawn" or ""
+    )
 end
 
 local function raise(ok, ...)
@@ -444,7 +500,8 @@ function Log.action(what, fn, ...)
     if not Log.tracing() then
         return fn(...)
     end
-    return finishAction(what, Log.ms(), Log.guard(what, fn, ...))
+    local kb0 = Log.dev() and Log.kb()
+    return finishAction(what, Log.ms(), kb0, Log.guard(what, fn, ...))
 end
 
 local traceLast -- { text, line, count, at } of the newest line, for counting repeats
@@ -485,8 +542,9 @@ function Log.trace(event, fmt, ...)
     end
 end
 
--- Adds one measurement of `kind` to the running statistics.
-function Log.stat(kind, value)
+-- Adds one measurement of `kind` to the running statistics, and the kilobytes it allocated when
+-- they were measured (DEV mode).
+function Log.stat(kind, value, kb)
     if not Log.tracing() or type(value) ~= "number" or value ~= value then
         return
     end
@@ -502,6 +560,13 @@ function Log.stat(kind, value)
     s.n, s.total = s.n + 1, s.total + value
     if value > s.max then
         s.max, s.maxAt = value, clock()
+    end
+    if type(kb) == "number" and kb == kb then
+        kb = math.max(0, kb)
+        s.kb = (s.kb or 0) + kb
+        if kb > (s.maxKb or 0) then
+            s.maxKb = kb
+        end
     end
 end
 
@@ -537,27 +602,185 @@ function Log.clearTrace()
     traceLast = nil
 end
 
--- The statistics as lines, the kind with the most time first.
-function Log.statLines()
+local function statLine(kind, s)
+    local line = string.format(
+        "%s: %d times, average %.1f, longest %.1f, total %.0f",
+        kind,
+        s.n,
+        s.n > 0 and s.total / s.n or 0,
+        s.max,
+        s.total
+    )
+    if finite(s.kb) then
+        line = line .. string.format(", %.0f KB allocated (%.1f a time, most %.0f)", s.kb, s.kb / s.n, s.maxKb or 0)
+    end
+    return line
+end
+
+-- The statistics as lines, the kind with the most of `by` first (total time, or "kb"); with
+-- `prefix`, only the kinds that start with it; at most `limit`.
+function Log.statLines(by, prefix, limit)
     local out = {}
     local stats = type(F.db) == "table" and type(F.db.traceStats) == "table" and F.db.traceStats or {}
     local kinds = {}
-    for kind in pairs(stats) do
-        kinds[#kinds + 1] = kind
+    for kind, s in pairs(stats) do
+        if (not prefix or kind:sub(1, #prefix) == prefix) and (by ~= "kb" or finite(s.kb)) then
+            kinds[#kinds + 1] = kind
+        end
     end
+    local field = by == "kb" and "kb" or "total"
     table.sort(kinds, function(a, b)
-        return stats[a].total > stats[b].total
+        return (stats[a][field] or 0) > (stats[b][field] or 0)
     end)
-    for _, kind in ipairs(kinds) do
-        local s = stats[kind]
+    for i, kind in ipairs(kinds) do
+        if limit and i > limit then
+            break
+        end
+        out[#out + 1] = statLine(kind, stats[kind])
+    end
+    return out
+end
+
+-- The addon's load as the game measures it: its Lua memory (UpdateAddOnMemoryUsage walks every
+-- addon, so only on request or once in Log.LOAD_EVERY seconds in DEV mode) and, where the client
+-- has the addon profiler, its time per frame. Fields are nil when the client does not answer.
+Log.LOAD_EVERY = 30
+local function metric(name, which)
+    local P, M = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
+    if not (P and M and M[which] and P.GetAddOnMetric) then
+        return nil
+    end
+    local ok, v
+    if name then
+        ok, v = pcall(P.GetAddOnMetric, name, M[which])
+    else
+        ok, v = pcall(P.GetOverallMetric, M[which])
+    end
+    if ok and finite(v) then
+        return v
+    end
+end
+
+function Log.load()
+    local name = F.addonName or "ForeverFlip"
+    local r = {}
+    if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+        local ok, kb = pcall(function()
+            UpdateAddOnMemoryUsage()
+            return GetAddOnMemoryUsage(name)
+        end)
+        r.kb = ok and finite(kb) and kb or nil
+    end
+    r.lua = Log.kb()
+    local P = C_AddOnProfiler
+    r.profiler = P and P.IsEnabled and select(2, pcall(P.IsEnabled)) == true or false
+    r.recent, r.session, r.peak =
+        metric(name, "RecentAverageTime"), metric(name, "SessionAverageTime"), metric(name, "PeakTime")
+    r.all = metric(nil, "RecentAverageTime")
+    r.over5, r.over10, r.over50, r.over100 =
+        metric(name, "CountTimeOver5Ms"),
+        metric(name, "CountTimeOver10Ms"),
+        metric(name, "CountTimeOver50Ms"),
+        metric(name, "CountTimeOver100Ms")
+    return r
+end
+
+local function loadSummary(r)
+    local L = F.Locale.text
+    local out = {}
+    if r.kb then
+        out[#out + 1] =
+            string.format(L("Forever Flip memory: %.1f MB (all addons' Lua: %.1f MB)."), r.kb / 1024, r.lua / 1024)
+    else
+        out[#out + 1] = string.format(L("All addons' Lua memory: %.1f MB."), r.lua / 1024)
+    end
+    if r.recent then
         out[#out + 1] = string.format(
-            "%s: %d times, average %.1f, longest %.1f, total %.0f",
-            kind,
-            s.n,
-            s.n > 0 and s.total / s.n or 0,
-            s.max,
-            s.total
+            L("Processor: %.2f ms a frame lately (%s of all addons), %.2f this session, longest frame %.0f ms."),
+            r.recent,
+            r.all and r.all > 0 and string.format("%.0f%%", 100 * r.recent / r.all) or "?",
+            r.session or 0,
+            r.peak or 0
         )
+        out[#out + 1] = string.format(
+            L("Frames over 5 / 10 / 50 / 100 ms: %d / %d / %d / %d."),
+            r.over5 or 0,
+            r.over10 or 0,
+            r.over50 or 0,
+            r.over100 or 0
+        )
+    else
+        out[#out + 1] = L("The game's addon profiler does not answer in this client: only the times below.")
+    end
+    return out
+end
+
+-- DEV mode, once in Log.LOAD_EVERY seconds: the load into the trace, so a slow moment can be read
+-- against how the memory and the time per frame grew.
+function Log.sampleLoad(now)
+    if not Log.dev() or (Log.loadAt and now - Log.loadAt < Log.LOAD_EVERY) then
+        return
+    end
+    Log.loadAt = now
+    local r = Log.load()
+    local grew = Log.lastLoad and r.kb and Log.lastLoad.kb and r.kb - Log.lastLoad.kb
+    Log.lastLoad = r
+    Log.trace(
+        "load",
+        "memory %s KB (%s), lua %.0f KB, %s ms a frame, peak %s ms",
+        r.kb and string.format("%.0f", r.kb) or "?",
+        grew and string.format("%+.0f", grew) or "first",
+        r.lua,
+        r.recent and string.format("%.2f", r.recent) or "?",
+        r.peak and string.format("%.0f", r.peak) or "?"
+    )
+end
+
+-- The load report: the addon as the game measures it, then its own processes by time and by the
+-- memory they allocate. The processes are measured in DEV mode.
+function Log.loadLines()
+    local L = F.Locale.text
+    local out = loadSummary(Log.load())
+    if not Log.dev() then
+        out[#out + 1] = L("Turn on DEV mode to measure each process.")
+    end
+    out[#out + 1] = L("Processes by time (ms):")
+    for _, line in ipairs(Log.statLines("total", nil, 25)) do
+        out[#out + 1] = "  " .. line
+    end
+    out[#out + 1] = L("Processes by memory allocated:")
+    for _, line in ipairs(Log.statLines("kb", nil, 15)) do
+        out[#out + 1] = "  " .. line
+    end
+    return out
+end
+
+-- The player's last actions, newest last: the time in the handler and until the window drew it.
+function Log.actionLines(count)
+    local L = F.Locale.text
+    local list = type(F.db) == "table" and type(F.db.trace) == "table" and F.db.trace or {}
+    local found = {}
+    for i = #list, 1, -1 do
+        local line = list[i]
+        if
+            line:find(" action%.drawn ")
+            or line:find(" action ")
+            or line:find(" slowaction ")
+            or line:find(" ui%.time ")
+        then
+            found[#found + 1] = line
+            if #found >= count then
+                break
+            end
+        end
+    end
+    local out = { L("Player actions, newest last:") }
+    for i = #found, 1, -1 do
+        out[#out + 1] = "  " .. found[i]
+    end
+    out[#out + 1] = L("Slowest actions:")
+    for _, line in ipairs(Log.statLines("total", "action.", 15)) do
+        out[#out + 1] = "  " .. line
     end
     return out
 end
@@ -574,6 +797,12 @@ function Log.traceCommand(arg)
     if arg == "on" or arg == "off" then
         Log.setTracing(arg == "on")
         return { arg == "off" and L("Trace off.") or L("Trace on.") }
+    end
+    if arg == "load" then
+        return Log.loadLines()
+    end
+    if arg == "actions" then
+        return Log.actionLines(60)
     end
     if arg == "dev" then
         Log.setDev(not Log.dev())

@@ -251,6 +251,20 @@ ForeverFlip.classicWindow(function()
             UI.refreshMessages()
         end)
         UI.traceClearButton:SetPoint("LEFT", UI.traceShowButton, "RIGHT", 6, 0)
+        local function toChat(command)
+            return function()
+                for _, line in ipairs(F.Log.traceCommand(command)) do
+                    F.Log.add("info", line, { chat = true, raw = true })
+                end
+            end
+        end
+        -- The addon's memory and time per frame with each process, and how long each click took
+        -- until the window answered; the processes are measured in DEV mode.
+        UI.loadButton = button(p, "Addon load", 110, toChat("load"))
+        UI.loadButton:SetPoint("LEFT", UI.traceClearButton, "RIGHT", 6, 0)
+        UI.actionsButton = button(p, "Player actions", 110, toChat("actions"))
+        UI.actionsButton:SetPoint("LEFT", UI.loadButton, "RIGHT", 6, 0)
+
         p:SetScript("OnShow", UI.refreshMessages)
     end
 

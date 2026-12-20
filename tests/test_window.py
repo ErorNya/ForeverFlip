@@ -505,6 +505,36 @@ class WindowTests(unittest.TestCase):
         """)
         self.assertEqual(out, "TOPLEFT TOPLEFT 136 -244")
 
+    def test_a_finished_material_plan_offers_close_and_dims_its_switches(self):
+        # When the run finished, a greyed-out Completed stood next to Cancel and every switch showed
+        # the game's grey tick stretched over it.
+        run("""
+            local F = ForeverFlip
+            addItem(10, 'Simple Wood', 0, 'commodity')
+            local plan = F.UI.showMaterialPopup('craft', {
+                { key = 'c:10', id = 10, qty = 5, max = 100, total = 500, name = 'Simple Wood' },
+            }, { quantity = 1, title = 'Buy materials' }, function() end)
+            local pick = plan.rows[1].pick
+            assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Cancel')
+            local alpha
+            pick.SetAlpha = function(_, a) alpha = a end
+            pick:SetEnabled(false)
+            assert(alpha and alpha < 1, 'a switch that cannot change is dimmed')
+            pick:SetEnabled(true)
+            assert(alpha == 1)
+
+            plan.completed = true
+            plan.syncRun()
+            assert(not plan.confirm:IsShown() and plan.cancel:GetText() == 'Close')
+            assert(plan.summary:GetText():find('Bought 1 of 1 materials', 1, true), plan.summary:GetText())
+            assert(plan.rows[1].status:GetText():find('bought', 1, true))
+            plan.completed = false
+            F.UI.showMaterialPopup('craft2', {
+                { key = 'c:10', id = 10, qty = 5, max = 100, total = 500, name = 'Simple Wood' },
+            }, { quantity = 1, title = 'Other' }, function() end)
+            assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Cancel', 'a new plan buys again')
+        """)
+
     def test_edge_dock_setting_controls_clamping_after_recovery(self):
         run(HOUSE + """
             local W = F.UI.win
