@@ -6,6 +6,17 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.7.0-beta.1",
+        lines = {
+            "Auto on the Selling page picks a quick or a patient sale for each item, and it is the default.",
+            "The quick scan keeps going while you read the deals and pauses only on the Buy bar.",
+            "Memory no longer climbs in play, and /reload, logout and opening Deals no longer stall.",
+            "Saved prices take less than half the memory, and a full scan takes 10 to 30% less time.",
+            "Remove any row from any Advisor tab, and approve a Disenchant item once.",
+            "The auction house opens even when Forever Flip's window was left off screen.",
+        },
+    },
+    {
         version = "3.6.0",
         lines = {
             "Choose Modern or Classic 3.5 and set your spending limits during setup.",
