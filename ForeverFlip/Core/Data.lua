@@ -40,6 +40,8 @@ D.DEFAULTS = {
     belowMin = "min", -- below the floor: "min" posts at the floor, "hold" keeps the item
     learnBrowsing = true, -- the player's own searches update prices and deals
     highlight = true, -- mark deals in the game's Buy tab
+    merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
+
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)
     shareReceive = true, -- merge full scans shared by guild and group members
     shareAuto = false, -- send each own full scan to the guild

@@ -1331,6 +1331,17 @@ function UI.merchant(open)
     if MW.native then
         return
     end
+    -- Settings > Interface > Forever Flip merchant window off: each visit opens on the game's own
+    -- window, with the Forever Flip button beside it for our window (a player asked to turn ours off).
+    if not MW.opened and F.db and F.db.settings.merchantWindow == false then
+        MW.opened, MW.native = true, true
+        MW.switching = true
+        MW.frame:Hide()
+        MW.switching = nil
+        hideNative(false)
+        MW.back:Show()
+        return
+    end
     -- Each visit opens on our window, on the goods.
     if not MW.opened then
         MW.opened = true

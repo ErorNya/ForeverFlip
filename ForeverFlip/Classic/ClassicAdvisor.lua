@@ -159,6 +159,7 @@ ForeverFlip.classicWindow(function()
                 r.key, r.link = nil, nil
                 r.advisorPlan, r.advisorItem = nil, nil
                 r.advisorStockScope, r.advisorStockItem, r.advisorStockName = nil, nil, nil
+                r.advisorOwnStock = nil
                 fill(r, e)
                 if r.selected then
                     r.selected:Hide()
@@ -240,7 +241,7 @@ ForeverFlip.classicWindow(function()
         UI.advisorTables.plan.rightClick = UI.advisorRightClick
         UI.advisorTables.positions.rightClick = UI.advisorRightClick
         UI.advisorTables.positions.rowTooltip = function(row)
-            if not row.advisorStockScope then
+            if not (row.advisorStockScope or rawget(row, "advisorOwnStock")) then
                 return false
             end
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -451,6 +452,7 @@ ForeverFlip.classicWindow(function()
             local item = U.parseKey(e.key)
             r.key, r.stockKey = e.key, e.key
             r.advisorStockScope, r.advisorStockItem, r.advisorStockName = e.siteScope, e.siteItem, e.name
+            r.advisorOwnStock = not e.site and e.key or nil
             r.icon:SetTexture(item and icon(item.id) or 134400)
             r.name:SetText(e.name)
             if e.site then

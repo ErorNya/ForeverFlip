@@ -682,3 +682,48 @@ class ClassicUI(unittest.TestCase):
             assert(#F.Plans.list(F.Engine.scope())==0,'section is hidden')
         ''')
         clean(lua)
+
+
+class ClassicUnderElvUITests(unittest.TestCase):
+    def test_classic_hands_its_game_templates_to_elvui(self):
+        # The Classic window kept the game's art (column headers, insets, the tab) beside ElvUI's
+        # flat windows. ElvUI's skin module is simulated: each call is recorded.
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        load_lua(lua, HERE / "mock.lua")
+        lua.execute("""
+            handled = {}
+            local skins = {}
+            for _, name in ipairs({ 'HandleButton', 'HandleEditBox', 'HandleCheckBox', 'HandleScrollBar',
+                'HandleFrame', 'HandleInsetFrame', 'HandlePortraitFrame', 'HandleTab' }) do
+                skins[name] = function(_, frame) handled[name] = (handled[name] or 0) + 1 end
+            end
+            stripped = 0
+            ElvUI = { { private = { skins = { blizzard = { enable = true } } },
+                GetModule = function(_, name) return name == 'Skins' and skins or nil end } }
+        """)
+        for path in toc_files():
+            load_lua(lua, path)
+        lua.execute("""
+            ForeverFlipData = {settings={classicUI=true}, introSeen=true}
+            fire('ADDON_LOADED','ForeverFlip')
+            F, UI = ForeverFlip, ForeverFlip.UI
+            fire('AUCTION_HOUSE_SHOW')
+            UI.frame:Show()
+            UI.show('advisor:positions')
+        """)
+        lua.execute(SETUP)
+        lua.execute("""
+            for _, name in ipairs({ 'HandleButton', 'HandleEditBox', 'HandleCheckBox' }) do
+                assert((handled[name] or 0) > 0, name)
+            end
+            local t = UI.advisorTables.positions
+            local h = t.headers and t.headers[1]
+            assert(h and rawget(h, 'ffSkinned'), 'column headers lose the game art')
+            UI.showSimple()
+            assert((handled.HandlePortraitFrame or 0) > 0, 'the simple window takes the ElvUI frame')
+            ElvUI[1].private.skins.blizzard.enable = false
+            local before = handled.HandleButton
+            UI.common.button(UIParent, 'Test', 80, function() end)
+            assert(handled.HandleButton == before, 'with its skins off ElvUI is left alone')
+        """)
+        clean(lua)

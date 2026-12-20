@@ -123,6 +123,29 @@ class MerchantRefreshTests(unittest.TestCase):
 
 
 class MerchantWindowTests(unittest.TestCase):
+    def test_the_setting_keeps_the_games_merchant_window_with_a_way_to_ours(self):
+        # A player asked to turn Forever Flip's merchant window off.
+        run(SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
+        addItem(72, 'Linen Cloth', 10); merchantItems[1] = { id = 72, price = 40 }
+        assert(F.db.settings.merchantWindow == true, 'ours by default')
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local MW = UI.merchantWin
+        assert(MW.frame:IsShown() and not MW.back:IsShown(), 'ours opens')
+        MerchantFrame:Hide(); fire('MERCHANT_CLOSED')
+        F.db.settings.merchantWindow = false
+        local alpha = 0
+        function MerchantFrame:SetAlpha(a) alpha = a end
+        function MerchantFrame:GetAlpha() return alpha end
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        assert(not MW.frame:IsShown() and MW.back:IsShown(), 'the game window, with Forever Flip beside it')
+        fire('MERCHANT_UPDATE'); F.Engine.update(0.1)
+        assert(not MW.frame:IsShown(), 'it stays on the game window for the visit')
+        MW.back:Click()
+        assert(MW.frame:IsShown() and not MW.back:IsShown(), 'the button opens ours')
+        MerchantFrame:Hide(); fire('MERCHANT_CLOSED')
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        assert(not MW.frame:IsShown() and MW.back:IsShown(), 'the next visit starts on the game window again')''')
+
     def test_game_window_gives_back_a_visible_frame_even_when_it_was_read_faded(self):
         run(SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
         local alpha, scale = 0, 1 -- the game's frame still fading in when ours opened

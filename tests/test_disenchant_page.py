@@ -92,6 +92,37 @@ class DisenchantScanTests(unittest.TestCase):
         assert(d.verified and d.lots[1].auctionID==29 and not D.review(key,'disenchant'))
         ''')
 
+    def test_a_checked_review_is_approved_once_and_its_tooltip_names_the_limit(self):
+        # A player could not get past Review only on a disenchant item under the return limit.
+        run(self.REVIEW + '''
+        UI.show('deals:disenchant')
+        UI.selectDeal(key,true)
+        now=now+1; D.step(); answer(); UI.refresh()
+        r=assert(D.review(key,'disenchant'))
+        assert(r.checkedAt and r.review=='roi', tostring(r.review))
+        local approve=UI.approveVendor
+        assert(approve:IsShown() and approve:IsEnabled(), 'Approve once on a checked disenchant review')
+        local limits=UI.common.reviewLimits(r)
+        assert(#limits==1 and limits[1].label=='Resale return, %', #limits)
+        assert(limits[1].now=='20%' and limits[1].this=='9%', limits[1].now..' '..limits[1].this)
+        tooltipLines={}
+        UI.common.approveTip(approve, r)
+        local tip=table.concat(tooltipLines,' | ')
+        assert(tip:find('Not bought regularly',1,true) and tip:find('Resale return',1,true), tip)
+        assert(tip:find('set 20%',1,true) and tip:find('here 9%',1,true) and tip:find('Resale limits',1,true), tip)
+        approve:Click()
+        assert(D.pending(key) and not F.Trade.op)
+        now=now+1; D.step(); answer(); UI.refresh()
+        local d=assert(D.forPurchase(key,'disenchant'), 'approved for one purchase')
+        assert(d.mode=='disenchant' and d.qty==1 and d.cost==3400 and d.lots[1].auctionID, d.cost)
+        assert(UI.buyButton:IsShown() and UI.buyButton:IsEnabled() and not approve:IsShown())
+        UI.buyButton:Click()
+        assert(lastCall('PlaceBid') and lastCall('PlaceBid')[2]==d.lots[1].auctionID, 'one click buys the approved auction')
+
+        UI.show('deals:all')
+        assert(not D.forPurchase(key,'disenchant'), 'the approval stays on its own page')
+        ''')
+
     def test_review_detail_explains_the_disenchant_estimate_and_failed_limit(self):
         run(self.REVIEW + '''
         local detail=table.concat(F.UI.dealDetail(r,nil,nil,now),' | ')

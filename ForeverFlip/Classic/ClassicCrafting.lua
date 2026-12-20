@@ -304,6 +304,8 @@ ForeverFlip.classicWindow(function()
         if not ok or not b then
             return
         end
+        UI.skin("button", b)
+
         UI.deButton = b
         b:SetSize(190, 22)
         b:SetPoint("TOPRIGHT", book, "BOTTOMRIGHT", -8, -2)
@@ -322,7 +324,7 @@ ForeverFlip.classicWindow(function()
                 return
             end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText("ForeverFlip", 1, 0.82, 0)
+            GameTooltip:SetText("Forever Flip", 1, 0.82, 0)
             GameTooltip:AddLine(
                 L("Disenchants the items bought on the Disenchant page, one a click, while they are in your bags."),
                 1,

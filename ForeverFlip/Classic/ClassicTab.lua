@@ -82,17 +82,19 @@ ForeverFlip.classicWindow(function()
         end
         local ok, b = pcall(function()
             local tab = CreateFrame("Button", "ForeverFlipTab", root, "AuctionHouseFrameDisplayModeTabTemplate")
-            tab:SetText("ForeverFlip")
+            tab:SetText("Forever Flip")
             if PanelTemplates_TabResize then
                 PanelTemplates_TabResize(tab, 20, nil, 70)
             end
+            UI.skin("tab", tab)
             return tab
         end)
         if not ok or not b then
             F.Engine.report("AH tab: " .. tostring(b))
             b = CreateFrame("Button", "ForeverFlipTabButton", root, "UIPanelButtonTemplate")
             b:SetSize(100, 22)
-            b:SetText("ForeverFlip")
+            b:SetText("Forever Flip")
+            UI.skin("button", b)
         end
         b:SetPoint("TOPLEFT", root, "TOPLEFT", 3, 0)
         call(PanelTemplates_DeselectTab, b)
@@ -105,7 +107,7 @@ ForeverFlip.classicWindow(function()
             end
             call(PanelTemplates_SelectTab, b)
             -- The house is named in the bottom bar (UI.houseName), not twice: the title stays the addon.
-            call(AuctionHouseFrame.SetTitle, AuctionHouseFrame, "ForeverFlip")
+            call(AuctionHouseFrame.SetTitle, AuctionHouseFrame, "Forever Flip")
             UI.frame:Show()
         end)
         if hooksecurefunc and AuctionHouseFrame.SetDisplayMode then

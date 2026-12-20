@@ -83,7 +83,18 @@ function UI.advisorRightClick(row)
                 UI.refresh()
             end
         end)
+    elseif rawget(row, "advisorOwnStock") then
+        -- This character's own stock: items sold or used where the addon did not see them.
+        local key = row.advisorOwnStock
+        local label = rawget(row, "advisorStockName") or key
+        return UI.confirmAdvisorDelete("stock", label, function()
+            if F.Advisor.hideStock(key) then
+                F.Engine.notify("saved")
+                UI.refresh()
+            end
+        end)
     end
+
     return false
 end
 F.UI = UI
@@ -1473,7 +1484,10 @@ function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
         if UI.theme then
             -- One continuous header fill already spans these cells.
             UI.theme.header(h, metrics ~= nil)
+        elseif UI.classic then
+            UI.skin("header", h)
         end
+
         h.Arrow:ClearAllPoints()
         h.Arrow:SetPoint("RIGHT", h, "RIGHT", -3, 0)
         h.Arrow:SetSize(8, 8)
@@ -3258,7 +3272,7 @@ end
 -- The selected deal leaves the page (ignored, or hidden by the page's filter): a price quote asked
 -- for it goes with it, else the Buy button's Confirm would buy an item that is no longer selected.
 local function dropSelection()
-    F.Deals.vendorApproval = nil
+    F.Deals.reviewApproval = nil
     local op = F.Trade.op
     if op and op.key == UI.selected and (op.state == "quote" or op.state == "quoted") then
         F.Trade.cancel()

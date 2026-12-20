@@ -2500,8 +2500,17 @@ function UI.createDisplaySettings(p)
     choices[#choices + 1] = function()
         standard:SetEnabled(UI.canShowStandardAuction())
     end
-    local game = block(p, "In the game", 2, 4)
+    local game = block(p, "In the game", 2, 5)
     choice(p, game, "highlight", "Mark deals in the Buy tab", nil, "Mark deals in the game's Buy tab")
+    choice(
+        p,
+        game,
+        "merchantWindow",
+        "Forever Flip merchant window",
+        nil,
+        "Open merchants on Forever Flip's window. Off: the game's own window, with a Forever Flip button beside it."
+    )
+
     choice(p, game, "minimapButton", "Minimap button", "Show Forever Flip on the minimap")
     choice(
         p,

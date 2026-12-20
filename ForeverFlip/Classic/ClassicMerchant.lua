@@ -217,8 +217,10 @@ ForeverFlip.classicWindow(function()
         if not ok then
             tab = CreateFrame("Button", "ForeverFlipMerchantTab", MerchantFrame, "CharacterFrameTabButtonTemplate")
         end
-        tab:SetText("ForeverFlip")
+        tab:SetText("Forever Flip")
+        UI.skin("tab", tab)
         local last = _G["MerchantFrameTab2"] or _G["MerchantFrameTab1"]
+
         if last then
             tab:SetPoint("LEFT", last, "RIGHT", ok and 3 or -16, 0)
         else
@@ -327,7 +329,7 @@ ForeverFlip.classicWindow(function()
                 return
             end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText("ForeverFlip", 1, 0.82, 0)
+            GameTooltip:SetText("Forever Flip", 1, 0.82, 0)
             GameTooltip:AddLine(
                 L(
                     "Sells to this merchant the items worth more here than on the auction house. The list is on the ForeverFlip tab."

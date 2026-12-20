@@ -232,6 +232,11 @@ ForeverFlip.classicWindow(function()
         art:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -3)
         art:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
         f.art = art
+        -- Under ElvUI the inset takes its flat look, and the parchment art under it goes.
+        UI.skin("inset", f)
+        if rawget(f, "ffSkinned") then
+            art:Hide()
+        end
         return f
     end
 

@@ -109,6 +109,7 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `belowMin` | `"min"` | Below the floor: `"min"` posts at the floor, `"hold"` keeps the item. |
 | `learnBrowsing` | `true` | The player's own searches update prices and deals. |
 | `highlight` | `true` | Marks in the game's Buy tab. |
+| `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
 | `shareReceive` | `true` | Merge full scans shared by guild and group members. |
 | `shareAuto` | `false` | Send each own full scan to the guild. |

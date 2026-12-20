@@ -1815,16 +1815,27 @@ end
 
 -- One selection only. This never enters D.list, saved scans, Buy first, alerts
 -- or Buy next. Replacing the underlying review invalidates its approval.
-local function approvedVendor(key)
-    local d = D.vendorApproval
-    if not d or d.key ~= key then
+-- The pages whose review rows can be approved once: To vendor and Disenchant.
+D.APPROVABLE = { vendor = true, disenchant = true }
+
+-- What the approved row is worth now: the vendor's price, or the disenchant value of the item.
+local function approvedExit(d)
+    if d.mode == "disenchant" then
+        return (F.Disenchant.value(d.id))
+    end
+    return F.AH.vendorPrice(d.id)
+end
+
+local function approvedReview(key, mode)
+    local d = D.reviewApproval
+    if not d or d.key ~= key or d.mode ~= mode then
         return
     end
-    local rows, screen = reviewRows("vendor"), F.Engine.screen()
+    local rows, screen = reviewRows(mode), F.Engine.screen()
     local lead = rows and rows[key]
     if
         screen.section == "deals"
-        and screen.filter == "vendor"
+        and screen.filter == mode
         and screen.selected == key
         and lead == d.approvedLead
         and reviewAllowed(lead)
@@ -1833,11 +1844,11 @@ local function approvedVendor(key)
         and not lead.provisional
         and d.verified
         and clock() - d.verified <= D.FRESH
-        and F.AH.vendorPrice(d.id) == d.exit
+        and approvedExit(d) == d.exit
     then
         return d
     end
-    D.vendorApproval = nil
+    D.reviewApproval = nil
 end
 
 function D.forPurchase(key, mode)
@@ -1849,8 +1860,9 @@ function D.forPurchase(key, mode)
         return nil
     end
     local d = lookup(key, mode, true)
-    if not d and (mode or D.view) == "vendor" then
-        return approvedVendor(key)
+    local page = mode or D.view
+    if not d and D.APPROVABLE[page] then
+        return approvedReview(key, page)
     end
     return d
 end
@@ -1921,7 +1933,7 @@ function D.appendReviews(mode, out, enabled)
         if not busy[k] and reviewAllowed(d) and D.profileAllows(d) then
             n = n + 1
             if out then
-                out[#out + 1] = mode == "vendor" and approvedVendor(k) or d
+                out[#out + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
             end
         end
     end
@@ -3807,7 +3819,7 @@ end
 -- Closing the house cancels queued work too, so reopening cannot replay old selections.
 function D.clear()
     D.browseOffer = nil
-    D.vendorApproval = nil
+    D.reviewApproval = nil
     D.sureCache = {}
     D.clearing = true
     local active, requests, background = D.search, D.requests, D.backgroundRetry
@@ -5070,18 +5082,53 @@ function D.verify(key, callback, source)
     return D.enqueue(key, done, callback or D.verifyCallback, nil, nil, nil, purpose)
 end
 
--- Explicit, one-use exception to the profit thresholds. The item must already
--- have a real price. Check it again and refuse any increase in cost or quantity.
-function D.approveVendorReview(key)
-    local lead, screen = D.review(key, "vendor"), F.Engine.screen()
+-- The disenchant review row as it stands in a fresh check: the cheapest auction the player may buy
+-- from, one item, if its disenchant value is still above its price. It is no dearer than the row
+-- the player approved, and it names its auction (gear is bought one auction at a time).
+local function disenchantApproval(lead, rows, now)
+    local first = rows[1]
+    local value = F.Disenchant.value(lead.id)
+    if
+        not first
+        or not U.finite(first.unit)
+        or first.unit <= 0
+        or first.unit > lead.maxUnit
+        or not U.finite(value)
+        or value <= first.unit
+    then
+        return nil
+    end
+    local d = {
+        mode = "disenchant",
+        qty = 1,
+        cost = first.unit,
+        exit = value,
+        profit = value - first.unit,
+        roi = (value - first.unit) / first.unit,
+        maxUnit = first.unit,
+        lots = { { unit = first.unit, qty = 1, auctionID = first.auctionID } },
+    }
+    finishRoute(d, lead, lead.vendor, now, rows)
+    return d
+end
+
+-- Explicit, one-use exception to the profit thresholds (To vendor) or to the profit, return and
+-- spending limits (Disenchant). The item must already have a real price. Check it again and refuse
+-- any increase in cost or quantity.
+function D.approveReview(key, mode)
+    if not D.APPROVABLE[mode] then
+        return false
+    end
+    local lead, screen = D.review(key, mode), F.Engine.screen()
     if
         not lead
+        or lead.mode ~= mode
         or not lead.checkedAt
         or lead.limitsChanged
         or lead.provisional
         or lead.profit <= 0
         or screen.section ~= "deals"
-        or screen.filter ~= "vendor"
+        or screen.filter ~= mode
         or screen.selected ~= key
         or D.pending(key)
         or F.Trade.busy()
@@ -5093,13 +5140,14 @@ function D.approveVendorReview(key)
     local scope = F.Engine.scope()
     F.Engine.input()
     return D.verify(key, function(_, _, rows)
-        local current, ui = D.review(key, "vendor"), F.Engine.screen()
+        local current, ui = D.review(key, mode), F.Engine.screen()
         if
             not rows
             or not current
+            or current.mode ~= mode
             or scope ~= F.Engine.scope()
             or ui.section ~= "deals"
-            or ui.filter ~= "vendor"
+            or ui.filter ~= mode
             or ui.selected ~= key
             or current.vendor ~= lead.vendor
             or current.qty ~= lead.qty
@@ -5109,20 +5157,34 @@ function D.approveVendorReview(key)
             return
         end
         local usable = F.Sellers.buyRows(rows, current.kind, scope)
-        local d = vendorLead(current.review, current, current.vendor, clock(), usable)
-        if not d or d.cost ~= current.cost or d.qty ~= current.qty then
+        local d
+        if mode == "disenchant" then
+            d = disenchantApproval(current, usable, clock())
+        else
+            d = vendorLead(current.review, current, current.vendor, clock(), usable)
+        end
+        -- To vendor buys the whole reviewed offer, so it must cost the same; a disenchant item may
+        -- have become cheaper.
+        if not d or d.cost > current.cost or mode == "vendor" and d.cost ~= current.cost or d.qty ~= current.qty then
             return
         end
         D.fitWallet(d)
+        if mode == "disenchant" and d.cost > F.Engine.wallet() then
+            d.short = true
+        end
         if d.short or d.profit <= 0 or d.kind ~= "commodity" and not d.lots[1].auctionID then
             F.Engine.notify(d.short and "no_money" or "verify_first")
             return
         end
         d.verified, d.approvedLead = current.checkedAt, current
-        D.vendorApproval = d
+        D.reviewApproval = d
         F.Engine.urgent = true
         F.Engine.changed()
     end)
+end
+
+function D.approveVendorReview(key)
+    return D.approveReview(key, "vendor")
 end
 
 -- A purchase went through: the deal is evaluated again from the rows of its check, less what was

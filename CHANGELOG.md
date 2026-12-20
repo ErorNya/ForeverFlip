@@ -9,6 +9,18 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Remove stock you no longer have from Advisor → Stock review.** Right-click a row of your own
+  stock (sold or used where Forever Flip did not see it) and confirm. The record stays for the
+  Journal; the row returns if you buy the item again.
+- **Disenchant items under your limits can be approved once.** On the Disenchant page, a
+  Review only item that has been price-checked gets Approve once, as To vendor has: it checks the
+  price again and allows one purchase of that auction, which Buy then makes. A dearer price needs
+  another approval.
+- **Approve once names the limit that holds the item back.** Its tooltip, on To vendor and
+  Disenchant, lists each limit the item misses with your setting and the item's figure (for
+  example Resale return, set 20%, here 9%) and where to change it.
+- **Settings → Interface → Forever Flip merchant window.** Turn it off to open merchants on the
+  game's own window; the Forever Flip button beside it still opens ours for that visit.
 - **Shift-click an item into the Buy page's search line.** While the search line on Forever Flip's
   Buy page has the cursor, Shift-clicking an item in your bags (or a link in chat) puts its name
   there and searches, as the game's own auction house does. Gear keeps its ending, so its versions
@@ -22,9 +34,11 @@ All notable changes are listed here. The format follows
   frames over 5 to 100 ms, then the processes by time and by memory) and Player actions (the last
   actions and the slowest ones). `/ff trace load` and `/ff trace actions` print the same.
 
-
 ### Fixed
 
+- **Classic 3.5 under ElvUI takes ElvUI's look on more of its parts.** Column headers, insets, the
+  Forever Flip tabs, the Simple window and the Journal's CSV box no longer keep the game's art
+  beside ElvUI's flat windows. Its windows and tabs are named Forever Flip.
 - **The Buy materials window now looks like the addon's other tables.** Buy order no longer runs
   into Pay up to: it moves to a line of its own when both do not fit. The chosen allowance and
   order are marked. Rows have stripes, a hover highlight and the item icon ring, and a switched-off

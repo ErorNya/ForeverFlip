@@ -96,6 +96,26 @@ class SitePlanTests(unittest.TestCase):
         StaticPopupDialogs[asked].OnAccept();UI.refresh()
         assert(#F.Plans.held(scope)==0,'the stock row is hidden')''')
 
+    def test_advisor_can_hide_own_stock_the_player_no_longer_has(self):
+        # A player sold items outside the addon and asked how to clear their Stock review rows.
+        run(SETUP + '''
+        local F=ForeverFlip;local A=F.Advisor;local c=F.Engine.char()
+        ForeverFlipPlans=nil
+        F.Data.addPosition(c,'c:10','Linen Cloth',4,400,'flip',150,now)
+        StaticPopupDialogs={};local asked
+        StaticPopup_Show=function(name) asked=name end
+        local UI=F.UI;UI.show('advisor:positions');UI.refresh()
+        local row=UI.advisorTables.positions.rows[1]
+        assert(row:IsShown() and row.name:GetText():find('Linen Cloth'),'own stock row is present')
+        assert(A.capital().stock==400)
+        row.scripts.OnClick(row,'RightButton')
+        assert(asked=='FOREVERFLIP_ADVISOR_DELETE','stock asks first')
+        StaticPopupDialogs[asked].OnAccept();UI.refresh()
+        assert(#A.positions()==0 and A.capital().stock==0,'the row and its cost leave Advisor')
+        assert(c.positions['c:10'] and c.positions['c:10'].qty==4,'the record stays for the Journal')
+        F.Data.addPosition(c,'c:10','Linen Cloth',2,200,'flip',150,now)
+        assert(#A.positions()==1 and A.positions()[1].qty==6,'a new purchase brings it back')''')
+
     def test_without_the_file_nothing_changes(self):
         run(SETUP + '''ForeverFlipPlans=nil;local F=ForeverFlip
         assert(not F.Shopping.entry('i:30') and #F.Plans.list()==0)

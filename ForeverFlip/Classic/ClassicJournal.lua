@@ -459,6 +459,8 @@ ForeverFlip.classicWindow(function()
             end)
             w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, -6)
             local scroll = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
+            UI.skin("scrollframe", scroll)
+
             scroll:SetPoint("TOPLEFT", w, "TOPLEFT", 12, -34)
             scroll:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -32, 12)
             w.box = CreateFrame("EditBox", nil, scroll)

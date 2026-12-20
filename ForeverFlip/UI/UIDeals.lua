@@ -152,12 +152,13 @@ function UI.common.reviewClick()
         return true
     end
     local lead = UI.selected and F.Deals.review(UI.selected, UI.filter)
-    if lead and lead.mode == "vendor" then
+    -- To vendor and Disenchant reviews are approved on their own page: All opens it on the row.
+    if lead and F.Deals.APPROVABLE[lead.mode] then
         if UI.filter == "all" then
-            UI.show("deals:vendor")
+            UI.show("deals:" .. lead.mode)
             UI.selectDeal(lead.key, true)
-        elseif UI.filter == "vendor" and UI.classic then
-            F.Deals.approveVendorReview(lead.key)
+        elseif UI.filter == lead.mode and UI.classic then
+            F.Deals.approveReview(lead.key, lead.mode)
             UI.refresh()
         end
         return true
@@ -168,7 +169,8 @@ end
 function UI.common.canApprove(d)
     return d
         and d.review
-        and d.mode == "vendor"
+        and F.Deals.APPROVABLE[d.mode]
+        and UI.filter == d.mode
         and d.profit > 0
         and d.checkedAt
         and not d.provisional
@@ -179,6 +181,98 @@ function UI.common.canApprove(d)
         and not F.Scan.blocking()
         and not F.Deals.pending(d.key)
         and not F.Trade.busy()
+end
+
+-- The limits that keep a To vendor or Disenchant review row out of regular buying: for each, the
+-- setting's name, its value now and this row's figure. A player asked which setting it is, and what
+-- it is set to, before approving once.
+function UI.common.reviewLimits(d)
+    if not (d and d.review and F.Deals.APPROVABLE[d.mode]) then
+        return {}
+    end
+    local s, t = F.db.settings, F.Market.thresholds(F.db.settings)
+    local out = {}
+    local function add(where, label, now, this)
+        out[#out + 1] = { where = where, label = label, now = now, this = this }
+    end
+    local profit, qty = d.profit or 0, math.max(1, d.qty or 1)
+    local roi = d.roi or ((d.cost or 0) > 0 and profit / d.cost) or 0
+    if d.mode == "vendor" then
+        local offer = d.offer or d
+        local each = math.floor(profit / qty)
+        if d.review == "unit" or each < t.vendorMinProfit then
+            add("Vendor limits", "Profit per unit", U.money(t.vendorMinProfit), U.money(math.max(0, each)))
+        end
+        if (offer.profit or profit) < t.vendorMinDeal then
+            add("Vendor limits", "Total profit per deal", U.money(t.vendorMinDeal), U.money(offer.profit or profit))
+        end
+        if roi < t.vendorMinROI then
+            add("Vendor limits", "Minimum return, %", UI.pctText(t.vendorMinROI), UI.pctText(roi))
+        end
+    else
+        if profit < t.minProfit then
+            add("Resale limits", "Minimum profit", U.money(t.minProfit), U.money(profit))
+        end
+        if roi < t.minROI then
+            add("Resale limits", "Resale return, %", UI.pctText(t.minROI), UI.pctText(roi))
+        end
+        local budget = F.Deals.budget()
+        if (d.cost or 0) > budget then
+            add(
+                "Spending limits",
+                "One deal, % of money",
+                UI.pctText(s.spendShare or 0.8) .. " = " .. U.money(budget),
+                U.money(d.cost or 0)
+            )
+        end
+    end
+    return out
+end
+
+-- The tooltip of Approve once: what it does, then each limit the row misses, set now and here.
+function UI.common.approveTip(owner, d)
+    if not GameTooltip then
+        return
+    end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    GameTooltip:SetText(L("Approve once"), 1, 0.82, 0, 1, true)
+    GameTooltip:AddLine(
+        L(
+            "Recheck this offer and allow one purchase below your profit limits. A higher price or a different quantity requires another review. Buying still needs a separate click."
+        ),
+        1,
+        1,
+        1,
+        true
+    )
+    local limits = UI.common.reviewLimits(d)
+    if #limits > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L("Not bought regularly because of:"), 1, 0.6, 0.3, true)
+        for _, l in ipairs(limits) do
+            GameTooltip:AddDoubleLine(
+                L(l.label),
+                string.format(L("set %s  ·  here %s"), l.now, l.this),
+                1,
+                0.82,
+                0,
+                1,
+                1,
+                1
+            )
+        end
+        GameTooltip:AddLine(
+            string.format(
+                L("Settings → Presets → %s. Lower it to buy such items without approving."),
+                L(limits[1].where)
+            ),
+            0.65,
+            0.65,
+            0.65,
+            true
+        )
+    end
+    UI.tipShow(GameTooltip)
 end
 
 -- Its label for the deal `d`, and whether a click goes through.
@@ -193,7 +287,9 @@ function UI.buyState(d, reviewList)
     if d and d.review then
         if d.mode == "vendor" and UI.filter == "all" then
             return L("To vendor"), not F.Trade.busy()
-        elseif UI.classic and UI.filter == "vendor" and UI.common.canApprove(d) then
+        elseif d.mode == "disenchant" and UI.filter == "all" then
+            return L("Disenchant"), not F.Trade.busy()
+        elseif UI.classic and UI.common.canApprove(d) then
             return L("Approve once"), true
         end
         return L("Review only"), false
@@ -2130,8 +2226,8 @@ function UI.createDeals(p)
     )
     UI.fastCheck:Hide()
     UI.approveVendor = button(bar, "Approve once", 148, function()
-        if UI.selected and UI.filter == "vendor" then
-            F.Deals.approveVendorReview(UI.selected)
+        if UI.selected and F.Deals.APPROVABLE[UI.filter] then
+            F.Deals.approveReview(UI.selected, UI.filter)
             UI.refresh()
         end
     end)
@@ -2140,12 +2236,16 @@ function UI.createDeals(p)
     -- approval beside the secondary controls left a disabled "Review only"
     -- button in the slot players naturally click.
     UI.approveVendor:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -7, 7)
-    UI.tip(
-        UI.approveVendor,
-        "Approve once",
-        "Recheck this offer and allow one purchase below your profit limits. A higher price or a different quantity requires another review. Buying still needs a separate click.",
-        "ANCHOR_TOP"
-    )
+    UI.approveVendor:SetMotionScriptsWhileDisabled(true)
+    UI.approveVendor:SetScript("OnEnter", function(self)
+        UI.common.approveTip(self, UI.selected and F.Deals.review(UI.selected, UI.filter))
+    end)
+    UI.approveVendor:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+
     UI.approveVendor:Hide()
     for _, b in ipairs({ UI.ignoreButton, UI.checkButton, UI.cancelButton, UI.buyButton }) do
         b:SetHeight(33)
@@ -2392,7 +2492,7 @@ end
 
 function UI.selectDeal(key, clicked)
     F.Engine.input()
-    F.Deals.vendorApproval = nil
+    F.Deals.reviewApproval = nil
     local op = F.Trade.op
     if op and (op.state == "quote" or op.state == "quoted") and not F.Trade.matchesQuote(key) then
         F.Trade.cancel() -- Confirm must never buy an item other than the selected one
@@ -3334,6 +3434,7 @@ function UI.dealDetail(d, estimate, h, now)
                             U.money(d.profit or 0)
                         ),
                     reason,
+                    L("Approve once checks the exact price again. Buy is a separate step."),
                     L(
                         "Disenchant value is estimated from expected materials and their usual prices. Check the current listings before buying."
                     ),
@@ -4449,12 +4550,17 @@ function UI.refreshDeals(scrolled)
         end
     end
     local vendorReview = vendor and d and d.review
-    local approve = vendorReview and d.profit > 0 and not run and not op
+    -- A disenchant review on the Disenchant page can be approved once too (a player could not get
+    -- past Review only on items under the profit, return or spending limits).
+    local disenchantReview = d and d.review and d.mode == "disenchant" and UI.filter == "disenchant"
+    local approve = (vendorReview or disenchantReview) and d.profit > 0 and not run and not op
     local approveReady = approve and UI.common.canApprove(d)
     -- A vendor review is read-only until its exact check is complete.  Hide
     -- the inactive Buy/Review-only button for that state and put the one-use
-    -- approval in its primary slot once it can actually be pressed.
-    UI.buyButton:SetShown(not vendorReview and not UI.runButton:IsShown())
+    -- approval in its primary slot once it can actually be pressed. A disenchant review keeps its
+    -- Review only until then.
+    UI.buyButton:SetShown(not vendorReview and not (disenchantReview and approveReady) and not UI.runButton:IsShown())
+
     UI.approveVendor:SetShown(approveReady and true or false)
     UI.approveVendor:SetEnabled(approveReady and true or false)
     UI.fastCheck:SetShown(

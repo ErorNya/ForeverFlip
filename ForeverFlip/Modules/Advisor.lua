@@ -84,11 +84,27 @@ function A.ownUse(p)
     return p.mode == "shop" or p.mode == "disenchant"
 end
 
+-- Stock the player removed from Stock review (it was sold or used outside the addon, which never
+-- saw it go): p.hidden holds the units it had then. The record and its cost stay for the Journal;
+-- the row comes back if the stock grows past that again (a new purchase).
+function A.stockHidden(p)
+    return type(p) == "table" and U.finite(p.hidden) and (p.qty or 0) <= p.hidden
+end
+
+function A.hideStock(key)
+    local p = type(key) == "string" and char().positions[key]
+    if type(p) ~= "table" or (p.qty or 0) <= 0 then
+        return false
+    end
+    p.hidden = p.qty
+    return true
+end
+
 function A.capital()
     local cash = F.Engine.wallet()
     local stock = 0
     for _, p in pairs(char().positions) do
-        if not A.ownUse(p) then
+        if not A.ownUse(p) and not A.stockHidden(p) then
             stock = stock + (U.finite(p.cost) and p.cost or 0)
         end
     end
@@ -244,8 +260,9 @@ end
 function A.positions(now)
     local out, seen = {}, {}
     for key, p in pairs(char().positions) do
-        if type(p) == "table" and (p.qty or 0) > 0 and not A.ownUse(p) then
+        if type(p) == "table" and (p.qty or 0) > 0 and not A.ownUse(p) and not A.stockHidden(p) then
             out[#out + 1] = A.review(p, key, now)
+
             local item = U.parseKey(key)
             if item then
                 seen[item.id] = true

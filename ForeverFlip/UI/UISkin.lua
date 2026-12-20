@@ -15,17 +15,36 @@ end
 
 local ELLESMERE = {
     window = "Shell",
+    portrait = "Shell",
     button = "Button",
     editbox = "EditBox",
     check = "Checkbox",
     scrollbar = "ScrollBar",
 }
+-- The Classic 3.5 window is made of the game's own templates (column headers, insets, the portrait
+-- window, scroll frames): under ElvUI they kept the game's art beside its flat windows. A method name
+-- is ElvUI's skin module's; a function styles what the module has no call for. Frames carry
+-- StripTextures and CreateBackdrop while ElvUI runs (its API on every frame).
 local ELVUI = {
     window = "HandleFrame",
     button = "HandleButton",
     editbox = "HandleEditBox",
     check = "HandleCheckBox",
     scrollbar = "HandleScrollBar",
+    inset = "HandleInsetFrame",
+    tab = "HandleTab",
+
+    portrait = "HandlePortraitFrame",
+    header = function(_, h)
+        h:StripTextures()
+        if h.CreateBackdrop then
+            h:CreateBackdrop("Transparent")
+        end
+    end,
+    scrollframe = function(skins, scroll)
+        local bar = rawget(scroll, "ScrollBar") or scroll.ScrollBar
+        skins:HandleScrollBar(bar)
+    end,
 }
 
 -- ElvUI's skin module, when ElvUI runs with its skins for the game's windows on.
@@ -45,16 +64,21 @@ local function apply(kind, frame)
     end
     local skins = elvui()
     if skins then
-        return pcall(skins[ELVUI[kind]], skins, frame)
+        local how = ELVUI[kind]
+        return pcall(type(how) == "function" and how or skins[how], skins, frame)
     end
+
     return false
 end
 
--- Styles one of our widgets ("window", "button", "editbox", "check", "scrollbar"). `background` is
+-- Styles one of our widgets ("window", "button", "editbox", "check", "scrollbar"; in Classic also
+-- "inset", "portrait", "header", "tab" and "scrollframe"). `background` is
 -- the plain texture of a window of ours, hidden when the other add-on draws one instead.
 -- Without either, the Forever Flip look (UITheme.lua) styles it. `label` is the button's caption.
 function UI.skin(kind, frame, background, label)
     if frame and apply(kind, frame) then
+        -- Marked, so a Classic part can drop its own art under the other add-on's look.
+        frame.ffSkinned = true
         if background then
             background:Hide()
         end

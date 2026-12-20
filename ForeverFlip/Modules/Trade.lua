@@ -57,7 +57,7 @@ end
 function T.canBuy(deal)
     return deal
         and not deal.review
-        and (not deal.approvedLead or F.Deals.forPurchase(deal.key, "vendor") == deal)
+        and (not deal.approvedLead or F.Deals.forPurchase(deal.key, deal.mode) == deal)
         and (deal.mode ~= "vendor" or not F.AH.refusedByMerchant(deal))
         and not deal.pendingDeposit
         and not deal.limitsChanged
@@ -107,7 +107,7 @@ function T.checkSelection(key)
     end
     F.Engine.input()
     T.cancel()
-    F.Deals.vendorApproval = nil
+    F.Deals.reviewApproval = nil
     local deal = F.Deals.get(key, "all")
     if deal then
         for route in F.Deals.eachRoute(deal) do

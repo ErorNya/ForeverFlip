@@ -33,7 +33,9 @@ ForeverFlip.classicWindow(function()
     -- A movable window with the frame the auction house itself has: portrait, title, close button.
     local function window(name, width, height, title)
         local w = CreateFrame("Frame", name, UIParent, "PortraitFrameTemplate")
+        UI.skin("portrait", w)
         w:SetSize(width, height)
+
         w:SetFrameStrata("HIGH")
         w:SetClampedToScreen(true)
         w:EnableMouse(true)
@@ -486,7 +488,7 @@ ForeverFlip.classicWindow(function()
     end
 
     local function createSimple()
-        local w = window("ForeverFlipSimple", WIDTH, HEIGHT, "ForeverFlip")
+        local w = window("ForeverFlipSimple", WIDTH, HEIGHT, "Forever Flip")
         w.remember = "simpleAt"
         w.scan = action(w, "Full scan", 110, function()
             UI.scanClick()

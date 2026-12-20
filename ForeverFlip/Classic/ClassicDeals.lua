@@ -198,18 +198,27 @@ ForeverFlip.classicWindow(function()
         UI.confirmButton:Hide()
         UI.buyButton = button(bar, "Buy", 170, buyClick)
         UI.buyButton:SetMotionScriptsWhileDisabled(true)
-        UI.buyButton:SetScript("OnEnter", function()
+        UI.buyButton:SetScript("OnEnter", function(self)
             UI.buyHoverKey = UI.selected
             if UI.selected then
                 F.Trade.prepareBuy(UI.selected)
             end
             F.Engine.changed()
             UI.refresh()
+            -- Approve once on a To vendor or Disenchant review: which limits hold it back.
+            local lead = UI.selected and F.Deals.review(UI.selected, UI.filter)
+            if lead and UI.common.canApprove(lead) then
+                UI.common.approveTip(self, lead)
+            end
         end)
         local function leaveBuy()
             UI.buyHoverKey = nil
             F.Engine.changed()
+            if GameTooltip and GameTooltip:IsOwned(UI.buyButton) then
+                GameTooltip:Hide()
+            end
         end
+
         UI.buyButton:SetScript("OnLeave", leaveBuy)
         UI.buyButton:SetScript("OnHide", leaveBuy)
         UI.buyButton:SetPoint("RIGHT", UI.cancelButton, "LEFT", -4, 0)

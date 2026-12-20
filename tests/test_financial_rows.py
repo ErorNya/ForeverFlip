@@ -128,7 +128,16 @@ class FinancialRows(unittest.TestCase):
         now=now+1; D.step(); answer(); UI.refresh()
         local approve=UI.classic and UI.buyButton or UI.approveVendor
         assert(approve:GetText()=='Approve once' and approve:IsEnabled())
+        -- Its tooltip names the vendor limit that holds the offer back, set now and here.
+        local limits=UI.common.reviewLimits(D.review(k,'vendor'))
+        assert(#limits>=1, 'a limit is named')
+        tooltipLines={}
+        UI.common.approveTip(approve, D.review(k,'vendor'))
+        local tip=table.concat(tooltipLines,' | ')
+        assert(tip:find('Not bought regularly',1,true) and tip:find('Vendor limits',1,true), tip)
+        assert(tip:find(limits[1].label,1,true) and tip:find('set '..limits[1].now,1,true), tip)
         approve:Click()
+
         assert(D.pending(k) and not T.op)
         now=now+1; D.step(); answer(); UI.refresh()
         assert(D.forPurchase(k,'vendor') and not T.op and not lastCall('StartCommoditiesPurchase'))

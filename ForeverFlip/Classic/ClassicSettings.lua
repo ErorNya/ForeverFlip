@@ -1154,6 +1154,12 @@ ForeverFlip.classicWindow(function()
         { "tooltipCompact", "Compact item tooltips", "Show only the key price, profit and risk lines" },
         { "highlight", "Mark deals in the Buy tab", "Mark deals in the game's Buy tab" },
         {
+            "merchantWindow",
+            "Forever Flip merchant window",
+            "Open merchants on Forever Flip's window. Off: the game's own window, with a Forever Flip button beside it.",
+        },
+
+        {
             "minimapButton",
             "Minimap button",
             "A button on the minimap; where the game has an add-on list by the minimap, ForeverFlip is in it either way",
@@ -1234,7 +1240,7 @@ ForeverFlip.classicWindow(function()
         -- Display has six explanatory rows plus the language and interface
         -- controls. Use the compact row pitch here so the complete page stays
         -- inside the fixed Classic window at 90% scale.
-        local y = optionPage(p, DISPLAY_OPTIONS, 32)
+        local y = optionPage(p, DISPLAY_OPTIONS, 30)
         heading(p, "Character tooltip mode", 12, y)
         local modeAbout = text(p, "GameFontHighlightSmall")
         modeAbout:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y - 22)
