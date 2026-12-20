@@ -148,6 +148,77 @@ function UI.updateMinimap()
     b:Show()
 end
 
+-- Where players talk and get help (Discord), and where problems are reported and Forever Flip Sync
+-- is downloaded (GitHub). The game opens no web pages, so a link is shown selected for Ctrl+C.
+-- In UI.common: the Classic window keeps it.
+UI.common.LINKS = {
+    discord = "https://discord.gg/4GCQkCXE2S",
+    github = "https://github.com/ErorNya/ForeverFlipSync/releases/latest",
+}
+UI.common.COMMUNITY_TEXT =
+    "Discord: talk with other players and get help. GitHub: support, and Forever Flip Sync, the app that updates prices every hour."
+local LINK_NOTES = {
+    discord = "Forever Flip Discord, for talking with players and getting help. Press Ctrl+C to copy the link, then open it in your browser.",
+    github = "Forever Flip on GitHub: report a problem, and download Forever Flip Sync, the app that updates prices every hour. Press Ctrl+C to copy the link, then open it in your browser.",
+}
+function UI.common.showLink(which)
+    local url = UI.common.LINKS[which]
+    if not url then
+        return
+    end
+    if not (StaticPopupDialogs and StaticPopup_Show) then
+        F.Log.add("info", L(LINK_NOTES[which]) .. " " .. url, { chat = true, raw = true })
+        return
+    end
+    StaticPopupDialogs.FOREVERFLIP_LINK = {
+        text = "%s",
+        button1 = L("Close"),
+        hasEditBox = 1,
+        editBoxWidth = 320,
+        OnShow = function(self, data)
+            local box = rawget(self, "editBox") or rawget(self, "EditBox") or (self.GetEditBox and self:GetEditBox())
+            if box then
+                box:SetText(data or "")
+                box:HighlightText()
+                box:SetFocus()
+            end
+        end,
+        EditBoxOnEnterPressed = function(self)
+            self:GetParent():Hide()
+        end,
+        EditBoxOnEscapePressed = function(self)
+            self:GetParent():Hide()
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+    }
+    StaticPopup_Show("FOREVERFLIP_LINK", L(LINK_NOTES[which]), nil, url)
+end
+
+-- Two buttons, Discord and GitHub, the second at `x`, `y` from the top left of `p`, with the text
+-- that says what each is for above them. Returns the lowest y used.
+function UI.common.communityLinks(p, button, x, y)
+    local head = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    head:SetPoint("TOPLEFT", p, "TOPLEFT", x, y)
+    head:SetText(L("Community"))
+    local about = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -6)
+    about:SetPoint("RIGHT", p, "RIGHT", -x, 0)
+    about:SetJustifyH("LEFT")
+    about:SetText(L(UI.common.COMMUNITY_TEXT))
+    local discord = button(p, "Discord", 150, function()
+        UI.common.showLink("discord")
+    end)
+    discord:SetPoint("TOPLEFT", p, "TOPLEFT", x, y - 46)
+    local github = button(p, "GitHub", 150, function()
+        UI.common.showLink("github")
+    end)
+    github:SetPoint("LEFT", discord, "RIGHT", 8, 0)
+    p.discordButton, p.githubButton = discord, github
+    return y - 46 - 22
+end
+
 -- Options -> AddOns -> Forever Flip
 local OPTIONS = {
     { "tooltipPrices", "Price history from the scans in item tooltips" },
@@ -193,6 +264,7 @@ local function buildOptions(p)
     messages:SetPoint("LEFT", report, "RIGHT", 8, 0)
     local welcome = button(p, "Welcome window", 150, UI.showWelcome)
     welcome:SetPoint("LEFT", messages, "RIGHT", 8, 0)
+    UI.common.communityLinks(p, button, 16, y - 56)
 end
 
 function UI.registerOptions()

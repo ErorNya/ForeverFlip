@@ -727,3 +727,19 @@ class ClassicUnderElvUITests(unittest.TestCase):
             assert(handled.HandleButton == before, 'with its skins off ElvUI is left alone')
         """)
         clean(lua)
+
+
+class ClassicCommunityTests(unittest.TestCase):
+    def test_the_first_settings_page_offers_discord_and_github(self):
+        lua = classic()
+        lua.execute("""
+            local shown
+            StaticPopupDialogs = {}
+            StaticPopup_Show = function(name, text, _, data) shown = data end
+            UI.show('settings')
+            assert(UI.settingsTab == 'general' or UI.settingFrames.general:IsVisible())
+            assert(UI.discordButton:IsVisible() and UI.githubButton:IsVisible())
+            UI.discordButton:Click()
+            assert(shown == 'https://discord.gg/4GCQkCXE2S', tostring(shown))
+        """)
+        clean(lua)

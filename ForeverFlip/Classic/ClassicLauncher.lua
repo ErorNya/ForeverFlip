@@ -164,6 +164,7 @@ ForeverFlip.classicWindow(function()
         messages:SetPoint("LEFT", report, "RIGHT", 8, 0)
         local welcome = button(p, "Welcome window", 150, UI.showWelcome)
         welcome:SetPoint("LEFT", messages, "RIGHT", 8, 0)
+        UI.common.communityLinks(p, button, 16, y - 56)
     end
 
     function UI.registerOptions()

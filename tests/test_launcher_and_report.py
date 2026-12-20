@@ -42,6 +42,32 @@ class LauncherAndReportTests(unittest.TestCase):
         ForeverFlip_OnCompartmentEnter('ForeverFlip', Minimap)
         ForeverFlip_OnCompartmentLeave()""")
 
+    def test_discord_and_github_are_offered_in_the_options_and_on_the_first_settings_page(self):
+        # Players asked where to talk, get help and download Sync.
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        local shown = {}
+        StaticPopupDialogs = {}
+        StaticPopup_Show = function(name, text, _, data) shown = { name = name, text = text, data = data } end
+        Settings = { RegisterCanvasLayoutCategory = function(p, name) return { name = name } end,
+            RegisterAddOnCategory = function() end }
+        UI.registerOptions()
+        UI.optionsFrame:GetScript('OnShow')(UI.optionsFrame)
+        local p = UI.optionsFrame
+        assert(p.discordButton and p.githubButton, 'Options -> AddOns -> Forever Flip has both')
+        p.discordButton:Click()
+        assert(shown.name == 'FOREVERFLIP_LINK' and shown.data == 'https://discord.gg/4GCQkCXE2S', tostring(shown.data))
+        assert(shown.text:find('help', 1, true))
+        p.githubButton:Click()
+        assert(shown.data:find('github.com/ErorNya/ForeverFlipSync', 1, true) and shown.text:find('Sync', 1, true))
+        local box = { SetText = function(self, t) self.text = t end, HighlightText = function() end, SetFocus = function() end }
+        StaticPopupDialogs.FOREVERFLIP_LINK.OnShow({ editBox = box }, shown.data)
+        assert(box.text == shown.data, 'the link is in the box to copy')
+        UI.show('settings:presets')
+        assert(UI.discordButton:IsVisible() and UI.githubButton:IsVisible(), 'the first Settings page has both')
+        UI.githubButton:Click()
+        assert(shown.data:find('ForeverFlipSync', 1, true))""")
+
+
 
 if __name__ == "__main__":
     unittest.main()

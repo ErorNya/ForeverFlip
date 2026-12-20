@@ -1786,6 +1786,26 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     local spending = block(presets, "Spending limits", 1, 2, 60)
     local limits = block(presets, "Vendor limits", 2, 3, 60)
     local alerts = block(presets, "Trade alerts", 2, 1, 60)
+    -- The first Settings page says where to talk and get help, and where Sync is downloaded.
+    -- A row of 46 px keeps the bar under it inside the page (the page is 623 px).
+    local community = block(presets, "Community", 0, 1, 46)
+    local cMid, cName, cAbout = community.row("Discord and GitHub", UI.common.COMMUNITY_TEXT)
+    UI.githubButton = button(community, "GitHub", 110, function()
+        UI.common.showLink("github")
+    end)
+    UI.githubButton:SetSize(110, 30)
+    UI.githubButton:SetPoint("RIGHT", community, "TOPRIGHT", -15, cMid)
+    UI.discordButton = button(community, "Discord", 110, function()
+        UI.common.showLink("discord")
+    end)
+    UI.discordButton:SetSize(110, 30)
+    UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -8, 0)
+    for _, fs in ipairs({ cName, cAbout }) do
+        if fs then
+            fs:SetPoint("RIGHT", UI.discordButton, "LEFT", -12, 0)
+        end
+    end
+
     local purchase = block(safety, "Purchase limits", 1, 1)
     local vendor = block(safety, "Vendor safeguards", 1, 2)
     local reset = block(safety, "Market reset", 1, 3)

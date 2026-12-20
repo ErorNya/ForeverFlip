@@ -934,6 +934,23 @@ ForeverFlip.classicWindow(function()
         for i = 3, 1, -1 do
             UI.settingDurations[i]:SetPoint("RIGHT", UI.settingDurations[i + 1], "LEFT", -2, 0)
         end
+        -- The first Settings page says where to talk and get help, and where Sync is downloaded.
+        local communityY = y - 36
+        heading(p, "Community", COL[1], communityY)
+        local about = text(p, "GameFontHighlightSmall")
+        about:SetPoint("TOPLEFT", p, "TOPLEFT", COL[1], communityY - 24)
+        about:SetJustifyH("LEFT")
+        about:SetText(L(UI.common.COMMUNITY_TEXT))
+        UI.githubButton = button(p, "GitHub", 90, function()
+            UI.common.showLink("github")
+        end)
+        UI.githubButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, communityY - 20)
+        UI.discordButton = button(p, "Discord", 90, function()
+            UI.common.showLink("discord")
+        end)
+        UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -4, 0)
+        about:SetPoint("RIGHT", UI.discordButton, "LEFT", -10, 0)
+
         -- Bottom: Save and the presets, on whichever of General and Presets is open.
         local bar = CreateFrame("Frame", nil, p)
         bar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)

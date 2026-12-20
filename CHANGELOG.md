@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Discord and GitHub buttons in Settings.** The first Settings page and the game's
+  Options → AddOns → Forever Flip say what each is for: Discord to talk with players and get help,
+  GitHub for support and Forever Flip Sync, the app that updates prices every hour. A click shows
+  the link ready to copy with Ctrl+C.
 - **Remove stock you no longer have from Advisor → Stock review.** Right-click a row of your own
   stock (sold or used where Forever Flip did not see it) and confirm. The record stays for the
   Journal; the row returns if you buy the item again.
