@@ -3973,21 +3973,30 @@ function UI.allShows(route)
     return F.db.settings[allSwitch[route]] ~= false
 end
 
-function UI.dealsForView(filter, score, actionable)
+function UI.dealsForView(filter, score, actionable, counts)
     local list = F.Deals.visible(filter)
+    local offers = #list
     if not actionable then
-        F.Deals.appendReviews(filter, list, UI.allShows)
+        F.Deals.appendReviews(filter, list, UI.allShows, counts)
     end
     if filter ~= "all" then
         return list
     end
-    local now, kept = F.Engine.clock(), 0
-    for _, d in ipairs(list) do
+    local now, kept, reviews, checked = F.Engine.clock(), 0, 0, 0
+    for i, d in ipairs(list) do
         local route = UI.allRoute(d, now, score)
         if route then
             kept = kept + 1
             list[kept] = route
+            if i > offers then
+                reviews = reviews + 1
+            elseif d.verified then
+                checked = checked + 1
+            end
         end
+    end
+    if counts then
+        counts.reviews, counts.checked = reviews, checked
     end
     for i = #list, kept + 1, -1 do
         list[i] = nil
@@ -3999,11 +4008,6 @@ end
 -- One count for a page, the same rows its table lists: the chips, the side menu's Deals badge and
 -- the status line all read it, so All never shows fewer than a page it takes in. Returns the
 -- count, the review leads among it and, for "all", the checked deals among it.
--- The side menu's badge and the status line ask for All's count at every one-second redraw of the
--- timers: with 2,500 deals that went over every deal's routes and limits twice a second (2 ms and
--- 340 KB a second). That redraw (UI.timersPass) takes the count the page's own redraw worked out
--- while the data (Engine.version), the page and the selection are the same, so it matches the rows
--- shown; every other caller counts anew.
 local countMemo = {}
 local function countKey(filter)
     return table.concat({
@@ -4019,21 +4023,21 @@ local function countKey(filter)
 end
 
 local dealCountOf
-function UI.dealCount(filter, score, firstOnly)
-    if score or firstOnly then
-        return dealCountOf(filter, score, firstOnly)
+function UI.dealCount(filter, score, firstOnly, counts)
+    if firstOnly or filter ~= "all" or score and not counts then
+        return dealCountOf(filter, score, firstOnly, counts)
     end
     local key = countKey(filter)
     local kept = countMemo[filter]
-    if UI.timersPass and kept and kept.key == key then
+    if UI.reuseCounts and kept and kept.key == key then
         return kept[1], kept[2], kept[3]
     end
-    local count, reviews, checked = dealCountOf(filter)
+    local count, reviews, checked = dealCountOf(filter, score, false, counts)
     countMemo[filter] = { key = key, count, reviews, checked }
     return count, reviews, checked
 end
 
-function dealCountOf(filter, score, firstOnly)
+function dealCountOf(filter, score, firstOnly, counts)
     local now, count, checked = F.Engine.clock(), 0, 0
     for _, d in ipairs(F.Deals.list) do
         local route = F.Deals.route(d, filter)
@@ -4055,24 +4059,29 @@ function dealCountOf(filter, score, firstOnly)
     end
     local reviews = 0
     if filter == "all" then
-        local leads = {}
-        F.Deals.appendReviews("all", leads, UI.allShows)
+        local leads = counts and counts.leads
+        if not leads then
+            leads = {}
+            F.Deals.appendReviews("all", leads, UI.allShows, counts)
+        end
         for _, d in ipairs(leads) do
             if UI.allRoute(d, now, score) then
                 reviews = reviews + 1
             end
         end
     else
-        reviews = F.Deals.appendReviews(filter)
+        reviews = counts and counts[filter] or F.Deals.appendReviews(filter)
     end
     return count + reviews, reviews, checked
 end
 
-function UI.dealChipCounts(relayout, current, score)
+function UI.dealChipCounts(relayout, current, score, counts)
     if not (UI.theme and UI.theme.chipCount) then
         return
     end
+    counts = counts or {}
     local hasReviews = false
+    UI.awaitingTransfer = false
     -- The other groups' chips that have a list of their own to count.
     local others = {
         stats = function()
@@ -4086,7 +4095,7 @@ function UI.dealChipCounts(relayout, current, score)
         end,
         transfer = UI.transferCount,
         crafting = function()
-            return F.Scan.last and #F.Crafting.profits() or nil
+            return F.Scan.last and F.Crafting.visibleCount() or nil
         end,
         levelling = function()
             local plan = UI.levelling and UI.levelling.plan
@@ -4120,12 +4129,15 @@ function UI.dealChipCounts(relayout, current, score)
             if filter == UI.filter and current then
                 count = #current
             else
-                count, reviews = UI.dealCount(filter, score)
+                count, reviews = UI.dealCount(filter, score, false, counts)
                 hasReviews = hasReviews or reviews > 0
             end
             UI.theme.chipCount(row, count)
         elseif others[id] then
             local ok, n = pcall(others[id])
+            if id == "transfer" then
+                UI.awaitingTransfer = F.Advisor.housesJob ~= nil
+            end
             UI.theme.chipCount(row, ok and n or nil)
         end
     end
@@ -4136,8 +4148,12 @@ function UI.dealChipCounts(relayout, current, score)
 end
 
 local function sortDeals(view, vendor, now, estimate, score)
-    local list = UI.dealsForView(UI.filter, score)
-    view.hasReviews = UI.dealChipCounts(true, list, score)
+    local counts = {}
+    local list = UI.dealsForView(UI.filter, score, false, counts)
+    if UI.filter == "all" then
+        countMemo.all = { key = countKey("all"), #list, counts.reviews, counts.checked }
+    end
+    view.hasReviews = UI.dealChipCounts(true, list, score, counts)
     -- The vendor filter has its own columns (Cost instead of Est./day and Sure), so the page uses
     -- one table at a time and the sort and window work on that one.
     UI.showDealTable()

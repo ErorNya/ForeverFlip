@@ -402,16 +402,16 @@ local function rowOf(key, h, b)
         if (perDay or 0) >= 0.5 or b.positions[key] ~= nil then
             timing = F.Market.timing(h, now)
         end
-        local r = {
-            timing = timing and timing.ready and timing or nil,
-            key = key,
-            market = market,
-            cheap = cheap,
-            perDay = perDay,
-            units = h.units,
-            change = avg and avg > 0 and (market - avg) / avg or nil,
-            listed = listed,
-        }
+        -- Reuse one transient state while scanning. Only the fifty rows of each view survive, so
+        -- materialize a result table lazily when a candidate actually enters a heap.
+        local r = b.current or {}
+        b.current = r
+        r.row = nil
+        r.timing = timing and timing.ready and timing or nil
+        r.key, r.market, r.cheap = key, market, cheap
+        r.perDay, r.units = perDay, h.units
+        r.change, r.listed = avg and avg > 0 and (market - avg) / avg or nil, listed
+        r.gap, r.score = nil, nil
         if cheap and cheap < market * U.TUNING.gapShare then
             r.gap = market * U.TUNING.gapShare - cheap
             r.score = r.gap * math.min(r.perDay or 0, 10)
@@ -427,12 +427,32 @@ local function better(a, b)
     return a.value > b.value or a.value == b.value and a.row.key < b.row.key
 end
 
-local function ranked(heap, row, value)
+local function materialize(state)
+    local row = state.row
+    if not row then
+        row = {
+            timing = state.timing,
+            key = state.key,
+            market = state.market,
+            cheap = state.cheap,
+            perDay = state.perDay,
+            units = state.units,
+            change = state.change,
+            listed = state.listed,
+            gap = state.gap,
+            score = state.score,
+        }
+        state.row = row
+    end
+    return row
+end
+
+local function ranked(heap, state, value)
     if not value then
         return
     end
     if #heap < 50 then
-        local entry = { row = row, value = value }
+        local entry = { row = materialize(state), value = value }
         local i = #heap + 1
         heap[i] = entry
         while i > 1 do
@@ -446,10 +466,10 @@ local function ranked(heap, row, value)
     else
         -- Reuse the displaced entry. Most rows never enter a full heap.
         local worst = heap[1]
-        if not (value > worst.value or value == worst.value and row.key < worst.row.key) then
+        if not (value > worst.value or value == worst.value and state.key < worst.row.key) then
             return
         end
-        worst.row, worst.value = row, value
+        worst.row, worst.value = materialize(state), value
         local i = 1
         while i * 2 <= #heap do
             local child = i * 2

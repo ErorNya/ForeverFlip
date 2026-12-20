@@ -20,6 +20,19 @@ local history=F.Data.market(F.db,scope).history
 
 
 class LoginImportTests(unittest.TestCase):
+    def test_import_packs_each_newly_read_history_without_touching_an_open_one(self):
+        run(BASE + '''
+        history['c:1']={scan={at=now-900,market=101},days={{d=math.floor(now/86400),m=101,min=91,n=1}},sales={pairs=1,at=now-900}}
+        history['c:2']={scan={at=now-900,market=102},days={{d=math.floor(now/86400),m=102,min=92,n=1}},sales={pairs=1,at=now-900}}
+        F.Data.packHistories(F.db)
+        local kept=history['c:2']; local _=kept.days
+        assert(F.Data.isOpen(kept))
+        R.importCommunity()
+        assert(history['c:1'].dz and history['c:1'].z and not rawget(history['c:1'],'days'))
+        assert(F.Data.isOpen(kept),'a history already in use must stay open')
+        assert(F.Data.reading(function() return history['c:1'].shared end).m)
+        ''')
+
     def test_records_the_merge_unpacked_are_packed_again_when_it_ends(self):
         run(BASE + '''for id=1,50 do
             history['c:'..id]={ scan={at=now-900,market=100}, days={{d=math.floor(now/86400),m=100,min=90,n=1}},

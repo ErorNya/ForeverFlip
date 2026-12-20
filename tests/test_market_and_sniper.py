@@ -292,6 +292,9 @@ class SniperThresholdTests(unittest.TestCase):
         h.shared={at=now+1000,m=20000,min=20000,n=5,from='Friend'}
         local d=Sn.threshold('c:40',40,hist)
         assert(n==3,'a shared scan changes the history too')
+        Sn.invalidateHistory(h)
+        Sn.threshold('c:40',40,hist)
+        assert(n==4,'an explicit scan invalidation drops the cached exit')
         M.saleCap=saleCap''')
 
     def test_settings_and_prices_outside_the_history_count_at_once(self):
@@ -303,6 +306,17 @@ class SniperThresholdTests(unittest.TestCase):
         assert(b<a,'a higher minimum return lowers it: '..a..' '..b)
         F.Shopping.add('c:40',45000,1,'Gem')
         assert(Sn.threshold('c:40',40,hist)==45000,'the shopping list counts at once')''')
+
+    def test_auto_duration_keeps_packed_history_packed(self):
+        lua = runtime()
+        lua.execute(self.GEM + '''
+        F.Data.packHistory(h)
+        F.db.settings.duration='auto'
+        local dz,z=rawget(h,'dz'),rawget(h,'z')
+        local value=Sn.threshold('c:40',40,hist)
+        assert(value and rawget(h,'days')==nil and rawget(h,'sales')==nil and rawget(h,'flow')==nil,
+            'threshold opened history persistently')
+        assert(rawget(h,'dz')==dz and rawget(h,'z')==z,'threshold changed packed history')''')
 
     def test_a_frame_reads_browse_rows_for_its_time_budget(self):
         lua = runtime()

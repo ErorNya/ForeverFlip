@@ -309,10 +309,12 @@ function UI.refreshStatus()
         return
     end
     -- The same figure as the All chip and the menu's Deals badge (UI.dealCount).
-    local checked, all = F.Deals.progress()
+    local checked, all
     if UI.dealCount then
         local count, _, verified = UI.dealCount("all")
         all, checked = count, verified or 0
+    else
+        checked, all = F.Deals.progress()
     end
     local hot = F.Scan.hot and #F.Scan.hot or 0
     if UI.selected and F.Deals.pending(UI.selected) then
@@ -456,6 +458,17 @@ function UI.sniperSummary()
         )
 end
 
+local function refreshToolbar()
+    local prior = UI.reuseCounts
+    UI.reuseCounts = true
+    local ok, err = pcall(UI.refreshStatus)
+    UI.reuseCounts = prior
+    if not ok then
+        error(err, 0)
+    end
+    UI.refreshSummary()
+end
+
 function UI.refresh()
     local phase = F.Log.dev() and F.Log.uiStart()
     UI.countRound = (UI.countRound or 0) + 1 -- the deal counts are worked out again (UI.dealCount)
@@ -526,11 +539,13 @@ function UI.refresh()
             UI.refreshDeveloper()
         end
     end
+    if UI.awaitingTransfer and not F.Advisor.housesJob then
+        UI.dealChipCounts(true)
+    end
     F.Log.uiTime("page", phase, UI.section)
     -- Check all needs the current filter and sort, including the first time this page opens.
     phase = phase and F.Log.uiStart()
-    UI.refreshStatus()
-    UI.refreshSummary()
+    refreshToolbar()
     F.Log.uiTime("toolbar", phase, UI.section)
 end
 
@@ -550,13 +565,7 @@ function UI.refreshTimers()
         visible = f:IsShown()
     end
     if visible then
-        UI.timersPass = true
-        local ok, err = pcall(UI.refreshStatus)
-        UI.timersPass = nil
-        if not ok then
-            error(err, 0)
-        end
-        UI.refreshSummary()
+        refreshToolbar()
     end
     F.Log.uiTime("timers", phase, UI.section)
 end

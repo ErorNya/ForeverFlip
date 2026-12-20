@@ -1142,22 +1142,26 @@ end
 -- Plain items and commodities: the cells of Market.peerCell over the house's history, built once
 -- per scan. cells[type .. price band .. ":" .. listed band] = { sum, n } of Market.peerValue at
 -- each item's usual price; own[key] = the item's own value, left out of its similar items.
-local function buildPeerCells(history, peerCells, peerOwn)
-    local M = F.Market
-    for k, h in pairs(history) do
-        local tag = type(k) == "string" and k:sub(1, 2)
-        if tag == "c:" or tag == "i:" then
-            local usual = M.usual(h)
-            local d = U.finite(usual) and usual > 0 and M.lotDemand(h, usual)
-            if d then
-                local band, listed = M.peerCell(h, usual)
-                local cell = tag .. band .. ":" .. listed
-                local c = peerCells[cell] or { sum = 0, n = 0 }
-                local v = M.peerValue(d.perDay)
-                c.sum, c.n = c.sum + v, c.n + 1
-                peerCells[cell], peerOwn[k] = c, v
-            end
+local function addPeerCell(built, k, h)
+    local tag = type(k) == "string" and k:sub(1, 2)
+    if tag == "c:" or tag == "i:" then
+        local M = F.Market
+        local usual = M.usual(h)
+        local d = U.finite(usual) and usual > 0 and M.lotDemand(h, usual)
+        if d then
+            local band, listed = M.peerCell(h, usual)
+            local cell = tag .. band .. ":" .. listed
+            local c = built.cells[cell] or { sum = 0, n = 0 }
+            local v = M.peerValue(d.perDay)
+            c.sum, c.n = c.sum + v, c.n + 1
+            built.cells[cell], built.own[k] = c, v
         end
+    end
+end
+
+local function buildPeerCells(history, built)
+    for k, h in pairs(history) do
+        addPeerCell(built, k, h)
     end
 end
 
@@ -1165,22 +1169,47 @@ end
 -- One per house: Between houses asks for both, and with one kept they were built in turn, the
 -- 31,000 items of a house read again each time.
 local peerCellsBy = setmetatable({}, { __mode = "k" })
-local function itemPeerCells(history)
+local function itemPeerCells(history, job, over)
     local last = F.Scan.last
     local stamp = last and last.at or 0
     local built = peerCellsBy[history]
-    if not built or built.stamp ~= stamp then
-        built = { stamp = stamp, cells = {}, own = {} }
-        peerCellsBy[history] = built
-        F.Data.reading(buildPeerCells, history, built.cells, built.own)
+    if built and built.stamp == stamp then
+        return built.cells, built.own
     end
+    if over and job then
+        local pass = job.peerPass
+        if not pass or pass.history ~= history or pass.built.stamp ~= stamp then
+            local keys = {}
+            for k in pairs(history) do
+                if type(k) == "string" and (k:sub(1, 2) == "c:" or k:sub(1, 2) == "i:") then
+                    keys[#keys + 1] = k
+                end
+            end
+            pass = { history = history, keys = keys, cursor = 1, built = { stamp = stamp, cells = {}, own = {} } }
+            job.peerPass = pass
+        end
+        built = pass.built
+        while pass.cursor <= #pass.keys do
+            local k = pass.keys[pass.cursor]
+            pass.cursor = pass.cursor + 1
+            addPeerCell(built, k, history[k])
+            if over() then
+                return nil
+            end
+        end
+        job.peerPass = nil
+    else
+        built = { stamp = stamp, cells = {}, own = {} }
+        F.Data.reading(buildPeerCells, history, built)
+    end
+    peerCellsBy[history] = built
     return built.cells, built.own
 end
 
 -- Units a day of the items similar to a plain item or commodity (Market.peerCell), at their usual
 -- prices, and how many there are; nil for gear, without a usual price or with too few of them.
 -- `history` defaults to the scope's.
-function D.peerRate(key, h, history)
+function D.peerRate(key, h, history, job, over)
     local tag = type(key) == "string" and key:sub(1, 2)
     if (tag ~= "c:" and tag ~= "i:") or not F.db and not history then
         return nil
@@ -1190,7 +1219,10 @@ function D.peerRate(key, h, history)
     if not band then
         return nil
     end
-    local cells, own = itemPeerCells(history)
+    local cells, own = itemPeerCells(history, job, over)
+    if not cells then
+        return nil, nil, true
+    end
     local sum, n = 0, 0
     for b = band - 1, band + 1 do
         for l = listed - 1, listed + 1 do
@@ -1284,13 +1316,17 @@ end
 -- (D.siblingEstimate) instead of on none: one scan pair read 0 a day for gear whose kind sells
 -- every day. The more hours its own lots were watched, the less the others count
 -- (Market.withPrior). `history` (optional) is the scope's history.
-function D.saleability(key, h, price, now, history)
+function D.saleability(key, h, price, now, history, job, over)
     now = now or clock()
     local sale = F.Market.saleability(h, price, now)
     local own = sale.known and U.finite(sale.perDay) and F.Market.lotDemand(h, price)
     local peer
     if own then
-        peer = D.peerRate(key, h, history)
+        local _, pending
+        peer, _, pending = D.peerRate(key, h, history, job, over)
+        if pending then
+            return nil
+        end
     end
     if peer then
         -- Never past the upper 80% limit of the item's own sales: a commodity in a busy cell read
@@ -1406,16 +1442,22 @@ local function churnSample(history, now)
     return sold, falls, n
 end
 
-function D.churnShare(history, now)
+local function churnState(history)
     local stamp = F.Scan.last and F.Scan.last.at or 0
-    if churnShare and churnShare.history == history and churnShare.stamp == stamp then
-        return churnShare.value
+    if not churnShare or churnShare.history ~= history or churnShare.stamp ~= stamp then
+        churnShare = { history = history, stamp = stamp }
+        D.churnCache = {}
     end
-    local sold, falls, n = F.Data.reading(churnSample, history, now)
-    local value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE
-    churnShare = { history = history, stamp = stamp, value = value }
-    D.churnCache = {}
-    return value
+    return churnShare
+end
+
+function D.churnShare(history, now)
+    local state = churnState(history)
+    if not state.value then
+        local sold, falls, n = F.Data.reading(churnSample, history, now)
+        state.value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE
+    end
+    return state.value
 end
 
 function D.churnEstimate(key, price, qty, now)
@@ -1423,7 +1465,7 @@ function D.churnEstimate(key, price, qty, now)
         return nil
     end
     local history = F.Data.market(F.db, F.Engine.scope()).history
-    local share = D.churnShare(history, now)
+    churnState(history)
     local slots = D.churnCache[key]
     local hit = slots and slots[price]
     if kept(hit, now, price) then
@@ -1433,7 +1475,7 @@ function D.churnEstimate(key, price, qty, now)
     local fell, watched = F.Market.listingFalls(h, now, 14)
     local value = false
     if fell and fell > 0 then
-        local rate = fell * share
+        local rate = fell * D.churnShare(history, now)
         local usual = F.Market.usual(h)
         if U.finite(usual) and usual > 0 and price > usual then
             rate = rate * usual / price
@@ -2056,29 +2098,50 @@ end
 -- Disenchant pages list, so its count is never below one of theirs (All read 6 beside To vendor 69).
 -- `enabled(route)`: whether All shows that strategy (Settings -> Deals -> Strategies in All).
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
-local function appendAllReviews(out, enabled)
+local function appendAllReviews(out, enabled, counts, current, page)
     local listed, n = {}, 0
     for _, d in ipairs(D.list) do
-        listed[d.key] = true
+        listed[d.key] = d
     end
     for _, mode in ipairs(D.REVIEW_MODES) do
-        local rows = (not enabled or enabled(mode)) and reviewRows(mode)
+        local show = not enabled or enabled(mode)
+        local rows = (counts or show) and reviewRows(mode)
+        local total = 0
         for k, d in pairs(rows or {}) do
-            if not listed[k] and reviewAllowed(d) and D.profileAllows(d) then
-                listed[k] = true
-                n = n + 1
-                if out then
-                    out[#out + 1] = d
+            local existing = listed[k]
+            local include = show and not existing
+            local count = counts and (not existing or existing == true or not D.route(existing, mode))
+            if (include or count) and reviewAllowed(d) and D.profileAllows(d) then
+                if count then
+                    total = total + 1
+                    if mode == current and page then
+                        page[#page + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
+                    end
+                end
+                if include then
+                    listed[k] = true
+                    n = n + 1
+                    if out then
+                        out[#out + 1] = d
+                    end
                 end
             end
+        end
+        if counts then
+            counts[mode] = total
         end
     end
     return n
 end
 
-function D.appendReviews(mode, out, enabled)
+function D.appendReviews(mode, out, enabled, counts)
     if mode == "all" then
-        return appendAllReviews(out, enabled)
+        return appendAllReviews(out, enabled, counts)
+    end
+    if counts and (mode == "flip" or D.APPROVABLE[mode]) then
+        counts.leads = {}
+        appendAllReviews(counts.leads, enabled, counts, mode, out)
+        return counts[mode]
     end
     local rows = reviewRows(mode)
     if not rows or not next(rows) then
@@ -2800,6 +2863,37 @@ local function refusal(r, now)
     end
 end
 
+local function searchFeedback(r, finished)
+    if r.source == "sniper" and not r.selectedAt and not (F.db.shopping and F.db.shopping[r.key]) then
+        local screen = F.Engine.screen()
+        if
+            screen.section == "deals"
+            and not screen.simple
+            and not screen.selected
+            and not screen.buyHoverKey
+            and not F.Trade.run
+            and not D.get(r.key, "all")
+        then
+            local reviewed = false
+            for _, mode in ipairs(D.REVIEW_MODES) do
+                local rows = reviewRows(mode)
+                if rows and rows[r.key] then
+                    reviewed = true
+                    break
+                end
+            end
+            if not reviewed then
+                return
+            end
+        end
+    end
+    if finished then
+        F.Engine.changed()
+    else
+        F.Engine.dirty = true
+    end
+end
+
 local function startRequest(r, index)
     local now = precise()
     while D.sent[1] and now - D.sent[1] >= 60 do
@@ -2892,7 +2986,7 @@ local function startRequest(r, index)
             D.search = nil
             completeRequest(r, nil, false)
         end
-        F.Engine.changed()
+        searchFeedback(r)
         return true
     end
     -- Cached answers and dropped-message events may fire inside the API call.
@@ -2937,14 +3031,14 @@ local function startRequest(r, index)
                 local query
                 query, r.asked = versionQuery(r, cached)
                 if pcall(F.AH.searchVersions, query) then
-                    F.Engine.changed()
+                    searchFeedback(r)
                     return true
                 end
                 r.phase = "keys"
             end
         end
         nextGearKey(r)
-        F.Engine.changed()
+        searchFeedback(r)
         return true
     end
     if byName then
@@ -2964,7 +3058,7 @@ local function startRequest(r, index)
         D.sent[#D.sent] = nil -- the API refused it: nothing was sent
         if r.fast or (r.attempts or 0) >= 3 then
             completeRequest(r, nil, false)
-            F.Engine.changed()
+            searchFeedback(r, true)
             return true
         end
         if index then
@@ -2973,7 +3067,7 @@ local function startRequest(r, index)
         end
         return false
     end
-    F.Engine.changed()
+    searchFeedback(r)
     return true
 end
 
@@ -3056,7 +3150,7 @@ function D.enqueue(key, callback, identity, fast, ahead, inspect, purpose)
         selection, r.selectedAt = r, precise()
     end
     if D.search == r then
-        F.Engine.changed()
+        searchFeedback(r)
         return true
     end
     if D.queued[key] then
@@ -3081,7 +3175,7 @@ function D.enqueue(key, callback, identity, fast, ahead, inspect, purpose)
     if D.requests[1] == r and precise() >= r.readyAt then
         startRequest(r, 1)
     end
-    F.Engine.changed()
+    searchFeedback(r)
     return true
 end
 
@@ -3106,7 +3200,7 @@ local function finishSearch(rows, complete)
     else
         completeRequest(s, rows, complete)
     end
-    F.Engine.changed()
+    searchFeedback(s, true)
 end
 
 -- WoW Forever never answers a search of an item no other player sells. A search with no answer of
@@ -3693,7 +3787,9 @@ local function observe(key, kind, rows, searchKey)
     end
     local version = kind ~= "commodity" and type(searchKey) == "table" and searchKey
     version = version and (tostring(version.itemLevel) .. ":" .. tostring(version.itemSuffix)) or ""
-    F.Scan.observeSearch(key, rows, F.Engine.scope(), version)
+    if F.Scan.observeSearch(key, rows, F.Engine.scope(), version) ~= nil then
+        F.Engine.changed()
+    end
 end
 
 -- Search results arrived (commodity: itemID; item or gear: item key table).
@@ -3816,8 +3912,7 @@ function D.onResults(itemID, searchKey)
         return
     end
     if not s or s.item.id ~= itemID or s.phase then
-        D.learn(itemID, searchKey)
-        return
+        return D.learn(itemID, searchKey)
     end
     -- The answer comes under the item's exact key (it may carry an item level): read it there, not
     -- under the plain key of the request, which would find no rows.
@@ -3870,9 +3965,11 @@ function D.learn(itemID, searchKey)
     else
         keys[1] = U.key(kind, itemID)
     end
+    local observed = false
     for _, key in ipairs(keys) do
         local ok, rows, complete = pcall(F.AH.rows, U.parseKey(key), searchKey)
         if ok and rows and #rows > 0 then
+            observed = true
             if complete then
                 observe(key, kind, rows, searchKey)
             end
@@ -3881,6 +3978,7 @@ function D.learn(itemID, searchKey)
             D.verifyCallback(key, rows, kind ~= "gear" and (complete or #rows >= 40))
         end
     end
+    return observed
 end
 
 function D.onDropped()

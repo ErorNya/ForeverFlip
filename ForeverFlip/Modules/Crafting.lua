@@ -249,6 +249,17 @@ function C.hidden(learnedFlag)
     return learnedFlag == false and (F.db.settings.hideUnlearned or false) and true or false
 end
 
+function C.visibleCount()
+    local n = 0
+    local learnedMap = F.db.settings.hideUnlearned and C.learnedMap()
+    for id in pairs(recipes()) do
+        if not learnedMap or learnedMap[id] ~= false then
+            n = n + 1
+        end
+    end
+    return n
+end
+
 -- How many saved recipes the setting hides (the toggle says what it is doing).
 function C.unlearnedCount(rows)
     if rows and C.kept and rows == C.kept.rows then
@@ -420,8 +431,9 @@ for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17
 end
 
 -- The learned recipes by what they make; built once for a pass over many materials.
-function C.context()
-    local learnedMap, by = C.learnedMap(), {}
+function C.context(learnedMap)
+    learnedMap = learnedMap or C.learnedMap()
+    local by = {}
     local ids = {}
     for id in pairs(recipes()) do
         ids[#ids + 1] = id
@@ -642,7 +654,7 @@ function C.computeProfits(countUnlearned, now, history)
     local out = {}
     local learnedMap = C.learnedMap()
     local unlearned = 0
-    local ctx = C.context()
+    local ctx = C.context(learnedMap)
     for id, r in pairs(recipes()) do
         if learnedMap[id] == false then
             unlearned = unlearned + 1

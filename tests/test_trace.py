@@ -224,6 +224,20 @@ class TraceTests(unittest.TestCase):
         Log.sampleLoad(1031)
         assert(has('load memory 21480 KB %(%+1000%)'))''')
 
+    def test_background_load_sampling_defers_the_expensive_refresh_while_busy(self):
+        run(TRACE + """Log.setDev(true)
+        local updated=false
+        UpdateAddOnMemoryUsage=function() updated=true end
+        GetAddOnMemoryUsage=function() return 20480 end
+        local importing=F.Raw.importing
+        F.Raw.importing=function() return true end
+        Log.sampleLoad(1000)
+        assert(not updated and Log.loadDeferred, 'memory refresh waits while a community import is active')
+        F.Raw.importing=importing
+        Log.sampleLoad(1031)
+        assert(updated and not Log.loadDeferred and has('load memory 20480 KB %(first%)'))
+        """)
+
     def test_the_player_actions_report_lists_clicks_and_page_changes(self):
         run(TRACE + '''Log.setDev(true)
         AuctionHouseFrame:Show(); fire('AUCTION_HOUSE_SHOW')

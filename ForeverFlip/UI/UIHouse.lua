@@ -1637,12 +1637,14 @@ local function buy()
         end
         p.updateCounts(groups)
         for k, g in pairs(groups) do
-            local count, price = 0, nil
-            for _, r in ipairs(g.rows or {}) do
-                if r.unit and r.qty and r.unit > 0 and r.qty > 0 then
-                    count, price = count + r.qty, math.min(price or r.unit, r.unit)
-                elseif p.live and r.unit == 0 and k:sub(1, 2) ~= "c:" then
-                    count = count + r.qty
+            local count, price = g.keptUnits or 0, g.keptLow
+            if not g.keptUnits then
+                for _, r in ipairs(g.rows or {}) do
+                    if r.unit and r.qty and r.unit > 0 and r.qty > 0 then
+                        count, price = count + r.qty, math.min(price or r.unit, r.unit)
+                    elseif p.live and r.unit == 0 and k:sub(1, 2) ~= "c:" then
+                        count = count + r.qty
+                    end
                 end
             end
             add(k, g, price or (count > 0 and 0 or nil), count)

@@ -107,33 +107,40 @@ R.SLICE = 4096
 -- Appends one line; a full slice of lines becomes one text (j.rawParts).
 local function add(j, line, hash, missing)
     local raw, wait = j.raw, j.rawWait
+    local index = #raw + 1
     if missing then
         if not wait then
-            wait = { part = j.rawParts and #j.rawParts + 1 or 1, cursor = #raw + 1 }
+            wait = { part = j.rawParts and #j.rawParts + 1 or 1, cursor = index }
             j.rawWait = wait
         end
         j.rawOpen = true
     end
-    raw[#raw + 1] = line
+    raw[index] = line
     if wait then
         if not wait.tail then
             local part = j.rawParts and #j.rawParts + 1 or 1
             wait.tail = {}
             wait[part] = wait.tail
         end
-        wait.tail[#raw] = hash
+        wait.tail[index] = hash
     else
         j.rawSeal = appendHash(j.rawSeal or 0, hash or R.hash(line))
     end
-    if #raw >= R.SLICE then
+    if index >= R.SLICE then
         j.rawParts = j.rawParts or {}
-        j.rawParts[#j.rawParts + 1] = j.rawOpen and raw or U.concat(raw, "\n")
-        j.rawOpen = nil
+        if j.rawOpen then
+            j.rawParts[#j.rawParts + 1] = raw
+            j.raw, j.rawOpen = {}, nil
+        else
+            j.rawParts[#j.rawParts + 1] = U.concat(raw, "\n")
+            for i = index, 1, -1 do
+                raw[i] = nil
+            end
+        end
         if wait then
             wait.tail = nil
         end
-        j.rawLines = (j.rawLines or 0) + #raw
-        j.raw = {}
+        j.rawLines = (j.rawLines or 0) + index
     end
 end
 
@@ -446,7 +453,7 @@ local function packBack(before, over, rest)
         end
     end
     for _, h in ipairs(list) do
-        F.Data.packHistory(h)
+        F.Data.packHistory(h, true)
         if over and over() then
             rest()
         end
@@ -469,6 +476,7 @@ local function import(over, rest)
         return scopes[scope]
     end
     local series = {} -- scope -> { { at, units = { key = n } } }, for the community's sales
+    local openBefore = openRecords()
     local function merge(snap, from, revision, previousSiteAt, since)
         local ctx, why = F.Share.mergeBegin(snap, from, from, revision)
         if not ctx then
@@ -481,6 +489,7 @@ local function import(over, rest)
                 ctx.previousSiteAt, ctx.previousSiteHour = previousSiteAt, hour
             end
         end
+        ctx.openBefore = openBefore
         R.merging = ctx -- a logout here forgets this scan again (R.stopImport)
         while not F.Share.mergeSome(ctx, over) do
             rest()
@@ -488,7 +497,6 @@ local function import(over, rest)
         R.merging = nil
         return F.Share.mergeEnd(ctx)
     end
-    local openBefore = openRecords()
     local official = type(data.official) == "table" and data.official or {}
     local sales = type(data.sales) == "table" and data.sales or {}
     local revisions = type(data.revisions) == "table" and data.revisions or {}
@@ -702,8 +710,13 @@ local function import(over, rest)
         if not unchanged[scope] and type(sales[raw]) == "string" then
             local market = F.db.markets[scope]
             market.siteSalesRevision = nil
-            R.officialSales(market.history, sales[raw], over, rest, official[raw])
-            if official[raw] and type(revisions[raw]) == "string" and revisions[raw]:match("^%x+%.%x+$") then
+            local complete = R.officialSales(market.history, sales[raw], over, rest, official[raw])
+            if
+                complete
+                and official[raw]
+                and type(revisions[raw]) == "string"
+                and revisions[raw]:match("^%x+%.%x+$")
+            then
                 market.siteSalesRevision = revisions[raw]
             end
         end
@@ -737,6 +750,13 @@ end
 
 R.BUDGET = 4 -- milliseconds of a frame the import takes
 R.RECORDS = 400 -- records a frame without the profiler
+
+-- A job is created at login even when the helper has no pack. Consumers should avoid expensive
+-- derived scans only while there is actual shared input to merge.
+function R.importing()
+    local data = ForeverFlipShared
+    return R.job ~= nil and type(data) == "table" and type(data.scans) == "table" and #data.scans > 0
+end
 
 function R.startImport()
     local count, start, ms = 0, nil, 0
@@ -818,6 +838,16 @@ end
 -- Many players' scans of one house watch it every few minutes, where one player's own scans see it
 -- only while that player stands at the auction house. Rebuilt from the scans Sync brought each time.
 R.PAIR_GAP = 2 * 3600
+local function setCommunity(entry, value)
+    if F.Data.setCold(entry, "community", value) then
+        return true
+    end
+    -- Keep an incoming value visible when a legacy packed record is malformed. The packed text is
+    -- left untouched, so the override remains recoverable on the next save or repair.
+    rawset(entry, "community", value)
+    return false
+end
+
 function R.communitySales(history, list, over, rest)
     table.sort(list, function(a, b)
         return a.at < b.at
@@ -837,17 +867,21 @@ function R.communitySales(history, list, over, rest)
             end
         end
     end
+    local complete = true
     for key, entry in pairs(history) do
         -- Rebuilt, not added to: an item no pair of these scans watched loses an older import's
         -- figure. Only items seen selling are kept: the saved file has a limit (Data.fitSave).
         if type(entry) == "table" then
             local h, s = hours[key], sold[key] or 0
-            entry.community = h and s > 0 and { s = s, h = math.floor(h * 10 + 0.5) / 10 } or nil
+            if not setCommunity(entry, h and s > 0 and { s = s, h = math.floor(h * 10 + 0.5) / 10 } or nil) then
+                complete = false
+            end
         end
         if over and over() then
             rest()
         end
     end
+    return complete
 end
 
 -- Sales counted outside the game from Blizzard's hourly snapshots: "key,units gone,tenths of an
@@ -870,14 +904,18 @@ function R.officialSales(history, text, over, rest, at)
             rest()
         end
     end
+    local complete = true
     for key, entry in pairs(history) do
         if type(entry) == "table" then
-            entry.community = sales[key]
+            if not setCommunity(entry, sales[key]) then
+                complete = false
+            end
         end
         if over and over() then
             rest()
         end
     end
+    return complete
 end
 
 -- When Blizzard's data of a house is in the shared data: its time, or nil.

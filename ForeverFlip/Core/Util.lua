@@ -737,9 +737,9 @@ local function cat64(
         .. a63
         .. a64
 end
--- 64 items, each followed by the separator.
 local function catSep64(
     s,
+    tail,
     a1,
     a2,
     a3,
@@ -932,7 +932,7 @@ local function catSep64(
         .. a63
         .. s
         .. a64
-        .. s
+        .. tail
 end
 -- Kept between calls: a list grown for each slice of a scan was garbage of its own.
 local joinParts = {}
@@ -953,11 +953,11 @@ local ROW_FIELDS = {
 }
 
 local function plainName(v)
-    return v == false or type(v) == "string" and not v:find("[\1\2\3]")
+    return v == false or type(v) == "string" and v ~= "" and not v:find("[\1\2\3]")
 end
 
 local function packNames(list)
-    if type(list) ~= "table" then
+    if type(list) ~= "table" or #list == 0 then
         return nil
     end
     local out, n = {}, #list
@@ -982,6 +982,9 @@ local function packNumber(v)
     end
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
         return nil
+    end
+    if math.floor(v) == v and v > -1e14 and v < 1e14 then
+        return tostring(v)
     end
     return string.format("%.17g", v)
 end
@@ -1032,7 +1035,17 @@ function U.packRows(rows)
             end
             tail = "p" .. NAME_SEP .. names
         end
-        out[i] = table.concat({ unit, qty, id, band, row.owner or "", tail }, FIELD_SEP)
+        out[i] = unit
+            .. FIELD_SEP
+            .. qty
+            .. FIELD_SEP
+            .. id
+            .. FIELD_SEP
+            .. band
+            .. FIELD_SEP
+            .. (row.owner or "")
+            .. FIELD_SEP
+            .. tail
     end
     return table.concat(out, ROW_SEP)
 end
@@ -1077,11 +1090,15 @@ function U.concat(list, sep)
     end
     sep = sep or ""
     local fragments, k = joinParts, 0
-    -- Every full group but the last one ends with the separator; the last items are listed one by one.
-    local last = n - (n % 64 == 0 and 64 or n % 64)
-    for i = 1, last, 64 do
+    local last = n - n % 64
+    local appendToFirst = n > 64 and n < 128
+    if appendToFirst then
+        k = 1
+        fragments[k] = sep
+    end
+    for i = appendToFirst and 65 or 1, last, 64 do
         k = k + 1
-        fragments[k] = catSep64(sep, unpack(list, i, i + 63))
+        fragments[k] = catSep64(sep, i + 63 == n and "" or sep, unpack(list, i, i + 63))
     end
     for i = last + 1, n do
         k = k + 1
@@ -1108,6 +1125,9 @@ function U.concat(list, sep)
     end
     local text = fragments[1]
     fragments[1] = nil
+    if appendToFirst then
+        return catSep64(sep, text, unpack(list, 1, 64))
+    end
     return tostring(text)
 end
 

@@ -5,6 +5,58 @@ from test_analytics_model import BASE as REPLAY
 
 
 class ScanAggregationTests(unittest.TestCase):
+    def test_partial_and_complete_raw_groups_join_in_the_original_order(self):
+        run(r'''
+        local U=ForeverFlip.Util
+        local rows={}
+        for i=1,130 do
+            rows[i]=i%3==0 and '' or i
+            assert(U.concat(rows,'|;')==table.concat(rows,'|;'),i)
+            assert(U.concat(rows)==table.concat(rows),i)
+        end
+        local slices={}
+        for i=1,88 do slices[i]=string.rep('x',10000)..i end
+        collectgarbage('collect')
+        collectgarbage('stop')
+        local base=collectgarbage('count')
+        local text=U.concat(slices,'\n')
+        local used=(collectgarbage('count')-base)*1024
+        collectgarbage('restart')
+        assert(text==table.concat(slices,'\n') and used<2.4*#text,used)
+        ''')
+
+    def test_completed_raw_slices_release_rows_without_reusing_unresolved_ones(self):
+        run(r'''
+        local F,R=ForeverFlip,ForeverFlip.Raw
+        local j={raw={},scope='Realm-Alliance',finishAt=now}
+        R.SLICE=3
+        local kind='commodity'
+        F.AH.kindOf=function() return kind end
+        local row={id=40,count=3,buyout=300,minBid=0,bid=0,band=1,own=false}
+        local line='40,3,300,0,0,1,0,c,'
+        local empty=j.raw
+        for i=1,3 do R.capture(j,row,true) end
+        assert(j.raw==empty and #j.raw==0)
+        kind=nil
+        R.capture(j,row,true)
+        kind='commodity'
+        for i=1,2 do R.capture(j,row,true) end
+        assert(j.raw~=empty and j.rawParts[2]==empty)
+        local nextRows=j.raw
+        for i=1,4 do R.capture(j,nil) end
+        assert(j.raw==nextRows and #j.raw==1)
+        R.recover(j,3,row)
+        R.finish(j)
+        local saved=R.saved()[1]
+        local expected,seal={},0
+        for i=1,10 do
+            expected[i]=i<=6 and line or ''
+            seal=R.chain(seal,expected[i])
+        end
+        assert(saved.count==10 and saved.rows==table.concat(expected,'\n'))
+        assert(saved.seal==R.chain(seal,j.scope..'|'..now..'|10'))
+        ''')
+
     def test_raw_replay_skips_a_partially_read_group(self):
         run(REPLAY + """
         ForeverFlipRaw={format=R.FORMAT,scans={

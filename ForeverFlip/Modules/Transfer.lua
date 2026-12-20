@@ -40,16 +40,20 @@ end
 -- The trip worth taking now: { lines = { { key, name, qty, max, sell, net, cost, profit,
 -- slots } }, cost, profit, slots, from, to }, best first, within the money one
 -- deal may use of the gold on hand and the free bag slots.
-function T.plan(direction, budget, slots)
+local function planTrip(direction, budget, slots, countOnly)
     local from, to = T.houses(direction)
     if not from then
+        return nil
+    end
+    local offers = F.Advisor.houses(countOnly)
+    if not offers then
         return nil
     end
     local s = F.db.settings
     budget = budget or math.floor(F.Engine.wallet() * (s.spendShare or 0.8))
     slots = slots or F.AH.freeBagSlots()
     local candidates = {}
-    for _, row in ipairs(F.Advisor.houses()) do
+    for _, row in ipairs(offers) do
         if row.from == from and row.to == to and row.fresh and row.gain >= T.MIN_GAIN and row.carryMost > 0 then
             candidates[#candidates + 1] = row
         end
@@ -64,34 +68,46 @@ function T.plan(direction, budget, slots)
         end
         return a.key < b.key
     end)
-    local plan = { lines = {}, cost = 0, profit = 0, slots = 0, from = from, to = to }
+    local lines = not countOnly and {}
+    local cost, gain, used, count = 0, 0, 0, 0
     local perItem = math.floor(budget * (s.itemShare or 0.3))
     for _, row in ipairs(candidates) do
+        if used >= slots or cost >= budget then
+            break
+        end
         local stack = row.stack or 1
-        local room = math.min(budget - plan.cost, perItem)
-        local qty = math.min(math.max(1, row.carry), math.floor(room / row.buy), (slots - plan.slots) * stack)
+        local room = math.min(budget - cost, perItem)
+        local qty = math.min(math.max(1, row.carry), math.floor(room / row.buy), (slots - used) * stack)
         local proceeds = qty >= 1 and F.Advisor.tripNet(row, qty)
         local profit = proceeds and proceeds - row.buy * qty
         if profit and profit >= math.max(s.minProfit or 0, row.buy * qty * T.MIN_GAIN) then
-            local net = proceeds / qty
-            local line = {
-                key = row.key,
-                name = row.name,
-                qty = qty,
-                max = math.floor(net / (1 + T.MIN_GAIN)),
-                sell = row.sell,
-                net = net,
-                cost = row.buy * qty,
-                profit = profit,
-                slots = math.ceil(qty / stack),
-            }
-            plan.lines[#plan.lines + 1] = line
-            plan.cost = plan.cost + line.cost
-            plan.profit = plan.profit + line.profit
-            plan.slots = plan.slots + line.slots
+            local spend, space = row.buy * qty, math.ceil(qty / stack)
+            cost, gain, used, count = cost + spend, gain + profit, used + space, count + 1
+            if lines then
+                local net = proceeds / qty
+                lines[count] = {
+                    key = row.key,
+                    name = row.name,
+                    qty = qty,
+                    max = math.floor(net / (1 + T.MIN_GAIN)),
+                    sell = row.sell,
+                    net = net,
+                    cost = spend,
+                    profit = profit,
+                    slots = space,
+                }
+            end
         end
     end
-    return plan
+    return countOnly and count or { lines = lines, cost = cost, profit = gain, slots = used, from = from, to = to }
+end
+
+function T.plan(direction, budget, slots)
+    return planTrip(direction, budget, slots, false)
+end
+
+function T.offerCount(direction)
+    return planTrip(direction, nil, nil, true)
 end
 
 -- The trip under way

@@ -64,14 +64,17 @@ local function nameOf(key, id)
 end
 
 -- Usual price and Est./day (at the usual price) of an item, and its history; nil without a price.
-function A.estimate(key, history)
+function A.estimate(key, history, job, over)
     history = history or historyOf()
     local h = key and history[key]
     local usual = h and not U.otherLanguage(key) and F.Market.usual(h)
     if not U.finite(usual) or usual <= 0 then
         return nil
     end
-    local sale = F.Deals.saleability(key, h, usual, clock(), history)
+    local sale = F.Deals.saleability(key, h, usual, job and job.now or clock(), history, job, over)
+    if not sale then
+        return false
+    end
     local perDay = sale.known and U.finite(sale.perDay) and sale.perDay or nil
     return usual, perDay, h
 end
@@ -674,12 +677,16 @@ end
 A.HOUSES_SECONDS = 600
 local function housesStamp()
     local parts = { tostring(F.Engine.house) }
+    local live = F.Scan.last
     local received = F.Share and F.Share.received and F.Share.received[1]
     parts[#parts + 1] = tostring(received and received.got)
     local realm = F.Engine.realm()
     for scope, m in pairs(F.db.markets or {}) do
         if type(scope) == "string" and type(m) == "table" and scope:sub(1, #realm + 1) == realm .. "-" then
             local last = type(m.last) == "table" and m.last.at
+            if live and live.scope == scope and live.at then
+                last = live.at
+            end
             parts[#parts + 1] = scope
                 .. "="
                 .. tostring(last)
@@ -721,7 +728,7 @@ end
 
 -- One item of `from` against house `to` (job: the comparison, see A.compareHouses): a row in
 -- job.out when carrying it there pays.
-local function compareItem(job, from, to, toHistory, cut, key, h)
+local function compareItem(job, from, to, toHistory, cut, key, h, over)
     local out, here, now = job.out, job.here, job.now
     -- An item the other house never saw is skipped before its prices are read: on
     -- 31,000 items against 7,000 most have no counterpart. Then the gain before the
@@ -735,7 +742,10 @@ local function compareItem(job, from, to, toHistory, cut, key, h)
     end
     local usual, perDay
     if buy and (price * (1 - cut) - buy) / buy >= A.HOUSE_GAIN then
-        usual, perDay = A.estimate(key, toHistory)
+        usual, perDay = A.estimate(key, toHistory, job, over)
+        if usual == false then
+            return false
+        end
         -- A house the player never scanned twice: the shared scans' sales.
         if usual and not perDay then
             perDay = sharedRate(key, toHistory[key], usual)
@@ -774,7 +784,7 @@ local function compareItem(job, from, to, toHistory, cut, key, h)
     end
 end
 
-local function housesJob(stamp)
+local function houseScopes()
     local realm = F.Engine.realm()
     local scopes = {}
     for scope in pairs(F.db.markets or {}) do
@@ -783,12 +793,15 @@ local function housesJob(stamp)
         end
     end
     table.sort(scopes)
+    return scopes
+end
+
+local function housesJob(stamp)
+    local scopes = houseScopes()
     local legs = {}
-    for _, from in ipairs(scopes) do
-        for _, to in ipairs(scopes) do
-            if to ~= from then
-                legs[#legs + 1] = { from = from, to = to }
-            end
+    for i, from in ipairs(scopes) do
+        for j = i + 1, #scopes do
+            legs[#legs + 1] = { from = from, to = scopes[j] }
         end
     end
     return { scopes = scopes, legs = legs, leg = 1, out = {}, here = F.Engine.scope(), now = clock(), stamp = stamp }
@@ -799,22 +812,39 @@ end
 local function housesSome(job, over)
     while job.leg <= #job.legs do
         local leg = job.legs[job.leg]
-        local fromHistory = historyOf(leg.from)
+        local fromHistory, toHistory = historyOf(leg.from), historyOf(leg.to)
         if not job.keys then
             job.keys, job.cursor = {}, 1
-            for key in pairs(fromHistory) do
-                job.keys[#job.keys + 1] = key
+            local function size(scope)
+                local last = F.db.markets[scope].last
+                local stats = type(last) == "table" and last.stats
+                return type(stats) == "table" and U.finite(stats.items) and stats.items or math.huge
+            end
+            local a, b = fromHistory, toHistory
+            if size(leg.to) < size(leg.from) then
+                a, b = b, a
+            end
+            for key in pairs(a) do
+                if b[key] then
+                    job.keys[#job.keys + 1] = key
+                end
             end
         end
-        local toHistory, cut = historyOf(leg.to), F.Engine.cutFor(leg.to)
+        local cut, reverseCut = F.Engine.cutFor(leg.to), F.Engine.cutFor(leg.from)
         local keys = job.keys
         while job.cursor <= #keys do
             local key = keys[job.cursor]
-            job.cursor = job.cursor + 1
-            local h = fromHistory[key]
-            if h ~= nil then
-                compareItem(job, leg.from, leg.to, toHistory, cut, key, h)
+            local h, there = fromHistory[key], toHistory[key]
+            if h and there then
+                if not job.reverse and compareItem(job, leg.from, leg.to, toHistory, cut, key, h, over) == false then
+                    return false
+                end
+                if compareItem(job, leg.to, leg.from, fromHistory, reverseCut, key, there, over) == false then
+                    job.reverse = true
+                    return false
+                end
             end
+            job.cursor, job.reverse = job.cursor + 1, nil
             if over and over() then
                 return false
             end
@@ -840,21 +870,42 @@ function A.compareHouses()
     return job.out, #job.scopes
 end
 
--- Once a list is there, the next one is worked out in slices (A.housesStep, a few milliseconds a
--- frame) and the last one is shown meanwhile: built at once, it froze the frame for over half a
--- second after every scan. Only the first list of a house is built at once.
 A.HOUSES_MS = 3
 A.housesJob = nil
-function A.houses()
-    local scope, now, stamp = F.Engine.scope(), clock(), housesStamp()
+function A.pauseHouses()
+    if F.Scan.busy() or F.Raw.importing() then
+        A.housesJob = nil
+        return true
+    end
+    return false
+end
+
+function A.houses(defer)
+    local scope, now = F.Engine.scope(), clock()
     local c = cache.houses
-    if c and c.scope == scope then
-        if
-            (c.stamp ~= stamp or now - c.at >= A.HOUSES_SECONDS) and not (A.housesJob and A.housesJob.stamp == stamp)
-        then
+    local ready = c and c.scope == scope
+    if A.pauseHouses() then
+        if ready and now - c.at < A.HOUSES_SECONDS then
+            return unpack(c.result)
+        end
+        if defer then
+            return nil
+        end
+        return {}, #houseScopes()
+    end
+    local stamp = housesStamp()
+    if ready and c.stamp == stamp and now - c.at < A.HOUSES_SECONDS then
+        return unpack(c.result)
+    end
+    if ready or defer then
+        local job = A.housesJob
+        if not job or job.here ~= scope or job.stamp ~= stamp then
             A.housesJob = housesJob(stamp)
         end
-        return unpack(c.result)
+        if ready then
+            return unpack(c.result)
+        end
+        return nil
     end
     A.housesJob = nil
     local result = { F.Data.reading(A.compareHouses) }
@@ -868,15 +919,15 @@ local function housesSlice(job)
     return housesSome(job, function()
         count = count + 1
         if limit then
-            return count % 16 == 0 and debugprofilestop() >= limit
+            return count % 8 == 0 and debugprofilestop() >= limit
         end
-        return count >= 300
+        return count >= 150
     end)
 end
 
 function A.housesStep()
     local job = A.housesJob
-    if not job then
+    if not job or A.pauseHouses() then
         return
     end
     if job.here ~= F.Engine.scope() then
@@ -884,6 +935,11 @@ function A.housesStep()
         return
     end
     if F.Data.reading(housesSlice, job) then
+        local stamp = housesStamp()
+        if job.stamp ~= stamp then
+            A.housesJob = housesJob(stamp)
+            return
+        end
         A.housesJob = nil
         cache.houses = { scope = job.here, at = job.now, result = { job.out, #job.scopes }, stamp = job.stamp }
         F.Engine.changed()

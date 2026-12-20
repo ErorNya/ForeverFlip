@@ -992,24 +992,9 @@ function A.rememberKey(key, link, owned)
     if not keysPruned then
         pruneKeys()
     end
-    local e = F.db.itemKeys[id]
-    if type(e) ~= "table" or type(e.list) ~= "table" then
-        e = { list = {} }
-        F.db.itemKeys[id] = e
-    end
-    e.at = F.Engine.clock()
     local name = U.linkName(link) or (type(info) == "table" and info.itemName)
     name = type(name) == "string" and U.keyName(name) or nil
-    local level, suffix = key.itemLevel or 0, key.itemSuffix or 0
-    for _, v in ipairs(e.list) do
-        if v.l == level and v.s == suffix then
-            v.n = name or v.n
-            return
-        end
-    end
-    if #e.list < A.KEYS_MAX then
-        e.list[#e.list + 1] = { l = level, s = suffix, n = name }
-    end
+    F.Data.rememberVersion(F.db, id, F.Engine.clock(), key.itemLevel or 0, key.itemSuffix or 0, name, A.KEYS_MAX)
 end
 
 local function knownVersion(id, v)
@@ -1839,9 +1824,14 @@ end
 -- the individual gear versions. Quick scans still read each page just once.
 -- The lowest price of an item may
 -- be a bid, or the price of the player's own lot (containsOwnerItem: the item has one listed).
-function A.browseRows(results)
+function A.browseRows(results, first, last)
     local out, rejected = {}, nil
-    for _, r in ipairs(type(results) == "table" and results or {}) do
+    if type(results) ~= "table" then
+        return out, rejected
+    end
+    first, last = first or 1, last or #results
+    for i = first, last do
+        local r = results[i]
         if
             type(r) == "table"
             and type(r.itemKey) == "table"
@@ -1973,10 +1963,10 @@ end
 -- copied up to 8,000 rows per page of a whole-house browse: the quick scan froze the game.
 -- Returns the rows and true when they are the whole list (UPDATED, or no payload).
 function A.browseAnswer(updated, added)
-    local new, whole
+    local new, first, last, whole
     if not updated and type(added) == "table" then
-        new = added
-        learnedRows = learnedRows + #added
+        new, first, last = added, 1, #added
+        learnedRows = learnedRows + last
     else
         local ok, results = pcall(AH.GetBrowseResults)
         if not ok or type(results) ~= "table" then
@@ -1987,19 +1977,13 @@ function A.browseAnswer(updated, added)
             learnedRows = 0
         end
         whole = learnedRows == 0
-        if whole then
-            new = results
-        else
-            new = {}
-            for i = learnedRows + 1, #results do
-                new[#new + 1] = results[i]
-            end
-        end
+        new, first, last = results, learnedRows + 1, #results
         learnedRows = #results
     end
-    local rows, rejected = A.browseRows(new)
+    local rows, rejected = A.browseRows(new, first, last)
     if F.db then
-        for _, r in ipairs(new) do
+        for i = first, last do
+            local r = new[i]
             local key = type(r) == "table" and r.itemKey
             if
                 type(key) == "table"
@@ -2013,7 +1997,8 @@ function A.browseAnswer(updated, added)
             end
         end
     end
-    return rows, whole, #rows ~= #new or #new == 0 and next(new) ~= nil, rejected
+    local count = math.max(0, last - first + 1)
+    return rows, whole, #rows ~= count or first == 1 and count == 0 and next(new) ~= nil, rejected
 end
 
 -- Auctions of an exact item search that take a bid: { auctionID, bid = next bid, qty }.

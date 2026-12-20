@@ -72,10 +72,12 @@ end
 
 -- Item keys may hold any character of an item name; the separators are escaped, and so are control
 -- characters: an addon message cannot carry a NUL.
+local function escapedByte(c)
+    return string.format("%%%02X", c:byte())
+end
+
 local function esc(s)
-    return (s:gsub("[%%,;|%z\1-\31\127]", function(c)
-        return string.format("%%%02X", c:byte())
-    end))
+    return (s:gsub("[%%,;|%z\1-\31\127]", escapedByte))
 end
 
 local function unesc(s)
@@ -87,43 +89,61 @@ end
 -- An item key exactly as U.key writes it. "c:10:x", "i:30x" or a key with a NUL would each be one
 -- more history entry, kept and shared on.
 local function canonical(key)
+    if U.numbered(key) then
+        return true
+    end
     local k = U.parseKey(key)
     if k == nil or key:find("[%z\1-\31\127]") then
         return false
     end
-    -- A numbered gear key is as written; a name key is canonical in lower case.
     if k.suffix then
-        return U.numbered(key)
+        return false
     end
     return key == (k.kind == "gear" and "g:" .. k.id .. ":" .. U.keyName(k.name) or U.key(k.kind, k.id))
 end
 
 -- The item's entry in the snapshot of the scan `last` (`day`: the scan's day), or nil when the scan
 -- did not see it and it has no record of the last S.HISTORY_DAYS days.
-local function snapItem(key, h, last, day)
+local function snapItem(key, h, last, day, scratch)
     if type(h) ~= "table" or not canonical(key) then
         return nil
     end
     local seen = type(h.scan) == "table" and not h.scan.recovered and h.scan.at == last.at and U.finite(h.scan.market)
-    local days = {}
-    for _, d in ipairs(type(h.days) == "table" and h.days or {}) do
+    local source = rawget(h, "days")
+    if source == nil and getmetatable(h) == F.Data.HISTORY_MT then
+        source = F.Data.decodeDays(rawget(h, "dz"), scratch.pool)
+        if source then
+            F.Data.historyStats.inPlace = F.Data.historyStats.inPlace + 1
+        end
+    elseif source == nil then
+        source = h.days
+    end
+    local item = scratch.item or { days = {} }
+    local days, n = item.days, 0
+    for _, d in ipairs(type(source) == "table" and source or {}) do
         local o = day - (d.d or 0)
         -- Never relay an imported observation as the player's own scan.
         -- Legacy records with no source fields predate the split.
-        local m, low = U.dayLm(d), U.dayLmin(d)
-        if not U.dayShared(d) then
-            m, low = m or d.m, low or d.min
-        end
-        if o >= 0 and o < S.HISTORY_DAYS and (U.finite(m) or U.finite(low)) then
-            days[#days + 1] = { o = o, min = low, m = m, n = d.n, s = F.Data.daySales(d) }
+        if o >= 0 and o < S.HISTORY_DAYS then
+            local m, low = U.dayLm(d), U.dayLmin(d)
+            if not U.dayShared(d) then
+                m, low = m or d.m, low or d.min
+            end
+            if U.finite(m) or U.finite(low) then
+                n = n + 1
+                local row = days[n] or {}
+                row.o, row.min, row.m, row.n, row.s = o, low, m, d.n, F.Data.daySales(d)
+                days[n] = row
+            end
         end
     end
-    if not seen and #days == 0 then
+    if not seen and n == 0 then
         return nil
     end
-    local today = h.days and h.days[#h.days]
+    local today = type(source) == "table" and source[#source]
     local low = seen and (today and today.d == day and U.dayLmin(today) or h.scan.low or h.scan.market) or 0
-    return { key = key, m = seen and h.scan.market or 0, min = low, n = seen and (h.units or 0) or 0, days = days }
+    item.key, item.m, item.min, item.n = key, seen and h.scan.market or 0, low, seen and (h.units or 0) or 0
+    return item, n
 end
 
 -- The player's price history: { scope, at, history = true, items = { { key, m, min, n, days } } }.
@@ -136,9 +156,10 @@ function S.snapshot()
     end
     local history = F.Data.market(F.db, last.scope).history
     local items, day = {}, math.floor(last.at / 86400)
+    local scratch = { pool = {} }
     F.Data.reading(function()
         for key, h in pairs(history) do
-            local it = snapItem(key, h, last, day)
+            local it = snapItem(key, h, last, day, scratch)
             if it then
                 items[#items + 1] = it
             end
@@ -152,16 +173,18 @@ end
 
 -- Text form: "FF1|<scope>|<time>|key,usual,cheapest,units;..." with numbers in base 36. FF2 adds
 -- ",<days>" to each item: records "o.cheapest.usual.units.sold" joined by "/".
-local function record(it, history)
+local function record(it, history, count, buffer)
     local text = esc(it.key) .. "," .. S.enc(it.m) .. "," .. S.enc(it.min) .. "," .. S.enc(it.n)
     if not history then
         return text
     end
-    local days = {}
-    for k, d in ipairs(it.days or {}) do
+    local days = buffer or {}
+    count = count or (it.days and #it.days or 0)
+    for k = 1, count do
+        local d = it.days[k]
         days[k] = S.enc(d.o) .. "." .. S.enc(d.min) .. "." .. S.enc(d.m) .. "." .. S.enc(d.n) .. "." .. S.enc(d.s)
     end
-    return text .. "," .. table.concat(days, "/")
+    return text .. "," .. table.concat(days, "/", 1, count)
 end
 
 local function header(history, scope, at)
@@ -169,11 +192,11 @@ local function header(history, scope, at)
 end
 
 function S.encode(snap)
-    local parts = {}
+    local parts, buffer = {}, {}
     for i, it in ipairs(snap.items) do
-        parts[i] = record(it, snap.history)
+        parts[i] = record(it, snap.history, nil, buffer)
     end
-    return header(snap.history, snap.scope, snap.at) .. table.concat(parts, ";")
+    return header(snap.history, snap.scope, snap.at) .. U.concat(parts, ";")
 end
 
 local function price(x)
@@ -187,8 +210,16 @@ end
 -- hours 0..since, and the chart days that left the records since); the rest is already in the history.
 -- The pack lists both newest first, so the reading stops at the first older one. The text is read in
 -- place: cutting it into records made about 5 KB of garbage an item, 200 MB at a login.
-local function dayRecords(text, noSales, site, since)
-    local days, chart, hours = {}, nil, nil
+local function dayRecords(text, noSales, site, since, pool)
+    local days = pool and pool.days or {}
+    if pool then
+        for i = #days, 1, -1 do
+            days[i] = nil
+        end
+    end
+    local rows = pool and pool.rows or {}
+    local rowCount = 0
+    local chart, hours = nil, nil
     local forecast, soldHours, soldDays, profile
     text = text or ""
     local newDays, newHours = since and since.days, since and since.hours
@@ -277,24 +308,32 @@ local function dayRecords(text, noSales, site, since)
                     soldDays[offset] = qty
                 end
             else
-                days[#days + 1] =
-                    { o = offset, min = price(min), m = price(m), n = S.dec(n) or 0, s = not noSales and S.dec(s) or 0 }
+                rowCount = rowCount + 1
+                local row = rows[rowCount] or {}
+                row.o, row.min, row.m, row.n, row.s =
+                    offset, price(min), price(m), S.dec(n) or 0, not noSales and S.dec(s) or 0
+                rows[rowCount] = row
+                days[#days + 1] = row
             end
         end
         pos = after + 1
+    end
+    if pool then
+        pool.rows = rows
     end
     return days, chart, hours, forecast, soldHours, soldDays, profile
 end
 
 -- A frame budget: true once `ms` milliseconds (or `count` steps without a timer) are used.
-local function budget(ms, count)
+local function budget(ms, count, interval)
     ms = F.Engine.workSlice(ms)
+    interval = interval or 50
     local t0 = debugprofilestop and debugprofilestop()
     local n = 0
     return function()
         n = n + 1
         if t0 then
-            return n % 50 == 0 and debugprofilestop() - t0 >= ms
+            return n % interval == 0 and debugprofilestop() - t0 >= ms
         end
         return n >= count
     end
@@ -340,14 +379,17 @@ end
 function S.decodeSome(ctx, done)
     local body = ctx.body
     while ctx.pos <= #body do
-        local stop = body:find(";", ctx.pos, true) or (#body + 1)
-        local encoded = body:sub(ctx.pos, stop - 1)
+        local start = ctx.pos
+        local stop = body:find(";", start, true) or (#body + 1)
         ctx.pos = stop + 1
-        local key, m, min, n, days
+        local key, m, min, n, days, finish
         if ctx.snap.history then
-            key, m, min, n, days = encoded:match("^([^,]+),(%w+),(%w+),(%w+),([%w%./]*)$")
+            key, m, min, n, days, finish = body:match("^([^,]+),(%w+),(%w+),(%w+),([%w%./]*)()", start)
         else
-            key, m, min, n = encoded:match("^([^,]+),(%w+),(%w+),(%w+)$")
+            key, m, min, n, finish = body:match("^([^,]+),(%w+),(%w+),(%w+)()", start)
+        end
+        if finish ~= stop then
+            key, m, min, n, days = nil
         end
         key = key and unesc(key)
         if key and canonical(key) then
@@ -623,19 +665,32 @@ function S.mergeSome(ctx, done)
         if it.siteHistory then
             -- An item the history lacks gets the whole month, not just the new days.
             local since = type(history[it.key]) == "table" and ctx.siteSince or nil
+            ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
             records, chart, hours, forecast, soldHours, soldDays, profile =
-                dayRecords(it.siteHistory, snap.oldSales, true, since)
+                dayRecords(it.siteHistory, snap.oldSales, true, since, ctx.dayScratch)
         end
-        local days = {}
+        local days = it.siteHistory and records or {}
+        local dayCount = 0
         for _, d in ipairs(records or {}) do
             local min = trusted(d.min) and d.min or nil
             if (d.m and trusted(d.m)) or (not d.m and min) then
                 local n = units(d.n)
-                days[#days + 1] = { o = d.o, m = d.m, min = min, n = n, s = sold(d.s, n) }
+                dayCount = dayCount + 1
+                if it.siteHistory then
+                    d.min, d.n, d.s = min, n, sold(d.s, n)
+                    days[dayCount] = d
+                else
+                    days[dayCount] = { o = d.o, m = d.m, min = min, n = n, s = sold(d.s, n) }
+                end
             elseif snap.site and d.m then
                 -- A spike outside the trading guard may still be shown on the chart.
                 chart = chart or {}
                 chart[d.o] = d.m
+            end
+        end
+        if it.siteHistory then
+            for i = #days, dayCount + 1, -1 do
+                days[i] = nil
             end
         end
         if snap.site and not current and U.finite(it.m) and it.m > 0 then
@@ -714,7 +769,13 @@ function S.mergeSome(ctx, done)
             if hours then
                 h.siteHours = F.Market.ringMerge(h.siteHours, math.floor(snap.at / 3600), hours, F.Market.HOURS_KEPT)
             end
+            F.Sniper.invalidateHistory(h)
             ctx.merged = ctx.merged + 1
+            -- Release each website item after merging it. Keeping the whole pack expanded until
+            -- the final pass creates a several-hundred-megabyte heap spike.
+            if ctx.openBefore and not ctx.openBefore[h] and F.Data.isOpen(h) then
+                F.Data.packHistory(h, true)
+            end
         end
         if done and done() then
             return false
@@ -842,15 +903,69 @@ local function buildSome(b, last, done)
     while b.i <= #b.keys do
         local key = b.keys[b.i]
         b.i = b.i + 1
-        local it = snapItem(key, b.history[key], last, b.day)
+        local it, n = snapItem(key, b.history[key], last, b.day, b.scratch)
         if it then
-            b.records[#b.records + 1] = record(it, true)
+            local line = record(it, true, n, b.scratch.encoded)
+            b.count = b.count + 1
+            b.bytes = b.bytes + #line + (b.count > 1 and 1 or 0)
+            if b.bytes > S.CHUNK * S.MAX_PARTS then
+                return true
+            end
+            local prefix = key:sub(1, 4)
+            local group = b.records[prefix]
+            if not group then
+                group = {}
+                b.records[prefix] = group
+                b.prefixes[#b.prefixes + 1] = prefix
+            end
+            group[#group + 1], group[key] = key, line
         end
         if done and done() then
             return false
         end
     end
     return true
+end
+
+local function orderedText(b, done)
+    if not b.group then
+        table.sort(b.prefixes)
+        b.group, b.out = 1, 0
+    end
+    while b.group <= #b.prefixes do
+        local prefix = b.prefixes[b.group]
+        local group = b.records[prefix]
+        table.sort(group)
+        if b.lastKey and group[1] < b.lastKey then
+            b.resort = true
+        end
+        b.lastKey = group[#group]
+        for _, key in ipairs(group) do
+            b.out = b.out + 1
+            b.keys[b.out] = group[key]
+        end
+        b.group = b.group + 1
+        if done and done() then
+            return nil
+        end
+    end
+    for i = #b.keys, b.count + 1, -1 do
+        b.keys[i] = nil
+    end
+    if b.resort then
+        local n = 0
+        for _, group in pairs(b.records) do
+            for _, key in ipairs(group) do
+                n = n + 1
+                b.keys[n] = key
+            end
+        end
+        table.sort(b.keys)
+        for i, key in ipairs(b.keys) do
+            b.keys[i] = b.records[key:sub(1, 4)][key]
+        end
+    end
+    return b.header .. U.concat(b.keys, ";")
 end
 
 -- Returns the built text of the last scan, or nil: no scan, or still being built (`atOnce` finishes
@@ -865,18 +980,25 @@ function S.build(atOnce)
     if S.built and S.built.id == id then
         return S.built
     end
+    local done = not atOnce and budget(4, 400) or nil
     local b = S.building
     if not b or b.id ~= id then
         local history = F.Data.market(F.db, last.scope).history
-        local keys = {}
+        local keys, count = {}, 0
         for key in pairs(history) do
             if type(key) == "string" then
-                keys[#keys + 1] = key
+                count = count + 1
+                keys[count] = key
             end
         end
-        table.sort(keys)
+        local prefix = header(true, last.scope, last.at)
         b = {
             id = id,
+            header = prefix,
+            prefixes = {},
+            bytes = #prefix,
+            count = 0,
+            scratch = { pool = {}, item = { days = {} }, encoded = {} },
             history = history,
             day = math.floor(last.at / 86400),
             keys = keys,
@@ -886,15 +1008,24 @@ function S.build(atOnce)
         }
         S.building = b
     end
-    local done = not atOnce and budget(4, 400) or nil
-    if not F.Data.reading(buildSome, b, last, done) then
+    if not b.group and not F.Data.reading(buildSome, b, last, done) then
         return nil
     end
-    local text = header(true, last.scope, last.at) .. table.concat(b.records, ";")
-    local built = { id = id, scope = last.scope, at = last.at, items = #b.records, total = math.ceil(#text / S.CHUNK) }
+    local built = { id = id, scope = last.scope, at = last.at, items = b.count, total = math.ceil(b.bytes / S.CHUNK) }
     if built.items > 0 and built.total <= S.MAX_PARTS then
-        built.text = text
+        built.text = orderedText(b, not atOnce and budget(4, 32, 1) or nil)
+        if not built.text then
+            return nil
+        end
     end
+    F.Log.devTrace(
+        "share.build",
+        "items=%d parts=%d limit=%d oversized=%s",
+        b.count,
+        built.total,
+        S.MAX_PARTS,
+        tostring(built.total > S.MAX_PARTS)
+    )
     S.built, S.building = built, nil
     for _, run in ipairs(b.after) do
         local ok, err = pcall(run, built)

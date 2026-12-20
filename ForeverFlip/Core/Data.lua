@@ -538,6 +538,10 @@ function D.rollbackStats(market)
     for key, old in pairs(b.items) do
         local h = market.history[key]
         if type(h) == "table" then
+            -- The rebuilt values are kept in the backup even when the history was packed between
+            -- the rebuild and a rollback. Open the packed cold fields before replacing them so a
+            -- stale __index string cannot hide the rollback below.
+            D.openHistory(h)
             h.sales, h.flow = old.sales, old.flow
             local days = {}
             for i = 1, #(old.s or {}) - 1, 2 do
@@ -608,11 +612,18 @@ end
 
 -- Integers as tostring writes them (exact below 1e14, the client's %.14g); fractions with the 4
 -- significant digits the logout always kept for an item's estimates (D.round4).
-local function encodeNumber(v)
+local saveDays, saveCold = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+local rounded = {}
+local function encodeNumber(v, precise, index)
     if v == math.floor(v) and v > -1e14 and v < 1e14 then
         return tostring(v)
     end
-    return tostring(D.round4(v))
+    local saved = tostring(D.round4(v))
+    if precise and tonumber(saved) ~= v then
+        rounded[index] = saved
+        return string.format("%.17g", v)
+    end
+    return saved
 end
 
 -- The codecs run for every record a sweep reads, a repack packs or the logout saves: they write
@@ -621,20 +632,31 @@ end
 -- a logout of 34,000 records allocated).
 local buffer = {}
 local function joined(n)
-    local s = table.concat(buffer, "", 1, n)
+    local s, saved = table.concat(buffer, "", 1, n)
+    if next(rounded) then
+        for i, v in pairs(rounded) do
+            buffer[i], rounded[i] = v, nil
+        end
+        saved = table.concat(buffer, "", 1, n)
+    end
     for i = n, 1, -1 do
         buffer[i] = nil
+    end
+    if saved then
+        return s, saved
     end
     return s
 end
 
-function D.encodeDays(days)
+function D.encodeDays(days, precise, prefix)
     if type(days) ~= "table" then
         return nil
     end
-    local out, n = buffer, 0
-    local rows = 0
-    for i, d in ipairs(days) do
+    local out, n = buffer, 1
+    out[1] = prefix or D.DZ_VERSION .. ":"
+    local rows = #days
+    for i = prefix and rows or 1, rows do
+        local d = days[i]
         local last = 0
         if type(d) == "table" and getmetatable(d) == nil then
             for k, v in pairs(d) do
@@ -666,23 +688,39 @@ function D.encodeDays(days)
             local v = d[D.DAY_KEYS[j]]
             if v ~= nil then
                 n = n + 1
-                out[n] = encodeNumber(v)
+                out[n] = encodeNumber(v, precise, n)
             end
         end
-        rows = i
     end
-    local count = 0
-    for _ in pairs(days) do
-        count = count + 1
+    if not prefix then
+        local count = 0
+        for _ in pairs(days) do
+            count = count + 1
+        end
+        if count ~= rows then
+            joined(n)
+            return nil
+        end
     end
-    local body = joined(n)
-    if count ~= rows then
-        return nil
-    end
-    return D.DZ_VERSION .. ":" .. body
+    return joined(n)
 end
 
-function D.decodeDays(s)
+local function decodedDay(pool, index)
+    local row = pool and pool[index]
+    if row then
+        for key in pairs(row) do
+            row[key] = nil
+        end
+        return row
+    end
+    row = { d = nil, m = nil, min = nil, n = nil, s = nil, lm = nil, lmin = nil, ls = nil }
+    if pool then
+        pool[index] = row
+    end
+    return row
+end
+
+function D.decodeDays(s, pool)
     if type(s) ~= "string" then
         return nil
     end
@@ -690,7 +728,14 @@ function D.decodeDays(s)
     if not colon or sub(s, 1, colon - 1) ~= D.DZ_VERSION then
         return nil
     end
-    local days = {}
+    pool = type(pool) == "table" and pool or nil
+    local days = pool and pool.days or {}
+    if pool then
+        pool.days = days
+        for i = #days, 1, -1 do
+            days[i] = nil
+        end
+    end
     local pos, size = colon + 1, #s
     if pos > size then
         return days
@@ -699,7 +744,7 @@ function D.decodeDays(s)
     -- Rows are made with room for the usual fields: grown one field at a time, a table of eight
     -- was allocated four times. Plain finds of "," and ";" instead of a pattern: the daily rows of
     -- every item are read for the Analytics lists and the estimates, and this took 40% less time.
-    local d, i = { d = nil, m = nil, min = nil, n = nil, s = nil, lm = nil, lmin = nil, ls = nil }, 0
+    local d, i = decodedDay(pool, 1), 0
     local semi = find(s, ";", pos, true) or size + 1
     while true do
         local comma = find(s, ",", pos, true)
@@ -717,7 +762,7 @@ function D.decodeDays(s)
             if stop > size then
                 return days
             end
-            d, i = { d = nil, m = nil, min = nil, n = nil, s = nil, lm = nil, lmin = nil, ls = nil }, 0
+            d, i = decodedDay(pool, #days + 1), 0
             semi = find(s, ";", stop + 1, true) or size + 1
         end
         pos = stop + 1
@@ -744,14 +789,14 @@ D.Z_VERSION = "1"
 -- T F, and {key value ...}. Nil for anything else, a table met twice or a metatable.
 -- Writes `v` into the reused list after position n (pieces, joined once by D.encodeValue: a long
 -- string is copied only into the result). Returns the new position, nil when `v` cannot be kept.
-local function encodeValue(v, seen, depth, n)
+local function encodeValue(v, seen, depth, n, precise)
     local out = buffer
     local kind = type(v)
     if kind == "number" then
         if not U.finite(v) then
             return nil
         end
-        out[n + 1], out[n + 2], out[n + 3] = "n", encodeNumber(v), ";"
+        out[n + 1], out[n + 2], out[n + 3] = "n", encodeNumber(v, precise, n + 2), ";"
         return n + 3
     elseif kind == "string" then
         out[n + 1], out[n + 2], out[n + 3], out[n + 4] = "s", tostring(#v), ":", v
@@ -767,8 +812,8 @@ local function encodeValue(v, seen, depth, n)
         n = n + 1
         out[n] = "{"
         for k, x in pairs(v) do
-            n = encodeValue(k, seen, depth + 1, n)
-            n = n and encodeValue(x, seen, depth + 1, n)
+            n = encodeValue(k, seen, depth + 1, n, precise)
+            n = n and encodeValue(x, seen, depth + 1, n, precise)
             if not n then
                 return nil
             end
@@ -780,9 +825,12 @@ local function encodeValue(v, seen, depth, n)
     return nil
 end
 
-function D.encodeValue(v)
-    local n = encodeValue(v, {}, 0, 0)
+function D.encodeValue(v, precise, depth)
+    local n = encodeValue(v, {}, depth or 0, 0, precise)
     if not n then
+        for k in pairs(rounded) do
+            rounded[k] = nil
+        end
         local i = 1
         while buffer[i] ~= nil do
             buffer[i] = nil
@@ -805,7 +853,7 @@ local function decodeValue(s, i)
     elseif c == "s" then
         local colon = s:find(":", i + 1, true)
         local len = colon and tonumber(s:sub(i + 1, colon - 1))
-        if not len then
+        if not len or len < 0 or len > #s - colon or len ~= math.floor(len) then
             return nil
         end
         return s:sub(colon + 1, colon + len), colon + len + 1
@@ -862,18 +910,38 @@ function D.decodeTagged(s, version)
 end
 
 -- The index just past the value that starts at i, without building it; nil when malformed.
-local function skipValue(s, i)
+local function skipValue(s, i, depth)
     local c = s:byte(i)
     if c == 110 then -- "n": a number up to ";"
         local stop = s:find(";", i + 1, true)
+        if depth and (not stop or not U.finite(tonumber(sub(s, i + 1, stop - 1)))) then
+            return nil
+        end
         return stop and stop + 1
     elseif c == 115 then -- "s": length, ":", the text
         local colon = s:find(":", i + 1, true)
         local len = colon and tonumber(s:sub(i + 1, colon - 1))
-        return len and colon + len + 1
+        if len and len >= 0 and len <= #s - colon and len == math.floor(len) then
+            return colon + len + 1
+        end
+        return nil
     elseif c == 84 or c == 70 then -- "T", "F"
         return i + 1
     elseif c == 123 then -- "{" pairs "}"
+        if depth then
+            if depth > 12 then
+                return nil
+            end
+            i = i + 1
+            while s:byte(i) ~= 125 do
+                i = skipValue(s, i, depth + 1)
+                i = i and skipValue(s, i, depth + 1)
+                if not i then
+                    return nil
+                end
+            end
+            return i + 1
+        end
         -- Numbers ("n" digits . e + - ";") and "T"/"F" hold no "s" or brace, so one search jumps to
         -- the next string or brace; a string's text is jumped over by its length.
         local depth = 1
@@ -887,7 +955,7 @@ local function skipValue(s, i)
             if b == 115 then
                 local colon = find(s, ":", at + 1, true)
                 local len = colon and tonumber(sub(s, at + 1, colon - 1))
-                if not len then
+                if not len or len < 0 or len > #s - colon or len ~= math.floor(len) then
                     return nil
                 end
                 i = colon + len + 1
@@ -943,6 +1011,7 @@ local function openCold(h)
         return false
     end
     rawset(h, "z", nil)
+    saveCold[h] = nil
     for k, v in pairs(fields) do
         if rawget(h, k) == nil then
             rawset(h, k, v)
@@ -953,12 +1022,13 @@ local function openCold(h)
     return true
 end
 
-local function openDays(h)
-    local days = D.decodeDays(rawget(h, "dz"))
+local function openDays(h, pool)
+    local days = D.decodeDays(rawget(h, "dz"), pool)
     if not days then
         return nil
     end
     rawset(h, "dz", nil)
+    saveDays[h] = nil
     rawset(h, "days", days)
     opened[h] = now()
     D.historyStats.decoded = D.historyStats.decoded + 1
@@ -982,7 +1052,92 @@ D.SCRATCH_KEEP = 16
 local scratch, scratchRing, scratchAt, readingDepth = nil, nil, 0, 0
 D.historyStats.inPlace = 0
 
+local function replaceCold(z, name, value)
+    local prefix = D.Z_VERSION .. ":{"
+    if sub(z, 1, #prefix) ~= prefix or z:byte(#z) ~= 125 then
+        return nil
+    end
+    local i, first, after = #prefix + 1
+    while i < #z do
+        local at = skipValue(z, i, 1)
+        local stop = at and skipValue(z, at, 1)
+        if not stop or stop > #z then
+            return nil
+        end
+        if at - i == #name and sub(z, i, at - 1) == name then
+            if first then
+                return nil
+            end
+            first, after = i, stop
+        end
+        i = stop
+    end
+    if not first then
+        return value and sub(z, 1, -2) .. name .. value .. "}" or z
+    end
+    if not value then
+        return sub(z, 1, first - 1) .. sub(z, after)
+    end
+    local at = first + #name
+    if after - at == #value and find(z, value, at, true) == at then
+        return z
+    end
+    return sub(z, 1, at - 1) .. value .. sub(z, after)
+end
+
+function D.setCold(h, key, value)
+    if type(h) ~= "table" or not D.COLD_FIELDS[key] or value ~= nil and type(value) ~= "table" then
+        return false
+    end
+    local z = rawget(h, "z")
+    local current = rawget(h, key)
+    if z == nil and not value and current == nil then
+        return true
+    end
+    local body, saved
+    if value then
+        body, saved = D.encodeValue(value, true, 1)
+        if not body then
+            return false
+        end
+    end
+    if z == nil then
+        rawset(h, key, value)
+    else
+        if type(z) ~= "string" then
+            return false
+        end
+        local name = "s" .. #key .. ":" .. key
+        local updated = replaceCold(z, name, body)
+        if not updated then
+            return false
+        end
+        local previous, roundedZ = saveCold[h]
+        if previous or saved then
+            roundedZ = replaceCold(previous or z, name, saved or body)
+            if not roundedZ then
+                return false
+            end
+            saveCold[h] = roundedZ ~= updated and roundedZ or nil
+        end
+        if updated == z and current == nil then
+            return true
+        end
+        rawset(h, "z", updated)
+        if current ~= nil then
+            rawset(h, key, nil)
+        end
+    end
+    if scratch and scratch[h] then
+        scratch[h].cold[key] = nil
+    end
+    return true
+end
+
 local function scratchOf(h)
+    if not scratch then
+        scratch, scratchRing, scratchAt = {}, {}, 0
+    end
     local s = scratch[h]
     if not s then
         s = { cold = {} }
@@ -1022,7 +1177,11 @@ local function readCold(h, k)
         if v ~= nil then
             counted(s)
         end
-        v = v == nil and false or v
+        -- Keep a false sentinel for an absent field. `v == nil and false or v` evaluates back to
+        -- nil when the field is absent, causing every read in the same sweep to decode h.z again.
+        if v == nil then
+            v = false
+        end
         s.cold[k] = v
     end
     return v or nil
@@ -1041,9 +1200,6 @@ end
 
 function D.reading(fn, ...)
     readingDepth = readingDepth + 1
-    if readingDepth == 1 then
-        scratch, scratchRing, scratchAt = {}, {}, 0
-    end
     return reading(pcall(fn, ...))
 end
 
@@ -1088,9 +1244,35 @@ function D.openHistory(h)
     return h
 end
 
+function D.scanDayPrefix(h, day, limit, pool)
+    local text = rawget(h, "dz")
+    if not text or saveDays[h] or rawget(h, "days") or getmetatable(h) ~= D.HISTORY_MT then
+        return
+    end
+    local days = openDays(h, pool)
+    local n = days and #days or 0
+    if n == 0 then
+        return
+    end
+    if days[n].d == day then
+        local last = n > 1 and text:match("^.*();")
+        return last and sub(text, 1, last - 1) or nil
+    end
+    if n < limit then
+        return text
+    end
+    if limit > 1 then
+        local start = #D.DZ_VERSION + 2
+        for _ = limit, n do
+            start = find(text, ";", start, true) + 1
+        end
+        return D.DZ_VERSION .. ":" .. sub(text, start)
+    end
+end
+
 -- Packs the daily records of `h` into h.dz and its other tables into h.z. False when nothing was
 -- packed (none, or a field this format does not know: that part stays as it is).
-function D.packHistory(h)
+function D.packHistory(h, precise, prefix)
     if type(h) ~= "table" then
         return false
     end
@@ -1099,20 +1281,34 @@ function D.packHistory(h)
         return false
     end
     local done = false
+    if not precise then
+        if saveDays[h] then
+            rawset(h, "dz", saveDays[h])
+            saveDays[h] = nil
+        end
+        if saveCold[h] then
+            rawset(h, "z", saveCold[h])
+            saveCold[h] = nil
+        end
+    end
     local days = rawget(h, "days")
     if type(days) == "table" then
         -- One-source days lose their duplicate price pair first, as they always did at logout.
-        for _, d in ipairs(days) do
+        for i = prefix and #days or 1, #days do
+            local d = days[i]
             if type(d) == "table" and d[1] == nil then
                 U.dayPack(d)
             end
         end
-    end
-    local s = type(days) == "table" and D.encodeDays(days)
-    if s then
-        rawset(h, "dz", s)
-        rawset(h, "days", nil)
-        done = true
+        local s, saved = D.encodeDays(days, precise, prefix)
+        if s then
+            rawset(h, "dz", s)
+            rawset(h, "days", nil)
+            if saved then
+                saveDays[h] = saved
+            end
+            done = true
+        end
     end
     if rawget(h, "z") == nil then
         local cold, any = {}, false
@@ -1122,9 +1318,15 @@ function D.packHistory(h)
                 cold[k], any = v, true
             end
         end
-        local body = any and D.encodeValue(cold)
+        local body, saved
+        if any then
+            body, saved = D.encodeValue(cold, precise)
+        end
         if body then
             rawset(h, "z", D.Z_VERSION .. ":" .. body)
+            if saved then
+                saveCold[h] = D.Z_VERSION .. ":" .. saved
+            end
             for k in pairs(cold) do
                 rawset(h, k, nil)
             end
@@ -1163,7 +1365,8 @@ function D.openHistories(db)
             setmetatable(h, D.HISTORY_MT)
             -- A field an older Forever Flip wrote while the string waited wins over the string.
             for k in pairs(D.COLD_FIELDS) do
-                if rawget(h, k) ~= nil then
+                local v = rawget(h, k)
+                if v ~= nil and not D.setCold(h, k, v) then
                     openCold(h)
                     break
                 end
@@ -1214,12 +1417,18 @@ function D.chunkHistories(db)
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
                     D.packHistory(h)
-                    local plain = {}
-                    for k, v in next, h do
-                        plain[k] = v
-                    end
                     local body = D.encodeValue(key)
-                    local rec = body and D.encodeValue(plain)
+                    -- A history has the lazy-record metatable after packing. Temporarily remove it
+                    -- so the codec can serialize the record directly. Copying all raw fields into a
+                    -- second table here allocated hundreds of megabytes on every reload/logout.
+                    local mt = getmetatable(h)
+                    if mt then
+                        setmetatable(h, nil)
+                    end
+                    local rec = body and D.encodeValue(h)
+                    if mt then
+                        setmetatable(h, mt)
+                    end
                     if rec then
                         -- Two pieces: joining them first copied every record's text once more.
                         parts[#parts + 1] = body
@@ -1291,15 +1500,41 @@ end
 -- "<at>:<entry>" per item (D.encodeValue), and read back into db.itemKeys on its first use. An
 -- older Forever Flip finds the cache empty and learns it again from the server; the strings it
 -- keeps are joined at the next load, its own entries winning.
+local function updateVersion(entry, level, suffix, name, limit)
+    local list = entry.list
+    for _, v in ipairs(list) do
+        if v.l == level and v.s == suffix then
+            v.n = name or v.n
+            return
+        end
+    end
+    if #list < limit then
+        list[#list + 1] = { l = level, s = suffix, n = name or nil }
+    end
+end
+
 local function keysMeta(db)
+    local updates = {}
     return {
+        updates = updates,
         __index = function(keys, id)
             local packed = type(db.itemKeysZ) == "table" and db.itemKeysZ[id]
             if type(packed) ~= "string" then
                 return nil
             end
             db.itemKeysZ[id] = nil
-            local e = D.decodeValue(packed:match("^[%d%.]+:(.*)$"))
+            local e = packed:find("^[%d%.]+:") and D.decodeTagged(packed)
+            local pending = updates[id]
+            if pending then
+                updates[id] = nil
+                if type(e) ~= "table" or type(e.list) ~= "table" then
+                    e = { list = {} }
+                end
+                e.at = pending.at
+                for i = 1, #pending, 3 do
+                    updateVersion(e, pending[i], pending[i + 1], pending[i + 2], pending.limit)
+                end
+            end
             if type(e) ~= "table" then
                 return nil
             end
@@ -1307,14 +1542,45 @@ local function keysMeta(db)
             D.historyStats.decoded = D.historyStats.decoded + 1
             return e
         end,
-        -- A write (forgetting an entry included) replaces the packed one.
         __newindex = function(keys, id, e)
+            updates[id] = nil
             if type(db.itemKeysZ) == "table" then
                 db.itemKeysZ[id] = nil
             end
             rawset(keys, id, e)
         end,
     }
+end
+
+function D.rememberVersion(db, id, at, level, suffix, name, limit)
+    local keys = db.itemKeys
+    local mt = db.itemKeysZ and db.itemKeysZ[id] and getmetatable(keys)
+    if mt and mt.updates then
+        local pending = mt.updates[id]
+        if not pending then
+            pending = { limit = limit }
+            mt.updates[id] = pending
+        end
+        pending.at = at
+        local n = #pending
+        for i = 1, n, 3 do
+            if pending[i] == level and pending[i + 1] == suffix then
+                pending[i + 2] = name or pending[i + 2]
+                return
+            end
+        end
+        if n < limit * 3 then
+            pending[n + 1], pending[n + 2], pending[n + 3] = level, suffix, name or false
+            return
+        end
+    end
+    local entry = keys[id]
+    if type(entry) ~= "table" or type(entry.list) ~= "table" then
+        entry = { list = {} }
+        keys[id] = entry
+    end
+    entry.at = at
+    updateVersion(entry, level, suffix, name, limit)
 end
 
 function D.openItemKeys(db)
@@ -1339,8 +1605,10 @@ function D.eachItemKey(db, fn)
     for id, e in pairs(type(db.itemKeys) == "table" and db.itemKeys or {}) do
         fn(id, type(e) == "table" and tonumber(e.at) or nil)
     end
+    local mt = type(db.itemKeys) == "table" and getmetatable(db.itemKeys)
     for id, packed in pairs(type(db.itemKeysZ) == "table" and db.itemKeysZ or {}) do
-        fn(id, type(packed) == "string" and tonumber(packed:match("^([%d%.]+):")) or nil)
+        local pending = mt and mt.updates and mt.updates[id]
+        fn(id, pending and pending.at or type(packed) == "string" and tonumber(packed:match("^([%d%.]+):")) or nil)
     end
 end
 
@@ -1350,6 +1618,12 @@ function D.packItemKeys(db)
         return 0
     end
     local packed, n = type(db.itemKeysZ) == "table" and db.itemKeysZ or {}, 0
+    local mt = getmetatable(keys)
+    if mt and mt.updates then
+        for id in pairs(mt.updates) do
+            local _ = keys[id]
+        end
+    end
     for id, e in pairs(keys) do
         local body = type(e) == "table" and U.finite(e.at) and D.encodeValue(e)
         if body then
@@ -1420,7 +1694,7 @@ function D.repackStep(db, budget, at, ms)
             local since = opened[h]
             if not since then
                 opened[h] = at
-            elseif at - since >= D.REPACK_AFTER and D.packHistory(h) then
+            elseif at - since >= D.REPACK_AFTER and D.packHistory(h, true) then
                 packed = packed + 1
                 if started and F.Log.ms() - started >= ms then
                     break

@@ -890,12 +890,31 @@ local function windowLines(stats)
     return out
 end
 
+-- Updating the game's addon-memory table is synchronous and walks every loaded addon. Defer the
+-- refresh while a long local job is active so DEV diagnostics do not add a 150 ms frame hitch to
+-- a scan or import. The explicit `trace load` command still refreshes now.
+local function loadBusy()
+    if F.Raw and F.Raw.importing and F.Raw.importing() then
+        return true
+    end
+    if F.Scan and F.Scan.busy and F.Scan.busy() then
+        return true
+    end
+    return F.Advisor and F.Advisor.housesJob ~= nil or false
+end
+
 function Log.sampleLoad(now)
     if not Log.dev() or (Log.loadAt and now - Log.loadAt < Log.LOAD_EVERY) then
         return
     end
-    Log.loadAt = now
+    if loadBusy() then
+        Log.loadDeferred = true
+        return
+    end
+    Log.loadAt, Log.loadDeferred = now, nil
+    local started = Log.ms()
     local r = Log.load()
+    Log.stat("dev.sampleLoad.ms", Log.ms() - started)
     local grew = Log.lastLoad and r.kb and Log.lastLoad.kb and r.kb - Log.lastLoad.kb
     Log.lastLoad = r
     local packed = F.Data and F.Data.historyStats

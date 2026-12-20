@@ -231,7 +231,17 @@ end
 -- its history (another house, an item pruned). The vendor price, deposit, cut, settings, the
 -- disenchant value and the shopping price change without the history (item data that loads, a
 -- merchant seen): they are read at every row.
-local exits = setmetatable({}, { __mode = "k" })
+local function newExitCache()
+    return setmetatable({}, { __mode = "k" })
+end
+
+local exits = newExitCache()
+
+function S.invalidateHistory(h)
+    if type(h) == "table" then
+        exits[h] = nil
+    end
+end
 -- Read in place (Data.reading): a gear row asks for every ending of the item, and the records read
 -- back for it stayed unpacked as long as the sniper ran (27,000 of 34,000 items at one logout, and
 -- 11 seconds of /reload to pack them).
@@ -272,9 +282,19 @@ local function exitOf(h)
     then
         return c[7], c[8]
     end
+    -- Keep packed histories packed while deriving the cached numeric threshold. The cache stores
+    -- only the result and the raw change markers, so there is no reason to expand an item for the
+    -- lifetime of the sniper session.
     local exit, sells = F.Data.reading(computeExit, h)
     exits[h] = { scan, shared, sales, flow, salesAt, flowAt, exit, sells, z }
     return exit, sells
+end
+
+local function auctionLimit(h, id, kind, key, settings)
+    local exit, sells = exitOf(h)
+    if sells then
+        return F.Market.maxBuy(F.Market.unitNet(id, kind, key, exit), "auction", settings, true)
+    end
 end
 
 local function itemLimit(id, kind, s)
@@ -302,12 +322,8 @@ function S.threshold(key, id, history, ctx)
         end
     end
     local h = history[key]
-    local exit, sells
     if type(h) == "table" then
-        exit, sells = exitOf(h)
-    end
-    if sells then
-        local buy = F.Market.maxBuy(F.Market.unitNet(id, kind, key, exit), "auction", s, true)
+        local buy = F.Data.reading(auctionLimit, h, id, kind, key, s)
         limit = math.max(limit, buy or 0)
     end
     local wanted = F.Shopping and F.Shopping.maxPrice(key)
@@ -961,4 +977,5 @@ function S.reset()
     S.query, S.candidates, S.nextRound, S.roundAt = nil, {}, nil, nil
     S.backlog, S.backlogAt, S.outsideRead = {}, 1, 0
     S.backlogContext = nil
+    exits = newExitCache()
 end

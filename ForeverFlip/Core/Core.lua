@@ -547,12 +547,16 @@ end
 -- A purchase always gets 2 ms. `soft`: the cap while the player only clicks or a price check is
 -- waited for (2 ms when not given); the full scan's reading keeps half its pace then instead of a
 -- sixth, and reading 200 000 auctions is what the player waits for.
+local workUntil
+E.BACKGROUND_MS = 12
 function E.workSlice(ms, soft)
     if F.Trade.busy() then
-        return math.min(ms, 2)
+        ms = math.min(ms, 2)
+    elseif E.interacting() or F.Deals.foreground() then
+        ms = math.min(ms, soft or 2)
     end
-    if E.interacting() or F.Deals.foreground() then
-        return math.min(ms, soft or 2)
+    if workUntil then
+        ms = math.min(ms, math.max(1, workUntil - debugprofilestop()))
     end
     return ms
 end
@@ -1123,13 +1127,20 @@ function E.handle(event, ...)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         closeHouse()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+        local job = F.Scan.job
+        local state = job and job.state
         F.Scan.onReplicate()
+        if job == F.Scan.job and (not job or job.state == state) then
+            return
+        end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
-        F.Deals.onResults(...)
+        if not F.Deals.onResults(...) then
+            return
+        end
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
         local key = ...
-        if type(key) == "table" then
-            F.Deals.onResults(key.itemID, key)
+        if type(key) ~= "table" or not F.Deals.onResults(key.itemID, key) then
+            return
         end
     elseif event == "COMMODITY_PRICE_UPDATED" then
         F.Trade.onQuote(...)
@@ -1155,6 +1166,11 @@ function E.handle(event, ...)
         F.Deals.onDropped()
     elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
         F.AH.throttleReset()
+        local screen = E.screen()
+        if screen.shown and (screen.section ~= "deals" or screen.selected or E.interacting() or F.Trade.busy()) then
+            E.dirty = true
+        end
+        return
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
         browseResults(event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", ...)
     elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" then
@@ -1323,17 +1339,41 @@ local function trace(err)
     return tostring(err) .. (debugstack and (" | " .. debugstack(2, 6, 0)) or "")
 end
 
+local eventStack, eventDepth = {}, 0
+local function runEvent()
+    local args = eventStack[eventDepth]
+    E.handle(args.event, unpack(args, 1, args.n))
+end
+
+local function dispatch(event, ...)
+    eventDepth = eventDepth + 1
+    local args = eventStack[eventDepth]
+    if not args then
+        args = {}
+        eventStack[eventDepth] = args
+    end
+    local n = select("#", ...)
+    args.event, args.n = event, n
+    for i = 1, n do
+        args[i] = select(i, ...)
+    end
+    local ok, err = xpcall(runEvent, trace)
+    for i = 1, n do
+        args[i] = nil
+    end
+    args.event = nil
+    eventDepth = eventDepth - 1
+    return ok, err
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
-    local args = { ... }
     local start = F.db and F.Log.dev() and F.Log.ms()
     local kb0 = start and F.Log.kb()
     local d0, p0, s0
     if start then
         d0, p0, s0 = F.Log.work()
     end
-    local ok, err = xpcall(function()
-        E.handle(event, unpack(args))
-    end, trace)
+    local ok, err = dispatch(event, ...)
     if start then
         -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
         -- than a rare slow one. The records it read back and the Sure it worked out are counted too.
@@ -1463,6 +1503,7 @@ function E.update(elapsed)
         end
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
+    workUntil = debugprofilestop and debugprofilestop() + E.BACKGROUND_MS
     part(dev, "Scan.step", F.Scan.step)
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
@@ -1484,16 +1525,17 @@ function E.update(elapsed)
         part(dev, "Raw.step", F.Raw.step)
     end
     part(dev, "Analytics.step", F.Analytics.step)
-    if F.Advisor.housesJob then
+    if F.Advisor.housesJob and not F.Advisor.pauseHouses() then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
     end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,
     -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
     local jobs = F.Scan.busy() or F.Raw.job or F.Mail.job or F.Shopping.importing or F.Shopping.lookup
-    if not jobs and now - (E.repackAt or 0) >= 0.25 then
+    if not jobs and now - (E.repackAt or 0) >= 0.25 and (not workUntil or debugprofilestop() < workUntil) then
         E.repackAt = now
-        part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, 2)
+        part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, E.workSlice(2))
     end
+    workUntil = nil
 
     if open or F.Advisor.bagsDirty then
         part(dev, "Advisor.tick", F.Advisor.tick, elapsed)
@@ -1555,6 +1597,7 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     local dev = F.db and F.Log.dev()
     local t0, kb0 = dev and F.Log.ms(), dev and F.Log.kb()
     local ok, err = xpcall(runUpdate, trace)
+    workUntil = nil
     if not ok then
         report(err)
     end

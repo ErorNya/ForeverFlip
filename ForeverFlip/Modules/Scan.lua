@@ -407,6 +407,7 @@ local function beginReading(j, total)
         F.db.scanPending.readAt = j.readAt
     end
     j.state, j.total, j.index = "reading", total, 0
+    F.Engine.dirty = true
     F.Log.trace("scan.read", "%d auctions after %d s", total, j.readAt - (j.at or j.readAt))
     j.groups, j.order, j.deferred, j.materials = {}, {}, {}, 0
     j.row, j.keys, j.ownerTags, j.links = {}, {}, {}, {}
@@ -527,6 +528,9 @@ end
 
 function S.onReplicate()
     local j = S.job
+    if j and j.state ~= "waiting" then
+        return
+    end
     local total = F.AH.replicateCount()
     if not j then
         -- Another addon (Auctionator, TSM, ...) asked for a full scan: use it too. The
@@ -565,9 +569,6 @@ function S.onReplicate()
                 F.Engine.notify("scan_other")
             end
         end
-        return
-    end
-    if j.state ~= "waiting" then
         return
     end
     if U.finite(total) and total > 0 and S.isShort(j.scope, total) then
@@ -881,6 +882,37 @@ local function scanVendor(j, id)
     return nil, isKnown == true
 end
 
+S.COMPACT_AT = 512
+
+local function openGroup(g, k)
+    if k == "rows" then
+        local rows = U.unpackRows(g.packedRows)
+        setmetatable(g, nil)
+        g.rows, g.packedRows, g.keptUnits, g.keptLow = rows, nil, nil, nil
+        return rows
+    end
+end
+
+local liveGroup = { __index = openGroup }
+
+local function compactGroup(g)
+    local rows = g.rows
+    if #rows < 2 then
+        return
+    end
+    local packed = U.packRows(rows)
+    if packed then
+        local count = 0
+        for _, r in ipairs(rows) do
+            count = count + r.qty
+        end
+        g.keptUnits, g.keptLow = count, rows[1].unit
+        g.packedRows, g.rows = packed, nil
+        setmetatable(g, liveGroup)
+        return #rows
+    end
+end
+
 local function finish(j, done)
     if j.rawWait and not F.Raw.sealRecovered(j, budget(4, 4, 1)) then
         return false
@@ -896,6 +928,7 @@ local function finish(j, done)
     local now = j.finishAt
     local deals, stats = j.deals, j.stats
     local slice = { why = {}, reviews = j.reviews, waitGear = j.waitGear }
+    local dayPool = j.compact and {}
     while j.cursor <= #j.order do
         local key = j.order[j.cursor]
         j.cursor = j.cursor + 1
@@ -919,6 +952,7 @@ local function finish(j, done)
         end
         local day, low = math.floor(now / 86400), g.rows[1] and g.rows[1].unit
         local soldToday = 0
+        local prefix = j.compact and complete and h and F.Data.scanDayPrefix(h, day, S.DAYS, dayPool)
         if complete and h then
             -- Lots first: when they cover the whole item, the flow counts only confirmed sales.
             local confirmed
@@ -1047,6 +1081,20 @@ local function finish(j, done)
         if near then
             S.hotInsert(j.hot, { key = key, score = (h and h.hits or 1) + (deal and 5 or 0) })
         end
+        if complete then
+            F.Sniper.invalidateHistory(h)
+        end
+        if j.compact then
+            if h and F.Data.packHistory(h, true, prefix) then
+                j.packedItems = j.packedItems + 1
+            end
+            if h and dayPool.days and rawget(h, "days") == dayPool.days then
+                dayPool = {}
+            end
+            if vendorKnown then
+                j.packedRows = j.packedRows + (compactGroup(g) or 0)
+            end
+        end
         if done() then
             return false
         end
@@ -1090,8 +1138,10 @@ local function finish(j, done)
             local item = U.parseKey(key)
             if not (item and j.unread and j.unread[item.id]) then
                 local sold = S.trackLots(h, {}, now, {}, key, j.scope, slice)
-                local today = h.days and h.days[#h.days]
-                if sold > 0 and today and today.d == math.floor(now / 86400) then
+                F.Sniper.invalidateHistory(h)
+                local days = sold > 0 and F.Data.ownDays(h)
+                local today = days and days[#days]
+                if today and today.d == math.floor(now / 86400) then
                     F.Data.addDaySales(today, sold)
                 end
                 h.lots, h.lotsAt = nil, nil
@@ -1100,14 +1150,16 @@ local function finish(j, done)
                 end
             end
         end
-        if h ~= nil and S.stale(h, now) then
+        if h ~= nil and F.Data.reading(S.stale, h, now) then
             history[key] = nil
+        elseif j.compact and F.Data.isOpen(h) and F.Data.packHistory(h, true) then
+            j.packedItems = j.packedItems + 1
         end
         if done() then
             return false
         end
     end
-    return F.Bids.rank(j, history, done) ~= nil
+    return F.Data.reading(F.Bids.rank, j, history, done) ~= nil
 end
 
 -- Is the character `owner` one of the realm of `scope`? Owners are "<realm>-<character>", scopes
@@ -1293,6 +1345,14 @@ function S.observeSearch(key, rows, scope, version)
     if prev and prev.version == version and now - prev.at < S.LOOK_MIN then
         return nil -- too soon to tell anything: the older look stays the base
     end
+    if now >= (S.pruneLooksAt or 0) then
+        S.pruneLooksAt = now + S.LOOK_MIN
+        for other, look in pairs(S.looks) do
+            if now - look.at > S.LOOK_MAX then
+                S.looks[other] = nil
+            end
+        end
+    end
     local seen = {}
     for i, r in ipairs(rows) do
         seen[i] = { unit = r.unit, qty = r.qty, band = r.band }
@@ -1311,7 +1371,7 @@ function S.observeSearch(key, rows, scope, version)
         return nil
     end
     takeCheapest(byPrice, S.ownBought(key, prev.at, now, scope))
-    -- Weighed as whole lots that vanished: one of them may have been cancelled.
+    F.Sniper.invalidateHistory(h)
     return M.recordSales(h, byPrice, dt, now, byPrice)
 end
 
@@ -1368,6 +1428,8 @@ end
 
 local function beginFinish(j, now)
     j.state, j.cursor, j.finishAt = "finishing", 1, now
+    j.compact, j.packedItems, j.packedRows = #j.order >= S.COMPACT_AT, 0, 0
+    F.Log.devTrace("scan.evaluate", "%d items, %d auctions, %.0f KB Lua", #j.order, j.read, F.Log.kb())
     j.row, j.keys, j.ownerTags, j.held, j.links = nil, nil, nil, nil, nil
     j.waitBy, j.waitIds, j.deferred = nil, nil, nil
     -- Items the server does not have count as unread: their lots are not booked as sold.
@@ -1549,7 +1611,7 @@ local function reprice()
             end
             slice.reviews = last.reviews
             local deal = group.rows[1]
-                and F.Deals.evaluate(group, F.AH.vendorPrice(group.id), history[key], last.at, slice)
+                and F.Data.reading(F.Deals.evaluate, group, F.AH.vendorPrice(group.id), history[key], last.at, slice)
             if deal or listed then
                 local live = F.Deals.get(key, "all")
                 if
@@ -2098,6 +2160,11 @@ function S.unpackGroup(g)
 end
 
 local function packGroup(g)
+    if getmetatable(g) == liveGroup then
+        setmetatable(g, nil)
+        g.keptUnits, g.keptLow = nil, nil
+        return g
+    end
     if g.packedRows or type(g.rows) ~= "table" then
         return g
     end
@@ -2170,10 +2237,6 @@ function S.step()
         return
     end
     local now = clock()
-    if j.state == "waiting" and now ~= j.painted then
-        j.painted = now -- the seconds on the status line, and the end of the quiet minute
-        F.Engine.changed()
-    end
     if j.state == "waiting" then
         prefetch(j)
         local growing = j.quietSince and now - j.quietSince < S.SHORT and (j.seen or 0) > 0
@@ -2278,7 +2341,7 @@ function S.step()
         return
     end
     if j.state == "finishing" then
-        if not finish(j, budget(6, 300, 1)) then
+        if not finish(j, budget(j.compact and 10 or 6, 300, 1)) then
             return
         end
         -- The largest complete list of the last day: a smaller one never lowers it (each part
@@ -2291,6 +2354,13 @@ function S.step()
         if j.total >= (S.freshPeak(market) or 0) then
             market.peak = { total = j.total, at = j.finishAt }
         end
+        F.Log.devTrace(
+            "scan.compact",
+            "%d histories, %d rows packed, %.0f KB Lua",
+            j.packedItems,
+            j.packedRows,
+            F.Log.kb()
+        )
         local readAt = j.readAt or j.finishAt
         j.stats.timing = {
             queue = j.queued or 0,
@@ -2591,9 +2661,13 @@ end
 
 -- An item not seen in a full scan (or a shared one) for 14 days is forgotten.
 function S.stale(h, now)
-    local seen = type(h) == "table"
-            and math.max(h.scan and h.scan.at or 0, type(h.shared) == "table" and h.shared.at or 0)
-        or 0
+    local seen = type(h) == "table" and h.scan and h.scan.at or 0
+    if now - seen <= 14 * 86400 then
+        return false
+    end
+    if type(h) == "table" and type(h.shared) == "table" and now - (h.shared.at or 0) <= 14 * 86400 then
+        return false
+    end
     -- A shared snapshot can contain only historical days when its latest scan did not see the
     -- item. Retain those observations for their normal lifetime without claiming a current price.
     local days = type(h) == "table" and type(h.days) == "table" and h.days

@@ -1,0 +1,316 @@
+import unittest
+
+from test_addon import QUIET_SETUP, run
+
+
+BASE = QUIET_SETUP + """
+local S, Data, M, U, E = F.Scan, F.Data, F.Market, F.Util, F.Engine
+local scope = E.scope()
+local history = Data.market(F.db,scope).history
+local day = math.floor(now / 86400)
+S.COMPACT_AT = 1
+enableTimeLeft()
+local function scan()
+    assert(S.start())
+    fire('REPLICATE_ITEM_LIST_UPDATE')
+    for i=1,1000 do
+        S.step()
+        if not S.job then return end
+    end
+    error('scan still active')
+end
+"""
+
+
+class ScanMemoryTests(unittest.TestCase):
+    def test_packed_cold_reads_are_cached_and_rollback_opens_them(self):
+        run(BASE + """
+        local h={shared={m=42}}
+        local market={history={['c:77']=h},statsBackup={items={['c:77']={sales={pairs=99,hours=1/3},flow={pairs=77}}}}}
+        Data.packHistory(h,true)
+        assert(h.z and not rawget(h,'shared'))
+        local decodes=0
+        local old=Data.decodeField
+        Data.decodeField=function(...) decodes=decodes+1; return old(...) end
+        Data.reading(function()
+            for i=1,1000 do assert(h.sales==nil) end
+        end)
+        Data.decodeField=old
+        assert(decodes==1,decodes)
+        assert(Data.rollbackStats(market))
+        assert(h.sales and h.sales.pairs==99 and h.flow and h.flow.pairs==77)
+        assert(h.shared and h.shared.m==42)
+        """)
+
+    def test_absent_items_expire_or_receive_confirmed_sales(self):
+        run(BASE + """
+        local keep = {scan={at=now-1200}, days={{d=day,m=100}}, shared={at=now-5000},
+                      lots=M.packLots({100,3,2}), lotsAt=now-1200}
+        local sold = {days={{d=day,m=100,cm=100,s=7}}, pending=M.packPending({150,2,222}), pendingAt=now-900}
+        local old = {days={{d=day-16,m=80}}, shared={at=now-16*86400}}
+        local shared = {days={{d=day-16,m=90}}, shared={at=now-600}}
+        local ancient = {days={{d=day-13,m=100}}, scan={at=now-24*86400}}
+        history['c:91'],history['c:92'],history['c:93'],history['c:94'],history['c:95']=keep,sold,old,shared,ancient
+        Data.packHistories(F.db)
+        local text = keep.dz
+        scan()
+        assert(keep.dz == text and not rawget(keep,'days') and keep.z)
+        assert(history['c:92']==sold and sold.dz and not sold.pending and sold.z)
+        local mine, other=Data.daySales(sold.days[1])
+        assert(mine==2 and other==7 and sold.days[1].s==7)
+        assert(not history['c:93'] and history['c:94']==shared and shared.z and shared.dz)
+        assert(history['c:95']==ancient and ancient.dz)
+        """)
+
+    def test_history_pool_handles_trim_same_day_and_multiple_scans(self):
+        run(BASE + """
+        local plain={}
+        for i=1,600 do
+            local id=1000+i
+            local key='c:'..id
+            addItem(id,'Cloth '..i,0,'commodity')
+            addAuction(id,200+i,12)
+            local days={}
+            local n=i%3==0 and 1 or i%3==1 and S.DAYS or S.DAYS+1
+            for j=1,n do
+                days[j]={d=day-n+j-i%2,m=i+j,min=j,n=i,cm=i+j,cmin=j,s=3}
+            end
+            history[key]={days=days,shared={m=i,at=now-1200}}
+            Data.packHistory(history[key])
+        end
+        scan()
+        assert(S.last.stats.items>600)
+        for i=1,600 do
+            local h=history['c:'..(1000+i)]
+            assert(h.dz and h.z and not rawget(h,'days'))
+            local days=Data.decodeDays(h.dz)
+            local last=days[#days]
+            assert(last.d==day and last.m==200+i and U.dayLm(last)==last.m)
+            if i%2==0 then
+                local n=i%3==0 and 1 or i%3==1 and S.DAYS or S.DAYS+1
+                assert(U.dayCm(last)==i+n and last.s==3 and #days==n)
+            else
+                assert(#days==(i%3==0 and 2 or S.DAYS))
+                assert(days[#days-1].d==day-1 and days[#days-1].n==i)
+            end
+            plain[i]=h.dz
+        end
+        now=now+1200
+        scan()
+        for i=1,600 do
+            local h=history['c:'..(1000+i)]
+            assert(h.dz==plain[i] and h.z and not rawget(h,'days'))
+        end
+        """)
+
+    def test_session_precision_and_normalization_on_save(self):
+        run(BASE + """
+        local h = {days={{d=day,m=5/7,min=1/3}}, sales={hours=1/7,rate=4/3},flow={hours=7/9}}
+        history['c:88']=h
+        assert(Data.packHistory(h,true) and not rawget(h,'days'))
+        Data.reading(function()
+            assert(h.days[1].m==5/7 and h.sales.hours==1/7 and h.flow.hours==7/9)
+        end)
+        assert(h.dz and h.z and not Data.scanDayPrefix(h,day,14))
+        h.sales.rate=5/8
+        h.sales.hours=2/7
+        assert(Data.packHistory(h,true))
+        h.days[1].min=1/11
+        assert(Data.packHistory(h,true))
+        assert(Data.decodeTagged(h.z).sales.rate==5/8)
+        assert(Data.decodeDays(h.dz)[1].min==1/11)
+        Data.chunkHistories(F.db)
+        Data.openChunks(F.db)
+        Data.openHistories(F.db)
+        local back=history['c:88']
+        assert(back.days[1].m==0.7143 and back.days[1].min==0.09091)
+        assert(back.sales.hours==0.2857 and back.sales.rate==5/8 and back.flow.hours==0.7778)
+        local bad={days={{m=1/3},{odd=2}},sales={hours=3/7,unsupported=function() end}}
+        assert(not Data.packHistory(bad,true) and bad.days[1].m==1/3 and bad.sales.hours==3/7)
+        assert(Data.decodeValue(Data.encodeValue(73))==73)
+        """)
+
+    def test_live_rows_keep_precision_posting_sellers_and_five_minute_expiry(self):
+        run(BASE + """
+        addItem(31,'Odd price',1000,'item')
+        addAuction(31,1,3,'Other').buyout=2000
+        addAuction(31,900,2,'Second')
+        for i=1,45 do addAuction(10,150,1,'Seller'..i) end
+        scan()
+        local last=S.last
+        local g=last.groups['i:31']
+        assert(not rawget(g,'rows') and g.packedRows and g.keptLow==2000/3 and g.keptUnits==5)
+        local check=S.unpackGroup(g)
+        assert(check.rows[1].unit==2000/3 and check.rows[1].owner=='Other' and g.packedRows)
+        assert(T.scanPrice('i:31').rows[1].unit==2000/3 and not g.packedRows)
+        assert(g.rows==g.rows and not g.keptUnits and g.rows[2].owner=='Second')
+        local cloth=last.groups['c:10']
+        assert(cloth.keptUnits==80 and cloth.keptLow==60 and cloth.packedRows)
+        local rows=S.unpackGroup(cloth).rows
+        assert(#rows==40 and rows[40].owners and #rows[40].owners>1)
+        D.verifyCallback('i:31',{{unit=780,qty=3,owner='Checked',auctionID=444}},true)
+        assert(T.scanPrice('i:31').rows[1].unit==780)
+        now=last.at+301
+        while not last.packed do S.step() end
+        assert(not last.groups and not T.scanPrice('i:31'))
+        assert(last.profileGroups['c:10'].packedRows and not last.profileGroups['c:10'].rows)
+        assert(#S.unpackGroup(last.profileGroups['c:10']).rows==40)
+        """)
+
+    def test_vendor_waiters_keep_the_same_rows_until_item_load(self):
+        run(BASE + """
+        local price,known=F.AH.vendorPrice,F.AH.vendorKnown
+        F.AH.vendorPrice=function(id,...) if id~=10 then return price(id,...) end end
+        F.AH.vendorKnown=function(id) if id==10 then return false end return known(id) end
+        scan()
+        local last=S.last
+        assert(last.waitVendor[10][1].rows==last.groups['c:10'].rows)
+        F.AH.vendorPrice,F.AH.vendorKnown=price,known
+        S.itemLoaded(10)
+        assert(not last.waitVendor[10] and D.get('c:10').qty==15)
+        """)
+
+    def test_version_updates_are_lazy_bounded_and_survive_logout_or_forgetting(self):
+        run(BASE + """
+        local db=F.db
+        db.itemKeys={}
+        for id=80,84 do
+            db.itemKeys[id]={at=now-120,list={{l=1,s=2,n='old',e='known',mixed=true}}}
+        end
+        assert(Data.packItemKeys(db)==5)
+        for id=80,84 do
+            Data.rememberVersion(db,id,now,1,2,'fresh',3)
+            Data.rememberVersion(db,id,now,1,2,nil,3)
+            Data.rememberVersion(db,id,now,2,3,nil,3)
+            assert(not rawget(db.itemKeys,id) and db.itemKeysZ[id])
+        end
+        local seen={}
+        Data.eachItemKey(db,function(id,at) seen[id]=at end)
+        assert(seen[80]==now and seen[84]==now)
+        F.AH.forgetKeys(80)
+        assert(not db.itemKeys[80] and not db.itemKeysZ[80])
+        local a=db.itemKeys[81]
+        assert(#a.list==2 and a.list[1].n=='fresh' and a.list[1].mixed and a.list[1].e=='known')
+        assert(a.at==now and a.list[2].n==nil)
+        Data.rememberVersion(db,82,now,3,4,'third',3)
+        Data.rememberVersion(db,82,now,4,5,'fourth',3)
+        assert(#db.itemKeys[82].list==3 and db.itemKeys[82].list[3].n=='third')
+        db.itemKeys[83]={at=9,list={}}
+        Data.packItemKeys(db)
+        assert(db.itemKeys[83].at==9 and #db.itemKeys[83].list==0)
+        assert(#db.itemKeys[84].list==2 and db.itemKeys[84].list[1].n=='fresh')
+        """)
+
+    def test_later_browse_low_preserves_the_local_and_shared_scan_prices(self):
+        run(BASE + """
+        scan()
+        local h=history['c:10']
+        assert(h.dz)
+        M.learnLow(history,{id=10,minPrice=30},now,'commodity')
+        local today=h.days[#h.days]
+        assert(today.min==30 and U.dayLmin(today)==60)
+        F.Share.mergeDay(h,day,{min=30,m=today.m,n=1},false,true)
+        Data.packHistory(h,true)
+        M.learnLow(history,{id=10,minPrice=20},now,'commodity')
+        today=h.days[#h.days]
+        assert(today.min==20 and U.dayLmin(today)==60 and U.dayCmin(today)==30)
+        """)
+
+    def test_sniper_auto_duration_does_not_open_history_or_retain_old_scan(self):
+        run(BASE + """
+        local h={scan={at=now,market=50000},sales={hours=24,pairs=5,at=now,b={}},
+                 days={{d=day,m=50000,n=10,s=3}}}
+        M.bucketAdd(h.sales.b,50000,240)
+        history['c:10']=h
+        Data.packHistory(h,true)
+        local old=setmetatable({h.scan},{__mode='v'})
+        local limit=F.Sniper.threshold('c:10',10,history)
+        assert(limit>100 and h.z and h.dz)
+        scan()
+        collectgarbage('collect')
+        assert(not old[1] and h.scan.market~=50000)
+        """)
+
+    def test_browse_delta_with_no_payload_reads_only_new_rows(self):
+        run(BASE + """
+        local rows={{itemKey={itemID=20},minPrice=100,totalQuantity=10}}
+        C_AuctionHouse.GetBrowseResults=function() return rows end
+        local reads,read=0,F.AH.rememberKey
+        F.AH.rememberKey=function(...) reads=reads+1 return read(...) end
+        local result,whole,incomplete=F.AH.browseAnswer(true)
+        assert(#result==1 and whole and not incomplete and reads==1)
+        result,whole,incomplete=F.AH.browseAnswer(false)
+        assert(#result==0 and not whole and not incomplete and reads==1)
+        rows[2]={itemKey={itemID=30},minPrice=101,totalQuantity=11}
+        result,whole,incomplete=F.AH.browseAnswer(false)
+        assert(#result==1 and result[1].id==30 and not whole and not incomplete and reads==2)
+        """)
+
+    def test_event_dispatch_is_reentrant_and_preserves_nil_arguments(self):
+        run(BASE + """
+        local event=F.frame.scripts.OnEvent
+        local weak=setmetatable({},{__mode='v'})
+        local count=0
+        E.handle=function(name,...)
+            if name=='outer' then
+                local first,_,third=...
+                assert(select('#',...)==4 and first==weak[1] and third==3)
+                event(F.frame,'inner',nil,'test',nil)
+                event(F.frame,'failure')
+                assert(select(1,...)==first and select(3,...)==3)
+            elseif name=='inner' then
+                assert(select('#',...)==3 and select(2,...)=='test')
+                count=count+1
+            else
+                error('caught by event wrapper')
+            end
+        end
+        local function send()
+            local value={}
+            weak[1]=value
+            event(F.frame,'outer',value,nil,3,nil)
+        end
+        send()
+        send()
+        collectgarbage('collect')
+        assert(not weak[1] and count==2 and #F.db.errors==1)
+        """)
+
+    def test_work_budget_leaves_each_job_progress_and_resets_after_a_frame(self):
+        run(BASE + """
+        local t=0
+        debugprofilestop=function() return t end
+        local slices={}
+        S.step=function() slices[1]=E.workSlice(12) t=t+11 end
+        D.step=function() slices[2]=E.workSlice(4) t=t+3 end
+        F.Share.step=function() slices[3]=E.workSlice(4) end
+        E.update(.02)
+        assert(slices[1]==12 and slices[2]==1 and slices[3]==1 and E.workSlice(4)==4)
+        E.input()
+        E.update(.02)
+        assert(slices[1]==2 and E.workSlice(4)==2)
+        """)
+
+    def test_duplicate_events_do_not_invalidate_prices_or_block_selected_trades(self):
+        run(BASE + """
+        scan()
+        UI.show('deals:all')
+        UI.selected=nil
+        E.dirty=false
+        local version=E.version
+        F.db.settings.learnBrowsing=false
+        for i=1,10 do
+            fire('REPLICATE_ITEM_LIST_UPDATE')
+            fire('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+            fire('ITEM_SEARCH_RESULTS_ADDED',{itemID=20})
+            fire('COMMODITY_SEARCH_RESULTS_UPDATED',10)
+        end
+        assert(not E.dirty and E.version==version)
+        UI.selected='c:10'
+        fire('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+        assert(E.dirty and E.version==version)
+        """)
+
+
+if __name__ == '__main__':
+    unittest.main()

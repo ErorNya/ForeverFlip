@@ -191,20 +191,36 @@ local function ageOnly(scope)
 end
 
 -- Count the same transfer lines the visible page will display.
+local function canPlan()
+    local from, to = F.Transfer.houses(state.direction)
+    if not from then
+        return false
+    end
+    local markets = F.db.markets
+    local a, b = markets and markets[from], markets and markets[to]
+    return UI.section == "transfer" or a and a.history and next(a.history) and b and b.history and next(b.history)
+end
+
 function UI.transferOffers()
-    if not F.Transfer.trip() and UI.section ~= "transfer" then
-        local from, to = F.Transfer.houses(state.direction)
-        local markets = F.db.markets
-        local a, b = markets and markets[from], markets and markets[to]
-        if not (a and a.history and next(a.history) and b and b.history and next(b.history)) then
-            return {}
-        end
+    if not F.Transfer.trip() and not canPlan() then
+        return {}
     end
     return lines()
 end
 
 function UI.transferCount()
-    return #UI.transferOffers()
+    local trip = F.Transfer.trip()
+    if trip then
+        local count = 0
+        for _ in pairs(trip.items) do
+            count = count + 1
+        end
+        return count
+    end
+    if not canPlan() then
+        return 0
+    end
+    return F.Transfer.offerCount(state.direction)
 end
 
 function UI.refreshTransfer()

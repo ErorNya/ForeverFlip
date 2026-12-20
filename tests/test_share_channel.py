@@ -40,6 +40,121 @@ end
 
 
 class SendingTests(unittest.TestCase):
+    def test_snapshot_items_are_distinct_and_keep_their_fields(self):
+        run(SHARE + '''fullScan()
+        local market=F.Data.market(F.db,F.Engine.scope())
+        local day=math.floor(F.Scan.last.at/86400)
+        market.history={
+            ['c:2001']={scan={at=F.Scan.last.at,market=101},units=7,days={{d=day,m=101,min=91,lm=101,lmin=91,n=7,s=2}}},
+            ['c:2002']={scan={at=F.Scan.last.at,market=202},units=8,days={{d=day,m=202,min=181,lm=202,lmin=181,n=8,s=3}}},
+        }
+        local snap=Sh.snapshot(); assert(#snap.items==2,#snap.items)
+        local first,second=snap.items[1],snap.items[2]
+        assert(first~=second and first.key=='c:2001' and second.key=='c:2002', first.key..'/'..second.key)
+        assert(first.m==101 and first.min==91 and first.n==7 and first.days[1].s==2, tostring(first.m)..'/'..tostring(first.min)..'/'..tostring(first.n)..'/'..tostring(first.days[1].s))
+        assert(second.m==202 and second.min==181 and second.n==8 and second.days[1].s==3, tostring(second.m)..'/'..tostring(second.min)..'/'..tostring(second.n)..'/'..tostring(second.days[1].s))
+        first.key='changed'; assert(second.key=='c:2002' and second.days[1].m==202)''')
+
+    def test_build_stops_at_first_oversized_record_without_ordering_or_sending_a_prefix(self):
+        run(SHARE + '''fullScan()
+        local scope=F.Engine.scope()
+        local market=F.Data.market(F.db,scope)
+        market.history={}
+        addHistory(2000,7)
+        for _,h in pairs(market.history) do assert(F.Data.packHistory(h)) end
+        local before=F.Data.historyStats.inPlace
+        local oldSort=table.sort
+        table.sort=function(rows,...) assert(#rows<2000); return oldSort(rows,...) end
+        Sh.MAX_PARTS=1
+        Sh.built=nil
+        local built=Sh.build()
+        table.sort=oldSort
+        assert(built and not built.text and built.total>Sh.MAX_PARTS and built.items<5)
+        assert(F.Data.historyStats.inPlace-before==built.items)
+        local ok,why=Sh.send('GUILD')
+        assert(not ok and why=='share_too_large' and not Sh.building and #Sh.outbox==0)
+        assert(Sh.build(true)==built and F.Data.historyStats.inPlace-before==built.items)
+        for _,h in pairs(market.history) do assert(h.dz and not rawget(h,'days')) end''')
+
+    def test_payload_limit_includes_header_separators_and_escaped_bytes(self):
+        run(SHARE + '''fullScan()
+        local scope,day=F.Engine.scope(),math.floor(now/86400)
+        local m=F.Data.market(F.db,scope)
+        m.history={
+            ["g:20:синій,меч|%"]={days={{d=day,m=900,min=700,n=2,s=3}}},
+            ["c:5"]={days={{d=day-7,m=900},{d=day-2,m=8,n=500},{d=day-5,m=4}}},
+            ["i:72"]={days={{d=day,m=10,min=2,cm=10,cmin=2,n=999}}},
+            ["c:50"]={scan={at=F.Scan.last.at,market=90,low=80},units=1},
+            ["g:30:#7"]={days={{d=day,m=71,min=65,lm=70,lmin=63,cm=72,cmin=65,n=10,s=4,ls=1,cs=4}}},
+            ["c:23"]={days={{d=day-9,m=700,min=400}}},
+        }
+        local expected=Sh.encode(Sh.snapshot())
+        assert(expected:find("%%2C") and expected:find("%%7C") and expected:find("%%25"))
+        for _,h in pairs(m.history) do F.Data.packHistory(h) end
+        assert(Sh.encode(Sh.snapshot())==expected)
+        Sh.MAX_PARTS=1
+        Sh.CHUNK=#expected
+        Sh.built=nil
+        local fit=Sh.build(true)
+        assert(fit.text==expected and fit.total==1 and fit.items==4)
+        Sh.CHUNK=Sh.CHUNK-1
+        Sh.built=nil
+        local over=Sh.build(true)
+        assert(not over.text and over.total==2 and #Sh.outbox==0)
+        assert(Sh.encode(Sh.snapshot())==expected)''')
+
+    def test_mixed_daily_records_stay_independent_across_build_slices(self):
+        run(SHARE + '''fullScan()
+        local market=F.Data.market(F.db,F.Engine.scope())
+        addHistory(1000,7)
+        for i=1,1000 do
+            local h=market.history['c:'..(2000+i)]
+            for n=7,1,-1 do
+                if n>i%8 then h.days[n]=nil
+                elseif i%5==1 then h.days[n].n=nil
+                elseif i%5==2 then h.days[n].s=nil end
+            end
+        end
+        local expected=Sh.encode(Sh.snapshot())
+        for _,h in pairs(market.history) do F.Data.packHistory(h) end
+        Sh.built=nil
+        local built=Sh.build()
+        assert(not built and Sh.building)
+        while not built do built=Sh.build() end
+        assert(built.text==expected and Sh.encode(Sh.snapshot())==expected)
+        assert(built.total==math.ceil(#expected/Sh.CHUNK))''')
+
+    def test_multi_frame_order_matches_export_with_different_key_collation(self):
+        run(SHARE + '''fullScan()
+        local m=F.Data.market(F.db,F.Engine.scope())
+        local names={"синій меч","зброя","étoile","短劍","#1","x,|%","hache"}
+        for id=1,130 do
+            for _,name in ipairs(names) do
+                m.history["g:"..id..":"..name]={scan={at=F.Scan.last.at,market=id*100}}
+            end
+        end
+        local expected=Sh.encode(Sh.snapshot())
+        for _,reverse in ipairs({false,true}) do
+            Sh.built=nil
+            local sort=table.sort
+            local flipped=false
+            table.sort=function(rows,cmp)
+                if reverse and not flipped and #rows>0 and type(rows[1])=="string" then
+                    flipped=true
+                    return sort(rows,function(a,b) return b<a end)
+                end
+                return sort(rows,cmp)
+            end
+            local built=Sh.build()
+            local slices=0
+            while not built do
+                if Sh.building.group then slices=slices+1 end
+                built=Sh.build()
+            end
+            table.sort=sort
+            assert((not reverse or flipped) and slices>0 and built.text==expected)
+        end''')
+
     def test_the_pace_stays_within_the_clients_allowance(self):
         # V17-e: 10 messages per prefix, then one a second; more are refused with 3.
         run(SHARE + '''addHistory(150, 7); fullScan()

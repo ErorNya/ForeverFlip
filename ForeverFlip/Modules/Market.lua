@@ -2170,6 +2170,7 @@ function M.learnLow(history, r, now, kind)
     local days = M.env.ownDays(h)
     local today = type(days) == "table" and days[#days]
     if today then
+        U.dayOpen(today)
         today.min = r.minPrice
     end
 end
