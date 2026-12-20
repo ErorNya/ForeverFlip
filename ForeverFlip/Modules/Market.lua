@@ -1,6 +1,10 @@
 local F = ForeverFlip
 local U = F.Util
 local M = {}
+-- The loops over an item's own days below test numbers inline instead of through U.finite: they
+-- run for every day of every item in a scan (U.finite was a fifth of its time), and saved numbers
+-- are never the client's secret values. Infinity and NaN fail the same comparisons.
+local huge = math.huge
 F.Market = M
 
 M.CUT = 0.05 -- auction house cut on a sale; set per auction house by F.Engine (15% on a neutral house)
@@ -724,7 +728,8 @@ function M.dailySales(h, now, span, site)
     local first = today - span + 1
     local units, covered, last = 0, 0, nil
     for _, day in ipairs(h.days) do
-        if type(day) == "table" and U.finite(day.d) and day.d >= first and day.d <= today then
+        local d = type(day) == "table" and day.d
+        if type(d) == "number" and d >= first and d <= today then
             local shared = U.dayShared(day)
             local sold
             if site and shared then
@@ -732,9 +737,9 @@ function M.dailySales(h, now, span, site)
             elseif not site then
                 sold = day.ls or not shared and day.s or U.dayLm(day) and 0
             end
-            if U.finite(sold) and sold >= 0 then
+            if type(sold) == "number" and sold >= 0 and sold < huge then
                 units, covered = units + sold, covered + 1
-                last = day.d
+                last = d
             end
         end
     end
@@ -742,19 +747,14 @@ function M.dailySales(h, now, span, site)
     if retained or units > 0 then
         local before = h.days[1] and h.days[1].d or today + 1
         local prices = site and h.sharedDays or not site and h.mo
-        local older, counted = 0, 0
-        for _, point in ipairs(M.ringPoints(retained, today, span)) do
-            if point.d < before then
-                units, older = units + point.v, older + 1
-                last = math.max(last or point.d, point.d)
-            end
+        local older, sum, latest = M.ringBefore(retained, today, span, before)
+        local counted = 0
+        units = units + sum
+        if latest then
+            last = math.max(last or latest, latest)
         end
         if units > 0 and prices then
-            for _, point in ipairs(M.ringPoints(prices, today, span)) do
-                if point.d < before then
-                    counted = counted + 1
-                end
-            end
+            counted = M.ringBefore(prices, today, span, before)
         end
         covered = covered + math.max(older, counted)
     end
@@ -2867,9 +2867,10 @@ local function medianTarget(h, now, span)
     local today = math.floor((now or 0) / 86400)
     local values = {}
     for _, d in ipairs(days) do
-        if type(d) == "table" and U.finite(d.m) and d.m > 0 and U.finite(d.d) then
-            if d.d <= today and d.d > today - span then
-                values[#values + 1] = d.m
+        local m, day = type(d) == "table" and d.m, type(d) == "table" and d.d
+        if type(m) == "number" and m > 0 and m < huge and type(day) == "number" then
+            if day <= today and day > today - span then
+                values[#values + 1] = m
             end
         end
     end
@@ -3120,10 +3121,13 @@ M.TREND_MIN_DAYS = 3
 -- slot, an empty one where no scan read the item. Scan keeps 24 hours (h.hr) and 30 days (h.mo).
 M.HOURS_KEPT, M.MONTH_KEPT = 24, 30
 
-local function ringRead(text)
+-- `into`: a table to reuse for the values (its entries past the count are stale), so the callers
+-- below that only read the values before their next call make no new table per read.
+local ringScratch = {}
+local function ringRead(text, into)
     local last, body = tostring(text or ""):match("^(%d+):(.*)$")
     last = tonumber(last)
-    local values = {}
+    local values = into or {}
     if not last then
         return nil, values
     end
@@ -3167,6 +3171,7 @@ end
 -- Merge many website observations at once. Offsets count backwards from the
 -- pack's timestamp. A missing observation preserves any price already held.
 function M.ringMerge(text, slot, offsets, size)
+    -- A table of its own: slots past the last one read values past the count.
     local last, values, n = ringRead(text)
     local top, parts = math.max(last or slot, slot), {}
     for s = top - size + 1, top do
@@ -3193,7 +3198,7 @@ function M.ringPoints(text, now, size)
     if not text then
         return {}
     end
-    local last, values, n = ringRead(text)
+    local last, values, n = ringRead(text, ringScratch)
     local out = {}
     if not last then
         return out
@@ -3205,6 +3210,28 @@ function M.ringPoints(text, now, size)
         end
     end
     return out
+end
+
+-- The points of the ring in the `size` slots up to `now` and before slot `before`: their count, the
+-- sum of their values and the latest slot, as ringPoints would give them, without a table per point
+-- (dailySales reads two rings for every item of a scan).
+function M.ringBefore(text, now, size, before)
+    if not text then
+        return 0, 0, nil
+    end
+    local last, values, n = ringRead(text, ringScratch)
+    if not last then
+        return 0, 0, nil
+    end
+    local count, sum, latest = 0, 0, nil
+    for i = 1, n do
+        local s, v = last - n + i, values[i]
+        if v and v > 0 and s <= now and s > now - size and s < before then
+            count, sum = count + 1, sum + v
+            latest = s
+        end
+    end
+    return count, sum, latest
 end
 
 -- Compare two local market observations roughly 24 hours apart. Daily
@@ -3467,7 +3494,8 @@ function M.sourcesDisagree(h, now)
     local today = math.floor((now or 0) / 86400)
     local own, community = {}, {}
     for _, d in ipairs(days) do
-        if type(d) == "table" and U.finite(d.d) and d.d <= today and d.d > today - M.REF_DAYS then
+        local day = type(d) == "table" and d.d
+        if type(day) == "number" and day <= today and day > today - M.REF_DAYS then
             local lm = U.dayLm(d)
             if U.finite(lm) and lm > 0 then
                 own[#own + 1] = lm

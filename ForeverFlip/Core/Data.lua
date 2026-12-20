@@ -179,6 +179,9 @@ function D.open(saved)
     db.chars = type(db.chars) == "table" and db.chars or {}
     db.characterIdentity = type(db.characterIdentity) == "table" and db.characterIdentity or {}
     db.identityCollisions = type(db.identityCollisions) == "table" and db.identityCollisions or {}
+    -- Before the migrations: they read the packed records as lists (D.openHistories).
+    D.openHistories(db)
+    D.openItemKeys(db)
     D.migrate(db)
     return db
 end
@@ -578,6 +581,511 @@ function D.dropStatsBackups(db, now)
     end
 end
 
+-- Compact daily records
+-- An item's daily records (h.days) were a table each: 221 026 of them in one player's file, about
+-- half of the 176 MB the file took in the game, and the memory collector walked them all every
+-- cycle. A list not in use is kept as one string, h.dz, and comes back as the same list on its
+-- first read (the history record's metatable): every reader still sees h.days. A record with a
+-- field or value this format does not know keeps its list as it is. The string is what is saved:
+-- a Forever Flip that knows no dz sees no daily history for the item and keeps the string; the
+-- next load of this one joins the two lists (D.openHistories).
+D.DAY_KEYS = { "d", "m", "min", "n", "s", "o", "cm", "cmin", "lm", "lmin", "ls", "cs", 1 }
+local DAY_INDEX = {}
+for i, k in ipairs(D.DAY_KEYS) do
+    DAY_INDEX[k] = i
+end
+D.DZ_VERSION = "1"
+-- A list read back is packed again once unused for this long (D.repackStep).
+D.REPACK_AFTER = 300
+D.historyStats = { decoded = 0, packed = 0 }
+local opened = setmetatable({}, { __mode = "k" })
+
+local function now()
+    return F.Engine and F.Engine.clock and F.Engine.clock() or 0
+end
+
+-- Integers as tostring writes them (exact below 1e14, the client's %.14g); fractions with the 4
+-- significant digits the logout always kept for an item's estimates (D.round4).
+local function encodeNumber(v)
+    if v == math.floor(v) and v > -1e14 and v < 1e14 then
+        return tostring(v)
+    end
+    return tostring(D.round4(v))
+end
+
+function D.encodeDays(days)
+    if type(days) ~= "table" then
+        return nil
+    end
+    local out = {}
+    for i, d in ipairs(days) do
+        if type(d) ~= "table" or getmetatable(d) ~= nil then
+            return nil
+        end
+        local fields, last = {}, 0
+        for k, v in pairs(d) do
+            local at = DAY_INDEX[k]
+            if not at or type(v) ~= "number" or not U.finite(v) then
+                return nil
+            end
+            fields[at] = encodeNumber(v)
+            if at > last then
+                last = at
+            end
+        end
+        for j = 1, last do
+            fields[j] = fields[j] or ""
+        end
+        out[i] = table.concat(fields, ",", 1, last)
+    end
+    local count = 0
+    for _ in pairs(days) do
+        count = count + 1
+    end
+    if count ~= #out then
+        return nil
+    end
+    return D.DZ_VERSION .. ":" .. table.concat(out, ";")
+end
+
+function D.decodeDays(s)
+    if type(s) ~= "string" then
+        return nil
+    end
+    local version, body = s:match("^(%d+):(.*)$")
+    if version ~= D.DZ_VERSION then
+        return nil
+    end
+    local days = {}
+    if body == "" then
+        return days
+    end
+    for rec in (body .. ";"):gmatch("([^;]*);") do
+        local d, i = {}, 0
+        for v in (rec .. ","):gmatch("([^,]*),") do
+            i = i + 1
+            if v ~= "" then
+                local n, key = tonumber(v), D.DAY_KEYS[i]
+                if not n or key == nil then
+                    return nil
+                end
+                d[key] = n
+            end
+        end
+        days[#days + 1] = d
+    end
+    return days
+end
+
+-- The other tables of an item kept the same way, together in one string h.z: its sales and flow
+-- estimates, its hourly and weekly profiles and the shared and community prices (about 200 000
+-- more tables in the same file). Any of them read brings all of them back. The last scan (h.scan)
+-- stays a table: an older Forever Flip forgets an item whose scan it cannot see (Scan.stale).
+D.COLD_FIELDS = { sales = true, flow = true, hp = true, t = true, shared = true, community = true }
+
+local function hasCold(h)
+    for k in pairs(D.COLD_FIELDS) do
+        if type(rawget(h, k)) == "table" then
+            return true
+        end
+    end
+    return false
+end
+D.Z_VERSION = "1"
+
+-- A table of numbers, strings, booleans and such tables as one string: n<number>; s<length>:<text>
+-- T F, and {key value ...}. Nil for anything else, a table met twice or a metatable.
+local function encodeValue(v, out, seen, depth)
+    local kind = type(v)
+    if kind == "number" then
+        if not U.finite(v) then
+            return false
+        end
+        out[#out + 1] = "n" .. encodeNumber(v) .. ";"
+    elseif kind == "string" then
+        out[#out + 1] = "s" .. #v .. ":" .. v
+    elseif kind == "boolean" then
+        out[#out + 1] = v and "T" or "F"
+    elseif kind == "table" then
+        if seen[v] or depth > 12 or getmetatable(v) ~= nil then
+            return false
+        end
+        seen[v] = true
+        out[#out + 1] = "{"
+        for k, x in pairs(v) do
+            if not encodeValue(k, out, seen, depth + 1) or not encodeValue(x, out, seen, depth + 1) then
+                return false
+            end
+        end
+        out[#out + 1] = "}"
+    else
+        return false
+    end
+    return true
+end
+
+function D.encodeValue(v)
+    local out = {}
+    if not encodeValue(v, out, {}, 0) then
+        return nil
+    end
+    return table.concat(out)
+end
+
+local function decodeValue(s, i)
+    local c = s:sub(i, i)
+    if c == "n" then
+        local stop = s:find(";", i + 1, true)
+        local n = stop and tonumber(s:sub(i + 1, stop - 1))
+        if not n then
+            return nil
+        end
+        return n, stop + 1
+    elseif c == "s" then
+        local colon = s:find(":", i + 1, true)
+        local len = colon and tonumber(s:sub(i + 1, colon - 1))
+        if not len then
+            return nil
+        end
+        return s:sub(colon + 1, colon + len), colon + len + 1
+    elseif c == "T" then
+        return true, i + 1
+    elseif c == "F" then
+        return false, i + 1
+    elseif c == "{" then
+        local t = {}
+        i = i + 1
+        while s:sub(i, i) ~= "}" do
+            local k, x
+            k, i = decodeValue(s, i)
+            if k == nil then
+                return nil
+            end
+            x, i = decodeValue(s, i)
+            if x == nil then
+                return nil
+            end
+            t[k] = x
+        end
+        return t, i + 1
+    end
+    return nil
+end
+
+function D.decodeValue(s)
+    if type(s) ~= "string" then
+        return nil
+    end
+    local v, stop = decodeValue(s, 1)
+    if stop ~= #s + 1 then
+        return nil
+    end
+    return v
+end
+
+local function openCold(h)
+    local z = rawget(h, "z")
+    if type(z) ~= "string" then
+        return false
+    end
+    local version, body = z:match("^(%d+):(.*)$")
+    local fields = version == D.Z_VERSION and D.decodeValue(body)
+    if type(fields) ~= "table" then
+        return false
+    end
+    rawset(h, "z", nil)
+    for k, v in pairs(fields) do
+        if rawget(h, k) == nil then
+            rawset(h, k, v)
+        end
+    end
+    opened[h] = now()
+    D.historyStats.decoded = D.historyStats.decoded + 1
+    return true
+end
+
+D.HISTORY_MT = {
+    __index = function(h, k)
+        if k == "days" then
+            local days = D.decodeDays(rawget(h, "dz"))
+            if not days then
+                return nil
+            end
+            rawset(h, "dz", nil)
+            rawset(h, "days", days)
+            opened[h] = now()
+            D.historyStats.decoded = D.historyStats.decoded + 1
+            return days
+        end
+        if D.COLD_FIELDS[k] and openCold(h) then
+            return rawget(h, k)
+        end
+        return nil
+    end,
+}
+
+-- Every packed part of `h` back as tables (before a walk over all of its fields).
+function D.openHistory(h)
+    if type(h) == "table" and getmetatable(h) == D.HISTORY_MT then
+        local _ = h.days
+        openCold(h)
+    end
+    return h
+end
+
+-- Packs the daily records of `h` into h.dz and its other tables into h.z. False when nothing was
+-- packed (none, or a field this format does not know: that part stays as it is).
+function D.packHistory(h)
+    if type(h) ~= "table" then
+        return false
+    end
+    local mt = getmetatable(h)
+    if mt ~= nil and mt ~= D.HISTORY_MT then
+        return false
+    end
+    local done = false
+    local days = rawget(h, "days")
+    if type(days) == "table" then
+        -- One-source days lose their duplicate price pair first, as they always did at logout.
+        for _, d in ipairs(days) do
+            if type(d) == "table" and d[1] == nil then
+                U.dayPack(d)
+            end
+        end
+    end
+    local s = type(days) == "table" and D.encodeDays(days)
+    if s then
+        rawset(h, "dz", s)
+        rawset(h, "days", nil)
+        done = true
+    end
+    if rawget(h, "z") == nil then
+        local cold, any = {}, false
+        for k in pairs(D.COLD_FIELDS) do
+            local v = rawget(h, k)
+            if type(v) == "table" then
+                cold[k], any = v, true
+            end
+        end
+        local body = any and D.encodeValue(cold)
+        if body then
+            rawset(h, "z", D.Z_VERSION .. ":" .. body)
+            for k in pairs(cold) do
+                rawset(h, k, nil)
+            end
+            done = true
+        end
+    end
+    if done then
+        setmetatable(h, D.HISTORY_MT)
+        opened[h] = nil
+        D.historyStats.packed = D.historyStats.packed + 1
+    end
+    return done
+end
+
+local function eachHistory(db, fn)
+    for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
+        if type(m) == "table" and type(m.history) == "table" then
+            for _, h in pairs(m.history) do
+                if type(h) == "table" then
+                    fn(h)
+                end
+            end
+        end
+    end
+end
+
+-- At load: packed records read their tables back when asked. A record an older Forever Flip saved
+-- with tables of its own besides the strings keeps both: days joined by day, and for the other
+-- fields the older version's, which it measured last.
+function D.openHistories(db)
+    eachHistory(db, function(h)
+        if getmetatable(h) ~= nil then
+            return
+        end
+        if type(rawget(h, "z")) == "string" then
+            setmetatable(h, D.HISTORY_MT)
+            -- A field an older Forever Flip wrote while the string waited wins over the string.
+            for k in pairs(D.COLD_FIELDS) do
+                if rawget(h, k) ~= nil then
+                    openCold(h)
+                    break
+                end
+            end
+        end
+        local dz = rawget(h, "dz")
+        if type(dz) ~= "string" then
+            return
+        end
+        local have = rawget(h, "days")
+        if type(have) == "table" then
+            local seen = {}
+            for _, d in ipairs(have) do
+                if type(d) == "table" and d.d then
+                    seen[d.d] = true
+                end
+            end
+            for _, d in ipairs(D.decodeDays(dz) or {}) do
+                if not seen[d.d] then
+                    have[#have + 1] = d
+                end
+            end
+            table.sort(have, function(a, b)
+                return (tonumber(a.d) or 0) < (tonumber(b.d) or 0)
+            end)
+            rawset(h, "dz", nil)
+        end
+        setmetatable(h, D.HISTORY_MT)
+    end)
+end
+
+-- The item-version cache (db.itemKeys, AH.rememberKey): 6197 items held 48 000 small tables in one
+-- player's file, read only when that item is checked. Saved packed in db.itemKeysZ, one string
+-- "<at>:<entry>" per item (D.encodeValue), and read back into db.itemKeys on its first use. An
+-- older Forever Flip finds the cache empty and learns it again from the server; the strings it
+-- keeps are joined at the next load, its own entries winning.
+local function keysMeta(db)
+    return {
+        __index = function(keys, id)
+            local packed = type(db.itemKeysZ) == "table" and db.itemKeysZ[id]
+            if type(packed) ~= "string" then
+                return nil
+            end
+            db.itemKeysZ[id] = nil
+            local e = D.decodeValue(packed:match("^[%d%.]+:(.*)$"))
+            if type(e) ~= "table" then
+                return nil
+            end
+            rawset(keys, id, e)
+            D.historyStats.decoded = D.historyStats.decoded + 1
+            return e
+        end,
+        -- A write (forgetting an entry included) replaces the packed one.
+        __newindex = function(keys, id, e)
+            if type(db.itemKeysZ) == "table" then
+                db.itemKeysZ[id] = nil
+            end
+            rawset(keys, id, e)
+        end,
+    }
+end
+
+function D.openItemKeys(db)
+    local keys = type(db.itemKeys) == "table" and db.itemKeys or {}
+    db.itemKeys = keys
+    if type(db.itemKeysZ) ~= "table" then
+        db.itemKeysZ = nil
+        return
+    end
+    for id in pairs(keys) do
+        db.itemKeysZ[id] = nil
+    end
+    if next(db.itemKeysZ) == nil then
+        db.itemKeysZ = nil
+        return
+    end
+    setmetatable(keys, keysMeta(db))
+end
+
+-- When an entry was last seen, packed or not (AH prunes the cache by it).
+function D.eachItemKey(db, fn)
+    for id, e in pairs(type(db.itemKeys) == "table" and db.itemKeys or {}) do
+        fn(id, type(e) == "table" and tonumber(e.at) or nil)
+    end
+    for id, packed in pairs(type(db.itemKeysZ) == "table" and db.itemKeysZ or {}) do
+        fn(id, type(packed) == "string" and tonumber(packed:match("^([%d%.]+):")) or nil)
+    end
+end
+
+function D.packItemKeys(db)
+    local keys = type(db) == "table" and db.itemKeys
+    if type(keys) ~= "table" then
+        return 0
+    end
+    local packed, n = type(db.itemKeysZ) == "table" and db.itemKeysZ or {}, 0
+    for id, e in pairs(keys) do
+        local body = type(e) == "table" and U.finite(e.at) and D.encodeValue(e)
+        if body then
+            packed[id] = tostring(e.at) .. ":" .. body
+            n = n + 1
+        end
+    end
+    for id in pairs(packed) do
+        if rawget(keys, id) ~= nil then
+            rawset(keys, id, nil)
+        end
+    end
+    db.itemKeysZ = next(packed) ~= nil and packed or nil
+    if db.itemKeysZ and getmetatable(keys) == nil then
+        setmetatable(keys, keysMeta(db))
+    end
+    return n
+end
+
+-- At logout every list is packed: the saved file holds one string per item.
+
+function D.packHistories(db)
+    local n = 0
+    eachHistory(db, function(h)
+        if D.packHistory(h) then
+            n = n + 1
+        end
+    end)
+    return n
+end
+
+-- In play: up to `budget` records a call and at most `ms` milliseconds of packing (one record takes
+-- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
+-- D.REPACK_AFTER seconds. A record seen for the first time is only timed, so one a scan has just
+-- written is not packed while the scan may read it again.
+local cursor = { market = nil, key = nil }
+function D.repackStep(db, budget, at, ms)
+    local markets = type(db) == "table" and type(db.markets) == "table" and db.markets
+    if not markets then
+        return 0
+    end
+    at = at or now()
+    local m = cursor.market and markets[cursor.market]
+    if type(m) ~= "table" or type(m.history) ~= "table" then
+        cursor.market, cursor.key = next(markets), nil
+        m = cursor.market and markets[cursor.market]
+        if type(m) ~= "table" or type(m.history) ~= "table" then
+            cursor.market = nil
+            return 0
+        end
+    end
+    local history, packed, seen = m.history, 0, 0
+    local started = ms and F.Log and F.Log.ms()
+    local key = cursor.key
+    if key ~= nil and history[key] == nil then
+        key = nil
+    end
+    while seen < budget do
+        local h
+        key, h = next(history, key)
+        if key == nil then
+            cursor.market, cursor.key = next(markets, cursor.market), nil
+            return packed
+        end
+        seen = seen + 1
+        local open = type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
+        if open then
+            local since = opened[h]
+            if not since then
+                opened[h] = at
+            elseif at - since >= D.REPACK_AFTER and D.packHistory(h) then
+                packed = packed + 1
+                if started and F.Log.ms() - started >= ms then
+                    break
+                end
+            end
+        end
+    end
+    cursor.key = key
+    return packed
+end
+
 -- The client reads the saved file as one Lua 5.1 chunk, which holds at most 262143 distinct
 -- constants (every different string and number, keys included). Past that the whole file fails to
 -- load ("constant table overflow" in Logs\FrameXML.log), the addon starts empty and the next logout
@@ -607,9 +1115,11 @@ end
 -- Only fitSave supplies the market history tables. Round an item's estimates as we count them,
 -- down to six levels below the item. Prices outside history and read-only counts stay exact.
 local function constants(t, add, depth, histories, itemDepth)
-    if itemDepth == 0 and valueType(t.days) == "table" then
+    -- rawget: a packed record (h.dz) is not read back here.
+    local itemDays = itemDepth == 0 and rawget(t, "days")
+    if valueType(itemDays) == "table" then
         -- Pack while the item is in hand, before counting the keys its daily rows will keep.
-        for _, d in ipairs(t.days) do
+        for _, d in ipairs(itemDays) do
             if valueType(d) == "table" and d[1] == nil then
                 U.dayPack(d)
             end
@@ -661,10 +1171,24 @@ function D.countConstants(...)
     return n
 end
 
-local function lastSeen(h)
+-- The packed tables of `h` (D.packHistory) read without opening the record, or `h` itself: fitSave
+-- counts what the file will hold and must not bring a packed record back while it counts.
+local function coldOf(h)
+    local z = rawget(h, "z")
+    if type(z) ~= "string" then
+        return h
+    end
+    local body = z:match("^%d+:(.*)$")
+    local cold = body and D.decodeValue(body)
+    return type(cold) == "table" and cold or {}
+end
+
+local function lastSeen(h, cold)
     local at = 0
     if type(h) == "table" then
-        at = math.max(tonumber(h.lotsAt) or 0, type(h.scan) == "table" and tonumber(h.scan.at) or 0)
+        cold = cold or coldOf(h)
+        local scan = rawget(h, "scan") or cold.scan
+        at = math.max(tonumber(rawget(h, "lotsAt")) or 0, type(scan) == "table" and tonumber(scan.at) or 0)
     end
     return at
 end
@@ -675,6 +1199,9 @@ function D.fitSave(db, raw, limit, target)
     if type(db) ~= "table" or type(db.markets) ~= "table" then
         return 0, 0
     end
+    -- One string per item for its daily records (D.packHistory): fewer constants, a smaller file.
+    D.packHistories(db)
+    D.packItemKeys(db)
     local histories = {}
     for _, m in pairs(db.markets) do
         if type(m) == "table" and type(m.history) == "table" then
@@ -708,7 +1235,7 @@ function D.fitSave(db, raw, limit, target)
         end
     end
     local function dropChart(h, field)
-        if type(h[field]) == "string" then
+        if type(rawget(h, field)) == "string" then
             drop(field)
             drop(h[field])
             h[field] = nil
@@ -740,8 +1267,12 @@ function D.fitSave(db, raw, limit, target)
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
                     if
-                        (h.siteHours or h.sharedDays or h.siteSoldDays or h.siteSoldHours)
-                        and type(m.siteRevision) == "string"
+                        (
+                            rawget(h, "siteHours")
+                            or rawget(h, "sharedDays")
+                            or rawget(h, "siteSoldDays")
+                            or rawget(h, "siteSoldHours")
+                        ) and type(m.siteRevision) == "string"
                     then
                         -- Refill trimmed charts on the next login even if Sync still has the same pack.
                         dropChart(m, "siteRevision")
@@ -755,9 +1286,11 @@ function D.fitSave(db, raw, limit, target)
                     end
                 end
                 if not held[key] then
-                    local sales = type(h) == "table" and h.sales
+                    local cold = type(h) == "table" and coldOf(h) or {}
+                    local sales = type(h) == "table" and (rawget(h, "sales") or cold.sales)
                     local measured = type(sales) == "table" and type(sales.b) == "table" and next(sales.b) ~= nil
-                    items[#items + 1] = { m = m, key = key, at = lastSeen(h), measured = measured, offer = offers[key] }
+                    items[#items + 1] =
+                        { m = m, key = key, at = lastSeen(h, cold), measured = measured, offer = offers[key] }
                 end
             end
         end
@@ -926,6 +1459,9 @@ end
 -- Two records of one item that met under the new key: price days are joined by day, a position's
 -- quantity and cost are added, lists are appended, and anything else only one of them has is kept.
 local function combine(have, old)
+    D.openHistory(have)
+    D.openHistory(old)
+
     if type(have.qty) == "number" and type(old.qty) == "number" and type(have.cost) == "number" then
         have.qty, have.cost = have.qty + old.qty, have.cost + (tonumber(old.cost) or 0)
     end
@@ -1041,6 +1577,7 @@ end
 local NO_KEYS = {
     markets = true,
     itemKeys = true,
+    itemKeysZ = true,
     gearEndings = true,
     gearPending = true,
     probe = true,

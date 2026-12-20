@@ -186,6 +186,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `lpAt` | Since when `lp` is kept; a peak or dip is told once it is a week old (`Market.longTrend`). |
 | `sales` | Lot-tracked sales: `{ hours, pairs, at, b = price histogram of sold units, watched, soldAt }`, decayed with a 3-day half-life; `watched` counts the hours watched without decay and `soldAt` when units last sold at each price (up to 8). The histogram is flat: `b[2k]` = units, `b[2k+1]` = cheapest price of 2% bucket k. |
 | `t` | Time-of-week pattern: `{ b = baseline, w = {7}, wn = {7}, p = {4}, pn = {4} }`, with factors and observation counts per weekday (`w`, Sunday first) and per part of the day (`p`); `ub`, `u`, `un` hold the same for the units listed. |
+| `dz`, `z` | The same record packed into strings, which is how it is saved and kept while unused (`Data.packHistory`): `dz` holds `days` as `"1:<day>;<day>"`, each day its fields in the order of `Data.DAY_KEYS` separated by commas, and `z` holds `sales`, `flow`, `hp`, `t`, `shared` and `community` as `"1:<value>"` (`Data.encodeValue`). Reading any of those fields brings the tables back; the frame loop packs a record again 5 minutes after that, never during a scan or import. A record with a field this format does not know keeps it as a table. `scan` is never packed, so an older Forever Flip still sees the item as seen and keeps it, with the strings it does not read; the next load joins them with what it wrote, its own tables winning. |
 
 ## `chars[owner]`
 

@@ -1768,6 +1768,7 @@ T.uk = {
     ["Player actions"] = "Дії гравця",
     ["Forever Flip memory: %.1f MB (all addons' Lua: %.1f MB)."] = "Пам'ять Forever Flip: %.1f МБ (Lua усіх аддонів: %.1f МБ).",
     ["All addons' Lua memory: %.1f MB."] = "Пам'ять Lua усіх аддонів: %.1f МБ.",
+    ["Item records: %d read back from the saved strings, %d packed again this session."] = "Записи предметів: %d прочитано зі збережених рядків, %d знову упаковано за цю сесію.",
     ["Processor: %.2f ms a frame lately (%s of all addons), %.2f this session, longest frame %.0f ms."] = "Процесор: %.2f мс на кадр останнім часом (%s від усіх аддонів), %.2f за сесію, найдовший кадр %.0f мс.",
     ["Frames over 5 / 10 / 50 / 100 ms: %d / %d / %d / %d."] = "Кадрів понад 5 / 10 / 50 / 100 мс: %d / %d / %d / %d.",
     ["The game's addon profiler does not answer in this client: only the times below."] = "Профайлер аддонів гри не відповідає в цьому клієнті: лише час нижче.",

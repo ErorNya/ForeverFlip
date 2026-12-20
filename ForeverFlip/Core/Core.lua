@@ -418,12 +418,48 @@ local function adoptLegacy(db, owner)
     end
 end
 
+-- Kept for the rest of the frame while the client gives the same realm, name and GUID: a deal
+-- evaluation asks for it (through E.char) several times per item, and each answer cleaned the
+-- names and walked the saved identities (12% of a full scan).
+local ownerMemo = {}
+local function ownerInputs()
+    local name, surname, guid
+    if UnitName then
+        local ok, a, b = pcall(UnitName, "player")
+        if ok then
+            name, surname = a, b
+        end
+    end
+    if UnitGUID then
+        local ok, value = pcall(UnitGUID, "player")
+        if ok then
+            guid = value
+        end
+    end
+    return GetRealmName and GetRealmName(), name, surname, guid
+end
 function E.owner()
-    local owner = resolveOwner()
+    local at = GetTime and GetTime()
     local db = F.db
+    local realm, name, surname, guid = ownerInputs()
+    local m = ownerMemo
+    if
+        at
+        and m.at == at
+        and m.db == db
+        and m.realm == realm
+        and m.name == name
+        and m.surname == surname
+        and m.guid == guid
+        and m.owner
+    then
+        return m.owner
+    end
+    local owner = resolveOwner()
     if db and owner and type(db.chars) == "table" then
         adoptLegacy(db, owner)
     end
+    m.at, m.db, m.realm, m.name, m.surname, m.guid, m.owner = at, db, realm, name, surname, guid, owner
     return owner
 end
 
@@ -1350,6 +1386,14 @@ function E.update(elapsed)
         part(dev, "Raw.step", F.Raw.step)
     end
     part(dev, "Analytics.step", F.Analytics.step)
+    -- Item records read back are packed again once unused (Data.repackStep): four times a second,
+    -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
+    local jobs = F.Scan.busy() or F.Raw.job or F.Mail.job or F.Shopping.importing or F.Shopping.lookup
+    if not jobs and now - (E.repackAt or 0) >= 0.25 then
+        E.repackAt = now
+        part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, 2)
+    end
+
     if open or F.Advisor.bagsDirty then
         part(dev, "Advisor.tick", F.Advisor.tick, elapsed)
     end

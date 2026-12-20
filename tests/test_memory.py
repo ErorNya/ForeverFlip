@@ -14,6 +14,8 @@ class PackedDayTests(unittest.TestCase):
         local own = {d=20002, m=800, min=750, n=4, lm=800, lmin=750}
         m.history["c:2589"] = {days={shared, mixed, own}}
         F.Data.fitSave(F.db, nil)
+        -- Packed at logout (Data.packHistory): the days come back as new tables.
+        shared, mixed, own = unpack(m.history["c:2589"].days)
         assert(shared[1] == 1 and shared.cm == nil and shared.cmin == nil)
         assert(U.dayShared(shared) and U.dayCm(shared) == 500 and U.dayCmin(shared) == 450)
         assert(mixed[1] == 2 and mixed.cm == 700 and mixed.cmin == 400 and U.dayLm(mixed) == 600)

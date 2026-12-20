@@ -142,8 +142,17 @@ end
 
 -- A secret number (a value the game keeps from addons, as some tooltip values in an instance on
 -- WoW Forever) cannot even be compared: it is no number the addon can use.
+-- The scan calls this for every field of every item (a fifth of a full scan's time went into the
+-- call to U.secret): the secret check runs only on a client that has secret values.
+local huge = math.huge
 function U.finite(n)
-    return type(n) == "number" and not U.secret(n) and n == n and n ~= math.huge and n ~= -math.huge
+    if type(n) ~= "number" then
+        return false
+    end
+    if issecretvalue ~= nil and U.secret(n) then
+        return false
+    end
+    return n == n and n ~= huge and n ~= -huge
 end
 
 function U.clamp(n, lo, hi)

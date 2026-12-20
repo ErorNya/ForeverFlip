@@ -74,6 +74,9 @@ class SaveLimitTests(unittest.TestCase):
         assert(h.sales.rate == fraction and not day[1], 'counting alone must leave the save intact')
         local n, dropped = D.fitSave(db, raw)
         assert(dropped == 0 and n == D.countConstants(db, raw))
+        -- The item is packed (Data.packHistory): its day comes back as a new table.
+        assert(rawget(h, 'dz') and not rawget(h, 'days'))
+        day = h.days[1]
         assert(day[1] == 2 and not day.lm and not day.lmin)
         assert(h.sales.rate == 1.235 and level.rate == 1.235 and level.child.rate == fraction)
         assert(db.settings.ratio == fraction and market.rate == fraction and raw.unit == fraction)
@@ -87,6 +90,7 @@ class SaveLimitTests(unittest.TestCase):
         local m=D.market(F.db,'Realm-Alliance')
         local h={scan={at=now,market=240},hr="110:240",mo="10:240"}
         m.history["c:10"]=h
+        D.packHistories(F.db)
         local limit=D.countConstants(F.db)
         h.siteHours,h.sharedDays,m.siteRevision="109:180","9:195","abc"
         local n,dropped=D.fitSave(F.db,nil,limit,limit-1)
@@ -122,6 +126,7 @@ class SaveLimitTests(unittest.TestCase):
         other.history['i:1'] = {scan={at=1,market=42000}}
         local current = m.history['i:1']
         m.last = {at=1000001, stats={}, deals={{key='i:1',mode='flip',profit=150}}}
+        D.packHistories(F.db)
         local count = D.countConstants(F.db)
         local n, dropped = D.fitSave(F.db, nil, count-1, count-100)
         assert(n == D.countConstants(F.db) and n <= count-100 and dropped > 1)
@@ -137,6 +142,7 @@ class SaveLimitTests(unittest.TestCase):
         local m = bigHouse(100, 1000000)
         m.last = {at=1000100, stats={}, deals={}}
         for i=1,100 do m.last.deals[i] = {key='i:'..i, mode='flip', profit=150} end
+        D.packHistories(F.db)
         local count = D.countConstants(F.db)
         local n, dropped = D.fitSave(F.db, nil, count-1, count-75)
         assert(n == D.countConstants(F.db) and n <= count-75 and dropped > 0)

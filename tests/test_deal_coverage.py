@@ -176,6 +176,7 @@ class RouteCoverageTests(unittest.TestCase):
             m.history['c:'..i]={scan={at=now},test='value'..i}
         end
         m.history['c:1']=sold
+        F.Data.packHistories(F.db)
         local count=F.Data.countConstants(F.db)
         local n,dropped=F.Data.fitSave(F.db,nil,count-1,count-85)
         assert(dropped>0 and n<=count-85 and m.history['c:1']==sold)

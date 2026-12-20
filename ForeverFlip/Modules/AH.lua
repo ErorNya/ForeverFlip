@@ -953,10 +953,14 @@ local keysPruned = false
 local function pruneKeys()
     keysPruned = true
     local now = F.Engine.clock()
-    for id, e in pairs(F.db.itemKeys) do
-        if type(e) ~= "table" or not U.finite(e.at) or now - e.at > A.KEYS_KEEP then
-            F.db.itemKeys[id] = nil
+    local old = {}
+    F.Data.eachItemKey(F.db, function(id, at)
+        if not U.finite(at) or now - at > A.KEYS_KEEP then
+            old[#old + 1] = id
         end
+    end)
+    for _, id in ipairs(old) do
+        F.db.itemKeys[id] = nil
     end
 end
 function A.rememberKey(key, link, owned)

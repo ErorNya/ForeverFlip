@@ -694,6 +694,15 @@ local function loadSummary(r)
     else
         out[#out + 1] = string.format(L("All addons' Lua memory: %.1f MB."), r.lua / 1024)
     end
+    local packed = F.Data and F.Data.historyStats
+    if packed then
+        -- How often item records were read back from their packed strings and packed again.
+        out[#out + 1] = string.format(
+            L("Item records: %d read back from the saved strings, %d packed again this session."),
+            packed.decoded,
+            packed.packed
+        )
+    end
     if r.recent then
         out[#out + 1] = string.format(
             L("Processor: %.2f ms a frame lately (%s of all addons), %.2f this session, longest frame %.0f ms."),

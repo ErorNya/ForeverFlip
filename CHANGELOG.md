@@ -67,6 +67,19 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **The saved prices take less than half the memory, and the game loads them faster.** Each item's
+  daily prices and sales estimates, and the list of each item's versions, are kept as one line of
+  text while unused, instead of dozens of small tables: on a file of 16,169 items the addon's data
+  went from 176 MB to 66 MB and 567,000 tables to 74,000, so the game's memory clean-up has much
+  less to walk through and stutters less, and the saved file reads in a fifth of the time. Nothing is lost: an item is read back the
+  first time a page, tooltip or scan needs it, and packed again five minutes later. If you go
+  back to an older version it keeps every item but shows only its last scan; the daily prices
+  come back when you update again.
+- **A full scan takes 10 to 30% less time.** The deal checks no longer look up your character
+  again for every item, and the sales estimate reads the 30-day chart without making a table per
+  day. A scan of the same items gives the same deals and the same item records as before; only the
+  time and memory it takes changed.
+
 - **The addon folder is about a third of its size: 33 MB down to 12 MB.** The windows, tabs
   and text look the same. Restart the game fully once after the update, because the client finds
   new picture files only at start-up.
