@@ -640,6 +640,30 @@ class UndercutCountTests(unittest.TestCase):
         local plans = fightPlans()
         assert(#plans == 1 and T.fightCount(plans) == 1 and built == 0, 'built again: ' .. built)''')
 
+    def test_the_red_selling_count_is_the_advice_still_unanswered(self):
+        # The badge counted every undercut auction above its floor, those advised to wait too.
+        run(test_selling_flow.AntiUndercutTests.PLAN + '''local plans = T.fightPlans()
+        assert(#plans == 1 and plans[1].verdict ~= 'wait')
+        local function badge()
+            T.answerCount = nil
+            return T.unanswered()
+        end
+        assert(badge() == 1, 'unanswered advice is red')
+        local fightPlan = T.fightPlan
+        T.fightPlan = function(a)
+            local p = fightPlan(a)
+            if p then p.verdict = 'wait' end
+            return p
+        end
+        assert(badge() == 0, 'advice to wait is not red')
+        T.fightPlan = fightPlan
+        T.waiting = { [plans[1].auction.auctionID] = plans[1].cheapest }
+        assert(badge() == 0, 'answered with Wait')
+        T.waiting = nil
+        T.answerCount = { n = 7, at = F.Engine.clock() }
+        assert(T.unanswered() == 7, 'kept between redraws')
+        assert(T.unanswered(T.fightPlans()) == 1, 'the page refreshes it')''')
+
 
 class BuyRunBucketTests(unittest.TestCase):
     """The buy run waits for the check of a bucket's other auctions after buying one of them."""

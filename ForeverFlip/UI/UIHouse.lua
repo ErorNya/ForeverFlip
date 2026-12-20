@@ -1749,6 +1749,36 @@ local function buy()
         p.stars = false
         p.newSearch()
     end)
+    -- Shift-click on an item (bags, a chat link, a list) while the search line is focused: its name
+    -- goes in and the Buy page searches for it, as the game's own search box does. The name is the
+    -- link's text, as the Simple window's lookup sends it, so gear keeps its ending and the reply
+    -- shows its versions (View variants) as for a typed name. The game has already offered the link
+    -- to whatever else takes it (a chat line, a macro, the profession search, the Shopping list's
+    -- item field); none of those can hold the focus while this line does. The line keeps the focus,
+    -- so the next Shift-click replaces the name.
+    F.Compat.onInsertLink(function(link)
+        if type(link) ~= "string" or not (p.frame:IsVisible() and q.HasFocus and q:HasFocus()) then
+            return
+        end
+        -- A chat line being typed took the link.
+        if F.Compat.typingChat() then
+            return
+        end
+
+        if not (link:find("|Hitem:", 1, true) or link:find("|Hbattlepet:", 1, true)) then
+            return
+        end
+        local text = U.linkName(link)
+        if not text or text == "" then
+            return
+        end
+        q:SetText(text)
+        if q.SetCursorPosition then
+            q:SetCursorPosition(#text)
+        end
+        p.stars = false
+        p.newSearch()
+    end)
     filters = browseFilters(p)
     -- Simple's explicit item lookup needs a clean search. Remember the previous
     -- Buy view until the player chooses a category or applies different filters.

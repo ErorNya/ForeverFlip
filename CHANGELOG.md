@@ -9,6 +9,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Shift-click an item into the Buy page's search line.** While the search line on Forever Flip's
+  Buy page has the cursor, Shift-clicking an item in your bags (or a link in chat) puts its name
+  there and searches, as the game's own auction house does. Gear keeps its ending, so its versions
+  show under View variants; the line keeps the cursor, so the next Shift-click searches the next
+  item. A chat line being typed and the other item fields still take the link as before.
 - **DEV mode measures what the addon costs the game.** Each click, key, menu choice and page change
   is saved with the time in its handler and the time until the window drew the answer, and the
   memory it allocated. Every event and every part of a frame is counted with its time and memory,
@@ -28,7 +33,11 @@ All notable changes are listed here. The format follows
   it bought and offers only Close, the bought rows are marked green, and its switches no longer
   show the game's grey tick stretched over them while the purchase runs.
 
-- **Classic 3.5: Buy materials lists the materials again.** The window stopped before its rows and
+- **The red number at Selling counts only the undercut auctions whose advice waits for your
+  answer.** It is what Answer next goes through; advice to wait, and auctions you already answered,
+  are no longer counted.
+- **Classic 3.5: Buy materials lists the materials again.**
+ The window stopped before its rows and
   its Cancel and Buy materials buttons, so nothing could be bought from it in Classic.
 - **Classic 3.5: the Shopping list's controls no longer run into each other.** My list puts the
   item, its price and amount, the plan and the list's buttons on rows of their own, and Ignore item

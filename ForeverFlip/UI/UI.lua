@@ -3034,14 +3034,15 @@ function UI.layoutChips(chips)
 end
 
 -- The counts at the right of the menu's groups, as on the site: the deals found, the undercut
--- auctions in red (they ask to be reposted), the shopping list's items.
+-- auctions whose advice waits for an answer in red (Trade.unanswered), the shopping list's items.
 function UI.menuBadges()
     if not (UI.theme and UI.theme.badge) then
         return
     end
     local counts = {
         Deals = { UI.dealCount and UI.dealCount("all") or #(F.Deals.list or {}) },
-        Selling = { F.Trade.undercutList and #F.Trade.undercutList() or 0, true },
+        Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true },
+
         ["Shopping list"] = { UI.shoppingMatches and UI.shoppingMatches() or 0 },
     }
     for _, c in ipairs(UI.categories or {}) do

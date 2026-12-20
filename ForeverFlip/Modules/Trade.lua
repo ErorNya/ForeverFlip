@@ -3869,6 +3869,23 @@ function T.fightCount(plans)
     return n
 end
 
+-- The red count at Selling: the undercut auctions whose advice still waits for the player's answer,
+-- the same ones Answer next goes through. Advice to wait needs no answer, so it is not counted (the
+-- badge counted auctions advised to wait too). Planning walks the sale model for every
+-- auction, so the count is kept for T.ANSWER_KEEP seconds; the Undercuts page, which plans anyway,
+-- passes its plans and refreshes it.
+T.ANSWER_KEEP = 2
+function T.unanswered(plans)
+    local now = clock()
+    local kept = T.answerCount
+    if not plans and kept and now - kept.at < T.ANSWER_KEEP and now >= kept.at then
+        return kept.n
+    end
+    local n = T.fightCount(plans)
+    T.answerCount = { n = n, at = now }
+    return n
+end
+
 function T.fightOrderReady()
     local job = T.fightOrderActive()
     if not job then

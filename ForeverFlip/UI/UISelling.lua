@@ -2092,7 +2092,8 @@ function UI.refreshUndercuts()
     saleChips()
     local plans = F.Trade.fightPlans()
     -- Counted over the plans just made: each plan walks the sale model, too dear to make twice.
-    local act, selected = F.Trade.fightCount(plans), nil
+    local act, selected = F.Trade.unanswered(plans), nil
+
     -- The selected plan keeps its details and buttons while its row is scrolled out of view.
     for _, plan in ipairs(plans) do
         if UI.fightSelected and plan.auction.auctionID == UI.fightSelected then

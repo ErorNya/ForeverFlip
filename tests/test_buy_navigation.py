@@ -571,6 +571,57 @@ class BuyNavigationTests(unittest.TestCase):
         assert(not buyRow(71), 'previous favorites mode restored')
         """)
 
+    SHIFT = """
+    ChatFrameUtil={InsertLink=function() return false end}
+    """ + BUY + """
+    addItem(71,'Copper Ore',8,'commodity'); addAuction(71,16,2)
+    input:SetText('Iron')
+    local focused=true
+    input.HasFocus=function() return focused end
+    local function sent() return lastCall('SendBrowseQuery') and query().searchString end
+    """
+
+    def test_shift_click_into_the_focused_search_line_searches_the_item(self):
+        run(self.SHIFT + """
+        ChatFrameUtil.InsertLink(link(71))
+        assert(input:GetText()=='Copper Ore', input:GetText())
+        assert(sent()=='Copper Ore', tostring(sent()))
+        browseAnswer()
+        assert(label('Copper Ore'), 'the item is listed')
+        addItem(72,'Iron Ore',8,'commodity')
+        ChatFrameUtil.InsertLink(link(72))
+        assert(input:GetText()=='Iron Ore' and sent()=='Iron Ore', 'the line kept its focus: the next click replaces')
+        """)
+
+    def test_shift_click_leaves_the_search_line_alone_unless_it_has_the_focus(self):
+        run(self.SHIFT + """
+        focused=false
+        local before=sent()
+        ChatFrameUtil.InsertLink(link(71))
+        assert(input:GetText()=='Iron' and sent()==before, 'not focused')
+        focused=true
+        ChatFrameUtil.InsertLink('|cff71d5ff|Hspell:133:0|h[Fireball]|h|r')
+        ChatFrameUtil.InsertLink('|cffffff00|Hachievement:6:0|h[Level 10]|h|r')
+        assert(input:GetText()=='Iron' and sent()==before, 'only items and pets are searched')
+        ChatFrameUtil.GetActiveWindow=function() return {} end
+        ChatFrameUtil.InsertLink(link(71))
+        assert(input:GetText()=='Iron' and sent()==before, 'a typed chat line takes the link')
+        ChatFrameUtil.GetActiveWindow=nil
+        UI.win.show('sell')
+        ChatFrameUtil.InsertLink(link(71))
+        assert(input:GetText()=='Iron' and sent()==before, 'not while the Buy page is hidden')
+        """)
+
+    def test_shift_click_keeps_a_gear_items_ending_and_a_pets_name(self):
+        run(self.SHIFT + """
+        addItem(20,'Northern Shortsword',10,'gear')
+        ChatFrameUtil.InsertLink(link(20,'Northern Shortsword of Nature Protection'))
+        assert(input:GetText()=='Northern Shortsword of Nature Protection', input:GetText())
+        assert(sent()=='Northern Shortsword of Nature Protection')
+        ChatFrameUtil.InsertLink('|cff0070dd|Hbattlepet:40:1:3:152:13:10:0x0|h[Bombay Cat]|h|r')
+        assert(input:GetText()=='Bombay Cat' and sent()=='Bombay Cat', input:GetText())
+        """)
+
     def test_simple_shift_click_while_typing_chat_does_not_change_buy(self):
         run(SIMPLE + """
         local inserted
