@@ -197,14 +197,7 @@ ForeverFlip.classicWindow(function()
     function UI.refreshCrafting()
         local recipes = F.Crafting.profits()
         if UI.craftSelected then
-            local id = UI.craftSelected.id
-            UI.craftSelected = nil
-            for _, recipe in ipairs(recipes) do
-                if recipe.id == id then
-                    UI.craftSelected = recipe
-                    break
-                end
-            end
+            UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
         end
         local rows = UI.craftTable.sort(recipes, function(e, column)
             return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftSure(e) or -1, e.route })[column]
@@ -246,11 +239,12 @@ ForeverFlip.classicWindow(function()
         if plan.crafts > 0 then
             for _, mat in ipairs(plan.materials) do
                 local name = mat.name or ("#" .. mat.id)
+                local needed = mat.needed or mat.per * plan.crafts
                 local line = string.format(
                     L("%s: %d needed, %d held, buy %d"),
                     name,
-                    mat.per * plan.crafts,
-                    math.min(mat.held, mat.per * plan.crafts),
+                    needed,
+                    math.min(mat.held, needed),
                     mat.buy
                 )
                 if mat.make > 0 then

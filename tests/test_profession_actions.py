@@ -68,6 +68,144 @@ class ProfessionActions(unittest.TestCase):
         assert(F.Deals.batch.total==1 and F.Deals.batch.keys[1]=='c:2589')
         """)
 
+    def test_check_all_waits_for_unresolved_item_keys_before_starting(self):
+        self.both(SETUP + """
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        local recipes = {}
+        F.Engine.char().recipes = recipes
+        recipes[1] = {name='Delayed', out=4001, n=1, learned=true, r={{4002,1}}}
+        addItem(4001, 'Delayed product', 100, 'commodity')
+        addItem(4002, 'Delayed material', 10, 'commodity')
+        local history = F.Data.market(F.db, F.Engine.scope()).history
+        history['c:4001'] = {scan={market=500, low=500, at=now}}
+        history['c:4002'] = {scan={market=10, low=10, at=now}}
+        items[4001].cached, items[4002].cached = false, false
+        UI.show('crafting'); UI.refresh()
+        assert(#UI.craftTable.sorted == 1, 'delayed recipe row missing')
+        UI.bulkButton:Click()
+        local batch = assert(F.Deals.batch)
+        assert(batch.resolving and batch.active and batch.total==2 and not F.Deals.search)
+        assert(UI.bulkButton:GetText()=='Stop')
+        UI.show('shop')
+        items[4001].cached, items[4002].cached = true, true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED', 4001)
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED', 4002)
+        F.Deals.step()
+        assert(batch==F.Deals.batch and not batch.resolving and batch.scope=='crafting')
+        assert(table.concat(batch.keys,',')=='c:4001,c:4002' and batch.total==2)
+        """)
+
+    def test_levelling_holds_the_route_order_and_only_checks_shared_materials_once(self):
+        self.both(LEVEL + """
+        local id = state.plan.steps[1].recipe.item
+        addItem(id,'Bandage',100,'commodity')
+        items[id].cached=false
+        UI.bulkButton:Click()
+        local batch = assert(F.Deals.batch)
+        assert(batch.resolving and batch.total==2)
+        UI.levelView:Click()
+        fire('ITEM_DATA_LOAD_RESULT',id,true)
+        F.Deals.step()
+        assert(batch.resolving)
+        items[id].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',id)
+        now=now+0.3
+        F.Deals.step()
+        assert(not batch.resolving and batch.keys[1]=='c:'..id and batch.keys[2]=='c:2589')
+        assert(batch.scope=='levelling' and #batch.keys==2)
+        """)
+
+    def test_missing_ingredient_is_reported_even_if_only_the_product_can_be_checked(self):
+        self.both(SETUP + """
+        local F,UI=ForeverFlip,ForeverFlip.UI
+        F.Engine.char().recipes={[1]={name='Cloth',out=10,learned=true,n=1,r={{4002,2},{4002,3}}}}
+        UI.show('crafting')
+        UI.bulkButton:Click()
+        local batch=assert(F.Deals.batch)
+        assert(batch.total==2 and batch.resolving)
+        now=now+2
+        fire('ITEM_DATA_LOAD_RESULT',4002,false)
+        F.Deals.step()
+        assert(batch.resolving)
+        now=now+1.1
+        for i=1,30 do
+            F.Deals.step()
+            if F.Deals.search then answer() end
+            if not batch.active then break end
+            now=now+0.5
+        end
+        local done,total,active,failed=F.Deals.batchProgress()
+        assert(not active and done==2 and total==2 and failed==1)
+        assert(batch.unanswered[1]=='Item 4002' and batch.missingIDs[1]==4002)
+        assert(F.Trade.prices['c:10'] and not F.Trade.prices['c:4002'])
+        """)
+
+    def test_missing_every_key_can_be_stopped_or_expire_without_a_search(self):
+        self.both(SETUP + """
+        local F,UI=ForeverFlip,ForeverFlip.UI
+        F.Engine.char().recipes={[1]={name='Cloth',out=4001,learned=true,n=1,r={{4002,2}}}}
+        UI.show('crafting')
+        UI.bulkButton:Click()
+        assert(F.Deals.stoppingWork())
+        UI.bulkButton:Click()
+        now=now+5
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',4001)
+        F.Deals.step()
+        assert(not F.Deals.batch and not F.Deals.search)
+        UI.bulkButton:Click()
+        now=now+5
+        F.Deals.step()
+        local done,total,active,failed=F.Deals.batchProgress()
+        assert(not active and done==2 and total==2 and failed==2 and not F.Deals.search)
+        assert(table.concat(F.Deals.batch.unanswered,',')=='Item 4001,Item 4002')
+        """)
+
+    def test_long_cold_batch_resolves_in_slices_and_clicks_still_go_first(self):
+        self.both(SETUP + """
+        local F,D,T=ForeverFlip,ForeverFlip.Deals,ForeverFlip.Trade
+        local keys,ready,calls={},false,0
+        for i=1,130 do keys[i]=4000+i end
+        keys[131]='c:4001'
+        local original=F.AH.keyFor
+        F.AH.keyFor=function(id,...)
+            if id<=4000 then return original(id,...) end
+            calls=calls+1
+            if ready or id%2==0 then return 'c:'..id end
+        end
+        assert(D.startBatch('crafting',keys,false)==131)
+        local batch=D.batch
+        keys[1]=0
+        D.step()
+        assert(calls==64 and batch.resolving)
+        assert(T.checkPrice('c:10'))
+        if not D.search then now=now+0.5; D.step() end
+        assert(D.search.key=='c:10','a click waits for the materials')
+        answer()
+        ready=true
+        now=now+D.BATCH_KEY_WAIT
+        for i=1,5 do
+            local before=calls
+            D.step()
+            assert(calls-before<=64)
+            if not batch.resolving then break end
+        end
+        assert(not batch.resolving and batch.total==130 and batch.failed==0)
+        for i=1,130 do assert(batch.keys[i]=='c:'..(4000+i)) end
+        """)
+
+    def test_waiting_materials_cannot_start_searches_at_another_house(self):
+        self.both(SETUP + """
+        local F,D=ForeverFlip,ForeverFlip.Deals
+        assert(D.startBatch('levelling',{4001,'c:10'},false)==2)
+        assert(D.batch.resolving)
+        F.Engine.scope=function() return 'Other-Neutral' end
+        addItem(4001,'Material',100,'commodity')
+        now=now+5
+        D.step()
+        assert(not D.batch and not D.search and not D.pending())
+        assert(not F.Trade.prices['c:10'])
+        """)
+
     def test_materials_do_not_widen_a_saved_rule_or_consume_its_quantity(self):
         self.both(CRAFT + """
         local UI,Sh,T=F.UI,F.Shopping,F.Trade

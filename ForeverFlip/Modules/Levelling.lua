@@ -50,7 +50,7 @@ function P.recipe(line, spell)
     if unpacked[key] then
         return unpacked[key]
     end
-    local packed = F.Static.recipes[line] and F.Static.recipes[line][spell]
+    local packed = F.Static.recipeBook()[line] and F.Static.recipeBook()[line][spell]
     if not packed then
         return nil
     end
@@ -86,7 +86,8 @@ end
 
 -- The recipe item teaching it: { items, A, H (cheapest vendor price of the side) }.
 function P.pattern(line, spell)
-    local packed = F.Static.patterns[line] and F.Static.patterns[line][spell]
+    local patterns = F.Static.recipePatterns()
+    local packed = patterns[line] and patterns[line][spell]
     if not packed then
         return nil
     end
@@ -102,7 +103,7 @@ function P.spells(line)
     local list = spellsOf[line]
     if not list then
         list = {}
-        for spell in pairs(F.Static.recipes[line] or {}) do
+        for spell in pairs(F.Static.recipeBook()[line] or {}) do
             list[#list + 1] = spell
         end
         table.sort(list)

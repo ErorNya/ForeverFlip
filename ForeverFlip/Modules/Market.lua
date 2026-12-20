@@ -1069,15 +1069,26 @@ end
 -- when nothing was sold; nil when new listings hide as much as went, which tells nothing.
 function M.lookSales(prev, cur, dt)
     local before, after, band = {}, {}, {}
-    for _, r in ipairs(prev) do
-        before[r.unit] = (before[r.unit] or 0) + r.qty
-        if r.band then
-            band[r.unit] = math.min(band[r.unit] or r.band, r.band)
+    local function each(rows, fn)
+        if type(rows) == "table" and type(rows[1]) == "number" then
+            for i = 1, #rows, 3 do
+                fn(rows[i], rows[i + 1], rows[i + 2] >= 0 and rows[i + 2] or nil)
+            end
+        else
+            for _, r in ipairs(rows or {}) do
+                fn(r.unit, r.qty, r.band)
+            end
         end
     end
-    for _, r in ipairs(cur) do
-        after[r.unit] = (after[r.unit] or 0) + r.qty
-    end
+    each(prev, function(unit, qty, timeBand)
+        before[unit] = (before[unit] or 0) + qty
+        if timeBand then
+            band[unit] = math.min(band[unit] or timeBand, timeBand)
+        end
+    end)
+    each(cur, function(unit, qty)
+        after[unit] = (after[unit] or 0) + qty
+    end)
     local floor, appeared = math.huge, 0
     for price, units in pairs(after) do
         if before[price] then
@@ -2708,10 +2719,15 @@ function M.craftValue(row, id, unitCost)
             count = count + (m[2] or 0)
         end
     end
+    local used = (U.finite(unitCost) and unitCost or 0) * count
+    local nested = row.inputs and row.inputs[id]
+    if nested then
+        count, used = count + nested.count, used + nested.value
+    end
     if count <= 0 then
         return nil
     end
-    local others = row.cost - (U.finite(unitCost) and unitCost or 0) * count
+    local others = row.cost - used
     return (row.value - others) / count
 end
 
@@ -3395,7 +3411,7 @@ function M.salesPoints(h, now, range)
             put(point.d, point.v)
         end
         for _, day in ipairs(type(h.days) == "table" and h.days or {}) do
-            if type(day) == "table" then
+            if type(day) == "table" and not day.auctionator then
                 put(day.d, day.s, U.dayShared(day))
                 put(day.d, day.cs, true)
                 put(day.d, day.ls)

@@ -351,6 +351,109 @@ class FullScanPipelineTests(unittest.TestCase):
         assert(S.ownBought('i:31',now-900,now+5,scope,slice)==18)
         """)
 
+    def test_auction_purchases_stay_out_of_scan_and_search_demand_after_500_posts(self):
+        run(BASE + """
+        enableTimeLeft()
+        local D,c,key,first=F.Data,F.Engine.char(),'c:10',now
+        local h={}
+        history[key]={}
+        S.trackLots(h,{60,5,3},first,nil,key,scope)
+        S.observeSearch(key,{{unit=60,qty=5,band=3}},scope,'')
+        D.log(c,{at=first+30,kind='buy',key=key,qty=2,amount=120,scope=scope})
+        now=first+2700
+        for i=1,520 do
+            D.log(c,{at=first+30+4*i,kind='post',key='c:77',qty=1,amount=500,scope=scope})
+            if i==499 or i==500 then
+                assert(#c.journal==500 and S.ownBought(key,first,now,scope,{})==2)
+                assert((i==499 and not c.purchaseLedger) or (i==500 and c.purchaseLedger.count==1))
+            end
+        end
+        assert(#c.journal==500 and c.journal[1].kind=='post' and c.purchaseLedger.count==1)
+        assert(c.daily[math.floor((first+30)/86400)].buys==1)
+        assert(S.trackLots(h,{60,3,3},now,nil,key,scope,{})==0)
+        assert(M.demandAt(h,60,now).sold==0)
+        assert(S.observeSearch(key,{{unit=60,qty=3,band=3}},scope,'')==0)
+        assert(M.demandAt(history[key],60,now).sold==0)
+        """)
+
+    def test_legacy_overflow_and_live_buys_survive_reload_with_scope_and_time_boundaries(self):
+        run(BASE + """
+        local D,key=F.Data,'i:30'
+        local function legacy(owner,qty)
+            local c=D.char(F.db,owner)
+            c.journal={{at=now-650,kind='buy',key=key,qty=qty}}
+            D.log(c,{at=now-640,kind='buy',key=key,qty=100,merchant=true})
+            D.log(c,{at=now-630,kind='buy',key=key,qty=4,scope='Realm-Neutral'})
+            for i=1,500 do D.log(c,{at=now-600+i,kind='sell',key='i:99',qty=1}) end
+            assert(c.purchaseLedger.count==2)
+            D.log(c,{at=now,kind='buy',key=key,qty=3,scope=scope})
+            return c
+        end
+        local c=legacy('Realm-Ally',2)
+        legacy('Elsewhere-Ally',100)
+        F.db=D.open(F.Util.copy(F.db))
+        local slice={}
+        assert(S.ownBought(key,now-651,now,scope,slice)==8)
+        assert(S.ownBought(key,now-650,now,scope,slice)==6)
+        assert(S.ownBought(key,now-651,now-1,scope)==2)
+        assert(S.ownBought(key,now-651,now,'Realm-Neutral',slice)==10)
+        assert(S.ownBought(key,now-651,now,'Elsewhere-Alliance')==100)
+        assert(c.purchaseLedger.count==2 and #c.journal==500)
+        """)
+
+    def test_a_recounted_return_never_enters_purchase_overflow(self):
+        run(BASE + """
+        local D,c,key=F.Data,F.Engine.char(),'c:10'
+        D.log(c,{at=now-720,kind='post',key=key,qty=10,amount=600})
+        for i=1,2 do D.log(c,{at=now-710+i,kind='buy',key=key,qty=5,amount=300}) end
+        assert(S.ownBought(key,now-900,now,scope)==10)
+        assert(#D.markReturns(c.journal)==2)
+        assert(S.ownBought(key,now-900,now,scope,{})==0)
+        for i=1,500 do D.log(c,{at=now-600+i,kind='post',key='i:99',qty=1}) end
+        assert(not c.purchaseLedger and S.ownBought(key,now-900,now,scope)==0)
+        """)
+
+    def test_overflow_is_bounded_and_expires_on_writes_without_mutating_replay_reads(self):
+        run(BASE + """
+        local D,c,key=F.Data,F.Engine.char(),'c:10'
+        D.PURCHASE_MAX=3
+        for i=1,5 do D.log(c,{at=now-600+i,kind='buy',key=key,qty=i}) end
+        for i=1,500 do D.log(c,{at=now-500+i,kind='post',key='i:99',qty=1}) end
+        local ledger=c.purchaseLedger
+        local first=now-597
+        assert(ledger.count==3 and D.purchaseAt(ledger,1).at==first and D.purchaseAt(ledger,3).qty==5)
+        assert(S.ownBought(key,first-1,now,scope)==12)
+        assert(S.ownBought(key,first-1,first+D.PURCHASE_KEEP+1,scope)==9)
+        assert(c.purchaseLedger==ledger and ledger.count==3 and S.ownBought(key,first-1,now,scope)==12)
+        D.log(c,{at=first+D.PURCHASE_KEEP+1,kind='sell',key='i:99',qty=1})
+        assert(ledger.count==2 and D.purchaseAt(ledger,1).qty==4)
+        D.log(c,{at=first+D.PURCHASE_KEEP+3,kind='sell',key='i:99',qty=1})
+        assert(not c.purchaseLedger)
+        """)
+
+    def test_owner_merge_keeps_the_newest_overflow_and_orders_older_journal_evictions(self):
+        run(BASE + """
+        local D,key=F.Data,'c:10'
+        D.PURCHASE_MAX=4
+        local function busy(owner,at)
+            local c=D.char(F.db,owner)
+            for i=1,5 do D.log(c,{at=at+i,kind='buy',key=key,qty=i}) end
+            for i=1,500 do D.log(c,{at=at+10+i,kind='post',key='i:99',qty=1}) end
+            return c
+        end
+        local a=busy('Realm-A',now-850)
+        local b=busy('Realm-B',now-800)
+        a.journal[1]={at=now-839,kind='buy',key=key,scope=scope,qty=99}
+        assert(D.mergeOwner(F.db,'Realm-A','Realm-B'))
+        assert(S.ownBought(key,now-820,now,scope)==14)
+        D.log(b,{at=now,kind='sell',key='i:99',qty=1})
+        assert(#b.journal==500 and b.purchaseLedger.count==4)
+        assert(S.ownBought(key,now-900,now,scope)==14 and S.ownBought(key,now-797,now,scope)==9)
+        assert(D.rehome(F.db,{'Realm'},'Renamed'))
+        assert(S.ownBought(key,now-900,now,'Renamed-Alliance')==14)
+        assert(S.ownBought(key,now-900,now,scope)==0)
+        """)
+
     def test_missing_browse_answer_does_not_finish_a_quick_scan(self):
         run(BASE + """
         enableBrowse()

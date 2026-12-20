@@ -1597,6 +1597,29 @@ end
 -- Est./day and Sure of an item at another auction house than the one in use (Between houses sells
 -- where it does not buy): that house's own sales first, its site rate when it has none. Returns
 -- perDay, sure, site (true when the site's figure stands in); nil, nil without either.
+D.houseSalesCache = {}
+D.HOUSE_SALES_KEEP = 300
+local function sweepHouseSales(now)
+    local count = 0
+    for scope, keys in pairs(D.houseSalesCache) do
+        for key, prices in pairs(keys) do
+            for price, entry in pairs(prices) do
+                if now - entry.at >= 5 or not entry.refs.h then
+                    prices[price] = nil
+                else
+                    count = count + 1
+                end
+            end
+            if next(prices) == nil then
+                keys[key] = nil
+            end
+        end
+        if next(keys) == nil then
+            D.houseSalesCache[scope] = nil
+        end
+    end
+    D.houseSalesItems = count
+end
 function D.houseSales(scope, key, price, now)
     if not scope or not key or not U.finite(price) or price <= 0 then
         return nil
@@ -1606,6 +1629,21 @@ function D.houseSales(scope, key, price, now)
     local h = market and market.history and market.history[key]
     if type(h) ~= "table" then
         return nil
+    end
+    local rev = F.Engine and F.Engine.version or 0
+    local byKey = D.houseSalesCache[scope]
+    if not byKey then
+        byKey = {}
+        D.houseSalesCache[scope] = byKey
+    end
+    local byPrice = byKey[key]
+    if not byPrice then
+        byPrice = {}
+        byKey[key] = byPrice
+    end
+    local hit = byPrice[price]
+    if hit and hit.version == rev and now - hit.at < 5 and hit.refs.h == h then
+        return hit.perDay, hit.sure, hit.site
     end
     local sale = F.Market.saleability(h, price, now)
     local community, at, hours, forecast = importedRate(key, h, price, now, market.history, scope)
@@ -1621,7 +1659,20 @@ function D.houseSales(scope, key, price, now)
             or F.Market.rateConfidence(h, community, hours, price, 1, now, at)
         site = site or U.finite(sure)
     end
-    return perDay, U.finite(sure) and sure or nil, site
+    sure = U.finite(sure) and sure or nil
+    byPrice[price] = {
+        at = now,
+        version = rev,
+        perDay = perDay,
+        sure = sure,
+        site = site,
+        refs = setmetatable({ h = h }, WEAK_VALUES),
+    }
+    D.houseSalesItems = (D.houseSalesItems or 0) + 1
+    if D.houseSalesItems > D.HOUSE_SALES_KEEP then
+        sweepHouseSales(now)
+    end
+    return perDay, sure, site
 end
 
 -- Est./day as every page shows it: D.saleability, else D.otherEstimate (`sibling`: its count).
@@ -1977,6 +2028,35 @@ function D.remove(key)
             F.Engine.changed()
             return
         end
+    end
+end
+
+-- A replacement browse page can withdraw many offers at once. Keep the order of the
+-- remaining deals and never remove an exact check on the strength of a browse result.
+function D.withdrawQuick(ids)
+    local kept = 0
+    for i, d in ipairs(D.list) do
+        local remove = ids[d.id] and d.quick and not d.verified
+        if remove then
+            for route in D.eachRoute(d) do
+                if route.verified or not route.quick then
+                    remove = false
+                    break
+                end
+            end
+        end
+        if not remove then
+            kept = kept + 1
+            if kept ~= i then
+                D.list[kept] = d
+            end
+        end
+    end
+    if kept < #D.list then
+        for i = #D.list, kept + 1, -1 do
+            D.list[i] = nil
+        end
+        F.Engine.changed()
     end
 end
 
@@ -2911,7 +2991,9 @@ local function searchFeedback(r, finished)
         end
     end
     if finished then
+        local previous = F.Engine.version
         F.Engine.changed()
+        F.Crafting.pricesPublished(previous)
     else
         F.Engine.dirty = true
     end
@@ -4196,11 +4278,16 @@ local function sharePending(batch)
 end
 
 local function finishBatch(batch)
+    local previous = F.Engine.version
     local held = batch.heldKeys and #batch.heldKeys > 0
     batch.active = batch.done < batch.total or held or false
     if not batch.active then
+        -- Only resolved keys have search positions. Count the missing IDs in the final totals.
+        if batch.missingIDs then
+            batch.done, batch.total = batch.done + #batch.missingIDs, batch.total + #batch.missingIDs
+        end
         batch.items, batch.nextFirst, batch.pre, batch.gearByID, batch.prices = nil, nil, nil, nil, nil
-        batch.versions = nil
+        batch.versions, batch.tableOrder, batch.send, batch.keySet, batch.passive = nil, nil, nil, nil, nil
         batch.wasVerified, batch.live, batch.leads, batch.sweeps, batch.infoAt = nil, nil, nil, nil, nil
         if not D.clearing then
             if batch.failed > 0 and not batch.bulk then
@@ -4213,6 +4300,9 @@ local function finishBatch(batch)
         end
     end
     F.Engine.changed()
+    if batch.pricesOnly then
+        F.Crafting.pricesPublished(previous)
+    end
 end
 
 local function sendBatch(batch, first)
@@ -4258,41 +4348,42 @@ local function checkFailed(key)
     F.Engine.changed()
 end
 
-function D.startBatch(scope, keys, mode, bulk, liveLimit)
-    local verifyDeals = mode == true
-    if D.clearing or not F.AH.isOpen() or D.batch and D.batch.active then
-        return false
-    end
+local function queueBatch(batch, keys, mode, bulk, liveLimit)
+    local scope, verifyDeals = batch.scope, mode == true
     local snapshot, seen, items = {}, {}, {}
-    for _, key in ipairs(keys or {}) do
-        local item = not seen[key] and U.parseKey(key)
-        if item then
-            snapshot[#snapshot + 1] = key
-            seen[key] = #snapshot
-            items[#snapshot] = item
+    for _, key in ipairs(keys) do
+        if type(key) == "number" and not seen[key] then
+            seen[key] = true
+            batch.missingIDs = batch.missingIDs or {}
+            batch.missingIDs[#batch.missingIDs + 1] = key
+        elseif not seen[key] then
+            local item = U.parseKey(key)
+            if item then
+                snapshot[#snapshot + 1] = key
+                seen[key] = #snapshot
+                items[#snapshot] = item
+            end
         end
     end
     local last = F.Scan.last
     local current = last and last.scope == F.Engine.scope() and last.listed and clock() - (last.at or 0) <= 1200
-    local batch = {
-        scope = scope,
-        screenPrices = mode == false
-            and (scope == "crafting" or scope == "levelling" or scope == "journal")
-            and #snapshot >= D.BULK_MIN
-            and not current
-            and F.AH.canSearchKeys(),
-        bulk = verifyDeals and bulk == true and D.canBulk(scope, #snapshot),
-        provisional = 0,
-        verifyDeals = verifyDeals,
-        keys = snapshot,
-        items = items,
-        total = #snapshot,
-        done = 0,
-        failed = 0,
-        failedKeys = {},
-        active = #snapshot > 0,
-        keySet = seen,
-    }
+    batch.screenPrices = mode == false
+        and (scope == "crafting" or scope == "levelling" or scope == "journal")
+        and #snapshot >= D.BULK_MIN
+        and not current
+        and F.AH.canSearchKeys()
+    batch.bulk = verifyDeals and bulk == true and D.canBulk(scope, #snapshot)
+    batch.verifyDeals = verifyDeals
+    batch.pricesOnly = mode == false
+    batch.keys, batch.items, batch.keySet = snapshot, items, seen
+    batch.total, batch.active = #snapshot, #snapshot > 0
+    batch.failed = batch.missingIDs and #batch.missingIDs or 0
+    if not batch.active then
+        if batch.failed > 0 then
+            finishBatch(batch)
+        end
+        return batch.total
+    end
     local strategy = verifyDeals and type(scope) == "string" and scope:match("^deals:(.+)$")
     local reviews = strategy and reviewRows(strategy)
     if reviews and next(reviews) then
@@ -4311,8 +4402,6 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
         rememberVerified(batch)
         batch.settled = 0
     end
-    D.batch = batch
-    batch.startAt, batch.preciseAt = clock(), precise()
     F.Log.trace(
         "batch.start",
         "%s %d items, mode %s",
@@ -4320,7 +4409,6 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
         #snapshot,
         batch.bulk and "bulk" or type(mode) == "function" and "custom" or tostring(mode)
     )
-    batch.pending = {}
     local ready, cursor, publishing = {}, 1, false
     batch.passive = {}
     local function publish(index, action)
@@ -4461,6 +4549,7 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
                 if not price or (price.at or 0) < at then
                     F.Trade.prices[key] = { rows = {}, at = at }
                     F.Trade.noAnswer[key] = nil
+                    F.Crafting.priceChanged(key)
                 end
                 if settled then
                     batch.settled = (batch.settled or 0) + 1
@@ -4481,6 +4570,7 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
                 local price = F.Trade.prices[key]
                 if not price or (price.at or 0) < at then
                     F.Trade.prices[key] = { rows = {}, at = at, asOf = lastScan and lastScan.at }
+                    F.Crafting.priceChanged(key)
                 end
                 complete(key, {}, true)
             end)
@@ -4542,6 +4632,87 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
     end
     F.Engine.changed()
     return batch.total
+end
+
+-- A recipe may be visible before the game knows which auction key its materials use.
+-- Freeze the IDs at click time so changing filters cannot change a waiting check.
+D.BATCH_KEY_WAIT = 3
+function D.startBatch(scope, keys, mode, bulk, liveLimit)
+    if D.clearing or not F.AH.isOpen() or D.batch and D.batch.active then
+        return false
+    end
+    keys = keys or {}
+    local batch = {
+        scope = scope,
+        startAt = clock(),
+        preciseAt = precise(),
+        done = 0,
+        failed = 0,
+        failedKeys = {},
+        pending = {},
+        provisional = 0,
+    }
+    D.batch = batch
+    if mode == false and (scope == "crafting" or scope == "levelling") then
+        local positions = {}
+        for i, key in ipairs(keys) do
+            if type(key) == "number" then
+                positions[#positions + 1] = i
+            end
+        end
+        if #positions > 0 then
+            batch.keys = {}
+            for i, key in ipairs(keys) do
+                batch.keys[i] = key
+            end
+            batch.active, batch.total = true, #keys
+            batch.resolving =
+                { positions = positions, count = #positions, left = 0, cursor = 1, house = F.Engine.scope() }
+            F.Engine.changed()
+            return batch.total
+        end
+    end
+    return queueBatch(batch, keys, mode, bulk, liveLimit)
+end
+
+-- Poll only missing keys. Either item event can arrive first and neither guarantees a usable key.
+local function resolveBatch(batch)
+    local wait, now = batch.resolving, precise()
+    if wait.house ~= F.Engine.scope() then
+        D.batch = nil
+        F.Engine.changed()
+        return
+    end
+    local expired = now - batch.preciseAt >= D.BATCH_KEY_WAIT
+    if not expired and wait.nextTry and now < wait.nextTry then
+        return
+    end
+    local positions = wait.positions
+    if wait.cursor == 1 then
+        wait.final = expired
+    end
+    -- Compact the unresolved positions as we go. The filtered order in batch.keys stays fixed.
+    for i = wait.cursor, math.min(wait.count, wait.cursor + 63) do
+        local slot = positions[i]
+        local key = F.AH.keyFor(batch.keys[slot])
+        if key then
+            batch.keys[slot] = key
+        else
+            wait.left = wait.left + 1
+            positions[wait.left] = slot
+        end
+        wait.cursor = i + 1
+    end
+    if wait.cursor <= wait.count then
+        return
+    end
+    if wait.left > 0 and not wait.final then
+        wait.count, wait.left = wait.left, 0
+        wait.cursor, wait.nextTry = 1, now + 0.2
+        return
+    end
+    batch.resolving = nil
+    queueBatch(batch, batch.keys, false)
 end
 
 local function screening(batch, key)
@@ -5214,6 +5385,10 @@ function D.batchRetry()
     if not batch or not batch.active or not F.AH.isOpen() then
         return
     end
+    if batch.resolving then
+        resolveBatch(batch)
+        return
+    end
     if batch.pre then
         D.preStep(batch)
         return
@@ -5251,13 +5426,28 @@ function D.reportUnanswered(batch)
         names[#names + 1] = name
     end
     batch.unanswered = names
+    if batch.missingIDs then
+        local missing = {}
+        for _, id in ipairs(batch.missingIDs) do
+            local name = U.itemInfo(id) or string.format(F.Locale.text("Item %d"), id)
+            names[#names + 1] = name
+            missing[#missing + 1] = name
+        end
+        F.Log.add(
+            "scan",
+            string.format(F.Locale.text("Could not load auction data for %s."), table.concat(missing, ", "))
+        )
+        if #batch.failedKeys == 0 then
+            return
+        end
+    end
     F.Log.add(
         "scan",
         string.format(
             F.Locale.text(
                 "no answer for: %s. Either nobody else sells them, or the server did not answer their search: the next check searches them by name."
             ),
-            table.concat(names, ", ")
+            table.concat(names, ", ", 1, #batch.failedKeys)
         )
     )
 end
@@ -5267,7 +5457,8 @@ function D.batchProgress(scope)
     if not batch or scope and batch.scope ~= scope then
         return 0, 0, false, 0
     end
-    return batch.done, batch.total, batch.active, batch.failed
+    local skipped = batch.active and batch.missingIDs and #batch.missingIDs or 0
+    return batch.done + skipped, batch.total + skipped, batch.active, batch.failed
 end
 
 -- A manual verification is queued; automatic deal checks only attempt an idle slot.
@@ -5735,7 +5926,14 @@ local function watchBatch()
         F.Log.stat("batch.paused.s", held)
         F.Log.trace("batch.resume", "%s after %.1fs", batch.scope, held)
     end
-    if batch.lastDone ~= batch.done or batch.pre or F.Scan.blocking() or F.Trade.busy() or F.Trade.postingNow() then
+    if
+        batch.lastDone ~= batch.done
+        or batch.pre
+        or batch.resolving
+        or F.Scan.blocking()
+        or F.Trade.busy()
+        or F.Trade.postingNow()
+    then
         batch.giveupAt = t
     end
     batch.giveupAt = batch.giveupAt or t
@@ -5913,7 +6111,10 @@ function D.step()
         return
     end
     -- Owned-auction checks enter this same FIFO before any new background work.
-    if D.batch and (D.batch.nextFirst or D.batch.pre) or F.Trade.checkQueue and #F.Trade.checkQueue > 0 then
+    if
+        D.batch and (D.batch.resolving or D.batch.nextFirst or D.batch.pre)
+        or F.Trade.checkQueue and #F.Trade.checkQueue > 0
+    then
         return
     end
     -- The player is about to buy or post, or works in the game's own Buy or Sell page: background

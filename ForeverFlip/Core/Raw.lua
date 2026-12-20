@@ -335,11 +335,18 @@ function R.pack(j)
     j.rawLines, j.raw, j.rawParts, j.rawPrevious = count, nil, nil, nil
 end
 
+-- The history window only reuses the selected item's chart and order book.
+local parsed
+function R.clearParsedCache()
+    parsed = nil
+end
+
 function R.finish(j)
     R.pack(j)
     if not j.rawText then
         return
     end
+    R.clearParsedCache()
     local realm, faction = j.scope:match("^(.*)%-([^%-]+)$")
     local count = j.rawLines
     ForeverFlipRaw = type(ForeverFlipRaw) == "table" and ForeverFlipRaw or {}
@@ -382,6 +389,7 @@ end
 -- holds several megabytes, and the Sharing page counted them as still waiting for the helper. Those
 -- over R.KEEP (saved by an earlier version) go too, once no rebuild is waiting to read them.
 function R.prune()
+    R.clearParsedCache()
     local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
     if type(scans) ~= "table" then
         return 0
@@ -1021,40 +1029,90 @@ local function eachLot(text, id, name, fn)
     end
 end
 
+-- Compare immutable strings directly, even when a replacement has the same length.
+-- Weak scan keys let their row text go when the saved scans disappear. Order matters
+-- because scansFor keeps the first copy of each timestamp.
+local function cached(scope, id, name)
+    local entry = parsed
+    if entry and entry.scope == scope and entry.id == id and entry.name == name then
+        local count = 0
+        for _, scan in ipairs(R.saved()) do
+            if type(scan) == "table" and scan.scope == scope then
+                count = count + 1
+                local old = entry.snapshot[scan]
+                if not old or old.index ~= count or old.at ~= scan.at or old.rows ~= scan.rows then
+                    entry = nil
+                    break
+                end
+            end
+        end
+        if entry and count == entry.count then
+            return entry
+        end
+    end
+    local snapshot, count = setmetatable({}, { __mode = "k" }), 0
+    for _, scan in ipairs(R.saved()) do
+        if type(scan) == "table" and scan.scope == scope then
+            count = count + 1
+            snapshot[scan] = { index = count, at = scan.at, rows = scan.rows }
+        end
+    end
+    parsed = { scope = scope, id = id, name = name, snapshot = snapshot, count = count }
+    return parsed
+end
+
+local function readPoint(entry, scan, lots)
+    local best, units = nil, 0
+    eachLot(scan.rows, entry.id, entry.name, function(unit, count)
+        best = best and math.min(best, unit) or unit
+        units = units + count
+        if lots then
+            lots[#lots + 1] = { unit = unit, qty = count }
+        end
+    end)
+    if best then
+        return { at = scan.at, unit = best, n = units }
+    end
+end
+
+-- Either the chart or the order book can open first. Keep both results of the
+-- newest scan together, including an empty book when only older scans match.
+local function readNewest(entry, scans)
+    if entry.lots then
+        return
+    end
+    local newest, lots = scans[#scans], {}
+    if newest then
+        entry.newest = readPoint(entry, newest, lots)
+        entry.at = newest.at
+    end
+    entry.lots = lots
+end
+
 -- The cheapest unit price of item `id` in each raw full scan of `scope`, oldest first:
 -- { { at, unit, n = units listed }, ... }.
 function R.pricePoints(scope, id, name)
-    local out = {}
-    for _, scan in ipairs(R.scansFor(scope)) do
-        local best, units = nil, 0
-        eachLot(scan.rows, id, name, function(unit, count)
-            best = best and math.min(best, unit) or unit
-            units = units + count
-        end)
-        if best then
-            out[#out + 1] = { at = scan.at, unit = best, n = units }
+    local entry = cached(scope, id, name)
+    if not entry.points then
+        local scans, points = R.scansFor(scope), {}
+        for i = 1, #scans - 1 do
+            points[#points + 1] = readPoint(entry, scans[i])
         end
+        readNewest(entry, scans)
+        points[#points + 1] = entry.newest
+        entry.points = points
     end
-    return out
+    return entry.points
 end
 
 -- The lots of one item in the newest kept full scan of the house: { { unit, qty } }, and the time
 -- of that scan.
 function R.lots(scope, id, name)
-    local newest
-    for _, scan in ipairs(R.scansFor(scope)) do
-        if not newest or scan.at > newest.at then
-            newest = scan
-        end
+    local entry = cached(scope, id, name)
+    if not entry.lots then
+        readNewest(entry, R.scansFor(scope))
     end
-    if not newest then
-        return {}, nil
-    end
-    local out = {}
-    eachLot(newest.rows, id, name, function(unit, count)
-        out[#out + 1] = { unit = unit, qty = count }
-    end)
-    return out, newest.at
+    return entry.lots, entry.at
 end
 
 -- A reader over the lines of a raw scan: R.readLines(reader, done, fn) calls fn(line) for each

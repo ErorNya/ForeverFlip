@@ -109,6 +109,22 @@ class GearSellTests(unittest.TestCase):
         UI.merchantView.sellGear:Click()
         assert(#soldToVendor == 2)''')
 
+    def test_bag_reads_leave_old_sellable_sets_alone_and_never_grow_one(self):
+        run(QUIET_SETUP + '''local D=F.Data
+        local old={[10]=true}
+        F.db=D.open({schemaVersion=12,sellable=old})
+        assert(F.db.schemaVersion>=13 and F.db.sellable==old)
+        putBag(0,1,30,1)
+        assert(F.AH.readBags()[1].id==30 and not old[30])
+        putBag(0,1,10,2)
+        C_AuctionHouse.IsSellItemValid=function() return false end
+        assert(#F.AH.readBags()==0 and old[10])
+        assert(F.AH.readBags(true)[1].id==10 and D.open(F.db).sellable==old)
+        assert(D.open({schemaVersion=D.SCHEMA_VERSION+1,sellable=old}).sellable==old)
+        F.db=D.open(nil)
+        C_AuctionHouse.IsSellItemValid=function() return true end
+        assert(F.AH.readBags()[1].count==2 and F.db.sellable==nil)''')
+
     def test_bag_items_stay_for_sale_while_a_full_scan_is_awaited(self):
         run(QUIET_SETUP + '''addItem(91, 'Battle Axe', 2000, 'item'); putBag(0, 1, 91, 1)
         C_AuctionHouse.IsSellItemValid = function() return false end -- what the game says meanwhile

@@ -4,11 +4,13 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from test_addon import run
+from test_addon import run, toc_files
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'tools'))
 import check_savedata  # noqa: E402
+from saved_literals import Reader, price_pack  # noqa: E402
 
 
 def account(language_key):
@@ -43,7 +45,90 @@ class SavedDataCheckTests(unittest.TestCase):
             self.assertEqual(errors, [], notes)
             self.assertIn('loaded ForeverFlip_Official', notes)
             self.assertTrue(any('EU-Alliance:' in n for n in notes), notes)
+            self.assertTrue(any('dropped 0 items' in n for n in notes), notes)
+            self.assertIn('reopened 2 price entries from chunks, 0 unread chunks', notes)
             self.assertEqual(original, saved.read_bytes())
+
+    def test_literal_reader_keeps_binary_strings_and_numeric_keys(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / 'data.lua'
+            path.write_bytes(b'\xef\xbb\xbf-- A scan\r\n' + br'''
+                ForeverFlipData = { [0] = 2.5e-2, [7] = true, copy = false, missing = nil,
+                    packed = "\000\195\169\\\"abc", [9] = 'a\'b' };
+                ForeverFlipRaw = { [=[first
+second]=], -- [1]
+                    [3] = 0xff }
+            ''')
+            values = Reader(path).assignments(b'ForeverFlipData', b'ForeverFlipRaw')
+            self.assertEqual(values[b'ForeverFlipData'], {
+                0: 0.025, 7: True, b'copy': False, b'missing': None,
+                b'packed': b'\0\xc3\xa9\\"abc', 9: b"a'b"})
+            self.assertEqual(values[b'ForeverFlipRaw'], {1: b'first\nsecond', 3: 255})
+
+    def test_save_and_pack_statements_are_rejected_before_starting_lua(self):
+        for target in ('ForeverFlip.lua', 'ForeverFlip_Shared', 'ForeverFlip_Official'):
+            with self.subTest(target=target):
+                folder, game, saved = account('c:5')
+                with folder:
+                    path = saved
+                    if target != 'ForeverFlip.lua':
+                        path = game / 'Interface/AddOns' / target / 'Data.lua'
+                        path.parent.mkdir(parents=True)
+                        path.write_bytes(b'ForeverFlipShared = { scans = {} }')
+                    path.write_bytes(path.read_bytes() + b'\nerror("must never run")')
+                    original = path.read_bytes()
+                    with mock.patch('lupa.lua51.LuaRuntime', side_effect=AssertionError):
+                        _, errors = check_savedata.check(game, saved)
+                    self.assertTrue(any(target in e and 'unsupported' in e for e in errors), errors)
+                    self.assertEqual(path.read_bytes(), original)
+
+    def test_generated_pack_keeps_other_houses_and_newer_community_scans(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pack = pathlib.Path(folder) / 'Data.lua'
+            pack.write_bytes(b'''-- Written by the Forever Flip collector.
+local shared = type(ForeverFlipShared) == "table" and ForeverFlipShared or {}
+ForeverFlipShared = shared
+shared.generated = shared.generated or 46656
+local covered = { ["EU-Alliance"] = 46656 }
+shared.official = covered
+shared.sales = {}
+shared.revisions = { ["EU-Alliance"] = "rev" }
+local kept = {}
+for _, text in ipairs(type(shared.scans) == "table" and shared.scans or {}) do
+    local scope, at = text:match("^FF%d+|([^|]+)|(%w+)|")
+    if not (scope and covered[scope] and (tonumber(at, 36) or 0) <= covered[scope] + 3600) then
+        kept[#kept + 1] = text
+    end
+end
+kept[#kept + 1] = "FF1|EU-Alliance|1000|c:5,2s,2s,5"
+shared.scans = kept
+''')
+            other, newer = b'FF1|EU-Horde|1000|', b'FF1|EU-Alliance|2000|'
+            shared = {b'generated': 123, b'scans': {1: other, 2: b'FF1|EU-Alliance|1000|', 3: newer}}
+            result = price_pack(pack, shared)
+            self.assertEqual(result[b'scans'], [other, newer, b'FF1|EU-Alliance|1000|c:5,2s,2s,5'])
+            self.assertEqual(result[b'generated'], 123)
+            self.assertEqual(result[b'revisions'], {b'EU-Alliance': b'rev'})
+            pack.write_bytes(pack.read_bytes() + b'\nerror("rejected")')
+            with self.assertRaises(ValueError):
+                price_pack(pack, None)
+
+    def test_logout_reports_dropped_entries_and_checks_each_reopened_house(self):
+        folder, game, saved = account('c:5')
+        with folder:
+            module = mock.Mock()
+            module.read_text.return_value = '''
+                local D = ForeverFlip.Data
+                D.fitSave = function(db)
+                    db.markets["EU-Alliance"].hz2 = {"broken"}
+                    return 20, 1
+                end
+            '''
+            with mock.patch('test_addon.toc_files', return_value=toc_files() + [module]):
+                _, errors = check_savedata.check(game, saved)
+            self.assertIn('logout dropped 1 price entries', errors)
+            self.assertIn('could not reopen 1 history chunks', errors)
+            self.assertIn('EU-Alliance: 1 price entries before logout, 0 after reopening', errors)
 
     def test_both_price_packs_are_optional_dependencies(self):
         toc = (check_savedata.HERE.parent / 'ForeverFlip' / 'ForeverFlip.toc').read_text(encoding='utf-8')

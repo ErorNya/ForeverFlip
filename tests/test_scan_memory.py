@@ -103,6 +103,101 @@ class ScanMemoryTests(unittest.TestCase):
         end
         """)
 
+    def test_scan_tidy_snapshot_survives_history_mutation_between_slices(self):
+        run(BASE + """
+        -- More than one finish slice is needed so the history can change while its keys are copied.
+        for i=1,1000 do
+            history['c:'..(10000+i)]={days={{d=day-1,m=1}},lots=M.packLots({1,1,1}),lotsAt=now-1200}
+        end
+        assert(S.start())
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        for i=1,1000 do
+            S.step()
+            if S.job and S.job.tidyBuildKey then break end
+        end
+        assert(S.job and S.job.tidyBuildKey,'tidy snapshot did not yield')
+        local removed=S.job.tidyBuildKey
+        history[removed]=nil
+        history['c:99999']={days={{d=day,m=1}}}
+        for i=1,1000 do
+            S.step()
+            if not S.job then break end
+        end
+        assert(not S.job,'tidy did not finish after a cursor was removed')
+        assert(history['c:99999'],'a history key added during the snapshot was lost')
+        """)
+
+    def test_new_shared_records_during_tidy_do_not_skip_older_keys_after_a_rehash(self):
+        run(BASE + """
+        for i=1,1300 do
+            history['c:'..(10000+i)]={days={{d=day-18,m=1}}}
+        end
+        assert(S.start())
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        for i=1,1000 do
+            S.step()
+            if S.job and S.job.tidyBuildKey then break end
+        end
+        assert(S.job and S.job.tidyCount>0)
+        local additions={}
+        for i=1,2300 do
+            additions[i]={key='c:'..(20000+i),m=120,min=100,n=2}
+        end
+        assert(F.Share.merge({scope=scope,at=now-120,items=additions},'Other','import')==2300)
+        assert(S.job.tidyCount==0 and not S.job.tidyBuildKey)
+        for i=1,1000 do S.step(); if not S.job then break end end
+        assert(not S.job)
+        for i=1,1300 do assert(not history['c:'..(10000+i)]) end
+        for i=1,2300 do assert(history['c:'..(20000+i)].shared.m==120) end
+        """)
+
+    def test_compact_search_sales_match_legacy_rows_and_keep_missing_bands(self):
+        run(BASE + """
+        local legacy={}
+        legacy[1]={unit=10,qty=5,band=3}; legacy[2]={unit=20,qty=4,band=3}
+        local compact={10,5,3,20,4,-1}
+        local current={}
+        current[1]={unit=10,qty=2,band=3}; current[2]={unit=20,qty=4,band=3}
+        local a=M.lookSales(legacy,current,600)
+        local b=M.lookSales(compact,{10,2,3,20,4,-1},600)
+        assert(a[10]==3 and not a[20], 'legacy sales mismatch '..tostring(a[10])..'/'..tostring(a[20]))
+        assert(b[10]==3 and not b[20], 'compact sales mismatch '..tostring(b[10])..'/'..tostring(b[20]))
+        -- A missing time band remains distinct from band zero. The normal missing-band rule
+        -- allows the quantity delta, while an explicit zero band is rejected as too old.
+        local unknown=M.lookSales({10,5,-1},{10,2,-1},600)
+        assert(unknown[10]==3)
+        local expired=M.lookSales({10,5,0},{10,2,-1},600)
+        assert(next(expired)==nil)
+        """)
+
+    def test_search_observations_expire_in_slices_even_when_checks_stop(self):
+        run(BASE + """
+        local rows={{unit=33,qty=5},{unit=22,qty=7,band=3},{unit=33,qty=4,band=2},
+            {unit=22,qty=3,band=0},{unit=33,qty=6,band=3},{unit=66,qty=1}}
+        for i=1,1000 do S.observeSearch('c:'..i,rows,scope,'') end
+        local function count()
+            local n=0
+            for _ in pairs(S.looks) do n=n+1 end
+            return n
+        end
+        local id=scope..string.char(31)..'c:999'
+        assert(table.concat(S.looks[id].rows,',')=='33,15,2,22,10,0,66,1,-1')
+        assert(#rows==6 and not rows[1].band and rows[1].qty==5 and rows[2].band==3)
+        now=now+S.LOOK_MAX
+        S.step()
+        assert(count()==1000)
+        now=now+1
+        S.step()
+        assert(count()==872)
+        local key=S.pruneKey
+        S.observeSearch(key:match('c:%d+$'),{{unit=10,qty=1}},scope,'')
+        for i=1,10 do S.step() end
+        assert(count()==1 and S.looks[key].at==now and not S.pruneKey)
+        now=now+S.LOOK_MAX+1
+        S.step()
+        assert(not next(S.looks) and not S.pruneLooksAt)
+        """)
+
     def test_session_precision_and_normalization_on_save(self):
         run(BASE + """
         local h = {days={{d=day,m=5/7,min=1/3}}, sales={hours=1/7,rate=4/3},flow={hours=7/9}}

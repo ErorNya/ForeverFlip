@@ -577,7 +577,7 @@ local function welcomeNavigation(w)
         w.finish()
     end)
     w.skip:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 16, 16)
-    w.nextButton = button(w, "Next", 140, function()
+    w.nextButton = button(w, "Next", 108, function()
         if w.step >= #WELCOME_STEPS then
             w.finish()
         else
@@ -586,14 +586,33 @@ local function welcomeNavigation(w)
     end)
     w.nextButton:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -16, 16)
     th.variant(w.nextButton, "primary", true)
-    w.back = button(w, "Back", 100, function()
+    w.back = button(w, "Back", 80, function()
         w.go(w.step - 1)
     end)
     w.back:SetPoint("RIGHT", w.nextButton, "LEFT", -8, 0)
     w.dots = welcomeText(w, th.text("ForeverFlipWelcomeDots", 11, c.dim), nil, "RIGHT")
-    w.dots:SetSize(110, 20)
+    w.dots:SetSize(80, 20)
     w.dots:SetPoint("RIGHT", w.back, "LEFT", -16, 0)
     w.dots:SetJustifyV("MIDDLE")
+
+    local box = CreateFrame("CheckButton", nil, w, "UICheckButtonTemplate")
+    box:SetSize(40, 20)
+    box:SetPoint("LEFT", w.skip, "RIGHT", 12, 0)
+    UI.skin("check", box)
+    local function toggleUpdates()
+        F.db.hideWelcomeAfterUpdate = not F.db.hideWelcomeAfterUpdate or nil
+        box:SetChecked(F.db.hideWelcomeAfterUpdate == true)
+    end
+    box:SetScript("OnClick", toggleUpdates)
+    w.hideAfterUpdate = box
+    local caption = CreateFrame("Button", nil, w)
+    caption:SetPoint("LEFT", box, "RIGHT", 4, 0)
+    caption:SetPoint("RIGHT", w.dots, "LEFT", -8, 0)
+    caption:SetHeight(34)
+    local label = welcomeText(caption, th.text("ForeverFlipWelcomeUpdate", 12, c.soft), "Don't show after updates")
+    label:SetAllPoints(caption)
+    label:SetJustifyV("MIDDLE")
+    caption:SetScript("OnClick", toggleUpdates)
 
     function w.refreshPage()
         local s = F.db.settings
@@ -800,14 +819,15 @@ function UI.showWelcome(mode)
             or L("A few choices and you are ready. Every trade still needs your click.")
     )
     w.skip:SetText(L(update and "Close" or "Skip setup"))
+    w.hideAfterUpdate:SetChecked(F.db.hideWelcomeAfterUpdate == true)
     w.fillNotes(mode)
     w.go(1)
     w:Show()
 end
 
--- After an update the welcome opens once on what is new (F.db.seenVersion, set when it closes).
+-- Opening the window from Options always works, even when update notices are off.
 local function newsAfterUpdate()
-    if F.db.introSeen and F.db.seenVersion ~= F.version then
+    if F.db.introSeen and not F.db.hideWelcomeAfterUpdate and F.db.seenVersion ~= F.version then
         UI.showWelcome("update")
     end
 end

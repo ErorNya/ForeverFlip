@@ -28,6 +28,131 @@ ForeverFlipRaw = { format = R.FORMAT, scans = {
 '''
 
 
+class HistoryCacheTests(unittest.TestCase):
+    def test_history_raw_parsing_is_cached_until_the_saved_snapshot_changes(self):
+        run(BASE + '''
+        local parses, original = 0, R.parse
+        R.parse = function(line) parses = parses + 1; return original(line) end
+        ForeverFlipRaw.scans[1].rows = '10,2,100,0,0,0,0,c,Cloth'
+        R.clearParsedCache()
+        local a = R.pricePoints(scope,10)
+        local b = R.pricePoints(scope,10)
+        local c = R.lots(scope,10)
+        local d = R.lots(scope,10)
+        assert(#a==1 and #b==1 and #c==1 and #d==1 and parses==1,parses)
+        ForeverFlipRaw.scans[1].rows = '10,2,900,0,0,0,0,c,Cloth'
+        assert(R.pricePoints(scope,10)[1].unit == 450)
+        assert(R.lots(scope,10)[1].unit == 450 and parses == 2, parses)
+        ForeverFlipRaw.scans[1].rows = ForeverFlipRaw.scans[1].rows .. '\\n10,1,100,0,0,0,0,c,Cloth'
+        assert(R.pricePoints(scope,10)[1].unit == 100 and #R.lots(scope,10) == 2)
+        R.parse = original
+        ''')
+
+    def test_chart_and_order_book_share_the_newest_pass_in_either_order(self):
+        run(BASE + r'''
+        local reads, parse = 0, R.parse
+        R.parse = function(line) reads = reads + 1; return parse(line) end
+        for i, scan in ipairs(ForeverFlipRaw.scans) do
+            scan.rows = '10,1,' .. (i * 100) .. ',,,2,0,c,\n10,3,600,,,2,0,c,'
+        end
+        for _, bookFirst in ipairs({true, false}) do
+            R.clearParsedCache()
+            reads = 0
+            if bookFirst then
+                assert(#R.lots(scope,10) == 2 and reads == 2, reads)
+            end
+            local points = R.pricePoints(scope,10)
+            local lots, stamp = R.lots(scope,10)
+            assert(#points == 3 and points[1].at == 1000 and points[3].unit == 100 and points[3].n == 4)
+            assert(#lots == 2 and stamp == 3000 and lots[2].unit == 200 and lots[2].qty == 3)
+            assert(reads == 6, reads)
+            R.pricePoints(scope,10)
+            R.lots(scope,10)
+            assert(reads == 6, reads)
+        end
+        ForeverFlipRaw.scans[1].rows = '10,1,100,,,2,1,c,'
+        local lots, stamp = R.lots(scope,10)
+        assert(#lots == 0 and stamp == 3000)
+        assert(#R.pricePoints(scope,10) == 2 and reads == 11, reads)
+        ''')
+
+    def test_history_selection_and_duplicate_timestamps(self):
+        run(BASE + r'''
+        local scans = ForeverFlipRaw.scans
+        scans[1].rows = '20,1,300,,,3,0,g,Blade\n20,1,700,,,3,0,g,Sword\n10,1,550,,,3,0,c,'
+        scans[2].rows, scans[2].at = '20,1,900,,,3,0,g,Blade', scans[1].at
+        local function check(house, id, name, unit, at)
+            local points, lots, stamp = R.pricePoints(house, id, name), R.lots(house, id, name)
+            assert(#points == 1 and points[1].unit == unit and points[1].at == at)
+            assert(#lots == 1 and lots[1].unit == unit and stamp == at)
+        end
+        check(scope, 20, 'blade', 300, 3000)
+        check(scope, 20, 'sword', 700, 3000)
+        check(scope, 10, nil, 550, 3000)
+        check(scope, 20, 'blade', 300, 3000)
+        scans[1], scans[2] = scans[2], scans[1]
+        check(scope, 20, 'blade', 900, 3000)
+        scans[1].scope = 'Other'
+        check(scope, 20, 'blade', 300, 3000)
+        check('Other', 20, 'blade', 900, 3000)
+        scans[1].at = 4000
+        check('Other', 20, 'blade', 900, 4000)
+        ForeverFlipRaw = nil
+        assert(#R.pricePoints('Other', 20, 'blade') == 0)
+        local lots, stamp = R.lots('Other', 20, 'blade')
+        assert(#lots == 0 and not stamp)
+        ''')
+
+    def test_only_the_selected_item_is_kept_and_raw_rows_can_be_collected(self):
+        run(BASE + r'''
+        local function memory()
+            collectgarbage('collect')
+            collectgarbage('collect')
+            return collectgarbage('count')
+        end
+        local before = memory()
+        local weak = setmetatable({}, {__mode='v'})
+        local scans = ForeverFlipRaw.scans
+        scans[1].rows = '10,1,100,,,3,0,c,\n' .. string.rep('x', 2 * 1024 * 1024)
+        weak[1], weak[2], weak[3] = scans[1], R.pricePoints(scope,10), R.lots(scope,10)
+        R.pricePoints(scope, 30)
+        memory()
+        assert(not weak[2] and not weak[3], 'the old item should be collectible')
+        assert(R.lots(scope,10)[1].unit == 100)
+        table.remove(scans, 1)
+        local after = memory()
+        assert(not weak[1] and after - before < 512, 'removed scan retained ' .. (after - before) .. ' KiB')
+        ''')
+
+    def test_live_book_overrides_cached_lots_through_expiry_in_both_layouts(self):
+        from test_classic_ui import classic, clean
+
+        scenario = '''
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        local key = 'c:10'
+        ForeverFlipRaw = { scans = { { scope = F.Engine.scope(), at = now - 900,
+            rows = '10,2,100,,,3,0,c,' } } }
+        UI.showHistory(key)
+        local w = UI.historyFrame
+        local function check(unit, qty)
+            UI.fillBook(w, key)
+            local first = w.book.rows[1].level
+            assert(first and first.unit == unit and first.qty == qty, unit)
+        end
+        check(50, 2)
+        F.Trade.prices[key] = { at = now, rows = { { unit = 80, qty = 4 } } }
+        check(80, 4)
+        now = now + 300
+        check(80, 4)
+        now = now + 1
+        check(50, 2)
+        '''
+        run(SETUP + scenario)
+        lua = classic()
+        lua.execute(scenario)
+        clean(lua)
+
+
 class SharedScanTests(unittest.TestCase):
     def test_shared_scans_are_dropped_at_login(self):
         run(BASE + '''ForeverFlipShared = { generated = now, uploaded = { [scope .. '@2000'] = true, [scope .. '@1000'] = true } }

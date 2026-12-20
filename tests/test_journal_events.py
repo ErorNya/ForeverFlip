@@ -11,6 +11,27 @@ end
 '''
 
 class JournalEventTests(unittest.TestCase):
+    def test_reload_recovers_each_valid_overflow_purchase_once_after_a_gap(self):
+        run(EVENTS + '''
+        local scope, key = F.Engine.scope(), 'c:10'
+        D.PURCHASE_MAX = 6
+        c.purchaseLedger = {first=6, count=6,
+            [6]={key=key,qty=3,at=now-300,scope=scope},
+            [2]={key=key,qty=2,at=now-600,scope=scope},
+            [3]={key=key,qty=4,at=now-500,merchant=true},
+            [4]={key=key,qty=9,at=now-D.PURCHASE_KEEP-1,scope=scope},
+            [5]={key=key,qty='bad',at=now-400,scope=scope}}
+        F.db = D.open(F.db)
+        assert(c.purchaseLedger.count == 2)
+        assert(F.Scan.ownBought(key, now-900, now, scope) == 5)
+        assert(F.Scan.ownBought(key, now-500, now, scope) == 3)
+        D.log(c,{kind='buy',at=now-450,key=key,scope=scope,qty=11})
+        for i=1,500 do D.log(c,{kind='post',key='c:11',qty=1,at=now}) end
+        assert(c.purchaseLedger.count == 3 and D.purchaseAt(c.purchaseLedger,2).qty == 11)
+        assert(F.Scan.ownBought(key, now-900, now, scope) == 16)
+        assert(F.Scan.ownBought(key, now-450, now, scope) == 3)
+        ''')
+
     def test_fifo_sales_keep_actual_exit_and_original_intent(self):
         run(EVENTS + '''buy('c:10',2,200,now-3600,'vendor'); buy('c:10',3,450,now,'flip',true)
         D.sale(c,'c:10','Linen Cloth',3,601,now+1)

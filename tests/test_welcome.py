@@ -28,6 +28,66 @@ class WelcomeTests(unittest.TestCase):
         fire('AUCTION_HOUSE_SHOW')
         assert(not w:IsShown(), 'once')""")
 
+    def test_hide_after_updates_survives_reload_and_manual_opening_can_restore_notices(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        F.db.seenVersion = '3.4.0'
+        UI.auctionHouseShown()
+        local w = UI.welcomeFrame
+        local box = w.hideAfterUpdate
+        assert(box:IsVisible() and not box:GetChecked())
+        box:Click()
+        assert(box:GetChecked() and F.db.hideWelcomeAfterUpdate and w:IsShown())
+        w.close:Click()
+        fire('AUCTION_HOUSE_CLOSED')
+        F.db = F.Data.open(F.Util.copy(F.db))
+        for i, workspace in ipairs({'codex', 'buy', 'simple'}) do
+            F.version = '3.6.'..i
+            F.db.settings.openSimple = workspace == 'simple'
+            F.db.settings.startTab = workspace == 'buy' and 'buy' or 'codex'
+            fire('AUCTION_HOUSE_SHOW')
+            assert(not w:IsShown() and F.db.seenVersion ~= F.version, workspace)
+            fire('AUCTION_HOUSE_CLOSED')
+        end
+        Settings = { RegisterCanvasLayoutCategory = function() return {} end,
+            RegisterAddOnCategory = function() end }
+        UI.registerOptions()
+        UI.optionsFrame:GetScript('OnShow')(UI.optionsFrame)
+        for _, widget in ipairs(widgets) do
+            if widget.parent == UI.optionsFrame and widget:GetText() == 'Welcome window' then
+                widget:Click()
+                break
+            end
+        end
+        assert(w:IsShown() and box:GetChecked())
+        box:Click()
+        w.skip:Click()
+        assert(not F.db.hideWelcomeAfterUpdate and not box:GetChecked())
+        F.version = '3.6.4'
+        fire('AUCTION_HOUSE_SHOW')
+        assert(w:IsShown() and w.step == 1 and not box:GetChecked())
+        """)
+
+    def test_ukrainian_caption_toggles_the_preference_without_skipping_first_setup(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        F.Locale.apply('uk')
+        F.db.introSeen = nil
+        UI.auctionHouseShown()
+        local w = UI.welcomeFrame
+        local caption
+        for _, widget in ipairs(widgets) do
+            if widget:GetText() == 'Не показувати після оновлень' then caption = widget.parent end
+        end
+        assert(caption and caption:IsVisible())
+        caption:Click()
+        assert(w.hideAfterUpdate:GetChecked() and not F.db.introSeen)
+        fire('AUCTION_HOUSE_CLOSED')
+        fire('AUCTION_HOUSE_SHOW')
+        assert(w:IsShown() and w.hideAfterUpdate:GetChecked() and not F.db.introSeen)
+        w.go(5)
+        w.nextButton:Click()
+        assert(F.db.introSeen and F.db.hideWelcomeAfterUpdate and not w:IsShown())
+        """)
+
     def test_stable_notes_cover_the_betas_and_stop_at_the_last_seen_version(self):
         run(SETUP + """local F = ForeverFlip
         F.version = '3.6.0'

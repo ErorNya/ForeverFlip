@@ -1062,6 +1062,7 @@ local function rememberPrice(k, rows)
     if rows then
         T.prices[k] = { rows = rows, at = clock() }
         T.noAnswer[k] = nil
+        F.Crafting.priceChanged(k)
         if F.Advisor then
             F.Advisor.noteRival(k, rows)
         end
@@ -1080,6 +1081,7 @@ T.PACK_AFTER = 600
 T.PACK_EVERY = 5
 T.PACK_MIN_ROWS = 4
 T.PACK_PER_PASS = 16
+T.PACK_INSPECT_PER_PASS = 128
 local PACKED = {
     __index = function(t, k)
         if k ~= "rows" then
@@ -1102,8 +1104,17 @@ function T.packPrices(now)
         return
     end
     T.packAt = now + T.PACK_EVERY
-    local packed = 0
-    for _, check in pairs(T.prices) do
+    -- A pass through fresh or already packed checks still costs time, even if it packs none.
+    local packed, cursor = 0, T.packCursor
+    if cursor ~= nil and rawget(T.prices, cursor) == nil then
+        cursor = nil
+    end
+    for _ = 1, T.PACK_INSPECT_PER_PASS do
+        local check
+        cursor, check = next(T.prices, cursor)
+        if cursor == nil then
+            break
+        end
         local rows = type(check) == "table" and rawget(check, "rows")
         local mt = type(check) == "table" and getmetatable(check)
         if
@@ -1121,16 +1132,18 @@ function T.packPrices(now)
                 setmetatable(check, PACKED)
                 packed = packed + 1
                 if packed >= T.PACK_PER_PASS then
-                    return
+                    break
                 end
             end
         end
     end
+    T.packCursor = cursor
 end
 
 -- Checks tell the lots of the auction house they were made at: another house (a neutral one, the
 -- other faction's) has other sellers and prices. Called when the house changes.
 function T.forgetHouse()
+    T.packAt, T.packCursor = nil, nil
     for k in pairs(T.prices) do
         T.prices[k] = nil
     end

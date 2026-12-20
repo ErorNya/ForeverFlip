@@ -913,6 +913,15 @@ local function compactGroup(g)
     end
 end
 
+-- Importing a new key can move the other keys in the Lua table. Restart only the
+-- unfinished snapshot, before any sales or expiry decisions have been applied.
+function S.historyAdded(history)
+    local j = S.job
+    if j and j.tidyBuild == history then
+        j.tidyBuildKey, j.tidyCount = nil, 0
+    end
+end
+
 local function finish(j, done)
     if j.rawWait and not F.Raw.sealRecovered(j, budget(4, 4, 1)) then
         return false
@@ -949,6 +958,7 @@ local function finish(j, done)
         if complete and not h and g.units >= 1 then
             h = {}
             history[key] = h
+            F.Share.historyChanged(history)
         end
         local day, low = math.floor(now / 86400), g.rows[1] and g.rows[1].unit
         local soldToday = 0
@@ -1099,11 +1109,8 @@ local function finish(j, done)
             return false
         end
     end
-    if not j.tidyKeys then
-        -- One pass over the whole history, a slice per frame: items that vanished from the house
-        -- since the last scan (all their lots are gone), and items not seen for 14 days (forgotten,
-        -- so the saved file does not grow forever). The keys are taken first, so nothing added
-        -- meanwhile upsets the walk.
+    if not j.tidyAt and not j.tidyBuild then
+        -- Collect absent keys before removing stale items. Both passes share the frame budget.
         local previous = S.last and S.last.scope == j.scope and S.last or market.last
         j.sweep = j.lots
             and not (
@@ -1111,18 +1118,30 @@ local function finish(j, done)
                 or (type(previous) == "table" and (previous.total or 0) > 0 and j.total < previous.total * 0.6)
                 or S.isShort(j.scope, j.total)
             )
-        j.tidyKeys, j.tidyAt = {}, 1
-        for key in pairs(history) do
-            if not j.groups[key] then
-                j.tidyKeys[#j.tidyKeys + 1] = key
-            end
+        j.tidyKeys, j.tidyCount, j.tidyBuild = {}, 0, history
+    end
+    if j.tidyBuild then
+        if j.tidyBuild ~= history or j.tidyBuildKey and not rawget(history, j.tidyBuildKey) then
+            j.tidyBuild, j.tidyBuildKey, j.tidyCount = history, nil, 0
         end
-        if done() then
-            return false
+        while true do
+            local key = next(history, j.tidyBuildKey)
+            if key == nil then
+                j.tidyBuild, j.tidyBuildKey, j.tidyAt = nil, nil, 1
+                break
+            end
+            j.tidyBuildKey = key
+            if not j.groups[key] then
+                j.tidyCount = j.tidyCount + 1
+                j.tidyKeys[j.tidyCount] = key
+            end
+            if done() then
+                return false
+            end
         end
     end
     local keys = j.tidyKeys
-    while j.tidyAt <= #keys do
+    while j.tidyAt <= j.tidyCount do
         local key = keys[j.tidyAt]
         j.tidyAt = j.tidyAt + 1
         local h = history[key]
@@ -1152,6 +1171,7 @@ local function finish(j, done)
         end
         if h ~= nil and F.Data.reading(S.stale, h, now) then
             history[key] = nil
+            F.Share.historyChanged(history)
         elseif j.compact and F.Data.isOpen(h) and F.Data.packHistory(h, true) then
             j.packedItems = j.packedItems + 1
         end
@@ -1159,6 +1179,7 @@ local function finish(j, done)
             return false
         end
     end
+    j.tidyKeys = nil
     return F.Data.reading(F.Bids.rank, j, history, done) ~= nil
 end
 
@@ -1196,26 +1217,46 @@ function S.ownBought(key, since, now, scope, slice)
         bought = {}
         slice.bought[since] = bought
     end
-    for owner, c in pairs(F.db.chars) do
-        local journal = type(c) == "table" and c.journal
-        for i = #(journal or {}), 1, -1 do
-            local e = journal[i]
-            if type(e) == "table" and (e.at or 0) <= since then
+    -- Read both sources without pruning them. A rebuild may replay older scan times in
+    -- order, and a character's overflow can be newer than a merged journal's first entry.
+    local function collect(owner, entries, overflow)
+        if type(entries) ~= "table" then
+            return
+        end
+        local count = overflow and entries.count or #entries
+        local cutoff = overflow and now - F.Data.PURCHASE_KEEP or since
+        local sameRealm
+        for i = count, 1, -1 do
+            local e = overflow and F.Data.purchaseAt(entries, i) or entries[i]
+            local at = type(e) == "table" and e.at
+            if type(at) == "number" and (at <= since or at < cutoff) then
                 break
             end
             if
-                type(e) == "table"
-                and e.kind == "buy"
+                type(at) == "number"
+                and at <= now
+                and (overflow or e.kind == "buy")
                 and (e.key == key or bought and type(e.key) == "string")
                 and not e.merchant
-                and (e.at or 0) <= now
-                and (e.scope == scope or e.scope == nil and ofRealm(owner, scope))
             then
-                if bought then
-                    bought[e.key] = (bought[e.key] or 0) + (e.qty or 0)
-                else
-                    units = units + (e.qty or 0)
+                if e.scope == nil and sameRealm == nil then
+                    sameRealm = ofRealm(owner, scope)
                 end
+                if (e.scope == scope or e.scope == nil and sameRealm) and type(e.qty) == "number" and e.qty > 0 then
+                    if bought then
+                        bought[e.key] = (bought[e.key] or 0) + e.qty
+                    else
+                        units = units + e.qty
+                    end
+                end
+            end
+        end
+    end
+    for owner, c in pairs(F.db.chars) do
+        if type(c) == "table" then
+            collect(owner, c.journal, false)
+            if c.purchaseLedger then
+                collect(owner, c.purchaseLedger, true)
             end
         end
     end
@@ -1332,9 +1373,34 @@ end
 -- Sales seen between two searches of an item (M.lookSales): checks, own-auction searches, the
 -- sniper's and the player's own in the Buy tab. Counted only while full scans leave a gap: within
 -- 3 hours of a scan of the item the next scan can compare with that one and would count the same
--- sales again. The looks are kept for the session: S.looks[scope .. key] = { at, version, rows }.
+-- sales again. The looks are kept for the session: S.looks[scope .. key] = { at, version,
+-- rows = { price, quantity, minimumBand, ... } }.
 S.LOOK_MIN, S.LOOK_MAX = 300, 3 * 3600
 S.looks = {}
+-- A player can stop checking prices for the rest of the session. Expire the observations
+-- in small slices even then, without walking every item when a search answers.
+local function pruneLooks(now)
+    local looks, key = S.looks, S.pruneKey
+    if key and not looks[key] then
+        key = nil
+    end
+    key = key or next(looks)
+    for _ = 1, 128 do
+        if not key then
+            break
+        end
+        local at, following = looks[key].at, next(looks, key)
+        if now - at > S.LOOK_MAX then
+            looks[key] = nil
+        end
+        key = following
+    end
+    S.pruneKey = key
+    if not key then
+        S.pruneLooksAt = next(looks) and now + S.LOOK_MIN or nil
+    end
+end
+
 function S.observeSearch(key, rows, scope, version)
     if not F.db or not scope or not key or not F.AH.canTrackLots() then
         return nil
@@ -1345,17 +1411,21 @@ function S.observeSearch(key, rows, scope, version)
     if prev and prev.version == version and now - prev.at < S.LOOK_MIN then
         return nil -- too soon to tell anything: the older look stays the base
     end
-    if now >= (S.pruneLooksAt or 0) then
-        S.pruneLooksAt = now + S.LOOK_MIN
-        for other, look in pairs(S.looks) do
-            if now - look.at > S.LOOK_MAX then
-                S.looks[other] = nil
+    S.pruneLooksAt = S.pruneLooksAt or now + S.LOOK_MAX
+    -- Only sales inference needs the totals. Leave the individual lots intact for trading.
+    local offsets, seen = {}, {}
+    for _, r in ipairs(rows) do
+        local i = offsets[r.unit]
+        if i then
+            seen[i + 1] = seen[i + 1] + r.qty
+            if r.band and (seen[i + 2] < 0 or r.band < seen[i + 2]) then
+                seen[i + 2] = r.band
             end
+        else
+            i = #seen + 1
+            offsets[r.unit] = i
+            seen[i], seen[i + 1], seen[i + 2] = r.unit, r.qty, r.band or -1
         end
-    end
-    local seen = {}
-    for i, r in ipairs(rows) do
-        seen[i] = { unit = r.unit, qty = r.qty, band = r.band }
     end
     S.looks[id] = { at = now, version = version, rows = seen }
     local dt = prev and now - prev.at
@@ -2201,6 +2271,9 @@ local function packProfiles(last)
 end
 
 function S.step()
+    if S.pruneLooksAt and clock() > S.pruneLooksAt then
+        pruneLooks(clock())
+    end
     if S.wanted then
         sendWanted()
     end
@@ -2558,7 +2631,10 @@ local function recoverDealPrice(history, saved, deal, now)
     then
         return
     end
-    h = h or {}
+    if not h then
+        h = {}
+        F.Share.historyChanged(history)
+    end
     h.scan = { at = at, market = deal.market, recovered = true }
     history[key] = h
 end

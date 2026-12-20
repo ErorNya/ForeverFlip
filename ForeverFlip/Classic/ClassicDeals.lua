@@ -479,13 +479,6 @@ ForeverFlip.classicWindow(function()
         return string.format(L("Return %d%%."), UI.pct(roi))
     end
 
-    local function saleEstimate(d, history, now)
-        if d.mode ~= "flip" then
-            return { known = false }
-        end
-        return F.Deals.rateOf(d.key, history[d.key], d.exit, now, F.Deals.sellQty(d))
-    end
-
     local unitCost, unitExit = UI.common.unitCost, UI.common.unitExit
     local averageCell, sellsAtCell = UI.common.averageCell, UI.common.sellsAtCell
 
@@ -920,97 +913,14 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refreshDeals()
-        local list = UI.dealsForView(UI.filter)
         local now = F.Engine.clock()
         local history = F.Data.market(F.db, F.Engine.scope()).history
-        -- The vendor filter has its own columns (Cost instead of Est./day and Sure), so the page uses
-        -- one table at a time and the sort and window work on that one.
+        local estimate, score = UI.common.dealReaders(history, now)
+        local list = UI.dealsForView(UI.filter, score)
         UI.showDealTable()
         local view = UI.dealView()
         local vendor = view == UI.vendorTable
-        local estimates, sures = {}, {}
-        -- Sure is costly (a confidence model per deal): every deal needs it only to sort by it; else
-        -- the rows in view ask for theirs below (and the selected deal's details for its own).
-        local bySure = not vendor and UI.dealSort == 7
-        for _, d in ipairs(list) do
-            estimates[d.key] = saleEstimate(d, history, now)
-            if bySure then
-                sures[d.key] = UI.dealSure(d, now)
-            end
-        end
-        -- The figures the two layouts share. The general page keeps the columns it always had (Status,
-        -- the last one, falls through to the state ranking below); the vendor page has one column fewer
-        -- and its fifth is the collection cost, its sixth the profit of one unit (Sells at - Buy at).
-        local function sortValue(d)
-            local field = UI.dealSort
-            local offer = vendor and d.offer or d
-            if field == 1 then
-                local name = nameOf(d.key, d.link)
-                return string.lower(U.linkName(name) or name)
-            elseif field == 2 then
-                return offer.qty
-            elseif field == 3 then
-                return unitCost(offer)
-            elseif field == 4 then
-                return unitExit(d)
-            elseif field == 5 then
-                -- The profit the column shows: sorting by the expected value (profit times Sure) put a
-                -- 271g row above a 580g one, and the column looked unsorted. Sure has its own column.
-                return vendor and (d.offer and d.offer.cost or d.cost) or d.profit
-            elseif field == 6 then
-                return vendor and (unitExit(d) - unitCost(offer)) or estimates[d.key].perDay
-            elseif field == 7 and not vendor then
-                return sures[d.key]
-            end
-            if F.Deals.search and F.Deals.search.key == d.key then
-                return 0
-            elseif F.Deals.pending(d.key) then
-                return 1
-            elseif d.verified and now - d.verified <= F.Deals.FRESH then
-                return 2
-            elseif d.verified then
-                return 3
-            end
-            return 4
-        end
-        local values = {}
-        for _, d in ipairs(list) do
-            values[d.key] = sortValue(d)
-        end
-        table.sort(list, function(a, b)
-            local av, bv = values[a.key], values[b.key]
-            if (not vendor and (UI.dealSort == 6 or UI.dealSort == 7)) and (av == nil) ~= (bv == nil) then
-                return av ~= nil
-            end
-            if av == bv then
-                return a.key < b.key
-            end
-            if UI.dealDescending then
-                return av > bv
-            end
-            return av < bv
-        end)
-        view.setSort(UI.dealSort, UI.dealDescending)
-        UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
-        -- Buy first takes the top row of the To vendor table as it is sorted now (F.Trade.runTargets).
-        if vendor then
-            local order = {}
-            for i, d in ipairs(list) do
-                order[d.key] = i
-            end
-            UI.vendorOrder = order
-        end
-        if UI.dealPage == 1 then
-            view.offset, UI.dealPage = 0, nil -- a new filter or sort starts at the top
-        end
-        if UI.revealDeal then
-            for i, d in ipairs(list) do
-                if d.key == UI.revealDeal then
-                    view.offset = i - 1 -- view.window keeps it within the list
-                end
-            end
-            UI.revealDeal = nil
-        end
+        list = UI.common.orderDeals(list, view, vendor, now, estimate, score)
         -- Check Sure: the selected resale at a price of the player's own. The check is kept by key, so
         -- it stays through a sort and a refresh; it goes with the selection, or when the deal is gone.
         local check
@@ -1069,8 +979,8 @@ ForeverFlip.classicWindow(function()
                     averageCell(r.cols[2], d)
                     sellsAtCell(r.cols[3], d, history)
                     r.cols[4]:SetText(U.money(d.profit))
-                    r.cols[5]:SetText(estimateText(d, estimates[d.key], history[d.key], d.exit, now))
-                    r.cols[6]:SetText(UI.dealSureText(d, now))
+                    r.cols[5]:SetText(estimateText(d, estimate(d), history[d.key], d.exit, now))
+                    r.cols[6]:SetText(UI.dealSureText(d, now, score))
                     r.cols[7]:SetText(dealStatus(d))
                 end
                 if d.key == UI.selected then
@@ -1086,7 +996,7 @@ ForeverFlip.classicWindow(function()
         end
         -- The totals: the vendor page counts the whole offers on the shelf (what is on offer, not only
         -- what the purse covers), every other page the deals as its rows buy them.
-        local summary = UI.dealTotals(list, now, vendor)
+        local summary = UI.dealTotals(list, now, vendor, score)
         UI.onlyReviews = summary.qualified == 0 and #list > 0
         local cost, profit, expected = summary.cost, summary.positiveProfit, summary.positiveExpected
         local totals = ""
@@ -1138,7 +1048,7 @@ ForeverFlip.classicWindow(function()
             op = F.Trade.op
         end
         if d then
-            local lines = UI.dealDetail(d, estimates[d.key] or saleEstimate(d, history, now), history[d.key], now)
+            local lines = UI.dealDetail(d, estimate(d), history[d.key], now)
             local lost, sold, got = F.Advisor.record(d.key)
             if lost then
                 local warning = string.format(

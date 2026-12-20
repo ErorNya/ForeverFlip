@@ -151,6 +151,90 @@ D.PRESETS = {
 -- the player has, so an update never changes thresholds behind the player's back.
 D.NEW_PRESET = "careful"
 
+-- A character's last 500 activities are the authoritative journal. Keep only the auction
+-- purchases that roll out of it, so a recount can correct a buy without leaving a second copy.
+-- The oldest entry advances around a bounded ring instead of shifting every row at capacity.
+D.PURCHASE_KEEP = 7 * 86400
+D.PURCHASE_MAX = 2000
+local function purchaseSlot(ledger, index)
+    return (ledger.first + index - 2) % D.PURCHASE_MAX + 1
+end
+
+function D.purchaseAt(ledger, index)
+    return ledger[purchaseSlot(ledger, index)]
+end
+
+local function dropPurchase(ledger)
+    ledger[ledger.first] = nil
+    ledger.first, ledger.count = ledger.first % D.PURCHASE_MAX + 1, ledger.count - 1
+end
+
+local function validPurchase(e, cutoff)
+    return type(e) == "table"
+        and not e.merchant
+        and type(e.key) == "string"
+        and U.finite(e.qty)
+        and e.qty > 0
+        and U.finite(e.at)
+        and e.at >= cutoff
+end
+
+local function trimPurchases(char, cutoff)
+    local ledger = char.purchaseLedger
+    if not ledger then
+        return
+    end
+    if
+        type(ledger) == "table"
+        and U.finite(ledger.first)
+        and ledger.first >= 1
+        and ledger.first <= D.PURCHASE_MAX
+        and ledger.first % 1 == 0
+        and U.finite(ledger.count)
+        and ledger.count <= D.PURCHASE_MAX
+        and ledger.count % 1 == 0
+    then
+        while ledger.count > 0 do
+            local e = ledger[ledger.first]
+            if type(e) == "table" and U.finite(e.at) and e.at >= cutoff then
+                return
+            end
+            dropPurchase(ledger)
+        end
+    end
+    char.purchaseLedger = nil
+end
+
+-- Scans stop at the first older purchase. Repair gaps and out-of-order rows once on
+-- login, because a gap in a wrapped ring could count another slot twice.
+local function openPurchases(char, cutoff)
+    trimPurchases(char, cutoff)
+    local ledger = char.purchaseLedger
+    if not ledger then
+        return
+    end
+    local earliest = cutoff
+    for i = 1, ledger.count do
+        local e = D.purchaseAt(ledger, i)
+        if not validPurchase(e, earliest) then
+            local kept = { first = 1 }
+            for j = 1, ledger.count do
+                local row = D.purchaseAt(ledger, j)
+                if validPurchase(row, cutoff) then
+                    kept[#kept + 1] = row
+                end
+            end
+            table.sort(kept, function(a, b)
+                return a.at < b.at
+            end)
+            kept.count = #kept
+            char.purchaseLedger = kept[1] and kept or nil
+            return
+        end
+        earliest = e.at
+    end
+end
+
 function D.open(saved)
     local fresh = type(saved) ~= "table"
     local db = type(saved) == "table" and saved or {}
@@ -173,7 +257,6 @@ function D.open(saved)
     end
     db.vendor = type(db.vendor) == "table" and db.vendor or {}
     db.vendorSeen = type(db.vendorSeen) == "table" and db.vendorSeen or {}
-    db.sellable = type(db.sellable) == "table" and db.sellable or {}
     db.deSeen = type(db.deSeen) == "table" and db.deSeen or {}
     db.refused = type(db.refused) == "table" and db.refused or {}
     db.markets = type(db.markets) == "table" and db.markets or {}
@@ -185,6 +268,14 @@ function D.open(saved)
     D.openHistories(db)
     D.openItemKeys(db)
     D.migrate(db)
+    if (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION then
+        local cutoff = (F.Engine and F.Engine.clock and F.Engine.clock() or 0) - D.PURCHASE_KEEP
+        for _, char in pairs(db.chars) do
+            if type(char) == "table" then
+                openPurchases(char, cutoff)
+            end
+        end
+    end
     return db
 end
 
@@ -333,6 +424,9 @@ D.MIGRATIONS = {
     end,
     -- 12: mark files that can hold hz2 so an older addon warns about the unread history.
     -- D.openChunks already read both formats before the migrations. The next logout writes hz2.
+    function() end,
+    -- 13: a character can keep purchases that left the journal. Only an eviction creates
+    -- the ledger. Older purchases still in the journal must not be copied a second time.
     function() end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
@@ -872,34 +966,71 @@ function D.encodeValue(v, precise, depth, book)
     return joined(n)
 end
 
+local byte, asNumber, floor = string.byte, tonumber, math.floor
 local function decodeValue(s, i, names)
-    local c = s:sub(i, i)
-    if names and names[c] ~= nil then
-        return names[c], i + 1
-    elseif c == "n" then
-        local stop = s:find(";", i + 1, true)
-        local n = stop and tonumber(s:sub(i + 1, stop - 1))
+    -- Most string lengths in a history take at most three digits. Read them with
+    -- the tag so a login can skip a search and a temporary string per field.
+    local tag, a, b, c, d = byte(s, i, i + 4)
+    if names and names[tag] ~= nil then
+        return names[tag], i + 1
+    elseif tag == 110 then -- n
+        if b == 59 and a >= 48 and a <= 57 then
+            return a - 48, i + 3
+        end
+        local stop = find(s, ";", i + 1, true)
+        local n = stop and asNumber(sub(s, i + 1, stop - 1))
         if not n then
             return nil
         end
         return n, stop + 1
-    elseif c == "s" then
-        local colon = s:find(":", i + 1, true)
-        local len = colon and tonumber(s:sub(i + 1, colon - 1))
-        if not len or len < 0 or len > #s - colon or len ~= math.floor(len) then
+    elseif tag == 115 then -- s
+        local colon, len
+        if b == 58 and a >= 48 and a <= 57 then
+            colon, len = i + 2, a - 48
+        elseif c == 58 and a >= 48 and a <= 57 and b >= 48 and b <= 57 then
+            colon, len = i + 3, 10 * (a - 48) + (b - 48)
+        elseif d == 58 and a >= 48 and a <= 57 and b >= 48 and b <= 57 and c >= 48 and c <= 57 then
+            colon, len = i + 4, 100 * (a - 48) + 10 * (b - 48) + (c - 48)
+        else
+            colon = find(s, ":", i + 1, true)
+            len = colon and asNumber(sub(s, i + 1, colon - 1))
+            if not len or len < 0 or len ~= floor(len) then
+                return nil
+            end
+        end
+        if len > #s - colon then
             return nil
         end
-        return s:sub(colon + 1, colon + len), colon + len + 1
-    elseif c == "T" then
+        return sub(s, colon + 1, colon + len), colon + len + 1
+    elseif tag == 84 then -- T
         return true, i + 1
-    elseif c == "F" then
+    elseif tag == 70 then -- F
         return false, i + 1
-    elseif c == "{" then
+    elseif tag == 123 then -- {
         local t = {}
         i = i + 1
-        while s:sub(i, i) ~= "}" do
+        while true do
+            local field, first, second, third = byte(s, i, i + 3)
+            if field == 125 then
+                return t, i + 1
+            end
+            -- Compact chunks use a one-byte field code. Older ones repeat the name.
             local k, x
-            k, i = decodeValue(s, i, names)
+            if names and names[field] ~= nil then
+                k, i = names[field], i + 1
+            elseif field == 115 then
+                if second == 58 and first >= 48 and first <= 57 then
+                    local last = i + 2 + first - 48
+                    k, i = sub(s, i + 3, last), last + 1
+                elseif third == 58 and first >= 48 and first <= 57 and second >= 48 and second <= 57 then
+                    local last = i + 3 + (first - 48) * 10 + (second - 48)
+                    k, i = sub(s, i + 4, last), last + 1
+                else
+                    k, i = decodeValue(s, i, names)
+                end
+            else
+                k, i = decodeValue(s, i, names)
+            end
             if k == nil then
                 return nil
             end
@@ -909,7 +1040,6 @@ local function decodeValue(s, i, names)
             end
             t[k] = x
         end
-        return t, i + 1
     end
     return nil
 end
@@ -1202,6 +1332,7 @@ local function readDays(h)
     return s.days or nil
 end
 
+local absent = {}
 local function readCold(h, k)
     local s = scratchOf(h)
     local v = s.cold[k]
@@ -1209,15 +1340,15 @@ local function readCold(h, k)
         v = D.decodeField(rawget(h, "z"), D.Z_VERSION, k)
         if v ~= nil then
             counted(s)
-        end
-        -- Keep a false sentinel for an absent field. `v == nil and false or v` evaluates back to
-        -- nil when the field is absent, causing every read in the same sweep to decode h.z again.
-        if v == nil then
-            v = false
+        else
+            v = absent
         end
         s.cold[k] = v
     end
-    return v or nil
+    if v ~= absent then
+        return v
+    end
+    return nil
 end
 
 local function reading(ok, ...)
@@ -1325,7 +1456,9 @@ function D.packHistory(h, precise, prefix)
         end
     end
     local days = rawget(h, "days")
-    if type(days) == "table" then
+    -- If both survived login, this build could not read the packed days. Keep them
+    -- alongside any new observations so a later build can still join the two lists.
+    if type(days) == "table" and rawget(h, "dz") == nil then
         -- One-source days lose their duplicate price pair first, as they always did at logout.
         for i = prefix and #days or 1, #days do
             local d = days[i]
@@ -1390,34 +1523,34 @@ end
 -- with tables of its own besides the strings keeps both: days joined by day, and for the other
 -- fields the older version's, which it measured last.
 function D.openHistories(db)
+    local legacy = type(db) == "table" and (tonumber(db.schemaVersion) or 0) < 12
     eachHistory(db, function(h)
         if getmetatable(h) ~= nil then
             return
         end
-        if type(rawget(h, "z")) == "string" then
-            setmetatable(h, D.HISTORY_MT)
+        -- Check for overrides before installing the lazy reader. An absent key is a
+        -- plain table lookup here, so opening a house never decodes every packed field.
+        local cold = type(h.z) == "string"
+        if cold then
             -- A field an older Forever Flip wrote while the string waited wins over the string.
             for k in pairs(D.COLD_FIELDS) do
-                local v = rawget(h, k)
+                local v = h[k]
                 if v ~= nil and not D.setCold(h, k, v) then
                     openCold(h)
                     break
                 end
             end
         end
-        local dz = rawget(h, "dz")
-        if type(dz) ~= "string" then
-            return
-        end
-        local have = rawget(h, "days")
-        if type(have) == "table" then
+        local dz, have = h.dz, h.days
+        local packed = type(dz) == "string" and type(have) == "table" and D.decodeDays(dz)
+        if packed then
             local seen = {}
             for _, d in ipairs(have) do
                 if type(d) == "table" and d.d then
                     seen[d.d] = true
                 end
             end
-            for _, d in ipairs(D.decodeDays(dz) or {}) do
+            for _, d in ipairs(packed) do
                 if not seen[d.d] then
                     have[#have + 1] = d
                 end
@@ -1427,7 +1560,13 @@ function D.openHistories(db)
             end)
             rawset(h, "dz", nil)
         end
-        setmetatable(h, D.HISTORY_MT)
+        if cold or type(dz) == "string" then
+            setmetatable(h, D.HISTORY_MT)
+        elseif legacy and (type(have) == "table" or hasCold(h)) then
+            -- A table loaded from a pre-hz2 save can use the first idle slice. Mark it in the
+            -- weak working set, without adding anything to the player's saved record.
+            opened[h] = false
+        end
     end)
 end
 
@@ -1498,6 +1637,7 @@ local function openChunk(history, chunk)
         if type(names) ~= "table" then
             return nil
         end
+        local codes = {}
         for code, v in pairs(names) do
             if
                 type(code) ~= "string"
@@ -1507,7 +1647,9 @@ local function openChunk(history, chunk)
             then
                 return nil
             end
+            codes[byte(code)] = v
         end
+        names = codes
     elseif tag ~= "1:" then
         return nil
     end
@@ -1732,8 +1874,8 @@ end
 
 -- In play: up to `budget` records a call and at most `ms` milliseconds of packing (one record takes
 -- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
--- D.REPACK_AFTER seconds. A record seen for the first time is only timed, so one a scan has just
--- written is not packed while the scan may read it again.
+-- D.REPACK_AFTER seconds. Only the plain records marked at login bypass that first wait.
+-- Newly created or reopened records still get the full grace period.
 local cursor = { market = nil, key = nil }
 function D.repackStep(db, budget, at, ms)
     local markets = type(db) == "table" and type(db.markets) == "table" and db.markets
@@ -1767,10 +1909,15 @@ function D.repackStep(db, budget, at, ms)
         local open = type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
         if open then
             local since = opened[h]
-            if not since then
+            if since == nil then
                 opened[h] = at
-            elseif at - since >= D.REPACK_AFTER and D.packHistory(h, true) then
-                packed = packed + 1
+            elseif since == false or at - since >= D.REPACK_AFTER then
+                if D.packHistory(h, true) then
+                    packed = packed + 1
+                else
+                    -- An unknown field stays as a table. Do not retry it on every idle pass.
+                    opened[h] = at
+                end
                 if started and F.Log.ms() - started >= ms then
                     break
                 end
@@ -1828,7 +1975,7 @@ D.SAVE_LIMIT = 200000
 D.SAVE_TARGET = 180000
 
 -- These walks visit every field of a large save at logout. Most numbers are already integers.
-local valueType, nextField, floor = type, next, math.floor
+local valueType, nextField = type, next
 local function roundFraction(x)
     if not U.finite(x) then
         return x
@@ -2112,6 +2259,22 @@ function D.renamed(key, from, to)
     end
 end
 
+-- Merge from the newest end so a pair of full rings never needs a double-sized scratch list.
+local function mergePurchases(a, b)
+    local i, j = a.count, b.count
+    local out = { first = 1, count = math.min(i + j, D.PURCHASE_MAX) }
+    for k = out.count, 1, -1 do
+        local x = i > 0 and D.purchaseAt(a, i)
+        local y = j > 0 and D.purchaseAt(b, j)
+        if x and (not y or x.at >= y.at) then
+            out[k], i = x, i - 1
+        else
+            out[k], j = y, j - 1
+        end
+    end
+    return out
+end
+
 -- Adds to `have` what only `old` knows, two levels down (an item's history, a day, a position);
 -- the journal, invoices and listings are lists in time and are joined in their own order.
 local LISTS = { journal = true, listings = true, invoices = true }
@@ -2121,7 +2284,9 @@ local function fill(have, old)
         if mine == nil then
             have[k] = v
         elseif type(mine) == "table" and type(v) == "table" then
-            if LISTS[k] then
+            if k == "purchaseLedger" then
+                have[k] = mergePurchases(mine, v)
+            elseif LISTS[k] then
                 for _, entry in ipairs(v) do
                     mine[#mine + 1] = entry
                 end
@@ -2492,6 +2657,31 @@ function D.marketContext(entry)
     end
 end
 
+local function saveOverflow(char, e, cutoff)
+    if not validPurchase(e, cutoff) or e.kind ~= "buy" then
+        return
+    end
+    local ledger = char.purchaseLedger
+    if not ledger then
+        ledger = { first = 1, count = 0 }
+        char.purchaseLedger = ledger
+    end
+    if ledger.count == D.PURCHASE_MAX then
+        if e.at < ledger[ledger.first].at then
+            return
+        end
+        dropPurchase(ledger)
+    end
+    -- Usually an append. A merged character's journal can predate the other one's overflow.
+    local i = ledger.count + 1
+    while i > 1 and D.purchaseAt(ledger, i - 1).at > e.at do
+        ledger[purchaseSlot(ledger, i)] = D.purchaseAt(ledger, i - 1)
+        i = i - 1
+    end
+    ledger[purchaseSlot(ledger, i)] = { at = e.at, key = e.key, qty = e.qty, scope = e.scope }
+    ledger.count = ledger.count + 1
+end
+
 function D.log(char, entry)
     -- A purchase names the auction house it was made at: a full scan of one house counts only the
     -- player's purchases there as its own (F.Scan.ownBought).
@@ -2516,8 +2706,23 @@ function D.log(char, entry)
     D.daily(char)
     char.journal[#char.journal + 1] = entry
     addDay(char, entry)
-    while #char.journal > 500 do
-        table.remove(char.journal, 1)
+    local cutoff = (entry.at or 0) - D.PURCHASE_KEEP
+    trimPurchases(char, cutoff)
+    local excess = #char.journal - 500
+    if excess == 1 then
+        saveOverflow(char, table.remove(char.journal, 1), cutoff)
+    elseif excess > 1 then
+        -- An owner merge can join two whole journals. Move the retained rows just once.
+        local journal = char.journal
+        for i = 1, excess do
+            saveOverflow(char, journal[i], cutoff)
+        end
+        for i = 1, 500 do
+            journal[i] = journal[excess + i]
+        end
+        for i = 501, 500 + excess do
+            journal[i] = nil
+        end
     end
     local oldest = math.floor((entry.at or 0) / 86400) - D.DAILY_DAYS
     for day in pairs(char.daily) do

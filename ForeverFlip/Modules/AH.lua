@@ -315,70 +315,194 @@ A.ITEM_BATCH = 100
 A.ITEM_MS = 4 -- and no longer than this a frame: after a full scan a batch took 68 ms
 A.ITEM_IN_FLIGHT = 400
 A.ITEM_QUEUE = 20000
+-- The priority list is bounded separately from the background queue. A large page or an addon
+-- refreshing a hidden table must not turn a visible request into an unlimited second queue.
+A.ITEM_PRIORITY = 2000
 local queue, head, tail, queued, nextPump, sentAt = {}, 1, 0, {}, 0, {}
-local inFlight = 0
+local inFlight, firstExpiry = 0, nil
+local itemWaitMs, itemWaitSamples = 0, 0
 -- True when the item was one of ours: the window may then show its name (Core redraws it at the
 -- next one-second tick; other addons load items by the hundred and need no redraw of ours).
 function A.itemArrived(id)
+    -- The game or another addon may load an item while it still waits in our queue.
+    if queued[id] then
+        queued[id] = "answered"
+    end
     if sentAt[id] then
+        local t = GetTime and GetTime() or 0
+        itemWaitMs = itemWaitMs + math.max(0, (t - sentAt[id]) * 1000)
+        itemWaitSamples = itemWaitSamples + 1
         sentAt[id] = nil
         inFlight = math.max(0, inFlight - 1)
         return true
     end
-    return queued[id] == true
+    return queued[id] ~= nil
 end
+
 -- Requests unanswered for 5 seconds no longer hold a place (only looked for when all are taken).
 local function dropLost(now)
+    firstExpiry = nil
     for id, at in pairs(sentAt) do
         if now - at >= 5 then
             sentAt[id] = nil
             inFlight = math.max(0, inFlight - 1)
+        elseif not firstExpiry or at + 5 < firstExpiry then
+            firstExpiry = at + 5
         end
     end
 end
-function A.requestItem(id)
-    if queued[id] or tail - head + 1 >= A.ITEM_QUEUE then
+-- Rows on screen ask with `visible`. Only the newest screen keeps that priority: items scrolled
+-- away go back to the end of the ordinary queue, so they still load.
+local hot, hotSeen, hotHead, hotTail, hotAt, visibleBatch = {}, {}, 1, 0, nil, false
+-- Developer diagnostics keep server waiting separate from Lua work. The queue sizes are cheap
+-- cursor counts, while the wait average is accumulated only when the game answers an item request.
+function A.queueStats()
+    return {
+        queued = math.max(0, tail - head + 1) + math.max(0, hotTail - hotHead + 1),
+        inFlight = inFlight,
+        waitMs = itemWaitSamples > 0 and itemWaitMs / itemWaitSamples or 0,
+        waitSamples = itemWaitSamples,
+    }
+end
+local function demoteHot()
+    for i = hotHead, hotTail do
+        local id = hot[i]
+        hot[i] = nil
+        hotSeen[id] = nil
+        if queued[id] then
+            if tail - head + 1 < A.ITEM_QUEUE then
+                tail = tail + 1
+                queue[tail] = id
+            else
+                queued[id] = nil
+            end
+        end
+    end
+    hotHead, hotTail = 1, 0
+end
+-- Start one visible-table generation. Calling this once before walking the rows avoids using a
+-- clock tick as a row boundary, which could demote the first rows while a large table is painted.
+function A.beginVisible()
+    if hotTail >= hotHead then
+        demoteHot()
+    end
+    visibleBatch, hotAt = true, nil
+end
+function A.endVisible()
+    visibleBatch = false
+end
+function A.requestItem(id, visible)
+    -- Request ages stay in seconds, matching the timestamp passed to pump and itemArrived. A direct
+    -- visible request also starts a new screen when its mocked or real clock advances. UI.lua wraps
+    -- a whole row walk in beginVisible/endVisible so individual rows never split that generation.
+    local t = GetTimePreciseSec and GetTimePreciseSec() or (GetTime and GetTime() or 0)
+    if visible and not visibleBatch then
+        if hotAt ~= t and hotTail >= hotHead then
+            demoteHot()
+        end
+        hotAt = t
+    end
+    if queued[id] and not visible then
         return
     end
-    local t = GetTime and GetTime() or 0
-    if sentAt[id] and t - sentAt[id] < 5 then
-        return -- asked for a moment ago: its answer is on the way
+    if not queued[id] then
+        if not visible and tail - head + 1 >= A.ITEM_QUEUE then
+            return
+        end
+        if sentAt[id] and t - sentAt[id] < 5 then
+            return -- asked for a moment ago: its answer is on the way
+        end
+        if C.itemCached(id) then
+            return
+        end
     end
-    if C.itemCached(id) then
+    if visible then
+        hotAt = t
+        if hotSeen[id] then
+            return
+        end
+        if hotTail - hotHead + 1 >= A.ITEM_PRIORITY then
+            -- Keep the newest visible rows. The old row remains eligible in the ordinary queue when
+            -- there is room, otherwise it is dropped and can be requested again on a later screen.
+            local old = hot[hotHead]
+            hot[hotHead], hotHead, hotSeen[old] = nil, hotHead + 1, nil
+            if queued[old] and tail - head + 1 < A.ITEM_QUEUE then
+                tail = tail + 1
+                queue[tail] = old
+            elseif queued[old] then
+                queued[old] = nil
+            end
+        end
+        queued[id] = queued[id] or true
+        hotTail = hotTail + 1
+        hot[hotTail] = id
+        hotSeen[id] = true
         return
     end
     queued[id] = true
     tail = tail + 1
     queue[tail] = id
 end
+local function nextItem()
+    if hotHead <= hotTail then
+        local id = hot[hotHead]
+        hot[hotHead], hotHead = nil, hotHead + 1
+        return id
+    end
+    if head <= tail then
+        local id = queue[head]
+        queue[head], head = nil, head + 1
+        return id
+    end
+end
+
 function A.pump(now)
     if now < nextPump then
         return
     end
     nextPump = now + 0.1
-    if inFlight >= A.ITEM_IN_FLIGHT then
+    if head > tail and hotHead > hotTail then
+        head, tail, hotHead, hotTail = 1, 0, 1, 0
+        return
+    end
+    if inFlight >= A.ITEM_IN_FLIGHT and firstExpiry and now >= firstExpiry then
         dropLost(now)
     end
+    -- A slow frame asks for fewer items and recovers with the frame rate (F.Engine.pace).
+    local share = F.Engine.pace and F.Engine.pace() or 1
+    local batch = math.max(1, math.floor(A.ITEM_BATCH * share + 0.5))
+    local limit = math.max(1, A.ITEM_MS * share)
     local start = debugprofilestop and debugprofilestop()
-    for sent = 1, A.ITEM_BATCH do
-        if start and sent > 1 and debugprofilestop() - start >= A.ITEM_MS then
-            return
-        end
-        if head > tail then
-            head, tail = 1, 0
+    local sent = 0
+    while sent < batch do
+        if start and sent > 0 and debugprofilestop() - start >= limit then
             return
         end
         if inFlight >= A.ITEM_IN_FLIGHT then
             return
         end
-        local id = queue[head]
-        queue[head], head = nil, head + 1
-        queued[id] = nil
-        if not sentAt[id] then
-            inFlight = inFlight + 1
+        local id = nextItem()
+        if id == nil then
+            head, tail, hotHead, hotTail = 1, 0, 1, 0
+            return
         end
-        sentAt[id] = now
-        C.requestItem(id)
+        -- A visible item can also wait further back in the queue. Its later copy is skipped.
+        local state = queued[id]
+        if state ~= nil then
+            sent = sent + 1
+            -- An early reply can be a failure, or the client may have evicted the item again.
+            local loaded = state == "answered" and C.itemCached(id)
+            queued[id] = nil
+            hotSeen[id] = nil
+            if not loaded then
+                if not sentAt[id] then
+                    inFlight = inFlight + 1
+                end
+                sentAt[id] = now
+                firstExpiry = firstExpiry or now + 5
+                C.requestItem(id)
+            end
+        end
     end
 end
 
@@ -2287,10 +2411,7 @@ function A.readBags(merchant)
                 local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
                 ---@diagnostic disable-next-line: param-type-mismatch
                 local valid = merchant or not AH.IsSellItemValid or AH.IsSellItemValid(loc, false)
-                local sellable = F.db and F.db.sellable
-                if not merchant and valid and sellable then
-                    sellable[info.itemID] = true
-                elseif not valid and F.Scan.busy() then
+                if not valid and F.Scan.busy() then
                     -- During a full Forever scan the client temporarily reports every bag
                     -- item as invalid while its item data is being hydrated. Keep the row for
                     -- that explicit state only. A cached true from an earlier frame is never

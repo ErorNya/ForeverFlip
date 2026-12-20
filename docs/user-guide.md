@@ -79,8 +79,9 @@ the auction window shows, in five steps: **Welcome** (what is new), **Look** (Mo
 **Trading** (one of the five presets), **Limits** (gold per visit and the share one deal may use) and
 **Helpers** (sniper, deal banner and sound, prices in tooltips, automatic scan). A preset, limit or
 helper applies at once; the mode on **Finish**, and Classic 3.5 after a reload. **Skip setup** keeps
-the defaults. After an update the window opens once on what is new. You can switch at any time, and
-open the window again from the launcher's **Welcome window** button.
+the defaults. After an update, Modern opens the welcome window once to show what changed.
+Check **Don't show after updates** to skip it for future versions. To turn it back on, open
+**Welcome window** from the launcher and clear the checkbox.
 
 - **Simple mode** puts a compact window beside Forever Flip Buy. It has
   **Full scan**, a progress bar (it fills while the next full scan recharges), and three tabs, **Buy**, **Sell** and **My auctions**, each with one big button. Pick a deal and press

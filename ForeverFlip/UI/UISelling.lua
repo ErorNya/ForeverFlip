@@ -905,18 +905,20 @@ function UI.statusTargets(firstOnly)
             seen[key] = true
         end
     end
+    local function addItem(id)
+        if id and id > 0 then
+            add(F.AH.keyFor(id) or id)
+        end
+    end
     local now = F.Engine.clock()
     for _, row in ipairs(rows) do
         if section == "levelling" then
             if row.item then
-                add(F.AH.keyFor(row.item))
+                addItem(row.item)
             elseif row.recipe then
-                local id = row.recipe.item
-                if id and id > 0 then
-                    add(F.AH.keyFor(id))
-                end
+                addItem(row.recipe.item)
                 for _, mat in ipairs(row.materials or {}) do
-                    add(F.AH.keyFor(mat[1]))
+                    addItem(mat[1])
                 end
             end
         elseif section == "bids" then

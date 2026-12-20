@@ -71,6 +71,9 @@ ForeverFlip.classicWindow(function()
         if not active then
             return nil
         end
+        if F.Deals.batch.resolving then
+            return L("Loading item data…"), 0
+        end
         local scope = F.Deals.batch.scope
         local line = string.format(L("Checking %s: %d/%d"), L(BATCH_SCOPES[scope] or scope), done, total)
         if F.Deals.batchPaused() then
@@ -673,7 +676,7 @@ ForeverFlip.classicWindow(function()
         F.historyBars(w, slots, unit, first, count, top, most)
         local series = F.Market.priceSeries(days, scans, now, count, unit)
         UI.drawPriceChart(w, series)
-        w.summary:SetText(F.historySummary(key, h, now, series, top))
+        w.summary:SetText(F.historySummary(key, h, now, series, top, nil, most))
         w.timing:SetText(F.observedTimes(series))
         w.reference:SetText(UI.referenceText(key, h, now) .. "\n" .. UI.postTimeText(h, now))
         UI.fillBook(w, key)

@@ -281,18 +281,37 @@ local function adjusted(w, item)
         copy[k] = v
     end
     local unit = item.max or item.unit
+    local planned = item.total or item.cost or unit and unit * item.qty
+    if qty ~= item.qty and item.tiers then
+        local left = qty
+        planned = 0
+        for i = 1, #item.tiers, 2 do
+            local take = math.min(left, item.tiers[i + 1])
+            planned, left = planned + take * item.tiers[i], left - take
+            if left == 0 then
+                unit = item.tiers[i]
+                break
+            end
+        end
+        planned = planned + left * unit
+    elseif planned and item.qty > 0 then
+        planned = planned / item.qty * qty
+    end
     copy.qty = qty
     copy.max = unit and math.floor(unit * (1 + w.pad) + 0.5) or nil
-    local planned = item.total or item.cost or unit and unit * item.qty
-    copy.total = planned and item.qty > 0 and math.floor(planned / item.qty * qty * (1 + w.pad) + 0.5) or nil
-    copy.cost = nil
+    copy.total = planned and item.qty > 0 and math.floor(planned * (1 + w.pad) + 0.5) or nil
+    copy.cost, copy.tiers = nil, nil
     return copy
 end
 
--- A row's Total: the run's own figure while it runs, else the material as the player set it.
-local function rowTotal(w, item)
+local function paintMaterialPrice(w, r, item)
     local copy = w.runItems and item or adjusted(w, item)
-    return copy and copy.total and U.money(copy.total) or "—"
+    local unit = copy and copy.max or item.max or item.unit
+    r.detail:SetText(
+        string.format(L("%s each"), unit and U.money(unit) or "?")
+            .. (w.product and ("  ·  " .. string.format(L("for %s"), w.product)) or "")
+    )
+    r.total:SetText(copy and copy.total and U.money(copy.total) or "—")
 end
 
 -- A material row in the look of the main window's tables: a stripe on every other row, a rule
@@ -382,7 +401,7 @@ local function materialRow(w, i)
         if user and item then
             local n = tonumber(self:GetText())
             w.amount[item.key] = n and math.floor(n) or 0
-            r.total:SetText(rowTotal(w, item))
+            paintMaterialPrice(w, r, item)
             w.paintTotals()
         end
     end)
@@ -754,7 +773,9 @@ local function ensureMaterialPopup()
         local every = #chosen == #w.items and #w.items > 0
         w.all:SetChecked(every)
         if not w.running and not w.completed then
-            w.confirm:SetEnabled(#chosen > 0 and F.AH.isOpen() and not F.Trade.busy() or false)
+            w.confirm:SetEnabled(
+                #chosen > 0 and (w.owner ~= "craft" or not short) and F.AH.isOpen() and not F.Trade.busy() or false
+            )
         end
     end
 
@@ -769,9 +790,6 @@ local function ensureMaterialPopup()
             r.item = item or false
             if item then
                 local on = not w.skip[item.key]
-                -- A run's list already carries the chosen limits.
-                local copy = not run and adjusted(w, item)
-                local unit = copy and copy.max or item.max or item.unit
                 r.icon:SetTexture(icon(item.id))
                 r.icon:SetDesaturated(not on)
                 r.name:SetText(item.name or U.itemInfo(item.id) or string.format(L("Item %d"), item.id))
@@ -782,10 +800,7 @@ local function ensureMaterialPopup()
                 r.total:SetAlpha(alpha)
                 r.icon:SetAlpha(on and 1 or 0.6)
                 r.selected:SetShown(w.running and UI.materialRun and UI.materialRun.i == index or false)
-                r.detail:SetText(
-                    string.format(L("%s each"), unit and U.money(unit) or "?")
-                        .. (w.product and ("  ·  " .. string.format(L("for %s"), w.product)) or "")
-                )
+                paintMaterialPrice(w, r, item)
                 r.have:SetText(tostring(F.Crafting.have and F.Crafting.have(item.id) or 0))
                 local amount = not run and w.amount[item.key] or item.qty
                 if r.qty:GetText() ~= tostring(amount) then
@@ -794,7 +809,6 @@ local function ensureMaterialPopup()
                 r.qty:SetEnabled(on and not busy)
                 r.pick:SetChecked(on)
                 r.pick:SetEnabled(not busy)
-                r.total:SetText(rowTotal(w, item))
                 r.status:SetText(w.statusOf and w.statusOf(index, item) or "")
                 r:Show()
             else

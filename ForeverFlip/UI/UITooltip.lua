@@ -580,7 +580,8 @@ function UI.craftRoutes(id, limit, now)
         local lowValue
         local low = row.out and lowestOf(history, row.out, now)
         if low then
-            local atLow = { value = F.Market.net(low, row.n or 1), cost = row.cost, reagents = row.reagents }
+            local atLow =
+                { value = F.Market.net(low, row.n or 1), cost = row.cost, reagents = row.reagents, inputs = row.inputs }
             lowValue = F.Market.craftValue(atLow, id, route.unit)
         end
         list[#list + 1] = { value = route.value, name = route.name, low = lowValue }
@@ -1547,7 +1548,6 @@ end
 -- Shared with the Classic window (Classic.lua keeps UI.common).
 UI.common.joinMoney = joinMoney
 UI.common.lastSale = lastSale
-UI.common.lowestOf = lowestOf
 UI.common.ownSelling = ownSelling
 UI.common.refPercent = refPercent
 UI.common.stackOf = stackOf

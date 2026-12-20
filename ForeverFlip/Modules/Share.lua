@@ -48,6 +48,7 @@ S.TRUST = 10 -- a shared price more than this many times off the usual price is 
 S.SAME_SCAN = 600 -- a scan this close to the newest one held adds nothing
 
 S.outbox = {}
+local outHead, outTail = 1, 0
 S.inbox = {}
 S.received = {} -- the latest merged scans: { from, at, items, how }
 
@@ -704,6 +705,8 @@ function S.mergeSome(ctx, done)
             if type(h) ~= "table" then
                 h = {}
                 history[it.key] = h
+                F.Scan.historyAdded(history)
+                S.historyChanged(history)
             end
             if profile then
                 profile.at = snap.at
@@ -895,15 +898,30 @@ end
 -- total = parts, text }, text only when a receiver can take all parts. Built a slice per frame:
 -- 5 000 items took 100 ms to snapshot and encode at once, and every request did it again.
 S.built = nil
-S.building = nil -- { id, history, day, keys, i, records, after = { run(built) } }
+S.building = nil
+
+-- Adding a key can move the other keys in a Lua table. Restart the unfinished walk
+-- before using next again, and keep the requests waiting for the result.
+function S.historyChanged(history)
+    local b = S.building
+    if b and b.history == history and not b.group then
+        b.restart = true
+    end
+end
 
 -- Reads the records in place (Data.reading): the text needs every item's days once, and an item
 -- unpacked for it stayed in memory until the repack.
 local function buildSome(b, last, done)
-    while b.i <= #b.keys do
-        local key = b.keys[b.i]
-        b.i = b.i + 1
-        local it, n = snapItem(key, b.history[key], last, b.day, b.scratch)
+    while true do
+        local key, h = next(b.history, b.cursor)
+        if key == nil then
+            return true
+        end
+        b.cursor = key
+        local it, n
+        if type(key) == "string" then
+            it, n = snapItem(key, h, last, b.day, b.scratch)
+        end
         if it then
             local line = record(it, true, n, b.scratch.encoded)
             b.count = b.count + 1
@@ -924,7 +942,6 @@ local function buildSome(b, last, done)
             return false
         end
     end
-    return true
 end
 
 local function orderedText(b, done)
@@ -948,9 +965,6 @@ local function orderedText(b, done)
         if done and done() then
             return nil
         end
-    end
-    for i = #b.keys, b.count + 1, -1 do
-        b.keys[i] = nil
     end
     if b.resort then
         local n = 0
@@ -982,15 +996,14 @@ function S.build(atOnce)
     end
     local done = not atOnce and budget(4, 400) or nil
     local b = S.building
-    if not b or b.id ~= id then
-        local history = F.Data.market(F.db, last.scope).history
-        local keys, count = {}, 0
-        for key in pairs(history) do
-            if type(key) == "string" then
-                count = count + 1
-                keys[count] = key
-            end
-        end
+    local history = F.Data.market(F.db, last.scope).history
+    if
+        not b
+        or b.id ~= id
+        or b.restart
+        or b.history ~= history
+        or b.cursor ~= nil and rawget(history, b.cursor) == nil
+    then
         local prefix = header(true, last.scope, last.at)
         b = {
             id = id,
@@ -1001,10 +1014,9 @@ function S.build(atOnce)
             scratch = { pool = {}, item = { days = {} }, encoded = {} },
             history = history,
             day = math.floor(last.at / 86400),
-            keys = keys,
-            i = 1,
+            keys = {},
             records = {},
-            after = {},
+            after = b and b.id == id and b.after or {},
         }
         S.building = b
     end
@@ -1046,23 +1058,71 @@ local function whenBuilt(run)
     end
 end
 
+-- Keep one reference to the scan per destination. A large scan can take over an hour
+-- to send, and only the next part needs its own string.
 local function queue(built, channel, target)
-    local id = S.enc(built.at % 46656) .. S.enc(math.random(0, 1295))
-    local transfer = { channel = channel, total = built.total, sent = 0 }
-    for i = 1, built.total do
-        local part = built.text:sub((i - 1) * S.CHUNK + 1, i * S.CHUNK)
-        S.outbox[#S.outbox + 1] = {
-            channel = channel,
-            target = target,
-            transfer = transfer,
-            text = id .. ":" .. S.enc(i) .. ":" .. S.enc(built.total) .. ":" .. part,
-        }
-    end
+    local transfer = {
+        id = S.enc(built.at % 46656) .. S.enc(math.random(0, 1295)),
+        channel = channel,
+        target = target,
+        items = built.items,
+        text = built.text,
+        total = built.total,
+        sent = 0,
+    }
+    outTail = outTail + 1
+    S.outbox[outTail] = transfer
     if channel == "CHANNEL" then
         S.serving = transfer
     end
-    S.sending = { items = built.items, total = built.total, channel = channel, target = target }
     F.Engine.changed()
+end
+
+local function outboxCount()
+    return math.max(0, outTail - outHead + 1)
+end
+
+local function compactOutbox()
+    local last = outTail
+    if outHead <= 1 or outHead > last then
+        return
+    end
+    local n = 0
+    for i = outHead, last do
+        n = n + 1
+        S.outbox[n] = S.outbox[i]
+    end
+    for i = n + 1, last do
+        S.outbox[i] = nil
+    end
+    outHead, outTail = 1, n
+end
+
+local function pushOutboxFront(message)
+    if outHead > 1 then
+        outHead = outHead - 1
+        S.outbox[outHead] = message
+    else
+        outTail = outTail + 1
+        for i = outTail, 2, -1 do
+            S.outbox[i] = S.outbox[i - 1]
+        end
+        S.outbox[1] = message
+    end
+end
+
+function S.outboxCount()
+    return outboxCount()
+end
+
+function S.messagesLeft()
+    local count, items = 0, nil
+    for i = outHead, outTail do
+        local m = S.outbox[i]
+        count = count + (m.total and m.total - m.sent or 1)
+        items = items or m.items
+    end
+    return count, items
 end
 
 -- Queues the last scan for `channel` ("GUILD", "PARTY", "RAID", "WHISPER" with `target`, or
@@ -1110,10 +1170,10 @@ end
 
 -- One message per S.PACE seconds (S.step, every frame).
 local function stepOutbox(now)
-    if #S.outbox == 0 or now < (S.nextSend or 0) then
+    if outboxCount() == 0 or now < (S.nextSend or 0) then
         return
     end
-    local m = table.remove(S.outbox, 1)
+    local m = S.outbox[outHead]
     S.nextSend = now + S.PACE
     -- A channel's number can change while a message waits (S.toBack): the old one may be General's now.
     local target, how = m.target, "failed"
@@ -1121,30 +1181,37 @@ local function stepOutbox(now)
         target = S.channelID()
     end
     if m.channel ~= "CHANNEL" or target then
-        how = outcome(pcall(C_ChatInfo.SendAddonMessage, S.PREFIX, m.text, m.channel, target))
+        local text = m.text
+        if m.total then
+            local i = m.sent + 1
+            local part = text:sub(m.sent * S.CHUNK + 1, i * S.CHUNK)
+            text = m.id .. ":" .. S.enc(i) .. ":" .. S.enc(m.total) .. ":" .. part
+        end
+        how = outcome(pcall(C_ChatInfo.SendAddonMessage, S.PREFIX, text, m.channel, target))
     end
-    local transfer = m.transfer
     if how == "wait" then
-        table.insert(S.outbox, 1, m) -- first again once the allowance is back
-    elseif transfer and how == "sent" then
-        transfer.sent = transfer.sent + 1
-        if transfer.sent == transfer.total then
-            transfer.done = true
+        return
+    end
+    if m.total and how == "sent" then
+        m.sent = m.sent + 1
+    end
+    -- A refused part ends this transfer. Later transfers may still complete.
+    if not m.total or how == "failed" or m.sent == m.total then
+        S.outbox[outHead] = nil
+        outHead = outHead + 1
+        if outHead > outTail then
+            S.outbox, outHead, outTail = {}, 1, 0
+        elseif outboxCount() <= 1 then
+            -- Keep the public compatibility view contiguous when only one transfer remains. Large
+            -- queues still advance by a cursor, while old callers can keep using #outbox and [1].
+            compactOutbox()
+        end
+        if S.serving == m then
+            S.serving = nil
+        end
+        if m.total and how == "sent" then
             F.Engine.notify("share_sent")
-        end
-    elseif transfer then
-        -- A refused part: no receiver can complete the scan, so its other parts stay unsent.
-        transfer.done = true
-        local kept = 0
-        for i = 1, #S.outbox do
-            local other = S.outbox[i]
-            S.outbox[i] = nil
-            if other.transfer ~= transfer then
-                kept = kept + 1
-                S.outbox[kept] = other
-            end
-        end
-        if transfer.channel ~= "CHANNEL" then
+        elseif m.total and m.channel ~= "CHANNEL" then
             F.Engine.notify("error")
         end
     end
@@ -1169,7 +1236,7 @@ function S.afterScan()
         return
     end
     whenBuilt(function()
-        if guild and #S.outbox == 0 then
+        if guild and outboxCount() == 0 then
             S.send("GUILD")
         end
         offer()
@@ -1183,6 +1250,7 @@ local function isSelf(sender)
 end
 
 -- CHAT_MSG_ADDON
+local queuePending
 function S.onMessage(prefix, text, channel, sender)
     if
         prefix ~= S.PREFIX
@@ -1246,18 +1314,47 @@ function S.onMessage(prefix, text, channel, sender)
         local name = Ambiguate and Ambiguate(sender, "none") or sender
         -- Decoded and merged a slice per frame (S.work): a scan of 20 000 items took over 100 ms in
         -- one go, a stall when it arrived.
-        S.pending[#S.pending + 1] = { text = table.concat(r.parts, "", 1, r.total), from = name, how = channel }
+        queuePending({ text = table.concat(r.parts, "", 1, r.total), from = name, how = channel })
     end
 end
 
 -- Received scans waiting to be decoded and merged, and the one being worked.
 S.pending = {}
+local pendingHead, pendingTail = 1, 0
+local function pendingCount()
+    return math.max(0, pendingTail - pendingHead + 1)
+end
+queuePending = function(message)
+    pendingTail = pendingTail + 1
+    S.pending[pendingTail] = message
+end
+local function compactPending()
+    if pendingHead <= 1 or pendingHead > pendingTail then
+        return
+    end
+    local n = 0
+    for i = pendingHead, pendingTail do
+        n = n + 1
+        S.pending[n] = S.pending[i]
+    end
+    for i = n + 1, pendingTail do
+        S.pending[i] = nil
+    end
+    pendingHead, pendingTail = 1, n
+end
 function S.work()
     local w = S.working
     if not w then
-        local next = table.remove(S.pending, 1)
+        local next = S.pending[pendingHead]
         if not next then
             return
+        end
+        S.pending[pendingHead] = nil
+        pendingHead = pendingHead + 1
+        if pendingHead > pendingTail then
+            S.pending, pendingHead, pendingTail = {}, 1, 0
+        elseif pendingCount() <= 1 then
+            compactPending()
         end
         local ctx = S.decodeBegin(next.text)
         if not ctx then
@@ -1490,7 +1587,7 @@ function S.control(kind, ...)
         parts[#parts + 1] = type(v) == "number" and S.enc(v) or esc(tostring(v))
     end
     -- Control messages go before the pieces of a scan.
-    table.insert(S.outbox, 1, { channel = "CHANNEL", target = id, text = table.concat(parts, "|") })
+    pushOutboxFront({ channel = "CHANNEL", target = id, text = table.concat(parts, "|") })
     return true
 end
 
@@ -1501,10 +1598,6 @@ function S.ask()
     end
     local scope = F.Engine.scope()
     S.control("Q", scope, S.newest(scope))
-end
-
-local function serving()
-    return S.serving ~= nil and not S.serving.done
 end
 
 -- !Q, !H and !R from other players of the channel.
@@ -1569,11 +1662,11 @@ function S.onControl(text, sender)
         end
         -- One copy at a time, and not again within 120 s: everyone behind keeps the copy being sent.
         local served = scope .. "@" .. at
-        if serving() or (S.served[served] and now - S.served[served] < 120) then
+        if S.serving or (S.served[served] and now - S.served[served] < 120) then
             return
         end
         whenBuilt(function(built)
-            if built.id == served and not serving() and S.send("CHANNEL", S.channelID()) then
+            if built.id == served and not S.serving and S.send("CHANNEL", S.channelID()) then
                 S.served[served] = F.Engine.clock()
             end
         end)
@@ -1589,7 +1682,7 @@ function S.step(now)
         S.build()
     end
     stepOutbox(now)
-    if S.working or #S.pending > 0 then
+    if S.working or pendingCount() > 0 then
         S.work()
     end
 end

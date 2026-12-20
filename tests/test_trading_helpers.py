@@ -118,6 +118,108 @@ class NoticeTests(unittest.TestCase):
         assert(#printed==n+1)''')
 
 
+class PricePackingTests(unittest.TestCase):
+    def test_one_pass_limits_inspections_even_when_no_checks_can_be_packed(self):
+        run(BASE + '''local advance,iterate=next,pairs
+        local visits=0
+        next=function(t,key)
+            local k,v=advance(t,key)
+            if t==T.prices and k then visits=visits+1 end
+            return k,v
+        end
+        pairs=function(t)
+            if t==T.prices then return next,t,nil end
+            return iterate(t)
+        end
+        for id=1,1000 do
+            local rows={}
+            for i=1,4 do rows[i]={unit=101,qty=i,band=2} end
+            T.prices['c:'..id]={rows=rows,at=now-601}
+        end
+        for pass=1,63 do
+            T.packPrices(now)
+            assert(visits==math.min(pass*16,1000),'a check was skipped or inspected twice')
+            now=now+T.PACK_EVERY
+        end
+        for _,check in iterate(T.prices) do
+            assert(check.packedRows and not rawget(check,'rows'))
+        end
+        T.packPrices(now)
+        local budget=T.PACK_INSPECT_PER_PASS
+        assert(budget<=128 and visits==1000+budget,'a pass through packed checks is bounded')
+        T.packPrices(now+T.PACK_EVERY-1)
+        assert(visits==1000+budget,'no early pass')
+        T.packPrices(now+T.PACK_EVERY)
+        assert(visits==1000+2*budget,'a pass through packed checks resumes')''')
+
+    def test_checks_with_links_use_the_budget_but_do_not_starve_later_checks(self):
+        run(BASE + '''T.PACK_INSPECT_PER_PASS=2
+        for id=1,5 do
+            local rows={}
+            for i=1,4 do rows[i]={unit=101,qty=i} end
+            T.prices['i:'..id]={rows=rows,at=now-601}
+        end
+        local keys={}
+        for key in pairs(T.prices) do keys[#keys+1]=key end
+        for i=1,4 do T.prices[keys[i]].rows[1].link='item:30' end
+        local last=T.prices[keys[5]]
+        T.packPrices(now)
+        T.packPrices(now+5)
+        assert(not last.packedRows,'four checks used two passes')
+        T.packPrices(now+10)
+        assert(last.packedRows,'the third pass reached the fifth check')
+        for i=1,4 do assert(rawget(T.prices[keys[i]],'rows')[1].link=='item:30') end''')
+
+    def test_a_replacement_and_a_reopened_price_stay_fresh_as_packing_resumes(self):
+        run(BASE + '''local function quote(at)
+            return {at=at,rows={{unit=2000/3,qty=3,auctionID=1234567890123456,owner='A',band=0},
+                {unit=801,qty=1,owners={'B',false,'C'}},{unit=802,qty=1,priceOwners={owners={false,'D'}}},
+                {unit=803,qty=1}}}
+        end
+        T.PACK_PER_PASS=1
+        for id=1,4 do T.prices['c:'..id]=quote(now-601) end
+        T.packPrices(now)
+        local first=T.prices[T.packCursor]
+        assert(first.packedRows)
+        local key,old=next(T.prices,T.packCursor)
+        local fresh=quote(now)
+        T.prices[key]=fresh
+        local back=first.rows
+        assert(back[1].unit==2000/3 and back[1].auctionID==1234567890123456 and back[1].band==0)
+        assert(back[1].owner=='A' and back[2].owners[2]==false and back[2].owners[3]=='C')
+        assert(back[3].priceOwners.owners[1]==false and back[3].priceOwners.owners[2]=='D')
+        T.packPrices(now+5)
+        assert(T.prices[T.packCursor].packedRows and not fresh.packedRows and not old.packedRows)
+        T.prices[T.packCursor]=nil
+        T.packPrices(now+10)
+        assert(T.prices[T.packCursor].packedRows,'the last stale check was reached')
+        T.PACK_PER_PASS=16
+        T.packPrices(now+595)
+        T.packPrices(now+600)
+        assert(rawget(first,'rows')==back and rawget(fresh,'rows'),'both stay open for ten minutes')
+        T.packPrices(now+605)
+        assert(first.packedRows and fresh.packedRows and first.rows[1].unit==2000/3)''')
+
+    def test_a_house_change_restarts_packing_even_for_the_same_item(self):
+        run(BASE + '''local function quote(unit)
+            local rows={}
+            for i=1,4 do rows[i]={unit=unit,qty=i} end
+            return {at=now-601,rows=rows}
+        end
+        T.PACK_PER_PASS=1
+        T.prices['c:10']=quote(60)
+        T.packPrices(now)
+        assert(T.prices['c:10'].packedRows)
+        fire('AUCTION_HOUSE_CLOSED')
+        F.Engine.detectHouse=function() return 'Neutral' end
+        fire('AUCTION_HOUSE_SHOW')
+        assert(F.Engine.scope()=='Realm-Neutral' and not T.prices['c:10'])
+        T.prices['c:10']=quote(85)
+        T.packPrices(now)
+        local check=T.prices['c:10']
+        assert(check.packedRows and check.rows[1].unit==85)''')
+
+
 class SearchSalesTests(unittest.TestCase):
     def test_only_what_buyers_could_have_taken_counts(self):
         run(BASE + '''local function rows(...) local t={...};local out={}

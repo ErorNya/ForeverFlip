@@ -1911,7 +1911,32 @@ local function scrollDeals(view)
     then
         return false
     end
+    local delta = view.ffPaintOffset and view.offset - view.ffPaintOffset or 0
+    -- Keep a tooltip attached to the same screen slot while the row-control pool rotates. The
+    -- control that owned it may move to another slot, so replay that slot's enter handler after
+    -- the repaint.
+    local tooltipSlot
+    if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
+        for i, row in ipairs(view.rows) do
+            local owner = rawget(row, "iconTip") or row
+            if GameTooltip:IsOwned(owner) or GameTooltip:IsOwned(row) then
+                tooltipSlot = i
+                break
+            end
+        end
+    end
+    if delta ~= 0 and view.rotateRows then
+        view.rotateRows(delta)
+    end
     UI.refreshDeals(view)
+    if tooltipSlot and GameTooltip and GameTooltip:IsShown() then
+        local row = view.rows[tooltipSlot]
+        local owner = row and (rawget(row, "iconTip") or row)
+        local d = UI.dealSorted and UI.dealSorted[view.offset + tooltipSlot]
+        if owner and d and UI.showTooltip then
+            UI.showTooltip(owner, d.key, d.link)
+        end
+    end
     return true
 end
 
@@ -2677,8 +2702,8 @@ local function formatDealSure(sure, approx)
     return UI.sureText(sure)
 end
 
-function UI.dealSureText(d, now)
-    return formatDealSure(UI.dealSure(d, now))
+function UI.dealSureText(d, now, score)
+    return formatDealSure((score or UI.dealSure)(d, now))
 end
 
 function UI.warNote(sure, parts)
@@ -4167,6 +4192,10 @@ local function sortDeals(view, vendor, now, estimate, score)
     -- The vendor filter has its own columns (Cost instead of Est./day and Sure), so the page uses
     -- one table at a time and the sort and window work on that one.
     UI.showDealTable()
+    return UI.common.orderDeals(list, view, vendor, now, estimate, score)
+end
+
+function UI.common.orderDeals(list, view, vendor, now, estimate, score)
     -- The figures the two layouts share. The general page keeps the columns it always had (Status,
     -- the last one, falls through to the state ranking below); the vendor page has one column fewer
     -- and its fifth is the collection cost, its sixth the profit of one unit (Sells at - Buy at).
@@ -4174,7 +4203,7 @@ local function sortDeals(view, vendor, now, estimate, score)
         local field = UI.dealSort
         local offer = vendor and d.offer or d
         if field == 1 then
-            local name = nameOf(d.key, d.link)
+            local name = UI.shared.nameOf(d.key, d.link)
             return string.lower(U.linkName(name) or name)
         elseif field == 2 then
             return offer.qty
@@ -4208,30 +4237,45 @@ local function sortDeals(view, vendor, now, estimate, score)
     else
         local values = {}
         for _, d in ipairs(list) do
-            values[d.key] = sortValue(d)
+            -- Missing demand still belongs to the filtered list.
+            values[d] = sortValue(d) or false
         end
-        -- The comparison runs some 30,000 times for 2,500 deals (two thirds of a redraw): what does
-        -- not change between two rows is read once here.
-        local nilLast = not vendor and (UI.dealSort == 6 or UI.dealSort == 7)
-        local descending = UI.dealDescending
-        table.sort(list, function(a, b)
-            local ar, br = not a.review, not b.review
-            if ar ~= br then
-                return ar
+        local descending, reviewsLast = UI.dealDescending, not UI.classic
+        local function before(a, b)
+            if reviewsLast and (not a.review) ~= not b.review then
+                return not a.review
             end
-            local ak, bk = a.key, b.key
-            local av, bv = values[ak], values[bk]
-            if nilLast and (av == nil) ~= (bv == nil) then
-                return av ~= nil
-            end
+            local av, bv = values[a], values[b]
             if av == bv then
-                return ak < bk
+                return a.key < b.key
+            end
+            if av == false or bv == false then
+                return bv == false
             end
             if descending then
                 return av > bv
             end
             return av < bv
-        end)
+        end
+        -- A fresh quote can replace one row without changing the count. Reuse the order
+        -- only if every object is still present and each pair still sorts the same way.
+        local old = UI.dealSorted
+        local ordered = old and #old == #list
+        if ordered then
+            for i, d in ipairs(old) do
+                if values[d] == nil or i > 1 and not before(old[i - 1], d) then
+                    ordered = false
+                    break
+                end
+            end
+        end
+        if ordered then
+            for i, d in ipairs(old) do
+                list[i] = d
+            end
+        else
+            table.sort(list, before)
+        end
     end
     view.setSort(UI.dealSort, UI.dealDescending)
     UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
@@ -4258,9 +4302,7 @@ local function sortDeals(view, vendor, now, estimate, score)
     return list
 end
 
-function UI.refreshDeals(scrolled)
-    local now = F.Engine.clock()
-    local history = F.Data.market(F.db, F.Engine.scope()).history
+function UI.common.dealReaders(history, now)
     -- Different routes for one item share a key but can differ in price and confidence.
     local estimates, sures, approximate = {}, {}, {}
     local function estimate(d)
@@ -4276,7 +4318,32 @@ function UI.refreshDeals(scrolled)
         end
         return sures[d], approximate[d]
     end
+    return estimate, score
+end
+
+function UI.refreshDeals(scrolled)
+    local now = F.Engine.clock()
+    local history = F.Data.market(F.db, F.Engine.scope()).history
     local view = UI.dealView()
+    -- A scroll keeps the figures of rows already on screen. Only rows entering the window
+    -- work out Est./day and Sure. Any change to the deals or a new second starts afresh.
+    local readers = UI.dealReadersKept
+    if
+        not readers
+        or scrolled ~= view
+        or readers.version ~= F.Engine.version
+        or readers.history ~= history
+        or readers.view ~= view
+        or math.floor(readers.at) ~= math.floor(now)
+    then
+        local estimate, score = UI.common.dealReaders(history, now)
+        readers =
+            { version = F.Engine.version, history = history, view = view, at = now, estimate = estimate, score = score }
+        UI.dealReadersKept = readers
+    else
+        now = readers.at
+    end
+    local estimate, score = readers.estimate, readers.score
     local vendor = view == UI.vendorTable
     local list = scrolled == view and UI.dealSorted or sortDeals(view, vendor, now, estimate, score)
     -- Check Sure: the selected resale at a price of the player's own. The check is kept by key, so
@@ -4309,59 +4376,85 @@ function UI.refreshDeals(scrolled)
     for i, r in ipairs(view.rows) do
         local d = shown[i]
         if d then
-            r.icon:SetTexture(icon(d.id))
-            local name = nameOf(d.key, d.link)
-            -- All lists a lot that pays both ways once, by its better route: the other one is named
-            -- beside it (the Resale and To vendor pages each list it with its own figures).
-            if (UI.filter or "all") == "all" and d.alt then
-                name = name .. " " .. UI.C.good .. L(d.alt.mode == "vendor" and "+ vendor" or "+ resale") .. "|r"
-            end
-            r.name:SetText(name)
-            if vendor then
-                -- The whole offer on the shelf, its price a unit, and the money it asks for: a deal
-                -- too dear for the purse is still read here (the money of the click is in Cost).
-                local o = d.offer or d
-                r.cols[1]:SetText(o.qty or 0)
-                averageCell(r.cols[2], o)
-                sellsAtCell(r.cols[3], d, history)
-                priceCell(r.cols[4], o.cost or 0)
-                -- One unit, the difference of the two price columns; the line under the table adds
-                -- up the whole offers.
-                local gain = unitExit(d) - unitCost(o)
-                local tint = gain < 0 and UI.theme.rgb.red or UI.theme.rgb.green
-                r.cols[5]:SetTextColor(tint[1], tint[2], tint[3])
-                r.cols[5]:SetText(rowMoney(gain, U.money))
-                r.cols[6]:SetText(dealStatus(d))
-                UI.bindDeal(r, d, o, nil, score(d))
-            elseif check and check.key == d.key then
-                -- The selected resale at the price checked (blue), its figures from F.Deals.checkDeal.
-                r.cols[1]:SetText(d.qty)
-                averageCell(r.cols[2], d)
-                r.cols[3]:SetText(UI.C.info .. rowMoney(check.price, U.money) .. "|r")
-                r.cols[4]:SetText(rowMoney(math.floor(check.result.profit + 0.5)))
-                r.cols[5]:SetText(estimateText(d, check.result.sale, history[d.key], check.price, now))
-                UI.showSure(r, 6, check.result.sure, false, check.result.thin)
-                r.cols[7]:SetText(dealStatus(d))
-                UI.bindDeal(r, d, nil, check.price, check.result.sure, false, r.cols[5]:GetText(), check.result.sale)
+            -- ActionSkill rotates its visible row controls and only draws the row that entered the
+            -- viewport. Keep the same bounded control pool here. A scroll can reuse an unchanged
+            -- row while the engine revision and selected state stay the same. A normal refresh,
+            -- a changed model or a changed selection still paints every affected row.
+            local selected = d.key == UI.selected
+            local keep = scrolled == view
+                and r.ffDealKey == d.key
+                and r.ffDealVersion == F.Engine.version
+                and r.ffDealReaders == readers
+                and r.ffDealSelected == selected
+            if keep then
+                r:Show()
             else
-                r.cols[1]:SetText(d.qty)
-                averageCell(r.cols[2], d)
-                sellsAtCell(r.cols[3], d, history)
-                r.cols[4]:SetText(rowMoney(d.profit))
-                r.cols[5]:SetText(estimateText(d, estimate(d), history[d.key], d.exit, now))
-                local sure, approx = score(d)
-                UI.showSure(r, 6, sure, approx)
-                r.cols[7]:SetText(dealStatus(d))
-                UI.bindDeal(r, d, nil, nil, sure, approx, r.cols[5]:GetText(), estimate(d))
+                r.icon:SetTexture(icon(d.id))
+                local name = nameOf(d.key, d.link)
+                -- All lists a lot that pays both ways once, by its better route: the other one is named
+                -- beside it (the Resale and To vendor pages each list it with its own figures).
+                if (UI.filter or "all") == "all" and d.alt then
+                    name = name .. " " .. UI.C.good .. L(d.alt.mode == "vendor" and "+ vendor" or "+ resale") .. "|r"
+                end
+                r.name:SetText(name)
+                if vendor then
+                    -- The whole offer on the shelf, its price a unit, and the money it asks for: a deal
+                    -- too dear for the purse is still read here (the money of the click is in Cost).
+                    local o = d.offer or d
+                    r.cols[1]:SetText(o.qty or 0)
+                    averageCell(r.cols[2], o)
+                    sellsAtCell(r.cols[3], d, history)
+                    priceCell(r.cols[4], o.cost or 0)
+                    -- One unit, the difference of the two price columns; the line under the table adds
+                    -- up the whole offers.
+                    local gain = unitExit(d) - unitCost(o)
+                    local tint = gain < 0 and UI.theme.rgb.red or UI.theme.rgb.green
+                    r.cols[5]:SetTextColor(tint[1], tint[2], tint[3])
+                    r.cols[5]:SetText(rowMoney(gain, U.money))
+                    r.cols[6]:SetText(dealStatus(d))
+                    UI.bindDeal(r, d, o, nil, score(d))
+                elseif check and check.key == d.key then
+                    -- The selected resale at the price checked (blue), its figures from F.Deals.checkDeal.
+                    r.cols[1]:SetText(d.qty)
+                    averageCell(r.cols[2], d)
+                    r.cols[3]:SetText(UI.C.info .. rowMoney(check.price, U.money) .. "|r")
+                    r.cols[4]:SetText(rowMoney(math.floor(check.result.profit + 0.5)))
+                    r.cols[5]:SetText(estimateText(d, check.result.sale, history[d.key], check.price, now))
+                    UI.showSure(r, 6, check.result.sure, false, check.result.thin)
+                    r.cols[7]:SetText(dealStatus(d))
+                    UI.bindDeal(
+                        r,
+                        d,
+                        nil,
+                        check.price,
+                        check.result.sure,
+                        false,
+                        r.cols[5]:GetText(),
+                        check.result.sale
+                    )
+                else
+                    r.cols[1]:SetText(d.qty)
+                    averageCell(r.cols[2], d)
+                    sellsAtCell(r.cols[3], d, history)
+                    r.cols[4]:SetText(rowMoney(d.profit))
+                    r.cols[5]:SetText(estimateText(d, estimate(d), history[d.key], d.exit, now))
+                    local sure, approx = score(d)
+                    UI.showSure(r, 6, sure, approx)
+                    r.cols[7]:SetText(dealStatus(d))
+                    UI.bindDeal(r, d, nil, nil, sure, approx, r.cols[5]:GetText(), estimate(d))
+                end
+                if selected then
+                    r.selected:Show()
+                else
+                    r.selected:Hide()
+                end
+                r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected =
+                    d.key, F.Engine.version, readers, selected
+                r:Show()
             end
-            if d.key == UI.selected then
-                r.selected:Show()
-            else
-                r.selected:Hide()
-            end
-            r:Show()
         else
             UI.bindRowItem(r)
+            r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected = nil, nil, nil, nil
             r:Hide()
         end
     end
@@ -4374,8 +4467,10 @@ function UI.refreshDeals(scrolled)
         selectedDeal == nil and insightDeal ~= nil
     )
     if scrolled == view then
+        view.ffPaintOffset = view.offset
         return
     end
+    view.ffPaintOffset = view.offset
     -- The totals: the vendor page counts the whole offers on the shelf (what is on offer, not only
     -- what the purse covers), every other page the deals as its rows buy them.
     local t = UI.dealTotals(list, now, vendor, score)

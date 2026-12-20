@@ -65,12 +65,8 @@ function F.historyBuckets(key, h, scans, now, range, originalHistory)
     end
     if unit == 86400 then
         for _, day in ipairs(h and h.days or {}) do
-            local d = not day.auctionator and bucket(day.d)
-            if d then
+            if not day.auctionator then
                 addLow(day.d, day.min)
-                if U.finite(day.s) and day.s > 0 then
-                    d.s = day.s
-                end
             end
         end
     end
@@ -110,6 +106,13 @@ function F.historyBuckets(key, h, scans, now, range, originalHistory)
             if d then
                 d.min, d.auctionator = price, true
             end
+        end
+    end
+    -- Add sales after prices. A sales observation alone must not hide an imported low.
+    for _, point in ipairs(F.Market.salesPoints(source, now, range)) do
+        local d = bucket(point.d)
+        if d then
+            d.s = point.v
         end
     end
     local top, most = 0, 0
@@ -217,15 +220,21 @@ function F.observedTimes(series)
         .. observed(high)
 end
 
--- The bars have no hourly sales data. Keep the demand estimate explicitly daily.
-function F.historySummary(key, h, now, series, top, imported)
+-- The bars count sales per hour or day. The demand estimate always covers a day.
+function F.historySummary(key, h, now, series, top, imported, most)
+    local sales = most and most > 0
+    local green = series.unit == 3600 and L("Green shows units sold per hour.") or L("Green shows units sold per day.")
     if series.empty then
-        return ""
+        return sales and green or ""
     end
     if imported and series.auctionator and #series.usual == 0 and #series.cheap == 0 then
+        if sales then
+            return L("Auctionator daily lows") .. "  ·  " .. green
+        end
         return L("Auctionator daily lows. Sales and demand are unknown.")
     end
-    local legend = series.unit == 3600 and L("Hourly prices • yellow: usual • blue: cheapest")
+    local legend = series.unit == 3600 and sales and L("Yellow: usual • blue: low • green: units sold per hour")
+        or series.unit == 3600 and L("Hourly prices • yellow: usual • blue: cheapest")
         or L("Yellow: usual • blue: low • green: units sold per day")
     local sale = h and F.Market.saleCap(h) and F.Deals.sellPriceOf(key)
     local usual = F.Market.usual(h)

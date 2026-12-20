@@ -78,23 +78,36 @@ def main() -> int:
         "F.Static.supplies = {\n" + pairs_lines(dict(gw.VENDOR_SUPPLIES.items())) + "}\n",
     )
 
-    def packed(table) -> str:
+    def packed(table, indent: int = 4) -> str:
         out = []
         for line, recipes in sorted(table.items()):
-            out.append(f"    [{line}] = {{\n")
-            out.extend(f"        [{spell}] = {quoted(text)},\n" for spell, text in sorted(recipes.items()))
-            out.append("    },\n")
+            pad = " " * indent
+            child = " " * (indent + 4)
+            out.append(f"{pad}[{line}] = {{\n")
+            out.extend(f"{child}[{spell}] = {quoted(text)},\n" for spell, text in sorted(recipes.items()))
+            out.append(f"{pad}}},\n")
         return "".join(out)
 
     write(
         "RecipeBook.lua",
         build_of(source, "RecipeData.lua"),
-        "-- Every recipe of seven professions, by skill line and recipe (spell) ID:\n"
-        '-- "learn,yellow,grey,skillUps,source,cost,product,count,reagent:count,..."\n'
-        "-- source: T trainer, R recipe item, U unknown, a number: a specialisation.\n"
-        "F.Static.recipes = {\n" + packed(gw.RECIPES) + "}\n\n"
+        "-- Every recipe of seven professions, by skill line and recipe (spell) ID.\n"
+        "-- Keep the generated table in a loader because Deals does not need it at login.\n"
+        "F.Static.recipeBook = function()\n"
+        "    if F.Static.recipes then\n"
+        "        return F.Static.recipes\n"
+        "    end\n"
+        "    F.Static.recipes = {\n" + packed(gw.RECIPES, 8) + "    }\n"
+        "    return F.Static.recipes\n"
+        "end\n\n"
         "-- What teaches a recipe: \"items,skill,Alliance price,Horde price,limited,Vendor@zone@side;...\"\n"
-        "F.Static.patterns = {\n" + packed(gw.RECIPE_PATTERNS) + "}\n",
+        "F.Static.recipePatterns = function()\n"
+        "    if F.Static.patterns then\n"
+        "        return F.Static.patterns\n"
+        "    end\n"
+        "    F.Static.patterns = {\n" + packed(gw.RECIPE_PATTERNS, 8) + "    }\n"
+        "    return F.Static.patterns\n"
+        "end\n",
     )
     return 0
 

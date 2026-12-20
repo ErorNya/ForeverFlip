@@ -45,6 +45,7 @@ end
 -- it ends once the round is read and they are checked. { at, items, found, done } while it runs.
 S.quick = nil
 S.QUICK_MAX = 180 -- seconds a quick scan may take before it is given up
+S.KIND_WAIT = 3 -- extra seconds for uncached item keys after the last page is read
 -- Lowest prices the browse rounds read, by item ID, for the house in `scope`:
 -- { price, qty, at, own } (own: the lowest may be the player's own lot). Kept for the session.
 S.lows = { scope = nil }
@@ -108,6 +109,7 @@ local function endQuick(message)
             S.judged[c.key] = nil
         end
         S.backlog, S.backlogAt = {}, 1
+        S.backlogContext = nil
         S.query, S.candidates = nil, {}
     end
     F.Engine.notify(message)
@@ -511,28 +513,97 @@ local function shoppingGear(ctx)
     return out
 end
 
+-- Several gear versions can share an ID and a price. Keep ordinary item IDs numeric.
+local function browseKey(row)
+    local k = row.itemKey
+    if k then
+        local level, suffix, species = k.itemLevel or 0, k.itemSuffix or 0, k.battlePetSpeciesID or 0
+        if level ~= 0 or suffix ~= 0 or species ~= 0 then
+            return row.id .. ":" .. level .. ":" .. suffix .. ":" .. species
+        end
+    end
+    return row.id
+end
+
+-- The item and auction key can arrive in either order. The event only schedules work.
+-- Recheck the kind under the normal frame budget and keep waiting if it is still missing.
+function S.itemReady(id, ok)
+    local pending = S.quick and S.quick.pending
+    local versions = pending and pending[id]
+    if ok and versions then
+        for _, row in pairs(versions) do
+            if not row.queued then
+                row.queued = true
+                S.backlog[#S.backlog + 1] = row
+            end
+        end
+    end
+end
+
 -- One lowest price of a browse or key query: { id, minPrice, qty }. `ctx` keeps what the rows read
 -- together share: the history and the shopping list's gear (built at the first gear row).
 local function readRow(r, ctx, kind)
     local history = ctx.history
-    S.items = S.items + 1
+    local quick = S.quick
+    local pending = quick and quick.pending
+    local versions = pending and pending[r.id]
     local lows = S.lows
-    if lows.scope ~= ctx.scope then
+    if r.retry then
+        if not versions or versions[r.retry] ~= r or r.scope ~= ctx.scope then
+            return -- stopped scan, newer price or different house
+        end
+        if not kind then
+            r.queued = nil
+            return
+        end
+    elseif lows.scope ~= ctx.scope then
         if lows.scope then
             S.judged, S.candidates = {}, {}
+            if pending then
+                quick.pending, pending, versions = nil, nil, nil
+                quick.incomplete = true
+            end
         end
         lows = { scope = ctx.scope }
         S.lows = lows
     end
-    local t = F.Engine.clock()
+    local low = lows[r.id]
+    local t = r.retry and r.at or F.Engine.clock()
     -- Updated in place: the sniper reads the same items again every few seconds, and a new table
     -- per item and round was most of what reading the browse allocated. Tooltips read the fields
     -- at once and keep none of them.
-    local low = lows[r.id]
-    if low then
-        low.price, low.qty, low.at, low.own = r.minPrice, r.qty, t, r.containsOwnerItem or nil
-    else
-        lows[r.id] = { price = r.minPrice, qty = r.qty, at = t, own = r.containsOwnerItem or nil }
+    if not r.retry then
+        S.items = S.items + 1
+        if low then
+            low.price, low.qty, low.at, low.own = r.minPrice, r.qty, t, r.containsOwnerItem or nil
+        else
+            lows[r.id] = { price = r.minPrice, qty = r.qty, at = t, own = r.containsOwnerItem or nil }
+        end
+    end
+    if quick and not kind then
+        -- Only unresolved rows need this snapshot. A later version of the same item
+        -- can have a higher price and must not hide an earlier bargain.
+        quick.pending = pending or {}
+        versions = versions or {}
+        quick.pending[r.id] = versions
+        local key = browseKey(r)
+        versions[key] = {
+            id = r.id,
+            retry = key,
+            minPrice = r.minPrice,
+            qty = r.qty,
+            containsOwnerItem = r.containsOwnerItem,
+            at = t,
+            scope = ctx.scope,
+        }
+        return
+    elseif versions then
+        versions[r.retry or browseKey(r)] = nil
+        if not next(versions) then
+            pending[r.id] = nil
+        elseif not r.retry then
+            S.itemReady(r.id, true)
+        end
     end
     ctx.kind, ctx.at, ctx.limit = kind, t, nil
     if kind == "commodity" and F.Market.learnLow then
@@ -649,7 +720,7 @@ local function watchIDs()
 end
 
 local function send(kind, ids)
-    local q = { kind = kind, at = now(), read = 0 }
+    local q = { kind = kind, at = now() }
     S.query = q
     local ok
     if kind == "browse" then
@@ -762,8 +833,7 @@ function S.readBacklog()
         local kind = ctx.kindByID[r.id]
         if kind == nil then
             kind = F.AH.kindOf(r.id)
-            -- An uncached item may acquire its kind between frames. Keep nil out of
-            -- the cache so a later slice can try again instead of losing the row.
+            -- A later row or an item-ready event can resolve an uncached kind.
             if kind then
                 ctx.kindByID[r.id] = kind
             end
@@ -805,11 +875,20 @@ function S.step(alreadyRead)
             quick.at = quick.at + t - (quick.seen or t) -- the player holds it: not its own time
         end
         quick.seen = t
+        if quick.done and #S.backlog == 0 and quick.pending then
+            quick.waitUntil = quick.waitUntil or (t + S.KIND_WAIT)
+            if not next(quick.pending) then
+                quick.pending = nil
+            elseif t >= quick.waitUntil then
+                quick.incomplete, quick.pending = true, nil
+            end
+        end
         -- Done once the last candidate's check is answered too: the end of a quick scan says
         -- its deals are checked.
         if
             quick.done
             and #S.backlog == 0
+            and not quick.pending
             and #S.candidates == 0
             and not F.Deals.search
             and not F.Deals.backgroundRetry
@@ -886,6 +965,77 @@ function S.step(alreadyRead)
     end
 end
 
+-- UPDATED can insert rows ahead of the previous page or replace the entire list.
+-- Compare with this query's readings, including the page still waiting to be judged.
+-- Keep a compact signature per version. A single ID can have several endings with
+-- different prices, and a later page may repeat them in a different order.
+local function reading(row)
+    local price, qty, own = row.minPrice, row.qty, row.containsOwnerItem and 1 or 0
+    -- Integer copper, quantity and ownership fit exactly in 53 bits for most rows.
+    -- Preserve unusual prices and very large lots without rounding or collisions.
+    if price < 2 ^ 33 and qty < 2 ^ 19 and price % 1 == 0 and qty % 1 == 0 then
+        return price * 2 ^ 20 + qty * 2 + own
+    end
+    return string.format("%.17g:%.17g:%d", price, qty, own)
+end
+
+-- A replacement can arrive before the previous page or a delayed item reply was read.
+-- Discard those rows too, or the next frame will put a withdrawn offer back into Deals.
+local function withdraw(ids)
+    local pending = S.quick and S.quick.pending
+    for id in pairs(ids) do
+        S.lows[id] = nil
+        if pending then
+            pending[id] = nil
+        end
+    end
+    local backlog, kept = S.backlog, 0
+    for i = S.backlogAt, #backlog do
+        local row = backlog[i]
+        if not ids[row.id] then
+            kept = kept + 1
+            backlog[kept] = row
+        end
+    end
+    for i = #backlog, kept + 1, -1 do
+        backlog[i] = nil
+    end
+    S.backlogAt = 1
+    if kept == 0 then
+        S.backlogContext = nil
+    end
+    for key in pairs(S.judged) do
+        if ids[tonumber(key:match("^%a:(%d+)"))] then
+            S.judged[key] = nil
+        end
+    end
+    for i = #S.candidates, 1, -1 do
+        if ids[tonumber(S.candidates[i].key:match("^%a:(%d+)"))] then
+            removeCandidate(i)
+        end
+    end
+    F.Deals.withdrawQuick(ids)
+end
+
+-- Keep one flat set of readings. A changed gear variant needs all its siblings
+-- checked again because they can share the same vendor deal.
+local function replacementItems(previous, rows)
+    local current, reset = {}, {}
+    for _, row in ipairs(rows) do
+        current[browseKey(row)] = reading(row)
+    end
+    for key, value in pairs(previous) do
+        if current[key] ~= value then
+            local id = type(key) == "number" and key or tonumber(key:match("^(%d+)"))
+            reset[id] = true
+        end
+    end
+    if next(reset) then
+        withdraw(reset)
+    end
+    return current, reset
+end
+
 -- AUCTION_HOUSE_BROWSE_RESULTS_UPDATED / _ADDED. Results of a query the player sent in the game's
 -- own Buy tab are read too (lowest prices and candidates), without changing the round.
 -- rows: what the event brought (AH.browseAnswer), the whole list when `whole`; without them the
@@ -914,17 +1064,27 @@ function S.onResults(first, rows, whole, incomplete)
     end
     q.answered = true
     q.incomplete = q.incomplete or incomplete
-    if whole then
-        from, total = q.read + 1, #rows
-    else
-        total = q.read + #rows
+    local previous = whole and q.seen
+    local more = q.kind == "browse" and not F.AH.browseFull()
+    local seen, reset
+    if previous then
+        seen, reset = replacementItems(previous, rows)
+    elseif more then
+        seen = q.seen or {}
     end
-    q.read, q.pageStart = total, #S.backlog + 1
+    q.pageStart = #S.backlog + 1
     -- Judge our own large pages under the same per-frame bound as other addons' pages.
-    for i = from, #rows do
-        S.backlog[#S.backlog + 1] = rows[i]
+    for i = 1, #rows do
+        local row = rows[i]
+        if not previous or reset[row.id] or previous[browseKey(row)] == nil then
+            S.backlog[#S.backlog + 1] = row
+        end
+        if seen and not previous then
+            seen[browseKey(row)] = reading(row)
+        end
     end
-    if q.kind == "browse" and not F.AH.browseFull() then
+    q.seen = more and seen or nil
+    if more then
         q.more, q.at = true, now()
         return
     end

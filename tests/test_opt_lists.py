@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import run
+from test_classic_ui import classic
 
 
 ROWS = """
@@ -25,6 +26,95 @@ end
 
 
 class OptimizedListTests(unittest.TestCase):
+    def test_both_layouts_reuse_only_an_order_that_still_matches_every_offer(self):
+        script = ROWS + """
+        local sorts, sort = 0, table.sort
+        function table.sort(rows, compare)
+            if #rows == 60 then sorts = sorts + 1 end
+            return sort(rows, compare)
+        end
+        for i = 1, 100 do
+            now = now + 1
+            UI.refreshDeals()
+        end
+        assert(sorts == 0, sorts)
+        local replacement = {}
+        for k, v in pairs(D.list[60]) do replacement[k] = v end
+        D.list[60] = replacement
+        UI.refreshDeals()
+        assert(UI.dealSorted[60] == replacement and sorts == 1)
+        replacement.profit = 9999
+        UI.refreshDeals()
+        assert(UI.dealSorted[1] == replacement and sorts == 2)
+        UI.dealDescending = false
+        UI.refreshDeals()
+        assert(UI.dealSorted[60] == replacement and sorts == 3)
+        UI.dealSort = 7
+        function UI.dealSure(d) return d.id % 3 ~= 0 and d.id / 100 or nil, false end
+        UI.refreshDeals()
+        assert(UI.dealSorted[1].id == 1 and UI.dealSorted[40].id == 59)
+        local expected = UI.dealSorted
+        UI.refreshDeals()
+        assert(sorts == 4)
+        UI.dealSorted = nil
+        UI.refreshDeals()
+        for i, d in ipairs(expected) do assert(d == UI.dealSorted[i]) end
+        """
+        run(script)
+        classic().execute(script)
+
+    def test_scrolling_one_row_works_out_only_the_new_rows_figures(self):
+        run(ROWS + """
+        local reads, sures = 0, 0
+        for _, d in ipairs(D.list) do d.mode = 'flip' end
+        function D.rateOf(key)
+            reads = reads + 1
+            return {known=true, perDay=tonumber(key:sub(3))}
+        end
+        local sure = UI.dealSure
+        function UI.dealSure(d, ...) sures = sures + 1 return sure(d, ...) end
+        local t = UI.dealTable
+        UI.refreshDeals()
+        local size = t.size
+        assert(reads == size and sures == size, reads .. ' ' .. sures)
+        reads, sures = 0, 0
+        t.scroll(1)
+        -- One wheel step moves the offset; only the rows it brings in are worked out.
+        local step = t.offset
+        assert(step > 0 and reads == step and sures == step, 'new rows only: ' .. reads .. ' ' .. sures)
+        assert(t.rows[size].key == UI.dealSorted[size + step].key)
+        reads, sures = 0, 0
+        t.scroll(-1)
+        assert(reads == 0 and sures == 0, 'scrolling back reuses the figures')
+        assert(t.rows[1].key == UI.dealSorted[1].key)
+        -- A change to the deals works everything out again.
+        F.Engine.changed()
+        reads, sures = 0, 0
+        UI.refreshDeals()
+        assert(reads == size, reads)
+        """)
+
+    def test_classic_only_prices_visible_resales_until_sorting_by_demand(self):
+        classic().execute(ROWS + """
+        local reads = 0
+        for _, d in ipairs(D.list) do d.mode = 'flip' end
+        function D.rateOf(key)
+            reads = reads + 1
+            return {known=true, perDay=tonumber(key:sub(3))}
+        end
+        UI.refreshDeals()
+        assert(reads == UI.dealView().size, reads)
+        reads, UI.dealSort, UI.dealDescending = 0, 6, true
+        UI.refreshDeals()
+        assert(reads == #D.list and UI.dealSorted[1].id == 60)
+        local rank = {}
+        for i, d in ipairs(UI.dealSorted) do rank[d.key] = i end
+        D.batch = {active=true, scope='deals:all', keySet=rank}
+        UI.dealSort, reads = 5, 0
+        UI.refreshDeals()
+        assert(UI.dealSorted[1].id == 60 and reads == UI.dealView().size)
+        """)
+
     def test_scrolling_moves_the_tooltip_and_preview_without_sorting(self):
         run(ROWS + """
         local t, sorted = UI.dealTable, UI.dealSorted

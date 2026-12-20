@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "tests"))
 import devflow  # noqa: E402
 import savedata  # noqa: E402
+from saved_literals import Reader, price_pack  # noqa: E402
 
 # Milliseconds. Logging in and out may take a moment; one frame of the shared import may not.
 BUDGET = {"login": 700, "import frame": 100, "logout": 2500}
@@ -42,23 +43,32 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
 
     notes: list[str] = []
     broken: list[str] = []
-    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    shared = None
+    try:
+        for name in ("ForeverFlip_Shared", "ForeverFlip_Official"):
+            pack = game / "Interface" / "AddOns" / name / "Data.lua"
+            if pack.is_file():
+                shared = price_pack(pack, shared)
+                notes.append(f"loaded {name}")
+        name = "ForeverFlip.lua"
+        notes.append(f"saved data: {saved.stat().st_size / 1048576:.1f} MB")
+        start = time.perf_counter()
+        data = Reader(saved).assignments(b"ForeverFlipData", b"ForeverFlipRaw")
+        notes.append(f"reading the file: {1000 * (time.perf_counter() - start):.0f} ms")
+    except (ValueError, KeyError, TypeError, OverflowError, AttributeError) as error:
+        return notes, [f"{name} has an unsupported data format ({type(error).__name__})"]
+    if b"ForeverFlipData" not in data:
+        return notes, ["the file holds no ForeverFlipData"]
+
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True, register_eval=False, register_builtins=False)
     lua.execute((HERE.parent / "tests" / "mock.lua").read_text(encoding="utf-8"))
-    # The official pack extends the community table. Keep the packs in their own Lua
-    # environment with just the helpers the generated data uses.
-    load_pack = lua.eval("""function(text, name)
-        local env = { ForeverFlipShared = ForeverFlipShared,
-                      type = type, ipairs = ipairs, tonumber = tonumber }
-        setfenv(assert(loadstring(text, name)), env)()
-        ForeverFlipShared = env.ForeverFlipShared
-    end""")
-    for name in ("ForeverFlip_Shared", "ForeverFlip_Official"):
-        pack = game / "Interface" / "AddOns" / name / "Data.lua"
-        if pack.is_file():
-            load_pack(pack.read_text(encoding="utf-8-sig"), name)
-            notes.append(f"loaded {name}")
+    if shared is not None:
+        lua.globals().ForeverFlipShared = lua.table_from(shared, recursive=True)
     for path in toc_files():
         lua.execute(path.read_text(encoding="utf-8"))
+    for key in list(data):
+        lua.globals()[key] = lua.table_from(data.pop(key), recursive=True)
+    del shared
 
     def timed(name: str, code: str) -> None:
         start = time.perf_counter()
@@ -68,11 +78,6 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
         if took > BUDGET.get(name, float("inf")):
             broken.append(f"{name} took {took:.0f} ms, over the budget of {BUDGET[name]} ms")
 
-    notes.append(f"saved data: {saved.stat().st_size / 1048576:.1f} MB")
-    timed("reading the file", saved.read_text(encoding="utf-8-sig", errors="replace"))
-    if not lua.eval("ForeverFlipData ~= nil"):
-        broken.append("the file holds no ForeverFlipData")
-        return notes, broken
     locale = client_locale(game)
     lua.globals().CLIENT_LOCALE = locale
     lua.globals().debugprofilestop = lambda: time.perf_counter() * 1000
@@ -146,18 +151,16 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
                 end
             end
             out[#out + 1] = { scope = scope, entries = entries, foreign = foreign, fresh = fresh,
-                current = scope == HOUSE, deals = deals, unknown = #unknown, unknownKey = unknown[1],
-                limit = F.Data.SAVE_LIMIT }
+                current = scope == HOUSE, deals = deals, unknown = #unknown, unknownKey = unknown[1] }
         end
         table.sort(out, function(a, b) return a.scope < b.scope end)
         return out
     end)()""")
 
-    total, limit = 0, 0
+    before = {}
     for i in range(1, len(result) + 1):
         m = result[i]
-        total += m.entries
-        limit = m.limit
+        before[m.scope] = m.entries
         notes.append(f"{m.scope}: {m.entries} price entries, "
                      f"{m.foreign} gear entries in another language (ignored)"
                      + (f", {m.deals} deals listed" if m.current else ""))
@@ -166,10 +169,44 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
                           f"language ({locale})")
         if m.unknown:
             broken.append(f"{m.scope}: {m.unknown} resale deals have no price data, for example {m.unknownKey}")
-    if limit and total > limit:
-        broken.append(f"{total} price entries, over the {limit} the addon keeps")
-
-    timed("logout", "ForeverFlip.Raw.stopImport(); ForeverFlip.Data.fitSave(ForeverFlipData, ForeverFlipRaw)")
+    # The client chunks history before checking the constant limit. Calling fitSave
+    # alone would discard records which fit comfortably in chunks.
+    lua.execute("""
+        local D = ForeverFlip.Data
+        local fit = D.fitSave
+        D.fitSave = function(...)
+            savedConstants, droppedItems = fit(...)
+            return savedConstants, droppedItems
+        end
+    """)
+    timed("logout", "fire('PLAYER_LOGOUT')")
+    count, dropped = lua.globals().savedConstants, lua.globals().droppedItems
+    if count is None or dropped is None:
+        return notes, broken + ["logout did not finish checking the save"]
+    notes.append(f"logout saved {count} constants and dropped {dropped} items")
+    limit = lua.eval("ForeverFlip.Data.SAVE_LIMIT")
+    if count > limit:
+        broken.append(f"{count} saved constants, over the {limit} the addon keeps")
+    if dropped:
+        broken.append(f"logout dropped {dropped} price entries")
+    opened, after, unread = lua.execute("""
+        local D = ForeverFlip.Data
+        local opened = D.openChunks(ForeverFlipData)
+        local after, unread = {}, 0
+        for scope, market in pairs(ForeverFlipData.markets) do
+            local n = 0
+            for _ in pairs(market.history or {}) do n = n + 1 end
+            after[scope] = n
+            unread = unread + #(market.hz or {}) + #(market.hz2 or {})
+        end
+        return opened, after, unread
+    """)
+    notes.append(f"reopened {opened} price entries from chunks, {unread} unread chunks")
+    if unread:
+        broken.append(f"could not reopen {unread} history chunks")
+    for scope, entries in before.items():
+        if after[scope] != entries:
+            broken.append(f"{scope}: {entries} price entries before logout, {after[scope]} after reopening")
     return notes, broken
 
 

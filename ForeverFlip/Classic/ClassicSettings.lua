@@ -732,10 +732,9 @@ ForeverFlip.classicWindow(function()
         if update then
             groups[#groups + 1] = { "Update", { update } }
         end
-        local s = F.Share.sending
-        if #F.Share.outbox > 0 and s then
-            groups[#groups + 1] =
-                { "Sending", { string.format(L("%d items, %d messages left"), s.items, #F.Share.outbox) } }
+        local left, items = F.Share.messagesLeft()
+        if items then
+            groups[#groups + 1] = { "Sending", { string.format(L("%d items, %d messages left"), items, left) } }
         end
         local community = F.Raw.community
         local official = F.Raw.official(F.Engine.scope())

@@ -939,7 +939,7 @@ local function nameOf(key, link, stored)
         -- Not loaded yet (Between houses lists items never seen here): asked for, the next
         -- refresh names it.
         if F.AH.requestItem then
-            F.AH.requestItem(item.id)
+            F.AH.requestItem(item.id, true)
         end
         return UI.shownNames[key] or stored or ("item:" .. item.id)
     end
@@ -1617,6 +1617,29 @@ function UI.common.tableScroll(t, parent, header, rows, height)
     return bar
 end
 
+-- Names and prices of the rows on screen load before items further down the list.
+local function preferVisible(rows, first, last)
+    local request = F.AH and F.AH.requestItem
+    if not request then
+        return
+    end
+    if F.AH.beginVisible then
+        F.AH.beginVisible()
+    end
+    for i = first, last do
+        local e = rows[i]
+        local key = type(e) == "table" and e.key
+        local item = type(key) == "string" and U.parseKey(key)
+        local id = item and item.id or type(e) == "table" and tonumber(e.id)
+        if id then
+            request(id, true)
+        end
+    end
+    if F.AH.endVisible then
+        F.AH.endVisible()
+    end
+end
+
 function UI.common.visibleRows(t, list, title)
     local total, first, bar = #list, t.headers[1], t.bar
     local label = L(title)
@@ -1624,6 +1647,7 @@ function UI.common.visibleRows(t, list, title)
         t.offset = 0
         first:SetText(label)
         bar.update(0, total, t.size)
+        preferVisible(list, 1, total)
         return list
     end
     t.offset = math.max(0, math.min(t.offset or 0, total - t.size))
@@ -1636,6 +1660,7 @@ function UI.common.visibleRows(t, list, title)
     for i = 1, t.size do
         out[i] = list[t.offset + i]
     end
+    preferVisible(out, 1, t.size)
     return out
 end
 
@@ -2184,6 +2209,40 @@ local function table_(parent, columns, rows, onClick, onSort, size)
         end
     end
     tableRows(t, parent, header, columns, rows, onClick, size, cells, alignName, alignCell, cellRight)
+    -- Keep row controls in a small pool. A one-row scroll can rotate the pool and repaint only the
+    -- row entering the viewport, like ActionSkill's ScrollTable. The frame anchors still need to
+    -- follow their logical slot after a rotation.
+    function t.positionRows()
+        for i, row in ipairs(t.rows) do
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW)
+            row:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * ROW)
+        end
+    end
+    function t.rotateRows(delta)
+        delta = math.floor(tonumber(delta) or 0)
+        if delta == 0 or math.abs(delta) > #t.rows then
+            return false
+        end
+        local n = math.abs(delta)
+        for _ = 1, n do
+            if delta > 0 then
+                local first = t.rows[1]
+                for i = 1, #t.rows - 1 do
+                    t.rows[i] = t.rows[i + 1]
+                end
+                t.rows[#t.rows] = first
+            else
+                local last = t.rows[#t.rows]
+                for i = #t.rows, 2, -1 do
+                    t.rows[i] = t.rows[i - 1]
+                end
+                t.rows[1] = last
+            end
+        end
+        t.positionRows()
+        return true
+    end
     -- Optional columns can collapse when a whole result set has no data
     -- for them. Re-anchor the same widgets so sorting, tooltips and row
     -- actions always address the original column index.

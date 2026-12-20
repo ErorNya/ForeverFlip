@@ -980,6 +980,15 @@ function Log.memoryLines()
         packedKeys,
         type(F.db) == "table" and type(F.db.trace) == "table" and #F.db.trace or 0
     )
+    local queue = F.AH and F.AH.queueStats and F.AH.queueStats()
+    if queue then
+        out[#out + 1] = string.format(
+            L("Item requests: %d queued, %d in flight, %.0f ms waiting."),
+            queue.queued or 0,
+            queue.inFlight or 0,
+            queue.waitMs or 0
+        )
+    end
     return out
 end
 

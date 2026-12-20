@@ -25,13 +25,13 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`12`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue and 12 marks saves that can hold compact history. |
+| `schemaVersion` | number | Number of completed migrations (`13`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history and 13 marks saves that can hold purchases after they leave the journal. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
 | `vendor` | table | `vendor[itemID]` = the client's vendor sell price; `0` means vendors do not buy the item. Shared by all characters. |
 | `vendorSeen` | table | `vendorSeen[itemID]` = what a merchant really paid, from the buyback list: `{ p = copper each, t = when, c = the client's price then }`. Preferred over `vendor`. |
-| `sellable` | table | Item IDs previously accepted for auction posting; fallback when the client's current sellability check is inconclusive. |
+| `sellable` | optional table | Older versions stored item IDs accepted for posting. Bag scans leave that table untouched and use the current game response. |
 | `itemKeys` | table | Cached non-commodity key versions, learned from owned auctions and browse results: `itemKeys[itemID] = { at, list = { { l, s, n }, ... } }` (level, suffix, optional lower-case name). Entries not seen for 14 days are removed. |
 | `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units }`. |
 | `lastScan` | number | Time of the last full-scan request (the 15-minute cooldown is per account). |
@@ -65,7 +65,8 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `carried` | table | `carried[key]` = the auction house scope stock of a trip was bought for; cleared when the trip ends. |
 | `characterIdentity`, `identityCollisions` | tables | Character GUID and full name for older owner keys, plus records of names shared by different characters. |
 | `introSeen` | boolean | The welcome page of the first opening was shown. |
-| `seenVersion` | string | The version whose notes the welcome window last showed; another version opens it on what is new. |
+| `seenVersion` | string | The version whose notes the Modern welcome window last showed. |
+| `hideWelcomeAfterUpdate` | optional boolean | When true, Modern skips automatic update notices. First setup and manual opening still work. |
 | `trace` | array of strings | Diagnostic timeline from `Log.trace` (last 2,000 entries, 5,000 in DEV mode, with short repeated events coalesced). Turn off with `/ff trace off`. |
 | `traceStats` | table | Measurements by kind: `{ [kind] = { n, total, max, maxAt } }`; values are milliseconds unless the kind specifies seconds. |
 | `traceSlow` | array | Up to 25 slowest searches, sorted by duration: `{ ms, key, name, why, at }`. |
@@ -199,6 +200,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `homeScope` | On WoW Forever, the region, ruleset (including ` (HC)` where applicable) and home faction saved on entering the world or opening an auction house. Sync uses it even if the last visit was to a neutral house. |
 | `positions[key]` | Stock bought and not sold: `{ qty, cost, name, since, mode = "vendor" \| "flip" \| "shop" \| "disenchant", exit }`. `cost` is the total cost of the remaining units. |
 | `journal` | Up to 500 entries, oldest first. Entries include `{ at, kind, key, name, qty, amount, profit }`. A buy or a post also keeps `mkt` (the usual price then) and `low` (the cheapest lot of the last scan), when that house has a record of the item. Buys, posts, cancels and sales with a known house carry `scope`. A sale by mail can lack a house if the original listing is ambiguous. Other kinds are `vendor`, `expired` and `return`. A return corrects a purchase that was actually a post coming back by mail. Expiries, cancels and returns record lost deposits and fees. A loss booked without stock has negative `profit`. |
+| `purchaseLedger` | When an auction purchase leaves the journal, the character keeps `{ at, key, qty, scope }` for up to seven days from purchase. A ring with `first` and `count` holds up to 2,000 entries. Scans subtract these purchases from inferred sales. Merchant purchases and corrected returns stay out. |
 | `stats[key]` | Item totals: `{ name, bought, spent, sold, earned, profit, days, lastSale }`. `days` is the sum of days held per unit sold. |
 | `listings` | Auctions posted through Forever Flip: price, quantity, auction IDs and scope, used to book sales. After 3 days a listing no longer counts as on sale, but it is kept up to 31 days while a sale or cancel booked from it waits for its mail. |
 | `ownedSnapshots[scope]` | Private buyouts for undercut alerts, one snapshot per character and house. Each update records `at` and increments `revision`. The table also holds `complete`, `rows`, optional `removed` and the last incremental cleanup time `pruned`. |

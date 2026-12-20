@@ -179,6 +179,16 @@ caps local jobs at 2 ms during trades. Input and foreground checks use the job's
 (2 ms by default). Full Scan reads for 12 ms normally or 6 ms during input and foreground checks.
 Recovery gets 4 ms and evaluation gets 6 ms. Browse processing gets 3 ms. Jobs check their time
 between work units and use count limits when the profiler is unavailable.
+`Engine.paceFrame` sets the shared background budget from the recent frame time: 12 ms at
+40 FPS or more, half at 20 FPS, and never under 3 ms. It drops in the first slow frame and climbs
+back 1 ms a frame. `AH.pump` scales its item requests by the same share (`Engine.pace`).
+
+Tables ask for the items of the rows on screen first (`AH.requestItem(id, true)` from
+`UI.common.visibleRows`). Only the newest screen keeps that priority. Items scrolled away go
+to the end of the ordinary queue, so every request still finishes.
+`AH.pump` skips a queued item if its data arrived early and the client still has it.
+Failed replies and evicted items keep their place. When all requests are in use, the next
+timeout check waits until the oldest request can expire.
 
 ### Scope and owner
 
@@ -230,10 +240,15 @@ longer starts price requests for bag contents; explicit checks and posting queue
   Recovery keeps a cursor over item IDs and a row position per ID to preserve lot order. Its
   idle limit is 30 s, reduced to 5 s for at most 100 remaining rows, with a 300 s absolute cap.
   Live scans and raw replay skip sales updates for incomplete items. Saved scans retain unread
-  IDs so a reload cannot turn missing data into a claim of absence. Each slice can reuse journal data
-  for purchase totals and posting durations. `Bids.rank` resumes across frames and restarts if
+  IDs so a reload cannot turn missing data into a claim of absence. The cleanup pass copies absent
+  keys in slices. An import that adds keys restarts the unfinished snapshot because the Lua table
+  can change order. Each slice reuses purchase totals from the journal and its overflow.
+  `Bids.rank` resumes across frames and restarts if
   exclusions or profit thresholds change. `Bids.finish` publishes the result in one step.
-- **Check all.** `Deals.startBatch` snapshots distinct keys. `UI.checkBatch` requests price
+- **Check all.** `Deals.startBatch` captures the filtered table in display order. Crafting and
+  Levelling keep a pending item ID in its original position for up to three seconds. Each step
+  retries up to 64 positions. The final pass reports any missing IDs and sends each resolved
+  key once. A manual search can start while item data loads. `UI.checkBatch` requests price
   screening on supported Deals lists of 40 or more keys unless Shift is down. `groupBatch`
   groups variants by item ID after the UI prioritizes profitable estimates. `startPre` sends
   up to 100 auction keys. `preStep` accepts complete replies for the active house and query.
@@ -246,12 +261,37 @@ longer starts price requests for bag contents; explicit checks and posting queue
 - **Deals.** `Deals.evaluate` attaches eligible alternatives to a single item. `eachRoute` visits
   all strategies. `route` resolves a filter and `forPurchase` requires the chosen strategy to
   survive verification. Live listings and provisional prices stay out of saved deal summaries.
+  Both layouts reuse the displayed order when the same offers still sort in that order.
+  A new offer with the same item key forces a fresh sort. During Check all, the table keeps
+  the order from the click. Classic now calculates Est./day for the visible rows and the
+  selection unless the player sorts the full list by demand.
 - **Quick Scan.** `Sniper.query` tracks browse ownership by serial. A displaced query yields
   without completing the round. `pageStart` allows one page of prefetch while processing the
   current page. `quick.done` means every page arrived. `Deals.snipe` waits for the local backlog
   to drain before checking the best 200 candidates. Completion also waits for queued and active
-  searches and the background retry slot. If a page contained unreadable rows, the valid
-  results stay available and the scan reports `quick_partial`.
+  searches and the background retry slot. On replacement pages the scanner compares price,
+  quantity and ownership per item version. It removes withdrawn offers from the unread rows,
+  retries and provisional deals, keeping exact checks. Item events return unresolved rows to the same
+  frame budget. After the last page, a missing item type has three more seconds to load.
+  Unreadable rows or unresolved types leave the valid results available with `quick_partial`.
+
+Exact searches retain one quantity and the lowest known time band per unit price for sales
+inference. The original lots remain available for verification. A frame checks up to 128
+observations for expiry. `Trade.packPrices` inspects up to 128 old quotes and encodes at most
+16 per pass. The history window caches the selected item's raw points and newest order book
+together. Both window styles draw sales from `Market.salesPoints`.
+
+Crafting shares stock, lot positions and spare output across the whole plan. The purchase
+review checks the selected quantities, current prices, profit warning and wallet again on
+confirmation. Each purchase still needs a player click.
+Tooltips find the recipes that use a material through `Crafting.rowsUsing`, an index built in
+one pass over the rows of `Crafting.profits` and replaced with those rows.
+
+Sharing reads the history in slices, including the first pass through the keys. If an import
+adds keys during that pass, it starts again and keeps the waiting requests.
+It queues the completed scan text once per destination and builds the next message when
+it can be sent. A throttle leaves the cursor on that part. A permanent refusal ends that
+transfer. `Share.messagesLeft` counts unsent parts and channel control messages.
 
 Analytics builds bounded top-50 heaps alongside its incremental rows and sorts only those small
 heaps at completion.
@@ -284,6 +324,8 @@ heaps at completion.
    | Data | Limit |
    |---|---|
    | Journal | 500 entries |
+   | Auction purchases that left the journal | Up to 2,000 per character for seven days |
+   | Exact searches used to estimate sales | Three hours |
    | Errors | 20 |
    | Invoices | 200 |
    | Scan history | pruned after 14 days without the item |

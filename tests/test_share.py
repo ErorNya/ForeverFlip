@@ -72,7 +72,7 @@ class ShareTests(unittest.TestCase):
         assert(U.key('gear', 10001, 'Черное одеяние из магической ткани') == 'g:10001:#0')""")
 
     def test_sending_paces_messages_and_receiving_merges(self):
-        run(SHARE + '''assert(Sh.send('GUILD'));local n=#Sh.outbox;assert(n>=1)
+        run(SHARE + '''assert(Sh.send('GUILD'));local n=Sh.messagesLeft();assert(n>=1)
         run(0.1);assert(#sentMessages==1);run(n*0.35+0.5);assert(#sentMessages==n and #Sh.outbox==0)
         -- another player of the realm receives it a day later
         now=now+86400;local at=Sh.decode(table.concat((function()

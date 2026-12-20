@@ -40,6 +40,46 @@ end
 
 
 class SendingTests(unittest.TestCase):
+    def test_sending_a_large_scan_keeps_one_cursor_per_destination(self):
+        run(SHARE + '''local total=Sh.MAX_PARTS
+        local scan={at=now,items=10000,total=total,text=string.rep('x',Sh.CHUNK*total)}
+        Sh.build=function() return scan end
+        assert(Sh.send('GUILD') and Sh.send('WHISPER','Friend'))
+        assert(#Sh.outbox==2 and Sh.messagesLeft()==2*total)
+        assert(Sh.outbox[1].text==scan.text and Sh.outbox[2].text==scan.text)
+        local attempts={}
+        C_ChatInfo.SendAddonMessage=function(_,text,channel,target)
+            attempts[#attempts+1]={text,channel,target}
+            if #attempts==1 then return 3 end
+            if #attempts==4 then return 9 end
+            return 0
+        end
+        Sh.step(now)
+        assert(Sh.messagesLeft()==2*total)
+        joined()
+        assert(Sh.control('H',F.Engine.scope(),now))
+        assert(Sh.messagesLeft()==2*total+1)
+        for i=1,4 do Sh.step(now+i*Sh.PACE) end
+        assert(attempts[2][1]:sub(1,2)=='!H' and attempts[1][1]==attempts[3][1])
+        assert(attempts[4][1]:find(':2:') and attempts[4][2]=='GUILD')
+        assert(attempts[5][1]:find(':1:') and attempts[5][2]=='WHISPER' and attempts[5][3]=='Friend')
+        local left,items=Sh.messagesLeft()
+        assert(left==total-1 and items==10000 and #Sh.outbox==1)''')
+
+    def test_each_destination_sends_the_scan_it_queued_even_after_a_rebuild(self):
+        run(SHARE + '''local scan={at=now,items=3,total=2,text=string.rep('a',Sh.CHUNK)..'tail'}
+        Sh.build=function() return scan end
+        assert(Sh.send('GUILD'))
+        scan={at=now+1,items=4,total=1,text='next'}
+        assert(Sh.send('PARTY'))
+        local left,n=Sh.messagesLeft()
+        assert(left==3 and n==3)
+        for i=0,2 do Sh.step(now+i*Sh.PACE) end
+        assert(sentMessages[1][2]:match(':1:2:(.*)$')==string.rep('a',Sh.CHUNK))
+        assert(sentMessages[2][2]:match(':2:2:(.*)$')=='tail')
+        assert(sentMessages[3][2]:match(':1:1:(.*)$')=='next')
+        assert(Sh.messagesLeft()==0 and #Sh.outbox==0)''')
+
     def test_snapshot_items_are_distinct_and_keep_their_fields(self):
         run(SHARE + '''fullScan()
         local market=F.Data.market(F.db,F.Engine.scope())
@@ -103,6 +143,41 @@ class SendingTests(unittest.TestCase):
         assert(not over.text and over.total==2 and #Sh.outbox==0)
         assert(Sh.encode(Sh.snapshot())==expected)''')
 
+    def test_build_budgets_the_history_walk_and_resumes_after_import(self):
+        run(SHARE + '''fullScan()
+        local scope=F.Engine.scope()
+        local market=F.Data.market(F.db,scope)
+        market.history={}
+        addHistory(2000,1)
+        market.history[false]={}
+        Sh.built=nil
+        local oldNext,oldPairs,count=next,pairs,0
+        function next(t,k)
+            if t==market.history then count=count+1 end
+            return oldNext(t,k)
+        end
+        function pairs(t)
+            if t==market.history then return next,t,nil end
+            return oldPairs(t)
+        end
+        debugprofilestop=nil
+        assert(not Sh.build() and count==400,count)
+        next,pairs=oldNext,oldPairs
+        local first=Sh.building
+        local calls=0
+        first.after[1]=function() calls=calls+1 end
+        local incoming={}
+        for i=1,2500 do incoming[i]={key='c:'..(5000+i),m=200,min=100,n=5} end
+        assert(Sh.merge({scope=scope,at=now-1200,items=incoming},'Other','import')==2500)
+        assert(first.restart)
+        assert(not Sh.build() and Sh.building~=first)
+        local cursor=Sh.building.cursor
+        market.history[cursor]=nil
+        local expected=Sh.encode(Sh.snapshot())
+        local built=Sh.build(true)
+        assert(calls==1 and built.text==expected and not Sh.building)
+        assert(built.items==2000 or built.items==1999)''')
+
     def test_mixed_daily_records_stay_independent_across_build_slices(self):
         run(SHARE + '''fullScan()
         local market=F.Data.market(F.db,F.Engine.scope())
@@ -164,7 +239,7 @@ class SendingTests(unittest.TestCase):
             if tokens < 1 then refused = refused + 1; return 3 end
             tokens = tokens - 1; accepted[#accepted + 1] = text; return 0
         end
-        assert(Sh.send('GUILD')); local total = #Sh.outbox; assert(total > 20, total)
+        assert(Sh.send('GUILD')); local total = Sh.messagesLeft(); assert(total > 20, total)
         local frames = 0
         while #Sh.outbox > 0 do run(0.05); frames = frames + 1; assert(frames < 20000) end
         assert(refused == 0 and #accepted == total, refused .. ' refused, ' .. #accepted .. '/' .. total)''')
@@ -178,7 +253,7 @@ class SendingTests(unittest.TestCase):
             if tokens < 1 then refused = refused + 1; return 3 end
             tokens = tokens - 1; accepted[#accepted + 1] = text; return 0
         end
-        assert(Sh.send('GUILD')); local total = #Sh.outbox
+        assert(Sh.send('GUILD')); local total = Sh.messagesLeft()
         local frames = 0
         while #Sh.outbox > 0 do
             assert(F.Engine.message ~= 'share_sent', 'not sent before the last part is accepted')
@@ -198,7 +273,7 @@ class SendingTests(unittest.TestCase):
         run(SHARE + '''addHistory(30, 7); fullScan()
         local calls = 0
         C_ChatInfo.SendAddonMessage = function() calls = calls + 1; if calls == 3 then return 9 end return 0 end
-        assert(Sh.send('GUILD')); local total = #Sh.outbox; assert(total > 4, total)
+        assert(Sh.send('GUILD')); local total = Sh.messagesLeft(); assert(total > 4, total)
         run(total + 5)
         assert(#Sh.outbox == 0 and calls == 3, 'no part after the refused one: ' .. calls)
         assert(F.Engine.message == 'error', F.Engine.message)
@@ -327,22 +402,22 @@ class ChannelTests(unittest.TestCase):
         # V17-d: a copy longer than the 120 s between two requests is not queued again.
         run(SHARE + '''fullScan(); addHistory(900, 7); joined()
         request('Peer1-Realm'); run(0.5)
-        local first = #Sh.outbox; assert(first > 400, first)
-        run(121); local left = #Sh.outbox
+        local first = Sh.messagesLeft(); assert(first > 400, first)
+        run(121); local left = Sh.messagesLeft()
         request('Peer2-Realm'); run(0.5)
-        assert(#Sh.outbox <= left, #Sh.outbox .. ' > ' .. left)''')
+        assert(Sh.messagesLeft() <= left, Sh.messagesLeft() .. ' > ' .. left)''')
 
     def test_the_text_is_built_in_slices_once_per_scan(self):
         # V24-a: no snapshot and encode of the whole history inside the request event, nor per request.
         run(SHARE + '''fullScan(); addHistory(900, 1); joined(); sentMessages = {}
         request('Peer1-Realm')
         assert(#Sh.outbox == 0, 'built a slice per frame')
-        run(0.5); local parts = #Sh.outbox + data(); assert(parts > 1, parts)
+        run(0.5); local parts = Sh.messagesLeft() + data(); assert(parts > 1, parts)
         local frames = 0
         while #Sh.outbox > 0 do run(0.5); frames = frames + 1; assert(frames < 2000) end
         now = now + 121
         request('Peer2-Realm')
-        assert(#Sh.outbox == parts, 'the text built before is sent at once: ' .. #Sh.outbox)''')
+        assert(Sh.messagesLeft() == parts, 'the text built before is sent at once: ' .. Sh.messagesLeft())''')
 
     def test_a_scan_receivers_cannot_take_is_neither_offered_nor_sent(self):
         # V24-a: the limit is what a receiver takes (S.MAX_PARTS), on both sides.

@@ -884,11 +884,11 @@ local function strategyTotals(days, purchased)
         end
         return byId
     end
-    local function add(id, profit)
+    local function add(id, profit, count)
         if id and U.finite(profit) and profit > 0 then
             local row = byId[id] or { profit = 0, count = 0 }
             row.profit = row.profit + profit
-            row.count = row.count + 1
+            row.count = row.count + (count or 1)
             byId[id] = row
         end
     end
@@ -904,11 +904,7 @@ local function strategyTotals(days, purchased)
         add("bid", offer and offer.profit or candidate.profit)
     end
     if F.Scan.last then
-        for _, recipe in ipairs(F.Crafting.profits()) do
-            if recipe.learned ~= false and not recipe.missing then
-                add("craft", recipe.profit)
-            end
-        end
+        add("craft", F.Crafting.profitableTotals())
     end
     for _, row in ipairs(UI.transferOffers()) do
         add("transfer", row.profit)

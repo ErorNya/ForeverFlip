@@ -150,7 +150,8 @@ class PrefetchTests(unittest.TestCase):
         S.PREFETCH, F.AH.ITEM_IN_FLIGHT = 300, 5000 -- the mock never answers: no cap on unanswered requests
         for k in pairs(requestedItems) do requestedItems[k] = nil end
         assert(S.start())
-        run(2)
+        -- The simulator draws 20 frames a second, so item requests run at half their pace.
+        run(3)
         assert(S.job and S.job.state == 'waiting', 'still waiting for the answer')
         local asked = {}
         for _, id in ipairs(requestedItems) do asked[id] = (asked[id] or 0) + 1 end

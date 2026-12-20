@@ -549,6 +549,39 @@ end
 -- sixth, and reading 200 000 auctions is what the player waits for.
 local workUntil
 E.BACKGROUND_MS = 12
+-- Background work takes a share of the frame. At 40 FPS or more it gets the full 12 ms, at 20
+-- FPS half, and never less than 3 ms so scans and item loads still finish. The share drops
+-- in the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
+E.BACKGROUND_MIN = 3
+E.backgroundMs = E.BACKGROUND_MS
+function E.paceFrame(elapsed, addonMs)
+    local ms = (tonumber(elapsed) or 0) * 1000
+    -- A loading screen or a breakpoint says nothing about the usual frame rate.
+    if ms <= 0 or ms > 1000 then
+        return E.backgroundMs
+    end
+    -- OnUpdate includes the previous update of this addon. Subtract that known part before
+    -- adjusting the budget, so a long scan does not make the next frame give itself less work
+    -- and then oscillate between two budgets. Keep a small floor for timer and input overhead.
+    local gameMs = ms - math.max(0, tonumber(addonMs) or 0)
+    gameMs = math.max(1, math.min(ms, gameMs))
+    E.frameMs = E.frameMs and E.frameMs * 0.75 + gameMs * 0.25 or gameMs
+    local target = E.BACKGROUND_MS
+    if E.frameMs > 25 then
+        target = math.max(E.BACKGROUND_MIN, E.BACKGROUND_MS * 25 / E.frameMs)
+    end
+    if target < E.backgroundMs then
+        E.backgroundMs = target
+    else
+        E.backgroundMs = math.min(target, E.backgroundMs + 1)
+    end
+    return E.backgroundMs
+end
+
+-- The share of the full background budget this frame may use, from 0.25 to 1.
+function E.pace()
+    return E.backgroundMs / E.BACKGROUND_MS
+end
 function E.workSlice(ms, soft)
     if F.Trade.busy() then
         ms = math.min(ms, 2)
@@ -1202,6 +1235,7 @@ function E.handle(event, ...)
         -- The auction house now knows the item's kind: the Sell page and the deals may list it at
         -- the next one-second tick (E.lateDirty). Other addons' scans ask for thousands of items a
         -- minute, and each answer redrew the whole page.
+        F.Sniper.itemReady((...), true)
         E.emit("houseItemReady", (...), true)
         if F.AH.keyArrived((...)) then
             E.lateDirty = true
@@ -1221,6 +1255,7 @@ function E.handle(event, ...)
         else
             F.Scan.itemFailed(id) -- an item the server may not have: a scan stops waiting for it
         end
+        F.Sniper.itemReady(id, ok)
         E.emit("houseItemReady", id, ok)
         if not waited then
             E.lateDirty = E.lateDirty or mine
@@ -1419,6 +1454,24 @@ end
 -- In DEV mode each part also counts the item records it read back or packed and the Sure it worked
 -- out (Log.workSince): a slow refresh then says whether it reopened saved records.
 local function part(dev, name, fn, ...)
+    -- Every deferred service shares one deadline. This covers services added after the original
+    -- scan path as well, while urgent clicks and an active protected trade keep their turn.
+    -- Job functions have their own bounded workSlice. Let them receive a turn after the shared
+    -- deadline so a scan, transfer, or trade can record progress instead of stalling behind a
+    -- heavier job earlier in this frame. UI-only work may still be deferred here.
+    if
+        workUntil
+        and debugprofilestop
+        and debugprofilestop() >= workUntil
+        and not E.urgent
+        and not F.Trade.busy()
+        and not name:match("%.step$")
+    then
+        if dev then
+            F.Log.stat("deferred." .. name, 1, 0)
+        end
+        return false
+    end
     local t0 = F.Log.ms()
     local kb0 = dev and F.Log.kb()
     local d0, p0, s0
@@ -1481,6 +1534,7 @@ function E.update(elapsed)
     end
     local now = GetTime and GetTime() or E.clock()
     local dev = F.Log.dev()
+    E.paceFrame(elapsed, E.lastUpdateMs)
     if dev and (elapsed or 0) >= 0.08 and F.AH.isOpen() then
         F.Log.stat("frame.gap.ms", elapsed * 1000)
         if not E.gapTrace or now - E.gapTrace >= 1 then
@@ -1512,7 +1566,7 @@ function E.update(elapsed)
         end
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
-    workUntil = debugprofilestop and debugprofilestop() + E.BACKGROUND_MS
+    workUntil = debugprofilestop and debugprofilestop() + E.backgroundMs
     part(dev, "Scan.step", F.Scan.step)
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
@@ -1606,8 +1660,12 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     updateElapsed = elapsed
     local dev = F.db and F.Log.dev()
     local t0, kb0 = dev and F.Log.ms(), dev and F.Log.kb()
+    local frameStarted = debugprofilestop and debugprofilestop()
     local ok, err = xpcall(runUpdate, trace)
     workUntil = nil
+    if frameStarted then
+        E.lastUpdateMs = math.max(0, debugprofilestop() - frameStarted)
+    end
     if not ok then
         report(err)
     end

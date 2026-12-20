@@ -196,6 +196,19 @@ function UI.common.craftSelection(s)
     return plan, why == nil, why
 end
 
+local function sameOrder(a, b)
+    if #a ~= #b then
+        return false
+    end
+    for i, item in ipairs(a) do
+        local other = b[i]
+        if item.key ~= other.key or item.qty ~= other.qty or item.max ~= other.max or item.total ~= other.total then
+            return false
+        end
+    end
+    return true
+end
+
 function UI.craftStartRun()
     if UI.materialRun and UI.materialRun.owner == "craft" then
         UI.materialRunStep("craft")
@@ -215,7 +228,6 @@ function UI.craftStartRun()
         end
     end
     local scope = F.Engine.scope()
-    local canMake = F.Crafting.canMake(s) or 0
     local function show(plan)
         if
             UI.section ~= "crafting"
@@ -227,18 +239,28 @@ function UI.craftStartRun()
             return
         end
         local title = string.format(L("Buy materials for %s"), recipeName(s))
-        local subtitle = string.format(
-            L("%d products  ·  %d crafts  ·  total %s"),
-            products,
-            crafts,
-            U.money(math.floor(plan.spend + 0.5))
-        )
-        if products > canMake then
-            subtitle = subtitle .. "  ·  " .. string.format(L("only %d profitable now"), canMake)
+        local function subtitle(count, selected)
+            local label = string.format(
+                L("%d products  ·  %d crafts  ·  total %s"),
+                count,
+                selected.crafts,
+                U.money(math.floor(selected.spend + 0.5))
+            )
+            if count > selected.profitable then
+                label = label .. "  ·  " .. string.format(L("only %d profitable now"), selected.profitable)
+            end
+            return label
         end
-        UI.showMaterialPopup("craft", F.Crafting.materialOrder(plan), {
+        local reviewed, reviewedProducts = F.Crafting.materialOrder(plan), products
+        local reviewedProfit = plan.profitable
+        local function update(selected, count)
+            reviewed, reviewedProducts = F.Crafting.materialOrder(selected), count
+            reviewedProfit = selected.profitable
+            UI.materialPopup.updateItems(reviewed, { subtitle = subtitle(count, selected), quantity = count })
+        end
+        UI.showMaterialPopup("craft", reviewed, {
             title = title,
-            subtitle = subtitle,
+            subtitle = subtitle(products, plan),
             quantity = products,
             product = recipeName(s),
             onQuantity = function(value)
@@ -254,37 +276,56 @@ function UI.craftStartRun()
                         and UI.materialPopup
                         and UI.materialPopup.updateItems
                     then
-                        local changedTitle = string.format(L("Buy materials for %s"), recipeName(s))
-                        local changedSubtitle = string.format(
-                            L("%d products  ·  %d crafts  ·  total %s"),
-                            changedProducts,
-                            changedCrafts,
-                            U.money(math.floor(changedPlan.spend + 0.5))
-                        )
-                        UI.materialPopup.updateItems(
-                            F.Crafting.materialOrder(changedPlan),
-                            { title = changedTitle, subtitle = changedSubtitle, quantity = changedProducts }
-                        )
+                        update(changedPlan, changedProducts)
+                    else
+                        F.Engine.notify(L("There are too few materials for that many products."))
                     end
                 end
             end,
         }, function(apply)
             local newCrafts, newProducts = requestedCrafts(UI.craftSelected)
-            local current = newCrafts and F.Crafting.plan(s.id, UI.craftSelected, newCrafts, { force = true })
             if
-                not current
-                or current.crafts ~= newCrafts
+                not newCrafts
                 or UI.section ~= "crafting"
-                or tonumber(UI.craftCount:GetText()) ~= newProducts
+                or UI.craftSelected.id ~= s.id
+                or UI.craftSelected.learned == false
+                or F.Engine.scope() ~= scope
+                or reviewedProducts ~= newProducts
+                or tonumber(UI.materialPopup.quantity:GetText()) ~= newProducts
             then
                 F.Engine.notify(L("The materials changed. Check the plan again."))
                 return
             end
-            UI.startMaterialRun("craft", apply(F.Crafting.materialOrder(current)))
+            local current = F.Crafting.plan(s.id, UI.craftSelected, newCrafts, { force = true })
+            if not current or current.crafts ~= newCrafts then
+                F.Engine.notify(L("The materials changed. Check the plan again."))
+                return
+            end
+            -- Two sets of lots can cost the same in full but differ at the player's edited quantity.
+            local order = F.Crafting.materialOrder(current)
+            local chosen = apply(order)
+            if
+                reviewedProfit ~= current.profitable
+                or not sameOrder(reviewed, order)
+                or not sameOrder(apply(reviewed), chosen)
+            then
+                update(current, newProducts)
+                F.Engine.notify(L("The materials changed. Check the plan again."))
+                return
+            end
+            local total = 0
+            for _, item in ipairs(chosen) do
+                total = total + item.total
+            end
+            if total > F.Engine.wallet() then
+                F.Engine.notify("no_money")
+                return
+            end
+            UI.startMaterialRun("craft", chosen)
             UI.refresh()
         end)
     end
-    local plan = F.Crafting.plan(s.id, s, crafts, { force = products > canMake, anySales = true })
+    local plan = F.Crafting.plan(s.id, s, crafts, { force = true })
     if not plan or plan.crafts ~= crafts then
         F.Engine.notify(L("There are too few materials for that many products."))
         return
@@ -311,14 +352,7 @@ function UI.refreshCrafting()
     local recipes = F.Crafting.profits()
     -- Keep a selected recipe across pages, but never show an old product after it disappears.
     if UI.craftSelected then
-        local id = UI.craftSelected.id
-        UI.craftSelected = nil
-        for _, recipe in ipairs(recipes) do
-            if recipe.id == id then
-                UI.craftSelected = recipe
-                break
-            end
-        end
+        UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
     end
     local unlearned = F.Crafting.unlearnedCount(recipes)
     UI.craftLayout(UI.craftSelected)
@@ -586,11 +620,12 @@ function UI.craftPlanLines(s, plan)
     if plan and plan.crafts > 0 then
         for _, mat in ipairs(plan.materials) do
             local name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id)
+            local needed = mat.needed or mat.per * plan.crafts
             local line = string.format(
                 L("%s: %d needed, %d held, buy %d"),
                 UI.C.head .. name .. "|r",
-                mat.per * plan.crafts,
-                math.min(mat.held, mat.per * plan.crafts),
+                needed,
+                math.min(mat.held, needed),
                 mat.buy
             )
             if mat.make > 0 then
@@ -604,7 +639,6 @@ function UI.craftPlanLines(s, plan)
                     .. string.format(L(" at up to %s each, %s in all"), U.money(mat.maxPrice), U.money(mat.spend))
                     .. (mat.estimated and (" " .. UI.C.gold .. L("(usual price: no lots read)") .. "|r") or "")
             end
-            local needed = mat.per * plan.crafts
             local action = metric("Have", math.min(mat.held, needed)) .. "    " .. metric("Buy", mat.buy)
             if mat.make > 0 then
                 action = action .. "    " .. metric("Craft", mat.make)

@@ -1,6 +1,7 @@
 import unittest
 
-from test_addon import SETUP, run
+from test_addon import SETUP, run, runtime
+from test_classic_ui import classic
 
 
 QUICK = """
@@ -12,6 +13,189 @@ F.db.settings.autoVerify=false
 
 
 class QuickPagingTests(unittest.TestCase):
+    def test_cumulative_prices_preserve_large_and_fractional_values(self):
+        run(QUICK + """
+        S.query={kind='browse'}
+        A.browseFull=function() return false end
+        local function update(price,qty,own)
+            S.backlog={}
+            S.onResults(true,{{id=10,minPrice=price,qty=qty,containsOwnerItem=own}},true)
+            return #S.backlog
+        end
+        assert(update(2^33-1,2^19-1,true)==1)
+        assert(update(2^33-1,2^19-1,true)==0)
+        assert(update(2^33-1,2^19-1,false)==1)
+        assert(update(2^33,1)==1 and update(2^33,1)==0)
+        assert(update(2^33-1,2^19+1)==1,'oversized quantity must not spill into price')
+        assert(update(10.5,1)==1 and update(10.5,1)==0)
+        assert(update(10.5,2)==1 and update(10.25,2)==1)
+        """)
+
+    def test_reordered_gear_versions_keep_their_own_price_quantity_and_owner(self):
+        run(QUICK + """
+        addItem(80,'Club',100,'gear')
+        local function row(suffix,price,qty,own)
+            return {itemKey={itemID=80,itemLevel=12,itemSuffix=suffix},
+                minPrice=price,totalQuantity=qty,containsOwnerItem=own}
+        end
+        assert(S.startQuick())
+        S.step()
+        C_AuctionHouse.HasFullBrowseResults=function() return false end
+        local function update(rows)
+            browseShown=rows
+            fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        end
+        update({row(1,100,1),row(2,200,1)})
+        S.readBacklog()
+        update({row(2,200,1),row(1,100,1)})
+        assert(#S.backlog==0)
+        update({row(3,100,1),row(1,100,1),row(2,200,1)})
+        assert(#S.backlog==1 and S.backlog[1].itemKey.itemSuffix==3)
+        S.readBacklog()
+        update({row(3,100,1),row(1,100,2),row(2,200,1,true)})
+        assert(#S.backlog==3 and S.backlog[1].itemKey.itemSuffix==3 and S.backlog[2].qty==2 and S.backlog[3].containsOwnerItem)
+        """)
+
+    def test_updated_can_insert_before_an_unprocessed_page_and_reprice_a_read_row(self):
+        run(QUICK + """
+        enableBrowse(2)
+        for id=1,3 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,200+id,1)
+        end
+        S.PER_FRAME=1
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        assert(S.items==1 and S.low(1) and not S.low(2))
+        local function row(id,price)
+            return {itemKey={itemID=id},minPrice=price,totalQuantity=1}
+        end
+        browseShown={row(3,10),row(1,20),row(2,202)}
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        while #S.backlog>0 do S.step() end
+        assert(S.items==4,'originals, one new row and one changed price')
+        assert(S.low(3).price==10 and S.low(1).price==20 and S.low(2).price==202)
+        assert(S.judged['c:1'] and S.judged['c:3'] and #S.candidates==2)
+        """)
+
+    def test_updated_replacement_preserves_new_cheaper_row(self):
+        run(QUICK + """
+        enableBrowse(2)
+        for id=700,702 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,200+id,1)
+        end
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        assert(S.query)
+        -- The client can replace the prefix while a browse round is still open. The new
+        -- row must be read, while unchanged rows are not copied again.
+        browseShown={
+            {itemKey={itemID=702},minPrice=55,totalQuantity=1},
+            {itemKey={itemID=700},minPrice=900,totalQuantity=1},
+            {itemKey={itemID=701},minPrice=901,totalQuantity=1},
+        }
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        while #S.backlog>0 do S.step() end
+        assert(S.low(702).price==55,'replacement item was lost')
+        assert(S.low(700).price==900 and S.low(701).price==901)
+        assert(S.items==3,'replacement copied an unchanged prefix: '..tostring(S.items))
+        """)
+
+    def test_replacement_drops_unread_and_delayed_rows_before_the_next_frame(self):
+        run(QUICK + """
+        enableBrowse(5)
+        for id=1,6 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,20+id,1)
+        end
+        S.PER_FRAME=1
+        items[1].cached=false
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.readBacklog()
+        assert(S.quick.pending[1] and S.backlogAt==2)
+        items[1].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',1)
+        assert(S.backlog[#S.backlog].retry)
+        browseShown={browseShown[3],browseShown[5],{itemKey={itemID=2},minPrice=222,totalQuantity=1}}
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        fire('ITEM_DATA_LOAD_RESULT',1,true)
+        assert(not S.quick.pending[1] and #S.backlog==3)
+        while #S.backlog>0 do S.readBacklog() end
+        assert(not S.low(1) and not S.low(4) and S.low(2).price==222)
+        assert(not D.get('c:1') and not D.get('c:2') and not D.get('c:4'))
+        assert(S.low(3).price==23 and S.low(5).price==25 and #S.candidates==2)
+        """)
+
+    def test_mass_replacement_rescans_the_deal_list_once_and_keeps_exact_checks(self):
+        run(QUICK + """
+        S.query={kind='browse'}
+        A.browseFull=function() return false end
+        local rows={}
+        for id=1,500 do
+            local key='c:'..id
+            rows[id]={id=id,minPrice=5,qty=1}
+            D.list[id]={key=key,id=id,quick=true,verified=id%10==0 and now or nil}
+            S.judged[key]={price=5,at=now}
+        end
+        S.onResults(true,rows,true)
+        local passes, iterate=0,ipairs
+        function ipairs(t)
+            if t==D.list then passes=passes+1 end
+            return iterate(t)
+        end
+        S.onResults(true,{},true)
+        assert(passes==1 and #D.list==50 and not next(S.judged) and #S.backlog==0)
+        for i,d in iterate(D.list) do assert(d.id==10*i and d.verified==now) end
+        """)
+
+    def test_updated_replacement_removes_missing_rows(self):
+        run(QUICK + """
+        enableBrowse(2)
+        for id=1,3 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,20+id,1)
+        end
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        assert(S.query)
+        assert(S.low(2) and F.Deals.get('c:2'))
+        -- An UPDATED event replaces the loaded list and removes the second item.
+        browseShown={{itemKey={itemID=1},minPrice=21,totalQuantity=1}}
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        while #S.backlog>0 do S.step() end
+        assert(S.low(2)==nil,'removed browse row kept its low price')
+        assert(not F.Deals.get('c:2'),'removed browse row kept its quick deal')
+        """)
+
+    def test_updated_can_shrink_or_reorder_a_list_without_rejudging_unchanged_rows(self):
+        run(QUICK + """
+        enableBrowse(2)
+        for id=1,4 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,200+id,1)
+        end
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        browseShown={browseShown[2],browseShown[1]}
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        assert(#S.backlog==0)
+        browseShown={{itemKey={itemID=4},minPrice=50,totalQuantity=1}}
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+        S.step()
+        assert(S.items==3 and S.judged['c:4'])
+        """)
+
     def test_partial_round_still_gives_sniper_candidates_time_to_run(self):
         run(SETUP + QUICK + """
         F.db.settings.sniper=true
@@ -172,6 +356,139 @@ class QuickPagingTests(unittest.TestCase):
 
 
 class QuickJudgementTests(unittest.TestCase):
+    def test_both_item_ready_events_resume_quick_scan_in_classic_and_modern(self):
+        for layout in (classic, runtime):
+            for event in ('ITEM_KEY_ITEM_INFO_RECEIVED', 'ITEM_DATA_LOAD_RESULT'):
+                with self.subTest(layout=layout.__name__, event=event):
+                    lua = layout()
+                    if layout is runtime:
+                        lua.execute(SETUP)
+                    lua.globals().readyEvent = event
+                    lua.execute(QUICK + """
+                    items[10].cached=false
+                    assert(S.startQuick())
+                    S.step()
+                    browseAnswer()
+                    S.step()
+                    assert(S.quick and S.low(10).price==60 and not S.judged['c:10'])
+                    items[10].cached=true
+                    fire(readyEvent,10,true)
+                    assert(#S.backlog==1)
+                    S.step()
+                    assert(S.judged['c:10'] and S.items==3)
+                    """)
+
+    def test_late_item_key_is_judged_once_in_a_frame_after_the_last_page(self):
+        run(QUICK + """
+        addItem(10,'Linen Cloth',100,'commodity')
+        addAuction(10,60,5)
+        items[10].cached=false
+        local learned=0
+        F.Market.learnLow=function() learned=learned+1 end
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        assert(S.quick and S.quick.done and S.items==1 and #S.candidates==0)
+        assert(S.low(10).price==60 and learned==0)
+        local recorded=S.low(10).at
+        fire('ITEM_DATA_LOAD_RESULT',10,true)
+        S.step()
+        assert(S.quick and #S.candidates==0)
+        now=now+1
+        items[10].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',10)
+        fire('ITEM_DATA_LOAD_RESULT',10,true)
+        assert(#S.backlog==1 and learned==0,'events must only queue work')
+        S.step()
+        assert(S.items==1 and S.low(10).at==recorded and learned==1)
+        assert(S.judged['c:10'] and #S.candidates==1)
+        run(0.5)
+        assert(D.search and D.search.key=='c:10')
+        answer()
+        run(0.5)
+        assert(not S.quick and S.lastQuick.items==1 and F.Engine.message=='quick_done')
+        """)
+
+    def test_missing_item_key_does_not_block_known_rows_or_hold_a_scan_forever(self):
+        run(QUICK + """
+        for id=1,2 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            addAuction(id,200+id,1)
+        end
+        items[1].cached=false
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        assert(S.quick and S.low(2).price==202)
+        now=now+S.KIND_WAIT+0.1
+        S.step()
+        assert(not S.quick and S.lastQuick.items==2 and F.Engine.message=='quick_partial')
+        items[1].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',1)
+        assert(#S.backlog==0)
+        """)
+
+    def test_retries_obey_frame_budget_and_never_replace_a_newer_price(self):
+        run(QUICK + """
+        for id=1,3 do
+            addItem(id,'Cloth '..id,100,'commodity')
+            items[id].cached=false
+        end
+        assert(S.startQuick())
+        S.read({{id=1,minPrice=30,qty=5},{id=2,minPrice=50,qty=10},{id=3,minPrice=40,qty=4}})
+        S.PER_FRAME=1
+        for id=1,3 do
+            items[id].cached=true
+            fire('ITEM_KEY_ITEM_INFO_RECEIVED',id)
+        end
+        S.read({{id=3,minPrice=200,qty=20}})
+        S.readBacklog()
+        assert(#S.candidates==1 and S.judged['c:1'])
+        S.readBacklog()
+        S.readBacklog()
+        assert(S.items==4 and #S.candidates==2 and not S.judged['c:3'])
+        assert(S.low(3).price==200 and S.low(3).qty==20)
+        """)
+
+    def test_uncached_gear_retries_each_version_without_losing_the_cheapest_lot(self):
+        run(QUICK + """
+        addItem(80,'Club',100,'gear')
+        items[80].cached=false
+        local history=F.Data.market(F.db,F.Engine.scope()).history
+        history['g:80:club']={}
+        assert(S.startQuick())
+        S.read({
+            {id=80,itemKey={itemLevel=12,itemSuffix=1},minPrice=5,qty=1},
+            {id=80,itemKey={itemLevel=12,itemSuffix=2},minPrice=500,qty=1},
+        })
+        assert(S.items==2 and #S.candidates==0)
+        items[80].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',80)
+        fire('ITEM_DATA_LOAD_RESULT',80,true)
+        assert(#S.backlog==2,'one retry per version')
+        S.readBacklog()
+        assert(S.items==2 and #S.candidates==1 and S.judged['g:80:club'].price==5)
+        """)
+
+    def test_stopping_the_scan_discards_queued_and_unresolved_metadata(self):
+        run(QUICK + """
+        addItem(10,'Linen Cloth',100,'commodity')
+        addAuction(10,60,5)
+        items[10].cached=false
+        assert(S.startQuick())
+        S.step()
+        browseAnswer()
+        S.step()
+        items[10].cached=true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED',10)
+        assert(#S.backlog==1 and S.stopQuick())
+        fire('ITEM_DATA_LOAD_RESULT',10,true)
+        S.step()
+        assert(#S.backlog==0 and #S.candidates==0 and S.items==1)
+        """)
+
     def test_backlog_reuses_item_kind_across_time_slices(self):
         run(SETUP + QUICK + """
         local old, calls, judge = A.kindOf, 0, S.judge

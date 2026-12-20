@@ -90,7 +90,9 @@ local function batchWork()
     local batch = F.Deals.batch
     local scope = batch.scope
     local line
-    if batch.checkingLots then
+    if batch.resolving then
+        return L("Loading item data…"), 0
+    elseif batch.checkingLots then
         local first = batch.listingStart or 0
         done, total = done - first, total - first
         line = string.format(L("Checking listings %d/%d"), done, total)
@@ -1233,7 +1235,7 @@ function UI.showHistory(key, link)
     local series = F.Market.priceSeries(days, scans, now, count, unit)
     UI.drawPriceChart(w, series)
     w.timing:SetText(F.observedTimes(series))
-    w.summary:SetText(F.historySummary(key, h, now, series, top, importedHistory))
+    w.summary:SetText(F.historySummary(key, h, now, series, top, importedHistory, most))
     w.factsCaption:SetShown(not importedHistory)
     local facts = referenceFacts(key, h, now, importedHistory)
     w.setFacts(facts)

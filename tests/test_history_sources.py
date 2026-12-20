@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import run
+from test_classic_ui import classic, clean
 
 
 BASE = """
@@ -13,6 +14,47 @@ local now = hour * 3600
 
 
 class SharedHistoryTests(unittest.TestCase):
+    def test_sales_without_prices_draw_in_both_layouts_and_do_not_create_prices(self):
+        check = BASE + """
+        local UI=F.UI
+        local L=F.Locale.text
+        F.Engine.clock=function() return now end
+        local h={days={{d=day,s=2}},siteSoldDays=M.ringPut(nil,day,7,30),
+            siteSoldHours=M.ringPut(nil,hour,4,24)}
+        F.Data.market(F.db,F.Engine.scope()).history[key]=h
+        UI.showHistory(key)
+        local w=UI.historyFrame
+        for _,r in ipairs({{'month',30,7},{'week',7,7},{'hours',24,4}}) do
+            w.ranges[r[1]]:Click()
+            local points=M.salesPoints(h,now,r[1])
+            assert(#points==1 and points[1].v==r[3])
+            local _,slots=F.historyBuckets(key,h,{},now,r[1])
+            local d=slots[points[1].d]
+            assert(d.s==r[3] and not d.m and not d.min)
+            assert(w.bars[r[2]].sold:IsShown() and not w.bars[r[2]].price:IsShown())
+            local label=r[2]==24 and 'Green shows units sold per hour.' or 'Green shows units sold per day.'
+            assert(w.summary:GetText()==L(label),w.summary:GetText())
+        end
+        h.siteSoldHours=nil
+        UI.showHistory(key)
+        assert(not w.bars[24].sold:IsShown() and w.summary:GetText()=='')
+        """
+        run(check)
+        lua = classic('uk')
+        lua.execute(check)
+        clean(lua)
+
+    def test_sale_and_auctionator_price_in_the_same_slot_stay_independent(self):
+        run(BASE + """
+        local h={siteSoldDays=M.ringPut(nil,day,7,30)}
+        local display={days={{d=day,min=60,m=60,s=99,auctionator=true}}}
+        local days,slots=F.historyBuckets(key,display,{},now,'week',h)
+        assert(slots[day].s==7 and slots[day].min==60 and slots[day].auctionator)
+        assert(#M.salesPoints(display,now,'week')==0)
+        local summary=F.historySummary(key,h,now,M.priceSeries(days,{},now,7,86400),60,display,7)
+        assert(summary:find('Green shows units sold per day.',1,true) and not summary:find('unknown'))
+        """)
+
     def test_external_lows_only_fill_missing_days(self):
         run(BASE + """
         local h = {days={}, sharedDays=M.ringPut(nil,day-1,900,30), mo=M.ringPut(nil,day,700,30)}
@@ -47,6 +89,24 @@ class SharedHistoryTests(unittest.TestCase):
         days=F.historyBuckets(key,copy,{},now,"hours",h)
         assert(days[1].m==420)
         assert(not copy.shared and not h.siteHours)
+        """)
+
+    def test_price_history_uses_the_same_sales_series_as_deals(self):
+        run(BASE + """
+        local h={days={{d=day-1,s=2}},sales={log={
+            string.format('%d:100:3:l',now-2*86400),
+            string.format('%d:100:4:p',now-2*86400+3600),
+            string.format('%d:100:5:l',now-3600)}},
+            siteSoldDays=M.ringPut(nil,day,6,30)}
+        local points=M.salesPoints(h,now,'month')
+        local days=F.historyBuckets(key,h,{},now,'month')
+        local by={}
+        for _,p in ipairs(points) do by[p.d]=p.v end
+        for _,d in ipairs(days) do
+            if by[d.d] then assert(d.s==by[d.d],d.d..':'..tostring(d.s)..'/'..by[d.d]) end
+        end
+        assert(by[day-2]==7 and by[day-1]==2 and by[day]==6)
+        assert(days[#days].s==6)
         """)
 
     def test_midnight_and_hour_boundaries_never_connect_across_a_gap(self):

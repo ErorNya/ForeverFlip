@@ -508,7 +508,7 @@ local function recipesByProduct()
     if not book then
         book = {}
         if not F.AH.isRetail() then
-            for line, spells in pairs(F.Static.recipes) do
+            for line, spells in pairs(F.Static.recipeBook()) do
                 for spell, packed in pairs(spells) do
                     local id = tonumber(packed:match("^[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,(%d+),"))
                     if id and id > 0 then
