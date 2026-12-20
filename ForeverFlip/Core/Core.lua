@@ -594,6 +594,54 @@ function E.workSlice(ms, soft)
     return ms
 end
 
+-- Garbage the game's collector has not reached yet. A full scan reads every item record back and
+-- packs it again, about 1.4 GB of short-lived tables on a house of 46,000 items, and the
+-- collector's own pace left the Escape menu at 600 to 770 MB for minutes after it. Once the Lua
+-- memory grew E.GC_GROWTH past its low point, a few collection steps go into each frame (at most
+-- E.GC_MS) until a cycle ends. The same work, done sooner, spread over frames.
+E.GC_GROWTH = 150 * 1024 -- KB
+E.GC_MS = 1.5
+E.GC_STEP = 64
+local gc = {}
+E.gc = gc
+function E.collectStep(now, ms)
+    if not (collectgarbage and debugprofilestop) then
+        return false
+    end
+    local count = collectgarbage("count")
+    if not gc.low or count < gc.low then
+        gc.low = count
+    end
+    if not gc.on then
+        if now - (gc.checked or 0) < 1 then
+            return false
+        end
+        gc.checked = now
+        if count - gc.low < E.GC_GROWTH then
+            return false
+        end
+        gc.on, gc.from, gc.steps = now, count, 0
+    end
+    local deadline = debugprofilestop() + (ms or E.GC_MS)
+    repeat
+        gc.steps = gc.steps + 1
+        if collectgarbage("step", E.GC_STEP) then
+            local after = collectgarbage("count")
+            F.Log.devTrace(
+                "gc",
+                "cycle helped in %d steps over %.1f s: %.0f MB -> %.0f MB",
+                gc.steps,
+                now - gc.on,
+                gc.from / 1024,
+                after / 1024
+            )
+            gc.on, gc.low = nil, after
+            return true
+        end
+    until debugprofilestop() >= deadline
+    return false
+end
+
 local frame = CreateFrame("Frame")
 F.frame = frame
 
@@ -1597,6 +1645,10 @@ function E.update(elapsed)
     if not jobs and now - (E.repackAt or 0) >= 0.25 and (not workUntil or debugprofilestop() < workUntil) then
         E.repackAt = now
         part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, E.workSlice(2))
+    end
+    -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
+    if not jobs and (not workUntil or debugprofilestop() < workUntil) then
+        part(dev, "gc.assist", E.collectStep, now, E.workSlice(E.GC_MS))
     end
     workUntil = nil
 

@@ -106,3 +106,29 @@ class JoinTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CollectorAssistTests(unittest.TestCase):
+    def test_garbage_past_the_growth_is_collected_in_slices_and_then_rests(self):
+        run("""
+        local E = ForeverFlip.Engine
+        local ticks = 0
+        debugprofilestop = function() ticks = ticks + 0.25; return ticks end
+        collectgarbage('collect')
+        E.GC_GROWTH = 2048
+        assert(not E.collectStep(100), 'nothing grew yet')
+        local junk = {}
+        for i = 1, 60000 do junk[i] = { i, tostring(i) } end
+        junk = nil
+        local before = collectgarbage('count')
+        assert(not E.collectStep(100.5), 'checked at most once a second')
+        local done, frames = false, 0
+        local t = 102
+        while not done and frames < 10000 do
+            frames = frames + 1
+            done = E.collectStep(t, 1)
+            t = t + 0.02
+        end
+        assert(done and frames > 1, 'a cycle ends over several frames: ' .. frames)
+        assert(collectgarbage('count') < before - 1024, 'the garbage went')
+        assert(not E.gc.on and not E.collectStep(t + 2), 'rests until it grows again')
+        """)
