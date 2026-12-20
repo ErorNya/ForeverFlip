@@ -43,6 +43,42 @@ local function changedSettings()
     return table.concat(out, ", ")
 end
 
+-- Where Forever Flip's window is. Changed settings leaves out tables, and a window left past the
+-- screen's edge looked like an auction house that never opened, with nothing in the report to say so.
+function R.windowLine()
+    local W = F.UI and F.UI.win
+    local win = W and W.frame
+    if not win then
+        return "Window: not made yet"
+    end
+    local s = F.db.settings
+    local function n(v)
+        return U.finite(v) and string.format("%.0f", v) or "?"
+    end
+    local saved = type(s.windowPos) == "table"
+            and string.format("%s %s %s", tostring(s.windowPos[1]), n(s.windowPos[3]), n(s.windowPos[4]))
+        or "default"
+    local state = win:IsShown() and "shown" or W.veiled and "hidden by the setup" or "hidden"
+    local welcome = F.UI.welcomeFrame
+    if welcome and welcome:IsShown() then
+        state = state .. ", setup open"
+    end
+    local scale = win:GetEffectiveScale()
+    return string.format(
+        "Window: %s, page %s, mode %s, left %s top %s, scale %s, screen %sx%s, saved %s, edge dock %s",
+        state,
+        tostring(W.view),
+        tostring(s.mode),
+        n(win:GetLeft()),
+        n(win:GetTop()),
+        U.finite(scale) and string.format("%.2f", scale) or "?",
+        n(UIParent and UIParent:GetWidth()),
+        n(UIParent and UIParent:GetHeight()),
+        saved,
+        s.windowEdgeDock ~= false and "on" or "off"
+    )
+end
+
 -- The error event carries no auction ID. Report observations, never a presumed cause.
 function R.postRestriction(L)
     local r = F.Trade.lastPostRestriction
@@ -96,6 +132,7 @@ function R.text()
             or "Last full scan: none"
     )
     add("Changed settings: " .. clip(changedSettings(), 300))
+    add(clip(R.windowLine(), 220))
     add("Other add-ons: " .. clip(table.concat(F.Compat.loadedAddons(), ", "), 250))
     local errors = type(F.db.errors) == "table" and F.db.errors or {}
     add(#errors == 0 and "Errors: none" or "Errors:")

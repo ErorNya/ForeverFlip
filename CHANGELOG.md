@@ -50,6 +50,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **The auction house opens even when Forever Flip's window was left off screen.** Its window could
+  be dragged past a screen edge, or stay there after a change of screen or scale, and with the game's
+  own auction window waiting out of sight behind it, a click on the auctioneer showed nothing. Each
+  opening now puts the window back at its first place when its header cannot be reached; tucking it
+  behind an edge with part of the header showing still works. `/ff bug` now says where the window is.
 - **Buy stays on while the sniper or Check all searches** (reported by ciollasma). Each of their
   searches turned Buy grey for a moment, so a deal could be gone before it came back. Buy now stays
   on for a checked deal: if the auction house is still answering a search, the click says so and

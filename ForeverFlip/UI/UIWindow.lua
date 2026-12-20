@@ -634,7 +634,9 @@ local function buildHeader(win, frameRules)
     end)
     head:SetScript("OnDragStop", function()
         win:StopMovingOrSizing()
-        savePlace(win)
+        if not W.keepReachable() then
+            savePlace(win)
+        end
     end)
     head:SetScript("OnMouseUp", function(_, mouseButton)
         if mouseButton == "RightButton" then
@@ -905,6 +907,37 @@ local function room()
     end
 end
 
+-- Edge dock lets the window tuck behind a screen edge, but this much of its header stays on screen
+-- (in UIParent's units) so it can be dragged back. A player found no auction house at all: the
+-- game's frame waits off screen behind ours, and ours had been left past the edge, where its header,
+-- the only way to move it or reset its place, could not be reached.
+W.REACH = 120
+function W.reachable(win)
+    win = win or W.frame
+    local pw, ph = room()
+    local left, right, top = win and win:GetLeft(), win and win:GetRight(), win and win:GetTop()
+    if not (pw and U.finite(left) and U.finite(right) and U.finite(top)) then
+        return true -- not laid out yet: nothing to judge
+    end
+    local own, parent = win:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    local ratio = U.finite(own) and U.finite(parent) and parent > 0 and own / parent or 1
+    left, right, top = left * ratio, right * ratio, top * ratio
+    local head = W.HEAD * ratio
+    local wide = math.min(right, pw) - math.max(left, 0)
+    local high = math.min(top, ph) - math.max(top - head, 0)
+    return wide >= W.REACH and high >= head / 2
+end
+
+-- Back to the default place when the header cannot be reached; true when it moved.
+function W.keepReachable()
+    local win = W.frame
+    if not win or not win:IsShown() or W.reachable(win) then
+        return false
+    end
+    W.recoverPosition()
+    return true
+end
+
 local function scaleBounds(w, h, dock)
     local pw, ph = room()
     if not pw then
@@ -1016,6 +1049,9 @@ local function fitWindow(win, event)
         W.refreshMark()
     end
     if event then
+        if win:IsShown() then
+            W.keepReachable() -- a smaller screen or a larger scale can leave the header outside
+        end
         if UI.syncUIScale then
             UI.syncUIScale()
         end
@@ -1141,6 +1177,7 @@ function W.show(view, tab, opening)
     end
     UI.openingHouse = opening
     win:Show()
+    W.keepReachable()
     if UI.frame and W.view == "codex" then
         UI.frame:Show()
     end

@@ -535,6 +535,75 @@ class WindowTests(unittest.TestCase):
             assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Cancel', 'a new plan buys again')
         """)
 
+    # A player saw no auction house at all: the game's frame waits off screen behind ours, and ours
+    # was left past the screen's edge, where its header (the only way to move it) was out of reach.
+    SCREEN = HOUSE + """
+        local W = F.UI.win
+        F.db.settings.mode = "expert"
+        F.UI.attach()
+        F.UI.auctionHouseShown()
+        local win = W.frame
+        function UIParent:GetWidth() return 1920 end
+        function UIParent:GetHeight() return 1080 end
+        function UIParent:GetEffectiveScale() return 1 end
+        function win:GetEffectiveScale() return 1 end
+        local at = {}
+        function win:GetLeft() return at.left end
+        function win:GetRight() return at.left and at.left + 1180 end
+        function win:GetTop() return at.top end
+        function win:GetPoint() return "TOPLEFT", UIParent, "TOPLEFT", 40, -90 end
+        local moved = 0
+        local recover = W.recoverPosition
+        W.recoverPosition = function()
+            moved = moved + 1
+            at.left, at.top = 40, 990
+            recover()
+        end
+    """
+
+    def test_a_window_left_off_screen_comes_back_when_the_auction_house_opens(self):
+        run(self.SCREEN + """
+            for _, place in ipairs({ {left = 2400, top = 900}, {left = -1150, top = 900},
+                    {left = 300, top = 1200}, {left = 300, top = 20} }) do
+                F.UI.auctionHouseClosed()
+                at.left, at.top = place.left, place.top
+                F.db.settings.windowPos = { "TOPLEFT", "TOPLEFT", place.left, place.top - 1080 }
+                moved = 0
+                W.show("codex")
+                assert(moved == 1, "moved back from " .. place.left .. "," .. place.top)
+                assert(F.db.settings.windowPos[3] == 40 and F.db.settings.windowPos[4] == -90)
+            end
+        """)
+
+    def test_a_window_tucked_behind_an_edge_with_its_header_in_reach_stays(self):
+        run(self.SCREEN + """
+            for _, place in ipairs({ {left = -1000, top = 900}, {left = 1750, top = 900},
+                    {left = 300, top = 1100}, {left = 300, top = 30} }) do
+                at.left, at.top = place.left, place.top
+                moved = 0
+                W.show("codex")
+                assert(moved == 0, "kept at " .. place.left .. "," .. place.top)
+            end
+        """)
+
+    def test_dragging_the_header_past_the_edge_puts_the_window_back(self):
+        run(self.SCREEN + """
+            at.left, at.top = 2000, 900
+            local head = W.head
+            head.scripts.OnDragStart(head)
+            head.scripts.OnDragStop(head)
+            assert(moved == 1 and F.db.settings.windowPos[3] == 40)
+        """)
+
+    def test_the_bug_report_says_where_the_window_is(self):
+        out = run(self.SCREEN + """
+            at.left, at.top = 40, 990
+            F.db.settings.windowPos = { "TOPLEFT", "TOPLEFT", 40, -90 }
+            return F.Report.text()
+        """)
+        self.assertIn("Window: shown, page codex, mode expert, left 40 top 990, scale 1.00, screen 1920x1080, "
+                      "saved TOPLEFT 40 -90, edge dock on", out)
+
     def test_edge_dock_setting_controls_clamping_after_recovery(self):
         run(HOUSE + """
             local W = F.UI.win
