@@ -12,6 +12,7 @@ UI.SET_HEAD, UI.SET_ROW = 36, 48
 local PAGE, GAP, BAR = 623, 10, 47
 local sectionIcons = {
     ["Trade alerts"] = "lightbulb",
+    Community = "sparkles",
     ["Vendor safeguards"] = "shopping-bag",
     ["Purchase limits"] = "wallet",
     ["Sale prices"] = "coins",
@@ -1805,6 +1806,21 @@ function UI.createGeneralSettings(p, safety, presets, parent)
             fs:SetPoint("RIGHT", UI.discordButton, "LEFT", -12, 0)
         end
     end
+    -- It stands out from the limit cards around it (a player asked for that): the accent's soft fill
+    -- in an accent edge with a bar at its left, as a selected row has, and Discord as the main button.
+    local rgb = UI.theme.rgb
+    UI.theme.panel(community, rgb.accentSoft, rgb.blue)
+    local stripe = UI.theme.rect(community, "ARTWORK", 1, rgb.blue)
+    stripe:SetPoint("TOPLEFT", community, "TOPLEFT", 1, -1)
+    stripe:SetPoint("BOTTOMLEFT", community, "BOTTOMLEFT", 1, 1)
+    stripe:SetWidth(3)
+    UI.theme.variant(UI.discordButton, "primary", true)
+    UI.theme.buttonIcon(UI.discordButton, "sparkles")
+    UI.theme.buttonIcon(UI.githubButton, "arrow-down")
+    if cName then
+        cName:SetFontObject(UI.theme.strong("ForeverFlipCommunityTitle", 13, rgb.white))
+    end
+    UI.communityCard = community
 
     local purchase = block(safety, "Purchase limits", 1, 1)
     local vendor = block(safety, "Vendor safeguards", 1, 2)
