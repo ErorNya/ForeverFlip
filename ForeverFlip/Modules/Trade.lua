@@ -2980,9 +2980,48 @@ function T.patientPrice(key, quick)
     return math.floor(math.max(median, (quick or 0) + 1) + 0.5)
 end
 
--- Quick or Patient, as the post bar's Sale switch is set.
-function T.patientMode()
-    return F.db.settings.saleMode == "patient"
+-- The post bar's Sale switch: "auto" (the default), "quick" or "patient".
+function T.saleSetting()
+    local mode = F.db.settings.saleMode
+    return (mode == "quick" or mode == "patient") and mode or "auto"
+end
+
+-- Auto picks Patient only when waiting pays and the item sells often enough to go at the usual
+-- price within an auction's time: the usual price at least T.AUTO_GAIN over the quick one, and
+-- sales at that price that take the whole stack in T.AUTO_DAYS days. Otherwise it sells Quick.
+T.AUTO_GAIN = 0.10
+T.AUTO_DAYS = 2
+
+-- Whether Auto would sell `key` Patient, and why: "gain" (it pays little more), "sales" (no sales
+-- known at the usual price), "slow" (the stack would take too long) or "patient".
+function T.autoChoice(key, quick, qty)
+    local patient = U.finite(quick) and quick > 0 and T.patientPrice(key, quick)
+    if not patient then
+        return false, "sales"
+    end
+    local gain = patient / quick - 1
+    if gain < T.AUTO_GAIN then
+        return false, "gain", gain
+    end
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    local s = M.saleability(type(h) == "table" and h or nil, patient, clock())
+    local perDay = s and s.known and U.finite(s.perDay) and s.perDay or nil
+    if not perDay or perDay <= 0 then
+        return false, "sales", gain
+    end
+    if math.max(1, qty or 1) / perDay > T.AUTO_DAYS then
+        return false, "slow", gain, perDay
+    end
+    return true, "patient", gain, perDay
+end
+
+-- Whether `key` sells at the patient price as the Sale switch is set (Auto decides per item).
+function T.patientFor(key, quick, qty)
+    local mode = T.saleSetting()
+    if mode == "auto" then
+        return (T.autoChoice(key, quick, qty))
+    end
+    return mode == "patient"
 end
 
 -- The price a click of Post next or Post all posts the item at now, and why; nil when a click would
@@ -3002,7 +3041,7 @@ function T.clickPrice(item)
         return nil, why -- a guess needs the player's own look on the Sell page
     end
     -- Patient (the Sale switch): the click posts at the price sales usually reach.
-    if price and T.patientMode() then
+    if price and T.patientFor(item.key, price, item.count) then
         price = T.patientPrice(item.key, price) or price
     end
     if price and floor and price < floor then

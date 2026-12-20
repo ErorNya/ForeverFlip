@@ -479,6 +479,9 @@ function T.refreshFonts()
     if changedMode and UI.fitDealActions then
         UI.fitDealActions()
     end
+    if UI.fitCommunity then
+        UI.fitCommunity()
+    end
 end
 
 -- Only hard contours use grid snapping. Glows, gradient washes and

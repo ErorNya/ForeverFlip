@@ -391,6 +391,7 @@ function UI.dealActionBar(page, insight)
     end
     UI.theme.panel(bar, UI.theme.rgb.panel, UI.theme.rgb.line)
     insight.actions = bar
+    UI.dealBar = bar
     return bar
 end
 

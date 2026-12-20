@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Auto sale on the Selling page, the new default.** Beside Quick and Patient, Auto picks one of
+  them for each item: Patient when the usual price is at least 10% over Sells at and the item sells
+  at the usual price fast enough to sell your whole stack within 2 days, otherwise Quick. The post
+  box says which it picked and why. A Quick or Patient you chose before stays chosen.
 - **Discord and GitHub buttons in Settings.** The first Settings page and the game's
   Options → AddOns → Forever Flip say what each is for: Discord to talk with players and get help,
   GitHub for support and Forever Flip Sync, the app that updates prices every hour. A click shows
@@ -50,6 +54,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **The quick scan and the sniper keep going while you read the deals.** They pause only while
+  the pointer is on the bar with Buy, Check price and Ignore item under a checked deal, because a
+  pause over the whole list missed new deals.
+- **The Community card fits its line without Pixel Perfect.** The game's fonts drew larger there
+  and cut the text short before the Discord button; the line now steps its size down to fit.
 - **The auction house opens even when Forever Flip's window was left off screen.** Its window could
   be dragged past a screen edge, or stay there after a change of screen or scale, and with the game's
   own auction window waiting out of sight behind it, a click on the auctioneer showed nothing. Each

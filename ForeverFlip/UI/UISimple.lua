@@ -1397,18 +1397,21 @@ local function createPostBar(w)
         return b
     end
     local row = CELL_H + CAPTION + POST_GAP
-    -- Sale: Quick and Patient across the width.
+    -- Sale: Auto, Quick and Patient across the width (Quick and Patient keep the first two places
+    -- of the list).
     bar.modes = {}
-    local half = (width - 4) / 2
-    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" } }) do
-        local b = cell(mode[2], half, function()
+    local third = (width - 8) / 3
+    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Auto" } }) do
+        local b = cell(mode[2], third, function()
             F.db.settings.saleMode = mode[1]
         end)
         b.mode = mode[1]
-        b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", (i - 1) * (half + 4), 2 * row)
+        local place = i == 3 and 0 or i
+        b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", place * (third + 4), 2 * row)
         bar.modes[i] = b
     end
-    caption(bar.modes[1], "Sale")
+    caption(bar.modes[3], "Sale")
+    UI.tip(bar.modes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
     UI.tip(bar.modes[1], "Quick", "Quick sale: at the Sells at price. It goes soon.", "ANCHOR_TOP")
     UI.tip(bar.modes[2], "Patient", "Patient sale: at the price sales usually reach. It takes longer.", "ANCHOR_TOP")
     -- Price per unit in gold, silver and copper, then Quantity: what is typed posts the item; the

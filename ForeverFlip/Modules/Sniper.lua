@@ -763,14 +763,14 @@ local PAUSED = {
     buy = "Sniper paused: you are using the Buy tab",
     sell = "Sniper paused: you are using the Sell tab",
     selling = "Sniper paused while your mouse is on a Selling page",
-    deal = "Sniper paused while your mouse is on a deal ready to buy",
+    deal = "Sniper paused while your mouse is on the Buy bar of a checked deal",
 }
 local QUICK_PAUSED = {
     purchase = "paused: a purchase page is open",
     buy = "paused: you are using the Buy tab",
     sell = "paused: you are using the Sell tab",
     selling = "paused while your mouse is on a Selling page",
-    deal = "paused while your mouse is on a deal ready to buy",
+    deal = "paused while your mouse is on the Buy bar of a checked deal",
 }
 local function pauseKey()
     if not S.active() or not F.AH.isOpen() then

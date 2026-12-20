@@ -2369,11 +2369,17 @@ function D.batchPaused()
     return now < (batch.resumeAt or 0)
 end
 
--- Whether the pointer is over the window with a checked deal selected: Buy stays ready instead of
--- turning to "queued" with every message of the sniper. Check all goes on (D.buyHolding).
+-- Whether the pointer is over the Deals footer (its Buy, Check price and Ignore buttons; the whole
+-- window where there is no such footer) with a checked deal selected: Buy stays ready instead of
+-- turning to "queued" with every message of the sniper. Over the list the scans go on, because a
+-- player reading the deals missed new ones. Check all goes on (D.buyHolding).
 function D.dealHolding()
     local ui = F.Engine.screen()
-    if not (ui.frame and ui.shown and ui.pointer) then
+    local pointer = ui.dealPointer
+    if pointer == nil then
+        pointer = ui.pointer
+    end
+    if not (ui.frame and ui.shown and pointer) then
         return false
     end
     local d = purchaseSelection(ui)

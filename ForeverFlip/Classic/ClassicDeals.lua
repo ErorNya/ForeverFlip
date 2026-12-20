@@ -174,6 +174,7 @@ ForeverFlip.classicWindow(function()
         end)
 
         local bar = footer(p, 92, "GameFontHighlightSmall")
+        UI.dealBar = bar
         -- Selected deal details can be longer than the footer. Use the shared scrolling
         -- text block so every line remains reachable.
         UI.dealBox = UI.scrollText(bar, 4, 6, 26)

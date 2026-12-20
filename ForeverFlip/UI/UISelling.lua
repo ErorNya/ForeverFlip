@@ -600,9 +600,10 @@ function UI.createSell(p)
             end
             return hasFocus and hasFocus(self) or false
         end
-        -- The Sale switch: Quick and Patient, as two cells under their caption.
+        -- The Sale switch: Auto, Quick and Patient, as cells under their caption (Quick and Patient
+        -- keep the first two places of the list, Auto is drawn left of them).
         UI.saleModes = {}
-        for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" } }) do
+        for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Auto" } }) do
             local b = button(bar, mode[2], CELL - 5, function()
                 F.db.settings.saleMode = mode[1]
                 UI.sellPriceAuto = UI.sellPrice:GetText() -- the suggestion follows the mode
@@ -620,7 +621,9 @@ function UI.createSell(p)
         UI.saleModes[2]:SetPoint("BOTTOMRIGHT", UI.sellCoins[1], "BOTTOMLEFT", -13, 0)
         UI.saleModes[1]:ClearAllPoints()
         UI.saleModes[1]:SetPoint("RIGHT", UI.saleModes[2], "LEFT", -4, 0)
-        fieldLabel(UI.saleModes[1], "Sale")
+        UI.saleModes[3]:ClearAllPoints()
+        UI.saleModes[3]:SetPoint("RIGHT", UI.saleModes[1], "LEFT", -4, 0)
+        fieldLabel(UI.saleModes[3], "Sale")
         for i, control in ipairs({
             UI.saleModes[1],
             UI.saleModes[2],
@@ -635,9 +638,11 @@ function UI.createSell(p)
         }) do
             UI.theme.searchControl(control, i)
         end
+        UI.theme.searchControl(UI.saleModes[3], 1)
         UI.theme.footerButton(UI.postButton, "primary")
         UI.theme.footerButton(UI.postNext, "primary")
         UI.theme.footerButton(UI.sellHide, "first")
+        UI.tip(UI.saleModes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
         UI.tip(UI.saleModes[1], "Quick", "Quick sale: at the Sells at price. It goes soon.", "ANCHOR_TOP")
         UI.tip(
             UI.saleModes[2],
@@ -1059,9 +1064,44 @@ for _, st in ipairs(F.STRATEGIES) do
 end
 
 -- The model's two ways to sell: Quick at the Sells at price (it goes soon), Patient at the price
--- sales of the item usually reach, the median of its last 14 days (it takes longer).
+-- sales of the item usually reach, the median of its last 14 days (it takes longer). Auto, the
+-- default, picks one of them for each item (Trade.autoChoice). UI.saleMode is the switch.
 function UI.saleMode()
-    return F.Trade.patientMode() and "patient" or "quick"
+    return F.Trade.saleSetting()
+end
+
+UI.AUTO_SALE_TIP =
+    "Auto sale: picks Quick or Patient for each item. Patient when the usual price is at least 10% over the Sells at price and the item sells at the usual price fast enough to sell your whole stack within 2 days. Otherwise Quick: little to gain, no sales seen at the usual price, or too slow."
+
+-- What Auto chose for `item` on the auction house and why, as a line of the post box; nil off it.
+function UI.autoReason(item, w)
+    w = w or {}
+    if w.name ~= "auction" then
+        return nil
+    end
+    local n = math.max(1, item.count or 1)
+    local patient, why, gain, perDay = F.Trade.autoChoice(item.key, routePrice(w, "auction"), n)
+    local pct = gain and math.floor(gain * 100 + 0.5)
+    local rate = perDay
+        and (perDay >= 10 and string.format("%d", math.floor(perDay + 0.5)) or string.format("%.1f", perDay))
+    if patient then
+        return string.format(
+            L("Auto: Patient. The usual price is %d%% higher and about %s sell a day there."),
+            pct,
+            rate
+        )
+    elseif why == "gain" then
+        return string.format(L("Auto: Quick. The usual price is only %d%% higher."), pct)
+    elseif why == "slow" then
+        return string.format(L("Auto: Quick. About %s sell a day at the usual price, too slow for %d."), rate, n)
+    end
+    return L("Auto: Quick. No sales seen at the usual price.")
+end
+
+-- Whether `item` sells at its patient price as the switch stands (Auto decides per item).
+function UI.patientFor(item, w)
+    local quick = routePrice(w or {}, "auction")
+    return F.Trade.patientFor(item.key, quick, math.max(1, item.count or 1))
 end
 
 -- The patient price of an item on the auction house: the 14-day median, at least a copper over the
@@ -1225,7 +1265,7 @@ local function refreshSell(slice)
             r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
             r.cols[2]:SetText(routeText(w))
             -- The price of the sale mode chosen in the post bar is white, the other one grey.
-            local patientMode = UI.saleMode() == "patient"
+            local patientMode = UI.patientFor(item, w)
             local quickText = priceText(w)
             local patient = UI.patientPrice(item, w)
             r.cols[3]:SetText(
@@ -1311,7 +1351,7 @@ local function refreshSell(slice)
         end
         local w = way(entry)
         local unit = routePrice(w, w.name)
-        if w.name == "auction" and UI.saleMode() == "patient" then
+        if w.name == "auction" and UI.patientFor(entry, w) then
             unit = UI.patientPrice(entry, w) or unit
         end
         return entry.count, unit and unit * entry.count
@@ -1394,7 +1434,11 @@ local function refreshSell(slice)
     end
     if price then
         -- Patient (the post bar's Sale switch): the price sales of the item usually reach.
-        local patient = UI.saleMode() == "patient" and UI.patientPrice(item, way(item))
+        local patient = UI.patientFor(item, way(item)) and UI.patientPrice(item, way(item))
+        local autoLine = UI.saleMode() == "auto" and UI.autoReason(item, way(item))
+        if autoLine then
+            lines[#lines + 1] = autoLine
+        end
         local suggested = U.plainMoney(math.max(patient or price, floor or 0))
         local typing = UI.sellPrice.HasFocus and UI.sellPrice:HasFocus()
         local shown = UI.sellPrice:GetText()

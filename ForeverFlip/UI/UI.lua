@@ -178,7 +178,7 @@ F.Engine.screenReader = function()
     screen.shown = f and f.IsShown and f:IsShown() and true or false
     -- `covers`: our tab stands over the game's pages; the simple window beside them does not.
     screen.covers, screen.simple = screen.shown, false
-    screen.allRoute, screen.housePage = nil, nil
+    screen.allRoute, screen.housePage, screen.dealPointer = nil, nil, nil
     if not screen.covers and UI.simpleScreen and UI.simpleScreen(screen) then
         return screen
     end
@@ -201,6 +201,10 @@ F.Engine.screenReader = function()
     screen.order = UI.order
     -- The pointer over the window, its top bar (40 above) and edge included.
     screen.pointer = screen.shown and f.IsMouseOver and f:IsMouseOver(40, -10, -10, 10) and true or false
+    -- The Deals footer (Ignore item ... Buy): a checked deal holds the scans only while the pointer
+    -- is there, about to click. Over the list or the chart they go on (D.dealHolding).
+    local bar = UI.dealBar
+    screen.dealPointer = screen.pointer and bar and bar:IsVisible() and bar:IsMouseOver() and true or false
     return screen
 end
 

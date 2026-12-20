@@ -218,6 +218,24 @@ class ReadyDealTests(unittest.TestCase):
         pointerAway=true
         assert(not D.dealHolding() and not D.holding(),'the pointer is elsewhere')""")
 
+    def test_only_the_buy_bar_holds_the_scans_not_the_list(self):
+        run("""local F=ForeverFlip
+        local D,UI=F.Deals,F.UI
+        F.Engine.interacting=function() return false end
+        UI.frame:Show();UI.show('deals:all')
+        D.list={{key='c:10',kind='commodity',id=10,verified=F.Engine.clock()-60,mode='flip',
+          qty=1,cost=1,profit=1,exit=3,lots={{unit=1,qty=1}}}}
+        D.get=function(key) return key=='c:10' and D.list[1] or nil end
+        UI.selected,UI.selectedAt='c:10',F.Engine.clock()-60
+        pointerAway=false
+        assert(UI.dealBar and UI.dealBar:IsVisible(),'the footer of Deals')
+        local over=true
+        UI.dealBar.IsMouseOver=function() return over end
+        assert(D.dealHolding(),'over Buy and Check price')
+        over=false
+        assert(not D.dealHolding(),'over the list or the chart the quick scan goes on')
+        assert(not F.Sniper.quickPaused())""")
+
 
 class ChatWindowTests(unittest.TestCase):
     def test_the_channel_leaves_the_chat_windows_without_writing_into_them(self):

@@ -252,6 +252,27 @@ class ModeTests(unittest.TestCase):
         F.db.settings.saleMode = 'patient'
         assert(T.clickPrice({ key = 'c:10', kind = 'commodity' }) == 1200)""")
 
+    def test_auto_sells_patient_only_when_it_pays_and_the_item_sells_fast_enough(self):
+        run(SIMPLE + """local T = F.Trade
+        T.scanPrice = function() return nil end
+        T.suggest = function() return 900, 500, 901, 'undercut' end
+        local usual, perDay = 1200, 5
+        T.patientPrice = function(key, quick) return math.max(usual, quick + 1) end
+        F.Market.saleability = function() return { known = perDay ~= nil, perDay = perDay } end
+        local item = { key = 'c:10', kind = 'commodity', count = 3 }
+        F.db.settings.saleMode = nil
+        assert(T.saleSetting() == 'auto', 'Auto is the default')
+        assert(T.clickPrice(item) == 1200, '33% more and 5 a day: patient')
+        usual = 950
+        assert(T.clickPrice(item) == 900 and select(2, T.autoChoice('c:10', 900, 3)) == 'gain')
+        usual, perDay = 1200, 1
+        assert(T.clickPrice(item) == 900 and select(2, T.autoChoice('c:10', 900, 3)) == 'slow')
+        perDay = nil
+        assert(T.clickPrice(item) == 900 and select(2, T.autoChoice('c:10', 900, 3)) == 'sales')
+        perDay = 5
+        F.db.settings.saleMode = 'quick'
+        assert(T.clickPrice(item) == 900, 'a chosen Quick stays Quick')""")
+
     def test_the_lowest_price_is_yours_only_when_your_lot_is_that_cheap(self):
         run(SIMPLE + """local id = 10
         F.Sniper.low = function() return { price = 500, at = now, own = true } end

@@ -1818,6 +1818,32 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     UI.theme.buttonIcon(UI.githubButton, "arrow-down")
     if cAbout then
         cAbout:SetText(UI.common.communityText())
+        -- Without Pixel Perfect the game's fonts are drawn a little larger than the window's scale,
+        -- and the line ran out before Discord ("the app that up..."). It keeps its words: the size
+        -- steps down until the whole line fits, as it does with Pixel Perfect.
+        local base = cAbout:GetFontObject()
+        local function fitAbout()
+            if not (cAbout.GetStringWidth and cAbout.GetFont and cAbout.SetFont) then
+                return
+            end
+            if base then
+                cAbout:SetFontObject(base)
+            end
+            cAbout:SetText(UI.common.communityText())
+            local room = cAbout:GetWidth() or 0
+            local path, size, flags = cAbout:GetFont()
+            if not (path and size and room > 0) then
+                return
+            end
+            while size > 8 and (cAbout:GetStringWidth() or 0) > room + 0.5 do
+                size = size - 0.5
+                cAbout:SetFont(path, size, flags)
+            end
+        end
+        community:HookScript("OnShow", fitAbout)
+        community:HookScript("OnSizeChanged", fitAbout)
+        UI.fitCommunity = fitAbout
+        fitAbout()
     end
     -- What the GitHub button brings: Sync, whose Get 7 day prices fills a week of prices.
     local sevenDays = text(community, "GameFontHighlightSmall")
