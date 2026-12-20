@@ -16,6 +16,13 @@ All notable changes are listed here. The format follows
   each new Forever Flip or Sync release, and GitHub updates shows Restart once a new Sync is
   downloaded.
 
+### Fixed
+
+- **The quick scan reads the auction house about a third faster.** A browse row priced above what
+  any resale of the item could pay is passed over before its sales are worked out. Before, every
+  ending of every piece of gear had its sales worked out from its daily records, and a quick scan
+  of 14,000 items ran past its three minutes and stopped.
+
 
 ## [3.7.0-beta.1] - 2026-12-20
 

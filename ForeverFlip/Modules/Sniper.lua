@@ -266,7 +266,9 @@ local function computeExit(h)
 end
 -- Kept against what the record holds without reading it back: its last scan, and its other tables
 -- as their packed text (h.z) or, once read back, as those tables.
-local function exitOf(h)
+-- The cache entry of `h` while its history is unchanged (its last scan, its other tables as packed
+-- text or read back, the times its sales and flow were measured), a new one otherwise.
+local function entryOf(h)
     local scan, z = rawget(h, "scan"), rawget(h, "z")
     local shared, sales, flow = rawget(h, "shared"), rawget(h, "sales"), rawget(h, "flow")
     local salesAt = type(sales) == "table" and sales.at or nil
@@ -282,17 +284,48 @@ local function exitOf(h)
         and c[6] == flowAt
         and c[9] == z
     then
-        return c[7], c[8]
+        return c
     end
-    -- Keep packed histories packed while deriving the cached numeric threshold. The cache stores
-    -- only the result and the raw change markers, so there is no reason to expand an item for the
-    -- lifetime of the sniper session.
-    local exit, sells = F.Data.reading(computeExit, h)
-    exits[h] = { scan, shared, sales, flow, salesAt, flowAt, exit, sells, z }
-    return exit, sells
+    c = { scan, shared, sales, flow, salesAt, flowAt, nil, nil, z }
+    exits[h] = c
+    return c
+end
+local function exitOf(h)
+    local c = entryOf(h)
+    if not c.exit then
+        -- Keep packed histories packed while deriving the cached numeric threshold. The cache stores
+        -- only the result and the raw change markers, so there is no reason to expand an item for
+        -- the lifetime of the sniper session.
+        c[7], c[8] = F.Data.reading(computeExit, h)
+        c.exit = true
+    end
+    return c[7], c[8]
 end
 
-local function auctionLimit(h, id, kind, key, settings)
+-- The most an exit can be (computeExit never sells above the usual price or the sales' median),
+-- after the cut and before the deposit, as the most a deal may cost per unit. A browse row above it
+-- can hold no resale deal, so its sell-through is not worked out: that walked the item's daily
+-- rows for every known ending of a gear row, 1.8 ms and 34 KB a row, and a quick scan of 14,000
+-- items ran past its three minutes. False when the item has no price to sell at.
+local function exitCeiling(h, settings)
+    local c = entryOf(h)
+    local roi = settings and settings.minROI
+    if c.ceiling == nil or c.roi ~= roi then
+        local market = F.Market.usual(h)
+        local top = math.max(U.finite(market) and market or 0, F.Market.salePrice(h) or 0)
+        c.ceiling = top > 0 and F.Market.maxBuy(F.Market.net(top, 1), "auction", settings, true) or false
+        c.roi = roi -- the one setting the ceiling holds (Market.maxBuy per unit)
+    end
+    return c.ceiling
+end
+
+local function auctionLimit(h, id, kind, key, settings, price)
+    if price then
+        local ceiling = exitCeiling(h, settings)
+        if not ceiling or price > ceiling then
+            return nil
+        end
+    end
     local exit, sells = exitOf(h)
     if sells then
         return F.Market.maxBuy(F.Market.unitNet(id, kind, key, exit), "auction", settings, true)
@@ -312,7 +345,8 @@ local function itemLimit(id, kind, s)
 end
 
 -- The highest lowest-price at which an item can still hold a deal; nil when it cannot.
-function S.threshold(key, id, history, ctx)
+-- With `price` (a browse row's), nil also when no resale at that price can hold a deal.
+function S.threshold(key, id, history, ctx, price)
     local item = not ctx and U.parseKey(key)
     local kind = ctx and ctx.kind or item and item.kind
     local s = F.db.settings
@@ -325,7 +359,7 @@ function S.threshold(key, id, history, ctx)
     end
     local h = history[key]
     if type(h) == "table" then
-        local buy = F.Data.reading(auctionLimit, h, id, kind, key, s)
+        local buy = F.Data.reading(auctionLimit, h, id, kind, key, s, price)
         limit = math.max(limit, buy or 0)
     end
     local wanted = F.Shopping and F.Shopping.maxPrice(key)
@@ -415,7 +449,7 @@ function S.judge(key, id, price, history, isGear, ctx)
     if seen and price >= seen.price and t - seen.at < S.REJUDGE then
         return false
     end
-    local limit = S.threshold(key, id, history, ctx)
+    local limit = S.threshold(key, id, history, ctx, price)
     if not limit or price > limit then
         return false
     end
