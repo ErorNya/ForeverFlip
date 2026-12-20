@@ -400,6 +400,18 @@ function C.tooltipLink(tooltip, data)
     return type(known) == "string" and known or "item:" .. want
 end
 
+-- Items asked for by name before the client loaded them: their ITEM_DATA_LOAD_RESULT redraws the
+-- window at the next one-second tick (Core, C.nameArrived). Other addons load items by the
+-- hundred a second, and theirs need no redraw of ours.
+local unnamed = {}
+function C.nameArrived(id)
+    if unnamed[id] then
+        unnamed[id] = nil
+        return true
+    end
+    return false
+end
+
 function C.itemInfo(id)
     local get = documented(C_Item, "GetItemInfo", GetItemInfo)
     if not get then
@@ -409,6 +421,9 @@ function C.itemInfo(id)
         pcall(get, id)
     if not ok then
         return nil
+    end
+    if name == nil and type(id) == "number" then
+        unnamed[id] = true
     end
     return name,
         link,

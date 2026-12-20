@@ -713,7 +713,53 @@ end
 -- How sure a deal is to pay back at its Sells at price (0 to 1, Market.confidence), and the parts
 -- of it: a vendor deal is sure (a merchant pays at once); a resale is reckoned from its sales.
 D.SURE_KEEP = 30
+-- Each entry of the caches below (Sure, the estimates from similar items, the site's Sure) is kept
+-- up to D.SURE_SPREAD seconds less than D.SURE_KEEP, by its price or item: a page works out all of
+-- its deals at once, and when they all ran out together one redraw every 30 seconds took half a
+-- second on 317 deals.
+D.SURE_SPREAD = 15
+local function spreadOf(v)
+    local n
+    if type(v) == "number" and U.finite(v) then
+        n = math.floor(math.abs(v))
+    elseif type(v) == "string" and #v > 0 then
+        n = #v * 31 + v:byte(-1) * 7 + v:byte(math.ceil(#v / 2))
+    else
+        return 0
+    end
+    return (n % 151) / 151 * D.SURE_SPREAD
+end
+local function kept(entry, now, by)
+    return entry and now >= entry.at and now - entry.at < D.SURE_KEEP - spreadOf(by)
+end
 D.sureCache = {}
+local WEAK_VALUES = { __mode = "v" }
+-- Items whose Sure is kept. Tooltips work it out for every item hovered in the bags, about 2 KB an
+-- item, and nothing dropped an item until the auction house closed: past this many, the items
+-- whose every price is out of date are dropped.
+D.SURE_ITEMS = 300
+D.sureItems = 0
+function D.sureSweep(now)
+    local n = 0
+    for key, slots in pairs(D.sureCache) do
+        local live = false
+        for _, entry in pairs(slots.prices) do
+            if now >= entry.at and now - entry.at < D.SURE_KEEP then
+                live = true
+                break
+            end
+        end
+        if live then
+            n = n + 1
+        else
+            D.sureCache[key] = nil
+        end
+    end
+    -- Many items in use at once: the next sweep waits for as many again, so it stays rare.
+    D.sureItems, D.sureLive = n, n * 2
+end
+-- How many times Sure was worked out instead of read from the cache (DEV mode counts it per process).
+D.sureComputed = 0
 function D.sure(d, now)
     if not d then
         return nil
@@ -762,18 +808,28 @@ function D.sureAt(key, price, now)
     local lots, lotsAt = h and h.lots, h and h.lotsAt
     local site = h and h.community
     local slots = D.sureCache[key]
+    local quote = h and h.shared
+    local present = (data and "d" or "")
+        .. (last and "l" or "")
+        .. (cuts and "c" or "")
+        .. (war and "w" or "")
+        .. (lots and "o" or "")
+        .. (site and "s" or "")
+        .. (quote and "q" or "")
+    local refs = slots and slots.refs
     if
         not slots
         or slots.scope ~= scope
-        or slots.site ~= site
-        or slots.quote ~= (h and h.shared)
-        or slots.data ~= data
+        or slots.present ~= present
+        or refs.site ~= site
+        or refs.quote ~= quote
+        or refs.data ~= data
         or slots.at ~= at
         or slots.watched ~= watched
-        or slots.last ~= last
-        or slots.cuts ~= cuts
-        or slots.war ~= war
-        or slots.lots ~= lots
+        or refs.last ~= last
+        or refs.cuts ~= cuts
+        or refs.war ~= war
+        or refs.lots ~= lots
         or slots.lotsAt ~= lotsAt
         or slots.dailyAt ~= (daily and daily.at)
         or slots.dailyUnits ~= (daily and daily.units)
@@ -781,27 +837,41 @@ function D.sureAt(key, price, now)
     then
         slots = {
             scope = scope,
-            data = data,
+            -- The record's tables it was worked out from, held weakly: a record packed again (or
+            -- read in place, Data.reading) lets them go instead of the cache keeping every item
+            -- whose Sure was shown. One gone no longer matches (`present` tells a collected
+            -- table from one that was never there), and Sure is worked out again.
+            present = present,
+            refs = setmetatable({
+                data = data,
+                last = last,
+                cuts = cuts,
+                war = war,
+                lots = lots,
+                site = site,
+                quote = quote,
+            }, WEAK_VALUES),
             at = at,
             watched = watched,
-            last = last,
-            cuts = cuts,
-            war = war,
-            lots = lots,
             lotsAt = lotsAt,
-            site = site,
-            quote = h and h.shared,
             dailyAt = daily and daily.at,
             dailyUnits = daily and daily.units,
             dailyDays = daily and daily.days,
             prices = {},
         }
+        if not D.sureCache[key] then
+            D.sureItems = (D.sureItems or 0) + 1
+            if D.sureItems > math.max(D.SURE_ITEMS, D.sureLive or 0) then
+                D.sureSweep(now)
+            end
+        end
         D.sureCache[key] = slots
     end
     local c = slots.prices[price]
-    if c and now >= c.at and now - c.at < D.SURE_KEEP then
+    if kept(c, now, price) then
         return c.sure, c.parts
     end
+    D.sureComputed = D.sureComputed + 1
     -- The site's rate, when there is one, is the prior of the item's own sales (Market.confidence).
     local siteRate, siteAt, siteHours = importedRate(key, h, price, now)
     local prior = siteRate
@@ -855,24 +925,61 @@ end
 -- or no other ending with sales data). An approximation: the pages show it greyed with "~".
 D.siblingCache = {}
 D.PEER_SAMPLE = 200
+-- Built again on a new scan, shared scan or import, and else after this many seconds for the age of
+-- the sales: every gear record of the house is read for it, 2 seconds of frames on 31,000 items.
+D.PEER_REFRESH = 1800
 local LOG_TWO = math.log(2)
-local function collectPeer(bands, items, key, h, now)
+-- One gear record as a peer: { key, perDay, sure } at its usual price, or false (no usual price,
+-- no sales measured, another language).
+local function peerOf(key, h, now)
+    local usual = F.Market.usual(h)
+    if not U.finite(usual) or usual <= 0 or U.otherLanguage(key) then
+        return false
+    end
+    local sale = F.Market.saleability(h, usual, now)
+    if not sale.known or not U.finite(sale.perDay) then
+        return false
+    end
+    return { key = key, perDay = sale.perDay, sure = F.Market.confidence(h, usual, 1, now) }
+end
+
+-- Whether a record at `usual` still counts towards a price band: each takes its first
+-- D.PEER_SAMPLE items. Once a band is full, its items are not read for it; their sales were more
+-- than half of the time of a build (each record's daily rows decoded for its rate).
+local function bandsWant(bands, usual, band)
+    for i = band - 1, band + 1 do
+        local group = bands[i]
+        if (not group or group.n < D.PEER_SAMPLE) and usual >= 2 ^ (i - 1) and usual <= 2 ^ (i + 1) then
+            return true
+        end
+    end
+    return false
+end
+
+local function collectPeer(job, key, h)
+    local id = tonumber(key:match("^g:(%d+):"))
+    if id then
+        local ids = job.ids[id]
+        if not ids then
+            ids = {}
+            job.ids[id] = ids
+        end
+        ids[#ids + 1] = key
+    end
     local usual = F.Market.usual(h)
     if not U.finite(usual) or usual <= 0 then
         return
     end
-    local sale = F.Market.saleability(h, usual, now)
-    if not sale.known or not U.finite(sale.perDay) or U.otherLanguage(key) then
+    local bands = job.bands
+    local band = math.floor(math.log(usual) / LOG_TWO + 0.5)
+    if not bandsWant(bands, usual, band) then
         return
     end
-    local sure = F.Market.confidence(h, usual, 1, now)
-    local id = tonumber(key:match("^g:(%d+):"))
-    if id then
-        local siblings = items[id] or {}
-        siblings[#siblings + 1] = { key = key, perDay = sale.perDay, sure = sure }
-        items[id] = siblings
+    local entry = peerOf(key, h, job.at)
+    job.values[key] = entry
+    if not entry then
+        return
     end
-    local band = math.floor(math.log(usual) / LOG_TWO + 0.5)
     for i = band - 1, band + 1 do
         local group = bands[i]
         if (not group or group.n < D.PEER_SAMPLE) and usual >= 2 ^ (i - 1) and usual <= 2 ^ (i + 1) then
@@ -880,24 +987,24 @@ local function collectPeer(bands, items, key, h, now)
                 group = { perDay = 0, n = 0, peers = true }
                 bands[i] = group
             end
-            group.perDay = group.perDay + sale.perDay
+            group.perDay = group.perDay + entry.perDay
             group.n = group.n + 1
-            if U.finite(sure) then
-                group[#group + 1] = sure
+            if U.finite(entry.sure) then
+                group[#group + 1] = entry.sure
             end
         end
     end
 end
 
 local peers
-local function readPeers(job)
+local function readPeersSome(job)
     local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(2)
     local keys = job.keys
     local stop = not limit and job.cursor + 300
     while job.cursor <= #keys do
         local key = keys[job.cursor]
         job.cursor = job.cursor + 1
-        collectPeer(job.bands, job.items, key, job.history[key], job.at)
+        collectPeer(job, key, job.history[key])
         if stop and job.cursor >= stop or limit and job.cursor % 16 == 0 and debugprofilestop() >= limit then
             return
         end
@@ -915,20 +1022,54 @@ local function readPeers(job)
     D.siblingCache = {}
 end
 
+-- The other endings of gear item `id` as peers, worked out the first time a page asks for them
+-- after a build (D.siblingEstimate): most items never show on a page.
+local function siblingsOfSome(job, id)
+    local list = {}
+    for _, key in ipairs(job.ids[id] or {}) do
+        local entry = job.values[key]
+        if entry == nil then
+            entry = peerOf(key, job.history[key], job.at)
+            job.values[key] = entry
+        end
+        if entry then
+            list[#list + 1] = entry
+        end
+    end
+    return list
+end
+local function siblingsOf(job, id)
+    local list = job.items[id]
+    if not list then
+        list = F.Data.reading(siblingsOfSome, job, id)
+        job.items[id] = list
+    end
+    return list
+end
+
+-- Read in place (Data.reading): every gear record of the house, none kept unpacked.
+local function readPeers(job)
+    F.Data.reading(readPeersSome, job)
+end
+
+-- Built after the player's own scan, after the site's prices are merged and every D.PEER_REFRESH
+-- seconds; not while the merge runs (the login built it twice, before and after the merge), nor
+-- for each scan another player shares (the next refresh takes those in).
 local function gearEstimates(now)
     now = now or clock()
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local stamp = F.Scan.last and F.Scan.last.at
-    local shared = F.Share and F.Share.received and F.Share.received[1]
-    local importing = F.Raw and F.Raw.job ~= nil
+    if F.Raw and F.Raw.job ~= nil then
+        return peers and peers.history == history and not peers.keys and peers or nil
+    end
+    local imported = F.Raw and F.Raw.community
     if
         not peers
         or peers.history ~= history
         or peers.stamp ~= stamp
-        or peers.shared ~= shared
-        or peers.importing ~= importing
+        or peers.imported ~= imported
         or now < peers.at
-        or not peers.keys and now - peers.at >= 600
+        or not peers.keys and now - peers.at >= D.PEER_REFRESH
     then
         local keys = {}
         for key in pairs(history) do
@@ -939,11 +1080,12 @@ local function gearEstimates(now)
         peers = {
             history = history,
             stamp = stamp,
-            shared = shared,
-            importing = importing,
+            imported = imported,
             at = now,
             keys = keys,
             cursor = 1,
+            ids = {},
+            values = {},
             items = {},
             bands = {},
         }
@@ -964,7 +1106,7 @@ function D.siblingEstimate(key, now)
         return nil
     end
     local c = D.siblingCache[key]
-    if c and now >= c.at and now - c.at < D.SURE_KEEP then
+    if kept(c, now, key) then
         return c.value or nil
     end
     local item = U.parseKey(key)
@@ -972,7 +1114,7 @@ function D.siblingEstimate(key, now)
         return nil
     end
     local perDay, n, sures = 0, 0, {}
-    for _, entry in ipairs(data.items[item.id] or {}) do
+    for _, entry in ipairs(siblingsOf(data, item.id)) do
         if entry.key ~= key then
             perDay, n = perDay + entry.perDay, n + 1
             if U.finite(entry.sure) then
@@ -1000,30 +1142,39 @@ end
 -- Plain items and commodities: the cells of Market.peerCell over the house's history, built once
 -- per scan. cells[type .. price band .. ":" .. listed band] = { sum, n } of Market.peerValue at
 -- each item's usual price; own[key] = the item's own value, left out of its similar items.
-local peerCells, peerOwn, peerCellsStamp, peerCellsOf
-local function itemPeerCells(history)
-    local last = F.Scan.last
-    local stamp = last and last.at or 0
-    if peerCellsOf ~= history or peerCellsStamp ~= stamp then
-        peerCells, peerOwn, peerCellsStamp, peerCellsOf = {}, {}, stamp, history
-        local M = F.Market
-        for k, h in pairs(history) do
-            local tag = type(k) == "string" and k:sub(1, 2)
-            if tag == "c:" or tag == "i:" then
-                local usual = M.usual(h)
-                local d = U.finite(usual) and usual > 0 and M.lotDemand(h, usual)
-                if d then
-                    local band, listed = M.peerCell(h, usual)
-                    local cell = tag .. band .. ":" .. listed
-                    local c = peerCells[cell] or { sum = 0, n = 0 }
-                    local v = M.peerValue(d.perDay)
-                    c.sum, c.n = c.sum + v, c.n + 1
-                    peerCells[cell], peerOwn[k] = c, v
-                end
+local function buildPeerCells(history, peerCells, peerOwn)
+    local M = F.Market
+    for k, h in pairs(history) do
+        local tag = type(k) == "string" and k:sub(1, 2)
+        if tag == "c:" or tag == "i:" then
+            local usual = M.usual(h)
+            local d = U.finite(usual) and usual > 0 and M.lotDemand(h, usual)
+            if d then
+                local band, listed = M.peerCell(h, usual)
+                local cell = tag .. band .. ":" .. listed
+                local c = peerCells[cell] or { sum = 0, n = 0 }
+                local v = M.peerValue(d.perDay)
+                c.sum, c.n = c.sum + v, c.n + 1
+                peerCells[cell], peerOwn[k] = c, v
             end
         end
     end
-    return peerCells, peerOwn
+end
+
+-- Built in place (Data.reading): every plain item and commodity of the house, none kept unpacked.
+-- One per house: Between houses asks for both, and with one kept they were built in turn, the
+-- 31,000 items of a house read again each time.
+local peerCellsBy = setmetatable({}, { __mode = "k" })
+local function itemPeerCells(history)
+    local last = F.Scan.last
+    local stamp = last and last.at or 0
+    local built = peerCellsBy[history]
+    if not built or built.stamp ~= stamp then
+        built = { stamp = stamp, cells = {}, own = {} }
+        peerCellsBy[history] = built
+        F.Data.reading(buildPeerCells, history, built.cells, built.own)
+    end
+    return built.cells, built.own
 end
 
 -- Units a day of the items similar to a plain item or commodity (Market.peerCell), at their usual
@@ -1207,7 +1358,7 @@ D.itemPeerCache = {}
 local function itemPeerEstimate(key, price, qty, now)
     local slots = D.itemPeerCache[key]
     local hit = slots and slots[price]
-    if hit and now >= hit.at and now - hit.at < D.SURE_KEEP then
+    if kept(hit, now, price) then
         return hit.value or nil
     end
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
@@ -1234,11 +1385,8 @@ end
 D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED = 0.5, 400, 50
 D.churnCache = {}
 local churnShare
-function D.churnShare(history, now)
-    local stamp = F.Scan.last and F.Scan.last.at or 0
-    if churnShare and churnShare.history == history and churnShare.stamp == stamp then
-        return churnShare.value
-    end
+-- Read in place (Data.reading): the commodities of the house, none kept unpacked.
+local function churnSample(history, now)
     local sold, falls, n = 0, 0, 0
     for key, h in pairs(history) do
         if type(key) == "string" and key:sub(1, 2) == "c:" and type(h) == "table" then
@@ -1249,12 +1397,21 @@ function D.churnShare(history, now)
                 if fell and fell > 0 and perDay then
                     sold, falls, n = sold + perDay, falls + fell, n + 1
                     if n >= D.CHURN_SAMPLE then
-                        break
+                        return sold, falls, n
                     end
                 end
             end
         end
     end
+    return sold, falls, n
+end
+
+function D.churnShare(history, now)
+    local stamp = F.Scan.last and F.Scan.last.at or 0
+    if churnShare and churnShare.history == history and churnShare.stamp == stamp then
+        return churnShare.value
+    end
+    local sold, falls, n = F.Data.reading(churnSample, history, now)
     local value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE
     churnShare = { history = history, stamp = stamp, value = value }
     D.churnCache = {}
@@ -1269,7 +1426,7 @@ function D.churnEstimate(key, price, qty, now)
     local share = D.churnShare(history, now)
     local slots = D.churnCache[key]
     local hit = slots and slots[price]
-    if hit and now >= hit.at and now - hit.at < D.SURE_KEEP then
+    if kept(hit, now, price) then
         return hit.value or nil
     end
     local h = history[key]
@@ -1360,8 +1517,7 @@ function D.siteSure(key, price, qty, now)
         and hit.rate == rate
         and hit.lots == h.lots
         and hit.trust == trust
-        and now >= hit.at
-        and now - hit.at < D.SURE_KEEP
+        and kept(hit, now, price)
     then
         return hit.sure
     end
@@ -1582,7 +1738,12 @@ function D.add(deal, scope)
     F.Engine.changed()
     if deal.verified and not deal.review and not deal.limitsChanged and not deal.pendingDeposit then
         local screen = F.Engine.screen()
-        if screen.shown and screen.section == "deals" then
+        -- A deal Check all confirms waits for the batch's next repaint (Engine.BACKGROUND_GAP) unless
+        -- it is the selected row: each confirmed deal redrew the whole page at once, 500 redraws and
+        -- 167 MB of memory in a Check all of 500 deals.
+        local batch = D.batch
+        local background = batch and batch.active and batch.keySet and batch.keySet[deal.key]
+        if screen.shown and screen.section == "deals" and not (background and screen.selected ~= deal.key) then
             F.Engine.urgent = true -- next paint, without the input hold on background checks
         end
     end
@@ -3821,6 +3982,7 @@ function D.clear()
     D.browseOffer = nil
     D.reviewApproval = nil
     D.sureCache = {}
+    D.sureItems = 0
     D.clearing = true
     local active, requests, background = D.search, D.requests, D.backgroundRetry
     closePre()

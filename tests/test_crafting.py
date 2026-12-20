@@ -32,6 +32,25 @@ class CraftingTests(unittest.TestCase):
         assert(p.value==F.Market.net(bolt,1)-F.Market.deposit(100,1) and p.route=='auction')
         assert(p.profit==p.value-p.cost)''')
 
+    def test_material_routes_keep_only_the_current_rows(self):
+        run(CRAFT + '''fire('TRADE_SKILL_SHOW')
+        local C=F.Crafting
+        local first=C.materialRoutes(10)
+        assert(#first==1 and first[1].row==C.profits()[1],'the recipe is a route for its material')
+        assert(C.materialRoutes(10)[1]==first[1],'same rows: the routes are reused')
+        local rows=C.profits()
+        for n=1,40 do
+          F.Engine.changed()
+          local list=C.materialRoutes(10)
+          assert(#list==1 and list[1].value==first[1].value and list[1].name==first[1].name)
+          C.materialRoutes(51)
+        end
+        local cache=C.materialCache
+        assert(cache.rows==C.profits() and cache.rows~=rows,'only the newest rows are held')
+        local n=0
+        for _ in pairs(cache.items) do n=n+1 end
+        assert(n==1,'one entry per item of the current rows (51 has no route): '..n)''')
+
     def test_merchant_price_is_used_when_cheaper(self):
         run(CRAFT + '''F.Crafting.rememberMerchantPrice(10,10)
         fire('TRADE_SKILL_SHOW');assert(F.Crafting.profits()[1].cost==20)''')

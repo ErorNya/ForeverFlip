@@ -232,22 +232,10 @@ end
 -- disenchant value and the shopping price change without the history (item data that loads, a
 -- merchant seen): they are read at every row.
 local exits = setmetatable({}, { __mode = "k" })
-local function exitOf(h)
-    local scan, shared, sales, flow = h.scan, h.shared, h.sales, h.flow
-    local salesAt = type(sales) == "table" and sales.at or nil
-    local flowAt = type(flow) == "table" and flow.at or nil
-    local c = exits[h]
-    if
-        c
-        and c[1] == scan
-        and c[2] == shared
-        and c[3] == sales
-        and c[4] == flow
-        and c[5] == salesAt
-        and c[6] == flowAt
-    then
-        return c[7], c[8]
-    end
+-- Read in place (Data.reading): a gear row asks for every ending of the item, and the records read
+-- back for it stayed unpacked as long as the sniper ran (27,000 of 34,000 items at one logout, and
+-- 11 seconds of /reload to pack them).
+local function computeExit(h)
     local exit, sells = nil, false
     local market = F.Market.usual(h)
     if U.finite(market) and market > 0 then
@@ -262,7 +250,30 @@ local function exitOf(h)
             sells = sellsAt(exit)
         end
     end
-    exits[h] = { scan, shared, sales, flow, salesAt, flowAt, exit, sells }
+    return exit, sells
+end
+-- Kept against what the record holds without reading it back: its last scan, and its other tables
+-- as their packed text (h.z) or, once read back, as those tables.
+local function exitOf(h)
+    local scan, z = rawget(h, "scan"), rawget(h, "z")
+    local shared, sales, flow = rawget(h, "shared"), rawget(h, "sales"), rawget(h, "flow")
+    local salesAt = type(sales) == "table" and sales.at or nil
+    local flowAt = type(flow) == "table" and flow.at or nil
+    local c = exits[h]
+    if
+        c
+        and c[1] == scan
+        and c[2] == shared
+        and c[3] == sales
+        and c[4] == flow
+        and c[5] == salesAt
+        and c[6] == flowAt
+        and c[9] == z
+    then
+        return c[7], c[8]
+    end
+    local exit, sells = F.Data.reading(computeExit, h)
+    exits[h] = { scan, shared, sales, flow, salesAt, flowAt, exit, sells, z }
     return exit, sells
 end
 
@@ -498,7 +509,15 @@ local function readRow(r, ctx, kind)
         S.lows = lows
     end
     local t = F.Engine.clock()
-    lows[r.id] = { price = r.minPrice, qty = r.qty, at = t, own = r.containsOwnerItem or nil }
+    -- Updated in place: the sniper reads the same items again every few seconds, and a new table
+    -- per item and round was most of what reading the browse allocated. Tooltips read the fields
+    -- at once and keep none of them.
+    local low = lows[r.id]
+    if low then
+        low.price, low.qty, low.at, low.own = r.minPrice, r.qty, t, r.containsOwnerItem or nil
+    else
+        lows[r.id] = { price = r.minPrice, qty = r.qty, at = t, own = r.containsOwnerItem or nil }
+    end
     ctx.kind, ctx.at, ctx.limit = kind, t, nil
     if kind == "commodity" and F.Market.learnLow then
         F.Market.learnLow(history, r, t, kind)

@@ -136,12 +136,14 @@ function S.snapshot()
     end
     local history = F.Data.market(F.db, last.scope).history
     local items, day = {}, math.floor(last.at / 86400)
-    for key, h in pairs(history) do
-        local it = snapItem(key, h, last, day)
-        if it then
-            items[#items + 1] = it
+    F.Data.reading(function()
+        for key, h in pairs(history) do
+            local it = snapItem(key, h, last, day)
+            if it then
+                items[#items + 1] = it
+            end
         end
-    end
+    end)
     table.sort(items, function(a, b)
         return a.key < b.key
     end)
@@ -834,6 +836,23 @@ end
 S.built = nil
 S.building = nil -- { id, history, day, keys, i, records, after = { run(built) } }
 
+-- Reads the records in place (Data.reading): the text needs every item's days once, and an item
+-- unpacked for it stayed in memory until the repack.
+local function buildSome(b, last, done)
+    while b.i <= #b.keys do
+        local key = b.keys[b.i]
+        b.i = b.i + 1
+        local it = snapItem(key, b.history[key], last, b.day)
+        if it then
+            b.records[#b.records + 1] = record(it, true)
+        end
+        if done and done() then
+            return false
+        end
+    end
+    return true
+end
+
 -- Returns the built text of the last scan, or nil: no scan, or still being built (`atOnce` finishes
 -- it in this frame, for a click).
 function S.build(atOnce)
@@ -868,16 +887,8 @@ function S.build(atOnce)
         S.building = b
     end
     local done = not atOnce and budget(4, 400) or nil
-    while b.i <= #b.keys do
-        local key = b.keys[b.i]
-        b.i = b.i + 1
-        local it = snapItem(key, b.history[key], last, b.day)
-        if it then
-            b.records[#b.records + 1] = record(it, true)
-        end
-        if done and done() then
-            return nil
-        end
+    if not F.Data.reading(buildSome, b, last, done) then
+        return nil
     end
     local text = header(true, last.scope, last.at) .. table.concat(b.records, ";")
     local built = { id = id, scope = last.scope, at = last.at, items = #b.records, total = math.ceil(#text / S.CHUNK) }

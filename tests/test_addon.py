@@ -208,7 +208,7 @@ class ScanTests(unittest.TestCase):
         run(SETUP + '''items[30].cached=false;addAuction(30,100,1)
         local ok=ForeverFlip.Scan.start();fire('REPLICATE_ITEM_LIST_UPDATE')
         local n=0;while ForeverFlip.Scan.job and ForeverFlip.Scan.job.state=='reading' do run(0.05) end
-        assert(#ForeverFlip.Scan.job.deferred==2);items[30].cached=true
+        assert(ForeverFlip.Scan.job.waitLeft==2 and #ForeverFlip.Scan.job.deferred==0);items[30].cached=true
         while ForeverFlip.Scan.busy() do run(0.05) end
         assert(ForeverFlip.Deals.get('i:30') and ForeverFlip.Scan.last.skipped==0)''')
 

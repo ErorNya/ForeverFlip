@@ -1525,8 +1525,10 @@ function UI.tooltips()
         return
     end
     UI.tooltipHooked = true
+    -- The item's saved record is read in place (Data.reading): hovering bags and the auction house
+    -- opened every record shown, 6 KB each, until the repack minutes later.
     local function safe(tooltip, data)
-        local ok, err = pcall(UI.tooltipLines, tooltip, data)
+        local ok, err = pcall(F.Data.reading, UI.tooltipLines, tooltip, data)
         if not ok and F.Engine.report then
             F.Engine.report("tooltip: " .. tostring(err))
         end

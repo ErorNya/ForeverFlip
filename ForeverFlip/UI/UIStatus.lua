@@ -457,7 +457,8 @@ function UI.sniperSummary()
 end
 
 function UI.refresh()
-    local phase = F.Log.dev() and F.Log.ms()
+    local phase = F.Log.dev() and F.Log.uiStart()
+    UI.countRound = (UI.countRound or 0) + 1 -- the deal counts are worked out again (UI.dealCount)
     if UI.refreshHousePage then
         UI.refreshHousePage()
     end
@@ -483,7 +484,7 @@ function UI.refresh()
         return
     end
     F.Engine.urgent, F.Engine.dirty = false, false
-    phase = phase and F.Log.ms()
+    phase = phase and F.Log.uiStart()
     if UI.section == "transfer" then
         UI.refreshTransfer()
     elseif UI.section == "deals" then
@@ -527,10 +528,37 @@ function UI.refresh()
     end
     F.Log.uiTime("page", phase, UI.section)
     -- Check all needs the current filter and sort, including the first time this page opens.
-    phase = phase and F.Log.ms()
+    phase = phase and F.Log.uiStart()
     UI.refreshStatus()
     UI.refreshSummary()
     F.Log.uiTime("toolbar", phase, UI.section)
+end
+
+-- What counts time without an event (the scan cooldown on its button, a message running out, the
+-- house pages), redrawn by Core every second while the page itself waits for a change.
+function UI.refreshTimers()
+    local phase = F.Log.dev() and F.Log.uiStart()
+    if UI.refreshHousePage then
+        UI.refreshHousePage()
+    end
+    if UI.refreshSimple then
+        UI.refreshSimple()
+    end
+    local f = UI.frame
+    local visible = f and f.IsVisible and f:IsVisible()
+    if f and visible == nil then
+        visible = f:IsShown()
+    end
+    if visible then
+        UI.timersPass = true
+        local ok, err = pcall(UI.refreshStatus)
+        UI.timersPass = nil
+        if not ok then
+            error(err, 0)
+        end
+        UI.refreshSummary()
+    end
+    F.Log.uiTime("timers", phase, UI.section)
 end
 
 -- Deals in the game's Buy tab

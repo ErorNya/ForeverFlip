@@ -590,8 +590,15 @@ function C.materialRoutes(id, limit)
     end
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local rows = C.profits()
-    C.materialCache = C.materialCache or {}
-    local kept = C.materialCache[id]
+    -- Each entry holds the recipe rows it was worked out from. Once those rows are replaced every
+    -- entry is stale, and kept by item it held each old generation of rows (and their prices) for
+    -- good: the whole cache goes with its rows.
+    local cache = C.materialCache
+    if not cache or cache.rows ~= rows or cache.history ~= history or cache.version ~= F.Engine.version then
+        cache = { rows = rows, history = history, version = F.Engine.version, items = {} }
+        C.materialCache = cache
+    end
+    local kept = cache.items[id]
     local function limited(list)
         if not limit or limit >= #list then
             return list
@@ -602,8 +609,8 @@ function C.materialRoutes(id, limit)
         end
         return out
     end
-    if kept and kept.rows == rows and kept.history == history and kept.version == F.Engine.version then
-        return limited(kept.routes)
+    if kept then
+        return limited(kept)
     end
     local unit = C.materialCost(history, id)
     if not U.finite(unit) then
@@ -623,7 +630,7 @@ function C.materialRoutes(id, limit)
             return a.value > b.value
         end)
     end
-    C.materialCache[id] = { rows = rows, history = history, version = F.Engine.version, routes = list }
+    cache.items[id] = list
     return limited(list)
 end
 
@@ -1067,7 +1074,10 @@ function C.materialOrder(plan)
         local kind = F.AH.kindOf(id)
         local unit = C.buyCost(history, id)
         if kind and kind ~= "gear" and unit and parts[id] > 0 then
-            want(U.key(kind, id), id, unit, parts[id], U.itemInfo(id))
+            -- U.itemInfo returns the complete item-info tuple. Capture the name first so the
+            -- remaining return values cannot shift into want's numeric total argument.
+            local name = U.itemInfo(id)
+            want(U.key(kind, id), id, unit, parts[id], name)
         end
     end
     return order

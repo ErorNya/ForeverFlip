@@ -335,6 +335,8 @@ end
 -- settings.trace = false turns it off (/ff trace off). Kinds are a fixed set; keys go only into
 -- lines and traceSlow, so the saved file stays small.
 Log.TRACE_KEEP = 2000
+-- DEV mode writes every event and action: a test of every page and button needs the longer reach.
+Log.DEV_TRACE_KEEP = 5000
 Log.SLOW_MS = 50
 Log.SLOW_KEEP = 25
 Log.REPEAT_TRACE = 5
@@ -383,6 +385,62 @@ function Log.devTrace(event, fmt, ...)
     end
 end
 
+-- Kilobytes of Lua memory the game's interface holds now, every addon's together. The difference
+-- around one call is what that call allocated, unless the collector ran meanwhile (then it is
+-- negative and counts as nothing).
+function Log.kb()
+    return collectgarbage and collectgarbage("count") or 0
+end
+
+-- Work the modules count as they go: item records read back from their saved strings and packed
+-- again (Data.historyStats), and Sure worked out anew instead of taken from its cache
+-- (Deals.sureComputed). Three numbers, so a measurement builds no table.
+function Log.work()
+    local h = F.Data and F.Data.historyStats
+    local sure = F.Deals and F.Deals.sureComputed
+    return h and h.decoded or 0, h and h.packed or 0, sure or 0
+end
+
+-- The work done since Log.work() answered d0, p0, s0: counted under `name` (records.<name>,
+-- packed.<name>, sure.<name>) and returned as words for a trace line, "" when there was none.
+function Log.workSince(name, d0, p0, s0)
+    if not d0 then
+        return ""
+    end
+    local d1, p1, s1 = Log.work()
+    local read, packed, sure = d1 - d0, p1 - p0, s1 - s0
+    if read <= 0 and packed <= 0 and sure <= 0 then
+        return ""
+    end
+    local out = ""
+    if read > 0 then
+        Log.stat("records." .. name, read)
+        out = out .. string.format(", %d records read back", read)
+    end
+    if packed > 0 then
+        Log.stat("packed." .. name, packed)
+        out = out .. string.format(", %d records packed", packed)
+    end
+    if sure > 0 then
+        Log.stat("sure." .. name, sure)
+        out = out .. string.format(", %d Sure worked out", sure)
+    end
+    return out
+end
+
+-- The start of a measured stage of the window (Log.uiTime): its time, with the memory and the work
+-- counted at that moment, so the stage's line says what it allocated and read back.
+local uiMarks, uiMarkCount = {}, 0
+function Log.uiStart()
+    local ms = Log.ms()
+    if uiMarkCount >= 64 then
+        uiMarks, uiMarkCount = {}, 0
+    end
+    local d, p, s = Log.work()
+    uiMarks[ms], uiMarkCount = { Log.kb(), d, p, s }, uiMarkCount + 1
+    return ms
+end
+
 function Log.uiTime(stage, start, page)
     if not start then
         return
@@ -395,25 +453,23 @@ function Log.uiTime(stage, start, page)
     if stage == "page" or stage == "switch" then
         key = key .. "." .. (page or "other")
     end
-    Log.stat(key .. ".ms", elapsed)
+    local mark = uiMarks[start]
+    local kb = mark and math.max(0, Log.kb() - mark[1])
+    local work = mark and Log.workSince(key, mark[2], mark[3], mark[4]) or ""
+    Log.stat(key .. ".ms", elapsed, kb)
     if elapsed >= 12 or stage == "switch" then
         Log.trace(
             "ui.time",
-            "%s %s %.1f ms, %d deals, %d queued",
+            "%s %s %.1f ms%s, %d deals, %d queued%s",
             tostring(page),
             stage,
             elapsed,
+            kb and string.format(", %.0f KB", kb) or "",
             #F.Deals.list,
-            #F.Deals.requests
+            #F.Deals.requests,
+            work
         )
     end
-end
-
--- Kilobytes of Lua memory the game's interface holds now, every addon's together. The difference
--- around one call is what that call allocated, unless the collector ran meanwhile (then it is
--- negative and counts as nothing).
-function Log.kb()
-    return collectgarbage and collectgarbage("count") or 0
 end
 
 -- The statistics kind of a player's action: its words without numbers, so "Buy (3)" and "Buy (4)"
@@ -429,18 +485,29 @@ Log.waiting = nil
 -- Log.action runs fn(...) and traces it as `what` with its time: always when it took Log.SLOW_MS
 -- or more (the game waited for it), every time in DEV mode, with the memory it allocated. It
 -- returns what fn returned.
-local function finishAction(what, start, kb0, ...)
+local function finishAction(what, start, kb0, d0, p0, s0, ...)
     local spent = Log.ms() - start
     local kb = kb0 and math.max(0, Log.kb() - kb0)
+    local kind = kb and actionKind(what)
+    local work = kind and Log.workSince(kind, d0, p0, s0) or ""
     if spent >= Log.SLOW_MS then
         Log.stat("slowaction.ms", spent)
-        Log.trace("slowaction", "%s %.0f ms, %.0f KB", what, spent, kb or 0)
+        Log.trace("slowaction", "%s %.0f ms, %.0f KB%s", what, spent, kb or 0, work)
     elseif kb then
-        Log.trace("action", "%s %.0f ms, %.0f KB", what, spent, kb)
+        Log.trace("action", "%s %.0f ms, %.0f KB%s", what, spent, kb, work)
     end
     if kb then
-        Log.stat(actionKind(what) .. ".ms", spent, kb)
-        Log.waiting = { what = what, start = start, ms = spent, kb0 = kb0, at = GetTime and GetTime() or clock() }
+        Log.stat(kind .. ".ms", spent, kb)
+        Log.waiting = {
+            what = what,
+            start = start,
+            ms = spent,
+            kb0 = kb0,
+            d0 = d0,
+            p0 = p0,
+            s0 = s0,
+            at = GetTime and GetTime() or clock(),
+        }
     end
     return ...
 end
@@ -460,14 +527,17 @@ function Log.settle(dirty)
     Log.waiting = nil
     local total = Log.ms() - w.start
     local kb = math.max(0, Log.kb() - w.kb0)
-    Log.stat(actionKind(w.what) .. ".drawn.ms", total, kb)
+    local kind = actionKind(w.what) .. ".drawn"
+    local work = Log.workSince(kind, w.d0, w.p0, w.s0)
+    Log.stat(kind .. ".ms", total, kb)
     Log.trace(
         "action.drawn",
-        "%s %.0f ms until drawn (%.0f ms in its handler), %.0f KB%s",
+        "%s %.0f ms until drawn (%.0f ms in its handler), %.0f KB%s%s",
         w.what,
         total,
         w.ms,
         kb,
+        work,
         dirty and ", still not drawn" or ""
     )
 end
@@ -501,7 +571,11 @@ function Log.action(what, fn, ...)
         return fn(...)
     end
     local kb0 = Log.dev() and Log.kb()
-    return finishAction(what, Log.ms(), kb0, Log.guard(what, fn, ...))
+    local d0, p0, s0
+    if kb0 then
+        d0, p0, s0 = Log.work()
+    end
+    return finishAction(what, Log.ms(), kb0, d0, p0, s0, Log.guard(what, fn, ...))
 end
 
 local traceLast -- { text, line, count, at } of the newest line, for counting repeats
@@ -532,10 +606,11 @@ function Log.trace(event, fmt, ...)
     local base = string.format("%s t=%.3f %s", stamp, GetTime and GetTime() or now, text)
     traceLast = { text = text, base = base, line = base, count = 1, at = now }
     list[#list + 1] = base
-    if #list > Log.TRACE_KEEP then
+    local keep = Log.dev() and math.max(Log.TRACE_KEEP, Log.DEV_TRACE_KEEP) or Log.TRACE_KEEP
+    if #list > keep then
         -- A tenth is cut at once: cutting one line would copy the whole list on every new line.
         local kept = {}
-        for i = #list - math.floor(Log.TRACE_KEEP * 0.9) + 1, #list do
+        for i = #list - math.floor(keep * 0.9) + 1, #list do
             kept[#kept + 1] = list[i]
         end
         db.trace = kept
@@ -617,6 +692,11 @@ local function statLine(kind, s)
     return line
 end
 
+-- Counts of work (Log.workSince), not times: listed only when asked for by their prefix.
+local function workKind(kind)
+    return kind:sub(1, 8) == "records." or kind:sub(1, 7) == "packed." or kind:sub(1, 5) == "sure."
+end
+
 -- The statistics as lines, the kind with the most of `by` first (total time, or "kb"); with
 -- `prefix`, only the kinds that start with it; at most `limit`.
 function Log.statLines(by, prefix, limit)
@@ -624,7 +704,8 @@ function Log.statLines(by, prefix, limit)
     local stats = type(F.db) == "table" and type(F.db.traceStats) == "table" and F.db.traceStats or {}
     local kinds = {}
     for kind, s in pairs(stats) do
-        if (not prefix or kind:sub(1, #prefix) == prefix) and (by ~= "kb" or finite(s.kb)) then
+        local wanted = prefix and kind:sub(1, #prefix) == prefix or not prefix and not workKind(kind)
+        if wanted and (by ~= "kb" or finite(s.kb)) then
             kinds[#kinds + 1] = kind
         end
     end
@@ -726,6 +807,89 @@ end
 
 -- DEV mode, once in Log.LOAD_EVERY seconds: the load into the trace, so a slow moment can be read
 -- against how the memory and the time per frame grew.
+-- What the time since the last sample went on: each statistic's growth since then (windowBase holds
+-- n, total and KB per kind, its tables reused). The frame update is the sum of its parts and the
+-- drawn time of an action includes its handler, so both stay out of the lists; kinds in seconds
+-- too. Lines: the frames, the kinds by time, by memory, and the records read back, packed and the
+-- Sure worked out, by whom.
+Log.WINDOW_TOP = 6
+local windowBase, windowStats
+local function windowLines(stats)
+    local first = windowBase == nil
+    if first or windowStats ~= stats then
+        -- The first sample, or the trace was cleared since (a new statistics table): from nothing.
+        windowBase, windowStats = {}, stats
+    end
+    local base = windowBase
+    local rows, work = {}, {}
+    local frames
+    for kind, s in pairs(stats) do
+        local b = base[kind]
+        if not b then
+            b = { 0, 0, 0 }
+            base[kind] = b
+        end
+        if s.n < b[1] then
+            b[1], b[2], b[3] = 0, 0, 0 -- the trace was cleared since
+        end
+        local n, total, kb = s.n - b[1], s.total - b[2], (s.kb or 0) - b[3]
+        b[1], b[2], b[3] = s.n, s.total, s.kb or 0
+        if not first and n > 0 then
+            if kind == "frame.update.ms" then
+                frames = { n = n, total = total, kb = kb }
+            elseif kind:find("^records%.") or kind:find("^packed%.") or kind:find("^sure%.") then
+                work[#work + 1] = { kind = kind, total = total }
+            elseif kind:sub(-3) == ".ms" and kind ~= "frame.gap.ms" and not kind:find("%.drawn%.ms$") then
+                rows[#rows + 1] = { kind = kind:sub(1, -4), n = n, total = total, kb = kb }
+            end
+        end
+    end
+    if first then
+        return {}
+    end
+    local function top(field, unit)
+        table.sort(rows, function(a, b)
+            return a[field] > b[field]
+        end)
+        local parts = {}
+        for i = 1, math.min(Log.WINDOW_TOP, #rows) do
+            local r = rows[i]
+            if r[field] <= 0 then
+                break
+            end
+            parts[#parts + 1] = string.format("%s %.0f %s (%dx)", r.kind, r[field], unit, r.n)
+        end
+        return table.concat(parts, ", ")
+    end
+    local out = {}
+    if frames then
+        out[#out + 1] = string.format(
+            "frames %d, update %.2f ms and %.1f KB a frame",
+            frames.n,
+            frames.total / frames.n,
+            frames.kb / frames.n
+        )
+    end
+    local byTime, byKb = top("total", "ms"), top("kb", "KB")
+    if byTime ~= "" then
+        out[#out + 1] = "time " .. byTime
+    end
+    if byKb ~= "" then
+        out[#out + 1] = "memory " .. byKb
+    end
+    if #work > 0 then
+        table.sort(work, function(a, b)
+            return a.total > b.total
+        end)
+        local parts = {}
+        for i = 1, math.min(Log.WINDOW_TOP * 2, #work) do
+            parts[#parts + 1] = string.format("%s %d", work[i].kind, work[i].total)
+        end
+        out[#out + 1] = "work " .. table.concat(parts, ", ")
+    end
+    return out
+end
+
 function Log.sampleLoad(now)
     if not Log.dev() or (Log.loadAt and now - Log.loadAt < Log.LOAD_EVERY) then
         return
@@ -734,15 +898,91 @@ function Log.sampleLoad(now)
     local r = Log.load()
     local grew = Log.lastLoad and r.kb and Log.lastLoad.kb and r.kb - Log.lastLoad.kb
     Log.lastLoad = r
+    local packed = F.Data and F.Data.historyStats
     Log.trace(
         "load",
-        "memory %s KB (%s), lua %.0f KB, %s ms a frame, peak %s ms",
+        "memory %s KB (%s), lua %.0f KB, %s ms a frame, peak %s ms%s%s",
         r.kb and string.format("%.0f", r.kb) or "?",
         grew and string.format("%+.0f", grew) or "first",
         r.lua,
         r.recent and string.format("%.2f", r.recent) or "?",
-        r.peak and string.format("%.0f", r.peak) or "?"
+        r.peak and string.format("%.0f", r.peak) or "?",
+        packed
+                and string.format(
+                    ", records %d read back, %d packed, %d read in place",
+                    packed.decoded,
+                    packed.packed,
+                    packed.inPlace or 0
+                )
+            or "",
+        F.Raw and F.Raw.job and ", shared import running" or ""
     )
+    local stats = type(F.db.traceStats) == "table" and F.db.traceStats or {}
+    for _, line in ipairs(windowLines(stats)) do
+        Log.trace("load.window", "%s", line)
+    end
+end
+
+-- The item records each house holds in memory (Data.census): open ones were read back as tables and
+-- are most of the addon's memory; packed ones are one string each. With the other large lists.
+function Log.memoryLines()
+    local L = F.Locale.text
+    local out = { L("Item records in memory (open: read back as tables; packed: kept as saved text):") }
+    local census = F.Data and F.Data.census and F.Data.census(F.db) or {}
+    for _, c in ipairs(census) do
+        out[#out + 1] = "  "
+            .. string.format(
+                L("%s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks"),
+                c.scope,
+                c.items,
+                c.open,
+                c.dayRows,
+                c.items - c.open,
+                c.cold,
+                c.chunks
+            )
+    end
+    local sure = 0
+    for _ in pairs(F.Deals and F.Deals.sureCache or {}) do
+        sure = sure + 1
+    end
+    local keys, packedKeys = 0, 0
+    for _ in pairs(type(F.db) == "table" and type(F.db.itemKeys) == "table" and F.db.itemKeys or {}) do
+        keys = keys + 1
+    end
+    for _ in pairs(type(F.db) == "table" and type(F.db.itemKeysZ) == "table" and F.db.itemKeysZ or {}) do
+        packedKeys = packedKeys + 1
+    end
+    out[#out + 1] = string.format(
+        L("Deals listed: %d. Sure kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."),
+        F.Deals and #F.Deals.list or 0,
+        sure,
+        keys,
+        packedKeys,
+        type(F.db) == "table" and type(F.db.trace) == "table" and #F.db.trace or 0
+    )
+    return out
+end
+
+-- DEV mode: the census in the trace at a moment worth comparing (the shared import's end, logout).
+function Log.traceCensus(when)
+    if not Log.dev() or not (F.Data and F.Data.census) then
+        return
+    end
+    for _, c in ipairs(F.Data.census(F.db)) do
+        Log.trace(
+            "census",
+            "%s %s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks",
+            when,
+            c.scope,
+            c.items,
+            c.open,
+            c.dayRows,
+            c.items - c.open,
+            c.cold,
+            c.chunks
+        )
+    end
 end
 
 -- The load report: the addon as the game measures it, then its own processes by time and by the
@@ -760,6 +1000,17 @@ function Log.loadLines()
     out[#out + 1] = L("Processes by memory allocated:")
     for _, line in ipairs(Log.statLines("kb", nil, 15)) do
         out[#out + 1] = "  " .. line
+    end
+    out[#out + 1] = L("Item records read back, by process:")
+    for _, line in ipairs(Log.statLines("total", "records.", 10)) do
+        out[#out + 1] = "  " .. line
+    end
+    out[#out + 1] = L("Sure worked out anew, by process:")
+    for _, line in ipairs(Log.statLines("total", "sure.", 10)) do
+        out[#out + 1] = "  " .. line
+    end
+    for _, line in ipairs(Log.memoryLines()) do
+        out[#out + 1] = line
     end
     return out
 end
@@ -812,6 +1063,9 @@ function Log.traceCommand(arg)
     end
     if arg == "actions" then
         return Log.actionLines(60)
+    end
+    if arg == "memory" then
+        return Log.memoryLines()
     end
     if arg == "dev" then
         Log.setDev(not Log.dev())

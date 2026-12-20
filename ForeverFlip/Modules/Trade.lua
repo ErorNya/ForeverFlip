@@ -950,6 +950,7 @@ function T.step()
     T.recount()
     T.stepVendor()
     T.runStep()
+    T.packPrices(clock())
     local op = T.op
     if op and op.state == "awaiting" and op.money and clock() - op.at > 30 then
         -- No money spent in 30 seconds: reported, and the deal is checked again. The server can
@@ -1050,6 +1051,63 @@ local function rememberPrice(k, rows)
         T.noticeUndercuts(k)
     else
         T.noAnswer[k] = clock()
+    end
+end
+
+-- A check older than T.PACK_AFTER seconds is kept for the item's warnings and its own auctions'
+-- standing, but no longer as tables: a commodity's answer holds every lot, thousands of tables, and
+-- each item checked in a session kept them all. Its rows are packed into one string
+-- (Util.packRows) and read back the first time anything asks for check.rows (PACKED); one read
+-- back is packed again after T.PACK_AFTER more seconds.
+T.PACK_AFTER = 600
+T.PACK_EVERY = 5
+T.PACK_MIN_ROWS = 4
+T.PACK_PER_PASS = 16
+local PACKED = {
+    __index = function(t, k)
+        if k ~= "rows" then
+            return nil
+        end
+        local s = rawget(t, "packedRows")
+        if not s then
+            return nil
+        end
+        local rows = U.unpackRows(s)
+        rawset(t, "packedRows", nil)
+        rawset(t, "rows", rows)
+        rawset(t, "openedAt", clock()) -- packed again only after T.PACK_AFTER unused
+        return rows
+    end,
+}
+
+function T.packPrices(now)
+    if now < (T.packAt or 0) then
+        return
+    end
+    T.packAt = now + T.PACK_EVERY
+    local packed = 0
+    for _, check in pairs(T.prices) do
+        local rows = type(check) == "table" and rawget(check, "rows")
+        local mt = type(check) == "table" and getmetatable(check)
+        if
+            type(rows) == "table"
+            and (mt == nil or mt == PACKED)
+            and #rows >= T.PACK_MIN_ROWS
+            and U.finite(check.at)
+            and now - check.at > T.PACK_AFTER
+            and now - (rawget(check, "openedAt") or 0) > T.PACK_AFTER
+        then
+            local s = U.packRows(rows)
+            if s then
+                rawset(check, "rows", nil)
+                rawset(check, "packedRows", s)
+                setmetatable(check, PACKED)
+                packed = packed + 1
+                if packed >= T.PACK_PER_PASS then
+                    return
+                end
+            end
+        end
     end
 end
 
@@ -2274,12 +2332,35 @@ function T.onOwned()
             end
         end
     end
-    for _, a in ipairs(owned) do
-        for _, l in ipairs(c.listings) do
-            -- Its own late IDs come within 30 seconds of the post (T.onAuctionCreated).
-            local short = l.scope == scope and #l.ids < (l.auctions or 1) and clock() - (l.at or 0) > 30
-            if short and a.key and not named[a.auctionID] and l.key == a.key and (l.open or 0) > 0 then
+    -- An auction no listing names goes to the first listing of its item, in listing order, still
+    -- short of IDs. The listings that can take one are gathered by item first: walking every
+    -- listing for every auction took 150 ms at 2,000 auctions, even with every ID already named.
+    local shortBy
+    for _, l in ipairs(c.listings) do
+        -- Its own late IDs come within 30 seconds of the post (T.onAuctionCreated).
+        if
+            l.scope == scope
+            and l.key
+            and l.ids
+            and #l.ids < (l.auctions or 1)
+            and clock() - (l.at or 0) > 30
+            and (l.open or 0) > 0
+        then
+            shortBy = shortBy or {}
+            local list = shortBy[l.key]
+            if not list then
+                list = {}
+                shortBy[l.key] = list
+            end
+            list[#list + 1] = l
+        end
+    end
+    for _, a in ipairs(shortBy and owned or {}) do
+        local list = a.key and not named[a.auctionID] and shortBy[a.key]
+        for _, l in ipairs(list or {}) do
+            if #l.ids < (l.auctions or 1) then
                 l.ids[#l.ids + 1], named[a.auctionID] = a.auctionID, true
+                break
             end
         end
     end

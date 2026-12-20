@@ -49,6 +49,14 @@ class CraftedMaterialTests(unittest.TestCase):
         assert(F.Shopping.entry('c:10').qty==6 and F.Shopping.entry('c:2320').qty==1)
         assert(F.Shopping.entry('c:50')==nil, 'the bolts are made')''')
 
+    def test_material_order_expands_made_materials_with_numeric_totals(self):
+        run(CRAFTS + '''local order=C.materialOrder(C.plan(2));assert(#order==2)
+        local totals={};for _, item in ipairs(order) do totals[item.key]=item.total end
+        assert(totals['c:10']==360 and totals['c:2320']==10, 'made material totals stayed numeric')
+        local UI=F.UI;UI.show('crafting');UI.craftTable.rows[1]:Click();UI.refresh();UI.craftShop:Click()
+        assert(UI.materialPopup and UI.materialPopup:IsShown() and #UI.materialPopup.items==2,
+            'Buy materials opens for a made material')''')
+
     def test_the_plan_makes_it_instead_of_buying_it(self):
         run(CRAFTS + '''local plan=C.plan(2);assert(plan and plan.crafts>0)
         local bolt=plan.materials[1]

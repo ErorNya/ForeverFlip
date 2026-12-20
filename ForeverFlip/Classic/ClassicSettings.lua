@@ -230,7 +230,7 @@ ForeverFlip.classicWindow(function()
             14,
             devY - 48,
             "DEV: trace every action",
-            "Also saves every game event, click, opened page and the time of each part of a frame. For finding a freeze; the trace keeps the last 2000 lines.",
+            "Also saves every game event, click, opened page and the time of each part of a frame. For finding a freeze; the trace keeps the last 5000 lines.",
             F.Log.dev(),
             function(self)
                 F.db.settings.dev = self:GetChecked() and true or nil

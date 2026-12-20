@@ -27,6 +27,131 @@ class CacheLifetimeTests(unittest.TestCase):
         assert(not last.groups and not last.checkedGroups,'expired listing copies are released')
         assert(last.listed==listed and history['c:10'],'summary counts and market history remain')''')
 
+    def test_kept_scan_rows_are_packed_and_price_the_same_after_a_preset_change(self):
+        house = SETUP + '''local F,S,D=ForeverFlip,ForeverFlip.Scan,ForeverFlip.Deals
+        addItem(31,'Wool Bag',900,'item')
+        local odd=addAuction(31,700,3);odd.buyout=2000 -- 666.67 a bag
+        addAuction(31,650,2,'Other')
+        addItem(40,'Wool Cloth',300,'commodity')
+        for i=1,45 do addAuction(40,250,2,i%3==0 and 'Seller' or 'Other'..i) end -- equal prices past 40 rows
+        addAuction(40,120,4,'Cheap')
+        addAuction(20,600,1,'Seller','Northern Shortsword of the Owl')
+        fullScan()
+        local function dump(rows)
+          local out={}
+          for i,r in ipairs(rows) do
+            local names={}
+            local list=r.owners or r.priceOwners and r.priceOwners.owners or {}
+            for n,v in ipairs(list) do names[n]=tostring(v) end
+            out[i]=string.format('%.17g/%.17g/%s/%s/%s',r.unit,r.qty,tostring(r.owner),
+              r.owners and 'c' or r.priceOwners and 'p' or '-',table.concat(names,','))
+          end
+          return table.concat(out,';')
+        end
+        local before={}
+        for k,g in pairs(S.last.profileGroups) do before[k]=dump(g.rows) end
+        now=now+301
+        '''
+        reprice = '''
+        F.db.settings.vendorMinProfit=1;F.db.settings.minProfit=1;F.db.settings.minROI=0
+        S.onSettings(false,true)
+        local n=0
+        while S.repricing do S.step();n=n+1;assert(n<1000) end
+        local out={}
+        for _,d in ipairs(D.list) do
+          for r in D.eachRoute(d) do out[#out+1]=table.concat({r.key,r.mode,r.qty,r.cost,r.profit},' ') end
+        end
+        table.sort(out)
+        return table.concat(out,'\\n')'''
+        packed = run(house + '''
+        local n=0
+        while not S.last.packed do S.step();n=n+1;assert(n<1000) end
+        local count,tail=0,false
+        for k,g in pairs(S.last.profileGroups) do
+          assert(g.packedRows and not g.rows,k)
+          local back=S.unpackGroup(g)
+          assert(dump(back.rows)==before[k],k..': '..dump(back.rows)..' ~= '..before[k])
+          assert(back.id==g.id and back.kind==g.kind and back.market==g.market)
+          tail=tail or before[k]:find('/c/') ~= nil
+          count=count+1
+        end
+        assert(count>=4 and tail,'items, gear, fractional prices and pooled sellers are packed')
+        ''' + reprice)
+        plain = run(house + '''
+        S.last.packed=true
+        for i=1,20 do S.step() end
+        for k,g in pairs(S.last.profileGroups) do assert(g.rows and not g.packedRows) end
+        ''' + reprice)
+        self.assertTrue(packed)
+        self.assertEqual(packed, plain)
+
+    def test_rows_round_trip_through_packing(self):
+        run('''local U=ForeverFlip.Util
+        local rows={{unit=2000/3,qty=3,owner='Seller-Other Realm'},{unit=5,qty=1},
+          {unit=7,qty=10,owner='A',owners={'A',false,'B'},auctionID=123456789012,band=2},
+          {unit=9,qty=1,owner='C',priceOwners={owners={false}}}}
+        local back=U.unpackRows(U.packRows(rows))
+        assert(#back==4 and back[1].unit==2000/3 and back[1].owner=='Seller-Other Realm')
+        assert(back[2].owner==nil and back[2].qty==1 and back[2].auctionID==nil and back[2].band==nil)
+        assert(back[3].owners[1]=='A' and back[3].owners[2]==false and back[3].owners[3]=='B')
+        assert(back[3].auctionID==123456789012 and back[3].band==2)
+        assert(back[4].priceOwners.owners[1]==false and not back[4].owners)
+        for i,r in ipairs(back) do
+          local n,m=0,0
+          for _ in pairs(r) do n=n+1 end
+          for _ in pairs(rows[i]) do m=m+1 end
+          assert(n==m,'the same fields: '..i)
+        end
+        assert(#U.unpackRows(U.packRows({}))==0)
+        assert(U.packRows({{unit=1,qty=1,link='x'}})==nil,'a row with a link is kept as it is')
+        assert(U.packRows({{unit=1,qty=1,owner='bad\\2name'}})==nil)
+        assert(U.packRows({{unit=0/0,qty=1}})==nil)''')
+
+    def test_old_price_checks_are_packed_and_read_back_the_same(self):
+        run(SETUP + '''local F,T,U=ForeverFlip,ForeverFlip.Trade,ForeverFlip.Util
+        local rows,gear={},{}
+        for i=1,60 do rows[i]={unit=100+i,qty=i%4+1,auctionID=5000+i,owner='Seller'..(i%3),band=i%4} end
+        rows[60].owners={'A',false}
+        for i=1,30 do gear[i]={unit=100+i,qty=1,link='x'} end
+        T.prices['c:10']={rows=rows,at=now}
+        T.prices['g:20:x']={rows=gear,at=now-900}
+        T.prices['c:11']={rows={{unit=5,qty=1}},at=now-900}
+        local before=T.decoy({key='c:10'})
+        T.packPrices(now)
+        assert(rawget(T.prices['c:10'],'rows')==rows,'a fresh check stays as it is')
+        now=now+601;T.packAt=0;T.packPrices(now)
+        local check=T.prices['c:10']
+        assert(rawget(check,'rows')==nil and type(rawget(check,'packedRows'))=='string')
+        assert(rawget(T.prices['g:20:x'],'rows')==gear,'rows with links stay tables')
+        assert(rawget(T.prices['c:11'],'rows'),'a one-lot answer is not worth packing')
+        assert(T.decoy({key='c:10'})==before)
+        local back=check.rows
+        assert(#back==60 and rawget(check,'rows')==back and not rawget(check,'packedRows'))
+        for i,r in ipairs(rows) do
+          for _,f in ipairs({'unit','qty','auctionID','owner','band'}) do assert(back[i][f]==r[f],i..f) end
+        end
+        assert(back[60].owners[1]=='A' and back[60].owners[2]==false)
+        T.packAt=0;T.packPrices(now+60)
+        assert(rawget(check,'rows')==back,'read back a minute ago: kept open')
+        T.packAt=0;T.packPrices(now+700)
+        assert(rawget(check,'packedRows') and #check.rows==60)''')
+
+    def test_sure_of_hovered_items_does_not_pile_up(self):
+        run(SETUP + '''local F,D=ForeverFlip,ForeverFlip.Deals
+        D.SURE_ITEMS=20
+        for id=1,60 do addItem(5000+id,'Hovered '..id,100,'commodity') end
+        local function items() local n=0 for _ in pairs(D.sureCache) do n=n+1 end return n end
+        for id=1,15 do D.sureAt('c:'..(5000+id),200,now) end
+        assert(items()==15)
+        now=now+D.SURE_KEEP+1
+        for id=16,60 do now=now+1;D.sureAt('c:'..(5000+id),200,now) end
+        assert(items()<=D.SURE_KEEP+D.SURE_ITEMS,'out-of-date items are dropped: '..items())
+        assert(not D.sureCache['c:5001'] and not D.sureCache['c:5020'])
+        assert(D.sureCache['c:5060'],'the newest stays')
+        local s1=D.sureAt('c:5060',200,now)
+        local computed=D.sureComputed
+        assert(D.sureAt('c:5060',200,now)==s1 and D.sureComputed==computed,'a kept Sure is read back')''')
+
     def test_market_cache_refreshes_time_dependent_timing(self):
         run('''local F=ForeverFlip;local M=F.Market
         local h={scan={at=now,market=1000},flow={hours=24,sold={2,2,2,2},pairs=3,at=now,market=1000},

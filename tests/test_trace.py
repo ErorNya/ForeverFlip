@@ -69,6 +69,25 @@ class TraceTests(unittest.TestCase):
         assert(has('event CHAT_MSG_SYSTEM') and not has('private text'),'chat text stays out')
         Log.add('scan','hello');assert(has('log%.scan hello'))''')
 
+    def test_events_that_come_by_the_thousand_are_counted_on_one_line(self):
+        run(TRACE + '''F.db.settings.dev=true
+        local before=#F.db.trace
+        for i=1,3000 do
+            fire('ITEM_KEY_ITEM_INFO_RECEIVED', i)
+            fire('ITEM_DATA_LOAD_RESULT', i, i % 1000 ~= 0)
+        end
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        fire('CHAT_MSG_ADDON','ForeverFlip','text')
+        assert(#F.db.trace==before, 'nothing written while they come')
+        fire('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+        assert(has('event ITEM_DATA_LOAD_RESULT 3000 items, 3 failed, ITEM_KEY_ITEM_INFO_RECEIVED x3000, '
+            ..'REPLICATE_ITEM_LIST_UPDATE x1, CHAT_MSG_ADDON x1'))
+        assert(#F.db.trace==before+2, 'one line for them, one for the next event')
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED', 1)
+        now=now+F.Engine.COUNTED_EVERY
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED', 2)
+        assert(has('ITEM_KEY_ITEM_INFO_RECEIVED x2$'), 'written after a few seconds without another event')''')
+
     def test_the_trace_is_bounded_and_can_be_turned_off(self):
         run(TRACE + '''Log.TRACE_KEEP=50
         for i=1,120 do Log.trace('x','%d',i) end
@@ -214,6 +233,104 @@ class TraceTests(unittest.TestCase):
         local text=table.concat(Log.traceCommand('actions'),'\\n')
         assert(text:find('action click Clear trace') and text:find('Slowest actions'), text)
         assert(F.UI.loadButton and F.UI.actionsButton, 'buttons in Settings > Developer')''')
+
+    def test_each_load_sample_says_what_the_last_seconds_went_on(self):
+        run(TRACE + '''Log.setDev(true)
+        GetAddOnMemoryUsage=function() return 20480 end
+        Log.stat('part.Deals.step.ms', 500, 100)
+        Log.sampleLoad(1000)
+        assert(not has('load%.window'), 'the first sample only sets the base')
+        Log.stat('frame.update.ms', 30, 600)
+        Log.stat('frame.update.ms', 30, 600)
+        Log.stat('part.Data.repack.ms', 4, 900)
+        Log.stat('part.UI.refresh.ms', 40, 50)
+        Log.stat('action.click Buy (#).drawn.ms', 999, 999)
+        Log.stat('records.Raw.step', 120)
+        Log.sampleLoad(1031)
+        assert(has('load%.window frames 2, update 30%.00 ms and 600%.0 KB a frame'))
+        local time=has('load%.window time ')
+        assert(time:find('part.UI.refresh 40 ms (1x)',1,true) and time:find('part.Data.repack 4 ms',1,true), time)
+        assert(not time:find('part.Deals.step',1,true), 'only what grew since the last sample')
+        assert(not time:find('drawn',1,true) and not time:find('frame.update',1,true), time)
+        local memory=has('load%.window memory ')
+        assert(memory:find('part.Data.repack 900 KB') < memory:find('part.UI.refresh 50 KB'), memory)
+        assert(has('load%.window work records%.Raw%.step 120'))
+        Log.clearTrace()
+        Log.stat('part.Deals.step.ms', 7, 1)
+        Log.sampleLoad(1062)
+        assert(has('load%.window time part%.Deals%.step 7 ms'), 'a cleared trace starts again from nothing')''')
+
+    def test_dev_counts_the_records_read_back_and_the_sure_worked_out(self):
+        run(TRACE + '''Log.setDev(true)
+        local H=F.Data.historyStats
+        Log.action('click Deals', function() H.decoded=H.decoded+7; D.sureComputed=D.sureComputed+3 end)
+        assert(has('action click Deals %d+ ms, %d+ KB, 7 records read back, 3 Sure worked out'))
+        assert(F.db.traceStats['records.action.click Deals'].total==7)
+        assert(F.db.traceStats['sure.action.click Deals'].total==3)
+        local d0,p0,s0=Log.work()
+        assert(Log.workSince('part.X', d0, p0, s0)=='', 'no work, no words')
+        H.packed=H.packed+2
+        assert(Log.workSince('part.X', d0, p0, s0)==', 2 records packed')
+        F.UI.show('deals')
+        local sure=D.sureComputed
+        F.UI.refresh()
+        assert(D.sureComputed>=sure)
+        local text=table.concat(Log.traceCommand('load'),'\\n')
+        assert(text:find('Item records read back, by process',1,true) and text:find('records.action.click Deals',1,true), text)''')
+
+    def test_window_stages_record_their_memory(self):
+        run(TRACE + '''Log.setDev(true)
+        local kb=1000
+        Log.kb=function() kb=kb+25 return kb end
+        F.UI.show('deals')
+        assert(has('ui%.time deals switch [%d%.]+ ms, %d+ KB, '), 'the switch with its memory')
+        assert(F.db.traceStats['ui.switch.deals.ms'].kb > 0 and F.db.traceStats['ui.page.deals.ms'].kb)''')
+
+    def test_the_memory_report_counts_open_and_packed_records(self):
+        run(TRACE + '''Log.setDev(true)
+        local m=F.Data.market(F.db,F.Engine.scope())
+        m.history['c:9001']={days={{d=20000,m=5,min=4,n=1},{d=20001,m=6,min=5,n=1}}}
+        m.history['c:9002']={days={{d=20000,m=5,min=4,n=1}}}
+        F.Data.packHistory(m.history['c:9002'])
+        local c
+        for _, x in ipairs(F.Data.census(F.db)) do if x.scope==F.Engine.scope() then c=x end end
+        assert(c and c.items>=2 and c.open>=1 and c.dayRows>=2 and c.items-c.open>=1, c and c.open)
+        local before=rawget(m.history['c:9002'],'days')
+        printed={}
+        SlashCmdList.FOREVERFLIP('trace memory')
+        local all=table.concat(printed,'\\n')
+        assert(all:find('Item records in memory',1,true) and all:find(F.Engine.scope()..': ',1,true), all)
+        assert(all:find('Deals listed',1,true), all)
+        assert(rawget(m.history['c:9002'],'days')==before, 'counting opens nothing')
+        Log.traceCensus('test')
+        assert(has('census test '..F.Engine.scope():gsub('%p','%%%0')..': %d+ items'))''')
+
+    def test_the_logout_times_each_step(self):
+        run(TRACE + '''Log.setDev(true)
+        fire('PLAYER_LOGOUT')
+        assert(has('logout%.step Scan%.save %d+ ms'))
+        assert(has('logout%.step Data%.chunkHistories %d+ ms'))
+        assert(has('logout%.step Data%.fitSave %d+ ms %(packing %d+ ms, counting %d+ ms%), %d+ constants, 0 items dropped'))
+        assert(has('census logout '))''')
+
+    def test_the_shared_import_says_what_it_merged_and_why(self):
+        run(TRACE + '''local R,S=F.Raw,F.Share
+        local scope=F.Engine.scope()
+        local function scan(at)
+            local items={}
+            for id=1,20 do items[#items+1]='c:'..id..','..S.enc(100+id)..','..S.enc(90+id)..',5' end
+            return 'FF1|'..scope..'|'..S.enc(at)..'|'..table.concat(items,';')
+        end
+        ForeverFlipShared={ generated=now, scans={ scan(now-600) } }
+        F.db.settings.shareReceive=true
+        F.db.sharedSeen=nil; F.db.communitySignature=nil
+        R.startImport()
+        while R.job do R.step() end
+        assert(has('import%.scan '..scope:gsub('%p','%%%0')..' community [%d%-: ]+: whole scan, %d+ of 20 items merged'))
+        assert(has('import%.end done: %d+ frames, %d+ ms in them, %d+ records read back'))
+        R.startImport()
+        while R.job do R.step() end
+        assert(has('merged at an earlier login'), 'the second login skips it and says so')''')
 
     def test_a_slow_action_is_traced_even_without_dev(self):
         run(TRACE + '''local t=0

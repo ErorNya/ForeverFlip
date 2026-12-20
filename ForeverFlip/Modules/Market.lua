@@ -36,6 +36,14 @@ M.env = {
     clock = function()
         return 0
     end,
+    -- Data.reading(fn, ...): fn reading item records in place; Data.ownDays(h): the record's own
+    -- daily rows, to change. Without Data: fn called, h.days.
+    reading = function(fn, ...)
+        return fn(...)
+    end,
+    ownDays = function(h)
+        return h.days
+    end,
 }
 
 function M.use(env)
@@ -2137,6 +2145,11 @@ end
 -- lowest price is a buyout (of other items it may be a bid), and a row with the player's own
 -- units may show their price: full scans leave both out of the cheapest, and the player's own 40c
 -- cloth read as a bargain below the usual 1 silver (Analytics, shared scans).
+local function lowerToday(h, day, price)
+    local days = h.days
+    local today = type(days) == "table" and days[#days]
+    return today and today.d == day and (not today.min or price < today.min) or false
+end
 function M.learnLow(history, r, now, kind)
     -- Browse readers already resolved the item kind. Reusing it avoids another AH key-info call
     -- for every repeated row in a large backlog. Keep the lookup for older callers.
@@ -2145,12 +2158,18 @@ function M.learnLow(history, r, now, kind)
         return
     end
     local h = history[U.key(kind, r.id)]
-    if type(h) ~= "table" or type(h.days) ~= "table" then
+    if type(h) ~= "table" then
         return
     end
-    local today = h.days[#h.days]
+    -- Looked at in place: the sniper reads every commodity of each browse round, and nearly all
+    -- are no cheaper than today's lowest. Only a record that gets a lower price is read back.
     local day = math.floor(now / 86400)
-    if today and today.d == day and (not today.min or r.minPrice < today.min) then
+    if not M.env.reading(lowerToday, h, day, r.minPrice) then
+        return
+    end
+    local days = M.env.ownDays(h)
+    local today = type(days) == "table" and days[#days]
+    if today then
         today.min = r.minPrice
     end
 end

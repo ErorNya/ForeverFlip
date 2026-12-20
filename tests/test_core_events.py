@@ -4,7 +4,7 @@ import unittest
 
 import lupa.lua51 as lupa
 
-from test_addon import HERE, SETUP, load_lua, runtime, toc_files
+from test_addon import HERE, SETUP, load_lua, run, runtime, toc_files
 
 
 def load(before=''):
@@ -46,12 +46,31 @@ class RefreshTests(unittest.TestCase):
           local f=self;while f do if not f.shown then return false end;f=rawget(f,'parent') end;return true
         end
         UI.show('sell');UI.refresh()
-        local paints,refresh=0,UI.refresh
+        local paints,refresh,timers=0,UI.refresh,UI.refreshTimers
         UI.refresh=function(...) paints=paints+1;return refresh(...) end
-        run(5);assert(paints>=4,'the window on screen is repainted every second: '..paints)
+        UI.refreshTimers=function(...) paints=paints+1;return timers(...) end
+        run(5);assert(paints>=4,'the window on screen has its timers repainted every second: '..paints)
         AuctionHouseFrame:Hide();fire('AUCTION_HOUSE_CLOSED');run(0.5)
         assert(UI.frame:IsShown(),'the window keeps its own flag inside the closed auction house')
         paints=0;run(5);assert(paints==0,'nothing on screen to repaint: '..paints)''')
+
+
+class TimerCountTests(unittest.TestCase):
+    def test_timer_redraw_takes_the_deal_count_of_the_last_page_redraw(self):
+        run(SETUP + '''local F,UI=ForeverFlip,ForeverFlip.UI
+        fullScan();UI.show('deals:all');UI.refresh()
+        local counted,route=0,UI.allRoute
+        UI.allRoute=function(...) counted=counted+1;return route(...) end
+        local shown=UI.dealCount('all')
+        counted=0
+        for i=1,5 do now=now+1;UI.refreshTimers() end
+        assert(counted==0,'nothing changed: the timers count no deal again: '..counted)
+        assert(UI.dealCount('all')==shown and counted>0,'any other caller counts anew')
+        counted=0;F.Engine.changed();UI.refreshTimers()
+        assert(counted>0,'a change counts again')
+        local before=select(1,UI.dealCount('all'))
+        F.Deals.remove(F.Deals.list[1].key);UI.refreshTimers()
+        assert(UI.dealCount('all')==before-1)''')
 
 
 class SavedDataDialogTests(unittest.TestCase):

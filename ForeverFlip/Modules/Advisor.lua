@@ -34,14 +34,16 @@ end
 A.CACHE_SECONDS = 30
 local cache = {}
 A.cache = cache
-local function cached(name, fn, seconds)
+-- `stamp` (optional): what the list is made of; while it stays the same the list is kept for
+-- `seconds` instead of A.CACHE_SECONDS.
+local function cached(name, fn, seconds, stamp)
     local scope, now = F.Engine.scope(), clock()
     local c = cache[name]
-    if c and c.scope == scope and now - c.at < (seconds or A.CACHE_SECONDS) then
+    if c and c.scope == scope and c.stamp == stamp and now - c.at < (seconds or A.CACHE_SECONDS) then
         return unpack(c.result)
     end
     local result = { fn() }
-    cache[name] = { scope = scope, at = now, result = result }
+    cache[name] = { scope = scope, at = now, result = result, stamp = stamp }
     return unpack(result)
 end
 
@@ -664,8 +666,31 @@ local function lowOf(h)
     end
 end
 
-function A.houses()
-    return cached("houses", A.compareHouses)
+-- Between houses reads every item of every house of the realm: 2 seconds and 290 MB on two houses
+-- of 31,000 and 7,000 items. Asked by the Deals page's chip count at each redraw, it was built again
+-- every 30 seconds. Now it is built when a house's data changes (its scan, the site's prices, a
+-- shared scan, the house the player stands at) and otherwise every A.HOUSES_SECONDS for the age
+-- of its prices, and it reads the records in place (Data.reading).
+A.HOUSES_SECONDS = 600
+local function housesStamp()
+    local parts = { tostring(F.Engine.house) }
+    local received = F.Share and F.Share.received and F.Share.received[1]
+    parts[#parts + 1] = tostring(received and received.got)
+    local realm = F.Engine.realm()
+    for scope, m in pairs(F.db.markets or {}) do
+        if type(scope) == "string" and type(m) == "table" and scope:sub(1, #realm + 1) == realm .. "-" then
+            local last = type(m.last) == "table" and m.last.at
+            parts[#parts + 1] = scope
+                .. "="
+                .. tostring(last)
+                .. "/"
+                .. tostring(m.siteAt)
+                .. "/"
+                .. tostring(m.syncScanAt)
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, ";")
 end
 
 -- A neutral house asks five times the deposit of a faction's (15% cut besides). The game tells
@@ -694,8 +719,62 @@ function A.tripNet(row, qty)
     return gross - cut - math.ceil(depositAt(row.to, item, row.key, row.sell, qty))
 end
 
-function A.compareHouses()
-    local here = F.Engine.scope()
+-- One item of `from` against house `to` (job: the comparison, see A.compareHouses): a row in
+-- job.out when carrying it there pays.
+local function compareItem(job, from, to, toHistory, cut, key, h)
+    local out, here, now = job.out, job.here, job.now
+    -- An item the other house never saw is skipped before its prices are read: on
+    -- 31,000 items against 7,000 most have no counterpart. Then the gain before the
+    -- deposit (which only lowers it) is checked before the sales, the costly part:
+    -- most items are not worth the trip.
+    local there = toHistory[key]
+    local price = there and not U.otherLanguage(key) and F.Market.usual(there)
+    local buy, at
+    if U.finite(price) and price > 0 then
+        buy, at = lowOf(h)
+    end
+    local usual, perDay
+    if buy and (price * (1 - cut) - buy) / buy >= A.HOUSE_GAIN then
+        usual, perDay = A.estimate(key, toHistory)
+        -- A house the player never scanned twice: the shared scans' sales.
+        if usual and not perDay then
+            perDay = sharedRate(key, toHistory[key], usual)
+        end
+    end
+    if usual and perDay and perDay >= A.HOUSE_PER_DAY then
+        local item = U.parseKey(key)
+        local sell = usual * (1 - cut) - depositAt(to, item, key, usual)
+        local gain = (sell - buy) / buy
+        if gain >= A.HOUSE_GAIN then
+            local shared = newerShared(toHistory[key])
+            local listed = shared and shared.n or toHistory[key].units
+            local carry, most = F.Market.carry(perDay, listed)
+            local stack = item.kind ~= "gear" and select(8, U.itemInfo(item.id)) or 1
+            stack = math.max(1, tonumber(stack) or 1)
+            out[#out + 1] = {
+                key = key,
+                name = nameOf(key),
+                carry = carry,
+                carryMost = most,
+                slots = math.ceil(most / stack),
+                stack = stack,
+                listed = listed,
+                from = from,
+                to = to,
+                buy = buy,
+                sell = usual,
+                gain = gain,
+                profit = sell - buy,
+                perDay = perDay,
+                here = from == here,
+                at = at,
+                fresh = U.finite(at) and now - at <= A.HOUSE_FRESH or false,
+            }
+        end
+    end
+end
+
+local function housesJob(stamp)
     local realm = F.Engine.realm()
     local scopes = {}
     for scope in pairs(F.db.markets or {}) do
@@ -704,59 +783,45 @@ function A.compareHouses()
         end
     end
     table.sort(scopes)
-    local out = {}
-    local now = clock()
+    local legs = {}
     for _, from in ipairs(scopes) do
-        local fromHistory = historyOf(from)
         for _, to in ipairs(scopes) do
             if to ~= from then
-                local toHistory, cut = historyOf(to), F.Engine.cutFor(to)
-                for key, h in pairs(fromHistory) do
-                    local buy, at = lowOf(h)
-                    local usual, perDay
-                    if buy and toHistory[key] then
-                        usual, perDay = A.estimate(key, toHistory)
-                        -- A house the player never scanned twice: the shared scans' sales.
-                        if usual and not perDay then
-                            perDay = sharedRate(key, toHistory[key], usual)
-                        end
-                    end
-                    if usual and perDay and perDay >= A.HOUSE_PER_DAY then
-                        local item = U.parseKey(key)
-                        local sell = usual * (1 - cut) - depositAt(to, item, key, usual)
-                        local gain = (sell - buy) / buy
-                        if gain >= A.HOUSE_GAIN then
-                            local shared = newerShared(toHistory[key])
-                            local listed = shared and shared.n or toHistory[key].units
-                            local carry, most = F.Market.carry(perDay, listed)
-                            local stack = item.kind ~= "gear" and select(8, U.itemInfo(item.id)) or 1
-                            stack = math.max(1, tonumber(stack) or 1)
-                            out[#out + 1] = {
-                                key = key,
-                                name = nameOf(key),
-                                carry = carry,
-                                carryMost = most,
-                                slots = math.ceil(most / stack),
-                                stack = stack,
-                                listed = listed,
-                                from = from,
-                                to = to,
-                                buy = buy,
-                                sell = usual,
-                                gain = gain,
-                                profit = sell - buy,
-                                perDay = perDay,
-                                here = from == here,
-                                at = at,
-                                fresh = U.finite(at) and now - at <= A.HOUSE_FRESH or false,
-                            }
-                        end
-                    end
-                end
+                legs[#legs + 1] = { from = from, to = to }
             end
         end
     end
-    table.sort(out, function(a, b)
+    return { scopes = scopes, legs = legs, leg = 1, out = {}, here = F.Engine.scope(), now = clock(), stamp = stamp }
+end
+
+-- Works through the comparison until `over()` says the frame's share is spent (nil: to the end).
+-- The items of each house are listed first: a scan may add items between two frames.
+local function housesSome(job, over)
+    while job.leg <= #job.legs do
+        local leg = job.legs[job.leg]
+        local fromHistory = historyOf(leg.from)
+        if not job.keys then
+            job.keys, job.cursor = {}, 1
+            for key in pairs(fromHistory) do
+                job.keys[#job.keys + 1] = key
+            end
+        end
+        local toHistory, cut = historyOf(leg.to), F.Engine.cutFor(leg.to)
+        local keys = job.keys
+        while job.cursor <= #keys do
+            local key = keys[job.cursor]
+            job.cursor = job.cursor + 1
+            local h = fromHistory[key]
+            if h ~= nil then
+                compareItem(job, leg.from, leg.to, toHistory, cut, key, h)
+            end
+            if over and over() then
+                return false
+            end
+        end
+        job.leg, job.keys = job.leg + 1, nil
+    end
+    table.sort(job.out, function(a, b)
         if a.fresh ~= b.fresh then
             return a.fresh
         end
@@ -766,7 +831,63 @@ function A.compareHouses()
         end
         return a.key < b.key
     end)
-    return out, #scopes
+    return true
+end
+
+function A.compareHouses()
+    local job = housesJob()
+    housesSome(job)
+    return job.out, #job.scopes
+end
+
+-- Once a list is there, the next one is worked out in slices (A.housesStep, a few milliseconds a
+-- frame) and the last one is shown meanwhile: built at once, it froze the frame for over half a
+-- second after every scan. Only the first list of a house is built at once.
+A.HOUSES_MS = 3
+A.housesJob = nil
+function A.houses()
+    local scope, now, stamp = F.Engine.scope(), clock(), housesStamp()
+    local c = cache.houses
+    if c and c.scope == scope then
+        if
+            (c.stamp ~= stamp or now - c.at >= A.HOUSES_SECONDS) and not (A.housesJob and A.housesJob.stamp == stamp)
+        then
+            A.housesJob = housesJob(stamp)
+        end
+        return unpack(c.result)
+    end
+    A.housesJob = nil
+    local result = { F.Data.reading(A.compareHouses) }
+    cache.houses = { scope = scope, at = now, result = result, stamp = stamp }
+    return unpack(result)
+end
+
+local function housesSlice(job)
+    local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(A.HOUSES_MS)
+    local count = 0
+    return housesSome(job, function()
+        count = count + 1
+        if limit then
+            return count % 16 == 0 and debugprofilestop() >= limit
+        end
+        return count >= 300
+    end)
+end
+
+function A.housesStep()
+    local job = A.housesJob
+    if not job then
+        return
+    end
+    if job.here ~= F.Engine.scope() then
+        A.housesJob = nil -- another house in use: its list is built when asked for
+        return
+    end
+    if F.Data.reading(housesSlice, job) then
+        A.housesJob = nil
+        cache.houses = { scope = job.here, at = job.now, result = { job.out, #job.scopes }, stamp = job.stamp }
+        F.Engine.changed()
+    end
 end
 
 -- Who undercuts the player

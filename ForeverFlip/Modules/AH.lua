@@ -36,6 +36,8 @@ end
 -- before that answer (kindOfBagItem), used only until the answer comes. Kept as if it were the
 -- answer, a wrong guess moved the item to another key once the auction house listed it.
 local kinds, guesses = {}, {}
+-- Items whose auction house data we asked for and still wait for (A.keyArrived).
+local keyAsked = {}
 -- "commodity", "gear" or "item"; nil while the game has not loaded the item.
 function A.kindOf(id)
     if kinds[id] then
@@ -43,6 +45,7 @@ function A.kindOf(id)
     end
     local ok, info = pcall(AH.GetItemKeyInfo, plainKey(id))
     if not ok or type(info) ~= "table" then
+        keyAsked[id] = true
         A.requestItem(id)
         return guesses[id]
     end
@@ -314,11 +317,15 @@ A.ITEM_IN_FLIGHT = 400
 A.ITEM_QUEUE = 20000
 local queue, head, tail, queued, nextPump, sentAt = {}, 1, 0, {}, 0, {}
 local inFlight = 0
+-- True when the item was one of ours: the window may then show its name (Core redraws it at the
+-- next one-second tick; other addons load items by the hundred and need no redraw of ours).
 function A.itemArrived(id)
     if sentAt[id] then
         sentAt[id] = nil
         inFlight = math.max(0, inFlight - 1)
+        return true
     end
+    return queued[id] == true
 end
 -- Requests unanswered for 5 seconds no longer hold a place (only looked for when all are taken).
 local function dropLost(now)
@@ -1165,7 +1172,17 @@ function A.keyInfoReady(item, key)
     if ok and type(info) == "table" then
         return true
     end
+    keyAsked[item.id] = true
     A.requestItem(item.id)
+    return false
+end
+
+-- ITEM_KEY_ITEM_INFO_RECEIVED of `id`: true when we waited for it (A.kindOf, A.keyInfoReady).
+function A.keyArrived(id)
+    if keyAsked[id] then
+        keyAsked[id] = nil
+        return true
+    end
     return false
 end
 

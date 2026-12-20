@@ -9,6 +9,7 @@
 local F = ForeverFlip
 local U = F.Util
 local D = {}
+local find, sub = string.find, string.sub
 F.Data = D
 
 D.DEFAULTS = {
@@ -614,68 +615,113 @@ local function encodeNumber(v)
     return tostring(D.round4(v))
 end
 
+-- The codecs run for every record a sweep reads, a repack packs or the logout saves: they write
+-- into one reused list and read the string in place, so the only new strings are the numbers and
+-- the result (a string a row and a copy of the whole text before each read took most of the 1.2 GB
+-- a logout of 34,000 records allocated).
+local buffer = {}
+local function joined(n)
+    local s = table.concat(buffer, "", 1, n)
+    for i = n, 1, -1 do
+        buffer[i] = nil
+    end
+    return s
+end
+
 function D.encodeDays(days)
     if type(days) ~= "table" then
         return nil
     end
-    local out = {}
+    local out, n = buffer, 0
+    local rows = 0
     for i, d in ipairs(days) do
-        if type(d) ~= "table" or getmetatable(d) ~= nil then
+        local last = 0
+        if type(d) == "table" and getmetatable(d) == nil then
+            for k, v in pairs(d) do
+                local at = DAY_INDEX[k]
+                if not at or type(v) ~= "number" or not U.finite(v) then
+                    last = -1
+                    break
+                end
+                if at > last then
+                    last = at
+                end
+            end
+        else
+            last = -1
+        end
+        if last < 0 then
+            joined(n)
             return nil
         end
-        local fields, last = {}, 0
-        for k, v in pairs(d) do
-            local at = DAY_INDEX[k]
-            if not at or type(v) ~= "number" or not U.finite(v) then
-                return nil
-            end
-            fields[at] = encodeNumber(v)
-            if at > last then
-                last = at
-            end
+        if i > 1 then
+            n = n + 1
+            out[n] = ";"
         end
         for j = 1, last do
-            fields[j] = fields[j] or ""
+            if j > 1 then
+                n = n + 1
+                out[n] = ","
+            end
+            local v = d[D.DAY_KEYS[j]]
+            if v ~= nil then
+                n = n + 1
+                out[n] = encodeNumber(v)
+            end
         end
-        out[i] = table.concat(fields, ",", 1, last)
+        rows = i
     end
     local count = 0
     for _ in pairs(days) do
         count = count + 1
     end
-    if count ~= #out then
+    local body = joined(n)
+    if count ~= rows then
         return nil
     end
-    return D.DZ_VERSION .. ":" .. table.concat(out, ";")
+    return D.DZ_VERSION .. ":" .. body
 end
 
 function D.decodeDays(s)
     if type(s) ~= "string" then
         return nil
     end
-    local version, body = s:match("^(%d+):(.*)$")
-    if version ~= D.DZ_VERSION then
+    local colon = find(s, ":", 1, true)
+    if not colon or sub(s, 1, colon - 1) ~= D.DZ_VERSION then
         return nil
     end
     local days = {}
-    if body == "" then
+    local pos, size = colon + 1, #s
+    if pos > size then
         return days
     end
-    for rec in (body .. ";"):gmatch("([^;]*);") do
-        local d, i = {}, 0
-        for v in (rec .. ","):gmatch("([^,]*),") do
-            i = i + 1
-            if v ~= "" then
-                local n, key = tonumber(v), D.DAY_KEYS[i]
-                if not n or key == nil then
-                    return nil
-                end
-                d[key] = n
+    local keys = D.DAY_KEYS
+    -- Rows are made with room for the usual fields: grown one field at a time, a table of eight
+    -- was allocated four times. Plain finds of "," and ";" instead of a pattern: the daily rows of
+    -- every item are read for the Analytics lists and the estimates, and this took 40% less time.
+    local d, i = { d = nil, m = nil, min = nil, n = nil, s = nil, lm = nil, lmin = nil, ls = nil }, 0
+    local semi = find(s, ";", pos, true) or size + 1
+    while true do
+        local comma = find(s, ",", pos, true)
+        local stop = comma and comma < semi and comma or semi
+        i = i + 1
+        if stop > pos then
+            local n, key = tonumber(sub(s, pos, stop - 1)), keys[i]
+            if not n or key == nil then
+                return nil
             end
+            d[key] = n
         end
-        days[#days + 1] = d
+        if stop == semi then
+            days[#days + 1] = d
+            if stop > size then
+                return days
+            end
+            d, i = { d = nil, m = nil, min = nil, n = nil, s = nil, lm = nil, lmin = nil, ls = nil }, 0
+            semi = find(s, ";", stop + 1, true) or size + 1
+        end
+        pos = stop + 1
     end
-    return days
 end
 
 -- The other tables of an item kept the same way, together in one string h.z: its sales and flow
@@ -696,41 +742,55 @@ D.Z_VERSION = "1"
 
 -- A table of numbers, strings, booleans and such tables as one string: n<number>; s<length>:<text>
 -- T F, and {key value ...}. Nil for anything else, a table met twice or a metatable.
-local function encodeValue(v, out, seen, depth)
+-- Writes `v` into the reused list after position n (pieces, joined once by D.encodeValue: a long
+-- string is copied only into the result). Returns the new position, nil when `v` cannot be kept.
+local function encodeValue(v, seen, depth, n)
+    local out = buffer
     local kind = type(v)
     if kind == "number" then
         if not U.finite(v) then
-            return false
+            return nil
         end
-        out[#out + 1] = "n" .. encodeNumber(v) .. ";"
+        out[n + 1], out[n + 2], out[n + 3] = "n", encodeNumber(v), ";"
+        return n + 3
     elseif kind == "string" then
-        out[#out + 1] = "s" .. #v .. ":" .. v
+        out[n + 1], out[n + 2], out[n + 3], out[n + 4] = "s", tostring(#v), ":", v
+        return n + 4
     elseif kind == "boolean" then
-        out[#out + 1] = v and "T" or "F"
+        out[n + 1] = v and "T" or "F"
+        return n + 1
     elseif kind == "table" then
         if seen[v] or depth > 12 or getmetatable(v) ~= nil then
-            return false
+            return nil
         end
         seen[v] = true
-        out[#out + 1] = "{"
+        n = n + 1
+        out[n] = "{"
         for k, x in pairs(v) do
-            if not encodeValue(k, out, seen, depth + 1) or not encodeValue(x, out, seen, depth + 1) then
-                return false
+            n = encodeValue(k, seen, depth + 1, n)
+            n = n and encodeValue(x, seen, depth + 1, n)
+            if not n then
+                return nil
             end
         end
-        out[#out + 1] = "}"
-    else
-        return false
+        n = n + 1
+        out[n] = "}"
+        return n
     end
-    return true
+    return nil
 end
 
 function D.encodeValue(v)
-    local out = {}
-    if not encodeValue(v, out, {}, 0) then
+    local n = encodeValue(v, {}, 0, 0)
+    if not n then
+        local i = 1
+        while buffer[i] ~= nil do
+            buffer[i] = nil
+            i = i + 1
+        end
         return nil
     end
-    return table.concat(out)
+    return joined(n)
 end
 
 local function decodeValue(s, i)
@@ -784,13 +844,101 @@ function D.decodeValue(s)
     return v
 end
 
+-- A packed string "<version>:<value>" read where it lies, without copying the value's text first:
+-- the value, or nil when the version is not `version` or the text is not one value.
+function D.decodeTagged(s, version)
+    if type(s) ~= "string" then
+        return nil
+    end
+    local colon = s:find(":", 1, true)
+    if not colon or (version and s:sub(1, colon - 1) ~= version) then
+        return nil
+    end
+    local v, stop = decodeValue(s, colon + 1)
+    if stop ~= #s + 1 then
+        return nil
+    end
+    return v
+end
+
+-- The index just past the value that starts at i, without building it; nil when malformed.
+local function skipValue(s, i)
+    local c = s:byte(i)
+    if c == 110 then -- "n": a number up to ";"
+        local stop = s:find(";", i + 1, true)
+        return stop and stop + 1
+    elseif c == 115 then -- "s": length, ":", the text
+        local colon = s:find(":", i + 1, true)
+        local len = colon and tonumber(s:sub(i + 1, colon - 1))
+        return len and colon + len + 1
+    elseif c == 84 or c == 70 then -- "T", "F"
+        return i + 1
+    elseif c == 123 then -- "{" pairs "}"
+        -- Numbers ("n" digits . e + - ";") and "T"/"F" hold no "s" or brace, so one search jumps to
+        -- the next string or brace; a string's text is jumped over by its length.
+        local depth = 1
+        i = i + 1
+        while true do
+            local at = find(s, "[{}s]", i)
+            if not at then
+                return nil
+            end
+            local b = s:byte(at)
+            if b == 115 then
+                local colon = find(s, ":", at + 1, true)
+                local len = colon and tonumber(sub(s, at + 1, colon - 1))
+                if not len then
+                    return nil
+                end
+                i = colon + len + 1
+            elseif b == 123 then
+                depth, i = depth + 1, at + 1
+            else
+                depth, i = depth - 1, at + 1
+                if depth == 0 then
+                    return i
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- One field of a packed table "<version>:{...}", decoded alone: the other fields are stepped over
+-- unbuilt (an item's hourly profiles are almost half of its packed text, and most reads never
+-- look at them). Nil when the field is absent or the text is not such a table.
+function D.decodeField(s, version, name)
+    if type(s) ~= "string" then
+        return nil
+    end
+    local colon = s:find(":", 1, true)
+    if not colon or (version and s:sub(1, colon - 1) ~= version) or s:byte(colon + 1) ~= 123 then
+        return nil
+    end
+    local i = colon + 2
+    while s:byte(i) ~= 125 do
+        local k
+        k, i = decodeValue(s, i)
+        if k == nil then
+            return nil
+        end
+        if k == name then
+            return (decodeValue(s, i))
+        end
+        i = skipValue(s, i)
+        if not i then
+            return nil
+        end
+    end
+    return nil
+end
+
 local function openCold(h)
     local z = rawget(h, "z")
     if type(z) ~= "string" then
         return false
     end
-    local version, body = z:match("^(%d+):(.*)$")
-    local fields = version == D.Z_VERSION and D.decodeValue(body)
+    local fields = D.decodeTagged(z, D.Z_VERSION)
     if type(fields) ~= "table" then
         return false
     end
@@ -805,30 +953,136 @@ local function openCold(h)
     return true
 end
 
+local function openDays(h)
+    local days = D.decodeDays(rawget(h, "dz"))
+    if not days then
+        return nil
+    end
+    rawset(h, "dz", nil)
+    rawset(h, "days", days)
+    opened[h] = now()
+    D.historyStats.decoded = D.historyStats.decoded + 1
+    return days
+end
+
+-- Reading in place
+-- Sweeps over every item of a house (the Analytics lists, Between houses, the estimates of similar
+-- items, the text of a shared scan) read each record once and leave it. Unpacked for good, the
+-- 31,000 records of one house took 250 MB until the repack packed them again minutes later, and
+-- the logout spent 12 seconds packing what was still open. Inside D.reading(fn, ...) a packed
+-- record's daily rows and other tables are decoded into a scratch copy kept until the outermost
+-- call returns; the record keeps its strings. Only for reading: a change made inside a scratch copy
+-- is lost (a field set on the record itself, h.sales = s, is kept), and D.openHistory still opens
+-- a record for good.
+--
+-- The copies of the last D.SCRATCH_KEEP records are kept, so a sweep's peak memory stays that of a
+-- few records (a sweep reads one record at a time; one read again later is decoded again), and of
+-- the other tables only the field asked for is decoded (D.decodeField).
+D.SCRATCH_KEEP = 16
+local scratch, scratchRing, scratchAt, readingDepth = nil, nil, 0, 0
+D.historyStats.inPlace = 0
+
+local function scratchOf(h)
+    local s = scratch[h]
+    if not s then
+        s = { cold = {} }
+        scratchAt = scratchAt % D.SCRATCH_KEEP + 1
+        local old = scratchRing[scratchAt]
+        if old then
+            scratch[old] = nil
+        end
+        scratch[h], scratchRing[scratchAt] = s, h
+    end
+    return s
+end
+
+local function counted(s)
+    if not s.counted then
+        s.counted = true
+        D.historyStats.inPlace = D.historyStats.inPlace + 1
+    end
+end
+
+local function readDays(h)
+    local s = scratchOf(h)
+    if s.days == nil then
+        s.days = D.decodeDays(rawget(h, "dz")) or false
+        if s.days then
+            counted(s)
+        end
+    end
+    return s.days or nil
+end
+
+local function readCold(h, k)
+    local s = scratchOf(h)
+    local v = s.cold[k]
+    if v == nil then
+        v = D.decodeField(rawget(h, "z"), D.Z_VERSION, k)
+        if v ~= nil then
+            counted(s)
+        end
+        v = v == nil and false or v
+        s.cold[k] = v
+    end
+    return v or nil
+end
+
+local function reading(ok, ...)
+    readingDepth = readingDepth - 1
+    if readingDepth == 0 then
+        scratch, scratchRing = nil, nil
+    end
+    if not ok then
+        error((...), 0)
+    end
+    return ...
+end
+
+function D.reading(fn, ...)
+    readingDepth = readingDepth + 1
+    if readingDepth == 1 then
+        scratch, scratchRing, scratchAt = {}, {}, 0
+    end
+    return reading(pcall(fn, ...))
+end
+
 D.HISTORY_MT = {
     __index = function(h, k)
         if k == "days" then
-            local days = D.decodeDays(rawget(h, "dz"))
-            if not days then
-                return nil
+            if readingDepth > 0 then
+                return readDays(h)
             end
-            rawset(h, "dz", nil)
-            rawset(h, "days", days)
-            opened[h] = now()
-            D.historyStats.decoded = D.historyStats.decoded + 1
-            return days
+            return openDays(h)
         end
-        if D.COLD_FIELDS[k] and openCold(h) then
-            return rawget(h, k)
+        if D.COLD_FIELDS[k] then
+            if readingDepth > 0 then
+                return readCold(h, k)
+            end
+            if openCold(h) then
+                return rawget(h, k)
+            end
         end
         return nil
     end,
 }
 
--- Every packed part of `h` back as tables (before a walk over all of its fields).
+-- The record's own daily rows, read back for good also inside D.reading: for a change to them.
+function D.ownDays(h)
+    if type(h) ~= "table" then
+        return nil
+    end
+    if rawget(h, "days") == nil and getmetatable(h) == D.HISTORY_MT then
+        openDays(h)
+    end
+    return rawget(h, "days")
+end
+
+-- Every packed part of `h` back as tables (before a walk over all of its fields), also inside
+-- D.reading: whoever asks for this means to change the record.
 function D.openHistory(h)
     if type(h) == "table" and getmetatable(h) == D.HISTORY_MT then
-        local _ = h.days
+        openDays(h)
         openCold(h)
     end
     return h
@@ -967,7 +1221,9 @@ function D.chunkHistories(db)
                     local body = D.encodeValue(key)
                     local rec = body and D.encodeValue(plain)
                     if rec then
-                        parts[#parts + 1] = body .. rec
+                        -- Two pieces: joining them first copied every record's text once more.
+                        parts[#parts + 1] = body
+                        parts[#parts + 1] = rec
                         moved[#moved + 1] = key
                         count = count + 1
                         if count == D.CHUNK_ITEMS then
@@ -1176,6 +1432,41 @@ function D.repackStep(db, budget, at, ms)
     return packed
 end
 
+-- A record with a part unpacked: its daily rows or its other tables held as tables.
+function D.isOpen(h)
+    return type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
+end
+
+-- For the DEV reports (Log.memoryLines): per house, its item records, how many are open as tables
+-- (their daily rows read back, with the number of rows) or hold other open tables, and the saved
+-- strings still waiting to be read (m.hz). rawget and pairs: counting opens nothing.
+function D.census(db)
+    local out = {}
+    for scope, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
+        if type(m) == "table" then
+            local c = { scope = tostring(scope), items = 0, open = 0, dayRows = 0, cold = 0, chunks = 0 }
+            for _, h in pairs(type(m.history) == "table" and m.history or {}) do
+                if type(h) == "table" then
+                    c.items = c.items + 1
+                    local days = rawget(h, "days")
+                    if type(days) == "table" then
+                        c.open, c.dayRows = c.open + 1, c.dayRows + #days
+                    end
+                    if rawget(h, "z") == nil and hasCold(h) then
+                        c.cold = c.cold + 1
+                    end
+                end
+            end
+            c.chunks = type(m.hz) == "table" and #m.hz or 0
+            out[#out + 1] = c
+        end
+    end
+    table.sort(out, function(a, b)
+        return a.scope < b.scope
+    end)
+    return out
+end
+
 -- The client reads the saved file as one Lua 5.1 chunk, which holds at most 262143 distinct
 -- constants (every different string and number, keys included). Past that the whole file fails to
 -- load ("constant table overflow" in Logs\FrameXML.log), the addon starts empty and the next logout
@@ -1268,8 +1559,7 @@ local function coldOf(h)
     if type(z) ~= "string" then
         return h
     end
-    local body = z:match("^%d+:(.*)$")
-    local cold = body and D.decodeValue(body)
+    local cold = D.decodeTagged(z)
     return type(cold) == "table" and cold or {}
 end
 
@@ -1289,9 +1579,15 @@ function D.fitSave(db, raw, limit, target)
     if type(db) ~= "table" or type(db.markets) ~= "table" then
         return 0, 0
     end
+    -- How long the packing and the counting took, for the logout's trace line (Core).
+    local clockMs = F.Log and F.Log.ms
+    local t0 = clockMs and clockMs()
+    D.lastFit = {}
     -- One string per item for its daily records (D.packHistory): fewer constants, a smaller file.
     D.packHistories(db)
     D.packItemKeys(db)
+    local t1 = clockMs and clockMs()
+    D.lastFit.packMs = t1 and t1 - t0
     local histories = {}
     for _, m in pairs(db.markets) do
         if type(m) == "table" and type(m.history) == "table" then
@@ -1313,6 +1609,7 @@ function D.fitSave(db, raw, limit, target)
     if type(raw) == "table" then
         constants(raw, add, 0)
     end
+    D.lastFit.countMs = t1 and clockMs() - t1
     if n <= limit then
         return n, 0
     end

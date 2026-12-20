@@ -3999,7 +3999,41 @@ end
 -- One count for a page, the same rows its table lists: the chips, the side menu's Deals badge and
 -- the status line all read it, so All never shows fewer than a page it takes in. Returns the
 -- count, the review leads among it and, for "all", the checked deals among it.
+-- The side menu's badge and the status line ask for All's count at every one-second redraw of the
+-- timers: with 2,500 deals that went over every deal's routes and limits twice a second (2 ms and
+-- 340 KB a second). That redraw (UI.timersPass) takes the count the page's own redraw worked out
+-- while the data (Engine.version), the page and the selection are the same, so it matches the rows
+-- shown; every other caller counts anew.
+local countMemo = {}
+local function countKey(filter)
+    return table.concat({
+        filter,
+        F.Engine.version,
+        UI.countRound or 0,
+        tostring(UI.section),
+        tostring(UI.filter),
+        tostring(UI.selected),
+        tostring(F.Engine.scope()),
+        #F.Deals.list,
+    }, "|")
+end
+
+local dealCountOf
 function UI.dealCount(filter, score, firstOnly)
+    if score or firstOnly then
+        return dealCountOf(filter, score, firstOnly)
+    end
+    local key = countKey(filter)
+    local kept = countMemo[filter]
+    if UI.timersPass and kept and kept.key == key then
+        return kept[1], kept[2], kept[3]
+    end
+    local count, reviews, checked = dealCountOf(filter)
+    countMemo[filter] = { key = key, count, reviews, checked }
+    return count, reviews, checked
+end
+
+function dealCountOf(filter, score, firstOnly)
     local now, count, checked = F.Engine.clock(), 0, 0
     for _, d in ipairs(F.Deals.list) do
         local route = F.Deals.route(d, filter)
@@ -4150,18 +4184,24 @@ local function sortDeals(view, vendor, now, estimate, score)
         for _, d in ipairs(list) do
             values[d.key] = sortValue(d)
         end
+        -- The comparison runs some 30,000 times for 2,500 deals (two thirds of a redraw): what does
+        -- not change between two rows is read once here.
+        local nilLast = not vendor and (UI.dealSort == 6 or UI.dealSort == 7)
+        local descending = UI.dealDescending
         table.sort(list, function(a, b)
-            if (not a.review) ~= not b.review then
-                return not a.review
+            local ar, br = not a.review, not b.review
+            if ar ~= br then
+                return ar
             end
-            local av, bv = values[a.key], values[b.key]
-            if (not vendor and (UI.dealSort == 6 or UI.dealSort == 7)) and (av == nil) ~= (bv == nil) then
+            local ak, bk = a.key, b.key
+            local av, bv = values[ak], values[bk]
+            if nilLast and (av == nil) ~= (bv == nil) then
                 return av ~= nil
             end
             if av == bv then
-                return a.key < b.key
+                return ak < bk
             end
-            if UI.dealDescending then
+            if descending then
                 return av > bv
             end
             return av < bv

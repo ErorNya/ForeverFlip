@@ -20,6 +20,23 @@ local history=F.Data.market(F.db,scope).history
 
 
 class LoginImportTests(unittest.TestCase):
+    def test_records_the_merge_unpacked_are_packed_again_when_it_ends(self):
+        run(BASE + '''for id=1,50 do
+            history['c:'..id]={ scan={at=now-900,market=100}, days={{d=math.floor(now/86400),m=100,min=90,n=1}},
+                sales={pairs=1,at=now-900} }
+        end
+        F.Data.packHistories(F.db)
+        local kept=history['c:7']
+        local _=kept.days -- in use when the merge begins: it stays as it is
+        assert(F.Data.isOpen(kept))
+        R.startImport()
+        while R.job do R.step() end
+        local open=0
+        for id=1,50 do if F.Data.isOpen(history['c:'..id]) then open=open+1 end end
+        assert(open==1 and F.Data.isOpen(kept),'merged and packed again: '..open)
+        local shared=F.Data.reading(function() return history['c:50'].shared end)
+        assert(shared and shared.m,'what was merged reads back')''')
+
     def test_it_takes_many_frames_and_merges_everything(self):
         run(BASE + '''R.startImport()
         R.step()

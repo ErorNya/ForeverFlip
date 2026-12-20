@@ -3309,7 +3309,7 @@ local pageGutter = {
 }
 
 function UI.show(id)
-    local start = F.Log.dev() and F.Log.ms()
+    local start = F.Log.dev() and F.Log.uiStart()
     if id == "deals:shop" then
         id = "shop"
     elseif id == "sell" then
@@ -3407,7 +3407,7 @@ function UI.show(id)
     local group = UI.groupOf(id)
     group.current = id
     F.Log.uiTime("prepare", start, page)
-    local phase = start and F.Log.ms()
+    local phase = start and F.Log.uiStart()
     for key, p in pairs(UI.pages) do
         if key == page then
             if rawget(p, "pageAnchor") ~= UI.right then
@@ -3422,7 +3422,7 @@ function UI.show(id)
         end
     end
     F.Log.uiTime("frames", phase, page)
-    phase = start and F.Log.ms()
+    phase = start and F.Log.uiStart()
     UI.layoutMenu(group, id, false, UI.frame:IsVisible())
     F.Log.uiTime("menu", phase, page)
     UI.refresh()

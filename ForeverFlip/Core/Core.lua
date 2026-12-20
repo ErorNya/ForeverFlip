@@ -235,6 +235,12 @@ end
 -- accessor looks the module up when called, so a module replaced later (tests) is still the one used.
 function E.wireMarket()
     F.Market.use({
+        reading = function(fn, ...)
+            return F.Data.reading(fn, ...)
+        end,
+        ownDays = function(h)
+            return F.Data.ownDays(h)
+        end,
         kindOf = function(id)
             return F.AH and F.AH.kindOf and F.AH.kindOf(id)
         end,
@@ -743,22 +749,54 @@ local function traceArgs(event, ...)
     return table.concat(out, " ")
 end
 
--- Item data arrives by the hundred: counted, and written as one line before the next event (it
--- filled nine tenths of the trace, which then reached back only minutes).
-local loaded, unloaded = 0, 0
+-- Events that arrive by the hundred or thousand are counted, and written as one line before the
+-- next other event or after E.COUNTED_EVERY seconds. Item data filled nine tenths of the trace;
+-- then, in a test of every page, 12,000 item-key answers a minute (each with its own item, so no
+-- line repeated) pushed the whole test out of the 5,000 lines.
+E.COUNTED_EVENTS = {
+    ITEM_DATA_LOAD_RESULT = true,
+    ITEM_KEY_ITEM_INFO_RECEIVED = true,
+    REPLICATE_ITEM_LIST_UPDATE = true,
+    CHAT_MSG_ADDON = true,
+}
+E.COUNTED_EVERY = 5
+local counted, unloaded, countedSince = {}, 0, nil
+local function flushCounted()
+    if not countedSince then
+        return
+    end
+    local parts = {}
+    for _, name in ipairs({
+        "ITEM_DATA_LOAD_RESULT",
+        "ITEM_KEY_ITEM_INFO_RECEIVED",
+        "REPLICATE_ITEM_LIST_UPDATE",
+        "CHAT_MSG_ADDON",
+    }) do
+        local n = counted[name]
+        if n then
+            parts[#parts + 1] = name == "ITEM_DATA_LOAD_RESULT"
+                    and string.format("%s %d items, %d failed", name, n, unloaded)
+                or string.format("%s x%d", name, n)
+            counted[name] = nil
+        end
+    end
+    unloaded, countedSince = 0, nil
+    F.Log.trace("event", "%s", table.concat(parts, ", "))
+end
 local function traceEvent(event, ...)
-    if event == "ITEM_DATA_LOAD_RESULT" then
-        local _, ok = ...
-        loaded = loaded + 1
-        if ok == false then
+    if E.COUNTED_EVENTS[event] then
+        if event == "ITEM_DATA_LOAD_RESULT" and select(2, ...) == false then
             unloaded = unloaded + 1
+        end
+        counted[event] = (counted[event] or 0) + 1
+        local now = GetTime and GetTime() or E.clock()
+        countedSince = countedSince or now
+        if now - countedSince >= E.COUNTED_EVERY then
+            flushCounted()
         end
         return
     end
-    if loaded > 0 then
-        F.Log.trace("event", "ITEM_DATA_LOAD_RESULT %d items, %d failed", loaded, unloaded)
-        loaded, unloaded = 0, 0
-    end
+    flushCounted()
     F.Log.trace("event", "%s %s", event, traceArgs(event, ...))
 end
 
@@ -863,7 +901,11 @@ local function addonLoaded(addon)
     end
 end
 
-local paint, marks, tick = 0, 0, 0
+local paint, marks, tick, ticks = 0, 0, 0, 0
+-- Seconds between whole redraws of the page that nothing asked for (Core's one-second tick).
+E.SLOW_REDRAW = 15
+-- Seconds between repaints for work in the background (Check all, the sniper).
+E.BACKGROUND_GAP = 1
 
 local function openHouse()
     -- Each visit spends on its own; a bid counted in an earlier one is not taken off this one's.
@@ -979,18 +1021,44 @@ local function logout()
         return true
     end
     -- Each step on its own: an error in one must not keep the others, or fitSave, from running.
-    E.try("Analytics.recordGold", F.Analytics.recordGold)
-    E.try("Advisor.logout", F.Advisor.logout)
+    -- Each is timed into the trace (all of them in DEV mode, else the slow ones): the logout is the
+    -- frame a /reload waits for.
+    local dev = F.Log.dev()
+    local function step(name, fn, ...)
+        local t0 = F.Log.ms()
+        E.try(name, fn, ...)
+        local spent = F.Log.ms() - t0
+        if dev or spent >= F.Log.SLOW_MS then
+            F.Log.trace("logout.step", "%s %.0f ms", name, spent)
+        end
+    end
+    step("Analytics.recordGold", F.Analytics.recordGold)
+    step("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
-    E.try("Scan.save", F.Scan.save)
+    step("Scan.save", F.Scan.save)
+    F.Log.traceCensus("logout")
     -- Each house's item records as a few long strings: the file then keeps every item (D.chunkHistories).
-    E.try("Data.chunkHistories", F.Data.chunkHistories, F.db)
+    step("Data.chunkHistories", F.Data.chunkHistories, F.db)
     -- Last: a file the client cannot read loses everything at the next logout (D.fitSave).
+    local t0 = F.Log.ms()
     local ok, count, dropped = pcall(F.Data.fitSave, F.db, ForeverFlipRaw)
+    local spent = F.Log.ms() - t0
     if not ok then
         E.report("Data.fitSave: " .. tostring(count))
     elseif dropped > 0 then
         F.db.fitDropped = { at = E.clock(), items = dropped, constants = count }
+    end
+    if ok and (dev or spent >= F.Log.SLOW_MS) then
+        local fit = F.Data.lastFit or {}
+        F.Log.trace(
+            "logout.step",
+            "Data.fitSave %.0f ms (packing %.0f ms, counting %.0f ms), %d constants, %d items dropped",
+            spent,
+            fit.packMs or 0,
+            fit.countMs or 0,
+            count or 0,
+            dropped or 0
+        )
     end
 end
 
@@ -1106,14 +1174,21 @@ function E.handle(event, ...)
     elseif event == "BID_ADDED" then
         F.Bids.liveDue = 0
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
-        -- The auction house now knows the item's kind: the Sell page and the deals may list it.
+        -- The auction house now knows the item's kind: the Sell page and the deals may list it at
+        -- the next one-second tick (E.lateDirty). Other addons' scans ask for thousands of items a
+        -- minute, and each answer redrew the whole page.
         E.emit("houseItemReady", (...), true)
+        if F.AH.keyArrived((...)) then
+            E.lateDirty = true
+        end
+        return
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         -- Other addons and the game's own windows load items all the time. Only an item a deal of
         -- the scan waits for (its vendor price) changes the window at once; the names of other
         -- items show at the next one-second refresh.
         local id, ok = ...
-        F.AH.itemArrived(id) -- frees a place for the next item data request
+        local mine = F.AH.itemArrived(id) -- frees a place for the next item data request
+        mine = F.Compat.nameArrived(id) or mine
         local last = F.Scan.last
         local waited = ok and last and last.waitVendor and last.waitVendor[id]
         if ok then
@@ -1123,6 +1198,7 @@ function E.handle(event, ...)
         end
         E.emit("houseItemReady", id, ok)
         if not waited then
+            E.lateDirty = E.lateDirty or mine
             return
         end
     elseif event == "CHAT_MSG_SYSTEM" then
@@ -1251,16 +1327,22 @@ frame:SetScript("OnEvent", function(_, event, ...)
     local args = { ... }
     local start = F.db and F.Log.dev() and F.Log.ms()
     local kb0 = start and F.Log.kb()
+    local d0, p0, s0
+    if start then
+        d0, p0, s0 = F.Log.work()
+    end
     local ok, err = xpcall(function()
         E.handle(event, unpack(args))
     end, trace)
     if start then
         -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
-        -- than a rare slow one.
+        -- than a rare slow one. The records it read back and the Sure it worked out are counted too.
         local duration = F.Log.ms() - start
-        F.Log.stat("event." .. event .. ".ms", duration, F.Log.kb() - kb0)
+        local kb = F.Log.kb() - kb0
+        F.Log.stat("event." .. event .. ".ms", duration, kb)
+        local work = F.Log.workSince("event." .. event, d0, p0, s0)
         if duration >= 12 then
-            F.Log.trace("event.slow", "%s %.1f ms", event, duration)
+            F.Log.trace("event.slow", "%s %.1f ms, %.0f KB%s", event, duration, math.max(0, kb), work)
         end
     end
     if not ok then
@@ -1285,18 +1367,32 @@ end
 -- Each part of the frame update runs on its own: an error in one (reported once) does not stop the
 -- others, nor the window from being redrawn.
 -- A part slower than F.Log.SLOW_MS is traced (a frame the game waited for): its name and time.
+-- In DEV mode each part also counts the item records it read back or packed and the Sure it worked
+-- out (Log.workSince): a slow refresh then says whether it reopened saved records.
 local function part(dev, name, fn, ...)
     local t0 = F.Log.ms()
     local kb0 = dev and F.Log.kb()
+    local d0, p0, s0
+    if dev then
+        d0, p0, s0 = F.Log.work()
+    end
     local ok, err = pcall(fn, ...)
     if not ok then
         report(name .. ": " .. tostring(err))
     end
     local spent = F.Log.ms() - t0
     local kb = kb0 and F.Log.kb() - kb0
+    local work = dev and F.Log.workSince(name, d0, p0, s0) or ""
     if spent >= F.Log.SLOW_MS then
         F.Log.stat("slowframe." .. name .. ".ms", spent, kb)
-        F.Log.trace("slowframe", "%s %.0f ms", name, spent)
+        F.Log.trace(
+            "slowframe",
+            "%s %.0f ms%s%s",
+            name,
+            spent,
+            kb and string.format(", %.0f KB", math.max(0, kb)) or "",
+            work
+        )
     elseif dev then
         F.Log.stat("part." .. name .. ".ms", spent, kb)
     end
@@ -1388,6 +1484,9 @@ function E.update(elapsed)
         part(dev, "Raw.step", F.Raw.step)
     end
     part(dev, "Analytics.step", F.Analytics.step)
+    if F.Advisor.housesJob then
+        part(dev, "Advisor.houses", F.Advisor.housesStep)
+    end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,
     -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
     local jobs = F.Scan.busy() or F.Raw.job or F.Mail.job or F.Shopping.importing or F.Shopping.lookup
@@ -1403,12 +1502,21 @@ function E.update(elapsed)
         E.recipesDue = nil
         part(dev, "Crafting.learn", readRecipes, now)
     end
-    -- Timers on screen (the scan cooldown, a message running out) change without an event.
+    -- Timers on screen (the scan cooldown, a message running out) change without an event: the
+    -- toolbar and the house pages are redrawn every second (UI.refreshTimers). The page itself only
+    -- when item data arrived meanwhile (E.lateDirty: names and kinds of items), and every
+    -- E.SLOW_REDRAW seconds for the ages it shows. Redrawn whole every second, the Deals page took
+    -- 30 ms and 860 KB of memory a second. The Classic window keeps the whole redraw.
     tick = tick + (elapsed or 0)
     if tick >= 1 then
         tick = 0
         if onScreen() then
-            E.dirty = true
+            ticks = ticks + 1
+            if E.lateDirty or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) or F.UI.classic then
+                E.dirty, E.lateDirty, ticks = true, false, 0
+            elseif not E.dirty then
+                E.timersDue = true
+            end
         end
     end
     -- The game's Buy tab scrolls and reuses its rows: its deal marks are refreshed twice a second.
@@ -1418,15 +1526,19 @@ function E.update(elapsed)
         part(dev, "UI.highlightBrowse", F.UI.highlightBrowse)
     end
     paint = paint + (elapsed or 0)
-    -- While Check all or the sniper answers in the background, every answer marked the page for a
-    -- repaint and the lists and buttons redrew four times a second: they repaint twice a second
-    -- then, and at once after the player's own click.
+    -- While Check all or the sniper works in the background, every search sent, answered or let
+    -- through by the throttle marked the page for a repaint: the Deals page redrew three times a
+    -- second (19 ms and 660 KB each time). It repaints every E.BACKGROUND_GAP seconds then, and at
+    -- once after the player's own click or check (E.urgent).
     local batch = F.Deals.batch
-    local background = batch and batch.active or F.Sniper.inFlight()
-    local gap = background and not E.urgent and not E.interacting() and 0.5 or 0.25
+    local background = batch and batch.active or F.Sniper.inFlight() or F.Sniper.active() and F.AH.isOpen()
+    local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
     if E.dirty and paint >= gap and F.UI and F.UI.refresh then
-        paint, E.dirty = 0, false
+        paint, E.dirty, E.timersDue = 0, false, false
         part(dev, "UI.refresh", F.UI.refresh)
+    elseif E.timersDue and F.UI and F.UI.refreshTimers then
+        E.timersDue = false
+        part(dev, "UI.refreshTimers", F.UI.refreshTimers)
     end
 end
 

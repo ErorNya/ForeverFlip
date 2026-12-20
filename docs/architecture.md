@@ -138,10 +138,13 @@ OnUpdate (every frame, Engine.update)
   Share.step         delayed realm-channel answers, one shared-scan message a second, the scan text built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
+  Advisor.houses     the next Between houses comparison, in slices, while the last one shows
+  Data.repack        pack again item records unused for 5 minutes
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
   UI.highlightBrowse marks in the game's Buy tab, twice a second
-  UI.refresh         regular dirty refresh, at most 4 times a second
+  UI.refresh         regular dirty refresh, at most 4 times a second; once a second with no change
+                     only UI.refreshTimers (toolbar, house pages), the whole page every 15 seconds
 
 Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / Share / Crafting / Merchant /
                               Disenchant / UI handlers
@@ -256,7 +259,8 @@ heaps at completion.
 2. **Pure maths in `Market.lua`.** Deal rules are plain functions of their inputs, so they can be
    tested exhaustively. Market reaches other modules only through `M.env`.
 3. **Nothing heavy in a single frame.** Scans are read and evaluated under a per-frame time budget
-   (`debugprofilestop`); deal pages prepare lazily.
+   (`debugprofilestop`); deal pages prepare lazily. A sweep that reads every item of a house reads
+   the packed records in place (`Data.reading`) instead of unpacking them.
 4. **No automatic trading.** Every hardware-protected action (buy, quote and confirm, bid, post,
    cancel) is sent only inside a click handler or a key binding. Selling to a merchant and taking
    auction mail are not hardware-protected: a click starts them as paced jobs, `Trade.stepVendor`

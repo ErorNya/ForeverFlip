@@ -21,6 +21,22 @@ end
 
 
 class StatusBatchTests(unittest.TestCase):
+    def test_check_all_repaints_at_its_pace_but_the_selected_row_at_once(self):
+        run(SETUP + BATCH + '''fullScan();local UI=F.UI
+        UI.show('deals:all');UI.refresh()
+        local batchKeys={}
+        for i,d in ipairs(D.list) do batchKeys[i]=d.key end
+        assert(D.startBatch('deals:all',batchKeys,true)>0)
+        local function confirm(key)
+            local d=D.get(key,'all');d.verified=now;F.Engine.urgent=false;D.add(d,D.scope)
+            return F.Engine.urgent
+        end
+        UI.selected=batchKeys[2]
+        assert(not confirm(batchKeys[1]),'a deal Check all confirms waits for the next repaint')
+        assert(confirm(batchKeys[2]),'the selected row is drawn at once')
+        D.batch.active=false
+        assert(confirm(batchKeys[1]),'outside Check all a confirmed deal is drawn at once')''')
+
     def test_snapshot_deduplicates_keys_and_counts_removed_deals(self):
         run(SETUP + '''fullScan();local D=ForeverFlip.Deals
         local keys={'c:10','c:10','i:30'}

@@ -589,11 +589,21 @@ class AuditTests(unittest.TestCase):
         local calls = 0
         local real = A.compareHouses
         A.compareHouses = function() calls = calls + 1 return real() end
-        A.houses(); A.houses()
+        local first = A.houses(); A.houses()
         assert(calls == 1, 'once within the cache time')
         now = now + A.CACHE_SECONDS + 1
-        A.houses()
-        assert(calls == 2, 'again once it is old')
+        assert(A.houses() == first and not A.housesJob, 'kept while no house has new data: a page redraw no longer builds it again')
+        F.Data.market(F.db, F.Engine.scope()).siteAt = now
+        assert(A.houses() == first and A.housesJob, 'new prices: the last list is shown while the next is built')
+        assert(calls == 1, 'in frame slices, not at once')
+        local steps = 0
+        while A.housesJob and steps < 100 do A.housesStep(); steps = steps + 1 end
+        local second = A.houses()
+        assert(second ~= first and not A.housesJob, 'the new list once it is done')
+        now = now + A.HOUSES_SECONDS + 1
+        assert(A.houses() == second and A.housesJob, 'and again once it is old, for the age of its prices')
+        while A.housesJob do A.housesStep() end
+        assert(A.houses() ~= second)
         A.compareHouses = real
         putBag(0, 1, 10, 3)
         A.snapshot(false)

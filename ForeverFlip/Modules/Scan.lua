@@ -595,9 +595,12 @@ end
 -- waiting. Reading every waiting row again on each pass cost a full pass over the API for
 -- 210 000 rows of 150 items (most rows are commodities), took 30 seconds or more a pass in a busy
 -- city and reached the end of the wait with most of the list unread.
+-- A row whose item is not known yet waits in j.deferred and is read once more when the wait begins
+-- (recover). A row of a known item waits only by item: also listing it in j.deferred kept a second
+-- index per waiting row (4 MB at 200 000 rows) and nothing read it.
 local function defer(j, i, id)
-    j.deferred[#j.deferred + 1] = i
     if not id then
+        j.deferred[#j.deferred + 1] = i
         return
     end
     j.waitBy = j.waitBy or {}
@@ -1527,7 +1530,7 @@ local function reprice()
         if
             not (last.purchased and last.purchased[key]) and (checked or not (last.unread and last.unread[group.id]))
         then
-            group = checked or group
+            group = checked or S.unpackGroup(group)
             local prices = listed
             local vendor = F.Deals.route(listed, "vendor")
             if vendor and vendor.verified and vendor.rows then
@@ -1585,13 +1588,16 @@ end
 -- order, under the frame's budget. Returns true once no row waits. Each item that gets all its
 -- rows read moves the end of the wait on (S.RECOVER after it, at most S.RECOVER_MAX in all).
 local function recover(j, now)
-    if not j.waitIds and not j.recoverRows then
-        -- A job that kept only the list of rows (made before the rows were kept per item): group
-        -- it once, in the same bounded slices as the normal recovery.  Older saved jobs can hold
-        -- hundreds of thousands of row indexes, so doing this conversion in one frame would undo
-        -- the recovery budget before it even starts.
+    if not j.recoverRows and (not j.waitIds or j.deferred and #j.deferred > 0) then
+        -- Rows whose item was not known when read (and a job that kept only the list of rows): read
+        -- once more and grouped by item, in the same bounded slices as the normal recovery. The
+        -- list can hold hundreds of thousands of row indexes, so doing this in one frame would undo
+        -- the recovery budget before it even starts. A row still without an item is skipped.
         j.recoverRows, j.recoverRowAt = j.deferred or {}, 1
-        j.deferred, j.waitLeft = {}, 0
+        j.deferred = {}
+        if not j.waitIds then
+            j.waitLeft = 0
+        end
     end
     -- `defer` creates waitIds as soon as the first incomplete row is seen. Keep converting the
     -- legacy list until its cursor reaches the end even in that case.
@@ -2069,6 +2075,64 @@ local function restoreReviews(last)
     end
 end
 
+-- Rows kept past five minutes
+-- After five minutes a scan keeps the cheapest rows only of the items that may still be a deal
+-- (last.profileGroups), so a change of preset can price them again without a new scan. That is
+-- most items of a house (the cheapest lot is mostly below the item's value): 40 rows of 3,000
+-- commodities held 31 MB as small tables. Each item's rows are then packed into one string
+-- (Util.packRows) a few milliseconds a frame, and read back one item at a time (S.unpackGroup).
+-- A row with anything but its price, units and sellers is kept as it was.
+-- A kept group as the scan left it: its rows read back when packed.
+function S.unpackGroup(g)
+    if not g.packedRows then
+        return g
+    end
+    local out = {}
+    for k, v in pairs(g) do
+        if k ~= "packedRows" then
+            out[k] = v
+        end
+    end
+    out.rows = U.unpackRows(g.packedRows)
+    return out
+end
+
+local function packGroup(g)
+    if g.packedRows or type(g.rows) ~= "table" then
+        return g
+    end
+    local packed = U.packRows(g.rows)
+    if not packed then
+        return g
+    end
+    local out = {}
+    for k, v in pairs(g) do
+        if k ~= "rows" then
+            out[k] = v
+        end
+    end
+    out.packedRows = packed
+    return out
+end
+
+-- A slice of the packing, once the rows for posting prices are gone (last.groups).
+local function packProfiles(last)
+    local groups = last.profileGroups
+    local done = budget(2, 200)
+    while true do
+        local key, g = next(groups, last.packCursor)
+        if not key then
+            last.packCursor, last.packed = nil, true
+            return
+        end
+        groups[key] = packGroup(g)
+        last.packCursor = key
+        if done() then
+            return
+        end
+    end
+end
+
 function S.step()
     if S.wanted then
         sendWanted()
@@ -2085,6 +2149,9 @@ function S.step()
         last.groups, last.checkedGroups, last.waitGear = nil, nil, nil
         if S.repricing and not S.repricing.forceOld then
             S.repricing = nil
+        end
+        if last.profileGroups and not last.packed and not S.repricing then
+            packProfiles(last)
         end
     end
     local j = S.job
@@ -2449,18 +2516,21 @@ function S.restore(scope)
         table.insert(waitVendor[g.id], g)
     end
     if saved.stats.salesReady == nil then
-        local ready = 0
-        for _, h in pairs(market.history) do
-            if
-                type(h) == "table"
-                and type(h.scan) == "table"
-                and h.scan.at == saved.at
-                and M.saleability(h, h.scan.market, saved.at).known
-            then
-                ready = ready + 1
+        -- Read in place (Data.reading): counting every item must not leave them unpacked.
+        saved.stats.salesReady = F.Data.reading(function()
+            local ready = 0
+            for _, h in pairs(market.history) do
+                if
+                    type(h) == "table"
+                    and type(h.scan) == "table"
+                    and h.scan.at == saved.at
+                    and M.saleability(h, h.scan.market, saved.at).known
+                then
+                    ready = ready + 1
+                end
             end
-        end
-        saved.stats.salesReady = ready
+            return ready
+        end)
     end
     local reviews = type(saved.reviews) == "table"
         and type(saved.reviews.flip) == "table"
@@ -2626,7 +2696,7 @@ function S.progress()
     elseif j.state == "reading" then
         return "scan_reading", j.index, j.total
     elseif j.state == "recovering" or j.state == "unread" then
-        return "scan_recovering", j.total - (j.waitLeft or #j.deferred), j.total
+        return "scan_recovering", j.total - (j.waitLeft or 0) - #(j.deferred or {}), j.total
     end
     return "scan_finishing", j.cursor - 1, #j.order
 end

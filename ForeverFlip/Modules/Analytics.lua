@@ -395,13 +395,19 @@ local function rowOf(key, h, b)
             end
         end
         local avg = n > 0 and sum / n or nil
-        local timing = F.Market.timing(h, now)
+        local perDay = s.known and s.perDay or nil
+        -- The timing model is built anew for each item: only the two lists that show it read it,
+        -- Cheap now (half a sale a day or more) and Sell now (stock held).
+        local timing
+        if (perDay or 0) >= 0.5 or b.positions[key] ~= nil then
+            timing = F.Market.timing(h, now)
+        end
         local r = {
-            timing = timing.ready and timing or nil,
+            timing = timing and timing.ready and timing or nil,
             key = key,
             market = market,
             cheap = cheap,
-            perDay = s.known and s.perDay or nil,
+            perDay = perDay,
             units = h.units,
             change = avg and avg > 0 and (market - avg) / avg or nil,
             listed = listed,
@@ -486,12 +492,9 @@ local function summarize(b)
     return result
 end
 
--- Works on the result being built until `done()`; true when it is ready.
-function A.build(done)
-    local b = building
-    if not b then
-        return true
-    end
+-- Works on the result being built until `done()`; true when it is ready. The records are read in
+-- place (Data.reading): the lists read every item of the house and keep none of them.
+local function buildSome(b, done)
     local history = F.Data.market(F.db, b.scope).history
     while b.i <= #b.keys do
         local key = b.keys[b.i]
@@ -503,6 +506,17 @@ function A.build(done)
         if done and done() then
             return false
         end
+    end
+    return true
+end
+
+function A.build(done)
+    local b = building
+    if not b then
+        return true
+    end
+    if not F.Data.reading(buildSome, b, done) then
+        return false
     end
     building = nil
     cache = summarize(b)
@@ -519,17 +533,29 @@ function A.step()
 end
 
 -- The market lists; nil while the first result is worked out (the second value is then true).
+-- Built again when the data changes (a scan, a shared scan or the site's prices merged) and every
+-- A.REBUILD_EVERY seconds for the hour of the day the timing lists read. Built every minute, the
+-- page allocated about a gigabyte a minute on a house of 31,000 items.
+A.REBUILD_EVERY = 900
 function A.market(now)
     now = now or F.Engine.clock()
     local scope = F.Engine.scope()
     local last = F.Scan.last
-    local stamp = scope .. ":" .. tostring(last and last.at) .. ":" .. math.floor(now / 60)
+    local market = F.Data.market(F.db, scope)
+    local received = F.Share and F.Share.received and F.Share.received[1]
+    local stamp = table.concat({
+        scope,
+        tostring(last and last.at),
+        tostring(market.siteAt),
+        tostring(received and received.got),
+        math.floor(now / A.REBUILD_EVERY),
+    }, ":")
     if cache and cache.stamp == stamp then
         return cache
     end
     if not building or building.stamp ~= stamp then
         local keys = {}
-        for key in pairs(F.Data.market(F.db, scope).history) do
+        for key in pairs(market.history) do
             keys[#keys + 1] = key
         end
         local top = {}

@@ -109,6 +109,42 @@ class NewPlayerDefaultsTests(unittest.TestCase):
 
 
 class BidCandidateTests(unittest.TestCase):
+    def test_scan_bid_lots_are_compact_and_rank_like_full_tables(self):
+        run(SETUP + '''local F, B = ForeverFlip, ForeverFlip.Bids
+        F.db.settings.minProfit = 1
+        local history = {}
+        for k = 1, 400 do history['i:' .. k] = { scan = { market = 3000 + k * 7, at = now } } end
+        local rows = {}
+        for i = 1, 6000 do
+            local k = i % 400 + 1
+            rows[i] = { id = k, band = i % 2, minBid = 50 + (i * 37) % 2900, count = 1 + i % 3,
+                owner = i % 5 == 0 and 'Smith' or 'Trader' .. (i % 11) }
+        end
+        collectgarbage(); collectgarbage()
+        local kb0 = collectgarbage('count')
+        local j = { scope = F.Engine.scope() }
+        for i, r in ipairs(rows) do B.consider(j, 'i:' .. r.id, 'item', r) end
+        collectgarbage(); collectgarbage()
+        local compact = collectgarbage('count') - kb0
+        local plain = { scope = j.scope, bids = {} }
+        kb0 = collectgarbage('count')
+        for i, c in ipairs(j.bids) do
+            plain.bids[i] = { key = c.key, id = c.id, kind = c.kind, bid = c.bid, owner = c.owner,
+                count = c.count, band = c.band, ends = c.ends }
+        end
+        collectgarbage(); collectgarbage()
+        local full = collectgarbage('count') - kb0
+        assert(compact < full * 0.65, string.format('%.0f KB against %.0f KB', compact, full))
+        assert(j.bids[1].owner == rows[1].owner and j.bids[1].count == rows[1].count)
+        local a, b = B.rank(j, history), B.rank(plain, history)
+        assert(#a == #b and #a > 20, #a .. " " .. #b)
+        for i = 1, #a do
+            for _, f in ipairs({ 'key', 'bid', 'count', 'band', 'ends', 'owner', 'value', 'profit', 'route' }) do
+                assert(a[i][f] == b[i][f], i .. ' ' .. f)
+            end
+            assert(getmetatable(a[i]) == nil, 'a candidate is a plain table (saved with the house)')
+        end''')
+
     def test_bids_ending_within_two_hours_are_kept_until_they_end(self):
         run(SETUP + '''local F, B = ForeverFlip, ForeverFlip.Bids
         local j = { scope = F.Engine.scope() }

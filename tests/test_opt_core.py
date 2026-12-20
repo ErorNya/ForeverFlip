@@ -10,12 +10,17 @@ class IdleDispatchTests(unittest.TestCase):
     def test_one_version_change_per_simple_repaint_event(self):
         run("""
         local E=ForeverFlip.Engine
-        for _,event in ipairs({"ADDON_RESTRICTION_STATE_CHANGED","ITEM_KEY_ITEM_INFO_RECEIVED"}) do
-            local version=E.version
-            E.dirty=false
-            fire(event,123)
-            assert(E.dirty and E.version==version+1,event)
-        end
+        local version=E.version
+        E.dirty=false
+        fire("ADDON_RESTRICTION_STATE_CHANGED",123)
+        assert(E.dirty and E.version==version+1,"ADDON_RESTRICTION_STATE_CHANGED")
+        -- Item data: a redraw at the next one-second tick, only for an item this addon asked for.
+        E.dirty,E.lateDirty=false,false
+        fire("ITEM_KEY_ITEM_INFO_RECEIVED",123)
+        assert(not E.dirty and not E.lateDirty,"another addon's item")
+        ForeverFlip.AH.keyInfoReady({id=124})
+        fire("ITEM_KEY_ITEM_INFO_RECEIVED",124)
+        assert(not E.dirty and E.lateDirty,"ours, at the next tick")
         """)
 
     def test_only_held_pad_buttons_tick_and_hiding_ends_drag(self):

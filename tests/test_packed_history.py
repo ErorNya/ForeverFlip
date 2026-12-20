@@ -142,6 +142,73 @@ class PackedHistoryTests(unittest.TestCase):
         assert(db.itemKeys[1] == nil and db.itemKeysZ[1] == nil, 'a forgotten entry stays forgotten')
         ''')
 
+class ReadingInPlaceTests(unittest.TestCase):
+    def test_a_sweep_reads_a_packed_record_and_leaves_it_packed(self):
+        run(RECORD + r'''
+        local h, want = record(), record()
+        for _, d in ipairs(want.days) do ForeverFlip.Util.dayPack(d) end
+        D.packHistory(h)
+        local dz, z = rawget(h, 'dz'), rawget(h, 'z')
+        local stats = D.historyStats
+        local opened, inPlace = stats.decoded, stats.inPlace
+        local days, sales, hp = D.reading(function()
+            assert(h.days == h.days, 'one copy while the sweep is on the record')
+            return h.days, h.sales, h.hp
+        end)
+        assert(same(days, want.days) and same(sales, want.sales) and same(hp, want.hp))
+        assert(rawget(h, 'days') == nil and rawget(h, 'sales') == nil, 'still packed')
+        assert(rawget(h, 'dz') == dz and rawget(h, 'z') == z)
+        assert(stats.decoded == opened and stats.inPlace == inPlace + 1, 'counted once, as read in place')
+        -- Only for reading: a change inside the copy is lost, a field set on the record is kept.
+        D.reading(function() h.days[1].m = 1; h.units = 9 end)
+        assert(D.reading(function() return h.days[1].m end) == 500 and h.units == 9)
+        D.openHistory(h)
+        assert(rawget(h, 'dz') == nil and same(rawget(h, 'days'), want.days), 'opened for good when asked')
+        ''')
+
+    def test_a_long_sweep_keeps_the_copies_of_a_few_records_only(self):
+        run(RECORD + r'''
+        local list = {}
+        for i = 1, D.SCRATCH_KEEP + 5 do list[i] = record(); D.packHistory(list[i]) end
+        D.reading(function()
+            local first = list[1].days
+            for i = 2, #list do local _ = list[i].days end
+            assert(list[1].days ~= first, 'the first copy was let go and is decoded again')
+            assert(same(list[1].days, first))
+            local last = list[#list].days
+            assert(list[#list].days == last, 'the last ones are kept')
+        end)
+        local ok, err = pcall(D.reading, function() error('boom') end)
+        assert(not ok and tostring(err):find('boom', 1, true), 'an error goes through')
+        assert(rawget(list[1], 'days') == nil and list[1].days and rawget(list[1], 'days'), 'outside a sweep a read opens the record')
+        ''')
+
+    def test_one_field_of_the_other_tables_is_read_alone(self):
+        run(RECORD + r'''
+        local h, want = record(), record()
+        D.packHistory(h)
+        local z = rawget(h, 'z')
+        for _, k in ipairs({'sales', 'flow', 'hp', 't', 'shared', 'community'}) do
+            assert(same(D.decodeField(z, D.Z_VERSION, k), want[k]), k)
+        end
+        assert(D.decodeField(z, D.Z_VERSION, 'lots') == nil, 'not among them')
+        assert(D.decodeField(z, '0', 'sales') == nil and D.decodeField('1:x', D.Z_VERSION, 'sales') == nil)
+        assert(D.decodeField(nil, D.Z_VERSION, 'sales') == nil)
+        local tricky = D.Z_VERSION .. ':' .. D.encodeValue({ hp = { 's{}', { n = 's}' } }, sales = { pairs = 2 } })
+        assert(same(D.decodeField(tricky, D.Z_VERSION, 'sales'), { pairs = 2 }), 'braces and s inside text are stepped over')
+        ''')
+
+    def test_daily_rows_read_back_as_written(self):
+        run(RECORD + r'''
+        local days = record().days
+        for _, d in ipairs(days) do ForeverFlip.Util.dayPack(d) end
+        local s = D.encodeDays(days)
+        assert(same(D.decodeDays(s), days) and D.encodeDays(D.decodeDays(s)) == s)
+        assert(same(D.decodeDays(D.DZ_VERSION .. ':'), {}), 'no rows')
+        assert(D.decodeDays(D.DZ_VERSION .. ':1,x') == nil and D.decodeDays('9:1') == nil, 'not rows')
+        assert(D.decodeDays(D.DZ_VERSION .. ':1,2,3,4,5,6,7,8,9,10,11,12,13,14') == nil, 'more fields than a row has')
+        ''')
+
 
 if __name__ == '__main__':
     unittest.main()

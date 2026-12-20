@@ -1077,6 +1077,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff trace` | Prints timing statistics, ten slowest searches and the last 20 trace lines. |
 | `/ff trace stats` · `/ff trace slow` · `/ff trace N` | Prints timing totals, slow searches or the last `N` trace entries. |
 | `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. |
+| `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Prints the addon's memory and time per frame with its processes, your last clicks and page changes with their times, or the item records each house holds open in memory. |
 | `/ff dev` | Toggles detailed developer traces for actions and events; the basic trace remains separate. |
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |
 | `/ff reset` | Opens a confirmation to clear saved addon data while preserving settings. |

@@ -712,7 +712,11 @@ class RefreshTests(unittest.TestCase):
         run(PAGE_BASE + r'''fullScan(); UI.show('sell'); UI.refresh()
         local sells, refreshSell = 0, UI.refreshSell
         UI.refreshSell = function(...) sells = sells + 1; return refreshSell(...) end
-        run(3); assert(sells >= 2, 'on screen the page is redrawn: ' .. sells)
+        run(3); assert(sells == 0, 'nothing changed: only the timers are redrawn each second: ' .. sells)
+        for _ = 1, 6 do fire('BAG_UPDATE_DELAYED'); run(0.5) end
+        assert(sells >= 2, 'on screen a change redraws the page: ' .. sells)
+        sells = 0; run(F.Engine.SLOW_REDRAW + 1)
+        assert(sells == 1, 'and so does the slow redraw for the ages it shows: ' .. sells)
         AuctionHouseFrame:Hide(); fire('AUCTION_HOUSE_CLOSED')
         sells = 0
         for _ = 1, 8 do fire('BAG_UPDATE_DELAYED'); run(0.5) end

@@ -66,7 +66,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `characterIdentity`, `identityCollisions` | tables | Character GUID and full name for older owner keys, plus records of names shared by different characters. |
 | `introSeen` | boolean | The welcome page of the first opening was shown. |
 | `seenVersion` | string | The version whose notes the welcome window last showed; another version opens it on what is new. |
-| `trace` | array of strings | Diagnostic timeline from `Log.trace` (last 2,000 entries, with short repeated events coalesced). Turn off with `/ff trace off`. |
+| `trace` | array of strings | Diagnostic timeline from `Log.trace` (last 2,000 entries, 5,000 in DEV mode, with short repeated events coalesced). Turn off with `/ff trace off`. |
 | `traceStats` | table | Measurements by kind: `{ [kind] = { n, total, max, maxAt } }`; values are milliseconds unless the kind specifies seconds. |
 | `traceSlow` | array | Up to 25 slowest searches, sorted by duration: `{ ms, key, name, why, at }`. |
 | `tipSkew` | table | Per-font tooltip width correction (`tipSkew[font]`), learned from rendered tooltips; observations are bounded to ±20 pixels. |
@@ -189,7 +189,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `lpAt` | Since when `lp` is kept; a peak or dip is told once it is a week old (`Market.longTrend`). |
 | `sales` | Lot-tracked sales: `{ hours, pairs, at, b = price histogram of sold units, watched, soldAt }`, decayed with a 3-day half-life; `watched` counts the hours watched without decay and `soldAt` when units last sold at each price (up to 8). The histogram is flat: `b[2k]` = units, `b[2k+1]` = cheapest price of 2% bucket k. |
 | `t` | Time-of-week pattern: `{ b = baseline, w = {7}, wn = {7}, p = {4}, pn = {4} }`, with factors and observation counts per weekday (`w`, Sunday first) and per part of the day (`p`); `ub`, `u`, `un` hold the same for the units listed. |
-| `dz`, `z` | The same record packed into strings, which is how it is saved and kept while unused (`Data.packHistory`): `dz` holds `days` as `"1:<day>;<day>"`, each day its fields in the order of `Data.DAY_KEYS` separated by commas, and `z` holds `sales`, `flow`, `hp`, `t`, `shared` and `community` as `"1:<value>"` (`Data.encodeValue`). Reading any of those fields brings the tables back; the frame loop packs a record again 5 minutes after that, never during a scan or import. A record with a field this format does not know keeps it as a table. `scan` is never packed. A record an older Forever Flip wrote beside the strings is joined with them at the next load, its own tables winning. |
+| `dz`, `z` | The same record packed into strings, which is how it is saved and kept while unused (`Data.packHistory`): `dz` holds `days` as `"1:<day>;<day>"`, each day its fields in the order of `Data.DAY_KEYS` separated by commas, and `z` holds `sales`, `flow`, `hp`, `t`, `shared` and `community` as `"1:<value>"` (`Data.encodeValue`). Reading any of those fields brings the tables back; the frame loop packs a record again 5 minutes after that, never during a scan or import. Sweeps over a whole house (`Data.reading`) decode a copy and leave the record packed, and the merge of the site's prices packs again the records it opened. A record with a field this format does not know keeps it as a table. `scan` is never packed. A record an older Forever Flip wrote beside the strings is joined with them at the next load, its own tables winning. |
 
 ## `chars[owner]`
 

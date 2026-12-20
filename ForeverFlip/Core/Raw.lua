@@ -420,6 +420,39 @@ end
 -- At login it runs a slice a frame (R.startImport): all at once it froze the game for three seconds
 -- at every login and /reload, nearly all of it reading the scans' text.
 -- `over()`: the frame's time is spent; `rest()`: go on next frame. Without them it runs through.
+-- The records a pass of the import leaves unpacked go back to their strings when it ends. Merging
+-- the site's hourly prices reads every item of the house: left unpacked, the records took 250 MB
+-- until the repack packed them again over the next quarter of an hour, and 12 seconds of the
+-- logout after. Those already open when the import began stay open: something was using them.
+local function openRecords()
+    local set = {}
+    for _, m in pairs(F.db.markets or {}) do
+        for _, h in pairs(type(m) == "table" and type(m.history) == "table" and m.history or {}) do
+            if F.Data.isOpen(h) then
+                set[h] = true
+            end
+        end
+    end
+    return set
+end
+
+local function packBack(before, over, rest)
+    local list = {}
+    for _, m in pairs(F.db.markets or {}) do
+        for _, h in pairs(type(m) == "table" and type(m.history) == "table" and m.history or {}) do
+            if not before[h] and F.Data.isOpen(h) then
+                list[#list + 1] = h
+            end
+        end
+    end
+    for _, h in ipairs(list) do
+        F.Data.packHistory(h)
+        if over and over() then
+            rest()
+        end
+    end
+end
+
 local function import(over, rest)
     local data = ForeverFlipShared
     if type(data) ~= "table" or type(data.scans) ~= "table" or not F.db then
@@ -455,6 +488,7 @@ local function import(over, rest)
         R.merging = nil
         return F.Share.mergeEnd(ctx)
     end
+    local openBefore = openRecords()
     local official = type(data.official) == "table" and data.official or {}
     local sales = type(data.sales) == "table" and data.sales or {}
     local revisions = type(data.revisions) == "table" and data.revisions or {}
@@ -478,6 +512,31 @@ local function import(over, rest)
     end
     local signature = table.concat(heads, ";") .. (F.db.settings.shareReceive and "+" or "-")
     quick = quick and F.db.communitySignature == signature
+    -- One trace line per scan the import meets: whether it was skipped or merged, and how much of it
+    -- (a whole month opens every item record the house holds, the cost of a login).
+    local function note(scope, site, from, at, what, ...)
+        F.Log.trace(
+            "import.scan",
+            "%s %s %s: " .. what,
+            tostring(scope),
+            site and "site pack" or from,
+            date and date("%m-%d %H:%M", at) or tostring(at),
+            ...
+        )
+    end
+    -- Why a site pack is merged whole instead of only the days since the last one (`since` below).
+    local function wholeMonth(market, at)
+        if type(market.siteRevision) ~= "string" or market.siteRevision:sub(1, 4) ~= "30s:" then
+            return "no pack was merged whole before (new house, or the last logout trimmed the charts)"
+        elseif not U.finite(market.siteAt) then
+            return "the last pack's time is unknown"
+        elseif market.siteAt >= at then
+            return "same scan time as the last pack, new revision"
+        elseif at - market.siteAt >= F.Scan.DAYS * 86400 then
+            return "the last pack is older than the chart"
+        end
+        return "no item history yet"
+    end
     local function take(text)
         if type(text) ~= "string" then
             return
@@ -518,6 +577,7 @@ local function import(over, rest)
             accepted[scope] = raw
             unchanged[scope] = full ~= scanRevision and market.siteSalesRevision == full
             market.syncScanAt = math.max(market.syncScanAt or 0, at)
+            note(scope, site, "", at, "already merged, sales %s", unchanged[scope] and "unchanged" or "read again")
             return
         end
         if quick and not site then
@@ -527,8 +587,11 @@ local function import(over, rest)
             else
                 market.syncScanAt = math.max(market.syncScanAt or 0, at)
             end
+            note(scope, site, sent[raw .. "@" .. at] and "own" or "community", at, "merged at an earlier login")
             return
         end
+        local readBefore = F.Data.historyStats.decoded
+        local t0 = F.Log.ms()
         local reading = F.Share.decodeBegin(text, site)
         if not reading then
             return
@@ -562,6 +625,21 @@ local function import(over, rest)
             }
         end
         local ok, why = merge(snap, from, revision, site and market.siteAt, since)
+        note(
+            scope,
+            site,
+            from,
+            at,
+            "%s, %d of %d items merged, %d records read back, %.1f s from its start%s",
+            since and string.format("only the %d h since the last pack", since.hours)
+                or site and "whole month: " .. wholeMonth(market, at)
+                or "whole scan",
+            ok or 0,
+            #snap.items,
+            F.Data.historyStats.decoded - readBefore,
+            (F.Log.ms() - t0) / 1000,
+            ok and "" or ", not merged: " .. tostring(why)
+        )
         if own then
             info.own = info.own + 1
             if ok then
@@ -630,6 +708,7 @@ local function import(over, rest)
             end
         end
     end
+    packBack(openBefore, over, rest)
     R.community = { generated = data.generated, scans = #data.scans, merged = merged, scopes = scopes }
     F.db.communitySignature = signature
     return merged
@@ -671,20 +750,48 @@ function R.startImport()
     local job = coroutine.create(function()
         import(over, coroutine.yield)
     end)
+    -- The whole import for the trace: frames, time in them, records read back, memory (DEV mode).
+    local cost = { frames = 0, ms = 0, kb = 0, read = F.Data.historyStats.decoded, packed = F.Data.historyStats.packed }
+    R.cost = cost
     R.job = {
         resume = function()
             count, start, ms = 0, debugprofilestop and debugprofilestop(), F.Engine.workSlice(R.BUDGET, 3)
+            local t0, kb0 = F.Log.ms(), F.Log.dev() and F.Log.kb()
             local ok, err = coroutine.resume(job)
+            cost.frames, cost.ms = cost.frames + 1, cost.ms + F.Log.ms() - t0
+            if kb0 then
+                cost.kb = cost.kb + math.max(0, F.Log.kb() - kb0)
+            end
             if not ok then
                 R.stopImport()
                 F.Engine.changed()
                 error(err, 0)
             elseif coroutine.status(job) == "dead" then
                 R.job, R.merging = nil, nil
+                R.traceCost("done")
+                F.Log.traceCensus("import")
                 F.Engine.changed()
             end
         end,
     }
+end
+
+function R.traceCost(how)
+    local cost = R.cost
+    if not cost then
+        return
+    end
+    R.cost = nil
+    F.Log.trace(
+        "import.end",
+        "%s: %d frames, %.0f ms in them, %d records read back, %d packed again%s",
+        how,
+        cost.frames,
+        cost.ms,
+        F.Data.historyStats.decoded - cost.read,
+        F.Data.historyStats.packed - cost.packed,
+        cost.kb > 0 and string.format(", %.0f KB allocated", cost.kb) or ""
+    )
 end
 
 -- Every frame while the import runs.
@@ -699,6 +806,9 @@ function R.stopImport()
     local ctx = R.merging
     if ctx and F.db and F.db.sharedSeen then
         F.db.sharedSeen[ctx.snap.scope .. "@" .. ctx.snap.at] = nil
+    end
+    if R.job then
+        R.traceCost("stopped")
     end
     R.job, R.merging = nil, nil
 end

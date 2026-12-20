@@ -936,6 +936,140 @@ local function catSep64(
 end
 -- Kept between calls: a list grown for each slice of a scan was garbage of its own.
 local joinParts = {}
+-- Rows of lots as one string
+-- Lots kept for minutes (a full scan's cheapest rows, a price check's answer) cost a small table
+-- each, 31 MB for 40 rows of 3,000 items. U.packRows writes them as one string and U.unpackRows
+-- reads them back the same: price, units, auction ID, time band, seller and the pooled sellers of
+-- equal prices. A row with any other field (an item's link) is not packed: nil.
+local ROW_SEP, FIELD_SEP, NAME_SEP = "\1", "\2", "\3"
+local ROW_FIELDS = {
+    unit = true,
+    qty = true,
+    auctionID = true,
+    band = true,
+    owner = true,
+    owners = true,
+    priceOwners = true,
+}
+
+local function plainName(v)
+    return v == false or type(v) == "string" and not v:find("[\1\2\3]")
+end
+
+local function packNames(list)
+    if type(list) ~= "table" then
+        return nil
+    end
+    local out, n = {}, #list
+    for i = 1, n do
+        local v = list[i]
+        if not plainName(v) then
+            return nil
+        end
+        out[i] = v or ""
+    end
+    for k in pairs(list) do
+        if type(k) ~= "number" or k < 1 or k > n or k % 1 ~= 0 then
+            return nil
+        end
+    end
+    return table.concat(out, NAME_SEP)
+end
+
+local function packNumber(v)
+    if v == nil then
+        return ""
+    end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
+        return nil
+    end
+    return string.format("%.17g", v)
+end
+
+function U.packRows(rows)
+    if type(rows) ~= "table" then
+        return nil
+    end
+    local out, n = {}, #rows
+    for k in pairs(rows) do
+        if type(k) ~= "number" or k < 1 or k > n or k % 1 ~= 0 then
+            return nil
+        end
+    end
+    for i = 1, n do
+        local row = rows[i]
+        if type(row) ~= "table" or type(row.unit) ~= "number" or type(row.qty) ~= "number" then
+            return nil
+        end
+        for k in pairs(row) do
+            if not ROW_FIELDS[k] then
+                return nil
+            end
+        end
+        local unit, qty = packNumber(row.unit), packNumber(row.qty)
+        local id, band = packNumber(row.auctionID), packNumber(row.band)
+        if not (unit and qty and id and band) then
+            return nil
+        end
+        if row.owner ~= nil and not (type(row.owner) == "string" and plainName(row.owner)) then
+            return nil
+        end
+        local tail = ""
+        if row.owners ~= nil then
+            local names = packNames(row.owners)
+            if not names or row.priceOwners ~= nil then
+                return nil
+            end
+            tail = "c" .. NAME_SEP .. names
+        elseif row.priceOwners ~= nil then
+            local pooled = row.priceOwners
+            if type(pooled) ~= "table" or next(pooled) ~= "owners" or next(pooled, "owners") ~= nil then
+                return nil
+            end
+            local names = packNames(pooled.owners)
+            if not names then
+                return nil
+            end
+            tail = "p" .. NAME_SEP .. names
+        end
+        out[i] = table.concat({ unit, qty, id, band, row.owner or "", tail }, FIELD_SEP)
+    end
+    return table.concat(out, ROW_SEP)
+end
+
+local function unpackNames(s)
+    local list = {}
+    for name in (s .. NAME_SEP):gmatch("([^\3]*)\3") do
+        list[#list + 1] = name ~= "" and name or false
+    end
+    return list
+end
+
+function U.unpackRows(s)
+    local rows = {}
+    if s == "" then
+        return rows
+    end
+    for line in (s .. ROW_SEP):gmatch("([^\1]*)\1") do
+        local unit, qty, id, band, owner, tail = line:match("^([^\2]*)\2([^\2]*)\2([^\2]*)\2([^\2]*)\2([^\2]*)\2(.*)$")
+        local row = {
+            unit = tonumber(unit),
+            qty = tonumber(qty),
+            auctionID = tonumber(id),
+            band = tonumber(band),
+            owner = owner ~= "" and owner or nil,
+        }
+        local kind, names = tail:match("^([cp])\3(.*)$")
+        if kind == "c" then
+            row.owners = unpackNames(names)
+        elseif kind == "p" then
+            row.priceOwners = { owners = unpackNames(names) }
+        end
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
 function U.concat(list, sep)
     local n = #list
     if n <= 1 then

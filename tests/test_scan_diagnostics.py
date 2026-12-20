@@ -178,6 +178,7 @@ class ExpectedProfitTests(unittest.TestCase):
 class GearEstimateTests(unittest.TestCase):
     def test_budgeted_gear_work_never_publishes_an_incomplete_median(self):
         run(BASE + """
+        while F.Raw.job do F.Raw.step() end
         local h=market.history
         for i=1,40 do h['g:500:sample '..i]={scan={market=i}} end
         local count,t=0,0

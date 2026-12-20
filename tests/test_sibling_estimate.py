@@ -19,10 +19,23 @@ F.Market.saleability = function(h, price)
 end
 F.Market.confidence = function(h, price) return sure[price] end
 D.siblingCache = {}
+-- The login's merge of the site's prices runs in frames the tests do not run: finished here.
+while F.Raw.job do F.Raw.step() end
 '''
 
 
 class SiblingEstimateTests(unittest.TestCase):
+    def test_the_estimates_wait_for_the_site_prices_to_be_merged(self):
+        run(BASE + r'''local job = { resume = function() F.Raw.job = nil end }
+        F.Raw.job = job
+        assert(D.siblingEstimate('g:500:sword of the eagle', now) == nil, 'not built while the merge runs')
+        F.Raw.step()
+        assert(not F.Raw.job)
+        local e = D.siblingEstimate('g:500:sword of the eagle', now)
+        assert(e and e.n == 3, 'built once it is done')
+        F.Raw.job = job
+        assert(D.siblingEstimate('g:500:sword of the eagle', now + 1) == e, 'the last one kept meanwhile')''')
+
     def test_a_new_ending_takes_the_average_demand_and_median_sure_of_the_others(self):
         run(BASE + r'''local e = D.siblingEstimate('g:500:sword of the eagle', now)
         assert(e and e.n == 3 and math.abs(e.perDay - 2) < 1e-9 and e.sure == 0.6, e and e.perDay)

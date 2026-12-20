@@ -40,8 +40,69 @@ All notable changes are listed here. The format follows
   addon profiler. Settings > Developer has two new buttons: Addon load (memory, time per frame,
   frames over 5 to 100 ms, then the processes by time and by memory) and Player actions (the last
   actions and the slowest ones). `/ff trace load` and `/ff trace actions` print the same.
+- **DEV mode says what each 30 seconds went on.** Every load sample adds the frame parts, events,
+  pages and clicks that took the most time and memory since the last sample, and how many saved
+  item records each one read back or packed again and how many Sure figures it worked out anew, so
+  a rise in memory or time per frame names its cause. The shared import writes one line per pack
+  (skipped, or merged whole and why) and its total, the logout writes the time of each step, and
+  `/ff trace memory` counts the item records open in memory per house. In DEV mode the trace keeps
+  5,000 lines instead of 2,000, so a test of every page and button stays in it.
 
 ### Fixed
+
+- **The addon's memory no longer climbs while you play, and /reload no longer stalls.** Analytics,
+  Between houses, the estimates from similar items, the text of a shared scan and the merge of the
+  site's prices read every item of the house and left each one unpacked until the repack minutes
+  later: 250 MB on a house of 31,000 items, and the logout then had all of it to pack again (13
+  seconds of /reload in a trace). They now read the saved text where it lies and leave it packed,
+  the merge packs again what it opened, and packing makes far less garbage. On the same file the
+  logout went from 5.7 to 1.0 seconds in a test.
+- **The Deals page no longer redraws itself every second.** Each second only the timers and the
+  toolbar are redrawn; the page itself when something changes, and every 15 seconds for the ages it
+  shows. The page took 30 ms and 860 KB of memory a second. Item data that other addons load, often
+  thousands of items a minute, no longer redraws the window at all.
+- **A page of deals no longer works out all its Sure figures in the same frame.** Each is kept 15
+  to 30 seconds, by its price, so they run out a few at a time instead of in one half-second redraw
+  every 30 seconds.
+- **The estimates from other endings and gear of the same price cost a quarter of what they did.**
+  They are built once after the site's prices are merged (the login built them twice) and after your
+  own scans, not for every scan another player shares, and only the price bands still short of
+  items read their sales: on 28,590 gear items, 2 seconds of frames and 275 MB became 0.5 seconds
+  and 51 MB.
+- **Opening Deals no longer freezes the game after a scan.** The count on its Transfer chip
+  compares every item of both houses: 2 seconds and 290 MB the first time. It now checks the price
+  gap before the sales, keeps the similar items of each house, and after a scan works out the new
+  comparison a few milliseconds a frame while the last one shows. The first one after login takes
+  0.66 seconds.
+- **The Analytics market lists are worked out once every 15 minutes while open, not every
+  minute, and read the daily prices 40% faster.**
+- **Crafting no longer keeps every old copy of its recipe list in memory.** The crafting choice
+  that item tooltips and Selling show for a material kept the recipe rows it was worked out from,
+  one copy per item, after every scan or price change: 10 MB after 40 changes with 500 recipes in a
+  test. Only the current list is kept now, with the same choices.
+- **Refreshing the list of your auctions no longer stalls when you have many.** Matching auctions
+  to listings still waiting for their IDs compared every auction with every listing, 135 ms at
+  2,000 auctions on each refresh of your auctions; the whole refresh now takes 5 ms.
+- **A full scan's lots take a tenth of the memory while they wait for the next price change.** The
+  cheapest lots of every item stay for five minutes so a new preset or price prices them again
+  without a scan; after the first pass they are packed into text a few milliseconds a frame: 31 MB
+  became 2.5 MB on 3,000 items in a test, with the same prices.
+- **Price checks older than ten minutes are packed the same way.** Each item you checked kept
+  every lot of its answer, thousands for a busy commodity, until you changed house. They come back
+  as they were the next time a page or tooltip needs them.
+- **Check all no longer redraws the whole Deals page for every deal it confirms.** Confirmed deals
+  are drawn at the page's own pace; the row you have selected is still drawn at once. Checking 503
+  deals redrew the page 507 times in a test (1.1 seconds and 167 MB of garbage), now 115 times
+  (0.2 seconds and 35 MB).
+- **The one-second timer redraw no longer counts the deals again.** The counts on the chips and
+  the toolbar are kept from the last redraw of the page until something changes: with 2,500 deals
+  it took 2 ms and 337 KB a second, now 0.17 ms and 17 KB.
+- **Item tooltips no longer keep the items you hover in memory.** Each item's saved record was
+  unpacked (6 KB) and stayed open until the repack minutes later; tooltips now read it where it
+  lies. The Sure each tooltip works out no longer holds on to the record, and items whose Sure is
+  out of date are dropped once more than 300 are kept, instead of when the auction house closes.
+- **Bids found by a full scan take half the memory.** Each lot kept for the Bids page is a short
+  list instead of a table of named fields, and only the lots that make the page are made whole.
 
 - **Every logout threw away up to 28,000 items, and every login read them back from the shared
   scans.** The saved file can hold only so many separate values, so each logout dropped the items
@@ -95,6 +156,33 @@ All notable changes are listed here. The format follows
   new picture files only at start-up.
 
 ### Development
+
+- A full scan keeps a waiting row only by item (`j.waitBy`); `j.deferred` holds just the rows read
+  without an item and is read again when the wait begins. `Crafting.materialCache` is one
+  generation (`rows`, `history`, `Engine.version`) with `items[id]`.
+- `Util.packRows`/`Util.unpackRows` write lot rows (unit, qty, auctionID, band, owner, owners,
+  priceOwners) as one string and refuse a row with any other field. `Scan.last.profileGroups` is
+  packed after the first reprice (`group.packedRows`, read through `Scan.unpackGroup`), and
+  `Trade.packPrices` packs `Trade.prices` entries older than `Trade.PACK_AFTER` behind a metatable
+  that unpacks `check.rows` on first read. `Bids.consider` stores array records with an `__index`
+  by field name; `Bids.rank` builds plain tables only for the kept candidates.
+- `UI.dealCount` reuses its counts during `UI.refreshTimers` (`UI.timersPass`) until
+  `Engine.version`, `UI.countRound` or the filter changes. `Deals.add` skips `Engine.urgent` for a
+  key of the running batch unless it is selected. `Deals.sureCache` holds its record tables weakly
+  and `Deals.sureSweep` drops entries out of date past `Deals.SURE_ITEMS`. Item tooltips run inside
+  `Data.reading`. `Sniper` updates `lows[id]` in place.
+
+- `Data.reading(fn, ...)` reads packed item records in place for sweeps: decoded copies of the last
+  `Data.SCRATCH_KEEP` records, the record keeps its strings, and of `h.z` only the field asked for
+  is decoded (`Data.decodeField`). `Data.isOpen`, `Data.decodeTagged`. The day and value codecs
+  write into one reused buffer and parse with plain finds; `tests/test_packed_history.py` holds
+  them to the old output.
+- Core's one-second tick sets `E.timersDue` (`UI.refreshTimers`) and a whole redraw only on
+  `E.lateDirty` (item data the addon asked for: `AH.keyArrived`, `Compat.nameArrived`) or every
+  `E.SLOW_REDRAW` seconds; the Classic window keeps the whole redraw.
+- `Deals.SURE_SPREAD`, `Deals.PEER_REFRESH`; gear peers keep `ids` and build an item's endings on
+  demand. `Advisor.housesStep` runs the Between houses comparison in slices (`Advisor.HOUSES_MS`).
+- DEV mode's load line counts records read in place.
 
 - Pictures in `Media/` are run-length encoded TGA (`tools/tga.py`, `tools/icons/tga.mjs`); the
   game reads it and the pixels are unchanged. `Logo.tga` stays uncompressed for the AddOns list.

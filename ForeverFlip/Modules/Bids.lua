@@ -123,23 +123,50 @@ end
 -- 30 minutes left every candidate of a scan gone half an hour later, and the page stayed empty).
 -- `ends` is the latest time the auction can end.
 B.BAND_END = { [0] = 1800, [1] = 7200 }
+-- A scan meets every lot with a bid before the values are known, tens of thousands on a large
+-- house: each is kept as a short array (its fields by name through RECORD), 230 bytes instead of
+-- 400 for a table with named fields, and only a lot that wins a place becomes a candidate.
+local FIELDS = { "key", "id", "kind", "bid", "owner", "owners", "count", "band", "ends" }
+local SLOT = {}
+for i, name in ipairs(FIELDS) do
+    SLOT[name] = i
+end
+local RECORD = {
+    __index = function(t, k)
+        local i = SLOT[k]
+        return i and rawget(t, i)
+    end,
+}
+
 function B.consider(j, key, kind, r)
     local left = B.BAND_END[r.band]
     if kind == "commodity" or not left or (r.minBid or 0) <= 0 then
         return
     end
     j.bids = j.bids or {}
-    j.bids[#j.bids + 1] = {
-        key = key,
-        id = r.id,
-        kind = kind,
-        bid = r.minBid,
-        owner = r.owner,
-        owners = r.owners,
-        count = math.max(1, r.count or 1),
-        band = r.band,
-        ends = F.Engine.clock() + left,
-    }
+    j.bids[#j.bids + 1] = setmetatable({
+        key,
+        r.id,
+        kind,
+        r.minBid,
+        r.owner,
+        r.owners,
+        math.max(1, r.count or 1),
+        r.band,
+        F.Engine.clock() + left,
+    }, RECORD)
+end
+
+-- A lot as a candidate table of its own (saved with the scan's candidates).
+local function candidate(c)
+    if getmetatable(c) ~= RECORD then
+        return c
+    end
+    local out = {}
+    for i, name in ipairs(FIELDS) do
+        out[name] = rawget(c, i)
+    end
+    return out
 end
 
 -- The candidates of the last scan of this auction house whose auctions can still be running, kept
@@ -171,15 +198,18 @@ local function score(c)
     return (c.profit or 0) * (B.WIN[c.band] or 0.5)
 end
 -- The order of candidates: profit times that chance first, then more profit, then by key.
-local function ahead(a, b)
-    local x, y = score(a), score(b)
+local function before(x, profit, key, b)
+    local y = score(b)
     if x ~= y then
         return x > y
     end
-    if a.profit ~= b.profit then
-        return a.profit > b.profit
+    if profit ~= b.profit then
+        return profit > b.profit
     end
-    return a.key < b.key
+    return key < b.key
+end
+local function ahead(a, b)
+    return before(score(a), a.profit, a.key, b)
 end
 
 function B.rank(j, history, done)
@@ -216,13 +246,16 @@ function B.rank(j, history, done)
             value = value or false
             worth[c.key] = value
         end
-        local most = value and B.maxBid(value.unit * c.count)
-        if most and c.bid <= most then
-            c.value = value.unit * c.count
+        local count, bid = c.count, c.bid
+        local most = value and B.maxBid(value.unit * count)
+        local profit = most and bid <= most and value.unit * count - bid
+        local n = #out
+        if profit and (n < B.MAX or before(profit * (B.WIN[c.band] or 0.5), profit, c.key, out[n])) then
+            c = candidate(c)
+            c.value = value.unit * count
             c.exit, c.route, c.unitRisk = value.exit, value.route, value.risk
-            c.profit = c.value - c.bid
-            local n = #out
-            if (n < B.MAX or ahead(c, out[n])) and F.Sellers.status(c, j.scope) ~= "blocked" then
+            c.profit = c.value - bid
+            if F.Sellers.status(c, j.scope) ~= "blocked" then
                 local lo, hi = 1, n + 1
                 while lo < hi do
                     local mid = math.floor((lo + hi) / 2)

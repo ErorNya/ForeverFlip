@@ -383,6 +383,24 @@ class SureCacheTests(unittest.TestCase):
         D.sureAt('c:10', 100, now + D.SURE_KEEP)
         assert(n == 2, 'still expires')''')
 
+    def test_prices_run_out_at_different_times_within_the_keep(self):
+        run(BASE + '''fullScan()
+        local n, conf = 0, F.Market.confidence
+        F.Market.confidence = function(...) n = n + 1; return conf(...) end
+        local life = {}
+        for _, price in ipairs({100, 137, 251, 999}) do
+            D.sureCache = {}
+            n = 0
+            D.sureAt('c:10', price, now)
+            local t = 0
+            while n == 1 and t <= D.SURE_KEEP do t = t + 1; D.sureAt('c:10', price, now + t) end
+            assert(t >= D.SURE_KEEP - D.SURE_SPREAD and t <= D.SURE_KEEP, price .. ' kept ' .. t)
+            life[t] = true
+        end
+        local kinds = 0
+        for _ in pairs(life) do kinds = kinds + 1 end
+        assert(kinds > 1, 'a page of deals no longer runs out all at once')''')
+
     def test_equal_time_corrections_and_clock_rollback_invalidate_cached_sure(self):
         run(BASE + '''local h = {sales = {pairs=2, at=now, watched=1}, lotsAt=now, lots="99:1:0"}
         F.Data.market(F.db, F.Engine.scope()).history["c:10"] = h

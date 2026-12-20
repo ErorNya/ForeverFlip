@@ -121,6 +121,31 @@ class AccountingTests(unittest.TestCase):
             '''
         )
 
+    def test_late_auction_ids_fill_short_listings_in_order(self):
+        self.check(
+            '''
+            local scope = F.Engine.scope()
+            local function listing(key, auctions, at)
+                return {scope=scope, key=key, name='Linen Cloth', ids={}, auctions=auctions, at=at,
+                    price=55, qty=1, open=auctions}
+            end
+            local a, b, other, fresh = listing('c:10',1,now-90), listing('c:10',2,now-60),
+                listing('i:30',1,now-60), listing('c:10',1,now-5)
+            c.listings = {a, b, other, fresh}
+            local function auction(id, item)
+                return {auctionID=id, itemKey={itemID=item}, quantity=1, buyoutAmount=55, timeLeftSeconds=3600}
+            end
+            owned = {auction(501,10), auction(502,10), auction(503,10), auction(504,10), auction(505,30)}
+            T.onOwned()
+            assert(#a.ids==1 and a.ids[1]==501, 'the first listing takes the first auction')
+            assert(#b.ids==2 and b.ids[1]==502 and b.ids[2]==503, 'then the next one, up to its count')
+            assert(#fresh.ids==0, 'a listing under 30 seconds old waits for its own IDs')
+            assert(#other.ids==1 and other.ids[1]==505, 'each item goes to its own listing')
+            T.onOwned()
+            assert(#a.ids==1 and #b.ids==2 and #other.ids==1, 'named auctions are not given out again')
+            '''
+        )
+
     def test_owned_uses_exact_total(self):
         self.check(
             '''
