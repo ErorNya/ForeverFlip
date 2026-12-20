@@ -1817,6 +1817,16 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     UI.theme.variant(UI.discordButton, "primary", true)
     UI.theme.buttonIcon(UI.discordButton, "sparkles")
     UI.theme.buttonIcon(UI.githubButton, "arrow-down")
+    if cAbout then
+        cAbout:SetText(UI.common.communityText())
+    end
+    -- What the GitHub button brings: Sync, whose Get 7 day prices fills a week of prices.
+    local sevenDays = text(community, "GameFontHighlightSmall")
+    sevenDays:SetFontObject(UI.theme.text("ForeverFlipCommunityNote", 10, rgb.white))
+    sevenDays:SetPoint("BOTTOM", UI.githubButton, "TOP", 0, 3)
+    sevenDays:SetText(UI.common.SYNC_COLOR .. L("Get 7 day prices") .. "|r")
+    UI.communityNote = sevenDays
+
     if cName then
         cName:SetFontObject(UI.theme.strong("ForeverFlipCommunityTitle", 13, rgb.white))
     end

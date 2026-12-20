@@ -64,6 +64,9 @@ class LauncherAndReportTests(unittest.TestCase):
         assert(box.text == shown.data, 'the link is in the box to copy')
         UI.show('settings:presets')
         assert(UI.discordButton:IsVisible() and UI.githubButton:IsVisible(), 'the first Settings page has both')
+        assert(UI.communityNote:GetText():find('Get 7 day prices', 1, true), 'what GitHub brings, over its button')
+        assert(UI.common.communityText():find(UI.common.SYNC_COLOR .. 'Forever Flip Sync|r', 1, true), 'Sync in its own colour')
+
         UI.githubButton:Click()
         assert(shown.data:find('ForeverFlipSync', 1, true))""")
 

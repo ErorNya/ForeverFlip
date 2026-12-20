@@ -565,6 +565,7 @@ T.uk = {
     ["Your scans"] = "Ваші скани",
     ["Community"] = "Спільнота",
     ["Discord and GitHub"] = "Discord і GitHub",
+    ["Get 7 day prices"] = "Ціни за 7 днів",
     ["Discord: talk with other players and get help. GitHub: support, and Forever Flip Sync, the app that updates prices every hour."] = "Discord: спілкування з гравцями й допомога. GitHub: підтримка та Forever Flip Sync, програма, що оновлює ціни щогодини.",
     ["Forever Flip Discord, for talking with players and getting help. Press Ctrl+C to copy the link, then open it in your browser."] = "Discord Forever Flip: спілкування з гравцями й допомога. Натисніть Ctrl+C, щоб скопіювати посилання, і відкрийте його в браузері.",
     ["Forever Flip on GitHub: report a problem, and download Forever Flip Sync, the app that updates prices every hour. Press Ctrl+C to copy the link, then open it in your browser."] = "Forever Flip на GitHub: повідомте про проблему й завантажте Forever Flip Sync, програму, що оновлює ціни щогодини. Натисніть Ctrl+C, щоб скопіювати посилання, і відкрийте його в браузері.",

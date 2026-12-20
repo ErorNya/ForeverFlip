@@ -157,6 +157,13 @@ UI.common.LINKS = {
 }
 UI.common.COMMUNITY_TEXT =
     "Discord: talk with other players and get help. GitHub: support, and Forever Flip Sync, the app that updates prices every hour."
+-- The community line, translated, with the name Forever Flip Sync in its own colour: a player
+-- asked for the app's name to stand out in it.
+UI.common.SYNC_COLOR = "|cffF3C75A"
+function UI.common.communityText()
+    local line = L(UI.common.COMMUNITY_TEXT)
+    return (line:gsub("Forever Flip Sync", UI.common.SYNC_COLOR .. "Forever Flip Sync|r"))
+end
 local LINK_NOTES = {
     discord = "Forever Flip Discord, for talking with players and getting help. Press Ctrl+C to copy the link, then open it in your browser.",
     github = "Forever Flip on GitHub: report a problem, and download Forever Flip Sync, the app that updates prices every hour. Press Ctrl+C to copy the link, then open it in your browser.",
@@ -206,7 +213,8 @@ function UI.common.communityLinks(p, button, x, y)
     about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -6)
     about:SetPoint("RIGHT", p, "RIGHT", -x, 0)
     about:SetJustifyH("LEFT")
-    about:SetText(L(UI.common.COMMUNITY_TEXT))
+    about:SetText(UI.common.communityText())
+
     local discord = button(p, "Discord", 150, function()
         UI.common.showLink("discord")
     end)
