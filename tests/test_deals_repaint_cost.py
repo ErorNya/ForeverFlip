@@ -240,3 +240,21 @@ class DealsRepaintCostTests(unittest.TestCase):
         answer()
         assert(E.dirty)
         """)
+
+    def test_deferred_refresh_skips_an_unchanged_page_revision(self):
+        run(QUIET_SETUP + """
+        fullScan()
+        local UI, E = F.UI, F.Engine
+        UI.show('deals:all')
+        local old, paints = UI.refreshDeals, 0
+        UI.refreshDeals = function(...)
+            paints = paints + 1
+            return old(...)
+        end
+        local before = paints
+        assert(UI.refreshDeferred() == false, 'the unchanged revision only refreshes status')
+        assert(paints == before, 'the page was not repainted')
+        E.changed()
+        assert(UI.refreshDeferred() == true, 'a new revision repaints the page')
+        assert(paints == before + 1, 'the changed page was repainted once')
+        """)

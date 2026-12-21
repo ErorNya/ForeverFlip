@@ -111,6 +111,7 @@ class CraftCountTests(unittest.TestCase):
         local asked
         F.Crafting.plan = function(_, _, crafts) asked = crafts; return { crafts = crafts, materials = {} } end
         F.Crafting.canMake = function() return 100 end
+        UI.ensurePage("crafting")
         UI.craftSelected = { id = 1, n = 5, perDay = 10 }
         UI.craftCount:SetText('10')
         UI.craftStartRun()

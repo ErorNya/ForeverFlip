@@ -109,6 +109,19 @@ function C.combatLockdown()
     end
 end
 
+-- The checkbox also works on clients without an accessibility CVar.
+function C.reducedMotion()
+    if F.db and F.db.settings and F.db.settings.reduceMotion then
+        return true
+    end
+    local get = documented(C_CVar, "GetCVarBool", GetCVarBool)
+    if type(get) ~= "function" then
+        return false
+    end
+    local ok, reduced = pcall(get, "reduceMotion")
+    return ok and not C.secret(reduced) and reduced == true
+end
+
 -- Auctionator
 local function auctionatorLoaded()
     if type(Auctionator) ~= "table" then

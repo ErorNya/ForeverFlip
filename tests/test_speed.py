@@ -128,14 +128,14 @@ class BidCandidateTests(unittest.TestCase):
         local compact = collectgarbage('count') - kb0
         local plain = { scope = j.scope, bids = {} }
         kb0 = collectgarbage('count')
-        for i, c in ipairs(j.bids) do
-            plain.bids[i] = { key = c.key, id = c.id, kind = c.kind, bid = c.bid, owner = c.owner,
-                count = c.count, band = c.band, ends = c.ends }
+        for i, c in ipairs(rows) do
+            plain.bids[i] = { key = 'i:' .. c.id, id = c.id, kind = 'item', bid = c.minBid, owner = c.owner,
+                count = c.count, band = c.band, ends = now + B.BAND_END[c.band] }
         end
         collectgarbage(); collectgarbage()
         local full = collectgarbage('count') - kb0
         assert(compact < full * 0.65, string.format('%.0f KB against %.0f KB', compact, full))
-        assert(j.bids[1].owner == rows[1].owner and j.bids[1].count == rows[1].count)
+        assert(j.bids.owner[1] == rows[1].owner and j.bids.count[1] == rows[1].count)
         local a, b = B.rank(j, history), B.rank(plain, history)
         assert(#a == #b and #a > 20, #a .. " " .. #b)
         for i = 1, #a do
@@ -152,9 +152,10 @@ class BidCandidateTests(unittest.TestCase):
         B.consider(j, 'i:30', 'item', { id = 30, band = 1, minBid = 100, count = 1 })
         B.consider(j, 'i:31', 'item', { id = 30, band = 2, minBid = 100, count = 1 })
         F.Data.market(F.db, j.scope).history['i:30'] = nil
-        B.finish(j, { ['i:30'] = { scan = { market = 50000, at = now } } })
-        local vendorOnly = #B.current()
         assert(#j.bids == 1, 'up to 2 hours left: a candidate; longer: not')
+        B.finish(j, { ['i:30'] = { scan = { market = 50000, at = now } } })
+        assert(not j.bids and not j.bidRank, 'the saved candidates no longer need the pending columns')
+        local vendorOnly = #B.current()
         B.candidates = {}; B.scope = nil
         assert(#B.current() == vendorOnly, 'kept in the saved data')
         now = now + 7201

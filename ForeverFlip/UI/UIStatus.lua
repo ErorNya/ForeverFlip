@@ -193,6 +193,7 @@ end
 -- thin bar under the scan figures shows the same, or between scans the time left to the next full one.
 function UI.paintScan()
     local share = 0
+    UI.theme.spinIcon(UI.scanButton, F.Scan.busy() or F.Sniper.quick ~= nil)
     if F.Scan.busy() then
         local _, s = scanWork()
         share = s or 0
@@ -217,6 +218,7 @@ function UI.refreshStatus()
     UI.refreshHouse()
     UI.paintScan()
     UI.sniperButton:SetText(L(F.db.settings.sniper and "Sniper: ON" or "Sniper: OFF"))
+    UI.theme.spinIcon(UI.sniperButton, F.db.settings.sniper and UI.sniperButton:IsEnabled())
     if UI.sniperBox then
         UI.sniperBox:SetChecked(F.db.settings.sniper)
     end
@@ -473,6 +475,7 @@ end
 
 function UI.refresh()
     local phase = F.Log.dev() and F.Log.uiStart()
+    local revision = F.Engine.version
     UI.countRound = (UI.countRound or 0) + 1 -- the deal counts are worked out again (UI.dealCount)
     F.Engine.redrawAt = nil -- the pages drawn now ask again for the times they change (Engine.wakeAt)
     if UI.refreshHousePage then
@@ -499,7 +502,8 @@ function UI.refresh()
     if not visible then
         return
     end
-    F.Engine.urgent, F.Engine.dirty = false, false
+    F.Engine.urgent, F.Engine.dirty, F.Engine.controlsDue = false, false, false
+    F.Log.phase("paintPasses")
     phase = phase and F.Log.uiStart()
     if UI.section == "transfer" then
         UI.refreshTransfer()
@@ -550,6 +554,50 @@ function UI.refresh()
     phase = phase and F.Log.uiStart()
     refreshToolbar()
     F.Log.uiTime("toolbar", phase, UI.section)
+    UI.lastRefreshRevision = revision
+    UI.lastRefreshSection = UI.section
+    UI.lastRefreshFilter, UI.lastRefreshKey = UI.filter, UI.selected
+    UI.lastSearch = F.Deals.search and F.Deals.search.key
+    local s = F.db.settings
+    UI.lastScope, UI.lastLocale = F.Engine.scope(), F.Locale.current
+    UI.lastTextSize, UI.lastCompact = s.textSize, s.compactRows
+    UI.lastWidth, UI.lastScale = f:GetWidth(), f:GetEffectiveScale()
+    UI.lastMoney, UI.lastAccent = s.moneyStyle, s.accent
+    UI.lastSort, UI.lastDescending = UI.dealSort, UI.dealDescending
+    UI.lastRoute, UI.lastSettings = F.db.ui and F.db.ui.section, s
+    return true
+end
+
+-- A background scan can change only the progress bar. Search starts and replies, a change
+-- of selection and the expiry of a price still need the rows and their buttons.
+function UI.refreshDeferred()
+    local E, s, f = F.Engine, F.db.settings, UI.frame
+    if
+        f
+        and UI.lastRefreshRevision == E.version
+        and UI.lastScope == E.scope()
+        and UI.lastLocale == F.Locale.current
+        and UI.lastSettings == s
+        and UI.lastTextSize == s.textSize
+        and UI.lastCompact == s.compactRows
+        and UI.lastWidth == f:GetWidth()
+        and UI.lastScale == f:GetEffectiveScale()
+        and UI.lastMoney == s.moneyStyle
+        and UI.lastAccent == s.accent
+        and UI.lastSort == UI.dealSort
+        and UI.lastDescending == UI.dealDescending
+        and UI.lastRoute == (F.db.ui and F.db.ui.section)
+        and UI.lastRefreshSection == UI.section
+        and UI.lastRefreshFilter == UI.filter
+        and UI.lastRefreshKey == UI.selected
+        and UI.lastSearch == (F.Deals.search and F.Deals.search.key)
+        and not (E.controlsDue or E.lateDirty or E.urgent or E.redrawAt and E.clock() >= E.redrawAt)
+        and not (F.Trade.op or F.Trade.run or UI.materialRun or F.Deals.batch and F.Deals.batch.active)
+    then
+        UI.refreshTimers()
+        return false
+    end
+    return UI.refresh()
 end
 
 -- What counts time without an event (the scan cooldown on its button, a message running out, the

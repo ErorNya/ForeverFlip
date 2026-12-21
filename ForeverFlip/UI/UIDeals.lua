@@ -15,6 +15,9 @@ local table_ = S.table_
 local dropSelection = S.dropSelection
 local footer = S.footer
 
+local setRowText = UI.common.setRowText
+local setRowIcon, showRow = UI.common.setRowIcon, UI.common.showRow
+
 -- Deals page
 local DEAL_ROWS = 10 -- nine standard rows or ten compact rows at the default window height
 -- The model's table: rows 43 and the header 38 high, at the window's 0.82.
@@ -374,6 +377,10 @@ function UI.paintSureBar(r, sure)
         return
     end
     local shown = U.finite(sure)
+    if bar.ready and bar.value == sure and bar.palette == UI.theme.rgb then
+        return
+    end
+    bar.ready, bar.value, bar.palette = true, sure, UI.theme.rgb
     bar.track:SetShown(shown)
     bar.fill:SetShown(shown and sure > 0)
     if shown then
@@ -1912,32 +1919,7 @@ local function scrollDeals(view)
     then
         return false
     end
-    local delta = view.ffPaintOffset and view.offset - view.ffPaintOffset or 0
-    -- Keep a tooltip attached to the same screen slot while the row-control pool rotates. The
-    -- control that owned it may move to another slot, so replay that slot's enter handler after
-    -- the repaint.
-    local tooltipSlot
-    if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() then
-        for i, row in ipairs(view.rows) do
-            local owner = rawget(row, "iconTip") or row
-            if GameTooltip:IsOwned(owner) or GameTooltip:IsOwned(row) then
-                tooltipSlot = i
-                break
-            end
-        end
-    end
-    if delta ~= 0 and view.rotateRows then
-        view.rotateRows(delta)
-    end
     UI.refreshDeals(view)
-    if tooltipSlot and GameTooltip and GameTooltip:IsShown() then
-        local row = view.rows[tooltipSlot]
-        local owner = row and (rawget(row, "iconTip") or row)
-        local d = UI.dealSorted and UI.dealSorted[view.offset + tooltipSlot]
-        if owner and d and UI.showTooltip then
-            UI.showTooltip(owner, d.key, d.link)
-        end
-    end
     return true
 end
 
@@ -2043,6 +2025,7 @@ function UI.createDeals(p)
     end
     UI.dealTable = table_(list, DEAL_COLUMNS, DEAL_ROWS, pick, onSort, DEAL_SIZE)
     UI.dealTables.all = UI.dealTable
+    UI.common.poolRows(UI.dealTable)
     UI.addSureBars(UI.dealTable, 6, 1.35)
     local function styleDealColumns(t, column)
         local font = UI.theme.text("ForeverFlipDealStatus", 11, UI.theme.rgb.white)
@@ -2063,6 +2046,7 @@ function UI.createDeals(p)
     styleDealColumns(UI.dealTable, 7)
     UI.vendorTable = table_(list, VENDOR_COLUMNS, DEAL_ROWS, pick, onSort, DEAL_SIZE)
     UI.dealTables.vendor = UI.vendorTable
+    UI.common.poolRows(UI.vendorTable)
     UI.dealTable.redraw, UI.vendorTable.redraw = scrollDeals, scrollDeals
     styleDealColumns(UI.vendorTable, 6)
     -- Which table is on screen for the chosen filter.
@@ -2874,6 +2858,7 @@ function UI.bindDeal(row, d, offer, preview, sure, approx, perDay, sale)
         and old.style == F.db.settings.moneyStyle
         and old.review == d.review
         and old.version == F.Engine.version
+        and old.siteDemand == (sale and sale.siteAt)
     then
         UI.bindRowItem(row, d.key, d.link, nil, old)
         return
@@ -2907,22 +2892,48 @@ end
 -- Decimal gold keeps every copper when the three coins do not fit.
 local function priceCell(cell, price, prefix, compactFormat)
     prefix = prefix or ""
-    cell:SetText(prefix .. U.exactMoney(price, true))
+    local exact = prefix .. U.exactMoney(price, true)
+    local fit = rawget(cell, "ffFittedPrice")
+    if fit then
+        -- Avoid rewriting the long price and its fallback every time the same row refreshes.
+        local face, size, flags = cell:GetFont()
+        if
+            fit.exact == exact
+            and fit.format == compactFormat
+            and fit.text == cell:GetText()
+            and fit.width == cell:GetWidth()
+            and fit.scale == cell:GetEffectiveScale()
+            and fit.face == face
+            and fit.size == size
+            and fit.flags == flags
+        then
+            return
+        end
+        cell.ffFittedPrice = nil
+    end
+    setRowText(cell, exact)
     if U.finite(price) and cell.IsTruncated and cell:IsTruncated() then
         -- AVG each keeps the table's coin/letter preference. Other price cells retain the
         -- decimal-gold fallback, which preserves every copper in a long sell price.
-        cell:SetText(prefix .. (compactFormat or U.shortMoney)(price))
+        setRowText(cell, prefix .. (compactFormat or U.shortMoney)(price))
         if cell:IsTruncated() then
             -- The last resort remains compact, but keeps the approximation marker supplied by
             -- the caller instead of replacing it with a second marker.
-            cell:SetText((prefix ~= "" and prefix or "~") .. UI.compactMoney(price, 3))
+            setRowText(cell, (prefix ~= "" and prefix or "~") .. UI.compactMoney(price, 3))
+        end
+        if cell.GetWidth and cell.GetFont and cell.GetEffectiveScale then
+            fit = fit or {}
+            fit.exact, fit.format, fit.text = exact, compactFormat, cell:GetText()
+            fit.width, fit.scale = cell:GetWidth(), cell:GetEffectiveScale()
+            fit.face, fit.size, fit.flags = cell:GetFont()
+            cell.ffFittedPrice = fit
         end
     end
 end
 
 local function averageCell(cell, offer)
     if not U.finite(offer.cost) or not offer.qty or offer.qty < 1 then
-        cell:SetText("?")
+        setRowText(cell, "?")
         return
     end
     priceCell(cell, unitCost(offer), offer.cost % offer.qty ~= 0 and "~" or "", U.tableMoney)
@@ -2938,7 +2949,7 @@ end
 -- Sure (Deals.sure) as a percentage: green from 70%, yellow from 40%, red below.
 function UI.showSure(row, column, sure, approx, thin)
     local label = formatDealSure(sure, approx and U.finite(sure))
-    row.cols[column]:SetText(label .. (thin and UI.C.warn .. "?|r" or ""))
+    setRowText(row.cols[column], label .. (thin and UI.C.warn .. "?|r" or ""))
     UI.paintSureBar(row, sure)
 end
 
@@ -4196,6 +4207,16 @@ local function sortDeals(view, vendor, now, estimate, score)
     return UI.common.orderDeals(list, view, vendor, now, estimate, score)
 end
 
+local function resetValues(t)
+    if not t then
+        return {}
+    end
+    for key in pairs(t) do
+        t[key] = nil
+    end
+    return t
+end
+
 function UI.common.orderDeals(list, view, vendor, now, estimate, score)
     -- The figures the two layouts share. The general page keeps the columns it always had (Status,
     -- the last one, falls through to the state ranking below); the vendor page has one column fewer
@@ -4236,7 +4257,8 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
     if batch and batch.active and batch.scope == "deals:" .. UI.filter and batch.keySet then
         list = UI.batchRows(list, batch.keySet)
     else
-        local values = {}
+        local values = resetValues(view.sortValues)
+        view.sortValues = values
         for _, d in ipairs(list) do
             -- Missing demand still belongs to the filtered list.
             values[d] = sortValue(d) or false
@@ -4277,6 +4299,7 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
         else
             table.sort(list, before)
         end
+        resetValues(values)
     end
     view.setSort(UI.dealSort, UI.dealDescending)
     UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
@@ -4305,7 +4328,11 @@ end
 
 function UI.common.dealReaders(history, now)
     -- Different routes for one item share a key but can differ in price and confidence.
-    local estimates, sures, approximate = {}, {}, {}
+    local scratch = UI.dealScratch or {}
+    UI.dealScratch = scratch
+    local estimates, sures, approximate =
+        resetValues(scratch.estimates), resetValues(scratch.sures), resetValues(scratch.approximate)
+    scratch.estimates, scratch.sures, scratch.approximate = estimates, sures, approximate
     local function estimate(d)
         if not estimates[d] then
             estimates[d] = saleEstimate(d, history, now)
@@ -4320,6 +4347,16 @@ function UI.common.dealReaders(history, now)
         return sures[d], approximate[d]
     end
     return estimate, score
+end
+
+function UI.common.releaseDealReaders()
+    UI.dealScratch, UI.dealReadersKept = nil, nil
+    for _, view in pairs({ UI.dealTable, UI.vendorTable }) do
+        view.sortValues = nil
+        for _, row in ipairs(view.rows) do
+            row.ffDealReaders = nil
+        end
+    end
 end
 
 function UI.refreshDeals(scrolled)
@@ -4388,21 +4425,21 @@ function UI.refreshDeals(scrolled)
                 and r.ffDealReaders == readers
                 and r.ffDealSelected == selected
             if keep then
-                r:Show()
+                showRow(r, true, selected)
             else
-                r.icon:SetTexture(icon(d.id))
+                setRowIcon(r, icon(d.id))
                 local name = nameOf(d.key, d.link)
                 -- All lists a lot that pays both ways once, by its better route: the other one is named
                 -- beside it (the Resale and To vendor pages each list it with its own figures).
                 if (UI.filter or "all") == "all" and d.alt then
                     name = name .. " " .. UI.C.good .. L(d.alt.mode == "vendor" and "+ vendor" or "+ resale") .. "|r"
                 end
-                r.name:SetText(name)
+                setRowText(r.name, name)
                 if vendor then
                     -- The whole offer on the shelf, its price a unit, and the money it asks for: a deal
                     -- too dear for the purse is still read here (the money of the click is in Cost).
                     local o = d.offer or d
-                    r.cols[1]:SetText(o.qty or 0)
+                    setRowText(r.cols[1], o.qty or 0)
                     averageCell(r.cols[2], o)
                     sellsAtCell(r.cols[3], d, history)
                     priceCell(r.cols[4], o.cost or 0)
@@ -4411,18 +4448,18 @@ function UI.refreshDeals(scrolled)
                     local gain = unitExit(d) - unitCost(o)
                     local tint = gain < 0 and UI.theme.rgb.red or UI.theme.rgb.green
                     r.cols[5]:SetTextColor(tint[1], tint[2], tint[3])
-                    r.cols[5]:SetText(rowMoney(gain, U.money))
-                    r.cols[6]:SetText(dealStatus(d))
+                    setRowText(r.cols[5], rowMoney(gain, U.money))
+                    setRowText(r.cols[6], dealStatus(d))
                     UI.bindDeal(r, d, o, nil, score(d))
                 elseif check and check.key == d.key then
                     -- The selected resale at the price checked (blue), its figures from F.Deals.checkDeal.
-                    r.cols[1]:SetText(d.qty)
+                    setRowText(r.cols[1], d.qty)
                     averageCell(r.cols[2], d)
-                    r.cols[3]:SetText(UI.C.info .. rowMoney(check.price, U.money) .. "|r")
-                    r.cols[4]:SetText(rowMoney(math.floor(check.result.profit + 0.5)))
-                    r.cols[5]:SetText(estimateText(d, check.result.sale, history[d.key], check.price, now))
+                    setRowText(r.cols[3], UI.C.info .. rowMoney(check.price, U.money) .. "|r")
+                    setRowText(r.cols[4], rowMoney(math.floor(check.result.profit + 0.5)))
+                    setRowText(r.cols[5], estimateText(d, check.result.sale, history[d.key], check.price, now))
                     UI.showSure(r, 6, check.result.sure, false, check.result.thin)
-                    r.cols[7]:SetText(dealStatus(d))
+                    setRowText(r.cols[7], dealStatus(d))
                     UI.bindDeal(
                         r,
                         d,
@@ -4434,29 +4471,24 @@ function UI.refreshDeals(scrolled)
                         check.result.sale
                     )
                 else
-                    r.cols[1]:SetText(d.qty)
+                    setRowText(r.cols[1], d.qty)
                     averageCell(r.cols[2], d)
                     sellsAtCell(r.cols[3], d, history)
-                    r.cols[4]:SetText(rowMoney(d.profit))
-                    r.cols[5]:SetText(estimateText(d, estimate(d), history[d.key], d.exit, now))
+                    setRowText(r.cols[4], rowMoney(d.profit))
+                    setRowText(r.cols[5], estimateText(d, estimate(d), history[d.key], d.exit, now))
                     local sure, approx = score(d)
                     UI.showSure(r, 6, sure, approx)
-                    r.cols[7]:SetText(dealStatus(d))
+                    setRowText(r.cols[7], dealStatus(d))
                     UI.bindDeal(r, d, nil, nil, sure, approx, r.cols[5]:GetText(), estimate(d))
                 end
-                if selected then
-                    r.selected:Show()
-                else
-                    r.selected:Hide()
-                end
+                showRow(r, true, selected)
                 r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected =
                     d.key, F.Engine.version, readers, selected
-                r:Show()
             end
         else
             UI.bindRowItem(r)
             r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected = nil, nil, nil, nil
-            r:Hide()
+            showRow(r, false)
         end
     end
     local insightDeal = selectedDeal or shown[1]
@@ -4468,10 +4500,8 @@ function UI.refreshDeals(scrolled)
         selectedDeal == nil and insightDeal ~= nil
     )
     if scrolled == view then
-        view.ffPaintOffset = view.offset
         return
     end
-    view.ffPaintOffset = view.offset
     -- The totals: the vendor page counts the whole offers on the shelf (what is on offer, not only
     -- what the purse covers), every other page the deals as its rows buy them.
     local t = UI.dealTotals(list, now, vendor, score)
@@ -4971,6 +5001,7 @@ function UI.createShop(p)
         UI.PAGE_SIZE
     )
     UI.watchTable = UI.shopTable
+    UI.common.poolRows(UI.shopTable)
     UI.hiddenTable = table_(
         list,
         {
@@ -4988,6 +5019,7 @@ function UI.createShop(p)
         UI.PAGE_SIZE
     )
     UI.hiddenTable.show(false)
+    UI.common.poolRows(UI.hiddenTable)
     UI.shopInsight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
     -- What the page is for, on hover of its buttons (the model has no line of text for it).
     UI.shopText = text(p, "GameFontHighlightSmall")
@@ -5251,13 +5283,13 @@ function UI.refreshShop()
         if e then
             local item = U.parseKey(e.key)
             UI.bindRowItem(r, e.key)
-            r.icon:SetTexture(icon(item and item.id))
-            r.name:SetText(nameOf(e.key, nil, e.name))
+            setRowIcon(r, icon(item and item.id))
+            setRowText(r.name, nameOf(e.key, nil, e.name))
             local cheap = e.cheap and rowMoney(e.cheap) or "-"
             if e.blocked then
-                r.cols[1]:SetText(e.origin)
-                r.cols[2]:SetText(cheap)
-                r.cols[3]:SetText(e.usual and rowMoney(e.usual) or "-")
+                setRowText(r.cols[1], e.origin)
+                setRowText(r.cols[2], cheap)
+                setRowText(r.cols[3], e.usual and rowMoney(e.usual) or "-")
             else
                 local max = e.max and e.max > 0 and rowMoney(e.max) or "-"
                 if e.max and e.max >= 10000 and e.max % 100 ~= 0 then
@@ -5269,11 +5301,12 @@ function UI.refreshShop()
                         .. "–"
                         .. (e.percent and e.percent .. "%" or U.plainMoney(e.max):gsub(" ", ""))
                 end
-                r.cols[1]:SetText(limit)
-                r.cols[2]:SetText(e.qty or L("any"))
-                r.cols[3]:SetText(cheap)
+                setRowText(r.cols[1], limit)
+                setRowText(r.cols[2], e.qty or L("any"))
+                setRowText(r.cols[3], cheap)
                 local waits, opens = F.Shopping.waiting(e.key)
-                r.cols[4]:SetText(
+                setRowText(
+                    r.cols[4],
                     waits and UI.shopWaitText(waits, opens)
                         or F.Deals.pending(e.key) and L("checking...")
                         or e.live and UI.C.good .. L("for sale now") .. "|r"
@@ -5285,20 +5318,16 @@ function UI.refreshShop()
                         or L("watching")
                 )
                 local source = e.source or F.Shopping.sources(e.key, history, context)
-                r.cols[5]:SetText(
+                setRowText(
+                    r.cols[5],
                     source.merchant and (source.estimated and "~" or "") .. rowMoney(source.merchant) or "—"
                 )
-                r.cols[6]:SetText(source.craft and "~" .. rowMoney(math.ceil(source.craft)) or "—")
+                setRowText(r.cols[6], source.craft and "~" .. rowMoney(math.ceil(source.craft)) or "—")
             end
-            if e.key == UI.shopSelected then
-                r.selected:Show()
-            else
-                r.selected:Hide()
-            end
-            r:Show()
+            showRow(r, true, e.key == UI.shopSelected)
         else
             UI.bindRowItem(r)
-            r:Hide()
+            showRow(r, false)
         end
     end
     local empty = UI.shopTable.empty
@@ -5423,6 +5452,7 @@ function UI.createBids(p)
         DEAL_SIZE
     )
     UI.addSureBars(UI.bidTable, 6)
+    UI.common.poolRows(UI.bidTable)
     local bar = footer(p, 116, "GameFontHighlightSmall")
     UI.bidLayout = UI.strategyLayout(p, UI.bidInsight, { list }, bar)
     UI.bidText = bar.text
@@ -5587,40 +5617,36 @@ function UI.common.bidRows(now)
             else
                 UI.bindRowItem(r, c.key)
             end
-            r.icon:SetTexture(icon(c.id))
+            setRowIcon(r, icon(c.id))
             local uncertain = F.Sellers.status(o or c) ~= "known"
-            r.name:SetText((uncertain and UI.C.warn .. L("Seller?") .. "|r  " or "") .. nameOf(c.key))
-            r.cols[1]:SetText(row.qty)
+            setRowText(r.name, (uncertain and UI.C.warn .. L("Seller?") .. "|r  " or "") .. nameOf(c.key))
+            setRowText(r.cols[1], row.qty)
             averageCell(r.cols[2], row)
             priceCell(r.cols[3], row.exit)
             local rowProfit = row.profit
             local profitColor = rowProfit < 0 and UI.C.bad or UI.C.good
-            r.cols[4]:SetText(profitColor .. U.tableMoney(rowProfit) .. "|r")
+            setRowText(r.cols[4], profitColor .. U.tableMoney(rowProfit) .. "|r")
             local day = perDay(c)
-            r.cols[5]:SetText(UI.dailyCell(day, row.sale))
+            setRowText(r.cols[5], UI.dailyCell(day, row.sale))
             if UI.classic then
-                r.cols[6]:SetText(row.approx and UI.sureEstimateText(row.sure) or UI.sureText(row.sure))
+                setRowText(r.cols[6], row.approx and UI.sureEstimateText(row.sure) or UI.sureText(row.sure))
             else
                 UI.showSure(r, 6, row.sure, row.approx)
             end
-            r.cols[7]:SetText(
+            setRowText(
+                r.cols[7],
                 o and UI.C.good .. L("ready") .. "|r"
                     or F.Deals.pending(c.key) and UI.C.gold .. L("checking...") .. "|r"
                     or L("from scan")
             )
-            if c.key == UI.bidSelected then
-                r.selected:Show()
-            else
-                r.selected:Hide()
-            end
-            r:Show()
+            showRow(r, true, c.key == UI.bidSelected)
         else
             if UI.classic then
                 r.key = nil
             else
                 UI.bindRowItem(r)
             end
-            r:Hide()
+            showRow(r, false)
         end
     end
     if UI.bidKpis then
@@ -5773,6 +5799,7 @@ function UI.createMyBids(p)
         UI.PAGE_SIZE
     )
     UI.myBidInsight = UI.buildInsight(p, myBidFoot + UI.PAGE_GAP)
+    UI.common.poolRows(UI.myBidTable)
     -- The advice on the selected bid, in its buttons' tooltips (the model shows none on the page).
     UI.myBidText = text(p, "GameFontHighlightSmall")
     UI.myBidText:Hide()
@@ -5927,35 +5954,35 @@ function UI.refreshMyBids()
         if b then
             r.auctionID = b.auctionID
             UI.bindRowItem(r, b.key)
-            r.icon:SetTexture(icon(b.id))
-            r.name:SetText(nameOf(b.key or "", nil, b.name))
-            r.cols[1]:SetText(b.qty)
-            r.cols[2]:SetText(b.mine and U.tableMoney(b.mine) or "-")
-            r.cols[3]:SetText(b.next and U.tableMoney(b.next) or "-")
+            setRowIcon(r, icon(b.id))
+            setRowText(r.name, nameOf(b.key or "", nil, b.name))
+            setRowText(r.cols[1], b.qty)
+            setRowText(r.cols[2], b.mine and U.tableMoney(b.mine) or "-")
+            setRowText(r.cols[3], b.next and U.tableMoney(b.next) or "-")
             local over = b.cap and b.next and b.next > b.cap
-            r.cols[4]:SetText(
+            setRowText(
+                r.cols[4],
                 b.cap and ((over and UI.C.bad or "") .. U.tableMoney(b.cap) .. (over and "|r" or "")) or "-"
             )
-            r.cols[5]:SetText(b.value and U.tableMoney(b.value) or "-")
+            setRowText(r.cols[5], b.value and U.tableMoney(b.value) or "-")
             local band = b.band and ({ [0] = "Short", "Medium", "Long", "Very long" })[b.band]
-            r.cols[6]:SetText(band and L(band) or "-")
+            setRowText(r.cols[6], band and L(band) or "-")
             local st = MY_BID_STATUS[b.status] or { "", b.status or "" }
-            r.cols[7]:SetText(st[1] .. L(st[2]) .. "|r")
+            setRowText(r.cols[7], st[1] .. L(st[2]) .. "|r")
             local ad = b.advice and MY_BID_ADVICE[b.advice]
-            r.cols[8]:SetText(
+            setRowText(
+                r.cols[8],
                 ad and ad[1] .. string.format(L(ad[2]), b.price and U.tableMoney(b.price) or "") .. "|r" or ""
             )
-            if b.auctionID == UI.myBidSelected and b.live then
-                r.selected:Show()
+            local active = b.auctionID == UI.myBidSelected and b.live
+            if active then
                 selected = b
-            else
-                r.selected:Hide()
             end
-            r:Show()
+            showRow(r, true, active)
         else
             r.auctionID = nil
             UI.bindRowItem(r)
-            r:Hide()
+            showRow(r, false)
         end
     end
     -- The limit box shows the selected auction's own limit when another is selected.

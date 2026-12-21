@@ -458,8 +458,7 @@ function A.tick(elapsed)
         end
     end
     if A.bagsDirty and clock() - A.bagsDirty >= 2 then
-        A.bagsDirty = nil
-        A.snapshot(false)
+        A.flushBags()
     end
 end
 
@@ -1076,18 +1075,103 @@ end
 -- Stock of every character
 -- What is not bound in the bags (and the bank while it is open) of each character, and what waited in
 -- its mailbox when last open, by item ID: char().stock = { bags, bank, mail, at }.
+local function quantity(info)
+    local n = info and tonumber(info.stackCount)
+    if not n then
+        n = info and info.itemID and 1 or 0
+    end
+    if n ~= n or n <= 0 then
+        return 0
+    end
+    return math.floor(n)
+end
+
+local function slotRecord(info)
+    if type(info) ~= "table" or not info.itemID or info.isBound then
+        return nil
+    end
+    local count = quantity(info)
+    return count > 0 and { id = info.itemID, count = count } or nil
+end
+
 local function readBags(list)
-    local out = {}
+    local out, state = {}, {}
     for _, bag in ipairs(list) do
+        local slots = {}
         for slot = 1, F.Compat.bagSlots(bag) do
             local info = F.Compat.bagItem(bag, slot)
             -- Bound things (the Hearthstone, quest items, worn gear) can never be sold.
-            if type(info) == "table" and info.itemID and not info.isBound then
-                out[info.itemID] = (out[info.itemID] or 0) + (info.stackCount or 1)
+            local record = slotRecord(info)
+            if record then
+                out[record.id] = (out[record.id] or 0) + record.count
+                slots[slot] = record
+            elseif type(info) == "table" and info.itemID and not info.isBound then
+                -- A zero stack is a settled empty result. Keep an explicit zero for old
+                -- snapshots that expose it, while delta updates never create negative stock.
+                out[info.itemID] = out[info.itemID] or 0
             end
         end
+        state[bag] = slots
     end
-    return out
+    return out, state
+end
+
+local function addQuantity(stock, id, amount)
+    local current = math.max(0, tonumber(stock[id]) or 0) + amount
+    if current > 0 then
+        stock[id] = current
+    else
+        stock[id] = nil
+    end
+end
+
+local function slotChanged(stock, slots, bag, slot, info)
+    local old = slots[bag] and slots[bag][slot]
+    info = info or F.Compat.bagItem(bag, slot)
+    if type(info) == "table" and info.itemID and not info.isBound and not quantity(info) then
+        return false
+    end
+    local next = slotRecord(info)
+    if old and next and old.id == next.id and old.count == next.count then
+        return true
+    end
+    if old then
+        addQuantity(stock, old.id, -old.count)
+    end
+    if next then
+        addQuantity(stock, next.id, next.count)
+    end
+    slots[bag] = slots[bag] or {}
+    slots[bag][slot] = next
+    return true
+end
+
+local function bagChanged(stock, slots, bag)
+    local count = tonumber(F.Compat.bagSlots(bag))
+    if not count or count < 0 then
+        return false
+    end
+    local previous = slots[bag] or {}
+    local seen = {}
+    for slot = 1, count do
+        seen[slot] = true
+        local info = F.Compat.bagItem(bag, slot)
+        if type(info) == "table" and info.itemID and not info.isBound and quantity(info) <= 0 then
+            return false
+        end
+        if not slotChanged(stock, slots, bag, slot, info) then
+            return false
+        end
+    end
+    for slot in pairs(previous) do
+        if not seen[slot] then
+            if not slotChanged(stock, slots, bag, slot) then
+                return false
+            end
+            slots[bag][slot] = nil
+        end
+    end
+    return true
 end
 
 function A.bagsChanged()
@@ -1097,6 +1181,77 @@ function A.bagsChanged()
         return
     end
     A.bagsDirty = A.bagsDirty or clock()
+end
+
+function A.bagUpdate(bag)
+    bag = tonumber(bag)
+    if not bag then
+        A.bagsFull = true
+    else
+        local place
+        for _, index in ipairs(F.Compat.bagIndexes() or {}) do
+            if index == bag then
+                place = "bags"
+                break
+            end
+        end
+        if not place and A.bankOpen then
+            for _, index in ipairs(F.Compat.bankIndexes() or {}) do
+                if index == bag then
+                    place = "bank"
+                    break
+                end
+            end
+        end
+        if not place then
+            A.bagsFull = true
+            A.bagsDirty = A.bagsDirty or clock()
+            return
+        end
+        A.pendingBags = A.pendingBags or {}
+        A.pendingBags[bag] = place
+    end
+    A.bagsDirty = A.bagsDirty or clock()
+end
+
+function A.flushBags()
+    if not A.bagsDirty then
+        return
+    end
+    if A.bagsFull or type(A.pendingBags) ~= "table" then
+        A.bagsFull, A.pendingBags = nil, nil
+        A.bagsDirty = nil
+        A.snapshot(false)
+        return
+    end
+    local c = char()
+    c.stock = type(c.stock) == "table" and c.stock or {}
+    if type(A.slotState) ~= "table" or type(A.slotState.bags) ~= "table" or type(c.stock.bags) ~= "table" then
+        A.bagsFull, A.pendingBags = true, nil
+        return
+    end
+    local changed = false
+    for bag, place in pairs(A.pendingBags) do
+        local stock = place == "bank" and c.stock.bank or c.stock.bags
+        local state = place == "bank" and A.slotState.bank or A.slotState.bags
+        if type(stock) ~= "table" or type(state) ~= "table" or not bagChanged(stock, state, bag) then
+            A.bagsFull = true
+            break
+        end
+        changed = true
+    end
+    A.pendingBags = nil
+    if A.bagsFull then
+        A.bagsFull, A.bagsDirty = nil, nil
+        A.snapshot(false)
+    elseif changed then
+        A.bagsDirty = nil
+        cache.warehouse = nil
+        c.stock.at = clock()
+        F.Engine.changed()
+    else
+        A.bagsDirty = nil
+    end
 end
 
 -- BANKFRAME_OPENED and BANKFRAME_CLOSED: the bank can be read only in between.
@@ -1113,7 +1268,9 @@ function A.snapshot(bank)
     end
     local c = char()
     c.stock = type(c.stock) == "table" and c.stock or {}
-    c.stock.bags = readBags(F.Compat.bagIndexes())
+    local bags, bagState = readBags(F.Compat.bagIndexes())
+    c.stock.bags, A.slotState = bags, A.slotState or {}
+    A.slotState.bags = bagState
     if bank then
         -- A bank frame can report zero slots for one or two frames while its data is
         -- loading. Do not replace a good snapshot with that transient empty answer.
@@ -1123,11 +1280,14 @@ function A.snapshot(bank)
             slots = slots + (tonumber(F.Compat.bagSlots(bag)) or 0)
         end
         if slots > 0 then
-            c.stock.bank = readBags(indexes)
+            local bank, bankState = readBags(indexes)
+            c.stock.bank = bank
+            A.slotState.bank = bankState
         elseif type(c.stock.bank) ~= "table" then
             c.stock.bank = {}
         end
     end
+    A.bagsDirty, A.bagsFull, A.pendingBags = nil, nil, nil
     c.stock.at = clock()
     cache.warehouse = nil
 end
@@ -1157,10 +1317,13 @@ function A.countWarehouse()
             local who = owner:sub(#realm + 2)
             for _, place in ipairs({ "bags", "bank", "mail" }) do
                 for id, n in pairs(c.stock[place] or {}) do
-                    local e = items[id] or { id = id, owners = {}, total = 0 }
-                    items[id] = e
-                    e.owners[who] = (e.owners[who] or 0) + n
-                    e.total = e.total + n
+                    n = math.max(0, tonumber(n) or 0)
+                    if n > 0 then
+                        local e = items[id] or { id = id, owners = {}, total = 0 }
+                        items[id] = e
+                        e.owners[who] = (e.owners[who] or 0) + n
+                        e.total = e.total + n
+                    end
                 end
             end
         end

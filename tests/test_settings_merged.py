@@ -223,6 +223,7 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_the_sections_do_not_overlap_and_stay_above_the_bottom_bar(self):
         run(BASE + r'''local barY, anchor
+        UI.ensurePage('settings')
         function UI.settingsBar:SetPoint(point, rel, _, _, y)
             if point == 'TOPLEFT' then barY, anchor = y, rel end
         end

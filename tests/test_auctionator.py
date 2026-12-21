@@ -115,7 +115,7 @@ class AuctionatorTests(unittest.TestCase):
         assert(UI.historyFrame.reference:GetText():find("Auctionator"))
         assert(UI.localHistory(key,{days={},hr="",mo=""},now).reference==114)
         S.add(key,nil,2,"Linen Cloth",nil,75)
-        UI.refreshShop()
+        UI.show("shop")
         assert(UI.shopInsight.source:GetText():find("Auctionator median low"))
         assert(UI.shopInsight.price:GetText()==F.Util.insightMoney(114))
         local month=F.Market.rangePrices(UI.shopInsight.h,now,"month")

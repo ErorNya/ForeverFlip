@@ -535,13 +535,17 @@ function A.build(done)
     if not b then
         return true
     end
-    if not F.Data.reading(buildSome, b, done) then
+    if not F.Data.borrowDays(buildSome, b, done) then
         return false
     end
     building = nil
     cache = summarize(b)
     F.Engine.changed()
     return true
+end
+
+function A.stepDue()
+    return building ~= nil
 end
 
 -- Use more of an idle frame while keeping scan and player work responsive.

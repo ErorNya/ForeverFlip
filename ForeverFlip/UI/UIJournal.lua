@@ -380,9 +380,10 @@ function UI.journalCounts(counts)
             end
         end
     end
-    -- A count that grew widens its chip: the row is laid out again.
-    if changed and UI.menuGroup then
-        UI.layoutMenu(UI.menuGroup, UI.menuId, true)
+    -- Counts can change the width of the Journal chips. The side menu stays put.
+    if UI.chips and UI.section == "journal" and (changed or UI.journalChips ~= UI.chips) then
+        UI.journalChips = UI.chips
+        UI.layoutChips(UI.chips)
     end
 end
 

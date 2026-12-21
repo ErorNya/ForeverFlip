@@ -10,6 +10,33 @@ local UI = {}
 -- Helpers the Classic window uses from this window's files (Classic.lua keeps the table).
 UI.common = {}
 
+-- Rewriting a FontString invalidates its layout even when the value is unchanged.
+function UI.common.setRowText(font, value)
+    value = value == nil and "" or tostring(value)
+    local shown = font:GetText() or ""
+    if shown ~= value and not (rawget(font, "ffSource") == value and shown == rawget(font, "ffLabel")) then
+        font:SetText(value)
+    end
+end
+
+function UI.common.setRowIcon(row, texture)
+    if rawget(row, "ffTexture") ~= texture then
+        row.ffTexture = texture
+        row.icon:SetTexture(texture)
+    end
+end
+
+local function showIfChanged(widget, shown)
+    if widget:IsShown() ~= shown then
+        widget:SetShown(shown)
+    end
+end
+
+function UI.common.showRow(row, present, selected)
+    showIfChanged(row.selected, present and selected == true)
+    showIfChanged(row, present)
+end
+
 -- The tooltip keeps the game's item data and text layout.
 function UI.tipShow(tip, item)
     if UI.theme then
@@ -707,7 +734,111 @@ function UI.tip(frame, title, body, anchor)
     end)
 end
 
-local function category(parent, label, onClick, sub)
+local function menuRoute(row)
+    if rawget(row, "isSub") then
+        return row.id
+    end
+    local group = row.group
+    return group.current or group.pages[1][1]
+end
+
+local function menuEntered(row)
+    local id = menuRoute(row):match("^%a+")
+    local page = UI.pages and UI.pages[id]
+    if not page or page.ffPageReady or not (C_Timer and C_Timer.After) then
+        return
+    end
+    -- Prepare just the page under the pointer. A pass over the menu must not build every page.
+    local request = { row = row }
+    UI.hoverPage = request
+    C_Timer.After(0.25, function()
+        if UI.hoverPage ~= request then
+            return
+        end
+        UI.hoverPage = nil
+        if page.ffPageReady or not row:IsVisible() or not row:IsMouseOver() then
+            return
+        end
+        local E = F.Engine
+        if
+            UI.win.view == "codex"
+            and E.frameMs
+            and E.frameMs < 18
+            and (E.lastUpdateMs or 0) < 2
+            and not (UI.pendingMenu or UI.materialRun or UI.capturing or E.interacting() or F.Compat.combatLockdown())
+            and not (F.Scan.busy() or F.Raw.job or F.Sniper.quick or F.Sniper.inFlight())
+            and not (F.Deals.busy() or F.Deals.search or F.Deals.pending() or F.Trade.busy() or F.Trade.postingNow())
+        then
+            E.try("prepare page", UI.ensurePage, id)
+        end
+    end)
+end
+
+local function menuLeft(row)
+    if UI.hoverPage and UI.hoverPage.row == row then
+        UI.hoverPage = nil
+    end
+end
+
+function UI.cancelNavigation()
+    UI.pendingMenu, UI.hoverPage = nil, nil
+end
+F.Engine.listen("input", UI.cancelNavigation)
+
+-- A hidden search box must not keep typing focus. Leave chat and other addons' boxes alone.
+local function releaseFocus()
+    local focus = GetCurrentKeyBoardFocus()
+    local parent = focus
+    while parent and parent ~= UIParent do
+        if parent == UI.frame then
+            focus:ClearFocus()
+            return
+        end
+        if not parent.GetParent or parent.IsForbidden and parent:IsForbidden() then
+            return
+        end
+        parent = parent:GetParent()
+    end
+end
+
+function UI.clearPageFocus()
+    if GetCurrentKeyBoardFocus then
+        -- A foreign edit box may be inaccessible. Its state never blocks our navigation.
+        pcall(releaseFocus)
+    end
+end
+
+-- Only menu clicks can wait for the next frame. A direct UI.show, an open quote or an action
+-- that reads the new page immediately must finish in the caller's turn.
+local function menuClick(row)
+    UI.win.stopTransition()
+    UI.hoverPage = nil
+    local id = menuRoute(row)
+    if not (C_Timer and C_Timer.After) or UI.capturing or UI.materialRun or F.Trade.op or F.Trade.run then
+        UI.show(id)
+        return
+    end
+    if UI.pendingMenu then
+        UI.pendingMenu.id = id
+        return
+    end
+    local request = { id = id }
+    UI.pendingMenu = request
+    C_Timer.After(0, function()
+        if UI.pendingMenu == request then
+            UI.pendingMenu = nil
+            if
+                UI.frame:IsVisible()
+                and UI.win.view == "codex"
+                and not (UI.capturing or UI.materialRun or F.Trade.busy())
+            then
+                F.Engine.try("menu", UI.show, request.id)
+            end
+        end
+    end)
+end
+
+local function category(parent, label, sub)
     local row = CreateFrame("Button", nil, parent)
     row:SetSize(NAV_WIDTH, NAV_HEIGHT)
     row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
@@ -721,8 +852,10 @@ local function category(parent, label, onClick, sub)
     row.isSub = sub or nil
     UI.theme.nav(row)
     t:SetPoint("LEFT", row, "LEFT", 12, 0)
-    row:SetScript("OnClick", function(...)
-        F.Log.action("menu " .. tostring(label), onClick, ...)
+    row:SetScript("OnEnter", menuEntered)
+    row:SetScript("OnLeave", menuLeft)
+    row:SetScript("OnClick", function()
+        F.Log.action("menu " .. tostring(label), menuClick, row)
     end)
     return row
 end
@@ -1536,13 +1669,35 @@ end
 
 function UI.common.tableScroll(t, parent, header, rows, height)
     t.offset, t.size = 0, rows
+    t.rowHeight = height
     local function setOffset(offset)
         if offset == t.offset then
             return
         end
+        local slot
+        if t.rotateRows then
+            if GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() and GameTooltip.IsOwned then
+                for i, row in ipairs(t.rows) do
+                    if GameTooltip:IsOwned(rawget(row, "iconTip") or row) or GameTooltip:IsOwned(row) then
+                        slot = i
+                        break
+                    end
+                end
+            end
+            t.rotateRows(offset - t.offset)
+        end
         t.offset = offset
         if not (t.redraw and t.redraw(t)) then
             UI.refresh()
+        end
+        -- Tooltips belong to the pointer's screen slot, even when its old control moved.
+        if slot and GameTooltip:IsShown() then
+            local row = t.rows[slot]
+            if row:IsVisible() and rawget(row, "key") then
+                UI.showTooltip(rawget(row, "iconTip") or row, row.key, rawget(row, "link"), rawget(row, "tipCount"))
+            else
+                GameTooltip:Hide()
+            end
         end
     end
     function t.scroll(steps)
@@ -1550,7 +1705,7 @@ function UI.common.tableScroll(t, parent, header, rows, height)
         if t.total then
             offset = math.min(offset, math.max(0, t.total - t.size))
         end
-        if UI.classic then
+        if UI.classic and not t.rotateRows then
             t.offset = offset
             UI.refresh()
         else
@@ -1646,10 +1801,12 @@ end
 
 function UI.common.visibleRows(t, list, title)
     local total, first, bar = #list, t.headers[1], t.bar
+    t.total = total
     local label = L(title)
     if total <= t.size then
+        t.visibleRows = nil
         t.offset = 0
-        first:SetText(label)
+        UI.common.setRowText(first, label)
         bar.update(0, total, t.size)
         preferVisible(list, 1, total)
         return list
@@ -1659,8 +1816,12 @@ function UI.common.visibleRows(t, list, title)
     if UI.classic then
         label = string.format("%s " .. UI.C.dim .. "(%d-%d / %d)|r", label, t.offset + 1, t.offset + t.size, total)
     end
-    first:SetText(label)
-    local out = {}
+    UI.common.setRowText(first, label)
+    local out = t.visibleRows or {}
+    t.visibleRows = out
+    for i = #out, t.size + 1, -1 do
+        out[i] = nil
+    end
     for i = 1, t.size do
         out[i] = list[t.offset + i]
     end
@@ -1675,7 +1836,7 @@ function UI.common.tableVisibility(t, header)
     function t.show(shown)
         header:SetShown(shown)
         for _, r in ipairs(t.rows) do
-            r:SetShown(shown and r.key ~= nil)
+            showIfChanged(r, shown and rawget(r, "key") ~= nil)
         end
         if not shown then
             t.empty:Hide()
@@ -1689,6 +1850,48 @@ end
 function UI.common.rowWash(texture, row, gutter)
     texture:SetPoint("TOPLEFT", row, "TOPLEFT", -3, 0)
     texture:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", gutter + 3, 0)
+end
+
+-- Auction lists bind every action to the row's current item. Move their controls with the
+-- item and keep slot-specific geometry, stripes and range clicks tied to the screen position.
+function UI.common.poolRows(t)
+    local scratch = {}
+    for i, row in ipairs(t.rows) do
+        row.ffIndex = i
+        if not rawget(row, "stripe") then
+            local stripe = row:CreateTexture(nil, "BACKGROUND")
+            if UI.classic then
+                stripe:SetAtlas("auctionhouse-rowstripe-1")
+            else
+                UI.atlasTexture(stripe, "auctionhouse-rowstripe-1")
+            end
+            UI.common.rowWash(stripe, row, SCROLL_WIDTH)
+            stripe:Hide()
+            row.stripe = stripe
+        end
+    end
+    function t.rotateRows(delta)
+        local n = t.size
+        if delta == 0 or math.abs(delta) >= n or not t.total or t.total <= n then
+            return false
+        end
+        for i = 1, n do
+            scratch[i] = t.rows[(i - 1 + delta) % n + 1]
+        end
+        for i = 1, n do
+            local row = scratch[i]
+            t.rows[i], row.ffIndex = row, i
+            local y = -(i - 1) * t.rowHeight
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", t.frame, "BOTTOMLEFT", 0, y)
+            row:SetPoint("TOPRIGHT", t.frame, "BOTTOMRIGHT", 0, y)
+            showIfChanged(row.stripe, i % 2 == 0 and not (UI.classic and row.back:IsShown()))
+        end
+        if t.invalidateRules then
+            t.invalidateRules()
+        end
+        return true
+    end
 end
 
 local function tableRows(t, parent, header, columns, rows, onClick, size, cells, alignName, alignCell, cellRight)
@@ -1738,10 +1941,12 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
         end
         local setName = r.name.SetText
         r.name.SetText = function(self, value)
+            local source = value
             if type(value) == "string" then
                 value = value:gsub("|h%[(.-)%]|h", "|h%1|h")
                 value = UI.listName(value)
             end
+            self.ffSource, self.ffLabel = source, value
             return setName(self, value)
         end
         alignName(r)
@@ -1777,7 +1982,7 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
                     return -- Shift-click: the item's link into the chat line
                 end
             end
-            if t.measure and mouse ~= "RightButton" and UI.rangeClick(t, i) then
+            if t.measure and mouse ~= "RightButton" and UI.rangeClick(t, rawget(self, "ffIndex") or i) then
                 return
             end
             if mouse == "RightButton" and t.rightClick and t.rightClick(self) then
@@ -2055,7 +2260,7 @@ local function table_(parent, columns, rows, onClick, onSort, size)
                     ROW == metrics.row and metrics.icon - 2 * metrics.rim or math.floor(ROW * 0.75)
                 )
             end
-            local stripe = rawget(row, "stripe")
+            local stripe = i % 2 == 0 and rawget(row, "stripe")
             if stripe then
                 -- Leave the preceding row's filtered edge clear.
                 stripe:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -3, -edge)
@@ -2213,39 +2418,8 @@ local function table_(parent, columns, rows, onClick, onSort, size)
         end
     end
     tableRows(t, parent, header, columns, rows, onClick, size, cells, alignName, alignCell, cellRight)
-    -- Keep row controls in a small pool. A one-row scroll can rotate the pool and repaint only the
-    -- row entering the viewport, like ActionSkill's ScrollTable. The frame anchors still need to
-    -- follow their logical slot after a rotation.
-    function t.positionRows()
-        for i, row in ipairs(t.rows) do
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW)
-            row:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * ROW)
-        end
-    end
-    function t.rotateRows(delta)
-        delta = math.floor(tonumber(delta) or 0)
-        if delta == 0 or math.abs(delta) > #t.rows then
-            return false
-        end
-        local n = math.abs(delta)
-        for _ = 1, n do
-            if delta > 0 then
-                local first = t.rows[1]
-                for i = 1, #t.rows - 1 do
-                    t.rows[i] = t.rows[i + 1]
-                end
-                t.rows[#t.rows] = first
-            else
-                local last = t.rows[#t.rows]
-                for i = #t.rows, 2, -1 do
-                    t.rows[i] = t.rows[i - 1]
-                end
-                t.rows[1] = last
-            end
-        end
-        t.positionRows()
-        return true
+    function t.invalidateRules()
+        ruleHeight = nil
     end
     -- Optional columns can collapse when a whole result set has no data
     -- for them. Re-anchor the same widgets so sorting, tooltips and row
@@ -2359,6 +2533,8 @@ end
 -- Main frame
 function UI.create(deferPage)
     -- Our pages live in the body of Forever Flip's own window (UIWindow.lua).
+    UI.cancelNavigation()
+    UI.currentRoute = nil
     local f = CreateFrame("Frame", "ForeverFlipFrame", UI.win.create() and UI.win.body or UIParent)
     UI.frame = f
     local layout, theme = UI.theme.expert, UI.theme
@@ -2391,6 +2567,10 @@ function UI.create(deferPage)
     chips:SetHeight(layout.chips)
     UI.chipBar = chips
     f:Hide()
+    f:SetScript("OnHide", function()
+        UI.cancelNavigation()
+        UI.win.stopTransition()
+    end)
     f:SetScript("OnShow", function()
         if UI.openingHouse then
             return
@@ -2509,12 +2689,10 @@ function UI.create(deferPage)
     left:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", layout.inset, layout.bottom)
     left:SetWidth(layout.sidebar)
     UI.leftPanel = left
-    UI.categories = {}
+    UI.categories, UI.menuKids = {}, {}
     local navIcon = theme and theme.navIcon
     for i, group in ipairs(UI.GROUPS) do
-        local c = category(left, group.label, function()
-            UI.show(group.current or group.pages[1][1])
-        end)
+        local c = category(left, group.label)
         c:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, NAV_Y - (i - 1) * NAV_STEP)
         if navIcon and UI.NAV_ICONS[group.label] then
             navIcon(c, UI.NAV_ICONS[group.label])
@@ -2522,12 +2700,9 @@ function UI.create(deferPage)
         c.group = group
         UI.categories[i] = c
         c.subs = {}
-        UI.menuKids = UI.menuKids or {}
         if #group.pages > 1 then
             for _, entry in ipairs(group.pages) do
-                local sub = category(chips, entry[2], function()
-                    UI.show(entry[1])
-                end, true)
+                local sub = category(chips, entry[2], true)
                 sub.id = entry[1]
                 UI.menuKids[entry[1]] = sub
                 if navIcon and UI.NAV_ICONS[entry[1]] then
@@ -2541,9 +2716,7 @@ function UI.create(deferPage)
                 -- A page with views of its own (entry.kids) opens them under its entry.
                 sub.kids = {}
                 for _, kid in ipairs(entry.kids or {}) do
-                    local k = category(chips, kid[2], function()
-                        UI.show(kid[1])
-                    end, true)
+                    local k = category(chips, kid[2], true)
                     if navIcon and UI.NAV_ICONS[kid[1]] then
                         navIcon(k, UI.NAV_ICONS[kid[1]])
                     end
@@ -2646,6 +2819,26 @@ function UI.create(deferPage)
     right:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -layout.inset, layout.bottom)
     UI.right = right
     UI.pages = {}
+    UI.filter, UI.dealPage = "all", 1
+    -- The menu needs every anchor. Only the chosen page needs its controls.
+    UI.pageBuilders = {
+        transfer = UI.createTransfer,
+        deals = UI.createDeals,
+        shop = UI.createShop,
+        bids = UI.createBids,
+        mybids = UI.createMyBids,
+        sell = UI.createSell,
+        auctions = UI.createAuctions,
+        undercuts = UI.createUndercuts,
+        stats = UI.createStats,
+        analytics = UI.createAnalytics,
+        crafting = UI.createCrafting,
+        levelling = UI.createLevelling,
+        journal = UI.createJournal,
+        advisor = UI.createAdvisor,
+        settings = UI.createSettings,
+    }
+    UI.pageBuildCount = 0
     for _, id in ipairs({
         "transfer",
         "deals",
@@ -2667,26 +2860,33 @@ function UI.create(deferPage)
         page:SetPoint("TOPLEFT", right, "TOPLEFT", 3, -3)
         page:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", -3, 3)
         page:Hide()
+        page.ffPageReady = false
         UI.pages[id] = page
     end
-    UI.createTransfer(UI.pages.transfer)
-    UI.createDeals(UI.pages.deals)
-    UI.createShop(UI.pages.shop)
-    UI.createBids(UI.pages.bids)
-    UI.createMyBids(UI.pages.mybids)
-    UI.createSell(UI.pages.sell)
-    UI.createAuctions(UI.pages.auctions)
-    UI.createUndercuts(UI.pages.undercuts)
-    UI.createStats(UI.pages.stats)
-    UI.createAnalytics(UI.pages.analytics)
-    UI.createCrafting(UI.pages.crafting)
-    UI.createLevelling(UI.pages.levelling)
-    UI.createJournal(UI.pages.journal)
-    UI.createAdvisor(UI.pages.advisor)
-    UI.createSettings(UI.pages.settings)
     if not deferPage then
         UI.show(F.db.ui and F.db.ui.section or "deals:all")
     end
+end
+
+function UI.ensurePage(id)
+    local page = UI.pages and UI.pages[id]
+    if not page or page.ffPageReady then
+        return page
+    end
+    local builder = UI.pageBuilders and UI.pageBuilders[id]
+    if not builder then
+        return page
+    end
+    -- An edit box can run its change handler while the page is still being built.
+    page.ffPageReady = "building"
+    local ok, err = pcall(builder, page)
+    page.ffPageReady = ok
+    if not ok then
+        error(err, 0)
+    end
+    UI.pageBuildCount = UI.pageBuildCount + 1
+    F.Log.phase("pageBuilds")
+    return page
 end
 
 -- Six entries on the left, in the order of the work: buy, plan what to buy, craft, sell, look at the
@@ -2859,6 +3059,7 @@ UI.SUMMARY_STEP, UI.SUMMARY_TEXT, UI.SUMMARY_GAP = 13.5, 12, 3
 -- Scroll the active branch independently of the fixed scan summary. keepOffset: the player scrolled,
 -- so the rows stay where the wheel or the arrow put them instead of following the selected page.
 function UI.layoutMenu(group, id, keepOffset, refreshing)
+    F.Log.phase("layoutPasses")
     local left, layout = UI.leftPanel, UI.theme.expert
     local changed = UI.menuGroup ~= group
     UI.menuGroup, UI.menuId = group, id
@@ -2904,12 +3105,14 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
         end
     end
     UI.chips = chips
-    -- refreshDeals measures the counters with the new results in this same call.
+    -- Deals and Journal measure the counters with the new results in this same call.
     if not refreshing or UI.section ~= "deals" then
         if UI.dealChipCounts then
             UI.dealChipCounts()
         end
-        UI.layoutChips(chips)
+        if not refreshing or UI.section ~= "journal" then
+            UI.layoutChips(chips)
+        end
     end
     if not refreshing then
         UI.menuBadges()
@@ -3371,8 +3574,10 @@ local pageGutter = {
     undercuts = true,
 }
 
-function UI.show(id)
+function UI.show(id, reveal)
+    UI.cancelNavigation()
     local start = F.Log.dev() and F.Log.uiStart()
+    local previousRoute = UI.currentRoute
     if id == "deals:shop" then
         id = "shop"
     elseif id == "sell" then
@@ -3390,6 +3595,11 @@ function UI.show(id)
     if not page or not UI.pages[page] then
         page, filter, id = "deals", "all", "deals:all"
     end
+    UI.win.stopTransition()
+    if previousRoute and previousRoute ~= id then
+        UI.clearPageFocus()
+    end
+    UI.ensurePage(page)
     if page ~= UI.section and UI.materialRun then
         UI.common.clearMaterialRun()
     end
@@ -3489,6 +3699,14 @@ function UI.show(id)
     UI.layoutMenu(group, id, false, UI.frame:IsVisible())
     F.Log.uiTime("menu", phase, page)
     UI.refresh()
+    UI.currentRoute = id
+    if previousRoute ~= id then
+        UI.navigationRevision = (UI.navigationRevision or 0) + 1
+        F.Log.phase("navigation")
+    end
+    if (previousRoute ~= id or reveal) and UI.win and UI.win.pageChanged then
+        UI.win.pageChanged(id, reveal)
+    end
     F.Log.uiTime("switch", start, page)
 end
 

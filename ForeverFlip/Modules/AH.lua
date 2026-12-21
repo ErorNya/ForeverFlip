@@ -318,8 +318,37 @@ A.ITEM_QUEUE = 20000
 -- The priority list is bounded separately from the background queue. A large page or an addon
 -- refreshing a hidden table must not turn a visible request into an unlimited second queue.
 A.ITEM_PRIORITY = 2000
-local queue, head, tail, queued, nextPump, sentAt = {}, 1, 0, {}, 0, {}
+-- An item occupies one place even if it moves between the list and the background.
+-- Keep the links by item ID so promotion and removal never walk a large queue.
+local queued, nextPump, sentAt = {}, 0, {}
+local queue, hot = { size = 0 }, { size = 0 }
+local before, after = {}, {}
+local function append(q, id)
+    if q.last then
+        after[q.last] = id
+    else
+        q.first = id
+    end
+    before[id], q.last, q.size = q.last, id, q.size + 1
+end
+
+local function unlink(q, id)
+    local prev, following = before[id], after[id]
+    if prev then
+        after[prev] = following
+    else
+        q.first = following
+    end
+    if following then
+        before[following] = prev
+    else
+        q.last = prev
+    end
+    before[id], after[id], q.size = nil, nil, q.size - 1
+end
+
 local inFlight, firstExpiry = 0, nil
+local enqueued, deduplicated, completed, retried = 0, 0, 0, 0
 local itemWaitMs, itemWaitSamples = 0, 0
 -- True when the item was one of ours: the window may then show its name (Core redraws it at the
 -- next one-second tick; other addons load items by the hundred and need no redraw of ours).
@@ -332,6 +361,7 @@ function A.itemArrived(id)
         local t = GetTime and GetTime() or 0
         itemWaitMs = itemWaitMs + math.max(0, (t - sentAt[id]) * 1000)
         itemWaitSamples = itemWaitSamples + 1
+        completed = completed + 1
         sentAt[id] = nil
         inFlight = math.max(0, inFlight - 1)
         return true
@@ -353,106 +383,87 @@ local function dropLost(now)
 end
 -- Rows on screen ask with `visible`. Only the newest screen keeps that priority: items scrolled
 -- away go back to the end of the ordinary queue, so they still load.
-local hot, hotSeen, hotHead, hotTail, hotAt, visibleBatch = {}, {}, 1, 0, nil, false
--- Developer diagnostics keep server waiting separate from Lua work. The queue sizes are cheap
--- cursor counts, while the wait average is accumulated only when the game answers an item request.
+local hotSeen, hotAt, visibleBatch = {}, nil, false
+local promoted, demoted, refused = 0, 0, 0
 function A.queueStats()
     return {
-        queued = math.max(0, tail - head + 1) + math.max(0, hotTail - hotHead + 1),
+        queued = queue.size + hot.size,
+        visible = hot.size,
+        enqueued = enqueued,
+        deduplicated = deduplicated,
+        retried = retried,
+        promoted = promoted,
+        demoted = demoted,
+        refused = refused,
+        completed = completed,
         inFlight = inFlight,
         waitMs = itemWaitSamples > 0 and itemWaitMs / itemWaitSamples or 0,
         waitSamples = itemWaitSamples,
     }
 end
-local function demoteHot()
-    for i = hotHead, hotTail do
-        local id = hot[i]
-        hot[i] = nil
-        hotSeen[id] = nil
-        if queued[id] then
-            if tail - head + 1 < A.ITEM_QUEUE then
-                tail = tail + 1
-                queue[tail] = id
-            else
-                queued[id] = nil
-            end
-        end
-    end
-    hotHead, hotTail = 1, 0
+
+local function demote()
+    local id = hot.first
+    unlink(hot, id)
+    append(queue, id)
+    hotSeen[id], demoted = nil, demoted + 1
 end
--- Start one visible-table generation. Calling this once before walking the rows avoids using a
--- clock tick as a row boundary, which could demote the first rows while a large table is painted.
+
 function A.beginVisible()
-    if hotTail >= hotHead then
-        demoteHot()
+    while hot.first do
+        demote()
     end
     visibleBatch, hotAt = true, nil
 end
+
 function A.endVisible()
     visibleBatch = false
 end
+
 function A.requestItem(id, visible)
-    -- Request ages stay in seconds, matching the timestamp passed to pump and itemArrived. A direct
-    -- visible request also starts a new screen when its mocked or real clock advances. UI.lua wraps
-    -- a whole row walk in beginVisible/endVisible so individual rows never split that generation.
-    local t = GetTimePreciseSec and GetTimePreciseSec() or (GetTime and GetTime() or 0)
-    if visible and not visibleBatch then
-        if hotAt ~= t and hotTail >= hotHead then
-            demoteHot()
+    -- GetTime is stable within a frame. The precise timer can change between adjacent rows.
+    local t = GetTime and GetTime() or 0
+    if visible and not visibleBatch and hotAt ~= t then
+        while hot.first do
+            demote()
         end
         hotAt = t
     end
-    if queued[id] and not visible then
-        return
-    end
-    if not queued[id] then
-        if not visible and tail - head + 1 >= A.ITEM_QUEUE then
+    if queued[id] then
+        deduplicated = deduplicated + 1
+        if not visible or hotSeen[id] then
             return
         end
+        unlink(queue, id)
+        promoted = promoted + 1
+    else
         if sentAt[id] and t - sentAt[id] < 5 then
-            return -- asked for a moment ago: its answer is on the way
+            deduplicated = deduplicated + 1
+            return
         end
         if C.itemCached(id) then
             return
         end
+        -- Reserve room for a screenful of new items during a full scan. Never evict an
+        -- accepted request. The next visible pass can retry a request we could not admit.
+        if (not visible and queue.size >= A.ITEM_QUEUE) or queue.size + hot.size >= A.ITEM_QUEUE + A.ITEM_PRIORITY then
+            refused = refused + 1
+            return false
+        end
+        if sentAt[id] then
+            retried = retried + 1
+            sentAt[id], inFlight = nil, inFlight - 1
+        end
+        queued[id], enqueued = "queued", enqueued + 1
     end
-    if visible then
-        hotAt = t
-        if hotSeen[id] then
-            return
+    if visible and A.ITEM_PRIORITY > 0 then
+        if hot.size >= A.ITEM_PRIORITY then
+            demote()
         end
-        if hotTail - hotHead + 1 >= A.ITEM_PRIORITY then
-            -- Keep the newest visible rows. The old row remains eligible in the ordinary queue when
-            -- there is room, otherwise it is dropped and can be requested again on a later screen.
-            local old = hot[hotHead]
-            hot[hotHead], hotHead, hotSeen[old] = nil, hotHead + 1, nil
-            if queued[old] and tail - head + 1 < A.ITEM_QUEUE then
-                tail = tail + 1
-                queue[tail] = old
-            elseif queued[old] then
-                queued[old] = nil
-            end
-        end
-        queued[id] = queued[id] or true
-        hotTail = hotTail + 1
-        hot[hotTail] = id
         hotSeen[id] = true
-        return
-    end
-    queued[id] = true
-    tail = tail + 1
-    queue[tail] = id
-end
-local function nextItem()
-    if hotHead <= hotTail then
-        local id = hot[hotHead]
-        hot[hotHead], hotHead = nil, hotHead + 1
-        return id
-    end
-    if head <= tail then
-        local id = queue[head]
-        queue[head], head = nil, head + 1
-        return id
+        append(hot, id)
+    else
+        append(queue, id)
     end
 end
 
@@ -461,8 +472,7 @@ function A.pump(now)
         return
     end
     nextPump = now + 0.1
-    if head > tail and hotHead > hotTail then
-        head, tail, hotHead, hotTail = 1, 0, 1, 0
+    if not queue.first and not hot.first then
         return
     end
     if inFlight >= A.ITEM_IN_FLIGHT and firstExpiry and now >= firstExpiry then
@@ -481,27 +491,25 @@ function A.pump(now)
         if inFlight >= A.ITEM_IN_FLIGHT then
             return
         end
-        local id = nextItem()
-        if id == nil then
-            head, tail, hotHead, hotTail = 1, 0, 1, 0
+        local q = hot.first and hot or queue
+        local id = q.first
+        if not id then
             return
         end
-        -- A visible item can also wait further back in the queue. Its later copy is skipped.
-        local state = queued[id]
-        if state ~= nil then
-            sent = sent + 1
-            -- An early reply can be a failure, or the client may have evicted the item again.
-            local loaded = state == "answered" and C.itemCached(id)
-            queued[id] = nil
-            hotSeen[id] = nil
-            if not loaded then
-                if not sentAt[id] then
-                    inFlight = inFlight + 1
-                end
-                sentAt[id] = now
-                firstExpiry = firstExpiry or now + 5
-                C.requestItem(id)
+        unlink(q, id)
+        -- An early reply can be a failure, or the client may have evicted the item again.
+        local loaded = queued[id] == "answered" and C.itemCached(id)
+        queued[id], hotSeen[id] = nil, nil
+        sent = sent + 1
+        if loaded then
+            completed = completed + 1
+        else
+            if not sentAt[id] then
+                inFlight = inFlight + 1
             end
+            sentAt[id] = now
+            firstExpiry = firstExpiry or now + 5
+            C.requestItem(id)
         end
     end
 end

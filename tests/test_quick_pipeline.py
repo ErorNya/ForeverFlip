@@ -578,6 +578,17 @@ class QuickJudgementTests(unittest.TestCase):
         assert(#S.candidates==0)
         """)
 
+    def test_item_ready_ignores_a_row_from_an_older_quick_scan_generation(self):
+        run(QUICK + """
+        S.backlog, S.backlogAt = {}, 1
+        S.quick = { generation = 9, pending = { [10] = {
+            old = { id = 10, retry = 'old', generation = 8 },
+            current = { id = 10, retry = 'current', generation = 9 },
+        } } }
+        S.itemReady(10, true)
+        assert(#S.backlog == 1 and S.backlog[1].retry == 'current', 'stale item callback was queued')
+        """)
+
 
 if __name__ == '__main__':
     unittest.main()

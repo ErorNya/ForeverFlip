@@ -52,6 +52,57 @@ end
 
 
 class BulkCheckTests(unittest.TestCase):
+    def test_exact_fallback_keeps_only_one_window_of_callbacks(self):
+        run(BULK + """
+        D.PRE_IDS = 4
+        local keys = list(13)
+        D.scope = F.Engine.scope()
+        begin(keys)
+        local seen, maxPending = {}, 0
+        for i = 1, 200 do
+            if not D.batch.active then break end
+            now = now + .3
+            if D.pre then
+                fire("AUCTION_HOUSE_BROWSE_FAILURE")
+            elseif D.search then
+                assert(not seen[D.search.key])
+                seen[D.search.key] = true
+                answer()
+            end
+            D.step()
+            local n = 0
+            for _ in pairs(D.batch.pending) do n = n + 1 end
+            maxPending = math.max(maxPending, n)
+        end
+        assert(maxPending == 4, maxPending)
+        assert(not D.batch.active and D.batch.done == 13 and D.batch.failed == 0)
+        for _, key in ipairs(keys) do assert(seen[key] and D.get(key).verified, key) end
+        """)
+
+    def test_new_price_during_browse_rechecks_only_the_changed_snapshot_key(self):
+        run(BULK + """
+        local keys = list(3)
+        D.scope = F.Engine.scope()
+        local version = F.Engine.version
+        begin(keys)
+        assert(D.batch.revision == version and D.batch.house == D.scope)
+        local function replace(id)
+            D.add({key='c:'..id,id=id,kind='commodity',mode='vendor',exit=100,
+                cost=50,qty=1,profit=50,maxUnit=50},D.scope)
+        end
+        replace(10002)
+        replace(10004)
+        assert(D.pre.changed[keys[2]] and not D.pre.changed['c:10004'])
+        local exact, request = {}, D.enqueue
+        D.enqueue = function(key, ...)
+            exact[#exact+1]=key
+            return request(key,...)
+        end
+        finishLive()
+        assert(#exact==1 and exact[1]==keys[2] and D.batch.total==3,table.concat(exact,','))
+        assert(D.get(keys[2]).verified and not D.get('c:10004').verified)
+        """)
+
     def test_many_partial_misses_use_one_more_browse_without_recounting_good_rows(self):
         run(BULK + """
         local keys=list(120)

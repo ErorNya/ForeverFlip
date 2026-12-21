@@ -6,6 +6,7 @@ from test_addon import run, runtime
 
 PIXELS = """
 local F, UI = ForeverFlip, ForeverFlip.UI
+UI.ensurePage("settings")
 local ratio = 1
 GetPhysicalScreenSize = function() return 1920, 1080 end
 UIParent.GetHeight = function() return 960 end

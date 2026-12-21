@@ -1045,9 +1045,11 @@ ForeverFlip.classicWindow(function()
             r.name = text(r, "GameFontHighlight")
             local setName = r.name.SetText
             r.name.SetText = function(self, value)
+                local source = value
                 if type(value) == "string" then
                     value = value:gsub("|h%[(.-)%]|h", "|h%1|h")
                 end
+                self.ffSource, self.ffLabel = source, value
                 return setName(self, value)
             end
             r.name:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)

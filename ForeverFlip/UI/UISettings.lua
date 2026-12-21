@@ -2140,6 +2140,10 @@ function UI.applyPreset(name)
 end
 
 function UI.loadSettings(only)
+    -- The first setup can apply a preset before the player opens Settings.
+    if not UI.generalBoxes then
+        return
+    end
     for _, e in ipairs(UI.generalBoxes) do
         local key, kind = e.field[1], e.field[3]
         if not only or only[key] ~= nil then
@@ -2529,7 +2533,7 @@ function UI.createDisplaySettings(p)
     local langMid, lang, langHelp = look.row("Language", "Applies after /reload")
     lang:SetPoint("RIGHT", look, "RIGHT", -210, 0)
     langHelp:SetPoint("RIGHT", look, "RIGHT", -210, 0)
-    appearance = block(p, "UI scale", 1, 3)
+    appearance = block(p, "UI scale", 1, 4)
     scaleControl(appearance)
     choose(
         "Text size",
@@ -2540,6 +2544,22 @@ function UI.createDisplaySettings(p)
         "normal"
     )
     choices[#choices + 1] = UI.syncUIScale
+    UI.reduceMotionBox = cardCheck(
+        appearance,
+        "Reduce motion",
+        "Open the auction house and switch pages without animation.",
+        F.db.settings.reduceMotion,
+        function(box)
+            F.db.settings.reduceMotion = box:GetChecked() == true
+            if F.db.settings.reduceMotion and UI.win.stopTransition then
+                UI.win.stopTransition()
+            end
+            UI.refreshStatus()
+        end
+    )
+    choices[#choices + 1] = function()
+        UI.reduceMotionBox:SetChecked(F.db.settings.reduceMotion)
+    end
     appearance = block(p, "Opening", 2, 4)
     choose("Start in", "openSimple", { { "Expert mode", false, 92 }, { "Simple mode", true, 96 } })
     choose(
@@ -2799,8 +2819,10 @@ function UI.resetSettings()
     if UI.syncAppearance then
         UI.syncAppearance()
     end
-    UI.loadSettings()
-    UI.refreshGeneralSettings()
+    if UI.settingFrames then
+        UI.loadSettings()
+        UI.refreshGeneralSettings()
+    end
     F.Engine.notify("saved")
     UI.refresh()
 end

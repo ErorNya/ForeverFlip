@@ -896,9 +896,10 @@ function UI.auctionHouseShown()
     UI.win.show("codex", nil, true)
     if UI.frame then
         if s.openPage or not UI.section then
-            UI.show(s.openPage or F.db.ui and F.db.ui.section or "deals:all")
+            UI.show(s.openPage or F.db.ui and F.db.ui.section or "deals:all", true)
         else
             UI.refresh()
+            UI.win.pageChanged(UI.currentRoute, true)
         end
     end
     if first then
@@ -911,6 +912,7 @@ function UI.auctionHouseShown()
 end
 
 function UI.auctionHouseClosed()
+    UI.common.releaseDealReaders()
     UI.common.clearMaterialRun()
     UI.awaitingHouse = nil
     UI.win.hide()

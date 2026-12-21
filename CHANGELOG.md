@@ -15,6 +15,26 @@ All notable changes are listed here. The format follows
 - **Sync says when a new version is out.** From the next Sync on, a Windows notice comes once for
   each new Forever Flip or Sync release, and GitHub updates shows Restart once a new Sync is
   downloaded.
+- **Reduce motion setting.** Settings → Interface → UI scale has a Reduce motion box that opens the
+  auction house and switches pages without the short fade and keeps the toolbar icons still. The
+  game's own reduce motion option does the same where the client has it.
+
+### Changed
+
+- **The window opens and switches pages with less work.** A page is built the first time it is
+  opened instead of all fifteen at login, and a second click on the menu within one frame goes
+  straight to the last page clicked. Scrolling a list moves its rows and repaints only the ones that
+  come into view, and a cell whose text did not change is not written again.
+- **Item names load in the order of the screen without losing any.** Rows you scroll away from go
+  back into the background queue instead of being dropped when it was full, and an item already
+  asked for is not asked for twice.
+- **Check all and the quick scan keep less in memory.** On a test house of 5,000 items Check all
+  took 14% less time and kept 39% less, and the quick scan kept 19% less, with the same deals and
+  the same exact answers.
+- **Logging out has less left to save.** While the game is idle, up to 1,024 unchanged items are
+  prepared for the save in advance; any item that changed after that is saved fresh.
+- **Moving items in the bags reads only the bag that changed** instead of every bag, so the stock
+  of each character stays up to date without a pass over all bags.
 
 ### Fixed
 
@@ -27,6 +47,9 @@ All notable changes are listed here. The format follows
   any resale of the item could pay is passed over before its sales are worked out. Before, every
   ending of every piece of gear had its sales worked out from its daily records, and a quick scan
   of 14,000 items ran past its three minutes and stopped.
+- **Building the Analytics lists takes half the memory.** The daily records of each item are read
+  into tables reused from items read earlier, so one build on a house of 46,000 items allocates
+  174 MB instead of 319 MB, with the same lists.
 
 
 ## [3.7.0-beta.1] - 2026-12-20

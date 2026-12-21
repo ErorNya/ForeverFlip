@@ -1649,6 +1649,24 @@ local function variantFor(text)
     end
 end
 
+function T.spinIcon(button, active)
+    local icon = rawget(button, "ffIcon")
+    local spin = icon and rawget(icon, "ffSpin")
+    if not spin then
+        return
+    end
+    active = active and not F.Compat.reducedMotion() and not F.Compat.combatLockdown() and (F.Engine.frameMs or 0) <= 25
+    if rawget(icon, "ffTurning") == active then
+        return
+    end
+    icon.ffTurning = active
+    if active then
+        spin:Play()
+    else
+        spin:Stop()
+    end
+end
+
 local function look(b)
     local slice = rawget(b, "ffSlice")
     if not slice then
@@ -1690,13 +1708,8 @@ local function look(b)
         if not rawget(glyph, "ffToolbarInk") then
             glyph:SetVertexColor(c[1], c[2], c[3], enabled and 1 or 0.42)
         end
-        local spin = rawget(glyph, "ffSpin")
-        if spin then
-            if variant == "on" and enabled then
-                spin:Play()
-            else
-                spin:Stop()
-            end
+        if b ~= UI.scanButton then
+            T.spinIcon(b, variant == "on" and enabled)
         end
     end
     if not enabled then
@@ -3244,8 +3257,7 @@ function T.buttonIcon(button, name, color, offset)
     else
         icon:SetPoint("LEFT", button, "LEFT", 9, 0)
     end
-    -- .btn.on svg turns once every 3 s while the sniper runs.
-    if icon.CreateAnimationGroup then
+    if (button == UI.scanButton or button == UI.sniperButton) and icon.CreateAnimationGroup then
         local ok, group = pcall(icon.CreateAnimationGroup, icon)
         if ok and group and group.CreateAnimation then
             local turn = group:CreateAnimation("Rotation")

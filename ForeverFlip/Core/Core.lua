@@ -534,6 +534,7 @@ end
 -- A hardware callback still sends protected actions itself. This only schedules immediate
 -- feedback and briefly holds off new background queries while the player is interacting.
 function E.input()
+    E.emit("input")
     E.inputUntil = (GetTime and GetTime() or E.clock()) + 0.5
     E.urgent = true
     E.changed()
@@ -681,6 +682,7 @@ local events = {
     "MERCHANT_SHOW",
     "MERCHANT_UPDATE",
     "BAG_UPDATE_DELAYED",
+    "BAG_UPDATE",
     "ITEM_LOCK_CHANGED",
     "LOOT_OPENED",
     "CHAT_MSG_CHANNEL_NOTICE",
@@ -1258,7 +1260,7 @@ function E.handle(event, ...)
         F.AH.throttleReset()
         local screen = E.screen()
         if screen.shown and (screen.section ~= "deals" or screen.selected or E.interacting() or F.Trade.busy()) then
-            E.dirty = true
+            E.dirty, E.controlsDue = true, true
         end
         return
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
@@ -1366,6 +1368,9 @@ function E.handle(event, ...)
         end
     elseif event == "BAG_UPDATE_DELAYED" then
         bagsChanged()
+    elseif event == "BAG_UPDATE" then
+        F.AH.invalidateBags()
+        F.Advisor.bagUpdate(...)
     elseif
         event == "UNIT_SPELLCAST_START"
         or event == "UNIT_SPELLCAST_SUCCEEDED"
@@ -1548,6 +1553,17 @@ local function part(dev, name, fn, ...)
     end
 end
 
+-- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
+-- Idle services skip the timers, trace counters and protected call in part().
+local function dispatch(dev, due, name, fn, ...)
+    if due then
+        part(dev, name, fn, ...)
+    elseif dev then
+        local skipped = F.Log.skipped
+        skipped[name] = (skipped[name] or 0) + 1
+    end
+end
+
 -- The Forever Flip window is on screen. IsVisible also counts the parents: the window keeps its own
 -- "shown" flag inside the auction house frame after the auction house closes. Frames without a real
 -- IsVisible (the tests' fakes) answer nil, and IsShown is asked then.
@@ -1609,13 +1625,16 @@ function E.update(elapsed)
     local open = F.AH.isOpen()
     if open then
         F.AH.ready(true) -- watched every frame, so a stuck "not ready" is noticed
-        if not F.Deals.pending() then
-            part(dev, "Scan.auto", F.Scan.auto)
-        end
+        dispatch(
+            dev,
+            F.db.settings.autoScan and not F.Scan.busy() and not F.Scan.rebuilding(),
+            "Scan.auto",
+            F.Scan.auto
+        )
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
     workUntil = debugprofilestop and debugprofilestop() + E.backgroundMs
-    part(dev, "Scan.step", F.Scan.step)
+    dispatch(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
     end
@@ -1625,17 +1644,22 @@ function E.update(elapsed)
     if readBrowse then
         part(dev, "Sniper.readBacklog", F.Sniper.readBacklog)
     end
-    part(dev, "Deals.step", F.Deals.step)
-    part(dev, "Sniper.step", F.Sniper.step, readBrowse)
+    dispatch(dev, F.Deals.stepDue(open), "Deals.step", F.Deals.step)
+    local s = F.Sniper
+    local browse = s.quick
+        or s.query
+        or #s.backlog > 0
+        or open and F.db.settings.sniper and (now >= (s.nextRound or 0) or now - (s.lastKeys or 0) >= 1)
+    dispatch(dev, browse, "Sniper.step", s.step, readBrowse)
     part(dev, "Trade.step", F.Trade.step)
     if F.Mail.job then
         part(dev, "Mail.step", F.Mail.step, now)
     end
-    part(dev, "Share.step", F.Share.step, now)
+    dispatch(dev, F.Share.stepDue(now), "Share.step", F.Share.step, now)
     if F.Raw.job then
         part(dev, "Raw.step", F.Raw.step)
     end
-    part(dev, "Analytics.step", F.Analytics.step)
+    dispatch(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
     if F.Advisor.housesJob and not F.Advisor.pauseHouses() then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
     end
@@ -1663,15 +1687,16 @@ function E.update(elapsed)
     -- toolbar and the house pages are redrawn every second (UI.refreshTimers). The page itself only
     -- when item data arrived meanwhile (E.lateDirty: names and kinds of items), and every
     -- E.SLOW_REDRAW seconds for the ages it shows. Redrawn whole every second, the Deals page took
-    -- 30 ms and 860 KB of memory a second. The Classic window keeps the whole redraw.
+    -- 30 ms and 860 KB of memory a second.
     tick = tick + (elapsed or 0)
     if tick >= 1 then
         tick = 0
         if onScreen() then
             ticks = ticks + 1
             local woken = E.redrawAt ~= nil and E.clock() >= E.redrawAt
-            if E.lateDirty or woken or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) or F.UI.classic then
-                E.dirty, E.lateDirty, ticks = true, false, 0
+            if E.lateDirty or woken or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) then
+                -- A clock deadline or an item reply can change a cell without changing its market.
+                E.dirty, E.lateDirty, E.controlsDue, ticks = true, false, true, 0
             elseif not E.dirty then
                 E.timersDue = true
             end
@@ -1692,8 +1717,9 @@ function E.update(elapsed)
     local background = batch and batch.active or F.Sniper.inFlight() or F.Sniper.active() and F.AH.isOpen()
     local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
     if E.dirty and paint >= gap and F.UI and F.UI.refresh then
-        paint, E.dirty, E.timersDue = 0, false, false
-        part(dev, "UI.refresh", F.UI.refresh)
+        local draw = not E.controlsDue and F.UI.refreshDeferred or F.UI.refresh
+        paint, E.dirty, E.timersDue, E.controlsDue = 0, false, false, false
+        part(dev, "UI.refresh", draw)
     elseif E.timersDue and F.UI and F.UI.refreshTimers then
         E.timersDue = false
         part(dev, "UI.refreshTimers", F.UI.refreshTimers)

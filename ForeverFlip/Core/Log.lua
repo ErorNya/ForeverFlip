@@ -340,6 +340,16 @@ Log.DEV_TRACE_KEEP = 5000
 Log.SLOW_MS = 50
 Log.SLOW_KEEP = 25
 Log.REPEAT_TRACE = 5
+-- Keep the skipped service counts in this session. Saving them would mix several logins.
+Log.skipped = {}
+Log.phases = {}
+
+function Log.phase(name)
+    if Log.dev() then
+        Log.phases[name] = (Log.phases[name] or 0) + 1
+        Log.stat("ui." .. name, 1)
+    end
+end
 
 -- Milliseconds of a precise clock (debugprofilestop, else GetTime).
 function Log.ms()
@@ -674,6 +684,7 @@ function Log.clearTrace()
     if type(F.db) == "table" then
         F.db.trace, F.db.traceStats, F.db.traceSlow = {}, {}, {}
     end
+    Log.skipped, Log.phases = {}, {}
     traceLast = nil
 end
 
@@ -942,13 +953,55 @@ function Log.sampleLoad(now)
     end
 end
 
+local function countKeys(t)
+    local n = 0
+    if type(t) == "table" then
+        for _ in pairs(t) do
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function sessionLines(out, L)
+    local scan = F.Scan.job or F.Scan.last
+    local backlog = math.max(0, #F.Sniper.backlog - F.Sniper.backlogAt + 1)
+    out[#out + 1] = string.format(
+        L("Scan groups: %d. Preset groups: %d. Browse rows left: %d. Candidates: %d."),
+        countKeys(scan and scan.groups),
+        countKeys(scan and scan.profileGroups),
+        backlog,
+        #F.Sniper.candidates
+    )
+    local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
+    local count, bytes = 0, 0
+    if type(scans) == "table" then
+        for _, record in ipairs(scans) do
+            if type(record) == "table" and type(record.rows) == "string" then
+                count, bytes = count + 1, bytes + #record.rows
+            end
+        end
+    end
+    out[#out + 1] = string.format(L("Raw scans: %d (%d bytes)."), count, bytes)
+    if next(Log.skipped) then
+        local names = {}
+        for name, skipped in pairs(Log.skipped) do
+            names[#names + 1] = name .. " " .. skipped
+        end
+        table.sort(names)
+        out[#out + 1] = string.format(L("Idle frames skipped by service: %s."), table.concat(names, ", "))
+    end
+end
+
 -- The item records each house holds in memory (Data.census): open ones were read back as tables and
 -- are most of the addon's memory; packed ones are one string each. With the other large lists.
 function Log.memoryLines()
     local L = F.Locale.text
     local out = { L("Item records in memory (open: read back as tables; packed: kept as saved text):") }
     local census = F.Data and F.Data.census and F.Data.census(F.db) or {}
+    local bytes = 0
     for _, c in ipairs(census) do
+        bytes = bytes + (c.packedBytes or 0)
         out[#out + 1] = "  "
             .. string.format(
                 L("%s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks"),
@@ -961,23 +1014,19 @@ function Log.memoryLines()
                 c.chunks
             )
     end
-    local sure = 0
-    for _ in pairs(F.Deals and F.Deals.sureCache or {}) do
-        sure = sure + 1
-    end
-    local keys, packedKeys = 0, 0
-    for _ in pairs(type(F.db) == "table" and type(F.db.itemKeys) == "table" and F.db.itemKeys or {}) do
-        keys = keys + 1
-    end
-    for _ in pairs(type(F.db) == "table" and type(F.db.itemKeysZ) == "table" and F.db.itemKeysZ or {}) do
-        packedKeys = packedKeys + 1
-    end
+    local stats = F.Data.historyStats
+    out[#out + 1] = string.format(
+        L("Packed history: %d bytes. Ready to save: %d items (%d bytes)."),
+        bytes,
+        stats.prepared or 0,
+        stats.preparedBytes or 0
+    )
     out[#out + 1] = string.format(
         L("Deals listed: %d. Sure kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."),
         F.Deals and #F.Deals.list or 0,
-        sure,
-        keys,
-        packedKeys,
+        countKeys(F.Deals and F.Deals.sureCache),
+        countKeys(type(F.db) == "table" and F.db.itemKeys),
+        countKeys(type(F.db) == "table" and F.db.itemKeysZ),
         type(F.db) == "table" and type(F.db.trace) == "table" and #F.db.trace or 0
     )
     local queue = F.AH and F.AH.queueStats and F.AH.queueStats()
@@ -988,6 +1037,17 @@ function Log.memoryLines()
             queue.inFlight or 0,
             queue.waitMs or 0
         )
+        out[#out + 1] = string.format(
+            L("Items queued: %d. Duplicates skipped: %d. Moved to background: %d. Completed: %d. Retried: %d."),
+            queue.enqueued or 0,
+            queue.deduplicated or 0,
+            queue.demoted or 0,
+            queue.completed or 0,
+            queue.retried or 0
+        )
+    end
+    if Log.dev() then
+        sessionLines(out, L)
     end
     return out
 end

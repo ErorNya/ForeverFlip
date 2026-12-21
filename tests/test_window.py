@@ -110,6 +110,9 @@ class WindowTests(unittest.TestCase):
                     fire('AUCTION_HOUSE_SHOW')
                     UI.frame:Show()
                     assert((UI.classic == true) == (...))
+                    if UI.ensurePage then
+                        for id in pairs(UI.pages) do UI.ensurePage(id) end
+                    end
                     local count = 0
                     for _,row in ipairs(widgets) do
                         if rawget(row,'cols') and rawget(row,'selected') and rawget(row,'hl') then

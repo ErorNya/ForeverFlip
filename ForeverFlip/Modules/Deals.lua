@@ -7,6 +7,7 @@ local D = {}
 F.Deals = D
 
 D.list = {} -- deals of the current scope, best first
+local indexedList, indexedSize, positions
 D.byName = {} -- item IDs whose plain search got no answer: searched by name instead
 -- Seconds a verification stays valid for buying. A lot's buyout never changes: one bought by someone
 -- meanwhile only makes the purchase fail, for nothing. 2 minutes was shorter than checking a page of
@@ -1786,6 +1787,20 @@ local function order(a, b)
     return a.key < b.key
 end
 
+-- A newer local price can arrive while Check all waits for a browse page. Only the
+-- affected keys in this request need an exact check in place of the older answer.
+function D.priceChanged(key)
+    local pre = D.pre
+    local batch = pre and pre.batch
+    local index = batch and batch.keySet and batch.keySet[key]
+    if index and index >= pre.first and index <= pre.last then
+        pre.changed = pre.changed or {}
+        pre.changed[key] = true
+        pre.changedIDs = pre.changedIDs or {}
+        pre.changedIDs[batch.items[index].id] = true
+    end
+end
+
 function D.replace(deals, scope, unread)
     -- Keep deals verified a moment ago; the scan may be older than that check. Only within the
     -- same auction house: another house's lots are not on sale here.
@@ -1803,7 +1818,14 @@ function D.replace(deals, scope, unread)
         end
     end
     D.list = {}
+    indexedList, indexedSize, positions = nil, nil, nil
     D.listAt, D.quickDone = now, nil
+    if D.pre and D.pre.batch then
+        local pre = D.pre
+        for i = pre.first, pre.last do
+            D.priceChanged(pre.batch.keys[i])
+        end
+    end
     for _, d in ipairs(deals) do
         if not F.Shopping.blocked(d.key) and not U.otherLanguage(d.key) and F.Sellers.allRoutesAllowed(d, scope) then
             local old = keep[d.key]
@@ -1822,6 +1844,7 @@ function D.add(deal, scope)
     if scope ~= D.scope or U.otherLanguage(deal.key) or not F.Sellers.allRoutesAllowed(deal, scope) then
         return
     end
+    D.priceChanged(deal.key)
     for route in D.eachRoute(deal) do
         if route.pendingDeposit then
             F.Scan.watchDeposit(route)
@@ -2078,17 +2101,41 @@ local function viewed(d, mode, filter)
     return D.route(d, mode or D.view)
 end
 
-local function lookup(key, mode, strict)
-    if key then
-        for _, d in ipairs(D.list) do
-            if d.key == key then
-                local route = viewed(d, mode, viewFilter(mode))
-                if route or strict then
-                    return route
-                end
-                return d
-            end
+-- Positions keep no old offers alive. Verify each hit because a price reply can
+-- move a row or replace it without changing the length of the list.
+local function indexedDeal(key)
+    local list = D.list
+    if indexedList == list and indexedSize == #list then
+        local hit = list[positions[key]]
+        if hit and hit.key == key then
+            return hit
         end
+        if not hit then
+            -- A caller can replace a row in place without changing the list length.
+            for _, d in ipairs(list) do
+                if d.key == key then
+                    indexedList = nil
+                    return d
+                end
+            end
+            return
+        end
+    end
+    indexedList, indexedSize, positions = list, #list, {}
+    for i = #list, 1, -1 do
+        positions[list[i].key] = i
+    end
+    return list[positions[key]]
+end
+
+local function lookup(key, mode, strict)
+    local d = key and indexedDeal(key)
+    if d then
+        local route = viewed(d, mode, viewFilter(mode))
+        if route or strict then
+            return route
+        end
+        return d
     end
 end
 
@@ -2287,6 +2334,22 @@ local selection
 D.requests = {}
 D.queued = {} -- queued key -> request; batch setup remains linear even for a whole category
 D.sent = {} -- successful or attempted new searches during the last rolling minute
+local sentFirst = 1
+
+-- The rolling window leaves expired slots as holes until the next compaction. Read the
+-- recent entries from the live end so a sniper burst is paced by real searches only.
+function D.sentAtBack(count)
+    count = math.max(1, tonumber(count) or 1)
+    for i = #D.sent, sentFirst, -1 do
+        local at = D.sent[i]
+        if at then
+            count = count - 1
+            if count == 0 then
+                return at
+            end
+        end
+    end
+end
 D.infoSince = {} -- key -> since when its search waits for the item's auction house data
 -- A search waits for an answer. A gear search between two of its steps (waitKey: its next version
 -- is not sent yet) has nothing on the way: a purchase may go meanwhile.
@@ -2965,7 +3028,7 @@ local function refusal(r, now)
     -- separately paces new browse candidates.
     elseif now - (D.lastRequest or -10) < ((priority(r) >= 2 and not r.fast) and 1 or D.GAP) then
         return "gap"
-    elseif #D.sent >= D.PER_MINUTE then
+    elseif #D.sent - sentFirst + 1 >= D.PER_MINUTE then
         return "per_minute"
     elseif not F.AH.ready() then
         return "throttle"
@@ -3007,8 +3070,20 @@ end
 
 local function startRequest(r, index)
     local now = precise()
-    while D.sent[1] and now - D.sent[1] >= 60 do
-        table.remove(D.sent, 1)
+    while D.sent[sentFirst] and now - D.sent[sentFirst] >= 60 do
+        D.sent[sentFirst] = false
+        sentFirst = sentFirst + 1
+    end
+    if sentFirst > D.PER_MINUTE or sentFirst > #D.sent then
+        local n = 0
+        for i = sentFirst, #D.sent do
+            n = n + 1
+            D.sent[n] = D.sent[i]
+        end
+        for i = #D.sent, n + 1, -1 do
+            D.sent[i] = nil
+        end
+        sentFirst = 1
     end
     local batch = D.batch
     local saved = batch and batch.sweeps and batch.sweeps[r.key]
@@ -4188,6 +4263,7 @@ end
 
 -- Closing the house cancels queued work too, so reopening cannot replay old selections.
 function D.clear()
+    indexedList, indexedSize, positions = nil, nil, nil
     D.browseOffer = nil
     D.reviewApproval = nil
     D.sureCache = {}
@@ -4236,11 +4312,12 @@ local function invalidateScanRows(key, id)
     local group = last.groups and last.groups[key]
     if last.profileGroups and last.profileGroups[key] then
         local old = last.profileGroups[key]
-        last.profileGroups[key] = { key = key, kind = old.kind, id = old.id, rows = {} }
+        local empty = { key = key, kind = old.kind, id = old.id, rows = {}, checked = true }
+        last.profileGroups[key] = last.groups and empty or F.Scan.packProfile(empty)
     end
     if group then
         last.checkedGroups = last.checkedGroups or {}
-        last.checkedGroups[key] = { key = key, kind = group.kind, id = group.id, rows = {} }
+        last.checkedGroups[key] = { key = key, kind = group.kind, id = group.id, rows = {}, checked = true }
         id = group.id
     end
     if not id and last.waitVendor and next(last.waitVendor) then
@@ -4316,7 +4393,7 @@ local function sendBatch(batch, first)
         return
     end
     local last = batch.total
-    if (batch.verifyDeals or batch.screenPrices) and F.AH.canBrowse() and last >= first + D.PRE_IDS then
+    if last >= first + D.PRE_IDS then
         last = first + D.PRE_IDS - 1
         batch.nextFirst = last + 1
         sharePending(batch)
@@ -4650,6 +4727,8 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
     keys = keys or {}
     local batch = {
         scope = scope,
+        house = F.Engine.scope(),
+        revision = F.Engine.version,
         startAt = clock(),
         preciseAt = precise(),
         done = 0,
@@ -4943,28 +5022,33 @@ function D.startLive(batch)
         F.Engine.changed()
         return
     end
-    batch.live, batch.checkingLots = nil, true
-    batch.listingStart = batch.done
-    local current = {}
-    for _, d in ipairs(D.list) do
-        if live[d.key] then
-            current[d.key] = d
-        end
-    end
-    for _, key in ipairs(batch.keys) do
+    batch.checkingLots = true
+    batch.listingStart = batch.listingStart or batch.done
+    local sent = 0
+    for i = batch.liveCursor or 1, #batch.keys do
         if D.batch ~= batch or not batch.active then
             break
         end
+        local key = batch.keys[i]
         if live[key] then
-            local d = current[key] or batch.leads and batch.leads[key]
+            if sent >= D.PRE_IDS then
+                batch.liveCursor = i
+                break
+            end
+            live[key] = nil
+            local d = indexedDeal(key) or batch.leads and batch.leads[key]
             if not d then
                 batch.done, batch.settled = batch.done + 1, batch.settled + 1
             elseif d.verified and d.verified >= batch.startAt and batch.wasVerified[d] ~= d.verified then
                 batch.exact, batch.done = (batch.exact or 0) + 1, batch.done + 1
             else
+                sent = sent + 1
                 batch.send(key)
             end
         end
+    end
+    if not next(live) then
+        batch.live, batch.liveCursor = nil, nil
     end
     if D.batch == batch and batch.active then
         finishBatch(batch)
@@ -5050,6 +5134,8 @@ local function bulkResults(batch, pre, low)
                 batch.promoted[d.key] = true
                 batch.done = batch.done + 1
                 batch.exact = (batch.exact or 0) + 1
+            elseif pre.changed and pre.changed[d.key] then
+                present[index] = "exact"
             else
                 local previous = d
                 if retry then
@@ -5094,7 +5180,8 @@ local function bulkResults(batch, pre, low)
         if screening(batch, key) then
             batch.live[key] = nil
             if batch.leads and batch.leads[key] then
-                present[i] = screenReview(batch, pre, low, i, batch.leads[key], now)
+                present[i] = pre.changed and pre.changed[key] and "exact"
+                    or screenReview(batch, pre, low, i, batch.leads[key], now)
             end
             if not present[i] then
                 batch.settled = batch.settled + 1
@@ -5141,7 +5228,7 @@ function D.preStep(batch)
     if low and pre.prices then
         batch.prices = batch.prices or {}
         for id, prices in pairs(pre.prices) do
-            if not (pre.rejected and pre.rejected.ids[id]) then
+            if not (pre.rejected and pre.rejected.ids[id] or pre.changedIDs and pre.changedIDs[id]) then
                 batch.prices[id] = { prices = prices, at = pre.at, scope = pre.house }
             end
         end
@@ -5186,7 +5273,7 @@ function D.preStep(batch)
         end
         local key, item = batch.keys[i], batch.items[i]
         local settled
-        if not uncertain(pre, low, item) then
+        if not (pre.changed and pre.changed[key]) and not uncertain(pre, low, item) then
             local price = low[item.id]
             if batch.screenPrices then
                 if item.kind == "commodity" and not price and next(low) and not pre.rejected then
@@ -5207,10 +5294,14 @@ function D.preStep(batch)
     return true
 end
 
--- Starts the quick check (D.QUICK_AGE) when it is due and nothing else waits; true when sent.
--- More than D.PRE_IDS items: the next query goes the next idle frame (D.quickDone: ids asked).
+local function quickDue(now)
+    return D.quickDone or now - math.max(D.listAt or 0, D.quickAt or 0) >= D.QUICK_AGE
+end
+
+-- Starts the quick check (D.QUICK_AGE) when it is due and nothing else waits. More than
+-- D.PRE_IDS items need another query in the next idle frame (D.quickDone holds the IDs asked).
 function D.quickCheck(now)
-    if not D.quickDone and now - math.max(D.listAt or 0, D.quickAt or 0) < D.QUICK_AGE then
+    if not quickDue(now) then
         return false
     end
     if
@@ -5397,6 +5488,10 @@ function D.batchRetry()
     end
     if batch.pre then
         D.preStep(batch)
+        return
+    end
+    if batch.liveCursor and not next(batch.pending) and not batch.heldKeys then
+        D.startLive(batch)
         return
     end
     local first = batch.nextFirst
@@ -5767,6 +5862,7 @@ function D.verifyCallback(k, rows, complete, callback)
             -- A negative check supersedes the old scan too. Keep only the prefix evaluation
             -- uses (40 lots and the following price), so a wallet gain can reuse the newest rows.
             local checked = {
+                checked = true,
                 key = g.key,
                 kind = g.kind,
                 id = g.id,
@@ -5779,7 +5875,7 @@ function D.verifyCallback(k, rows, complete, callback)
                 last.checkedGroups[k] = checked
             end
             if last.profileGroups then
-                last.profileGroups[k] = checked
+                last.profileGroups[k] = last.groups and checked or F.Scan.packProfile(checked)
             end
         end
         local reviews = last and last.scope == scope and last.reviews
@@ -5961,7 +6057,22 @@ local function watchBatch()
     end
 end
 
--- Called every frame: timeouts, retries, and automatic verification of the best unverified deals.
+-- Inspect the queues after this frame's browse rows. A new click, retry or candidate can go
+-- straight through even when the previous frame had no work.
+function D.stepDue(open)
+    if peers and peers.keys or D.pre or D.search or D.batch and D.batch.active or #D.requests > 0 then
+        return true
+    end
+    if not open then
+        return false
+    end
+    if D.backgroundRetry or F.Sniper.quick or #D.list > 0 and (settings().autoVerify or quickDue(clock())) then
+        return true
+    end
+    return settings().sniper and D.scope and (#F.Sniper.candidates > 0 or F.Scan.hot and #F.Scan.hot > 0) or false
+end
+
+-- Timeouts, retries, and automatic verification of the best unverified deals.
 function D.step()
     if peers and peers.keys then
         readPeers(peers)
@@ -6196,7 +6307,7 @@ function D.snipe()
             return false
         end
         local t = precise()
-        local recent = D.sent[#D.sent - D.SNIPE_BURST + 1]
+        local recent = D.sentAtBack(D.SNIPE_BURST)
         local gap = recent and t - recent < 60 and D.SNIPE_GAP or D.GAP
         if t - (D.lastRequest or -10) < gap or not F.AH.available() then
             return false

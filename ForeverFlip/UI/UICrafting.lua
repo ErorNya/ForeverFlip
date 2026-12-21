@@ -21,6 +21,8 @@ local table_ = S.table_
 local footer = S.footer
 local gold = S.gold
 
+local setRowText = UI.common.setRowText
+
 -- Crafting page
 local CRAFT_ROWS = 14
 function UI.createCrafting(p)
@@ -381,23 +383,24 @@ function UI.refreshCrafting()
             -- A recipe not learned is greyed with a mark: with the setting off it is still listed,
             -- and the player must be able to tell it apart from one that can be crafted.
             local name = recipeName(e)
-            r.name:SetText(
+            setRowText(
+                r.name,
                 e.learned == false and (UI.C.dim .. name .. "|r " .. UI.C.dim .. L("(not learned)") .. "|r") or name
             )
-            r.cols[1]:SetText(e.cost and U.tableMoney(e.cost) or "?")
+            setRowText(r.cols[1], e.cost and U.tableMoney(e.cost) or "?")
             local upTo = F.Crafting.breakEven(e)
-            r.cols[2]:SetText(upTo and U.tableMoney(upTo) or "-")
-            r.cols[3]:SetText(e.value and U.tableMoney(e.value) or "?")
+            setRowText(r.cols[2], upTo and U.tableMoney(upTo) or "-")
+            setRowText(r.cols[3], e.value and U.tableMoney(e.value) or "?")
             if e.profit then
-                r.cols[4]:SetText((e.profit < 0 and UI.C.bad or UI.C.good) .. U.tableMoney(e.profit) .. "|r")
+                setRowText(r.cols[4], (e.profit < 0 and UI.C.bad or UI.C.good) .. U.tableMoney(e.profit) .. "|r")
             else
-                r.cols[4]:SetText("-")
+                setRowText(r.cols[4], "-")
             end
             local canMake = e.learned ~= false and F.Crafting.canMake(e, now) or nil
-            r.cols[5]:SetText(canMake and tostring(canMake) or "-")
-            r.cols[6]:SetText(e.perDay and string.format("~%.1f", e.perDay) or "-")
+            setRowText(r.cols[5], canMake and tostring(canMake) or "-")
+            setRowText(r.cols[6], e.perDay and string.format("~%.1f", e.perDay) or "-")
             UI.showSure(r, 7, craftSure(e))
-            r.cols[8]:SetText(UI.routeLabel(e.route) or "")
+            setRowText(r.cols[8], UI.routeLabel(e.route) or "")
             r.selected:SetShown(UI.craftSelected == e)
             r:Show()
         else

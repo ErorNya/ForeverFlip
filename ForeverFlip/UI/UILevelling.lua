@@ -13,6 +13,8 @@ local footer = S.footer
 local text = S.text
 local icon = S.icon
 
+local setRowText = UI.common.setRowText
+
 local ROWS = 14
 local ROUTE_LABELS = { cheapest = "Cheapest", balanced = "Balanced", fastest = "Fastest" }
 
@@ -543,22 +545,24 @@ function UI.refreshLevelling()
             r.selected:SetShown(s == state.step)
             local texture = s.recipe and (s.recipe.item > 0 and icon(s.recipe.item) or F.Compat.spellTexture(s.spell))
             r.icon:SetTexture(texture or (s.kind == "rank" and 133739 or 136244))
-            r.name:SetText(stepName(s))
-            r.cols[1]:SetText(s.kind == "rank" and tostring(s.from) or s.from .. "–" .. s.to)
-            r.cols[2]:SetText(
+            setRowText(r.name, stepName(s))
+            setRowText(r.cols[1], s.kind == "rank" and tostring(s.from) or s.from .. "–" .. s.to)
+            setRowText(
+                r.cols[2],
                 s.kind == "rank" and "" or s.safe > s.crafts and s.crafts .. " (" .. s.safe .. ")" or tostring(s.crafts)
             )
-            r.cols[3]:SetText(
+            setRowText(
+                r.cols[3],
                 s.costPerCraft and U.tableMoney(math.floor(s.costPerCraft)) or s.kind == "rank" and "" or "?"
             )
-            r.cols[4]:SetText(learnText(s))
+            setRowText(r.cols[4], learnText(s))
             local sale = s.kind ~= "rank"
                 and s.recipe
                 and s.recipe.item
                 and s.recipe.item > 0
                 and productSale(s.recipe.item)
-            r.cols[5]:SetText(sale and U.tableMoney(sale.price) or "-")
-            r.cols[6]:SetText(sale and sale.perDay and string.format("%.1f", sale.perDay) or "-")
+            setRowText(r.cols[5], sale and U.tableMoney(sale.price) or "-")
+            setRowText(r.cols[6], sale and sale.perDay and string.format("%.1f", sale.perDay) or "-")
             UI.showSure(r, 7, sale and sale.sure, sale and sale.approx)
         end)
     else
@@ -566,12 +570,12 @@ function UI.refreshLevelling()
             r.item, r.historyID = e.item, e.item
             r.selected:SetShown(e == current)
             r.icon:SetTexture(icon(e.item))
-            r.name:SetText(itemName(e.item))
-            r.cols[1]:SetText(tostring(e.have))
-            r.cols[2]:SetText(tostring(e.need))
-            r.cols[3]:SetText(e.listed and UI.C.bad .. e.buy .. "|r" or tostring(e.buy))
-            r.cols[4]:SetText(e.unit and U.tableMoney(math.floor(e.unit)) or "?")
-            r.cols[5]:SetText(e.cost and U.tableMoney(math.floor(e.cost)) or e.buy == 0 and "—" or "?")
+            setRowText(r.name, itemName(e.item))
+            setRowText(r.cols[1], e.have)
+            setRowText(r.cols[2], e.need)
+            setRowText(r.cols[3], e.listed and UI.C.bad .. e.buy .. "|r" or tostring(e.buy))
+            setRowText(r.cols[4], e.unit and U.tableMoney(math.floor(e.unit)) or "?")
+            setRowText(r.cols[5], e.cost and U.tableMoney(math.floor(e.cost)) or e.buy == 0 and "—" or "?")
         end)
     end
     local empty = UI.levelTable.empty

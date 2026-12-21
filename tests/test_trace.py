@@ -186,6 +186,7 @@ class TraceTests(unittest.TestCase):
 
     def test_dev_counts_every_event_and_frame_part_with_its_memory(self):
         run(TRACE + '''Log.setDev(true)
+        assert(D.enqueue('c:10'), 'a search is active on the measured frame')
         local kb=0
         Log.kb=function() kb=kb+3 return kb end
         F.frame.scripts.OnEvent(F.frame,'AUCTION_HOUSE_THROTTLED_SYSTEM_READY')

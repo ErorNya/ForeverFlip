@@ -8,6 +8,7 @@ local F,UI=ForeverFlip,ForeverFlip.UI
 local s,stats=F.db.settings,{items=100,vendorKnown=99,belowVendor=9,salesReady=20}
 F.Scan.last={at=now,scope=F.Engine.scope(),total=100,stats=stats}
 local boxes={}
+UI.ensurePage("settings")
 for _,e in ipairs(UI.settingBoxes) do boxes[e.field[1]]=e end
 for _,e in ipairs(UI.safetyBoxes) do boxes[e.field[1]]=e end
 """

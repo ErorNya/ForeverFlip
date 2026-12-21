@@ -133,6 +133,7 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `soundOutbid` | `true` | Play a sound when outbid. |
 | `uiScalePercent` | `100` | Manual zoom relative to the fitted window, set under Settings → Interface. |
 | `pixelPerfect` | `false` | Match physical pixels when the window fits. Retains the saved manual scale. |
+| `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
 | `classicUI` | `false` | Use Classic 3.5 after the next UI reload. |
 | `materialPricePad` | `0` | Buy materials price allowance as a fraction of the plan price. Choices are `0`, `0.1` and `0.25`. |

@@ -591,7 +591,7 @@ local function readRow(i, reuse, links)
     return ok and r or nil
 end
 
--- Rows waiting for item data are kept per item, in scan order (j.waitBy[id], j.waitIds): an
+-- Rows waiting for item data are kept per item, in scan order (j.waitBy[id]): an
 -- item's rows are read again only once its data has arrived, and only from the first row still
 -- waiting. Reading every waiting row again on each pass cost a full pass over the API for
 -- 210 000 rows of 150 items (most rows are commodities), took 30 seconds or more a pass in a busy
@@ -599,18 +599,26 @@ end
 -- A row whose item is not known yet waits in j.deferred and is read once more when the wait begins
 -- (recover). A row of a known item waits only by item: also listing it in j.deferred kept a second
 -- index per waiting row (4 MB at 200 000 rows) and nothing read it.
+local function enqueueWait(j, list)
+    if j.waitTail then
+        j.waitTail.next = list
+    else
+        j.waitHead = list
+    end
+    j.waitTail = list
+end
+
 local function defer(j, i, id)
     if not id then
         j.deferred[#j.deferred + 1] = i
         return
     end
     j.waitBy = j.waitBy or {}
-    j.waitIds = j.waitIds or {}
     local list = j.waitBy[id]
     if not list then
-        list = { pos = 1 }
+        list = { id = id, pos = 1 }
         j.waitBy[id] = list
-        j.waitIds[#j.waitIds + 1] = id
+        enqueueWait(j, list)
     end
     list[#list + 1] = i
     j.waitLeft = (j.waitLeft or 0) + 1
@@ -1025,17 +1033,10 @@ local function finish(j, done)
         if vendor then
             stats.vendorKnown = stats.vendorKnown + 1
         elseif g.rows[1] and not vendorKnown then
-            local waiting = {
-                key = g.key,
-                scope = j.scope,
-                kind = g.kind,
-                id = g.id,
-                link = g.link,
-                market = value,
-                rows = g.rows,
-            }
-            j.waitVendor[g.id] = j.waitVendor[g.id] or {}
-            table.insert(j.waitVendor[g.id], waiting)
+            local waiting = j.waitVendor[g.id] or {}
+            j.waitVendor[g.id] = waiting
+            g.waitSlot = #waiting + 1
+            waiting[g.waitSlot] = g
         end
         g.scope = j.scope
         slice.reviews = complete and j.reviews or nil
@@ -1501,7 +1502,7 @@ local function beginFinish(j, now)
     j.compact, j.packedItems, j.packedRows = #j.order >= S.COMPACT_AT, 0, 0
     F.Log.devTrace("scan.evaluate", "%d items, %d auctions, %.0f KB Lua", #j.order, j.read, F.Log.kb())
     j.row, j.keys, j.ownerTags, j.held, j.links = nil, nil, nil, nil, nil
-    j.waitBy, j.waitIds, j.deferred = nil, nil, nil
+    j.waitBy, j.waitHead, j.waitTail, j.deferred = nil, nil, nil, nil
     -- Items the server does not have count as unread: their lots are not booked as sold.
     if j.missing then
         j.unread = j.unread or {}
@@ -1628,6 +1629,18 @@ function S.onMoney()
     scheduleReprice(last)
 end
 
+-- A newer exact answer still supersedes the scan after the live posting cache expires.
+local function checkedGroup(last, key)
+    local checked = last.checkedGroups and last.checkedGroups[key]
+    if checked then
+        return checked
+    end
+    local profile = last.profileGroups and last.profileGroups[key]
+    if profile and profile.checked then
+        return S.unpackGroup(profile)
+    end
+end
+
 local function reprice()
     local work = S.repricing
     if not work then
@@ -1658,7 +1671,7 @@ local function reprice()
         end
         work.cursor = key
         local listed = work.listed and work.listed[key]
-        local checked = last.checkedGroups and last.checkedGroups[key]
+        local checked = checkedGroup(last, key)
         if
             not (last.purchased and last.purchased[key]) and (checked or not (last.unread and last.unread[group.id]))
         then
@@ -1720,19 +1733,17 @@ end
 -- order, under the frame's budget. Returns true once no row waits. Each item that gets all its
 -- rows read moves the end of the wait on (S.RECOVER after it, at most S.RECOVER_MAX in all).
 local function recover(j, now)
-    if not j.recoverRows and (not j.waitIds or j.deferred and #j.deferred > 0) then
+    if not j.recoverRows and j.deferred and #j.deferred > 0 then
         -- Rows whose item was not known when read (and a job that kept only the list of rows): read
         -- once more and grouped by item, in the same bounded slices as the normal recovery. The
         -- list can hold hundreds of thousands of row indexes, so doing this in one frame would undo
         -- the recovery budget before it even starts. A row still without an item is skipped.
-        j.recoverRows, j.recoverRowAt = j.deferred or {}, 1
+        j.recoverRows, j.recoverRowAt = j.deferred, 1
         j.deferred = {}
-        if not j.waitIds then
+        if not j.waitBy then
             j.waitLeft = 0
         end
     end
-    -- `defer` creates waitIds as soon as the first incomplete row is seen. Keep converting the
-    -- legacy list until its cursor reaches the end even in that case.
     if j.recoverRows then
         local rows, done = j.recoverRows, budget(4, 200)
         while j.recoverRowAt <= #rows do
@@ -1749,16 +1760,18 @@ local function recover(j, now)
             end
         end
         j.recoverRows, j.recoverRowAt = nil, nil
-        j.waitIds = j.waitIds or {}
     end
-    local ids = j.waitIds
+    -- No more rows can join a bucket. Rotate only unfinished buckets, up to one
+    -- pass per frame. A long run of completed items cannot delay the next ready one.
     local done = budget(4, 200)
-    local n = #ids
-    for _ = 1, n do
-        j.waitCursor = (j.waitCursor or 0) % n + 1
-        local id = ids[j.waitCursor]
-        local list = j.waitBy[id]
-        if list and list.pos <= #list and missingItem(id) then
+    while j.waitHead do
+        local list = j.waitHead
+        local id = list.id
+        j.waitHead, list.next = list.next, nil
+        if not j.waitHead then
+            j.waitTail = nil
+        end
+        if missingItem(id) then
             -- The server does not have the item: its waiting rows are given up at once.
             local rows = #list - list.pos + 1
             giveUp(j, id, rows)
@@ -1766,7 +1779,7 @@ local function recover(j, now)
             list.pos = #list + 1
             j.waitBy[id] = nil
             F.Engine.changed()
-        elseif list and list.pos <= #list and dataLoaded(id) then
+        elseif dataLoaded(id) then
             local held = {}
             local before = list.pos
             while list.pos <= #list do
@@ -1792,6 +1805,7 @@ local function recover(j, now)
                 j.waitLeft = j.waitLeft - 1
                 j.recoverNews = now
                 if list.pos <= #list and done() then
+                    enqueueWait(j, list)
                     j.recoverUntil = math.min(j.recoverCap or math.huge, now + S.RECOVER)
                     F.Engine.changed()
                     return false
@@ -1805,12 +1819,11 @@ local function recover(j, now)
                 F.Engine.changed()
             end
         end
-        if (j.waitLeft or 0) <= 0 then
-            j.deferred = {}
-            return true
+        if list.pos <= #list then
+            enqueueWait(j, list)
         end
         if done() then
-            return false
+            break
         end
     end
     return (j.waitLeft or 0) <= 0
@@ -2229,27 +2242,22 @@ function S.unpackGroup(g)
     return out
 end
 
-local function packGroup(g)
-    if getmetatable(g) == liveGroup then
-        setmetatable(g, nil)
-        g.keptUnits, g.keptLow = nil, nil
-        return g
-    end
-    if g.packedRows or type(g.rows) ~= "table" then
-        return g
-    end
-    local packed = U.packRows(g.rows)
+function S.packProfile(g)
+    -- Other consumers may still hold the live group and need its lazy rows.
+    local packed = rawget(g, "packedRows") or U.packRows(rawget(g, "rows"))
     if not packed then
         return g
     end
-    local out = {}
-    for k, v in pairs(g) do
-        if k ~= "rows" then
-            out[k] = v
-        end
-    end
-    out.packedRows = packed
-    return out
+    return {
+        key = g.key,
+        kind = g.kind,
+        id = g.id,
+        scope = g.scope,
+        market = g.market,
+        link = g.link,
+        checked = g.checked,
+        packedRows = packed,
+    }
 end
 
 -- A slice of the packing, once the rows for posting prices are gone (last.groups).
@@ -2262,12 +2270,52 @@ local function packProfiles(last)
             last.packCursor, last.packed = nil, true
             return
         end
-        groups[key] = packGroup(g)
+        local profile = S.packProfile(g)
+        groups[key] = profile
+        local waiting = last.waitVendor and last.waitVendor[g.id]
+        if waiting then
+            -- An exact check may have replaced this group or removed another suffix.
+            if waiting[g.waitSlot] == g then
+                waiting[g.waitSlot] = profile
+            else
+                for i, old in ipairs(waiting) do
+                    if old.key == key then
+                        waiting[i] = profile
+                        break
+                    end
+                end
+            end
+        end
         last.packCursor = key
         if done() then
             return
         end
     end
+end
+
+local function expired(last)
+    return last and clock() - (last.at or 0) > 300
+end
+
+-- A closed house may still have a list to finish or pack, or a saved review to restore.
+function S.stepDue()
+    if S.job or S.wanted or S.repricing or S.rebuild or not S.rebuildChecked then
+        return true
+    end
+    if S.pruneLooksAt and clock() > S.pruneLooksAt then
+        return true
+    end
+    local last = S.last
+    if not last then
+        return false
+    end
+    if last.restoreReviews or last.checkDeposits and last.scope == F.Engine.scope() then
+        return true
+    end
+    if last.groups or last.checkedGroups or last.waitGear or last.profileGroups and not last.packed then
+        return expired(last)
+    end
+    return false
 end
 
 function S.step()
@@ -2284,7 +2332,7 @@ function S.step()
         S.rebuildStep()
     end
     local last = S.last
-    if last and clock() - (last.at or 0) > 300 then
+    if expired(last) then
         -- Both posting-price reuse and money-gain repricing expire after five minutes.
         last.groups, last.checkedGroups, last.waitGear = nil, nil, nil
         if S.repricing and not S.repricing.forceOld then
@@ -2374,6 +2422,9 @@ function S.step()
     if j.state == "recovering" then
         if recover(j, now) then
             beginFinish(j, now)
+        elseif j.recoverRows then
+            -- Finish identifying the remaining rows before marking timed-out IDs unread.
+            return
         elseif
             now >= j.recoverUntil
             or now >= (j.recoverCap or j.recoverUntil)
@@ -2382,7 +2433,7 @@ function S.step()
             -- Nothing arrived for S.RECOVER seconds (S.RECOVER_FEW_IDLE when only a few rows are
             -- left, or S.RECOVER_MAX passed): the rest is unread.
             j.skipped = j.skipped + j.waitLeft
-            j.state, j.unreadIndex, j.unread, j.unreadSample = "unread", 1, {}, {}
+            j.state, j.unread, j.unreadSample = "unread", {}, {}
         end
         return
     end
@@ -2390,14 +2441,12 @@ function S.step()
         -- Missing rows must not count as sales. Even this final pass is bounded for a large
         -- scan whose item information never loaded.
         local done = budget(4, 200)
-        while j.unreadIndex <= #j.waitIds do
-            local id = j.waitIds[j.unreadIndex]
-            j.unreadIndex = j.unreadIndex + 1
-            if j.waitBy[id] then
-                j.unread[id] = true
-                if #j.unreadSample < 20 then
-                    j.unreadSample[#j.unreadSample + 1] = tostring(id)
-                end
+        while j.waitHead do
+            local id = j.waitHead.id
+            j.waitHead = j.waitHead.next
+            j.unread[id] = true
+            if #j.unreadSample < 20 then
+                j.unreadSample[#j.unreadSample + 1] = tostring(id)
             end
             if done() then
                 return
@@ -2566,8 +2615,9 @@ function S.save()
     end
     local pool = {}
     for _, list in pairs(last.waitVendor or {}) do
-        for _, g in ipairs(list) do
-            if #pool < POOL then
+        for _, waiting in ipairs(list) do
+            if #pool < POOL and not (last.purchased and last.purchased[waiting.key]) then
+                local g = checkedGroup(last, waiting.key) or S.unpackGroup(waiting)
                 pool[#pool + 1] = {
                     key = g.key,
                     kind = g.kind,
@@ -2820,9 +2870,9 @@ function S.itemLoaded(id, slice)
     for _, waiting in ipairs(list) do
         local key = waiting.key
         local original = last.groups and last.groups[key]
-        local g = last.checkedGroups and last.checkedGroups[key]
+        local g = checkedGroup(last, key)
             or original and original.rows[1] == waiting.rows[1] and original
-            or waiting
+            or S.unpackGroup(waiting)
         if g.rows[1] and g.rows[1].unit < vendor and not (last.purchased and last.purchased[key]) then
             local why = {}
             local deal, reason = F.Deals.lateVendor(g, vendor, last.at, why, last.reviews)
@@ -2846,7 +2896,8 @@ function S.progress()
     elseif j.state == "reading" then
         return "scan_reading", j.index, j.total
     elseif j.state == "recovering" or j.state == "unread" then
-        return "scan_recovering", j.total - (j.waitLeft or 0) - #(j.deferred or {}), j.total
+        local deferred = j.recoverRows and #j.recoverRows - j.recoverRowAt + 1 or #(j.deferred or {})
+        return "scan_recovering", j.total - (j.waitLeft or 0) - deferred, j.total
     end
     return "scan_finishing", j.cursor - 1, #j.order
 end

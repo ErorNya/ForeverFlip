@@ -343,6 +343,8 @@ class SniperControlTests(unittest.TestCase):
         assert(type(UI.sniperButton)=='table','missing top sniper toggle')
         assert(not F.db.settings.sniper,'a new player has no sniper running')
         F.Deals.setSniper(true);UI.refresh()
+        UI.ensurePage('settings')
+        UI.refresh()
         assert(UI.sniperButton:GetText()=='Sniper: ON' and UI.sniperBox:GetChecked())
         UI.sniperButton:Click()
         assert(not F.db.settings.sniper and not UI.sniperBox:GetChecked())

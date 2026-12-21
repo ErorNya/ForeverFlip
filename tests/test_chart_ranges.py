@@ -23,7 +23,8 @@ class ChartRanges(unittest.TestCase):
             local h=F.db.markets[scope].history['c:10']
             assert(#h.days==F.Scan.DAYS and #S.decode(scan).items[1].days==7)
             assert(not h.scan and not h.mo and not h.hr)
-            assert(#UI.insights>1)
+            for id in pairs(UI.pages) do UI.ensurePage(id) end
+            assert(#UI.insights>=9)
             for _,v in ipairs(UI.insights) do
                 assert(v.ranges[3].label:GetText()=='30 D')
                 v.spark.GetWidth=function() return 300 end

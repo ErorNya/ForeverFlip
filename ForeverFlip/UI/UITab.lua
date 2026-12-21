@@ -221,6 +221,7 @@ local function openWindow()
 end
 
 function UI.attach(opening)
+    F.Log.phase("attachPasses")
     UI.awaitingHouse = not AuctionHouseFrame or nil
     UI.win.hook()
     if UI.tab then

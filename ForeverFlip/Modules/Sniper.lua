@@ -44,6 +44,7 @@ end
 -- with the sniper off: its candidates get the same exact check before anything can be bought, and
 -- it ends once the round is read and they are checked. { at, items, found, done } while it runs.
 S.quick = nil
+S.quickGeneration = 0
 S.QUICK_MAX = 180 -- seconds a quick scan may take before it is given up
 S.KIND_WAIT = 3 -- extra seconds for uncached item keys after the last page is read
 -- Lowest prices the browse rounds read, by item ID, for the house in `scope`:
@@ -73,7 +74,14 @@ function S.startQuick()
     end
     -- A round of the sniper already under way began before the quick scan: the quick scan's own
     -- round is the next one, sent right after it (S.onResults).
-    S.quick = { at = now(), items = S.items, found = S.found, after = S.query }
+    S.quickGeneration = S.quickGeneration + 1
+    S.quick = {
+        at = now(),
+        items = S.items,
+        found = S.found,
+        after = S.query,
+        generation = S.quickGeneration,
+    }
     -- Deals check candidates for the house of its list; with no saved scan here there is none
     -- yet, and the candidates would wait until the quick scan gave up.
     if not F.Deals.scope then
@@ -562,11 +570,12 @@ end
 -- The item and auction key can arrive in either order. The event only schedules work.
 -- Recheck the kind under the normal frame budget and keep waiting if it is still missing.
 function S.itemReady(id, ok)
-    local pending = S.quick and S.quick.pending
+    local quick = S.quick
+    local pending = quick and quick.pending
     local versions = pending and pending[id]
     if ok and versions then
         for _, row in pairs(versions) do
-            if not row.queued then
+            if row.generation == quick.generation and not row.queued then
                 row.queued = true
                 S.backlog[#S.backlog + 1] = row
             end
@@ -583,7 +592,13 @@ local function readRow(r, ctx, kind)
     local versions = pending and pending[r.id]
     local lows = S.lows
     if r.retry then
-        if not versions or versions[r.retry] ~= r or r.scope ~= ctx.scope then
+        if
+            not quick
+            or r.generation ~= quick.generation
+            or not versions
+            or versions[r.retry] ~= r
+            or r.scope ~= ctx.scope
+        then
             return -- stopped scan, newer price or different house
         end
         if not kind then
@@ -629,6 +644,7 @@ local function readRow(r, ctx, kind)
             containsOwnerItem = r.containsOwnerItem,
             at = t,
             scope = ctx.scope,
+            generation = quick.generation,
         }
         return
     elseif versions then

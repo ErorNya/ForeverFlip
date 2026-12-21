@@ -123,50 +123,46 @@ end
 -- 30 minutes left every candidate of a scan gone half an hour later, and the page stayed empty).
 -- `ends` is the latest time the auction can end.
 B.BAND_END = { [0] = 1800, [1] = 7200 }
--- A scan meets every lot with a bid before the values are known, tens of thousands on a large
--- house: each is kept as a short array (its fields by name through RECORD), 230 bytes instead of
--- 400 for a table with named fields, and only a lot that wins a place becomes a candidate.
-local FIELDS = { "key", "id", "kind", "bid", "owner", "owners", "count", "band", "ends" }
-local SLOT = {}
-for i, name in ipairs(FIELDS) do
-    SLOT[name] = i
+-- Store one dense key sequence and parallel columns until ranking has finished.
+-- Lua interns the key and owner strings. Keep the numbers at full precision.
+local function bidLot(key, kind, id, bid, count, band, ends, seller)
+    return {
+        key = key,
+        id = id,
+        kind = kind,
+        bid = bid,
+        owner = seller.owner,
+        owners = seller.owners,
+        count = count,
+        band = band,
+        ends = ends,
+    }
 end
-local RECORD = {
-    __index = function(t, k)
-        local i = SLOT[k]
-        return i and rawget(t, i)
-    end,
-}
 
 function B.consider(j, key, kind, r)
     local left = B.BAND_END[r.band]
     if kind == "commodity" or not left or (r.minBid or 0) <= 0 then
         return
     end
-    j.bids = j.bids or {}
-    j.bids[#j.bids + 1] = setmetatable({
-        key,
-        r.id,
-        kind,
-        r.minBid,
-        r.owner,
-        r.owners,
-        math.max(1, r.count or 1),
-        r.band,
-        F.Engine.clock() + left,
-    }, RECORD)
-end
-
--- A lot as a candidate table of its own (saved with the scan's candidates).
-local function candidate(c)
-    if getmetatable(c) ~= RECORD then
-        return c
+    local bids, count, ends = j.bids, math.max(1, r.count or 1), F.Engine.clock() + left
+    if not bids then
+        bids = { id = {}, kind = {}, bid = {}, owner = {}, owners = {}, count = {}, band = {}, ends = {} }
+        j.bids = bids
+    elseif not bids.bid then
+        -- A caller supplying a list of ordinary lots must keep that representation.
+        bids[#bids + 1] = bidLot(key, kind, r.id, r.minBid, count, r.band, ends, r)
+        return
     end
-    local out = {}
-    for i, name in ipairs(FIELDS) do
-        out[name] = rawget(c, i)
+    local i = #bids + 1
+    bids[i], bids.id[i], bids.kind[i] = key, r.id, kind
+    bids.bid[i], bids.count[i] = r.minBid, count
+    bids.band[i], bids.ends[i] = r.band, ends
+    if r.owner ~= nil then
+        bids.owner[i] = r.owner
     end
-    return out
+    if r.owners ~= nil then
+        bids.owners[i] = r.owners
+    end
 end
 
 -- The candidates of the last scan of this auction house whose auctions can still be running, kept
@@ -235,27 +231,36 @@ function B.rank(j, history, done)
     end
     local out, worth = rank.out, rank.worth
     local bids = j.bids or {}
+    local seller = bids.bid and {}
     for i = rank.index, #bids do
-        local c = bids[i]
-        local value = worth[c.key]
+        local key, id, count, bid, band
+        if seller then
+            key, id, count, bid, band = bids[i], bids.id[i], bids.count[i], bids.bid[i], bids.band[i]
+        else
+            local row = bids[i]
+            key, id, count, bid, band = row.key, row.id, row.count, row.bid, row.band
+        end
+        local value = worth[key]
         if value == nil then
-            if not F.Shopping.blocked(c.key) then
-                local unit, exit, route, risk = B.value(c.key, c.id, history)
+            if not F.Shopping.blocked(key) then
+                local unit, exit, route, risk = B.value(key, id, history)
                 value = unit and { unit = unit, exit = exit, route = route, risk = risk }
             end
             value = value or false
-            worth[c.key] = value
+            worth[key] = value
         end
-        local count, bid = c.count, c.bid
         local most = value and B.maxBid(value.unit * count)
         local profit = most and bid <= most and value.unit * count - bid
         local n = #out
-        if profit and (n < B.MAX or before(profit * (B.WIN[c.band] or 0.5), profit, c.key, out[n])) then
-            c = candidate(c)
-            c.value = value.unit * count
-            c.exit, c.route, c.unitRisk = value.exit, value.route, value.risk
-            c.profit = c.value - bid
-            if F.Sellers.status(c, j.scope) ~= "blocked" then
+        if profit and (n < B.MAX or before(profit * (B.WIN[band] or 0.5), profit, key, out[n])) then
+            if seller then
+                seller.owner, seller.owners = bids.owner[i], bids.owners[i]
+            end
+            if F.Sellers.status(seller or bids[i], j.scope) ~= "blocked" then
+                local c = seller and bidLot(key, bids.kind[i], id, bid, count, band, bids.ends[i], seller) or bids[i]
+                c.value = value.unit * count
+                c.exit, c.route, c.unitRisk = value.exit, value.route, value.risk
+                c.profit = profit
                 local lo, hi = 1, n + 1
                 while lo < hi do
                     local mid = math.floor((lo + hi) / 2)
@@ -280,7 +285,7 @@ end
 
 function B.finish(j, history)
     local out = B.rank(j, history)
-    j.bidRank = nil
+    j.bidRank, j.bids = nil, nil
     B.candidates, B.at, B.scope = out, F.Engine.clock(), j.scope
     F.db.bidCandidates = type(F.db.bidCandidates) == "table" and F.db.bidCandidates or {}
     F.db.bidCandidates[j.scope] = { at = B.at, list = out }

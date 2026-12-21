@@ -1396,6 +1396,7 @@ end
 
 -- The realm channel
 S.waits = {} -- delayed answers: { at, run, id }
+local firstWait
 S.heard = {} -- scope -> newest scan time announced on the channel (by anyone)
 S.asked = {} -- "<holder>@<time>" -> when a request for it was seen or sent
 S.served = {} -- "<scope>@<time>" -> when this player last sent it on the channel
@@ -1537,14 +1538,19 @@ function S.later(seconds, run, id)
             end
         end
     end
-    S.waits[#S.waits + 1] = { at = (GetTime and GetTime() or F.Engine.clock()) + seconds, run = run, id = id }
+    local at = (GetTime and GetTime() or F.Engine.clock()) + seconds
+    firstWait = firstWait and math.min(firstWait, at) or at
+    S.waits[#S.waits + 1] = { at = at, run = run, id = id }
 end
 
 local function runWaits(now)
     local due = {}
+    firstWait = nil
     for i = #S.waits, 1, -1 do
         if now >= S.waits[i].at then
             due[#due + 1] = table.remove(S.waits, i)
+        elseif not firstWait or S.waits[i].at < firstWait then
+            firstWait = S.waits[i].at
         end
     end
     for _, w in ipairs(due) do
@@ -1673,9 +1679,21 @@ function S.onControl(text, sender)
     end
 end
 
--- Called every frame: delayed answers, the last scan's text, then one message per S.PACE seconds.
+-- Waiting for the channel to join used to build an empty answer list on every frame.
+local function waitDue(now)
+    return #S.waits > 0 and (not firstWait or now >= firstWait)
+end
+
+function S.stepDue(now)
+    return S.building ~= nil
+        or S.working ~= nil
+        or pendingHead <= pendingTail
+        or outHead <= outTail and now >= (S.nextSend or 0)
+        or waitDue(now)
+end
+
 function S.step(now)
-    if #S.waits > 0 then
+    if waitDue(now) then
         runWaits(now)
     end
     if S.building then

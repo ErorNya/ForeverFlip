@@ -74,6 +74,7 @@ D.DEFAULTS = {
     tellAuctions = true, -- chat lines: an auction undercut, a cancelled one back in the bags
     uiScalePercent = 100, -- relative to the original, automatically fitted windows
     pixelPerfect = false, -- keep the last manual percentage while matching the display
+    reduceMotion = false,
     windowEdgeDock = true, -- allow the main window to tuck behind a screen edge like TSM
     startTab = "codex",
     logTabMade = false, -- the tab was made once; a closed tab is not made again by itself
@@ -700,7 +701,7 @@ end
 D.DZ_VERSION = "1"
 -- A list read back is packed again once unused for this long (D.repackStep).
 D.REPACK_AFTER = 300
-D.historyStats = { decoded = 0, packed = 0 }
+D.historyStats = { decoded = 0, packed = 0, prepared = 0, preparedBytes = 0, reused = 0 }
 local opened = setmetatable({}, { __mode = "k" })
 
 local function now()
@@ -1215,6 +1216,29 @@ D.SCRATCH_KEEP = 16
 local scratch, scratchRing, scratchAt, readingDepth = nil, nil, 0, 0
 D.historyStats.inPlace = 0
 
+-- Only D.borrowDays may recycle day rows. A caller of D.reading can keep even the first row
+-- it saw, through the rest of the sweep and after it returns.
+local borrowing = false
+D.SCRATCH_COOL = 32
+D.SCRATCH_POOLS = 96
+local pools, poolsIn, poolsOut = {}, 0, 0
+local function givePool(pool)
+    if not pool or #pool > 90 or poolsIn - poolsOut >= D.SCRATCH_POOLS then
+        return
+    end
+    poolsIn = poolsIn + 1
+    pools[poolsIn] = pool
+end
+local function takePool()
+    if poolsIn - poolsOut > D.SCRATCH_COOL then
+        poolsOut = poolsOut + 1
+        local pool = pools[poolsOut]
+        pools[poolsOut] = nil
+        return pool
+    end
+    return {}
+end
+
 local function replaceCold(z, name, value)
     local prefix = D.Z_VERSION .. ":{"
     if sub(z, 1, #prefix) ~= prefix or z:byte(#z) ~= 125 then
@@ -1307,6 +1331,7 @@ local function scratchOf(h)
         scratchAt = scratchAt % D.SCRATCH_KEEP + 1
         local old = scratchRing[scratchAt]
         if old then
+            givePool(scratch[old] and scratch[old].pool)
             scratch[old] = nil
         end
         scratch[h], scratchRing[scratchAt] = s, h
@@ -1323,11 +1348,19 @@ end
 
 local function readDays(h)
     local s = scratchOf(h)
+    local borrow = borrowing and readingDepth == 1
     if s.days == nil then
-        s.days = D.decodeDays(rawget(h, "dz")) or false
+        local pool = borrow and takePool() or nil
+        s.days = D.decodeDays(rawget(h, "dz"), pool) or false
         if s.days then
+            s.pool = pool
             counted(s)
+        else
+            givePool(pool)
         end
+    elseif not borrow then
+        -- A nested ordinary reader may return a list or just one of its rows.
+        s.pool = nil
     end
     return s.days or nil
 end
@@ -1354,7 +1387,12 @@ end
 local function reading(ok, ...)
     readingDepth = readingDepth - 1
     if readingDepth == 0 then
-        scratch, scratchRing = nil, nil
+        if scratch then
+            for _, s in pairs(scratch) do
+                givePool(s.pool)
+            end
+        end
+        scratch, scratchRing, borrowing = nil, nil, false
     end
     if not ok then
         error((...), 0)
@@ -1365,6 +1403,15 @@ end
 function D.reading(fn, ...)
     readingDepth = readingDepth + 1
     return reading(pcall(fn, ...))
+end
+
+-- Only for a sweep that finishes with each record's days before reading the next record.
+-- Keep scalar results only. A nested reader always gets the ordinary lifetime.
+function D.borrowDays(fn, ...)
+    if readingDepth == 0 then
+        borrowing = true
+    end
+    return D.reading(fn, ...)
 end
 
 D.HISTORY_MT = {
@@ -1578,29 +1625,158 @@ D.CHUNK_ITEMS = 2000
 D.CHUNK_BYTES = 1024 * 1024
 D.HZ_VERSION = "2"
 
+-- A logout must finish in the event that starts it. Prepare a bounded part of the next save
+-- while repacking, without removing a single live record or rounding a price in play.
+D.PREPARE_ITEMS = 1024
+D.PREPARE_BYTES = 2 * 1024 * 1024
+D.PREPARE_AGE = 300
+local prepared, expires, full
+local function clearPrepared()
+    prepared, expires, full = nil, nil, nil
+    D.historyStats.prepared, D.historyStats.preparedBytes = 0, 0
+end
+
+local function newBook()
+    return { codes = {}, names = {}, next = 1 }
+end
+
+-- A scan or a caller can edit even a nested field (scan.above) without replacing the item.
+-- Compare every key and value again at logout. Reordered or unusual records take the normal path.
+local beginTable, endTable = {}, {}
+local function preparedFields(t, row, n, depth, checking)
+    if depth > 0 and getmetatable(t) then
+        return
+    end
+    for k, v in pairs(t) do
+        if n > 64 or type(k) ~= "number" and (type(k) ~= "string" or #k > 64) then
+            return
+        end
+        local nested = type(v) == "table"
+        if nested and not (depth == 0 and k == "scan" or depth == 1 and k == "above") then
+            return
+        end
+        local value = nested and beginTable or v
+        if checking then
+            if row[n + 1] ~= k or row[n + 2] ~= value then
+                return
+            end
+        else
+            if type(v) == "string" and #v > 16384 then
+                return
+            end
+            row[n + 1], row[n + 2] = k, value
+        end
+        n = n + 2
+        if nested then
+            n = preparedFields(v, row, n, depth + 1, checking)
+            if not n then
+                return
+            end
+        end
+    end
+    if checking then
+        if row[n + 1] ~= endTable then
+            return
+        end
+    else
+        row[n + 1] = endTable
+    end
+    return n + 1
+end
+
+local function scanAt(m)
+    return type(m.last) == "table" and m.last.at
+end
+
+local function prepare(m, key, h, at)
+    local stats = D.historyStats
+    if
+        full
+        or stats.prepared >= D.PREPARE_ITEMS
+        or stats.preparedBytes >= D.PREPARE_BYTES
+        or type(key) ~= "string"
+        or #key > 256
+        or getmetatable(h) ~= D.HISTORY_MT
+        or rawget(h, "days")
+    then
+        return
+    end
+    if not prepared then
+        prepared, expires = setmetatable({}, { __mode = "k" }), at + D.PREPARE_AGE
+    end
+    local cache = prepared[m.history]
+    if cache and cache.rows[key] then
+        return
+    end
+    local row = {}
+    if not preparedFields(h, row, 0, 0, false) then
+        return
+    end
+    if not cache then
+        cache = { book = newBook(), rows = {}, scan = scanAt(m), site = m.siteAt, revision = m.siteRevision }
+    end
+    row.dz, row.z = saveDays[h], saveCold[h]
+    local saved = h
+    if row.dz or row.z then
+        saved = {}
+        for field, value in pairs(h) do
+            saved[field] = value
+        end
+        saved.dz, saved.z = row.dz or saved.dz, row.z or saved.z
+    end
+    row.key, row.text = D.encodeValue(key), D.encodeValue(saved, false, 0, cache.book)
+    if row.text then
+        local bytes = stats.preparedBytes + #row.key + #row.text
+        if bytes <= D.PREPARE_BYTES then
+            prepared[m.history] = cache
+            cache.rows[key] = row
+            stats.prepared, stats.preparedBytes = stats.prepared + 1, bytes
+        else
+            full = true
+        end
+    end
+end
+
 function D.chunkHistories(db)
+    local ready = prepared and now() < expires and prepared
+    clearPrepared()
     local n = 0
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then
             local chunks = type(m.hz2) == "table" and m.hz2 or {}
-            local parts, book, bytes = { "" }, { codes = {}, names = {}, next = 1 }, 0
+            local cache = ready and ready[m.history]
+            local parts, book, bytes = { "" }, cache and cache.book or newBook(), 0
             local function flush()
                 parts[1] = D.HZ_VERSION .. ":" .. D.encodeValue(book.names)
                 chunks[#chunks + 1] = table.concat(parts)
-                parts, book, bytes = { "" }, { codes = {}, names = {}, next = 1 }, 0
+                -- Prepared rows in the next chunk use the same short names.
+                parts, book, bytes = { "" }, cache and cache.book or newBook(), 0
             end
             local moved = {}
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
-                    D.packHistory(h)
-                    local body = D.encodeValue(key)
-                    local rec = body and D.encodeValue(h, false, 0, book)
+                    local row = cache and cache.rows[key]
+                    local reuse = row
+                        and getmetatable(h) == D.HISTORY_MT
+                        and saveDays[h] == row.dz
+                        and saveCold[h] == row.z
+                        and preparedFields(h, row, 0, 0, true)
+                    if D.packHistory(h) then
+                        reuse = nil
+                    end
+                    local body = reuse and row.key or D.encodeValue(key)
+                    local rec = reuse and row.text or body and D.encodeValue(h, false, 0, book)
+                    if reuse then
+                        D.historyStats.reused = D.historyStats.reused + 1
+                    end
                     if rec then
                         -- Each letter and its name need at most 40 bytes. A record too large
                         -- for a chunk of its own stays whole.
                         if bytes > 0 and bytes + #body + #rec + 4 + 40 * #letters > D.CHUNK_BYTES then
                             flush()
-                            rec = D.encodeValue(h, false, 0, book)
+                            if not cache then
+                                rec = D.encodeValue(h, false, 0, book)
+                            end
                         end
                         -- Two pieces: joining them first copied every record's text once more.
                         parts[#parts + 1] = body
@@ -1883,6 +2059,9 @@ function D.repackStep(db, budget, at, ms)
         return 0
     end
     at = at or now()
+    if expires and at >= expires then
+        clearPrepared()
+    end
     local m = cursor.market and markets[cursor.market]
     if type(m) ~= "table" or type(m.history) ~= "table" then
         cursor.market, cursor.key = next(markets), nil
@@ -1893,6 +2072,11 @@ function D.repackStep(db, budget, at, ms)
         end
     end
     local history, packed, seen = m.history, 0, 0
+    local cache = prepared and prepared[history]
+    if cache and (cache.scan ~= scanAt(m) or cache.site ~= m.siteAt or cache.revision ~= m.siteRevision) then
+        -- Make room for this scan right away. Edits between passes are checked again at logout.
+        clearPrepared()
+    end
     local started = ms and F.Log and F.Log.ms()
     local key = cursor.key
     if key ~= nil and history[key] == nil then
@@ -1918,10 +2102,13 @@ function D.repackStep(db, budget, at, ms)
                     -- An unknown field stays as a table. Do not retry it on every idle pass.
                     opened[h] = at
                 end
-                if started and F.Log.ms() - started >= ms then
-                    break
-                end
             end
+        end
+        if type(h) == "table" then
+            prepare(m, key, h, at)
+        end
+        if started and F.Log.ms() - started >= ms then
+            break
         end
     end
     cursor.key = key
@@ -1940,7 +2127,8 @@ function D.census(db)
     local out = {}
     for scope, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" then
-            local c = { scope = tostring(scope), items = 0, open = 0, dayRows = 0, cold = 0, chunks = 0 }
+            local c =
+                { scope = tostring(scope), items = 0, open = 0, dayRows = 0, cold = 0, chunks = 0, packedBytes = 0 }
             for _, h in pairs(type(m.history) == "table" and m.history or {}) do
                 if type(h) == "table" then
                     c.items = c.items + 1
@@ -1951,9 +2139,22 @@ function D.census(db)
                     if rawget(h, "z") == nil and hasCold(h) then
                         c.cold = c.cold + 1
                     end
+                    local z, dz = rawget(h, "z"), rawget(h, "dz")
+                    c.packedBytes = c.packedBytes
+                        + (type(z) == "string" and #z or 0)
+                        + (type(dz) == "string" and #dz or 0)
                 end
             end
-            c.chunks = (type(m.hz) == "table" and #m.hz or 0) + (type(m.hz2) == "table" and #m.hz2 or 0)
+            for _, field in ipairs({ "hz", "hz2" }) do
+                if type(m[field]) == "table" then
+                    c.chunks = c.chunks + #m[field]
+                    for _, chunk in ipairs(m[field]) do
+                        if type(chunk) == "string" then
+                            c.packedBytes = c.packedBytes + #chunk
+                        end
+                    end
+                end
+            end
             out[#out + 1] = c
         end
     end

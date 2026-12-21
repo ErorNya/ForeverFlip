@@ -1806,6 +1806,13 @@ T.uk = {
     ["%s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks"] = "%s: %d предметів, %d відкритих (%d денних рядків), %d упакованих, %d з іншими відкритими таблицями, %d непрочитаних блоків",
     ["Deals listed: %d. Sure kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."] = "Угод у списку: %d. Шанс збережено для %d предметів. Версії предметів: %d відкритих, %d упакованих. Запис: %d рядків.",
     ["Item requests: %d queued, %d in flight, %.0f ms waiting."] = "Запити предметів: %d у черзі, %d виконуються, очікування %.0f мс.",
+    ["Scan groups: %d. Preset groups: %d. Browse rows left: %d. Candidates: %d."] = "Груп сканування: %d. Груп профілю: %d. Залишилося рядків огляду: %d. Кандидатів: %d.",
+    ["Raw scans: %d (%d bytes)."] = "Необроблені сканування: %d (%d байтів).",
+    ["Reduce motion"] = "Зменшити рух",
+    ["Open the auction house and switch pages without animation."] = "Відкривати аукціон і перемикати сторінки без анімації.",
+    ["Packed history: %d bytes. Ready to save: %d items (%d bytes)."] = "Стиснута історія: %d байтів. Готово до збереження: %d предметів (%d байтів).",
+    ["Items queued: %d. Duplicates skipped: %d. Moved to background: %d. Completed: %d. Retried: %d."] = "Додано до черги: %d. Пропущено повторів: %d. Перенесено у фонову чергу: %d. Завершено: %d. Повторено: %d.",
+    ["Idle frames skipped by service: %s."] = "Кадри без роботи, які пропустила кожна служба: %s.",
 
     ["Trace off."] = "Трасування вимкнено.",
     ["Trace on."] = "Трасування увімкнено.",

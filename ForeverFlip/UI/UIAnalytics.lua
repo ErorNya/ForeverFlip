@@ -9,7 +9,7 @@ local icon = S.icon
 local nameOf = S.nameOf
 local table_ = S.table_
 
-local refreshMarket
+local refreshMarket, createMarket
 UI.MARKET_CARD = 298
 function UI.createStats(p)
     -- Both lists share the bottom of the card with the weekly summary and
@@ -87,6 +87,7 @@ function UI.createStats(p)
     UI.statsText:SetWordWrap(true)
     UI.statsText:SetJustifyV("MIDDLE")
     UI.statsText:SetJustifyH("LEFT")
+    createMarket(p)
 end
 
 -- Compare the items on Deals without iterating the entire auction history on each redraw.
@@ -322,7 +323,7 @@ end
 UI.slotName = slotName
 
 function UI.createAnalytics(p)
-    UI.analyticsDays, UI.marketView = 7, "gaps"
+    UI.analyticsDays = UI.analyticsDays or 7
     -- As the model's Analytics: four figure tiles, then two cards side by side (the period's
     -- results; the profit chart), then the market lists in a card of their own.
     local head = 0
@@ -433,12 +434,22 @@ function UI.createAnalytics(p)
     cards[1]:Hide()
     cards[2]:Hide()
     UI.buildOverview(p, head)
-    local host = UI.pages and UI.pages.stats or p
+    createMarket(UI.pages.stats)
+end
+
+-- By item can open before Overview on a saved route.
+createMarket = function(host)
+    if rawget(host, "ffMarket") then
+        return
+    end
+    UI.marketView = "gaps"
+    UI.analyticsDays = UI.analyticsDays or 7
     local market = CreateFrame("Frame", nil, host)
     market:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
     market:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, 0)
     market:SetHeight(UI.MARKET_CARD)
     UI.marketPanel = market
+    host.ffMarket = market
     market:Hide()
     UI.theme.panel(market, UI.theme.rgb.panel, UI.theme.rgb.hair)
     local views = CreateFrame("Frame", nil, market)
@@ -548,6 +559,7 @@ local function overviewTarget(parent, explain, action)
 end
 
 local function openResults()
+    UI.ensurePage("stats")
     UI.clearMeasures()
     UI.marketView, UI.showTrades = "results", true
     UI.marketTable.sortIndex, UI.marketTable.offset = nil, 0

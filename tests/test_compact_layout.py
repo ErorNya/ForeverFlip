@@ -171,6 +171,8 @@ class CompactListTests(unittest.TestCase):
                 assert(#shown == t.size and #shown <= #t.rows)
             end
         end
+        UI.ensurePage("bids")
+        UI.ensurePage("crafting")
         for _, t in ipairs({UI.dealTable, UI.vendorTable, UI.bidTable, UI.craftTable}) do
             for _, height in ipairs({259, 302, 345, 351}) do check(t, height) end
         end
@@ -180,6 +182,7 @@ class CompactListTests(unittest.TestCase):
         run(SETUP + '''
         local UI = ForeverFlip.UI
         local room = 0
+        UI.ensurePage("crafting")
         local list = UI.craftTable.frame.parent
         function list:SetPoint(point, other, relative, x, y)
             if point == 'BOTTOMRIGHT' then room = 625 - UI.KPI_HEIGHT - 10 - y end
@@ -196,6 +199,7 @@ class CompactListTests(unittest.TestCase):
 
     def test_the_tables_have_the_rows(self):
         run(SETUP + '''local UI = ForeverFlip.UI
+        for _,id in ipairs({"shop","bids","mybids"}) do UI.ensurePage(id) end
         assert(#UI.shopTable.rows == 10, #UI.shopTable.rows)
         assert(#UI.bidTable.rows == 15 and #UI.myBidTable.rows == 11, #UI.bidTable.rows)''')
 

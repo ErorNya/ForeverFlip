@@ -553,6 +553,59 @@ class DevTraceTests(unittest.TestCase):
 
 
 class AuditTests(unittest.TestCase):
+    def test_bag_update_coalesces_one_changed_bag_and_applies_slot_delta(self):
+        run(ADVISOR + '''
+        putBag(0, 1, 10, 4); putBag(1, 1, 30, 2)
+        A.snapshot(false)
+        local read, original = 0, C_Container.GetContainerItemInfo
+        C_Container.GetContainerItemInfo = function(bag, slot)
+            read = read + 1
+            return original(bag, slot)
+        end
+        bags[0][1].stackCount = 9
+        fire('BAG_UPDATE', 0); fire('BAG_UPDATE', 0)
+        now = now + 2; A.flushBags()
+        assert(c.stock.bags[10] == 9 and c.stock.bags[30] == 2, tostring(c.stock.bags[10]))
+        assert(read < 64, 'only one changed bag is rebuilt: ' .. read)
+        ''')
+
+    def test_bag_delta_never_leaves_negative_stock_and_incomplete_slot_falls_back(self):
+        run(ADVISOR + '''
+        putBag(0, 1, 10, 4); A.snapshot(false)
+        bags[0][1] = nil
+        fire('BAG_UPDATE', 0); now = now + 2; A.flushBags()
+        assert(not c.stock.bags[10], 'removed slot clears the item')
+        c.stock.bags[10] = -7
+        bags[0][16] = { itemID = 10, stackCount = 0, hyperlink = link(10) }
+        local read, original = 0, C_Container.GetContainerItemInfo
+        C_Container.GetContainerItemInfo = function(bag, slot)
+            read = read + 1
+            return original(bag, slot)
+        end
+        fire('BAG_UPDATE', 0); now = now + 2; A.flushBags()
+        assert((c.stock.bags[10] or 0) == 0 and read > 16, 'incomplete data uses a full second pass: ' .. read)
+        ''')
+
+    def test_bank_delta_is_separate_and_zero_slot_bank_snapshots_are_kept(self):
+        run(ADVISOR + '''
+        Enum.BagIndex = { Characterbanktab = -2, ReagentBag = 5, CharacterBankTab_1 = 6,
+            CharacterBankTab_9 = 14 }
+        putBag(0, 1, 10, 3); putBag(6, 1, 10, 7)
+        fire('BANKFRAME_OPENED')
+        assert(c.stock.bags[10] == 3 and c.stock.bank[10] == 7)
+        bags[6][1].stackCount = 11
+        fire('BAG_UPDATE', 6); fire('BAG_UPDATE_DELAYED')
+        assert(c.stock.bags[10] == 3 and c.stock.bank[10] == 11)
+        local old = c.stock.bank[10]
+        local slots = C_Container.GetContainerNumSlots
+        C_Container.GetContainerNumSlots = function(bag)
+            if bag >= 6 then return 0 end
+            return slots(bag)
+        end
+        fire('BANKFRAME_OPENED')
+        assert(c.stock.bank[10] == old, 'a zero-slot bank answer is transient')
+        ''')
+
     def test_the_bank_is_read_from_the_clients_bank_containers(self):
         run(ADVISOR + '''
         Enum.BagIndex = { Keyring = -1, Characterbanktab = -2, ReagentBag = 5, CharacterBankTab_1 = 6,

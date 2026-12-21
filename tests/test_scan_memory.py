@@ -241,6 +241,8 @@ class ScanMemoryTests(unittest.TestCase):
         assert(g.rows==g.rows and not g.keptUnits and g.rows[2].owner=='Second')
         local cloth=last.groups['c:10']
         assert(cloth.keptUnits==80 and cloth.keptLow==60 and cloth.packedRows)
+        cloth.scanScratch={}
+        local weak=setmetatable({cloth.scanScratch},{__mode='v'})
         local rows=S.unpackGroup(cloth).rows
         assert(#rows==40 and rows[40].owners and #rows[40].owners>1)
         D.verifyCallback('i:31',{{unit=780,qty=3,owner='Checked',auctionID=444}},true)
@@ -248,8 +250,82 @@ class ScanMemoryTests(unittest.TestCase):
         now=last.at+301
         while not last.packed do S.step() end
         assert(not last.groups and not T.scanPrice('i:31'))
-        assert(last.profileGroups['c:10'].packedRows and not last.profileGroups['c:10'].rows)
-        assert(#S.unpackGroup(last.profileGroups['c:10']).rows==40)
+        local profile=last.profileGroups['c:10']
+        assert(profile~=cloth and profile.packedRows==cloth.packedRows and not profile.rows)
+        assert(not profile.keptLow and not profile.keptUnits and not profile.scanScratch)
+        assert(#S.unpackGroup(profile).rows==40)
+        assert(not rawget(cloth,'rows') and cloth.keptLow==60)
+        assert(#cloth.rows==40 and not cloth.packedRows and profile.packedRows)
+        cloth=nil
+        collectgarbage('collect')
+        assert(not weak[1])
+        """)
+
+    def test_exact_profiles_outlive_scan_rows_and_replace_stale_offers_on_preset_change(self):
+        run(BASE + """
+        scan()
+        local k,last='c:10',S.last
+        local function reprice()
+            S.onSettings(false,true)
+            assert(S.repricing)
+            while S.repricing do S.step() end
+        end
+        last.waitVendor[10]={last.groups[k]}
+        D.verifyCallback(k,{{unit=42,qty=12,owner='Checked'}},true)
+        now=last.at+301
+        while not last.packed do S.step() end
+        assert(last.profileGroups[k].packedRows and not last.checkedGroups)
+        last.unread={[10]=true}
+        D.get(k).rows={{unit=60,qty=15}}
+        reprice()
+        assert(D.get(k).qty==12 and D.get(k).cost==504)
+        D.verifyCallback(k,{{unit=33,qty=9,owner='New'}},true)
+        assert(last.profileGroups[k].packedRows and not last.profileGroups[k].rows)
+        D.remove(k)
+        reprice()
+        assert(D.get(k).qty==9 and D.get(k).cost==297)
+        S.save()
+        local pool=Data.market(F.db,scope).last.pool
+        assert(#pool==1 and pool[1].rows[1].unit==33)
+        D.remove(k)
+        S.itemLoaded(10)
+        assert(D.get(k).qty==9 and D.get(k).cost==297)
+        D.verifyCallback(k,{},true)
+        assert(last.profileGroups[k].packedRows=='')
+        reprice()
+        assert(not D.get(k))
+        """)
+
+    def test_purchases_and_non_packable_exact_rows_never_revert_to_the_original_scan(self):
+        run(BASE + """
+        scan()
+        local k,last='c:10',S.last
+        last.waitVendor[10]={last.groups[k]}
+        now=last.at+301
+        while not last.packed do S.step() end
+        D.verifyCallback(k,{{unit=33,qty=12,clientDetail={value=7}}},true)
+        local profile=last.profileGroups[k]
+        assert(profile.checked and not profile.packedRows and profile.rows[1].clientDetail.value==7)
+        D.afterPurchase({key=k,id=10,kind='commodity',qty=2})
+        assert(last.purchased[k] and D.get(k).qty==10)
+        D.remove(k)
+        S.onSettings(false,true)
+        while S.repricing do S.step() end
+        S.save()
+        assert(#Data.market(F.db,scope).last.pool==0)
+        S.itemLoaded(10)
+        assert(not D.get(k))
+        """)
+
+    def test_deposit_queue_sleeps_outside_its_house_and_wakes_on_return(self):
+        run(BASE + """
+        S.rebuildChecked=true
+        S.last={scope='another house',at=now,checkDeposits={[10]=true}}
+        assert(not S.stepDue())
+        S.last.scope=scope
+        assert(S.stepDue())
+        S.step()
+        assert(not S.last.checkDeposits and not S.stepDue())
         """)
 
     def test_vendor_waiters_keep_the_same_rows_until_item_load(self):
@@ -264,6 +340,60 @@ class ScanMemoryTests(unittest.TestCase):
         S.itemLoaded(10)
         assert(not last.waitVendor[10] and D.get('c:10').qty==15)
         """)
+
+    def test_expired_vendor_waiters_share_packed_profiles_until_item_load(self):
+        run(BASE + """
+        local price,known=F.AH.vendorPrice,F.AH.vendorKnown
+        F.AH.vendorPrice=function(id,...) if id~=10 then return price(id,...) end end
+        F.AH.vendorKnown=function(id) if id==10 then return false end return known(id) end
+        scan()
+        local last=S.last
+        local weak=setmetatable({last.waitVendor[10][1].rows},{__mode='v'})
+        now=last.at+301
+        while not last.packed do S.step() end
+        collectgarbage('collect')
+        assert(not weak[1])
+        assert(last.waitVendor[10][1]==last.profileGroups['c:10'] and last.waitVendor[10][1].packedRows)
+        S.save()
+        assert(Data.market(F.db,scope).last.pool[1].rows[1].unit==60)
+        F.AH.vendorPrice,F.AH.vendorKnown=price,known
+        S.itemLoaded(10)
+        assert(not last.waitVendor[10] and D.get('c:10').qty==15)
+        """)
+
+    def test_every_preset_after_expiry_keeps_exact_routes_prices_and_seller_exclusions(self):
+        setup = BASE + """
+        F.Sellers.set('Blocked',true)
+        addItem(31,'Odd price',1000,'item')
+        addAuction(31,1,3,'Other').buyout=2000
+        addAuction(31,400,2,'Blocked')
+        addItem(32,'Extra',5000,'commodity')
+        for i=1,50 do addAuction(32,100+10*i,i,'Seller'..i) end
+        scan()
+        D.verifyCallback('c:10',{{unit=31,qty=5,owner='Checked'},{unit=36,qty=9,owner='Blocked'}},true)
+        now=S.last.at+301
+        """
+        prices = """
+        local out={}
+        local n=0
+        for name,preset in pairs(Data.PRESETS) do
+            n=n+1
+            for k,v in pairs(preset) do F.db.settings[k]=v end
+            S.onSettings(false,true)
+            while S.repricing do S.step() end
+            for _,deal in ipairs(D.list) do
+                for d in D.eachRoute(deal) do
+                    out[#out+1]=table.concat({name,d.key,d.mode,d.qty,d.cost,d.profit},' ')
+                end
+            end
+        end
+        assert(n==5 and #out>=5)
+        table.sort(out)
+        return table.concat(out,'\\n')
+        """
+        packed = run(setup + 'while not S.last.packed do S.step() end' + prices)
+        original = run(setup + 'S.last.packed=true; S.step()' + prices)
+        self.assertEqual(packed, original)
 
     def test_version_updates_are_lazy_bounded_and_survive_logout_or_forgetting(self):
         run(BASE + """
@@ -376,6 +506,9 @@ class ScanMemoryTests(unittest.TestCase):
         local t=0
         debugprofilestop=function() return t end
         local slices={}
+        S.rebuildChecked=false
+        D.pre={quick=true}
+        F.Share.later(0,function() end)
         S.step=function() slices[1]=E.workSlice(12) t=t+11 end
         D.step=function() slices[2]=E.workSlice(4) t=t+3 end
         F.Share.step=function() slices[3]=E.workSlice(4) end

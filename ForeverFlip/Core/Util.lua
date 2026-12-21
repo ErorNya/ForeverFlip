@@ -429,7 +429,7 @@ local COIN = {
     s = "|TInterface\\MoneyFrame\\UI-SilverIcon:9:9:1:0|t",
     c = "|TInterface\\MoneyFrame\\UI-CopperIcon:9:9:1:0|t",
 }
-local LETTER = { g = "|cffffd100%dg|r", s = "|cffc7c7cf%ds|r", c = "|cffeda55f%dc|r" }
+local LETTER = { g = "|cffffd100%sg|r", s = "|cffc7c7cf%ss|r", c = "|cffeda55f%sc|r" }
 
 local function parts(copper)
     copper = math.floor(math.abs(copper) + 0.5)
@@ -461,32 +461,60 @@ function U.shortMoney(copper)
     return sign .. math.floor(whole / scale) .. (fraction ~= "" and "." .. fraction or "") .. (gold and "g" or "s")
 end
 
+-- Prices repeat in several columns. Reuse a fixed number of slots, including the icon
+-- strings in the comparison because changing text size can replace them in place.
+local moneySlots = {}
+local function denomination(value, unit, smaller, icons, secondary)
+    local n = smaller and string.format("%02d", value) or tostring(value)
+    if not icons then
+        return string.format(LETTER[unit], n)
+    end
+    return (smaller and secondary and (secondary .. n .. "|r") or n) .. icons[unit]
+end
+
 local function formatMoney(copper, icons, secondary, exact)
     if not U.finite(copper) then
         return "?"
     end
-    if moneyStyle() == "short" then
+    local style = moneyStyle()
+    if style == "short" then
         return U.shortMoney(copper)
     end
-    local shown = {}
-    local all = parts(copper)
-    if not exact and #all > 2 then
-        all[3] = nil -- gold and silver: the copper is left out
+    local whole = math.floor(math.abs(copper) + 0.5)
+    local slot = (whole + (exact and 73 or 0) + (secondary and 151 or 0)) % 257
+    local entry = moneySlots[slot]
+    local coins = U.coins and (style or "coins") == "coins" and icons or nil
+    if
+        entry
+        and entry.amount == copper
+        and entry.exact == exact
+        and entry.secondary == secondary
+        and entry.coins == coins
+        and (not coins or entry.g == coins.g and entry.s == coins.s and entry.c == coins.c)
+    then
+        return entry.text
     end
-    for i, p in ipairs(all) do
-        -- A smaller coin after a larger one keeps two digits (1g 05s, 26s 00c), so the columns of
-        -- a table line up and 26s 0c is not read as 26s 0 gold.
-        local n = i > 1 and string.format("%02d", p[2]) or tostring(p[2])
-        if U.coins and (moneyStyle() or "coins") == "coins" then
-            if secondary and i > 1 then
-                n = secondary .. n .. "|r"
-            end
-            shown[i] = n .. icons[p[1]]
-        else
-            shown[i] = string.format(LETTER[p[1]]:gsub("%%d", "%%s"), n)
+    local g, s, c = math.floor(whole / 10000), math.floor(whole / 100) % 100, whole % 100
+    local text = copper < 0 and "-" or ""
+    if g > 0 then
+        text = text .. denomination(g, "g", false, coins, secondary) .. " "
+    end
+    if g > 0 or s > 0 then
+        text = text .. denomination(s, "s", g > 0, coins, secondary)
+        if exact or g == 0 then
+            text = text .. " "
         end
     end
-    return (copper < 0 and "-" or "") .. table.concat(shown, " ")
+    if exact or g == 0 then
+        text = text .. denomination(c, "c", g > 0 or s > 0, coins, secondary)
+    end
+    if not entry then
+        entry = {}
+        moneySlots[slot] = entry
+    end
+    entry.amount, entry.exact, entry.secondary, entry.text = copper, exact, secondary, text
+    entry.coins, entry.g, entry.s, entry.c = coins, coins and coins.g, coins and coins.s, coins and coins.c
+    return text
 end
 
 function U.money(copper)

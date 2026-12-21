@@ -395,7 +395,20 @@ ForeverFlip.classicWindow(function()
         UI.summary:SetText(UI.summaryLines == 0 and "" or summary)
     end
 
+    function UI.refreshTimers()
+        if UI.refreshSimple then
+            UI.refreshSimple()
+        end
+        local f = UI.frame
+        local visible = f and f.IsVisible and f:IsVisible()
+        if visible or visible == nil and f and f:IsShown() then
+            UI.refreshStatus()
+            UI.refreshSummary()
+        end
+    end
+
     function UI.refresh()
+        F.Engine.redrawAt = nil
         if UI.refreshSimple then
             UI.refreshSimple()
         end
@@ -416,7 +429,8 @@ ForeverFlip.classicWindow(function()
         if not visible then
             return
         end
-        F.Engine.urgent, F.Engine.dirty = false, false
+        F.Engine.urgent, F.Engine.dirty, F.Engine.controlsDue = false, false, false
+        F.Log.phase("paintPasses")
         if not UI.nativeLook then
             F.Engine.try("UI.copyNativeLook", UI.copyNativeLook)
         end

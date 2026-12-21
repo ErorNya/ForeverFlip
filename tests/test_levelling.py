@@ -57,6 +57,7 @@ class LevellingTests(unittest.TestCase):
         UI.levelPlan:Click()
         local detail, plan = state.detail, state.plan
         assert(plan and #plan.steps>0 and detail:IsVisible())
+        UI.ensurePage('crafting')
         assert(detail.layoutHeight==UI.craftDetail.layoutHeight)
         assert(detail.title:GetText():find('First Aid') and detail.metrics:GetText():find('Recipes'))
         assert(detail.lines.full():find('Net cost') and detail.lines.full():find('shown in red'))

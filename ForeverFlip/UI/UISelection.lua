@@ -131,7 +131,7 @@ local function changeScope(scope)
         UI.overview.hour = nil
     end
     UI.journalSelected = nil
-    for _, t in ipairs({ UI.lotTable, UI.statsTable, UI.marketTable }) do
+    for _, t in pairs({ UI.lotTable, UI.statsTable, UI.marketTable }) do
         t.offset = 0
     end
     UI.clearMeasures()

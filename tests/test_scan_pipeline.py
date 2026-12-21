@@ -39,6 +39,57 @@ end
 
 
 class FullScanPipelineTests(unittest.TestCase):
+    def test_only_unfinished_items_rotate_after_many_ids_become_ready(self):
+        run(BASE + """
+        for id=1,801 do
+            addItem(id,'Waiting '..id,2,'commodity')
+            addAuction(id,20,2)
+            items[id].cached=false
+        end
+        begin()
+        local j=S.job
+        local buckets=setmetatable({j.waitBy[1],j.waitBy[800]},{__mode='v'})
+        for id=1,800 do items[id].cached=true end
+        for i=1,5 do S.step() end
+        collectgarbage('collect')
+        assert(not buckets[1] and not buckets[2])
+        assert(j.waitHead==j.waitTail and j.waitHead.id==801 and j.waitLeft==1)
+        assert(not j.waitHead.next and not j.waitBy[1] and not j.waitBy[800])
+        items[801].cached=true
+        S.step()
+        assert(j.state=='finishing' and j.read==801)
+        finish()
+        assert(S.last.skipped==0 and S.last.listed['c:801']==2)
+        """)
+
+    def test_recovery_rotates_large_item_buckets_without_reordering_their_lots(self):
+        run(BASE + """
+        F.db.settings.rawScans=false
+        for id=40,41 do
+            addItem(id,'Waiting '..id,2,'commodity')
+            items[id].cached=false
+        end
+        for i=1,500 do
+            addAuction(40,100+i,1)
+            addAuction(41,200+i,1)
+        end
+        begin()
+        local read,seen=A.replicateRow,{[40]=0,[41]=0}
+        A.replicateRow=function(i,...)
+            local r=read(i,...)
+            seen[r.id]=seen[r.id]+1
+            assert(r.buyout==(r.id==40 and 100 or 200)+seen[r.id])
+            return r
+        end
+        items[40].cached,items[41].cached=true,true
+        S.step()
+        assert(seen[40]==200 and seen[41]==0)
+        S.step()
+        assert(seen[40]==200 and seen[41]==200)
+        finish()
+        assert(seen[40]==500 and seen[41]==500 and S.last.skipped==0)
+        """)
+
     def test_unread_items_remain_unknown_after_reload(self):
         run(BASE + """
         addItem(40,'Wool',1,'commodity')
@@ -265,7 +316,7 @@ class FullScanPipelineTests(unittest.TestCase):
                     return original(i,reuse)
                 end
                 begin()
-                assert(seen and reads==5 and #S.job.bids==1 and S.job.bids[1].owner=='Smith')
+                assert(seen and reads==5 and #S.job.bids==1 and S.job.bids.owner[1]=='Smith')
                 finish()
                 local power=S.last.groups['g:80:club of power']
                 local speed=S.last.groups['g:80:club of speed']
@@ -554,4 +605,43 @@ class FullScanPipelineTests(unittest.TestCase):
         F.Shopping.block('i:2','Ring')
         B.finish(j,history)
         assert(#B.candidates==18 and B.candidates[1].key=='i:3')
+        """)
+
+    def test_bid_columns_preserve_ties_sellers_cutoffs_and_mid_rank_revisions(self):
+        run(BASE + """
+        local packed,plain={scope=scope},{scope=scope,bids={}}
+        local function stop() return true end
+        B.value=function(k,id) return 3000+id/7,4000,'auction',100/3 end
+        F.db.settings.minProfit,F.db.settings.minROI=1,0
+        for i=1,300 do
+            local id=40+i%5
+            local row={id=id,band=math.floor(i/4)%2,count=2,minBid=100+i%7}
+            if i%4==0 then row.owners={'Blocked','Other'}
+            elseif i%4==1 then row.owner='Blocked'
+            elseif i%4==2 then row.owner='Other'..i end
+            B.consider(packed,'i:'..id,'item',row)
+            B.consider(plain,'i:'..id,'item',row)
+        end
+        assert(not B.rank(packed,history,stop))
+        assert(F.Sellers.set('Blocked',true))
+        assert(not B.rank(packed,history,stop) and packed.bidRank.index==9)
+        F.Shopping.block('i:42','Ring')
+        assert(not B.rank(packed,history,stop) and packed.bidRank.index==9)
+        F.db.settings.minProfit=5906
+        assert(not B.rank(packed,history,stop) and packed.bidRank.index==9)
+        assert(not B.rank(packed,history,stop) and packed.bidRank.index==17)
+        local want=B.rank(plain,history)
+        B.finish(packed,history)
+        assert(#B.candidates==#want and #want>0 and not packed.bids and not packed.bidRank)
+        local mixed,anonymous=false,false
+        for i,c in ipairs(B.candidates) do
+            assert(c.key~='i:42' and c.owner~='Blocked')
+            mixed=mixed or c.owners~=nil
+            anonymous=anonymous or not (c.owners or c.owner)
+            for _,field in ipairs({'key','id','kind','bid','count','band','ends','owner','owners','value',
+                                    'exit','route','unitRisk','profit'}) do
+                assert(c[field]==want[i][field],i..' '..field)
+            end
+        end
+        assert(mixed and anonymous)
         """)

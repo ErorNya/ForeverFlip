@@ -1061,6 +1061,7 @@ T.noAnswer = {}
 local function rememberPrice(k, rows)
     if rows then
         T.prices[k] = { rows = rows, at = clock() }
+        F.Deals.priceChanged(k)
         T.noAnswer[k] = nil
         F.Crafting.priceChanged(k)
         if F.Advisor then

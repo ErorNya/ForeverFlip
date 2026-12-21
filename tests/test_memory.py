@@ -132,3 +132,42 @@ class CollectorAssistTests(unittest.TestCase):
         assert(collectgarbage('count') < before - 1024, 'the garbage went')
         assert(not E.gc.on and not E.collectStep(t + 2), 'rests until it grows again')
         """)
+
+class PooledDayTests(unittest.TestCase):
+    def test_in_place_days_read_the_same_reuse_tables_and_spare_recent_ones(self):
+        run("""
+        local D = ForeverFlip.Data
+        local records, want = {}, {}
+        for r = 1, 120 do
+            local days = {}
+            for i = 1, 20 do days[i] = { d = 20000 + i, m = r * 100 + i, n = i } end
+            local h = { days = days }
+            D.packHistory(h, true)
+            assert(h.dz and not rawget(h, 'days'))
+            records[r], want[r] = h, r * 2000 + 210
+        end
+        local function sum(days)
+            local t = 0
+            for _, d in ipairs(days) do t = t + d.m end
+            return t
+        end
+        local seen, reused = {}, false
+        for pass = 1, 3 do
+            D.borrowDays(function()
+                local held = records[1].days
+                for r = 1, 120 do
+                    local days = records[r].days
+                    assert(sum(days) == want[r], 'record ' .. r .. ' reads its own rows')
+                    if r <= 20 then
+                        assert(sum(held) == want[1], 'a list read 20 records ago is untouched')
+                    end
+                    for _, d in ipairs(days) do
+                        if seen[d] then reused = true end
+                        seen[d] = true
+                    end
+                end
+            end)
+        end
+        assert(reused, 'later reads take the tables of earlier ones')
+        for r = 1, 120 do assert(records[r].dz and not rawget(records[r], 'days')) end
+        """)

@@ -1026,6 +1026,20 @@ local function fitWindow(win, event)
     local simple = UI.simple and UI.simple:IsShown() and UI.simple
     local dock = simple and simple.dockWidth or 0
     local scale = windowScale(w, h, dock)
+    if event then
+        W.stopTransition()
+    elseif
+        W.fitFrame == win
+        and W.fitWidth == w
+        and W.fitHeight == h
+        and W.fitScale == scale
+        and W.fitDock == dock
+        and W.fitSimpleFrame == simple
+    then
+        return
+    end
+    W.fitFrame, W.fitWidth, W.fitHeight = win, w, h
+    W.fitScale, W.fitDock, W.fitSimpleFrame = scale, dock, simple
     win:SetSize(w, h)
     if win.SetRoundLayoutToNearestPixel then
         win:SetRoundLayoutToNearestPixel(true)
@@ -1099,6 +1113,130 @@ function W.fitSimple()
     end
 end
 
+-- Fade only our expert page. Buttons and their hit boxes stay at the final position.
+local function finishTransition(motion)
+    if not motion or not motion.active then
+        return
+    end
+    motion.active = nil
+    motion.input:Hide()
+    motion.input:UnregisterAllEvents()
+    if motion.body:GetScript("OnUpdate") == motion.watch then
+        motion.body:SetScript("OnUpdate", nil)
+    end
+    motion.body:SetAlpha(1)
+end
+
+local function stopTransition()
+    local motion = W.motion
+    if not motion or not motion.active then
+        return
+    end
+    pcall(motion.group.Stop, motion.group)
+    finishTransition(motion)
+end
+
+local function motionAllowed()
+    if not F.db.introSeen or UI.capturing or UI.materialRun or F.Trade.busy() or F.Trade.postingNow() then
+        return false
+    end
+    if F.Compat.combatLockdown() or F.Compat.reducedMotion() then
+        return false
+    end
+    if F.Engine.frameMs and F.Engine.frameMs > 25 then
+        return false
+    end
+    return W.view == "codex" and W.frame and W.frame:IsShown() and UI.frame and UI.frame:IsVisible()
+end
+
+local function buildTransition(body)
+    local group = body:CreateAnimationGroup()
+    if not group or not (group.Stop and group.Play and group.SetScript) then
+        return
+    end
+    local alpha = group:CreateAnimation("Alpha")
+    alpha:SetFromAlpha(0.82)
+    alpha:SetToAlpha(1)
+    if alpha.SetSmoothing then
+        alpha:SetSmoothing("OUT")
+    end
+    -- This observer is visible only during the fade. It never consumes native bindings.
+    local input = CreateFrame("Frame", nil, body)
+    input:Hide()
+    input:SetScript("OnEvent", stopTransition)
+    if input.SetPropagateKeyboardInput then
+        input:SetPropagateKeyboardInput(true)
+        input:SetScript("OnKeyDown", stopTransition)
+        if input.EnableKeyboard then
+            input:EnableKeyboard(true)
+        end
+        if input.EnableGamePadButton and pcall(input.SetScript, input, "OnGamePadButtonDown", stopTransition) then
+            input:EnableGamePadButton(true)
+        end
+    end
+    local motion = { body = body, group = group, alpha = alpha, input = input }
+    -- Let the native animation do the drawing. Watch for a slow frame only while it plays.
+    function motion.watch(_, elapsed)
+        F.Log.phase("animationFrames")
+        -- Some clients stop the group on a parent change without sending OnFinished.
+        motion.remaining = motion.remaining - elapsed
+        if motion.remaining <= 0 or elapsed > 0.025 or not motionAllowed() then
+            stopTransition()
+        end
+    end
+    group:SetScript("OnFinished", function()
+        finishTransition(motion)
+    end)
+    F.Log.phase("animationGroups")
+    return motion
+end
+
+local function playTransition(motion, reveal)
+    local duration = reveal and 0.18 or 0.12
+    motion.alpha:SetDuration(duration)
+    motion.remaining = duration + 0.05
+    motion.active = true
+    motion.body:SetScript("OnUpdate", motion.watch)
+    pcall(motion.input.RegisterEvent, motion.input, "GLOBAL_MOUSE_DOWN")
+    motion.input:Show()
+    motion.group:Play()
+end
+
+function W.pageChanged(_, reveal)
+    stopTransition()
+    if not motionAllowed() or UI.frame:GetScript("OnUpdate") then
+        return
+    end
+    local motion = W.motion
+    if not motion or motion.body ~= UI.frame then
+        local create = UI.frame.CreateAnimationGroup
+        if not create or W.failedAnimation == create then
+            UI.frame:SetAlpha(1)
+            return
+        end
+        local ok, built = pcall(buildTransition, UI.frame)
+        if not ok or not built then
+            W.failedAnimation = create
+            UI.frame:SetAlpha(1)
+            return
+        end
+        motion = built
+        W.motion = motion
+    end
+    if motion.disabled then
+        return
+    end
+    if not pcall(playTransition, motion, reveal) then
+        motion.disabled = true
+        stopTransition()
+    else
+        F.Log.phase("animationStarts")
+    end
+end
+
+W.stopTransition = stopTransition
+F.Engine.listen("input", stopTransition)
+
 function W.create()
     if W.frame then
         return W.frame
@@ -1131,6 +1269,8 @@ function W.create()
     buildHeader(win, surface.frameRules)
     win:Hide()
     win:SetScript("OnHide", function()
+        UI.cancelNavigation()
+        stopTransition()
         if W.menu then
             W.menu:Hide()
         end
@@ -1153,9 +1293,16 @@ end
 -- another addon's tab to click.
 W.view = "codex"
 function W.show(view, tab, opening)
+    UI.cancelNavigation()
+    stopTransition()
+    F.Log.phase("windowShows")
     W.veiled = nil
     local win = W.create()
     local target = view or W.view or "codex"
+    local entering = target == "codex" and (opening or W.view ~= target or not win:IsShown())
+    if W.view == "codex" and target ~= W.view then
+        UI.clearPageFocus()
+    end
     if target == "other" and type(tab) == "table" and tab.Click then
         W.otherTabName = tabLabel(tab) or (tab == W.otherTab and W.otherTabName)
         W.otherTab = tab
@@ -1207,6 +1354,10 @@ function W.show(view, tab, opening)
         W.refreshHouse()
     end
     W.raiseHeader()
+    -- On opening, UI.auctionHouseShown starts the reveal after the selected page is painted.
+    if entering and not opening and not (W.motion and W.motion.active) then
+        W.pageChanged(nil, true)
+    end
     -- Some addons raise their page a moment after its tab is clicked; check once more on the next frame.
     if W.view == "other" and C_Timer and C_Timer.After and not W.deferredPlace then
         -- Several tab handlers can call W.show in one frame. One deferred pass is enough and
@@ -1242,6 +1393,8 @@ end
 -- The first setup (UI.showWelcome) hides the window until it is done: the window is laid out and
 -- the game's frame kept off screen as when it shows, but only the setup is on screen.
 function W.veil()
+    stopTransition()
+    UI.cancelNavigation()
     local win = W.frame
     if win and win:IsShown() then
         W.veiled = true
@@ -1250,6 +1403,9 @@ function W.veil()
 end
 
 function W.hide()
+    UI.cancelNavigation()
+    UI.clearPageFocus()
+    stopTransition()
     W.veiled = nil
     if W.menu then
         W.menu:Hide()
