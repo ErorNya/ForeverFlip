@@ -840,6 +840,12 @@ ForeverFlip.classicWindow(function()
             end
             return lines
         end
+        if d.mode == "disenchant" then
+            local lines = { dealSentence(d) }
+            lines[#lines + 1] = dealOutlook(d)
+            lines[#lines + 1] = UI.common.disenchantRisk(d)
+            return lines
+        end
         if d.mode ~= "flip" then
             return { dealSentence(d), dealOutlook(d) }
         end

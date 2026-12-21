@@ -9,6 +9,26 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Hover a bar of the Analytics profit chart to see that day's results** (asked on Discord). The
+  tooltip gives the date, profit, earned, spent and how many sales and buys; on Today each bar is
+  an hour. The whole column under a bar answers, so a day of a few coppers is easy to point at.
+  Works in the Modern and Classic 3.5 windows.
+- **Search in the background can be turned off** (asked by Gimics). Settings → Deals → Checks and
+  buying → Search in the background. Off, Forever Flip searches the auction house only when you
+  click: the quick check of found deals, the sniper, automatic checks and repeated scans wait, so
+  Auctionator and other addons can post without waiting for our searches. Even with it on, all of
+  them now wait while another addon's auction page is open.
+- **One minimum profit and return for every kind of deal** (asked by Gimics). Settings → Presets →
+  Every deal sits above the resale and vendor limits and raises any of them that is lower, for
+  resale, market reset, vendor, disenchant, bids and Between houses alike, so the 5-copper deals of
+  every list stay out from one place. Both are 0 (off) until you set them; a preset leaves them
+  alone. In Classic 3.5 they are on the Presets page under the vendor limits.
+- **A short guide in the game** (asked by sazbadashie). Type /ff guide, or press Guide beside
+  Discord and GitHub: what Profit, Est./day, Sure and the other numbers mean, the kinds of deals,
+  Review only, what to check before you buy and the settings worth a look.
+- **The Warcraft look** (asked by sazbadashie). Settings → Interface has Warcraft beside Modern and
+  Classic 3.5: the Modern window and its pages in the warm stone, bronze and gold of the game's own
+  frames, with the game's fonts. It applies after /reload, and a settings reset keeps it.
 - **Discord and GitHub on the welcome window.** The Welcome step, which opens after an update,
   has the same Community card as the first Settings page: Discord to talk with players and get
   help, GitHub for support and Forever Flip Sync.
@@ -57,6 +77,16 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **A disenchant deal warns that one item can bring less than its price** (reported in the
+  CurseForge comments). Its value is the average of many disenchants, so a deal of fewer than five
+  items now says so before you buy, and names your own lowest result when it was under the price.
+- **The game's guild Discord calls no longer fill the chat with errors.** GetGuildLinkStatus,
+  IsUserOAuthed, UpdateGuildLobby and UpdateDiscordServers belong to the game's own guild window;
+  Forever Flip never calls them. They keep one record each in /ff diag, marked as the game's
+  guild Discord window, instead of a chat line and a new record every minute that pushed the
+  useful ones out. Leaving a merchant now hides only the game's purchase prompts that are shown,
+  so our code rewrites the game's list of popups less often. A cause on our side is not yet
+  confirmed.
 - **Sells at shows gold, silver and coins like the other columns.** A sell price too long for its
   column, as in the narrow Classic window, turned into decimal gold (3.1266g). It now leaves out
   only the copper (3g 12s), as Profit does; the exact price stays in the detail under the table.

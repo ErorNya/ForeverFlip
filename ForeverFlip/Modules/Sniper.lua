@@ -345,7 +345,7 @@ end
 -- items ran past its three minutes. False when the item has no price to sell at.
 local function exitCeiling(h, settings)
     local c = entryOf(h)
-    local roi = settings and settings.minROI
+    local roi = settings and math.max(settings.minROI or 0, select(2, F.Market.floors(settings)))
     if c.ceiling == nil or c.roi ~= roi then
         local market = F.Market.usual(h)
         local top = math.max(U.finite(market) and market or 0, F.Market.salePrice(h) or 0)
@@ -852,6 +852,8 @@ local PAUSED = {
     purchase = "Sniper paused: a purchase page is open",
     buy = "Sniper paused: you are using the Buy tab",
     sell = "Sniper paused: you are using the Sell tab",
+    other = "Sniper paused: another addon's auction page is open",
+    off = "Sniper paused: background searches are off in Settings",
     selling = "Sniper paused while your mouse is on a Selling page",
     deal = "Sniper paused while your mouse is on the Buy bar of a checked deal",
 }
@@ -859,12 +861,17 @@ local QUICK_PAUSED = {
     purchase = "paused: a purchase page is open",
     buy = "paused: you are using the Buy tab",
     sell = "paused: you are using the Sell tab",
+    other = "paused: another addon's auction page is open",
+    off = "paused: background searches are off in Settings",
     selling = "paused while your mouse is on a Selling page",
     deal = "paused while your mouse is on the Buy bar of a checked deal",
 }
 local function pauseKey()
     if not S.active() or not F.AH.isOpen() then
         return nil
+    end
+    if F.db.settings.backgroundSearch == false then
+        return "off"
     end
     local why = F.AH.playerUse and F.AH.playerUse()
     if why and PAUSED[why] then

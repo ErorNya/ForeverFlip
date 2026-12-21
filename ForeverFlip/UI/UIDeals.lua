@@ -3413,6 +3413,36 @@ end
 --   Demand                buyers a day at the price, how long the units take, how old the data is
 --   Seen                  the purchases the demand rests on
 --   Sure                  how sure the resale is to pay back (UI.sureSentence)
+-- A disenchant deal's value is the average of many disenchants (Disenchant.outcomes): one item
+-- rolls dust, an essence or a shard, and a player who bought one and got the cheap roll lost gold.
+-- Said before the purchase, with the player's own lowest result when there is one. Shared with
+-- Classic 3.5.
+function UI.common.disenchantRisk(d)
+    if not d or d.mode ~= "disenchant" then
+        return nil
+    end
+    local each = (tonumber(d.cost) or 0) / math.max(1, tonumber(d.qty) or 1)
+    local low = F.Disenchant.observedRange(d.id)
+    if low and low < each then
+        return UI.C.warn
+            .. string.format(
+                L(
+                    "One of your disenchants here brought only %s, and this item costs %s. The profit holds as an average over several."
+                ),
+                U.money(low),
+                U.money(math.floor(each + 0.5))
+            )
+            .. "|r"
+    end
+    if (tonumber(d.qty) or 1) < 5 then
+        return UI.C.warn
+            .. L(
+                "The value is an average over many disenchants: one item can bring less than you paid. The average holds over several."
+            )
+            .. "|r"
+    end
+end
+
 local function disenchantRange(d)
     local low, high, n = F.Disenchant.observedRange(d.id)
     if low then
@@ -3491,6 +3521,7 @@ function UI.dealDetail(d, estimate, h, now)
                         "Disenchant value is estimated from expected materials and their usual prices. Check the current listings before buying."
                     ),
                     disenchantRange(d),
+                    UI.common.disenchantRisk(d),
                 }
             end
         end
@@ -3564,6 +3595,7 @@ function UI.dealDetail(d, estimate, h, now)
             lines[#lines + 1] = string.format(L("Selling the item intact could bring %s each."), U.money(d.keep))
         end
         lines[#lines + 1] = disenchantRange(d)
+        lines[#lines + 1] = UI.common.disenchantRisk(d)
         return lines
     end
     if d.mode ~= "flip" then

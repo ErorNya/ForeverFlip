@@ -832,11 +832,23 @@ function E.blockedKindText(kind)
     local L = F.Locale.text
     return L(kind == "forbidden" and "forbidden" or "blocked")
 end
+-- The game's own guild window (Blizzard_GuildControlUI, its Discord tab) is the only caller of
+-- these; Forever Flip never calls them. The game names the addon when that window runs after a
+-- change of ours, about once a minute on every guild event. The chat line asked players to send
+-- something they cannot act on, and ten such lines pushed the useful records out of /ff diag:
+-- each keeps one record, its time renewed, and no chat line.
+E.GUILD_DISCORD = {
+    GetGuildLinkStatus = true,
+    IsUserOAuthed = true,
+    UpdateGuildLobby = true,
+    UpdateDiscordServers = true,
+}
 function E.onBlocked(event, addon, func)
     if addon ~= "ForeverFlip" or not F.db then
         return
     end
     func = type(func) == "string" and func or (func ~= nil and tostring(func) or BLOCKED_UNKNOWN)
+    local guild = E.GUILD_DISCORD[func:gsub("%(%)$", "")] == true
     local T, UI = F.Trade, F.UI
     local doing = {}
     if UI and UI.section then
@@ -868,12 +880,20 @@ function E.onBlocked(event, addon, func)
     end
     F.db.blockedActions = type(F.db.blockedActions) == "table" and F.db.blockedActions or {}
     local kept = F.db.blockedActions
+    if guild then
+        for i = #kept, 1, -1 do
+            if kept[i].func == func then
+                table.remove(kept, i)
+            end
+        end
+    end
     table.insert(kept, 1, {
         at = E.clock(),
         version = F.version,
         event = event == "ADDON_ACTION_FORBIDDEN" and "forbidden" or "blocked",
         func = func,
         doing = table.concat(doing, ", "),
+        guild = guild or nil,
     })
     while #kept > E.BLOCKED_KEEP do
         table.remove(kept)
@@ -882,7 +902,7 @@ function E.onBlocked(event, addon, func)
     -- silence the chat line for the ones seen before): the player has to know while it happens. It
     -- reaches the general chat by the Errors box of Settings, Messages (on by default).
     E.blockedSeen = E.blockedSeen or {}
-    if not E.blockedSeen[func] then
+    if not guild and not E.blockedSeen[func] then
         E.blockedSeen[func] = true
         F.Log.add(
             "error",
@@ -2257,6 +2277,12 @@ SlashCmdList.FOREVERFLIP = function(msg)
         end
         return
     end
+    if msg == "guide" or msg == "help" then
+        if F.UI and F.UI.showGuide then
+            F.UI.showGuide()
+        end
+        return
+    end
     if msg == "bug" then
         if F.UI and F.UI.showReport then
             F.UI.showReport()
@@ -2342,7 +2368,8 @@ SlashCmdList.FOREVERFLIP = function(msg)
                     E.blockedKindText(b.event),
                     tostring(b.func),
                     F.UI and F.UI.age and F.UI.age(b.at) or tostring(b.at),
-                    b.doing ~= "" and b.doing or "-"
+                    (b.doing ~= "" and b.doing or "-")
+                        .. (b.guild and " (" .. L("the game's guild Discord window") .. ")" or "")
                 )
             )
         end
@@ -2448,7 +2475,7 @@ SlashCmdList.FOREVERFLIP = function(msg)
             .. U.brand(F.version)
             .. ": "
             .. L("open the auction house and use the Forever Flip tab.")
-            .. " /ff log, /ff diag, /ff bug, /ff trace"
+            .. " /ff guide, /ff log, /ff diag, /ff bug, /ff trace"
     )
 end
 

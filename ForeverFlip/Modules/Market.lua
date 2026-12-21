@@ -106,15 +106,22 @@ M.THRESHOLDS = {
     vendorMinDeal = 0,
     vendorMinROI = 0,
 }
+-- dealMinProfit and dealMinROI (Settings -> Every deal) raise each kind's own limit: a whole deal of
+-- any kind must bring that much and that return.
+function M.floors(s)
+    local profit, roi = s and tonumber(s.dealMinProfit) or 0, s and tonumber(s.dealMinROI) or 0
+    return U.finite(profit) and math.max(0, profit) or 0, U.finite(roi) and math.max(0, roi) or 0
+end
 function M.thresholds(s)
     s = s or {}
     local d = M.THRESHOLDS
+    local profit, roi = M.floors(s)
     return {
-        minProfit = s.minProfit or d.minProfit,
-        minROI = s.minROI or d.minROI,
+        minProfit = math.max(s.minProfit or d.minProfit, profit),
+        minROI = math.max(s.minROI or d.minROI, roi),
         vendorMinProfit = s.vendorMinProfit or d.vendorMinProfit,
-        vendorMinDeal = s.vendorMinDeal or d.vendorMinDeal,
-        vendorMinROI = s.vendorMinROI or d.vendorMinROI,
+        vendorMinDeal = math.max(s.vendorMinDeal or d.vendorMinDeal, profit),
+        vendorMinROI = math.max(s.vendorMinROI or d.vendorMinROI, roi),
     }
 end
 
@@ -198,11 +205,12 @@ function M.maxBuy(value, route, s, perUnit)
     if route == "vendor" then
         return value - math.max(1, s.vendorMinProfit or defaults.vendorMinProfit)
     end
-    local byReturn = value / (1 + math.max(0, s.minROI or defaults.minROI))
+    local floorProfit, floorROI = M.floors(s)
+    local byReturn = value / (1 + math.max(0, s.minROI or defaults.minROI, floorROI))
     if perUnit then
         return math.floor(byReturn)
     end
-    return math.floor(math.min(value - (s.minProfit or defaults.minProfit), byReturn))
+    return math.floor(math.min(value - math.max(s.minProfit or defaults.minProfit, floorProfit), byReturn))
 end
 
 local function qtyAbove(buckets, price)

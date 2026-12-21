@@ -97,6 +97,7 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `autoScan` | `false` | Automatic full scan every 15 minutes; enabled in Settings. |
 | `sniper` | `false` | Watch for deals between scans. A fresh install sets this to `true`. |
 | `autoVerify` | `false` | Check discovered deals in the background; enabled in Settings. |
+| `backgroundSearch` | `true` | `false`: the auction house is searched only on the player's click; the quick check, the sniper, automatic checks and scans wait. They also wait while another addon's auction page is open. |
 | `reviewLeads` | `true` | Show review rows on Resale and To vendor. |
 | `alerts` | `true` | Show the deal banner. When disabled, notices stay in Forever Flip chat. |
 | `alertSound` | `true` | Play the deal sound and flash the taskbar icon when the banner is enabled. |
@@ -136,6 +137,7 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
 | `classicUI` | `false` | Use Classic 3.5 after the next UI reload. |
+| `look` | `nil` | `"warcraft"`: the Modern window in the game's stone, bronze and gold with its fonts, after the next UI reload. Kept by a settings reset. |
 | `materialPricePad` | `0` | Buy materials price allowance as a fraction of the plan price. Choices are `0`, `0.1` and `0.25`. |
 | `materialOrder` | `"list"` | Buy materials in plan order, cheapest first (`"cheap"`) or dearest first (`"dear"`). |
 | `minimapButton` | `nil` | Minimap button on or off; `nil` shows it only where the client has no add-on compartment. |
@@ -147,6 +149,8 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `logTabMade` | `false` | Whether the private chat tab has already been created. |
 | `vendorMinDeal` | `1000` | The least a whole vendor deal must bring (copper). |
 | `vendorMinROI` | `0.05` | The least return a whole vendor deal must bring. |
+| `dealMinProfit` | `0` | Settings → Presets → Every deal: the least any deal must bring (copper); raises each kind's lower limit. `0` = off. |
+| `dealMinROI` | `0` | The least return any deal must bring; raises each kind's lower limit. `0` = off. |
 | `adaptivePrice` | `false` | Posts of an item that nearly always sells go up to 10% above the cheapest seller (Advisor -> Plan). |
 | `trace` | enabled unless `false` | Collect bounded trace records. `/ff trace on` enables; `/ff trace off` disables. |
 | `dev` | off unless `true` | Include detailed actions, events, pages and frame timings in the trace. `/ff dev` toggles this mode. |

@@ -80,7 +80,9 @@ local function planTrip(direction, budget, slots, countOnly)
         local qty = math.min(math.max(1, row.carry), math.floor(room / row.buy), (slots - used) * stack)
         local proceeds = qty >= 1 and F.Advisor.tripNet(row, qty)
         local profit = proceeds and proceeds - row.buy * qty
-        if profit and profit >= math.max(s.minProfit or 0, row.buy * qty * T.MIN_GAIN) then
+        local floorProfit, floorROI = F.Market.floors(s)
+        local least = math.max(s.minProfit or 0, floorProfit, row.buy * qty * math.max(T.MIN_GAIN, floorROI))
+        if profit and profit >= least then
             local spend, space = row.buy * qty, math.ceil(qty / stack)
             cost, gain, used, count = cost + spend, gain + profit, used + space, count + 1
             if lines then

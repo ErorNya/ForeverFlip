@@ -1598,9 +1598,25 @@ local function anyShown(names)
     end
     return false
 end
+-- The game's own pages of the auction house frame. With none of them shown while the screen reader
+-- says another addon has a tab there (screen.otherPage), the frame shows that addon's page.
+local GAME_PAGES = {
+    "BrowseResultsFrame",
+    "CategoriesList",
+    "ItemBuyFrame",
+    "CommoditiesBuyFrame",
+    "BuyDialog",
+    "ItemSellFrame",
+    "CommoditiesSellFrame",
+    "AuctionsFrame",
+    "WoWTokenResults",
+    "WoWTokenSellFrame",
+}
+
 -- Why the player's use of the game's own pages holds background work, or nil: "purchase" (an item
 -- or commodity purchase page or its confirmation), "buy" (the Buy tab's list, or a search of the
--- player's within A.PLAYER_IDLE seconds), "sell" (the game's Sell page).
+-- player's within A.PLAYER_IDLE seconds), "sell" (the game's Sell page), "other" (another addon's
+-- page: Auctionator greys its Post while any search of ours waits for an answer).
 function A.playerUse()
     local f = AuctionHouseFrame
     if not f or not f.IsShown or not f:IsShown() then
@@ -1622,6 +1638,9 @@ function A.playerUse()
     end
     if anyShown(SELL) then
         return "sell"
+    end
+    if F.Engine.screen().otherPage and not anyShown(GAME_PAGES) then
+        return "other"
     end
     if A.playerAt and F.Engine.clock() - A.playerAt < A.PLAYER_IDLE then
         if F.Engine.screen().covers then

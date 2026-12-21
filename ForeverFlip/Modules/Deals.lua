@@ -2530,6 +2530,11 @@ function D.holding()
     if D.dealHolding() then
         return true
     end
+    -- Settings: only the player's clicks search. Another addon's page: its searches and posts
+    -- have the way (F.AH.playerUse).
+    if settings().backgroundSearch == false or F.AH.playerUse and F.AH.playerUse() == "other" then
+        return true
+    end
     -- A clicked full scan waits for the way (Scan.request).
     if F.Scan.wanted or F.Engine.interacting() then
         return true

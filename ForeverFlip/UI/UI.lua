@@ -237,6 +237,8 @@ F.Engine.screenReader = function()
     -- `covers`: our tab stands over the game's pages; the simple window beside them does not.
     screen.covers, screen.simple = screen.shown, false
     screen.allRoute, screen.housePage, screen.dealPointer = nil, nil, nil
+    -- More → another addon's page in our window (UIWindow's "other" view).
+    screen.otherPage = UI.win and UI.win.view == "other" and UI.win.frame and UI.win.frame:IsShown() and true or nil
     if not screen.covers and UI.simpleScreen and UI.simpleScreen(screen) then
         return screen
     end

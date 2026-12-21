@@ -868,12 +868,30 @@ ForeverFlip.classicWindow(function()
                 "Minimum total profit across the entire vendor deal",
             },
             { "vendorMinROI", "Minimum return, %", "percent", 1, "Minimum return on the entire vendor deal" },
+            {
+                "dealMinProfit",
+                "Every deal",
+                "money",
+                1,
+                "Every deal, whatever its kind, must bring at least this much in all. It raises the resale, vendor, disenchant and bid limits that are lower. 0 = off",
+            },
+            {
+                "dealMinROI",
+                "Every deal, return %",
+                "percent",
+                1,
+                "Every deal must return at least this share of its cost. It raises the resale and vendor returns that are lower. 0 = off",
+            },
         }
         -- The eight thresholds a preset sets live on the Presets page, under its buttons.
         local presetPage = UI.settingFrames and UI.settingFrames.presets
         local inPreset = {}
         for key in pairs(presetPage and F.Data.PRESETS.careful or {}) do
             inPreset[key] = true
+        end
+        -- The Every deal limits stand beside each kind's own, under the vendor ones.
+        if presetPage then
+            inPreset.dealMinProfit, inPreset.dealMinROI = true, true
         end
         local COL = { 12, 326 }
         local WIDTH = 296
@@ -884,7 +902,7 @@ ForeverFlip.classicWindow(function()
         local presetRows = { 0, 0 }
         for i, f in ipairs(fields) do
             if inPreset[f[1]] then
-                local col = f[1]:find("^vendor") and 2 or 1
+                local col = (f[1]:find("^vendor") or f[1]:find("^deal")) and 2 or 1
                 settingBox(presetPage, f, COL[col], -100 - presetRows[col] * 26, WIDTH, i, UI.settingBoxes)
                 presetRows[col] = presetRows[col] + 1
             elseif f[4] <= 2 then
@@ -1125,6 +1143,11 @@ ForeverFlip.classicWindow(function()
     -- { setting, label, explanation }, or { heading }; the sniper goes through Deals.setSniper.
     local AUTO_OPTIONS = {
         { "Background work" },
+        {
+            "backgroundSearch",
+            "Search in the background",
+            "Off: Forever Flip searches the auction house only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post without waiting for our searches.",
+        },
         { "autoScan", "Full scan every 15 minutes", "Full scan every 15 minutes while the auction house is open" },
         {
             "autoVerify",
@@ -1241,7 +1264,7 @@ ForeverFlip.classicWindow(function()
 
     function UI.createAutoSettings(p)
         -- Ten options and three headings: at the 40 px step the last ones ran below the window.
-        local y = optionPage(p, AUTO_OPTIONS, 32)
+        local y = optionPage(p, AUTO_OPTIONS, 30)
         -- The smallest profit with a sound is a box of General (it is saved with the others).
         local note = text(p, "GameFontHighlightSmall")
         note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y)
@@ -1344,9 +1367,11 @@ ForeverFlip.classicWindow(function()
         y = y - 28
         rowLabel("Interface", y)
         UI.modernButton:ClearAllPoints()
+        UI.warcraftButton:ClearAllPoints()
         UI.classicButton:ClearAllPoints()
         UI.modernButton:SetPoint("TOPLEFT", p, "TOPLEFT", 150, y)
-        UI.classicButton:SetPoint("LEFT", UI.modernButton, "RIGHT", 4, 0)
+        UI.warcraftButton:SetPoint("LEFT", UI.modernButton, "RIGHT", 4, 0)
+        UI.classicButton:SetPoint("LEFT", UI.warcraftButton, "RIGHT", 4, 0)
         local onShow = p:GetScript("OnShow")
         p:SetScript("OnShow", function(self)
             onShow(self)

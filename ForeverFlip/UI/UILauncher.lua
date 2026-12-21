@@ -22,6 +22,88 @@ function UI.showReport()
     UI.showText(L("Bug report: press Ctrl+C to copy, then paste it into your message."), F.Report.text())
 end
 
+-- The short guide (/ff guide, the Guide button by Discord and GitHub): what the numbers mean, the
+-- kinds of deals and the risks before a purchase, in the words of the pages. { heading, paragraphs }.
+UI.GUIDE = {
+    {
+        "Getting started",
+        {
+            "Open the auction house and choose the Forever Flip tab. Full scan reads every auction in 3 to 4 minutes and can run once every 15 minutes. Deals then lists the lots that cost less than they usually sell for.",
+            "Click a row and Forever Flip checks its live price first. Buy works only after that check. Nothing is bought, posted or cancelled without your click.",
+        },
+    },
+    {
+        "What the numbers mean",
+        {
+            "Profit: what is left after you sell, once the price you paid, the auction house cut and the deposit are taken off.",
+            "Return: the profit as a share of what you pay.",
+            "Sells at: the price you can list at once the cheap lots are bought.",
+            "Median AH price: the middle asking price of the last scan. Asking is not selling.",
+            "Est./day: how many units sold a day near that price on your realm.",
+            "Sure: the chance that the whole batch sells within two days if your listing stays the cheapest.",
+        },
+    },
+    {
+        "Kinds of deals",
+        {
+            "Resale: buy below the next seller and list again. Market reset: buy every lot under the usual price and relist alone.",
+            "To vendor: a merchant pays at once. Buy only when the game's own tooltip shows a sell price.",
+            "Disenchant: the value is the average of many disenchants. One item can roll below its price, so the average holds only over several.",
+            "Bids: auctions about to end. Shopping list: the items and prices you set.",
+        },
+    },
+    {
+        "Review only",
+        {
+            "The item misses one of your limits: minimum profit, minimum return or the share of your gold a deal may spend. The row says which. Lower that limit in Settings, or use Approve once on To vendor and Disenchant.",
+        },
+    },
+    {
+        "Before you buy",
+        {
+            "Low Est./day and low Sure: your gold stays in stock for days.",
+            "Many cheap sellers left after your purchase: expect to be undercut.",
+            "Items anyone gets for free and a merchant buys for a copper, like crates and grey drops: other sellers go down to the merchant price. Ignore item keeps them off the list.",
+            "Spend only part of your gold on one deal: Settings, Presets, Spending limits.",
+        },
+    },
+    {
+        "Selling",
+        {
+            "Selling, For sale lists what you bought. Post next bought and Post all post at the price Forever Flip works out. Undercuts reposts only when the new price still pays.",
+        },
+    },
+    {
+        "Settings worth a look",
+        {
+            "Presets: Careful suits a start. Every deal: one minimum profit and return for every kind of deal.",
+            "Search in the background: turn it off when another addon needs the auction house to itself. Tooltips: show prices only while you hold Shift.",
+        },
+    },
+    {
+        "Help",
+        {
+            "/ff bug copies a report to paste on Discord or GitHub. /ff guide opens this guide again.",
+        },
+    },
+}
+
+function UI.guideText()
+    local out = {}
+    for _, section in ipairs(UI.GUIDE) do
+        out[#out + 1] = "|cffffd100" .. L(section[1]) .. "|r"
+        for _, paragraph in ipairs(section[2]) do
+            out[#out + 1] = L(paragraph)
+        end
+        out[#out + 1] = ""
+    end
+    return table.concat(out, "\n")
+end
+
+function UI.showGuide()
+    UI.showText(L("Forever Flip guide"), UI.guideText())
+end
+
 -- Opening
 function UI.openOptions()
     if InCombatLockdown and InCombatLockdown() then
@@ -223,7 +305,11 @@ function UI.common.communityLinks(p, button, x, y)
         UI.common.showLink("github")
     end)
     github:SetPoint("LEFT", discord, "RIGHT", 8, 0)
-    p.discordButton, p.githubButton = discord, github
+    local guide = button(p, "Guide", 150, function()
+        UI.showGuide()
+    end)
+    guide:SetPoint("LEFT", github, "RIGHT", 8, 0)
+    p.discordButton, p.githubButton, p.guideButton = discord, github, guide
     return y - 46 - 22
 end
 

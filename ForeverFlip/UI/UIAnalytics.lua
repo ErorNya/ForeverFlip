@@ -12,6 +12,86 @@ local setRowText, setRowIcon = UI.common.setRowText, UI.common.setRowIcon
 
 local refreshMarket, createMarket
 UI.MARKET_CARD = 298
+
+-- The profit chart's bars name their day (or hour) on hover. Each bar has a zone the chart's full
+-- height over it, so a day of a few coppers, one pixel high, is still easy to point at.
+local chartZones = setmetatable({}, { __mode = "k" })
+local function chartTip(zone)
+    local d = zone.entry
+    if not d or not GameTooltip then
+        return
+    end
+    GameTooltip:SetOwner(zone, "ANCHOR_TOP")
+    local title
+    if d.hour then
+        title = string.format("%02d:00 - %02d:00", d.hour, (d.hour + 1) % 24)
+    else
+        -- The daily records are kept by UTC day (Analytics.results).
+        title = date and date("!%d.%m", d.day * 86400) or tostring(d.day)
+    end
+    GameTooltip:SetText(title, 1, 0.82, 0)
+    local sales, buys = d.sales or 0, d.buys or 0
+    if d.profit == 0 and d.earned == 0 and d.spent == 0 and sales == 0 and buys == 0 then
+        GameTooltip:AddLine(L("Nothing sold or bought."), 0.7, 0.7, 0.7)
+    else
+        local color = d.profit < 0 and UI.C.bad or UI.C.good
+        GameTooltip:AddDoubleLine(L("Profit"), color .. U.money(d.profit) .. "|r", 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L("Earned"), U.money(d.earned), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L("Spent"), U.money(d.spent), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L("Sold"), tostring(sales), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L("Bought"), tostring(buys), 1, 1, 1, 1, 1, 1)
+    end
+    UI.tipShow(GameTooltip)
+end
+
+function UI.common.chartZone(chart, i, d, x, width, height)
+    local zones = chartZones[chart]
+    if not zones then
+        zones = {}
+        chartZones[chart] = zones
+    end
+    local zone = zones[i]
+    if not zone then
+        zone = CreateFrame("Frame", nil, chart)
+        zone:EnableMouse(true)
+        local glow = zone:CreateTexture(nil, "BACKGROUND")
+        glow:SetAllPoints()
+        glow:SetColorTexture(1, 1, 1, 0.06)
+        glow:Hide()
+        zone.glow = glow
+        zone:SetScript("OnEnter", function(self)
+            self.glow:Show()
+            chartTip(self)
+        end)
+        local function leave(self)
+            if self.glow:IsShown() then
+                self.glow:Hide()
+                if GameTooltip and GameTooltip:IsOwned(self) then
+                    GameTooltip:Hide()
+                end
+            end
+        end
+        zone:SetScript("OnLeave", leave)
+        zone:SetScript("OnHide", leave)
+        zones[i] = zone
+    end
+    zone.entry = d
+    zone:ClearAllPoints()
+    zone:SetPoint("BOTTOMLEFT", chart, "BOTTOMLEFT", x, 0)
+    zone:SetSize(math.max(2, width), height)
+    zone:Show()
+    -- Data changed under the pointer: the tooltip follows.
+    if zone.glow:IsShown() then
+        chartTip(zone)
+    end
+end
+
+function UI.common.hideChartZones(chart, from)
+    local zones = chartZones[chart] or {}
+    for i = from, #zones do
+        zones[i]:Hide()
+    end
+end
 function UI.createStats(p)
     -- Both lists share the bottom of the card with the weekly summary and
     -- controls. Reserve their height when the table fits its scrollable rows.
@@ -1499,10 +1579,12 @@ function UI.refreshAnalytics()
             bar:SetPoint("TOPLEFT", UI.chart, "BOTTOMLEFT", (i - 1) * width, zeroY)
         end
         bar:Show()
+        UI.common.chartZone(UI.chart, i, d, (i - 1) * width, width, height)
     end
     for i = #series + 1, #UI.bars do
         UI.bars[i]:Hide()
     end
+    UI.common.hideChartZones(UI.chart, #series + 1)
     refreshMarket(days, r)
 end
 

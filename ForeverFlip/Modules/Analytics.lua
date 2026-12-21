@@ -186,7 +186,7 @@ function A.results(days, now, scope, hourFilter)
         auction = 0,
     }
     for i = 1, days do
-        r.days[i] = { day = today - days + i, profit = 0, earned = 0, spent = 0 }
+        r.days[i] = { day = today - days + i, profit = 0, earned = 0, spent = 0, sales = 0, buys = 0 }
     end
     if days == 1 then
         rangeStart, rangeStop = A.dayStart(now)
@@ -228,6 +228,7 @@ function A.results(days, now, scope, hourFilter)
                 r.cost, r.wins = r.cost + (t.cost or 0), r.wins + (t.wins or 0)
                 r.vendor, r.auction = r.vendor + (t.vendor or 0), r.auction + (t.auction or 0)
                 d.profit, d.earned, d.spent = d.profit + profit, d.earned + earned, d.spent + spent
+                d.sales, d.buys = d.sales + (t.sales or 0), d.buys + (t.buys or 0)
             end
         end
         -- Units sold on the auction house per hour of the local day (0-23), for the chart of when
@@ -267,6 +268,7 @@ function A.results(days, now, scope, hourFilter)
     end
     if r.hours then
         r.days[1].profit, r.days[1].earned, r.days[1].spent = r.profit, r.earned, r.spent
+        r.days[1].sales, r.days[1].buys = r.sales, r.buys
     end
     r.roi = r.cost > 0 and r.profit / r.cost or nil
     r.hitRate = r.sales > 0 and r.wins / r.sales or nil

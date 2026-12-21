@@ -11,7 +11,7 @@ Forever Flip is a free auction house assistant for WoW Forever (it also runs on 
 - **Free and on its own.** No subscription, no desktop app required, no other addon needed.
 - **Tells you what a deal is worth before you buy.** Profit after the auction cut and deposits, how many sell a day (**Est./day**) and the chance it sells at your price (**Sure**), learned from the sales on your own realm.
 - **Checks every deal live.** Nothing can be bought from an old scan: an exact search confirms the price first.
-- **Choose your look.** **Modern** or **Classic 3.5** for every window, under **Settings → Interface**.
+- **Choose your look.** **Modern**, **Warcraft** (the Modern window in the game's own stone, bronze and gold) or **Classic 3.5**, under **Settings → Interface**.
 - **Gets better with every player.** Scans shared through the optional Forever Flip Sync helper fill in the prices of items you have not seen sell yet.
 - **Shows what really paid.** **Analytics → Overview → By strategy** books every sale against what it cost.
 
@@ -24,6 +24,8 @@ Forever Flip is a free auction house assistant for WoW Forever (it also runs on 
 - Shopping list by name, item ID, Shift-click or an Auctionator list; disenchant deals, bids on auctions about to end, and crafting priced from your recipes.
 - The Advisor says what to do next with your gold, stock and time.
 - Ignore sellers you do not want to buy from; their prices still count when you post.
+- One minimum profit and return for every kind of deal, under **Settings → Presets → Every deal**.
+- **Search in the background** can be turned off, so only your clicks search and other addons can post undisturbed.
 - Alerts: a sound, a screen message and a mark in the game's Buy tab.
 
 ## Selling
@@ -39,6 +41,16 @@ Forever Flip is a free auction house assistant for WoW Forever (it also runs on 
 - Profit per day, return and hit rate, best and worst items, gold and stock of all your characters.
 - Price history for any item over 24 hours, 7 days or 30 days, with the best times to buy and sell.
 - Shared scans with your realm, guild or friends, or the whole community through GitHub.
+
+A short guide in the game explains the numbers and the risks before you buy: type **/ff guide**.
+
+## Forever Flip Sync (optional)
+
+Forever Flip Sync is a separate Windows app. It shares your scans with other players and brings the community's prices into the addon every hour, so items you have not seen sell yet still have a price. The addon works fully without it.
+
+Download it from its GitHub releases: https://github.com/ErorNya/ForeverFlipSync/releases/latest
+
+Sync runs outside the game and is not part of this download. It is open source (GNU GPL version 3), and you download and run it yourself. It reads Forever Flip's saved files and the game's region, sends only auction prices, and never asks for your account or password.
 
 English and Ukrainian interface. Free software under the GNU GPL version 3.
 

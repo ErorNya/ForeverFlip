@@ -148,7 +148,9 @@ class MergedSettingsTests(unittest.TestCase):
                     end
                     assert(count == 8)
                     for k, field in pairs(b) do
-                        assert(field:IsVisible() == (profile[k] ~= nil), k)
+                        -- Every deal stands beside the profile's limits; a profile leaves it alone.
+                        local every = k == 'dealMinProfit' or k == 'dealMinROI'
+                        assert(field:IsVisible() == (profile[k] ~= nil or every), k)
                     end
                     assert(settings.spendLimit == initial and b.spendLimit:GetText() == '1,25')
                     assert(b.undercutPercent:GetText() == '3' and UI.saveButton:IsEnabled())
@@ -194,7 +196,7 @@ class MergedSettingsTests(unittest.TestCase):
         local box = boxes()
         local n = 0
         for _ in pairs(box) do n = n + 1 end
-        assert(n == 18, n .. ' boxes on the page')
+        assert(n == 20, n .. ' boxes on the page')
         box.vendorMargin:SetText('150'); box.spendLimit:SetText('2,5'); box.leaveLots:SetText('3.7')
         box.minROI:SetText('40'); box.undercutPercent:SetText('2')
         UI.saveButton:Click()

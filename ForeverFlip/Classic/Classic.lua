@@ -34,30 +34,52 @@ end
 
 -- Save the choice immediately, but never interrupt a trade or scan by silently reloading.
 function F.interfaceOptions(parent, button)
+    -- Three interfaces: Modern, the same window in the Warcraft look (settings.look), Classic 3.5.
+    local function current()
+        if F.db.settings.classicUI == true then
+            return "classic"
+        end
+        return F.db.settings.look == "warcraft" and "warcraft" or "modern"
+    end
     local function sync()
-        local classic = F.db.settings.classicUI == true
-        UI.modernButton:SetEnabled(classic)
-        UI.classicButton:SetEnabled(not classic)
-        if UI.theme then
-            UI.theme.variant(UI.modernButton, classic and "cell" or "cell-on", true)
-            UI.theme.variant(UI.classicButton, classic and "cell-on" or "cell", true)
+        local now = current()
+        for name, b in pairs({ modern = UI.modernButton, warcraft = UI.warcraftButton, classic = UI.classicButton }) do
+            b:SetEnabled(name ~= now)
+            if UI.theme then
+                UI.theme.variant(b, name == now and "cell-on" or "cell", true)
+            end
         end
     end
-    local function selectStyle(classic)
-        F.db.settings.classicUI = classic or nil
+    -- What this session loaded: a choice that differs from it needs a reload.
+    local loaded = UI.loadedInterface or current()
+    UI.loadedInterface = loaded
+    local function selectStyle(style)
+        F.db.settings.classicUI = style == "classic" or nil
+        if style ~= "classic" then
+            F.db.settings.look = style == "warcraft" and "warcraft" or nil
+        end
         sync()
-        if classic == (UI.classic == true) then
+        if style == loaded then
             return
         end
         UI.common.askReload()
     end
     UI.modernButton = button(parent, "Modern", 90, function()
-        selectStyle(false)
+        selectStyle("modern")
+    end)
+    UI.warcraftButton = button(parent, "Warcraft", 90, function()
+        selectStyle("warcraft")
     end)
     UI.classicButton = button(parent, "Classic 3.5", 105, function()
-        selectStyle(true)
+        selectStyle("classic")
     end)
-    UI.modernButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -4, 0)
+    UI.warcraftButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -4, 0)
+    UI.modernButton:SetPoint("RIGHT", UI.warcraftButton, "LEFT", -4, 0)
+    UI.tip(
+        UI.warcraftButton,
+        nil,
+        "The Modern window in the stone, bronze and gold of the game's own frames, with the game's fonts"
+    )
     sync()
     return sync
 end
@@ -116,6 +138,10 @@ function F.selectInterface()
         TIP_PAIR_GAP = true,
         -- The same code serves both windows: these read only shared state and helpers.
         common = true,
+        -- The guide is plain text in the shared text window (UI.showText of either interface).
+        GUIDE = true,
+        guideText = true,
+        showGuide = true,
         slotName = true, -- the cheapest and dearest hours, as the Modern window names them
         applyPreset = true,
         buyState = true,

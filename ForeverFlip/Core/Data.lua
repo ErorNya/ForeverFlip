@@ -63,6 +63,9 @@ D.DEFAULTS = {
     medianDayGold = 200, -- gold the strategy may spend in a day
     medianShare = 0.5, -- share of the money on hand the strategy may use
     autoVerify = false, -- check found deals in the background (the best ones first)
+    -- false: the auction house is searched only on the player's click. The quick check of the deal
+    -- list, the sniper, automatic checks and scans all wait (Deals.holding).
+    backgroundSearch = true,
     reviewLeads = true,
     hideUnlearned = false, -- Crafting: leave out recipes the character has not learned
     -- The messages chat tab (Log.lua), which already reads a missing value as these.
@@ -82,6 +85,10 @@ D.DEFAULTS = {
     -- clicks than they pay.
     vendorMinDeal = 1000,
     vendorMinROI = 0.05,
+    -- Limits every deal must clear, whatever its kind (0 = off). They raise each kind's own limit
+    -- (Market.thresholds), so one place keeps out the 5-copper deals of every list.
+    dealMinProfit = 0,
+    dealMinROI = 0,
     -- Advisor: posts of an item that nearly always sells go up to 10% above the cheapest other
     -- seller (never above the usual price). Off until the player turns it on (Advisor -> Plan).
     adaptivePrice = false,
@@ -282,7 +289,7 @@ end
 
 -- The settings of a new profile (Settings > Data > Reset settings): the defaults and the starting
 -- preset. The language and whether the chat tab was made stay; nothing but the settings changes.
-D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true }
+D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true, look = true }
 function D.resetSettings(db)
     local fresh = D.open(nil).settings
     for k in pairs(db.settings) do

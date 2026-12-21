@@ -19,6 +19,7 @@ local sectionIcons = {
     ["Posting options"] = "upload",
     ["Trading profile"] = "layers",
     ["All filters"] = "filter",
+    ["Every deal"] = "filter",
     ["Resale limits"] = "coins",
     ["Vendor limits"] = "coins",
     ["Spending limits"] = "wallet",
@@ -164,6 +165,7 @@ local function card(p, title, side, y, rows, step)
     c.title = t
     local subtitle = ({
         ["Strategies in All"] = "each still has its own tab",
+        ["Every deal"] = "raises the limits of every kind below",
         ["Key bindings"] = "the Deals page",
         ["Checks and buying"] = "nothing is bought, posted or cancelled without your click",
         Sharing = "prices of the house only, never your name or your gold",
@@ -237,7 +239,9 @@ end
 
 -- A setting's box at the right end of a card row.
 local fieldNotes = {
-    minProfit = "Profit after fees",
+    dealMinProfit = "Resale, vendor, disenchant, bids (0 = off)",
+    dealMinROI = "Profit relative to cost (0 = off)",
+    minProfit = "Resale, disenchant and bids, after fees",
     minROI = "Profit relative to cost",
     vendorMinDeal = "All units combined",
     vendorMinROI = "Profit relative to cost",
@@ -1776,19 +1780,36 @@ function UI.createGeneralSettings(p, safety, presets, parent)
         },
         { "vendorMinDeal", "Total profit per deal", "money", 1, "Minimum total profit across the entire vendor deal" },
         { "vendorMinROI", "Minimum return, %", "percent", 1, "Minimum return on the entire vendor deal" },
+        {
+            "dealMinProfit",
+            "Minimum profit",
+            "money",
+            1,
+            "Every deal, whatever its kind, must bring at least this much in all. It raises the resale, vendor, disenchant and bid limits that are lower. 0 = off",
+        },
+        {
+            "dealMinROI",
+            "Minimum return, %",
+            "percent",
+            1,
+            "Every deal must return at least this share of its cost. It raises the resale and vendor returns that are lower. 0 = off",
+        },
     }
     local scan = block(p, "Scanning", 1, 4)
     local checks = block(p, "Checks and buying", 1, 5)
     local strategies = block(p, "Strategies in All", 2, 5)
     local profit = block(p, "All filters", 2, 3, 60)
     presetStrip(presets)
-    local resale = block(presets, "Resale limits", 1, 2, 60)
-    local spending = block(presets, "Spending limits", 1, 2, 60)
-    local limits = block(presets, "Vendor limits", 2, 3, 60)
-    local alerts = block(presets, "Trade alerts", 2, 1, 60)
+    -- Every deal first, then each kind's own limits, so one screen says which limit holds a deal.
+    -- Five rows a column at the smallest row height keep the Community card above the Save bar.
+    local every = block(presets, "Every deal", 1, 2, 40)
+    local limits = block(presets, "Vendor limits", 2, 3, 40)
+    local resale = block(presets, "Resale limits", 1, 2, 40)
+    local spending = block(presets, "Spending limits", 2, 2, 40)
+    local alerts = block(presets, "Trade alerts", 1, 1, 40)
     -- The first Settings page says where to talk and get help, and where Sync is downloaded.
-    -- A row of 46 px keeps the bar under it inside the page (the page is 623 px).
-    local community = block(presets, "Community", 0, 1, 46)
+    -- A row of 40 px keeps the bar under it inside the page (the page is 623 px).
+    local community = block(presets, "Community", 0, 1, 40)
     local cMid, cName, cAbout = community.row("Discord and GitHub", UI.common.COMMUNITY_TEXT)
     UI.githubButton = button(community, "GitHub", 110, function()
         UI.common.showLink("github")
@@ -1800,9 +1821,14 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     end)
     UI.discordButton:SetSize(110, 30)
     UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -8, 0)
+    UI.guideButton = button(community, "Guide", 90, function()
+        UI.showGuide()
+    end)
+    UI.guideButton:SetSize(90, 30)
+    UI.guideButton:SetPoint("RIGHT", UI.discordButton, "LEFT", -8, 0)
     for _, fs in ipairs({ cName, cAbout }) do
         if fs then
-            fs:SetPoint("RIGHT", UI.discordButton, "LEFT", -12, 0)
+            fs:SetPoint("RIGHT", UI.guideButton, "LEFT", -12, 0)
         end
     end
     -- It stands out from the limit cards around it (a player asked for that): the accent's soft fill
@@ -1895,6 +1921,13 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     )
     option(
         checks,
+        "backgroundSearch",
+        "Search in the background",
+        "Off: Forever Flip searches the auction house only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post without waiting for our searches.",
+        "Off: only your clicks search"
+    )
+    option(
+        checks,
         "autoVerify",
         "Check deals automatically",
         "Check found deals on the auction house automatically (one search per second)",
@@ -1951,6 +1984,7 @@ function UI.createGeneralSettings(p, safety, presets, parent)
             UI.settingBoxes[index] = cardBox(c, fields[index])
         end
     end
+    add(every, { "dealMinProfit", "dealMinROI" })
     add(resale, { "minProfit", "minROI" })
     -- Display preferences for All are separate from engine thresholds.
     -- They have no effect on a scan or on the dedicated strategy pages.
@@ -2095,7 +2129,8 @@ function UI.saveSettings()
                 and v ~= F.db.settings[key]
             then
                 reprice = true
-                vendor = vendor or key:match("^vendor") ~= nil
+                -- The Every deal limits hold vendor deals too.
+                vendor = vendor or key:match("^vendor") ~= nil or key:match("^deal") ~= nil
             end
             if e.saved ~= e:GetText() then
                 F.db.settings[key] = v

@@ -347,10 +347,12 @@ ForeverFlip.classicWindow(function()
                 bar:SetPoint("TOPLEFT", UI.chart, "BOTTOMLEFT", (i - 1) * width, zeroY)
             end
             bar:Show()
+            UI.common.chartZone(UI.chart, i, d, (i - 1) * width, width, height)
         end
         for i = #series + 1, #UI.bars do
             UI.bars[i]:Hide()
         end
+        UI.common.hideChartZones(UI.chart, #series + 1)
     end
 
     function UI.refreshAnalytics()

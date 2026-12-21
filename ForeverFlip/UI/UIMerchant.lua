@@ -486,11 +486,19 @@ local function cancelNativeActions()
     if MerchantFrame_CloseStackSplitFrame then
         pcall(MerchantFrame_CloseStackSplitFrame)
     end
+    -- Only a prompt that is shown: hiding one runs the game's popup code from ours, which rewrites
+    -- the game's list of shown popups, and its guild window reads that list on every rank update.
     if StaticPopup_Hide then
-        pcall(StaticPopup_Hide, "CONFIRM_PURCHASE_TOKEN_ITEM")
-        pcall(StaticPopup_Hide, "CONFIRM_PURCHASE_NONREFUNDABLE_ITEM")
-        pcall(StaticPopup_Hide, "CONFIRM_HIGH_COST_ITEM")
-        pcall(StaticPopup_Hide, "CONFIRM_PURCHASE_ITEM_DELAYED")
+        for _, which in ipairs({
+            "CONFIRM_PURCHASE_TOKEN_ITEM",
+            "CONFIRM_PURCHASE_NONREFUNDABLE_ITEM",
+            "CONFIRM_HIGH_COST_ITEM",
+            "CONFIRM_PURCHASE_ITEM_DELAYED",
+        }) do
+            if not StaticPopup_Visible or StaticPopup_Visible(which) then
+                pcall(StaticPopup_Hide, which)
+            end
+        end
     end
     -- The repair button toggles the mode. Older clients implement its
     -- handler inline, without the global function.

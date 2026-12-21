@@ -70,6 +70,9 @@ ForeverFlip.classicWindow(function()
         -- `covers`: our tab stands over the game's pages; the simple window beside them does not.
         screen.covers, screen.simple = screen.shown, false
         screen.allRoute, screen.dealPointer = nil, nil
+        -- LibAHTab is here only with an addon that makes auction tabs (Auctionator, TSM): with our
+        -- tab hidden, the game's frame may show that addon's page (AH.playerUse checks its pages).
+        screen.otherPage = not screen.covers and UI.tabLib and true or nil
         if not screen.covers and UI.simpleScreen and UI.simpleScreen(screen) then
             return screen
         end

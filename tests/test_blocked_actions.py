@@ -22,6 +22,29 @@ class BlockedActionTests(unittest.TestCase):
         for i = n + 2, #printed do if printed[i]:find('forbidden UNKNOWN()', 1, true) then found = true end end
         assert(found, 'diag lists it')''')
 
+    def test_the_games_guild_discord_calls_keep_one_quiet_record_each(self):
+        # Only the game's guild window calls these; repeated every minute they filled /ff diag and
+        # asked players in chat to report something they cannot act on.
+        run(SETUP + '''local F = ForeverFlip
+        fullScan()
+        local n = #printed
+        fire('ADDON_ACTION_FORBIDDEN', 'ForeverFlip', 'UNKNOWN()')
+        for i = 1, 12 do
+            fire('ADDON_ACTION_FORBIDDEN', 'ForeverFlip', 'GetGuildLinkStatus()')
+            fire('ADDON_ACTION_FORBIDDEN', 'ForeverFlip', 'IsUserOAuthed()')
+        end
+        assert(#F.db.blockedActions == 3, 'one record each: ' .. #F.db.blockedActions)
+        assert(F.db.blockedActions[1].guild and F.db.blockedActions[3].func == 'UNKNOWN()')
+        assert(#printed == n + 1, 'no chat line for the guild window')
+        SlashCmdList.FOREVERFLIP('diag')
+        local found = false
+        for i = n + 2, #printed do
+            if printed[i]:find("GetGuildLinkStatus", 1, true) and printed[i]:find("guild Discord window", 1, true) then
+                found = true
+            end
+        end
+        assert(found, 'diag says whose call it was')''')
+
     def test_a_blocked_action_is_not_an_ignored_item(self):
         run(SETUP + '''local F = ForeverFlip
         fullScan()

@@ -46,8 +46,10 @@ with the pages below, and **More** for the tabs other addons add (hidden when no
 are the house, your gold, the Simple mode switch and close. On the first visit, choose a mode or
 dismiss the welcome panel to continue in Expert mode. To use the game's own auction window for one
 visit, press **Open standard auction** under **Settings → Interface → Opening**; its **Forever Flip**
-tab brings you back. **Settings → Interface** also switches every window between **Modern** and
-**Classic 3.5** after `/reload`.
+tab brings you back. **Settings → Interface** also switches every window between **Modern**,
+**Warcraft** (the Modern window in the game's own stone, bronze and gold, with the game's fonts) and
+**Classic 3.5** after `/reload`. Type `/ff guide` for a short guide to the numbers, the kinds of
+deals and what to check before you buy.
 
 The top bar shows scan controls and the current task. The left menu includes the scan summary.
 Use the tabs above the table to choose a strategy. Scroll a long table with the wheel.
@@ -790,7 +792,9 @@ not delete prices, sales or journal history, and they do not change the plan on 
 In the Modern interface, open **Forever Flip → Settings** and choose a page.
 
 - **Presets** sets the trading profile, resale and vendor thresholds, spending shares and minimum
-  profit for alerts. You can edit the eight values individually.
+  profit for alerts. You can edit the eight values individually. **Every deal** above them sets one
+  minimum profit and return for every kind of deal; it raises any lower limit of a kind and a
+  preset leaves it alone (0 = off).
 - **Deals** controls scanning, checks, review rows and the strategies and filters used in All.
 - **Trading** holds the [per-visit limit and vendor safeguards](#limits), Market reset budgets,
   sale prices and posting options.
@@ -830,6 +834,7 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
 | Undercut, % | 0 | How far below the cheapest other seller to post. 0 means one legal price step. |
 | Never post below, % | 0 | A floor for every post. 0 turns it off. |
 | Ignore sellers above, % | 200 | A cheapest seller above this is ignored, and the item is posted at its usual price. |
+| Search in the background | on | Off: the auction house is searched only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post. They also wait while another addon's auction page is open. |
 | Check deals automatically | off | Checks the best unchecked deals by itself when enabled; saved between logins. |
 | Full scan every 15 minutes | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
 | Sniper | on | See [Sniper](#sniper). |

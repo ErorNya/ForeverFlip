@@ -50,6 +50,35 @@ local C = {
     info = hex("#8CACE0"),
 }
 T.rgb = C
+-- The Warcraft look of the Modern window (Settings -> Interface): the same pages in the warm stone,
+-- bronze and gold of the game's own frames, with the game's fonts. Its neutrals replace the
+-- greys above in place (T.applyPreferences), so every table that holds a colour follows.
+local CODEX, WARCRAFT =
+    {}, {
+        ink = hex("#0F0B07"),
+        plate = hex("#17110B"),
+        plateHi = hex("#1B140D"),
+        panel = hex("#1E170F"),
+        panel2 = hex("#2B2115"),
+        head = hex("#251C12"),
+        hair = hex("#6E5835"),
+        line = hex("#3D2F1C"),
+        edge = hex("#0F0B07"),
+        grayA = hex("#2B2115"),
+        grayB = hex("#221A10"),
+        white = hex("#F2E8D5"),
+        bone = hex("#F2E8D5"),
+        muted = hex("#B9A98B"),
+        soft = hex("#DDD0B5"),
+        off = hex("#8B7B5F"),
+        dim = hex("#8B7B5F"),
+        goldDeep = hex("#17110B"),
+        subA = hex("#2B2115"),
+        subB = hex("#221A10"),
+    }
+for name in pairs(WARCRAFT) do
+    CODEX[name] = { C[name][1], C[name][2], C[name][3] }
+end
 -- CSS measurements in the 1440 x 960 expert panel, projected to the
 -- 1180 x 787 addon window. Keep fractions until the outer edge is placed.
 local designX = 1180 / 1440
@@ -138,13 +167,13 @@ local STATUS = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Status.ttf"
 local FIGURES = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Figures.ttf"
 local LATIN = { enUS = 1, enGB = 1, deDE = 1, esES = 1, esMX = 1, frFR = 1, itIT = 1, ptBR = 1, ruRU = 1 }
 local function ownFace(color)
-    if type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
+    if T.warcraft or type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
         return nil
     end
     return color == C.gold and INTER_BOLD or INTER
 end
 local function ownMono()
-    if type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
+    if T.warcraft or type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
         return nil
     end
     return MONO
@@ -287,6 +316,7 @@ local function nativeFont(key, base, color, size, flags, fontFile, mono)
         tostring(flags),
         tostring(fontFile),
         tostring(mono),
+        tostring(T.warcraft),
     }, "|")
     if fontLooks[f] == look then
         return f
@@ -3753,6 +3783,8 @@ local palettes = {
     amber = { "#e3a008", "#f3c75a", "#3a2f12", "#c98d06", "#a87504" },
     cyan = { "#17b8cc", "#74e4ef", "#123236", "#139fb0", "#0e8291" },
     rose = { "#ec5f9e", "#ffa3cb", "#3a1f2c", "#d24c88", "#b83b72" },
+    -- The Warcraft look's accent: the game's heading gold over bronze.
+    gold = { "#c9a23f", "#ffd100", "#3a2e12", "#a8832a", "#8a6a1f" },
 }
 function T.swatch(name)
     return hex(palettes[name][1])
@@ -3765,7 +3797,18 @@ end
 
 function T.applyPreferences()
     local s = F.db and F.db.settings or {}
-    local palette = palettes[s.accent] or palettes.violet
+    T.warcraft = s.look == "warcraft" and not UI.classic or nil
+    for name, c in pairs(T.warcraft and WARCRAFT or CODEX) do
+        for j = 1, 3 do
+            C[name][j] = c[j]
+        end
+    end
+    for name in pairs(T.code) do
+        if C[name] then
+            T.code[name] = code(C[name])
+        end
+    end
+    local palette = T.warcraft and palettes.gold or palettes[s.accent] or palettes.violet
     T.customAccent = palette ~= palettes.violet
     local previousDelta = T.textDelta
     T.textDelta = s.textSize == "large" and 1 or s.textSize == "small" and -1 or 0
