@@ -1625,9 +1625,14 @@ function D.setCold(h, key, value)
     if not thaw(h) then
         return false
     end
-    frostSeen[h] = nil
     local z = rawget(h, "z")
     local current = rawget(h, key)
+    -- Clearing a field the text does not hold: every item without sales at every hourly import.
+    -- Without its name anywhere in the text, the field is certainly not there.
+    if value == nil and current == nil and type(z) == "string" and not find(z, "s" .. #key .. ":" .. key, 1, true) then
+        return true
+    end
+    frostSeen[h] = nil
     if z == nil and not value and current == nil then
         return true
     end
@@ -1669,6 +1674,178 @@ function D.setCold(h, key, value)
         scratch[h].cold[key] = nil
     end
     return true
+end
+
+-- Merging an hourly site pack into a packed record without reading its month back
+-- The pack's hours since the last one change only the record's newest daily row and a few of its
+-- other tables (shared, hp, t). Reading every record back and packing it again took 20 seconds of a
+-- login and 700 MB of short-lived tables for three hours of prices. D.mergeView gives a stand-in
+-- for the record: `days` holds the newest row alone (or none, for a new day), the other tables are
+-- decoded one by one when read, and every other field reads and writes the record itself.
+-- D.mergeCommit writes the row and the tables back into the packed text. Nil when the record is
+-- not packed as this expects, or the day's row is not the newest, or a new row would push the
+-- oldest one out (Market.trimDays moves its sales into the month's rings): the caller then merges
+-- into the record as before.
+local views = setmetatable({}, { __mode = "k" })
+local viewMeta = {
+    __index = function(v, k)
+        local s = views[v]
+        if D.COLD_FIELDS[k] then
+            -- All of them at the first read: the commit writes them back as one string.
+            if not s.fields then
+                local z = rawget(s.h, "z")
+                s.fields = z ~= nil and D.decodeTagged(z, D.Z_VERSION) or {}
+                if type(s.fields) ~= "table" then
+                    s.fields = false
+                end
+            end
+            local value = s.fields and s.fields[k]
+            if s.fields == false then
+                value = D.decodeField(rawget(s.h, "z"), D.Z_VERSION, k)
+            end
+            s.cold[k] = true
+            rawset(v, k, value)
+            return value
+        end
+        return s.h[k]
+    end,
+    __newindex = function(v, k, value)
+        local s = views[v]
+        if D.COLD_FIELDS[k] then
+            s.cold[k] = true
+            rawset(v, k, value)
+        else
+            s.h[k] = value
+        end
+    end,
+}
+
+function D.mergeView(h, day, limit)
+    if type(h) ~= "table" or getmetatable(h) ~= D.HISTORY_MT or D.held(h) or not thaw(h) then
+        return nil
+    end
+    local text, z = rawget(h, "dz"), rawget(h, "z")
+    local head = #D.DZ_VERSION + 2
+    if
+        type(text) ~= "string"
+        or sub(text, 1, head - 1) ~= D.DZ_VERSION .. ":"
+        or rawget(h, "days") ~= nil
+        or saveDays[h]
+        or z ~= nil and type(z) ~= "string"
+        or hasCold(h)
+    then
+        return nil
+    end
+    local rows, cut = 0, nil
+    if #text >= head then
+        rows = 1
+        local at = find(text, ";", head, true)
+        while at do
+            rows, cut = rows + 1, at
+            at = find(text, ";", at + 1, true)
+        end
+    end
+    local last
+    if rows > 0 then
+        local one = D.decodeDays(D.DZ_VERSION .. ":" .. sub(text, cut and cut + 1 or head))
+        last = one and #one == 1 and one[1]
+        if not last or not U.finite(last.d) or last.d > day then
+            return nil
+        end
+    end
+    local v, s = {}, { h = h, text = text, cold = {} }
+    if last and last.d == day then
+        v.days, s.prefix = { last }, cut and sub(text, 1, cut - 1) or nil
+    elseif rows + 1 > limit then
+        return nil
+    else
+        v.days, s.prefix = {}, rows > 0 and text or nil
+    end
+    views[v] = s
+    return setmetatable(v, viewMeta)
+end
+
+-- False when something could not be written back: the record is then read back and the view's
+-- values set on it, so nothing merged is lost.
+function D.mergeCommit(v)
+    local s = views[v]
+    if not s then
+        return false
+    end
+    views[v] = nil
+    local h, days = s.h, rawget(v, "days")
+    local ok = rawget(h, "dz") == s.text and rawget(h, "days") == nil and type(days) == "table" and #days <= 1
+    if ok and #days == 1 then
+        local d = days[1]
+        if type(d) == "table" and d[1] == nil then
+            U.dayPack(d)
+        end
+        local packed, saved = D.encodeDays(days, true)
+        if packed then
+            local head = #D.DZ_VERSION + 2
+            rawset(h, "dz", s.prefix and s.prefix .. ";" .. sub(packed, head) or packed)
+            saveDays[h] = saved and (s.prefix and s.prefix .. ";" .. sub(saved, head) or saved) or nil
+        else
+            ok = false
+        end
+    end
+    if not ok then
+        -- Joined by day as a load joins two lists (D.openHistories).
+        local own = D.ownDays(h)
+        if own then
+            for _, d in ipairs(type(days) == "table" and days or {}) do
+                local found
+                for i, row in ipairs(own) do
+                    if row.d == d.d then
+                        own[i], found = d, true
+                    end
+                end
+                if not found then
+                    own[#own + 1] = d
+                    table.sort(own, function(a, b)
+                        return (tonumber(a.d) or 0) < (tonumber(b.d) or 0)
+                    end)
+                end
+            end
+        end
+    end
+    if next(s.cold) then
+        local fields, z = s.fields, rawget(h, "z")
+        if not fields and z ~= nil then
+            fields = D.decodeTagged(z, D.Z_VERSION)
+        end
+        local body, saved
+        if type(fields) == "table" and rawget(h, "z") == z and not hasCold(h) then
+            for k in pairs(s.cold) do
+                local value = rawget(v, k)
+                fields[k] = type(value) == "table" and value or nil
+            end
+            if next(fields) == nil then
+                body = false
+            else
+                body, saved = D.encodeValue(fields, true)
+            end
+        end
+        if body then
+            rawset(h, "z", D.Z_VERSION .. ":" .. body)
+            saveCold[h] = saved and D.Z_VERSION .. ":" .. saved or nil
+        elseif body == false then
+            rawset(h, "z", nil)
+            saveCold[h] = nil
+        else
+            -- A field this format cannot write: read the record back and set the values on it.
+            ok = false
+            openCold(h)
+            for k in pairs(s.cold) do
+                rawset(h, k, rawget(v, k))
+            end
+        end
+        if scratch and scratch[h] then
+            scratch[h].cold = {}
+        end
+    end
+    frostSeen[h] = nil
+    return ok
 end
 
 function D.scratchSize()

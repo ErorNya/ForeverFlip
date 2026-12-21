@@ -3232,15 +3232,21 @@ end
 
 -- Merge many website observations at once. Offsets count backwards from the
 -- pack's timestamp. A missing observation preserves any price already held.
+-- Reused: an hourly import merges two rings into every item record. Slots after the ring's last one
+-- are not read from the reused list, which still holds the values of the ring read before it.
+local mergeValues, mergeParts = {}, {}
 function M.ringMerge(text, slot, offsets, size)
-    -- A table of its own: slots past the last one read values past the count.
-    local last, values, n = ringRead(text)
-    local top, parts = math.max(last or slot, slot), {}
+    local last, values, n = ringRead(text, mergeValues)
+    local top, parts, count = math.max(last or slot, slot), mergeParts, 0
     for s = top - size + 1, top do
-        local v = offsets[slot - s] or last and values[s - last + n]
-        parts[#parts + 1] = v and tostring(v) or ""
+        local v = offsets[slot - s]
+        if v == nil and last and s <= last then
+            v = values[s - last + n]
+        end
+        count = count + 1
+        parts[count] = v and tostring(v) or ""
     end
-    return top .. ":" .. table.concat(parts, ",")
+    return top .. ":" .. table.concat(parts, ",", 1, count)
 end
 
 -- Adds `value` to the ring's slot (a count, where ringPut keeps the last price).

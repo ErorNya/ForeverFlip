@@ -783,6 +783,30 @@ local function import(over, rest, job)
                 hours = math.floor(at / 3600) - math.floor(market.siteAt / 3600),
             }
         end
+        -- A site pack a logout cut short continues at the item it stopped at (R.stopImport), when
+        -- it is the same pack: same scan, revision and length, and the record's month unchanged.
+        local resumes = type(F.db.importResume) == "table" and F.db.importResume or {}
+        local resumeKey = site and full and table.concat({ raw, at, full, #text, tostring(market.siteAt) }, "|")
+        for key in pairs(resumes) do
+            -- Only the entry of this exact pack: an older pack of the house starts over.
+            if type(key) ~= "string" or key ~= resumeKey and key:sub(1, #raw + 1) == raw .. "|" then
+                resumes[key] = nil
+            end
+        end
+        F.db.importResume = next(resumes) and resumes or nil
+        local resume = resumeKey and resumes[resumeKey]
+        if type(resume) ~= "table" then
+            resume = nil
+        elseif
+            not (U.finite(resume.pos) and resume.pos >= reading.pos and resume.pos <= #reading.body + 1)
+            or not (U.finite(resume.skip) and resume.skip >= 0)
+            or not (U.finite(resume.merged) and resume.merged >= 0)
+        then
+            resume = nil
+        else
+            reading.pos = resume.pos
+        end
+        local skip = resume and resume.skip or 0
         local hasSales = saleInputs[raw] ~= nil and (site or not official[raw])
         -- A sale compares two scans. For longer series, keep just the source
         -- offsets until the pair is due, even when Sync supplied it out of order.
@@ -795,6 +819,7 @@ local function import(over, rest, job)
             if job then
                 job.phase = "decode"
             end
+            local batchStart = reading.pos
             repeat
                 local before = reading.pos
                 finished = F.Share.decodeSome(reading, over, batch)
@@ -810,9 +835,16 @@ local function import(over, rest, job)
                 end
                 if count == 0 then
                     ctx, why = beginMerge(snap, from, revision, site and market.siteAt, since)
+                    if ctx then
+                        ctx.resumeKey = resumeKey
+                        if resume then
+                            ctx.merged, ctx.resumed = resume.merged, resume.merged
+                        end
+                    end
                 end
                 if ctx then
-                    ctx.i = 1
+                    ctx.i, ctx.batchStart = 1 + math.min(skip, n), batchStart
+                    skip = 0
                     local before = ctx.i
                     while not F.Share.mergeSome(ctx, over) do
                         rest(ctx.i ~= before)
@@ -840,12 +872,16 @@ local function import(over, rest, job)
         end
         local ok = ctx and F.Share.mergeEnd(ctx)
         R.merging = nil
+        if resumeKey and type(F.db.importResume) == "table" then
+            F.db.importResume[resumeKey] = nil
+            F.db.importResume = next(F.db.importResume) and F.db.importResume or nil
+        end
         note(
             scope,
             site,
             from,
             at,
-            "%s, %d of %d items merged, %d records read back, %.1f s from its start%s",
+            "%s, %d of %d items merged, %d records read back, %.1f s from its start%s%s",
             since and string.format("only the %d h since the last pack", since.hours)
                 or site and "whole month: " .. wholeMonth(market, at)
                 or "whole scan",
@@ -853,7 +889,8 @@ local function import(over, rest, job)
             count,
             F.Data.historyStats.decoded - readBefore,
             (F.Log.ms() - t0) / 1000,
-            ok and "" or ", not merged: " .. tostring(why)
+            ok and "" or ", not merged: " .. tostring(why),
+            resume and string.format(", continued after %d items merged before a logout", resume.merged) or ""
         )
         if own then
             info.own = info.own + 1
@@ -1154,6 +1191,15 @@ function R.stopImport()
     local ctx = R.merging
     if ctx and F.db and F.db.sharedSeen then
         F.db.sharedSeen[ctx.snap.scope .. "@" .. ctx.snap.at] = nil
+    end
+    -- A site pack continues where it stopped: the items merged so far are saved with the records.
+    if ctx and F.db and ctx.resumeKey and ctx.batchStart then
+        F.db.importResume = type(F.db.importResume) == "table" and F.db.importResume or {}
+        F.db.importResume[ctx.resumeKey] = {
+            pos = ctx.batchStart,
+            skip = math.max(0, ctx.i - 1),
+            merged = ctx.merged,
+        }
     end
     if R.job then
         if R.job.input then

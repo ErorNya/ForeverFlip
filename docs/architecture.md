@@ -366,6 +366,11 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
    and every logout step bring them back first. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
+   An hourly site pack merges into a packed record through `Data.mergeView(h, day, limit)`,
+   which holds only the newest daily row and decodes the other tables once, and
+   `Data.mergeCommit(view)`, which writes both back into the packed text. A record that does
+   not fit (a later day, a row that would push the oldest out, tables already read back) is
+   merged as before. `tests/test_hourly_site_merge.py` compares both paths.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records
    and compares deals, Sure, Est./day, prices and shared scans.

@@ -296,7 +296,14 @@ local function dayRecords(text, noSales, site, since, pool)
         if not after or after > stop then
             after = stop + 1
         end
-        local o, min, m, n, s, to = text:match("^(%w+)%.(%w+)%.(%w+)%.(%w+)%.(%w+)()", pos)
+        -- Rows between the new days and the chart's are already in the history: only their day is
+        -- read (a row the full pattern would reject is left out either way).
+        local o, min, m, n, s, to
+        local first = newDays and text:match("^(%w+)%.", pos)
+        local skipped = first and S.dec(first)
+        if not (U.finite(skipped) and skipped > newDays and skipped < F.Scan.DAYS) then
+            o, min, m, n, s, to = text:match("^(%w+)%.(%w+)%.(%w+)%.(%w+)%.(%w+)()", pos)
+        end
         local offset = to == after and S.dec(o)
         if newDays and U.finite(offset) and offset >= F.Scan.DAYS + newDays then
             break
@@ -736,13 +743,20 @@ function S.decodeItem(block, key, h)
     end
 end
 
+S.MERGE_VIEW = true
 function S.mergeSome(ctx, done)
     local snap, history, day, from = ctx.snap, ctx.history, ctx.day, ctx.from
+    -- Only the hours since the last pack, all of them on the pack's own day: a packed record is
+    -- merged through a stand-in that keeps it packed (Data.mergeView).
+    local view = S.MERGE_VIEW and snap.site and ctx.siteSince and ctx.siteSince.days == 0
     while ctx.i <= #snap.items do
         local it = snap.items[ctx.i]
         ctx.i = ctx.i + 1
-        local packAfter = ctx.repack and not F.Data.isOpen(history[it.key])
-        local known = history[it.key] and F.Market.usual(history[it.key])
+        local real = history[it.key]
+        local packAfter = ctx.repack and not F.Data.isOpen(real)
+        local rec = view and it.siteHistory and real and F.Data.mergeView(real, day, F.Scan.DAYS) or nil
+        local record = rec or real
+        local known = record and F.Market.usual(record)
         if stranger(ctx) and not (U.finite(known) and known > 0) then
             -- nil leaves every price of the item out (see S.vouched); a vouched price checks them.
             known = S.vouched(ctx, it.key, it.m) or -1
@@ -755,7 +769,7 @@ function S.mergeSome(ctx, done)
         -- price and the higher count, which own scans never undo. A stranger's listed counts are
         -- checked against the player's own (checkedUnits), so they cannot lift that bound.
         local strange = stranger(ctx)
-        local most = strange and knownUnits(history[it.key], ctx.from, ctx.now)
+        local most = strange and knownUnits(record, ctx.from, ctx.now)
         local function units(n)
             if strange then
                 return checkedUnits(n, most)
@@ -806,7 +820,7 @@ function S.mergeSome(ctx, done)
         -- Gear named in another language matches no lot here (U.otherLanguage): shared scans from
         -- such clients filled the saved data with entries nothing reads.
         if (current or #days > 0 or chart or hours) and (U.numbered(it.key) or not U.otherLanguage(it.key)) then
-            local h = history[it.key]
+            local h = record
             if type(h) ~= "table" then
                 h = {}
                 history[it.key] = h
@@ -877,8 +891,11 @@ function S.mergeSome(ctx, done)
             if hours then
                 h.siteHours = F.Market.ringMerge(h.siteHours, math.floor(snap.at / 3600), hours, F.Market.HOURS_KEPT)
             end
-            F.Sniper.invalidateHistory(h)
+            F.Sniper.invalidateHistory(real or h)
             ctx.merged = ctx.merged + 1
+        end
+        if rec then
+            F.Data.mergeCommit(rec)
         end
         -- Even a rejected quote can open an item while checking the usual price.
         -- Check ownership here because a page can open a record between slices.

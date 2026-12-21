@@ -21,6 +21,11 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **The hourly site prices take less time after login.** Merging the last few hours no longer
+  reads every item's month back and packs it again: only the newest day of each item changes, so
+  the import does about a third less work and makes 40% fewer short-lived tables. An import that a
+  `/reload` or logout cuts short continues at the item it stopped at instead of starting the house
+  over.
 - **Less memory for item records you are not using.** An item record left unread for 15 minutes
   is kept compressed in memory, about half its size, and comes back unchanged the moment a page,
   tooltip or scan reads it. The saved file is written exactly as before. `/ff memory` shows how many
