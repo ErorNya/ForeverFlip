@@ -2913,9 +2913,9 @@ local function priceCell(cell, price, prefix, compactFormat)
     end
     setRowText(cell, exact)
     if U.finite(price) and cell.IsTruncated and cell:IsTruncated() then
-        -- AVG each keeps the table's coin/letter preference. Other price cells retain the
-        -- decimal-gold fallback, which preserves every copper in a long sell price.
-        setRowText(cell, prefix .. (compactFormat or U.shortMoney)(price))
+        -- Without its copper, in the coins or letters of the other columns: decimal gold
+        -- (3.1266g) in a narrow Classic column read as a different kind of figure.
+        setRowText(cell, prefix .. (compactFormat or U.tableMoney)(price))
         if cell:IsTruncated() then
             -- The last resort remains compact, but keeps the approximation marker supplied by
             -- the caller instead of replacing it with a second marker.

@@ -43,6 +43,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Sells at shows gold, silver and coins like the other columns.** A sell price too long for its
+  column, as in the narrow Classic window, turned into decimal gold (3.1266g). It now leaves out
+  only the copper (3g 12s), as Profit does; the exact price stays in the detail under the table.
 - **Memory comes back within seconds after a full scan.** A scan of a large house leaves over a
   gigabyte of short-lived data behind, and the game's collector took minutes to reach it, so the
   Escape menu showed Forever Flip at 600 to 770 MB long after the scan. Once the memory has grown

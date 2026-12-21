@@ -80,7 +80,7 @@ class FinancialRows(unittest.TestCase):
         end
         """)
 
-    def test_long_sell_price_fits_without_changing_the_amount(self):
+    def test_long_sell_price_drops_only_its_copper_in_the_tables_format(self):
         self.both(BASE + """
         local d={mode='vendor',key=k,id=500,kind='commodity',qty=1,cost=10000,exit=12345678,profit=12335678}
         D.list={d}
@@ -88,8 +88,8 @@ class FinancialRows(unittest.TestCase):
         local cell=UI.dealTable.rows[1].cols[3]
         function cell:IsTruncated() return #plain(self)>10 end
         UI.refreshDeals()
-        assert(plain(cell)=='1234.5678g' and not cell:IsTruncated(),plain(cell))
-        assert(U.parseMoney(plain(cell))==d.exit)
+        assert(plain(cell)=='1234g 56s' and not cell:IsTruncated(),plain(cell))
+        assert(math.abs(U.parseMoney(plain(cell))-d.exit)<100)
         d.exit=150
         UI.refreshDeals()
         assert(plain(cell)=='1s 50c',plain(cell))
