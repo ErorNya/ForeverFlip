@@ -1046,6 +1046,53 @@ end
 -- The last name a row showed, per key. While a quick scan checks its finds the client drops items
 -- from its cache and loads them again: their names were "item:12047" for a moment, then came back.
 UI.shownNames = {}
+UI.common.NAME_KEEP = 4000
+local nameTables, nameCount = setmetatable({}, { __mode = "k" }), 0
+
+-- Sorting by name can visit every item in the house. When the cache fills, keep the names
+-- still on screen so a scan cannot turn those rows back into item numbers.
+local function keepShownNames()
+    local old = UI.shownNames
+    UI.shownNames, nameCount = {}, 0
+    local function keep(key)
+        if old[key] and not UI.shownNames[key] then
+            UI.shownNames[key], nameCount = old[key], nameCount + 1
+        end
+    end
+    keep(UI.selected)
+    if UI.rowTip and GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(UI.rowTip.owner) then
+        keep(UI.rowTip.key)
+    end
+    if UI.simple then
+        nameTables[UI.simple] = true
+    end
+    for t in pairs(nameTables) do
+        for _, row in ipairs(t.rows) do
+            local key = rawget(row, "key")
+            if old[key] and row:IsVisible() then
+                keep(key)
+            end
+        end
+    end
+end
+
+local function rememberName(key, name)
+    if not key then
+        return name
+    end
+    if not UI.shownNames[key] then
+        if nameCount >= UI.common.NAME_KEEP then
+            keepShownNames()
+        end
+        if nameCount >= UI.common.NAME_KEEP then
+            return name
+        end
+        nameCount = nameCount + 1
+    end
+    UI.shownNames[key] = name
+    return name
+end
+UI.common.rememberName = rememberName
 
 -- Names come from the client, in its language: a link or a name saved by an earlier session (the
 -- journal, the shopping list, recipes) may be in another one, and showed Russian names on an English
@@ -1055,11 +1102,9 @@ local function nameOf(key, link, stored)
     if U.linkName(link) and U.linkName(link) ~= "" then
         local _, live = U.itemInfo(link)
         if U.linkName(live) and U.linkName(live) ~= "" then
-            UI.shownNames[key] = live
-            return live
+            return rememberName(key, live)
         end
-        UI.shownNames[key] = link
-        return link
+        return rememberName(key, link)
     end
     local item = U.parseKey(key)
     if item then
@@ -1070,8 +1115,7 @@ local function nameOf(key, link, stored)
         local name, itemLink = U.itemInfo(item.id)
         local found = itemLink or name
         if found and U.linkName(found) ~= "" then
-            UI.shownNames[key] = found
-            return found
+            return rememberName(key, found)
         end
         -- Not loaded yet (Between houses lists items never seen here): asked for, the next
         -- refresh names it.
@@ -1830,6 +1874,7 @@ function UI.common.visibleRows(t, list, title)
 end
 
 function UI.common.tableVisibility(t, header)
+    nameTables[t] = true
     -- Two tables share one page (the Deals page swaps its columns for the vendor filter): the one
     -- not in use hides every region of its own, header, rows, scrollbar and empty text included.
     t.frame = header

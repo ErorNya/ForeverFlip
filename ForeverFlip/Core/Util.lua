@@ -29,6 +29,24 @@ F.Util = U
 -- Display name. The addon folder and the sharing protocol use ForeverFlip.
 U.name = "Forever Flip"
 
+-- A saved list must stay dense and oldest first. Move the surviving tail once even when
+-- a scan adds hundreds of sales. For one extra entry the client's native shift is faster.
+function U.keepNewest(list, limit)
+    local tail = #list
+    local head = tail - limit + 1
+    if head == 2 then
+        table.remove(list, 1)
+    elseif head > 2 then
+        for i = 1, limit do
+            list[i] = list[head]
+            head = head + 1
+        end
+        for i = tail, limit + 1, -1 do
+            list[i] = nil
+        end
+    end
+end
+
 -- The fixed judgements of the addon, in one place. They are not settings (the player never sees
 -- them), but each is a choice about money that could be one: change them here, never in a module.
 --   routeGain, routeSure, routeFair: when held stock goes to a vendor instead of the auction house

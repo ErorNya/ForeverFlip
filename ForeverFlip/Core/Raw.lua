@@ -468,7 +468,28 @@ local function packBack(before, over, rest)
     end
 end
 
-local function import(over, rest)
+-- Sync writes these files once per login. Keep each scan's header for the count,
+-- signature and sales-only revisions. The next reload reads the full files again.
+-- Leave any input replaced during a yield alone, even at the same timestamp.
+local function releasePack(data, scans, consumed, sales, applied)
+    if data ~= ForeverFlipShared or data.scans ~= scans then
+        return
+    end
+    for i, text in pairs(consumed) do
+        if scans[i] == text then
+            scans[i] = text:match("^FF[123]|[^|]+|%w+|")
+        end
+    end
+    if data.sales == sales then
+        for raw, text in pairs(applied) do
+            if sales[raw] == text then
+                sales[raw] = nil
+            end
+        end
+    end
+end
+
+local function import(over, rest, job)
     local data = ForeverFlipShared
     if type(data) ~= "table" or type(data.scans) ~= "table" or not F.db then
         return 0
@@ -477,6 +498,10 @@ local function import(over, rest)
     -- they fill the player's own history where it has no such day (the merge keeps the prices it
     -- has). The helper's list tells them apart; the merge alone knows only the last scan read here.
     local sent = R.uploaded()
+    local scans, consumed, applied, complete = data.scans, {}, {}, true
+    if job then
+        job.total = #scans
+    end
     local merged = 0
     local scopes = {}
     local function house(scope)
@@ -514,7 +539,7 @@ local function import(over, rest)
     -- twelve again (720 MB of tables, thousands of frames) to merge nothing.
     local heads, quick = {}, true
     local seenAt = type(F.db.sharedSeen) == "table" and F.db.sharedSeen or {}
-    for _, text in ipairs(data.scans) do
+    for _, text in ipairs(scans) do
         local raw, stamp
         if type(text) == "string" then
             raw, stamp = text:match("^FF[123]|([^|]+)|(%w+)|")
@@ -594,7 +619,7 @@ local function import(over, rest)
             unchanged[scope] = full ~= scanRevision and market.siteSalesRevision == full
             market.syncScanAt = math.max(market.syncScanAt or 0, at)
             note(scope, site, "", at, "already merged, sales %s", unchanged[scope] and "unchanged" or "read again")
-            return
+            return true
         end
         if quick and not site then
             -- What the merge of a scan already held does (S.mergeBegin: "duplicate").
@@ -604,7 +629,10 @@ local function import(over, rest)
                 market.syncScanAt = math.max(market.syncScanAt or 0, at)
             end
             note(scope, site, sent[raw .. "@" .. at] and "own" or "community", at, "merged at an earlier login")
-            return
+            return true
+        end
+        if job then
+            job.phase = "decode"
         end
         local readBefore = F.Data.historyStats.decoded
         local t0 = F.Log.ms()
@@ -639,6 +667,9 @@ local function import(over, rest)
                 days = math.floor(at / 86400) - math.floor(market.siteAt / 86400),
                 hours = math.floor(at / 3600) - math.floor(market.siteAt / 3600),
             }
+        end
+        if job then
+            job.phase = "merge"
         end
         local ok, why = merge(snap, from, revision, site and market.siteAt, since)
         note(
@@ -677,7 +708,7 @@ local function import(over, rest)
         end
         if (site or not official[raw]) and type(sales[raw]) == "string" then
             accepted[scope] = raw
-            return
+            return true
         end
         local units = {}
         for _, it in ipairs(snap.items) do
@@ -691,9 +722,18 @@ local function import(over, rest)
         local list = series[scope] or {}
         series[scope] = list
         list[#list + 1] = { at = at, units = units }
+        return true
     end
-    for _, text in ipairs(data.scans) do
-        take(text)
+    for i, text in ipairs(scans) do
+        if job then
+            job.phase, job.current = "scan", i
+        end
+        if take(text) and job then
+            consumed[i] = text
+        end
+    end
+    if job then
+        job.phase = "sales"
     end
     if type(data.status) == "table" then
         for scope, status in pairs(data.status) do
@@ -711,27 +751,40 @@ local function import(over, rest)
         if not accepted[scope] then
             local market = F.db.markets[scope]
             market.siteSalesRevision = nil
-            R.communitySales(market.history, list, over, rest)
-        end
-    end
-    for scope, raw in pairs(accepted) do
-        if not unchanged[scope] and type(sales[raw]) == "string" then
-            local market = F.db.markets[scope]
-            market.siteSalesRevision = nil
-            local complete = R.officialSales(market.history, sales[raw], over, rest, official[raw])
-            if
-                complete
-                and official[raw]
-                and type(revisions[raw]) == "string"
-                and revisions[raw]:match("^%x+%.%x+$")
-            then
-                market.siteSalesRevision = revisions[raw]
+            if not R.communitySales(market.history, list, over, rest) then
+                complete = false
             end
         end
     end
+    for scope, raw in pairs(accepted) do
+        local text = sales[raw]
+        if unchanged[scope] then
+            applied[raw] = text
+        elseif type(text) == "string" then
+            local market = F.db.markets[scope]
+            market.siteSalesRevision = nil
+            local revision = revisions[raw]
+            if R.officialSales(market.history, text, over, rest, official[raw]) then
+                applied[raw] = text
+                if official[raw] and type(revision) == "string" and revision:match("^%x+%.%x+$") then
+                    market.siteSalesRevision = revision
+                end
+            else
+                complete = false
+            end
+        end
+    end
+    if job then
+        job.phase = "pack"
+    end
     packBack(openBefore, over, rest)
-    R.community = { generated = data.generated, scans = #data.scans, merged = merged, scopes = scopes }
-    F.db.communitySignature = signature
+    R.community = { generated = data.generated, scans = #scans, merged = merged, scopes = scopes }
+    F.db.communitySignature = complete and signature or nil
+    -- A failed sales pass needs all the scans to rebuild its pairs. Only the login
+    -- job owns the pack. Callers of importCommunity can append scans and replay it.
+    if job and complete then
+        releasePack(data, scans, consumed, sales, applied)
+    end
     return merged
 end
 
@@ -775,33 +828,34 @@ function R.startImport()
         end
         return count >= R.RECORDS
     end
+    local scans = type(ForeverFlipShared) == "table" and ForeverFlipShared.scans
+    local progress = { phase = "scan", current = 0, total = type(scans) == "table" and #scans or 0 }
     local job = coroutine.create(function()
-        import(over, coroutine.yield)
+        import(over, coroutine.yield, progress)
     end)
     -- The whole import for the trace: frames, time in them, records read back, memory (DEV mode).
     local cost = { frames = 0, ms = 0, kb = 0, read = F.Data.historyStats.decoded, packed = F.Data.historyStats.packed }
     R.cost = cost
-    R.job = {
-        resume = function()
-            count, start, ms = 0, debugprofilestop and debugprofilestop(), F.Engine.workSlice(R.BUDGET, 3)
-            local t0, kb0 = F.Log.ms(), F.Log.dev() and F.Log.kb()
-            local ok, err = coroutine.resume(job)
-            cost.frames, cost.ms = cost.frames + 1, cost.ms + F.Log.ms() - t0
-            if kb0 then
-                cost.kb = cost.kb + math.max(0, F.Log.kb() - kb0)
-            end
-            if not ok then
-                R.stopImport()
-                F.Engine.changed()
-                error(err, 0)
-            elseif coroutine.status(job) == "dead" then
-                R.job, R.merging = nil, nil
-                R.traceCost("done")
-                F.Log.traceCensus("import")
-                F.Engine.changed()
-            end
-        end,
-    }
+    R.job = progress
+    progress.resume = function()
+        count, start, ms = 0, debugprofilestop and debugprofilestop(), F.Engine.workSlice(R.BUDGET, 3)
+        local t0, kb0 = F.Log.ms(), F.Log.dev() and F.Log.kb()
+        local ok, err = coroutine.resume(job)
+        cost.frames, cost.ms = cost.frames + 1, cost.ms + F.Log.ms() - t0
+        if kb0 then
+            cost.kb = cost.kb + math.max(0, F.Log.kb() - kb0)
+        end
+        if not ok then
+            R.stopImport()
+            F.Engine.changed()
+            error(err, 0)
+        elseif coroutine.status(job) == "dead" then
+            R.job, R.merging = nil, nil
+            R.traceCost("done")
+            F.Log.traceCensus("import")
+            F.Engine.changed()
+        end
+    end
 end
 
 function R.traceCost(how)

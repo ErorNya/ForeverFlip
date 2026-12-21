@@ -343,6 +343,61 @@ Log.REPEAT_TRACE = 5
 -- Keep the skipped service counts in this session. Saving them would mix several logins.
 Log.skipped = {}
 Log.phases = {}
+Log.jobs = {}
+
+-- A step may finish a job or change its phase. Charge the slice to the work it started with.
+local scanPhases = {
+    waiting = "Full scan waiting for the server",
+    reading = "Full scan reading auctions",
+    recovering = "Full scan loading item data",
+    unread = "Full scan recording unread items",
+    finishing = "Full scan pricing items",
+}
+local importPhases = {
+    scan = "Checking price packs",
+    decode = "Reading price packs",
+    merge = "Merging prices",
+    sales = "Updating sales",
+    pack = "Packing imported history",
+}
+
+function Log.jobPhase(name)
+    if name == "Scan.step" then
+        local job = F.Scan.job
+        return job and scanPhases[job.state]
+    elseif name == "Raw.step" then
+        local job = F.Raw.job
+        return job and importPhases[job.phase]
+    elseif name == "Sniper.step" or name == "Sniper.readBacklog" then
+        return F.Sniper.quick and "Quick scan"
+    elseif name == "Deals.step" then
+        local batch = F.Deals.batch
+        if batch and batch.active then
+            return "Check all"
+        end
+    elseif name == "Data.repack" then
+        return "Packing idle history"
+    elseif name == "gc.assist" then
+        return "Lua collection"
+    elseif name == "UI.refresh" then
+        return "Refresh"
+    end
+end
+
+-- Keep numbers for this session only. Lua memory includes every addon, even during a scan.
+function Log.jobSlice(phase, start, finish, before, after, deadline)
+    local s = Log.jobs[phase]
+    if not s then
+        s = { calls = 0, ms = 0, slowest = 0, peak = 0, late = 0 }
+        Log.jobs[phase] = s
+    end
+    local ms = finish - start
+    s.calls, s.ms = s.calls + 1, s.ms + ms
+    s.slowest, s.peak = math.max(s.slowest, ms), math.max(s.peak, before, after)
+    if deadline and finish > deadline then
+        s.late = s.late + finish - math.max(start, deadline)
+    end
+end
 
 function Log.phase(name)
     if Log.dev() then
@@ -684,7 +739,7 @@ function Log.clearTrace()
     if type(F.db) == "table" then
         F.db.trace, F.db.traceStats, F.db.traceSlow = {}, {}, {}
     end
-    Log.skipped, Log.phases = {}, {}
+    Log.skipped, Log.phases, Log.jobs = {}, {}, {}
     traceLast = nil
 end
 
@@ -973,6 +1028,35 @@ local function sessionLines(out, L)
         backlog,
         #F.Sniper.candidates
     )
+    local quick, batch = F.Sniper.quick, F.Deals.batch
+    local waiting = 0
+    if quick and quick.pending then
+        for _, versions in pairs(quick.pending) do
+            waiting = waiting + countKeys(versions)
+        end
+    end
+    local job = F.Scan.job
+    if job and (job.state == "unread" or job.state == "finishing") then
+        job = nil -- the rows still in waitLeft have already timed out
+    end
+    local unresolved = job and (job.waitLeft or 0) or 0
+    if job and job.recoverRows then
+        unresolved = unresolved + #job.recoverRows - job.recoverRowAt + 1
+    elseif job and job.deferred then
+        unresolved = unresolved + #job.deferred
+    end
+    local missing = batch and batch.missingIDs and #batch.missingIDs or 0
+    if batch and batch.resolving then
+        local r = batch.resolving
+        missing = missing + r.left + r.count - r.cursor + 1
+    end
+    out[#out + 1] = string.format(
+        L("Full scan: %d rows waiting, %d unread items. Quick scan: %d rows waiting. Check all: %d unresolved items."),
+        unresolved,
+        countKeys(scan and scan.unread),
+        waiting,
+        missing
+    )
     local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
     local count, bytes = 0, 0
     if type(scans) == "table" then
@@ -983,6 +1067,40 @@ local function sessionLines(out, L)
         end
     end
     out[#out + 1] = string.format(L("Raw scans: %d (%d bytes)."), count, bytes)
+    local shared = type(ForeverFlipShared) == "table" and ForeverFlipShared
+    local scanBytes, saleBytes = 0, 0
+    if shared and type(shared.scans) == "table" then
+        for _, text in pairs(shared.scans) do
+            if type(text) == "string" then
+                scanBytes = scanBytes + #text
+            end
+        end
+    end
+    if shared and type(shared.sales) == "table" then
+        for _, text in pairs(shared.sales) do
+            if type(text) == "string" then
+                saleBytes = saleBytes + #text
+            end
+        end
+    end
+    out[#out + 1] = string.format(L("Price packs in memory: %d scan bytes, %d sales bytes."), scanBytes, saleBytes)
+    local phases = {}
+    for phase in pairs(Log.jobs) do
+        phases[#phases + 1] = phase
+    end
+    table.sort(phases)
+    for _, phase in ipairs(phases) do
+        local s = Log.jobs[phase]
+        out[#out + 1] = string.format(
+            L("%s: %d steps, %.1f ms total, %.1f ms longest, %.1f ms over budget. All addons' Lua peaked at %.1f MiB."),
+            L(phase),
+            s.calls,
+            s.ms,
+            s.slowest,
+            s.late,
+            s.peak / 1024
+        )
+    end
     if next(Log.skipped) then
         local names = {}
         for name, skipped in pairs(Log.skipped) do
@@ -1009,10 +1127,27 @@ function Log.memoryLines()
                 c.items,
                 c.open,
                 c.dayRows,
-                c.items - c.open,
+                c.packedDays,
                 c.cold,
                 c.chunks
             )
+        if Log.dev() then
+            out[#out + 1] = string.format(
+                L(
+                    "  Packed bytes: days %d, estimates %d, item fields %d, scans %d, unread blocks %d. Largest string: %d bytes."
+                ),
+                c.dayBytes,
+                c.coldBytes,
+                c.warmBytes,
+                c.scanBytes,
+                c.chunkBytes,
+                c.largest
+            )
+        end
+    end
+    local job = F.Raw and F.Raw.job
+    if job and job.total and job.total > 0 and importPhases[job.phase] then
+        out[#out + 1] = string.format(L("%s. Scan %d of %d."), L(importPhases[job.phase]), job.current, job.total)
     end
     local stats = F.Data.historyStats
     out[#out + 1] = string.format(
@@ -1060,15 +1195,16 @@ function Log.traceCensus(when)
     for _, c in ipairs(F.Data.census(F.db)) do
         Log.trace(
             "census",
-            "%s %s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks",
+            "%s %s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks, %d packed bytes",
             when,
             c.scope,
             c.items,
             c.open,
             c.dayRows,
-            c.items - c.open,
+            c.packedDays,
             c.cold,
-            c.chunks
+            c.chunks,
+            c.packedBytes
         )
     end
 end

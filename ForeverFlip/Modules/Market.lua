@@ -1314,9 +1314,7 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
         s.sweeps = s.sweeps + (swept and 1 or 0)
         s.pairsSeen = (s.pairsSeen or s.pairs or 0) * decay + 1
         s.rates[#s.rates + 1] = total * scale / math.max(hours, 1 / 60)
-        while #s.rates > 12 do
-            table.remove(s.rates, 1)
-        end
+        U.keepNewest(s.rates, 12)
     end
     s.sure = (s.sure or 0) * decay
     s.lots = (s.lots or 0) * decay
@@ -1365,9 +1363,7 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
             noteSold(s, price)
         end
     end
-    while #s.log > M.SALE_LOG do
-        table.remove(s.log, 1)
-    end
+    U.keepNewest(s.log, M.SALE_LOG)
     if dt > 0 then
         s.pairs = math.min(99, (s.pairs or 0) + 1)
     end

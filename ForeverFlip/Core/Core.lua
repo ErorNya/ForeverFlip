@@ -1525,6 +1525,7 @@ local function part(dev, name, fn, ...)
         end
         return false
     end
+    local phase = dev and F.Log.jobPhase(name)
     local t0 = F.Log.ms()
     local kb0 = dev and F.Log.kb()
     local d0, p0, s0
@@ -1535,8 +1536,13 @@ local function part(dev, name, fn, ...)
     if not ok then
         report(name .. ": " .. tostring(err))
     end
-    local spent = F.Log.ms() - t0
-    local kb = kb0 and F.Log.kb() - kb0
+    local finish = F.Log.ms()
+    local spent = finish - t0
+    local after = kb0 and F.Log.kb()
+    local kb = kb0 and after - kb0
+    if phase then
+        F.Log.jobSlice(phase, t0, finish, kb0, after, workUntil)
+    end
     local work = dev and F.Log.workSince(name, d0, p0, s0) or ""
     if spent >= F.Log.SLOW_MS then
         F.Log.stat("slowframe." .. name .. ".ms", spent, kb)
@@ -2051,6 +2057,9 @@ SlashCmdList.FOREVERFLIP = function(msg)
             F.UI.refreshMessages()
         end
         return
+    end
+    if msg == "memory" then
+        msg = "trace memory"
     end
     if msg == "trace" or msg:match("^trace%s") then
         -- The saved timeline and times of searches, checks and slow frames (Log.trace).

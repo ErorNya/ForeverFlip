@@ -602,9 +602,7 @@ local function finishBid(id, b, outcome)
         at = b.at,
         ended = F.Engine.clock(),
     }
-    while #c.bidLog > B.LOG do
-        table.remove(c.bidLog, 1)
-    end
+    U.keepNewest(c.bidLog, B.LOG)
 end
 
 -- What a bid pays when it wins: a rebid or buyout sent from My bids and not yet shown by the Bids

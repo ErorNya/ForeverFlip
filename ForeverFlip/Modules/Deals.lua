@@ -2579,8 +2579,8 @@ function D.pending(key)
     -- Called every frame: no table is made for a missing queue (outside the auction house).
     local checks = F.Trade.checkQueue
     if checks then
-        for _, queued in ipairs(checks) do
-            if not key or queued == key then
+        for i = checks.head or 1, #checks do
+            if not key or checks[i] == key then
                 return true
             end
         end
@@ -5946,7 +5946,7 @@ function D.stallState(batch)
         #D.requests,
         head and head.key or "-",
         head and tostring(head.heldWhy or "-") or "-",
-        checks and #checks or 0,
+        checks and #checks - (checks.head or 1) + 1 or 0,
         yes(D.pre),
         yes(F.Scan.blocking()),
         yes(F.Trade.busy()),

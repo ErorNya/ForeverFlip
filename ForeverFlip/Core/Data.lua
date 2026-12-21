@@ -2456,8 +2456,21 @@ function D.census(db)
     local out = {}
     for scope, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" then
-            local c =
-                { scope = tostring(scope), items = 0, open = 0, dayRows = 0, cold = 0, chunks = 0, packedBytes = 0 }
+            local c = {
+                scope = tostring(scope),
+                items = 0,
+                open = 0,
+                dayRows = 0,
+                packedDays = 0,
+                cold = 0,
+                chunks = 0,
+                dayBytes = 0,
+                coldBytes = 0,
+                warmBytes = 0,
+                scanBytes = 0,
+                chunkBytes = 0,
+                largest = 0,
+            }
             for _, h in pairs(type(m.history) == "table" and m.history or {}) do
                 if type(h) == "table" then
                     c.items = c.items + 1
@@ -2469,11 +2482,14 @@ function D.census(db)
                         c.cold = c.cold + 1
                     end
                     local z, dz, wz, sz = rawget(h, "z"), rawget(h, "dz"), rawget(h, "wz"), rawget(h, "sz")
-                    c.packedBytes = c.packedBytes
-                        + (type(z) == "string" and #z or 0)
-                        + (type(dz) == "string" and #dz or 0)
-                        + (type(wz) == "string" and #wz or 0)
-                        + (type(sz) == "string" and #sz or 0)
+                    if type(dz) == "string" then
+                        c.packedDays = c.packedDays + 1
+                    end
+                    z, dz = type(z) == "string" and #z or 0, type(dz) == "string" and #dz or 0
+                    wz, sz = type(wz) == "string" and #wz or 0, type(sz) == "string" and #sz or 0
+                    c.coldBytes, c.dayBytes = c.coldBytes + z, c.dayBytes + dz
+                    c.warmBytes, c.scanBytes = c.warmBytes + wz, c.scanBytes + sz
+                    c.largest = math.max(c.largest, z, dz, wz, sz)
                 end
             end
             for _, field in ipairs({ "hz", "hz2" }) do
@@ -2481,11 +2497,13 @@ function D.census(db)
                     c.chunks = c.chunks + #m[field]
                     for _, chunk in ipairs(m[field]) do
                         if type(chunk) == "string" then
-                            c.packedBytes = c.packedBytes + #chunk
+                            c.chunkBytes = c.chunkBytes + #chunk
+                            c.largest = math.max(c.largest, #chunk)
                         end
                     end
                 end
             end
+            c.packedBytes = c.dayBytes + c.coldBytes + c.warmBytes + c.scanBytes + c.chunkBytes
             out[#out + 1] = c
         end
     end

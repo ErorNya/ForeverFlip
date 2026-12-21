@@ -652,24 +652,21 @@ ForeverFlip.classicWindow(function()
         return F.Compat.itemIcon(id)
     end
 
-    -- The last name a row showed, per key. While a quick scan checks its finds the client drops items
-    -- from its cache and loads them again: their names were "item:12047" for a moment, then came back.
     UI.shownNames = {}
+    local rememberName = UI.common.rememberName
 
     local function nameOf(key, link)
         -- A link with an empty name (the item not loaded yet) would show as "|...".
         local shown = U.linkName(link)
         if shown and shown ~= "" then
-            UI.shownNames[key] = link
-            return link
+            return rememberName(key, link)
         end
         local item = U.parseKey(key)
         if item then
             local name, itemLink = U.itemInfo(item.id)
             local found = itemLink or name
             if found and U.linkName(found) ~= "" then
-                UI.shownNames[key] = found
-                return found
+                return rememberName(key, found)
             end
             return UI.shownNames[key] or ("item:" .. item.id)
         end

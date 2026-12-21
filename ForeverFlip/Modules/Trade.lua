@@ -3481,8 +3481,14 @@ end
 function T.stepChecks()
     local q = T.checkQueue
     if q and #q > 0 then
-        if F.Deals.enqueue(q[1], rememberOwnedPrice, rememberOwnedPrice, true) then
-            table.remove(q, 1)
+        local head = q.head or 1
+        if F.Deals.enqueue(q[head], rememberOwnedPrice, rememberOwnedPrice, true) and T.checkQueue == q then
+            -- Keep the array dense so the other services can still test #q while it drains.
+            if head == #q then
+                T.checkQueue = {}
+            else
+                q[head], q.head = false, head + 1
+            end
         end
     end
 end
