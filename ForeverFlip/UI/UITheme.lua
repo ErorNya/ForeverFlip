@@ -964,7 +964,223 @@ local function windowMaterial(owner, layer, level, target, simple, surface)
     end
     return function()
         for _, tile in ipairs(tiles) do
-            tile:SetShown(surface.on)
+            tile:SetShown(surface.codexOn ~= false and surface.on)
+        end
+    end
+end
+
+-- The Warcraft look draws some blocks with the game's own art instead of the Codex shapes: the
+-- window on the rock of the game's frames inside its metal border, panels as the auction house's
+-- dark lists, buttons as the game's red and stone panel buttons, the menu and its pages as the
+-- auction house's category buttons. Nothing here touches a frame of the game: every texture is ours.
+local WC_KIND = {
+    window = "frame",
+    modal = "frame",
+    panel = "inset",
+    tile = "inset",
+    ["btn-gray"] = "stone",
+    ["btn-on"] = "stone",
+    ["btn-warn"] = "stone",
+    ["btn-red"] = "red",
+    ["btn-blue"] = "red",
+    ["btn-off"] = "off",
+    ["btn-blue-off"] = "off",
+    ["btn-hover"] = "lit",
+    ["btn-light"] = "none",
+    ["tab-idle"] = "stone",
+    ["tab-active"] = "red",
+    chip = "sub",
+    ["chip-on"] = "subOn",
+}
+T.WC_KIND = WC_KIND
+local ROCK = "Interface\\FrameGeneral\\UI-Background-Rock"
+local PANEL_BUTTON = "Interface\\Buttons\\UI-Panel-Button-"
+
+local function atlas(texture, name, size)
+    if texture.SetAtlas then
+        return try(texture.SetAtlas, texture, name, size and true or false) ~= false
+    end
+end
+
+-- One texture of the dress, kept in the dress's list so it shows and hides with it.
+local function dressPiece(dress, owner, layer, sub)
+    local t = owner:CreateTexture(nil, layer, nil, math.max(-8, math.min(7, sub)))
+    t.ff = true
+    dress[#dress + 1] = t
+    return t
+end
+
+-- The game's panel button in three pieces (Interface\Buttons\UI-Panel-Button-*): the file's
+-- caps are 12 of its 80 pixels, the art 22 of its 32 rows.
+local function buttonDress(owner, layer, sub, target)
+    local d = {}
+    local l, m, r = dressPiece(d, owner, layer, sub), dressPiece(d, owner, layer, sub), dressPiece(d, owner, layer, sub)
+    l:SetPoint("TOPLEFT", target, "TOPLEFT", 0, 0)
+    l:SetPoint("BOTTOMLEFT", target, "BOTTOMLEFT", 0, 0)
+    l:SetWidth(12)
+    r:SetPoint("TOPRIGHT", target, "TOPRIGHT", 0, 0)
+    r:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 0, 0)
+    r:SetWidth(12)
+    m:SetPoint("TOPLEFT", l, "TOPRIGHT", 0, 0)
+    m:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT", 0, 0)
+    function d.paint(file, tint, add)
+        for i, piece in ipairs({ l, m, r }) do
+            piece:SetTexture(PANEL_BUTTON .. file)
+            local a, b = ({ 0, 0.09375, 0.53125 })[i], ({ 0.09375, 0.53125, 0.625 })[i]
+            piece:SetTexCoord(a, b, 0, 0.6875)
+            if piece.SetDesaturated then
+                piece:SetDesaturated(tint ~= nil)
+            end
+            local c = tint or { 1, 1, 1 }
+            piece:SetVertexColor(c[1], c[2], c[3], 1)
+            if piece.SetBlendMode then
+                piece:SetBlendMode(add and "ADD" or "BLEND")
+            end
+        end
+    end
+    return d
+end
+
+-- The window: the rock of the game's frames, a shade under the header, and the metal border
+-- (ButtonFrameTemplateNoPortrait's pieces) drawn under the window's own artwork.
+local function frameDress(owner, target)
+    local d = {}
+    local rock = dressPiece(d, owner, "BACKGROUND", -8)
+    rock:SetTexture(ROCK, "REPEAT", "REPEAT")
+    if rock.SetHorizTile then
+        rock:SetHorizTile(true)
+        rock:SetVertTile(true)
+    end
+    rock:SetAllPoints(target)
+    rock:SetVertexColor(0.62, 0.56, 0.5, 1)
+    local shade = dressPiece(d, owner, "BACKGROUND", -7)
+    shade:SetColorTexture(1, 1, 1, 1)
+    shade:SetPoint("TOPLEFT", target, "TOPLEFT", 0, -T.expert.top)
+    shade:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 0, 0)
+    shade:SetColorTexture(0, 0, 0, 0.3)
+    local band = dressPiece(d, owner, "BACKGROUND", -7)
+    band:SetColorTexture(0, 0, 0, 0.35)
+    band:SetPoint("TOPLEFT", target, "TOPLEFT", 0, 0)
+    band:SetPoint("TOPRIGHT", target, "TOPRIGHT", 0, 0)
+    band:SetHeight(T.expert.top)
+    local function corner(name, point, x, y)
+        local t = dressPiece(d, owner, "BORDER", 2)
+        if atlas(t, name, true) then
+            t:SetPoint(point, target, point, x, y)
+        end
+        return t
+    end
+    local tl = corner("UI-Frame-Metal-CornerTopLeft", "TOPLEFT", -8, 16)
+    local tr = corner("UI-Frame-Metal-CornerTopRight", "TOPRIGHT", 4, 16)
+    local bl = corner("UI-Frame-Metal-CornerBottomLeft", "BOTTOMLEFT", -8, -3)
+    local br = corner("UI-Frame-Metal-CornerBottomRight", "BOTTOMRIGHT", 4, -3)
+    -- Each edge keeps its art's thickness and runs between two corners, as in NineSliceUtil.
+    local function edge(name, a, ap, ar, b, bp, br2)
+        local t = dressPiece(d, owner, "BORDER", 1)
+        atlas(t, name, true)
+        t:SetPoint(ap, a, ar, 0, 0)
+        t:SetPoint(bp, b, br2, 0, 0)
+    end
+    edge("_UI-Frame-Metal-EdgeTop", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
+    edge("_UI-Frame-Metal-EdgeBottom", bl, "BOTTOMLEFT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "BOTTOMLEFT")
+    edge("!UI-Frame-Metal-EdgeLeft", tl, "TOPLEFT", "BOTTOMLEFT", bl, "BOTTOMLEFT", "TOPLEFT")
+    edge("!UI-Frame-Metal-EdgeRight", tr, "TOPRIGHT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "TOPRIGHT")
+    return d
+end
+
+-- A panel: the auction house's dark list background inside the game's inset border.
+local function insetDress(owner, layer, sub, target)
+    local d = {}
+    local bg = dressPiece(d, owner, layer, sub)
+    bg:SetAllPoints(target)
+    if not atlas(bg, "auctionhouse-background-index") then
+        bg:SetColorTexture(0, 0, 0, 0.6)
+    end
+    local function piece(name, point, rel)
+        local t = dressPiece(d, owner, layer, sub + 1)
+        atlas(t, name, true)
+        t:SetPoint(point, target, rel or point, 0, 0)
+        return t
+    end
+    local tl = piece("UI-Frame-InnerTopLeft", "TOPLEFT")
+    local tr = piece("UI-Frame-InnerTopRight", "TOPRIGHT")
+    local bl = piece("UI-Frame-InnerBotLeftCorner", "BOTTOMLEFT")
+    local br = piece("UI-Frame-InnerBotRight", "BOTTOMRIGHT")
+    local function span(name, a, ap, ar, b, bp, br2)
+        local t = dressPiece(d, owner, layer, sub + 1)
+        atlas(t, name, true)
+        t:SetPoint(ap, a, ar, 0, 0)
+        t:SetPoint(bp, b, br2, 0, 0)
+    end
+    span("_UI-Frame-InnerTopTile", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
+    span("_UI-Frame-InnerBotTile", bl, "BOTTOMLEFT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "BOTTOMLEFT")
+    span("!UI-Frame-InnerLeftTile", tl, "TOPLEFT", "BOTTOMLEFT", bl, "BOTTOMLEFT", "TOPLEFT")
+    span("!UI-Frame-InnerRightTile", tr, "TOPRIGHT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "TOPRIGHT")
+    return d
+end
+
+-- A page of a menu group: the auction house's secondary category button, lit while open.
+local function subDress(owner, layer, sub, target)
+    local d = {}
+    local normal = dressPiece(d, owner, layer, sub)
+    normal:SetAllPoints(target)
+    atlas(normal, "auctionhouse-nav-button-secondary")
+    local lit = dressPiece(d, owner, layer, sub + 1)
+    lit:SetAllPoints(target)
+    atlas(lit, "auctionhouse-nav-button-secondary-select")
+    if lit.SetBlendMode then
+        lit:SetBlendMode("ADD")
+    end
+    d.lit = lit
+    return d
+end
+
+-- Shows the Warcraft dress for `style` (making it on first use) and says whether one is shown.
+local function warcraftDress(s, owner, layer, sub, target, style)
+    local kind = T.warcraft and WC_KIND[style] or nil
+    s.wcKind = kind
+    local group = kind
+    if kind == "stone" or kind == "red" or kind == "off" or kind == "lit" then
+        group = "button"
+    elseif kind == "subOn" then
+        group = "sub"
+    end
+    s.wc = s.wc or {}
+    if group and group ~= "none" and not s.wc[group] then
+        if group == "frame" then
+            s.wc[group] = frameDress(owner, target)
+        elseif group == "inset" then
+            s.wc[group] = insetDress(owner, layer, sub, target)
+        elseif group == "sub" then
+            s.wc[group] = subDress(owner, layer, sub, target)
+        else
+            s.wc[group] = buttonDress(owner, layer, sub, target)
+        end
+    end
+    local dress = s.wc[group]
+    if dress and dress.paint then
+        if kind == "red" then
+            dress.paint("Up")
+        elseif kind == "off" then
+            dress.paint("Disabled")
+        elseif kind == "lit" then
+            dress.paint("Highlight", nil, true)
+        else
+            dress.paint("Up", { 0.62, 0.55, 0.46 })
+        end
+    end
+    s.wcGroup = group
+    return kind ~= nil
+end
+
+local function showDress(s)
+    for group, dress in pairs(s.wc or {}) do
+        local on = s.on and s.wcKind ~= nil and group == s.wcGroup
+        for _, t in ipairs(dress) do
+            t:SetShown(on)
+        end
+        if on and dress.lit then
+            dress.lit:SetShown(s.wcKind == "subOn")
         end
     end
 end
@@ -1066,7 +1282,7 @@ function T.box(owner, layer, sub, name, target, h, outset)
                         end
                     end
                 end
-                if s.on and w > 34 and height > 34 then
+                if s.on and s.codexOn ~= false and w > 34 and height > 34 then
                     band(17, 0, w, 17)
                     band(0, 17, w, height - 17)
                     band(0, height - 17, w - 17, height)
@@ -1163,6 +1379,7 @@ function T.box(owner, layer, sub, name, target, h, outset)
             self.m:SetVertexColor(st[1][1], st[1][2], st[1][3], st[2])
         end
         self.hasFill = st[1] ~= nil
+        warcraftDress(self, owner, layer, sub, target, style)
         -- Preferences rebuild the palette even while the user is typing.
         local mark = self.fitControl and (self.starred and C.coin or self.typing and C.word or rawget(owner, "ffRest"))
         local edge = mark or st[3]
@@ -1198,23 +1415,28 @@ function T.box(owner, layer, sub, name, target, h, outset)
                     and math.abs((tonumber((owner:GetHeight())) or 0) - (self.artHeight or 36)) < 0.01
             end
         end
+        -- The Warcraft dress takes the place of every Codex layer.
+        local dressed = self.wcKind ~= nil
+        useArt = useArt and not dressed
         if self.art then
             self.art:SetShown(useArt)
         end
-        self.m:SetShown(on and not useArt and self.hasFill ~= false)
-        self.ring:SetShown(on and not useArt and self.hasRing)
+        self.m:SetShown(on and not dressed and not useArt and self.hasFill ~= false)
+        self.ring:SetShown(on and not dressed and not useArt and self.hasRing)
+        self.codexOn = on and not dressed
         if self.arrange then
             self.arrange()
         end
         for _, key in ipairs({ "lit", "litEnd", "shadow", "light", "sheen", "edgeLight" }) do
             if self[key] then
-                self[key]:SetShown(on)
+                self[key]:SetShown(on and not dressed)
             end
         end
         if self.glint then
-            self.glint:SetShown(on and not T.customAccent)
-            self.edgeLight:SetShown(on and T.customAccent == true)
+            self.glint:SetShown(on and not dressed and not T.customAccent)
+            self.edgeLight:SetShown(on and not dressed and T.customAccent == true)
         end
+        showDress(self)
     end
     s:set(name)
     surfaces[s] = true
@@ -1769,6 +1991,10 @@ local function look(b)
     local fs = b.GetFontString and b:GetFontString()
     if fs and fs.SetTextColor then
         local c = enabled and (variant == "cell" and C.muted or C.white) or (variant == "filter" and C.word or C.dim)
+        -- The game's panel buttons have gold captions.
+        if T.warcraft and enabled and WC_KIND[slice.name] and variant ~= "cell" then
+            c = C.gold
+        end
         fs:SetTextColor(c[1], c[2], c[3])
     end
 end
@@ -2479,7 +2705,7 @@ function T.navPosition(row, slot, y)
         selected:SetAllPoints(row)
     end
     bar:SetColorTexture(C.blue[1], C.blue[2], C.blue[3], 1)
-    bar:SetShown(not row.ffNavWash and selected:IsShown())
+    bar:SetShown(not row.ffNavWash and not (T.warcraft and rawget(row, "ffWcNav")) and selected:IsShown())
 end
 
 -- Match the two short sides of a page tab to the filtered horizontal rules.
@@ -2675,13 +2901,22 @@ function T.nav(row)
     local function paint(on)
         local bar = rawget(row, "ffBar")
         local capped = rawget(row, "ffChip") and chipEdges(row, on)
+        local dress = T.warcraft and rawget(row, "ffWcNav")
         if bar then
-            bar:SetShown(on and not capped and not rawget(row, "ffNavWash"))
+            bar:SetShown(on and not dress and not capped and not rawget(row, "ffNavWash"))
+        end
+        if dress then
+            -- The auction house's category button: gold caption, white and lit while open.
+            selected:SetAlpha(0)
+            dress.lit:SetShown(on)
         end
         if row.label then
             local t = on and C.white or C.soft
             if rawget(row, "ffChip") then
                 t = on and C.word or C.muted
+            end
+            if dress and not rawget(row, "ffChip") then
+                t = on and C.white or C.gold
             end
             row.label:SetTextColor(t[1], t[2], t[3])
         end
@@ -2723,6 +2958,22 @@ function T.nav(row)
         end
         row.ffPaint = paint
         row.ffBox = true
+        if T.warcraft and not rawget(row, "ffChip") then
+            local normal = row:CreateTexture(nil, "BACKGROUND", nil, -2)
+            normal.ff = true
+            normal:SetAllPoints(row)
+            atlas(normal, "auctionhouse-nav-button")
+            local lit = row:CreateTexture(nil, "ARTWORK", nil, -1)
+            lit.ff = true
+            lit:SetAllPoints(row)
+            atlas(lit, "auctionhouse-nav-button-select")
+            if lit.SetBlendMode then
+                lit:SetBlendMode("ADD")
+            end
+            atlas(highlight, "auctionhouse-nav-button-highlight")
+            highlight:SetVertexColor(1, 1, 1, 1)
+            row.ffWcNav = { normal = normal, lit = lit }
+        end
     end
     if row.label then
         row.label:SetFontObject(T.text("ForeverFlipSidebar", 12, C.soft) or T.fontObject("GameFontHighlightSmall"))
@@ -2768,6 +3019,10 @@ function T.chip(row)
     -- fonts for labels without counters, including the longer Settings titles.
     row.label:SetWordWrap(false)
     row.ffChipBox = T.box(row, "BACKGROUND", -2, "chip")
+    if T.warcraft and row.highlight then
+        atlas(row.highlight, "auctionhouse-nav-button-secondary-highlight")
+        row.highlight:SetVertexColor(1, 1, 1, 1)
+    end
     local bar = rawget(row, "ffBar")
     if bar then
         bar:ClearAllPoints()

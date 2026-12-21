@@ -73,6 +73,44 @@ class WarcraftLookTests(unittest.TestCase):
         assert(UI.warcraftButton, 'the Warcraft choice in Classic')''')
         clean(lua)
 
+    def test_the_look_dresses_window_buttons_panels_and_menu_in_the_game_art(self):
+        run(SETUP + r"""
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        local T = UI.theme
+        F.db.settings.look = 'warcraft'
+        T.applyPreferences()
+        local owner = CreateFrame('Frame')
+        local function shown(box, group)
+            local any = false
+            for _, t in ipairs(box.wc[group] or {}) do
+                any = any or t:IsShown()
+            end
+            return any
+        end
+        local win = T.box(owner, 'BACKGROUND', -8, 'window')
+        assert(win.wcKind == 'frame' and shown(win, 'frame') and not win.m:IsShown(), 'rock and metal')
+        local button = T.box(owner, 'BACKGROUND', -6, 'btn-blue')
+        assert(button.wcKind == 'red' and shown(button, 'button'))
+        button:set('btn-off')
+        assert(button.wcKind == 'off' and shown(button, 'button'))
+        local panel = T.box(owner, 'BACKGROUND', -7, 'panel')
+        assert(panel.wcKind == 'inset' and shown(panel, 'inset') and not panel.ring:IsShown())
+        local field = T.box(owner, 'BACKGROUND', -7, 'field')
+        assert(field.wcKind == nil and field.m:IsShown(), 'fields keep their own shape')
+        local row = CreateFrame('Button')
+        row.selected, row.highlight = row:CreateTexture(), row:CreateTexture()
+        row.label = row:CreateFontString()
+        T.nav(row)
+        assert(row.ffWcNav and row.ffWcNav.normal:GetAtlas() == 'auctionhouse-nav-button')
+        row.selected:Show()
+        assert(row.ffWcNav.lit:IsShown())
+        row.selected:Hide()
+        assert(not row.ffWcNav.lit:IsShown())
+        F.db.settings.look = nil
+        T.applyPreferences()
+        assert(win.wcKind == nil and not shown(win, 'frame') and win.m:IsShown(), 'Modern again')
+        assert(not shown(button, 'button') and not shown(panel, 'inset'))""")
+
 
 if __name__ == "__main__":
     unittest.main()
