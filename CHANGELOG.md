@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [3.7.0-beta.3] - 2026-12-21
+
 ### Added
 
 - **Keep items at the merchant** (asked on CurseForge). In the merchant window's Forever Flip tab,
@@ -3027,7 +3029,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.7.0-beta.2...HEAD
+[Unreleased]: ../../compare/v3.7.0-beta.3...HEAD
+[3.7.0-beta.3]: ../../compare/v3.7.0-beta.2...v3.7.0-beta.3
 [3.7.0-beta.2]: ../../compare/v3.7.0-beta.1...v3.7.0-beta.2
 [3.7.0-beta.1]: ../../compare/v3.6.0...v3.7.0-beta.1
 [3.6.0]: ../../compare/v3.6.0-beta.4...v3.6.0

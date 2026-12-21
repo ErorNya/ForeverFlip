@@ -6,6 +6,14 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.7.0-beta.3",
+        lines = {
+            "Keep in the merchant window leaves an item in your bags at every merchant.",
+            "Only while holding Shift now also works when you press Shift over an open tooltip.",
+            "The Warcraft look uses the game's own frame, buttons and auction house categories.",
+        },
+    },
+    {
         version = "3.7.0-beta.2",
         lines = {
             "Hover a bar of the Analytics profit chart to see that day's results.",
