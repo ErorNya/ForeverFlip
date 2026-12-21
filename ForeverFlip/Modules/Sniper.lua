@@ -277,7 +277,7 @@ end
 -- The cache entry of `h` while its history is unchanged (its last scan, its other tables as packed
 -- text or read back, the times its sales and flow were measured), a new one otherwise.
 local function entryOf(h)
-    local scan, z = rawget(h, "scan"), rawget(h, "z")
+    local scan, z, wz, sz = rawget(h, "scan"), rawget(h, "z"), rawget(h, "wz"), rawget(h, "sz")
     local shared, sales, flow = rawget(h, "shared"), rawget(h, "sales"), rawget(h, "flow")
     local salesAt = type(sales) == "table" and sales.at or nil
     local flowAt = type(flow) == "table" and flow.at or nil
@@ -291,10 +291,12 @@ local function entryOf(h)
         and c[5] == salesAt
         and c[6] == flowAt
         and c[9] == z
+        and c[10] == wz
+        and c[11] == sz
     then
         return c
     end
-    c = { scan, shared, sales, flow, salesAt, flowAt, nil, nil, z }
+    c = { scan, shared, sales, flow, salesAt, flowAt, nil, nil, z, wz, sz }
     exits[h] = c
     return c
 end

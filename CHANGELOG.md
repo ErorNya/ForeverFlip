@@ -35,6 +35,11 @@ All notable changes are listed here. The format follows
   prepared for the save in advance; any item that changed after that is saved fresh.
 - **Moving items in the bags reads only the bag that changed** instead of every bag, so the stock
   of each character stays up to date without a pass over all bags.
+- **Saved prices take a fifth less memory while you play.** An item's last scan and the figures a
+  scan or a site pack writes one by one (lots, units, site charts) wait in one short text while
+  the item is not in use, and are read back when something needs them. On two houses with 62,000
+  items this took Forever Flip from 189 MB to 152 MB after login. The saved file is written exactly
+  as before, so an older Forever Flip still reads it; logging out takes about half a second longer.
 
 ### Fixed
 

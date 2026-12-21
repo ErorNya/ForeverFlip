@@ -883,6 +883,40 @@ local function hasCold(h)
 end
 D.Z_VERSION = "1"
 
+-- The fields a scan or a site pack writes on an item one value at a time, and its last scan. As
+-- loose fields each item's table grew to 32 slots, and with the scan table they took 44 MB of a
+-- house of 47,000 items besides its 49 MB of packed text. While an item is not used they wait in one
+-- string, h.wz, read back as fields when one of them is read or written. Only in memory: the
+-- saved file keeps them as fields (D.chunkHistories), so an older Forever Flip reads them as before.
+D.WARM_FIELDS = {
+    hits = true,
+    hr = true,
+    lotOwners = true,
+    lots = true,
+    lotsAt = true,
+    lp = true,
+    lpAt = true,
+    mo = true,
+    pending = true,
+    pendingAt = true,
+    sharedDays = true,
+    siteHours = true,
+    siteSoldDays = true,
+    siteSoldHours = true,
+    units = true,
+    scan = true,
+}
+D.WZ_VERSION = "1"
+
+local function hasWarm(h)
+    for k in pairs(D.WARM_FIELDS) do
+        if rawget(h, k) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
 -- A saved history repeats the same field names and scan times thousands of times. Each chunk
 -- carries its own spelling for them so a new field needs no change to the reader. Leave the
 -- five value tags (n, s, T, F and the opening brace) and the closing brace out of this list.
@@ -1199,6 +1233,150 @@ local function openDays(h, pool)
     return days
 end
 
+-- h.wz names its fields and the most common numbers with one letter each, as the saved chunks do:
+-- the names spelled out were a third of the text. The letters live only in memory, so one list
+-- serves every record; it only grows. The scan is a string of its own (h.sz): a sweep reads it from
+-- most items, and reading another field never passes over it.
+local warmBook, warmNames = { codes = {}, names = {}, next = 1 }, {}
+local function learnCodes(from)
+    for i = from, warmBook.next - 1 do
+        local code = sub(letters, i, i)
+        warmNames[byte(code)] = warmBook.names[code]
+    end
+end
+do
+    local names = {}
+    for k in pairs(D.WARM_FIELDS) do
+        names[#names + 1] = k
+    end
+    table.sort(names)
+    for _, k in ipairs({ "at", "market", "above", "was", "wasAt", "low", "recovered" }) do
+        names[#names + 1] = k
+    end
+    for _, k in ipairs(names) do
+        shortName(warmBook, k)
+    end
+    learnCodes(1)
+end
+
+-- The fields besides the scan as h.wz and the scan as h.sz; false when one cannot be kept.
+local function encodeWarm(warm)
+    local scan = warm.scan
+    warm.scan = nil
+    local from = warmBook.next
+    local body = next(warm) ~= nil and D.encodeValue(warm, true, 0, warmBook)
+    local fields = next(warm) ~= nil
+    local text = scan ~= nil and D.encodeValue(scan, true, 1, warmBook)
+    warm.scan = scan
+    learnCodes(from)
+    if fields and not body or scan ~= nil and not text then
+        return false
+    end
+    return true, body and D.WZ_VERSION .. ":" .. body or nil, text or nil
+end
+
+local function decodeScan(sz)
+    if type(sz) ~= "string" then
+        return nil
+    end
+    local v, stop = decodeValue(sz, 1, warmNames)
+    return stop == #sz + 1 and v or nil
+end
+
+local function warmPacked(h)
+    return rawget(h, "wz") ~= nil or rawget(h, "sz") ~= nil
+end
+
+local function decodeWarm(wz)
+    local start = #D.WZ_VERSION + 2
+    if type(wz) ~= "string" or byte(wz, start) ~= 123 then
+        return nil
+    end
+    local v, stop = decodeValue(wz, start, warmNames)
+    return stop == #wz + 1 and type(v) == "table" and v or nil
+end
+
+-- The index past the value at i, letters included; nil when malformed.
+local function skipWarm(wz, i)
+    local tag = byte(wz, i)
+    if warmNames[tag] ~= nil or tag == 84 or tag == 70 then
+        return i + 1
+    elseif tag == 110 then
+        local stop = find(wz, ";", i + 1, true)
+        return stop and stop + 1
+    elseif tag == 115 then
+        local colon = find(wz, ":", i + 1, true)
+        local len = colon and tonumber(sub(wz, i + 1, colon - 1))
+        return len and colon + len + 1
+    elseif tag == 123 then
+        i = i + 1
+        while byte(wz, i) ~= 125 do
+            i = skipWarm(wz, i)
+            i = i and skipWarm(wz, i)
+            if not i or i > #wz then
+                return nil
+            end
+        end
+        return i + 1
+    end
+    return nil
+end
+
+-- Whether h.wz holds `name`, and its value when `read`: only that field is built.
+local function warmField(wz, name, read)
+    local want = byte(warmBook.codes[name] or "")
+    local i = #D.WZ_VERSION + 3
+    while true do
+        local tag = byte(wz, i)
+        if not tag or tag == 125 or not warmNames[tag] then
+            return false
+        end
+        if tag == want then
+            if read then
+                return true, (decodeValue(wz, i + 1, warmNames))
+            end
+            return true
+        end
+        i = skipWarm(wz, i + 1)
+        if not i then
+            return false
+        end
+    end
+end
+
+local scratch
+local function openWarm(h)
+    local wz, sz = rawget(h, "wz"), rawget(h, "sz")
+    if wz == nil and sz == nil then
+        return false
+    end
+    local fields = wz == nil and {} or decodeWarm(wz)
+    local scan
+    if sz ~= nil then
+        scan = decodeScan(sz)
+    end
+    if type(fields) ~= "table" or sz ~= nil and scan == nil then
+        return false
+    end
+    rawset(h, "wz", nil)
+    rawset(h, "sz", nil)
+    if scan ~= nil and rawget(h, "scan") == nil then
+        rawset(h, "scan", scan)
+    end
+    for k, v in pairs(fields) do
+        if rawget(h, k) == nil then
+            rawset(h, k, v)
+        end
+    end
+    opened[h] = now()
+    D.historyStats.warmOpened = D.historyStats.warmOpened + 1
+    if scratch and scratch[h] then
+        scratch[h].warm = nil
+    end
+    return true
+end
+D.historyStats.warmOpened = 0
+
 -- Reading in place
 -- Sweeps over every item of a house (the Analytics lists, Between houses, the estimates of similar
 -- items, the text of a shared scan) read each record once and leave it. Unpacked for good, the
@@ -1213,7 +1391,7 @@ end
 -- few records (a sweep reads one record at a time; one read again later is decoded again), and of
 -- the other tables only the field asked for is decoded (D.decodeField).
 D.SCRATCH_KEEP = 16
-local scratch, scratchRing, scratchAt, readingDepth = nil, nil, 0, 0
+local scratchRing, scratchAt, readingDepth = nil, 0, 0
 D.historyStats.inPlace = 0
 
 -- Only D.borrowDays may recycle day rows. A caller of D.reading can keep even the first row
@@ -1384,6 +1562,35 @@ local function readCold(h, k)
     return nil
 end
 
+-- Inside D.reading a field is decoded alone into the scratch copy, as the other tables are.
+local function readWarm(h, k)
+    local s = scratchOf(h)
+    local warm = s.warm
+    if not warm then
+        warm = {}
+        s.warm = warm
+    end
+    local v = warm[k]
+    if v == nil then
+        local value
+        if k == "scan" then
+            value = decodeScan(rawget(h, "sz"))
+        else
+            local wz = rawget(h, "wz")
+            value = wz and select(2, warmField(wz, k, true))
+        end
+        v = value
+        if v == nil then
+            v = absent
+        end
+        warm[k] = v
+    end
+    if v ~= absent then
+        return v
+    end
+    return nil
+end
+
 local function reading(ok, ...)
     readingDepth = readingDepth - 1
     if readingDepth == 0 then
@@ -1430,7 +1637,33 @@ D.HISTORY_MT = {
                 return rawget(h, k)
             end
         end
+        if D.WARM_FIELDS[k] then
+            if k == "scan" then
+                if rawget(h, "sz") == nil then
+                    return nil
+                end
+            else
+                local wz = rawget(h, "wz")
+                if not wz or not warmField(wz, k) then
+                    return nil
+                end
+            end
+            if readingDepth > 0 then
+                return readWarm(h, k)
+            end
+            if openWarm(h) then
+                return rawget(h, k)
+            end
+        end
         return nil
+    end,
+    -- Runs only for a field the record does not hold: one of the packed fields is read back first,
+    -- so a field is never both in h.wz or h.sz and on the record.
+    __newindex = function(h, k, v)
+        if D.WARM_FIELDS[k] and warmPacked(h) then
+            openWarm(h)
+        end
+        rawset(h, k, v)
     end,
 }
 
@@ -1451,6 +1684,7 @@ function D.openHistory(h)
     if type(h) == "table" and getmetatable(h) == D.HISTORY_MT then
         openDays(h)
         openCold(h)
+        openWarm(h)
     end
     return h
 end
@@ -1554,6 +1788,63 @@ function D.packHistory(h, precise, prefix)
     return done
 end
 
+-- The loose fields of an idle record into h.wz (D.WARM_FIELDS), exactly: they are read again in play.
+local function packWarm(h)
+    if warmPacked(h) then
+        return false
+    end
+    local mt = getmetatable(h)
+    if mt ~= nil and mt ~= D.HISTORY_MT then
+        return false
+    end
+    local warm, any = {}, false
+    for k in pairs(D.WARM_FIELDS) do
+        local v = rawget(h, k)
+        if v ~= nil then
+            if type(v) == "table" and k ~= "scan" then
+                return false
+            end
+            warm[k], any = v, true
+        end
+    end
+    if not any then
+        return false
+    end
+    local ok, wz, sz = encodeWarm(warm)
+    if not ok then
+        return false
+    end
+    rawset(h, "wz", wz)
+    rawset(h, "sz", sz)
+    for k in pairs(warm) do
+        rawset(h, k, nil)
+    end
+    setmetatable(h, D.HISTORY_MT)
+    opened[h] = nil
+    return true
+end
+D.packWarm = packWarm
+
+-- A Lua table keeps the room it grew to after its fields are removed: a packed record keeps the
+-- 32 slots of its loose fields until it is copied. Only an idle record is copied (D.repackStep),
+-- so nothing still holds the old table to write into it. Caches compare the record and read the
+-- copy again.
+local function compactRecord(history, key, h)
+    if getmetatable(h) ~= D.HISTORY_MT or history[key] ~= h then
+        return h
+    end
+    local t = {}
+    for k, v in pairs(h) do
+        t[k] = v
+    end
+    setmetatable(t, D.HISTORY_MT)
+    saveDays[t], saveCold[t] = saveDays[h], saveCold[h]
+    history[key] = t
+    D.historyStats.compacted = D.historyStats.compacted + 1
+    return t
+end
+D.historyStats.compacted = 0
+
 local function eachHistory(db, fn)
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then
@@ -1609,7 +1900,11 @@ function D.openHistories(db)
         end
         if cold or type(dz) == "string" then
             setmetatable(h, D.HISTORY_MT)
-        elseif legacy and (type(have) == "table" or hasCold(h)) then
+        end
+        if not warmPacked(h) and hasWarm(h) and opened[h] == nil then
+            -- Saved as fields: packed by the first idle pass, without the wait of a record in use.
+            opened[h] = false
+        elseif not (cold or type(dz) == "string") and legacy and (type(have) == "table" or hasCold(h)) then
             -- A table loaded from a pre-hz2 save can use the first idle slice. Mark it in the
             -- weak working set, without adding anything to the player's saved record.
             opened[h] = false
@@ -1716,11 +2011,31 @@ local function prepare(m, key, h, at)
         cache = { book = newBook(), rows = {}, scan = scanAt(m), site = m.siteAt, revision = m.siteRevision }
     end
     row.dz, row.z = saveDays[h], saveCold[h]
+    -- The save keeps the packed fields as fields (D.WARM_FIELDS).
+    local wz, sz = rawget(h, "wz"), rawget(h, "sz")
+    local warm = wz and decodeWarm(wz) or wz == nil and sz ~= nil and {} or nil
+    if wz and type(warm) ~= "table" then
+        return
+    end
+    if sz ~= nil then
+        local scan = decodeScan(sz)
+        if scan == nil then
+            return
+        end
+        warm.scan = scan
+    end
     local saved = h
-    if row.dz or row.z then
+    if row.dz or row.z or warm then
         saved = {}
         for field, value in pairs(h) do
-            saved[field] = value
+            if field ~= "wz" and field ~= "sz" then
+                saved[field] = value
+            end
+        end
+        for field, value in pairs(warm or saved) do
+            if saved[field] == nil then
+                saved[field] = value
+            end
         end
         saved.dz, saved.z = row.dz or saved.dz, row.z or saved.z
     end
@@ -1763,6 +2078,10 @@ function D.chunkHistories(db)
                         and preparedFields(h, row, 0, 0, true)
                     if D.packHistory(h) then
                         reuse = nil
+                    end
+                    if not reuse then
+                        -- Saved as fields, as every Forever Flip reads them.
+                        openWarm(h)
                     end
                     local body = reuse and row.key or D.encodeValue(key)
                     local rec = reuse and row.text or body and D.encodeValue(h, false, 0, book)
@@ -1849,6 +2168,7 @@ local function openChunk(history, chunk)
         local key, rec = records[pos], records[pos + 1]
         local have = history[key]
         if type(have) == "table" then
+            openWarm(have)
             for k, v in pairs(rec) do
                 if rawget(have, k) == nil then
                     rawset(have, k, v)
@@ -2044,6 +2364,8 @@ function D.packHistories(db)
         if D.packHistory(h) then
             n = n + 1
         end
+        -- The saved file keeps these as fields (D.WARM_FIELDS).
+        openWarm(h)
     end)
     return n
 end
@@ -2091,13 +2413,19 @@ function D.repackStep(db, budget, at, ms)
         end
         seen = seen + 1
         local open = type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
-        if open then
+        local loose = type(h) == "table" and not warmPacked(h) and hasWarm(h)
+        if open or loose then
             local since = opened[h]
             if since == nil then
                 opened[h] = at
             elseif since == false or at - since >= D.REPACK_AFTER then
-                if D.packHistory(h, true) then
+                local done = open and D.packHistory(h, true)
+                if loose and packWarm(h) then
+                    done = true
+                end
+                if done then
                     packed = packed + 1
+                    h = compactRecord(history, key, h)
                 else
                     -- An unknown field stays as a table. Do not retry it on every idle pass.
                     opened[h] = at
@@ -2116,6 +2444,7 @@ function D.repackStep(db, budget, at, ms)
 end
 
 -- A record with a part unpacked: its daily rows or its other tables held as tables.
+-- Fields kept loose (D.WARM_FIELDS) do not count: every record holds them after a load.
 function D.isOpen(h)
     return type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
 end
@@ -2139,10 +2468,12 @@ function D.census(db)
                     if rawget(h, "z") == nil and hasCold(h) then
                         c.cold = c.cold + 1
                     end
-                    local z, dz = rawget(h, "z"), rawget(h, "dz")
+                    local z, dz, wz, sz = rawget(h, "z"), rawget(h, "dz"), rawget(h, "wz"), rawget(h, "sz")
                     c.packedBytes = c.packedBytes
                         + (type(z) == "string" and #z or 0)
                         + (type(dz) == "string" and #dz or 0)
+                        + (type(wz) == "string" and #wz or 0)
+                        + (type(sz) == "string" and #sz or 0)
                 end
             end
             for _, field in ipairs({ "hz", "hz2" }) do

@@ -9,9 +9,11 @@ from test_lot_sales import SCANS
 DAY = SCANS + '''
 local D, S, scope = F.Data, F.Share, F.Engine.scope()
 local market = D.market(F.db,scope)
-local h, day = market.history['c:10'], math.floor(now / 86400)
+local day = math.floor(now / 86400)
+-- Looked up each time, as the addon does: an idle record's table is replaced by a compact copy.
+local function rec() return market.history['c:10'] end
 local function site(sold)
-    S.mergeDay(h,day,{m=130,min=20,n=880,s=sold},false,true)
+    S.mergeDay(rec(),day,{m=130,min=20,n=880,s=sold},false,true)
 end
 local function buy(n)
     auctions[1].count=auctions[1].count-n
@@ -31,7 +33,7 @@ class SharedDaySales(unittest.TestCase):
         run(DAY + '''
         site(3)
         buy(2)
-        local d=h.days[#h.days]
+        local d=rec().days[#rec().days]
         assert(d.s==3, d.s)
         assert(exported().days[1].s==2)
         site(3)
@@ -45,7 +47,7 @@ class SharedDaySales(unittest.TestCase):
         run(DAY + '''
         buy(2)
         site(3)
-        local d=h.days[#h.days]
+        local d=rec().days[#rec().days]
         assert(d.s==3 and exported().days[1].s==2)
         D.commitStats(market,{['c:10']={sales={},daySold={[day]=1}}},now)
         assert(d.s==3 and exported().days[1].s==1)
@@ -53,7 +55,7 @@ class SharedDaySales(unittest.TestCase):
         assert(d.s==3 and exported().days[1].s==2)
         buy(2)
         -- Five minutes after it was read the item is packed again (Data.repackStep): read it anew.
-        d=h.days[#h.days]
+        d=rec().days[#rec().days]
         assert(d.s==4)
         D.commitStats(market,{['c:10']={sales={},daySold={[day]=1}}},now)
         assert(d.s==3 and exported().days[1].s==1)
@@ -67,8 +69,8 @@ class SharedDaySales(unittest.TestCase):
         local foreign={}
         market.history['i:777']=foreign
         S.mergeDay(foreign,day,{m=888,min=2,n=999,s=122},false,true)
-        S.mergeDay(h,day-1,{m=120,min=10,n=500,s=4},false,true)
-        local d=h.days[#h.days]
+        S.mergeDay(rec(),day-1,{m=120,min=10,n=500,s=4},false,true)
+        local d=rec().days[#rec().days]
         assert(d.min==20 and d.lmin==60 and d.cm==130)
         local function check(snap)
             local found=false
@@ -78,7 +80,7 @@ class SharedDaySales(unittest.TestCase):
                     found=true
                     assert(it.min==60 and #it.days==1)
                     local mine=it.days[1]
-                    assert(mine.min==60 and mine.m==d.lm and mine.n==h.units)
+                    assert(mine.min==60 and mine.m==d.lm and mine.n==rec().units)
                     assert((mine.s or 0)==0)
                 end
             end
@@ -90,7 +92,7 @@ class SharedDaySales(unittest.TestCase):
 
     def test_legacy_mixed_day_never_reexports_ambiguous_units(self):
         run(DAY + '''
-        local d=h.days[#h.days]
+        local d=rec().days[#rec().days]
         d.s,d.cm=10,100
         buy(2)
         assert(d.s==10 and exported().days[1].s==2)
@@ -117,7 +119,7 @@ class SharedDaySales(unittest.TestCase):
         site(3)
         market.statsBackup={items={['c:10']={s={day,9}}}}
         assert(D.rollbackStats(market))
-        local d=h.days[#h.days]
+        local d=rec().days[#rec().days]
         assert(d.s==9 and not exported().days[1].s)
         D.addDaySales(d,2)
         assert(d.s==9 and exported().days[1].s==2)
