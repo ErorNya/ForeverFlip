@@ -10,35 +10,11 @@ ForeverFlip.classicWindow(function()
     local L = S.L
     local gold = S.gold
 
-    -- Each time the auction house opens: place the tab now, and again after 0.5 and 2 seconds, since
-    -- other addons add their tabs on the same event, some of them a moment later.
-    local RECHECK = { 0.5, 2 }
-    function UI.tabShown()
-        if UI.tabLib then
-            UI.tabFirst()
-        end
-        local root = UI.tabRoot or UI.tabLibRoot
-        if not root then
-            return
-        end
-        UI.placeTab()
-        local waited, next = 0, 1
-        root:SetScript("OnUpdate", function(self, elapsed)
-            waited = waited + (elapsed or 0)
-            if waited >= RECHECK[next] then
-                next = next + 1
-                UI.placeTab()
-                if UI.tabLib then
-                    UI.tabFirst()
-                end
-                if not RECHECK[next] then
-                    self:SetScript("OnUpdate", nil)
-                end
-            end
-        end)
-    end
+    UI.tabShown = UI.common.tabShown
 
     function UI.attach()
+        F.Log.phase("attachPasses")
+        UI.awaitingHouse = not AuctionHouseFrame or nil
         if UI.tab then
             UI.tabShown()
             return

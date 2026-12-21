@@ -37,7 +37,7 @@ function UI.common.readPlan(fromBox, toBox, budgetBox, dailyBox)
 end
 
 function UI.common.saveBidPlan()
-    if not UI.myBidSelected then
+    if not UI.myBidSelected or UI.myBidPlanFor ~= UI.myBidSelected or not UI.myBidPlanSave:IsEnabled() then
         F.Engine.notify("select_item")
         return
     end
@@ -45,6 +45,52 @@ function UI.common.saveBidPlan()
     if plan and F.Bids.setPlan(UI.myBidSelected, plan) then
         F.Engine.notify("saved")
         UI.refresh()
+    end
+end
+
+-- Keep the result beside the field until the player edits it. The next
+-- draft may already be on screen when the auction house answers.
+function UI.common.shopLookupState()
+    local request, button = UI.shopLookup, UI.shopAdd
+    if not button then
+        return
+    end
+    local sameDraft = request
+        and request.typed == UI.shopItem:GetText()
+        and request.max == UI.shopMax:GetText()
+        and request.qty == UI.shopQty:GetText()
+        and request.visit == F.Engine.visit
+    if
+        request
+        and (
+            request.visit ~= F.Engine.visit
+            or request.started and not request.error and (not S.lookup or S.lookup.done ~= request.done)
+        )
+    then
+        UI.shopLookup, request = nil, nil
+    end
+    if UI.shopHidden then
+        request = nil
+    end
+    local errorText = sameDraft and request and request.error
+    if not sameDraft then
+        request = nil
+    end
+    local label = errorText and L("Retry") or request and L("Checking...") or L("Add")
+    if button:GetText() ~= label then
+        button:SetText(label)
+    end
+    button:SetEnabled(not request or errorText ~= nil)
+    if UI.shopLookupError ~= errorText then
+        UI.shopLookupError = errorText
+        if errorText then
+            UI.shopLookupEnter, UI.shopLookupLeave = button:GetScript("OnEnter"), button:GetScript("OnLeave")
+            UI.tip(button, nil, UI.shared.MESSAGES[errorText] or errorText, "ANCHOR_TOP")
+        else
+            button:SetScript("OnEnter", UI.shopLookupEnter)
+            button:SetScript("OnLeave", UI.shopLookupLeave)
+            UI.shopLookupEnter, UI.shopLookupLeave = nil, nil
+        end
     end
 end
 
@@ -60,16 +106,31 @@ function UI.common.addShoppingRule()
         qty = 20
     end
     local typed, draft = UI.shopItem:GetText(), UI.shopDraft
+    local request = { typed = typed, max = rawMax, qty = rawQty, visit = F.Engine.visit }
     local function addItem(key, name, message)
+        if request.visit ~= F.Engine.visit then
+            return
+        end
         if not key then
+            request.error = message
+            UI.common.shopLookupState()
             F.Engine.notify(message)
             return
         end
+        if UI.shopLookup == request then
+            UI.shopLookup = nil
+        end
+        UI.common.shopLookupState()
         if not S.add(key, max, qty, name, nil, percent) then
             F.Engine.notify(L("Invalid price range. Check the minimum and maximum."))
             return
         end
-        if UI.shopItem:GetText() == typed and UI.shopDraft == draft then
+        if
+            UI.shopItem:GetText() == typed
+            and UI.shopDraft == draft
+            and UI.shopMax:GetText() == rawMax
+            and UI.shopQty:GetText() == rawQty
+        then
             UI.shopItem:SetText("")
             UI.shopDraft = nil
             if UI.section == "shop" and not UI.shopHidden then
@@ -79,11 +140,15 @@ function UI.common.addShoppingRule()
         end
         F.Engine.notify("saved")
     end
+    UI.shopLookup = request
+    request.done = addItem
     if draft and typed == draft.name then
         addItem(draft.key, draft.name)
     else
         F.Engine.notify("looking")
         S.find(typed, addItem)
+        request.started = S.lookup ~= nil
+        UI.common.shopLookupState()
     end
 end
 

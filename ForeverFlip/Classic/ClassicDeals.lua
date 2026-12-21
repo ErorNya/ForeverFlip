@@ -1004,7 +1004,7 @@ ForeverFlip.classicWindow(function()
         -- what the purse covers), every other page the deals as its rows buy them.
         local summary = UI.dealTotals(list, now, vendor, score)
         UI.onlyReviews = summary.qualified == 0 and #list > 0
-        local cost, profit, expected = summary.cost, summary.positiveProfit, summary.positiveExpected
+        local cost, profit, expected = summary.cost, summary.profit, summary.expected
         local totals = ""
         if summary.qualified > 0 then
             totals = L("  •  ") .. string.format(L("all: cost %s, profit %s"), U.money(cost), U.money(profit))
@@ -1165,7 +1165,11 @@ ForeverFlip.classicWindow(function()
             UI.shopDraft = nil
         end)
         UI.shopAdd = button(bar, "Add", 90, UI.common.addShoppingRule)
-        UI.shopAdd:SetPoint("LEFT", UI.shopQty, "RIGHT", 10, 0)
+        UI.shopAdd:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 82)
+        UI.shopItem:SetScript("OnEnterPressed", function(self)
+            self:ClearFocus()
+            UI.shopAdd:Click()
+        end)
         -- The item of the box on the ignore list, without waiting for a deal of it (no price needed).
         UI.shopIgnore = button(bar, "Ignore item", 100, function()
             F.Engine.notify("looking")
@@ -1180,8 +1184,8 @@ ForeverFlip.classicWindow(function()
             end)
         end)
         -- The box takes the width the label leaves (a translation may be longer).
-        UI.shopIgnore:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 82)
-        UI.shopItem:SetPoint("RIGHT", UI.shopIgnore, "LEFT", -10, 0)
+        UI.shopIgnore:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 56)
+        UI.shopItem:SetPoint("RIGHT", UI.shopAdd, "LEFT", -10, 0)
         UI.shopRemove = button(bar, "Remove", 100, function()
             if UI.shopSelected then
                 if F.Shopping.saved(UI.shopSelected) then
@@ -1285,20 +1289,10 @@ ForeverFlip.classicWindow(function()
 
     function UI.refreshShop()
         local history = F.Data.market(F.db, F.Engine.scope()).history
-        local rows = {}
-        for _, key in ipairs(F.Shopping.keys()) do
-            local e = F.Shopping.saved(key)
-            local max = F.Shopping.maxOf(e, key)
-            rows[#rows + 1] = { key = key, name = e.name, max = max, qty = e.qty, percent = e.percent }
-        end
-        for _, b in ipairs(F.Shopping.blockedKeys()) do
-            rows[#rows + 1] = { key = b.key, name = b.name, blocked = true }
-        end
         if UI.shopSelected and not (F.Shopping.saved(UI.shopSelected) or F.Shopping.blocked(UI.shopSelected)) then
             UI.shopSelected = nil
         end
-        local context = #rows > 0 and F.Shopping.sourceContext() or nil
-        UI.refreshShoppingActions(UI.shopSelected, history, context)
+        local rows = UI.common.shoppingRows(history)
         local selectedRule = UI.shopSelected and F.Shopping.saved(UI.shopSelected)
         local plan = selectedRule and selectedRule.plan
         UI.shopPlan:SetEnabled(selectedRule ~= nil)
@@ -1308,51 +1302,6 @@ ForeverFlip.classicWindow(function()
             UI.shopTo:SetText(plan and plan.to and tostring(plan.to) or "")
             UI.shopBudget:SetText(plan and plan.budget and U.plainMoney(plan.budget) or "")
             UI.shopPerDay:SetText(plan and plan.perDay and tostring(plan.perDay) or "")
-        end
-        for _, e in ipairs(rows) do
-            e.cheap = F.Shopping.cheapest(e.key, history, context.now)
-            e.state = e.blocked and 3 or F.Shopping.savedDeal(e.key) and 1 or 2
-        end
-        rows = UI.shopTable.sort(rows, function(e, column)
-            if column >= 6 and not e.blocked then
-                e.source = F.Shopping.sources(e.key, history, context)
-                return column == 6 and e.source.merchant or column == 7 and e.source.craft or nil
-            end
-            return ({ e.name or e.key, e.max, e.qty, e.cheap, e.state })[column]
-        end)
-        rows = UI.revealShoppingRow(rows)
-        for i, r in ipairs(UI.shopTable.rows) do
-            local e = rows[i]
-            if e then
-                local item = U.parseKey(e.key)
-                r.key = e.key
-                setRowIcon(r, icon(item and item.id))
-                setRowText(r.name, e.name or nameOf(e.key))
-                local max = e.max and e.max > 0 and U.money(e.max) or "-"
-                setRowText(r.cols[1], e.percent and e.percent .. "% " .. max or max)
-                setRowText(r.cols[2], e.qty or (e.blocked and "" or L("any")))
-                setRowText(r.cols[3], e.cheap and U.money(e.cheap) or "-")
-                local waits, opens = F.Shopping.waiting(e.key)
-                setRowText(
-                    r.cols[4],
-                    e.blocked and UI.C.dim .. L("ignored") .. "|r"
-                        or waits and UI.shopWaitText(waits, opens)
-                        or F.Deals.pending(e.key) and L("checking...")
-                        or e.state == 1 and UI.C.good .. L("for sale now") .. "|r"
-                        or e.cheap and e.max and e.cheap > e.max and L("above your price")
-                        or L("watching")
-                )
-                local source = e.blocked and {} or e.source or F.Shopping.sources(e.key, history, context)
-                setRowText(
-                    r.cols[5],
-                    source.merchant and (source.estimated and "~" or "") .. U.money(source.merchant) or "-"
-                )
-                setRowText(r.cols[6], source.craft and "~" .. U.money(math.ceil(source.craft)) or "-")
-                showRow(r, true, e.key == UI.shopSelected)
-            else
-                r.key, r.link = nil, nil
-                showRow(r, false)
-            end
         end
         local empty = UI.shopTable.empty
         if #rows == 0 then
@@ -1372,7 +1321,7 @@ ForeverFlip.classicWindow(function()
         )
         UI.shopRemove:SetEnabled(UI.shopSelected ~= nil)
         if UI.shopRemoveAll then
-            UI.shopRemoveAll:SetEnabled(#F.Shopping.keys() > 0 or #F.Shopping.blockedKeys() > 0)
+            UI.shopRemoveAll:SetEnabled(#rows > 0)
         end
     end
 
@@ -1525,21 +1474,6 @@ ForeverFlip.classicWindow(function()
     -- My bids page (Shopping list) -------------------------------------------------------------------
     -- Every bid of the player: leading, outbid (with the next bid the house takes), won or lost, and
     -- whether answering an outbid pays (F.Bids.mine, F.Bids.maxBid).
-    local MY_BID_STATUS = {
-        leading = { UI.C.good, "leading" },
-        outbid = { UI.C.bad, "outbid" },
-        ended = { UI.C.gold, "ended" },
-        won = { UI.C.good, "won" },
-        lost = { UI.C.dim, "lost" },
-    }
-    local MY_BID_ADVICE = {
-        rebid = { UI.C.good, "bid %s" },
-        buyout = { UI.C.info, "buy out %s" },
-        hold = { UI.C.white, "keep" },
-        let_go = { UI.C.dim, "let it go" },
-        no_money = { UI.C.warn, "not enough money" },
-        planned_later = { UI.C.warn, "planned_later" },
-    }
     local MY_BID_ROWS = 15 -- as the Bids page: 324 of 336 px
     function UI.createMyBids(p)
         local myBidTable, myBidBar = pageTable(
@@ -1569,7 +1503,7 @@ ForeverFlip.classicWindow(function()
         -- The plan shared the bottom row with them and ran over Refresh and Bid again.
         searchLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 75)
         searchLabel:SetText(L("Search"))
-        UI.myBidSearch = editbox(bar, 260)
+        UI.myBidSearch = editbox(bar, 300)
         UI.myBidSearch:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
         UI.myBidSearch:SetAutoFocus(false)
         UI.myBidSearch:SetScript("OnTextChanged", function()
@@ -1652,146 +1586,7 @@ ForeverFlip.classicWindow(function()
         UI.myBidRefresh:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
     end
 
-    function UI.refreshMyBids()
-        local order = { outbid = 1, leading = 2, ended = 3, won = 4, lost = 5 }
-        local wanted = U.fold(UI.myBidSearch and UI.myBidSearch:GetText() or "")
-        local mine = {}
-        for _, b in ipairs(F.Bids.mine()) do
-            local name = U.fold(b.name or nameOf(b.key or ""))
-            if wanted == "" or name:find(wanted, 1, true) then
-                mine[#mine + 1] = b
-            end
-        end
-        local list = UI.myBidTable.sort(mine, function(b, column)
-            return ({ b.name or "", b.qty, b.mine, b.next, b.value, order[b.status] or 9, b.profit })[column]
-        end)
-        local selected
-        for i, r in ipairs(UI.myBidTable.rows) do
-            local b = list[i]
-            if b then
-                r.auctionID, r.key = b.auctionID, b.key
-                setRowIcon(r, icon(b.id))
-                setRowText(r.name, b.name or nameOf(b.key or ""))
-                setRowText(r.cols[1], b.qty)
-                setRowText(r.cols[2], b.mine and U.tableMoney(b.mine) or "-")
-                setRowText(r.cols[3], b.next and U.tableMoney(b.next) or "-")
-                setRowText(r.cols[4], b.value and U.tableMoney(b.value) or "-")
-                local st = MY_BID_STATUS[b.status] or { "", b.status or "" }
-                setRowText(r.cols[5], st[1] .. L(st[2]) .. "|r")
-                local ad = b.advice and MY_BID_ADVICE[b.advice]
-                setRowText(
-                    r.cols[6],
-                    ad and ad[1] .. string.format(L(ad[2]), b.price and U.tableMoney(b.price) or "") .. "|r" or ""
-                )
-                local active = b.auctionID == UI.myBidSelected and b.live
-                if active then
-                    selected = b
-                end
-                showRow(r, true, active)
-            else
-                r.auctionID, r.key = nil, nil
-                showRow(r, false)
-            end
-        end
-        local selectedBid = selected
-        local function focused(box)
-            return box and box.HasFocus and box:HasFocus()
-        end
-        if UI.myBidCap and not focused(UI.myBidCap) then
-            UI.myBidCap:SetText(selectedBid and selectedBid.cap and U.plainMoney(selectedBid.cap) or "")
-        end
-        local plan = selectedBid and selectedBid.plan
-        if UI.myBidFrom and UI.myBidPlanFor ~= (selectedBid and selectedBid.auctionID) then
-            UI.myBidPlanFor = selectedBid and selectedBid.auctionID
-            UI.myBidFrom:SetText(plan and plan.from and tostring(plan.from) or "")
-            UI.myBidTo:SetText(plan and plan.to and tostring(plan.to) or "")
-            UI.myBidBudget:SetText(plan and plan.budget and U.plainMoney(plan.budget) or "")
-            UI.myBidPerDay:SetText(plan and plan.perDay and tostring(plan.perDay) or "")
-        end
-        local empty = UI.myBidTable.empty
-        if #list == 0 then
-            empty:SetText(
-                L(
-                    "Your bids appear here while the auction house is open: those placed from Deals, Bids and those placed in the game's own window."
-                )
-            )
-            empty:Show()
-        else
-            empty:Hide()
-        end
-        local lines = {}
-        if selected then
-            local s = F.db.settings
-            if selected.value and selected.maxBid then
-                lines[#lines + 1] = string.format(
-                    L(
-                        "Worth to you %s (what %d brings: the vendor price, or the usual price after the cut and deposit). Worth bidding up to %s: that keeps your minimum profit %s and return %d%%."
-                    ),
-                    U.money(selected.value),
-                    selected.qty,
-                    U.money(math.max(0, selected.maxBid)),
-                    U.money(F.Market.thresholds(s).minProfit),
-                    UI.pct(F.Market.thresholds(s).minROI)
-                )
-            end
-            if selected.waiting then
-                lines[#lines + 1] = UI.shopWaitText(selected.waiting, selected.waitingArg)
-            end
-            if selected.plan then
-                local p = selected.plan
-                if p.budget then
-                    lines[#lines + 1] = string.format(L("Spent %s of %s"), U.money(p.spent or 0), U.money(p.budget))
-                end
-                if p.perDay then
-                    local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
-                    lines[#lines + 1] = string.format(L("%d of %d buys today"), today, p.perDay)
-                end
-            end
-            if selected.advice == "rebid" then
-                lines[#lines + 1] = string.format(
-                    L("Outbid. Bidding %s again brings %s if you win; if you are outbid again the money comes back."),
-                    U.money(selected.price),
-                    U.money(selected.profit or 0)
-                )
-            elseif selected.advice == "buyout" then
-                lines[#lines + 1] = string.format(
-                    L("Buying out for %s ends it now with %s profit: hours are left for others to bid more."),
-                    U.money(selected.price),
-                    U.money(selected.profit or 0)
-                )
-            elseif selected.advice == "let_go" then
-                lines[#lines + 1] = string.format(
-                    L(
-                        "Outbid past its worth: the next bid %s leaves less than your minimum. Let it go; your money is back by mail."
-                    ),
-                    U.money(selected.next or 0)
-                )
-            elseif selected.advice == "hold" then
-                lines[#lines + 1] =
-                    L("You lead. If someone bids more, your money comes back and this page shows whether to answer.")
-            end
-        else
-            lines[#lines + 1] =
-                L("Select a bid: an outbid one shows whether bidding again still pays, from what the item brings you.")
-        end
-        UI.myBidText:SetText(table.concat(lines, "\n"))
-        -- Only a bid still on the house can be answered: an ended one (gone from the list, its mail not
-        -- read yet) has no auction left to bid on or buy out.
-        local open = selected ~= nil and (selected.status == "leading" or selected.status == "outbid")
-        UI.myBidAgain:SetEnabled(
-            open
-                and selected.status == "outbid"
-                and selected.next ~= nil
-                and selected.advice ~= "planned_later"
-                and F.AH.isOpen()
-        )
-        UI.myBidBuyout:SetEnabled(
-            open and selected.buyout ~= nil and selected.advice ~= "planned_later" and F.AH.isOpen()
-        )
-        UI.myBidRefresh:SetEnabled(F.AH.isOpen())
-        UI.myBidCapSave:SetEnabled(selectedBid ~= nil and selectedBid.live)
-        UI.myBidPlanSave:SetEnabled(selectedBid ~= nil and selectedBid.live)
-    end
+    UI.refreshMyBids = UI.common.myBidRows
 
     -- Locals later UI files share.
     S.gold = gold

@@ -30,6 +30,7 @@ local function finish(key, name, message)
     local p = S.lookup
     S.lookup = nil
     if p then
+        F.AH.releaseQuery(p)
         p.done(key, name, message)
     end
 end
@@ -47,6 +48,7 @@ end
 -- At once when the game knows it, else after the auction house has answered (S.step).
 function S.find(text, done)
     text = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    F.AH.releaseQuery(S.lookup)
     S.lookup = nil
     if text == "" then
         return done(nil, nil, "unknown_item")
@@ -131,7 +133,13 @@ function S.step()
     if not p then
         return
     end
-    if F.Engine.clock() - p.at > S.LOOKUP_TIMEOUT then
+    local now = F.Engine.clock()
+    if not p.id and (not p.sent or not F.AH.ownsQuery(p)) and F.AH.foreignAt then
+        -- The foreign-answer guard can be longer than the name lookup itself.
+        -- Give the first displaced request one bounded window for a clean retry.
+        p.retryAfter = p.retryAfter or math.min(p.at + F.AH.FOREIGN_WAIT, F.AH.foreignAt + F.AH.FOREIGN_WAIT)
+    end
+    if now - math.max(p.at, p.retryAfter or 0) > S.LOOKUP_TIMEOUT then
         return finish(nil, nil, "unknown_item")
     end
     if p.id then
@@ -139,11 +147,16 @@ function S.step()
         if key then
             finish(key, name)
         end
-    elseif not p.sent then
-        if F.Deals.browsing() or F.Scan.blocking() or F.Trade.busy() or not F.AH.ready() then
+    elseif not p.sent or not F.AH.ownsQuery(p) then
+        if p.sent then
+            F.AH.releaseQuery(p)
+            p.sent, p.answered, p.pages = nil, nil, 1
+        end
+        if F.Deals.browsing() or F.Scan.blocking() or F.Trade.busy() or F.AH.foreignRecent() or not F.AH.ready() then
             return
         end
         F.Sniper.yield()
+        F.AH.claimQuery(p, "browse", "shopping", 0)
         p.sent, p.at = true, F.Engine.clock()
         if not pcall(F.AH.nameBrowse, p.text) then
             finish(nil, nil, "unknown_item")
@@ -156,7 +169,7 @@ end
 -- AUCTION_HOUSE_BROWSE_RESULTS_*: true when the answer was the lookup's.
 function S.onBrowse()
     local p = S.lookup
-    if not p or not p.sent then
+    if not p or not p.sent or not F.AH.ownsQuery(p) then
         return false
     end
     p.answered = true
@@ -501,27 +514,6 @@ function S.cheapest(key, history, now)
     return last and last.d == math.floor(now / 86400) and last.min or nil
 end
 
--- Index the compact profession book once, decoding only the recipes the
--- player is comparing. The live profession window overrides the book.
-local book
-local function recipesByProduct()
-    if not book then
-        book = {}
-        if not F.AH.isRetail() then
-            for line, spells in pairs(F.Static.recipeBook()) do
-                for spell, packed in pairs(spells) do
-                    local id = tonumber(packed:match("^[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,(%d+),"))
-                    if id and id > 0 then
-                        book[id] = book[id] or {}
-                        book[id][spell] = line
-                    end
-                end
-            end
-        end
-    end
-    return book
-end
-
 function S.sourceContext()
     local saved, by = F.Engine.char().recipes or {}, {}
     for spell, r in pairs(saved) do
@@ -551,7 +543,7 @@ end
 
 -- Compare the materials of one recipe run, divided by its yield. Always
 -- show this option, even if buying the finished item costs less.
-function S.sources(key, history, ctx)
+local function sources(key, history, ctx)
     local item = U.parseKey(key)
     local result = {}
     if not item then
@@ -584,13 +576,27 @@ function S.sources(key, history, ctx)
     for spell, r in pairs(ctx.by[id] or {}) do
         compare(spell, math.max(1, r.n or 1), r.r)
     end
-    for spell, line in pairs(recipesByProduct()[id] or {}) do
+    -- Check the product index before opening a profession. The character's
+    -- saved recipes still take precedence over the bundled Forever data.
+    local alternatives = not F.AH.isRetail() and F.Static.recipeProducts(id)
+    for spell, lines in pairs(alternatives or {}) do
         if not ctx.saved[spell] then
-            local r = F.Levelling.recipe(line, spell)
-            compare(spell, math.max(1, r.makes), r.reagents)
+            if type(lines) ~= "table" then
+                lines = { lines }
+            end
+            for _, line in ipairs(lines) do
+                local r = F.Levelling.recipe(line, spell)
+                if r and r.item == id then
+                    compare(spell, math.max(1, r.makes), r.reagents)
+                end
+            end
         end
     end
     return result
+end
+
+function S.sources(key, history, ctx)
+    return F.Data.reading(sources, key, history, ctx)
 end
 
 -- Add whole batches for the selected quantity. Keep existing price rules
@@ -621,15 +627,39 @@ function S.shopIngredients(key)
     return first
 end
 
+-- A refresh reads the same keys for the table, its badge and the toolbar.
+-- Callers can reorder the returned list, so keep a private copy of the order.
+local orderedKeys
 function S.keys()
     local out = {}
     if not F.db then
+        orderedKeys = nil
         return out
     end
-    for key in pairs(list()) do
+    local entries, count = list(), 0
+    for _ in pairs(entries) do
+        count = count + 1
+    end
+    if orderedKeys and #orderedKeys == count then
+        for i, key in ipairs(orderedKeys) do
+            if entries[key] == nil then
+                out = {}
+                break
+            end
+            out[i] = key
+        end
+        if #out == count then
+            return out
+        end
+    end
+    for key in pairs(entries) do
         out[#out + 1] = key
     end
     table.sort(out)
+    orderedKeys = {}
+    for i, key in ipairs(out) do
+        orderedKeys[i] = key
+    end
     return out
 end
 
@@ -882,7 +912,7 @@ end
 
 -- Login: which wanted items the data of the last day already shows at or below their price.
 S.CHECK_NAMED = 3
-function S.loginCheck()
+local function loginCheck()
     if not F.db then
         return nil
     end
@@ -906,6 +936,10 @@ function S.loginCheck()
     end
     local text = F.Locale.text("Shopping list: %d wanted items were at or below your price in the latest data (%s).")
     return string.format(text, #hits, table.concat(named, ", ") .. (#hits > #named and ", …" or ""))
+end
+
+function S.loginCheck()
+    return F.Data.borrowDays(loginCheck)
 end
 
 -- A shopping deal from listings sorted cheapest first: every unit in the wanted price range,

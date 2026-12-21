@@ -58,6 +58,23 @@ class ShoppingTests(unittest.TestCase):
         assert(not UI.shopSelected)
         """)
 
+    def test_item_lookup_shows_retry_only_for_the_same_draft(self):
+        run(SHOP + """local UI = F.UI
+        UI.show('shop')
+        local done
+        Sh.find = function(text, callback) done = callback end
+        UI.shopItem:SetText('Unknown cloth')
+        UI.shopAdd:Click()
+        assert(UI.shopAdd:GetText() == 'Checking...', UI.shopAdd:GetText())
+        assert(not UI.shopAdd:IsEnabled(), 'checking should disable Add')
+        done(nil, nil, 'not_listed')
+        assert(UI.shopAdd:GetText():find('Retry', 1, true), UI.shopAdd:GetText() .. ':' .. #UI.shopAdd:GetText())
+        assert(UI.shopAdd:IsEnabled(), 'retry should enable Add')
+        UI.shopItem:SetText('Linen Cloth')
+        assert(UI.shopAdd:GetText() == 'Add', 'draft change: '..UI.shopAdd:GetText())
+        assert(UI.shopAdd:IsEnabled(), 'changed draft should enable Add')
+        """)
+
     def test_selected_list_rule_checks_and_buys_its_own_route(self):
         run(SHOP + """local UI=F.UI
         Sh.add('c:10',90,20,'Linen Cloth')

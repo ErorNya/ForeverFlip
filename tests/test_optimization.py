@@ -69,6 +69,48 @@ class InputWorkTests(unittest.TestCase):
 
 
 class AnalyticsWorkTests(unittest.TestCase):
+    def test_journal_day_blocks_are_reused_and_rebuilt_after_append(self):
+        run('''local F = ForeverFlip
+        local c = F.Engine.char()
+        c.journal = {}
+        for i = 1, 300 do
+            c.journal[i] = { at = now - i * 60, kind = 'sell', key = 'c:1', qty = 1, profit = i }
+        end
+        local start, stop = now-201*60, now+1
+        local first = F.Analytics.journalBlocks(c, start, stop)
+        assert(first.count == 300 and first.blocks[1].first==1 and first.blocks[1].last==201, 'indexed current day')
+        assert(F.Analytics.journalBlocks(c, start, stop) == first, 'unchanged journals reuse blocks')
+        c.journal[#c.journal + 1] = { at = now, kind = 'sell', key = 'c:1', qty = 1, profit = 5 }
+        local second = F.Analytics.journalBlocks(c, start, stop)
+        assert(second ~= first and second.count == 301 and second.blocks[2].first==301, 'append rebuilds the index')
+        c.journal = {}
+        local empty = F.Analytics.journalBlocks(c, start, stop)
+        assert(empty.count == 0 and not next(empty.blocks), 'replacement releases old blocks')
+        ''')
+
+    def test_journal_day_blocks_include_edits_and_out_of_order_dates(self):
+        run("""local F = ForeverFlip
+        local c, A = F.Engine.char(), F.Analytics
+        local start, stop = A.dayStart(now)
+        local function sale(at, key)
+            return {at=at, key=key, kind='sell', qty=1, profit=50, amount=150}
+        end
+        c.journal = {sale(start,'c:1'), sale(start-1,'c:2'), sale(stop-1,'c:3'), sale(stop,'c:4')}
+        local r=A.results(1,now)
+        assert(r.sales==2 and #r.items==2 and r.profit==100)
+        c.journal[2].at = start + 5
+        c.journal[3] = sale(start+20,'c:9')
+        r=A.results(1,now)
+        assert(r.sales==3 and #r.items==3 and r.items[3].key=='c:9' and r.profit==150)
+        c.journal[2].at = nil
+        assert(A.results(1, now).sales==2)
+        c.journal[2].at = stop - 5
+        assert(A.results(1, now).sales==3)
+        table.remove(c.journal,1)
+        table.insert(c.journal,sale(start-1,'c:7'))
+        assert(A.results(1, now).sales==2)
+        """)
+
     def test_first_medium_history_result_is_built_between_frames(self):
         run('''local F = ForeverFlip
         local history = F.Data.market(F.db, F.Engine.scope()).history

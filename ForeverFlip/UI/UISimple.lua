@@ -912,6 +912,7 @@ function UI.auctionHouseShown()
 end
 
 function UI.auctionHouseClosed()
+    UI.common.stopTabChecks()
     UI.common.releaseDealReaders()
     UI.common.clearMaterialRun()
     UI.awaitingHouse = nil

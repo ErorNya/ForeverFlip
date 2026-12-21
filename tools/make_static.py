@@ -45,6 +45,45 @@ def write(name: str, build: str, body: str):
     print(name, len(text.splitlines()), "lines")
 
 
+def recipe_data(recipes, patterns) -> str:
+    """Group spell rows by skill line and reverse lookups by product ID."""
+    buckets = 32
+    products = {}
+    for line, spells in sorted(recipes.items()):
+        for spell, row in sorted(spells.items()):
+            item = int(row.split(",")[6] or 0)
+            if item > 0:
+                by_item = products.setdefault(item % buckets, {})
+                by_item.setdefault(item, []).append(f"{spell}:{line}")
+
+    def directory(name, groups):
+        lines = [f"F.Static.{name} = {{\n"]
+        for key, entries in sorted(groups.items()):
+            records = []
+            for entry, payload in sorted(entries.items()):
+                if isinstance(payload, list):
+                    payload = ",".join(payload)
+                if any(c in payload for c in ("\n", "\r", "]=]")):
+                    raise ValueError(f"Invalid record in {name} for {key}/{entry}")
+                records.append(f"{entry} {payload}\n")
+            text = "".join(records)
+            checksum = 0
+            for byte in text.encode("utf-8"):
+                checksum = (checksum * 31 + byte) % 2147483647  # Raw.hash
+            lines.append(f"    [{key}] = {{ version = 1, count = {len(records)}, checksum = {checksum}, text = [=[\n")
+            lines.append(text)
+            lines.append("]=] },\n")
+        return "".join(lines) + "}\n"
+
+    return (
+        "-- Levelling opens one profession at a time. Shopping looks up the product first.\n"
+        f"F.Static.productBuckets = {buckets}\n"
+        + directory("recipeBlocks", recipes)
+        + directory("patternBlocks", patterns)
+        + directory("productBlocks", products)
+    )
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -78,36 +117,10 @@ def main() -> int:
         "F.Static.supplies = {\n" + pairs_lines(dict(gw.VENDOR_SUPPLIES.items())) + "}\n",
     )
 
-    def packed(table, indent: int = 4) -> str:
-        out = []
-        for line, recipes in sorted(table.items()):
-            pad = " " * indent
-            child = " " * (indent + 4)
-            out.append(f"{pad}[{line}] = {{\n")
-            out.extend(f"{child}[{spell}] = {quoted(text)},\n" for spell, text in sorted(recipes.items()))
-            out.append(f"{pad}}},\n")
-        return "".join(out)
-
     write(
         "RecipeBook.lua",
         build_of(source, "RecipeData.lua"),
-        "-- Every recipe of seven professions, by skill line and recipe (spell) ID.\n"
-        "-- Keep the generated table in a loader because Deals does not need it at login.\n"
-        "F.Static.recipeBook = function()\n"
-        "    if F.Static.recipes then\n"
-        "        return F.Static.recipes\n"
-        "    end\n"
-        "    F.Static.recipes = {\n" + packed(gw.RECIPES, 8) + "    }\n"
-        "    return F.Static.recipes\n"
-        "end\n\n"
-        "-- What teaches a recipe: \"items,skill,Alliance price,Horde price,limited,Vendor@zone@side;...\"\n"
-        "F.Static.recipePatterns = function()\n"
-        "    if F.Static.patterns then\n"
-        "        return F.Static.patterns\n"
-        "    end\n"
-        "    F.Static.patterns = {\n" + packed(gw.RECIPE_PATTERNS, 8) + "    }\n"
-        "    return F.Static.patterns\n"
-        "end\n",
+        recipe_data(gw.RECIPES, gw.RECIPE_PATTERNS),
     )
     return 0
 

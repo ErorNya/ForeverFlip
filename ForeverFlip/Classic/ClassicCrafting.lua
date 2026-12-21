@@ -337,18 +337,6 @@ ForeverFlip.classicWindow(function()
                 GameTooltip:Hide()
             end
         end)
-        -- The count follows the bags while the book is open, on a plain frame of ours: it keeps its
-        -- clock while the button is hidden (a character who has not learned Disenchant yet).
-        local watch = CreateFrame("Frame", nil, book)
-        UI.deWatch = watch
-        local since = 0
-        watch:SetScript("OnUpdate", function(_, elapsed)
-            since = since + (elapsed or 0)
-            if since >= 0.5 then
-                since = 0
-                UI.updateDisenchantButton()
-            end
-        end)
-        UI.updateDisenchantButton()
+        UI.common.watchDisenchant(book)
     end
 end)

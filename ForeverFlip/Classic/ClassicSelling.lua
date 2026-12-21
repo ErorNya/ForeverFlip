@@ -1054,7 +1054,7 @@ ForeverFlip.classicWindow(function()
                 detail(string.format(L("the cheaper units cost %s, more than one deal may use"), U.money(o.cost))),
             }
         end
-        local value = o.ev and U.money(math.floor(math.max(0, o.ev))) or "?"
+        local value = o.ev and U.money(math.floor(o.ev)) or "?"
         local advised = UI.optionMark(best, "(advised)")
         local function sells(units, of)
             return string.format(L("sells %.1f of %d on average"), units or 0, of)

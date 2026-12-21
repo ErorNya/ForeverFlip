@@ -344,6 +344,39 @@ Log.REPEAT_TRACE = 5
 Log.skipped = {}
 Log.phases = {}
 Log.jobs = {}
+-- Session-only cache telemetry. It stores counters and cardinalities, never keys or payloads, and is
+-- capped so diagnostics themselves cannot become a source of memory growth.
+Log.cacheStats = {}
+Log.CACHE_KEEP = 64
+function Log.cache(name, hit, size, lifetime)
+    if not Log.dev() or type(name) ~= "string" or name == "" then
+        return
+    end
+    local s = Log.cacheStats[name]
+    if not s then
+        local count = 0
+        for _ in pairs(Log.cacheStats) do
+            count = count + 1
+        end
+        if count >= Log.CACHE_KEEP then
+            return
+        end
+        s = { hits = 0, misses = 0, samples = 0, size = 0, lifetime = 0 }
+        Log.cacheStats[name] = s
+    end
+    if hit then
+        s.hits = s.hits + 1
+    else
+        s.misses = s.misses + 1
+    end
+    if finite(size) and size >= 0 then
+        s.size = size
+    end
+    if F.Util.finite(lifetime) and lifetime >= 0 then
+        s.lifetime = s.lifetime + lifetime
+        s.samples = s.samples + 1
+    end
+end
 
 -- A step may finish a job or change its phase. Charge the slice to the work it started with.
 local scanPhases = {
@@ -421,7 +454,7 @@ end
 
 function Log.dev()
     local s = settings()
-    return Log.tracing() and s ~= nil and s.dev == true
+    return s ~= nil and s.dev == true and Log.tracing()
 end
 
 function Log.setDev(on)
@@ -739,7 +772,7 @@ function Log.clearTrace()
     if type(F.db) == "table" then
         F.db.trace, F.db.traceStats, F.db.traceSlow = {}, {}, {}
     end
-    Log.skipped, Log.phases, Log.jobs = {}, {}, {}
+    Log.skipped, Log.phases, Log.jobs, Log.cacheStats = {}, {}, {}, {}
     traceLast = nil
 end
 
@@ -1018,6 +1051,30 @@ local function countKeys(t)
     return n
 end
 
+-- Count weak tables and short-lived readers only on request. Counting them
+-- during every lookup would turn a sweep over all prices into a nested walk.
+local function cacheSize(name, previous)
+    if name == "site" or name == "peer" then
+        local slots = name == "site" and F.Deals.siteSureCache or F.Deals.itemPeerCache
+        local count = 0
+        for _, prices in pairs(slots) do
+            count = count + countKeys(prices)
+        end
+        return count
+    elseif name == "owned" then
+        return F.Trade.ownedIndexSize()
+    elseif name == "names" then
+        return countKeys(F.UI.shownNames)
+    elseif name == "row-icons" then
+        return F.UI.common.iconCount()
+    elseif name == "decoder" then
+        return F.Data.scratchSize()
+    elseif name == "sure" then
+        return countKeys(F.Deals.sureCache)
+    end
+    return previous
+end
+
 local function sessionLines(out, L)
     local scan = F.Scan.job or F.Scan.last
     local backlog = math.max(0, #F.Sniper.backlog - F.Sniper.backlogAt + 1)
@@ -1041,7 +1098,7 @@ local function sessionLines(out, L)
     end
     local unresolved = job and (job.waitLeft or 0) or 0
     if job and job.recoverRows then
-        unresolved = unresolved + #job.recoverRows - job.recoverRowAt + 1
+        unresolved = unresolved + (job.recoverCount or #job.recoverRows) - job.recoverRowAt + 1
     elseif job and job.deferred then
         unresolved = unresolved + #job.deferred
     end
@@ -1111,9 +1168,49 @@ local function sessionLines(out, L)
     end
 end
 
+-- Rough 64-bit Lua 5.1 sizes for occupied slots only. Allocator overhead, spare
+-- capacity, metatables and the contents of functions/userdata are out of scope.
+-- Visit raw keys and values once per root. The temporary stack and set die here.
+function Log.estimateBytes(root)
+    local seen, stack = {}, {}
+    local bytes, tables, strings, longest = 0, 0, 0, 0
+    local function visit(value)
+        local kind = type(value)
+        if (kind ~= "table" and kind ~= "string") or seen[value] then
+            return
+        end
+        seen[value] = true
+        if kind == "table" then
+            tables = tables + 1
+            bytes = bytes + 56
+            stack[#stack + 1] = value
+        else
+            strings = strings + 1
+            longest = math.max(longest, #value)
+            bytes = bytes + 24 + #value + 1
+        end
+    end
+    visit(root)
+    while #stack > 0 do
+        local t = stack[#stack]
+        stack[#stack] = nil
+        local n = 0
+        while rawget(t, n + 1) ~= nil do
+            n = n + 1
+        end
+        for key, value in next, t do
+            local array = type(key) == "number" and key >= 1 and key <= n and key % 1 == 0
+            bytes = bytes + (array and 16 or 40)
+            visit(key)
+            visit(value)
+        end
+    end
+    return bytes, tables, strings, longest
+end
+
 -- The item records each house holds in memory (Data.census): open ones were read back as tables and
 -- are most of the addon's memory; packed ones are one string each. With the other large lists.
-function Log.memoryLines()
+function Log.memoryLines(deep)
     local L = F.Locale.text
     local out = { L("Item records in memory (open: read back as tables; packed: kept as saved text):") }
     local census = F.Data and F.Data.census and F.Data.census(F.db) or {}
@@ -1131,6 +1228,10 @@ function Log.memoryLines()
                 c.cold,
                 c.chunks
             )
+        if (c.frozen or 0) > 0 then
+            out[#out + 1] = "  "
+                .. string.format(L("Compressed while unused: %d items, %d bytes."), c.frozen, c.frozenBytes)
+        end
         if Log.dev() then
             out[#out + 1] = string.format(
                 L(
@@ -1181,8 +1282,43 @@ function Log.memoryLines()
             queue.retried or 0
         )
     end
+    if Log.dev() and next(Log.cacheStats) then
+        local names = {}
+        for name in pairs(Log.cacheStats) do
+            names[#names + 1] = name
+        end
+        table.sort(names)
+        out[#out + 1] = L("Cache counts for this session. Age is measured at lookup.")
+        for _, name in ipairs(names) do
+            local c = Log.cacheStats[name]
+            c.size = cacheSize(name, c.size)
+            local age = c.samples > 0 and string.format(L("%.1f s"), c.lifetime / c.samples) or "-"
+            out[#out + 1] = string.format(
+                "  " .. L("%s: %d hits, %d misses, %d entries, average age %s"),
+                name,
+                c.hits,
+                c.misses,
+                c.size,
+                age
+            )
+        end
+    end
     if Log.dev() then
         sessionLines(out, L)
+        if deep then
+            local function estimate(name, root)
+                if type(root) == "table" then
+                    out[#out + 1] = string.format(
+                        L("%s uses about %d bytes in %d tables and %d strings. Longest string is %d bytes."),
+                        name,
+                        Log.estimateBytes(root)
+                    )
+                end
+            end
+            estimate("ForeverFlipData", F.db)
+            estimate("ForeverFlipRaw", ForeverFlipRaw)
+            estimate("ForeverFlipShared", ForeverFlipShared)
+        end
     end
     return out
 end
@@ -1289,7 +1425,7 @@ function Log.traceCommand(arg)
         return Log.actionLines(60)
     end
     if arg == "memory" then
-        return Log.memoryLines()
+        return Log.memoryLines(true)
     end
     if arg == "dev" then
         Log.setDev(not Log.dev())

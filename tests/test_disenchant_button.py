@@ -71,8 +71,16 @@ class DisenchantButtonTests(unittest.TestCase):
         F.UI.updateDisenchantButton()
         assert(not b.shown)
         DE.canDisenchant = function() return true end
+        F.UI.deWatch.scripts.OnEvent(F.UI.deWatch, "SPELLS_CHANGED")
         F.UI.deWatch.scripts.OnUpdate(F.UI.deWatch, 1)
         assert(b.shown, 'shown again once learned, by the watcher')''')
+
+    def test_bag_events_wake_a_hidden_watcher_without_a_permanent_clock(self):
+        run(BOOK + '''assert(F.UI.deWatch.scripts.OnUpdate == nil)
+        F.UI.deWatch.scripts.OnEvent(F.UI.deWatch, "BAG_UPDATE_DELAYED")
+        assert(F.UI.deWatch.scripts.OnUpdate ~= nil)
+        F.UI.deWatch.scripts.OnUpdate(F.UI.deWatch, 0)
+        assert(F.UI.deWatch.scripts.OnUpdate == nil)''')
 
 
 if __name__ == '__main__':

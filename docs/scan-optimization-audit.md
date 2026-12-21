@@ -105,3 +105,55 @@ The harness cannot measure the live server's replicate wait, browse throttle, it
 or protected-action restrictions. Those need one fresh game session with `/ff trace` enabled while
 running one Full Scan, one Quick Scan, and one Check All. The trace already records queue, server,
 read, evaluation, and batch pause timings without changing the result data.
+
+### Repeatable memory checks
+
+Use the same client build, language, layout, scale, addons, character, house and price packs
+for both runs. Record the version and row count for each scan. Keep the two game clients
+and the two layouts in separate reports. Leave the normal garbage collector settings in place.
+
+Record a row at login, after the Sync import finishes, on opening the auction house, after
+each of Full Scan, Quick Scan and Check All, on close, five and 31 minutes after close, and
+after a reload. Note the actual elapsed time and any background work at each point.
+
+| Checkpoint | Elapsed | Process MiB | ForeverFlip KiB | ForeverFlip_Official KiB | ForeverFlip_Shared KiB | GoldCapped KiB | GoldCappedData KiB | All Lua MiB | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
+
+Use the client's addon memory list for the individual values and `/ff trace load` for the
+Lua total. Use the same process counter for each sample, such as Working set in Task Manager.
+Mark unavailable readings and unloaded addons separately. A missing reading is never zero.
+Run `/ff memory` after recording the figures to compare packed records and unresolved rows.
+Keep the report outside the checkout. Compare timings only for scans with matching coverage.
+
+From the addon checkout, use an empty file path for each run. The first command creates
+the worksheet. Enter the readings before running the other two commands.
+
+```text
+python -B tools/live_checkpoints.py new BEFORE.json
+python -B tools/live_checkpoints.py report BEFORE.json
+python -B tools/live_checkpoints.py compare BEFORE.json AFTER.json
+```
+
+Replace both file names with full paths outside the workspace. Repeat the first two
+commands for `AFTER.json`. Use `null` for unavailable readings and `"unloaded"` when an addon
+was absent. Compare checks the client, layout, data, price packs, process counter, scan
+coverage and row counts. Use a separate pair of worksheets for each client and layout.
+
+### Equal-data checks in the simulator
+
+Run `python -B tools/benchmark_fixtures.py --output PATH` with a JSON path outside the
+workspace. The seven workloads cover 41,306 histories across two houses, 2,500 deals,
+5,000 Full Scan items, 500 Quick Scan items, 500 filtered Check All rows, FF1 and FF3
+prices, and a three-level recipe. Check All reports verified and provisional rows separately.
+The runner checks prices, quantities and totals before reporting a result.
+
+CPU and wall time include the checks. The heap peak is sampled at slice boundaries.
+The last two samples show the heap after five simulated idle seconds and after collection.
+Logical frames count simulated updates or work slices. Use the live worksheet to measure
+the game itself.
+
+Run `python -B tools/check_audit_refs.py` from the same directory to check the worklist IDs,
+source paths and line ranges. Use `--gc PATH` for a different Gold Capped source folder.
+The historical reports describe earlier code. A line in range can refer to a different
+function today.

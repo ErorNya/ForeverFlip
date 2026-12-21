@@ -290,7 +290,7 @@ function M.recordFlow(h, buckets, market, now, sold)
     local last = type(h.scan) == "table" and h.scan or nil
     M.recordLong(h, market, now, last and last.at or nil)
     -- was/wasAt: the scan before, which the "price fell" warning compares with (M.warnings).
-    h.scan = { at = now, market = market, above = above, was = last and last.market, wasAt = last and last.at }
+    h.scan = U.scanRow(now, market, above, last and last.market, last and last.at)
 end
 
 -- What makes buying or posting an item riskier at the moment, from the player's own scans of the
@@ -728,14 +728,22 @@ local quietHours -- with M.recordSales, below
 -- A listed day with no sales counts towards the average. A gap in the
 -- scans does not. Keep local observations separate from the site's sample.
 function M.dailySales(h, now, span, site)
-    if type(h) ~= "table" or type(h.days) ~= "table" then
+    if type(h) ~= "table" then
         return nil
+    end
+    local days = h.days
+    local retained = site and h.siteSoldDays or not site and h.localSoldDays
+    if type(days) ~= "table" then
+        if not retained then
+            return nil
+        end
+        days = {}
     end
     local today = math.floor((now or M.env.clock()) / 86400)
     span = span or M.MONTH_KEPT
     local first = today - span + 1
     local units, covered, last = 0, 0, nil
-    for _, day in ipairs(h.days) do
+    for _, day in ipairs(days) do
         local d = type(day) == "table" and day.d
         if type(d) == "number" and d >= first and d <= today then
             local shared = U.dayShared(day)
@@ -751,9 +759,8 @@ function M.dailySales(h, now, span, site)
             end
         end
     end
-    local retained = site and h.siteSoldDays or not site and h.localSoldDays
     if retained or units > 0 then
-        local before = h.days[1] and h.days[1].d or today + 1
+        local before = days[1] and days[1].d or today + 1
         local prices = site and h.sharedDays or not site and h.mo
         local older, sum, latest = M.ringBefore(retained, today, span, before)
         local counted = 0
@@ -779,6 +786,18 @@ function M.dailySales(h, now, span, site)
     }
 end
 
+-- A partial Quick Scan may leave an empty flow record. That is not evidence
+-- against measured local daily sales, and must not hide them behind a site estimate.
+local function dailyFallback(out, daily, price, now)
+    if daily and U.finite(price) and price > 0 then
+        out.known, out.perDay, out.hours, out.at, out.daily = true, daily.perDay, daily.hours, daily.at, daily
+        out.age = U.finite(now) and math.max(0, now - daily.at) or nil
+        out.stale = out.age ~= nil and out.age > 3 * 3600
+        out.pairs, out.quiet = 0, nil
+    end
+    return out
+end
+
 function M.saleability(h, price, now)
     local out = { known = false, pairs = 0, stale = false }
     local s = type(h) == "table" and h.sales
@@ -797,16 +816,15 @@ function M.saleability(h, price, now)
                 out.perDay = M.withPrior(out.perDay, out.hours, daily.perDay)
                 out.daily = daily
             end
+        else
+            return dailyFallback(out, M.dailySales(h, now), price, now)
         end
         return out
     end
     local daily = M.dailySales(h, now)
     local f = type(h) == "table" and h.flow
     if type(f) ~= "table" then
-        if daily and U.finite(price) and price > 0 then
-            out.known, out.perDay, out.hours, out.at, out.daily = true, daily.perDay, daily.hours, daily.at, daily
-        end
-        return out
+        return dailyFallback(out, daily, price, now)
     end
     out.pairs = U.finite(f.pairs) and math.max(0, f.pairs) or 0
     out.at = U.finite(f.at) and f.at or nil
@@ -828,11 +846,11 @@ function M.saleability(h, price, now)
         or price <= 0
         or 0.85 * price / f.market > M.LEVELS[#M.LEVELS]
     then
-        return out
+        return dailyFallback(out, daily, price, now)
     end
     for i = 1, #M.LEVELS do
         if not U.finite(f.sold[i]) or f.sold[i] < 0 then
-            return out
+            return dailyFallback(out, daily, price, now)
         end
     end
     local demand = M.demandAt(h, price)
@@ -2169,14 +2187,14 @@ local function lowerToday(h, day, price)
     local today = type(days) == "table" and days[#days]
     return today and today.d == day and (not today.min or price < today.min) or false
 end
-function M.learnLow(history, r, now, kind)
+function M.learnLow(history, r, now, kind, key)
     -- Browse readers already resolved the item kind. Reusing it avoids another AH key-info call
     -- for every repeated row in a large backlog. Keep the lookup for older callers.
     kind = kind or M.env.kindOf(r.id)
     if kind ~= "commodity" or r.containsOwnerItem then
         return
     end
-    local h = history[U.key(kind, r.id)]
+    local h = history[key or U.key(kind, r.id)]
     if type(h) ~= "table" then
         return
     end

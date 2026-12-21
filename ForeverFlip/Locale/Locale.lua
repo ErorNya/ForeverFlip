@@ -4,7 +4,10 @@ local F = ForeverFlip
 local T = {}
 F.Locale = T
 
-T.uk = {
+-- The language can change without a restart. Build the translation table on
+-- first use and keep the same T.uk lookup for the UI and translation checks.
+-- stylua: ignore
+local function ukrainian() return {
     ["Any time"] = "У будь-який час",
     ["12 AM - 6 AM"] = "00:00–06:00",
     ["6 AM - 12 PM"] = "06:00–12:00",
@@ -44,6 +47,7 @@ T.uk = {
     ["for %s"] = "для %s",
     ["Skill %d–%d  ·  %d materials  ·  total %s"] = "Навичка %d–%d  ·  %d матеріалів  ·  разом %s",
     ["Checking..."] = "Перевірка...",
+    ["Retry"] = "Ще раз",
     ["Completed"] = "Завершено",
     ["Buy here: the next trip lot is checked and bought from this page. Then walk to the other house."] = "Купуйте тут: наступний лот рейсу перевіряється і купується з цієї сторінки. Потім ідіть до іншого аукціону.",
     ["Net per item"] = "Чистими за предмет",
@@ -1827,6 +1831,7 @@ T.uk = {
     ["%s. Scan %d of %d."] = "%s. Скан %d з %d.",
     ["Reduce motion"] = "Зменшити рух",
     ["Open the auction house and switch pages without animation."] = "Відкривати аукціон і перемикати сторінки без анімації.",
+    ["Compressed while unused: %d items, %d bytes."] = "Стиснуто, поки не використовуються: %d предметів, %d байтів.",
     ["Packed history: %d bytes. Ready to save: %d items (%d bytes)."] = "Стиснута історія: %d байтів. Готово до збереження: %d предметів (%d байтів).",
     ["Items queued: %d. Duplicates skipped: %d. Moved to background: %d. Completed: %d. Retried: %d."] = "Додано до черги: %d. Пропущено повторів: %d. Перенесено у фонову чергу: %d. Завершено: %d. Повторено: %d.",
     ["Idle frames skipped by service: %s."] = "Кадри без роботи, які пропустила кожна служба: %s.",
@@ -2519,7 +2524,22 @@ T.uk = {
     ["The most you will bid on the selected auction. Press Enter to keep it; empty removes it."] = "Найбільша ставка на вибраний аукціон. Enter зберігає; порожнє поле прибирає межу.",
     ["Sets when My bids may answer an outbid, with a total budget and a number of bids a day."] = "Задає, коли «Мої ставки» можуть відповідати на перебиту ставку, із загальним бюджетом і кількістю ставок на день.",
     ["That is more than the limit you set for this auction on My bids."] = "Це більше за межу, яку ви задали для цього аукціону в «Моїх ставках».",
-}
+    ["Cache counts for this session. Age is measured at lookup."] = "Лічильники кешу за цей сеанс. Вік вимірюється на мить запиту.",
+    ["%s uses about %d bytes in %d tables and %d strings. Longest string is %d bytes."] = "%s займає близько %d байтів у %d таблицях і %d рядках. Найдовший рядок має %d байтів.",
+    ["%.1f s"] = "%.1f с",
+    ["%s: %d hits, %d misses, %d entries, average age %s"] = "%s: влучань %d, промахів %d, записів %d, середній вік %s",
+    ["Sync paused after a stalled phase. It will retry on the next login."] = "Sync призупинено після зависання етапу. Повтор буде під час наступного входу.",
+} end
+
+setmetatable(T, {
+    __index = function(t, key)
+        if key == "uk" then
+            local words = ukrainian()
+            rawset(t, key, words)
+            return words
+        end
+    end,
+})
 
 T.current = "en"
 

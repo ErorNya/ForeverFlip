@@ -76,7 +76,7 @@ class CraftingTests(unittest.TestCase):
         assert(UI.craftTable.rows[1].recipe and UI.craftTable.rows[1].name:GetText()=='Bolt of Linen Cloth')
         UI.craftTable.rows[1]:Click();assert(UI.craftShop:IsEnabled())''')
 
-    def test_crafting_totals_never_turn_negative_from_loss_making_rows(self):
+    def test_crafting_totals_include_loss_making_rows_and_deposit_risk(self):
         run(CRAFT + '''fire('TRADE_SKILL_SHOW')
         local UI = F.UI
         UI.show('crafting')
@@ -88,7 +88,7 @@ class CraftingTests(unittest.TestCase):
         assert(type(totals)=='table' and type(getmetatable(totals).__call)=='function')
         local tiles = totals.tiles
         assert(tiles[2].value:GetText()==money(1000))
-        assert(tiles[3].value:GetText()==money(250))
+        assert(tiles[3].value:GetText()==money(150))
         assert(tiles[4].value:GetText()==money(55)) -- 250 x 25% less 10 x 75%
         assert(tiles[1].sub:GetText()=='2 recipes shown')
         assert(tiles[2].sub:GetText()=='Materials of one craft')
@@ -97,10 +97,13 @@ class CraftingTests(unittest.TestCase):
         assert(UI.craftTable.rows[1].cols[4]:GetText():find('-'..F.Util.money(100),1,true))
         gain.sure = 0
         UI.refreshCrafting()
-        assert(tiles[4].value:GetText()==money(0))
+        assert(tiles[4].value:GetText()==money(-10))
         gain.route, gain.risk = 'vendor', 0
         UI.refreshCrafting()
         assert(tiles[4].value:GetText()==money(250))
+        loss.route = 'vendor'
+        UI.refreshCrafting()
+        assert(tiles[4].value:GetText()==money(150))
         totals(0, nil, nil, nil)
         for i=2,4 do assert(tiles[i].value:GetText()==money(0)) end
         ''')

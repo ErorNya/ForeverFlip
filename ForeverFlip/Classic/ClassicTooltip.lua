@@ -267,6 +267,7 @@ ForeverFlip.classicWindow(function()
         UI.tipCache = nil
         local market = F.Data.market(F.db, F.Engine.scope())
         local h = market.history[key]
+        F.Data.holdRead(h)
         if type(h) ~= "table" then
             h = nil
         end

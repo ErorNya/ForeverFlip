@@ -856,3 +856,32 @@ function C.merchantItem(i)
         end
     end
 end
+
+-- Lossless Deflate of a string kept in memory (C_EncodingUtil). Nil when the client has no such
+-- call or it fails: the caller then keeps the text as it is. Nothing compressed is ever saved.
+local function encoding(name)
+    local ns = C_EncodingUtil
+    return type(ns) == "table" and type(ns[name]) == "function" and ns[name] or nil
+end
+
+function C.canCompress()
+    return encoding("CompressString") ~= nil and encoding("DecompressString") ~= nil
+end
+
+function C.deflate(text)
+    local fn = encoding("CompressString")
+    if not fn or type(text) ~= "string" then
+        return nil
+    end
+    local ok, out = pcall(fn, text)
+    return ok and type(out) == "string" and out or nil
+end
+
+function C.inflate(data)
+    local fn = encoding("DecompressString")
+    if not fn or type(data) ~= "string" then
+        return nil
+    end
+    local ok, out = pcall(fn, data)
+    return ok and type(out) == "string" and out or nil
+end

@@ -58,9 +58,7 @@ ForeverFlip.classicWindow(function()
     function UI.pct(x)
         return math.floor((x or 0) * 100 + 0.5)
     end
-    function UI.pctText(x)
-        return string.format("%d%%", UI.pct(x))
-    end
+    UI.pctText = UI.common.pctText
 
     -- The services never reach into UI: they read what the window shows through Engine.screen and
     -- select a row through Engine.emit("select", key).
@@ -161,6 +159,7 @@ ForeverFlip.classicWindow(function()
         scan_partial = "The server sent only a part of the full scan list and stopped. A part is not used (its missing lots would read as bought): the deals and sales of the last complete scan stay. Next try 15 minutes after this one.",
         scan_refused = "The server refused the full scan (internal auction error). Try again when the 15 minutes are over.",
         scan_dropped = "The server threw the full scan request away (too many requests). Next try in 10 seconds.",
+        sync_retry = "Sync paused after a stalled phase. It will retry on the next login.",
         stopped = "Stopped: no check, scan or sale is running now.",
         scan_paused = "The auction house closed while waiting for the full scan: the wait goes on when you open it again.",
         scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
@@ -668,7 +667,7 @@ ForeverFlip.classicWindow(function()
             if found and U.linkName(found) ~= "" then
                 return rememberName(key, found)
             end
-            return UI.shownNames[key] or ("item:" .. item.id)
+            return UI.common.cachedName(key) or ("item:" .. item.id)
         end
         return key
     end
@@ -993,7 +992,7 @@ ForeverFlip.classicWindow(function()
     -- The first column holds the icon and name and takes the space left by the others.
     UI.tables = {}
     local function table_(parent, columns, rows, onClick, onSort)
-        local t = { rows = {}, headers = {} }
+        local t = { rows = {}, headers = {}, scrollWidth = SCROLL_WIDTH }
         UI.tables[#UI.tables + 1] = t
         local header = CreateFrame("Frame", nil, parent)
         header:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, -4)
@@ -1106,6 +1105,7 @@ ForeverFlip.classicWindow(function()
                 end
                 if self.key then
                     showTooltip(self, self.key, self.link, t == UI.sellTable and self.item and self.item.count or nil)
+                    UI.common.clippedCells(self, columns)
                     GameTooltip:Show()
                     UI.advisorHint(self)
                     return
@@ -1460,6 +1460,7 @@ ForeverFlip.classicWindow(function()
     UI.SUMMARY_LINE, UI.SUMMARY_BOTTOM = 14, 34
 
     function UI.layoutMenu(group, id)
+        F.Log.phase("layoutPasses")
         local left = UI.leftPanel
         local y = NAV_Y
         for _, c in ipairs(UI.categories) do

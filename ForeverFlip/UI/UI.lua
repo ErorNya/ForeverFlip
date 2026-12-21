@@ -20,7 +20,16 @@ function UI.common.setRowText(font, value)
 end
 
 function UI.common.setRowIcon(row, texture)
-    if rawget(row, "ffTexture") ~= texture then
+    local same = rawget(row, "ffTexture") == texture
+    if texture and F.db and F.db.settings and F.db.settings.dev and F.Log.dev() then
+        local at, bound = F.Engine.clock(), rawget(row, "ffIconAt")
+        F.Log.cache("row-icons", same, nil, bound and at - bound)
+        row.ffIconAt = same and bound or at
+    end
+    if not same then
+        if not texture then
+            row.ffIconAt = nil
+        end
         row.ffTexture = texture
         row.icon:SetTexture(texture)
     end
@@ -33,6 +42,21 @@ local function showIfChanged(widget, shown)
 end
 
 function UI.common.showRow(row, present, selected)
+    if not present and rawget(row, "ffIndex") and row:IsShown() then
+        local owner = rawget(row, "iconTip") or row
+        if GameTooltip and GameTooltip:IsShown() and (GameTooltip:IsOwned(row) or GameTooltip:IsOwned(owner)) then
+            GameTooltip:Hide()
+        end
+        row.key, row.link, row.tipCount, row.auctionID = nil, nil, nil, nil
+        row.dealView, owner.dealView = nil, nil
+        row.ffDealKey, row.ffDealReaders, row.ffDealVersion, row.ffDealSelected = nil, nil, nil, nil
+        UI.common.setRowIcon(row, nil)
+        UI.common.setRowText(row.name, "")
+        for _, cell in ipairs(row.cols) do
+            cell.ffFittedPrice = nil
+            UI.common.setRowText(cell, "")
+        end
+    end
     showIfChanged(row.selected, present and selected == true)
     showIfChanged(row, present)
 end
@@ -192,9 +216,16 @@ end
 function UI.pct(x)
     return math.floor((x or 0) * 100 + 0.5)
 end
+local percentages = {}
 function UI.pctText(x)
-    return string.format("%d%%", UI.pct(x))
+    local n = UI.pct(x)
+    if n < 0 or n > 100 then
+        return string.format("%d%%", n)
+    end
+    percentages[n] = percentages[n] or string.format("%d%%", n)
+    return percentages[n]
 end
+UI.common.pctText = UI.pctText
 
 -- The services never reach into UI: they read what the window shows through Engine.screen and
 -- select a row through Engine.emit("select", key).
@@ -448,6 +479,7 @@ local MESSAGES = {
     scan_partial = "The server sent only a part of the full scan list and stopped. A part is not used (its missing lots would read as bought): the deals and sales of the last complete scan stay. Next try 15 minutes after this one.",
     scan_refused = "The server refused the full scan (internal auction error). Try again when the 15 minutes are over.",
     scan_dropped = "The server threw the full scan request away (too many requests). Next try in 10 seconds.",
+    sync_retry = "Sync paused after a stalled phase. It will retry on the next login.",
     stopped = "Stopped: no check, scan or sale is running now.",
     scan_paused = "The auction house closed while waiting for the full scan: the wait goes on when you open it again.",
     scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
@@ -1048,11 +1080,25 @@ end
 UI.shownNames = {}
 UI.common.NAME_KEEP = 4000
 local nameTables, nameCount = setmetatable({}, { __mode = "k" }), 0
+local namesSince
+
+function UI.common.iconCount()
+    local count = 0
+    for t in pairs(nameTables) do
+        for _, row in ipairs(t.rows) do
+            if rawget(row, "ffTexture") then
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
 
 -- Sorting by name can visit every item in the house. When the cache fills, keep the names
 -- still on screen so a scan cannot turn those rows back into item numbers.
 local function keepShownNames()
     local old = UI.shownNames
+    namesSince = nil
     UI.shownNames, nameCount = {}, 0
     local function keep(key)
         if old[key] and not UI.shownNames[key] then
@@ -1076,11 +1122,26 @@ local function keepShownNames()
     end
 end
 
+local function nameSample(hit)
+    local at = F.Engine.clock()
+    F.Log.cache("names", hit, nameCount, namesSince and at - namesSince)
+    namesSince = namesSince or at
+end
+
+function UI.common.cachedName(key)
+    local name = UI.shownNames[key]
+    if F.db and F.db.settings and F.db.settings.dev and F.Log.dev() then
+        nameSample(name ~= nil)
+    end
+    return name
+end
+
 local function rememberName(key, name)
     if not key then
         return name
     end
-    if not UI.shownNames[key] then
+    local previous = UI.shownNames[key]
+    if not previous then
         if nameCount >= UI.common.NAME_KEEP then
             keepShownNames()
         end
@@ -1088,6 +1149,9 @@ local function rememberName(key, name)
             return name
         end
         nameCount = nameCount + 1
+    end
+    if F.db and F.db.settings and F.db.settings.dev and F.Log.dev() then
+        nameSample(previous == name)
     end
     UI.shownNames[key] = name
     return name
@@ -1122,7 +1186,7 @@ local function nameOf(key, link, stored)
         if F.AH.requestItem then
             F.AH.requestItem(item.id, true)
         end
-        return UI.shownNames[key] or stored or ("item:" .. item.id)
+        return UI.common.cachedName(key) or stored or ("item:" .. item.id)
     end
     return stored or key
 end
@@ -1616,6 +1680,26 @@ function UI.listName(value)
     return (value:gsub("|cff1eff00", "|cff76c74d"):gsub("|cff00ff00", "|cff76c74d"))
 end
 
+-- The item tooltip already covers most columns. Add only values the player
+-- cannot read in full, including a price shortened to fit its cell.
+function UI.common.clippedCells(row, columns)
+    local added = false
+    for i, cell in ipairs(row.cols) do
+        local fitted = rawget(cell, "ffFittedPrice")
+        local text = cell:GetText()
+        if fitted and fitted.text == text and fitted.exact ~= text then
+            text = fitted.exact
+        elseif not (cell.IsTruncated and cell:IsTruncated()) then
+            text = nil
+        end
+        if text and text ~= "" and columns[i + 1] then
+            UI.tipPair(GameTooltip, L(columns[i + 1][1]), text, 1, 0.82, 0)
+            added = true
+        end
+    end
+    return added
+end
+
 function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
     local metrics = size and UI.theme and UI.theme.metrics.table
     if not onSort then
@@ -1772,7 +1856,7 @@ function UI.common.tableScroll(t, parent, header, rows, height)
     UI.padList(t)
     -- A sorted copy of `list` by the chosen column. `value(entry, column)` returns a number, a
     -- string or nil; nil sorts last in both directions, equal values keep the list's order.
-    function t.sort(list, value)
+    function t.sort(list, value, defaultColumn)
         local index = t.sortIndex
         t.setSort(index, t.descending)
         local batch = F.Deals.batch
@@ -1781,16 +1865,33 @@ function UI.common.tableScroll(t, parent, header, rows, height)
             t.sorted = UI.batchRows(list, order.rank, batch.scope)
             return t.window(t.sorted)
         end
-        local out = {}
-        for i, e in ipairs(list) do
-            out[i] = e
+        local descending = index and t.descending
+        index = index or defaultColumn
+        local version = F.Engine and F.Engine.version or 0
+        if
+            t.sortSource == list
+            and t.sortVersion == version
+            and t.sortColumn == index
+            and t.sortDescending == descending
+            and t.sorted
+        then
+            F.Log.phase("tableSortReuse")
+            return t.window(t.sorted)
         end
-        t.sorted = out -- the whole list as shown, for the bulk buttons (UI.order)
+        local out = {}
+        t.sorted = out -- UI.order keeps this snapshot until the next refresh.
         if not index then
+            for i, e in ipairs(list) do
+                out[i] = e
+            end
+            t.sortSource, t.sortVersion = list, version
+            t.sortColumn, t.sortDescending = index, descending
             return t.window(out)
         end
-        local keys, positions = {}, {}
-        for i, e in ipairs(out) do
+        local keys = t.sortKeys or {}
+        local permutation = t.permutation or {}
+        t.sortKeys, t.permutation = keys, permutation
+        for i, e in ipairs(list) do
             local v = value(e, index)
             if type(v) == "string" then
                 -- An item link sorts by the name it shows, not by its "|Hitem:<id>:..." text.
@@ -1800,21 +1901,47 @@ function UI.common.tableScroll(t, parent, header, rows, height)
                 end
                 v = string.lower(v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
             end
-            keys[e], positions[e] = v, i
+            keys[i] = v
         end
-        table.sort(out, function(a, b)
+        local function before(a, b)
             local va, vb = keys[a], keys[b]
             if va == nil or vb == nil or type(va) ~= type(vb) or va == vb then
                 if (va == nil) ~= (vb == nil) then
                     return vb == nil
                 end
-                return positions[a] < positions[b]
+                return a < b
             end
-            if t.descending then
+            if descending then
                 return va > vb
             end
             return va < vb
-        end)
+        end
+        -- A fresh quote can replace one row without changing the count.
+        -- Compare the whole order against today's values, including ties.
+        local ordered = #permutation == #list
+        if ordered then
+            for i = 2, #permutation do
+                if before(permutation[i], permutation[i - 1]) then
+                    ordered = false
+                    break
+                end
+            end
+        end
+        if not ordered then
+            for i = #permutation, #list + 1, -1 do
+                permutation[i] = nil
+            end
+            for i = 1, #list do
+                permutation[i] = i
+            end
+            table.sort(permutation, before)
+            F.Log.phase("tableSorts")
+        end
+        for i, pos in ipairs(permutation) do
+            out[i], keys[pos] = list[pos], nil
+        end
+        t.sortSource, t.sortVersion = list, version
+        t.sortColumn, t.sortDescending = index, descending
         return t.window(out)
     end
     return bar
@@ -1893,16 +2020,35 @@ end
 -- The button stops before the scrollbar. Its artwork reaches the one-pixel
 -- table border on both sides without taking clicks from the scrollbar.
 function UI.common.rowWash(texture, row, gutter)
+    texture:ClearAllPoints()
     texture:SetPoint("TOPLEFT", row, "TOPLEFT", -3, 0)
     texture:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", gutter + 3, 0)
+end
+
+-- Keep selection and hover art wider than the clickable row. This is shared by every pooled table,
+-- including tables created by a page after the first window open.
+local selectionLayers = { "selected", "hl", "highlight" }
+function UI.common.fullWidthSelection(row, gutter)
+    if not row then
+        return
+    end
+    gutter = gutter or SCROLL_WIDTH
+    for _, field in ipairs(selectionLayers) do
+        local texture = rawget(row, field)
+        if texture and texture.SetPoint then
+            UI.common.rowWash(texture, row, gutter)
+        end
+    end
 end
 
 -- Auction lists bind every action to the row's current item. Move their controls with the
 -- item and keep slot-specific geometry, stripes and range clicks tied to the screen position.
 function UI.common.poolRows(t)
     local scratch = {}
+    local gutter = t.scrollWidth or SCROLL_WIDTH
     for i, row in ipairs(t.rows) do
         row.ffIndex = i
+        UI.common.fullWidthSelection(row, gutter)
         if not rawget(row, "stripe") then
             local stripe = row:CreateTexture(nil, "BACKGROUND")
             if UI.classic then
@@ -1910,7 +2056,7 @@ function UI.common.poolRows(t)
             else
                 UI.atlasTexture(stripe, "auctionhouse-rowstripe-1")
             end
-            UI.common.rowWash(stripe, row, SCROLL_WIDTH)
+            UI.common.rowWash(stripe, row, gutter)
             stripe:Hide()
             row.stripe = stripe
         end
@@ -2058,6 +2204,9 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
             end
             if self.key then
                 showTooltip(self, self.key, self.link, t == UI.sellTable and self.item and self.item.count or nil)
+                if UI.common.clippedCells(self, columns) then
+                    GameTooltip:Show()
+                end
                 UI.advisorHint(self)
                 return
             end
@@ -3441,9 +3590,44 @@ function UI.paintSummary()
     local summary = UI.summary:GetText() or ""
     -- The running sniper adds two lines below the scan figures. Expand the card
     -- upward where the menu leaves room and use tighter gaps in a short panel.
+    local parent, settings = UI.summaryParent, F.db.settings
+    local width, height = UI.summary:GetWidth() or 0, parent:GetHeight() or 0
+    local cached = UI.summaryPaint
+    if
+        cached
+        and cached.rows == rows
+        and cached.text == summary
+        and cached.shown == shown
+        and cached.width == width
+        and cached.height == height
+        and cached.room == UI.summaryRoom
+        and cached.scale == parent:GetEffectiveScale()
+        and cached.sniper == settings.sniper
+        and cached.pixel == settings.pixelPerfect
+        and cached.size == settings.textSize
+        and cached.accent == settings.accent
+        and cached.locale == F.Locale.current
+    then
+        return
+    end
+    F.Log.phase("summaryPaints")
+    UI.summaryPaint = {
+        rows = rows,
+        text = summary,
+        shown = shown,
+        width = width,
+        height = height,
+        room = UI.summaryRoom,
+        scale = parent:GetEffectiveScale(),
+        sniper = settings.sniper,
+        pixel = settings.pixelPerfect,
+        size = settings.textSize,
+        accent = settings.accent,
+        locale = F.Locale.current,
+    }
     local _, linesAfterFirst = summary:gsub("\n[^\n]+", "")
     local multiline = linesAfterFirst > 6 -- five figures and the sniper's first line
-    local layout, parent = th.expert, UI.summaryParent
+    local layout = th.expert
     local menuEnd = #UI.categories * layout.menuStep + 13
     local SNIPER_STEP = 15
     local available = (parent:GetHeight() or 0) - menuEnd - 10 - (layout.summary + 33)
@@ -3473,7 +3657,6 @@ function UI.paintSummary()
     -- The model's scan card (.scan): "SCAN" and the scan's age on one line, the figures two to a row
     -- (a dim name over its figure), the scan bar, then the sniper's line with its dot.
     local room = (UI.summaryRoom or math.huge) + extra
-    local width = UI.summary:GetWidth() or 0
     local half = (width > 0 and width or 180) / 2 + 3.5
     local n, figure, sniper = 0, 0, 0
     -- Offsets from the summary, 19 units below the card's top. Keep the fractional
@@ -3603,7 +3786,7 @@ end
 -- The selected deal leaves the page (ignored, or hidden by the page's filter): a price quote asked
 -- for it goes with it, else the Buy button's Confirm would buy an item that is no longer selected.
 local function dropSelection()
-    F.Deals.reviewApproval = nil
+    F.Deals.clearReview()
     local op = F.Trade.op
     if op and op.key == UI.selected and (op.state == "quote" or op.state == "quoted") then
         F.Trade.cancel()

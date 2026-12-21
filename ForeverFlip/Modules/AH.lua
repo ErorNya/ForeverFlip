@@ -350,6 +350,156 @@ end
 local inFlight, firstExpiry = 0, nil
 local enqueued, deduplicated, completed, retried = 0, 0, 0, 0
 local itemWaitMs, itemWaitSamples = 0, 0
+-- One bounded dispatcher for ITEM_DATA_LOAD_RESULT. Consumers register by item ID (or nil for
+-- every item) instead of installing duplicate event work. A callback can remove itself by returning
+-- false, and a short TTL keeps forgotten listeners from retaining a page or a scan job.
+local itemListeners, itemListenerScratch, itemListenerDepth, itemListenerSerial = {}, {}, 0, 0
+local ITEM_LISTENER_KEEP = 512
+local ITEM_LISTENER_TTL = 30
+local nextListenerExpiry, listenerDuplicates = nil, 0
+
+local function removeListener(entry)
+    entry.fn = nil
+    if entry.hold then
+        F.Data.release(entry.hold, "item")
+        entry.hold = nil
+    end
+end
+
+local function trimListeners(now)
+    local n = 0
+    nextListenerExpiry = nil
+    for i = 1, #itemListeners do
+        local entry = itemListeners[i]
+        if entry.fn and now <= entry.untilAt then
+            n = n + 1
+            itemListeners[n] = entry
+            if not entry.service and (not nextListenerExpiry or entry.untilAt < nextListenerExpiry) then
+                nextListenerExpiry = entry.untilAt
+            end
+        else
+            removeListener(entry)
+        end
+    end
+    for i = n + 1, #itemListeners do
+        itemListeners[i] = nil
+    end
+end
+
+-- Only the engine registers services. Their lifetime is the session. A row
+-- or job always gets a deadline, even when no further item event arrives.
+function A.onItemInfo(id, fn, ttl, service, record)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local now = GetTime and GetTime() or 0
+    id = tonumber(id)
+    local deadline = service and math.huge or now + math.min(tonumber(ttl) or ITEM_LISTENER_TTL, 300)
+    for i = 1, #itemListeners do
+        local old = itemListeners[i]
+        if old.fn == fn and old.id == id and old.service == service and (old.hold and old.hold.record) == record then
+            if now <= old.untilAt then
+                listenerDuplicates = listenerDuplicates + 1
+                old.untilAt = math.max(old.untilAt, deadline)
+                return old
+            end
+            removeListener(old)
+        end
+    end
+    if #itemListeners >= ITEM_LISTENER_KEEP then
+        trimListeners(now)
+        if #itemListeners >= ITEM_LISTENER_KEEP then
+            return nil
+        end
+    end
+    itemListenerSerial = itemListenerSerial + 1
+    local entry = {
+        id = tonumber(id),
+        fn = fn,
+        service = service,
+        untilAt = deadline,
+        hold = record and F.Data.acquire(record, "item"),
+        serial = itemListenerSerial,
+    }
+    if not service and (not nextListenerExpiry or entry.untilAt < nextListenerExpiry) then
+        nextListenerExpiry = entry.untilAt
+    end
+    itemListeners[#itemListeners + 1] = entry
+    return entry
+end
+
+function A.offItemInfo(entry)
+    if not entry then
+        return
+    end
+    removeListener(entry)
+end
+
+function A.clearItemListeners()
+    for i = 1, #itemListeners do
+        local entry = itemListeners[i]
+        if not entry.service then
+            removeListener(entry)
+        end
+    end
+    trimListeners(GetTime and GetTime() or 0)
+end
+
+function A.itemInfoListeners(id, ok, mine)
+    local now = GetTime and GetTime() or 0
+    itemListenerDepth = itemListenerDepth + 1
+    local scratch = itemListenerScratch[itemListenerDepth]
+    if not scratch then
+        scratch = {}
+        itemListenerScratch[itemListenerDepth] = scratch
+    end
+    local n = 0
+    for i = 1, #itemListeners do
+        local entry = itemListeners[i]
+        if entry.fn and now <= entry.untilAt and (entry.id == nil or entry.id == id) then
+            n = n + 1
+            scratch[n] = entry
+        elseif entry.fn and now > entry.untilAt then
+            removeListener(entry)
+        end
+    end
+    local callbackError
+    for i = 1, n do
+        local entry = scratch[i]
+        scratch[i] = nil
+        local callbackOK, keep = true, nil
+        if entry.fn and entry.service then
+            F.Engine.try(entry.service, entry.fn, id, ok, mine)
+        elseif entry.fn then
+            callbackOK, keep = pcall(entry.fn, id, ok, mine)
+        end
+        if not callbackOK then
+            callbackError = keep
+        end
+        if not callbackOK or keep == false then
+            removeListener(entry)
+        end
+    end
+    itemListenerDepth = itemListenerDepth - 1
+    if nextListenerExpiry and now > nextListenerExpiry then
+        trimListeners(now)
+    end
+    if callbackError then
+        error(callbackError, 0)
+    end
+    return n
+end
+
+function A.itemInfoListenerCount()
+    local n = 0
+    for i = 1, #itemListeners do
+        if itemListeners[i].fn then
+            n = n + 1
+        end
+    end
+    return n
+end
+
 -- True when the item was one of ours: the window may then show its name (Core redraws it at the
 -- next one-second tick; other addons load items by the hundred and need no redraw of ours).
 function A.itemArrived(id)
@@ -391,6 +541,7 @@ function A.queueStats()
         visible = hot.size,
         enqueued = enqueued,
         deduplicated = deduplicated,
+        listenerDuplicates = listenerDuplicates,
         retried = retried,
         promoted = promoted,
         demoted = demoted,
@@ -472,6 +623,9 @@ function A.pump(now)
         return
     end
     nextPump = now + 0.1
+    if nextListenerExpiry and now > nextListenerExpiry then
+        trimListeners(now)
+    end
     if not queue.first and not hot.first then
         return
     end
@@ -759,6 +913,60 @@ function A.isPlayer(owner)
     return owner == "player" or owner == myName or owner == myFullName or owner == mySurnamed
 end
 
+-- A cached client answer may fire inside the send, so take ownership first.
+-- Exact results, browse pages and replicate data have separate lifetimes. A
+-- click can interrupt a browse without throwing away a complete replicate list.
+-- Jobs own their lease, never the other way around: a cancelled job can be
+-- collected even when the house closes without a final event.
+local leases = setmetatable({}, { __mode = "v" })
+local querySerial = 0
+
+function A.releaseQuery(job)
+    local lease = job and job.queryLease
+    if lease then
+        if leases[lease.channel] == lease then
+            leases[lease.channel] = nil
+        end
+        if lease.history then
+            F.Data.release(lease.history, "exact")
+            lease.history = nil
+        end
+        job.queryLease = nil
+    end
+end
+
+function A.claimQuery(job, channel, owner, priority)
+    A.releaseQuery(job)
+    querySerial = querySerial + 1
+    local lease = {
+        channel = channel,
+        owner = owner,
+        priority = priority,
+        scope = F.Engine.scope(),
+        serial = querySerial,
+        id = job.item and job.item.id,
+    }
+    job.queryLease, leases[channel] = lease, lease
+    return lease
+end
+
+function A.queryHeld(channel, priority)
+    local lease = leases[channel]
+    return lease and lease.scope == F.Engine.scope() and lease.priority < priority and lease.owner or nil
+end
+
+function A.ownsQuery(job)
+    local lease = job and job.queryLease
+    return not lease or leases[lease.channel] == lease and lease.scope == F.Engine.scope()
+end
+
+local function foreignQuery(channel, id)
+    local lease = leases[channel]
+    if lease and (not id or not lease.id or lease.id == id) then
+        leases[channel] = nil
+    end
+end
+
 -- Full scan
 function A.replicate()
     A.replicating = true -- our own call: the ReplicateItems hook ignores it
@@ -867,9 +1075,10 @@ end
 -- A.ownSearch marks Forever Flip's own item searches for the hooks (A.hookBrowse): only searches
 -- nobody here sent are the player's.
 local function ownSearch(fn, ...)
+    local previous = A.ownSearch
     A.ownSearch = true
     local ok, err = pcall(fn, ...)
-    A.ownSearch = false
+    A.ownSearch = previous
     if not ok then
         error(err, 0)
     end
@@ -891,9 +1100,10 @@ A.browseSerial = 0 -- a new browse replaces the answer, requesting another page 
 -- Sends a browse query of Forever Flip's own, marked for the hooks like ownSearch above.
 local function ownBrowse(fn, ...)
     learnedRows = 0
+    local previous = A.ownBrowse
     A.ownBrowse = true
     local ok, err = pcall(fn, ...)
-    A.ownBrowse = false
+    A.ownBrowse = previous
     if not ok then
         error(err, 0)
     end
@@ -969,6 +1179,9 @@ function A.hookBrowse()
         if AH[name] then
             hooksecurefunc(AH, name, function(itemKey)
                 A.noteItemSearch(itemKey)
+                if not A.ownSearch then
+                    foreignQuery("exact", type(itemKey) == "table" and itemKey.itemID)
+                end
                 if name == "SendSearchQuery" then
                     player()
                 end
@@ -981,6 +1194,7 @@ function A.hookBrowse()
                 A.browseSerial = A.browseSerial + 1
                 learnedRows = 0
                 if not A.ownBrowse then
+                    foreignQuery("browse")
                     A.foreignAt = F.Engine.clock()
                     F.Deals.onForeignBrowse()
                     player()
@@ -991,6 +1205,7 @@ function A.hookBrowse()
     -- The Buy tab's favorites list: Forever Flip never asks for it.
     if AH.SearchForFavorites then
         hooksecurefunc(AH, "SearchForFavorites", function()
+            foreignQuery("browse")
             A.browseSerial = A.browseSerial + 1
             learnedRows = 0
             A.foreignAt = F.Engine.clock()
@@ -1192,7 +1407,55 @@ local function itemSellers(row)
     return seller.owner or names and names[1] or nil, names
 end
 
-local function readItems(searchKey, item, collect)
+-- Pages are cumulative and the client can replace any earlier lot. Validate
+-- every slot but reuse the last decoded row while its price, seller and quantity
+-- still match. An auction ID alone is not a revision. Position is significant
+-- for duplicate IDs and equal-price lots. The page cache is never published.
+local function pageRow(page, i, id, unit, qty, owner, names, band, link, key)
+    local old = page and page[i]
+    if
+        old
+        and old.auctionID == id
+        and old.unit == unit
+        and old.qty == qty
+        and old.owner == owner
+        and old.owners == names
+        and old.band == band
+        and old.link == link
+    then
+        old.searchKey = key
+        return old
+    end
+    local row = {
+        auctionID = id,
+        unit = unit,
+        qty = qty,
+        owner = owner,
+        owners = names,
+        band = band,
+        link = link,
+        searchKey = key,
+    }
+    if page then
+        page[i] = row
+    end
+    return row
+end
+
+local function pageOf(request, complete)
+    if request then
+        local page = request.pageState
+        if not complete and not page then
+            page = {}
+            request.pageState = page
+        elseif complete then
+            request.pageState = nil
+        end
+        return page
+    end
+end
+
+local function readItems(searchKey, item, collect, page)
     local count = AH.GetNumItemSearchResults(searchKey) or 0
     local rows, version = {}, collect and { rows = {} } or nil
     for i = 1, count do
@@ -1216,23 +1479,29 @@ local function readItems(searchKey, item, collect)
             local keep = item and sameEnding(item, r.itemLink, name)
             if keep or version then
                 local owner, names = itemSellers(r)
-                local row = {
-                    unit = r.buyoutAmount,
-                    qty = r.quantity,
-                    auctionID = r.auctionID,
-                    link = r.itemLink,
-                    searchKey = searchKey,
-                    owner = owner,
-                    owners = names,
-                    band = r.timeLeft,
-                }
+                local row = pageRow(
+                    page,
+                    i,
+                    r.auctionID,
+                    r.buyoutAmount,
+                    r.quantity,
+                    owner,
+                    names,
+                    r.timeLeft,
+                    r.itemLink,
+                    searchKey
+                )
                 if keep then
                     rows[#rows + 1] = row
                 end
                 if version then
                     version.rows[#version.rows + 1] = row
                 end
+            elseif page then
+                page[i] = nil
             end
+        elseif page then
+            page[i] = nil
         end
     end
     return rows, count, version
@@ -1457,11 +1726,12 @@ end
 -- Listings of other players, cheapest first: {unit, qty, auctionID, band}. Returns rows, complete, and
 -- the number of results the answer holds so far, those left out included (the player's own lots,
 -- bids, other endings): a next page of only those adds no row, yet it is the page asked for.
-function A.rows(item, searchKey, collect)
+function A.rows(item, searchKey, collect, request)
     local rows, complete, count, version
     if item.kind == "commodity" then
         rows = {}
         complete = AH.HasFullCommoditySearchResults(item.id)
+        local page = pageOf(request, complete)
         count = AH.GetNumCommoditySearchResults(item.id) or 0
         for i = 1, count do
             local r = AH.GetCommoditySearchResultInfo(item.id, i)
@@ -1469,24 +1739,42 @@ function A.rows(item, searchKey, collect)
             if r and qty > 0 and (r.unitPrice or 0) > 0 then
                 -- The seller's name (the first of the lot's owners), for the Advisor's rivals.
                 local names = commodityOwners(r)
-                rows[#rows + 1] = {
-                    unit = r.unitPrice,
-                    qty = qty,
-                    auctionID = r.auctionID,
-                    owner = names and names[1] or nil,
-                    owners = names,
-                    band = bandOf(r.timeLeftSeconds),
-                }
+                rows[#rows + 1] = pageRow(
+                    page,
+                    i,
+                    r.auctionID,
+                    r.unitPrice,
+                    qty,
+                    names and names[1] or nil,
+                    names,
+                    bandOf(r.timeLeftSeconds)
+                )
+            elseif page then
+                page[i] = nil
             end
         end
     else
         local key = type(searchKey) == "table" and searchKey or plainKey(item.id)
         complete = AH.HasFullItemSearchResults(key)
-        rows, count, version = readItems(key, item, collect)
+        rows, count, version = readItems(key, item, collect, pageOf(request, complete))
     end
-    table.sort(rows, function(a, b)
-        return a.unit < b.unit
-    end)
+    -- Sorted only when out of order. Lua's sort can permute ties, so lots at one price keep the
+    -- order the game listed them in.
+    for i = 2, #rows do
+        if rows[i - 1].unit > rows[i].unit then
+            local at = {}
+            for n, row in ipairs(rows) do
+                at[row] = n
+            end
+            table.sort(rows, function(a, b)
+                if a.unit ~= b.unit then
+                    return a.unit < b.unit
+                end
+                return at[a] < at[b]
+            end)
+            break
+        end
+    end
     return rows, complete, count, version
 end
 

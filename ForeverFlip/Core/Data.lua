@@ -703,6 +703,42 @@ D.DZ_VERSION = "1"
 D.REPACK_AFTER = 300
 D.historyStats = { decoded = 0, packed = 0, prepared = 0, preparedBytes = 0, reused = 0 }
 local opened = setmetatable({}, { __mode = "k" })
+-- Jobs can outlive a page or a frame. Keep the holds off the saved tables and
+-- make each release specific to its acquisition, even for two readers of one item.
+local holds = setmetatable({}, { __mode = "k" })
+function D.acquire(record, owner)
+    assert(type(record) == "table" and type(owner) == "string")
+    holds[record] = (holds[record] or 0) + 1
+    return { record = record, owner = owner }
+end
+
+-- Pending posts and review clicks can outlive the selected row. Hold the
+-- exact history that supplied the price, even if the player changes houses.
+function D.acquireItem(record, owner, scope)
+    local market = F.db and F.db.markets[scope]
+    local h = market and market.history and market.history[record.key]
+    local token = D.acquire(record, owner)
+    if type(h) == "table" and h ~= record then
+        token.history = D.acquire(h, owner)
+    end
+    return token
+end
+
+function D.held(record)
+    return holds[record] ~= nil
+end
+
+function D.release(token, owner)
+    local record = token.record
+    assert(token.owner == owner and record and holds[record], "Mismatched history release")
+    if token.history then
+        D.release(token.history, owner)
+        token.history = nil
+    end
+    local count = holds[record]
+    holds[record] = count > 1 and count - 1 or nil
+    token.record = nil
+end
 
 local function now()
     return F.Engine and F.Engine.clock and F.Engine.clock() or 0
@@ -1199,7 +1235,136 @@ function D.decodeField(s, version, name)
     return nil
 end
 
+-- Compressed in memory
+-- A packed record left unread for D.FREEZE_AFTER seconds keeps its four strings (dz, z, wz, sz)
+-- as one Deflate string, h.cz, about half their size. The first use brings back the same four
+-- strings, byte for byte; a sweep inside D.reading decompresses into its scratch copy and
+-- leaves the record compressed. Only in memory: every logout step works on the record after
+-- D.thawAll, so the saved file is written as before. A client without C_EncodingUtil keeps the
+-- strings as they are.
+D.FREEZE = true
+D.FREEZE_AFTER = 900
+-- Records below this many bytes of text gain less than a table slot is worth.
+D.FREEZE_MIN = 256
+-- Kept only when the compressed string is at most this share of the text.
+D.FREEZE_RATIO = 0.8
+local FROZEN = { "dz", "z", "wz", "sz" }
+-- The rounded copies the save writes in place of h.dz and h.z (D.packHistory) go in after them.
+local SAVED = { "saveDays", "saveCold" }
+local frostSeen = setmetatable({}, { __mode = "k" })
+D.historyStats.frozen, D.historyStats.thawed, D.historyStats.thawFailed = 0, 0, 0
+
+local function unfreeze(cz)
+    local plain = F.Compat.inflate(cz)
+    if type(plain) ~= "string" then
+        return nil
+    end
+    local t, i = {}, 1
+    for n = 1, #FROZEN + #SAVED do
+        local f = FROZEN[n] or SAVED[n - #FROZEN]
+        if sub(plain, i, i) == "-" then
+            i = i + 1
+        else
+            local colon = find(plain, ":", i, true)
+            local len = colon and tonumber(sub(plain, i, colon - 1))
+            if not len then
+                return nil
+            end
+            t[f] = sub(plain, colon + 1, colon + len)
+            i = colon + len + 1
+        end
+    end
+    return i == #plain + 1 and t or nil
+end
+
+-- The record's four strings back on the record. False only when h.cz cannot be read; the record
+-- then keeps h.cz, and the next load tries again.
+local function thaw(h)
+    local cz = rawget(h, "cz")
+    if cz == nil then
+        return true
+    end
+    local t = type(cz) == "string" and unfreeze(cz)
+    if not t then
+        D.historyStats.thawFailed = D.historyStats.thawFailed + 1
+        return false
+    end
+    for _, f in ipairs(FROZEN) do
+        if t[f] ~= nil and rawget(h, f) == nil then
+            rawset(h, f, t[f])
+        end
+    end
+    saveDays[h], saveCold[h] = t.saveDays, t.saveCold
+    rawset(h, "cz", nil)
+    frostSeen[h] = nil
+    D.historyStats.thawed = D.historyStats.thawed + 1
+    return true
+end
+D.thaw = thaw
+
+function D.frozen(h)
+    return type(h) == "table" and rawget(h, "cz") ~= nil
+end
+
+-- Only a record fully packed, not held, with no table of its own.
+local function freeze(h)
+    if
+        not D.FREEZE
+        or rawget(h, "cz") ~= nil
+        or getmetatable(h) ~= D.HISTORY_MT
+        or D.held(h)
+        or rawget(h, "days") ~= nil
+        or hasCold(h)
+        or hasWarm(h)
+    then
+        return false
+    end
+    local parts, size = {}, 0
+    local saved = { saveDays = saveDays[h], saveCold = saveCold[h] }
+    for i = 1, #FROZEN + #SAVED do
+        local f = FROZEN[i] or SAVED[i - #FROZEN]
+        local s = i <= #FROZEN and rawget(h, f) or saved[f]
+        if s ~= nil and type(s) ~= "string" then
+            return false
+        end
+        parts[i] = s and #s .. ":" .. s or "-"
+        size = size + (s and #s or 0)
+    end
+    if size < D.FREEZE_MIN then
+        return false
+    end
+    local plain = table.concat(parts)
+    local cz = F.Compat.deflate(plain)
+    -- Kept only when it is small enough and reads back exactly.
+    if type(cz) ~= "string" or #cz > size * D.FREEZE_RATIO or F.Compat.inflate(cz) ~= plain then
+        return false
+    end
+    for _, f in ipairs(FROZEN) do
+        rawset(h, f, nil)
+    end
+    saveDays[h], saveCold[h] = nil, nil
+    rawset(h, "cz", cz)
+    D.historyStats.frozen = D.historyStats.frozen + 1
+    return true
+end
+
+-- Before the logout steps and any walk over every field of the records.
+function D.thawAll(db)
+    local n = 0
+    for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
+        if type(m) == "table" and type(m.history) == "table" then
+            for _, h in pairs(m.history) do
+                if type(h) == "table" and rawget(h, "cz") ~= nil and thaw(h) then
+                    n = n + 1
+                end
+            end
+        end
+    end
+    return n
+end
+
 local function openCold(h)
+    thaw(h)
     local z = rawget(h, "z")
     if type(z) ~= "string" then
         return false
@@ -1221,6 +1386,7 @@ local function openCold(h)
 end
 
 local function openDays(h, pool)
+    thaw(h)
     local days = D.decodeDays(rawget(h, "dz"), pool)
     if not days then
         return nil
@@ -1266,7 +1432,7 @@ local function encodeWarm(warm)
     local from = warmBook.next
     local body = next(warm) ~= nil and D.encodeValue(warm, true, 0, warmBook)
     local fields = next(warm) ~= nil
-    local text = scan ~= nil and D.encodeValue(scan, true, 1, warmBook)
+    local text = scan ~= nil and D.encodeValue(U.namedScan(scan), true, 1, warmBook)
     warm.scan = scan
     learnCodes(from)
     if fields and not body or scan ~= nil and not text then
@@ -1283,8 +1449,9 @@ local function decodeScan(sz)
     return stop == #sz + 1 and v or nil
 end
 
+-- A compressed record counts as packed: asking must not bring it back.
 local function warmPacked(h)
-    return rawget(h, "wz") ~= nil or rawget(h, "sz") ~= nil
+    return rawget(h, "wz") ~= nil or rawget(h, "sz") ~= nil or rawget(h, "cz") ~= nil
 end
 
 local function decodeWarm(wz)
@@ -1346,6 +1513,7 @@ end
 
 local scratch
 local function openWarm(h)
+    thaw(h)
     local wz, sz = rawget(h, "wz"), rawget(h, "sz")
     if wz == nil and sz == nil then
         return false
@@ -1454,6 +1622,10 @@ function D.setCold(h, key, value)
     if type(h) ~= "table" or not D.COLD_FIELDS[key] or value ~= nil and type(value) ~= "table" then
         return false
     end
+    if not thaw(h) then
+        return false
+    end
+    frostSeen[h] = nil
     local z = rawget(h, "z")
     local current = rawget(h, key)
     if z == nil and not value and current == nil then
@@ -1499,11 +1671,16 @@ function D.setCold(h, key, value)
     return true
 end
 
+function D.scratchSize()
+    return scratchRing and #scratchRing or 0
+end
+
 local function scratchOf(h)
     if not scratch then
         scratch, scratchRing, scratchAt = {}, {}, 0
     end
     local s = scratch[h]
+    local hit = s ~= nil
     if not s then
         s = { cold = {} }
         scratchAt = scratchAt % D.SCRATCH_KEEP + 1
@@ -1514,7 +1691,29 @@ local function scratchOf(h)
         end
         scratch[h], scratchRing[scratchAt] = s, h
     end
+    if F.db and F.db.settings and F.db.settings.dev and F.Log.dev() then
+        local at = now()
+        F.Log.cache("decoder", hit, #scratchRing, s.readAt and at - s.readAt)
+        s.readAt = s.readAt or at
+    end
     return s
+end
+
+-- A packed string of `h` inside D.reading: a compressed record is decompressed into its scratch
+-- copy once and stays compressed. Any read in place counts as a use for D.FREEZE_AFTER.
+local function packedField(h, f)
+    local cz = rawget(h, "cz")
+    if cz == nil then
+        frostSeen[h] = nil
+        return rawget(h, f)
+    end
+    local s = scratchOf(h)
+    local t = s.thawed
+    if t == nil then
+        t = unfreeze(cz) or false
+        s.thawed = t
+    end
+    return t and t[f] or nil
 end
 
 local function counted(s)
@@ -1529,7 +1728,7 @@ local function readDays(h)
     local borrow = borrowing and readingDepth == 1
     if s.days == nil then
         local pool = borrow and takePool() or nil
-        s.days = D.decodeDays(rawget(h, "dz"), pool) or false
+        s.days = D.decodeDays(packedField(h, "dz"), pool) or false
         if s.days then
             s.pool = pool
             counted(s)
@@ -1548,7 +1747,7 @@ local function readCold(h, k)
     local s = scratchOf(h)
     local v = s.cold[k]
     if v == nil then
-        v = D.decodeField(rawget(h, "z"), D.Z_VERSION, k)
+        v = D.decodeField(packedField(h, "z"), D.Z_VERSION, k)
         if v ~= nil then
             counted(s)
         else
@@ -1574,9 +1773,9 @@ local function readWarm(h, k)
     if v == nil then
         local value
         if k == "scan" then
-            value = decodeScan(rawget(h, "sz"))
+            value = decodeScan(packedField(h, "sz"))
         else
-            local wz = rawget(h, "wz")
+            local wz = packedField(h, "wz")
             value = wz and select(2, warmField(wz, k, true))
         end
         v = value
@@ -1591,7 +1790,21 @@ local function readWarm(h, k)
     return nil
 end
 
+-- Tooltips can call back into the addon while a price is being read.
+-- A nested tooltip must never release the outer tooltip's history.
+local readerHolds = {}
+function D.holdRead(record)
+    if readingDepth > 0 and type(record) == "table" and not readerHolds[readingDepth] then
+        readerHolds[readingDepth] = D.acquire(record, "reader")
+    end
+end
+
 local function reading(ok, ...)
+    local token = readerHolds[readingDepth]
+    if token then
+        readerHolds[readingDepth] = nil
+        D.release(token, "reader")
+    end
     readingDepth = readingDepth - 1
     if readingDepth == 0 then
         if scratch then
@@ -1623,6 +1836,14 @@ end
 
 D.HISTORY_MT = {
     __index = function(h, k)
+        local packed = rawget
+        if rawget(h, "cz") ~= nil and (k == "days" or D.COLD_FIELDS[k] or D.WARM_FIELDS[k]) then
+            if readingDepth > 0 then
+                packed = packedField
+            else
+                thaw(h)
+            end
+        end
         if k == "days" then
             if readingDepth > 0 then
                 return readDays(h)
@@ -1639,11 +1860,11 @@ D.HISTORY_MT = {
         end
         if D.WARM_FIELDS[k] then
             if k == "scan" then
-                if rawget(h, "sz") == nil then
+                if packed(h, "sz") == nil then
                     return nil
                 end
             else
-                local wz = rawget(h, "wz")
+                local wz = packed(h, "wz")
                 if not wz or not warmField(wz, k) then
                     return nil
                 end
@@ -1660,6 +1881,10 @@ D.HISTORY_MT = {
     -- Runs only for a field the record does not hold: one of the packed fields is read back first,
     -- so a field is never both in h.wz or h.sz and on the record.
     __newindex = function(h, k, v)
+        if rawget(h, "cz") ~= nil then
+            thaw(h)
+        end
+        frostSeen[h] = nil
         if D.WARM_FIELDS[k] and warmPacked(h) then
             openWarm(h)
         end
@@ -1690,6 +1915,7 @@ function D.openHistory(h)
 end
 
 function D.scanDayPrefix(h, day, limit, pool)
+    thaw(h)
     local text = rawget(h, "dz")
     if not text or saveDays[h] or rawget(h, "days") or getmetatable(h) ~= D.HISTORY_MT then
         return
@@ -1718,15 +1944,22 @@ end
 -- Packs the daily records of `h` into h.dz and its other tables into h.z. False when nothing was
 -- packed (none, or a field this format does not know: that part stays as it is).
 function D.packHistory(h, precise, prefix)
-    if type(h) ~= "table" then
+    if type(h) ~= "table" or precise and D.held(h) then
         return false
     end
     local mt = getmetatable(h)
     if mt ~= nil and mt ~= D.HISTORY_MT then
         return false
     end
+    if not thaw(h) then
+        return false
+    end
     local done = false
     if not precise then
+        local scan = rawget(h, "scan")
+        if scan then
+            rawset(h, "scan", U.namedScan(scan))
+        end
         if saveDays[h] then
             rawset(h, "dz", saveDays[h])
             saveDays[h] = nil
@@ -1737,6 +1970,7 @@ function D.packHistory(h, precise, prefix)
         end
     end
     local days = rawget(h, "days")
+    local packedDays, savedDays
     -- If both survived login, this build could not read the packed days. Keep them
     -- alongside any new observations so a later build can still join the two lists.
     if type(days) == "table" and rawget(h, "dz") == nil then
@@ -1747,15 +1981,9 @@ function D.packHistory(h, precise, prefix)
                 U.dayPack(d)
             end
         end
-        local s, saved = D.encodeDays(days, precise, prefix)
-        if s then
-            rawset(h, "dz", s)
-            rawset(h, "days", nil)
-            if saved then
-                saveDays[h] = saved
-            end
-            done = true
-        end
+        -- Commit both parts only after the cold encoder has returned. An error
+        -- there must never leave dz without a reader on a plain history.
+        packedDays, savedDays = D.encodeDays(days, precise, prefix)
     end
     if rawget(h, "z") == nil then
         local cold, any = {}, false
@@ -1780,6 +2008,14 @@ function D.packHistory(h, precise, prefix)
             done = true
         end
     end
+    if packedDays then
+        rawset(h, "dz", packedDays)
+        rawset(h, "days", nil)
+        if savedDays then
+            saveDays[h] = savedDays
+        end
+        done = true
+    end
     if done then
         setmetatable(h, D.HISTORY_MT)
         opened[h] = nil
@@ -1790,7 +2026,7 @@ end
 
 -- The loose fields of an idle record into h.wz (D.WARM_FIELDS), exactly: they are read again in play.
 local function packWarm(h)
-    if warmPacked(h) then
+    if D.held(h) or warmPacked(h) then
         return false
     end
     local mt = getmetatable(h)
@@ -1868,6 +2104,9 @@ function D.openHistories(db)
         end
         -- Check for overrides before installing the lazy reader. An absent key is a
         -- plain table lookup here, so opening a house never decodes every packed field.
+        if h.scan then
+            h.scan = U.namedScan(h.scan)
+        end
         local cold = type(h.z) == "string"
         if cold then
             -- A field an older Forever Flip wrote while the string waited wins over the string.
@@ -1993,6 +2232,7 @@ local function prepare(m, key, h, at)
         or #key > 256
         or getmetatable(h) ~= D.HISTORY_MT
         or rawget(h, "days")
+        or rawget(h, "cz") ~= nil
     then
         return
     end
@@ -2070,6 +2310,7 @@ function D.chunkHistories(db)
             local moved = {}
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
+                    thaw(h)
                     local row = cache and cache.rows[key]
                     local reuse = row
                         and getmetatable(h) == D.HISTORY_MT
@@ -2168,6 +2409,7 @@ local function openChunk(history, chunk)
         local key, rec = records[pos], records[pos + 1]
         local have = history[key]
         if type(have) == "table" then
+            thaw(have)
             openWarm(have)
             for k, v in pairs(rec) do
                 if rawget(have, k) == nil then
@@ -2361,6 +2603,7 @@ end
 function D.packHistories(db)
     local n = 0
     eachHistory(db, function(h)
+        thaw(h)
         if D.packHistory(h) then
             n = n + 1
         end
@@ -2374,8 +2617,29 @@ end
 -- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
 -- D.REPACK_AFTER seconds. Only the plain records marked at login bypass that first wait.
 -- Newly created or reopened records still get the full grace period.
-local cursor = { market = nil, key = nil }
-function D.repackStep(db, budget, at, ms)
+local cursor = {}
+local function nextMarket(markets)
+    -- Snapshot only the scope names. A house added or removed between frames
+    -- cannot invalidate next(), and the visible house goes last on every pass.
+    if cursor.markets ~= markets or not cursor.order or cursor.i >= #cursor.order then
+        local active = F.db and F.db.markets == markets and F.Engine.scope()
+        local order = {}
+        for scope, market in pairs(markets) do
+            if scope ~= active and type(market) == "table" and type(market.history) == "table" then
+                order[#order + 1] = scope
+            end
+        end
+        if active and markets[active] then
+            order[#order + 1] = active
+        end
+        cursor = { markets = markets, order = order, i = 0 }
+    end
+    cursor.i = cursor.i + 1
+    cursor.market, cursor.key = cursor.order[cursor.i], nil
+    return markets[cursor.market]
+end
+
+local function repackSlice(db, budget, at, ms)
     local markets = type(db) == "table" and type(db.markets) == "table" and db.markets
     if not markets then
         return 0
@@ -2384,10 +2648,9 @@ function D.repackStep(db, budget, at, ms)
     if expires and at >= expires then
         clearPrepared()
     end
-    local m = cursor.market and markets[cursor.market]
+    local m = cursor.markets == markets and cursor.market and markets[cursor.market]
     if type(m) ~= "table" or type(m.history) ~= "table" then
-        cursor.market, cursor.key = next(markets), nil
-        m = cursor.market and markets[cursor.market]
+        m = nextMarket(markets)
         if type(m) ~= "table" or type(m.history) ~= "table" then
             cursor.market = nil
             return 0
@@ -2408,13 +2671,14 @@ function D.repackStep(db, budget, at, ms)
         local h
         key, h = next(history, key)
         if key == nil then
-            cursor.market, cursor.key = next(markets, cursor.market), nil
+            cursor.market, cursor.key = nil, nil
             return packed
         end
         seen = seen + 1
+        cursor.key = key
         local open = type(h) == "table" and (type(rawget(h, "days")) == "table" or rawget(h, "z") == nil and hasCold(h))
         local loose = type(h) == "table" and not warmPacked(h) and hasWarm(h)
-        if open or loose then
+        if (open or loose) and not D.held(h) and not D.held(history) then
             local since = opened[h]
             if since == nil then
                 opened[h] = at
@@ -2431,6 +2695,20 @@ function D.repackStep(db, budget, at, ms)
                     opened[h] = at
                 end
             end
+        elseif type(h) == "table" and D.FREEZE and rawget(h, "cz") == nil and getmetatable(h) == D.HISTORY_MT then
+            -- Packed and unread: compressed once it has waited D.FREEZE_AFTER seconds more.
+            local since = frostSeen[h]
+            if since == nil then
+                frostSeen[h] = at
+            elseif at - since >= D.FREEZE_AFTER and readingDepth == 0 and not D.held(history) then
+                if freeze(h) then
+                    packed = packed + 1
+                    h = compactRecord(history, key, h)
+                else
+                    -- Too small, or it does not compress: asked again after another wait.
+                    frostSeen[h] = at
+                end
+            end
         end
         if type(h) == "table" then
             prepare(m, key, h, at)
@@ -2440,6 +2718,33 @@ function D.repackStep(db, budget, at, ms)
         end
     end
     cursor.key = key
+    return packed
+end
+
+-- A held or already packed row still advances the cursor. Only repeated
+-- attempts at the same position count as a stall. A failed encoder leaves
+-- its own key in the cursor, so the next slice can continue past it.
+function D.repackStep(db, budget, at, ms)
+    if not db or not db.markets or budget <= 0 then
+        return 0
+    end
+    at = at or now()
+    if cursor.markets == db.markets and cursor.retryAt and at < cursor.retryAt then
+        return 0
+    end
+    local previous, market, key = cursor, cursor.market, cursor.key
+    local ok, packed = pcall(repackSlice, db, budget, at, ms)
+    if not ok then
+        cursor.retryAt = at + 5
+        F.Engine.watchdogTouch(cursor, "repack", at)
+        error(packed, 0)
+    end
+    cursor.retryAt = nil
+    if not cursor.market or cursor ~= previous or cursor.market ~= market or cursor.key ~= key then
+        F.Engine.watchdogTouch(cursor, "repack", at)
+    elseif F.Engine.watchdog(cursor, "repack", at, 5) then
+        cursor.market, cursor.key = nil, nil
+    end
     return packed
 end
 
@@ -2470,6 +2775,8 @@ function D.census(db)
                 scanBytes = 0,
                 chunkBytes = 0,
                 largest = 0,
+                frozen = 0,
+                frozenBytes = 0,
             }
             for _, h in pairs(type(m.history) == "table" and m.history or {}) do
                 if type(h) == "table" then
@@ -2490,6 +2797,10 @@ function D.census(db)
                     c.coldBytes, c.dayBytes = c.coldBytes + z, c.dayBytes + dz
                     c.warmBytes, c.scanBytes = c.warmBytes + wz, c.scanBytes + sz
                     c.largest = math.max(c.largest, z, dz, wz, sz)
+                    local cz = rawget(h, "cz")
+                    if type(cz) == "string" then
+                        c.frozen, c.frozenBytes = c.frozen + 1, c.frozenBytes + #cz
+                    end
                 end
             end
             for _, field in ipairs({ "hz", "hz2" }) do
@@ -2503,7 +2814,7 @@ function D.census(db)
                     end
                 end
             end
-            c.packedBytes = c.dayBytes + c.coldBytes + c.warmBytes + c.scanBytes + c.chunkBytes
+            c.packedBytes = c.dayBytes + c.coldBytes + c.warmBytes + c.scanBytes + c.chunkBytes + c.frozenBytes
             out[#out + 1] = c
         end
     end
@@ -2601,6 +2912,7 @@ end
 -- The packed tables of `h` (D.packHistory) read without opening the record, or `h` itself: fitSave
 -- counts what the file will hold and must not bring a packed record back while it counts.
 local function coldOf(h)
+    thaw(h)
     local z = rawget(h, "z")
     if type(z) ~= "string" then
         return h
@@ -2777,6 +3089,36 @@ function D.market(db, scope)
     end
     m.history = type(m.history) == "table" and m.history or {}
     return m
+end
+
+-- Runtime indexes use the same house and item identities. A replacement
+-- pack can correct prices without changing the time of its scan.
+function D.stampMarket(cache, scope, market)
+    local history = market and market.history
+    cache.scope, cache.history = scope, history
+    cache.revision = history and F.Share.historyRevision[history]
+    cache.locale, cache.itemRevision = F.Locale.current, U.itemRevision
+    cache.siteRevision = market and market.siteRevision
+    cache.salesRevision = market and market.siteSalesRevision
+    cache.siteBody = market and market.siteBody
+    cache.salesBody = market and market.siteSalesBody
+    cache.siteAt = market and market.siteAt
+    return cache
+end
+
+function D.sameMarket(cache, scope, market)
+    local history = market and market.history
+    return cache
+        and cache.scope == scope
+        and cache.history == history
+        and cache.revision == (history and F.Share.historyRevision[history])
+        and cache.locale == F.Locale.current
+        and cache.itemRevision == U.itemRevision
+        and cache.siteRevision == (market and market.siteRevision)
+        and cache.salesRevision == (market and market.siteSalesRevision)
+        and cache.siteBody == (market and market.siteBody)
+        and cache.salesBody == (market and market.siteSalesBody)
+        and cache.siteAt == (market and market.siteAt)
 end
 
 function D.char(db, owner)

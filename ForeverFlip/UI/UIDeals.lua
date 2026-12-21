@@ -1458,10 +1458,12 @@ function UI.buildInsight(p, bottom)
         self:SetScript("OnUpdate", hover)
         hover()
     end)
-    spark:SetScript("OnLeave", function(self)
+    local function stopHover(self)
         self:SetScript("OnUpdate", nil)
         hideTip()
-    end)
+    end
+    spark:SetScript("OnLeave", stopHover)
+    spark:SetScript("OnHide", stopHover)
     -- The history of the chosen range (Market.rangePrices); the 14 days of the facts stay as they are.
     function view.rangePoints()
         if not view.h then
@@ -1941,7 +1943,11 @@ local function costAndProfit(tiles, cost, profit, vendor)
     local share = cost > 0 and purse > 0 and string.format(L("%d%% of your gold"), math.floor(cost / purse * 100 + 0.5))
     local roi = cost > 0 and string.format(L("return %d%%"), math.floor(profit / cost * 100 + 0.5))
     tiles[2]:set(U.tileMoney(cost), nil, share or L("purchase cost"))
-    tiles[3]:set(U.tileMoney(profit), nil, roi or L(vendor and "based on vendor prices" or "after fees"))
+    tiles[3]:set(
+        U.tileMoney(profit),
+        profit < 0 and UI.theme.rgb.red or nil,
+        roi or L(vendor and "based on vendor prices" or "after fees")
+    )
 end
 
 function UI.createDeals(p)
@@ -2503,7 +2509,7 @@ end
 
 function UI.selectDeal(key, clicked)
     F.Engine.input()
-    F.Deals.reviewApproval = nil
+    F.Deals.clearReview()
     local op = F.Trade.op
     if op and (op.state == "quote" or op.state == "quoted") and not F.Trade.matchesQuote(key) then
         F.Trade.cancel() -- Confirm must never buy an item other than the selected one
@@ -2728,8 +2734,7 @@ function UI.dealTotals(list, now, vendor, score)
         cost = 0,
         profit = 0,
         expected = 0,
-        -- Headline figures describe money that can be gained. Keep a separate positive
-        -- total so a loss-making review row cannot hide a profitable row beside it.
+        -- The breakdown separates gains from losses. The tiles include both.
         positiveProfit = 0,
         positiveExpected = 0,
         known = 0,
@@ -3915,8 +3920,8 @@ function UI.strategySummary(p, labels, subtitles)
                 elseif subtitle then
                     subtitle = L(subtitle)
                 end
-                local value = i == 1 and tostring(count) or U.tileMoney(U.finite(amount) and math.max(0, amount) or 0)
-                bar.tiles[i]:set(value, nil, subtitle or "")
+                local value = i == 1 and tostring(count) or U.tileMoney(U.finite(amount) and amount or 0)
+                bar.tiles[i]:set(value, U.finite(amount) and amount < 0 and UI.theme.rgb.red or nil, subtitle or "")
             end
         end,
     })
@@ -4509,8 +4514,7 @@ function UI.refreshDeals(scrolled)
     local qualified, reviews = t.qualified, #list - t.qualified
     UI.onlyReviews = qualified == 0 and reviews > 0
     local totals = ""
-    -- Losses remain in the rows and the breakdown under Expected.
-    local shownProfit, shownExpected = t.positiveProfit, t.positiveExpected
+    local shownProfit, shownExpected = t.profit, t.expected
     if #list > 0 then
         totals = L("  •  ") .. string.format(L("all: cost %s  •  profit %s"), U.money(cost), U.money(shownProfit))
         if not vendor and known > 0 and math.floor(shownExpected) < shownProfit then
@@ -4547,7 +4551,7 @@ function UI.refreshDeals(scrolled)
         local ev = math.floor(shownExpected + 0.5)
         tiles[4]:set(
             known > 0 and U.tileMoney(ev) or "—",
-            nil,
+            ev < 0 and rgb.red or nil,
             UI.expectedCaption(t, vendor and "based on vendor prices" or "profit weighted by Sure")
         )
         local note = UI.expectedNote(t)
@@ -4953,6 +4957,9 @@ function UI.createShop(p)
     function UI.shopItem:onEntryChanged()
         UI.shopDraft = nil
         layoutEntry()
+        if UI.common.shopLookupState then
+            UI.common.shopLookupState()
+        end
         if UI.shopSuggest then
             UI.shopSuggest(self)
         end
@@ -5054,6 +5061,19 @@ function UI.createShop(p)
     UI.shopAdd:SetSize(96, UI.PAGE_ROW)
     UI.shopAdd:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
     UI.theme.variant(UI.shopAdd, "primary", true)
+    -- Some client skins replace the edit box's OnTextChanged script after
+    -- inputRow installs its callback. Keep lookup state invalidation attached
+    -- directly to the field as well, so changing a failed draft always resets
+    -- the button without waiting for a page refresh.
+    UI.shopItem:HookScript("OnTextChanged", function()
+        UI.common.shopLookupState()
+    end)
+    UI.shopMax:HookScript("OnTextChanged", function()
+        UI.common.shopLookupState()
+    end)
+    UI.shopQty:HookScript("OnTextChanged", function()
+        UI.common.shopLookupState()
+    end)
     UI.shopItem:SetScript("OnEnterPressed", function(self)
         if UI.shopSuggestPick and UI.shopSuggestPick() then
             return
@@ -5224,69 +5244,83 @@ function UI.shoppingMatches()
     return count
 end
 
-function UI.refreshShop()
-    local active = UI.shopHidden and UI.hiddenTable or UI.watchTable
-    if UI.shopTable ~= active then
-        UI.shopTable.show(false)
-        UI.shopTable = active
-        active.offset = 0
-        active.show(true)
-        UI.layoutShopButtons()
-    end
-    local history = F.Data.market(F.db, F.Engine.scope()).history
+-- Both layouts use the same price range, live quote and source estimates.
+-- Only Classic includes ignored items in the same list.
+function UI.common.shoppingRows(history)
     local rows = {}
     for _, key in ipairs(not UI.shopHidden and F.Shopping.keys() or {}) do
         local e = F.Shopping.saved(key)
         local max = F.Shopping.maxOf(e, key)
         rows[#rows + 1] = { key = key, name = e.name, min = e.min, max = max, qty = e.qty, percent = e.percent }
     end
-    for _, b in ipairs(UI.shopHidden and F.Shopping.blockedKeys() or {}) do
+    for _, b in ipairs((UI.shopHidden or UI.classic) and F.Shopping.blockedKeys() or {}) do
         local origin = type(b.origin) == "table" and "Shopping list" or b.origin == "here" and "Added here" or "Deals"
         rows[#rows + 1] = {
             key = b.key,
             name = b.name,
             blocked = true,
             origin = L(origin),
-            usual = F.Market.usual(history[b.key]),
+            usual = not UI.classic and F.Market.usual(history[b.key]) or nil,
         }
-    end
-    local now = F.Engine.clock()
-    if not UI.shopHidden and UI.shopSelected and not F.Shopping.saved(UI.shopSelected) then
-        UI.shopSelected = nil
     end
     local context = not UI.shopHidden and #rows > 0 and F.Shopping.sourceContext() or nil
     UI.refreshShoppingActions(not UI.shopHidden and UI.shopSelected or nil, history, context)
+    local now = F.Engine.clock()
     for _, e in ipairs(rows) do
         local cheap, match, live = shoppingQuote(e.key, history, now, e.max, e.min)
         e.live = live
         e.cheap = cheap
         e.state = e.blocked and 4 or match and 1 or not cheap and 3 or 2
     end
-    if not UI.shopTable.sortIndex then
-        table.sort(rows, function(a, b)
-            return (a.name or a.key):lower() < (b.name or b.key):lower()
-        end)
-    end
     rows = UI.shopTable.sort(rows, function(e, column)
-        if e.blocked then
-            return ({ nameOf(e.key, nil, e.name), e.origin, e.cheap, e.usual })[column]
-        end
-        if column >= 6 then
+        if column == 0 then
+            return e.name or e.key
+        elseif column == 1 then
+            return nameOf(e.key, nil, e.name)
+        elseif e.blocked and not UI.classic then
+            if column == 2 then
+                return e.origin
+            elseif column == 3 then
+                return e.cheap
+            end
+            return e.usual
+        elseif column == 2 then
+            return e.max
+        elseif column == 3 then
+            return e.qty
+        elseif column == 4 then
+            return e.cheap
+        elseif column == 5 then
+            return e.state
+        elseif not e.blocked then
             e.source = F.Shopping.sources(e.key, history, context)
-            return column == 6 and e.source.merchant or column == 7 and e.source.craft or nil
+            if column == 6 then
+                return e.source.merchant
+            end
+            return e.source.craft
         end
-        return ({ nameOf(e.key, nil, e.name), e.max, e.qty, e.cheap, e.state })[column]
-    end)
+    end, not UI.classic and 0 or nil)
     rows = UI.revealShoppingRow(rows)
     for i, r in ipairs(UI.shopTable.rows) do
         local e = rows[i]
         if e then
             local item = U.parseKey(e.key)
-            UI.bindRowItem(r, e.key)
+            if UI.classic then
+                r.key = e.key
+            else
+                UI.bindRowItem(r, e.key)
+            end
             setRowIcon(r, icon(item and item.id))
             setRowText(r.name, nameOf(e.key, nil, e.name))
             local cheap = e.cheap and rowMoney(e.cheap) or "-"
-            if e.blocked then
+            if e.blocked and UI.classic then
+                setRowText(r.cols[1], "-")
+                setRowText(r.cols[2], "")
+                setRowText(r.cols[3], cheap)
+                setRowText(r.cols[4], UI.C.dim .. L("ignored") .. "|r")
+                setRowText(r.cols[5], "-")
+                setRowText(r.cols[6], "-")
+            elseif e.blocked then
                 setRowText(r.cols[1], e.origin)
                 setRowText(r.cols[2], cheap)
                 setRowText(r.cols[3], e.usual and rowMoney(e.usual) or "-")
@@ -5326,10 +5360,29 @@ function UI.refreshShop()
             end
             showRow(r, true, e.key == UI.shopSelected)
         else
-            UI.bindRowItem(r)
+            if not UI.classic then
+                UI.bindRowItem(r)
+            end
             showRow(r, false)
         end
     end
+    return rows
+end
+
+function UI.refreshShop()
+    local active = UI.shopHidden and UI.hiddenTable or UI.watchTable
+    if UI.shopTable ~= active then
+        UI.shopTable.show(false)
+        UI.shopTable = active
+        active.offset = 0
+        active.show(true)
+        UI.layoutShopButtons()
+    end
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    if not UI.shopHidden and UI.shopSelected and not F.Shopping.saved(UI.shopSelected) then
+        UI.shopSelected = nil
+    end
+    local rows = UI.common.shoppingRows(history)
     local empty = UI.shopTable.empty
     if #rows == 0 then
         empty:SetText(
@@ -5358,7 +5411,7 @@ function UI.refreshShop()
     UI.hiddenRemove:SetShown(UI.shopHidden)
     UI.hiddenRemove:SetEnabled(UI.shopSelected ~= nil)
     UI.shopRemove:SetEnabled(UI.shopSelected ~= nil)
-    UI.shopRemoveAll:SetEnabled(not UI.shopHidden and F.Shopping.keys()[1] ~= nil)
+    UI.shopRemoveAll:SetEnabled(not UI.shopHidden and #rows > 0)
     UI.refreshShopPlanner()
     UI.shopIgnore:SetEnabled(UI.shopSelected ~= nil or UI.shopItem:GetText() ~= "")
     if UI.shopHidden then
@@ -5576,9 +5629,9 @@ function UI.common.bidRows(now)
         local row = figures[c]
         row.sure, row.approx = F.Bids.sure(c, now, row)
         cost = cost + row.cost
-        profit = profit + math.max(0, row.profit)
+        profit = profit + row.profit
         if U.finite(row.sure) then
-            expected = expected + math.max(0, F.Market.expectedProfit(row.profit, row.risk, row.sure))
+            expected = expected + F.Market.expectedProfit(row.profit, row.risk, row.sure)
             known = known + 1
         end
         checked = checked + (F.Bids.offers[c.key] and 1 or 0)
@@ -5593,19 +5646,22 @@ function UI.common.bidRows(now)
     end
     local list = UI.bidTable.sort(candidates, function(c, column)
         local row = figures[c]
-        if column == 6 then
+        if column == 1 then
+            return nameOf(c.key)
+        elseif column == 2 then
+            return row.qty
+        elseif column == 3 then
+            return row.cost / row.qty
+        elseif column == 4 then
+            return row.exit
+        elseif column == 5 then
+            return row.profit
+        elseif column == 6 then
             return perDay(c) or -1
+        elseif column == 7 then
+            return row.sure or -1
         end
-        return ({
-            nameOf(c.key),
-            row.qty,
-            row.cost / row.qty,
-            row.exit,
-            row.profit,
-            nil,
-            row.sure or -1,
-            row.offer and 1 or F.Deals.pending(c.key) and 2 or 3,
-        })[column]
+        return row.offer and 1 or F.Deals.pending(c.key) and 2 or 3
     end)
     for i, r in ipairs(UI.bidTable.rows) do
         local c = list[i]
@@ -5655,7 +5711,11 @@ function UI.common.bidRows(now)
         tiles[1]:set(tostring(n), nil, string.format(L("%d checked • %d ready"), checked, ready))
         costAndProfit(tiles, cost, profit)
         local label = known < n and string.format(L("Sure for %d/%d deals"), known, n) or L("profit weighted by Sure")
-        tiles[4]:set(known > 0 and U.tileMoney(math.floor(expected + 0.5)) or "—", nil, label)
+        tiles[4]:set(
+            known > 0 and U.tileMoney(math.floor(expected + 0.5)) or "—",
+            expected < 0 and UI.theme.rgb.red or nil,
+            label
+        )
     end
     return list, figures
 end
@@ -5757,19 +5817,20 @@ end
 -- Every bid of the player: leading, outbid (with the next bid the house takes), won or lost, and
 -- whether answering an outbid pays (F.Bids.mine, F.Bids.maxBid).
 local MY_BID_STATUS = {
-    leading = { UI.C.good, "leading" },
-    outbid = { UI.C.bad, "outbid" },
-    ended = { UI.C.gold, "ended" },
-    won = { UI.C.good, "won" },
-    lost = { UI.C.dim, "lost" },
+    leading = { "good", "leading" },
+    outbid = { "bad", "outbid" },
+    ended = { "gold", "ended" },
+    won = { "good", "won" },
+    lost = { "dim", "lost" },
 }
 local MY_BID_ADVICE = {
-    rebid = { UI.C.good, "bid %s" },
-    buyout = { UI.C.info, "buy out %s" },
-    hold = { UI.C.white, "keep" },
-    let_go = { UI.C.dim, "let it go" },
-    no_money = { UI.C.warn, "not enough money" },
-    planned_later = { UI.C.warn, "planned_later" },
+    rebid = { "good", "bid %s" },
+    buyout = { "info", "buy out %s" },
+    hold = { "white", "keep" },
+    let_go = { "dim", "let it go" },
+    no_money = { "warn", "not enough money" },
+    planned_later = { "warn", "waiting" },
+    ignored = { "dim", "Seller excluded from purchases." },
 }
 local MY_BID_ROWS = 11 -- the model: 31 + 11 x 35 over the chart and the buttons
 function UI.createMyBids(p)
@@ -5842,7 +5903,7 @@ function UI.createMyBids(p)
     searchLabel:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, UI.PAGE_ROW + 8)
     -- Names are often long in the game's language. Keep the search field
     -- wide enough to filter them without replacing it with an item ID.
-    UI.myBidSearch = editbox(p, 320)
+    UI.myBidSearch = editbox(p, 420)
     UI.myBidSearch:ClearAllPoints()
     UI.myBidSearch:SetPoint("LEFT", searchLabel, "RIGHT", 8, 0)
     UI.myBidSearch:SetHeight(UI.PAGE_ROW)
@@ -5925,93 +5986,134 @@ function UI.createMyBids(p)
     UI.theme.footerButton(UI.myBidAgain, "primary")
 end
 
-function UI.refreshMyBids()
-    local order = { outbid = 1, leading = 2, ended = 3, won = 4, lost = 5 }
-    local wanted = U.fold(UI.myBidSearch and UI.myBidSearch:GetText() or "")
-    local mine = {}
-    for _, b in ipairs(F.Bids.mine()) do
-        local name = U.fold(nameOf(b.key or "", nil, b.name))
-        if wanted == "" or name:find(wanted, 1, true) then
-            mine[#mine + 1] = b
+local bidOrder = { outbid = 1, leading = 2, ended = 3, won = 4, lost = 5 }
+local bidBand = { [0] = "Short", "Medium", "Long", "Very long" }
+local classicBidColumns = { 1, 2, 3, 4, 6, 8, 9 }
+local function bidColumn(b, column)
+    if UI.classic then
+        column = classicBidColumns[column]
+    end
+    if column == 1 then
+        return b.displayName
+    elseif column == 2 then
+        return b.qty
+    elseif column == 3 then
+        return b.mine
+    elseif column == 4 then
+        return b.next
+    elseif column == 5 then
+        return b.cap or -1
+    elseif column == 6 then
+        return b.value
+    elseif column == 7 then
+        return b.band or 9
+    elseif column == 8 then
+        return bidOrder[b.status] or 9
+    end
+    return b.profit
+end
+
+-- Both windows show the same auctions. Classic leaves the limit in the
+-- editor and has no column for the time left.
+function UI.common.myBidRows()
+    local t = UI.myBidTable
+    local wanted = U.fold(UI.myBidSearch:GetText() or "")
+    local mine = F.Bids.mine()
+    local n = 0
+    for _, b in ipairs(mine) do
+        local name = nameOf(b.key or "", nil, b.name)
+        if
+            wanted == ""
+            or U.fold(U.linkName(name) or name):find(wanted, 1, true)
+            or b.name and U.fold(b.name):find(wanted, 1, true)
+            or b.id and tostring(b.id) == wanted
+        then
+            b.displayName = name
+            n = n + 1
+            mine[n] = b
         end
     end
-    local list = UI.myBidTable.sort(mine, function(b, column)
-        return ({
-            nameOf(b.key or "", nil, b.name),
-            b.qty,
-            b.mine,
-            b.next,
-            b.cap or -1,
-            b.value,
-            b.band or 9,
-            order[b.status] or 9,
-            b.profit,
-        })[column]
-    end)
+    for i = #mine, n + 1, -1 do
+        mine[i] = nil
+    end
+    local list = t.sort(mine, bidColumn)
     local selected
-    for i, r in ipairs(UI.myBidTable.rows) do
+    local statusCol = UI.classic and 5 or 7
+    for i, r in ipairs(t.rows) do
         local b = list[i]
+        r.auctionID = b and b.auctionID
+        if UI.classic then
+            r.key = b and b.key
+        else
+            UI.bindRowItem(r, b and b.key)
+        end
         if b then
-            r.auctionID = b.auctionID
-            UI.bindRowItem(r, b.key)
             setRowIcon(r, icon(b.id))
-            setRowText(r.name, nameOf(b.key or "", nil, b.name))
+            setRowText(r.name, b.displayName)
             setRowText(r.cols[1], b.qty)
             setRowText(r.cols[2], b.mine and U.tableMoney(b.mine) or "-")
             setRowText(r.cols[3], b.next and U.tableMoney(b.next) or "-")
-            local over = b.cap and b.next and b.next > b.cap
-            setRowText(
-                r.cols[4],
-                b.cap and ((over and UI.C.bad or "") .. U.tableMoney(b.cap) .. (over and "|r" or "")) or "-"
-            )
-            setRowText(r.cols[5], b.value and U.tableMoney(b.value) or "-")
-            local band = b.band and ({ [0] = "Short", "Medium", "Long", "Very long" })[b.band]
-            setRowText(r.cols[6], band and L(band) or "-")
-            local st = MY_BID_STATUS[b.status] or { "", b.status or "" }
-            setRowText(r.cols[7], st[1] .. L(st[2]) .. "|r")
-            local ad = b.advice and MY_BID_ADVICE[b.advice]
-            setRowText(
-                r.cols[8],
-                ad and ad[1] .. string.format(L(ad[2]), b.price and U.tableMoney(b.price) or "") .. "|r" or ""
-            )
+            if not UI.classic then
+                local over = b.cap and b.next and b.next > b.cap
+                setRowText(
+                    r.cols[4],
+                    b.cap and ((over and UI.C.bad or "") .. U.tableMoney(b.cap) .. (over and "|r" or "")) or "-"
+                )
+                local band = bidBand[b.band]
+                setRowText(r.cols[6], band and L(band) or "-")
+            end
+            setRowText(r.cols[UI.classic and 4 or 5], b.value and U.tableMoney(b.value) or "-")
+            local st = MY_BID_STATUS[b.status]
+            setRowText(r.cols[statusCol], st and UI.C[st[1]] .. L(st[2]) .. "|r" or "")
+            local ad = MY_BID_ADVICE[b.advice]
+            local advice = ad
+                    and UI.C[ad[1]] .. string.format(L(ad[2]), b.price and U.tableMoney(b.price) or "") .. "|r"
+                or ""
+            setRowText(r.cols[statusCol + 1], b.waiting and UI.shopWaitText(b.waiting, b.waitingArg) or advice)
             local active = b.auctionID == UI.myBidSelected and b.live
             if active then
                 selected = b
             end
             showRow(r, true, active)
         else
-            r.auctionID = nil
-            UI.bindRowItem(r)
             showRow(r, false)
         end
     end
-    -- The limit box shows the selected auction's own limit when another is selected.
     local chosen = selected and selected.auctionID
-    if UI.myBidCapFor ~= chosen then
-        UI.myBidCapFor = chosen
+    if UI.myBidCapFor ~= chosen or UI.myBidSavedCap ~= (selected and selected.cap) then
+        UI.myBidCapFor, UI.myBidSavedCap = chosen, selected and selected.cap
         UI.myBidCap:SetText(selected and selected.cap and U.plainMoney(selected.cap) or "")
     end
-    UI.myBidCap:SetEnabled(selected ~= nil)
-    UI.myBidPlanSave:SetEnabled(selected ~= nil)
     local plan = selected and selected.plan
-    if UI.myBidFrom and UI.myBidPlanFor ~= (selected and selected.auctionID) then
-        UI.myBidPlanFor = selected and selected.auctionID
+    if UI.myBidPlanFor ~= chosen or UI.myBidSavedPlan ~= plan then
+        UI.myBidPlanFor, UI.myBidSavedPlan = chosen, plan
         UI.myBidFrom:SetText(plan and plan.from and tostring(plan.from) or "")
         UI.myBidTo:SetText(plan and plan.to and tostring(plan.to) or "")
         UI.myBidBudget:SetText(plan and plan.budget and U.plainMoney(plan.budget) or "")
         UI.myBidPerDay:SetText(plan and plan.perDay and tostring(plan.perDay) or "")
     end
-    local empty = UI.myBidTable.empty
+    local editable = selected ~= nil and selected.status ~= "ended"
+    UI.myBidCap:SetEnabled(editable)
+    if UI.myBidCapSave then
+        UI.myBidCapSave:SetEnabled(editable)
+    end
+    UI.myBidPlanSave:SetEnabled(editable)
+    UI.myBidFrom:SetEnabled(editable)
+    UI.myBidTo:SetEnabled(editable)
+    UI.myBidBudget:SetEnabled(editable)
+    UI.myBidPerDay:SetEnabled(editable)
     if #list == 0 then
-        UI.myBidTable.emptyHint(
-            L(
+        local hint = wanted ~= "" and L("No items found")
+            or L(
                 "Your bids appear here while the auction house is open: those placed from Deals, Bids and those placed in the game's own window."
             )
-        )
-        empty:Show()
-    else
-        empty:Hide()
+        if t.emptyHint then
+            t.emptyHint(hint)
+        else
+            t.empty:SetText(hint)
+        end
     end
+    t.empty:SetShown(#list == 0)
     local lines = {}
     if selected then
         local s = F.db.settings
@@ -6077,20 +6179,15 @@ function UI.refreshMyBids()
             L("Select a bid: an outbid one shows whether bidding again still pays, from what the item brings you.")
     end
     UI.myBidText:SetText(table.concat(lines, "\n"))
-    -- Only a bid still on the house can be answered: an ended one (gone from the list, its mail not
-    -- read yet) has no auction left to bid on or buy out.
-    local open = selected ~= nil
-        and selected.seller ~= "blocked"
-        and (selected.status == "leading" or selected.status == "outbid")
-    UI.myBidAgain:SetEnabled(
-        open
-            and selected.status == "outbid"
-            and selected.next ~= nil
-            and selected.advice ~= "planned_later"
-            and F.AH.isOpen()
-    )
-    UI.myBidBuyout:SetEnabled(open and selected.buyout ~= nil and selected.advice ~= "planned_later" and F.AH.isOpen())
-    UI.myBidRefresh:SetEnabled(F.AH.isOpen())
+    local open = F.AH.isOpen()
+    UI.myBidAgain:SetEnabled(open and selected ~= nil and selected.canBid == true)
+    UI.myBidBuyout:SetEnabled(open and selected ~= nil and selected.canBuy == true)
+    UI.myBidRefresh:SetEnabled(open)
+    return list, selected
+end
+
+function UI.refreshMyBids()
+    local list, selected = UI.common.myBidRows()
     -- The chart: the selected bid, else the first.
     local b = selected or list[1]
     if b and b.key then

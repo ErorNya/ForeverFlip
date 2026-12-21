@@ -31,6 +31,25 @@ S.candidates = {} -- keys waiting for an exact check, best first: { key, score }
 S.judged = {} -- key -> { price, at } of the last judgement
 S.rounds, S.items, S.found = 0, 0, 0
 
+-- Only runtime rows use these schemas. The tooltip keeps its named fields
+-- and the read loop updates dense numeric slots without allocating a row.
+local function columns(fields)
+    return {
+        __index = function(row, name)
+            local slot = fields[name]
+            if slot then
+                return rawget(row, slot)
+            end
+        end,
+        __newindex = function(row, name, value)
+            rawset(row, fields[name] or name, value)
+        end,
+    }
+end
+local liveLow = columns({ price = 1, qty = 2, at = 3, own = 4 })
+local judged = columns({ price = 1, at = 2 })
+local candidateRow = columns({ key = 1, score = 2 })
+
 local function now()
     return GetTime and GetTime() or F.Engine.clock()
 end
@@ -118,6 +137,7 @@ local function endQuick(message)
         end
         S.backlog, S.backlogAt = {}, 1
         S.backlogContext = nil
+        F.AH.releaseQuery(S.query)
         S.query, S.candidates = nil, {}
     end
     F.Engine.notify(message)
@@ -150,29 +170,33 @@ local function indexGear(ctx, deadline)
     local at = last and last.at
     local shared = F.Share and F.Share.received and F.Share.received[1]
     local importing = F.Raw and F.Raw.job ~= nil
-    if
-        not gear
-        or scope ~= gear.scope
-        or history ~= gear.history
-        or at ~= gear.at
-        or shared ~= gear.shared
-        or importing ~= gear.importing
-    then
+    local market = F.db.markets[scope]
+    if not market or market.history ~= history then
+        market = { history = history }
+    end
+    local hit = F.Data.sameMarket(gear, scope, market)
+        and at == gear.at
+        and shared == gear.shared
+        and importing == gear.importing
+    if F.Log.dev() then
+        F.Log.cache("quick-gear", hit, gear and gear.size, gear and F.Engine.clock() - gear.created)
+    end
+    if not hit then
         local pending = {}
         for key in pairs(history) do
             pending[#pending + 1] = key
         end
-        gear = {
-            scope = scope,
-            history = history,
+        gear = F.Data.stampMarket({
             at = at,
+            created = F.Engine.clock(),
+            size = #pending,
             shared = shared,
             importing = importing,
             pending = pending,
             cursor = 1,
             keys = {},
             checked = {},
-        }
+        }, scope, market)
     end
     local pending = gear.pending
     if pending then
@@ -278,6 +302,7 @@ end
 -- text or read back, the times its sales and flow were measured), a new one otherwise.
 local function entryOf(h)
     local scan, z, wz, sz = rawget(h, "scan"), rawget(h, "z"), rawget(h, "wz"), rawget(h, "sz")
+    local cz = rawget(h, "cz")
     local shared, sales, flow = rawget(h, "shared"), rawget(h, "sales"), rawget(h, "flow")
     local salesAt = type(sales) == "table" and sales.at or nil
     local flowAt = type(flow) == "table" and flow.at or nil
@@ -293,10 +318,11 @@ local function entryOf(h)
         and c[9] == z
         and c[10] == wz
         and c[11] == sz
+        and c[12] == cz
     then
         return c
     end
-    c = { scan, shared, sales, flow, salesAt, flowAt, nil, nil, z, wz, sz }
+    c = { scan, shared, sales, flow, salesAt, flowAt, nil, nil, z, wz, sz, cz }
     exits[h] = c
     return c
 end
@@ -424,8 +450,10 @@ local function enqueue(key, score)
             lo = mid + 1
         end
     end
-    local candidate = old or { key = key }
-    candidate.score = score
+    local candidate = old or setmetatable({ key, score }, candidateRow)
+    if old then
+        candidate.score = score
+    end
     queue.byKey[key] = candidate
     table.insert(queue, lo, candidate)
 end
@@ -470,7 +498,11 @@ function S.judge(key, id, price, history, isGear, ctx)
     if d and d.verified and t - d.verified < F.Deals.FRESH and price >= (d.maxUnit or 0) then
         return false
     end
-    S.judged[key] = { price = price, at = t }
+    if seen then
+        seen.price, seen.at = price, t
+    else
+        S.judged[key] = setmetatable({ price, t }, judged)
+    end
     local score = (limit - price) / limit
     if isGear then
         enqueue(key, score)
@@ -625,10 +657,12 @@ local function readRow(r, ctx, kind)
     -- at once and keep none of them.
     if not r.retry then
         S.items = S.items + 1
-        if low then
+        if low and getmetatable(low) == liveLow then
+            low[1], low[2], low[3], low[4] = r.minPrice, r.qty, t, r.containsOwnerItem or nil
+        elseif low then
             low.price, low.qty, low.at, low.own = r.minPrice, r.qty, t, r.containsOwnerItem or nil
         else
-            lows[r.id] = { price = r.minPrice, qty = r.qty, at = t, own = r.containsOwnerItem or nil }
+            lows[r.id] = setmetatable({ r.minPrice, r.qty, t, r.containsOwnerItem or nil }, liveLow)
         end
     end
     if quick and not kind then
@@ -658,9 +692,6 @@ local function readRow(r, ctx, kind)
         end
     end
     ctx.kind, ctx.at, ctx.limit = kind, t, nil
-    if kind == "commodity" and F.Market.learnLow then
-        F.Market.learnLow(history, r, t, kind)
-    end
     if kind == "gear" then
         ctx.shopping = ctx.shopping or shoppingGear(ctx)
         local keys = ctx.shopping[r.id] or S.gearFor(r.id, ctx)
@@ -668,7 +699,11 @@ local function readRow(r, ctx, kind)
             judgeGear(keys, r.id, r.minPrice, ctx)
         end
     elseif kind then
-        S.judge(U.key(kind, r.id), r.id, r.minPrice, history, false, ctx)
+        local key = U.key(kind, r.id)
+        if kind == "commodity" and F.Market.learnLow then
+            F.Market.learnLow(history, r, t, kind, key)
+        end
+        S.judge(key, r.id, r.minPrice, history, false, ctx)
     end
 end
 
@@ -773,6 +808,7 @@ end
 
 local function send(kind, ids)
     local q = { kind = kind, at = now() }
+    F.AH.claimQuery(q, "browse", S.quick and "quick" or "sniper", 2)
     S.query = q
     local ok
     if kind == "browse" then
@@ -781,6 +817,7 @@ local function send(kind, ids)
         ok = pcall(F.AH.searchKeys, ids)
     end
     if not ok and S.query == q then
+        F.AH.releaseQuery(q)
         S.query = nil
     elseif ok then
         q.serial = F.AH.browseSerial
@@ -798,6 +835,7 @@ end
 -- read as somebody else's (S.onResults) and a gear search does not take it for its browse.
 local function abandon()
     if S.query then
+        F.AH.releaseQuery(S.query)
         S.query = nil
         S.nextRound = now() + S.PAUSE
         F.AH.foreignAt = F.Engine.clock()
@@ -848,6 +886,7 @@ end
 -- A gear search needs the browse: the round in flight gives way and starts again after a pause.
 local function pauseQuery()
     if S.query then
+        F.AH.releaseQuery(S.query)
         S.query = nil
         S.nextRound = now() + S.PAUSE
     end
@@ -857,7 +896,7 @@ S.onFailure = pauseQuery
 
 local function currentQuery()
     local q = S.query
-    if q and q.serial and q.serial ~= F.AH.browseSerial then
+    if q and (not F.AH.ownsQuery(q) or q.serial and q.serial ~= F.AH.browseSerial) then
         pauseQuery()
         return nil
     end
@@ -917,6 +956,7 @@ function S.step(alreadyRead)
         S.readBacklog()
     end
     if not S.active() then
+        F.AH.releaseQuery(S.query)
         S.query = nil
         return
     end
@@ -960,6 +1000,7 @@ function S.step(alreadyRead)
     local q = currentQuery()
     -- A round waiting to ask for its next page is not waiting for an answer.
     if q and not q.more and t - q.at > S.TIMEOUT then
+        F.AH.releaseQuery(q)
         S.query, q = nil, nil
         S.nextRound = t + S.PAUSE
     end
@@ -1154,6 +1195,7 @@ function S.onResults(first, rows, whole, incomplete)
             S.quick.done, S.quick.at, S.quick.incomplete = true, S.roundAt, q.incomplete
         end
     end
+    F.AH.releaseQuery(q)
     S.query = nil
     F.Engine.changed()
 end
@@ -1175,6 +1217,7 @@ function S.onDropped()
     then
         return
     end
+    F.AH.releaseQuery(q)
     S.query = nil
     S.nextRound = now() + S.PAUSE
     -- Should an answer come after all, a gear search must not take it for its own browse
@@ -1186,6 +1229,7 @@ end
 -- The auction house closed or the sniper was switched off.
 function S.reset()
     S.quick = nil
+    F.AH.releaseQuery(S.query)
     S.query, S.candidates, S.nextRound, S.roundAt = nil, {}, nil, nil
     S.backlog, S.backlogAt, S.outsideRead = {}, 1, 0
     S.backlogContext = nil

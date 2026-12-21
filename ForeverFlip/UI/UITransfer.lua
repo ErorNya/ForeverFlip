@@ -263,19 +263,17 @@ function UI.refreshTransfer()
         local there = sells[e]
         return ({ S.nameOf(e.key, nil, stored), e.qty, e.max, e.sell, e.profit, there.perDay or -1, there.sure or -1 })[column]
     end)
-    local preview, cost, positiveProfit, sale = shown[1], 0, 0, 0
+    local preview, cost, profit, sale = shown[1], 0, 0, 0
     for _, e in ipairs(list) do
         if e.key == state.selected then
             preview = e
         end
         cost = cost + (e.cost or e.max * e.qty)
         local rowProfit = e.profit or 0
-        positiveProfit = positiveProfit + math.max(0, rowProfit)
+        profit = profit + rowProfit
         sale = sale + e.sell * e.qty
     end
-    -- A route that turned stale can carry a loss. Keep it in the table and route details, but do
-    -- not let it cancel a profitable route in the opportunity headline.
-    state.summary(#list, cost, positiveProfit, sale)
+    state.summary(#list, cost, profit, sale)
     UI.previewMarket(
         state.insight,
         preview and preview.key,

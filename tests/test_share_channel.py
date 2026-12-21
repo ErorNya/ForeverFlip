@@ -178,6 +178,23 @@ class SendingTests(unittest.TestCase):
         assert(calls==1 and built.text==expected and not Sh.building)
         assert(built.items==2000 or built.items==1999)''')
 
+    def test_build_holds_history_only_while_the_async_job_is_alive(self):
+        run(SHARE + '''fullScan(); addHistory(2000,1); Sh.built=nil
+        debugprofilestop=nil
+        assert(not Sh.build() and Sh.building)
+        local first,history=Sh.building,Sh.building.history
+        assert(F.Data.held(history),'history held during build')
+        Sh.historyChanged(history)
+        assert(not F.Data.held(history),'restart releases old hold')
+        assert(not Sh.build() and Sh.building~=first)
+        local current=Sh.building; history=current.history
+        assert(F.Data.held(history))
+        while not Sh.build() do end
+        assert(not F.Data.held(history) and not Sh.building,'completion releases hold')
+        Sh.building={history=history,hold=F.Data.acquire(history,'share-build')}
+        F.Scan.last=nil; Sh.build()
+        assert(not F.Data.held(history),'invalid job releases hold')''')
+
     def test_mixed_daily_records_stay_independent_across_build_slices(self):
         run(SHARE + '''fullScan()
         local market=F.Data.market(F.db,F.Engine.scope())

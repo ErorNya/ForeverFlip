@@ -28,8 +28,7 @@ local POW4, POW3, POW2 = 31 ^ 4, 31 ^ 3, 31 ^ 2
 -- stays below 2^53, so the double holds every step exactly and the result is the byte-by-byte one.
 -- Every line of a full scan (up to 290 000) is hashed while it is read: byte by byte it was a third
 -- of the reading time.
-function R.hash(text)
-    local h, n, k = 0, #text, 1
+local function hashPart(text, k, n, h)
     while k + 7 <= n do
         local a, b, c, d, e, f, g, i = byte(text, k, k + 7)
         -- Four bytes at once are exact in WoW's double precision numbers. This keeps the same
@@ -48,6 +47,10 @@ function R.hash(text)
         k = k + 1
     end
     return h
+end
+
+function R.hash(text)
+    return hashPart(text, 1, #text, 0)
 end
 
 local function appendHash(seal, hash)
@@ -435,49 +438,31 @@ end
 -- At login it runs a slice a frame (R.startImport): all at once it froze the game for three seconds
 -- at every login and /reload, nearly all of it reading the scans' text.
 -- `over()`: the frame's time is spent; `rest()`: go on next frame. Without them it runs through.
--- The records a pass of the import leaves unpacked go back to their strings when it ends. Merging
--- the site's hourly prices reads every item of the house: left unpacked, the records took 250 MB
--- until the repack packed them again over the next quarter of an hour, and 12 seconds of the
--- logout after. Those already open when the import began stay open: something was using them.
-local function openRecords()
-    local set = {}
-    for _, m in pairs(F.db.markets or {}) do
-        for _, h in pairs(type(m) == "table" and type(m.history) == "table" and m.history or {}) do
-            if F.Data.isOpen(h) then
-                set[h] = true
-            end
-        end
-    end
-    return set
-end
-
-local function packBack(before, over, rest)
-    local list = {}
-    for _, m in pairs(F.db.markets or {}) do
-        for _, h in pairs(type(m) == "table" and type(m.history) == "table" and m.history or {}) do
-            if not before[h] and F.Data.isOpen(h) then
-                list[#list + 1] = h
-            end
-        end
-    end
-    for _, h in ipairs(list) do
-        F.Data.packHistory(h, true)
-        if over and over() then
-            rest()
-        end
-    end
-end
-
 -- Sync writes these files once per login. Keep each scan's header for the count,
 -- signature and sales-only revisions. The next reload reads the full files again.
 -- Leave any input replaced during a yield alone, even at the same timestamp.
-local function releasePack(data, scans, consumed, sales, applied)
+local function releasePack(data, scans, consumed, sales, applied, bodies)
     if data ~= ForeverFlipShared or data.scans ~= scans then
         return
+    end
+    -- `imported` is only a compact identity cache for rows whose bodies were
+    -- released below.  Scan slots are reused when Sync replaces a pack.  Drop
+    -- entries for removed or replaced slots so a long-running client cannot
+    -- retain metadata for every pack it has ever seen.
+    local imported = type(data.imported) == "table" and data.imported
+    if imported then
+        for i, old in pairs(imported) do
+            if type(i) ~= "number" or i < 1 or i > #scans or type(old) ~= "table" or old.header ~= scans[i] then
+                imported[i] = nil
+            end
+        end
     end
     for i, text in pairs(consumed) do
         if scans[i] == text then
             scans[i] = text:match("^FF[123]|[^|]+|%w+|")
+            imported = imported or {}
+            data.imported = imported
+            imported[i] = { header = scans[i], body = bodies[i] }
         end
     end
     if data.sales == sales then
@@ -487,6 +472,60 @@ local function releasePack(data, scans, consumed, sales, applied)
             end
         end
     end
+end
+
+-- The decoder cannot run ahead of the merge. The same row slots serve the next
+-- batch only after the history and the sales counter have finished with them.
+R.IMPORT_BATCH = 128
+
+-- Check the whole block before merging the first row. The file Sync wrote has
+-- a count and a checksum. Older helpers still get content-aware duplicate checks.
+local function blockStamp(text, block, over, rest, preview)
+    if block ~= nil and (type(block) ~= "table" or block.version ~= 1 or block.bytes ~= #text) then
+        return nil
+    end
+    local sum = 0
+    for pos = 1, #text, 8192 do
+        sum = hashPart(text, pos, math.min(pos + 8191, #text), sum)
+        if over and over() then
+            rest()
+        end
+    end
+    if block then
+        if sum ~= block.checksum then
+            return nil
+        end
+        local rows, pos, start = 1, text:find(";", 1, true), preview and preview.first
+        repeat
+            if preview then
+                local stop = pos or #text + 1
+                if stop - start > 4096 then
+                    preview = nil
+                elseif (rows - 1) % 32 == 0 then
+                    local key = text:sub(start, math.min(stop - 1, start + 32)):match("^([^,]+),")
+                    local keys = preview.keys
+                    if not key or #keys >= 4096 or #keys > 0 and keys[#keys] >= key then
+                        preview = nil
+                    else
+                        keys[#keys + 1], preview.starts[#keys + 1] = key, start
+                    end
+                end
+                start = stop + 1
+            end
+            if not pos then
+                break
+            end
+            rows = rows + 1
+            pos = text:find(";", pos + 1, true)
+            if rows % 32 == 0 and over and over() then
+                rest()
+            end
+        until false
+        if rows ~= block.rows then
+            return nil
+        end
+    end
+    return #text .. "." .. sum, preview
 end
 
 local function import(over, rest, job)
@@ -509,8 +548,7 @@ local function import(over, rest, job)
         return scopes[scope]
     end
     local series = {} -- scope -> { { at, units = { key = n } } }, for the community's sales
-    local openBefore = openRecords()
-    local function merge(snap, from, revision, previousSiteAt, since)
+    local function beginMerge(snap, from, revision, previousSiteAt, since)
         local ctx, why = F.Share.mergeBegin(snap, from, from, revision)
         if not ctx then
             return nil, why
@@ -522,32 +560,106 @@ local function import(over, rest, job)
                 ctx.previousSiteAt, ctx.previousSiteHour = previousSiteAt, hour
             end
         end
-        ctx.openBefore = openBefore
+        ctx.repack = true
         R.merging = ctx -- a logout here forgets this scan again (R.stopImport)
-        while not F.Share.mergeSome(ctx, over) do
-            rest()
-        end
-        R.merging = nil
-        return F.Share.mergeEnd(ctx)
+        return ctx
     end
     local official = type(data.official) == "table" and data.official or {}
     local sales = type(data.sales) == "table" and data.sales or {}
     local revisions = type(data.revisions) == "table" and data.revisions or {}
     local accepted, unchanged, now = {}, {}, F.Engine.clock()
+    local saleInputs, saleStamps = {}, {}
     -- The same scans as at the last import that ran to its end, every one of them merged since: the
     -- history already holds them and the community's sales made of them. Each login decoded all
     -- twelve again (720 MB of tables, thousands of frames) to merge nothing.
-    local heads, quick = {}, true
+    local heads, bodies, current, inputs, quick = {}, {}, {}, {}, true
+    local active = job and F.Engine.scope()
+    local firstHouse, later = {}, {}
+    local prior = type(F.db.communityBodies) == "table" and F.db.communityBodies or {}
     local seenAt = type(F.db.sharedSeen) == "table" and F.db.sharedSeen or {}
-    for _, text in ipairs(scans) do
-        local raw, stamp
+    for i, text in ipairs(scans) do
+        inputs[i] = text
+        local raw, stamp, first, own
         if type(text) == "string" then
-            raw, stamp = text:match("^FF[123]|([^|]+)|(%w+)|")
+            raw, stamp, first = text:match("^FF[123]|([^|]+)|(%w+)|()")
         end
         local at = stamp and tonumber(stamp, 36)
-        heads[#heads + 1] = tostring(raw) .. "@" .. tostring(at)
-        local seen = raw and at and not (official[raw] == at) and seenAt[F.Share.ownScope(raw) .. "@" .. at]
-        if raw and at and not (official[raw] == at) and not (U.finite(seen) and now - seen <= F.Share.MAX_AGE) then
+        local id = tostring(raw) .. "@" .. tostring(at)
+        if at and at <= now + F.Share.FUTURE and now - at <= F.Share.MAX_AGE then
+            local site = official[raw] == at
+            local scope = site and F.Engine.siteScope(raw) or raw
+            local realm, side = scope:match("^(.*)%-([^%-]+)$")
+            if (site or F.db.settings.shareReceive) and F.Engine.SIDES[side] and F.Engine.sameHouseRealm(realm) then
+                own = F.Share.ownScope(scope)
+                local m = F.db.markets[own]
+                local stale = site and m and U.finite(m.siteAt) and m.siteAt > at and m.siteAt <= now + F.Share.FUTURE
+                if not stale then
+                    local index = site and data.siteBlocks or not site and data.blocks
+                    local block = type(index) == "table" and index[id] or nil
+                    local old = type(data.imported) == "table" and data.imported[i]
+                    if first > #text and type(old) == "table" and old.header == text then
+                        bodies[i] = old.body
+                    elseif first <= #text then
+                        local revision = site and revisions[raw]
+                        local preview
+                        if
+                            job
+                            and type(block) == "table"
+                            and type(revision) == "string"
+                            and (revision:match("^%x+$") or revision:match("^%x+%.%x+$"))
+                            and #text <= 48 * 1024 * 1024
+                        then
+                            preview = {
+                                raw = raw,
+                                id = id,
+                                at = at,
+                                first = first,
+                                slot = i,
+                                text = text,
+                                data = data,
+                                version = tonumber(text:sub(3, 3)),
+                                scans = scans,
+                                meta = block,
+                                index = index,
+                                rows = block.rows,
+                                checksum = block.checksum,
+                                revision = revision,
+                                keys = {},
+                                starts = {},
+                            }
+                        end
+                        bodies[i], preview = blockStamp(text, block, over, rest, preview)
+                        if preview then
+                            job.previews = job.previews or {}
+                            if job.previews[own] == nil then
+                                job.previews[own] = preview
+                            else
+                                job.previews[own] = false
+                            end
+                        end
+                    end
+                    if not bodies[i] then
+                        complete = false
+                    elseif not site then
+                        current[id] = bodies[i]
+                    end
+                    if
+                        bodies[i]
+                        and (site or not official[raw])
+                        and type(sales[raw]) == "string"
+                        and not saleInputs[raw]
+                    then
+                        saleInputs[raw] = sales[raw]
+                        saleStamps[raw] = blockStamp(saleInputs[raw], nil, over, rest)
+                    end
+                end
+            end
+        end
+        local order = active and active ~= own and later or firstHouse
+        order[#order + 1] = i
+        heads[#heads + 1] = id .. "=" .. tostring(bodies[i]) .. "/" .. tostring(saleStamps[raw])
+        local seen = own and at and not (official[raw] == at) and seenAt[own .. "@" .. at]
+        if own and at and not (official[raw] == at) and not (U.finite(seen) and now - seen <= F.Share.MAX_AGE) then
             quick = false
         end
     end
@@ -578,8 +690,8 @@ local function import(over, rest, job)
         end
         return "no item history yet"
     end
-    local function take(text)
-        if type(text) ~= "string" then
+    local function take(text, body)
+        if type(text) ~= "string" or not body then
             return
         end
         local raw, stamp = text:match("^FF[123]|([^|]+)|(%w+)|")
@@ -602,13 +714,19 @@ local function import(over, rest, job)
             return
         end
         local info = house(scope)
+        if job then
+            job.scope = scope
+        end
         info.scans = info.scans + 1
         info.newest = math.max(info.newest, at)
         local full = site and type(revisions[raw]) == "string" and revisions[raw] or nil
         local scanRevision = full and (full:match("^(%x+)%.%x+$") or full)
         -- Re-read a pack once if the previous decoder skipped the older daily sale counts.
         local revision = scanRevision and "30s:" .. scanRevision
+        local previous = site and market.siteAt == at and market.siteBody or not site and prior[raw .. "@" .. at]
+        local corrected = previous and previous ~= body
         local cached = revision
+            and not corrected
             and market.siteRevision == revision
             and market.siteAt == at
             and next(market.history)
@@ -616,7 +734,9 @@ local function import(over, rest, job)
             and F.db.sharedSeen[scope .. "@" .. at]
         if cached then
             accepted[scope] = raw
-            unchanged[scope] = full ~= scanRevision and market.siteSalesRevision == full
+            unchanged[scope] = full ~= scanRevision
+                and market.siteSalesRevision == full
+                and (not saleStamps[raw] or not market.siteSalesBody or market.siteSalesBody == saleStamps[raw])
             market.syncScanAt = math.max(market.syncScanAt or 0, at)
             note(scope, site, "", at, "already merged, sales %s", unchanged[scope] and "unchanged" or "read again")
             return true
@@ -640,14 +760,9 @@ local function import(over, rest, job)
         if not reading then
             return
         end
-        while not F.Share.decodeSome(reading, over) do
-            rest()
-        end
         local snap = reading.snap
-        if #snap.items == 0 then
-            return
-        end
         snap.scope = scope
+        snap.corrected = corrected
         local own = not site and sent[raw .. "@" .. at]
         local from = own and "own" or "community"
         -- The pack is replaced every hour and holds 30 days of every item. When the previous one was
@@ -668,10 +783,63 @@ local function import(over, rest, job)
                 hours = math.floor(at / 3600) - math.floor(market.siteAt / 3600),
             }
         end
-        if job then
-            job.phase = "merge"
+        local hasSales = saleInputs[raw] ~= nil and (site or not official[raw])
+        -- A sale compares two scans. For longer series, keep just the source
+        -- offsets until the pair is due, even when Sync supplied it out of order.
+        local units = not hasSales and #inputs <= 2 and {} or nil
+        local reader = not (hasSales or units)
+            and { body = reading.body, pos = reading.pos, snap = { history = snap.history, items = {} } }
+        local ctx, why, finished
+        local count, batch = 0, math.max(1, R.IMPORT_BATCH)
+        repeat
+            if job then
+                job.phase = "decode"
+            end
+            repeat
+                local before = reading.pos
+                finished = F.Share.decodeSome(reading, over, batch)
+                if not finished and #snap.items < batch then
+                    rest(reading.pos ~= before)
+                end
+            until finished or #snap.items >= batch
+            local n = #snap.items
+            if n > 0 then
+                if job then
+                    job.phase = "merge"
+                    job.peakRows = math.max(job.peakRows or 0, n)
+                end
+                if count == 0 then
+                    ctx, why = beginMerge(snap, from, revision, site and market.siteAt, since)
+                end
+                if ctx then
+                    ctx.i = 1
+                    local before = ctx.i
+                    while not F.Share.mergeSome(ctx, over) do
+                        rest(ctx.i ~= before)
+                        before = ctx.i
+                    end
+                end
+                count = count + n
+                for i = 1, n do
+                    local it = snap.items[i]
+                    if units and it.key and U.finite(it.n) then
+                        units[it.key] = it.n
+                    end
+                    snap.items[i] = nil
+                end
+                if job then
+                    job.rows = (job.rows or 0) + n
+                end
+                if over and over() then
+                    rest()
+                end
+            end
+        until finished
+        if count == 0 then
+            return
         end
-        local ok, why = merge(snap, from, revision, site and market.siteAt, since)
+        local ok = ctx and F.Share.mergeEnd(ctx)
+        R.merging = nil
         note(
             scope,
             site,
@@ -682,7 +850,7 @@ local function import(over, rest, job)
                 or site and "whole month: " .. wholeMonth(market, at)
                 or "whole scan",
             ok or 0,
-            #snap.items,
+            count,
             F.Data.historyStats.decoded - readBefore,
             (F.Log.ms() - t0) / 1000,
             ok and "" or ", not merged: " .. tostring(why)
@@ -704,35 +872,37 @@ local function import(over, rest, job)
         end
         if site and (ok and ok > 0 or market.siteAt ~= at) then
             market.siteAt, market.siteRevision = at, ok and ok > 0 and revision or nil
+            market.siteBody = body
             market.siteSalesRevision = nil
         end
-        if (site or not official[raw]) and type(sales[raw]) == "string" then
+        if hasSales then
             accepted[scope] = raw
             return true
         end
-        local units = {}
-        for _, it in ipairs(snap.items) do
-            if it.key and U.finite(it.n) then
-                units[it.key] = it.n
-            end
-            if over and over() then
-                rest()
-            end
-        end
         local list = series[scope] or {}
         series[scope] = list
-        list[#list + 1] = { at = at, units = units }
+        list[#list + 1] = { at = at, units = units, reader = reader }
         return true
     end
-    for i, text in ipairs(scans) do
-        if job then
-            job.phase, job.current = "scan", i
-        end
-        if take(text) and job then
-            consumed[i] = text
+    -- Give the current house its prices first. Keep each house's scan order
+    -- and the input slot numbers used by receipts and same-time corrections.
+    local function takeHouse(order, offset)
+        for n, i in ipairs(order) do
+            local text = inputs[i]
+            if job then
+                job.phase, job.current = "scan", offset + n
+            end
+            if scans[i] ~= text then
+                complete = false
+            elseif take(text, bodies[i]) and job then
+                consumed[i] = text
+            end
         end
     end
+    takeHouse(firstHouse, 0)
+    takeHouse(later, #firstHouse)
     if job then
+        job.previews = nil
         job.phase = "sales"
     end
     if type(data.status) == "table" then
@@ -757,7 +927,7 @@ local function import(over, rest, job)
         end
     end
     for scope, raw in pairs(accepted) do
-        local text = sales[raw]
+        local text = saleInputs[raw]
         if unchanged[scope] then
             applied[raw] = text
         elseif type(text) == "string" then
@@ -768,6 +938,7 @@ local function import(over, rest, job)
                 applied[raw] = text
                 if official[raw] and type(revision) == "string" and revision:match("^%x+%.%x+$") then
                     market.siteSalesRevision = revision
+                    market.siteSalesBody = saleStamps[raw]
                 end
             else
                 complete = false
@@ -777,13 +948,21 @@ local function import(over, rest, job)
     if job then
         job.phase = "pack"
     end
-    packBack(openBefore, over, rest)
     R.community = { generated = data.generated, scans = #scans, merged = merged, scopes = scopes }
     F.db.communitySignature = complete and signature or nil
+    if complete then
+        F.db.communityBodies = current
+    end
     -- A failed sales pass needs all the scans to rebuild its pairs. Only the login
     -- job owns the pack. Callers of importCommunity can append scans and replay it.
     if job and complete then
-        releasePack(data, scans, consumed, sales, applied)
+        if job.input then
+            F.Data.release(job.input, "Sync")
+            job.input = nil
+        end
+        if not F.Data.held(scans) then
+            releasePack(data, scans, consumed, sales, applied, bodies)
+        end
     end
     return merged
 end
@@ -792,14 +971,59 @@ function R.importCommunity()
     return import()
 end
 
-function R.siteQuote(scope, key, h, now)
-    local q = h and h.shared
-    if type(q) ~= "table" or q.from ~= "community" or not U.finite(q.at) or not U.finite(q.m) or q.m <= 0 then
+-- Only verified input of the running login import can supply an early quote.
+-- Keep it off saved history. Its normal merge still checks the player's prices.
+function R.siteItem(scope, key, now, h)
+    local job, data = R.job, ForeverFlipShared
+    local block = job and job.previews and job.previews[scope]
+    if not block or type(key) ~= "string" or #key > 32 then
         return
+    end
+    now = now or F.Engine.clock()
+    local market = F.db and F.db.markets[scope]
+    local meta = block.meta
+    if
+        data ~= block.data
+        or data.scans ~= block.scans
+        or data.scans[block.slot] ~= block.text
+        or data.siteBlocks ~= block.index
+        or data.siteBlocks[block.id] ~= meta
+        or type(data.official) ~= "table"
+        or data.official[block.raw] ~= block.at
+        or type(data.revisions) ~= "table"
+        or data.revisions[block.raw] ~= block.revision
+        or meta.version ~= 1
+        or meta.rows ~= block.rows
+        or meta.bytes ~= #block.text
+        or meta.checksum ~= block.checksum
+        or now - block.at > F.Share.MAX_AGE
+        or block.at > now + F.Share.FUTURE
+        or market and U.finite(market.siteAt) and market.siteAt > block.at
+        or (market and market.history[key] or nil) ~= h
+    then
+        return
+    end
+    local site = F.Engine.siteScope(block.raw)
+    local realm, side = site:match("^(.*)%-([^%-]+)$")
+    if F.Engine.SIDES[side] and F.Engine.sameHouseRealm(realm) and F.Share.ownScope(site) == scope then
+        return F.Share.decodeItem(block, key, h)
+    end
+end
+
+function R.siteQuote(scope, key, h, now)
+    now = now or F.Engine.clock()
+    local q = h and h.shared
+    if q == nil then
+        return R.siteItem(scope, key, now, h)
     end
     local market = F.db.markets[scope]
     if
-        market
+        type(q) == "table"
+        and q.from == "community"
+        and U.finite(q.at)
+        and U.finite(q.m)
+        and q.m > 0
+        and market
         and market.siteAt == q.at
         and market.history[key] == h
         and now - q.at <= F.Share.MAX_AGE
@@ -820,6 +1044,9 @@ function R.importing()
 end
 
 function R.startImport()
+    if R.job then
+        R.stopImport()
+    end
     local count, start, ms = 0, nil, 0
     local function over()
         count = count + 1
@@ -830,14 +1057,34 @@ function R.startImport()
     end
     local scans = type(ForeverFlipShared) == "table" and ForeverFlipShared.scans
     local progress = { phase = "scan", current = 0, total = type(scans) == "table" and #scans or 0 }
+    if type(scans) == "table" then
+        progress.input = F.Data.acquire(scans, "Sync")
+    end
     local job = coroutine.create(function()
-        import(over, coroutine.yield, progress)
+        import(over, function(advanced)
+            if advanced ~= false then
+                progress.slices = (progress.slices or 0) + 1
+            end
+            coroutine.yield()
+        end, progress)
     end)
     -- The whole import for the trace: frames, time in them, records read back, memory (DEV mode).
     local cost = { frames = 0, ms = 0, kb = 0, read = F.Data.historyStats.decoded, packed = F.Data.historyStats.packed }
     R.cost = cost
     R.job = progress
     progress.resume = function()
+        if R.job ~= progress then
+            return
+        end
+        if not progress.input and type(ForeverFlipShared) == "table" and type(ForeverFlipShared.scans) == "table" then
+            progress.input = F.Data.acquire(ForeverFlipShared.scans, "Sync")
+        end
+        if
+            progress.input and (type(ForeverFlipShared) ~= "table" or ForeverFlipShared.scans ~= progress.input.record)
+        then
+            R.stopImport()
+            return
+        end
         count, start, ms = 0, debugprofilestop and debugprofilestop(), F.Engine.workSlice(R.BUDGET, 3)
         local t0, kb0 = F.Log.ms(), F.Log.dev() and F.Log.kb()
         local ok, err = coroutine.resume(job)
@@ -850,6 +1097,10 @@ function R.startImport()
             F.Engine.changed()
             error(err, 0)
         elseif coroutine.status(job) == "dead" then
+            if progress.input then
+                F.Data.release(progress.input, "Sync")
+            end
+            progress.resume = nil
             R.job, R.merging = nil, nil
             R.traceCost("done")
             F.Log.traceCensus("import")
@@ -879,7 +1130,22 @@ end
 -- Every frame while the import runs.
 function R.step()
     if R.job then
-        R.job.resume()
+        local job = R.job
+        local marker = tostring(job.phase) .. ":" .. tostring(job.current or 0) .. ":" .. tostring(job.rows or 0)
+        if marker ~= job.watchdogMarker or job.slices ~= job.watchdogSlices then
+            job.watchdogSlices = job.slices
+            job.watchdogMarker = marker
+            F.Engine.watchdogTouch(job, job.phase or "import", F.Engine.clock())
+        end
+        F.Engine.watchdog(job, job.phase or "import", F.Engine.clock(), 120, function()
+            -- A stalled import is safe to retry because the input token is released and no
+            -- sharedSeen marker is kept by R.stopImport.
+            R.stopImport()
+            F.Engine.notify("sync_retry")
+        end)
+        if R.job and R.job.resume then
+            R.job.resume()
+        end
     end
 end
 
@@ -890,6 +1156,10 @@ function R.stopImport()
         F.db.sharedSeen[ctx.snap.scope .. "@" .. ctx.snap.at] = nil
     end
     if R.job then
+        if R.job.input then
+            F.Data.release(R.job.input, "Sync")
+        end
+        R.job.resume, R.job.previews = nil, nil
         R.traceCost("stopped")
     end
     R.job, R.merging = nil, nil
@@ -901,7 +1171,11 @@ end
 -- only while that player stands at the auction house. Rebuilt from the scans Sync brought each time.
 R.PAIR_GAP = 2 * 3600
 local function setCommunity(entry, value)
+    local pack = value and not F.Data.isOpen(entry)
     if F.Data.setCold(entry, "community", value) then
+        if pack and F.Data.isOpen(entry) then
+            F.Data.packHistory(entry, true)
+        end
         return true
     end
     -- Keep an incoming value visible when a legacy packed record is malformed. The packed text is
@@ -915,18 +1189,36 @@ function R.communitySales(history, list, over, rest)
         return a.at < b.at
     end)
     local sold, hours = {}, {}
+    local function counts(point)
+        if point.units then
+            return point.units
+        end
+        local reader = point.reader
+        reader.units = {}
+        while not F.Share.decodeSome(reader, over) do
+            rest()
+        end
+        local units = reader.units
+        reader.units = nil
+        return units
+    end
+    local previous
     for i = 2, #list do
         local a, b = list[i - 1], list[i]
         local dt = b.at - a.at
         if dt >= 120 and dt <= R.PAIR_GAP then
-            for key, n in pairs(a.units) do
-                local after = b.units[key] or 0
-                sold[key] = (sold[key] or 0) + math.max(0, n - after)
+            local before, after = previous or counts(a), counts(b)
+            previous = after
+            for key, n in pairs(before) do
+                local remaining = after[key] or 0
+                sold[key] = (sold[key] or 0) + math.max(0, n - remaining)
                 hours[key] = (hours[key] or 0) + dt / 3600
                 if over and over() then
                     rest()
                 end
             end
+        else
+            previous = nil
         end
     end
     local complete = true
@@ -950,7 +1242,7 @@ end
 -- hour watched;..." in base 36, the keys escaped as in a shared scan. Items not listed there were
 -- not seen selling.
 function R.officialSales(history, text, over, rest, at)
-    local sales = {}
+    local sales, complete = {}, true
     for record in text:gmatch("[^;]+") do
         local key, sold, tenths = record:match("^([^,]+),(%w+),(%w+)$")
         sold, tenths = sold and tonumber(sold, 36), tenths and tonumber(tenths, 36)
@@ -959,17 +1251,23 @@ function R.officialSales(history, text, over, rest, at)
                 return string.char(tonumber(h, 16))
             end)
             if sold <= 1e9 and tenths <= 260 then
-                sales[U.currentKey(key)] = { s = sold, h = tenths / 10, at = at }
+                key = U.currentKey(key)
+                local entry = history[key]
+                if type(entry) == "table" then
+                    sales[key] = true
+                    if not setCommunity(entry, { s = sold, h = tenths / 10, at = at }) then
+                        complete = false
+                    end
+                end
             end
         end
         if over and over() then
             rest()
         end
     end
-    local complete = true
     for key, entry in pairs(history) do
-        if type(entry) == "table" then
-            if not setCommunity(entry, sales[key]) then
+        if type(entry) == "table" and not sales[key] then
+            if not setCommunity(entry, nil) then
                 complete = false
             end
         end

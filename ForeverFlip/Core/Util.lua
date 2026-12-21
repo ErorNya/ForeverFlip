@@ -29,6 +29,69 @@ F.Util = U
 -- Display name. The addon folder and the sharing protocol use ForeverFlip.
 U.name = "Forever Flip"
 
+-- Only the newest scan has this in-memory layout. The history itself keeps its
+-- normal keys so lazy reads, old saves and extensions can still walk its fields.
+local scanSchema = { "at", "market", "above", "was", "wasAt", "low", "recovered" }
+local scanSlot = {}
+for i, key in ipairs(scanSchema) do
+    scanSlot[key] = i
+end
+local scanTag = "FF:scan:1"
+local scanMeta = {
+    __index = function(t, key)
+        local slot = scanSlot[key]
+        if slot then
+            return rawget(t, slot)
+        end
+    end,
+    __newindex = function(t, key, value)
+        rawset(t, scanSlot[key] or key, value)
+    end,
+}
+
+function U.scanRow(at, market, above, previous, previousAt)
+    return setmetatable({ at, market, above, previous, previousAt, nil, nil, scanTag }, scanMeta)
+end
+
+-- An interrupted logout can leave a row without its metatable. Check the tag
+-- and the layout before touching it. A regular scan, including an extension
+-- this build cannot read, passes through unchanged.
+function U.namedScan(scan)
+    if type(scan) ~= "table" or rawget(scan, 8) ~= scanTag then
+        return scan
+    end
+    if getmetatable(scan) ~= scanMeta then
+        if getmetatable(scan) ~= nil or not U.finite(scan[1]) or not U.finite(scan[2]) then
+            return scan
+        end
+        for i = 3, 7 do
+            local value = scan[i]
+            if
+                value ~= nil
+                and not (
+                    i == 3 and type(value) == "table"
+                    or i == 7 and type(value) == "boolean"
+                    or i >= 4 and i <= 6 and U.finite(value)
+                )
+            then
+                return scan
+            end
+        end
+        for key in pairs(scanSlot) do
+            if rawget(scan, key) ~= nil then
+                return scan
+            end
+        end
+    end
+    local named = {}
+    for k, value in pairs(scan) do
+        if k ~= 8 then
+            named[scanSchema[k] or k] = value
+        end
+    end
+    return named
+end
+
 -- A saved list must stay dense and oldest first. Move the surviving tail once even when
 -- a scan adds hundreds of sales. For one extra entry the client's native shift is faster.
 function U.keepNewest(list, limit)
@@ -271,9 +334,17 @@ function U.endingName(id, number)
     return type(e) == "table" and e[number] or nil
 end
 
+-- Fixed numeric slots avoid rebuilding a full string-keyed Lua 5.1 table on
+-- eviction. Check the ID and variant on every hit, including gear endings.
+local keyIDs, keyVariants, keyValues, keyCount, keyEndings = {}, {}, {}, 0, nil
+local KEY_CACHE_KEEP = 4096
+
 -- After D.adoptEndings changed the pairs.
+U.itemRevision = 0
 function U.endingsChanged()
-    reverseOf = nil
+    reverse, reverseOf = {}, nil
+    keyIDs, keyVariants, keyValues, keyCount, keyEndings = {}, {}, {}, 0, F.db and F.db.gearEndings
+    U.itemRevision = U.itemRevision + 1
 end
 
 -- The ending number an item link tells: one of its bonus IDs is in the table of endings
@@ -324,14 +395,32 @@ end
 --   "g:<itemID>:<name>"   gear whose ending number is not known yet: the full name in lower case.
 --                         It moves to the numbered key once the number is learned (D.adoptEndings).
 function U.key(kind, id, name)
-    if kind == "commodity" then
-        return "c:" .. id
-    elseif kind == "gear" then
-        name = U.keyName(name or "")
-        local number = U.endingNumber(id, name)
-        return "g:" .. id .. ":" .. (number and "#" .. number or name)
+    local variant = kind == "commodity"
+    if kind == "gear" then
+        if keyEndings ~= (F.db and F.db.gearEndings) then
+            U.endingsChanged()
+        end
+        variant = U.keyName(name or "")
     end
-    return "i:" .. id
+    local slot = type(id) == "number" and id % KEY_CACHE_KEEP + 1 or 1
+    local hit = keyIDs[slot] == id and keyVariants[slot] == variant
+    if not hit then
+        local value
+        if kind == "gear" then
+            local number = U.endingNumber(id, variant)
+            value = "g:" .. id .. ":" .. (number and "#" .. number or variant)
+        else
+            value = (variant and "c:" or "i:") .. id
+        end
+        if not keyValues[slot] then
+            keyCount = keyCount + 1
+        end
+        keyIDs[slot], keyVariants[slot], keyValues[slot] = id, variant, value
+    end
+    if F.Log and F.Log.cache and F.Log.dev() then
+        F.Log.cache("item-key", hit, keyCount)
+    end
+    return keyValues[slot]
 end
 
 -- A numbered gear key, whatever this client knows of its name.
@@ -346,6 +435,13 @@ function U.currentKey(key)
         return U.key("gear", tonumber(id), name)
     end
     return key
+end
+
+-- An ID-only index keeps the full key and reads the ending only if it needs the name.
+function U.keyID(key)
+    if type(key) == "string" then
+        return tonumber((key:match("^[cig]:(%d+)")))
+    end
 end
 
 function U.parseKey(key)

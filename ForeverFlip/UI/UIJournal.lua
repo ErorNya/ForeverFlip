@@ -772,6 +772,13 @@ function UI.showText(title, value, onImport)
         end)
         scroll:SetScrollChild(w.box)
         UI.skin("scrollbar", rawget(scroll, "ScrollBar"))
+        -- A copied journal or dump is not kept once the window closes. A paste waiting to be
+        -- imported is kept.
+        w:SetScript("OnHide", function()
+            if not rawget(w, "onImport") then
+                w.box:SetText("")
+            end
+        end)
         UI.exportFrame = w
     end
     if not rawget(w, "import") then

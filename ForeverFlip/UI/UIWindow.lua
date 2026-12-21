@@ -211,6 +211,7 @@ function W.placeHouse()
                 height = height and height > 0 and height or UI.HOUSE_H,
             }
         end
+        F.Log.phase("housePlacements")
         house:ClearAllPoints()
         if W.nativeHouse.clamped then
             house:SetClampedToScreen(W.view == "other")
@@ -515,6 +516,21 @@ local function sameTabs(left, right)
     return true
 end
 
+local function chooseOtherTab(row)
+    if not W.menu:IsVisible() or not row:IsShown() then
+        return
+    end
+    -- A tab can be removed or replaced while the pointer is over the open menu.
+    -- Keep the new choices on screen and let the player choose again.
+    local index = row.tabIndex
+    local choice = W.moreList and W.moreList[index]
+    W.refreshMore()
+    if choice and W.moreList and W.moreList[index] == choice then
+        W.menu:Hide()
+        W.show("other", choice.tab)
+    end
+end
+
 local function showMoreMenu(list)
     local menu = W.menu
     if not menu then
@@ -556,6 +572,10 @@ local function showMoreMenu(list)
             row = CreateFrame("Button", nil, menu)
             row:SetHeight(26)
             row:EnableMouse(true)
+            row.tabIndex = i
+            row:SetScript("OnClick", chooseOtherTab)
+            row:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (i - 1) * 26)
+            row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -4, -4 - (i - 1) * 26)
             local fs = row:CreateFontString(nil, "OVERLAY")
             fs:SetFontObject(T().bodyFont() or GameFontHighlight)
             fs:SetPoint("LEFT", row, "LEFT", 12, 0)
@@ -567,12 +587,6 @@ local function showMoreMenu(list)
         end
         row.label:SetText(item.name)
         width = math.max(width, math.ceil(tonumber((row.label:GetStringWidth())) or 0) + 30)
-        row:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (i - 1) * 26)
-        row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -4, -4 - (i - 1) * 26)
-        row:SetScript("OnClick", function()
-            menu:Hide()
-            W.show("other", item.tab)
-        end)
         row:Show()
     end
     menu:SetSize(width, 8 + #list * 26)
@@ -877,6 +891,10 @@ function W.refreshHouse()
     end
     local _, color = UI.houseName()
     local name, cut = UI.houseShort()
+    if W.lastFaction == W.faction and W.lastHouse == name and W.lastCut == cut and W.lastTint == color then
+        return
+    end
+    W.lastFaction, W.lastHouse, W.lastCut, W.lastTint = W.faction, name, cut, color
     W.faction:SetText(T().caps(name))
     W.factionCut:SetText(string.format(L("%d%% cut"), cut))
     local r, g, b = tonumber(color:sub(1, 2), 16), tonumber(color:sub(3, 4), 16), tonumber(color:sub(5, 6), 16)
@@ -1038,6 +1056,7 @@ local function fitWindow(win, event)
     then
         return
     end
+    F.Log.phase("windowFits")
     W.fitFrame, W.fitWidth, W.fitHeight = win, w, h
     W.fitScale, W.fitDock, W.fitSimpleFrame = scale, dock, simple
     win:SetSize(w, h)
@@ -1192,7 +1211,7 @@ local function buildTransition(body)
 end
 
 local function playTransition(motion, reveal)
-    local duration = reveal and 0.18 or 0.12
+    local duration = reveal and 0.16 or 0.12
     motion.alpha:SetDuration(duration)
     motion.remaining = duration + 0.05
     motion.active = true
@@ -1346,8 +1365,15 @@ function W.show(view, tab, opening)
     -- Addons measure their page and position attached windows in their click handlers.
     W.placeHouse()
     if W.view == "other" and type(tab) == "table" and tab.Click then
-        -- Another addon's tab runs that addon's code on click: its error must not stop our switch.
-        pcall(tab.Click, tab)
+        -- The other addon can close the house, switch tabs or fail on this click.
+        local ok = pcall(tab.Click, tab)
+        if not win:IsShown() or W.view ~= "other" or W.otherTab ~= tab then
+            return
+        end
+        if not ok then
+            W.otherTab, W.otherTabName = nil, nil
+            return W.show("codex")
+        end
         restoreOtherHeader()
     end
     if not opening or not UI.frame then
@@ -1362,14 +1388,18 @@ function W.show(view, tab, opening)
     if W.view == "other" and C_Timer and C_Timer.After and not W.deferredPlace then
         -- Several tab handlers can call W.show in one frame. One deferred pass is enough and
         -- reads the latest view, while avoiding a burst of place/raise work.
-        W.deferredPlace = true
-        C_Timer.After(0, function()
+        local function recheck()
+            if W.deferredPlace ~= recheck then
+                return
+            end
             W.deferredPlace = nil
-            if W.frame and W.frame:IsShown() then
+            if W.view == "other" and W.frame and W.frame:IsShown() then
                 restoreOtherHeader()
                 W.raiseHeader()
             end
-        end)
+        end
+        W.deferredPlace = recheck
+        C_Timer.After(0, recheck)
     end
 end
 
@@ -1416,6 +1446,7 @@ function W.hide()
     W.otherTab = nil
     W.otherTabName = nil
     W.moreList = nil
+    W.deferredPlace = nil
     if UI.housePage then
         UI.housePage(nil)
     end

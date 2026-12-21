@@ -119,7 +119,7 @@ class WindowTests(unittest.TestCase):
                             local header = row.points[1].rel
                             local left,right = header.points[1].x,header.points[2].x
                             assert(right < -4, 'the button must not cover the scrollbar')
-                            for _,wash in ipairs({row.selected, row.hl}) do
+                            for _,wash in ipairs({row.selected, row.hl, rawget(row, 'stripe')}) do
                                 local a,b = wash.points[1], wash.points[2]
                                 assert(a.rel == row and a.point == 'TOPLEFT' and a.relPoint == 'TOPLEFT')
                                 assert(b.rel == row and b.point == 'BOTTOMRIGHT' and b.relPoint == 'BOTTOMRIGHT')
@@ -693,6 +693,73 @@ class WindowCornerTests(unittest.TestCase):
 
 
 class MoreTests(unittest.TestCase):
+    def test_removed_tab_never_opens_its_replacement_on_the_same_click(self):
+        runtime(False).execute(HOUSE + """
+            local W = F.UI.win
+            fire('AUCTION_HOUSE_SHOW')
+            local tabs, clicks = {}, {}
+            F.UI.tabLib = {internalState={Tabs=tabs}}
+            local function button(id)
+                local b = CreateFrame('Button', nil, house)
+                b:SetText('Shopping')
+                b:SetScript('OnClick', function() clicks[#clicks+1]=id end)
+                return b
+            end
+            tabs[1]=button('old')
+            W.refreshMore()
+            W.more:Click()
+            local row=W.menu.rows[1]
+            local handler=row:GetScript('OnClick')
+            tabs[1]=button('new')
+            row:Click()
+            assert(#clicks==0 and W.view=='codex' and W.menu:IsVisible())
+            assert(row:GetScript('OnClick')==handler)
+            row:Click()
+            assert(#clicks==1 and clicks[1]=='new' and W.view=='other')
+            W.tabs.codex:Click()
+            W.more:Click()
+            tabs[1]=nil
+            row:Click()
+            assert(#clicks==1 and not W.more:IsVisible() and not W.menu:IsVisible())
+            assert(W.view=='codex' and F.UI.frame:IsVisible())
+        """)
+
+    def test_failed_or_closing_tab_does_not_leave_an_empty_window_or_a_late_callback(self):
+        runtime(False).execute(HOUSE + """
+            local W = F.UI.win
+            local timers = {}
+            C_Timer = {After=function(delay, fn) if delay==0 then timers[#timers+1]=fn end end}
+            local tab=CreateFrame('Button', nil, house)
+            tab:SetText('Other')
+            F.UI.tabLib={internalState={Tabs={tab}}}
+            local function visit()
+                W.more:Click()
+                W.menu.rows[1]:Click()
+            end
+            fire('AUCTION_HOUSE_SHOW')
+            tab:SetScript('OnClick', function() error('other addon failed') end)
+            visit()
+            assert(F.UI.frame:IsVisible() and W.view=='codex' and W.more:IsVisible() and house.alpha==0)
+            tab:SetScript('OnClick', function() fire('AUCTION_HOUSE_CLOSED') end)
+            visit()
+            assert(not W.frame:IsVisible() and not W.menu:IsVisible() and not W.deferredPlace)
+            assert(house.alpha==1 and house.strata=='MEDIUM')
+            tab:SetScript('OnClick', function() end)
+            fire('AUCTION_HOUSE_SHOW')
+            visit()
+            local old=assert(W.deferredPlace)
+            fire('AUCTION_HOUSE_CLOSED')
+            fire('AUCTION_HOUSE_SHOW')
+            visit()
+            local latest=assert(W.deferredPlace)
+            assert(latest~=old and latest==timers[#timers])
+            house.strata='DIALOG'
+            old()
+            assert(house.strata=='DIALOG' and W.deferredPlace==latest)
+            latest()
+            assert(house.strata=='HIGH' and not W.deferredPlace)
+        """)
+
     def test_more_stays_above_the_embedded_house_and_switches_directly_between_pages(self):
         runtime(False).execute(HOUSE + """
             local W = F.UI.win

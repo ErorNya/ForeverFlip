@@ -304,7 +304,18 @@ function UI.updateBroker()
     end
     local last = F.Scan.last
     local age = last and last.at and UI.age(last.at, true) or "-"
-    broker.gold, broker.deals, broker.scanAge = F.Engine.wallet(), #F.Deals.list, age
+    local gold, deals = F.Engine.wallet(), #F.Deals.list
+    if
+        broker.gold == gold
+        and broker.deals == deals
+        and broker.scanAge == age
+        and UI.brokerLocale == F.Locale.current
+        and UI.brokerMoney == F.db.settings.moneyStyle
+    then
+        return
+    end
+    UI.brokerLocale, UI.brokerMoney = F.Locale.current, F.db.settings.moneyStyle
+    broker.gold, broker.deals, broker.scanAge = gold, deals, age
     broker.text = string.format(L("%s • %d deals • scan %s"), U.noteMoney(broker.gold), broker.deals, age)
 end
 
@@ -330,6 +341,10 @@ function UI.initBroker()
     })
     if UI.broker then
         UI.updateBroker()
+        if C_Timer and C_Timer.NewTicker then
+            UI.brokerTicker = C_Timer.NewTicker(5, UI.updateBroker)
+            return
+        end
         local ticker, elapsed = CreateFrame("Frame"), 0
         ticker:SetScript("OnUpdate", function(_, dt)
             elapsed = elapsed + dt

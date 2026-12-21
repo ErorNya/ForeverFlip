@@ -152,15 +152,15 @@ class TableTests(unittest.TestCase):
         assert(UI.kpis.tiles[2].value:GetText() == U.tileMoney(0))
         """)
 
-    def test_loss_rows_do_not_cancel_actionable_profit_or_expected_headlines(self):
+    def test_signed_headlines_include_losses_and_keep_the_gain_breakdown(self):
         runtime().execute(DEALS + """
         local U=F.Util
         local loss={key='c:10',id=10,kind='commodity',mode='vendor',qty=1,cost=1000,profit=-900,exit=100,verified=now}
         local gain={key='c:20',id=20,kind='commodity',mode='vendor',qty=1,cost=100,profit=250,exit=350,verified=now}
         D.list={loss,gain}
         UI.show('deals:all');UI.refreshDeals()
-        assert(UI.kpis.tiles[3].value:GetText()==U.tileMoney(250),UI.kpis.tiles[3].value:GetText())
-        assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(250),UI.kpis.tiles[4].value:GetText())
+        assert(UI.kpis.tiles[3].value:GetText()==U.tileMoney(-650),UI.kpis.tiles[3].value:GetText())
+        assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(-650),UI.kpis.tiles[4].value:GetText())
         local totals=UI.dealTotals(D.list,now,true)
         assert(totals.profit==-650 and totals.positiveProfit==250,totals.profit..' '..totals.positiveProfit)
         """)

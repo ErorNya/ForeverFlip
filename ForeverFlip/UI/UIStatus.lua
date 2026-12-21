@@ -396,7 +396,7 @@ function UI.refreshHouse()
     if UI.houseBadge then
         UI.placeHouse()
         local name, color = UI.houseName()
-        UI.houseBadge:SetText("|cff" .. color .. name .. "|r")
+        UI.common.setRowText(UI.houseBadge, "|cff" .. color .. name .. "|r")
     end
     if UI.win and UI.win.refreshHouse then
         UI.win.refreshHouse()
@@ -438,7 +438,7 @@ function UI.refreshSummary()
     if UI.summaryLines and not fits then
         sniper = sniper:gsub("^\n\n", "\n")
     end
-    UI.summary:SetText(figures .. sniper)
+    UI.common.setRowText(UI.summary, figures .. sniper)
 end
 
 -- Sniper figures for the summary on the left.
@@ -471,6 +471,25 @@ local function refreshToolbar()
         error(err, 0)
     end
     UI.refreshSummary()
+end
+
+function UI.common.recordRefresh(revision, f)
+    UI.lastRefreshRevision = revision
+    UI.lastRefreshSection = UI.section
+    UI.lastRefreshFilter, UI.lastRefreshKey = UI.filter, UI.selected
+    UI.lastSearch = F.Deals.search and F.Deals.search.key
+    local s = F.db.settings
+    UI.lastScope, UI.lastLocale = F.Engine.scope(), F.Locale.current
+    UI.lastTextSize, UI.lastCompact = s.textSize, s.compactRows
+    UI.lastWidth, UI.lastScale = f:GetWidth(), f:GetEffectiveScale()
+    UI.lastMoney, UI.lastAccent = s.moneyStyle, s.accent
+    UI.lastSort, UI.lastDescending = UI.dealSort, UI.dealDescending
+    UI.lastRoute, UI.lastSettings = F.db.ui and F.db.ui.section, s
+    UI.lastBid, UI.lastShop = UI.myBidSelected, UI.shopSelected
+    UI.lastBidSearch = UI.myBidSearch and UI.myBidSearch:GetText()
+    UI.lastWallet = F.Engine.wallet()
+    local t = UI.section == "mybids" and UI.myBidTable or UI.section == "shop" and UI.shopTable
+    UI.lastTable, UI.lastOrder, UI.lastReverse = t, t and t.sortIndex, t and t.descending
 end
 
 function UI.refresh()
@@ -554,17 +573,7 @@ function UI.refresh()
     phase = phase and F.Log.uiStart()
     refreshToolbar()
     F.Log.uiTime("toolbar", phase, UI.section)
-    UI.lastRefreshRevision = revision
-    UI.lastRefreshSection = UI.section
-    UI.lastRefreshFilter, UI.lastRefreshKey = UI.filter, UI.selected
-    UI.lastSearch = F.Deals.search and F.Deals.search.key
-    local s = F.db.settings
-    UI.lastScope, UI.lastLocale = F.Engine.scope(), F.Locale.current
-    UI.lastTextSize, UI.lastCompact = s.textSize, s.compactRows
-    UI.lastWidth, UI.lastScale = f:GetWidth(), f:GetEffectiveScale()
-    UI.lastMoney, UI.lastAccent = s.moneyStyle, s.accent
-    UI.lastSort, UI.lastDescending = UI.dealSort, UI.dealDescending
-    UI.lastRoute, UI.lastSettings = F.db.ui and F.db.ui.section, s
+    UI.common.recordRefresh(revision, f)
     return true
 end
 
@@ -572,6 +581,7 @@ end
 -- of selection and the expiry of a price still need the rows and their buttons.
 function UI.refreshDeferred()
     local E, s, f = F.Engine, F.db.settings, UI.frame
+    local t = UI.section == "mybids" and UI.myBidTable or UI.section == "shop" and UI.shopTable
     if
         f
         and UI.lastRefreshRevision == E.version
@@ -590,10 +600,18 @@ function UI.refreshDeferred()
         and UI.lastRefreshSection == UI.section
         and UI.lastRefreshFilter == UI.filter
         and UI.lastRefreshKey == UI.selected
+        and UI.lastShop == UI.shopSelected
+        and UI.lastBid == UI.myBidSelected
+        and UI.lastBidSearch == (UI.myBidSearch and UI.myBidSearch:GetText())
+        and UI.lastWallet == E.wallet()
+        and UI.lastTable == t
+        and UI.lastOrder == (t and t.sortIndex)
+        and UI.lastReverse == (t and t.descending)
         and UI.lastSearch == (F.Deals.search and F.Deals.search.key)
         and not (E.controlsDue or E.lateDirty or E.urgent or E.redrawAt and E.clock() >= E.redrawAt)
         and not (F.Trade.op or F.Trade.run or UI.materialRun or F.Deals.batch and F.Deals.batch.active)
     then
+        F.Log.phase("timerPasses")
         UI.refreshTimers()
         return false
     end

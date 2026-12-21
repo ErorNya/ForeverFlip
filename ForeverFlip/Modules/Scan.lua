@@ -144,7 +144,14 @@ local function startBlocker()
     if S.cooldown() > 0 then
         return "cooldown"
     end
-    if F.Trade.busy() or F.Trade.postingNow() or F.Deals.searching() or F.Deals.preFlight() or F.Sniper.inFlight() then
+    if
+        F.Trade.busy()
+        or F.Trade.postingNow()
+        or F.Deals.searching()
+        or F.Deals.preFlight()
+        or F.Sniper.inFlight()
+        or F.AH.queryHeld("browse", 1)
+    then
         return "busy"
     end
 end
@@ -242,10 +249,12 @@ function S.start(queued)
     F.db.lastScan = clock()
     S.refused = nil
     S.job.requests = F.AH.requestCount()
+    F.AH.claimQuery(S.job, "replicate", "full", 1)
     remember(S.job)
     F.Log.trace("scan.request", "queued %d s", S.job.queued)
     local ok = pcall(F.AH.replicate)
     if not ok then
+        F.AH.releaseQuery(S.job)
         F.db.lastScan = before -- nothing reached the server
         F.db.scanPending = pending
         S.job = nil
@@ -288,6 +297,7 @@ function S.resume(scope)
         other = p.other,
         resumed = true,
     }
+    F.AH.claimQuery(S.job, "replicate", "full", 1)
     F.Engine.notify("scan_resumed")
     return true
 end
@@ -400,7 +410,27 @@ local function polled(j, now)
     return not S.isShort(j.scope, n)
 end
 
+local function stopReprice()
+    local work = S.repricing
+    if work and work.hold then
+        F.Data.release(work.hold, "reprice")
+        work.hold = nil
+    end
+    if work and work.liveHold then
+        F.Data.release(work.liveHold, "reprice")
+    end
+    S.repricing = nil
+end
+
+local function releaseGroups(j)
+    if j and j.groupHold then
+        F.Data.release(j.groupHold, "scan")
+        j.groupHold = nil
+    end
+end
+
 local function beginReading(j, total)
+    F.AH.releaseQuery(j)
     j.readAt = j.readAt or clock()
     if F.db.scanPending then
         F.db.scanPending.answered = true
@@ -419,6 +449,8 @@ local function beginReading(j, total)
     -- Every caller holds a part back (S.isShort): what is read here is the whole list.
     j.lots = F.AH.canTrackLots()
     j.raw = F.Raw.active() and {} or nil
+    releaseGroups(j)
+    j.groupHold = F.Data.acquire(j.groups, "scan")
 end
 
 -- Automatic full scan: as soon as the 15-minute cooldown ends while the auction house is open
@@ -448,6 +480,12 @@ end
 -- already read is finished all the same: that is local work, and its request is settled already
 -- (beginFinish), so nothing would read it again.
 function S.stop()
+    if S.repricing then
+        if S.repricing.settingsChanged then
+            S.repricing.last.resumeLimits = true
+        end
+        stopReprice()
+    end
     if S.wanted then
         S.wanted = nil
         F.Engine.notify("scan_cancelled")
@@ -457,6 +495,8 @@ function S.stop()
         return
     end
     F.Engine.notify(j.state == "waiting" and "scan_paused" or "scan_paused_reading")
+    F.AH.releaseQuery(j)
+    releaseGroups(j)
     S.job = nil
 end
 
@@ -492,6 +532,7 @@ function S.onError(code)
     if clock() - (j.at or 0) > S.REFUSE_WAIT or j.requests ~= F.AH.requestCount() then
         return
     end
+    F.AH.releaseQuery(j)
     S.job = nil
     S.refused = clock()
     settle("refused by the server", 0)
@@ -522,13 +563,14 @@ function S.onOtherScan()
         last = -1,
         other = true,
     }
+    F.AH.claimQuery(S.job, "replicate", "external", 1)
     remember(S.job)
     F.Engine.notify("scan_other")
 end
 
 function S.onReplicate()
     local j = S.job
-    if j and j.state ~= "waiting" then
+    if j and (j.state ~= "waiting" or not F.AH.ownsQuery(j)) then
         return
     end
     local total = F.AH.replicateCount()
@@ -559,6 +601,7 @@ function S.onReplicate()
                     seen = total,
                     other = true,
                 }
+                F.AH.claimQuery(S.job, "replicate", "external", 1)
                 remember(S.job)
             else
                 S.job = { state = "waiting", at = clock(), scope = F.Engine.scope() }
@@ -616,11 +659,14 @@ local function defer(j, i, id)
     j.waitBy = j.waitBy or {}
     local list = j.waitBy[id]
     if not list then
-        list = { id = id, pos = 1 }
+        list = { id = id, pos = 1, n = 0 }
         j.waitBy[id] = list
         enqueueWait(j, list)
     end
-    list[#list + 1] = i
+    -- list.n, not #list: a row read is cleared from the front, and # is not defined on a list
+    -- with a gap at its start.
+    list.n = list.n + 1
+    list[list.n] = i
     j.waitLeft = (j.waitLeft or 0) + 1
 end
 
@@ -780,6 +826,7 @@ local function ingest(j, r, held, mine, name)
     local rows = g.rows
     if #rows < S.ROWS then
         rows[#rows + 1] = { unit = unit, qty = r.count, owner = r.owner }
+        j.retainedRows = (j.retainedRows or 0) + 1
     else
         if not g.worst then
             local w, at = -1, nil
@@ -891,6 +938,11 @@ local function scanVendor(j, id)
 end
 
 S.COMPACT_AT = 512
+-- A small number of very deep commodities can cost more than a wide
+-- scan. This estimate only turns on reversible row packing. It never evicts
+-- an auction or changes which rows feed the sale model.
+S.ROW_SOFT_BYTES = 1024 * 1024
+local ESTIMATED_ROW_BYTES = 128
 
 local function openGroup(g, k)
     if k == "rows" then
@@ -1078,6 +1130,7 @@ local function finish(j, done)
                 or j.reviews.vendor[key]
                 or j.reviews.flip[key]
                 or j.reviews.disenchant[key]
+                or j.waitGear[g.id] and j.waitGear[g.id][key]
                 or cheap and (vendor and cheap < vendor or value and cheap < value or not vendorKnown)
             )
         then
@@ -1102,9 +1155,9 @@ local function finish(j, done)
             if h and dayPool.days and rawget(h, "days") == dayPool.days then
                 dayPool = {}
             end
-            if vendorKnown then
-                j.packedRows = j.packedRows + (compactGroup(g) or 0)
-            end
+        end
+        if j.denseRows or j.compact and vendorKnown then
+            j.packedRows = j.packedRows + (compactGroup(g) or 0)
         end
         if done() then
             return false
@@ -1170,7 +1223,7 @@ local function finish(j, done)
                 end
             end
         end
-        if h ~= nil and F.Data.reading(S.stale, h, now) then
+        if h ~= nil and not F.Data.held(h) and F.Data.reading(S.stale, h, now) then
             history[key] = nil
             F.Share.historyChanged(history)
         elseif j.compact and F.Data.isOpen(h) and F.Data.packHistory(h, true) then
@@ -1181,7 +1234,7 @@ local function finish(j, done)
         end
     end
     j.tidyKeys = nil
-    return F.Data.reading(F.Bids.rank, j, history, done) ~= nil
+    return F.Bids.rank(j, history, done) ~= nil
 end
 
 -- Is the character `owner` one of the realm of `scope`? Owners are "<realm>-<character>", scopes
@@ -1500,6 +1553,7 @@ end
 local function beginFinish(j, now)
     j.state, j.cursor, j.finishAt = "finishing", 1, now
     j.compact, j.packedItems, j.packedRows = #j.order >= S.COMPACT_AT, 0, 0
+    j.denseRows = (j.retainedRows or 0) * ESTIMATED_ROW_BYTES >= S.ROW_SOFT_BYTES
     F.Log.devTrace("scan.evaluate", "%d items, %d auctions, %.0f KB Lua", #j.order, j.read, F.Log.kb())
     j.row, j.keys, j.ownerTags, j.held, j.links = nil, nil, nil, nil, nil
     j.waitBy, j.waitHead, j.waitTail, j.deferred = nil, nil, nil, nil
@@ -1560,19 +1614,36 @@ local function ownUnitsAt(j)
     return units
 end
 
--- A money gain can make leads affordable without another server scan. Reuse only the short-lived
--- local rows, in slices; live-verified results and items already bought from this scan stay intact.
-local function scheduleReprice(last, settingsChanged, forceOld)
+local function releaseRebuild(job)
+    if job and job.hold then
+        F.Data.release(job.hold, "rebuild")
+        job.hold = nil
+    end
+end
+
+function S.releaseReads()
+    stopReprice()
+    releaseGroups(S.job)
+    releaseRebuild(S.rebuild)
+end
+
+-- Reuse recent rows after a wallet or preset change. Keep live checks and
+-- purchases made since the scan intact.
+function S.scheduleReprice(last, settingsChanged, forceOld)
     local listed = {}
     for _, d in ipairs(F.Deals.list) do
         listed[d.key] = d
     end
     local previous = S.repricing
+    forceOld = forceOld or previous and previous.last == last and previous.forceOld
+    stopReprice()
     S.repricing = {
         last = last,
+        hold = last.profileGroups and F.Data.acquire(last.profileGroups, "reprice"),
+        liveHold = last.groups and not (forceOld and last.profileGroups) and F.Data.acquire(last.groups, "reprice"),
         listed = listed,
         settingsChanged = settingsChanged or previous and previous.last == last and previous.settingsChanged,
-        forceOld = forceOld or previous and previous.last == last and previous.forceOld,
+        forceOld = forceOld,
     }
 end
 
@@ -1610,7 +1681,7 @@ function S.onSettings(keepVendor, forceOld)
     if fresh or forceOld and loaded then
         -- Preset changes must immediately update the visible Deals table from
         -- the loaded scan.  No new auction-house scan is needed.
-        scheduleReprice(last, true, forceOld)
+        S.scheduleReprice(last, true, forceOld)
     elseif S.job and S.job.state == "finishing" then
         S.job.limitsChanged = true
     end
@@ -1626,7 +1697,7 @@ function S.onMoney()
     if S.job or not previous or wallet <= previous or clock() - last.at > 300 then
         return
     end
-    scheduleReprice(last)
+    S.scheduleReprice(last)
 end
 
 -- A newer exact answer still supersedes the scan after the live posting cache expires.
@@ -1639,6 +1710,17 @@ local function checkedGroup(last, key)
     if profile and profile.checked then
         return S.unpackGroup(profile)
     end
+end
+
+-- Compare the actual cursors. A paused job can have a long gap between
+-- frames without stalling if its last slice moved forward.
+local function stalled(job, phase, stamp, index, detail, seconds)
+    if job.progressIndex ~= index or job.progressDetail ~= detail then
+        job.progressIndex, job.progressDetail = index, detail
+        F.Engine.watchdogTouch(job, phase, stamp)
+        return false
+    end
+    return F.Engine.watchdog(job, phase, stamp, seconds or 120)
 end
 
 local function reprice()
@@ -1654,7 +1736,12 @@ local function reprice()
         or last.scope ~= F.Engine.scope()
         or not work.forceOld and clock() - last.at > 300
     then
-        S.repricing = nil
+        stopReprice()
+        return
+    end
+    if stalled(work, "reprice", clock(), work.cursor) then
+        -- The last published offers remain available throughout a fresh pass.
+        S.scheduleReprice(last, work.settingsChanged, work.forceOld)
         return
     end
     local history = F.Data.market(F.db, last.scope).history
@@ -1663,7 +1750,7 @@ local function reprice()
     while true do
         local key, group = next(groups, work.cursor)
         if not key then
-            S.repricing = nil
+            stopReprice()
             if last.reviews then
                 F.Engine.changed()
             end
@@ -1738,7 +1825,7 @@ local function recover(j, now)
         -- once more and grouped by item, in the same bounded slices as the normal recovery. The
         -- list can hold hundreds of thousands of row indexes, so doing this in one frame would undo
         -- the recovery budget before it even starts. A row still without an item is skipped.
-        j.recoverRows, j.recoverRowAt = j.deferred, 1
+        j.recoverRows, j.recoverRowAt, j.recoverCount = j.deferred, 1, #j.deferred
         j.deferred = {}
         if not j.waitBy then
             j.waitLeft = 0
@@ -1746,8 +1833,10 @@ local function recover(j, now)
     end
     if j.recoverRows then
         local rows, done = j.recoverRows, budget(4, 200)
-        while j.recoverRowAt <= #rows do
+        j.recoverCount = j.recoverCount or #rows
+        while j.recoverRowAt <= j.recoverCount do
             local i = rows[j.recoverRowAt]
+            rows[j.recoverRowAt] = nil
             j.recoverRowAt = j.recoverRowAt + 1
             local r = readRow(i, j.row)
             if r and r.id then
@@ -1759,11 +1848,12 @@ local function recover(j, now)
                 return false
             end
         end
-        j.recoverRows, j.recoverRowAt = nil, nil
+        j.recoverRows, j.recoverRowAt, j.recoverCount = nil, nil, nil
     end
     -- No more rows can join a bucket. Rotate only unfinished buckets, up to one
     -- pass per frame. A long run of completed items cannot delay the next ready one.
     local done = budget(4, 200)
+    local tail = j.waitTail
     while j.waitHead do
         local list = j.waitHead
         local id = list.id
@@ -1773,16 +1863,16 @@ local function recover(j, now)
         end
         if missingItem(id) then
             -- The server does not have the item: its waiting rows are given up at once.
-            local rows = #list - list.pos + 1
+            local rows = list.n - list.pos + 1
             giveUp(j, id, rows)
             j.waitLeft = j.waitLeft - rows
-            list.pos = #list + 1
+            list.pos = list.n + 1
             j.waitBy[id] = nil
             F.Engine.changed()
         elseif dataLoaded(id) then
             local held = {}
             local before = list.pos
-            while list.pos <= #list do
+            while list.pos <= list.n do
                 local index = list[list.pos]
                 local row, mine, name
                 if j.rawWait then
@@ -1801,17 +1891,18 @@ local function recover(j, now)
                 elseif not ingest(j, row, held, mine, name) then
                     break -- this row still waits; the item's later rows wait behind it
                 end
+                list[list.pos] = nil
                 list.pos = list.pos + 1
                 j.waitLeft = j.waitLeft - 1
                 j.recoverNews = now
-                if list.pos <= #list and done() then
+                if list.pos <= list.n and done() then
                     enqueueWait(j, list)
                     j.recoverUntil = math.min(j.recoverCap or math.huge, now + S.RECOVER)
                     F.Engine.changed()
                     return false
                 end
             end
-            if list.pos > #list then
+            if list.pos > list.n then
                 j.waitBy[id] = nil
                 j.recoverUntil = math.min(j.recoverCap or math.huge, now + S.RECOVER)
             end
@@ -1819,10 +1910,10 @@ local function recover(j, now)
                 F.Engine.changed()
             end
         end
-        if list.pos <= #list then
+        if list.pos <= list.n then
             enqueueWait(j, list)
         end
-        if done() then
+        if list == tail or done() then
             break
         end
     end
@@ -1865,6 +1956,7 @@ function S.planRebuild(now)
     end
     table.sort(scopes)
     if scopes[1] then
+        releaseRebuild(S.rebuild)
         S.rebuild = { scopes = scopes, at = 0 }
     end
 end
@@ -1878,9 +1970,11 @@ local function nextHouse(job)
     end
     local market = F.Data.market(F.db, scope)
     job.scope, job.market = scope, market
+    job.watchdog, job.progressIndex, job.progressDetail = nil, nil, nil
     job.scans, job.scanAt = F.Raw.scansFor(scope), 0
     job.shadows, job.scan, job.lines = {}, nil, 0
     job.scannedAt = market.scannedAt
+    job.hold = F.Data.acquire(market.history, "rebuild")
 end
 
 -- The rows of one raw scan, grouped per item like a live scan reads them (S.ingest): the player's
@@ -1951,13 +2045,17 @@ function S.rebuildStep(done)
             return
         end
         local s = job.scan
+        if s and stalled(job, "rebuild." .. s.state, clock(), job.scanAt, s.reader and s.reader.pos or s.cursor) then
+            -- A partial replay must never replace a complete set of statistics.
+            error("no progress in " .. s.state, 0)
+        end
         if not s then
             job.scanAt = job.scanAt + 1
             local raw = job.scans[job.scanAt]
             if not raw then
                 -- Replayed: replace the old tables, unless a live scan of the house finished
                 -- meanwhile (its sales went into the old ones): then the house starts over.
-                if job.market.scannedAt ~= job.scannedAt then
+                if job.market.scannedAt ~= job.scannedAt or job.market.history ~= job.hold.record then
                     job.at = job.at - 1
                 else
                     F.Data.commitStats(job.market, job.shadows, clock(), {
@@ -1967,6 +2065,7 @@ function S.rebuildStep(done)
                         to = job.scans[#job.scans] and job.scans[#job.scans].at or nil,
                     })
                 end
+                releaseRebuild(job)
                 job.scope = nil
                 return
             end
@@ -2041,6 +2140,7 @@ function S.rebuildStep(done)
     end)
     if not ok then
         -- The old tables stay as they are; the next login tries again.
+        releaseRebuild(job)
         if job.market then
             job.market.statsError = tostring(err)
         end
@@ -2312,13 +2412,13 @@ function S.stepDue()
     if last.restoreReviews or last.checkDeposits and last.scope == F.Engine.scope() then
         return true
     end
-    if last.groups or last.checkedGroups or last.waitGear or last.profileGroups and not last.packed then
+    if last.groups or last.checkedGroups or last.profileGroups and not last.packed then
         return expired(last)
     end
     return false
 end
 
-function S.step()
+local function stepScan()
     if S.pruneLooksAt and clock() > S.pruneLooksAt then
         pruneLooks(clock())
     end
@@ -2334,11 +2434,15 @@ function S.step()
     local last = S.last
     if expired(last) then
         -- Both posting-price reuse and money-gain repricing expire after five minutes.
-        last.groups, last.checkedGroups, last.waitGear = nil, nil, nil
+        -- Gear with outstanding item data retains only its keys. Its rows
+        -- live in the same compact profile used for later preset changes.
         if S.repricing and not S.repricing.forceOld then
-            S.repricing = nil
+            stopReprice()
         end
-        if last.profileGroups and not last.packed and not S.repricing then
+        if not F.Data.held(last.groups) then
+            last.groups, last.checkedGroups = nil, nil
+        end
+        if last.profileGroups and not last.packed and not F.Data.held(last.profileGroups) then
             packProfiles(last)
         end
     end
@@ -2352,12 +2456,34 @@ function S.step()
         reprice()
         return
     end
-    S.repricing = nil
-    if j.state ~= "finishing" and (j.scope ~= F.Engine.scope() or not F.AH.isOpen()) then
+    stopReprice()
+    if j.state ~= "finishing" and (j.scope ~= F.Engine.scope() or not F.AH.isOpen() or not F.AH.ownsQuery(j)) then
         S.stop()
         return
     end
     local now = clock()
+    local index, detail, timeout
+    if j.state == "waiting" then
+        index, detail, timeout = j.last, j.seen, S.ANSWER_WAIT + 30
+    elseif j.state == "reading" then
+        index = j.index
+    elseif j.state == "recovering" then
+        index, detail, timeout = j.waitLeft, j.recoverRowAt, S.RECOVER_MAX + 30
+    elseif j.state == "unread" then
+        index, timeout = j.waitHead and j.waitHead.id, 60
+    elseif j.rawWait then
+        index, detail = j.rawWait.part, j.rawWait.cursor
+    else
+        index, detail = j.cursor, j.bidRank and j.bidRank.index or j.tidyAt or j.tidyBuildKey
+    end
+    if stalled(j, j.state, now, index, detail, timeout) then
+        -- Only the unfinished key snapshot is safe to rebuild. Never replay
+        -- sales already applied or treat unread auctions as missing.
+        if j.tidyBuild then
+            j.tidyBuildKey, j.tidyCount = nil, 0
+        end
+        F.Log.trace("scan.watchdog", "%s remains active", tostring(j.state))
+    end
     if j.state == "waiting" then
         prefetch(j)
         local growing = j.quietSince and now - j.quietSince < S.SHORT and (j.seen or 0) > 0
@@ -2366,6 +2492,7 @@ function S.step()
             beginReading(j, j.last)
         elseif j.emptyAt and (j.seen or 0) == 0 and F.AH.replicateCount() <= 0 and now - j.emptyAt > S.EMPTY_WAIT then
             -- The list stayed empty: the server really refused the call.
+            F.AH.releaseQuery(j)
             S.job = nil
             settle("empty list", 0)
             F.Engine.notify("scan_empty")
@@ -2373,6 +2500,7 @@ function S.step()
             return -- the list still grows: the rest is on its way
         elseif waited > S.ANSWER_WAIT and (j.seen or 0) > 0 and S.isShort(j.scope, j.last or j.seen) then
             -- Only a part came: not used. The deals and sales of the last complete scan stay.
+            F.AH.releaseQuery(j)
             S.job = nil
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             settle("partial, not used", j.last or j.seen)
@@ -2382,6 +2510,7 @@ function S.step()
             -- call of another addon, S.onOtherScan). Trying sooner starts the server's 15 minutes
             -- again and keeps the answer away. Whether the server sent nothing or a list that kept
             -- changing tells the two cases apart.
+            F.AH.releaseQuery(j)
             S.job = nil
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             local seen = j.seen or 0
@@ -2444,6 +2573,9 @@ function S.step()
         while j.waitHead do
             local id = j.waitHead.id
             j.waitHead = j.waitHead.next
+            if j.waitBy then
+                j.waitBy[id] = nil
+            end
             j.unread[id] = true
             if #j.unreadSample < 20 then
                 j.unreadSample[#j.unreadSample + 1] = tostring(id)
@@ -2519,6 +2651,7 @@ function S.step()
             ownersKnown = j.named == true,
             ownUnits = ownUnitsAt(j),
         }
+        releaseGroups(j)
         S.job, S.finishedAt = nil, clock()
         -- Each end step is timed: one that stalls the game is named in the trace (slowaction).
         F.Log.action("scan.end.raw", F.Raw.finish, j)
@@ -2529,7 +2662,7 @@ function S.step()
         F.Log.action("scan.end.deals", F.Deals.replace, j.deals, j.scope, j.unread)
         trackDeposits(S.last)
         if j.limitsChanged then
-            scheduleReprice(S.last, true, true)
+            S.scheduleReprice(S.last, true, true)
         end
         F.Log.action("scan.end.bids", F.Bids.finish, j, F.Data.market(F.db, j.scope).history)
         -- The scan is put into the saved data on logout and when another house opens (S.save), not
@@ -2547,6 +2680,20 @@ function S.step()
         if F.AH.isOpen() and j.scope ~= F.Engine.scope() then
             S.restore(F.Engine.scope())
         end
+    end
+end
+
+function S.step()
+    local ok, err = pcall(stepScan)
+    if not ok then
+        -- Do not publish a partially evaluated list after a failed slice.
+        local job = S.job
+        S.releaseReads()
+        if job then
+            F.AH.releaseQuery(job)
+            S.job = nil
+        end
+        error(err, 0)
     end
 end
 
@@ -2690,12 +2837,20 @@ local function recoverDealPrice(history, saved, deal, now)
 end
 
 function S.restore(scope)
-    if S.job or not F.db or (S.last and S.last.scope == scope) then
+    if S.job or not F.db then
+        return false
+    end
+    if S.last and S.last.scope == scope then
+        if S.last.resumeLimits then
+            S.last.resumeLimits = nil
+            S.scheduleReprice(S.last, true, true)
+        end
         return false
     end
     if S.last then
         -- Another house was open before (a faction house, then a neutral one): its scan, deals
         -- and sniper list must not stay on screen here.
+        stopReprice()
         S.save()
         S.last, S.hot = nil, {}
         F.Deals.replace({}, scope)
@@ -2850,12 +3005,13 @@ function S.itemLoaded(id, slice)
             end
         end
     end
-    if gear and last.groups and U.itemInfo(id) then
+    if gear and U.itemInfo(id) then
         last.waitGear[id] = nil
         for key in pairs(gear) do
             if not (last.purchased and last.purchased[key] or last.unread and last.unread[id]) then
-                local g = last.checkedGroups and last.checkedGroups[key] or last.groups[key]
-                F.Deals.lateDisenchant(g, last)
+                local g = checkedGroup(last, key) or last.groups and last.groups[key]
+                local profile = not g and last.profileGroups and last.profileGroups[key]
+                F.Deals.lateDisenchant(g or profile and S.unpackGroup(profile), last, not last.groups)
             end
         end
     end
@@ -2896,7 +3052,7 @@ function S.progress()
     elseif j.state == "reading" then
         return "scan_reading", j.index, j.total
     elseif j.state == "recovering" or j.state == "unread" then
-        local deferred = j.recoverRows and #j.recoverRows - j.recoverRowAt + 1 or #(j.deferred or {})
+        local deferred = j.recoverRows and j.recoverCount - j.recoverRowAt + 1 or #(j.deferred or {})
         return "scan_recovering", j.total - (j.waitLeft or 0) - deferred, j.total
     end
     return "scan_finishing", j.cursor - 1, #j.order

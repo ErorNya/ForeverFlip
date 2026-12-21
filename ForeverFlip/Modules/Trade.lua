@@ -107,7 +107,7 @@ function T.checkSelection(key)
     end
     F.Engine.input()
     T.cancel()
-    F.Deals.reviewApproval = nil
+    F.Deals.clearReview()
     local deal = F.Deals.get(key, "all")
     if deal then
         for route in F.Deals.eachRoute(deal) do
@@ -867,6 +867,24 @@ end
 
 -- Never attach diagnostics to T.lastPost. It becomes a saved listing on success.
 local postLockdown, postChecked
+local postHold
+
+-- A late creation can still settle the listing after the form closes.
+-- Keep runtime ownership separate from the copy written to the journal.
+function T.releasePost()
+    if postHold then
+        F.Data.release(postHold, "post")
+        postHold = nil
+    end
+end
+
+local function setPosting(listing)
+    T.releasePost()
+    T.lastPost = listing
+    if listing then
+        postHold = F.Data.acquireItem(listing, "post", listing.scope)
+    end
+end
 
 function T.onError(err)
     -- A post the server refused gets no AUCTION_HOUSE_AUCTION_CREATED: the wait for it ends now
@@ -874,7 +892,7 @@ function T.onError(err)
     -- take is held for this visit, so Post all goes on to the next; a restriction holds nothing.
     local l = T.lastPost
     if l and #l.ids == 0 and clock() - l.at <= 10 then
-        T.lastPost = nil
+        setPosting(nil)
         T.dismissPostWarning()
         local codes = Enum and Enum.AuctionHouseError
         if codes and err ~= nil and err == codes.HasRestriction then
@@ -1008,7 +1026,7 @@ function T.step()
     end
     local l = T.lastPost
     if l and clock() - l.at > (#l.ids == 0 and 10 or 30) then
-        T.lastPost = nil
+        setPosting(nil)
         T.dismissPostWarning()
         F.Engine.notify(#l.ids == 0 and "post_unconfirmed" or "post_partial_unconfirmed")
         F.Engine.changed()
@@ -1153,6 +1171,82 @@ function T.forgetHouse()
     end
 end
 
+-- Only onOwned supplies a complete replacement list. Index its positions lazily.
+-- A caller that supplies its own mutable list always gets a fresh walk.
+local ownedIndexes = setmetatable({}, { __mode = "k" })
+local function ownedIndex()
+    local rows = T.owned
+    local state = ownedIndexes[rows]
+    if not state or state.count ~= #rows or state.scope ~= F.Engine.scope() then
+        return
+    end
+    local index = state.index
+    if F.Log.dev() then
+        local at = clock()
+        F.Log.cache("owned", index ~= nil, state.count, state.created and at - state.created)
+        state.created = state.created or at
+    end
+    if not index then
+        index = { nextSlot = {} }
+        -- Prepending in reverse preserves seller order with one link per duplicate.
+        for i = #rows, 1, -1 do
+            local a = rows[i]
+            if a.id then
+                index[a.id] = true
+            end
+            if a.itemKey and a.itemKey.itemID then
+                index[a.itemKey.itemID] = true
+            end
+            if a.key then
+                if index[a.key] then
+                    index.nextSlot[i] = index[a.key]
+                end
+                index[a.key] = i
+            end
+        end
+        state.index = index
+    end
+    return index
+end
+
+function T.ownedIndexSize()
+    local state = ownedIndexes[T.owned]
+    return state and state.index and state.scope == F.Engine.scope() and state.count == #T.owned and state.count or 0
+end
+
+function T.eachOwned(key)
+    local rows = T.owned or {}
+    local index = key and ownedIndex()
+    local position = index and index[key]
+    local i = 0
+    return function()
+        if index then
+            if position then
+                local a = rows[position]
+                position = index.nextSlot[position]
+                return a
+            end
+            return
+        end
+        repeat
+            i = i + 1
+        until not rows[i] or not key or rows[i].key == key
+        return rows[i]
+    end
+end
+
+local function hasOwnedItem(id)
+    local index = ownedIndex()
+    if index then
+        return index[id]
+    end
+    for _, o in ipairs(T.owned or {}) do
+        if o.id == id or (o.itemKey and o.itemKey.itemID == id) then
+            return true
+        end
+    end
+end
+
 -- A full scan read in the last 5 minutes stands for a price search of an item to post: its other
 -- sellers' lots are what the search would return (one search per item, gear by name and then
 -- version by version, took minutes in game). Not for an item the player has listed: the scan may
@@ -1173,12 +1267,8 @@ function T.scanPrice(key)
         return nil
     end
     -- A scan that names the owners leaves the player's own lots out: it prices their items too.
-    if not last.ownersKnown then
-        for _, o in ipairs(T.owned or {}) do
-            if o.id == item.id or (o.itemKey and o.itemKey.itemID == item.id) then
-                return nil
-            end
-        end
+    if not last.ownersKnown and hasOwnedItem(item.id) then
+        return nil
     end
     -- A check of the item since the scan (Deals) holds its lots now, less the units bought since.
     -- After a purchase without one, the scan still lists the lots just bought: a price below them
@@ -1356,27 +1446,42 @@ T.historyPrice = historyPrice
 -- minute; the history holds tens of thousands of keys.
 local sameItem = { at = -math.huge }
 local function similarPrice(key, id)
-    local market = F.Data.market(F.db, F.Engine.scope())
+    local scope, now = F.Engine.scope(), clock()
+    local market = F.Data.market(F.db, scope)
     local history = market.history
-    if sameItem.history ~= history or clock() - sameItem.at > 60 then
-        sameItem.history, sameItem.at, sameItem.byId = history, clock(), {}
+    local hit = F.Data.sameMarket(sameItem, scope, market) and now >= sameItem.at and now - sameItem.at <= 60
+    local age = sameItem.byId and now - sameItem.at
+    if not hit then
+        F.Data.stampMarket(sameItem, scope, market)
+        sameItem.at, sameItem.byId, sameItem.size = now, {}, 0
         for k in pairs(history) do
-            local it = U.parseKey(k)
-            if it and it.id and not U.otherLanguage(k) then
-                local list = sameItem.byId[it.id]
-                if not list then
-                    list = {}
-                    sameItem.byId[it.id] = list
+            local itemID = U.keyID(k)
+            if itemID and not U.otherLanguage(k) then
+                local list = sameItem.byId[itemID]
+                -- Most items have one key. Only gear with several endings needs a list.
+                if list == nil then
+                    sameItem.byId[itemID] = k
+                elseif type(list) == "string" then
+                    sameItem.byId[itemID] = { list, k }
+                else
+                    list[#list + 1] = k
                 end
-                list[#list + 1] = k
+                sameItem.size = sameItem.size + 1
             end
         end
     end
+    if F.Log.dev() then
+        F.Log.cache("selling-variants", hit, sameItem.size, age)
+    end
+    local keys = sameItem.byId[id]
+    if not keys or keys == key then
+        return nil
+    end
     local prices = {}
-    for _, k in ipairs(sameItem.byId[id] or {}) do
+    for _, k in ipairs(type(keys) == "string" and { keys } or keys) do
         if k ~= key then
             local h = history[k]
-            local p = M.usual(h) or historyPrice(h)
+            local p = h and (M.usual(h) or historyPrice(h))
             if U.finite(p) and p > 0 then
                 prices[#prices + 1] = p
             end
@@ -1399,11 +1504,11 @@ function T.fallbackPrice(item)
         return aux, "aux"
     end
     -- The item's own older market data, then its other versions'.
-    local known = historyPrice(F.Data.market(F.db, F.Engine.scope()).history[item.key])
+    local known = F.Data.reading(historyPrice, F.Data.market(F.db, F.Engine.scope()).history[item.key])
     if known then
         return known, "history"
     end
-    local similar = item.id and similarPrice(item.key, item.id)
+    local similar = item.id and F.Data.reading(similarPrice, item.key, item.id)
     if similar then
         return similar, "similar"
     end
@@ -1936,7 +2041,7 @@ function T.post(item, qty, price, duration)
     -- The prediction at posting time, kept on the journal entry so Analytics can set it
     -- against what sold (Sure of the price in 2 days, Est./day at the price). `sureOne` marks that
     -- Sure as one of the price alone: older entries predicted the whole quantity.
-    local okSure, sure = pcall(F.Deals.sureAt, item.key, price, qty, listing.at)
+    local okSure, sure = pcall(F.Deals.sureAt, item.key, price, listing.at)
     if not okSure then
         F.Engine.report("post Sure: " .. tostring(sure))
     elseif U.finite(sure) then
@@ -1950,11 +2055,12 @@ function T.post(item, qty, price, duration)
         listing.perDay = math.floor(sale.perDay * 100 + 0.5) / 100
     end
     postLockdown, postChecked = F.Compat.combatLockdown(), checked
-    T.pendingPost, T.lastItem, T.lastPost = nil, request, listing
+    T.pendingPost, T.lastItem = nil, request
+    setPosting(listing)
     local ok, needs, failure = pcall(F.AH.post, item, qty, price, duration, confirm)
     if #listing.ids == 0 then
         if not ok or failure == "post_unavailable" then
-            T.lastPost = nil
+            setPosting(nil)
             T.dismissPostWarning(request)
             return false, ok and failure or "error"
         end
@@ -1965,7 +2071,8 @@ function T.post(item, qty, price, duration)
             return false, F.Engine.message or "post_rejected"
         end
         if needs and not confirm then
-            T.lastPost, T.pendingPost = nil, request
+            setPosting(nil)
+            T.pendingPost = request
             return true, "confirm"
         end
     end
@@ -2008,7 +2115,7 @@ function T.onDropped()
         end
     end
     if post then
-        T.lastPost = nil
+        setPosting(nil)
         T.dismissPostWarning()
         F.Engine.notify("post_dropped")
         F.Engine.changed()
@@ -2028,7 +2135,7 @@ function T.onPostError()
     if not T.pendingPost and (not l or #l.ids > 0 or clock() - l.at > 10) then
         return
     end
-    T.lastPost = nil
+    setPosting(nil)
     T.dismissPostWarning()
     F.Engine.notify("post_rejected")
 end
@@ -2037,7 +2144,7 @@ end
 function T.onPostWarning()
     local l = T.lastPost
     if l and clock() - l.at < 10 and #l.ids == 0 then
-        T.lastPost = nil
+        setPosting(nil)
         T.pendingPost = T.lastItem
         if T.pendingPost then
             F.Engine.notify("confirm")
@@ -2138,7 +2245,7 @@ function T.onAuctionCreated(auctionID)
         if T.lastItem then
             T.lastItem.completed = true
         end
-        T.lastPost = nil
+        setPosting(nil)
     end
     F.Engine.changed()
 end
@@ -2194,9 +2301,9 @@ local function cancelSent(id)
 end
 
 -- The cancel did not go through: its units are on sale again, and nothing is booked.
-function undoCancel(c, id)
+function undoCancel(c, id, matched)
     local rec = cancelsOf(c)[id]
-    for _, l in ipairs(rec and listingsOf(c, id) or {}) do
+    for _, l in ipairs(rec and (matched or listingsOf(c, id)) or {}) do
         if (rec.listed or 0) > 0 then
             local n = math.min(rec.listed, l.cancelled or 0)
             l.open, l.cancelled, rec.listed = (l.open or 0) + n, (l.cancelled or 0) - n, rec.listed - n
@@ -2316,7 +2423,11 @@ function T.onOwned()
             incomplete = true
         end
     end
+    if T.owned then
+        ownedIndexes[T.owned] = nil
+    end
     T.owned = owned
+    ownedIndexes[owned] = { scope = F.Engine.scope(), count = #owned }
     -- Read again a few times while the items load (each try asks for their data).
     T.unnamedTries = incomplete and (T.unnamedTries or 0) + 1 or 0
     if incomplete and T.unnamedTries <= 5 then
@@ -2328,7 +2439,7 @@ function T.onOwned()
     -- A post confirmed late, after the next one was sent, gave its auction ID to that post's listing
     -- (T.onAuctionCreated): the list tells each auction's item. An ID of another item leaves the
     -- listing, and a listing of this house short of IDs takes an auction of its item no listing names.
-    local byId, named, scope = {}, {}, F.Engine.scope()
+    local byId, named, sold, scope = {}, {}, {}, F.Engine.scope()
     local snapshot = listingSnapshot(c, scope, not incomplete)
     if snapshot then
         snapshot.complete = not incomplete
@@ -2352,35 +2463,44 @@ function T.onOwned()
             end
         end
     end
+    local shortBy, now, cancelled = nil, clock(), {}
     for _, l in ipairs(c.listings) do
-        local item = (l.scope == nil or l.scope == scope) and U.parseKey(l.key)
+        local here = l.scope == nil or l.scope == scope
+        local item = here and U.parseKey(l.key)
         for i = #(l.ids or {}), 1, -1 do
-            local a = byId[l.ids[i]]
+            local id = l.ids[i]
+            local a = byId[id]
             if a and item and a.id ~= item.id then
                 table.remove(l.ids, i)
-            else
-                named[l.ids[i]] = true
+            elseif here then
+                named[id] = true
+                if a and type(c.cancels) == "table" and c.cancels[id] then
+                    local matches = cancelled[id] or {}
+                    if matches[#matches] ~= l then
+                        matches[#matches + 1] = l
+                    end
+                    cancelled[id] = matches
+                end
+                -- A duplicate ID can only sell once. Prefer the first open listing
+                -- of this house, even if a stale listing still carries the ID.
+                if a and a.sold and not sold[id] and (l.open or 0) > 0 then
+                    sold[id] = l
+                end
             end
         end
-    end
-    -- An auction no listing names goes to the first listing of its item, in listing order, still
-    -- short of IDs. The listings that can take one are gathered by item first: walking every
-    -- listing for every auction took 150 ms at 2,000 auctions, even with every ID already named.
-    local shortBy
-    for _, l in ipairs(c.listings) do
         -- Its own late IDs come within 30 seconds of the post (T.onAuctionCreated).
         if
             l.scope == scope
             and l.key
             and l.ids
             and #l.ids < (l.auctions or 1)
-            and clock() - (l.at or 0) > 30
+            and now - (l.at or 0) > 30
             and (l.open or 0) > 0
         then
             shortBy = shortBy or {}
             local list = shortBy[l.key]
             if not list then
-                list = {}
+                list = { head = 1 }
                 shortBy[l.key] = list
             end
             list[#list + 1] = l
@@ -2388,10 +2508,14 @@ function T.onOwned()
     end
     for _, a in ipairs(shortBy and owned or {}) do
         local list = a.key and not named[a.auctionID] and shortBy[a.key]
-        for _, l in ipairs(list or {}) do
-            if #l.ids < (l.auctions or 1) then
-                l.ids[#l.ids + 1], named[a.auctionID] = a.auctionID, true
-                break
+        local l = list and list[list.head]
+        if l then
+            l.ids[#l.ids + 1], named[a.auctionID] = a.auctionID, true
+            if a.sold then
+                sold[a.auctionID] = l
+            end
+            if #l.ids >= (l.auctions or 1) then
+                list.head = list.head + 1
             end
         end
     end
@@ -2401,39 +2525,47 @@ function T.onOwned()
     for id, rec in pairs(type(c.cancels) == "table" and c.cancels or {}) do
         if not rec.booked and T.ownedAsked and rec.at < T.ownedAsked and rec.scope == scope then
             if byId[id] then
-                undoCancel(c, id)
+                local matches = cancelled[id] or {}
+                undoCancel(c, id, matches)
+                -- A late cancel can lose the race with a sale. Its units are
+                -- available again only after undoCancel.
+                if byId[id].sold then
+                    for _, listing in ipairs(matches) do
+                        if (listing.open or 0) > 0 then
+                            sold[id] = listing
+                            break
+                        end
+                    end
+                end
             elseif complete ~= false then
                 bookCancel(c, id)
             end
         end
     end
     for _, a in ipairs(owned) do
-        if a.sold and not c.booked[a.auctionID] then
-            for _, l in ipairs(listingsOf(c, a.auctionID)) do
-                if l.open > 0 then
-                    c.booked[a.auctionID] = clock()
-                    local qty = math.min(a.qty, l.open)
-                    l.open = l.open - qty
-                    -- The invoice of this sale comes later by mail: it must not book it again.
-                    l.awaiting = (l.awaiting or 0) + qty
-                    local unit = a.price or l.price
-                    local gross = a.total and a.total * qty / math.max(a.qty, 1) or unit * qty
-                    local net = M.net(gross, 1)
-                    local cost = F.Data.sale(c, l.key, l.name, qty, net, clock())
-                    F.Data.log(c, {
-                        at = clock(),
-                        kind = "sell",
-                        key = l.key,
-                        scope = l.scope or scope,
-                        postedAt = l.at,
-                        name = l.name,
-                        qty = qty,
-                        amount = net,
-                        profit = net - cost,
-                    })
-                    changed = true
-                end
-            end
+        local l = sold[a.auctionID]
+        if l and a.sold and not c.booked[a.auctionID] and l.open > 0 then
+            c.booked[a.auctionID] = clock()
+            local qty = math.min(a.qty, l.open)
+            l.open = l.open - qty
+            -- The invoice of this sale comes later by mail: it must not book it again.
+            l.awaiting = (l.awaiting or 0) + qty
+            local unit = a.price or l.price
+            local gross = a.total and a.total * qty / math.max(a.qty, 1) or unit * qty
+            local net = M.net(gross, 1)
+            local cost = F.Data.sale(c, l.key, l.name, qty, net, clock())
+            F.Data.log(c, {
+                at = clock(),
+                kind = "sell",
+                key = l.key,
+                scope = l.scope or scope,
+                postedAt = l.at,
+                name = l.name,
+                qty = qty,
+                amount = net,
+                profit = net - cost,
+            })
+            changed = true
         end
     end
     -- Forget finished listings and old booking marks. An auction lasts a day at most: after 3 days
@@ -3534,7 +3666,7 @@ end
 -- `key` (optional): that item's only.
 T.toldUndercut = {}
 function T.noticeUndercuts(key)
-    for _, a in ipairs(T.owned or {}) do
+    for a in T.eachOwned(key) do
         if a.key and a.price and (not key or a.key == key) and not cancelSent(a.auctionID) then
             local status, cheapest = T.ownedStatus(a)
             local told = status == "undercut" and (a.key .. ":" .. a.price .. ":" .. cheapest)
@@ -3751,7 +3883,7 @@ function T.fightPlan(a)
     -- price an option posts at (an own lot between the new and the old price is behind the new one).
     local function ownBelow(at)
         local n = 0
-        for _, o in ipairs(T.owned or {}) do
+        for o in T.eachOwned(a.key) do
             if
                 o ~= a
                 and not o.sold

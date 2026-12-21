@@ -82,8 +82,12 @@ class FullScanPipelineTests(unittest.TestCase):
             return r
         end
         items[40].cached,items[41].cached=true,true
+        local bucket=S.job.waitBy[40]
         S.step()
         assert(seen[40]==200 and seen[41]==0)
+        -- Rows already read are cleared; the count and the next position still hold.
+        assert(bucket.n==500 and bucket.pos==201 and bucket[200]==nil and bucket[201]~=nil)
+        assert(S.job.waitLeft==800)
         S.step()
         assert(seen[40]==200 and seen[41]==200)
         finish()

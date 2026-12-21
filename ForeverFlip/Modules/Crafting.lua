@@ -445,9 +445,10 @@ local function link(index, item, id)
     end
 end
 
-local function current(kept, now)
+local function current(kept, now, scope, market)
     return kept
         and kept.version == F.Engine.version
+        and F.Data.sameMarket(kept, scope, market)
         and kept.owner == F.Engine.owner()
         and kept.ctx.saved == recipes()
         and now >= kept.at
@@ -458,7 +459,8 @@ end
 -- that has no price yet. Only learned recipes may supply an intermediate.
 function C.context(learnedMap)
     local saved, kept = recipes(), C.kept
-    if not learnedMap and current(kept, F.Engine.clock()) then
+    local scope = F.Engine.scope()
+    if not learnedMap and current(kept, F.Engine.clock(), scope, F.db.markets[scope]) then
         return kept.ctx
     end
     learnedMap = learnedMap or C.learnedMap()
@@ -509,8 +511,19 @@ local function addInputs(inputs, children, qty)
     end
 end
 
-local function priced(history, id, ctx, depth, seen, trace)
-    local cost, source = C.buyCost(history, id)
+local function priced(history, id, ctx, depth, seen, trace, prices)
+    -- One pass can price the same reagent hundreds of times. Share only the
+    -- direct quote. The winning craft still depends on the path through the recipe.
+    local quote = prices and prices[id]
+    local cost, source
+    if quote then
+        cost, source = quote[1], quote[2]
+    else
+        cost, source = C.buyCost(history, id)
+        if prices and cost then
+            prices[id] = { cost, source }
+        end
+    end
     local recipe, inputs
     local limited = depth == C.CRAFT_DEPTH and ctx.by[id] and id or nil
     if depth < C.CRAFT_DEPTH and ctx.by[id] and not seen[id] then
@@ -523,7 +536,7 @@ local function priced(history, id, ctx, depth, seen, trace)
                 local best, qty, limit, material, children
                 for _, option in ipairs(slot.options or {}) do
                     if not seen[option[1]] then
-                        local unit, _, _, at, nested = priced(history, option[1], ctx, depth + 1, seen, trace)
+                        local unit, _, _, at, nested = priced(history, option[1], ctx, depth + 1, seen, trace, prices)
                         if unit and (not best or unit < best) then
                             best, qty, limit = unit, option[2] or 1, at
                             material, children = option[1], nested
@@ -606,8 +619,7 @@ function C.priceChanged(id)
         return
     end
     if type(id) == "string" then
-        local item = U.parseKey(id)
-        id = item and item.id
+        id = U.keyID(id)
     end
     local ctx = kept.ctx
     if not id or not (ctx.users[id] or ctx.products[id]) then
@@ -639,18 +651,26 @@ function C.profits(countUnlearned)
     -- Item tooltips ask for these rows twice each, and the page on every redraw; with some hundreds of
     -- recipes one pass takes several milliseconds. The rows are kept while nothing changed (E.version),
     -- the prices are the same table and at most 5 seconds have passed (the spell book changes unseen).
-    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local scope = F.Engine.scope()
+    local market = F.Data.market(F.db, scope)
+    local history = market.history
     local hide = F.db.settings.hideUnlearned and true or false
     local want = not hide or countUnlearned and true or false
     local kept = C.kept
     local partial
-    if current(kept, now) and kept.history == history and kept.count == want and kept.hide == hide then
+    if current(kept, now, scope, market) and kept.count == want and kept.hide == hide then
         if not kept.dirty then
+            if F.Log.dev() then
+                F.Log.cache("recipes", true, #kept.rows, now - kept.at)
+            end
             return kept.rows
         end
         partial = kept
     end
-    local rows, unlearned, ctx = C.computeProfits(countUnlearned, now, history, partial)
+    local rows, unlearned, ctx = F.Data.reading(C.computeProfits, countUnlearned, now, history, partial)
+    if F.Log.dev() then
+        F.Log.cache("recipes", false, #rows, kept and now - kept.at)
+    end
     local byID, profit, count = {}, 0, 0
     for i, row in ipairs(rows) do
         byID[row.id] = i
@@ -662,9 +682,8 @@ function C.profits(countUnlearned)
     if not partial then
         C.canMakeCache = {}
     end
-    C.kept = {
+    C.kept = F.Data.stampMarket({
         version = F.Engine.version,
-        history = history,
         count = want,
         unlearned = unlearned,
         hide = hide,
@@ -675,7 +694,7 @@ function C.profits(countUnlearned)
         profitable = count,
         at = partial and partial.at or now,
         rows = rows,
-    }
+    }, scope, market)
     return rows
 end
 
@@ -707,16 +726,19 @@ local function uses(row, id)
     return false
 end
 
--- The index also knows about unused alternatives. Only return the materials
--- actually priced into the recipe, including those in cheaper subcrafts.
-function C.rowsUsing(id, rows)
-    rows = rows or C.profits()
-    local kept, list = C.kept, {}
-    if not kept or rows ~= kept.rows or not kept.ctx.users[id] then
-        return list
+-- Tooltips can retain their result lists. Only the walk's two temporary
+-- maps can be reused between calls.
+local rowsIndexScratch = { candidates = {}, visited = {}, busy = false }
+C.rowsIndexScratch = rowsIndexScratch
+local function clearIndexScratch(map)
+    for key in pairs(map) do
+        map[key] = nil
     end
-    local candidates = {}
-    consumers(kept.ctx, id, candidates, {}, 0)
+end
+
+local function collectRows(kept, id, candidates, visited)
+    local rows, list = kept.rows, {}
+    consumers(kept.ctx, id, candidates, visited, 0)
     for recipe in pairs(candidates) do
         local row = rows[kept.byID[recipe]]
         if row and row.learned and not row.missing and uses(row, id) then
@@ -727,6 +749,28 @@ function C.rowsUsing(id, rows)
         table.sort(list, function(a, b)
             return kept.byID[a.id] < kept.byID[b.id]
         end)
+    end
+    return list
+end
+
+-- Only return materials actually priced into the recipe, including those
+-- in cheaper subcrafts. A nested request must leave the outer walk intact.
+function C.rowsUsing(id, rows)
+    rows = rows or C.profits()
+    local kept, scratch = C.kept, rowsIndexScratch
+    if not kept or rows ~= kept.rows or not kept.ctx.users[id] then
+        return {}
+    end
+    if scratch.busy then
+        return collectRows(kept, id, {}, {})
+    end
+    scratch.busy = true
+    local ok, list = pcall(collectRows, kept, id, scratch.candidates, scratch.visited)
+    clearIndexScratch(scratch.candidates)
+    clearIndexScratch(scratch.visited)
+    scratch.busy = false
+    if not ok then
+        error(list, 0)
     end
     return list
 end
@@ -814,7 +858,7 @@ local function mergePrices(previous, changed)
 end
 
 function C.computeProfits(countUnlearned, now, history, partial)
-    local out = {}
+    local out, prices = {}, {}
     local ctx = partial and partial.ctx or C.context(C.learnedMap())
     local learnedMap = ctx.learned
     local unlearned = partial and partial.unlearned or 0
@@ -830,7 +874,7 @@ function C.computeProfits(countUnlearned, now, history, partial)
             for _, slot in ipairs(recipeSlots(r)) do
                 local best
                 for _, option in ipairs(slot.options or {}) do
-                    local unit, _, _, _, nested = priced(history, option[1], ctx, 0, seen, true)
+                    local unit, _, _, _, nested = priced(history, option[1], ctx, 0, seen, true, prices)
                     if unit and (not best or unit < best.unit) then
                         best = { id = option[1], qty = option[2] or 1, unit = unit, nested = nested }
                     end

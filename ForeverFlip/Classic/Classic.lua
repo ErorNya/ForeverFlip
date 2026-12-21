@@ -197,6 +197,7 @@ function F.selectInterface()
         quoteWhy = true,
         rateSource = true,
         refreshKeys = true,
+        refreshDeferred = true,
         rivalLine = true,
         routeLabel = true,
         routeLines = true,

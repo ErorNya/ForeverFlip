@@ -222,7 +222,7 @@ class LazyPageTests(unittest.TestCase):
     def test_one_motion_group_for_open_navigation_and_reopen_after_paint(self):
         runtime(False).execute(FADE + r'''
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 1 and group.painted == 1 and alpha.duration == .18 and W.motion.active)
+            assert(plays == 1 and group.painted == 1 and alpha.duration == .16 and W.motion.active)
             local nativeAlpha = house.alpha
             UI.frame:GetScript("OnUpdate")(UI.frame, .016)
             assert(F.Log.phases.animationFrames == 1)
@@ -234,11 +234,11 @@ class LazyPageTests(unittest.TestCase):
             fire("AUCTION_HOUSE_CLOSED")
             assert(stopped())
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 3 and group.painted == 3 and alpha.duration == .18)
+            assert(plays == 3 and group.painted == 3 and alpha.duration == .16)
             fire("AUCTION_HOUSE_CLOSED")
             F.db.settings.openPage = "shop"
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 4 and group.painted == 4 and alpha.duration == .18)
+            assert(plays == 4 and group.painted == 4 and alpha.duration == .16)
             assert(F.Log.phases.animationStarts == 4 and builds == 1 and F.Log.phases.animationGroups == 1)
         ''')
 

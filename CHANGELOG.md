@@ -21,6 +21,15 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Less memory for item records you are not using.** An item record left unread for 15 minutes
+  is kept compressed in memory, about half its size, and comes back unchanged the moment a page,
+  tooltip or scan reads it. The saved file is written exactly as before. `/ff memory` shows how many
+  items are compressed. Clients without the game's compression call keep the records as they were.
+- **Sync imports release what they used.** After a login import, the scans and sales it merged
+  are dropped from memory; an import cut short keeps them for the next try. A full scan's waiting
+  rows are let go as they are read.
+- **Lots at one price keep the game's order** on an exact check, instead of swapping when the
+  list was sorted again.
 - **The window opens and switches pages with less work.** A page is built the first time it is
   opened instead of all fifteen at login, and a second click on the menu within one frame goes
   straight to the last page clicked. Scrolling a list moves its rows and repaints only the ones that

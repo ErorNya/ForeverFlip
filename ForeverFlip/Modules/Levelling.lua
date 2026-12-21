@@ -45,12 +45,108 @@ local OVER_LISTED = 2 -- buying more than is listed counts the extra at this man
 -- The recipe table
 local unpacked, spellsOf = {}, {}
 
+-- A block has its own string so opening a profession never copies the rest of
+-- the book. Check the complete block before publishing any of its rows.
+local function decodeBlock(block)
+    if
+        type(block) ~= "table"
+        or block.version ~= 1
+        or type(block.text) ~= "string"
+        or F.Raw.hash(block.text) ~= block.checksum
+    then
+        return nil
+    end
+    local rows, count, pos = {}, 0, 1
+    while pos <= #block.text do
+        local _, last, key, value = block.text:find("^(%d+) ([^\n]+)\n", pos)
+        key = tonumber(key)
+        if not key or rows[key] then
+            return nil
+        end
+        rows[key], count, pos = value, count + 1, last + 1
+    end
+    if count == block.count then
+        return rows
+    end
+end
+
+-- Older consumers ask for the whole book. Keep pairs(book) complete for them.
+local function book(field, blocks, line)
+    local cache = F.Static[field]
+    if line then
+        if cache and cache[line] then
+            return cache[line]
+        end
+        local rows = decodeBlock(blocks[line])
+        if rows then
+            cache = cache or {}
+            cache[line], F.Static[field] = rows, cache
+            -- The generated file is loaded afresh on reload. Once the verified
+            -- rows are installed, keeping their text would retain two copies.
+            blocks[line].text = nil
+        end
+        return rows
+    end
+    local fresh
+    for id, block in pairs(blocks) do
+        if not cache or not cache[id] then
+            local rows = decodeBlock(block)
+            if not rows then
+                return nil
+            end
+            fresh = fresh or {}
+            fresh[id] = rows
+        end
+    end
+    if fresh then
+        cache = cache or {}
+        for id, rows in pairs(fresh) do
+            cache[id] = rows
+            blocks[id].text = nil
+        end
+        F.Static[field] = cache
+    end
+    return cache
+end
+
+function F.Static.recipeBook(line)
+    return book("recipes", F.Static.recipeBlocks, line)
+end
+
+function F.Static.recipePatterns(line)
+    return book("patterns", F.Static.patternBlocks, line)
+end
+
+function F.Static.recipeProducts(item)
+    local bucket = item % F.Static.productBuckets
+    local index = book("products", F.Static.productBlocks, bucket)
+    local packed = index and index[item]
+    if type(packed) ~= "string" then
+        return packed
+    end
+    local spells = {}
+    for spell, line in packed:gmatch("(%d+):(%d+)") do
+        local id, profession = tonumber(spell), tonumber(line)
+        local previous = spells[id]
+        if previous == nil then
+            spells[id] = profession
+        elseif type(previous) == "table" then
+            previous[#previous + 1] = profession
+        elseif previous ~= profession then
+            spells[id] = { previous, profession }
+        end
+    end
+    index[item] = spells
+    return spells
+end
+
 function P.recipe(line, spell)
     local key = line .. ":" .. spell
     if unpacked[key] then
         return unpacked[key]
     end
-    local packed = F.Static.recipeBook()[line] and F.Static.recipeBook()[line][spell]
+    local recipes = F.Static.recipeBook(line)
+    local packed = recipes and recipes[spell]
     if not packed then
         return nil
     end
@@ -86,8 +182,8 @@ end
 
 -- The recipe item teaching it: { items, A, H (cheapest vendor price of the side) }.
 function P.pattern(line, spell)
-    local patterns = F.Static.recipePatterns()
-    local packed = patterns[line] and patterns[line][spell]
+    local patterns = F.Static.recipePatterns(line)
+    local packed = patterns and patterns[spell]
     if not packed then
         return nil
     end
@@ -103,7 +199,11 @@ function P.spells(line)
     local list = spellsOf[line]
     if not list then
         list = {}
-        for spell in pairs(F.Static.recipeBook()[line] or {}) do
+        local recipes = F.Static.recipeBook(line)
+        if not recipes then
+            return list
+        end
+        for spell in pairs(recipes) do
             list[#list + 1] = spell
         end
         table.sort(list)
@@ -617,7 +717,7 @@ function P.now(line, skill, target, route)
         end
     end
     local side = UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
-    return P.plan({
+    return F.Data.reading(P.plan, {
         line = line,
         skill = skill or rank or 1,
         target = target or P.MAX_SKILL,

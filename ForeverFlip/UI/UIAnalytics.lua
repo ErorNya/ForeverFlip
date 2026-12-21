@@ -8,6 +8,7 @@ local button = S.button
 local icon = S.icon
 local nameOf = S.nameOf
 local table_ = S.table_
+local setRowText, setRowIcon = UI.common.setRowText, UI.common.setRowIcon
 
 local refreshMarket, createMarket
 UI.MARKET_CARD = 298
@@ -110,7 +111,9 @@ local function refreshPrices()
     local now = F.Engine.clock()
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local function price(d, column)
-        if column == 1 then
+        if column == 0 then
+            return d.key
+        elseif column == 1 then
             return nameOf(d.key, d.link)
         end
         local h = history[d.key]
@@ -136,11 +139,8 @@ local function refreshPrices()
     -- Sort a separate catalogue. Only visible rows need all four price fields.
     if not UI.priceTable.sortIndex then
         deals = F.Deals.visible("all")
-        table.sort(deals, function(a, b)
-            return a.key < b.key
-        end)
     end
-    local shown = UI.priceTable.sort(deals, price)
+    local shown = UI.priceTable.sort(deals, price, 0)
     UI.priceMeasure = UI.measure(UI.priceTable, F.Engine.scope(), "One each at cheapest", function(d)
         return 1, price(d, 3)
     end)
@@ -151,15 +151,16 @@ local function refreshPrices()
             local item = U.parseKey(e.key)
             local usual, cheap, change, perDay, sale = price(e)
             UI.bindRowItem(row, e.key, e.link)
-            row.icon:SetTexture(item and icon(item.id) or 134400)
-            row.name:SetText(nameOf(e.key, e.link))
-            row.cols[1]:SetText(usual and S.rowMoney(usual) or "-")
-            row.cols[2]:SetText(cheap and S.rowMoney(cheap) or "-")
-            row.cols[3]:SetText(
+            setRowIcon(row, item and icon(item.id) or 134400)
+            setRowText(row.name, nameOf(e.key, e.link))
+            setRowText(row.cols[1], usual and S.rowMoney(usual) or "-")
+            setRowText(row.cols[2], cheap and S.rowMoney(cheap) or "-")
+            setRowText(
+                row.cols[3],
                 change and ((change >= 0 and UI.C.good or UI.C.bad) .. string.format("%+.1f%%", change * 100) .. "|r")
                     or "-"
             )
-            row.cols[4]:SetText(UI.dailyCell(perDay, sale))
+            setRowText(row.cols[4], UI.dailyCell(perDay, sale))
             row.selected:Hide()
         else
             UI.bindRowItem(row)
@@ -169,36 +170,40 @@ end
 
 local function refreshTrades(all)
     local stats = UI.statsTable.sort(all, function(s, column)
-        local shown = column == 1 and nameOf(s.key, nil, s.name)
-        return ({
-            U.linkName(shown) or shown,
-            s.bought,
-            s.sold,
-            s.stock,
-            s.sold > 0 and s.profit or nil,
-            s.days,
-            s.rate,
-        })[column]
+        if column == 1 then
+            return nameOf(s.key, nil, s.name)
+        elseif column == 2 then
+            return s.bought
+        elseif column == 3 then
+            return s.sold
+        elseif column == 4 then
+            return s.stock
+        elseif column == 5 then
+            return s.sold > 0 and s.profit or nil
+        elseif column == 6 then
+            return s.days
+        end
+        return s.rate
     end)
     for i, r in ipairs(UI.statsTable.rows) do
         local s = stats[i]
         if s then
             local item = U.parseKey(s.key)
             UI.bindRowItem(r, s.key)
-            r.icon:SetTexture(item and icon(item.id) or 134400)
+            setRowIcon(r, item and icon(item.id) or 134400)
             -- The journal keeps the name the client gave at the time, maybe in another language.
-            r.name:SetText(nameOf(s.key, nil, s.name))
-            r.cols[1]:SetText(s.bought > 0 and s.bought or "-")
-            r.cols[2]:SetText(s.sold > 0 and s.sold or "-")
+            setRowText(r.name, nameOf(s.key, nil, s.name))
+            setRowText(r.cols[1], s.bought > 0 and s.bought or "-")
+            setRowText(r.cols[2], s.sold > 0 and s.sold or "-")
             -- Stock that has not sold for 3 days or more is red.
-            r.cols[3]:SetText(s.stock > 0 and (s.stale and UI.C.bad .. s.stock .. "|r" or s.stock) or "-")
+            setRowText(r.cols[3], s.stock > 0 and (s.stale and UI.C.bad .. s.stock .. "|r" or s.stock) or "-")
             if s.sold > 0 then
-                r.cols[4]:SetText((s.profit < 0 and UI.C.bad .. "-|r" or "") .. U.money(math.abs(s.profit)))
+                setRowText(r.cols[4], (s.profit < 0 and UI.C.bad .. "-|r" or "") .. U.money(math.abs(s.profit)))
             else
-                r.cols[4]:SetText("-")
+                setRowText(r.cols[4], "-")
             end
-            r.cols[5]:SetText(s.days and string.format("%.1f", s.days) or "-")
-            r.cols[6]:SetText(s.rate and UI.pctText(s.rate) or "-")
+            setRowText(r.cols[5], s.days and string.format("%.1f", s.days) or "-")
+            setRowText(r.cols[6], s.rate and UI.pctText(s.rate) or "-")
             r.selected:Hide()
             r:Show()
         else
@@ -1030,7 +1035,7 @@ function UI.refreshOverview(r, days, portfolio)
         end
         if item then
             local name = nameOf(item.key, nil, item.name)
-            row.name:SetText(U.linkName(name) or name or item.key)
+            setRowText(row.name, U.linkName(name) or name or item.key)
             local w = (row.bar:GetWidth() or 0) * math.abs(item.profit) / top
             row.fill:SetWidth(math.max(1, w))
             row.fill:SetShown(item.profit ~= 0)
@@ -1315,16 +1320,20 @@ function UI.analyticsTiles(r, portfolio)
             or string.format(L("Listed for %s"), U.noteMoney(waiting))
     )
     -- Match Deals. The tooltip keeps the losing candidates separate.
-    local ev = math.floor(totals.positiveExpected + 0.5)
+    local ev = math.floor(totals.expected + 0.5)
     tiles[4].note = UI.expectedNote(totals)
-    tiles[4]:set(totals.known > 0 and U.tileMoney(ev) or "-", nil, UI.expectedCaption(totals, "weighted by Sure"))
+    tiles[4]:set(
+        totals.known > 0 and U.tileMoney(ev) or "-",
+        ev < 0 and rgb.red or nil,
+        UI.expectedCaption(totals, "weighted by Sure")
+    )
 end
 
 local function bindMarketItem(row, key)
     local item = U.parseKey(key)
     UI.bindRowItem(row, key)
-    row.icon:SetTexture(item and icon(item.id) or 134400)
-    row.name:SetText(nameOf(key))
+    setRowIcon(row, item and icon(item.id) or 134400)
+    setRowText(row.name, nameOf(key))
 end
 
 function UI.refreshAnalytics()
@@ -1532,21 +1541,21 @@ refreshMarket = function(days, results)
         local e = list[i]
         if e then
             bindMarketItem(row, e.key)
-            row.cols[1]:SetText(S.rowMoney(e.market))
+            setRowText(row.cols[1], S.rowMoney(e.market))
             if timingView and e.timing then
                 -- Timing views: when it is cheapest/dearest and how now compares.
                 local s = UI.marketView == "cheapNow" and e.timing.high or e.timing.low
-                row.cols[2]:SetText((UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slotName(s))
-                row.cols[3]:SetText(percent(e.timing.now - 1))
+                setRowText(row.cols[2], (UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slotName(s))
+                setRowText(row.cols[3], percent(e.timing.now - 1))
             else
-                row.cols[2]:SetText(e.cheap and S.rowMoney(e.cheap) or "-")
-                row.cols[3]:SetText(percent(e.change))
+                setRowText(row.cols[2], e.cheap and S.rowMoney(e.cheap) or "-")
+                setRowText(row.cols[3], percent(e.change))
             end
             -- The list is ranked by the item's own sales; the figure shown is every page's.
             local h = F.Data.market(F.db, F.Engine.scope()).history[e.key]
             local sale = h and F.Deals.rateOf(e.key, h, e.market, F.Engine.clock())
             local perDay = sale and sale.known and sale.perDay or e.perDay
-            row.cols[4]:SetText(UI.dailyCell(perDay, sale, true))
+            setRowText(row.cols[4], UI.dailyCell(perDay, sale, true))
             row.selected:Hide()
             row:Show()
         else
@@ -1606,10 +1615,13 @@ function UI.refreshResults(r)
         local e = list[i]
         if e then
             bindMarketItem(row, e.key)
-            row.cols[1]:SetText((e.profit < 0 and UI.C.bad .. "-" .. U.money(-e.profit) .. "|r") or U.money(e.profit))
-            row.cols[2]:SetText(e.earned > 0 and U.money(e.earned) or "-")
-            row.cols[3]:SetText(e.sales > 0 and tostring(e.sales) or "-")
-            row.cols[4]:SetText(e.roi and percent(e.roi) or "-")
+            setRowText(
+                row.cols[1],
+                (e.profit < 0 and UI.C.bad .. "-" .. U.money(-e.profit) .. "|r") or U.money(e.profit)
+            )
+            setRowText(row.cols[2], e.earned > 0 and U.money(e.earned) or "-")
+            setRowText(row.cols[3], e.sales > 0 and tostring(e.sales) or "-")
+            setRowText(row.cols[4], e.roi and percent(e.roi) or "-")
             row.selected:Hide()
             row:Show()
         else
@@ -1659,12 +1671,15 @@ function UI.refreshStrategies(days)
         local e = list[i]
         if e then
             UI.bindRowItem(row)
-            row.icon:SetTexture(134400)
-            row.name:SetText(L(e.label) .. " " .. UI.C.dim .. string.format(L("(%d lots)"), e.lots) .. "|r")
-            row.cols[1]:SetText((e.profit < 0 and UI.C.bad .. "-" .. U.money(-e.profit) .. "|r") or U.money(e.profit))
-            row.cols[2]:SetText(string.format("%d/%d", e.sold, e.qty))
-            row.cols[3]:SetText(e.roi and percent(e.roi) or "-")
-            row.cols[4]:SetText(e.perDay and percent(e.perDay) or "-")
+            setRowIcon(row, 134400)
+            setRowText(row.name, L(e.label) .. " " .. UI.C.dim .. string.format(L("(%d lots)"), e.lots) .. "|r")
+            setRowText(
+                row.cols[1],
+                (e.profit < 0 and UI.C.bad .. "-" .. U.money(-e.profit) .. "|r") or U.money(e.profit)
+            )
+            setRowText(row.cols[2], string.format("%d/%d", e.sold, e.qty))
+            setRowText(row.cols[3], e.roi and percent(e.roi) or "-")
+            setRowText(row.cols[4], e.perDay and percent(e.perDay) or "-")
             row.selected:Hide()
             row:Show()
         else

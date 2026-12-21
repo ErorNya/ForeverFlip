@@ -7,7 +7,35 @@ local D = {}
 F.Deals = D
 
 D.list = {} -- deals of the current scope, best first
-local indexedList, indexedSize, positions
+local indexedList, indexedSize, positions, indexedScope, managedList
+
+-- Only positions are cached. Route selection always reads the live row, so
+-- changing a filter, the wallet or a subroute never resurrects an old offer.
+local function indexDeals()
+    local list = D.list
+    indexedList, indexedSize, indexedScope, positions = list, #list, D.scope, {}
+    for i = #list, 1, -1 do
+        positions[list[i].key] = i
+    end
+end
+
+local function indexedDeal(key)
+    local list = D.list
+    if indexedList ~= list or indexedSize ~= #list or indexedScope ~= D.scope then
+        indexDeals()
+    end
+    local i = positions[key]
+    if i and list[i] and list[i].key == key then
+        return list[i], i
+    elseif not i and list == managedList then
+        return
+    end
+    -- Older callers can supply a list and swap a row in place. A miss in
+    -- an unowned list must remain observable even if its length is unchanged.
+    indexDeals()
+    i = positions[key]
+    return list[i], i
+end
 D.byName = {} -- item IDs whose plain search got no answer: searched by name instead
 -- Seconds a verification stays valid for buying. A lot's buyout never changes: one bought by someone
 -- meanwhile only makes the purchase fail, for nothing. 2 minutes was shorter than checking a page of
@@ -646,8 +674,16 @@ function D.lateDisenchant(g, last, recovered)
     local de = disenchantRoute(g, rows, vendor, last.at, ctx, last)
     local preview = last.reviews and last.reviews.disenchant and last.reviews.disenchant[g.key]
     if recovered then
+        if de and last.reviews then
+            finishRoute(de, g, vendor, last.at, rows, ctx)
+            de.lots, de.review = nil, true
+            last.reviews.disenchant = last.reviews.disenchant or {}
+            last.reviews.disenchant[g.key] = de
+            preview = de
+        end
         if preview then
             preview.recovered = true
+            F.Engine.changed()
         end
     elseif de then
         finishRoute(de, g, vendor, last.at, rows)
@@ -667,14 +703,10 @@ local function dropRoute(index, mode)
 end
 
 function D.removeShop(key, transfer)
-    for i, d in ipairs(D.list) do
-        if d.key == key then
-            local shop = D.route(d, "shop")
-            if shop and not shop.order and not shop.plan and (shop.transfer or false) == (transfer or false) then
-                dropRoute(i, "shop")
-            end
-            return
-        end
+    local d, i = indexedDeal(key)
+    local shop = d and D.route(d, "shop")
+    if shop and not shop.order and not shop.plan and (shop.transfer or false) == (transfer or false) then
+        dropRoute(i, "shop")
     end
 end
 
@@ -889,7 +921,11 @@ function D.sureAt(key, price, now)
         end
     end
     local c = slots.prices[price]
-    if kept(c, now, price) and c.prior == prior and c.siteAt == siteAt then
+    local hit = kept(c, now, price) and c.prior == prior and c.siteAt == siteAt
+    if F.Log.dev() then
+        F.Log.cache("sure", hit, D.sureItems, c and now - c.at)
+    end
+    if hit then
         return c.sure, c.parts
     end
     D.sureComputed = D.sureComputed + 1
@@ -1071,15 +1107,16 @@ end
 -- for each scan another player shares (the next refresh takes those in).
 local function gearEstimates(now)
     now = now or clock()
-    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local scope = F.Engine.scope()
+    local market = F.Data.market(F.db, scope)
+    local history = market.history
     local stamp = F.Scan.last and F.Scan.last.at
     if F.Raw and F.Raw.job ~= nil then
         return peers and peers.history == history and not peers.keys and peers or nil
     end
     local imported = F.Raw and F.Raw.community
     if
-        not peers
-        or peers.history ~= history
+        not F.Data.sameMarket(peers, scope, market)
         or peers.stamp ~= stamp
         or peers.imported ~= imported
         or now < peers.at
@@ -1091,8 +1128,7 @@ local function gearEstimates(now)
                 keys[#keys + 1] = key
             end
         end
-        peers = {
-            history = history,
+        peers = F.Data.stampMarket({
             stamp = stamp,
             imported = imported,
             at = now,
@@ -1102,7 +1138,7 @@ local function gearEstimates(now)
             values = {},
             items = {},
             bands = {},
-        }
+        }, scope, market)
         readPeers(peers)
     end
     if not peers.keys then
@@ -1186,20 +1222,26 @@ local peerCellsBy = setmetatable({}, { __mode = "k" })
 local function itemPeerCells(history, job, over)
     local last = F.Scan.last
     local stamp = last and last.at or 0
+    local revision = F.Share.historyRevision[history]
     local built = peerCellsBy[history]
-    if built and built.stamp == stamp then
+    if built and built.stamp == stamp and built.revision == revision then
         return built.cells, built.own
     end
     if over and job then
         local pass = job.peerPass
-        if not pass or pass.history ~= history or pass.built.stamp ~= stamp then
+        if not pass or pass.history ~= history or pass.built.stamp ~= stamp or pass.built.revision ~= revision then
             local keys = {}
             for k in pairs(history) do
                 if type(k) == "string" and (k:sub(1, 2) == "c:" or k:sub(1, 2) == "i:") then
                     keys[#keys + 1] = k
                 end
             end
-            pass = { history = history, keys = keys, cursor = 1, built = { stamp = stamp, cells = {}, own = {} } }
+            pass = {
+                history = history,
+                keys = keys,
+                cursor = 1,
+                built = { stamp = stamp, revision = revision, cells = {}, own = {} },
+            }
             job.peerPass = pass
         end
         built = pass.built
@@ -1213,7 +1255,7 @@ local function itemPeerCells(history, job, over)
         end
         job.peerPass = nil
     else
-        built = { stamp = stamp, cells = {}, own = {} }
+        built = { stamp = stamp, revision = revision, cells = {}, own = {} }
         F.Data.reading(buildPeerCells, history, built)
     end
     peerCellsBy[history] = built
@@ -1257,13 +1299,13 @@ end
 -- view can still hold the previous house's history while the UI switches.
 -- Cross-house comparisons explicitly supply their destination history.
 function importedRate(key, h, price, now, history, scope)
-    if type(h) ~= "table" then
+    if type(h) ~= "table" and not (h == nil and F.Raw.job and F.Raw.job.previews) then
         return nil
     end
     scope = scope or F.Engine.scope()
     local market = F.db and F.db.markets[scope]
     history = history or market and market.history
-    local q = market and market.history == history and F.Raw.siteQuote(scope, key, h, now)
+    local q = (market and market.history or nil) == history and F.Raw.siteQuote(scope, key, h, now)
     if q then
         local factor = U.finite(price) and price > q.m and q.m / price or 1
         if
@@ -1285,7 +1327,7 @@ function importedRate(key, h, price, now, history, scope)
             end
         end
     end
-    local c = h.community
+    local c = h and h.community
     if type(c) ~= "table" then
         return nil
     end
@@ -1300,6 +1342,9 @@ end
 
 -- Keep the volume cap tied to measured listings. A display estimate alone cannot qualify a buy.
 function D.siteDemand(key, h, price, now)
+    if type(h) ~= "table" then
+        return nil
+    end
     now = now or clock()
     local rate, at, hours, _, source = importedRate(key, h, price, now)
     if not rate or not U.finite(hours) or hours <= 0 or not source then
@@ -1408,8 +1453,9 @@ D.itemPeerCache, D.churnCache = {}, {}
 local estimates
 local function estimateState(history)
     local stamp = F.Scan.last and F.Scan.last.at or 0
-    if not estimates or estimates.history ~= history or estimates.stamp ~= stamp then
-        estimates = { history = history, stamp = stamp }
+    local revision = F.Share.historyRevision[history]
+    if not estimates or estimates.history ~= history or estimates.stamp ~= stamp or estimates.revision ~= revision then
+        estimates = { history = history, stamp = stamp, revision = revision }
         D.itemPeerCache, D.churnCache = {}, {}
     end
     return estimates
@@ -1430,7 +1476,11 @@ local function itemPeerEstimate(key, price, qty, now)
     local hit = slots and slots[price]
     local h = history[key]
     local trust = D.trust(key, now)
-    if kept(hit, now, price) and sameQueue(hit, h, qty, trust, now) then
+    local reuse = kept(hit, now, price) and sameQueue(hit, h, qty, trust, now)
+    if F.Log.dev() then
+        F.Log.cache("peer", reuse, nil, hit and now - hit.at)
+    end
+    if reuse then
         return hit.value or nil
     end
     local rate, n = D.peerRate(key, h)
@@ -1579,7 +1629,14 @@ function D.siteSure(key, price, qty, now)
     end
     local hit = slots[price]
     local sure
-    if kept(hit, now, price) and hit.rate == rate and hit.hours == hours and sameQueue(hit, h, qty, trust, now) then
+    local reuse = kept(hit, now, price)
+        and hit.rate == rate
+        and hit.hours == hours
+        and sameQueue(hit, h, qty, trust, now)
+    if F.Log.dev() then
+        F.Log.cache("site", reuse, nil, hit and now - hit.at)
+    end
+    if reuse then
         sure = hit.sure
     else
         local parts
@@ -1629,6 +1686,10 @@ function D.houseSales(scope, key, price, now)
     local market = F.db.markets and F.db.markets[scope]
     local h = market and market.history and market.history[key]
     if type(h) ~= "table" then
+        local rate, at, _, forecast = importedRate(key, h, price, now, market and market.history, scope)
+        if forecast then
+            return rate, forecast * F.Market.freshness(now - at), true
+        end
         return nil
     end
     local rev = F.Engine and F.Engine.version or 0
@@ -1643,7 +1704,18 @@ function D.houseSales(scope, key, price, now)
         byKey[key] = byPrice
     end
     local hit = byPrice[price]
-    if hit and hit.version == rev and now - hit.at < 5 and hit.refs.h == h then
+    if
+        hit
+        and hit.version == rev
+        and now >= hit.at
+        and now - hit.at < 5
+        and hit.refs.h == h
+        and hit.siteAt == market.siteAt
+        and hit.revision == market.siteRevision
+        and hit.salesRevision == market.siteSalesRevision
+        and hit.refs.shared == h.shared
+        and hit.refs.community == h.community
+    then
         return hit.perDay, hit.sure, hit.site
     end
     local sale = F.Market.saleability(h, price, now)
@@ -1667,7 +1739,10 @@ function D.houseSales(scope, key, price, now)
         perDay = perDay,
         sure = sure,
         site = site,
-        refs = setmetatable({ h = h }, WEAK_VALUES),
+        siteAt = market.siteAt,
+        revision = market.siteRevision,
+        salesRevision = market.siteSalesRevision,
+        refs = setmetatable({ h = h, shared = h.shared, community = h.community }, WEAK_VALUES),
     }
     D.houseSalesItems = (D.houseSalesItems or 0) + 1
     if D.houseSalesItems > D.HOUSE_SALES_KEEP then
@@ -1742,7 +1817,7 @@ function D.checkAt(key, price, qty, cost, risk, now)
         return nil
     end
     now = now or clock()
-    qty = math.max(1, math.floor(qty or 1))
+    qty = U.finite(qty) and math.max(1, math.floor(qty)) or 1
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     local sure, parts = D.sureAt(key, price, now)
     local sale = D.rateOf(key, h, price, now, qty)
@@ -1752,7 +1827,7 @@ function D.checkAt(key, price, qty, cost, risk, now)
     end
     local out = { key = key, price = price, qty = qty, sure = sure, approx = approx, parts = parts, sale = sale }
     out.net = F.Market.net(price, qty)
-    if U.finite(cost) then
+    if U.finite(cost) and cost >= 0 and (risk == nil or U.finite(risk) and risk >= 0) then
         out.cost = cost
         out.profit = out.net - cost - (risk or 0)
         out.roi = cost > 0 and out.profit / cost or nil
@@ -1773,7 +1848,10 @@ function D.checkDeal(d, price, now)
         return nil
     end
     local qty = d.qty or 1
-    local risk = U.finite(d.exit) and math.max(0, F.Market.net(d.exit, qty) - d.cost - d.profit) or 0
+    local risk = d.risk
+    if risk == nil and U.finite(d.exit) and U.finite(qty) and U.finite(d.cost) and U.finite(d.profit) then
+        risk = math.max(0, F.Market.net(d.exit, qty) - d.cost - d.profit)
+    end
     return D.checkAt(d.key, price, qty, d.cost, risk, now)
 end
 
@@ -1837,6 +1915,8 @@ function D.replace(deals, scope, unread)
         D.list[#D.list + 1] = d
     end
     table.sort(D.list, order)
+    managedList = D.list
+    indexDeals()
     F.Engine.changed()
 end
 
@@ -1852,15 +1932,16 @@ function D.add(deal, scope)
     end
     -- Wallet changes and failed checks can change the rank of an existing row in place.
     -- Detect that during the key lookup. Otherwise only the incoming row needs moving.
-    local old, previous, at, unsorted
+    local _, old = indexedDeal(deal.key)
+    local previous, at, unsorted
     for i, d in ipairs(D.list) do
-        if not old and d.key == deal.key then
-            old = i
-        elseif previous and order(d, previous) then
-            unsorted = true
-        else
+        if i ~= old then
+            if previous and order(d, previous) then
+                unsorted = true
+                break
+            end
             if not at and order(deal, d) then
-                at = old and i - 1 or i
+                at = old and old < i and i - 1 or i
             end
             previous = d
         end
@@ -1868,11 +1949,17 @@ function D.add(deal, scope)
     if unsorted then
         D.list[old or #D.list + 1] = deal
         table.sort(D.list, order)
+        indexDeals()
     else
         if old then
             table.remove(D.list, old)
         end
-        table.insert(D.list, at or #D.list + 1, deal)
+        at = at or #D.list + 1
+        table.insert(D.list, at, deal)
+        indexedSize = #D.list
+        for i = math.min(old or indexedSize, at), math.max(old or indexedSize, at) do
+            positions[D.list[i].key] = i
+        end
     end
     F.Engine.changed()
     if deal.verified and not deal.review and not deal.limitsChanged and not deal.pendingDeposit then
@@ -2045,12 +2132,14 @@ function D.applyLimits()
 end
 
 function D.remove(key)
-    for i, d in ipairs(D.list) do
-        if d.key == key then
-            table.remove(D.list, i)
-            F.Engine.changed()
-            return
+    local _, at = indexedDeal(key)
+    if at then
+        table.remove(D.list, at)
+        positions[key], indexedSize = nil, #D.list
+        for i = at, indexedSize do
+            positions[D.list[i].key] = i
         end
+        F.Engine.changed()
     end
 end
 
@@ -2099,33 +2188,6 @@ local function viewed(d, mode, filter)
         return filter(d, clock())
     end
     return D.route(d, mode or D.view)
-end
-
--- Positions keep no old offers alive. Verify each hit because a price reply can
--- move a row or replace it without changing the length of the list.
-local function indexedDeal(key)
-    local list = D.list
-    if indexedList == list and indexedSize == #list then
-        local hit = list[positions[key]]
-        if hit and hit.key == key then
-            return hit
-        end
-        if not hit then
-            -- A caller can replace a row in place without changing the list length.
-            for _, d in ipairs(list) do
-                if d.key == key then
-                    indexedList = nil
-                    return d
-                end
-            end
-            return
-        end
-    end
-    indexedList, indexedSize, positions = list, #list, {}
-    for i = #list, 1, -1 do
-        positions[list[i].key] = i
-    end
-    return list[positions[key]]
 end
 
 local function lookup(key, mode, strict)
@@ -2179,6 +2241,17 @@ local function approvedExit(d)
     return F.AH.vendorPrice(d.id)
 end
 
+-- Only the current selection may use an approval. A late reply for an
+-- earlier selection must not approve it again, even if the key matches.
+local reviewHold
+function D.clearReview()
+    if reviewHold then
+        F.Data.release(reviewHold, "review")
+        reviewHold = nil
+    end
+    D.reviewApproval = nil
+end
+
 local function approvedReview(key, mode)
     local d = D.reviewApproval
     if not d or d.key ~= key or d.mode ~= mode then
@@ -2201,7 +2274,7 @@ local function approvedReview(key, mode)
     then
         return d
     end
-    D.reviewApproval = nil
+    D.clearReview()
 end
 
 function D.forPurchase(key, mode)
@@ -2611,6 +2684,27 @@ local function priority(r)
     return r.priority or (r.source ~= "manual" and 2 or r.fast and 1 or 0)
 end
 
+local function sendQuery(r, channel, fn, ...)
+    local owner = r.bids and "bids" or r.listings and "listings" or r.fast and "batch" or r.source or "manual"
+    local lease = F.AH.claimQuery(r, channel, owner, priority(r))
+    if channel == "exact" then
+        local market = F.db.markets[lease.scope]
+        local h = market and market.history and market.history[r.key]
+        if type(h) == "table" then
+            lease.history = F.Data.acquire(h, "exact")
+        end
+    end
+    r.pageState = nil
+    local ok, sent = pcall(fn, ...)
+    if not ok or sent == false then
+        if r.queryLease == lease then
+            F.AH.releaseQuery(r)
+        end
+        return false
+    end
+    return true
+end
+
 -- The player's own click (r.click: asked or promoted while Engine.interacting, half a second after a
 -- button, a row or a key binding). Only such a request goes while a full scan waits for its answer:
 -- the preparation on Buy hover and the frame step of Buy first ask with the same priority
@@ -2679,6 +2773,7 @@ end
 local function parkSearch()
     local s = D.search
     if s and s.waitKey then
+        F.AH.releaseQuery(s)
         D.search = nil
         queueRequest(s, true)
         return true
@@ -2776,7 +2871,8 @@ local function completeRequest(r, rows, complete)
     if not r or r.completed then
         return
     end
-    r.completed = true
+    F.AH.releaseQuery(r)
+    r.pageState, r.completed = nil, true
     if selection == r then
         selection = nil
         -- A failed check and a review row need to leave "checking..." as promptly
@@ -2864,6 +2960,7 @@ end
 
 local function closePre()
     local pre = D.pre
+    F.AH.releaseQuery(pre)
     if pre and not pre.full and not pre.failed then
         F.AH.foreignAt = clock()
     end
@@ -3168,7 +3265,7 @@ local function startRequest(r, index)
     end
     if r.waitKey then
         D.search, r.waitKey, r.at, r.budgetAt = r, nil, clock(), now
-        if not pcall(F.AH.searchKey, r.keys[r.keyIndex], r.inspect) then
+        if not sendQuery(r, "exact", F.AH.searchKey, r.keys[r.keyIndex], r.inspect) then
             D.search = nil
             completeRequest(r, nil, false)
         end
@@ -3216,7 +3313,7 @@ local function startRequest(r, index)
                 F.Sniper.yield()
                 local query
                 query, r.asked = versionQuery(r, cached)
-                if pcall(F.AH.searchVersions, query) then
+                if sendQuery(r, "browse", F.AH.searchVersions, query) then
                     searchFeedback(r)
                     return true
                 end
@@ -3234,10 +3331,10 @@ local function startRequest(r, index)
         -- A browse somebody else sent just before may answer in place of this one.
         r.foreign = browseForeign(r.item.id)
         F.Sniper.yield()
-        ok = pcall(F.AH.gearBrowse, r.item)
+        ok = sendQuery(r, "browse", F.AH.gearBrowse, r.item)
     else
         r.phase = nil
-        ok = pcall(F.AH.search, r.item)
+        ok = sendQuery(r, "exact", F.AH.search, r.item)
     end
     if not ok and D.search == r then
         D.search = nil
@@ -3280,7 +3377,7 @@ end
 -- key shares that query; each distinct callback is retained and completed once.
 -- `ahead`: before the other requests of its priority (a batch's second try of an item).
 function D.enqueue(key, callback, identity, fast, ahead, inspect, purpose)
-    local listings = purpose == true or purpose == "listings"
+    local listings = purpose == true or purpose == "listings" or purpose == "bids"
     local dealCheck = purpose == "batch"
     local dealPages = dealCheck or purpose == "verify" or purpose == "selection"
     if D.clearing or not F.AH.isOpen() then
@@ -3332,10 +3429,16 @@ function D.enqueue(key, callback, identity, fast, ahead, inspect, purpose)
         r.listings, r.dealCheck, r.dealPages = listings, dealCheck, dealPages
         r.click = not fast and F.Engine.interacting()
     end
+    if purpose == "bids" then
+        r.bids = true
+    end
     if purpose == "selection" then
         selection, r.selectedAt = r, precise()
     end
     if D.search == r then
+        if r.queryLease then
+            r.queryLease.priority = priority(r)
+        end
         searchFeedback(r)
         return true
     end
@@ -3378,6 +3481,8 @@ end
 
 local function finishSearch(rows, complete)
     local s = D.search
+    F.AH.releaseQuery(s)
+    s.pageState = nil
     D.search = nil
     if s.restartListings and not D.clearing and F.AH.isOpen() then
         s.restartListings, s.waitKey, s.waitPage, s.waited = nil, nil, nil, 0
@@ -3427,7 +3532,7 @@ local function silentOwn(key)
     if not F.Trade.alone(key, math.huge) then
         return false
     end
-    for _, a in ipairs(F.Trade.owned or {}) do
+    for a in F.Trade.eachOwned(key) do
         if a.key == key and not a.sold then
             return true
         end
@@ -3566,6 +3671,8 @@ local function reuseVersion(s, key)
 end
 
 function nextGearKey(s)
+    F.AH.releaseQuery(s)
+    s.pageState = nil
     s.keyIndex, s.keyPages, s.keyRows = s.keyIndex + 1, 0, nil
     local key = s.keys[s.keyIndex]
     while key and reuseVersion(s, key) do
@@ -3623,7 +3730,7 @@ function nextGearKey(s)
         and F.AH.ready()
     then
         s.waitKey, s.budgetAt = nil, precise()
-        if not pcall(F.AH.searchKey, key, s.inspect) then
+        if not sendQuery(s, "exact", F.AH.searchKey, key, s.inspect) then
             finishSearch(nil, false)
         end
     end
@@ -3742,6 +3849,10 @@ end
 
 function D.onBrowse(rows, incomplete, rejected)
     local s = D.search
+    if s and (s.phase == "browse" or s.phase == "prices") and not F.AH.ownsQuery(s) then
+        finishSearch(nil, false)
+        return false
+    end
     if s and s.phase == "prices" then
         -- The answer to a deal check's query of its versions' prices: only the versions kept.
         s.phase = "keys"
@@ -3869,6 +3980,10 @@ end
 function D.onPreBrowse(rows, whole, incomplete, rejected)
     local pre = D.pre
     if not pre or pre.full or pre.failed then
+        return false
+    end
+    if not F.AH.ownsQuery(pre) then
+        pre.foreign = true
         return false
     end
     if not usablePage(pre, incomplete, rejected) then
@@ -4010,6 +4125,10 @@ function D.onResults(itemID, searchKey)
     end
     local s = D.search
     if s and s.item.id == itemID then
+        if not F.AH.ownsQuery(s) then
+            finishSearch(nil, false)
+            return
+        end
         -- Late events must not certify a selected listing via the passive
         -- learning path, or answer a version we have not sent yet.
         local itemEvent = type(searchKey) == "table"
@@ -4023,7 +4142,7 @@ function D.onResults(itemID, searchKey)
         end
     end
     if s and s.phase == "keys" and s.item.id == itemID and sameKey(searchKey, s.keys[s.keyIndex]) then
-        local ok, rows, complete, count, version = pcall(F.AH.rows, s.item, searchKey, true)
+        local ok, rows, complete, count, version = pcall(F.AH.rows, s.item, searchKey, true, s)
         -- Pages are counted in results (AH.rows), not in the rows kept: a page of only other
         -- endings' or the player's own lots is the page asked for all the same.
         count = ok and (count or #rows) or 0
@@ -4103,7 +4222,7 @@ function D.onResults(itemID, searchKey)
     -- The answer comes under the item's exact key (it may carry an item level): read it there, not
     -- under the plain key of the request, which would find no rows.
     local exact = type(searchKey) == "table" and s.item.kind ~= "commodity" and searchKey or nil
-    local ok, rows, complete, count = pcall(F.AH.rows, s.item, exact)
+    local ok, rows, complete, count = pcall(F.AH.rows, s.item, exact, false, s)
     if not ok then
         finishSearch(nil, false)
         return
@@ -4173,6 +4292,8 @@ function D.onDropped()
         D.pre.foreign, D.pre.reason = true, "dropped"
     end
     if s then
+        F.AH.releaseQuery(s)
+        s.pageState = nil
         D.search = nil
         s.waitPage, s.restartListings = nil, nil
         if s.phase == "browse" or s.phase == "prices" then
@@ -4264,8 +4385,9 @@ end
 -- Closing the house cancels queued work too, so reopening cannot replay old selections.
 function D.clear()
     indexedList, indexedSize, positions = nil, nil, nil
+    managedList = nil
     D.browseOffer = nil
-    D.reviewApproval = nil
+    D.clearReview()
     D.sureCache = {}
     D.itemPeerCache, D.churnCache = {}, {}
     estimates = nil
@@ -4881,6 +5003,7 @@ function D.startPre(batch, first)
     D.pre, batch.pre = pre, pre
     local sent
     if not blocked then
+        F.AH.claimQuery(pre, "browse", "checkAll", 1)
         if wide then
             sent = pcall(F.AH.browse)
         elseif batch.bulk then
@@ -4890,6 +5013,7 @@ function D.startPre(batch, first)
         end
     end
     if not sent then
+        F.AH.releaseQuery(pre)
         if not batch.bulk then
             D.pre, batch.pre = nil, nil
             return false
@@ -5174,6 +5298,7 @@ local function bulkResults(batch, pre, low)
     end
     if changedOrder then
         table.sort(D.list, order)
+        indexDeals()
     end
     for i = pre.first, pre.last do
         local key = batch.keys[i]
@@ -5308,6 +5433,7 @@ function D.quickCheck(now)
         D.pre
         or D.search
         or #D.list == 0
+        or F.AH.queryHeld("browse", 2)
         or (D.batch and D.batch.active)
         or not F.AH.canSearchKeys()
         or browseForeign(nil)
@@ -5344,7 +5470,9 @@ function D.quickCheck(now)
     F.Sniper.yield()
     local pre = { quick = true, ids = ids, idSet = idSet, rows = {}, pages = 0, at = now }
     D.pre = pre
+    F.AH.claimQuery(pre, "browse", "quickCheck", 2)
     if not pcall(F.AH.searchKeys, ids) then
+        F.AH.releaseQuery(pre)
         D.pre, D.quickDone, D.quickAt = nil, nil, now
         return false
     end
@@ -5357,6 +5485,7 @@ end
 function D.quickStep()
     local pre = D.pre
     if not F.AH.isOpen() then
+        F.AH.releaseQuery(pre)
         D.pre, D.quickDone = nil, nil
         return
     end
@@ -5477,6 +5606,7 @@ function D.batchRetry()
     if D.pre and D.pre.quick then
         D.quickStep()
     elseif D.pre and (D.pre.batch ~= batch or not F.AH.isOpen()) then
+        F.AH.releaseQuery(D.pre)
         D.pre = nil -- its batch ended or was cancelled: nothing waits for the answer
     end
     if not batch or not batch.active or not F.AH.isOpen() then
@@ -5716,7 +5846,15 @@ function D.approveReview(key, mode)
     end
     local scope = F.Engine.scope()
     F.Engine.input()
-    return D.verify(key, function(_, _, rows)
+    D.clearReview()
+    local token = F.Data.acquireItem(lead, "review", scope)
+    reviewHold = token
+    local function confirm(_, _, rows)
+        if reviewHold ~= token then
+            return
+        end
+        local lead = token.record
+        D.clearReview()
         local current, ui = D.review(key, mode), F.Engine.screen()
         if
             not rows
@@ -5754,10 +5892,19 @@ function D.approveReview(key, mode)
             return
         end
         d.verified, d.approvedLead = current.checkedAt, current
+        reviewHold = F.Data.acquireItem(current, "review", scope)
         D.reviewApproval = d
         F.Engine.urgent = true
         F.Engine.changed()
-    end)
+    end
+    local ok, queued = pcall(D.verify, key, confirm)
+    if not ok or not queued then
+        D.clearReview()
+    end
+    if not ok then
+        error(queued, 0)
+    end
+    return queued
 end
 
 function D.approveVendorReview(key)
@@ -5770,6 +5917,9 @@ end
 -- an item row of identical auctions loses only the one bought, and the others stay listed under
 -- auction IDs not known yet, which a new search reads before the next purchase.
 function D.afterPurchase(op)
+    if reviewHold and reviewHold.record.key == op.key then
+        D.clearReview()
+    end
     forgetBatchItem(op.id)
     if F.Scan.last then
         F.Scan.last.purchased = F.Scan.last.purchased or {}
@@ -6060,6 +6210,19 @@ end
 -- Inspect the queues after this frame's browse rows. A new click, retry or candidate can go
 -- straight through even when the previous frame had no work.
 function D.stepDue(open)
+    if reviewHold then
+        local lead, screen = reviewHold.record, F.Engine.screen()
+        if
+            not open
+            or screen.section ~= "deals"
+            or screen.filter ~= lead.mode
+            or screen.selected ~= lead.key
+            or D.reviewApproval and clock() - D.reviewApproval.verified > D.FRESH
+            or not D.reviewApproval and not D.pending(lead.key)
+        then
+            D.clearReview()
+        end
+    end
     if peers and peers.keys or D.pre or D.search or D.batch and D.batch.active or #D.requests > 0 then
         return true
     end
@@ -6084,6 +6247,10 @@ function D.step()
     watchBatch()
     local now = clock()
     local s = D.search
+    if s and not F.AH.ownsQuery(s) then
+        finishSearch(nil, false)
+        s = nil
+    end
     if s then
         local t = precise()
         if not s.waitKey then
@@ -6136,7 +6303,7 @@ function D.step()
         noteHeld(s, why, precise())
         if not why then
             s.waitKey, s.at, s.budgetAt = nil, now, precise()
-            if not pcall(F.AH.searchKey, s.keys[s.keyIndex], s.inspect) then
+            if not sendQuery(s, "exact", F.AH.searchKey, s.keys[s.keyIndex], s.inspect) then
                 finishSearch(nil, false)
             end
         end
@@ -6207,6 +6374,7 @@ function D.step()
             end
             D.byName[s.item.id] = true
             s.byNameTried = true
+            F.AH.releaseQuery(s)
             D.search = nil
             s.readyAt = precise()
             queueRequest(s, true)

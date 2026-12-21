@@ -34,16 +34,32 @@ end
 A.CACHE_SECONDS = 30
 local cache = {}
 A.cache = cache
--- `stamp` (optional): what the list is made of; while it stays the same the list is kept for
--- `seconds` instead of A.CACHE_SECONDS.
-local function cached(name, fn, seconds, stamp)
+local function cached(name, fn, seconds)
     local scope, now = F.Engine.scope(), clock()
+    local owner = F.Engine.owner()
+    local wallet = name == "plan" and F.Engine.wallet()
+    local version = name == "plan" and F.Engine.version
     local c = cache[name]
-    if c and c.scope == scope and c.stamp == stamp and now - c.at < (seconds or A.CACHE_SECONDS) then
+    local hit = F.Data.sameMarket(c, scope, F.db.markets[scope])
+        and c.owner == owner
+        and c.wallet == wallet
+        and c.version == version
+        and now >= c.at
+        and now - c.at < (seconds or A.CACHE_SECONDS)
+    if F.Log.dev() then
+        F.Log.cache(name, hit, c and type(c.result[1]) == "table" and #c.result[1] or 0, c and now - c.at)
+    end
+    if hit then
         return unpack(c.result)
     end
-    local result = { fn() }
-    cache[name] = { scope = scope, at = now, result = result, stamp = stamp }
+    local result = { F.Data.reading(fn) }
+    cache[name] = F.Data.stampMarket({
+        at = now,
+        result = result,
+        owner = owner,
+        wallet = wallet,
+        version = version,
+    }, scope, F.db.markets[scope])
     return unpack(result)
 end
 
@@ -675,7 +691,7 @@ end
 -- of its prices, and it reads the records in place (Data.reading).
 A.HOUSES_SECONDS = 600
 local function housesStamp()
-    local parts = { tostring(F.Engine.house) }
+    local parts = { tostring(F.Engine.house), tostring(F.Locale.current), tostring(U.itemRevision) }
     local live = F.Scan.last
     local received = F.Share and F.Share.received and F.Share.received[1]
     parts[#parts + 1] = tostring(received and received.got)
@@ -691,6 +707,16 @@ local function housesStamp()
                 .. tostring(last)
                 .. "/"
                 .. tostring(m.siteAt)
+                .. "/"
+                .. tostring(m.siteRevision)
+                .. "/"
+                .. tostring(m.siteSalesRevision)
+                .. "/"
+                .. tostring(m.siteBody)
+                .. "/"
+                .. tostring(m.siteSalesBody)
+                .. "/"
+                .. tostring(F.Share.historyRevision[m.history])
                 .. "/"
                 .. tostring(m.syncScanAt)
         end
@@ -865,7 +891,7 @@ end
 
 function A.compareHouses()
     local job = housesJob()
-    housesSome(job)
+    F.Data.reading(housesSome, job)
     return job.out, #job.scopes
 end
 
@@ -893,7 +919,7 @@ function A.houses(defer)
         return {}, #houseScopes()
     end
     local stamp = housesStamp()
-    if ready and c.stamp == stamp and now - c.at < A.HOUSES_SECONDS then
+    if ready and c.stamp == stamp and now >= c.at and now - c.at < A.HOUSES_SECONDS then
         return unpack(c.result)
     end
     if ready or defer then
@@ -907,7 +933,7 @@ function A.houses(defer)
         return nil
     end
     A.housesJob = nil
-    local result = { F.Data.reading(A.compareHouses) }
+    local result = { A.compareHouses() }
     cache.houses = { scope = scope, at = now, result = result, stamp = stamp }
     return unpack(result)
 end
@@ -1080,7 +1106,7 @@ local function quantity(info)
     if not n then
         n = info and info.itemID and 1 or 0
     end
-    if n ~= n or n <= 0 then
+    if not U.finite(n) or n <= 0 then
         return 0
     end
     return math.floor(n)
@@ -1125,50 +1151,45 @@ local function addQuantity(stock, id, amount)
     end
 end
 
-local function slotChanged(stock, slots, bag, slot, info)
-    local old = slots[bag] and slots[bag][slot]
-    info = info or F.Compat.bagItem(bag, slot)
-    if type(info) == "table" and info.itemID and not info.isBound and not quantity(info) then
+local function slotChanged(stock, slots, slot, info)
+    local old = slots[slot]
+    local id = type(info) == "table" and not info.isBound and info.itemID
+    local count = id and quantity(info) or 0
+    if id and count <= 0 then
         return false
-    end
-    local next = slotRecord(info)
-    if old and next and old.id == next.id and old.count == next.count then
+    elseif old and old.id == id then
+        if old.count ~= count then
+            addQuantity(stock, id, count - old.count)
+            old.count = count
+        end
         return true
     end
     if old then
         addQuantity(stock, old.id, -old.count)
     end
-    if next then
-        addQuantity(stock, next.id, next.count)
+    if id then
+        addQuantity(stock, id, count)
     end
-    slots[bag] = slots[bag] or {}
-    slots[bag][slot] = next
+    slots[slot] = id and { id = id, count = count } or nil
     return true
 end
 
 local function bagChanged(stock, slots, bag)
     local count = tonumber(F.Compat.bagSlots(bag))
-    if not count or count < 0 then
+    if not U.finite(count) or count < 0 then
         return false
     end
     local previous = slots[bag] or {}
-    local seen = {}
+    slots[bag] = previous
     for slot = 1, count do
-        seen[slot] = true
         local info = F.Compat.bagItem(bag, slot)
-        if type(info) == "table" and info.itemID and not info.isBound and quantity(info) <= 0 then
-            return false
-        end
-        if not slotChanged(stock, slots, bag, slot, info) then
+        if not slotChanged(stock, previous, slot, info) then
             return false
         end
     end
     for slot in pairs(previous) do
-        if not seen[slot] then
-            if not slotChanged(stock, slots, bag, slot) then
-                return false
-            end
-            slots[bag][slot] = nil
+        if slot > count then
+            slotChanged(stock, previous, slot, nil)
         end
     end
     return true
@@ -1221,7 +1242,7 @@ function A.flushBags()
     if A.bagsFull or type(A.pendingBags) ~= "table" then
         A.bagsFull, A.pendingBags = nil, nil
         A.bagsDirty = nil
-        A.snapshot(false)
+        A.snapshot(A.bankOpen)
         return
     end
     local c = char()
@@ -1243,7 +1264,7 @@ function A.flushBags()
     A.pendingBags = nil
     if A.bagsFull then
         A.bagsFull, A.bagsDirty = nil, nil
-        A.snapshot(false)
+        A.snapshot(A.bankOpen)
     elseif changed then
         A.bagsDirty = nil
         cache.warehouse = nil

@@ -347,16 +347,37 @@ ForeverFlip.classicWindow(function()
             end
         end)
         UI.placeMerchantButton()
-        -- The game shows and hides its filter as the merchant's goods change: looked at on our own
-        -- button's clock, nothing is hooked on the game's frames.
-        local since = 0
-        UI.merchantButton:SetScript("OnUpdate", function(_, elapsed)
+        -- The merchant's filter can change without a bag event. Check only
+        -- while our button is on screen and leave the game's scripts alone.
+        local ticker, since
+        local function check(_, elapsed)
             since = since + (elapsed or 0)
             if since >= 0.2 then
                 since = 0
                 UI.placeMerchantButton()
             end
+        end
+        local function start(b)
+            UI.placeMerchantButton()
+            if C_Timer and C_Timer.NewTicker then
+                ticker = ticker or C_Timer.NewTicker(0.2, UI.placeMerchantButton)
+            else
+                since = 0
+                b:SetScript("OnUpdate", check)
+            end
+        end
+        local b = UI.merchantButton
+        b:SetScript("OnShow", start)
+        b:SetScript("OnHide", function()
+            if ticker then
+                ticker:Cancel()
+                ticker = nil
+            end
+            b:SetScript("OnUpdate", nil)
         end)
+        if b:IsVisible() then
+            start(b)
+        end
     end
 
     -- Where the Sell to vendor button stands. Its place under the title is where the game puts the

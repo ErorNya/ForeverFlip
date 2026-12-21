@@ -74,9 +74,39 @@ class FinancialRows(unittest.TestCase):
         local check=D.checkDeal(d,1100,now)
         assert(check.profit==2805-1201-100)
         if UI.classic then
-            assert(not UI.pageText:GetText():find('expected -',1,true))
+            assert(UI.pageText:GetText():find('expected '..U.money(-30),1,true))
         else
-            assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(0))
+            assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(-30))
+        end
+        """)
+
+    def test_formula_and_currency_matrix_is_identical_for_each_window_size(self):
+        self.both(BASE + """
+        local values = {0, 1, 100, 10000}
+        local function numeric(text)
+            local clean = (text or ''):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''):gsub('|T.-|t','')
+            local sign = clean:find('-', 1, true) and -1 or 1
+            return sign * (U.parseMoney(clean:gsub('-', '')) or 0)
+        end
+        for _, amount in ipairs(values) do
+            assert(U.parseMoney(U.plainMoney(amount)) == amount, 'plain money '..amount)
+            assert(numeric(U.money(amount)) == amount, 'detail money '..amount)
+            assert(numeric(U.tableMoney(amount)) == amount, 'table money '..amount)
+            assert(numeric(U.tileMoney(amount)) == amount, 'tile money '..amount)
+        end
+        assert(UI.common.unitCost({cost=1001, qty=3}) == 334)
+        assert(UI.common.unitExit({cost=1201, qty=3, profit=-30}) == 390)
+        local d={mode='flip',key=k,kind='commodity',qty=3,cost=1201,exit=1000,profit=-30,ev=-30,risk=0}
+        D.list={d}
+        UI.show('deals:flip')
+        local row=UI.dealTable.rows[1]
+        assert(plain(row.cols[2]):find('4s',1,true), plain(row.cols[2]))
+        assert(plain(row.cols[3]):find('10s',1,true), plain(row.cols[3]))
+        assert(plain(row.cols[4]):find('-30',1,true), plain(row.cols[4]))
+        if UI.classic then
+            assert(UI.pageText:GetText():find(U.money(-30),1,true), UI.pageText:GetText())
+        else
+            assert(UI.kpis.tiles[4].value:GetText():find(U.tileMoney(-30),1,true), UI.kpis.tiles[4].value:GetText())
         end
         """)
 

@@ -26,7 +26,7 @@ local function merchantInfo(i)
 end
 
 -- Profitable merchant items, best profit per day first.
-function V.offers(now)
+local function offers(now)
     now = now or F.Engine.clock()
     local out = {}
     local budget = F.Deals.budget()
@@ -89,6 +89,10 @@ function V.offers(now)
         return a.key < b.key
     end)
     return out
+end
+
+function V.offers(now)
+    return F.Data.reading(offers, now)
 end
 
 -- The units of one stack of the item (1 for items that do not stack).

@@ -112,6 +112,7 @@ local function snapItem(key, h, last, day, scratch)
     local seen = type(h.scan) == "table" and not h.scan.recovered and h.scan.at == last.at and U.finite(h.scan.market)
     local source = rawget(h, "days")
     if source == nil and getmetatable(h) == F.Data.HISTORY_MT then
+        F.Data.thaw(h)
         source = F.Data.decodeDays(rawget(h, "dz"), scratch.pool)
         if source then
             F.Data.historyStats.inPlace = F.Data.historyStats.inPlace + 1
@@ -249,7 +250,13 @@ local function dayRecords(text, noSales, site, since, pool)
                 end
             elseif o == "hp" then
                 -- The site's price by UTC hour of day over two weeks: days, then 24 factors x1000.
-                local fields = {}
+                local fields = pool and pool.profile or {}
+                if pool then
+                    pool.profile = fields
+                    for i = #fields, 1, -1 do
+                        fields[i] = nil
+                    end
+                end
                 for field in text:sub(pos + 3, after - 1):gmatch("[^%.]+") do
                     fields[#fields + 1] = S.dec(field)
                 end
@@ -377,7 +384,22 @@ function S.decodeBegin(text, site)
     return { snap = snap, body = text, pos = pos }
 end
 
-function S.decodeSome(ctx, done)
+-- Sync borrows these rows for one batch. The caller that imports pasted text still
+-- gets ordinary named fields, because it may keep the snapshot after the merge.
+local scanSlots = { key = 1, m = 2, min = 3, n = 4, siteHistory = 5, historyText = 6 }
+local scanRow = {
+    __index = function(row, field)
+        local slot = scanSlots[field]
+        if slot then
+            return rawget(row, slot)
+        end
+    end,
+    __newindex = function(row, field, value)
+        rawset(row, scanSlots[field] or field, value)
+    end,
+}
+
+function S.decodeSome(ctx, done, limit)
     local body = ctx.body
     while ctx.pos <= #body do
         local start = ctx.pos
@@ -395,16 +417,36 @@ function S.decodeSome(ctx, done)
         key = key and unesc(key)
         if key and canonical(key) then
             key = U.currentKey(key)
-            ctx.snap.items[#ctx.snap.items + 1] = {
-                key = key,
-                m = S.dec(m),
-                min = S.dec(min),
-                n = S.dec(n),
-                -- Expand the website history one item at a time during the merge.
-                -- A large house would otherwise allocate close to a million day tables at login.
-                siteHistory = ctx.snap.site and days or nil,
-                days = not ctx.snap.site and days and dayRecords(days, ctx.snap.oldSales) or nil,
-            }
+            local items = ctx.snap.items
+            local i = #items + 1
+            if ctx.units then
+                local units = S.dec(n)
+                if U.finite(units) then
+                    ctx.units[key] = units
+                end
+            elseif limit then
+                ctx.pool = ctx.pool or {}
+                local row = ctx.pool[i]
+                if not row then
+                    row = setmetatable({ false, false, false, false, false, false }, scanRow)
+                    ctx.pool[i] = row
+                end
+                row[1], row[2], row[3], row[4] = key, S.dec(m), S.dec(min), S.dec(n)
+                row[5], row[6] = ctx.snap.site and days or nil, not ctx.snap.site and days or nil
+                items[i] = row
+                if i >= limit then
+                    return ctx.pos > #body
+                end
+            else
+                items[i] = {
+                    key = key,
+                    m = S.dec(m),
+                    min = S.dec(min),
+                    n = S.dec(n),
+                    siteHistory = ctx.snap.site and days or nil,
+                    days = not ctx.snap.site and days and dayRecords(days, ctx.snap.oldSales) or nil,
+                }
+            end
         end
         if done and done() then
             return false
@@ -477,7 +519,8 @@ function S.mergeBegin(snap, from, how, revision)
     F.db.sharedSeen = type(F.db.sharedSeen) == "table" and F.db.sharedSeen or {}
     local id = snap.scope .. "@" .. snap.at
     local existing = F.db.markets[snap.scope]
-    local refresh = revision and (not existing or existing.siteRevision ~= revision)
+    local refresh = snap.corrected
+        or revision and (not existing or existing.siteRevision ~= revision)
         or snap.site and (not existing or existing.siteAt ~= snap.at)
     local seen = F.db.sharedSeen[id]
     if not U.finite(seen) or now - seen > S.MAX_AGE or seen > now + S.FUTURE then
@@ -628,25 +671,84 @@ local function siteSoldOn(h, day)
     return nil
 end
 
+local function trustedPrice(candidate, known)
+    return U.finite(candidate)
+        and candidate > 0
+        and known ~= -1
+        and (not U.finite(known) or known <= 0 or (candidate <= known * S.TRUST and candidate * S.TRUST >= known))
+end
+
+-- Sync's official rows are sorted by the full key. The import counts every row
+-- and records one byte offset per group. Decode only the matching row here.
+function S.decodeItem(block, key, h)
+    local text, keys, starts = block.text, block.keys, block.starts
+    local low, high = 1, #keys
+    while low <= high do
+        local mid = math.floor((low + high) / 2)
+        if keys[mid] <= key then
+            low = mid + 1
+        else
+            high = mid - 1
+        end
+    end
+    local pos, last = starts[high], starts[high + 1] or #text + 1
+    while pos and pos < last do
+        local stop = text:find(";", pos, true) or #text + 1
+        if text:sub(pos, pos + #key) == key .. "," then
+            local row = {
+                body = text:sub(pos, stop - 1),
+                pos = 1,
+                snap = { history = block.version >= 2, site = true, items = {} },
+            }
+            S.decodeSome(row)
+            local it = row.snap.items[1]
+            local known = h and F.Market.usual(h)
+            if
+                not it
+                or it.key ~= key
+                or not trustedPrice(it.m, known)
+                or it.m > 1e12
+                or not U.finite(it.min)
+                or it.min <= 0
+                or it.min > it.m
+                or not U.finite(it.n)
+                or it.n <= 0
+                or it.n > 1e9
+            then
+                return
+            end
+            local q = {
+                at = block.at,
+                m = it.m,
+                min = trustedPrice(it.min, known) and it.min or nil,
+                n = it.n,
+                from = "community",
+            }
+            if block.version == 3 and it.siteHistory then
+                local _, _, _, forecast = dayRecords(it.siteHistory, false, true)
+                if forecast then
+                    q.perDay, q.sure, q.hours = forecast.perDay, forecast.sure, forecast.hours
+                end
+            end
+            return q
+        end
+        pos = stop + 1
+    end
+end
+
 function S.mergeSome(ctx, done)
     local snap, history, day, from = ctx.snap, ctx.history, ctx.day, ctx.from
     while ctx.i <= #snap.items do
         local it = snap.items[ctx.i]
         ctx.i = ctx.i + 1
+        local packAfter = ctx.repack and not F.Data.isOpen(history[it.key])
         local known = history[it.key] and F.Market.usual(history[it.key])
         if stranger(ctx) and not (U.finite(known) and known > 0) then
             -- nil leaves every price of the item out (see S.vouched); a vouched price checks them.
             known = S.vouched(ctx, it.key, it.m) or -1
         end
         local function trusted(candidate)
-            return U.finite(candidate)
-                and candidate > 0
-                and known ~= -1
-                and (
-                    not U.finite(known)
-                    or known <= 0
-                    or (candidate <= known * S.TRUST and candidate * S.TRUST >= known)
-                )
+            return trustedPrice(candidate, known)
         end
         -- The cheapest price is checked on its own and the units sold are bounded: a trusted usual
         -- price carried 1c as the cheapest and 10^12 units sold, and the day records keep the lower
@@ -663,7 +765,10 @@ function S.mergeSome(ctx, done)
         local current = trusted(it.m) and { m = it.m, min = trusted(it.min) and it.min or nil, n = units(it.n) }
         local records = it.days
         local chart, hours, forecast, soldHours, soldDays, profile
-        if it.siteHistory then
+        if it.historyText then
+            ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
+            records = dayRecords(it.historyText, snap.oldSales, false, nil, ctx.dayScratch)
+        elseif it.siteHistory then
             -- An item the history lacks gets the whole month, not just the new days.
             local since = type(history[it.key]) == "table" and ctx.siteSince or nil
             ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
@@ -774,11 +879,11 @@ function S.mergeSome(ctx, done)
             end
             F.Sniper.invalidateHistory(h)
             ctx.merged = ctx.merged + 1
-            -- Release each website item after merging it. Keeping the whole pack expanded until
-            -- the final pass creates a several-hundred-megabyte heap spike.
-            if ctx.openBefore and not ctx.openBefore[h] and F.Data.isOpen(h) then
-                F.Data.packHistory(h, true)
-            end
+        end
+        -- Even a rejected quote can open an item while checking the usual price.
+        -- Check ownership here because a page can open a record between slices.
+        if packAfter and F.Data.isOpen(history[it.key]) then
+            F.Data.packHistory(history[it.key], true)
         end
         if done and done() then
             return false
@@ -899,13 +1004,28 @@ end
 -- 5 000 items took 100 ms to snapshot and encode at once, and every request did it again.
 S.built = nil
 S.building = nil
+local BUILD_OWNER = "share-build"
+local function releaseBuild(b)
+    if b and b.hold then
+        F.Data.release(b.hold, BUILD_OWNER)
+        b.hold = nil
+    end
+end
+
+function S.cancelBuild()
+    releaseBuild(S.building)
+    S.building = nil
+end
 
 -- Adding a key can move the other keys in a Lua table. Restart the unfinished walk
 -- before using next again, and keep the requests waiting for the result.
+S.historyRevision = setmetatable({}, { __mode = "k" })
 function S.historyChanged(history)
+    S.historyRevision[history] = (S.historyRevision[history] or 0) + 1
     local b = S.building
     if b and b.history == history and not b.group then
         b.restart = true
+        releaseBuild(b)
     end
 end
 
@@ -987,7 +1107,7 @@ end
 function S.build(atOnce)
     local last = F.Scan.last
     if not F.db or not last or not last.at or not last.scope or last.partial then
-        S.building = nil
+        S.cancelBuild()
         return nil
     end
     local id = last.scope .. "@" .. last.at
@@ -1004,6 +1124,7 @@ function S.build(atOnce)
         or b.history ~= history
         or b.cursor ~= nil and rawget(history, b.cursor) == nil
     then
+        releaseBuild(b)
         local prefix = header(true, last.scope, last.at)
         b = {
             id = id,
@@ -1018,18 +1139,34 @@ function S.build(atOnce)
             records = {},
             after = b and b.id == id and b.after or {},
         }
+        b.hold = F.Data.acquire(history, BUILD_OWNER)
         S.building = b
     end
-    if not b.group and not F.Data.reading(buildSome, b, last, done) then
-        return nil
+    if not b.group then
+        local ok, complete = pcall(F.Data.reading, buildSome, b, last, done)
+        if not ok then
+            releaseBuild(b)
+            S.building = nil
+            error(complete, 0)
+        end
+        if not complete then
+            return nil
+        end
     end
     local built = { id = id, scope = last.scope, at = last.at, items = b.count, total = math.ceil(b.bytes / S.CHUNK) }
     if built.items > 0 and built.total <= S.MAX_PARTS then
-        built.text = orderedText(b, not atOnce and budget(4, 32, 1) or nil)
+        local ok, text = pcall(orderedText, b, not atOnce and budget(4, 32, 1) or nil)
+        if not ok then
+            releaseBuild(b)
+            S.building = nil
+            error(text, 0)
+        end
+        built.text = text
         if not built.text then
             return nil
         end
     end
+    releaseBuild(b)
     F.Log.devTrace(
         "share.build",
         "items=%d parts=%d limit=%d oversized=%s",

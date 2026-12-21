@@ -203,6 +203,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.auctionHouseClosed()
+        UI.common.stopTabChecks()
         UI.common.releaseDealReaders()
         UI.common.clearMaterialRun()
         if UI.simple then

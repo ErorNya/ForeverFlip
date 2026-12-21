@@ -361,7 +361,7 @@ ForeverFlip.classicWindow(function()
         UI.fitSummary()
         local last = F.Scan.last
         if not last then
-            UI.summary:SetText(UI.houseLine())
+            UI.common.setRowText(UI.summary, UI.houseLine())
             return
         end
         local s = last.stats
@@ -392,7 +392,7 @@ ForeverFlip.classicWindow(function()
                 start = split + 1
             end
         end
-        UI.summary:SetText(UI.summaryLines == 0 and "" or summary)
+        UI.common.setRowText(UI.summary, UI.summaryLines == 0 and "" or summary)
     end
 
     function UI.refreshTimers()
@@ -408,6 +408,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refresh()
+        local revision = F.Engine.version
         F.Engine.redrawAt = nil
         if UI.refreshSimple then
             UI.refreshSimple()
@@ -476,6 +477,8 @@ ForeverFlip.classicWindow(function()
             end
         end
         UI.refreshStatus()
+        UI.common.recordRefresh(revision, f)
+        return true
     end
 
     -- Price history window -------------------------------------------------------------------------------

@@ -178,11 +178,15 @@ function B.current()
     -- Candidates whose auction ended are removed in place: the list is the saved one, so a candidate
     -- a check drops (B.read) stays dropped after a /reload.
     local now = F.Engine.clock()
-    for i = #B.candidates, 1, -1 do
-        local ends = B.candidates[i].ends
-        if ends and ends <= now or F.Sellers.status(B.candidates[i], scope) == "blocked" then
-            table.remove(B.candidates, i)
+    local kept = 0
+    for _, candidate in ipairs(B.candidates) do
+        if (not candidate.ends or candidate.ends > now) and F.Sellers.status(candidate, scope) ~= "blocked" then
+            kept = kept + 1
+            B.candidates[kept] = candidate
         end
+    end
+    for i = kept + 1, #B.candidates do
+        B.candidates[i] = nil
     end
     return B.candidates
 end
@@ -208,7 +212,7 @@ local function ahead(a, b)
     return before(score(a), a.profit, a.key, b)
 end
 
-function B.rank(j, history, done)
+local function rankLots(j, history, done)
     local settings = F.Market.thresholds(F.db.settings)
     local rank = j.bidRank
     if
@@ -283,6 +287,10 @@ function B.rank(j, history, done)
     return out
 end
 
+function B.rank(j, history, done)
+    return F.Data.reading(rankLots, j, history, done)
+end
+
 function B.finish(j, history)
     local out = B.rank(j, history)
     j.bidRank, j.bids = nil, nil
@@ -305,14 +313,16 @@ end
 
 -- Exact read of a candidate: the auction with the lowest next bid still worth it.
 function B.check(key, done, priority)
-    return F.Deals.enqueue(key, function(k, rows, ...)
-        if rows ~= nil then
+    return F.Deals.enqueue(key, function(k, rows, complete)
+        if rows ~= nil and complete then
             B.read(k)
+        else
+            B.offers[k] = nil
         end
         if done then
-            done(k, rows, ...)
+            done(k, rows, complete)
         end
-    end, done and ("bidall:" .. key) or ("bid:" .. key), done ~= nil, priority)
+    end, done and ("bidall:" .. key) or ("bid:" .. key), done ~= nil, priority, nil, "bids")
 end
 
 -- The answer of a candidate's search: its best bid, or the candidate is dropped.
@@ -864,6 +874,26 @@ function B.planWaiting(b, now)
     return why, arg
 end
 
+-- The buttons and the final click use the same spending limits. A buyout only
+-- needs the part of its price the auction house does not already hold.
+local function answerAmount(b, how, wallet)
+    local amount = how == "buyout" and b.buyout or how == "rebid" and b.next
+    if not amount then
+        return nil, "verify_first"
+    end
+    if b.cap and amount > b.cap then
+        return nil, "over_cap"
+    end
+    local extra = math.max(0, amount - (b.counted or 0))
+    if b.plan and b.plan.budget and (b.plan.spent or 0) + extra > b.plan.budget then
+        return nil, "planned_later"
+    end
+    if amount > wallet then
+        return nil, "no_money"
+    end
+    return amount
+end
+
 -- Every bid of the player with its state and the advice:
 --   status   leading | outbid | ended (gone from the game's Bids list; the mail tells) | won | lost
 --   advice   rebid    outbid, and the next bid still leaves the minimum profit
@@ -947,6 +977,15 @@ function B.mine()
         if waiting then
             row.advice, row.price = "planned_later", nil
         end
+        if
+            not waiting
+            and row.status ~= "ended"
+            and row.seller ~= "blocked"
+            and not (b.pending and F.Engine.clock() - (b.pending.at or 0) <= B.PENDING)
+        then
+            row.canBid = row.status == "outbid" and answerAmount(b, "rebid", wallet) ~= nil
+            row.canBuy = answerAmount(b, "buyout", wallet) ~= nil
+        end
         row.profit = value and row.price and value - row.price or nil
         if row.profit and row.profit < minProfit and row.advice == "hold" then
             row.thin = true
@@ -1009,24 +1048,9 @@ function B.answer(auctionID, how)
     if B.planWaiting(b, now) then
         return false, "planned_later"
     end
-    local amount = how == "buyout" and b.buyout or b.next
+    local amount, reason = answerAmount(b, how, F.Engine.wallet())
     if not amount then
-        return false, "verify_first"
-    end
-    if b.cap and amount > b.cap then
-        return false, "over_cap"
-    end
-    -- Do not let a rebid or buyout spend past the plan's remaining budget.
-    -- `counted` is the amount already held by this bid, so only the extra
-    -- amount is new spending. The same check is made in B.mine's advice.
-    if b.plan and b.plan.budget then
-        local extra = math.max(0, amount - (b.counted or 0))
-        if (b.plan.spent or 0) + extra > b.plan.budget then
-            return false, "planned_later"
-        end
-    end
-    if amount > F.Engine.wallet() then
-        return false, "no_money"
+        return false, reason
     end
     -- Only the money the bid does not hold yet is new spending (a leading bid bought out).
     if F.Trade.overLimit(amount - (b.counted or 0)) then

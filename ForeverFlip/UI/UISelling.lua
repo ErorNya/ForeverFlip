@@ -930,6 +930,11 @@ function UI.statusTargets(firstOnly)
             if (not row.ends or row.ends > now) and F.Sellers.status(row) ~= "blocked" then
                 add(row.key)
             end
+        elseif section == "shop" then
+            -- Classic also lists ignored items. Those rows have no purchase rule.
+            if not row.blocked then
+                add(row.key)
+            end
         elseif section == "auctions" or section == "undercuts" then
             local auction = row.auction or row
             if not auction.sold then

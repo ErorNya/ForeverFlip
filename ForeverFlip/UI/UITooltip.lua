@@ -98,7 +98,7 @@ end
 
 local function ownSelling(key)
     local units, price = 0, nil
-    for _, a in ipairs(F.Trade.owned or {}) do
+    for a in F.Trade.eachOwned(key) do
         if a.key == key and not a.sold then
             units = units + (a.qty or 1)
             if a.price then
@@ -1163,6 +1163,7 @@ function UI.tooltipLines(tooltip, data)
     UI.tipCache = nil
     local market = F.Data.market(F.db, scope)
     local h = market.history[key]
+    F.Data.holdRead(h)
     if type(h) ~= "table" then
         h = nil
     end

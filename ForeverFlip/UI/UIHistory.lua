@@ -332,19 +332,22 @@ end
 
 function F.trackHistory(frame)
     frame:EnableMouse(true)
-    frame:SetScript("OnEnter", function(self)
-        self:SetScript("OnUpdate", function()
-            local x, y = GetCursorPosition()
-            local scale = self:GetEffectiveScale() or 1
-            F.hoverHistory(self, x / scale - (self:GetLeft() or 0), y / scale - (self:GetBottom() or 0))
-        end)
-    end)
-    frame:SetScript("OnLeave", function(self)
+    local function hover()
+        local x, y = GetCursorPosition()
+        local scale = frame:GetEffectiveScale() or 1
+        F.hoverHistory(frame, x / scale - (frame:GetLeft() or 0), y / scale - (frame:GetBottom() or 0))
+    end
+    local function stop(self)
         self:SetScript("OnUpdate", nil)
         self.hovered = nil
         self.cross:Hide()
         self.read:SetText("")
+    end
+    frame:SetScript("OnEnter", function(self)
+        self:SetScript("OnUpdate", hover)
     end)
+    frame:SetScript("OnLeave", stop)
+    frame:SetScript("OnHide", stop)
 end
 
 function F.drawHistoryChart(w, series, chartTexture)
@@ -353,7 +356,9 @@ function F.drawHistoryChart(w, series, chartTexture)
         t:Hide()
     end
     frame.used = 0
-    frame.series, frame.dots, frame.hovered = nil, {}, nil
+    local dots = rawget(frame, "dots") or {}
+    local count = 0
+    frame.series, frame.dots, frame.hovered = nil, dots, nil
     frame.cross:Hide()
     frame.read:SetText("")
     frame.legend:SetText(
@@ -362,6 +367,9 @@ function F.drawHistoryChart(w, series, chartTexture)
             or L("Yellow: usual price • blue: cheapest • green: normal range • grey: no data")
     )
     if series.empty then
+        for i = #dots, 1, -1 do
+            dots[i] = nil
+        end
         frame.empty:SetText(L("No prices in this range."))
         frame.empty:Show()
         frame.high:SetText("")
@@ -395,7 +403,10 @@ function F.drawHistoryChart(w, series, chartTexture)
     F.historyCurve(frame, series, px, py, chartTexture)
     local function mark(p, label, scan)
         local x, y = px(p.t) + 1, py(p.v) + 1
-        frame.dots[#frame.dots + 1] = { x = x, y = y, point = p, label = label, scan = scan }
+        count = count + 1
+        local dot = dots[count] or {}
+        dot.x, dot.y, dot.point, dot.label, dot.scan = x, y, p, label, scan
+        dots[count] = dot
         return x, y
     end
     local usual = "|cffffd100" .. L("Usual price") .. "|r"
@@ -419,6 +430,9 @@ function F.drawHistoryChart(w, series, chartTexture)
     local every = math.max(1, math.ceil(#scans / 300))
     for i = 1, #scans, every do
         blue(scans[i], true)
+    end
+    for i = #dots, count + 1, -1 do
+        dots[i] = nil
     end
     return frame.used
 end

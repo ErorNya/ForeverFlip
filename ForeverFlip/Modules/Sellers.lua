@@ -491,7 +491,7 @@ function S.set(name, ignore, scope)
     F.Sniper.judged = {}
     local last = F.Scan.last
     if not ignore and last and last.groups and last.scope == scope and not F.Scan.job then
-        F.Scan.repricing = { last = last }
+        F.Scan.scheduleReprice(last)
     end
     refreshDeals(scope)
     for k, offer in pairs(F.Bids.offers) do

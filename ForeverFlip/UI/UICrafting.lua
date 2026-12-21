@@ -414,11 +414,11 @@ function UI.refreshCrafting()
             cost = (cost or 0) + e.cost
         end
         if e.profit then
-            profit = (profit or 0) + math.max(0, e.profit)
+            profit = (profit or 0) + e.profit
             local sure = craftSure(e)
-            if U.finite(sure) and e.profit > 0 then
+            if U.finite(sure) then
                 local gain = F.Market.expectedProfit(e.profit, e.risk, sure)
-                expected = (expected or 0) + math.max(0, gain)
+                expected = (expected or 0) + gain
             end
         end
     end
@@ -718,7 +718,7 @@ function UI.updateDisenchantButton()
         return 0
     end
     local n = #F.Disenchant.queue()
-    b:SetText(string.format(L("Disenchant bought (%d)"), n))
+    UI.common.setRowText(b, string.format(L("Disenchant bought (%d)"), n))
     if not inCombat() then
         if F.Disenchant.canDisenchant() then
             b:Show()
@@ -727,6 +727,46 @@ function UI.updateDisenchantButton()
         end
     end
     return n
+end
+
+-- One bag change can report several item locks, prices and slots. Read the
+-- bags once after the events, then sleep until the next change. PreClick
+-- still checks the exact target in the player's click.
+function UI.common.watchDisenchant(book)
+    local watch = CreateFrame("Frame", nil, book)
+    UI.deWatch = watch
+    local function redraw()
+        watch:SetScript("OnUpdate", nil)
+        if watch:IsVisible() then
+            UI.updateDisenchantButton()
+        end
+    end
+    local function wake()
+        if not watch:GetScript("OnUpdate") then
+            watch:SetScript("OnUpdate", redraw)
+        end
+    end
+    local function open()
+        for _, event in ipairs({
+            "BAG_UPDATE_DELAYED",
+            "ITEM_LOCK_CHANGED",
+            "GET_ITEM_INFO_RECEIVED",
+            "PLAYER_REGEN_ENABLED",
+            "SPELLS_CHANGED",
+        }) do
+            pcall(watch.RegisterEvent, watch, event)
+        end
+        redraw()
+    end
+    watch:SetScript("OnShow", open)
+    watch:SetScript("OnEvent", wake)
+    watch:SetScript("OnHide", function()
+        watch:UnregisterAllEvents()
+        watch:SetScript("OnUpdate", nil)
+    end)
+    if watch:IsVisible() then
+        open()
+    end
 end
 
 -- Sets the button's cast for the first item of the queue; none when it is empty or a cast or loot
@@ -803,17 +843,5 @@ function UI.professionBook()
             GameTooltip:Hide()
         end
     end)
-    -- The count follows the bags while the book is open, on a plain frame of ours: it keeps its
-    -- clock while the button is hidden (a character who has not learned Disenchant yet).
-    local watch = CreateFrame("Frame", nil, book)
-    UI.deWatch = watch
-    local since = 0
-    watch:SetScript("OnUpdate", function(_, elapsed)
-        since = since + (elapsed or 0)
-        if since >= 0.5 then
-            since = 0
-            UI.updateDisenchantButton()
-        end
-    end)
-    UI.updateDisenchantButton()
+    UI.common.watchDisenchant(book)
 end

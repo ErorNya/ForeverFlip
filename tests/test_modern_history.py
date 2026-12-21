@@ -141,6 +141,16 @@ class ModernHistoryTests(unittest.TestCase):
         local scan=chart.dots[#chart.dots]
         UI.hoverChart(chart,scan.x,scan.y)
         assert(chart.read:GetText():find('39 listed') and chart.read:GetText():find(F.Util.stamp(t),1,true))
+        local dots,first,underMouse=chart.dots,chart.dots[1],chart.scripts.OnUpdate
+        local textures=#chart.textures
+        UI.drawPriceChart(w,s)
+        assert(chart.dots==dots and first==dots[1] and #chart.textures==textures)
+        chart.scripts.OnHide(chart)
+        assert(not chart.scripts.OnUpdate and not chart.cross:IsShown() and chart.read:GetText()=='')
+        chart.scripts.OnEnter(chart)
+        assert(chart.scripts.OnUpdate==underMouse)
+        UI.drawPriceChart(w,{empty=true})
+        assert(#dots==0 and not rawget(chart,'series'))
         """
         run(BASE + check)
         lua = classic()

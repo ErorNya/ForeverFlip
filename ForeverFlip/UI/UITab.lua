@@ -176,22 +176,52 @@ end
 -- other addons add their tabs on the same event, some of them a moment later.
 local RECHECK = { 0.5, 2 }
 local function refreshTabs()
+    F.Log.phase("tabChecks")
     if UI.tabRoot then
         UI.placeTab()
     else
         UI.tabFirst()
     end
-    if UI.win.frame and UI.win.frame:IsShown() then
+    if UI.win and UI.win.frame and UI.win.frame:IsShown() then
         UI.win.refreshMore()
     end
 end
 
-function UI.tabShown()
+local pending
+function UI.common.stopTabChecks()
+    if pending then
+        pending.root:SetScript("OnUpdate", nil)
+        pending = nil
+    end
+end
+
+function UI.common.tabShown()
     local root = UI.tabRoot or UI.tabLibRoot
-    if not root then
+    if not root or pending and pending.root == root and pending.visit == F.Engine.visit then
         return
     end
+    UI.common.stopTabChecks()
+    local check = { root = root, visit = F.Engine.visit }
+    pending = check
+    root:SetScript("OnHide", UI.common.stopTabChecks)
     refreshTabs()
+    if C_Timer and C_Timer.After then
+        for i, delay in ipairs(RECHECK) do
+            C_Timer.After(delay, function()
+                -- A quick reopen can leave both checks from the last visit in the timer queue.
+                if pending ~= check then
+                    return
+                end
+                if i == #RECHECK then
+                    pending = nil
+                end
+                if root:IsVisible() then
+                    refreshTabs()
+                end
+            end)
+        end
+        return
+    end
     local waited, next = 0, 1
     root:SetScript("OnUpdate", function(self, elapsed)
         waited = waited + (elapsed or 0)
@@ -199,11 +229,13 @@ function UI.tabShown()
             next = next + 1
             refreshTabs()
             if not RECHECK[next] then
-                self:SetScript("OnUpdate", nil)
+                UI.common.stopTabChecks()
             end
         end
     end)
 end
+
+UI.tabShown = UI.common.tabShown
 
 -- The window
 -- In expert mode the auction house is Forever Flip's own window (UIWindow.lua). The game's frame

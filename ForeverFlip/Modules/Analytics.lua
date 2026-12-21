@@ -102,6 +102,51 @@ local function recordItem(byItem, e, sale, profit)
     item.earned = item.earned + (sale and (e.amount or 0) or 0)
 end
 
+-- Keep a directory of consecutive offsets inside the selected period. Journals
+-- can shift at the 500-entry cap or change in the middle after an owner merge.
+-- Compare their timestamps and read the actual entries in place. The weak
+-- directory holds neither journal rows nor names, only one period per owner.
+local journalBlocks = setmetatable({}, { __mode = "k" })
+local function currentBlocks(journal, cache, start, stop)
+    if not cache or cache.start ~= start or cache.stop ~= stop or cache.count ~= #journal then
+        return false
+    end
+    local dates = cache.dates
+    for i = 1, cache.count do
+        if journal[i].at ~= dates[i] then
+            return false
+        end
+    end
+    return true
+end
+
+function A.journalBlocks(c, start, stop)
+    local journal = c.journal
+    if type(journal) ~= "table" then
+        return
+    end
+    local cached = journalBlocks[journal]
+    if currentBlocks(journal, cached, start, stop) then
+        return cached
+    end
+    local blocks, dates, block = {}, {}, nil
+    for i, entry in ipairs(journal) do
+        local at = entry.at
+        dates[i] = at
+        if type(at) ~= "number" or not (at >= start and at < stop) then
+            block = nil
+        elseif block then
+            block.last = i
+        else
+            block = { first = i, last = i }
+            blocks[#blocks + 1] = block
+        end
+    end
+    cached = { count = #journal, blocks = blocks, dates = dates, start = start, stop = stop }
+    journalBlocks[journal] = cached
+    return cached
+end
+
 local function rankItems(byItem)
     local items = {}
     for _, item in pairs(byItem) do
@@ -127,6 +172,7 @@ function A.results(days, now, scope, hourFilter)
     now = now or F.Engine.clock()
     local characters = A.characters(scope)
     local today = math.floor(now / DAY)
+    local rangeStart, rangeStop = (today - days + 1) * DAY, (today + 1) * DAY
     local r = {
         days = {},
         spent = 0,
@@ -142,17 +188,9 @@ function A.results(days, now, scope, hourFilter)
     for i = 1, days do
         r.days[i] = { day = today - days + i, profit = 0, earned = 0, spent = 0 }
     end
-    -- Which day of the period a journal entry belongs to (nil: outside it).
-    local function dayIndex(e)
-        return math.floor((e.at or 0) / DAY) - (today - days)
-    end
     if days == 1 then
-        local start, stop = A.dayStart(now)
-        r.since = start
-        dayIndex = function(e)
-            local at = e.at or 0
-            return at >= start and at < stop and 1 or nil
-        end
+        rangeStart, rangeStop = A.dayStart(now)
+        r.since = rangeStart
         -- Today's chart is by the hour: 24 buckets from local midnight (a 25-hour day puts its
         -- last hour into the 24th).
         r.hours = {}
@@ -170,16 +208,6 @@ function A.results(days, now, scope, hourFilter)
                 auction = 0,
             }
         end
-        for _, who in ipairs(characters) do
-            for _, e in ipairs(who.data.journal or {}) do
-                if dayIndex(e) then
-                    addEntry(r, e)
-                    local h = math.min(24, math.max(1, math.floor(((e.at or 0) - start) / 3600) + 1))
-                    addEntry(r.hours[h], e)
-                end
-            end
-        end
-        r.days[1].profit, r.days[1].earned, r.days[1].spent = r.profit, r.earned, r.spent
     end
     -- Totals from the daily records (they outlive the 500-entry journal); the best and worst items
     -- from the journal, which is all that names them.
@@ -204,10 +232,15 @@ function A.results(days, now, scope, hourFilter)
         end
         -- Units sold on the auction house per hour of the local day (0-23), for the chart of when
         -- things sell.
-        for _, e in ipairs(c.journal or {}) do
-            local index = dayIndex(e)
-            local d = index and r.days[index]
-            if d then
+        local index = A.journalBlocks(c, rangeStart, rangeStop)
+        for _, block in ipairs(index and index.blocks or {}) do
+            for i = block.first, block.last do
+                local e = c.journal[i]
+                if r.hours then
+                    addEntry(r, e)
+                    local h = math.min(24, math.floor((e.at - rangeStart) / 3600) + 1)
+                    addEntry(r.hours[h], e)
+                end
                 local sale = e.kind == "sell" or e.kind == "vendor"
                 local hour
                 if e.kind == "sell" and e.at and date then
@@ -231,6 +264,9 @@ function A.results(days, now, scope, hourFilter)
                 end
             end
         end
+    end
+    if r.hours then
+        r.days[1].profit, r.days[1].earned, r.days[1].spent = r.profit, r.earned, r.spent
     end
     r.roi = r.cost > 0 and r.profit / r.cost or nil
     r.hitRate = r.sales > 0 and r.wins / r.sales or nil

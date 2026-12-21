@@ -503,6 +503,8 @@ end
 -- (E.listen). E.notify stays the status message. Listeners run in the caller's frame, under its
 -- error handler, in the order they subscribed.
 E.listeners = {}
+local emitHead, emitTail = 1, 0
+local emitQueue, emitPool, snapshot = {}, {}, {}
 function E.listen(event, fn)
     local list = E.listeners[event]
     if not list then
@@ -512,13 +514,63 @@ function E.listen(event, fn)
     list[#list + 1] = fn
 end
 
+-- A listener can queue another event or subscribe another listener. Finish
+-- this snapshot first and reuse its slots for the next event in the queue.
+local function clearEmission()
+    for i = 1, #snapshot do
+        snapshot[i] = nil
+    end
+    local entry = emitQueue[emitHead]
+    emitQueue[emitHead] = nil
+    emitHead = emitHead + 1
+    for i = 1, entry.n do
+        entry[i] = nil
+    end
+    entry.event, entry.n = nil, nil
+    if #emitPool < 64 then
+        emitPool[#emitPool + 1] = entry
+    end
+end
+
+local function emitAll()
+    while emitHead <= emitTail do
+        local entry = emitQueue[emitHead]
+        local list = E.listeners[entry.event]
+        if list then
+            for i = 1, #list do
+                snapshot[i] = list[i]
+            end
+            for i = 1, #snapshot do
+                snapshot[i](unpack(entry, 1, entry.n))
+            end
+        end
+        clearEmission()
+    end
+end
+
 function E.emit(event, ...)
-    local list = E.listeners[event]
-    if not list then
+    if emitTail == 0 and not E.listeners[event] then
         return
     end
-    for i = 1, #list do
-        list[i](...)
+    local n = #emitPool
+    local entry = emitPool[n] or {}
+    emitPool[n] = nil
+    entry.event, entry.n = event, select("#", ...)
+    for i = 1, entry.n do
+        entry[i] = select(i, ...)
+    end
+    emitTail = emitTail + 1
+    emitQueue[emitTail] = entry
+    if emitTail > 1 then
+        return
+    end
+    local ok, err = pcall(emitAll)
+    while emitHead <= emitTail do
+        clearEmission()
+    end
+    emitHead, emitTail = 1, 0
+    if not ok then
+        error(err, 0)
     end
 end
 
@@ -542,6 +594,51 @@ end
 
 function E.interacting()
     return (GetTime and GetTime() or E.clock()) < (E.inputUntil or 0)
+end
+
+-- Phase watchdogs keep a stalled local job observable without guessing that an incomplete server
+-- answer is complete. A phase is touched whenever its cursor advances. If it stops past the safe
+-- window, the watchdog records the stall and invokes the caller's recovery hook once per window.
+-- Recovery hooks are deliberately conservative and may only return to the last complete state.
+function E.watchdog(job, phase, now, timeout, recover)
+    if type(job) ~= "table" or type(phase) ~= "string" then
+        return false
+    end
+    now = tonumber(now) or E.clock()
+    timeout = math.max(1, tonumber(timeout) or 30)
+    local w = job.watchdog
+    if type(w) ~= "table" or w.phase ~= phase then
+        w = { phase = phase, at = now, stalls = 0 }
+        job.watchdog = w
+        return false
+    end
+    if now - w.at < timeout then
+        return false
+    end
+    w.at, w.stalls = now, (w.stalls or 0) + 1
+    if F.Log then
+        F.Log.trace("watchdog", "%s stalled %.0f s (attempt %d)", phase, timeout, w.stalls)
+        F.Log.stat("watchdog." .. phase .. ".s", timeout)
+    end
+    if type(recover) == "function" then
+        local ok, err = pcall(recover, job, phase, w.stalls)
+        if not ok and F.Log then
+            F.Log.trace("watchdog.error", "%s: %s", phase, tostring(err))
+        end
+    end
+    return true
+end
+
+function E.watchdogTouch(job, phase, now)
+    if type(job) ~= "table" then
+        return
+    end
+    local w = job.watchdog
+    if type(w) == "table" and w.phase == phase then
+        w.at = tonumber(now) or E.clock()
+    else
+        E.watchdog(job, phase, now, math.huge)
+    end
 end
 
 -- Independent local jobs still advance while the server answers a click, with shorter slices.
@@ -934,6 +1031,52 @@ local function staleFiles(listed)
     end
 end
 
+-- Register once, independently of how often the auction window opens.
+-- Look up the current job when the reply arrives. Many replies outlive a scan.
+F.AH.onItemInfo(nil, function(id, ok)
+    if ok then
+        F.Scan.itemLoaded(id)
+    else
+        F.Scan.itemFailed(id)
+    end
+end, nil, "Scan.itemInfo")
+F.AH.onItemInfo(nil, function(id, ok)
+    F.Sniper.itemReady(id, ok)
+end, nil, "Sniper.itemInfo")
+
+-- The native frame can arrive after the visit starts. Wait for it without
+-- rebuilding our window. A failed attachment gets a bounded retry rate.
+local attachWait
+local function attachHouse(opening)
+    local ui = F.UI
+    local now = GetTime and GetTime() or E.clock()
+    if opening then
+        attachWait = nil
+    elseif not ui.awaitingHouse or not attachWait or attachWait.visit ~= E.visit then
+        return
+    elseif attachWait.retryAt and now < attachWait.retryAt then
+        return
+    end
+    local ready = AuctionHouseFrame ~= nil
+    if opening or ready then
+        local ok = E.try("UI.attach", ui.attach, opening)
+        if ok and ready and not ui.awaitingHouse then
+            attachWait = nil
+            return
+        end
+    end
+    ui.awaitingHouse = true
+    attachWait = attachWait or { visit = E.visit }
+    if E.watchdog(attachWait, "attach", now, 5) then
+        -- Keep the window usable while waiting for the client. A late frame
+        -- can still attach on this visit, without running the open event again.
+        E.changed()
+    end
+    if ready then
+        attachWait.retryAt = now + (attachWait.watchdog.stalls > 0 and 5 or 1)
+    end
+end
+
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
@@ -972,15 +1115,23 @@ local function addonLoaded(addon)
         F.Merchant.hook()
         F.Share.register()
         F.Raw.startImport()
-        F.Raw.announceUpdate()
-        F.Raw.prune()
-        F.Bids.prune()
+        E.deferLogin("announce", F.Raw.announceUpdate, 1)
+        E.deferLogin("raw_prune", function()
+            return not F.Raw.job and F.Raw.prune() ~= nil
+        end, 2)
+        E.deferLogin("bids_prune", function()
+            F.Bids.prune()
+            return true
+        end, 3)
+        -- Tooltips are an input surface, not optional maintenance. Install the
+        -- hook before any bag, merchant or auction row can be hovered, including
+        -- the very first frame after login. The heavier cleanup jobs stay deferred.
         if F.UI and F.UI.tooltips then
             F.UI.tooltips()
         end
     end
     if F.UI and F.UI.awaitingHouse and AuctionHouseFrame then
-        F.UI.attach()
+        attachHouse()
     end
     -- The profession book loads on demand (or is already there): our button goes under it.
     if (addon == "ForeverFlip" or addon == "Blizzard_ProfessionsBook") and F.UI and F.UI.professionBook then
@@ -1000,6 +1151,61 @@ function E.wakeAt(t)
         E.redrawAt = t
     end
 end
+
+-- Optional login maintenance is scheduled after the current character is usable. Tasks run one at
+-- a time and may return false to retry later, so a large import never competes with receipt cleanup,
+-- stale names or tooltip setup in the first visible frame.
+local loginTasks, loginTaskHead, loginTaskTail = {}, 1, 0
+function E.deferLogin(name, fn, delay)
+    if type(fn) ~= "function" then
+        return
+    end
+    loginTaskTail = loginTaskTail + 1
+    loginTasks[loginTaskTail] = {
+        name = name or "login",
+        fn = fn,
+        due = E.clock() + math.max(0, tonumber(delay) or 0),
+    }
+end
+
+function E.loginHousekeeping(now)
+    now = tonumber(now) or E.clock()
+    local taskIndex, task
+    for i = loginTaskHead, loginTaskTail do
+        local candidate = loginTasks[i]
+        if candidate and now >= candidate.due then
+            taskIndex, task = i, candidate
+            break
+        end
+    end
+    if not task then
+        return false
+    end
+    local ok, done = pcall(task.fn)
+    if not ok then
+        E.report("login." .. task.name .. ": " .. tostring(done))
+        done = true
+    end
+    if done == false then
+        task.due = now + 1
+        return false
+    end
+    loginTasks[taskIndex] = nil
+    while loginTaskHead <= loginTaskTail and not loginTasks[loginTaskHead] do
+        loginTaskHead = loginTaskHead + 1
+    end
+    if loginTaskHead > 32 and loginTaskHead > loginTaskTail / 2 then
+        local compact = {}
+        local n = 0
+        for i = loginTaskHead, loginTaskTail do
+            n = n + 1
+            compact[n] = loginTasks[i]
+        end
+        loginTasks, loginTaskHead, loginTaskTail = compact, 1, n
+    end
+    return true
+end
+
 -- Seconds between repaints for work in the background (Check all, the sniper).
 E.BACKGROUND_GAP = 1
 
@@ -1027,15 +1233,21 @@ local function openHouse()
     E.changed()
     paint, tick = 0, 0
     if F.UI then
-        F.UI.attach(true)
+        attachHouse(true)
         F.UI.auctionHouseShown()
     end
     F.Trade.ownedDue = 0
 end
 
 local function closeHouse()
+    attachWait = nil
+    if F.UI then
+        F.UI.awaitingHouse = nil
+    end
     F.AH.throttleReset()
+    F.AH.clearItemListeners()
     F.Scan.stop()
+    F.Trade.releasePost()
     F.Trade.checkQueue = nil
     F.Trade.dismissPostWarning()
     F.Trade.checkingOwned = nil
@@ -1110,7 +1322,13 @@ local function logout()
     -- Left at every logout and reload: a channel the client remembers comes back before the
     -- game's own and takes slot 1.
     F.Share.leave()
+    F.Share.cancelBuild()
     F.Raw.stopImport()
+    F.AH.clearItemListeners()
+    F.Trade.releasePost()
+    F.Deals.clearReview()
+    F.AH.releaseQuery(F.Deals.search)
+    F.Scan.releaseReads()
     if F.resetPending then
         -- The player asked for a clean start (F.resetAll): only the settings are written.
         ForeverFlipData, ForeverFlipRaw = F.Data.reset(F.db), nil
@@ -1128,6 +1346,8 @@ local function logout()
             F.Log.trace("logout.step", "%s %.0f ms", name, spent)
         end
     end
+    -- Records compressed in memory come back first: every step below and the file see them as before.
+    step("Data.thawAll", F.Data.thawAll, F.db)
     step("Analytics.recordGold", F.Analytics.recordGold)
     step("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
@@ -1300,12 +1520,7 @@ function E.handle(event, ...)
         mine = F.Compat.nameArrived(id) or mine
         local last = F.Scan.last
         local waited = ok and last and last.waitVendor and last.waitVendor[id]
-        if ok then
-            F.Scan.itemLoaded(id)
-        else
-            F.Scan.itemFailed(id) -- an item the server may not have: a scan stops waiting for it
-        end
-        F.Sniper.itemReady(id, ok)
+        E.try("AH.itemInfo", F.AH.itemInfoListeners, id, ok == true, mine == true)
         E.emit("houseItemReady", id, ok)
         if not waited then
             E.lateDirty = E.lateDirty or mine
@@ -1624,9 +1839,12 @@ function E.update(elapsed)
         E.urgent, E.dirty, paint = false, false, 0
         part(dev, "UI.refresh", F.UI.refresh)
     end
+    if loginTasks[loginTaskHead] then
+        part(dev, "login.housekeeping", E.loginHousekeeping, now)
+    end
     part(dev, "AH.pump", F.AH.pump, now)
-    if F.UI and F.UI.awaitingHouse and AuctionHouseFrame then
-        part(dev, "UI.attach", F.UI.attach)
+    if attachWait and F.UI and F.UI.awaitingHouse then
+        part(dev, "UI.attach", attachHouse)
     end
     local open = F.AH.isOpen()
     if open then
@@ -1671,7 +1889,15 @@ function E.update(elapsed)
     end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,
     -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
-    local jobs = F.Scan.busy() or F.Raw.job or F.Mail.job or F.Shopping.importing or F.Shopping.lookup
+    local jobs = F.Scan.busy()
+        or F.Scan.rebuilding()
+        or F.Scan.repricing
+        or F.Raw.job
+        or F.Trade.busy()
+        or F.Trade.postingNow()
+        or F.Mail.job
+        or F.Shopping.importing
+        or F.Shopping.lookup
     if not jobs and now - (E.repackAt or 0) >= 0.25 and (not workUntil or debugprofilestop() < workUntil) then
         E.repackAt = now
         part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, E.workSlice(2))

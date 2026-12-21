@@ -158,9 +158,15 @@ C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon star
 ```
 
 `F.Engine.changed()` marks the UI dirty. `F.Engine.notify(key)` sets the status message, which the
-UI translates through `MESSAGES` and `F.Locale`. `F.Engine.emit(event, ...)` calls every function
-given to `F.Engine.listen(event, fn)`, in order, at once (the name `notify` was already the status
-message).
+UI translates through `MESSAGES` and `F.Locale`. `F.Engine.emit(event, ...)` takes a snapshot of
+the listeners registered with `F.Engine.listen(event, fn)`. They run in registration order.
+Events emitted by a listener wait until that snapshot finishes. The dispatcher clears its
+argument and listener buffers on success and on error.
+
+`AH.onItemInfo` routes item data to Scan and Sniper throughout the session. A temporary
+listener can hold a record until it returns false, fails, expires or leaves the auction house.
+The engine releases pending review and post holds on close. A late creation event can still
+settle the original listing. Runtime holds never enter the journal or SavedVariables.
 
 Deals schedules a redraw for the first second after a check, a price or a scan expires.
 Each full redraw replaces the previous deadline. Sure reuses the costly sales calculation
@@ -356,6 +362,10 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    the packed fields without reporting an error. Use `Data.ownDays(h)` to change daily rows
    and `Data.openHistory(h)` before walking the whole record. Use `Data.reading` for a read-only
    pass over a house because changes to its temporary tables disappear when the pass ends.
+   A packed record left unused for `Data.FREEZE_AFTER` seconds keeps those strings compressed
+   in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
+   and every logout step bring them back first. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
+   with `rawget` must call `Data.thaw(h)` before it.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records
    and compares deals, Sure, Est./day, prices and shared scans.

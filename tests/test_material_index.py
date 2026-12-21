@@ -198,6 +198,38 @@ class MaterialIndexTests(unittest.TestCase):
         assert(reads == 0, reads)
         """)
 
+    def test_rows_using_reuses_non_escaping_walk_scratch(self):
+        run(SETUP + """
+        local scratch = C.rowsIndexScratch
+        assert(scratch and not scratch.busy)
+        local first = C.rowsUsing(61)
+        assert(#first == 2 and not scratch.busy)
+        local candidates, visited = scratch.candidates, scratch.visited
+        for id = 61, 64 do
+            local rows = C.rowsUsing(id)
+            assert(rows and not scratch.busy)
+        end
+        assert(scratch.candidates == candidates and scratch.visited == visited)
+        assert(next(candidates) == nil and next(visited) == nil, 'walk scratch must be cleared')
+        local ctx, iterate, nested = C.context(), ipairs
+        function ipairs(t)
+            if t == ctx.users[61] and not nested then
+                nested = C.rowsUsing(62)
+            end
+            return iterate(t)
+        end
+        local outer = C.rowsUsing(61)
+        assert(#nested == 1 and #outer == 2 and #first == 2 and not scratch.busy)
+        function ipairs(t)
+            if t == ctx.users[61] then error('walk interrupted') end
+            return iterate(t)
+        end
+        assert(not pcall(C.rowsUsing,61))
+        ipairs = iterate
+        assert(not scratch.busy and not next(visited) and not next(candidates))
+        assert(#C.rowsUsing(61) == 2)
+        """)
+
 
 if __name__ == '__main__':
     unittest.main()
