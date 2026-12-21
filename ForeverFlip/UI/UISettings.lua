@@ -2440,6 +2440,10 @@ function UI.createDisplaySettings(p)
             if color then
                 swatches[i] = liveSwatch(b, pair[2])
                 UI.tip(b, nil, pair[1])
+                if UI.theme.warcraft then
+                    b:SetAlpha(0.35)
+                    b:EnableMouse(false)
+                end
             else
                 UI.theme.surface(b, rgb.panel2, rgb.hair)
             end
@@ -2542,7 +2546,9 @@ function UI.createDisplaySettings(p)
         { "Cyan", "cyan" },
         { "Rose", "rose" },
     }
-    choose("Accent colour", "accent", accents, 24 * choiceScale)
+    -- The Warcraft look is always the game's gold: the swatches would change nothing there.
+    local warcraft = UI.theme.warcraft
+    choose("Accent colour", "accent", accents, 24 * choiceScale, nil, nil, warcraft and "Warcraft uses the game's gold")
     choose(
         "Money",
         "moneyStyle",

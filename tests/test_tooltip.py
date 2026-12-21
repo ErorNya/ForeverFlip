@@ -485,6 +485,20 @@ class RecipeTooltipTests(unittest.TestCase):
 
 
 class TooltipDefaultTests(unittest.TestCase):
+    def test_pressing_shift_over_an_open_tooltip_adds_the_lines(self):
+        run(HOVER + r'''F.db.settings.tooltipShift = true
+        local shift = false
+        IsShiftKeyDown = function() return shift end
+        GameTooltip:Show()
+        assert(not hover():find('FOREVER FLIP'), 'held back without Shift')
+        shift = true
+        tooltipLines = {}
+        UI.shiftPressed('LSHIFT', 1)
+        assert(table.concat(tooltipLines, '\n'):find('FOREVER FLIP'), 'Shift draws the block')
+        tooltipLines = {}
+        UI.shiftPressed('LSHIFT', 1)
+        assert(#tooltipLines == 0, 'only once per tooltip')''')
+
     def test_tooltip_lines_show_without_shift_on_a_new_profile(self):
         run(SETUP + '''assert(ForeverFlip.Data.DEFAULTS.tooltipShift == false)
         assert(ForeverFlip.db.settings.tooltipShift == false)''')

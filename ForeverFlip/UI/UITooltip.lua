@@ -1099,8 +1099,11 @@ function UI.tooltipLines(tooltip, data)
     end
     local prefs = F.db.settings
     if prefs.tooltipShift and not (IsShiftKeyDown and IsShiftKeyDown()) then
+        -- Pressing Shift later adds the block (UI.tooltips): the game redraws only some tooltips.
+        UI.tipHeldBack = tooltip
         return
     end
+    UI.tipHeldBack = nil
     -- Retail 12 hides some tooltips' items (in combat, among others): a secret link cannot be read.
     local link = F.Compat.tooltipLink(tooltip, data)
     if type(link) ~= "string" then
@@ -1543,6 +1546,31 @@ function UI.tooltips()
         end)
     elseif GameTooltip and GameTooltip.HookScript then
         GameTooltip:HookScript("OnTooltipSetItem", safe)
+    end
+    -- The game redraws a bag item's tooltip by itself, but not an auction row's or a chat link's,
+    -- so with "Only while holding Shift" a press over an open tooltip showed nothing.
+    if CreateFrame then
+        local keys = CreateFrame("Frame")
+        keys:RegisterEvent("MODIFIER_STATE_CHANGED")
+        keys:SetScript("OnEvent", function(_, _, key, down)
+            UI.shiftPressed(key, down)
+        end)
+        UI.shiftKeys = keys
+    end
+end
+
+function UI.shiftPressed(key, down)
+    local tooltip = UI.tipHeldBack
+    if down ~= 1 or (key ~= "LSHIFT" and key ~= "RSHIFT") or not tooltip then
+        return
+    end
+    if not (tooltip.IsShown and tooltip:IsShown()) or not (F.db and F.db.settings.tooltipShift) then
+        UI.tipHeldBack = nil
+        return
+    end
+    local ok, err = pcall(F.Data.reading, UI.tooltipLines, tooltip, nil)
+    if not ok and F.Engine.report then
+        F.Engine.report("tooltip: " .. tostring(err))
     end
 end
 

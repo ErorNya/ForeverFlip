@@ -951,7 +951,8 @@ profit rises by more than 20% over the previous alert.
 
 Under **Settings → Tooltips**, choose the lines you want under **Prices and advice** and
 **Market and stock**. Turn on **Only while holding Shift** to hide the extra lines until
-you press Shift. In 0x36, **Compact tooltip** saves a preference but does not shorten the
+you press Shift. Pressing Shift over an open tooltip adds them; they go when the game next draws
+the tooltip after you let go. In 0x36, **Compact tooltip** saves a preference but does not shorten the
 tooltip, and **Character tooltip mode** has no effect. Use the individual switches instead.
 
 Item tooltips get a **Forever Flip** block, headed with the auction house its prices belong to
@@ -1030,7 +1031,10 @@ Use **Game window** to see the game's own merchant window. Click **Forever Flip*
   unbound ones the auction house would not pay more for. Cloaks, rings, necks, trinkets and off-hand
   items fit every class and are kept; so are hidden items and stock bought for resale.
 - The **Forever Flip** tab lists the same items under **Sell to this merchant**, each with what the
-  merchant pays; **Sell all** and **Gear I can't use** sell them.
+  merchant pays; **Sell all** and **Gear I can't use** sell them. **Keep** on a row takes the item
+  off the list for good (a skinning knife, bandages): it is the same as **Hide** on Selling → My
+  items. **Kept (N)** above the list shows the kept items in your bags, each with **Return to sale**;
+  **For sale** goes back.
 - Below, **Buy here, sell on the auction house** lists the items this merchant sells for less than
   they fetch on the auction house. Each row shows the item (hover it for its tooltip), **Vendor** (the
   price here) and **AH** (the expected auction price), the profit each after the cut and deposit, the

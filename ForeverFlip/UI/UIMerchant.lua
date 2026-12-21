@@ -147,6 +147,10 @@ local function arrangeOffers(view, large, stacks, offers, refused)
         row:SetHeight(h)
         local size = math.max(20, math.min(36, h - 6))
         row.icon:SetSize(size, size)
+        if row.keep then
+            row.keep.labelHeight = math.max(18, math.min(26, h - 6))
+            row.keep:SetHeight(row.keep.labelHeight)
+        end
         if i % 2 == 0 then
             cardSurface(row, native, true)
         end
@@ -1128,8 +1132,37 @@ local function createMerchantTab()
             row:EnableMouseWheel(true)
             row:SetScript("OnMouseWheel", sellWheel)
         end
+        -- Keep leaves the item in the bags at every merchant: the same list as Hide on My items,
+        -- so Post all and the posting queues skip it too.
+        row.keep = button(row, "Keep", 64, function(self)
+            local key = rawget(row, "key")
+            if not key then
+                return
+            end
+            if view.keptMode then
+                F.Trade.unhide(key)
+                F.Engine.notify("unhidden")
+            else
+                F.Trade.hide(key, rawget(row, "name") or key)
+                F.Engine.notify("kept")
+            end
+            UI.merchant(true)
+        end)
+        row.keep:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.value:ClearAllPoints()
+        row.value:SetPoint("RIGHT", row.keep, "LEFT", -8, 0)
         view.sellRows[i] = row
     end
+    -- Kept (N) shows the kept items in the bags, each with Return to sale; For sale goes back.
+    view.keptMode = false
+    view.keptToggle = button(view, "Kept", 96, function()
+        view.keptMode = not view.keptMode
+        view.sellOffset = 0
+        UI.merchant(true)
+    end)
+    view.keptToggle.labelHeight = 22
+    view.keptToggle:SetHeight(22)
+    view.keptToggle:SetPoint("TOPRIGHT", view, "TOPRIGHT", -PAD, -6 - CARD_HEAD / 2 + 11)
     -- The two buttons share the width (.mbtns): gear the class cannot use, then Sell all.
     local half = (WIN_W - 2 * PAD - 8) / 2
     view.sellAll = button(view, "Sell all", half, sellAll)
@@ -1402,6 +1435,19 @@ function UI.merchant(open)
     for i, stack in ipairs(F.Trade.vendorSellList()) do
         list[i] = stack
     end
+    local view = UI.merchantView
+    local kept = F.Trade.keptInBags()
+    view.keptToggle:SetText(view.keptMode and L("For sale") or string.format(L("Kept (%d)"), #kept))
+    view.keptToggle:SetShown(view.keptMode or #kept > 0)
+    if view.keptMode and #kept == 0 and #F.Trade.hiddenItems() == 0 then
+        view.keptMode = false
+        view.keptToggle:SetText(string.format(L("Kept (%d)"), 0))
+        view.keptToggle:Hide()
+    end
+    local sale = list
+    if view.keptMode then
+        list = kept
+    end
     table.sort(list, function(a, b)
         if a.bag ~= b.bag then
             return (a.bag or 0) < (b.bag or 0)
@@ -1409,26 +1455,25 @@ function UI.merchant(open)
         return (a.slot or 0) < (b.slot or 0)
     end)
     local total = 0
-    for _, v in ipairs(list) do
+    for _, v in ipairs(sale) do
         total = total + v.price
     end
     -- Items a merchant does not buy, though the item data prices them: said on the page, since
     -- they drop out of the list without a word otherwise. Counted by the list's own bag read
     -- (T.vendorRefusedCount), so the merchant page scans the bags once.
-    local refused = F.Trade.vendorRefusedCount or 0
-    local view = UI.merchantView
+    local refused = view.keptMode and 0 or F.Trade.vendorRefusedCount or 0
     local offers = F.Merchant.offers()
     arrangeOffers(view, (th().textDelta or 0) > 0, #list, #offers, refused)
-    if #list > 0 and MW.view == "goods" and MW.frame:IsShown() then
+    if #sale > 0 and MW.view == "goods" and MW.frame:IsShown() then
         local sell = UI.merchantButton
         local wallet = MW.money:GetStringWidth() or 0
         local room = WIN_W - math.max(100, wallet) - 16 - INSET - 12
         local repairWidth = cost ~= nil and MW.repair:GetSize() + 12 or 0
-        sell.fullSale = string.format(L("Sell (%d): %s"), #list, U.money(total))
+        sell.fullSale = string.format(L("Sell (%d): %s"), #sale, U.money(total))
         sell:SetText(sell.fullSale)
         sell.fitWidth()
         if sell:GetSize() + repairWidth > room then
-            sell:SetText(string.format(L("Sell (%d)"), #list))
+            sell:SetText(string.format(L("Sell (%d)"), #sale))
             sell.fitWidth()
         end
         -- Keep the cost visible on hover when all three amounts won't fit.
@@ -1471,12 +1516,19 @@ function UI.merchant(open)
             local name = v.link and v.link:gsub("|h%[(.-)%]|h", "|h%1|h") or (v.id and U.itemInfo(v.id)) or v.key
             -- The merchant list uses neutral labels. Keep the original link for hover.
             local label = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            row.key, row.name = v.key, U.linkName(v.link) or label
             row.text:SetText(label .. (v.count > 1 and (" x" .. v.count) or ""))
-            row.value:SetText(U.tableMoney(v.price, true))
+            row.value:SetText(v.price > 0 and U.tableMoney(v.price, true) or "")
+            row.keep:SetText(L(view.keptMode and "Return to sale" or "Keep"))
+            if row.keep.fitWidth then
+                row.keep.fitWidth()
+            end
         end
         displayRow(row, v, changed)
     end
-    if #list == 0 then
+    if #list == 0 and view.keptMode then
+        view.sellNote:SetText(L("None of the kept items are in your bags. Return them on Selling, My items, Hidden."))
+    elseif #list == 0 then
         view.sellNote:SetText(
             L("Nothing to sell here: no item in the bags is worth more to a merchant (hidden items are left out).")
         )
@@ -1490,9 +1542,9 @@ function UI.merchant(open)
         view.sellNote:SetText(prev ~= "" and (prev .. " " .. note) or note)
     end
     view.sellAll:SetText(
-        busy(#list > 0 and string.format(L("Sell all (%d): %s"), #list, U.plainMoney(total)) or L("Sell all"))
+        busy(#sale > 0 and string.format(L("Sell all (%d): %s"), #sale, U.plainMoney(total)) or L("Sell all"))
     )
-    view.sellAll:SetEnabled(#list > 0 and not selling)
+    view.sellAll:SetEnabled(#sale > 0 and not selling)
     view.buyOffset = math.max(0, math.min(view.buyOffset or 0, #offers - MERCHANT_BUY_ROWS))
     view.buyTitle:SetText(
         L("Buy here, sell on the auction house")

@@ -7,6 +7,32 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Keep items at the merchant** (asked on CurseForge). In the merchant window's Forever Flip tab,
+  each row of Sell to this merchant has Keep: the item leaves the list and Sell all, Sell and the
+  posting queues leave it in your bags, at every merchant, until you return it. Kept (N) above the
+  list shows the kept items in your bags, each with Return to sale. It is the same list as Hide on
+  Selling → My items.
+
+### Changed
+
+- **The Warcraft look uses the game's own art.** The window sits on the rock of the game's frames
+  in their metal border, buttons are the game's red and stone panel buttons with gold captions,
+  the menu and its pages are the auction house's category buttons, and lists sit on its dark
+  panels. Category buttons keep the game's size and sit in the middle of their rows. The chosen
+  button of a set (7 days, Current deals, the loaded interface) reads as pressed in rather than
+  greyed out. The Analytics charts use gold, and the On the auction house part is blue, so it
+  stays apart from your gold. Accent colour is off, because the look always uses the game's gold.
+  Fields and scroll bars keep their shapes.
+
+### Fixed
+
+- **Only while holding Shift works on every tooltip** (reported on CurseForge). Pressing Shift
+  over a tooltip that is already open now adds the Forever Flip lines. Before, only bag items
+  showed them, because the game redraws those by itself; auction rows and chat links stayed
+  without them. Letting go of Shift removes the lines the next time the game draws the tooltip.
+
 ## [3.7.0-beta.2] - 2026-12-21
 
 ### Added

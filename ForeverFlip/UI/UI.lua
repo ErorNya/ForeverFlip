@@ -451,6 +451,7 @@ local MESSAGES = {
     nothing_to_bid = "That bid is no longer open.",
     hidden = "The item is hidden: it is no longer offered for sale.",
     unhidden = "The item is back in the list for sale.",
+    kept = "Kept: merchants and the posting queues leave this item in your bags.",
     share_queued = "Sending the scan...",
     share_sent = "Scan sent.",
     share_received = "A shared scan was added to the price history.",

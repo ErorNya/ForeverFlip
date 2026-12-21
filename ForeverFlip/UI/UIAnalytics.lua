@@ -729,6 +729,7 @@ function UI.buildOverview(p, head)
             UI.refresh()
         end)
         UI.periodButtons[n] = b
+        UI.theme.chosen(b)
         b:SetHeight(25)
         if anchor then
             b:SetPoint("RIGHT", anchor, "LEFT", -5, 0)
@@ -902,6 +903,7 @@ function UI.buildOverview(p, head)
     o.realized:SetPoint("TOPRIGHT", strat, "TOPRIGHT", -12, -6)
     o.projections:SetPoint("RIGHT", o.realized, "LEFT", -6, 0)
     for _, control in ipairs({ o.realized, o.projections }) do
+        UI.theme.chosen(control)
         control:SetHeight(24)
     end
     strat.lbl:SetPoint("RIGHT", o.projections, "LEFT", -8, 0)
@@ -1060,6 +1062,15 @@ function UI.refreshOverview(r, days, portfolio)
         seg:SetPoint("TOPLEFT", o.goldTrack, "TOPLEFT", x, 2.88)
         seg:SetWidth(math.max(1, w))
         seg:SetShown(w >= 1)
+        if i == 2 then
+            -- On the auction house is the accent's part of the bar; in the Warcraft look the accent
+            -- is the gold of the purse beside it, so this part turns blue.
+            local c = UI.theme.warcraft and rgb.info or rgb.white
+            UI.theme.accentRamp(seg, c)
+            local square = o.goldKeys[i].square
+            c = UI.theme.warcraft and rgb.info or rgb.blue
+            square:SetColorTexture(c[1], c[2], c[3], 1)
+        end
         x = x + w + (values[i] > 0 and gap or 0)
         local key = o.goldKeys[i]
         key.amount, key.percent = values[i], total > 0 and 100 * values[i] / total or 0
@@ -1120,7 +1131,7 @@ function UI.refreshOverview(r, days, portfolio)
             row.fill:SetWidth(math.max(1, w))
             row.fill:SetShown(item.profit ~= 0)
             local colour = item.profit < 0 and rgb.red or rgb.white
-            row.fill:SetVertexColor(colour[1], colour[2], colour[3])
+            UI.theme.accentRamp(row.fill, colour)
             row.value:SetTextColor(colour[1], colour[2], colour[3])
             row.value:SetText(overviewMoney(row.value, item.profit, 78))
             local roi = item.roi and string.format("%+.0f%%", item.roi * 100) or ""
@@ -1219,7 +1230,7 @@ function UI.refreshOverview(r, days, portfolio)
         col.bar:SetTexCoord(u / 256, (u + 64) / 256, v / 256, (v + height) / 256)
         col.bar:SetSize(64 * bw / fullWidth, bh + 2 * fringe)
         local colour = profit < 0 and rgb.red or rgb.white
-        col.bar:SetVertexColor(colour[1], colour[2], colour[3])
+        UI.theme.accentRamp(col.bar, colour)
         col.bar:SetPoint("BOTTOM", card, "BOTTOMLEFT", cx, baseline - (profit < 0 and bh or 0) - fringe)
         col.value:ClearAllPoints()
         col.value:SetPoint("BOTTOM", card, "BOTTOMLEFT", cx, baseline + (profit < 0 and 0 or bh) + 6)

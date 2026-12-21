@@ -3300,6 +3300,37 @@ function T.hiddenItems()
     return out
 end
 
+-- The hidden items now in the bags, one row per item with every stack counted, for the merchant
+-- window's Kept view: { key, id, count, price (what a merchant pays for them all), link, bag, slot }.
+function T.keptInBags()
+    local out, byKey = {}, {}
+    for _, b in ipairs(F.AH.merchantItems()) do
+        if T.hidden(b.key) then
+            local row = byKey[b.key]
+            local price = (F.AH.vendorPrice(b.id, true) or 0) * b.count
+            if row then
+                row.count, row.price = row.count + b.count, row.price + price
+            else
+                row = {
+                    key = b.key,
+                    id = b.id,
+                    count = b.count,
+                    price = price,
+                    link = b.link,
+                    bag = b.bag,
+                    slot = b.slot,
+                }
+                byKey[b.key] = row
+                out[#out + 1] = row
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        return a.key < b.key
+    end)
+    return out
+end
+
 -- The best learned recipe that uses an item as a material. Crafting is loaded after Trade, so the
 -- lookup stays late and harmless while the addon is loading.
 function T.craftRoute(id)

@@ -988,7 +988,7 @@ local WC_KIND = {
     ["btn-hover"] = "lit",
     ["btn-light"] = "none",
     ["tab-idle"] = "stone",
-    ["tab-active"] = "red",
+    ["tab-active"] = "chosen",
     chip = "sub",
     ["chip-on"] = "subOn",
 }
@@ -1119,15 +1119,28 @@ local function insetDress(owner, layer, sub, target)
     return d
 end
 
--- A page of a menu group: the auction house's secondary category button, lit while open.
+-- The auction house's category art is 21 pixels of button in a 32 pixel picture (Classic 3.5 places
+-- it so, ClassicMain styleEntry). Stretched over a taller row its glow ran far past the label, so
+-- the picture keeps its height and its button part sits in the middle of the row. `left` and
+-- `right` are the picture's margins beside the button part.
+local function band(texture, target, height, left, right)
+    texture:ClearAllPoints()
+    texture:SetPoint("TOPLEFT", target, "LEFT", -(left or 0), 10.5)
+    texture:SetPoint("TOPRIGHT", target, "RIGHT", right or 0, 10.5)
+    texture:SetHeight(height)
+end
+T.categoryBand = band
+
+-- A page of a menu group: the auction house's secondary category button (One-Handed under
+-- Weapons), lit while open. Its picture is 133 wide around a 122 pixel button that starts 9 in.
 local function subDress(owner, layer, sub, target)
     local d = {}
     local normal = dressPiece(d, owner, layer, sub)
-    normal:SetAllPoints(target)
     atlas(normal, "auctionhouse-nav-button-secondary")
+    band(normal, target, 32, 9, 2)
     local lit = dressPiece(d, owner, layer, sub + 1)
-    lit:SetAllPoints(target)
     atlas(lit, "auctionhouse-nav-button-secondary-select")
+    band(lit, target, 21)
     if lit.SetBlendMode then
         lit:SetBlendMode("ADD")
     end
@@ -1140,7 +1153,7 @@ local function warcraftDress(s, owner, layer, sub, target, style)
     local kind = T.warcraft and WC_KIND[style] or nil
     s.wcKind = kind
     local group = kind
-    if kind == "stone" or kind == "red" or kind == "off" or kind == "lit" then
+    if kind == "stone" or kind == "red" or kind == "off" or kind == "lit" or kind == "chosen" then
         group = "button"
     elseif kind == "subOn" then
         group = "sub"
@@ -1165,6 +1178,9 @@ local function warcraftDress(s, owner, layer, sub, target, style)
             dress.paint("Disabled")
         elseif kind == "lit" then
             dress.paint("Highlight", nil, true)
+        elseif kind == "chosen" then
+            -- The chosen one of a set (7 days, Current deals, Warcraft): the stone button pressed in.
+            dress.paint("Down", { 0.75, 0.66, 0.5 })
         else
             dress.paint("Up", { 0.62, 0.55, 0.46 })
         end
@@ -1934,6 +1950,10 @@ local function look(b)
     elseif variant == "filter" then
         -- The current filter is selected and has no click action.
         name = enabled and "chip" or "tab-active"
+    elseif not enabled and T.warcraft and (rawget(b, "ffChosen") or variant == "cell-on") then
+        -- A set's chosen button is disabled, as it does nothing: in the Warcraft look it reads as
+        -- pressed in, not as unavailable.
+        name = "tab-active"
     elseif not enabled then
         name = variant == "primary" and "btn-blue-off" or "btn-off"
     elseif variant == "primary" then
@@ -1991,6 +2011,9 @@ local function look(b)
     local fs = b.GetFontString and b:GetFontString()
     if fs and fs.SetTextColor then
         local c = enabled and (variant == "cell" and C.muted or C.white) or (variant == "filter" and C.word or C.dim)
+        if slice.name == "tab-active" and T.warcraft then
+            c = C.white
+        end
         -- The game's panel buttons have gold captions.
         if T.warcraft and enabled and WC_KIND[slice.name] and variant ~= "cell" then
             c = C.gold
@@ -2045,6 +2068,14 @@ function T.button(b, label)
             end
         end)
     end
+    return b
+end
+
+-- One button of a set whose chosen member is disabled (the Analytics periods): the Warcraft look
+-- draws that one pressed in.
+function T.chosen(b)
+    b.ffChosen = true
+    look(b)
     return b
 end
 
@@ -2915,7 +2946,9 @@ function T.nav(row)
             if rawget(row, "ffChip") then
                 t = on and C.word or C.muted
             end
-            if dress and not rawget(row, "ffChip") then
+            if T.warcraft and rawget(row, "ffChip") then
+                t = on and C.white or C.soft
+            elseif dress then
                 t = on and C.white or C.gold
             end
             row.label:SetTextColor(t[1], t[2], t[3])
@@ -2959,18 +2992,20 @@ function T.nav(row)
         row.ffPaint = paint
         row.ffBox = true
         if T.warcraft and not rawget(row, "ffChip") then
+            -- Weapons, Armor ... of the Buy tab: a 136 pixel picture around a 132 pixel button.
             local normal = row:CreateTexture(nil, "BACKGROUND", nil, -2)
             normal.ff = true
-            normal:SetAllPoints(row)
             atlas(normal, "auctionhouse-nav-button")
+            band(normal, row, 32, 2, 2)
             local lit = row:CreateTexture(nil, "ARTWORK", nil, -1)
             lit.ff = true
-            lit:SetAllPoints(row)
             atlas(lit, "auctionhouse-nav-button-select")
+            band(lit, row, 21)
             if lit.SetBlendMode then
                 lit:SetBlendMode("ADD")
             end
             atlas(highlight, "auctionhouse-nav-button-highlight")
+            band(highlight, row, 21)
             highlight:SetVertexColor(1, 1, 1, 1)
             row.ffWcNav = { normal = normal, lit = lit }
         end
@@ -3021,6 +3056,7 @@ function T.chip(row)
     row.ffChipBox = T.box(row, "BACKGROUND", -2, "chip")
     if T.warcraft and row.highlight then
         atlas(row.highlight, "auctionhouse-nav-button-secondary-highlight")
+        band(row.highlight, row, 21)
         row.highlight:SetVertexColor(1, 1, 1, 1)
     end
     local bar = rawget(row, "ffBar")
@@ -3424,6 +3460,8 @@ function T.kpis(parent, specs, h)
                 orb:SetTexCoord(0.75, 0.75 + 1 / 6, 1 - 1 / 6, 1)
                 orb:SetSize(side, side)
                 orb:SetVertexColor(tc[1], tc[2], tc[3], 0.12)
+                -- The game's panels have no coloured glow in their corner.
+                orb:SetShown(not T.warcraft)
                 fill:SetAllPoints(square)
                 fill:SetColorTexture(tc[1], tc[2], tc[3], 0.16)
             end
@@ -4041,6 +4079,17 @@ local palettes = {
     -- The Warcraft look's accent: the game's heading gold over bronze.
     gold = { "#c9a23f", "#ffd100", "#3a2e12", "#a8832a", "#8a6a1f" },
 }
+-- The chart pieces of Codex-allocation are drawn in the violet accent. With another accent (the
+-- Warcraft look's gold included) they are shown grey and tinted, else they stayed violet.
+function T.accentRamp(texture, colour)
+    local tint = T.customAccent and colour == C.white
+    if texture.SetDesaturated then
+        texture:SetDesaturated(T.customAccent == true)
+    end
+    local c = tint and C.word or colour
+    texture:SetVertexColor(c[1], c[2], c[3])
+end
+
 function T.swatch(name)
     return hex(palettes[name][1])
 end
