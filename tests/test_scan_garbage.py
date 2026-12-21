@@ -1,0 +1,47 @@
+"""The scan evaluates every item it reads: what that makes for each item stays small. The site
+demand and Sure readers are shared functions that take the context back, not two closures per item,
+and the own-outcome figures need no table."""
+import unittest
+
+from test_addon import SETUP, run
+
+
+class ScanGarbageTests(unittest.TestCase):
+    def test_every_evaluation_shares_its_site_readers(self):
+        run(SETUP + """
+        local F = ForeverFlip
+        local seen = {}
+        local evaluate = F.Market.evaluate
+        F.Market.evaluate = function(rows, ctx, ...)
+            seen[#seen + 1] = ctx
+            return evaluate(rows, ctx, ...)
+        end
+        fullScan()
+        assert(#seen >= 2, 'the scan evaluated ' .. #seen)
+        assert(seen[1].siteDemand == seen[2].siteDemand and seen[1].siteSure == seen[2].siteSure,
+            'one reader for every item')
+        assert(seen[1].site ~= seen[2].site, 'each context names its own item')
+        local demand = seen[1].siteDemand(100, seen[1])
+        assert(demand == nil or type(demand) == 'table')
+        """)
+
+    def test_own_outcomes_and_expected_hours_agree(self):
+        run(SETUP + """
+        local F, T = ForeverFlip, ForeverFlip.Trade
+        local key = 'c:10'
+        local journal = F.Data.char(F.db, F.Engine.owner()).journal
+        for i = 1, 4 do
+            journal[#journal + 1] = { key = key, kind = 'post', qty = 10, hours = 12, at = now }
+            journal[#journal + 1] = { key = key, kind = (i <= 2) and 'sell' or 'expired', qty = 10, at = now }
+        end
+        local out = T.ownOutcomes(key)
+        assert(out.sold == 20 and out.expired == 20 and out.hours == 12 and out.lot == 10)
+        local hours, source = T.expectedHours(key, 10, 100)
+        assert(source == 'own posts' and hours > 0)
+        local empty = T.ownOutcomes('c:99')
+        assert(empty.sold == 0 and empty.expired == 0 and empty.hours == 24 and empty.lot == nil)
+        """)
+
+
+if __name__ == '__main__':
+    unittest.main()

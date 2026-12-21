@@ -3979,7 +3979,7 @@ function M.evaluate(rows, ctx, why)
                 -- row has an Est./day and a Sure instead of waiting in review (ctx.siteDemand,
                 -- set by Deals; own full and quick scans take over once they measure a pair).
                 if d.pairs < 1 and ctx.siteDemand then
-                    d = ctx.siteDemand(exit) or d
+                    d = ctx.siteDemand(exit, ctx) or d
                 end
                 if d.pairs < 1 then
                     reason, stop, vendorSmall = "collecting", true, false
@@ -4025,7 +4025,7 @@ function M.evaluate(rows, ctx, why)
                         d.site and d.perDay or nil
                     )
                     if not U.finite(sure) and d.site and ctx.siteSure then
-                        sure = ctx.siteSure(exit, qty + held)
+                        sure = ctx.siteSure(exit, qty + held, ctx)
                     end
                     if U.finite(sure) then
                         sure = math.max(0, math.min(1, sure))

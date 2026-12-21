@@ -230,6 +230,14 @@ function D.medianOff()
     return s.median == false or (tonumber(s.medianShare) or 0) <= 0 or (tonumber(s.medianDayGold) or 0) <= 0
 end
 
+local function ctxSiteDemand(price, ctx)
+    return D.siteDemand(ctx.site.key, ctx.history, price, ctx.now)
+end
+
+local function ctxSiteSure(price, qty, ctx)
+    return D.siteSure(ctx.site.key, price, qty, ctx.now)
+end
+
 local function evaluation(g, history, now, slice)
     local room, held = itemRoom(g.key)
     local saleCap = F.Market.saleCap(history)
@@ -250,12 +258,11 @@ local function evaluation(g, history, now, slice)
         deposit = F.AH.depositFn(g.id, g.kind, duration),
         duration = duration,
         settings = settings(),
-        siteDemand = function(price)
-            return D.siteDemand(g.key, history, price, now)
-        end,
-        siteSure = function(price, qty)
-            return D.siteSure(g.key, price, qty, now)
-        end,
+        -- One function each for every item, reading the item from the context passed back: a closure
+        -- pair per item was 300 bytes of garbage for each of the scan's items.
+        site = g,
+        siteDemand = ctxSiteDemand,
+        siteSure = ctxSiteSure,
     }
 end
 

@@ -1875,10 +1875,13 @@ local function outcomeEntries(key, slice)
     return slice.outcomes[key]
 end
 
-function T.ownOutcomes(key, slice)
+local noEntries = {}
+
+-- The four figures of ownOutcomes, without a table: the scan asks for every item it evaluates.
+local function outcomeFigures(key, slice)
     local since = clock() - T.OUTCOMES_DAYS * 86400
     local sold, expired, posted, hours, units = 0, 0, 0, 0, 0
-    for _, e in ipairs(outcomeEntries(key, slice) or {}) do
+    for _, e in ipairs(outcomeEntries(key, slice) or noEntries) do
         if e.key == key and (e.at or 0) >= since then
             local n = tonumber(e.qty) or 0
             if e.kind == "sell" then
@@ -1891,23 +1894,23 @@ function T.ownOutcomes(key, slice)
             end
         end
     end
-    return {
-        sold = sold,
-        expired = expired,
-        hours = posted > 0 and hours / posted or 24,
-        lot = posted > 0 and units / posted or nil,
-    }
+    return sold, expired, posted > 0 and hours / posted or 24, posted > 0 and units / posted or nil
+end
+
+function T.ownOutcomes(key, slice)
+    local sold, expired, hours, lot = outcomeFigures(key, slice)
+    return { sold = sold, expired = expired, hours = hours, lot = lot }
 end
 
 function T.expectedHours(key, qty, price, slice)
     qty = qty or 1
-    local out = T.ownOutcomes(key, slice)
-    if out.sold + out.expired >= T.OUTCOMES_MIN and out.expired > 0 then
+    local sold, expired, postHours, lot = outcomeFigures(key, slice)
+    if sold + expired >= T.OUTCOMES_MIN and expired > 0 then
         -- The share of units that sold within their post (half a unit of prior each way) gives the
         -- per-hour chance of a sale: 1 - share = exp(-hours / T).
-        local share = (out.sold + 0.5) / (out.sold + out.expired + 1)
-        local perLot = out.hours / -math.log(1 - share)
-        return perLot * math.max(1, qty / (out.lot or qty)), "own posts"
+        local share = (sold + 0.5) / (sold + expired + 1)
+        local perLot = postHours / -math.log(1 - share)
+        return perLot * math.max(1, qty / (lot or qty)), "own posts"
     end
     local own = char().stats[key]
     if own and (own.sold or 0) >= 3 and U.finite(own.days) and own.days > 0 then
