@@ -6,6 +6,17 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.7.0-beta.2",
+        lines = {
+            "Hover a bar of the Analytics profit chart to see that day's results.",
+            "Search in the background can be turned off, and searches wait while another addon's auction page is open.",
+            "One minimum profit and return for every kind of deal: Settings, Presets, Every deal.",
+            "A short guide to the numbers and the risks: type /ff guide or press Guide.",
+            "The Warcraft look: the Modern window in the game's own stone, bronze and gold.",
+            "Logging in after the hourly site prices takes less time and memory.",
+        },
+    },
+    {
         version = "3.7.0-beta.1",
         lines = {
             "Auto on the Selling page picks a quick or a patient sale for each item, and it is the default.",

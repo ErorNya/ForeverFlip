@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [3.7.0-beta.2] - 2026-12-21
+
 ### Added
 
 - **Hover a bar of the Analytics profit chart to see that day's results** (asked on Discord). The
@@ -2999,7 +3001,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.7.0-beta.1...HEAD
+[Unreleased]: ../../compare/v3.7.0-beta.2...HEAD
+[3.7.0-beta.2]: ../../compare/v3.7.0-beta.1...v3.7.0-beta.2
 [3.7.0-beta.1]: ../../compare/v3.6.0...v3.7.0-beta.1
 [3.6.0]: ../../compare/v3.6.0-beta.4...v3.6.0
 [3.6.0-beta.4]: ../../compare/v3.6.0-beta.3...v3.6.0-beta.4
