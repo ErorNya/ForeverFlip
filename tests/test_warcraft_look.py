@@ -32,6 +32,7 @@ class WarcraftLookTests(unittest.TestCase):
         F.db.settings.look = 'warcraft'
         T.applyPreferences()
         assert(T.warcraft and T.customAccent)
+        assert(T.expert.menuStep == 27, 'the menu steps like the Buy tab categories')
         assert(C.panel[1] > C.panel[3], 'warm stone, not grey')
         assert(math.abs(C.gold[1] - 1) < 0.01 and C.gold[3] < 0.1, 'the game\'s heading gold')
         assert(T.code.white ~= '|cffeeeeee')
@@ -39,7 +40,7 @@ class WarcraftLookTests(unittest.TestCase):
         assert(tostring(used):find('FRIZQT', 1, true), tostring(used))
         F.db.settings.look = nil
         T.applyPreferences()
-        assert(not T.warcraft)
+        assert(not T.warcraft and T.expert.menuStep > 34, 'Modern keeps its step')
         for j = 1, 3 do
             assert(math.abs(C.panel[j] - panel[j]) < 1e-9 and math.abs(C.gold[j] - gold[j]) < 1e-9, 'back as it was')
         end

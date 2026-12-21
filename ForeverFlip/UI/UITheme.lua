@@ -1087,10 +1087,15 @@ local function frameDress(owner, target)
         end
         return t
     end
-    local tl = flip(corner("UI-Frame-Metal-CornerBottomLeft", "TOPLEFT", -8, 3))
-    local tr = flip(corner("UI-Frame-Metal-CornerBottomRight", "TOPRIGHT", 4, 3))
-    local bl = corner("UI-Frame-Metal-CornerBottomLeft", "BOTTOMLEFT", -8, -3)
-    local br = corner("UI-Frame-Metal-CornerBottomRight", "BOTTOMRIGHT", 4, -3)
+    -- WoW Forever's frame art sits further out than Retail's (Blizzard_SharedXML's Camelot
+    -- NineSliceLayoutOverrides moves its bottom corners to -8): with Retail's offsets the rock
+    -- showed 5 to 6 pixels outside the rim on the left, top and bottom in the game.
+    local forever = F.Compat and F.Compat.caps and F.Compat.caps.forever
+    local x, y = forever and -14 or -8, forever and 8 or 3
+    local tl = flip(corner("UI-Frame-Metal-CornerBottomLeft", "TOPLEFT", x, y))
+    local tr = flip(corner("UI-Frame-Metal-CornerBottomRight", "TOPRIGHT", 4, y))
+    local bl = corner("UI-Frame-Metal-CornerBottomLeft", "BOTTOMLEFT", x, -y)
+    local br = corner("UI-Frame-Metal-CornerBottomRight", "BOTTOMRIGHT", 4, -y)
     -- Each edge keeps its art's thickness and runs between two corners, as in NineSliceUtil.
     local function edge(name, a, ap, ar, b, bp, br2)
         local t = dressPiece(d, owner, "BORDER", 1)
@@ -1099,8 +1104,34 @@ local function frameDress(owner, target)
         t:SetPoint(bp, b, br2, 0, 0)
         return t
     end
-    -- The edge itself is not turned: SetTexCoord would end the tiling the client gives "_" atlases.
-    edge("_UI-Frame-Metal-EdgeBottom", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
+    -- The top rim is the bottom edge turned over. Its picture is a tile with the rim at its foot:
+    -- not turned, that rim crossed the window under the toolbar. A "_" atlas tiles only as
+    -- the client sets it, so the turned one repeats its own file by hand where the atlas has one.
+    local top = edge("_UI-Frame-Metal-EdgeBottom", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
+    local info = C_Texture
+        and C_Texture.GetAtlasInfo
+        and select(2, pcall(C_Texture.GetAtlasInfo, "_UI-Frame-Metal-EdgeBottom"))
+    if
+        type(info) == "table"
+        and info.file
+        and info.width
+        and info.width > 0
+        and info.leftTexCoord == 0
+        and info.rightTexCoord == 1
+    then
+        top:SetTexture(info.file, "REPEAT", "CLAMP")
+        top:SetHeight(info.height)
+        local function tile()
+            local w = tonumber((top:GetWidth())) or 0
+            top:SetTexCoord(0, math.max(1, w) / info.width, info.bottomTexCoord, info.topTexCoord)
+        end
+        tile()
+        if target.HookScript then
+            target:HookScript("OnSizeChanged", tile)
+        end
+    else
+        flip(top)
+    end
     edge("_UI-Frame-Metal-EdgeBottom", bl, "BOTTOMLEFT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "BOTTOMLEFT")
     edge("!UI-Frame-Metal-EdgeLeft", tl, "TOPLEFT", "BOTTOMLEFT", bl, "BOTTOMLEFT", "TOPLEFT")
     edge("!UI-Frame-Metal-EdgeRight", tr, "TOPRIGHT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "TOPRIGHT")
@@ -1138,6 +1169,20 @@ local function insetDress(owner, layer, sub, target)
     return d
 end
 
+-- The auction house lights its open category with a glow meant for a 136 pixel list; over the
+-- wider menu and the chips at full strength it read as a yellow lamp.
+local SELECT_GLOW = 0.4
+
+local function cropLeft(texture, share)
+    if texture.GetTexCoord then
+        local ulx, uly, llx, lly, urx, ury, lrx, lry = texture:GetTexCoord()
+        if ulx and urx then
+            local cut = (urx - ulx) * share
+            texture:SetTexCoord(ulx + cut, uly, llx + cut, lly, urx, ury, lrx, lry)
+        end
+    end
+end
+
 -- The auction house's category art is 21 pixels of button in a 32 pixel picture (Classic 3.5 places
 -- it so, ClassicMain styleEntry). Stretched over a taller row its glow ran far past the label, so
 -- the picture keeps its height and its button part sits in the middle of the row. `left` and
@@ -1156,10 +1201,14 @@ local function subDress(owner, layer, sub, target)
     local d = {}
     local normal = dressPiece(d, owner, layer, sub)
     atlas(normal, "auctionhouse-nav-button-secondary")
-    band(normal, target, 32, 9, 2)
+    -- Its first 9 pixels are the tree's guide lines to the parent entry: a chip stands alone,
+    -- so they are cut off and the button part fills the chip.
+    cropLeft(normal, 9 / 133)
+    band(normal, target, 32, 0, 2)
     local lit = dressPiece(d, owner, layer, sub + 1)
     atlas(lit, "auctionhouse-nav-button-secondary-select")
     band(lit, target, 21)
+    lit:SetAlpha(SELECT_GLOW)
     if lit.SetBlendMode then
         lit:SetBlendMode("ADD")
     end
@@ -2718,7 +2767,8 @@ end
 -- The fixed menu has five trading groups followed by the Settings rule.
 -- Expanded or scrolled menus keep their own separator at the live row depth.
 function T.navRule(rule, anchor, fixed, depth, left, right)
-    if not fixed or not T.filteredArt(anchor) then
+    -- The pre-drawn rule sits where Modern's menu steps put it; the Warcraft menu steps closer.
+    if not fixed or T.warcraft or not T.filteredArt(anchor) then
         T.panelRule(rule, anchor, depth, left, right, 5)
         return
     end
@@ -3025,6 +3075,10 @@ function T.nav(row)
             lit.ff = true
             atlas(lit, "auctionhouse-nav-button-select")
             band(lit, row, 21)
+            lit:SetAlpha(SELECT_GLOW)
+            -- The Buy tab's categories stand close together: 24 pixel rows (UI.layoutMenu steps
+            -- by T.expert.menuStep, set in applyPreferences).
+            row:SetHeight(24)
             if lit.SetBlendMode then
                 lit:SetBlendMode("ADD")
             end
@@ -4123,9 +4177,11 @@ function T.refreshUnits()
     end
 end
 
+local MENU_STEP = T.expert.menuStep
 function T.applyPreferences()
     local s = F.db and F.db.settings or {}
     T.warcraft = s.look == "warcraft" and not UI.classic or nil
+    T.expert.menuStep = T.warcraft and 27 or MENU_STEP
     for name, c in pairs(T.warcraft and WARCRAFT or CODEX) do
         for j = 1, 3 do
             C[name][j] = c[j]
