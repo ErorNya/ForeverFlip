@@ -62,7 +62,7 @@ Shift-click an item to put its link in chat.
 | **Selling** | For sale · Hidden · My auctions · Undercuts |
 | **Advisor** | Plan · Stock review · Gathering · Houses · Rivals · Warehouse |
 | **Analytics** | Overview · By item · Journal and profit |
-| **Settings** | Presets · Deals · Trading · Interface · Tooltips · Alerts · Keys · Sharing · Data · Developer |
+| **Settings** | Profile · Buying · Selling · Scanning · Alerts · Interface · Tooltips · Shortcuts · Sharing · Data |
 
 Forever Flip remembers the last page you opened, and each entry opens the tab you used last.
 
@@ -79,7 +79,7 @@ history, because the listings are separate, and counts the 15% cut.
 The first time you open the auction house, the welcome window walks through a short setup before
 the auction window shows, in five steps: **Welcome** (what is new), **Look** (Modern or Classic 3.5, simple or expert mode, window size or Pixel Perfect),
 **Trading** (one of the five presets), **Limits** (gold per visit and the share one deal may use) and
-**Helpers** (sniper, deal banner and sound, prices in tooltips, automatic scan). A preset, limit or
+**Helpers** (sniper, deal banner, sound, taskbar flash, tooltip prices and automatic scans). A preset, limit or
 helper applies at once; the mode on **Finish**, and Classic 3.5 after a reload. **Skip setup** keeps
 the defaults. After an update, Modern opens the welcome window once to show what changed.
 Check **Don't show after updates** to skip it for future versions. To turn it back on, open
@@ -132,7 +132,7 @@ unless shared data newer than your scans covers them.
 
 The server allows **one full scan per 15 minutes per account**. Forever Flip adds 20 seconds
 to that interval and extends it after unanswered requests. **Repeat full scans while the auction house is open**
-in **Settings → Deals** starts the next eligible scan while the auction house is open. It is off by default.
+in **Settings → Scanning** starts the next eligible scan while the auction house is open. It is off by default.
 
 If another addon (Auctionator, TSM, auxForever, ...) requests a full scan, Forever Flip reads the
 result too and says so in the status line.
@@ -201,8 +201,8 @@ page while processing the current one. It checks up to 200 leading candidates ag
 A partial scan keeps usable results and reports missing data. With several gear endings, the
 cheapest price may belong to another version. A resale needs the exact version check.
 
-To leave weapons and armor out of the sniper and the quick scan, switch on **Sniper ignores
-equipment** under **Settings → Deals**. Equipment on your shopping list is still watched.
+To leave weapons and armor out of the sniper and the quick scan, switch on **The sniper and the quick scan skip weapons and armor**
+under **Settings → Scanning**. Equipment on your shopping list is still watched.
 
 If the game client does not offer the browse queries the sniper needs, it falls back to re-reading
 the 150 items most often near a deal, one per second.
@@ -234,14 +234,14 @@ leaves a separate shopping order for the same item open.
 **Disenchant** shows eligible gear for characters who know the profession. Its value comes from
 the expected materials. [Between houses](#between-houses) has its own planning page.
 
-**Show leads for review** in **Settings → Deals** adds two types of rows below the qualifying
+**Show leads for review** in **Settings → Buying** adds two types of rows below the qualifying
 deals. **No sales** indicates a possible resale based on competing listings while sales data
 is still missing. **Below limits** indicates a positive vendor margin that passes the per-unit
 minimum but misses your total profit or return. Review rows contribute to the strategy's tab
 count. Check all includes the review rows you see. They stay out of profit totals and need
 a live check before you can buy. Use **Vendor limits** to inspect your thresholds.
 
-**Settings → Developer** shows the last scan's rejection counts. When no rows are available,
+**Settings → Data → Diagnostics** shows the last scan's rejection counts. When no rows are available,
 the strategy page explains common exclusions.
 
 ### Columns
@@ -791,29 +791,33 @@ not delete prices, sales or journal history, and they do not change the plan on 
 
 In the Modern interface, open **Forever Flip → Settings** and choose a page.
 
-- **Presets** sets the trading profile, resale and vendor thresholds, spending shares and minimum
-  profit for alerts. You can edit the eight values individually. **Every deal** above them sets one
-  minimum profit and return for every kind of deal; it raises any lower limit of a kind and a
-  preset leaves it alone (0 = off).
-- **Deals** controls scanning, checks, review rows and the strategies and filters used in All.
-- **Trading** holds the [per-visit limit and vendor safeguards](#limits), Market reset budgets,
-  sale prices and posting options.
+- **Profile** sets the trading profile, resale and vendor thresholds, spending shares and minimum
+  profit for alerts. You can edit the eight values individually. **Every deal** sets a minimum
+  profit and return across strategies. These two limits override lower thresholds and stay in
+  place when you switch profiles. Set either to zero to turn it off.
+- **Buying** holds the [per-visit limit and vendor safeguards](#limits), Market reset budgets,
+  review rows and the strategies and filters used in All. **Only deals ready to buy** limits All
+  to checked offers you can buy now. Open a strategy tab to check other offers.
+- **Selling** sets price floors, undercutting, the auction duration and what to do below the floor.
+- **Scanning** controls full scans, the sniper, background checks and learning from your searches.
+- **Alerts** controls the [deal banner](#alerts), repeat interval, sounds, taskbar flash and chat messages.
 - **Interface** controls appearance, opening behaviour and window scale. **Pixel Perfect**
   uses one screen pixel per design pixel when the window fits. It scales down for a smaller
   display. **Manual** retains the last percentage you set. If you tuck the window behind a
   screen edge, right-click its header to bring it back.
 - **Tooltips** controls [item details](#item-tooltips) and whether you need to hold Shift.
-- **Alerts** controls the [deal banner](#alerts), sounds and messages in the Forever Flip and general chat tabs.
-- **Keys** lets you assign [shortcuts](#key-bindings).
+- **Shortcuts** lets you assign [shortcuts](#key-bindings).
 - **Sharing** controls [scan sharing](#sharing-scans), export and import.
 - **Data** shows learned prices, ignored items and sellers, and reset options.
-- **Developer** shows Full scan timings for the queue, server response, reading and evaluation,
-  plus the rejection counts. Use **Slow searches** to see what delayed a check. Turn on **DEV**
-  to trace clicks, game events and frame timings while reproducing a problem. The trace keeps the
-  last 2,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
+  Open **Diagnostics** to see how long each part of a full scan took and why offers were
+  rejected. Use **Slow searches** to see what delayed a check. Turn on **DEV**
+  to trace clicks, game events and frame timings while reproducing a problem. DEV keeps the
+  last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
   and clear the log.
 
-**Keys**
+In Classic, **Trading** combines buying and selling. Tooltip options are under **Interface**.
+
+**Shortcuts**
 
 - click the button next to an action, then press the key, with Shift, Ctrl or Alt if you like;
 - right-click a button to clear its key, Escape to cancel;
@@ -843,32 +847,37 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
 | Keep items in the bags when the market is below their floor | off | Off: such items are posted at the floor. On: they are skipped. |
 | Learn prices and deals from my own searches | on | Your searches in the game's Buy tab update prices and check deals. |
 | Mark deals in the game's Buy tab | on | See [Marks in the Buy tab](#marks-in-the-buy-tab). |
-| Disenchant deals | on | Only for a character who knows Disenchant. There is no switch; **Settings → Deals → Strategies in All → Disenchant** decides whether they also show in All. |
+| Disenchant deals | on | Only for a character who knows Disenchant. There is no switch; **Settings → Buying → Strategies in All → Disenchant** decides whether they also show in All. |
 | Language | client | English or Ukrainian. Ukrainian clients start in Ukrainian; other clients start in English. Takes effect after `/reload`. |
 
 ### Trading presets
 
-New profiles start on **Careful**. Under **Settings → Presets**, **Per deal** limits how much
+New profiles start on **Safe start**. Under **Settings → Profile**, **Per deal** limits how much
 of your available gold one deal can use. **Per item** includes stock you already hold.
 
 | Preset | Resale return | Resale profit | Vendor per unit | Vendor total | Vendor return | Per deal | Per item | Alert from |
 |---|---|---|---|---|---|---|---|---|
-| Careful | 35% | 5s | 15c | 10s | 5% | 50% | 15% | 1s |
+| Safe start | 35% | 5s | 15c | 10s | 5% | 50% | 15% | 1s |
 | Balanced | 20% | 1s | 10c | 1s | 2% | 80% | 30% | 50c |
-| Aggressive | 10% | 50c | 5c | 5c | 0% | 95% | 50% | 20c |
-| Hardcore | 30% | 2s | 15c | 10s | 5% | 40% | 15% | 1s |
-| Vendor hunter | 15% | 75c | 1c | 1c | 0% | 65% | 35% | 15c |
+| Opportunity | 10% | 50c | 5c | 5c | 0% | 85% | 40% | 20c |
+| Hardcore | 40% | 5s | 15c | 10s | 5% | 25% | 10% | 1s |
+| Vendor hunter | 35% | 5s | 1c | 1c | 0% | 50% | 15% | 15c |
 
-Choosing a preset applies all values immediately. Existing profiles keep their current
+Choosing a preset applies its eight values immediately and enables **Only deals within profile limits**.
+Existing profiles keep their current
 limits on upgrade. Changing a trading limit cancels any pending purchase quote. The addon
 recalculates recent scan results when possible. A fresh check is required before buying.
 
 Money fields accept `1g 20s 5c`, `20s`, `1.5g` or a bare number of silver. Click **Save** to apply
-them. **Save** is off while no box was changed (check boxes and presets are saved at once).
+them. **Discard** restores the last saved numbers across pages. Switches apply immediately.
+
+After saving your numbers, click **Remember** to keep one personal profile. **Use mine** restores
+those eight values after you try another preset. The two **Every deal** limits, gold cap per visit
+and posting settings stay separate. **Remember** replaces your previous personal profile.
 
 ### Limits
 
-Open **Settings → Trading**. **Purchase limits** sets the gold cap for a visit.
+Open **Settings → Buying**. **Purchase limits** sets the gold cap for a visit.
 **Vendor safeguards** sets the price margin and how many units to leave for others.
 To change profit or return thresholds, use [Presets](#trading-presets).
 
@@ -940,20 +949,19 @@ Playing on would replace your history with an empty one at logout.
 
 ### Alerts
 
-When a checked deal is available and meets **Settings → Presets → Trade alerts**, the addon
+When a checked deal is available and meets **Settings → Profile → Trade alerts**, the addon
 logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds.
 Under **Settings → Alerts → Auction notices**, choose a side, top or bottom and a duration
-of 2, 4 or 8 seconds. Turn off **Sound and taskbar flash** for a silent banner, or turn off
-**Deal banner** for chat only. An item can trigger another alert after ten minutes or when
-profit rises by more than 20% over the previous alert.
+of 2, 4 or 8 seconds. **Deal sound** and **Flash the taskbar** work independently. Turn off
+**Deal banner** for chat only. **Repeat after** sets the interval for the same item to 5, 10
+or 30 minutes. The default is 10 minutes. A profit increase of more than 20% triggers an earlier notice.
 
 ### Item tooltips
 
 Under **Settings → Tooltips**, choose the lines you want under **Prices and advice** and
 **Market and stock**. Turn on **Only while holding Shift** to hide the extra lines until
-you press Shift. Pressing Shift over an open tooltip adds them; they go when the game next draws
-the tooltip after you let go. In 0x36, **Compact tooltip** saves a preference but does not shorten the
-tooltip, and **Character tooltip mode** has no effect. Use the individual switches instead.
+you press Shift. Pressing Shift over an open tooltip adds them. They disappear the next time
+the game draws the tooltip after you let go.
 
 Item tooltips get a **Forever Flip** block, headed with the auction house its prices belong to
 (for example `Forever Flip: Alliance AH`; outside the auction house, your faction's house). Each line
@@ -1057,7 +1065,7 @@ itself.
 
 ## Key bindings
 
-Set them on **Settings → Keys** in the Forever Flip tab, or in the game's **Key Bindings**
+Set them on **Settings → Shortcuts** in the Forever Flip tab, or in the game's **Key Bindings**
 window under **AddOns → Forever Flip**:
 
 | Binding | Action |
@@ -1114,7 +1122,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | Bid placed. / Auction won. | See [Bids](#bids). |
 | Not enough money. | The deal costs more than you carry. |
 | Wait for the current action. | A purchase or post is still running. |
-| The spending limit of this auction house visit is reached. | Check **Settings → Trading → Purchase limits** or close and reopen the auction house for a new visit. |
+| The spending limit of this auction house visit is reached. | Check **Settings → Buying → Purchase limits** or close and reopen the auction house for a new visit. |
 | No deal to buy right now. | The Buy next key found no deal you can afford. |
 
 Errors inside the addon are printed once in chat, as `Forever Flip error: ...`. The latest 20 are
@@ -1150,7 +1158,7 @@ are tracked lot by lot, and expired or cancelled auctions are not counted. Other
 sales between two scans. Either way, Forever Flip limits each purchase to about one day of sales (two
 units while only one pair of scans exists), caps the resale price at what real sales reached, and
 lowers its trust when your own stock does not sell. Raise **Minimum resale return** or use the
-Careful preset to be more careful.
+**Safe start** profile.
 
 **Crafting page is empty.** Open your own profession windows, wait for the recipe lists to load and check **?** for the saved count.
 

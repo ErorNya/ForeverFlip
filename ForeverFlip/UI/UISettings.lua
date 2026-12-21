@@ -17,7 +17,7 @@ local sectionIcons = {
     ["Purchase limits"] = "wallet",
     ["Sale prices"] = "coins",
     ["Posting options"] = "upload",
-    ["Trading profile"] = "layers",
+    ["Choose a trading profile"] = "layers",
     ["All filters"] = "filter",
     ["Every deal"] = "filter",
     ["Resale limits"] = "coins",
@@ -43,12 +43,11 @@ local sectionIcons = {
     ["In the game"] = "settings",
     ["Key bindings"] = "target",
     ["Item tooltips"] = "list",
-    ["Character tooltip mode"] = "book",
     ["Prices and advice"] = "coins",
     ["Market and stock"] = "chart-no-axes-column-increasing",
     ["Market reset"] = "refresh-cw",
     ["Background work"] = "scan-search",
-    Developer = "settings",
+    Diagnostics = "settings",
     ["Full scan timing"] = "clock",
     ["Your last scan"] = "scan-search",
     ["Rejected offers"] = "filter",
@@ -517,7 +516,13 @@ for i, page in ipairs(UI.groupOf("settings").pages) do
 end
 
 function UI.settingTabOf(id)
-    if id == "settings" or id == "settings:auto" or id == "settings:general" then
+    if id == "settings:auto" then
+        return "settings:scan"
+    end
+    if id == "settings:developer" then
+        return id
+    end
+    if id == "settings" or id == "settings:general" then
         return "settings"
     end
     if type(id) == "string" and id:sub(1, 9) == "settings:" then
@@ -532,20 +537,24 @@ end
 
 function UI.createSettings(p)
     UI.settingFrames = {}
-    for _, name in ipairs(UI.SETTING_PAGES) do
+    local function addPage(name)
         local frame = CreateFrame("Frame", nil, p)
         frame:SetAllPoints(p)
         frame:Hide()
         frame.optionBoxes = {}
         UI.settingFrames[name] = frame
     end
+    for _, name in ipairs(UI.SETTING_PAGES) do
+        addPage(name)
+    end
+    addPage("developer")
     local pages = UI.settingFrames
-    -- General, Trading and Presets share the Save button and the unsaved draft.
-    UI.createGeneralSettings(pages.general, pages.safety, pages.presets, p)
+    -- Buying, Selling and Profile share the Save button and the unsaved draft.
+    UI.createGeneralSettings(pages.general, pages.safety, pages.presets, pages.scan, p)
     UI.createDeveloperSettings(pages.developer)
     UI.createMessageSettings(pages.messages)
-    pages.tooltips.build = UI.createTooltipSettings
     pages.display.build = UI.createDisplaySettings
+    pages.tooltips.build = UI.createTooltipSettings
     pages.keys.build = UI.createKeySettings
     pages.share.build = UI.createShareSettings
     pages.data.build = UI.createDataSettings
@@ -553,45 +562,105 @@ end
 
 UI.PRESET_ORDER = { "careful", "balanced", "aggressive", "hardcore", "vendorHunter" }
 UI.PRESET_LABELS = {
-    careful = "Careful",
+    careful = "Safe start",
     balanced = "Balanced",
-    aggressive = "Aggressive",
+    aggressive = "Opportunity",
     hardcore = "Hardcore",
     vendorHunter = "Vendor hunter",
+    mine = "My profile",
 }
 UI.PRESETS = F.Data.PRESETS
 
+-- Copy only the eight trading values, even if an old saved table has extra keys.
+local function profileValues(source)
+    if type(source) ~= "table" then
+        return
+    end
+    local values = {}
+    for key in pairs(F.Data.PRESETS[F.Data.NEW_PRESET]) do
+        local value = source[key]
+        if not U.finite(value) or value < 0 then
+            return
+        end
+        if (key:match("Share$") or key:match("ROI$")) and value > 1 then
+            return
+        end
+        values[key] = value
+    end
+    return values
+end
+
+function UI.personalProfile()
+    return profileValues(F.db.settings.myProfile)
+end
+
+function UI.rememberProfile()
+    if UI.settingsChanged() then
+        return
+    end
+    local snapshot = profileValues(F.db.settings)
+    if snapshot then
+        F.db.settings.myProfile = snapshot
+        UI.updateSave()
+        if UI.refreshPreset then
+            UI.refreshPreset()
+        end
+        F.Engine.notify("saved")
+    end
+end
+
+function UI.useMyProfile()
+    UI.applyPreset("mine")
+end
+
+function UI.discardChanges()
+    UI.loadSettings()
+    UI.updateSave()
+end
+
+local function matchesProfile(profile)
+    for key, value in pairs(profile) do
+        if F.db.settings[key] ~= value then
+            return false
+        end
+    end
+    return true
+end
+
 function UI.currentPreset()
     for _, name in ipairs(UI.PRESET_ORDER) do
-        local match = true
-        for key, value in pairs(UI.PRESETS[name]) do
-            if F.db.settings[key] ~= value then
-                match = false
-                break
-            end
-        end
-        if match then
+        if matchesProfile(UI.PRESETS[name]) then
             return name
         end
+    end
+    local mine = UI.personalProfile()
+    if mine and matchesProfile(mine) then
+        return "mine"
     end
 end
 
 local profiles = {
     careful = { "target", "Higher margins" },
     balanced = { "chart-no-axes-column-increasing", "Moderate limits" },
-    aggressive = { "trending-up", "More opportunities" },
+    aggressive = { "trending-up", "More deals, lower return" },
     hardcore = { "wallet", "Keep more gold" },
     vendorHunter = { "shopping-bag", "Small vendor profits" },
 }
 
 local function presetStrip(p)
-    local strip = block(p, "Trading profile", 0, 0)
+    local strip = block(p, "Choose a trading profile", 0, 0)
     strip.setBodyHeight(104)
     p.columnEnds = { strip.contentHeight, strip.contentHeight }
     local rgb = UI.theme.rgb
     local status = text(strip, "GameFontHighlightSmall")
     status:SetFontObject(UI.theme.strong("ForeverFlipProfileStatus", 12, rgb.word))
-    status:SetPoint("RIGHT", strip, "TOPRIGHT", -15, -UI.SET_HEAD / 2)
+    status:SetPoint("RIGHT", strip, "TOPRIGHT", -92, -UI.SET_HEAD / 2)
+    UI.guideButton = button(strip, "Guide", 68, function()
+        UI.showGuide()
+    end)
+    UI.guideButton:SetSize(68, 24)
+    UI.guideButton:SetPoint("TOPRIGHT", strip, "TOPRIGHT", -14, -5)
+    UI.theme.buttonIcon(UI.guideButton, "book")
     UI.presetButtons = {}
     local function layout(_, width)
         local span = (width and width > 0 and width or 910) - 18
@@ -631,7 +700,13 @@ local function presetStrip(p)
         local spec, title = UI.PRESETS[name], L(UI.PRESET_LABELS[name])
         local label = line(33, 13, UI.theme.strong("ForeverFlipProfileName", 12, rgb.white), title)
         line(12, 36, UI.theme.text("ForeverFlipProfileDetail", 11, rgb.muted), L(profiles[name][2]))
-        local summary = string.format(L("%d%% ROI · %d%% per deal"), spec.minROI * 100, spec.spendShare * 100)
+        local summary = name == "vendorHunter"
+                and string.format(
+                    L("%s per unit · %d%% per deal"),
+                    U.plainMoney(spec.vendorMinProfit),
+                    spec.spendShare * 100
+                )
+            or string.format(L("%d%% ROI · %d%% per deal"), spec.minROI * 100, spec.spendShare * 100)
         line(12, 63, UI.theme.text("ForeverFlipProfileNumbers", 11, rgb.soft), summary)
         function b.select(on)
             tint:SetShown(on)
@@ -644,10 +719,12 @@ local function presetStrip(p)
             F.Engine.input()
             UI.applyPreset(name)
         end)
-        hint(
+        UI.tip(
             b,
             UI.PRESET_LABELS[name],
-            "Apply the profile and hide deals below its limits. You can show them under Settings > Deals."
+            UI.presetTip(name)
+                .. "\n\n"
+                .. L("Apply the profile and hide deals below its limits. You can show them under Settings > Buying.")
         )
     end
     function UI.refreshPreset()
@@ -766,7 +843,9 @@ local function noticeOptions(section, label, key, values, controls)
         local b = button(section, pair[1], pair[3] or 56, function()
             F.db.settings[key] = pair[2]
             UI.refreshMessages()
-            UI.showDealNotice(L("New deal"), 10525)
+            if key ~= "alertRepeatMinutes" then
+                UI.showDealNotice(L("New deal"), 10525)
+            end
         end)
         if nextButton then
             b:SetPoint("RIGHT", nextButton, "LEFT", -4, 0)
@@ -822,9 +901,10 @@ function UI.createMessageSettings(p)
             end
         )
     end
-    local notices = block(p, "Auction notices", 2, 5)
+    local notices = block(p, "Auction notices", 2, 7)
     choice(p, notices, "alerts", "Deal banner", "Off sends deals only to Forever Flip chat")
-    UI.noticeSound = choice(p, notices, "alertSound", "Sound and taskbar flash", "When a deal appears")
+    UI.noticeSound = choice(p, notices, "alertSound", "Deal sound", "When a deal appears")
+    UI.noticeFlash = choice(p, notices, "alertFlash", "Flash the taskbar", "When a deal appears")
     UI.noticeButtons = {}
     noticeOptions(notices, "Position", "alertPosition", {
         { L("Left side"), "LEFT", 76 },
@@ -837,7 +917,12 @@ function UI.createMessageSettings(p)
         { L("4 s"), 4 },
         { L("8 s"), 8 },
     }, UI.noticeButtons)
-    UI.alertPresets = pageLink(notices, "Minimum profit for an alert", "settings:presets", "Presets")
+    noticeOptions(notices, "Repeat after", "alertRepeatMinutes", {
+        { L("5 min"), 5, 70 },
+        { L("10 min"), 10, 70 },
+        { L("30 min"), 30, 70 },
+    }, UI.noticeButtons)
+    UI.alertPresets = pageLink(notices, "Minimum profit for an alert", "settings:presets", "Profile")
     local sound = block(p, "Sound", 2, 3)
     choice(p, sound, "soundSold", "Sound for a sale", "A coin sound when the game says one of your auctions sold")
     choice(p, sound, "soundOutbid", "Sound when outbid", "Review the auction in My bids.")
@@ -869,7 +954,7 @@ local function diagnosticButton(c, mid, label, action, right)
 end
 
 function UI.createDeveloperSettings(p)
-    local dev = block(p, "Developer", 1, 6)
+    local dev = block(p, "Diagnostics", 1, 6)
     UI.traceBox = cardCheck(
         dev,
         "Trace searches, checks and slow moments",
@@ -907,8 +992,8 @@ function UI.createDeveloperSettings(p)
     UI.slowButton = diagnosticButton(dev, mid, "Slow searches", report("Slow searches", "slow"), true)
     mid = dev.row()
     diagnosticButton(dev, mid, "Bug report...", UI.showReport)
-    diagnosticButton(dev, mid, "Deals", function()
-        UI.show("settings")
+    UI.backToData = diagnosticButton(dev, mid, "Back to Data", function()
+        UI.show("settings:data")
     end, true)
     -- What the addon costs the game (memory, time per frame, each process) and how long each of the
     -- player's clicks took until the window answered; the processes are measured in DEV mode.
@@ -1006,9 +1091,10 @@ function UI.refreshMessages()
     local settings = F.db.settings
     for b, option in pairs(UI.noticeButtons) do
         UI.theme.variant(b, settings[option[1]] == option[2] and "cell-on" or "cell", true)
-        b:SetEnabled(settings.alerts)
+        b:SetEnabled(settings.alerts or option[1] == "alertRepeatMinutes")
     end
     UI.noticeSound:SetEnabled(settings.alerts)
+    UI.noticeFlash:SetEnabled(settings.alerts)
     if UI.dealNotice and not settings.alerts then
         UI.dealNotice:Hide()
     end
@@ -1089,6 +1175,11 @@ function UI.updateSave()
     if UI.saveButton then
         local changed = UI.settingsChanged()
         UI.saveButton:SetEnabled(changed)
+        if UI.discardButton then
+            UI.discardButton:SetEnabled(changed)
+            UI.rememberButton:SetEnabled(not changed)
+            UI.useMineButton:SetEnabled(UI.personalProfile() ~= nil)
+        end
         if UI.draftLabel then
             UI.draftLabel:SetText(
                 changed and UI.C.warn .. L("Unsaved values") .. "|r"
@@ -1097,6 +1188,10 @@ function UI.updateSave()
                             or "Switches apply immediately"
                     )
             )
+        end
+        if UI.settingsBar and UI.settingsTab then
+            local edits = UI.settingsTab == "general" or UI.settingsTab == "safety" or UI.settingsTab == "presets"
+            UI.settingsBar:SetShown(edits or changed)
         end
     end
 end
@@ -1260,9 +1355,20 @@ function UI.setSettingsFrame(id)
         bar:SetPoint("TOPLEFT", frames[id], "TOPLEFT", 0, y)
         bar:SetPoint("TOPRIGHT", frames[id], "TOPRIGHT", 0, y)
         UI.refreshGeneralSettings()
+    elseif UI.settingsChanged() then
+        -- Keep a typed value actionable while the player reviews another Settings page. The bar is
+        -- anchored to the bottom of pages without numeric cards so it does not cover their content.
+        bar:ClearAllPoints()
+        bar:SetPoint("BOTTOMLEFT", frames[id], "BOTTOMLEFT", 0, 0)
+        bar:SetPoint("BOTTOMRIGHT", frames[id], "BOTTOMRIGHT", 0, 0)
     end
-    UI.presetTrading:SetShown(id == "presets")
-    bar:SetShown(edits)
+    if id == "scan" then
+        UI.refreshGeneralSettings()
+    end
+    for _, b in ipairs({ UI.presetTrading, UI.rememberButton, UI.useMineButton }) do
+        b:SetShown(id == "presets")
+    end
+    bar:SetShown(edits or UI.settingsChanged())
     for _, c in ipairs(rawget(active, "settingsCards") or {}) do
         c.drawRules()
     end
@@ -1738,7 +1844,7 @@ function UI.refreshShare()
     UI.shareExport:SetEnabled(F.Scan.last ~= nil)
 end
 
-function UI.createGeneralSettings(p, safety, presets, parent)
+function UI.createGeneralSettings(p, safety, presets, scanning, parent)
     -- Numeric order also identifies the edit boxes in the shared settings API.
     local fields = {
         { "vendorMinProfit", "Profit per unit", "money", 1, "Minimum profit of a vendor deal, per unit" },
@@ -1801,97 +1907,23 @@ function UI.createGeneralSettings(p, safety, presets, parent)
             "Every deal must return at least this share of its cost. It raises the resale and vendor returns that are lower. 0 = off",
         },
     }
-    local scan = block(p, "Scanning", 1, 4)
-    local checks = block(p, "Checks and buying", 1, 5)
+    local scan = block(scanning, "Scanning", 1, 4)
+    local background = block(scanning, "Background work", 2, 2)
+    local purchase = block(p, "Purchase limits", 1, 1)
+    local vendor = block(p, "Vendor safeguards", 1, 2)
+    local reset = block(p, "Market reset", 1, 3)
+    local checks = block(p, "Checks and buying", 1, 2)
     local strategies = block(p, "Strategies in All", 2, 5)
-    local profit = block(p, "All filters", 2, 3, 60)
+    local profit = block(p, "All filters", 2, 4)
     presetStrip(presets)
     -- Every deal first, then each kind's own limits, so one screen says which limit holds a deal.
-    -- Five rows a column at the smallest row height keep the Community card above the Save bar.
+    -- Five rows a column at the smallest row height keep the profile limits above the Save bar.
     local every = block(presets, "Every deal", 1, 2, 40)
     local limits = block(presets, "Vendor limits", 2, 3, 40)
     local resale = block(presets, "Resale limits", 1, 2, 40)
     local spending = block(presets, "Spending limits", 2, 2, 40)
     local alerts = block(presets, "Trade alerts", 1, 1, 40)
-    -- The first Settings page says where to talk and get help, and where Sync is downloaded.
-    -- A row of 40 px keeps the bar under it inside the page (the page is 623 px).
-    local community = block(presets, "Community", 0, 1, 40)
-    local cMid, cName, cAbout = community.row("Discord and GitHub", UI.common.COMMUNITY_TEXT)
-    UI.githubButton = button(community, "GitHub", 110, function()
-        UI.common.showLink("github")
-    end)
-    UI.githubButton:SetSize(110, 30)
-    UI.githubButton:SetPoint("RIGHT", community, "TOPRIGHT", -15, cMid)
-    UI.discordButton = button(community, "Discord", 110, function()
-        UI.common.showLink("discord")
-    end)
-    UI.discordButton:SetSize(110, 30)
-    UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -8, 0)
-    UI.guideButton = button(community, "Guide", 90, function()
-        UI.showGuide()
-    end)
-    UI.guideButton:SetSize(90, 30)
-    UI.guideButton:SetPoint("RIGHT", UI.discordButton, "LEFT", -8, 0)
-    for _, fs in ipairs({ cName, cAbout }) do
-        if fs then
-            fs:SetPoint("RIGHT", UI.guideButton, "LEFT", -12, 0)
-        end
-    end
-    -- It stands out from the limit cards around it (a player asked for that): the accent's soft fill
-    -- in an accent edge with a bar at its left, as a selected row has, and Discord as the main button.
-    local rgb = UI.theme.rgb
-    UI.theme.panel(community, rgb.accentSoft, rgb.blue)
-    local stripe = UI.theme.rect(community, "ARTWORK", 1, rgb.blue)
-    stripe:SetPoint("TOPLEFT", community, "TOPLEFT", 1, -1)
-    stripe:SetPoint("BOTTOMLEFT", community, "BOTTOMLEFT", 1, 1)
-    stripe:SetWidth(3)
-    UI.theme.variant(UI.discordButton, "primary", true)
-    UI.theme.buttonIcon(UI.discordButton, "sparkles")
-    UI.theme.buttonIcon(UI.githubButton, "arrow-down")
-    if cAbout then
-        cAbout:SetText(UI.common.communityText())
-        -- Without Pixel Perfect the game's fonts are drawn a little larger than the window's scale,
-        -- and the line ran out before Discord ("the app that up..."). It keeps its words: the size
-        -- steps down until the whole line fits, as it does with Pixel Perfect.
-        local base = cAbout:GetFontObject()
-        local function fitAbout()
-            if not (cAbout.GetStringWidth and cAbout.GetFont and cAbout.SetFont) then
-                return
-            end
-            if base then
-                cAbout:SetFontObject(base)
-            end
-            cAbout:SetText(UI.common.communityText())
-            local room = cAbout:GetWidth() or 0
-            local path, size, flags = cAbout:GetFont()
-            if not (path and size and room > 0) then
-                return
-            end
-            while size > 8 and (cAbout:GetStringWidth() or 0) > room + 0.5 do
-                size = size - 0.5
-                cAbout:SetFont(path, size, flags)
-            end
-        end
-        community:HookScript("OnShow", fitAbout)
-        community:HookScript("OnSizeChanged", fitAbout)
-        UI.fitCommunity = fitAbout
-        fitAbout()
-    end
-    -- What the GitHub button brings: Sync, whose Get 7 day prices fills a week of prices.
-    local sevenDays = text(community, "GameFontHighlightSmall")
-    sevenDays:SetFontObject(UI.theme.text("ForeverFlipCommunityNote", 10, rgb.white))
-    sevenDays:SetPoint("BOTTOM", UI.githubButton, "TOP", 0, 3)
-    sevenDays:SetText(UI.common.SYNC_COLOR .. L("Get 7 day prices") .. "|r")
-    UI.communityNote = sevenDays
-
-    if cName then
-        cName:SetFontObject(UI.theme.strong("ForeverFlipCommunityTitle", 13, rgb.white))
-    end
-
-    local purchase = block(safety, "Purchase limits", 1, 1)
-    local vendor = block(safety, "Vendor safeguards", 1, 2)
-    local reset = block(safety, "Market reset", 1, 3)
-    local prices = block(safety, "Sale prices", 2, 4)
+    local prices = block(safety, "Sale prices", 1, 4)
     local posting = block(safety, "Posting options", 2, 3)
     vendor.compact = true
     UI.scanOptions = {}
@@ -1925,14 +1957,14 @@ function UI.createGeneralSettings(p, safety, presets, parent)
         "Recheck items close to a deal"
     )
     option(
-        checks,
+        background,
         "backgroundSearch",
         "Search in the background",
         "Off: Forever Flip searches the auction house only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post without waiting for our searches.",
         "Off: only your clicks search"
     )
     option(
-        checks,
+        background,
         "autoVerify",
         "Check deals automatically",
         "Check found deals on the auction house automatically (one search per second)",
@@ -1959,8 +1991,6 @@ function UI.createGeneralSettings(p, safety, presets, parent)
         "Selecting a profile hides offers below its profit and return limits. Turn this off to review them.",
         "Filter the lists and counts together"
     )
-    pageLink(checks, "Profit and budget", "settings:presets", "Presets")
-    pageLink(checks, "Posting and safeguards", "settings:safety", "Trading")
     choice(
         safety,
         posting,
@@ -2003,6 +2033,13 @@ function UI.createGeneralSettings(p, safety, presets, parent)
         "Hide resales with limited data",
         "In All, hide resales with fewer than two measured sales intervals.",
         "Requires two sales intervals in All"
+    )
+    option(
+        profit,
+        "allReadyOnly",
+        "Only deals ready to buy",
+        "Check prices on a strategy tab to find more deals. This filter only affects All.",
+        "Hide unchecked deals in All"
     )
     UI.strategySwitches = {}
     local function strategy(key, label)
@@ -2092,13 +2129,21 @@ function UI.createGeneralSettings(p, safety, presets, parent)
             GameTooltip:Hide()
         end
     end)
-    UI.presetTrading = button(bar, "Trading", 125, function()
-        -- The profile strip is on Presets.  This shortcut opens the detailed
-        -- trading safeguards and limits that sit beside the profiles.
-        UI.show("settings:safety")
+    local function action(label, right, fn)
+        local b = button(bar, label, 110, fn)
+        b:SetPoint("RIGHT", right, "LEFT", -8, 0)
+        b:SetHeight(33)
+        return b
+    end
+    UI.discardButton = action("Discard", UI.saveButton, UI.discardChanges)
+    hint(UI.discardButton, "Discard", "Discard unsaved numbers on all Settings pages.")
+    UI.useMineButton = action("Use mine", UI.discardButton, UI.useMyProfile)
+    UI.rememberButton = action("Remember", UI.useMineButton, UI.rememberProfile)
+    hint(UI.rememberButton, "Remember", "Save the current numeric limits as My profile.")
+    hint(UI.useMineButton, "Use mine", "Restore the numeric limits saved as My profile.")
+    UI.presetTrading = action("Buying", UI.rememberButton, function()
+        UI.show("settings")
     end)
-    UI.presetTrading:SetPoint("RIGHT", UI.saveButton, "LEFT", -8, 0)
-    UI.presetTrading:SetHeight(33)
     UI.draftLabel = text(bar, "GameFontHighlightSmall")
     UI.draftLabel:SetFontObject(UI.theme.text("ForeverFlipSettingDraft", 11, UI.theme.rgb.muted))
     UI.draftLabel:SetPoint("LEFT", bar, "LEFT", 15, 0)
@@ -2110,6 +2155,15 @@ end
 
 function UI.saveSettings()
     local bad, reprice, vendor = false, false, false
+    -- Parse every edited field before accepting any of them. A malformed box should not leave a
+    -- half-applied profile when the player corrects the other value later.
+    local before = {}
+    for _, list in ipairs({ UI.generalBoxes or {}, UI.safetyBoxes or {} }) do
+        for _, e in ipairs(list) do
+            local key = e.field[1]
+            before[key] = { present = F.db.settings[key] ~= nil, value = F.db.settings[key] }
+        end
+    end
     for _, e in ipairs(UI.generalBoxes) do
         local key, kind = e.field[1], e.field[3]
         local v
@@ -2146,15 +2200,42 @@ function UI.saveSettings()
     end
     local invalid, limitsChanged = UI.saveSafety()
     bad = invalid or bad
+    if bad then
+        for key, snapshot in pairs(before) do
+            F.db.settings[key] = snapshot.present and snapshot.value or nil
+        end
+        UI.loadSettings()
+        F.Engine.notify("not_number")
+        return
+    end
     if reprice or limitsChanged then
         F.Scan.onSettings(not (vendor or limitsChanged))
     end
     UI.loadSettings()
-    F.Engine.notify(bad and "not_number" or "saved")
+    F.Engine.notify("saved")
 end
 
-function UI.applyPreset(name)
-    local preset = UI.PRESETS[name]
+-- A profile intentionally replaces its eight limits. Keep that destructive part explicit when the
+-- player has typed a different value, while unrelated drafts continue to survive the switch.
+local function profileDraftKeys()
+    local keys = {}
+    local profile = F.Data.PRESETS[F.Data.NEW_PRESET]
+    if not profile then
+        return keys
+    end
+    for _, list in ipairs({ UI.generalBoxes or {}, UI.safetyBoxes or {} }) do
+        for _, e in ipairs(list) do
+            local key = e.field and e.field[1]
+            if profile[key] ~= nil and e.saved ~= nil and e.saved ~= e:GetText() then
+                keys[#keys + 1] = key
+            end
+        end
+    end
+    return keys
+end
+
+local function applyPresetNow(name)
+    local preset = name == "mine" and UI.personalProfile() or UI.PRESETS[name]
     if not preset then
         return
     end
@@ -2209,6 +2290,37 @@ function UI.loadSettings(only)
     if UI.refreshPreset then
         UI.refreshPreset()
     end
+end
+
+function UI.applyPreset(name)
+    local preset = name == "mine" and UI.personalProfile() or UI.PRESETS[name]
+    if not preset then
+        return
+    end
+    if not UI._applyingPreset and #profileDraftKeys() > 0 and StaticPopupDialogs and StaticPopup_Show then
+        StaticPopupDialogs.FOREVERFLIP_APPLY_PRESET = {
+            text = string.format(L("Apply %s?"), L(UI.PRESET_LABELS[name] or name)) .. "\n\n" .. L(
+                "This replaces your unsaved profile limits. Other edits stay."
+            ),
+            button1 = L("Apply"),
+            button2 = L("Cancel"),
+            OnAccept = function()
+                UI._applyingPreset = true
+                UI.applyPreset(name)
+                UI._applyingPreset = nil
+            end,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+        }
+        if UI.popup then
+            UI.popup("FOREVERFLIP_APPLY_PRESET")
+        else
+            StaticPopup_Show("FOREVERFLIP_APPLY_PRESET")
+        end
+        return
+    end
+    applyPresetNow(name)
 end
 
 -- General shown again: the boxes nobody is typing in show the saved values, and the duration
@@ -2693,7 +2805,7 @@ function UI.createDisplaySettings(p)
 end
 
 function UI.createTooltipSettings(p)
-    local options = block(p, "Item tooltips", 1, 3, 42)
+    local options = block(p, "Item tooltips", 1, 2, 42)
     local switches = {}
     local function option(key, caption, default)
         switches[key] = cardCheck(options, caption, nil, false, function(box)
@@ -2706,45 +2818,6 @@ function UI.createTooltipSettings(p)
     end
     option("tooltipPrices", "Forever Flip lines in item tooltips", true)
     option("tooltipShift", "Only while holding Shift", false)
-    local modes = block(p, "Character tooltip mode", 2, 1, 42)
-    local modeMid = modes.row()
-    local modeValues =
-        { { "inherit", "Game" }, { "always", "Always" }, { "shift", "Shift" }, { "alt", "Alt" }, { "hide", "Hide" } }
-    local modeButtons = {}
-    local function refreshMode()
-        local current = F.Tooltip and F.Tooltip.characterMode and F.Tooltip.characterMode() or "inherit"
-        for value, b in pairs(modeButtons) do
-            b:SetEnabled(value ~= current)
-        end
-    end
-    local previous
-    for _, pair in ipairs(modeValues) do
-        local b = button(modes, pair[2], 78, function()
-            if F.Tooltip and F.Tooltip.setCharacterMode then
-                F.Tooltip.setCharacterMode(pair[1])
-            end
-            refreshMode()
-        end)
-        if previous then
-            b:SetPoint("LEFT", previous, "RIGHT", 4, 0)
-        else
-            b:SetPoint("LEFT", modes, "TOPLEFT", 12, modeMid)
-        end
-        modeButtons[pair[1]] = b
-        previous = b
-    end
-    local compact = cardCheck(
-        options,
-        "Compact tooltip",
-        "Show only the key price, profit and risk lines.",
-        F.db.settings.tooltipCompact == true,
-        function(box)
-            F.db.settings.tooltipCompact = box:GetChecked() and true or false
-            UI.tipCache = nil
-            UI.refresh()
-        end
-    )
-    hint(compact, "Compact tooltip", "Show only the key price, profit and risk lines.")
     options = block(p, "Prices and advice", 1, 4, 42)
     option("tooltipHeading", "Header line with the faction", true)
     option("tooltipSelling", "Selling: vendor, lowest, median, sales reach", true)
@@ -2764,8 +2837,6 @@ function UI.createTooltipSettings(p)
             end
             box:SetChecked(value)
         end
-        refreshMode()
-        compact:SetChecked(F.db.settings.tooltipCompact == true)
     end
     p:SetScript("OnShow", refreshOptions)
     refreshOptions()
@@ -2815,7 +2886,7 @@ function UI.createDataSettings(p)
     hint(UI.advisorRestore, "Advisor rows", "Shows again every row you removed from Advisor's tabs by right-click.")
     UI.advisorRestoreLabel = advisorLabel
     local function section(title, about, label, onClick)
-        local note = title == "All settings" and "Restore the Careful preset" or "Delete prices, sales and journal"
+        local note = title == "All settings" and "Restore the Safe start profile" or "Delete prices, sales and journal"
         local mid, name, line = resets.row(title, note)
         name:SetPoint("RIGHT", resets, "RIGHT", -184, 0)
         line:SetPoint("RIGHT", resets, "RIGHT", -184, 0)
@@ -2834,10 +2905,70 @@ function UI.createDataSettings(p)
     )
     UI.resetSettingsButton = section(
         "All settings",
-        "Puts every setting back as on a new profile (the Careful preset, nothing running by itself). Prices, sales and journals stay; so do the language and the key bindings.",
+        "Restores Safe start and turns on the sniper. Prices, sales, journals, language and key bindings stay.",
         "Reset settings...",
         UI.confirmResetSettings
     )
+    local tools = block(p, "Diagnostics", 2, 1)
+    UI.diagnosticsButton = pageLink(tools, "Scan timings and rejected offers", "settings:developer", "Diagnostics")
+    -- Community belongs with shared data and Sync, while the Profile page stays focused on limits.
+    local community = block(p, "Community", 0, 1, 40)
+    local cMid, cName, cAbout = community.row("Discord and GitHub", UI.common.COMMUNITY_TEXT)
+    UI.githubButton = button(community, "GitHub", 110, function()
+        UI.common.showLink("github")
+    end)
+    UI.githubButton:SetSize(110, 30)
+    UI.githubButton:SetPoint("RIGHT", community, "TOPRIGHT", -15, cMid)
+    UI.discordButton = button(community, "Discord", 110, function()
+        UI.common.showLink("discord")
+    end)
+    UI.discordButton:SetSize(110, 30)
+    UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -8, 0)
+    for _, fs in ipairs({ cName, cAbout }) do
+        if fs then
+            fs:SetPoint("RIGHT", UI.discordButton, "LEFT", -12, 0)
+        end
+    end
+    local rgb = UI.theme.rgb
+    UI.theme.panel(community, rgb.accentSoft, rgb.blue)
+    local stripe = UI.theme.rect(community, "ARTWORK", 1, rgb.blue)
+    stripe:SetPoint("TOPLEFT", community, "TOPLEFT", 1, -1)
+    stripe:SetPoint("BOTTOMLEFT", community, "BOTTOMLEFT", 1, 1)
+    stripe:SetWidth(3)
+    UI.theme.variant(UI.discordButton, "primary", true)
+    UI.theme.buttonIcon(UI.discordButton, "sparkles")
+    UI.theme.buttonIcon(UI.githubButton, "arrow-down")
+    if cAbout then
+        cAbout:SetText(UI.common.communityText())
+        local base = cAbout:GetFontObject()
+        local function fitAbout()
+            if not (cAbout.GetStringWidth and cAbout.GetFont and cAbout.SetFont) then
+                return
+            end
+            if base then
+                cAbout:SetFontObject(base)
+            end
+            cAbout:SetText(UI.common.communityText())
+            local room = cAbout:GetWidth() or 0
+            local path, size, flags = cAbout:GetFont()
+            if not (path and size and room > 0) then
+                return
+            end
+            while size > 8 and (cAbout:GetStringWidth() or 0) > room + 0.5 do
+                size = size - 0.5
+                cAbout:SetFont(path, size, flags)
+            end
+        end
+        community:HookScript("OnShow", fitAbout)
+        community:HookScript("OnSizeChanged", fitAbout)
+        UI.fitCommunity = fitAbout
+        fitAbout()
+    end
+    local sevenDays = text(community, "GameFontHighlightSmall")
+    sevenDays:SetFontObject(UI.theme.text("ForeverFlipCommunityNote", 10, rgb.white))
+    sevenDays:SetPoint("BOTTOM", UI.githubButton, "TOP", 0, 3)
+    sevenDays:SetText(UI.common.SYNC_COLOR .. L("Get 7 day prices") .. "|r")
+    UI.communityNote = sevenDays
     p:SetScript("OnShow", function()
         local n = #F.Shopping.blockedKeys()
         ignoredLabel:SetText(
@@ -2879,7 +3010,7 @@ function UI.confirmResetSettings()
     end
     StaticPopupDialogs.FOREVERFLIP_RESET_SETTINGS = {
         text = L(
-            "Put every Forever Flip setting back as on a new profile?\n\nThresholds, limits and options return to the Careful preset. Your data, language and key bindings stay."
+            "Put every Forever Flip setting back as on a new profile?\n\nThresholds, limits and options return to the Safe start profile. Your data, language and key bindings stay."
         ),
         button1 = L("Reset"),
         button2 = L("Cancel"),

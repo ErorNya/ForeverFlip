@@ -6533,8 +6533,7 @@ function D.snipe()
     return false
 end
 
--- Sound, screen and chat notice for a deal that can be bought now. Once per item, again only
--- after 10 minutes or when the profit grew by a fifth.
+-- A profit increase of more than a fifth can trigger an earlier notice for the same item.
 D.alerted = {}
 function D.alert(d)
     if d.review or d.limitsChanged or d.pendingDeposit then
@@ -6549,7 +6548,9 @@ function D.alert(d)
         return false
     end
     local last = D.alerted[d.key]
-    if last and clock() - last.at < 600 and d.profit <= last.profit * 1.2 then
+    local minutes = s.alertRepeatMinutes
+    local interval = (minutes == 5 or minutes == 30) and minutes or 10
+    if last and clock() - last.at < interval * 60 and d.profit <= last.profit * 1.2 then
         return false
     end
     D.alerted[d.key] = { at = clock(), profit = d.profit }
@@ -6573,10 +6574,10 @@ function D.alert(d)
     if s.alerts then
         if s.alertSound ~= false then
             F.Log.sound("deal")
-            if FlashClientIcon then
-                -- The flash only draws the eye: a failure must not stop the deal notice.
-                pcall(FlashClientIcon)
-            end
+        end
+        if s.alertFlash and FlashClientIcon then
+            -- A failed flash must not stop the deal notice.
+            pcall(FlashClientIcon)
         end
         F.Engine.emit("dealNotice", name, d.profit, d.key)
     end

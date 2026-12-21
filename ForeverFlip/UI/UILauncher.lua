@@ -64,7 +64,7 @@ UI.GUIDE = {
             "Low Est./day and low Sure: your gold stays in stock for days.",
             "Many cheap sellers left after your purchase: expect to be undercut.",
             "Items anyone gets for free and a merchant buys for a copper, like crates and grey drops: other sellers go down to the merchant price. Ignore item keeps them off the list.",
-            "Spend only part of your gold on one deal: Settings, Presets, Spending limits.",
+            "Set the share of gold for a single deal under Settings > Profile > Spending limits.",
         },
     },
     {
@@ -76,7 +76,7 @@ UI.GUIDE = {
     {
         "Settings worth a look",
         {
-            "Presets: Careful suits a start. Every deal: one minimum profit and return for every kind of deal.",
+            "Start with Safe start under Settings > Profile. Every deal sets a minimum profit and return across strategies.",
             "Search in the background: turn it off when another addon needs the auction house to itself. Tooltips: show prices only while you hold Shift.",
         },
     },
@@ -237,8 +237,7 @@ UI.common.LINKS = {
     discord = "https://discord.gg/4GCQkCXE2S",
     github = "https://github.com/ErorNya/ForeverFlipSync/releases/latest",
 }
-UI.common.COMMUNITY_TEXT =
-    "Discord: talk with other players and get help. GitHub: support, and Forever Flip Sync, the app that updates prices every hour."
+UI.common.COMMUNITY_TEXT = "Get help on Discord or download Forever Flip Sync from GitHub."
 -- The community line, translated, with the name Forever Flip Sync in its own colour: a player
 -- asked for the app's name to stand out in it.
 UI.common.SYNC_COLOR = "|cffF3C75A"

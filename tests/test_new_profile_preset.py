@@ -1,4 +1,4 @@
-"""T27: a new profile starts on the Careful preset; an existing profile keeps its values."""
+"""T27: new profiles use Safe start and existing profiles keep their values."""
 
 import unittest
 
@@ -18,6 +18,16 @@ def load(saved):
 
 
 class NewProfilePresetTests(unittest.TestCase):
+    def test_existing_sound_preferences_and_custom_limits_survive_upgrade(self):
+        load('ForeverFlipData={settings={alertSound=false,spendShare=.95,itemShare=.5}}').execute('''
+        local F = ForeverFlip
+        local s = F.db.settings
+        assert(s.alertFlash == false and s.alertRepeatMinutes == 10 and not s.allReadyOnly)
+        assert(s.spendShare == .95 and s.itemShare == .5)
+        s.alertFlash = true
+        F.Data.open(F.db)
+        assert(s.alertFlash and not s.alertSound)''')
+
     def test_a_new_profile_starts_careful_with_a_15_copper_vendor_minimum(self):
         load('ForeverFlipData=nil').execute('''local s=ForeverFlip.db.settings
         assert(s.vendorMinProfit==15, tostring(s.vendorMinProfit))

@@ -266,7 +266,7 @@ function UI.common.approveTip(owner, d)
         end
         GameTooltip:AddLine(
             string.format(
-                L("Settings → Presets → %s. Lower it to buy such items without approving."),
+                L("Settings → Profile → %s. Lower it to buy such items without approving."),
                 L(limits[1].where)
             ),
             0.65,
@@ -3690,7 +3690,7 @@ function UI.dealDetail(d, estimate, h, now)
             )
         end
         if d.vendorHow == "estimate" then
-            lines[#lines + 1] = L("The vendor price includes the safety margin in Settings > Limits.")
+            lines[#lines + 1] = L("The vendor price includes the safety margin in Settings > Buying.")
         end
         if d.refused then
             lines[#lines + 1] = L("A merchant has refused this item before: check that it can be sold before buying.")
@@ -4187,10 +4187,30 @@ local allSwitch = {
     shop = "allShop",
 }
 
+local function allReadyOnly()
+    return not UI.classic and F.db.settings.allReadyOnly == true
+end
+
+local function buyReady(d)
+    if not allReadyOnly() or F.Trade.buyShown(d) then
+        return true
+    end
+    -- Clicking a row invalidates its check. Keep it through the new check and
+    -- the two-click commodity quote, because dropping the selection cancels it.
+    return UI.section == "deals"
+        and UI.filter == "all"
+        and UI.selected == d.key
+        and not d.review
+        and (F.Trade.quoteFor(d, F.Trade.op) or F.Deals.pending(d.key))
+end
+
 local function matchesRoute(d, now, score)
     local s = F.db.settings
     local route = F.Deals.routeOf(d)
     if s[allSwitch[route]] == false or not F.Deals.profileAllows(d) then
+        return false
+    end
+    if not buyReady(d) then
         return false
     end
     local cap = tonumber(s.allMaxGold) or 0
@@ -4228,6 +4248,7 @@ function UI.allRoute(d, now, score, ignoreSelection)
         and UI.section == "deals"
         and UI.filter == "all"
         and d.key == UI.selected
+        and not allReadyOnly()
     then
         return d
     end
@@ -4680,6 +4701,18 @@ function UI.refreshDeals(scrolled)
     local selectedDeal = UI.selected and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
     if UI.selected and not selectedDeal then
         dropSelection()
+    elseif allReadyOnly() and UI.filter == "all" and UI.selected then
+        local selectedVisible
+        for _, candidate in ipairs(list) do
+            if candidate.key == UI.selected then
+                selectedVisible = true
+                break
+            end
+        end
+        if not selectedVisible then
+            dropSelection()
+            selectedDeal = nil
+        end
     end
     if UI.dealCheck and (not selectedDeal or selectedDeal.key ~= UI.dealCheck.key) then
         UI.dealCheck = nil
@@ -4832,22 +4865,30 @@ function UI.refreshDeals(scrolled)
     if #list == 0 then
         if UI.filter == "all" and #F.Deals.list > 0 then
             local s = F.db.settings or {}
-            local cap = tonumber(s.allMaxGold) or 0
-            local sure = tonumber(s.allMinSure) or 0
-            local capText = cap > 0 and U.money(math.floor(cap * 10000 + 0.5)) or L("no limit")
-            local sureText = sure > 0 and (UI.pct(sure) .. "%") or L("no limit")
-            empty:SetText(
-                L("No deals match the filters for All. Choose a strategy or adjust Settings.")
-                    .. "\n"
-                    .. string.format(
-                        L(
-                            "Active All limits   ·   maximum cost %s   ·   minimum Sure %s   ·   sparse sales hidden %s"
-                        ),
-                        capText,
-                        sureText,
-                        s.allHideWeak and L("yes") or L("no")
+            if allReadyOnly() then
+                empty:SetText(
+                    L(
+                        "No deals are ready to buy. Use Check all on a strategy tab or turn off Only deals ready to buy in Settings > Buying."
                     )
-            )
+                )
+            else
+                local cap = tonumber(s.allMaxGold) or 0
+                local sure = tonumber(s.allMinSure) or 0
+                local capText = cap > 0 and U.money(math.floor(cap * 10000 + 0.5)) or L("no limit")
+                local sureText = sure > 0 and (UI.pct(sure) .. "%") or L("no limit")
+                empty:SetText(
+                    L("No deals match the filters for All. Choose a strategy or adjust Settings.")
+                        .. "\n"
+                        .. string.format(
+                            L(
+                                "Active All limits   ·   maximum cost %s   ·   minimum Sure %s   ·   sparse sales hidden %s"
+                            ),
+                            capText,
+                            sureText,
+                            s.allHideWeak and L("yes") or L("no")
+                        )
+                )
+            end
         elseif UI.filter == "disenchant" and (not F.Scan.busy() or F.Disenchant.status(true)) then
             empty:SetText(UI.noDisenchantText())
         elseif UI.filter == "median" and F.Deals.medianOff() then

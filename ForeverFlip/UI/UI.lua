@@ -536,7 +536,7 @@ local MESSAGES = {
     not_number = "A box did not hold a number and kept its old value; the others were saved.",
     confirm = "The game asks for a confirmation: press Post again.",
     cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-    spend_limit = "You reached the spending limit for this visit. See Settings > Limits.",
+    spend_limit = "You reached the spending limit for this visit. See Settings > Buying.",
     no_deal = "No deal to buy right now.",
     review_only = "Review only",
     run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
@@ -3096,16 +3096,16 @@ UI.GROUPS = {
     {
         label = "Settings",
         pages = {
-            { "settings:presets", "Presets" },
-            { "settings", "Deals" },
-            { "settings:safety", "Trading" },
+            { "settings:presets", "Profile" },
+            { "settings", "Buying" },
+            { "settings:safety", "Selling" },
+            { "settings:scan", "Scanning" },
+            { "settings:messages", "Alerts" },
             { "settings:display", "Interface" },
             { "settings:tooltips", "Tooltips" },
-            { "settings:messages", "Alerts" },
-            { "settings:keys", "Keys" },
+            { "settings:keys", "Shortcuts" },
             { "settings:share", "Sharing" },
             { "settings:data", "Data" },
-            { "settings:developer", "Developer" },
         },
     },
 }
@@ -3153,7 +3153,7 @@ UI.NAV_ICONS = {
     ["settings:keys"] = "target",
     ["settings:share"] = "upload",
     ["settings:data"] = "list",
-    ["settings:developer"] = "scan-search",
+    ["settings:scan"] = "scan-search",
     ["advisor:positions"] = "target",
     ["advisor:gather"] = "sprout",
     ["advisor:houses"] = "house",
@@ -3188,6 +3188,9 @@ end
 
 function UI.groupOf(id)
     id = UI.settingTabOf and UI.settingTabOf(id) or id
+    if id == "settings:developer" then
+        id = "settings:data"
+    end
     local row = UI.menuKids and UI.menuKids[id]
     if row then
         return row.navGroup
@@ -3218,6 +3221,9 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     F.Log.phase("layoutPasses")
     local left, layout = UI.leftPanel, UI.theme.expert
     local changed = UI.menuGroup ~= group
+    if id == "settings:developer" then
+        id = "settings:data"
+    end
     UI.menuGroup, UI.menuId = group, id
     -- Only groups live in the sidebar. Reuse those rows and let the active
     -- group supply the two chip strips, including the Journal filters.
@@ -4048,7 +4054,7 @@ end
 
 function UI.noMedianText(stats)
     if F.Deals.medianOff() then
-        return L("Market reset is off. Set both Per day and % of gold above zero in Settings > Limits > Market reset.")
+        return L("Market reset is off. Set both Per day and % of gold above zero in Settings > Buying > Market reset.")
     end
     local lines = {}
     stats = stats or {}

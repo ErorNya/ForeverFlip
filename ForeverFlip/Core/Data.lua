@@ -21,8 +21,7 @@ D.DEFAULTS = {
     spendShare = 0.8, -- share of the money on hand one deal may use
     -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
     duration = 0,
-    -- Nothing runs on its own for a new player: automatic scans, the sniper and automatic deal
-    -- checks are switched on in Settings.
+    -- New installs enable the sniper separately in NEW_INSTALL.
     autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans; fall back to hot item searches
@@ -31,9 +30,10 @@ D.DEFAULTS = {
     alertSound = true,
     alertPosition = "BOTTOM",
     alertDuration = 4,
+    alertRepeatMinutes = 10,
+    allReadyOnly = false,
     alertMinProfit = 50, -- copper: smaller deals are listed without a notice
     tooltipPrices = true, -- price history lines in item tooltips
-    tooltipCompact = false, -- show only key price, profit and risk tooltip lines
     tooltipShift = false, -- tooltip lines show without holding Shift
     undercutPercent = 0, -- 0: one legal price step below the cheapest other seller
     minPricePercent = 0, -- never post below this share of the usual price (0 = off)
@@ -99,6 +99,8 @@ D.DEFAULTS = {
 -- the whole house every ten seconds or so. An existing profile keeps its own choice.
 D.NEW_INSTALL = { sniper = true }
 
+-- Profiles keep stable keys for saved data and macros. The UI presents them as Safe start,
+-- Balanced, Opportunity, Hardcore and Vendor hunter.
 D.PRESETS = {
     careful = {
         minROI = 0.35,
@@ -126,36 +128,36 @@ D.PRESETS = {
         vendorMinProfit = 5,
         vendorMinDeal = 5,
         vendorMinROI = 0,
-        spendShare = 0.95,
-        itemShare = 0.5,
+        spendShare = 0.85,
+        itemShare = 0.4,
         alertMinProfit = 20,
     },
     -- A hardcore realm: one death loses the character and the gold it carries, so less of the money
     -- goes out at once and only clearer deals are bought (Advisor -> Plan offers it on such a realm).
     hardcore = {
-        minROI = 0.3,
-        minProfit = 200,
+        minROI = 0.4,
+        minProfit = 500,
         vendorMinProfit = 15,
         vendorMinDeal = 1000,
         vendorMinROI = 0.05,
-        spendShare = 0.4,
-        itemShare = 0.15,
+        spendShare = 0.25,
+        itemShare = 0.1,
         alertMinProfit = 100,
     },
     -- A vendor-hunter profile favours low-risk NPC flips. It keeps auction resale
     -- selective while allowing small, repeatable vendor opportunities through.
     vendorHunter = {
-        minROI = 0.15,
-        minProfit = 75,
+        minROI = 0.35,
+        minProfit = 500,
         vendorMinProfit = 1,
         vendorMinDeal = 1,
         vendorMinROI = 0,
-        spendShare = 0.65,
-        itemShare = 0.35,
+        spendShare = 0.5,
+        itemShare = 0.15,
         alertMinProfit = 15,
     },
 }
--- A brand-new profile (no saved file) starts on Careful; a profile that exists keeps every value
+-- A brand-new profile (no saved file) starts on Safe start; a profile that exists keeps every value
 -- the player has, so an update never changes thresholds behind the player's back.
 D.NEW_PRESET = "careful"
 
@@ -247,6 +249,10 @@ function D.open(saved)
     local fresh = type(saved) ~= "table"
     local db = type(saved) == "table" and saved or {}
     db.settings = type(db.settings) == "table" and db.settings or {}
+    -- The old sound switch also controlled the taskbar. Keep that choice on upgrade.
+    if db.settings.alertFlash == nil then
+        db.settings.alertFlash = db.settings.alertSound ~= false
+    end
     if fresh and D.NEW_PRESET then
         for k, v in pairs(D.PRESETS[D.NEW_PRESET]) do
             db.settings[k] = v

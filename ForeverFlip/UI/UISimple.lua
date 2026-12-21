@@ -151,23 +151,23 @@ local WELCOME_STEPS = {
     { "settings", "Helpers" },
 }
 local PRESET_NOTES = {
-    careful = { "target", "Higher margins" },
-    balanced = { "chart-no-axes-column-increasing", "Moderate limits" },
-    aggressive = { "trending-up", "More opportunities" },
-    hardcore = { "wallet", "Keep more gold" },
-    vendorHunter = { "shopping-bag", "Small vendor profits" },
+    careful = { "target", "Higher margin, lower exposure" },
+    balanced = { "chart-no-axes-column-increasing", "Recommended for most players" },
+    aggressive = { "trending-up", "More deals, thinner margin" },
+    hardcore = { "wallet", "Protect gold on a hardcore realm" },
+    vendorHunter = { "shopping-bag", "Low-risk merchant flips" },
 }
 -- Who each preset is for, the first line of its tooltip on the Trading step.
 local PRESET_WHO = {
-    careful = "For a start: only clear deals with a high margin, so fewer of them and little at risk.",
-    balanced = "The usual choice: a fair margin, and most of your gold may go into deals.",
-    aggressive = "More deals with thinner margins, and nearly all your gold may go out at once.",
-    hardcore = "For a hardcore realm, where a death loses the gold you carry: clear deals, less gold out at once.",
-    vendorHunter = "Small, safe profits: items a merchant pays more for than they cost on the auction house.",
+    careful = "A safe first profile with clear margins and less gold at risk.",
+    balanced = "The recommended profile for a fair margin and steady turnover.",
+    aggressive = "More opportunities with thinner margins and more gold in play.",
+    hardcore = "For a hardcore realm, clearer deals and less gold committed at once.",
+    vendorHunter = "Small, repeatable profits from items a merchant pays more for.",
 }
 
 -- A preset's eight thresholds in plain words, for a player who has never seen them.
-local function presetTip(name)
+function UI.presetTip(name)
     local p = UI.PRESETS[name]
     local pct = function(v)
         return math.floor(v * 100 + 0.5)
@@ -200,14 +200,15 @@ local function presetTip(name)
         )
 end
 
-local SHARES = { 0.25, 0.4, 0.65, 0.8, 0.95 }
+local SHARES = { 0.25, 0.5, 0.65, 0.8, 0.85 }
 local SCALES = { 80, 90, 100, 110 }
 local HELPERS = {
     { "sniper", "Sniper", "Looks for cheap new listings between full scans." },
     { "alerts", "Deal banner", "A banner for each new deal. Click it to open the deal." },
-    { "alertSound", "Deal sound", "A sound and a taskbar flash when a deal appears." },
+    { "alertSound", "Deal sound", "Play a sound when a deal appears." },
     { "tooltipPrices", "Prices in tooltips", "Price history and sales lines in item tooltips." },
     { "autoScan", "Automatic full scan", "A full scan every 15 minutes while the auction house is open." },
+    { "alertFlash", "Flash the taskbar", "Flash the game icon when a deal appears." },
 }
 
 -- A selectable card: a panel with an icon, a title and up to two lines under it. A choice is marked
@@ -508,13 +509,13 @@ local function welcomeTrading(w, page, span, sub)
         local spec, note = UI.PRESETS[name], PRESET_NOTES[name] or { "target", "" }
         local detail = L(note[2])
             .. "\n"
-            .. string.format(L("%d%% ROI · %d%% per deal"), spec.minROI * 100, spec.spendShare * 100)
+            .. string.format(L("%d%% return · %d%% of gold per deal"), spec.minROI * 100, spec.spendShare * 100)
         local card = welcomeCard(trade, th, note[1], UI.PRESET_LABELS[name], detail, third, 90, function()
             UI.applyPreset(name)
             w.refreshPage()
         end)
         card.line:SetText(detail)
-        UI.tip(card, UI.PRESET_LABELS[name], presetTip(name), "ANCHOR_RIGHT")
+        UI.tip(card, UI.PRESET_LABELS[name], UI.presetTip(name), "ANCHOR_RIGHT")
         local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
         card:SetPoint("TOPLEFT", trade, "TOPLEFT", col * (third + 12), -62 - row * 102)
         card.preset = name

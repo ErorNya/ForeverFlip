@@ -614,7 +614,7 @@ class SettingsSaveTests(unittest.TestCase):
         safetyBox('spendLimit'):SetText('50s'); safetyBox('vendorMargin'):SetText('12,5')
         UI.saveButton:Click()
         assert(F.db.settings.spendLimit == 3 and safetyBox('spendLimit'):GetText() == '3', 'the old limit stays')
-        assert(F.db.settings.vendorMargin == 12, 'the other box is saved')
+        assert(F.db.settings.vendorMargin == 0 and safetyBox('vendorMargin'):GetText() == '0', 'the other box stays unchanged')
         assert(F.Engine.message == 'not_number', tostring(F.Engine.message))''')
 
     def test_percent_boxes_take_a_decimal_comma_and_a_percent_sign(self):
@@ -626,9 +626,10 @@ class SettingsSaveTests(unittest.TestCase):
 
     def test_a_general_box_without_a_number_is_not_announced_as_saved(self):
         run(SETTINGS + r'''local before = F.db.settings.minROI
+        local beforeProfit = F.db.settings.minProfit
         box.minROI:SetText('abc'); box.minProfit:SetText('2g')
         UI.saveButton:Click()
-        assert(F.db.settings.minROI == before and F.db.settings.minProfit == 20000)
+        assert(F.db.settings.minROI == before and F.db.settings.minProfit == beforeProfit)
         assert(F.Engine.message == 'not_number', tostring(F.Engine.message))''')
 
     def test_a_fractional_percent_survives_an_unrelated_save(self):

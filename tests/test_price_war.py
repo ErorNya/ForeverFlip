@@ -15,6 +15,30 @@ end
 
 
 class PriceWar(unittest.TestCase):
+    def test_repeat_interval_and_independent_taskbar_flash(self):
+        run(SETUP + """
+        local s = F.db.settings
+        local sound, flash = 0, 0
+        function F.Log.sound() sound = sound + 1 end
+        function FlashClientIcon() flash = flash + 1 end
+        s.alertMinProfit, s.alerts, s.alertFlash, s.alertSound = 0, true, true, false
+        s.alertRepeatMinutes = 5
+        local d = deal(10)
+        assert(D.alert(d) and sound == 0 and flash == 1)
+        now = now + 299
+        assert(not D.alert(d))
+        s.alertFlash, s.alertSound = false, true
+        now = now + 1
+        assert(D.alert(d) and sound == 1 and flash == 1)
+        s.alertRepeatMinutes = 30
+        now = now + 1799
+        assert(not D.alert(d))
+        now = now + 1
+        assert(D.alert(d))
+        d.profit = d.profit * 1.21
+        assert(D.alert(d))
+        """)
+
     def test_only_recent_repeated_undercuts_or_own_responses_predict_a_war(self):
         run(WAR + """
         observe(t-36000,15)
@@ -82,7 +106,7 @@ class PriceWar(unittest.TestCase):
         assert(D.alert(d))
         assert(#F.Log.history==n+1 and F.Log.history[n+1].category=="deal")
         assert(say==0 and sound==0 and flash==0 and not UI.dealNotice)
-        s.alerts,s.alertSound=true,false
+        s.alerts,s.alertSound,s.alertFlash=true,false,false
         assert(not D.alert(d))
         d.profit=120
         s.alertDuration,s.alertPosition=8,"LEFT"
@@ -91,7 +115,7 @@ class PriceWar(unittest.TestCase):
         assert(frame:IsShown() and frame.remaining==8 and frame.caption:GetText()==d.link)
         frame:GetScript("OnUpdate")(frame,8.1)
         assert(not frame:IsShown())
-        s.alertSound=true
+        s.alertSound,s.alertFlash=true,true
         assert(D.alert(deal(20)) and flash==1 and sound==1)
         s.alerts=false
         frame:GetScript("OnUpdate")(frame,0.01)

@@ -48,7 +48,7 @@ catalog uploads and the live-client checks that remain open.
 ## Why Forever Flip
 
 - **Choose your interface.** In **Settings → Interface**, select **Modern** or **Classic 3.5**
-  and reload to apply the style to all windows. To switch back from Classic, use **Settings → Display**.
+  and reload to apply the style to all windows. To switch back from Classic, use **Settings → Interface**.
 - **Compare prices over time.** Price history and the buy and sell timing panels offer 24 hourly
   slots, 7 days or 30 days. Gaps mean no observation. Public Sync adds up to seven daily prices
   per item from the site, including neutral auctions. Your scans can cover a longer period.
@@ -166,8 +166,8 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
   Forever Flip at the auction house or its options elsewhere.
 - **Safety:** a spending limit per visit, cheap lots left for others, and tooltip advice: vendor,
   disenchant or auction house.
-- **Comfort:** key bindings (including "buy the next best deal"), Careful / Balanced / Aggressive
-  presets, `ForeverFlipAPI` for other addons, English and Ukrainian.
+- **Comfort:** key bindings (including "buy the next best deal"), five trading profiles and one
+  personal profile, `ForeverFlipAPI` for other addons, English and Ukrainian.
 
 ## Installation
 
@@ -232,10 +232,10 @@ below your limits. Review rows stay out of purchases, Check all and profit total
 | `/ff rescan` | Allow a full scan right away after the server did not answer |
 | `/ff export` | The journal as CSV, ready to copy |
 | `/ff trace` | Show the recent trace and slow-operation diagnostics |
-| `/ff dev` | Toggle DEV mode (off by default). Open **Settings → Developer** for scan timings, deal diagnostics and trace controls. |
+| `/ff dev` | Toggle DEV mode (off by default). Open **Settings → Data → Diagnostics** for scan timings, deal diagnostics and trace controls. |
 | `/ff lang en` · `/ff lang uk` | Switch the language (after `/reload`) |
 
-The Key Bindings window has five bindings (also set on **Settings → Keys**):
+The Key Bindings window has five bindings (also set on **Settings → Shortcuts**):
 
 - Buy or confirm the selected deal
 - Buy the next best deal (each press: check, buy, confirm)
@@ -263,9 +263,9 @@ The Key Bindings window has five bindings (also set on **Settings → Keys**):
 
 A reset can qualify for one speculative unit before there are measured sales. Resale needs
 evidence of demand. **To vendor** checks profit per unit, total profit and return separately.
-See **Settings → Developer** for the rejection counts. **Settings → Deals** controls review
-rows. Check the minimum profit and return under **Settings → Presets → Vendor limits**.
-The vendor price margin is under **Settings → Trading → Vendor safeguards**.
+See **Settings → Data → Diagnostics** for the rejection counts. **Settings → Buying** controls review
+rows. Check the minimum profit and return under **Settings → Profile → Vendor limits**.
+The vendor price margin is under **Settings → Buying → Vendor safeguards**.
 
 ### The Buy button stays grey
 

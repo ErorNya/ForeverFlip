@@ -212,7 +212,7 @@ ForeverFlip.classicWindow(function()
         not_number = "A box did not hold a number and kept its old value; the others were saved.",
         confirm = "The game asks for a confirmation: press Post again.",
         cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-        spend_limit = "The spending limit of this auction house visit is reached (Settings, General, Limits).",
+        spend_limit = "The spending limit of this auction house visit is reached (Settings > Trading > Limits).",
         no_deal = "No deal to buy right now.",
         run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
         run_checking = "Checking the current price first: press again when it is ready.",
@@ -1413,13 +1413,13 @@ ForeverFlip.classicWindow(function()
         {
             label = "Settings",
             pages = {
-                { "settings", "General" },
-                { "settings:auto", "Automation" },
-                { "settings:display", "Display" },
-                { "settings:presets", "Presets" },
-                { "settings:keys", "Key bindings" },
+                { "settings:presets", "Profile" },
+                { "settings", "Trading" },
+                { "settings:auto", "Scanning" },
+                { "settings:messages", "Alerts" },
+                { "settings:display", "Interface" },
+                { "settings:keys", "Shortcuts" },
                 { "settings:share", "Sharing" },
-                { "settings:messages", "Messages" },
                 { "settings:data", "Data" },
             },
         },
@@ -1562,10 +1562,14 @@ ForeverFlip.classicWindow(function()
         if id == "deals:shop" then
             id = "shop"
         end
-        -- The Safety page joined General (its Limits section); a saved page or an old link still opens.
-        if id == "settings:safety" then
-            id = "settings"
-        end
+        -- Safety, scan, developer and tooltip links are kept as aliases while the Classic menu
+        -- uses the task names shared with Modern.
+        id = ({
+            ["settings:safety"] = "settings",
+            ["settings:scan"] = "settings:auto",
+            ["settings:developer"] = "settings:messages",
+            ["settings:tooltips"] = "settings:display",
+        })[id] or id
         if F.Log.dev() then
             F.Log.trace("show", "%s", tostring(id))
         end

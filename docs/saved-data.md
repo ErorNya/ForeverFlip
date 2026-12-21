@@ -79,9 +79,10 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 ## `settings`
 
 These are the fallback values for missing fields in an existing profile. With no saved file,
-`Data.open` first applies the [Careful preset](user-guide.md#trading-presets) and enables
+`Data.open` first applies the [Safe start profile](user-guide.md#trading-presets) and enables
 the sniper. Upgrading preserves existing limits. Each of the five presets writes eight fields,
-including the alert minimum and both thresholds for the whole vendor deal.
+including the alert minimum and both thresholds for the whole vendor deal. Applying a profile
+also enables the profile filter. The two **Every deal** limits stay independent.
 
 | Field | Fallback | Meaning |
 |---|---|---|
@@ -100,13 +101,18 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `backgroundSearch` | `true` | `false`: the auction house is searched only on the player's click; the quick check, the sniper, automatic checks and scans wait. They also wait while another addon's auction page is open. |
 | `reviewLeads` | `true` | Show review rows on Resale and To vendor. |
 | `alerts` | `true` | Show the deal banner. When disabled, notices stay in Forever Flip chat. |
-| `alertSound` | `true` | Play the deal sound and flash the taskbar icon when the banner is enabled. |
+| `myProfile` | `nil` | The eight saved trading values from Remember. Use mine reapplies them. |
+| `profileLimits` | `nil` | Hide offers below the active thresholds. Enabled on applying a profile. |
+| `allReadyOnly` | `false` | Show only offers ready to buy in All. |
+| `alertSound` | `true` | Play the deal sound when the banner is enabled. |
+| `alertFlash` | `alertSound` | Flash the taskbar icon with the banner. On upgrade, copy the old sound choice once. |
+| `alertRepeatMinutes` | `10` | Repeat notices for the same item after 5, 10 or 30 minutes, or sooner if profit rises by more than 20%. |
 | `alertPosition` | `"BOTTOM"` | Banner position. Also accepts `"LEFT"`, `"TOP"` or `"RIGHT"`. |
 | `alertDuration` | `4` | Banner duration in seconds. The menu offers 2, 4 and 8. |
 | `alertMinProfit` | `50` | Minimum profit in copper for a deal notice in chat or on screen. |
 | `tooltipPrices` | `true` | Price lines in item tooltips. |
 | `tooltipShift` | `false` | Require Shift for the addon's item tooltip lines. |
-| `tooltipCompact` | `false` | Saved compact preference. The 0x36 tooltip renderer ignores it. |
+| `tooltipCompact` | `nil` | Older profiles may still have this unused preference. |
 | `undercutPercent` | `0` | Undercut below the cheapest other seller; `0` = one legal price step. |
 | `minPricePercent` | `0` | Floor as a share of the usual price; `0` = off. |
 | `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored. |
@@ -149,7 +155,7 @@ including the alert minimum and both thresholds for the whole vendor deal.
 | `logTabMade` | `false` | Whether the private chat tab has already been created. |
 | `vendorMinDeal` | `1000` | The least a whole vendor deal must bring (copper). |
 | `vendorMinROI` | `0.05` | The least return a whole vendor deal must bring. |
-| `dealMinProfit` | `0` | Settings → Presets → Every deal: the least any deal must bring (copper); raises each kind's lower limit. `0` = off. |
+| `dealMinProfit` | `0` | Settings → Profile → Every deal sets the least any deal must bring (copper); raises each kind's lower limit. `0` = off. |
 | `dealMinROI` | `0` | The least return any deal must bring; raises each kind's lower limit. `0` = off. |
 | `adaptivePrice` | `false` | Posts of an item that nearly always sells go up to 10% above the cheapest seller (Advisor -> Plan). |
 | `trace` | enabled unless `false` | Collect bounded trace records. `/ff trace on` enables; `/ff trace off` disables. |

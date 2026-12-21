@@ -829,7 +829,7 @@ ForeverFlip.classicWindow(function()
                 )
             end
             if d.vendorHow == "estimate" then
-                lines[#lines + 1] = L("The vendor price counts the safety margin of Settings > Safety.")
+                lines[#lines + 1] = L("The vendor price counts the safety margin of Settings > Trading.")
             end
             if d.refused then
                 lines[#lines + 1] =

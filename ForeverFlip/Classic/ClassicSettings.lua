@@ -14,9 +14,8 @@ ForeverFlip.classicWindow(function()
     local hint = S.hint
 
     -- Settings page ------------------------------------------------------------------------------------
-    -- Seven pages, opened from the menu (UI.GROUPS): General (the numbers, with Limits and the Market
-    -- reset), Automation (what runs by itself, and the notices), Display, Key bindings, Sharing,
-    -- Messages and Data (what was learned, and the two resets).
+    -- Eight pages, opened from the menu (UI.GROUPS): Profile, Trading, Scanning, Alerts,
+    -- Interface, Shortcuts, Sharing and Data.
     -- Settings pages share one look: a gold heading with a thin line under it per section, white
     -- labels, fields and buttons aligned on the right edge, and the full explanation in tooltips.
 
@@ -87,10 +86,6 @@ ForeverFlip.classicWindow(function()
         return box
     end
 
-    local typedNumber = UI.common.typedNumber
-
-    -- Create one of the right-aligned numeric fields used by General and Limits. Keeping the
-    -- placement and change handler in one helper prevents the two settings pages from drifting apart.
     local function settingBox(page, field, x, y, width, index, boxes)
         local label = text(page, "GameFontHighlight")
         label:SetPoint("TOPLEFT", page, "TOPLEFT", x, y - 4)
@@ -108,7 +103,7 @@ ForeverFlip.classicWindow(function()
     end
 
     -- The pages in menu order (UI.GROUPS has the same ids as settings:<id>).
-    UI.SETTING_PAGES = { "general", "auto", "display", "presets", "keys", "share", "messages", "data" }
+    UI.SETTING_PAGES = { "presets", "general", "auto", "messages", "display", "keys", "share", "data" }
 
     function UI.createSettings(p)
         UI.settingFrames = {}
@@ -118,29 +113,32 @@ ForeverFlip.classicWindow(function()
             frame:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
             UI.settingFrames[id] = frame
         end
+        UI.createPresetSettings(UI.settingFrames.presets)
         UI.createGeneralSettings(UI.settingFrames.general)
         UI.createAutoSettings(UI.settingFrames.auto)
+        UI.createMessageSettings(UI.settingFrames.messages)
         UI.createDisplaySettings(UI.settingFrames.display)
-        UI.createPresetSettings(UI.settingFrames.presets)
         UI.createKeySettings(UI.settingFrames.keys)
         UI.createShareSettings(UI.settingFrames.share)
-        UI.createMessageSettings(UI.settingFrames.messages)
         UI.createDataSettings(UI.settingFrames.data)
-        UI.setSettingsFrame("general")
+        UI.setSettingsFrame("presets")
     end
 
-    -- Keep profile choices together in their own settings subsection. The legacy
-    -- buttons on General remain available for saved UI scripts and key macros.
+    -- Keep profile choices and the personal profile actions together in their own subsection.
     function UI.createPresetSettings(p)
         p.settingsCards = {}
-        heading(p, "Presets", 12, -6)
+        heading(p, "Profile", 12, -6)
+        UI.profileStatus = text(p, "GameFontHighlightSmall")
+        UI.profileStatus:SetPoint("TOPRIGHT", p, "TOPRIGHT", -14, -8)
+        UI.profileStatus:SetJustifyH("RIGHT")
         local about = text(p, "GameFontHighlightSmall")
         about:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -30)
         about:SetPoint("TOPRIGHT", p, "TOPRIGHT", -14, -30)
         about:SetJustifyH("LEFT")
         about:SetText(L("Choose a preset, then adjust the limits below."))
         local last
-        for _, name in ipairs(UI.PRESET_ORDER or { "careful", "balanced", "aggressive", "hardcore", "vendorHunter" }) do
+        UI.presetButtons = {}
+        for _, name in ipairs(UI.PRESET_ORDER) do
             local b = button(p, UI.PRESET_LABELS[name] or name, 110, function()
                 UI.applyPreset(name)
             end)
@@ -149,16 +147,54 @@ ForeverFlip.classicWindow(function()
             else
                 b:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -64)
             end
-            hint(b, "Presets", "Set the money and profit thresholds in one click.")
+            UI.tip(b, UI.PRESET_LABELS[name], UI.presetTip(name))
             UI["presetPage_" .. name] = b
-            UI.presetButtons = UI.presetButtons or {}
             UI.presetButtons[name] = b
             last = b
         end
+        UI.rememberButton = button(p, "Remember", 100, UI.rememberProfile)
+        UI.rememberButton:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -100)
+        hint(UI.rememberButton, "Remember", "Save the current numeric limits as My profile.")
+        UI.useMineButton = button(p, "Use mine", 100, UI.useMyProfile)
+        UI.useMineButton:SetPoint("LEFT", UI.rememberButton, "RIGHT", 4, 0)
+        hint(UI.useMineButton, "Use mine", "Restore the numeric limits saved as My profile.")
+        UI.profileLimitsBox = checkRow(
+            p,
+            14,
+            -280,
+            "Only deals within profile limits",
+            "Selecting a profile hides offers below its profit and return limits. Turn this off to review them.",
+            F.db.settings.profileLimits == true,
+            function(self)
+                UI.optionSet("profileLimits", self:GetChecked() == true)
+                UI.refresh()
+            end
+        )
+        UI.reviewLeadsBox = checkRow(
+            p,
+            14,
+            -306,
+            "Show leads for review",
+            "Separate rows in Resale and To vendor. Check the price before a deal can qualify. Review rows cannot be bought.",
+            F.db.settings.reviewLeads == true,
+            function(self)
+                UI.optionSet("reviewLeads", self:GetChecked() == true)
+                UI.refresh()
+            end
+        )
+        function UI.refreshPreset()
+            local current = UI.currentPreset()
+            local label = current and UI.PRESET_LABELS[current] or "Custom"
+            UI.profileStatus:SetText(string.format(L("Active · %s"), L(label)))
+            UI.profileLimitsBox:SetChecked(F.db.settings.profileLimits == true)
+            UI.reviewLeadsBox:SetChecked(F.db.settings.reviewLeads == true)
+            UI.rememberButton:SetEnabled(not UI.settingsChanged())
+            UI.useMineButton:SetEnabled(UI.personalProfile() ~= nil)
+        end
+        p:HookScript("OnShow", UI.refreshPreset)
+        UI.refreshPreset()
     end
 
-    -- Messages: ForeverFlip's chat tab (Log.lua), which categories also go to the general chat, and
-    -- the error sound.
     function UI.createMessageSettings(p)
         heading(p, "Chat tab", 12, -4)
         local about = text(p, "GameFontHighlight")
@@ -178,13 +214,17 @@ ForeverFlip.classicWindow(function()
         UI.logTabState = text(p, "GameFontHighlightSmall")
         UI.logTabState:SetPoint("LEFT", UI.logTabButton, "RIGHT", 10, 0)
 
-        heading(p, "Also in the general chat", 12, -108)
+        -- The Classic window has no scrollable settings body. Keep the two small groups of
+        -- checkboxes in a grid so Alerts still fits at the game's fixed height.
+        heading(p, "Also in the general chat", 12, -100)
         UI.logEchoBoxes = {}
         for i, category in ipairs(F.Log.ECHOED) do
+            local column = (i - 1) % 2
+            local row = math.floor((i - 1) / 2)
             local box = checkRow(
                 p,
-                14,
-                -130 - (i - 1) * 26,
+                column == 0 and 14 or 330,
+                -122 - row * 26,
                 "|cff" .. F.Log.COLORS[category] .. L(F.Log.LABELS[category]) .. "|r",
                 nil,
                 F.Log.echoes(category),
@@ -194,26 +234,96 @@ ForeverFlip.classicWindow(function()
             )
             UI.logEchoBoxes[category] = box
         end
-        heading(p, "Sound", 12, -130 - #F.Log.ECHOED * 26 - 8)
-        UI.logSoundBox = checkRow(
-            p,
-            14,
-            -130 - #F.Log.ECHOED * 26 - 30,
-            "Sound for errors",
-            nil,
-            F.Log.soundOn(),
-            function(self)
-                F.db.settings.logSound = self:GetChecked() and true or false
+        local y = -176
+        heading(p, "Auction notices", 12, y)
+        local alertRows = {
+            { "alertsBox", "Deal banner", "Show a notice when a checked deal can be bought.", "alerts" },
+            { "alertSoundBox", "Deal sound", "Play a sound when a deal notice appears.", "alertSound" },
+            { "alertFlashBox", "Flash the taskbar", "Flash the taskbar when a deal notice appears.", "alertFlash" },
+            {
+                "tellAuctionsBox",
+                "My auction chat",
+                "Show a line when one of your auctions is undercut or returns to your bags.",
+                "tellAuctions",
+            },
+            {
+                "soundSoldBox",
+                "Sale sound",
+                "Play a coin sound when the game says one of your auctions sold.",
+                "soundSold",
+            },
+            { "soundOutbidBox", "Outbid sound", "Play an alarm when someone outbids you.", "soundOutbid" },
+        }
+        for i, row in ipairs(alertRows) do
+            local column = (i - 1) % 2
+            local line = math.floor((i - 1) / 2)
+            local key = row[4]
+            local initial = F.db.settings[key] ~= false
+            UI[row[1]] = checkRow(
+                p,
+                column == 0 and 14 or 330,
+                y - 22 - line * 26,
+                row[2],
+                row[3],
+                initial,
+                function(self)
+                    F.db.settings[key] = self:GetChecked() and true or false
+                end
+            )
+        end
+        y = y - 108
+        local function choiceRow(label, key, values, rowY)
+            local labelText = text(p, "GameFontHighlightSmall")
+            labelText:SetPoint("TOPLEFT", p, "TOPLEFT", 14, rowY - 5)
+            labelText:SetText(L(label))
+            local buttons = {}
+            local right
+            for i = #values, 1, -1 do
+                local pair = values[i]
+                local b = button(p, pair[1], pair[3] or 62, function()
+                    F.db.settings[key] = pair[2]
+                    UI.refreshMessages()
+                end)
+                if right then
+                    b:SetPoint("RIGHT", right, "LEFT", -4, 0)
+                else
+                    b:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, rowY)
+                end
+                b:SetHeight(24)
+                buttons[pair[2]] = b
+                right = b
             end
-        )
-        -- Developer: the saved trace (Log.trace, /ff trace) and DEV mode, which adds every action.
-        local devY = -130 - #F.Log.ECHOED * 26 - 66
-        heading(p, "Developer", 12, devY)
+            labelText:SetPoint("RIGHT", right, "LEFT", -8, 0)
+            return buttons
+        end
+        UI.alertPositionButtons = choiceRow("Position", "alertPosition", {
+            { "Left", "LEFT", 50 },
+            { "Top", "TOP", 45 },
+            { "Bottom", "BOTTOM", 58 },
+            { "Right", "RIGHT", 52 },
+        }, y)
+        UI.alertDurationButtons = choiceRow("Duration", "alertDuration", {
+            { "2 s", 2, 45 },
+            { "4 s", 4, 45 },
+            { "8 s", 8, 45 },
+        }, y - 30)
+        UI.alertRepeatButtons = choiceRow("Repeat after", "alertRepeatMinutes", {
+            { "5 min", 5, 58 },
+            { "10 min", 10, 62 },
+            { "30 min", 30, 62 },
+        }, y - 60)
+        -- Leave one control-height gap after the repeat row before the diagnostics row.
+        y = y - 96
+        UI.logSoundBox = checkRow(p, 14, y, "Sound for errors", nil, F.Log.soundOn(), function(self)
+            F.db.settings.logSound = self:GetChecked() and true or false
+        end)
+        -- Developer diagnostics remain reachable through the old settings:developer alias. They
+        -- share this compact row to retain the old Classic controls without a scroll bar.
         UI.traceBox = checkRow(
             p,
-            14,
-            devY - 22,
-            "Trace searches, checks and slow moments",
+            230,
+            y,
+            "Trace",
             "Saves what each search and Check all waited for and every moment the game waited for ForeverFlip. /ff trace shows it; the whole trace is in the saved file.",
             F.Log.tracing(),
             function(self)
@@ -227,9 +337,9 @@ ForeverFlip.classicWindow(function()
         )
         UI.devBox = checkRow(
             p,
-            14,
-            devY - 48,
-            "DEV: trace every action",
+            330,
+            y,
+            "DEV trace",
             "Also saves every game event, click, opened page and the time of each part of a frame. For finding a freeze; the trace keeps the last 5000 lines.",
             F.Log.dev(),
             function(self)
@@ -245,7 +355,7 @@ ForeverFlip.classicWindow(function()
                 F.Log.add("info", line, { chat = true, raw = true })
             end
         end)
-        UI.traceShowButton:SetPoint("TOPLEFT", p, "TOPLEFT", 12, devY - 80)
+        UI.traceShowButton:SetPoint("TOPLEFT", p, "TOPLEFT", 12, y - 28)
         UI.traceClearButton = button(p, "Clear trace", 110, function()
             F.Log.clearTrace()
             UI.refreshMessages()
@@ -302,6 +412,22 @@ ForeverFlip.classicWindow(function()
             box:SetChecked(F.Log.echoes(category))
         end
         UI.logSoundBox:SetChecked(F.Log.soundOn())
+        if UI.alertsBox then
+            UI.alertsBox:SetChecked(F.db.settings.alerts ~= false)
+            UI.alertSoundBox:SetChecked(F.db.settings.alertSound ~= false)
+            UI.alertFlashBox:SetChecked(F.db.settings.alertFlash == true)
+            UI.tellAuctionsBox:SetChecked(F.db.settings.tellAuctions ~= false)
+            UI.soundSoldBox:SetChecked(F.db.settings.soundSold ~= false)
+            UI.soundOutbidBox:SetChecked(F.db.settings.soundOutbid ~= false)
+            local function select(buttons, value)
+                for choice, b in pairs(buttons or {}) do
+                    b:SetEnabled(choice ~= value)
+                end
+            end
+            select(UI.alertPositionButtons, F.db.settings.alertPosition or "BOTTOM")
+            select(UI.alertDurationButtons, tonumber(F.db.settings.alertDuration) or 4)
+            select(UI.alertRepeatButtons, tonumber(F.db.settings.alertRepeatMinutes) or 10)
+        end
         UI.traceBox:SetChecked(F.Log.tracing())
         UI.devBox:SetChecked(F.Log.dev())
         UI.logTabState:SetText(
@@ -332,7 +458,7 @@ ForeverFlip.classicWindow(function()
     }
 
     function UI.createSafetySettings(p, top, COL, WIDTH)
-        heading(p, "Limits", COL[1], top, COL[2] + WIDTH - COL[1])
+        heading(p, "Trading limits", COL[1], top, COL[2] + WIDTH - COL[1])
         UI.safetyBoxes = {}
         for i, f in ipairs(LIMIT_FIELDS) do
             local x, y = COL[f[3]], top - 22 - f[4] * 26
@@ -341,47 +467,23 @@ ForeverFlip.classicWindow(function()
         UI.loadSafety()
     end
 
-    -- Saves the Limits boxes; true when one of them held no number (it keeps its saved value).
-    function UI.saveSafety()
-        local bad = false
-        for _, e in ipairs(UI.safetyBoxes or {}) do
-            local key = e.field[1]
-            local v = typedNumber(e:GetText())
-            if not v then
-                bad = true
-            elseif key == "spendLimit" then
-                -- Gold with its fraction (0.5 is 50 silver), kept to the copper: a limit floored to
-                -- 0 would mean no limit at all.
-                F.db.settings[key] = v > 0 and math.max(1, math.floor(v * 10000 + 0.5)) / 10000 or 0
-            elseif key == "vendorMargin" then
-                F.db.settings[key] = U.clamp(math.floor(v), 0, 90)
-            else
-                F.db.settings[key] = math.floor(v)
-            end
-        end
-        UI.loadSafety()
-        return bad
-    end
-
-    -- True when a box of the page holds other text than was loaded into it: only then has Save
-    -- something to do (the check boxes and presets are saved at once).
-    function UI.settingsChanged()
-        for _, list in ipairs({ UI.settingBoxes or {}, UI.safetyBoxes or {} }) do
-            for _, e in ipairs(list) do
-                if e.saved ~= nil and e:GetText() ~= e.saved then
-                    return true
-                end
-            end
-        end
-        return false
-    end
-
     function UI.updateSave()
+        local changed = UI.settingsChanged()
         if UI.saveButton then
-            UI.saveButton:SetEnabled(UI.settingsChanged())
+            UI.saveButton:SetEnabled(changed)
         end
         if UI.presetSave and UI.presetSave ~= UI.saveButton then
-            UI.presetSave:SetEnabled(UI.settingsChanged())
+            UI.presetSave:SetEnabled(changed)
+        end
+        if UI.discardButton then
+            UI.discardButton:SetEnabled(changed)
+        end
+        if UI.rememberButton then
+            UI.rememberButton:SetEnabled(not changed)
+        end
+        if UI.settingsBar and UI.settingsTab then
+            local edits = UI.settingsTab == "general" or UI.settingsTab == "presets"
+            UI.settingsBar:SetShown(UI.settingsTab ~= "presets" and (edits or changed))
         end
     end
 
@@ -895,15 +997,17 @@ ForeverFlip.classicWindow(function()
         end
         local COL = { 12, 326 }
         local WIDTH = 296
-        heading(p, "Minimum profit", COL[1], -6, WIDTH)
-        heading(p, "Money and prices", COL[2], -6, WIDTH)
+        heading(p, "Deal rules", COL[1], -6, WIDTH)
+        heading(p, "Selling prices", COL[2], -6, WIDTH)
         UI.settingBoxes = {}
+        UI.generalBoxes = UI.settingBoxes
         local rows = { 0, 0 }
         local presetRows = { 0, 0 }
         for i, f in ipairs(fields) do
             if inPreset[f[1]] then
                 local col = (f[1]:find("^vendor") or f[1]:find("^deal")) and 2 or 1
-                settingBox(presetPage, f, COL[col], -100 - presetRows[col] * 26, WIDTH, i, UI.settingBoxes)
+                -- Leave a clear band below the profile buttons before the first draft field.
+                settingBox(presetPage, f, COL[col], -138 - presetRows[col] * 26, WIDTH, i, UI.settingBoxes)
                 presetRows[col] = presetRows[col] + 1
             elseif f[4] <= 2 then
                 settingBox(p, f, COL[f[4]], -30 - rows[f[4]] * 26, WIDTH, i, UI.settingBoxes)
@@ -951,25 +1055,12 @@ ForeverFlip.classicWindow(function()
         for i = 3, 1, -1 do
             UI.settingDurations[i]:SetPoint("RIGHT", UI.settingDurations[i + 1], "LEFT", -2, 0)
         end
-        -- The first Settings page says where to talk and get help, and where Sync is downloaded.
-        local communityY = y - 36
-        heading(p, "Community", COL[1], communityY)
-        local about = text(p, "GameFontHighlightSmall")
-        about:SetPoint("TOPLEFT", p, "TOPLEFT", COL[1], communityY - 24)
-        about:SetJustifyH("LEFT")
-        about:SetText(UI.common.communityText())
-        UI.githubButton = button(p, "GitHub", 90, function()
-            UI.common.showLink("github")
-        end)
-        UI.githubButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, communityY - 20)
-        UI.discordButton = button(p, "Discord", 90, function()
-            UI.common.showLink("discord")
-        end)
-        UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -4, 0)
-        about:SetPoint("RIGHT", UI.discordButton, "LEFT", -10, 0)
-
-        -- Bottom: Save and the presets, on whichever of General and Presets is open.
-        local bar = CreateFrame("Frame", nil, p)
+        -- Bottom: Save or discard numeric drafts, on whichever of Trading and Profile is open.
+        -- Keep the action bar above every Settings page. It must remain available when a player
+        -- changes page with a numeric draft still waiting to be saved.
+        local shell = UI.pages and UI.pages.settings or (p.GetParent and p:GetParent()) or p
+        local bar = CreateFrame("Frame", nil, shell)
+        UI.settingsBar = bar
         bar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
         bar:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
         bar:SetHeight(34)
@@ -982,34 +1073,13 @@ ForeverFlip.classicWindow(function()
         line:SetHeight(1)
         line:SetPoint("TOPLEFT", bar, "TOPLEFT", 4, 0)
         line:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -4, 0)
-        UI.saveButton = button(bar, "Save", 90, function()
-            local bad = false
-            for _, e in ipairs(UI.settingBoxes) do
-                local key, kind = e.field[1], e.field[3]
-                local v
-                if kind == "money" then
-                    v = U.parseMoney(e:GetText())
-                else
-                    v = typedNumber(e:GetText())
-                end
-                if v and v >= 0 then
-                    if kind == "percent" then
-                        v = U.clamp(v / 100, 0, 1)
-                    elseif kind == "percent+" then
-                        v = U.clamp(v / 100, 0, 10)
-                    end
-                    F.db.settings[key] = v
-                else
-                    bad = true
-                end
-            end
-            bad = UI.saveSafety() or bad
-            UI.loadSettings()
-            F.Engine.notify(bad and "not_number" or "saved")
-        end)
+        UI.saveButton = button(bar, "Save", 90, UI.saveSettings)
         UI.saveButton:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 6)
+        UI.discardButton = button(bar, "Discard", 90, UI.discardChanges)
+        UI.discardButton:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 102, 6)
         -- Off while no box was changed; the hover says why, so it works on the disabled button too.
         UI.saveButton:SetMotionScriptsWhileDisabled(true)
+        UI.discardButton:SetMotionScriptsWhileDisabled(true)
         UI.saveButton:SetScript("OnEnter", function(self)
             if GameTooltip then
                 local changed = self:IsEnabled()
@@ -1043,55 +1113,37 @@ ForeverFlip.classicWindow(function()
             presetSave:SetScript("OnEnter", generalSave:GetScript("OnEnter"))
             presetSave:SetScript("OnLeave", generalSave:GetScript("OnLeave"))
             UI.presetSave = presetSave
+            UI.presetDiscard = button(presetPage, "Discard", 90, UI.discardChanges)
+            UI.presetDiscard:SetPoint("BOTTOMLEFT", presetPage, "BOTTOMLEFT", 102, 6)
+            UI.presetDiscard:SetMotionScriptsWhileDisabled(true)
         end
+        local generalDiscard = UI.discardButton
         function UI.placeSettingsBar(id)
             UI.saveButton = id == "presets" and presetSave or generalSave
+            UI.discardButton = id == "presets" and UI.presetDiscard or generalDiscard
             local changed = UI.settingsChanged()
             generalSave:SetEnabled(changed)
+            UI.discardButton:SetEnabled(changed)
             if presetSave then
                 presetSave:SetEnabled(changed)
             end
-        end
-        local last = UI.saveButton
-        for i, name in ipairs(UI.PRESET_ORDER) do
-            local b = button(bar, UI.PRESET_LABELS[name], 86, function()
-                UI.applyPreset(name)
-            end)
-            b:SetPoint("LEFT", last, "RIGHT", i == 1 and 14 or 4, 0)
-            hint(b, "Presets:", "Set the money and profit thresholds in one click.")
-            last = b
-            UI["preset_" .. name] = b
+            local edits = id == "general" or id == "presets"
+            if not edits and changed then
+                local active = UI.settingFrames[id] or p
+                bar:ClearAllPoints()
+                bar:SetPoint("BOTTOMLEFT", active, "BOTTOMLEFT", 0, 0)
+                bar:SetPoint("BOTTOMRIGHT", active, "BOTTOMRIGHT", 0, 0)
+            elseif edits then
+                bar:ClearAllPoints()
+                bar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
+                bar:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
+            end
+            -- Profile has its own copy of the bar inside the page, so the shared bar stays hidden
+            -- there while it can still follow drafts on every other page.
+            bar:SetShown(id ~= "presets" and (edits or changed))
         end
         UI.loadSettings()
     end
-
-    -- The preset whose eight thresholds all match the settings, else nil (Custom).
-    function UI.currentPreset()
-        for _, name in ipairs(UI.PRESET_ORDER) do
-            local match = true
-            for key, value in pairs(F.Data.PRESETS[name]) do
-                if F.db.settings[key] ~= value then
-                    match = false
-                    break
-                end
-            end
-            if match then
-                return name
-            end
-        end
-    end
-
-    -- Presets set the money and profit thresholds in one click.
-    UI.PRESET_ORDER = { "careful", "balanced", "aggressive", "hardcore", "vendorHunter" }
-    UI.PRESET_LABELS = {
-        careful = "Careful",
-        balanced = "Balanced",
-        aggressive = "Aggressive",
-        hardcore = "Hardcore",
-        vendorHunter = "Vendor hunter",
-    }
-    -- The values live in Data (D.PRESETS): a new profile starts on Careful.
-    UI.PRESETS = F.Data.PRESETS
 
     function UI.loadSettings(only)
         for _, e in ipairs(UI.settingBoxes) do
@@ -1115,6 +1167,7 @@ ForeverFlip.classicWindow(function()
         else
             UI.loadSafety()
         end
+        UI.refreshPreset()
     end
 
     -- General shown again: the boxes nobody is typing in show the saved values (the Market reset limits
@@ -1165,32 +1218,12 @@ ForeverFlip.classicWindow(function()
             "Learn from my searches",
             "Learn prices and deals from my own searches in the Buy tab",
         },
-        { "Selling" },
-        {
-            "belowMin",
-            "Keep items below their floor",
-            "Keep items in the bags when the market is below their floor",
-        },
-        { "Notices" },
-        {
-            "tellAuctions",
-            "Chat lines about my auctions",
-            "A chat line when an auction of yours is undercut, and when a cancelled one is back in your bags",
-        },
-        { "alerts", "Sound for a buyable deal", "Sound and screen notice when a deal can be bought" },
-        { "soundSold", "Sound for a sale", "A coin sound when the game says one of your auctions sold" },
-        {
-            "soundOutbid",
-            "Sound when outbid",
-            "An alarm when someone outbids you; the bid can be answered on the shopping list (My bids)",
-        },
     }
 
     -- Display: what ForeverFlip adds to the game's own windows and how its lists look.
     local DISPLAY_OPTIONS = {
         { "In the game" },
         { "tooltipPrices", "Prices in item tooltips", "Price history from the scans in item tooltips" },
-        { "tooltipCompact", "Compact item tooltips", "Show only the key price, profit and risk lines" },
         { "highlight", "Mark deals in the Buy tab", "Mark deals in the game's Buy tab" },
         {
             "merchantWindow",
@@ -1263,16 +1296,13 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.createAutoSettings(p)
-        -- Ten options and three headings: at the 40 px step the last ones ran below the window.
+        -- Scanning is kept to its own page so alert rules stay together under Alerts.
         local y = optionPage(p, AUTO_OPTIONS, 30)
-        -- The smallest profit with a sound is a box of General (it is saved with the others).
         local note = text(p, "GameFontHighlightSmall")
         note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y)
         note:SetPoint("RIGHT", p, "RIGHT", -14, 0)
         note:SetJustifyH("LEFT")
-        note:SetText(
-            UI.C.dim .. L("The smallest profit that sounds a notice is set on General (Sound notice from).") .. "|r"
-        )
+        note:SetText(UI.C.dim .. L("The smallest profit for a deal notice is set on Profile.") .. "|r")
     end
 
     function UI.createDisplaySettings(p)
@@ -1280,35 +1310,6 @@ ForeverFlip.classicWindow(function()
         -- controls. Use the compact row pitch here so the complete page stays
         -- inside the fixed Classic window at 90% scale.
         local y = optionPage(p, DISPLAY_OPTIONS, 30)
-        heading(p, "Character tooltip mode", 12, y)
-        local modeAbout = text(p, "GameFontHighlightSmall")
-        modeAbout:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y - 22)
-        modeAbout:SetText(L("Choose when this character shows Forever Flip tooltip lines."))
-        local modeButtons = {}
-        local previous
-        for _, pair in ipairs({
-            { "inherit", "Game" },
-            { "always", "Always" },
-            { "shift", "Shift" },
-            { "alt", "Alt" },
-            { "hide", "Hide" },
-        }) do
-            local b = button(p, pair[2], 58, function()
-                if F.Tooltip and F.Tooltip.setCharacterMode then
-                    F.Tooltip.setCharacterMode(pair[1])
-                end
-                for value, button_ in pairs(modeButtons) do
-                    button_:SetEnabled(value ~= pair[1])
-                end
-            end)
-            if previous then
-                b:SetPoint("LEFT", previous, "RIGHT", 4, 0)
-            else
-                b:SetPoint("TOPLEFT", p, "TOPLEFT", 12, y - 40)
-            end
-            modeButtons[pair[1]] = b
-            previous = b
-        end
         -- Window size, language and interface: a label and its buttons a row each, under one rule.
         -- Headings with their own rules ran through the buttons of the row above.
         y = y - 70
@@ -1403,16 +1404,16 @@ ForeverFlip.classicWindow(function()
             return b
         end
         UI.resetSettingsButton = section(
-            -176,
+            -156,
             "Settings",
-            "Puts every setting back as on a new profile (the Careful preset, nothing running by itself). Prices, sales and journals stay; so do the language and the key bindings.",
+            "Restores Safe start and turns on the sniper. Prices, sales, journals, language and key bindings stay.",
             "Reset settings...",
             function()
                 UI.confirmResetSettings()
             end
         )
         UI.resetDataButton = section(
-            -266,
+            -234,
             "Saved data",
             "Forgets every price, sale, journal and position and starts learning the market anew. Your settings stay. The interface reloads.",
             "Reset all data...",
@@ -1422,7 +1423,7 @@ ForeverFlip.classicWindow(function()
         )
         -- Rows removed from Advisor's tabs by right-click (Advisor.hideRow) come back here.
         UI.advisorRestore = section(
-            -356,
+            -312,
             "Advisor rows",
             "Shows again every row you removed from Advisor's tabs by right-click.",
             "Bring back",
@@ -1433,6 +1434,24 @@ ForeverFlip.classicWindow(function()
                 UI.advisorRestore:SetEnabled(false)
             end
         )
+        heading(p, "Community", 12, -390)
+        local about = text(p, "GameFontHighlightSmall")
+        about:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -414)
+        about:SetJustifyH("LEFT")
+        about:SetText(UI.common.communityText())
+        UI.githubButton = button(p, "GitHub", 90, function()
+            UI.common.showLink("github")
+        end)
+        UI.githubButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, -410)
+        UI.discordButton = button(p, "Discord", 90, function()
+            UI.common.showLink("discord")
+        end)
+        UI.discordButton:SetPoint("RIGHT", UI.githubButton, "LEFT", -4, 0)
+        UI.guideButton = button(p, "Guide", 80, function()
+            UI.showGuide()
+        end)
+        UI.guideButton:SetPoint("RIGHT", UI.discordButton, "LEFT", -4, 0)
+        about:SetPoint("RIGHT", UI.guideButton, "LEFT", -10, 0)
         p:SetScript("OnShow", function()
             UI.advisorRestore:SetEnabled(F.Advisor.hiddenRows() > 0)
             UI.refreshSafety()
@@ -1445,6 +1464,7 @@ ForeverFlip.classicWindow(function()
             F.Deals.setSniper(false)
         end
         F.Data.resetSettings(F.db)
+        F.Scan.onSettings()
         UI.applyScale()
         UI.loadSettings()
         UI.refreshGeneralSettings()
@@ -1458,7 +1478,7 @@ ForeverFlip.classicWindow(function()
         end
         StaticPopupDialogs.FOREVERFLIP_RESET_SETTINGS = {
             text = L(
-                "Put every ForeverFlip setting back as on a new profile?\n\nThresholds, limits and options return to the Careful preset. Your data, language and key bindings stay."
+                "Put every Forever Flip setting back as on a new profile?\n\nThresholds, limits and options return to the Safe start profile. Your data, language and key bindings stay."
             ),
             button1 = L("Reset"),
             button2 = L("Cancel"),
