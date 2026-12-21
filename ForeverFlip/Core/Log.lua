@@ -841,12 +841,14 @@ local function metric(name, which)
     end
 end
 
-function Log.load()
+function Log.load(passive)
     local name = F.addonName or "ForeverFlip"
     local r = {}
     if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
         local ok, kb = pcall(function()
-            UpdateAddOnMemoryUsage()
+            if not passive then
+                UpdateAddOnMemoryUsage()
+            end
             return GetAddOnMemoryUsage(name)
         end)
         r.kb = ok and finite(kb) and kb or nil
@@ -1002,7 +1004,7 @@ local function loadBusy()
     return F.Advisor and F.Advisor.housesJob ~= nil or false
 end
 
-function Log.sampleLoad(now)
+function Log.sampleLoad(now, background)
     if not Log.dev() or (Log.loadAt and now - Log.loadAt < Log.LOAD_EVERY) then
         return
     end
@@ -1012,7 +1014,9 @@ function Log.sampleLoad(now)
     end
     Log.loadAt, Log.loadDeferred = now, nil
     local started = Log.ms()
-    local r = Log.load()
+    -- Refreshing every addon's memory can freeze the auction window for 150 ms.
+    -- The trace command still takes a fresh sample on request.
+    local r = Log.load(background and (F.AH.isOpen() or F.Engine.transitioning))
     Log.stat("dev.sampleLoad.ms", Log.ms() - started)
     local grew = Log.lastLoad and r.kb and Log.lastLoad.kb and r.kb - Log.lastLoad.kb
     Log.lastLoad = r

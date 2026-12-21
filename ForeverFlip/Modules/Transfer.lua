@@ -40,12 +40,21 @@ end
 -- The trip worth taking now: { lines = { { key, name, qty, max, sell, net, cost, profit,
 -- slots } }, cost, profit, slots, from, to }, best first, within the money one
 -- deal may use of the gold on hand and the free bag slots.
-local function planTrip(direction, budget, slots, countOnly)
+local function planTrip(direction, budget, slots, countOnly, defer)
     local from, to = T.houses(direction)
     if not from then
         return nil
     end
-    local offers = F.Advisor.houses(countOnly)
+    local offers = F.Advisor.houses(countOnly or defer)
+    if not offers and defer then
+        local a, b = F.db.markets[from], F.db.markets[to]
+        -- A full scan or a shared import stops the comparison (Advisor.pauseHouses), so the page
+        -- must not say it is comparing until the job runs again.
+        local paused = not F.Advisor.housesJob
+        if paused or not (a and a.history and next(a.history) and b and b.history and next(b.history)) then
+            offers = {}
+        end
+    end
     if not offers then
         return nil
     end
@@ -104,8 +113,8 @@ local function planTrip(direction, budget, slots, countOnly)
     return countOnly and count or { lines = lines, cost = cost, profit = gain, slots = used, from = from, to = to }
 end
 
-function T.plan(direction, budget, slots)
-    return planTrip(direction, budget, slots, false)
+function T.plan(direction, budget, slots, defer)
+    return planTrip(direction, budget, slots, false, defer)
 end
 
 function T.offerCount(direction)

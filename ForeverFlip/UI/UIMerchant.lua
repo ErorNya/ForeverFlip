@@ -412,13 +412,19 @@ end
 -- screen at its own size. A shrunk frame (scale 0.001) had the game measure its tab captions and
 -- price lines a thousand times too wide, so Game window showed a bar across the screen, tabs on
 -- top of each other and no prices. The panel layout puts the frame back on screen when another
--- panel opens; the hook parks it again while ours is in front.
-local nativeClamped, parking, parkHooked
+-- panel opens; a frame of ours parks it again on the next frame while ours is in front. A hook on
+-- UpdateUIPanelPositions ran our code inside every panel the game opened (the world map too), and
+-- the game then named Forever Flip for an action that another addon's change had blocked.
+local nativeClamped, parking, parkWatch
 local function park(m)
     parking = true
     pcall(m.ClearAllPoints, m)
     pcall(m.SetPoint, m, "TOPRIGHT", UIParent, "TOPLEFT", -4000, 0)
     parking = false
+end
+local function parked(m)
+    local ok, point, _, _, x = pcall(m.GetPoint, m, 1)
+    return ok and point == "TOPRIGHT" and x == -4000
 end
 local function hideNative(hide)
     local m = MerchantFrame
@@ -440,14 +446,20 @@ local function hideNative(hide)
             nativeTabs = readTabs()
             nativeHidden = true
         end
-        if not parkHooked and hooksecurefunc and type(_G.UpdateUIPanelPositions) == "function" then
-            parkHooked = true
-            pcall(hooksecurefunc, "UpdateUIPanelPositions", function()
+        if not parkWatch and CreateFrame then
+            parkWatch = CreateFrame("Frame")
+            parkWatch:SetScript("OnUpdate", function(self)
                 local frame = MerchantFrame
-                if nativeHidden and not parking and frame and frame:IsShown() then
+                if not nativeHidden or not frame or not frame:IsShown() then
+                    self:Hide()
+                elseif not parking and not parked(frame) then
                     park(frame)
                 end
             end)
+            MW.parkWatch = parkWatch
+        end
+        if parkWatch then
+            parkWatch:Show()
         end
         -- A frame left shrunk by an earlier version of this code gets its size back first.
         if m.GetScale and m.SetScale and (tonumber((m:GetScale())) or 1) < 0.3 then
@@ -767,6 +779,7 @@ local function arrangeStock(page, list, count)
 end
 
 function MW.page(key)
+    local previous = MW.view
     MW.view = key
     for k, page in pairs(MW.pages) do
         page:SetShown(k == key)
@@ -775,6 +788,10 @@ function MW.page(key)
         tab:select(k == key)
     end
     UI.merchant(true)
+    if previous ~= key then
+        local tab, prior = MW.tabs[key], MW.tabs[previous]
+        UI.common.transition(MW.frame, "tab", MW.pages[key], tab, prior and tab.navIndex < prior.navIndex)
+    end
 end
 
 local function merchantName(name)
@@ -905,11 +922,12 @@ local function buildWindow()
     stripRule:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", -1, 0)
     MW.strip = strip
     MW.tabs, MW.pages = {}, {}
-    for _, t in ipairs({ { "goods", "Merchant" }, { "buyback", "Buyback" }, { "codex", "Forever Flip" } }) do
+    for index, t in ipairs({ { "goods", "Merchant" }, { "buyback", "Buyback" }, { "codex", "Forever Flip" } }) do
         local key = t[1]
         local b = W.headerTab(strip, key, t[2], function()
             MW.page(key)
         end, true)
+        b.navIndex = index
         MW.tabs[key] = b
         local page = CreateFrame("Frame", nil, win)
         page:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, 0)
@@ -935,7 +953,7 @@ local function buildWindow()
         MW.back:Hide()
         MW.native = nil
         hideNative(true)
-        win:Show()
+        UI.common.showWindow(win)
         UI.merchant(true)
     end)
     MW.back:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 6, -6)
@@ -1134,7 +1152,7 @@ local function createMerchantTab()
         end
         -- Keep leaves the item in the bags at every merchant: the same list as Hide on My items,
         -- so Post all and the posting queues skip it too.
-        row.keep = button(row, "Keep", 64, function(self)
+        row.keep = button(row, "Keep", 64, function()
             local key = rawget(row, "key")
             if not key then
                 return
@@ -1390,7 +1408,7 @@ function UI.merchant(open)
         UI.merchantView.buyOffset, UI.merchantView.sellOffset = 0, 0
         hideNative(true)
         MW.view = "goods"
-        MW.frame:Show()
+        UI.common.showWindow(MW.frame)
         if MW.frame.Raise then
             MW.frame:Raise()
         end

@@ -222,23 +222,23 @@ class LazyPageTests(unittest.TestCase):
     def test_one_motion_group_for_open_navigation_and_reopen_after_paint(self):
         runtime(False).execute(FADE + r'''
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 1 and group.painted == 1 and alpha.duration == .16 and W.motion.active)
+            assert(plays == 1 and group.painted == 1 and alpha.duration == .20 and W.motion.active)
             local nativeAlpha = house.alpha
             UI.frame:GetScript("OnUpdate")(UI.frame, .016)
             assert(F.Log.phases.animationFrames == 1)
             group.OnFinished()
             assert(stopped() and stops == 0)
             UI.show("deals:vendor")
-            assert(plays == 2 and group.painted == 2 and alpha.duration == .12)
+            assert(plays == 2 and group.painted == 2 and alpha.duration == .15)
             assert(house.alpha == nativeAlpha)
             fire("AUCTION_HOUSE_CLOSED")
             assert(stopped())
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 3 and group.painted == 3 and alpha.duration == .16)
+            assert(plays == 3 and group.painted == 3 and alpha.duration == .20)
             fire("AUCTION_HOUSE_CLOSED")
             F.db.settings.openPage = "shop"
             fire("AUCTION_HOUSE_SHOW")
-            assert(plays == 4 and group.painted == 4 and alpha.duration == .16)
+            assert(plays == 4 and group.painted == 4 and alpha.duration == .20)
             assert(F.Log.phases.animationStarts == 4 and builds == 1 and F.Log.phases.animationGroups == 1)
         ''')
 
@@ -254,6 +254,8 @@ class LazyPageTests(unittest.TestCase):
             E.input()
             assert(stopped())
             W.pageChanged()
+            UI.frame:GetScript("OnUpdate")(UI.frame, .05)
+            assert(W.motion.active)
             UI.frame:GetScript("OnUpdate")(UI.frame, .05)
             assert(stopped())
             W.pageChanged()

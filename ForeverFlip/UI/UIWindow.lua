@@ -192,6 +192,7 @@ function W.placeHouse()
                 houseHeader(house, true)
                 W.nativeHouse = nil
             end
+            W.houseSpot = nil
             return
         end
         if not W.nativeHouse or W.nativeHouse.frame ~= house then
@@ -234,6 +235,16 @@ function W.placeHouse()
             house:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
             houseHeader(house, false)
         end
+        local point, relative, relativePoint, x, y = house:GetPoint(1)
+        W.houseSpot = {
+            point,
+            relative,
+            relativePoint,
+            x,
+            y,
+            alpha = house.GetAlpha and house:GetAlpha() or 1,
+        }
+        W.watchHouse()
     end)
     W.placing = nil
     if not ok then
@@ -592,7 +603,7 @@ local function showMoreMenu(list)
     menu:SetSize(width, 8 + #list * 26)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", W.more, "BOTTOMLEFT", 0, -2)
-    menu:Show()
+    UI.common.showWindow(menu)
     if menu.Raise then
         menu:Raise()
     end
@@ -715,16 +726,12 @@ local function buildHeader(win, frameRules)
         end
     end
     W.refreshMark()
-    local tagline = head:CreateFontString(nil, "OVERLAY")
-    tagline:SetFontObject(th.mono("ForeverFlipTagline", 9, C.muted) or GameFontDisableSmall)
-    tagline:Hide()
-    tagline:SetPoint("TOPLEFT", mark, "BOTTOMLEFT", 0, -5)
-    W.mark, W.tagline = mark, tagline
+    W.mark = mark
 
     -- The house's tabs and ours.
     W.tabs = {}
     local tabs = {}
-    for _, t in ipairs({
+    for index, t in ipairs({
         { "buy", "Buy" },
         { "sell", "Sell" },
         { "mine", "Auctions" },
@@ -734,7 +741,8 @@ local function buildHeader(win, frameRules)
         local b = headerTab(head, key, t[2], function()
             W.show(key)
         end, false, frameRules)
-        tabs[#tabs + 1] = b
+        b.navIndex = index
+        tabs[index] = b
         W.tabs[key] = b
     end
     local more = headerTab(head, "more", "More", function()
@@ -1057,6 +1065,7 @@ local function fitWindow(win, event)
         return
     end
     F.Log.phase("windowFits")
+    W.paintedView = nil
     W.fitFrame, W.fitWidth, W.fitHeight = win, w, h
     W.fitScale, W.fitDock, W.fitSimpleFrame = scale, dock, simple
     win:SetSize(w, h)
@@ -1092,7 +1101,7 @@ local function fitWindow(win, event)
         if UI.menuGroup and UI.menuId then
             UI.layoutMenu(UI.menuGroup, UI.menuId, true)
         elseif UI.chips then
-            UI.layoutChips(UI.chips)
+            UI.layoutChips(UI.chips, true)
         end
         if W.refreshHeaderScale then
             W.refreshHeaderScale()
@@ -1132,40 +1141,41 @@ function W.fitSimple()
     end
 end
 
--- Fade only our expert page. Buttons and their hit boxes stay at the final position.
+-- A window owns one reusable fade. At most one window observes input, and only
+-- while playing. Never move a hit box, delay a click or redraw a page for motion.
 local function finishTransition(motion)
-    if not motion or not motion.active then
+    if not motion.active then
         return
     end
     motion.active = nil
+    F.Engine.transitioning = nil
     motion.input:Hide()
     motion.input:UnregisterAllEvents()
     if motion.body:GetScript("OnUpdate") == motion.watch then
         motion.body:SetScript("OnUpdate", nil)
     end
-    motion.body:SetAlpha(1)
+    if motion.mark then
+        motion.mark:stop()
+    end
+    motion.target:SetAlpha(1)
 end
 
 local function stopTransition()
     local motion = W.motion
-    if not motion or not motion.active then
-        return
+    if motion and motion.active then
+        pcall(motion.group.Stop, motion.group)
+        finishTransition(motion)
     end
-    pcall(motion.group.Stop, motion.group)
-    finishTransition(motion)
 end
 
-local function motionAllowed()
-    if not F.db.introSeen or UI.capturing or UI.materialRun or F.Trade.busy() or F.Trade.postingNow() then
+local function motionAllowed(body)
+    if not body or not body:IsVisible() then
         return false
     end
-    if F.Compat.combatLockdown() or F.Compat.reducedMotion() then
+    if UI.capturing or UI.materialRun or F.Trade.busy() or F.Trade.postingNow() then
         return false
     end
-    if F.Engine.frameMs and F.Engine.frameMs > 25 then
-        return false
-    end
-    return W.view == "codex" and W.frame and W.frame:IsShown() and UI.frame and UI.frame:IsVisible()
+    return not F.Compat.combatLockdown() and not F.Compat.reducedMotion()
 end
 
 local function buildTransition(body)
@@ -1179,7 +1189,6 @@ local function buildTransition(body)
     if alpha.SetSmoothing then
         alpha:SetSmoothing("OUT")
     end
-    -- This observer is visible only during the fade. It never consumes native bindings.
     local input = CreateFrame("Frame", nil, body)
     input:Hide()
     input:SetScript("OnEvent", stopTransition)
@@ -1193,15 +1202,22 @@ local function buildTransition(body)
             input:EnableGamePadButton(true)
         end
     end
-    local motion = { body = body, group = group, alpha = alpha, input = input }
-    -- Let the native animation do the drawing. Watch for a slow frame only while it plays.
-    function motion.watch(_, elapsed)
-        F.Log.phase("animationFrames")
-        -- Some clients stop the group on a parent change without sending OnFinished.
-        motion.remaining = motion.remaining - elapsed
-        if motion.remaining <= 0 or elapsed > 0.025 or not motionAllowed() then
+    local motion = { body = body, group = group, alpha = alpha, input = input, target = body }
+    input:SetScript("OnHide", function()
+        if motion.active then
             stopTransition()
         end
+    end)
+    function motion.watch(_, elapsed)
+        F.Log.phase("animationFrames")
+        -- A hidden parent or interrupted native group can lose OnFinished.
+        motion.remaining = motion.remaining - elapsed
+        -- A single late frame after opening a page used to cut the fade short.
+        local late = elapsed >= 0.05
+        if motion.remaining <= 0 or late and motion.late or not motionAllowed(body) then
+            stopTransition()
+        end
+        motion.late = late
     end
     group:SetScript("OnFinished", function()
         finishTransition(motion)
@@ -1210,50 +1226,117 @@ local function buildTransition(body)
     return motion
 end
 
-local function playTransition(motion, reveal)
-    local duration = reveal and 0.16 or 0.12
-    motion.alpha:SetDuration(duration)
-    motion.remaining = duration + 0.05
+-- Open the shell once. On navigation only the changing content fades. The
+-- active control stays crisp and traces the edge in the direction of travel.
+local function playTransition(motion, kind, target, control, reverse)
+    local duration = kind == "open" and 0.20 or kind == "section" and 0.18 or 0.15
+    local alpha = motion.alpha
+    target = target or motion.body
+    if alpha.SetTarget then
+        if motion.target ~= target and alpha:SetTarget(target) == false then
+            target = motion.body
+            if motion.target ~= target and alpha:SetTarget(target) == false then
+                return
+            end
+        end
+        motion.target = target
+        if motion.kind ~= kind then
+            alpha:SetFromAlpha(kind == "open" and 0.48 or kind == "section" and 0.65 or 0.78)
+        end
+    end
+    if motion.kind ~= kind then
+        alpha:SetDuration(duration)
+        motion.kind = kind
+    end
+    motion.remaining, motion.late = duration + 0.05, false
     motion.active = true
+    F.Engine.transitioning = true
     motion.body:SetScript("OnUpdate", motion.watch)
     pcall(motion.input.RegisterEvent, motion.input, "GLOBAL_MOUSE_DOWN")
     motion.input:Show()
     motion.group:Play()
+    if control and motion.mark ~= false then
+        if not motion.mark then
+            local ok, mark = pcall(UI.common.motionMark, motion.input)
+            motion.mark = ok and mark or false
+        end
+        if motion.mark and not pcall(motion.mark.play, motion.mark, control, kind == "section", reverse, duration) then
+            motion.mark:stop()
+            motion.mark = false
+        end
+    end
+    F.Log.phase("animationStarts")
 end
 
-function W.pageChanged(_, reveal)
+function UI.common.transition(body, kind, target, control, reverse)
     stopTransition()
-    if not motionAllowed() or UI.frame:GetScript("OnUpdate") then
+    if (F.Engine.frameMs or 0) > 42 or not motionAllowed(body) or body:GetScript("OnUpdate") then
         return
     end
-    local motion = W.motion
-    if not motion or motion.body ~= UI.frame then
-        local create = UI.frame.CreateAnimationGroup
-        if not create or W.failedAnimation == create then
-            UI.frame:SetAlpha(1)
-            return
-        end
-        local ok, built = pcall(buildTransition, UI.frame)
+    local start = F.Log.dev() and F.Log.uiStart()
+    local create = body.CreateAnimationGroup
+    local motion = rawget(body, "ffMotion")
+    if not create or (motion and motion.disabled and motion.create == create) then
+        return
+    end
+    if not motion or motion.create ~= create then
+        local ok, built = pcall(buildTransition, body)
         if not ok or not built then
-            W.failedAnimation = create
-            UI.frame:SetAlpha(1)
+            body.ffMotion = { create = create, disabled = true }
             return
         end
         motion = built
-        W.motion = motion
+        motion.create = create
+        body.ffMotion = motion
     end
-    if motion.disabled then
+    W.motion = motion
+    if not pcall(playTransition, motion, kind, target, control, reverse) then
+        stopTransition()
+        motion.disabled = true
+    end
+    F.Log.uiTime("transition", start, UI.section)
+end
+
+function UI.common.showWindow(window, fit)
+    local opening = not window:IsShown() or not rawget(window, "ffOpened")
+    window:Show()
+    if fit then
+        fit()
+    end
+    if opening then
+        window.ffOpened = true
+        UI.common.transition(window, "open")
+    end
+end
+
+-- The right pane owns every page visited since login. Restrict native
+-- animations to the visible branch as the rest of the window fills up.
+local function activeContent()
+    local page = UI.pages and UI.pages[UI.section]
+    local list = page and rawget(page, "ffFilterList")
+    return list and list:IsVisible() and list or page or UI.frame
+end
+
+function W.pageChanged(id, reveal, changedGroup, previous)
+    if W.view ~= "codex" or not F.db.introSeen then
         return
     end
-    if not pcall(playTransition, motion, reveal) then
-        motion.disabled = true
-        stopTransition()
+    local content = activeContent()
+    if reveal then
+        local first = not W.revealed
+        W.revealed = true
+        UI.common.transition(UI.frame, "open", first and W.frame or content, W.tabs.codex)
+    elseif changedGroup then
+        UI.common.transition(UI.frame, "section", content, UI.activeCategory)
     else
-        F.Log.phase("animationStarts")
+        local nextRow, prior = UI.menuKids[id], UI.menuKids[previous]
+        local back = nextRow and prior and nextRow.navIndex < prior.navIndex
+        UI.common.transition(UI.frame, "tab", content, nextRow, back)
     end
 end
 
 W.stopTransition = stopTransition
+UI.common.stopTransition = stopTransition
 F.Engine.listen("input", stopTransition)
 
 function W.create()
@@ -1318,7 +1401,9 @@ function W.show(view, tab, opening)
     W.veiled = nil
     local win = W.create()
     local target = view or W.view or "codex"
-    local entering = target == "codex" and (opening or W.view ~= target or not win:IsShown())
+    local showing = not win:IsShown()
+    local previous = W.view
+    local changed = previous ~= target or showing
     if W.view == "codex" and target ~= W.view then
         UI.clearPageFocus()
     end
@@ -1348,17 +1433,20 @@ function W.show(view, tab, opening)
         UI.frame:Show()
     end
     UI.openingHouse = nil
-    for key, b in pairs(W.tabs) do
-        b:select(key == W.view)
+    -- Scale changes invalidate the header above. Palette changes repaint it
+    -- in applyPreferences. A warm reopen can keep the glyphs and anchors.
+    if W.paintedView ~= W.view then
+        for key, b in pairs(W.tabs) do
+            b:select(key == W.view)
+        end
+        W.more:select(W.view == "other")
+        W.paintedView = W.view
     end
-    W.more:select(W.view == "other")
     if W.menu then
         W.menu:Hide()
     end
     W.refreshMore()
-    if UI.housePage then
-        UI.housePage(W.view)
-    end
+    local houseContent = UI.housePage and UI.housePage(W.view)
     if UI.houseBags then
         UI.houseBags()
     end
@@ -1381,8 +1469,15 @@ function W.show(view, tab, opening)
     end
     W.raiseHeader()
     -- On opening, UI.auctionHouseShown starts the reveal after the selected page is painted.
-    if entering and not opening and not (W.motion and W.motion.active) then
-        W.pageChanged(nil, true)
+    if changed and not opening and W.view == target and not (W.motion and W.motion.active) then
+        local current, prior = W.tabs[target], W.tabs[previous]
+        local body = target == "codex" and UI.frame or W.body
+        local ready = not UI.simpleMode() or (UI.simple and UI.simple:IsShown())
+        if current and ready and (target ~= "codex" or F.db.introSeen) then
+            local back = not showing and prior and current.navIndex < prior.navIndex
+            local content = target == "codex" and activeContent() or houseContent
+            UI.common.transition(body, showing and "open" or "tab", content or body, current, back)
+        end
     end
     -- Some addons raise their page a moment after its tab is clicked; check once more on the next frame.
     if W.view == "other" and C_Timer and C_Timer.After and not W.deferredPlace then
@@ -1433,6 +1528,7 @@ function W.veil()
 end
 
 function W.hide()
+    UI.forecastJob = nil
     UI.cancelNavigation()
     UI.clearPageFocus()
     stopTransition()
@@ -1515,24 +1611,50 @@ function UI.showStandardAuction()
 end
 
 -- The panel manager anchors the game's frame again each time a panel opens or closes, and the game
--- shows it again on each open: our place is set after it each time.
+-- shows it again on each open: our place is set after it each time. It is checked from a frame of
+-- our own on the next frame, never from a hook on UpdateUIPanelPositions or the frame's OnShow:
+-- those ran our code inside every panel the game opened (the world map too), and the game then named
+-- Forever Flip for an action that another addon's change had blocked.
 local hooked
+local function houseMoved(house)
+    local spot = W.houseSpot
+    if not spot or house:IsShown() ~= true then
+        return false
+    end
+    local ok, point, relative, relativePoint, x, y = pcall(house.GetPoint, house, 1)
+    return not ok
+        or point ~= spot[1]
+        or relative ~= spot[2]
+        or relativePoint ~= spot[3]
+        or x ~= spot[4]
+        or y ~= spot[5]
+        or (house.GetAlpha and house:GetAlpha() or 1) ~= spot.alpha
+end
+
+function W.watchHouse()
+    local watch = W.houseWatch
+    if not watch then
+        watch = CreateFrame("Frame")
+        watch:Hide()
+        watch:SetScript("OnUpdate", function(self)
+            local house = AuctionHouseFrame
+            if type(house) ~= "table" or not house:IsShown() or not W.houseSpot then
+                self:Hide()
+            elseif not W.placing and houseMoved(house) then
+                W.placeHouse()
+            end
+        end)
+        W.houseWatch = watch
+    end
+    watch:Show()
+end
+
 function W.hook()
     local house = AuctionHouseFrame
     if hooked or type(house) ~= "table" then
         return
     end
     hooked = true
-    if hooksecurefunc and type(_G.UpdateUIPanelPositions) == "function" then
-        pcall(hooksecurefunc, "UpdateUIPanelPositions", function()
-            if house:IsShown() then
-                W.placeHouse()
-            end
-        end)
-    end
-    if house.HookScript then
-        house:HookScript("OnShow", W.placeHouse)
-    end
     -- An embedded page that moves the game's frame up a strata would cover the header and More.
     if hooksecurefunc and type(house.SetFrameStrata) == "function" then
         pcall(hooksecurefunc, house, "SetFrameStrata", function(_, strata)

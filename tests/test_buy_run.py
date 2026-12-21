@@ -144,6 +144,35 @@ class VendorClickPriorityTests(unittest.TestCase):
         assert(targets[2].key == 'c:10')
         assert(T.runTargets(true)[1].key == 'i:30')''')
 
+    def test_the_next_click_and_the_count_match_the_full_order_without_sorting_it(self):
+        # The run asks for its next click every frame: it is found in one pass, and the button's
+        # count needs no order at all. Both must agree with the sorted list.
+        run(PRIORITY + '''D.replace({
+            deal('i:20', 'item', 100, {{unit=80, qty=100, auctionID=101}}, now),
+            deal('c:10', 'commodity', 100, {{unit=60, qty=10}}, nil),
+            deal('i:30', 'item', 1000, {{unit=500, qty=1, auctionID=102}}, nil),
+            deal('i:40', 'item', 1000, {{unit=500, qty=1, auctionID=103}}, nil),
+            deal('i:50', 'item', 100, {{unit=200, qty=1, auctionID=104}}, nil)
+        }, F.Engine.scope())
+        local function same()
+            local all = T.runTargets()
+            assert(T.runCount() == #all, T.runCount() .. ' of ' .. #all)
+            assert((T.runTargets(true)[1] and T.runTargets(true)[1].key) == (all[1] and all[1].key))
+            return all
+        end
+        local all = same()
+        assert(#all == 4 and all[1].key == 'i:30' and all[2].key == 'i:40', 'equal profit goes by key')
+        local sort = table.sort
+        table.sort = function() error('the next click sorted every deal') end
+        assert(T.runTargets(true)[1].key == 'i:30')
+        table.sort = sort
+        F.UI.vendorOrder = { ['c:10'] = 1, ['i:20'] = 2 }
+        assert(same()[1].key == 'c:10', 'a row of the table goes first')
+        T.run = { skipped = { ['c:10'] = true } }
+        assert(same()[1].key == 'i:20', 'a skipped deal is not counted')
+        money = 0
+        assert(T.runCount() == 0 and T.runTargets(true)[1] == nil)''')
+
     def test_buy_first_takes_the_top_row_as_the_table_is_sorted(self):
         run(PRIORITY + '''local UI = F.UI
         D.replace({

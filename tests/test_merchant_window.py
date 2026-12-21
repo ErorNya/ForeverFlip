@@ -206,14 +206,19 @@ class MerchantWindowTests(unittest.TestCase):
         function MerchantFrame:ClearAllPoints() points = {} end
         function MerchantFrame:SetPoint(p, rel, rp, x, y) points[#points + 1] = { p, rel, rp, x, y } end
         addItem(72, 'Linen Cloth', 10); merchantItems[1] = { id = 72, price = 40 }
+        local layout = UpdateUIPanelPositions
         MerchantFrame:Show(); UpdateUIPanelPositions(); fire('MERCHANT_SHOW')
         assert(scale == 1 and alpha == 0 and points[1][4] == -4000, 'parked off screen at its size')
+        assert(UpdateUIPanelPositions == layout, 'no code of ours runs inside the game panel layout')
+        local watch = UI.merchantWin.parkWatch
         UpdateUIPanelPositions() -- another panel opened: the layout brings it back
-        assert(points[1][4] == -4000, 'parked again')
+        watch:GetScript('OnUpdate')(watch, .016)
+        assert(points[1][4] == -4000, 'parked again on the next frame')
         UI.merchantWin.game:Click()
         assert(alpha == 1 and points[1][4] == 16 and points[1][5] == -116, 'back where the layout had it')
         UpdateUIPanelPositions()
-        assert(points[1][4] == 16, 'the game window stays when it is the one in front')''')
+        watch:GetScript('OnUpdate')(watch, .016)
+        assert(points[1][4] == 16 and not watch:IsShown(), 'the game window stays when it is the one in front')''')
 
     def test_game_window_gives_the_tabs_back_their_width(self):
         run(SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI

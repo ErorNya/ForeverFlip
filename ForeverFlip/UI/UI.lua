@@ -708,8 +708,6 @@ end
 -- Compact rows keep the full category tree above the scan summary.
 local NAV_WIDTH, NAV_HEIGHT, NAV_STEP = 215, 32, 34
 local NAV_X, NAV_Y = 0, 0
--- Indent secondary views without shrinking the clickable area too far.
-local NAV_INDENT = 10
 
 -- A cell of a table row with a tooltip of its own: it takes the hover only, so a click on it still
 -- selects the row under it (EnableMouse took the clicks too, and a row could not be picked through
@@ -2751,12 +2749,6 @@ function UI.create(deferPage)
     toolbar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -layout.inset, 0)
     toolbar:SetHeight(layout.toolbar - layout.gap)
     UI.toolbar = toolbar
-    local bottom = CreateFrame("Frame", nil, f)
-    bottom:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", layout.inset, 0)
-    bottom:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -layout.inset, 0)
-    bottom:SetHeight(1)
-    UI.expertWallet = text(f, "GameFontHighlightSmall")
-    UI.expertWallet:SetPoint("BOTTOMRIGHT", toolbar, "TOPRIGHT", -40, 14)
     -- The chips of the open group's pages, under the scan bar (UI.layoutMenu fills them).
     local chips = CreateFrame("Frame", nil, f)
     chips:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 0, -layout.gap - 1)
@@ -2765,6 +2757,7 @@ function UI.create(deferPage)
     UI.chipBar = chips
     f:Hide()
     f:SetScript("OnHide", function()
+        UI.forecastJob = nil
         UI.cancelNavigation()
         UI.win.stopTransition()
     end)
@@ -2822,21 +2815,12 @@ function UI.create(deferPage)
         theme.buttonIcon(UI.sniperButton, "crosshair", nil, -0.5)
         theme.buttonIcon(UI.bulkButton, "check", nil, -1)
     end
-    -- Which auction house this is (its own prices; a neutral one takes 15%): in the middle of the
-    -- footer (UI.placeHouse).
-    UI.houseBadge = text(bottom, "GameFontNormalLarge")
-    -- A size above the large font, as the concept names the house.
-    local badgeFont = UI.theme and UI.theme.face and UI.theme.face("ForeverFlipHouseBadge", 15, { 1, 1, 1 })
-    if badgeFont then
-        UI.houseBadge:SetFontObject(badgeFont)
-    end
-    -- The top right corner the status line and the house badge end at (the Messages button was
-    -- here; the messages are a chat tab now, Log.lua).
-    UI.corner = CreateFrame("Frame", nil, toolbar)
-    UI.corner:SetSize(1, 1)
-    UI.corner:SetPoint("RIGHT", toolbar, "RIGHT", -2, 0)
+    -- Keep the full house description available. The visible badge is in the header.
+    UI.houseBadge = text(f, "GameFontNormal")
+    UI.houseBadge:Hide()
     UI.status = text(toolbar, "GameFontNormal")
-    UI.placeHouse()
+    UI.status:SetPoint("LEFT", UI.bulkButton, "RIGHT", 12, 0)
+    UI.status:SetPoint("RIGHT", toolbar, "RIGHT", -3, 0)
     UI.status:SetWordWrap(false)
     if UI.theme then
         UI.theme.statusBox(UI.status)
@@ -2866,20 +2850,6 @@ function UI.create(deferPage)
             GameTooltip:Hide()
         end
     end)
-    UI.progress = CreateFrame("StatusBar", nil, f)
-    UI.progress:SetHeight(3)
-    UI.progress:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 4)
-    UI.progress:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 4)
-    UI.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    UI.progress:SetStatusBarColor(0.322, 0.392, 1)
-    if UI.theme then
-        UI.theme.progress(UI.progress)
-        -- The model has no strip over the window: the scan shows on its button and its card.
-        UI.progress:SetAlpha(0)
-    end
-    UI.progress:SetMinMaxValues(0, 1)
-    UI.progress:SetValue(0)
-
     -- Left: categories and the last scan in short.
     local left = CreateFrame("Frame", nil, f)
     left:SetPoint("TOPLEFT", f, "TOPLEFT", layout.inset, 0)
@@ -2898,8 +2868,9 @@ function UI.create(deferPage)
         UI.categories[i] = c
         c.subs = {}
         if #group.pages > 1 then
-            for _, entry in ipairs(group.pages) do
+            for index, entry in ipairs(group.pages) do
                 local sub = category(chips, entry[2], true)
+                sub.navIndex, sub.navGroup = index, group
                 sub.id = entry[1]
                 UI.menuKids[entry[1]] = sub
                 if navIcon and UI.NAV_ICONS[entry[1]] then
@@ -2912,8 +2883,9 @@ function UI.create(deferPage)
                 c.subs[#c.subs + 1] = sub
                 -- A page with views of its own (entry.kids) opens them under its entry.
                 sub.kids = {}
-                for _, kid in ipairs(entry.kids or {}) do
+                for childIndex, kid in ipairs(entry.kids or {}) do
                     local k = category(chips, kid[2], true)
+                    k.navIndex, k.navGroup = childIndex, group
                     if navIcon and UI.NAV_ICONS[kid[1]] then
                         navIcon(k, UI.NAV_ICONS[kid[1]])
                     end
@@ -2926,19 +2898,7 @@ function UI.create(deferPage)
             end
         end
     end
-    -- The switch to the small window, at the foot of the menu.
-    UI.modeButton = button(left, "Simple mode", NAV_WIDTH, function()
-        UI.setMode("simple")
-    end)
-    UI.modeButton:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", NAV_X, 8)
-    -- The model has it in the header only (UIWindow's mode button): here it stays hidden.
-    UI.modeButton:Hide()
-    -- The concept's chevron at the right of the button: it leads to the other window.
-    local modeArrow = UI.modeButton:CreateTexture(nil, "OVERLAY")
-    modeArrow:SetSize(12, 12)
-    modeArrow:SetPoint("RIGHT", UI.modeButton, "RIGHT", -10, 0)
-    theme.asset(modeArrow, "chevron-right")
-    modeArrow:SetVertexColor(theme.rgb.muted[1], theme.rgb.muted[2], theme.rgb.muted[3])
+    UI.modeButton = UI.win.mode
     -- The scan figures sit in a box of their own, as in the concept.
     local summaryBox = theme.box(left, "BACKGROUND", 2, "status")
     summaryBox.m:ClearAllPoints()
@@ -2997,9 +2957,7 @@ function UI.create(deferPage)
     if UI.summary.SetJustifyV then
         UI.summary:SetJustifyV("TOP")
     end
-    -- With the theme the summary keeps its text but each line is drawn by a string of its own, a
-    -- fixed step apart: the face's own line height is so tall that the seven lines of the concept
-    -- did not fit above the Simple mode button and the sniper's line was cut off.
+    -- Draw summary lines at a fixed step so the last line fits even with a tall font.
     if UI.theme then
         UI.summaryRows, UI.summaryParent = {}, left
         UI.summary:SetAlpha(0)
@@ -3230,6 +3188,10 @@ end
 
 function UI.groupOf(id)
     id = UI.settingTabOf and UI.settingTabOf(id) or id
+    local row = UI.menuKids and UI.menuKids[id]
+    if row then
+        return row.navGroup
+    end
     for _, group in ipairs(UI.GROUPS) do
         for _, entry in ipairs(group.pages) do
             if entry[1] == id then
@@ -3245,10 +3207,7 @@ function UI.groupOf(id)
     return UI.GROUPS[1]
 end
 
--- The summary under the menu: the height of a line when the font cannot say (10 px text, 1 px
--- spacing), and the room kept at the bottom for the Simple mode button (22 high, 5 up) and a gap.
--- 17 was the line of the game's old 13 px font: with the 10 px one the summary was cut to four
--- lines and stood in the middle of its room.
+-- Fallback line height and bottom inset for the scan summary.
 UI.SUMMARY_LINE, UI.SUMMARY_BOTTOM = 11, 31
 -- The themed summary: 13.5 px between 12 px rows, with a short gap before the sniper line.
 UI.SUMMARY_STEP, UI.SUMMARY_TEXT, UI.SUMMARY_GAP = 13.5, 12, 3
@@ -3260,36 +3219,28 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     local left, layout = UI.leftPanel, UI.theme.expert
     local changed = UI.menuGroup ~= group
     UI.menuGroup, UI.menuId = group, id
-    local list, active = {}, 1
-    local function add(row, depth, isActive)
-        list[#list + 1] = { row = row, depth = depth }
-        if isActive then
-            active = #list
-        end
-        if isActive then
-            row.selected:Show()
-        else
-            row.selected:Hide()
-        end
-    end
-    -- The menu holds the groups; the open group's pages, and the views of the open page, are the
-    -- chips above the page (UI.layoutChips).
+    -- Only groups live in the sidebar. Reuse those rows and let the active
+    -- group supply the two chip strips, including the Journal filters.
+    local list, active = UI.categories, 1
     local chips = {}
-    for _, c in ipairs(UI.categories) do
-        add(c, 0, c.group == group)
-        c.open = c.group == group
-        for _, sub in ipairs(c.subs) do
-            if c.group == group then
-                local open = sub.id == id
-                    or #sub.kids > 0 and id:sub(1, #sub.id + 1) == sub.id .. ":"
-                    or UI.settingTabOf and UI.settingTabOf(id) == sub.id
+    for i, c in ipairs(list) do
+        local selected = c.group == group
+        c.open = selected
+        if selected then
+            c.selected:Show()
+            active = i
+            UI.activeCategory = c
+            for _, sub in ipairs(c.subs) do
+                local open = sub.id == id or #sub.kids > 0 and id:sub(1, #sub.id + 1) == sub.id .. ":"
                 chips[#chips + 1] = { row = sub, on = open }
                 if open then
-                    for i, k in ipairs(sub.kids or {}) do
-                        chips[#chips + 1] = { row = k, on = k.id == id or (i == 1 and id == sub.id), kid = true }
+                    for j, k in ipairs(sub.kids) do
+                        chips[#chips + 1] = { row = k, on = k.id == id or (j == 1 and id == sub.id), kid = true }
                     end
                 end
             end
+        else
+            c.selected:Hide()
         end
     end
     local retained = {}
@@ -3302,12 +3253,12 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
         end
     end
     UI.chips = chips
-    -- Deals and Journal measure the counters with the new results in this same call.
+    -- Deals, Advisor and Journal measure the counters with the new results in this same call.
     if not refreshing or UI.section ~= "deals" then
         if UI.dealChipCounts then
             UI.dealChipCounts()
         end
-        if not refreshing or UI.section ~= "journal" then
+        if not refreshing or (UI.section ~= "journal" and UI.section ~= "advisor") then
             UI.layoutChips(chips)
         end
     end
@@ -3332,9 +3283,9 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     end
     offset = math.max(0, math.min(maxOffset, offset))
     UI.menuOffset, UI.menuMaxOffset = offset, maxOffset
-    for i, entry in ipairs(list) do
+    for i, row in ipairs(list) do
         if i <= offset or i > offset + count then
-            entry.row:Hide()
+            row:Hide()
         end
     end
     -- The model's .navsep: a hairline in a 14 px gap between the trading groups and Settings.
@@ -3347,8 +3298,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     end
     local extra = 0
     for i = offset + 1, math.min(#list, offset + count) do
-        local entry = list[i]
-        local row, indent = entry.row, entry.depth * NAV_INDENT
+        local row = list[i]
         if UI.navSep and i > offset + 1 and row.group and row.group.label == "Settings" then
             local y = -layout.menuTop - (i - offset - 1) * layout.menuStep - extra
             -- Unlike card dividers, the menu separator lies on the darker window.
@@ -3363,9 +3313,9 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
             UI.navSep:Show()
             extra = extra + 13
         end
-        local x = NAV_X + indent
+        local x = NAV_X
         local y = -layout.menuTop - (i - offset - 1) * layout.menuStep - extra
-        local width = NAV_WIDTH - indent - (maxOffset > 0 and 8 or 0)
+        local width = NAV_WIDTH - (maxOffset > 0 and 8 or 0)
         if rawget(row, "navY") ~= y or row.navX ~= x or row.navWidth ~= width then
             row.navX, row.navY, row.navWidth = x, y, width
             row:ClearAllPoints()
@@ -3442,7 +3392,55 @@ local function strategyCell(index, columns, room, height)
 end
 
 UI.KID_ROW = 38
-function UI.layoutChips(chips)
+-- What the last chip layout was made from. Every redraw of a page with chips laid them out again,
+-- though the counts rarely change between two: 17 KB of garbage and nine fittings of the chips on
+-- each click on the Deals page. A layout with the same chips, captions, counts, width and scale
+-- is skipped; a change of fonts or scale passes force.
+local chipsLaid = { captions = {} }
+local function sameChips(chips, room, exact, height, bar)
+    local laid, captions = chipsLaid, chipsLaid.captions
+    local scale = bar.GetEffectiveScale and bar:GetEffectiveScale() or 1
+    local delta = UI.theme and UI.theme.textDelta
+    local same = laid.chips == chips
+        and laid.n == #chips
+        and laid.room == room
+        and laid.exact == exact
+        and laid.height == height
+        and laid.scale == scale
+        and laid.delta == delta
+        and laid.theme == UI.theme
+    local at = 0
+    for _, chip in ipairs(chips) do
+        local row = chip.row
+        local badge = rawget(row, "ffBadge")
+        local count = badge and badge.text:IsShown() and badge.text:GetText() or false
+        local label = row.label and row.label:GetText() or false
+        local on, kid = chip.on and true or false, chip.kid and true or false
+        if
+            same
+            and (
+                captions[at + 1] ~= row
+                or captions[at + 2] ~= label
+                or captions[at + 3] ~= count
+                or captions[at + 4] ~= on
+                or captions[at + 5] ~= kid
+            )
+        then
+            same = false
+        end
+        captions[at + 1], captions[at + 2], captions[at + 3], captions[at + 4], captions[at + 5] =
+            row, label, count, on, kid
+        at = at + 5
+    end
+    for i = #captions, at + 1, -1 do
+        captions[i] = nil
+    end
+    laid.chips, laid.n, laid.room, laid.exact, laid.height = chips, #chips, room, exact, height
+    laid.scale, laid.delta, laid.theme = scale, delta, UI.theme
+    return same
+end
+
+function UI.layoutChips(chips, force)
     local bar = UI.chipBar
     if not bar then
         return
@@ -3453,6 +3451,10 @@ function UI.layoutChips(chips)
     end
     local exact = F.db and F.db.settings.pixelPerfect
     local height = UI.theme and UI.theme.expert.chips or 24
+    if sameChips(chips, room, exact, height, bar) and not force then
+        UI.chips = chips
+        return
+    end
     local barHeight = height
     for _, kid in ipairs({ false, true }) do
         local gap = exact and 4 or UI.theme and UI.theme.metrics.chip.between or 4
@@ -3827,6 +3829,7 @@ function UI.show(id, reveal)
         page, filter, id = "deals", "all", "deals:all"
     end
     UI.win.stopTransition()
+    UI.forecastJob = nil
     if previousRoute and previousRoute ~= id then
         UI.clearPageFocus()
     end
@@ -3927,6 +3930,7 @@ function UI.show(id, reveal)
     end
     F.Log.uiTime("frames", phase, page)
     phase = start and F.Log.uiStart()
+    local changedGroup = group ~= UI.menuGroup
     UI.layoutMenu(group, id, false, UI.frame:IsVisible())
     F.Log.uiTime("menu", phase, page)
     UI.refresh()
@@ -3936,7 +3940,7 @@ function UI.show(id, reveal)
         F.Log.phase("navigation")
     end
     if (previousRoute ~= id or reveal) and UI.win and UI.win.pageChanged then
-        UI.win.pageChanged(id, reveal)
+        UI.win.pageChanged(id, reveal, changedGroup, previousRoute)
     end
     F.Log.uiTime("switch", start, page)
 end

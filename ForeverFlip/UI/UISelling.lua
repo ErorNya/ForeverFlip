@@ -214,6 +214,7 @@ end
 
 function UI.createSell(p)
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
+    p.ffFilterList = list
     UI.sellTable = table_(
         list,
         {
@@ -511,11 +512,11 @@ function UI.createSell(p)
         UI.sellPrice:EnableMouse(false)
         UI.sellCoins = {}
         local function compose()
-            local g, sv, c = {}, nil, nil
+            local g = {}
             for i, box in ipairs(UI.sellCoins) do
                 g[i] = tonumber(box:GetText())
             end
-            sv, c = g[2], g[3]
+            local sv, c = g[2], g[3]
             if not g[1] and not sv and not c then
                 UI.sellComposing = true
                 UI.sellPrice:SetText("")

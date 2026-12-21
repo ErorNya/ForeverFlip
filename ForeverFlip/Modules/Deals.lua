@@ -2321,8 +2321,19 @@ end
 -- Disenchant pages list, so its count is never below one of theirs (All read 6 beside To vendor 69).
 -- `enabled(route)`: whether All shows that strategy (Settings -> Deals -> Strategies in All).
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
+-- Sets of keys rebuilt on every redraw of a Deals page (twice on All). Lua keeps a table's room
+-- after its keys are cleared, so one reused set costs nothing after the first redraw, where a new
+-- one for 400 deals was 10 KB of garbage each time. Cleared after use, so no deal is kept alive.
+local listedScratch, busyScratch = {}, {}
+local function clearSet(t)
+    for k in pairs(t) do
+        t[k] = nil
+    end
+end
 local function appendAllReviews(out, enabled, counts, current, page)
-    local listed, n = {}, 0
+    -- Taken out while in use: a nested call (an enabled() that counts) gets a set of its own.
+    local listed, n = listedScratch or {}, 0
+    listedScratch = nil
     for _, d in ipairs(D.list) do
         listed[d.key] = d
     end
@@ -2354,6 +2365,8 @@ local function appendAllReviews(out, enabled, counts, current, page)
             counts[mode] = total
         end
     end
+    clearSet(listed)
+    listedScratch = listed
     return n
 end
 
@@ -2370,7 +2383,8 @@ function D.appendReviews(mode, out, enabled, counts)
     if not rows or not next(rows) then
         return 0
     end
-    local busy, n = {}, 0
+    local busy, n = busyScratch or {}, 0
+    busyScratch = nil
     for _, d in ipairs(D.list) do
         if rows[d.key] and D.route(d, mode) then
             busy[d.key] = true
@@ -2384,6 +2398,8 @@ function D.appendReviews(mode, out, enabled, counts)
             end
         end
     end
+    clearSet(busy)
+    busyScratch = busy
     return n
 end
 
@@ -2392,7 +2408,7 @@ function D.visible(filter)
     for _, d in ipairs(D.list) do
         -- Deals of the last scan stay listed until the next one; buying checks them first. A lot
         -- that pays both ways is listed on the Resale and the To vendor page, each with its route.
-        local shown = D.route(d, filter)
+        local shown = filter == "all" and d or D.route(d, filter)
         if shown and (filter == "all" or D.profileAllows(shown)) then
             out[#out + 1] = shown
         end
@@ -5910,10 +5926,6 @@ function D.approveReview(key, mode)
         error(queued, 0)
     end
     return queued
-end
-
-function D.approveVendorReview(key)
-    return D.approveReview(key, "vendor")
 end
 
 -- A purchase went through: the deal is evaluated again from the rows of its check, less what was

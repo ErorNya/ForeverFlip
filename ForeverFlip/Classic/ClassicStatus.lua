@@ -632,12 +632,12 @@ ForeverFlip.classicWindow(function()
             w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, -6)
             local right = w.close
             w.range, w.ranges = "month", {}
-            for _, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
+            for index, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
                 local id, label = option[1], option[2]
                 local b = button(w, label, 58, function()
-                    w.range = id
-                    UI.showHistory(w.key, w.link)
+                    UI.common.selectHistoryRange(w, id)
                 end)
+                b.navIndex = index
                 b:SetPoint("RIGHT", right, "LEFT", -4, 0)
                 w.ranges[id] = b
                 right = b
@@ -697,7 +697,7 @@ ForeverFlip.classicWindow(function()
         w.timing:SetText(F.observedTimes(series))
         w.reference:SetText(UI.referenceText(key, h, now) .. "\n" .. UI.postTimeText(h, now))
         UI.fillBook(w, key)
-        w:Show()
+        UI.common.showWindow(w)
     end
 
     -- The price over time above the bars, drawn with plain textures: the usual price of each

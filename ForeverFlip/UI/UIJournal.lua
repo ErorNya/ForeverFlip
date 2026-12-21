@@ -43,8 +43,9 @@ function UI.createJournal(p)
     UI.unknownYes:SetPoint("RIGHT", UI.unknownNo, "LEFT", -UI.PAGE_GAP, 0)
     -- Every purchase and what became of it: what it cost, what its posts lost, what it sold for.
     UI.journalList = CreateFrame("Frame", nil, p)
+    p.ffFilterList = UI.journalList
     UI.journalList.footerHeight = UI.PAGE_ROW + JOURNAL_DETAIL + UI.PAGE_GAP
-    UI.theme.panel(UI.journalList, UI.theme.rgb.panel, UI.theme.rgb.line)
+    UI.theme.panel(UI.journalList, UI.theme.rgb.panel, UI.theme.rgb.line, p)
     UI.lotTable = table_(
         UI.journalList,
         {
@@ -90,7 +91,8 @@ function UI.createJournal(p)
         end
     end
     -- The movements scroll independently of the table above them.
-    UI.journalHistoryFrame = CreateFrame("Frame", nil, UI.journalList)
+    -- Anchor the footer to the list but keep it steady during a filter change.
+    UI.journalHistoryFrame = CreateFrame("Frame", nil, p)
     UI.journalHistoryFrame:SetPoint("BOTTOMLEFT", UI.journalList, "BOTTOMLEFT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
     UI.journalHistoryFrame:SetPoint("BOTTOMRIGHT", UI.journalList, "BOTTOMRIGHT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
     UI.journalHistoryFrame:SetHeight(JOURNAL_DETAIL)
@@ -99,7 +101,7 @@ function UI.createJournal(p)
     for _, line in ipairs(UI.journalHistory.rowTexts) do
         line:SetFontObject(note)
     end
-    local actions = CreateFrame("Frame", nil, UI.journalList)
+    local actions = CreateFrame("Frame", nil, p)
     actions:SetPoint("BOTTOMLEFT", UI.journalList, "BOTTOMLEFT", 12, 7)
     actions:SetPoint("BOTTOMRIGHT", UI.journalList, "BOTTOMRIGHT", -12, 7)
     actions:SetHeight(UI.PAGE_ROW)
@@ -366,17 +368,15 @@ function UI.journalCounts(counts)
         counts = {}
         UI.journalLots(counts)
     end
+    local journal = UI.menuKids and UI.menuKids.journal
     local changed
-    for _, c in ipairs(UI.categories or {}) do
-        for _, sub in ipairs(c.subs or {}) do
-            for _, k in ipairs(sub.kids or {}) do
-                local id = k.id and k.id:match("^journal:(.+)$")
-                if id and UI.theme and UI.theme.chipCount then
-                    local n = counts[id] or 0
-                    changed = changed or rawget(k, "ffCount") ~= n
-                    k.ffCount = n
-                    UI.theme.chipCount(k, n)
-                end
+    if journal and UI.theme and UI.theme.chipCount then
+        for _, k in ipairs(journal.kids) do
+            local n = counts[k.id:sub(9)] or 0
+            if rawget(k, "ffCount") ~= n then
+                k.ffCount = n
+                changed = true
+                UI.theme.chipCount(k, n)
             end
         end
     end
@@ -797,7 +797,7 @@ function UI.showText(title, value, onImport)
         w.import:Hide()
     end
     w.box:SetText(value or "")
-    w:Show()
+    UI.common.showWindow(w)
     w.box:SetFocus()
     w.box:HighlightText()
 end

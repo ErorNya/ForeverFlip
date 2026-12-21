@@ -1299,6 +1299,8 @@ local function ukrainian() return {
     ["No full scan yet."] = "Повного скану ще не було.",
     ["open the auction house and use the Forever Flip tab."] = "відкрийте аукціон і вкладку Forever Flip.",
     ["saved"] = "Збережено.",
+    ["Estimating profit…"] = "Оцінюємо прибуток…",
+    ["Comparing auction houses…"] = "Порівнюємо аукціони…",
     ["Working out the market lists..."] = "Рахую списки ринку...",
     ["Sells at"] = "Продаж за",
     ["  •  "] = ",  ",

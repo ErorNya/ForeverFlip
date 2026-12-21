@@ -237,7 +237,6 @@ function UI.refreshStatus()
     end
     local op = F.Trade.op
     if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") then
-        UI.progress:SetValue(0)
         UI.status:SetText(
             op.state == "quoted" and L("Confirm") .. "  ·  " .. UI.quoteText(op)
                 or op.state == "quote" and L("Asking the auction house for the price of the purchase...")
@@ -246,49 +245,41 @@ function UI.refreshStatus()
         return
     end
     if F.Trade.postingNow() then
-        UI.progress:SetValue(0)
         UI.status:SetText(L(MESSAGES.post_sent))
         return
     end
     local foreground, active = F.Deals.foreground()
     if foreground and not F.Scan.blocking() then
-        UI.progress:SetValue(0)
         UI.status:SetText(L(active and "checking..." or "queued"))
         return
     end
-    local scanLine, scanShare = scanWork()
+    local scanLine = scanWork()
     if scanLine then
         UI.status:SetText(scanLine)
-        UI.progress:SetValue(scanShare)
-        -- The scan's own Stop: the button beside the progress offers it while a scan runs (Check
-        -- all no longer does, since it means "check the page" during one). Its tooltip says so.
+        -- During a scan the scan button offers Stop. Check all still checks the page.
         UI.scanButton:SetText(UI.scanCaption())
         return
     end
-    UI.progress:SetValue(0)
     -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
     -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
     UI.scanButton:SetText(UI.scanCaption())
     local quickLine = quickWork()
     if quickLine then
         UI.status:SetText(quickLine)
-        UI.progress:SetValue(0)
         return
     end
     local batch = F.Deals.batch
     if batchActive then
-        local line, share = batchWork()
+        local line = batchWork()
         UI.status:SetText(line)
-        UI.progress:SetValue(share)
         return
     elseif batch and batchTotal > 0 and UI.completedBatch ~= batch then
         UI.completedBatch, UI.batchSummaryAt = batch, F.Engine.clock()
     end
     -- Check prices of My auctions: its progress belongs up here, with the other running work.
-    local ownedLine, ownedShare = ownedWork()
+    local ownedLine = ownedWork()
     if ownedLine then
         UI.status:SetText(ownedLine)
-        UI.progress:SetValue(ownedShare)
         return
     end
     local msg = F.Engine.message
@@ -373,28 +364,8 @@ function UI.houseName()
     return L(h[1]), h[2]
 end
 
--- The house name sits in the header row left of the gold, as the site's faction badge, and the
--- status line runs along the toolbar from the bulk button to the right edge.
-function UI.placeHouse()
-    local badge = UI.houseBadge
-    if UI.housePlaced ~= "expert" then
-        UI.housePlaced = "expert"
-        -- The house is named in the window's header (UIWindow.lua), so the old badge stays hidden.
-        badge:Hide()
-        UI.status:ClearAllPoints()
-        UI.status:SetPoint("LEFT", UI.bulkButton, "RIGHT", 12, 0)
-        UI.status:SetPoint("RIGHT", UI.corner, "LEFT", 0, 0)
-        UI.status:SetWordWrap(false)
-    end
-    if UI.expertWallet then
-        -- The gold is in the window's header (UIWindow.lua).
-        UI.expertWallet:Hide()
-    end
-end
-
 function UI.refreshHouse()
     if UI.houseBadge then
-        UI.placeHouse()
         local name, color = UI.houseName()
         UI.common.setRowText(UI.houseBadge, "|cff" .. color .. name .. "|r")
     end
@@ -1162,6 +1133,16 @@ function UI.chartHistory(key, h, now)
     return display
 end
 
+function UI.common.selectHistoryRange(w, id)
+    local previous, current = w.ranges[w.range], w.ranges[id]
+    w.range = id
+    UI.showHistory(w.key, w.link)
+    if previous ~= current then
+        -- Both interfaces place the first range at the right edge.
+        UI.common.transition(w, "tab", w.chart, current, current.navIndex > previous.navIndex)
+    end
+end
+
 function UI.showHistory(key, link)
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     local now = F.Engine.clock()
@@ -1184,12 +1165,12 @@ function UI.showHistory(key, link)
         w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -11, -15)
         w.range, w.ranges = "month", {}
         local right
-        for _, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
+        for index, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
             local id, label = option[1], option[2]
             local b = button(w, label, 65, function()
-                w.range = id
-                UI.showHistory(w.key, w.link)
+                UI.common.selectHistoryRange(w, id)
             end)
+            b.navIndex = index
             b:SetText(theme.caps(L(label)))
             b:SetHeight(27)
             theme.variant(b, "filter", true)
@@ -1309,7 +1290,7 @@ function UI.showHistory(key, link)
         w.referenceText = L("Auctionator median low") .. " " .. U.money(importedHistory.reference)
     end
     UI.fillBook(w, key)
-    w:Show()
+    UI.common.showWindow(w)
 end
 
 -- The price over time above the bars, drawn with plain textures: the usual price of each

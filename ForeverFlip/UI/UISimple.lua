@@ -7,7 +7,6 @@ local S = UI.shared
 local F = S.F
 local U = S.U
 local L = S.L
-local MESSAGES = S.MESSAGES
 local icon = S.icon
 local nameOf = S.nameOf
 local button = S.button
@@ -63,13 +62,12 @@ local function window(name, width, height, title)
     end
     local bar = rawget(w, "TitleContainer")
     local caption = bar and bar.TitleText
-    if not caption then
+    if not caption and not UI.theme then
         caption = text(w, "GameFontNormal")
         caption:SetPoint("TOP", w, "TOP", 0, -5)
     end
-    caption:SetText(title)
-    if UI.theme and not bar then
-        caption:Hide() -- the wordmark is the title
+    if caption then
+        caption:SetText(title)
     end
     -- Our own handler: the template's goes through the game's panel manager.
     local close = rawget(w, "CloseButton")
@@ -688,8 +686,12 @@ local function welcomeNavigation(w)
         w.dots:SetText(string.format(L("Step %d of %d"), w.step, #WELCOME_STEPS))
     end
     function w.go(i)
+        local previous = rawget(w, "step")
         w.step = math.max(1, math.min(#WELCOME_STEPS, i))
         w.refreshPage()
+        if previous and previous ~= w.step and w:IsVisible() then
+            UI.common.transition(w, "tab", w.pages[w.step], w.stepButtons[w.step], w.step < previous)
+        end
     end
     -- Finish (or Skip): the workspace chosen opens now, a new interface after the reload question.
     function w.finish()
@@ -744,11 +746,8 @@ local function buildWelcome()
     local c = th.rgb
     local w = window("ForeverFlipWelcome", WELCOME_W, WELCOME_H, U.name)
     UI.scaleWindow(w, WELCOME_W, WELCOME_H)
-    -- The header's violet line from the rail's edge across, not from the middle of the header (252
-    -- is where the main window's wordmark ends).
-    local headerPlace = rawget(w, "ffHeaderPlace")
-    if headerPlace then
-        headerPlace(-44, 16, 16)
+    if rawget(w, "ffHeaderLow") then
+        w.ffHeaderLow:SetPoint("TOPLEFT", w, "TOPLEFT", 16, -55)
     end
     w:SetFrameStrata("DIALOG")
     w:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -859,7 +858,7 @@ function UI.showWelcome(mode)
     w.hideAfterUpdate:SetChecked(F.db.hideWelcomeAfterUpdate == true)
     w.fillNotes(mode)
     w.go(1)
-    w:Show()
+    UI.common.showWindow(w)
 end
 
 -- Opening the window from Options always works, even when update notices are off.
@@ -904,8 +903,8 @@ function UI.auctionHouseShown()
     end
     if first then
         -- Until the first setup is done only the setup shows (UI.win.veil); its end opens the window.
-        UI.showWelcome()
         UI.win.veil()
+        UI.showWelcome()
     else
         newsAfterUpdate()
     end
@@ -1026,10 +1025,24 @@ function UI.common.simpleControls(tabs, selection)
             F.Trade.readPrices(due)
         end
     end
-    return tabOf, select_, readSellPrices
+    local function bindTab(b, id, index)
+        b.navIndex = index
+        b:SetScript("OnClick", function()
+            F.Engine.input()
+            local w, previous = UI.simple, selection.tab
+            selection.tab, selection.offset = id, 0
+            F.Engine.message = nil
+            select_(nil)
+            UI.refresh()
+            if previous ~= id then
+                UI.common.transition(w, "tab", w.list, b, index < w.tabs[previous].navIndex)
+            end
+        end)
+    end
+    return tabOf, select_, readSellPrices, bindTab
 end
 
-local tabOf, select_, readSellPrices = UI.common.simpleControls(TABS, state)
+local tabOf, select_, readSellPrices, bindTab = UI.common.simpleControls(TABS, state)
 
 local function say(why)
     if why then
@@ -1210,7 +1223,7 @@ local function paintTab(b, on)
     b.label:SetTextColor(c[1], c[2], c[3])
 end
 
-local function tabButton(parent, width, index, caption, onClick)
+local function tabButton(parent, width, index, caption)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(width, 30)
     local label = text(b, "GameFontNormal")
@@ -1232,11 +1245,6 @@ local function tabButton(parent, width, index, caption, onClick)
             paintTab(self, self.segFill:IsShown())
         end)
     end
-    b:SetScript("OnClick", function()
-        F.Engine.input()
-        onClick()
-        UI.refresh()
-    end)
     return b
 end
 
@@ -1590,6 +1598,7 @@ local function createSimple()
     end)
     local page = CreateFrame("Frame", nil, w)
     page:SetAllPoints(w)
+    w.list = page
     local th = UI.theme
     -- The model's header: the emblem 34, the wordmark at 16 px beside it, no rule under it.
     if rawget(w, "ffEmblem") then
@@ -1598,12 +1607,6 @@ local function createSimple()
         w.ffEmblem:SetTexCoord(436 / 512, 471 / 512, 4 / 256, 38 / 256)
         w.ffEmblem:SetSize(35, 34)
         w.ffEmblem:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -13)
-    end
-    if rawget(w, "ffRule") then
-        w.ffRule:Hide()
-    end
-    if rawget(w, "ffHeaderLow") then
-        w.ffHeaderLow:Hide()
     end
     if rawget(w, "ffMark") then
         local mark = w.ffMark
@@ -1619,29 +1622,26 @@ local function createSimple()
         mark:SetPoint("LEFT", w.ffEmblem, "RIGHT", 9, 1)
     end
     -- The tabs: one dark bar (.seg) with the three segments in it.
-    local seg = CreateFrame("Frame", nil, page)
+    local seg = CreateFrame("Frame", nil, w)
     seg:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -TABS_TOP)
     seg:SetSize(WIDTH - PAD * 2, 38)
     controlArt(seg, 0, 0, WIDTH - PAD * 2, 38, 0, 0)
     w.tabs = {}
     local third = (WIDTH - PAD * 2 - 8 - 4) / #TABS
     for i, t in ipairs(TABS) do
-        local b = tabButton(seg, third, i, L(t.label), function()
-            state.tab, state.offset = t.id, 0
-            F.Engine.message = nil -- the last tab's news
-            select_(nil)
-        end)
+        local b = tabButton(seg, third, i, L(t.label))
+        bindTab(b, t.id, i)
         b:SetPoint("TOPLEFT", seg, "TOPLEFT", 4 + (i - 1) * (third + 2), -4)
         w.tabs[t.id] = b
     end
     -- Full scan and Check all, the plain button with their icons, 8 apart.
     local half = (WIDTH - PAD * 2 - 8) / 2
-    w.scan = action(page, "Full scan", half, function()
+    w.scan = action(w, "Full scan", half, function()
         UI.scanClick()
     end)
     w.scan:SetHeight(36)
     w.scan:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -TOOLS_TOP)
-    w.second = action(page, "Check all", half, secondary)
+    w.second = action(w, "Check all", half, secondary)
     UI.tip(w.second, "Check all", UI.checkAllHint, "ANCHOR_TOP")
     w.second:SetHeight(36)
     w.second:SetPoint("TOPRIGHT", w, "TOPRIGHT", -PAD, -TOOLS_TOP)
@@ -1662,8 +1662,6 @@ local function createSimple()
     w.say:SetHeight(34)
     w.say:SetJustifyH("LEFT")
     w.say:SetWordWrap(true)
-    w.sub = text(w, "GameFontHighlightSmall")
-    w.sub:Hide() -- the house is in our window's header
     -- The scan's progress is read from this bar (its text and value) but the model draws none.
     w.progress = progressBar(w)
     w.progress.back:ClearAllPoints()
@@ -1673,10 +1671,6 @@ local function createSimple()
     local header = CreateFrame("Frame", nil, page)
     header:SetSize(WIDTH - PAD * 2, 1)
     header:SetPoint("TOPLEFT", w, "TOPLEFT", PAD, -LIST_TOP + 1)
-    -- The model has no column names over the list: they stay out of sight.
-    w.column = text(header, "GameFontNormalSmall")
-    w.column:SetPoint("LEFT", header, "LEFT", 6, 0)
-    w.column:SetAlpha(0)
     w.amount = text(header, "GameFontNormalSmall")
     w.amount:SetPoint("RIGHT", header, "RIGHT", -8, 0)
     w.amount:SetAlpha(0)
@@ -1741,12 +1735,6 @@ local function createSimple()
     w.empty = page:CreateFontString(nil, "OVERLAY", face("GameFontDisableLarge"))
     w.empty:SetPoint("TOPLEFT", w, "TOPLEFT", PAD + 14, -LIST_TOP - 90)
     w.empty:SetPoint("RIGHT", w, "RIGHT", -PAD - 14, 0)
-    -- The engine's news goes in the status line (UI.status says it); this one stays empty.
-    w.message = page:CreateFontString(nil, "OVERLAY", face("GameFontNormalSmall"))
-    w.message:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 10, 8)
-    w.message:SetPoint("RIGHT", page, "RIGHT", -10, 0)
-    w.message:SetJustifyH("CENTER")
-    w.message:SetAlpha(0)
 
     -- Expert mode is the header's button beside the close button, as in the model.
     w.expert = UI.win.squareButton(w, "icon-expert", "Expert mode: the full Forever Flip tab", function()
@@ -1804,8 +1792,7 @@ function UI.showSimple(houseDrawn)
     local w = UI.simple or createSimple()
     place(w)
     UI.win.shiftFor(w.dockWidth)
-    w:Show()
-    UI.win.fitSimple()
+    UI.common.showWindow(w, UI.win.fitSimple)
     if UI.houseBags and UI.win and UI.win.frame:IsShown() then
         UI.houseBags()
     end
@@ -1908,7 +1895,6 @@ function UI.refreshSimple()
     -- The model's status line: the window's own line (UI.status), else what to do now.
     local status = UI.status and UI.status:GetText()
     w.say:SetText(status and status ~= "" and status or advice(#rows))
-    w.sub:SetText(UI.houseName())
     refreshProgress(w)
     -- The expert toolbar's caption (UI.scanCaption): "Quick scan (full 5:19)" only when a quick scan
     -- can run, else "Full scan in 5:19"; the model's two windows say the same.
@@ -1963,26 +1949,9 @@ function UI.refreshSimple()
     end
     refreshPostBar(w, list)
     w.bar.update(state.offset, #rows, visibleRows)
-    w.column:SetText(
-        #rows > visibleRows
-                and string.format(
-                    "%s " .. UI.C.dim .. "(%d-%d / %d)|r",
-                    L("Item"),
-                    state.offset + 1,
-                    state.offset + visibleRows,
-                    #rows
-                )
-            or L("Item")
-    )
     w.amount:SetText(L(tab.amount))
     w.empty:SetText(L(tab.empty))
     w.empty:SetShown(#rows == 0)
-    local message = F.Engine.message
-    if message and F.Engine.clock() - (F.Engine.messageAt or 0) < 20 then
-        w.message:SetText(L(MESSAGES[message] or message))
-    else
-        w.message:SetText("")
-    end
 
     local stop = F.Deals.stoppingWork()
     w.second:SetText(L(stop and "Stop" or "Check all"))

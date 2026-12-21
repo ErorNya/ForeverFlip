@@ -1,4 +1,4 @@
-"""The Analytics profit chart names each day's results on hover, in both window styles."""
+"""The Analytics profit chart names each day's results on hover, in Classic."""
 
 import unittest
 
@@ -53,8 +53,15 @@ assert(shown <= 7)
 
 
 class ProfitChartTipTests(unittest.TestCase):
-    def test_modern_bars_name_each_days_results(self):
-        run(SETUP + DAYS + CHECK)
+    def test_modern_bars_show_the_sales_for_an_hour(self):
+        run(SETUP + DAYS + """
+        local o = UI.overview
+        local h = assert(tonumber(date("%H", day * 86400 + 3600)))
+        assert(o.hourBars[h]:IsVisible() and o.hours[h]:IsVisible())
+        o.hours[h]:GetScript("OnEnter")(o.hours[h])
+        assert(o.hourReadout:GetText():find("2",1,true),o.hourReadout:GetText())
+        o.hours[h]:GetScript("OnLeave")(o.hours[h])
+        """)
 
     def test_classic_bars_name_each_days_results(self):
         lua = classic()
@@ -62,7 +69,8 @@ class ProfitChartTipTests(unittest.TestCase):
         clean(lua)
 
     def test_ukrainian_labels(self):
-        run(SETUP + DAYS + r"""
+        lua = classic('uk')
+        lua.execute(DAYS + r"""
         F.Locale.apply('uk')
         UI.refreshAnalytics()
         for _, w in ipairs(widgets) do
@@ -70,10 +78,12 @@ class ProfitChartTipTests(unittest.TestCase):
                 tooltipLines = {}
                 w:GetScript('OnEnter')(w)
                 assert(table.concat(tooltipLines, '|'):find('Нічого не продано', 1, true))
-                break
+                return
             end
         end
+        error('no chart zone')
         """)
+        clean(lua)
 
 
 if __name__ == "__main__":

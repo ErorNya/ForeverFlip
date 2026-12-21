@@ -426,20 +426,22 @@ end
 -- T.run = { key = deal being bought, skipped = { [key] = true }, bought = lots, clicked = time }
 -- Score exactly the purchase a click can send. A commodity buys a quantity, while an item
 -- result's qty counts separate auctions and only its first auction can be bought per click.
-local function runPurchase(d)
+-- What a run click on `d` buys: the quantity and its cost, the lots taken added to `used` when given.
+-- Counting and choosing the next click need only the two numbers, so they build no tables.
+local function runFigures(d, used)
     if not d or d.mode ~= "vendor" or not U.finite(d.exit) or type(d.lots) ~= "table" then
-        return nil
+        return 0, 0
     end
     -- A vendor offer the purse covers none of is on the page (listed whole) but not bought.
     if d.short then
-        return nil
+        return 0, 0
     end
     local budget = F.Engine.wallet()
     local limit = tonumber(F.db.settings.spendLimit) or 0
     if limit > 0 then
         budget = math.min(budget, limit * 10000 - (F.Engine.spent or 0))
     end
-    local qty, cost, used = 0, 0, {}
+    local qty, cost = 0, 0
     for _, lot in ipairs(d.lots) do
         if not U.finite(lot.unit) or lot.unit <= 0 or lot.unit >= d.exit then
             break
@@ -454,54 +456,91 @@ local function runPurchase(d)
             break
         end
         qty, cost = qty + take, cost + take * lot.unit
-        used[#used + 1] = { unit = lot.unit, qty = take, auctionID = lot.auctionID }
+        if used then
+            used[#used + 1] = { unit = lot.unit, qty = take, auctionID = lot.auctionID }
+        end
         if d.kind ~= "commodity" then
             break
         end
     end
+    return qty, cost
+end
+
+local function runPurchase(d)
+    local used = {}
+    local qty, cost = runFigures(d, used)
     if qty < 1 then
         return nil
     end
     return { qty = qty, cost = cost, profit = qty * d.exit - cost, lots = used }
 end
 
--- `first`: only the purchase of the next click is wanted. The deals go in the order of the To vendor
--- table as the player sorted it (the screen's vendorOrder, Engine.screen): Buy first buys the top row that can be bought,
--- never one further down. Deals the table has not shown yet follow, by profit; exact ties use the
--- key so selection stays stable.
-function T.runTargets(first)
-    local scored = {}
-    local order = F.Engine.screen().vendorOrder or {}
+-- The deals a run can buy, each as (deal, profit) to fn, in F.Deals.list order.
+local function eachRunDeal(fn)
     for _, entry in ipairs(F.Deals.list) do
         -- A lot that pays both ways is bought here as its vendor deal (Deals.route).
         local d = F.Deals.route(entry, "vendor")
         if d and not (T.run and T.run.skipped[d.key]) then
-            local purchase = runPurchase(d)
-            if purchase then
-                scored[#scored + 1] = { deal = d, profit = purchase.profit, row = order[d.key] }
+            local qty, cost = runFigures(d)
+            if qty >= 1 then
+                fn(d, qty * d.exit - cost)
             end
         end
     end
+end
+
+-- Whether a goes before b: rows of the table first in its order, then by profit, then by key.
+local function runBefore(aRow, aProfit, aKey, bRow, bProfit, bKey)
+    if (aRow ~= nil) ~= (bRow ~= nil) then
+        return aRow ~= nil
+    end
+    if aRow and aRow ~= bRow then
+        return aRow < bRow
+    end
+    if aProfit ~= bProfit then
+        return aProfit > bProfit
+    end
+    return aKey < bKey
+end
+
+-- `first`: only the purchase of the next click is wanted. The deals go in the order of the To vendor
+-- table as the player sorted it (the screen's vendorOrder, Engine.screen): Buy first buys the top row that can be bought,
+-- never one further down. Deals the table has not shown yet follow, by profit; exact ties use the
+-- key so selection stays stable. The run asks for the first one every frame: it is found in one
+-- pass, where sorting all of them made 190 KB of garbage a frame with 400 deals.
+function T.runTargets(first)
+    local order = F.Engine.screen().vendorOrder or {}
+    if first then
+        local best, bestRow, bestProfit
+        eachRunDeal(function(d, profit)
+            local row = order[d.key]
+            if not best or runBefore(row, profit, d.key, bestRow, bestProfit, best.key) then
+                best, bestRow, bestProfit = d, row, profit
+            end
+        end)
+        return { best }
+    end
+    local scored = {}
+    eachRunDeal(function(d, profit)
+        scored[#scored + 1] = { deal = d, profit = profit, row = order[d.key] }
+    end)
     table.sort(scored, function(a, b)
-        if (a.row ~= nil) ~= (b.row ~= nil) then
-            return a.row ~= nil
-        end
-        if a.row and a.row ~= b.row then
-            return a.row < b.row
-        end
-        if a.profit ~= b.profit then
-            return a.profit > b.profit
-        end
-        return a.deal.key < b.deal.key
+        return runBefore(a.row, a.profit, a.deal.key, b.row, b.profit, b.deal.key)
     end)
     local out = {}
-    for _, score in ipairs(scored) do
-        out[#out + 1] = score.deal
-        if first then
-            break
-        end
+    for i, score in ipairs(scored) do
+        out[i] = score.deal
     end
     return out
+end
+
+-- How many deals the run can still buy (the "Buy next (N left)" button), without ordering them.
+function T.runCount()
+    local n = 0
+    eachRunDeal(function()
+        n = n + 1
+    end)
+    return n
 end
 
 -- A run ends by itself when the To vendor page is left or no click came for T.RUN_IDLE seconds:

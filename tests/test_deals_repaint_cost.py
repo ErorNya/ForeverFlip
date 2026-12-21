@@ -29,6 +29,23 @@ debugprofilestop = function() t = t + 5 return t end
 
 
 class DealsRepaintCostTests(unittest.TestCase):
+    def test_visible_pages_share_the_in_progress_house_comparison(self):
+        run(HOUSES + """
+        A.compareHouses = function() error("a page blocked on both houses") end
+        UI.show("analytics")
+        local job=assert(A.housesJob)
+        UI.show("advisor:houses")
+        assert(A.housesJob==job)
+        UI.show("transfer")
+        local s=UI.transferState
+        assert(A.housesJob==job and not s.take:IsEnabled())
+        assert(s.table.empty:GetText():find("Comparing auction houses"))
+        while A.housesJob do A.housesStep() end
+        UI.refresh()
+        assert(s.take:IsEnabled() and s.table.rows[1]:IsVisible())
+        """)
+
+
     def test_house_comparison_waits_for_a_real_shared_import(self):
         run(HOUSES + """
         local S = F.Share
@@ -56,6 +73,8 @@ class DealsRepaintCostTests(unittest.TestCase):
         assert(F.Scan.busy() and not A.housesJob, 'the frame loop releases the existing comparison')
         local list, count = A.houses()
         assert(#list == 0 and count == 2 and not A.housesJob, 'the direct view stays usable while waiting')
+        local plan = F.Transfer.plan('out', nil, nil, true)
+        assert(plan and #plan.lines == 0 and not A.housesJob, 'a paused comparison is not shown as running')
         fire('REPLICATE_ITEM_LIST_UPDATE')
         while F.Scan.busy() do F.Scan.step() end
         A.houses(true)

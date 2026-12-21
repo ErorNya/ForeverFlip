@@ -590,7 +590,7 @@ end
 function A.step()
     if building and F.Share and F.Share.budget then
         local busy = F.Scan.busy() or F.Sniper.quick or #F.Sniper.backlog > 0
-        A.build(F.Share.budget(busy and 4 or 8, busy and 300 or 600))
+        A.build(F.Share.budget(busy and 1 or 2, busy and 40 or 80, 4))
     end
 end
 

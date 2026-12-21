@@ -818,7 +818,8 @@ class SellerTests(unittest.TestCase):
         local w=UI.shoppingDialog
         w.rows[1].button:Click()
         assert(V.ignored("Seller") and not D.get("c:10"))
-        UI.show("settings")
+        UI.show("settings:data")
+        assert(UI.ignoredSellers:IsVisible())
         UI.ignoredSellers:Click()
         w.rows[1].button:Click()
         assert(not V.ignored("Seller"))

@@ -6,7 +6,8 @@ from test_addon import run, runtime
 
 PIXELS = """
 local F, UI = ForeverFlip, ForeverFlip.UI
-UI.ensurePage("settings")
+-- Assign the test scale to the controls after their first visit.
+UI.show("settings:display")
 local ratio = 1
 GetPhysicalScreenSize = function() return 1920, 1080 end
 UIParent.GetHeight = function() return 960 end

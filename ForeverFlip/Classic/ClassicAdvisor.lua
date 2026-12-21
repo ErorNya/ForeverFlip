@@ -534,8 +534,9 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.houses(t)
-        local all, scopes = F.Advisor.houses()
-        all = F.Advisor.visible("houses", all)
+        local all, scopes = F.Advisor.houses(true)
+        local comparing = not all and F.Advisor.housesJob
+        all = F.Advisor.visible("houses", all or {})
         local list = t.sort(all, function(e, column)
             return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
         end)
@@ -559,10 +560,10 @@ ForeverFlip.classicWindow(function()
             r.cols[8]:SetText(e.fresh and ago(e.at) or UI.C.dim .. ago(e.at) .. "|r")
         end)
         t.empty:SetText(
-            scopes < 2
-                    and L(
-                        "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
-                    )
+            comparing and L("Comparing auction houses…")
+                or scopes < 2 and L(
+                    "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
+                )
                 or L("No item is cheap in one house and selling in another by 20% or more.")
         )
         t.empty:SetShown(#all == 0)

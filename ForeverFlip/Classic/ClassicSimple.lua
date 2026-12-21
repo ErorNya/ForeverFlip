@@ -189,7 +189,7 @@ ForeverFlip.classicWindow(function()
             w.expertChoice:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -8, 9)
             UI.welcomeFrame = w
         end
-        w:Show()
+        UI.common.showWindow(w)
     end
 
     -- The auction house opened (UI.attach): the welcome the first time, else the window of the mode.
@@ -291,7 +291,7 @@ ForeverFlip.classicWindow(function()
         },
     }
 
-    local tabOf, select_, readSellPrices = UI.common.simpleControls(TABS, state)
+    local tabOf, select_, readSellPrices, bindTab = UI.common.simpleControls(TABS, state)
 
     local function say(why)
         if why then
@@ -320,7 +320,7 @@ ForeverFlip.classicWindow(function()
     -- A tab with the art of the tab's menu entries, laid out as the game's category buttons: the button
     -- is 21 high, its plate 32 (the art has an empty strip below), the selection and highlight 21. A
     -- plate stretched over the button drew the caption low and the selection below the other tabs.
-    local function tabButton(parent, width, caption, onClick)
+    local function tabButton(parent, width, caption)
         local b = CreateFrame("Button", nil, parent)
         b:SetSize(width, 21)
         local function art(layer, atlas, w, h, point, x)
@@ -337,11 +337,6 @@ ForeverFlip.classicWindow(function()
         local label = text(b, "GameFontNormal")
         label:SetPoint("CENTER", b, "CENTER", 0, 0)
         label:SetText(caption)
-        b:SetScript("OnClick", function()
-            F.Engine.input()
-            onClick()
-            UI.refresh()
-        end)
         return b
     end
 
@@ -509,20 +504,20 @@ ForeverFlip.classicWindow(function()
 
         w.progress = progressBar(w)
 
-        local page = inset(w, "auctionhouse-background-index")
-        page:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -88)
-        page:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -6, 40)
+        local panel = inset(w, "auctionhouse-background-index")
+        panel:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -88)
+        panel:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -6, 40)
         w.tabs = {}
         local third = (WIDTH - 20) / #TABS
         for i, t in ipairs(TABS) do
-            local b = tabButton(page, third - 2, L(t.label), function()
-                state.tab, state.offset = t.id, 0
-                F.Engine.message = nil -- the last tab's news
-                select_(nil)
-            end)
-            b:SetPoint("TOPLEFT", page, "TOPLEFT", 4 + (i - 1) * third, -8)
+            local b = tabButton(panel, third - 2, L(t.label))
+            bindTab(b, t.id, i)
+            b:SetPoint("TOPLEFT", panel, "TOPLEFT", 4 + (i - 1) * third, -8)
             w.tabs[t.id] = b
         end
+        local page = CreateFrame("Frame", nil, panel)
+        page:SetAllPoints(panel)
+        w.list = page
         local header = CreateFrame("Frame", nil, page)
         header:SetSize(WIDTH - 20 - GUTTER, 16)
         header:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -34)
@@ -588,7 +583,7 @@ ForeverFlip.classicWindow(function()
     function UI.showSimple()
         local w = UI.simple or createSimple()
         place(w)
-        w:Show()
+        UI.common.showWindow(w)
         UI.refresh()
     end
 

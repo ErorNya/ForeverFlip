@@ -1193,7 +1193,6 @@ local function band(texture, target, height, left, right)
     texture:SetPoint("TOPRIGHT", target, "RIGHT", right or 0, 10.5)
     texture:SetHeight(height)
 end
-T.categoryBand = band
 
 -- A page of a menu group: the auction house's secondary category button (One-Handed under
 -- Weapons), lit while open. Its picture is 133 wide around a 122 pixel button that starts 9 in.
@@ -1256,6 +1255,10 @@ local function warcraftDress(s, owner, layer, sub, target, style)
     s.wcGroup = group
     return kind ~= nil
 end
+
+-- The light layers of a box, shown with it. One list for every box: :show runs for each box on each
+-- redraw, and a new list each time was garbage on every page.
+local BOX_LIGHTS = { "lit", "litEnd", "shadow", "light", "sheen", "edgeLight" }
 
 local function showDress(s)
     for group, dress in pairs(s.wc or {}) do
@@ -1511,7 +1514,7 @@ function T.box(owner, layer, sub, name, target, h, outset)
         if self.arrange then
             self.arrange()
         end
-        for _, key in ipairs({ "lit", "litEnd", "shadow", "light", "sheen", "edgeLight" }) do
+        for _, key in ipairs(BOX_LIGHTS) do
             if self[key] then
                 self[key]:SetShown(on and not dressed)
             end
@@ -2514,10 +2517,6 @@ end
 -- The header of a window: the emblem, the wordmark and, along the window's top edge, a violet line
 -- that fades out at both ends, as on the site. `size` is the wordmark's height in pixels.
 local function header(w, size, x, y)
-    if rawget(w, "ffHeader") then
-        return
-    end
-    w.ffHeader = true
     -- The emblem (Media/Logo.tga, the addon's icon) left of the wordmark, a hairline between them.
     local emblem = w:CreateTexture(nil, "OVERLAY")
     emblem.ff = true
@@ -2525,10 +2524,11 @@ local function header(w, size, x, y)
     emblem:SetSize(size + 16, size + 16)
     emblem:SetPoint("TOPLEFT", w, "TOPLEFT", x, y - 2)
     w.ffEmblem = emblem
-    local rule = T.rect(w, "OVERLAY", 0, C.line)
-    rule:SetSize(1, size + 10)
-    rule:SetPoint("LEFT", emblem, "RIGHT", 9, 0)
-    w.ffRule = rule
+    if not rawget(w, "simpleLayout") then
+        local rule = T.rect(w, "OVERLAY", 0, C.line)
+        rule:SetSize(1, size + 10)
+        rule:SetPoint("LEFT", emblem, "RIGHT", 9, 0)
+    end
     x = x + size + 34
     -- Keep the wordmark legible when the player changes the UI scale.
     local mark = w:CreateFontString(nil, "OVERLAY")
@@ -2563,57 +2563,6 @@ local function header(w, size, x, y)
     left:SetPoint("TOPRIGHT", w, "TOP", 0, -1)
     right:SetPoint("TOPLEFT", w, "TOP", 0, -1)
     right:SetPoint("TOPRIGHT", w, "TOPRIGHT", -20, -1)
-    return mark
-end
--- The two straight runs resize with the window. The step between them keeps its shape. The left run
--- starts at `from` (after the tagline, as in the concept) or at the window's edge.
--- The header line as the concept draws it: low from the left edge (`from`) to the first step at `x`
--- (about 28% across the expert window), a long brightening run, a blue stretch, a red step up, and a
--- fading run to the right edge. `row` is the top of the step pictures.
-local function headerLine(w, y, offset)
-    -- A hairline across the window under the header, and from `x` to the right edge a violet line
-    -- with a soft glow under it that fades out to the right, as in the concept.
-    local low = T.rect(w, "ARTWORK", 0, C.line)
-    low:SetHeight(1)
-    w.ffHeaderLow = low
-    local glow = picture(w, "ARTWORK", 1, "fracture-run")
-    glow:SetHeight(12)
-    glow:SetAlpha(0)
-    local line = T.rect(w, "ARTWORK", 2, C.goldLine)
-    line:SetHeight(1)
-    line:SetAlpha(0)
-    for _, piece in ipairs({ glow, line }) do
-        if piece.SetGradient and CreateColor then
-            local c = C.goldLine
-            try(
-                piece.SetGradient,
-                piece,
-                "HORIZONTAL",
-                CreateColor(c[1], c[2], c[3], 0.9),
-                CreateColor(c[1], c[2], c[3], 0)
-            )
-        else
-            piece:SetVertexColor(C.goldLine[1], C.goldLine[2], C.goldLine[3], 0.6)
-        end
-    end
-    local function place(row, x, from)
-        low:ClearAllPoints()
-        low:SetPoint("TOPLEFT", w, "TOPLEFT", from or 6, row - 11)
-        low:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, row - 11)
-        line:ClearAllPoints()
-        line:SetPoint("TOPLEFT", w, "TOPLEFT", x, row - 11)
-        line:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, row - 11)
-        glow:ClearAllPoints()
-        glow:SetPoint("LEFT", line, "LEFT", 0, 0)
-        glow:SetPoint("RIGHT", line, "RIGHT", 0, 0)
-    end
-    place(y, offset)
-    return place
-end
-
-local function footerAccent(w)
-    -- The site has no mark at the foot; the lit corner says it.
-    return w
 end
 
 function T.window(w, background)
@@ -2651,8 +2600,13 @@ function T.window(w, background)
         caption:SetText(name)
     end
     header(w, 22, 14, -8)
-    w.ffHeaderPlace = headerLine(w, -44, 252)
-    footerAccent(w)
+    if not rawget(w, "simpleLayout") then
+        local rule = T.rect(w, "ARTWORK", 0, C.line)
+        rule:SetHeight(1)
+        rule:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -55)
+        rule:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, -55)
+        w.ffHeaderLow = rule
+    end
     local close = rawget(w, "CloseButton") or rawget(w, "close")
     if close then
         T.closeButton(close)
@@ -2695,8 +2649,9 @@ function T.panelArt(frame, art)
     end
 end
 
--- Panels of our own windows (the lists and the pages): flat, with a hairline.
-function T.panel(frame, color, line)
+-- A card shared with a fixed footer can keep its backdrop on the page
+-- while the table on top changes opacity.
+function T.panel(frame, color, line, backdropOwner)
     if type(frame) ~= "table" then
         return frame
     end
@@ -2716,7 +2671,7 @@ function T.panel(frame, color, line)
         return frame
     end
     if not bg and card then
-        local panel = T.box(frame, "BACKGROUND", -7, "panel")
+        local panel = T.box(backdropOwner or frame, "BACKGROUND", -7, "panel", frame)
         frame.ffCard = panel
         frame.ffBg, frame.ffEdge = panel.m, { panel.ring }
         local previous = 0
@@ -2994,6 +2949,59 @@ function T.refreshChipInk()
             paint(chip.on)
         end
     end
+end
+
+-- A single light follows the selection. Only its texture grows, so text
+-- stays on the pixel grid even when the tab strip wraps to a second line.
+function UI.common.motionMark(layer)
+    local light = layer:CreateTexture(nil, "OVERLAY", nil, 1)
+    light:Hide()
+    local group = light:CreateAnimationGroup()
+    local stretch = group:CreateAnimation("Scale")
+    stretch:SetScaleTo(1, 1)
+    stretch:SetSmoothing("OUT")
+    local fade = group:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0)
+    fade:SetSmoothing("IN")
+    local mark = {}
+    function mark:play(control, vertical, reverse, duration)
+        if not control:IsVisible() then
+            return
+        end
+        layer:SetFrameStrata(control:GetFrameStrata())
+        layer:SetFrameLevel(control:GetFrameLevel() + 1)
+        light:ClearAllPoints()
+        if UI.classic then
+            light:SetColorTexture(1, 0.82, 0, 1)
+        else
+            light:SetColorTexture(C.word[1], C.word[2], C.word[3], 1)
+        end
+        if vertical then
+            local nav = UI.theme and UI.theme.metrics.nav
+            local trim = nav and nav.trim or 2
+            light:SetWidth(nav and nav.bar or 2)
+            light:SetPoint("TOPLEFT", control, "TOPLEFT", 0, -trim)
+            light:SetPoint("BOTTOMLEFT", control, "BOTTOMLEFT", 0, trim)
+            stretch:SetOrigin("CENTER", 0, 0)
+            stretch:SetScaleFrom(1, 0.15)
+        else
+            light:SetHeight(2)
+            light:SetPoint("BOTTOMLEFT", control, "BOTTOMLEFT", 1, 0)
+            light:SetPoint("BOTTOMRIGHT", control, "BOTTOMRIGHT", -1, 0)
+            stretch:SetOrigin(reverse and "RIGHT" or "LEFT", 0, 0)
+            stretch:SetScaleFrom(0.12, 1)
+        end
+        stretch:SetDuration(duration)
+        fade:SetDuration(duration)
+        light:Show()
+        group:Play()
+    end
+    function mark:stop()
+        light:Hide()
+        pcall(group.Stop, group)
+    end
+    return mark
 end
 
 -- The open page has a violet wash fading to the right and a 3 px accent
@@ -4249,7 +4257,7 @@ function T.applyPreferences()
         UI.merchantWin.refreshLayout()
     end
     if previousDelta ~= T.textDelta and UI.chipBar and UI.chips then
-        UI.layoutChips(UI.chips)
+        UI.layoutChips(UI.chips, true)
     else
         T.refreshChipInk()
     end
@@ -4260,5 +4268,6 @@ function T.applyPreferences()
         for key, tab in pairs(UI.win.tabs) do
             tab:select(key == UI.win.view)
         end
+        UI.win.more:select(UI.win.view == "other")
     end
 end

@@ -30,7 +30,7 @@ class StrategyResultTests(unittest.TestCase):
         assert(resale.profit == 900 - 300, 'the units gone, less their cost: ' .. resale.profit)
         assert(resale.held == 100 and math.abs(resale.roi - 2) < 1e-9, tostring(resale.roi))
         assert(reset.profit == -50 and reset.held == 1000 and reset.roi == nil, reset.profit)
-        UI.show('analytics'); UI.marketView = 'strategies'; UI.refresh()
+        UI.show('stats'); UI.setMarketPanel(true); UI.viewButtons.strategies:Click()
         local row = UI.marketTable.rows[1]
         assert(row:IsShown() and row.name:GetText():find('Resale'), row.name:GetText())
         assert(row.cols[2]:GetText() == '3/4', row.cols[2]:GetText())

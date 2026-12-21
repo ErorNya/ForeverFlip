@@ -223,7 +223,7 @@ function UI.common.tabShown()
         return
     end
     local waited, next = 0, 1
-    root:SetScript("OnUpdate", function(self, elapsed)
+    root:SetScript("OnUpdate", function(_, elapsed)
         waited = waited + (elapsed or 0)
         if waited >= RECHECK[next] then
             next = next + 1

@@ -1555,7 +1555,6 @@ function UI.tooltips()
         keys:SetScript("OnEvent", function(_, _, key, down)
             UI.shiftPressed(key, down)
         end)
-        UI.shiftKeys = keys
     end
 end
 

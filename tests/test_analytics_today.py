@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import SETUP, run
+from test_classic_ui import classic, clean
 
 BASE = SETUP + '''local F = ForeverFlip
 local A, UI = F.Analytics, F.UI
@@ -66,7 +67,7 @@ class TodayTests(unittest.TestCase):
         UI = ForeverFlip.UI
         UI.show('analytics'); UI.analyticsDays = 1; UI.refreshAnalytics()
         local shown = 0
-        for _, bar in ipairs(UI.bars) do if bar:IsShown() then shown = shown + 1 end end
+        for _, bar in pairs(UI.overview.hourBars) do if bar:IsVisible() then shown = shown + 1 end end
         assert(shown == 24, 'a bar an hour, not one block: ' .. shown)
         assert(A.results(7, now).hours == nil, 'longer periods stay a bar a day')''')
 
@@ -87,10 +88,19 @@ class TodayTests(unittest.TestCase):
     def test_the_today_button_shows_the_period(self):
         run(BASE + '''fullScan(); sell(now - 10, 250)
         UI.show('analytics'); UI.periodButtons[1]:Click()
-        assert(UI.analyticsDays == 1 and #UI.bars >= 1 and UI.bars[1]:IsShown())
+        assert(UI.analyticsDays == 1 and UI.overview.last[2] == 1)
+        assert(UI.overview.hourBars[0]:IsVisible() and UI.overview.hourBars[23]:IsVisible())
+        assert(not UI.periodButtons[1]:IsEnabled() and UI.periodButtons[7]:IsEnabled())''')
+
+    def test_classic_today_chart_shows_hourly_profits(self):
+        lua = classic()
+        lua.execute(BASE + '''fullScan(); sell(now - 10, 250)
+        UI.show('analytics'); UI.periodButtons[1]:Click()
+        assert(UI.analyticsDays == 1 and #UI.bars == 24 and UI.bars[1]:IsVisible())
         assert(UI.resultsHead:GetText():find('today', 1, true), UI.resultsHead:GetText())
         assert(UI.chartTitle:GetText() == 'Profit today, by hour', UI.chartTitle:GetText())
         assert(not UI.periodButtons[1]:IsEnabled() and UI.periodButtons[7]:IsEnabled())''')
+        clean(lua)
 
 
 class OverviewTests(unittest.TestCase):
@@ -242,8 +252,9 @@ class FitTests(unittest.TestCase):
         assert(UI.compactMoney(-2000 * 10000, 3) == '-2kg', UI.compactMoney(-2000 * 10000, 3))
         assert(UI.compactMoney(5050, 3) == plain(F.Util.money(5050)), 'under a gold nothing is shortened')''')
 
-    def test_every_kpi_line_fits_with_huge_numbers(self):
-        run(BASE + '''fullScan()
+    def test_every_classic_kpi_line_fits_with_huge_numbers(self):
+        lua = classic()
+        lua.execute(BASE + '''F.Util.coins = false; fullScan()
         for i = 1, 3 do sell(now - i, 987654321098 + i, 'c:' .. (100 + i)) end
         F.Data.log(c, { at = now - 5, kind = 'buy', key = 'c:9', name = 'Wool', qty = 1, amount = 876543210987 })
         c.positions['c:9'] = { qty = 1, cost = 765432109876, mode = 'flip', since = now - 5 * 86400 }
@@ -262,6 +273,7 @@ class FitTests(unittest.TestCase):
             local shown = UI.resultsText:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
             assert(shown:find('Spent on purchases: [%d%.]+[kM]?g'), shown)
         end''')
+        clean(lua)
 
     def test_the_font_shrinks_when_no_abbreviation_is_enough(self):
         run(BASE + '''local fs = UI.frame:CreateFontString()

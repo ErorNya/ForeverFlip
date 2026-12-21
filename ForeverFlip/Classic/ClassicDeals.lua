@@ -402,7 +402,7 @@ ForeverFlip.classicWindow(function()
         if not shown then
             return
         end
-        local left = #F.Trade.runTargets()
+        local left = F.Trade.runCount()
         local state = F.Trade.runState()
         local op = F.Trade.op
         if state == "confirm" then

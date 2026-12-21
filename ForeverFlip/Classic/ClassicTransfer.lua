@@ -121,7 +121,7 @@ ForeverFlip.classicWindow(function()
     local function lines()
         local trip = F.Transfer.trip()
         if not trip then
-            local plan = F.Transfer.plan(state.direction)
+            local plan = F.Transfer.plan(state.direction, nil, nil, true)
             return plan and plan.lines or {}, plan
         end
         local out = {}
@@ -214,8 +214,9 @@ ForeverFlip.classicWindow(function()
         )
         state.take:SetShown(not trip)
         state.take:SetEnabled(#list > 0)
+        local comparing = not plan and F.Transfer.houses(state.direction)
         if not plan then
-            state.route:SetText(L("This server has one auction house."))
+            state.route:SetText(comparing and "" or L("This server has one auction house."))
             state.totals:SetText("")
             state.help:SetText("")
         else
@@ -245,7 +246,10 @@ ForeverFlip.classicWindow(function()
         local empty = t.empty
         if #list == 0 then
             empty:SetText(
-                L("Nothing worth carrying. Both houses need a full scan: this one, and the other within the last day.")
+                comparing and L("Comparing auction houses…")
+                    or L(
+                        "Nothing worth carrying. Both houses need a full scan: this one, and the other within the last day."
+                    )
             )
             empty:Show()
         else

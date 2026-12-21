@@ -527,6 +527,34 @@ local function itemLinks(view, parent)
     view.shopLink:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 16, 2)
 end
 
+-- Tabs and the matching facts change the same view. Keep the saved choice
+-- in sync across cards, but animate only the plot the player is looking at.
+local function switchChart(view, mode, range)
+    local previous = mode and UI.dealChartView or UI.dealChartRange
+    local nextId = mode or range
+    if previous == nextId then
+        return
+    end
+    if mode then
+        UI.dealChartView = mode
+    else
+        UI.dealChartRange = range
+    end
+    for _, other in ipairs(UI.insights) do
+        other.paintView()
+    end
+    local button, before, after
+    for index, tab in ipairs(mode and view.tabs or view.ranges) do
+        local id = mode and tab.view or tab.range
+        if id == nextId then
+            button, after = tab, index
+        elseif id == previous then
+            before = index
+        end
+    end
+    UI.common.transition(UI.frame, "tab", view.spark, button, before and after and after < before)
+end
+
 -- The model's detail under a table (insight()): the chart card with the item, its price and the
 -- chart tabs, and the stat card of four facts beside it, `bottom` above the foot of the page `p`.
 function UI.buildInsight(p, bottom)
@@ -757,10 +785,7 @@ function UI.buildInsight(p, bottom)
                 view.demandHit = hit
             end
             hit:SetScript("OnClick", function()
-                UI.dealChartView = cv
-                for _, other in ipairs(UI.insights) do
-                    other.paintView()
-                end
+                switchChart(view, cv)
             end)
         end
     end
@@ -845,10 +870,7 @@ function UI.buildInsight(p, bottom)
             end
         end)
         b:SetScript("OnClick", function()
-            UI.dealChartView = v[1]
-            for _, other in ipairs(UI.insights) do
-                other.paintView()
-            end
+            switchChart(view, v[1])
         end)
         chartTabs[i] = b
     end
@@ -931,10 +953,7 @@ function UI.buildInsight(p, bottom)
         end
         b.range = v[1]
         b:SetScript("OnClick", function()
-            UI.dealChartRange = v[1]
-            for _, other in ipairs(UI.insights) do
-                other.paintView()
-            end
+            switchChart(view, nil, v[1])
         end)
         rangeTabs[#rangeTabs + 1] = b
     end
@@ -1971,6 +1990,7 @@ function UI.createDeals(p)
         top = UI.KPI_HEIGHT + 10
     end
     local list = CreateFrame("Frame", nil, p)
+    p.ffFilterList = list
     list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -top)
     list.hintGap = 6
     list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, UI.DEAL_ACTIONS + 9 + UI.DEAL_DETAIL + UI.DEAL_HINT + 5)
@@ -2462,7 +2482,7 @@ function UI.refreshRun()
     if not shown then
         return
     end
-    local left = #F.Trade.runTargets()
+    local left = F.Trade.runCount()
     local state = F.Trade.runState()
     local op = F.Trade.op
     if state == "confirm" then
@@ -2727,10 +2747,75 @@ function UI.dealExpected(d, now, score)
     return F.Market.expectedProfit(d.profit, d.risk, sure), sure, approx
 end
 
+local function addExpected(t, amount, approx)
+    if U.finite(amount) then
+        t.expected, t.known = t.expected + amount, t.known + 1
+        t.positiveExpected = t.positiveExpected + math.max(0, amount)
+        t.losses = t.losses + math.min(amount, 0)
+        if approx then
+            t.approximate = t.approximate + 1
+        end
+    end
+end
+
+-- Market resets can need hundreds of history reads for a single figure. Keep the
+-- exact calculation for visible rows and work out the rest a few at a time.
+-- A scan, Check all or the sniper changes the data nearly every frame, so an estimate is kept
+-- for FORECAST_KEEP seconds while its own deal stays the same; dropping it on every change kept
+-- the Expected tile on "…" until the scan ended.
+local FORECAST_KEEP = 10
+local forecasts = setmetatable({}, { __mode = "k" })
+function UI.forecastStep()
+    local job = UI.forecastJob
+    UI.forecastJob = nil
+    if
+        not job
+        or UI.section ~= job.section
+        or UI.filter ~= job.filter
+        or not UI.frame:IsVisible()
+        or F.Engine.scope() ~= job.scope
+    then
+        return
+    end
+    local done = F.Share.budget(1, 16, 2)
+    while job.next <= #job.rows do
+        local d = job.rows[job.next]
+        local amount, _, approx = UI.dealExpected(d, job.at)
+        forecasts[d] = {
+            amount = amount,
+            approx = approx,
+            scope = job.scope,
+            at = job.at,
+            exit = d.exit,
+            qty = d.qty,
+            profit = d.profit,
+            risk = d.risk,
+            ev = d.ev,
+            sure = d.sure,
+        }
+        addExpected(job.totals, amount, approx)
+        job.next = job.next + 1
+        if done() and job.next <= #job.rows then
+            UI.forecastJob = job
+            return
+        end
+    end
+    job.totals.pending = nil
+    job.paint(job.totals)
+end
+
 -- Use the very same lot estimates for the total and its breakdown. A row's displayed Sure
 -- can describe one unit, whereas its stored expected profit covers the full purchase.
-function UI.dealTotals(list, now, vendor, score)
+function UI.dealTotals(list, now, vendor, score, paint)
+    local batch = paint and not vendor and #list > 64
+    local pending
+    if paint then
+        UI.forecastJob = nil
+    end
+    local scope = batch and F.Engine.scope()
     local t = {
+        vendorView = vendor,
+        count = #list,
         cost = 0,
         profit = 0,
         expected = 0,
@@ -2752,17 +2837,43 @@ function UI.dealTotals(list, now, vendor, score)
             t.vendor = t.vendor or vendor or d.mode == "vendor"
             t.disenchant = t.disenchant or d.mode == "disenchant"
             t.resale = t.resale or d.mode == "flip" or d.strategy == "median"
-            local amount, _, approx = UI.dealExpected(d, now, score)
-            amount = vendor and o.profit or amount
-            if U.finite(amount) then
-                t.expected, t.known = t.expected + amount, t.known + 1
-                t.positiveExpected = t.positiveExpected + math.max(0, amount)
-                t.losses = t.losses + math.min(amount, 0)
-                if approx then
-                    t.approximate = t.approximate + 1
+            if batch and d.strategy == "median" and d.key then
+                local c = forecasts[d]
+                if
+                    c
+                    and c.scope == scope
+                    and now >= c.at
+                    and now - c.at < FORECAST_KEEP
+                    and c.exit == d.exit
+                    and c.qty == d.qty
+                    and c.profit == d.profit
+                    and c.risk == d.risk
+                    and c.ev == d.ev
+                    and c.sure == d.sure
+                then
+                    addExpected(t, c.amount, c.approx)
+                else
+                    pending = pending or {}
+                    pending[#pending + 1] = d
                 end
+            else
+                local amount, _, approx = UI.dealExpected(d, now, score)
+                addExpected(t, vendor and o.profit or amount, approx)
             end
         end
+    end
+    if pending then
+        t.pending = true
+        UI.forecastJob = {
+            rows = pending,
+            next = 1,
+            totals = t,
+            paint = paint,
+            section = UI.section,
+            filter = UI.filter,
+            scope = scope,
+            at = now,
+        }
     end
     return t
 end
@@ -3778,6 +3889,57 @@ end
 
 -- Fills `view` (UI.buildInsight) for an item: `o` has key, link, id, source (the line under the
 -- name), price (the figure when no market price is known), qty, perDay and vendor.
+-- The inputs of the last insight drawn on each panel. A redraw with the same item, figures, data
+-- revision, second, language, text size, icon and name draws the same panel (an item's icon and
+-- name can arrive later without a new revision), and the pages redraw on every
+-- click and item reply: the Deals page rebuilt its panel each time (20 KB and 0.5 ms with 400
+-- deals), the other pages theirs (17 KB). The range pills repaint the chart themselves
+-- (switchChart).
+local insightDrawn = setmetatable({}, { __mode = "k" })
+-- The icon and name the panel shows for an item, as fillInsight reads them.
+local function insightFace(key, link, id, name)
+    if not id and key then
+        local item = U.parseKey(key)
+        id = item and item.id
+    end
+    return id and icon(id) or false, (key or id) and nameOf(key, link, name) or false
+end
+
+local function sameInsight(view, now, a, b, c, d, e, f, g, h)
+    local k = insightDrawn[view]
+    if not k then
+        k = {}
+        insightDrawn[view] = k
+    end
+    local second = math.floor(now or 0)
+    local version, language = F.Engine.version, F.Locale.current
+    local size = F.db and F.db.settings.textSize
+    if
+        k.second == second
+        and k.version == version
+        and k.language == language
+        and k.size == size
+        and k.theme == UI.theme
+        and k[1] == a
+        and k[2] == b
+        and k[3] == c
+        and k[4] == d
+        and k[5] == e
+        and k[6] == f
+        and k[7] == g
+        and k[8] == h
+    then
+        return true
+    end
+    k.second, k.version, k.language, k.size, k.theme = second, version, language, size, UI.theme
+    k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8] = a, b, c, d, e, f, g, h
+    return false
+end
+
+function UI.forgetInsight(view)
+    insightDrawn[view] = nil
+end
+
 function UI.fillInsight(view, o, h, now)
     if not view then
         return
@@ -3909,12 +4071,28 @@ end
 -- Strategy pages share Deals' chart controls, including when a scan has no history.
 function UI.previewMarket(view, key, price, preview, id, name)
     local now = F.Engine.clock()
+    -- The recipe can identify the product before the auction house resolves its market key.
+    local h = key and F.Data.market(F.db, F.Engine.scope()).history[key]
+    if
+        view
+        and sameInsight(
+            view,
+            now,
+            key or false,
+            price or false,
+            preview or false,
+            id or false,
+            name or false,
+            h or false,
+            insightFace(key, nil, id, name)
+        )
+    then
+        return
+    end
     if not key and not id then
         UI.fillInsight(view, nil, nil, now)
         return
     end
-    -- The recipe can identify the product before the auction house resolves its market key.
-    local h = key and F.Data.market(F.db, F.Engine.scope()).history[key]
     UI.fillInsight(view, {
         key = key,
         id = id,
@@ -3961,7 +4139,14 @@ end
 
 function UI.updateDealInsight(d, estimate, h, now, preview)
     local view = UI.dealInsight
+    -- The estimate is not compared: the page makes it again on each redraw from the same deal,
+    -- history and second. A price checked (Check Sure) changes it.
+    local checked = UI.dealCheck and UI.dealCheck.price or false
     if not view then
+        return
+    end
+    local face, title = insightFace(d and d.key, d and d.link, d and d.id)
+    if sameInsight(view, now, d or false, checked, h or false, preview or false, face, title) then
         return
     end
     if not d then
@@ -4124,7 +4309,7 @@ end
 function dealCountOf(filter, score, firstOnly, counts)
     local now, count, checked = F.Engine.clock(), 0, 0
     for _, d in ipairs(F.Deals.list) do
-        local route = F.Deals.route(d, filter)
+        local route = filter == "all" and d or F.Deals.route(d, filter)
         if
             route
             and (filter == "all" and UI.allRoute(d, now, score) or filter ~= "all" and F.Deals.profileAllows(route))
@@ -4159,11 +4344,36 @@ function dealCountOf(filter, score, firstOnly, counts)
     return count + reviews, reviews, checked
 end
 
+-- Count the strategy badges in one pass. A lot can have several routes,
+-- but each badge counts it once, using the same route as the table.
+local seenScratch = {}
+local function countRoutes(skip)
+    -- seen is cleared and kept (see Deals.lua, listedScratch); totals goes back to the caller.
+    local totals, seen = {}, seenScratch
+    for k in pairs(seen) do
+        seen[k] = nil
+    end
+    local D = F.Deals
+    for i, d in ipairs(D.list) do
+        for route in D.eachRoute(d) do
+            local mode = D.routeOf(route)
+            if mode and mode ~= skip and seen[mode] ~= i and (route == d or D.route(d, mode) == route) then
+                seen[mode] = i
+                if D.profileAllows(route) then
+                    totals[mode] = (totals[mode] or 0) + 1
+                end
+            end
+        end
+    end
+    return totals
+end
+
 function UI.dealChipCounts(relayout, current, score, counts)
     if not (UI.theme and UI.theme.chipCount) then
         return
     end
     counts = counts or {}
+    local routes
     local hasReviews = false
     UI.awaitingTransfer = false
     -- The other groups' chips that have a list of their own to count.
@@ -4212,10 +4422,14 @@ function UI.dealChipCounts(relayout, current, score, counts)
             local count, reviews
             if filter == UI.filter and current then
                 count = #current
-            else
+            elseif filter == "all" then
                 count, reviews = UI.dealCount(filter, score, false, counts)
-                hasReviews = hasReviews or reviews > 0
+            else
+                routes = routes or countRoutes(current and UI.filter)
+                reviews = counts[filter] or F.Deals.appendReviews(filter)
+                count = (routes[filter] or 0) + reviews
             end
+            hasReviews = hasReviews or (reviews or 0) > 0
             UI.theme.chipCount(row, count)
         elseif others[id] then
             local ok, n = pcall(others[id])
@@ -4341,8 +4555,13 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
     view.setSort(UI.dealSort, UI.dealDescending)
     UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
     -- Buy first takes the top row of the To vendor table as it is sorted now (F.Trade.runTargets).
+    -- The same table is cleared and filled again: a new one for 400 deals was 20 KB of garbage on
+    -- each redraw of the page. Readers only look a key up in it (Engine.screen, Trade.runTargets).
     if vendor then
-        local order = {}
+        local order = UI.vendorOrder or {}
+        for key in pairs(order) do
+            order[key] = nil
+        end
         for i, d in ipairs(list) do
             order[d.key] = i
         end
@@ -4387,11 +4606,45 @@ function UI.common.dealReaders(history, now)
 end
 
 function UI.common.releaseDealReaders()
-    UI.dealScratch, UI.dealReadersKept = nil, nil
+    UI.dealScratch, UI.dealReadersKept, UI.forecastJob = nil, nil, nil
+    forecasts = setmetatable({}, { __mode = "k" })
     for _, view in pairs({ UI.dealTable, UI.vendorTable }) do
         view.sortValues = nil
         for _, row in ipairs(view.rows) do
             row.ffDealReaders = nil
+        end
+    end
+end
+
+local function paintDealForecast(t)
+    local vendor, cost, known, qualified = t.vendorView, t.cost, t.known, t.qualified
+    local totals = ""
+    local shownProfit, shownExpected = t.profit, t.expected
+    if t.count > 0 then
+        totals = L("  •  ") .. string.format(L("all: cost %s  •  profit %s"), U.money(cost), U.money(shownProfit))
+        if not t.pending and not vendor and known > 0 and math.floor(shownExpected) < shownProfit then
+            totals = totals .. string.format(L("  •  expected %s"), U.money(math.floor(shownExpected + 0.5)))
+        end
+    end
+    UI.pageText:SetText(string.format(L("Deals: %d"), qualified) .. totals)
+    if UI.kpis then
+        local tiles, rgb = UI.kpis.tiles, UI.theme.rgb
+        if t.pending then
+            tiles[4]:set("…", nil, L("Estimating profit…"))
+            tiles[4].note = L("Estimating profit…")
+            UI.tip(tiles[4], "Expected", tiles[4].note, "ANCHOR_TOP")
+            return
+        end
+        local ev = math.floor(shownExpected + 0.5)
+        tiles[4]:set(
+            known > 0 and U.tileMoney(ev) or "—",
+            ev < 0 and rgb.red or nil,
+            UI.expectedCaption(t, vendor and "based on vendor prices" or "profit weighted by Sure")
+        )
+        local note = UI.expectedNote(t)
+        if note ~= tiles[4].note then
+            tiles[4].note = note
+            UI.tip(tiles[4], "Expected", note, "ANCHOR_TOP")
         end
     end
 end
@@ -4541,21 +4794,14 @@ function UI.refreshDeals(scrolled)
     end
     -- The totals: the vendor page counts the whole offers on the shelf (what is on offer, not only
     -- what the purse covers), every other page the deals as its rows buy them.
-    local t = UI.dealTotals(list, now, vendor, score)
-    local cost, known = t.cost, t.known
+    local t = UI.dealTotals(list, now, vendor, score, paintDealForecast)
     local qualified, reviews = t.qualified, #list - t.qualified
     UI.onlyReviews = qualified == 0 and reviews > 0
-    local totals = ""
-    local shownProfit, shownExpected = t.profit, t.expected
-    if #list > 0 then
-        totals = L("  •  ") .. string.format(L("all: cost %s  •  profit %s"), U.money(cost), U.money(shownProfit))
-        if not vendor and known > 0 and math.floor(shownExpected) < shownProfit then
-            totals = totals .. string.format(L("  •  expected %s"), U.money(math.floor(shownExpected + 0.5)))
-        end
-    end
-    UI.pageText:SetText(string.format(L("Deals: %d"), qualified) .. totals)
     if UI.kpis then
         UI.kpis.place()
+    end
+    paintDealForecast(t)
+    if UI.kpis then
         local rgb, tiles = UI.theme.rgb, UI.kpis.tiles
         -- The model's lines under the figures: how many were checked and still hold, the share of the
         -- money on hand, the return, and what Expected means.
@@ -4579,18 +4825,7 @@ function UI.refreshDeals(scrolled)
                     or string.format(L("%d checked • %d ready"), checked, ready)
             )
         end
-        costAndProfit(tiles, cost, shownProfit, vendor)
-        local ev = math.floor(shownExpected + 0.5)
-        tiles[4]:set(
-            known > 0 and U.tileMoney(ev) or "—",
-            ev < 0 and rgb.red or nil,
-            UI.expectedCaption(t, vendor and "based on vendor prices" or "profit weighted by Sure")
-        )
-        local note = UI.expectedNote(t)
-        if note ~= tiles[4].note then
-            tiles[4].note = note
-            UI.tip(tiles[4], "Expected", note, "ANCHOR_TOP")
-        end
+        costAndProfit(tiles, t.cost, t.profit, vendor)
     end
     local empty = view.empty
     local reviewSettings = false
@@ -5020,6 +5255,7 @@ function UI.createShop(p)
         "The most you pay for one: a price (12g 50s) or a share of the usual price (80%). Empty: 1s."
     )
     local list = UI.pageList(p, UI.PAGE_ROW + UI.PAGE_GAP, true, UI.PAGE_FOOT)
+    p.ffFilterList = list
     UI.createShoppingActions(p, list)
     UI.shopTable = table_(
         list,

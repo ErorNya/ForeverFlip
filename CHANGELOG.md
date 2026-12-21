@@ -7,6 +7,35 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Forever Flip has been blocked from an action only available to the Blizzard UI" when the
+  world map or another game window opened** (reported on CurseForge). Forever Flip ran a small
+  piece of code inside the game's window layout every time any game window opened, so the game
+  named it when another addon's change made that window fail. It now checks the auction house
+  and merchant windows from its own frame on the next frame and stays out of the game's code.
+
+### Changed
+
+- **Pages redraw with less work and less memory.** A redraw that has nothing new to show,
+  after a click or an item's name arriving, keeps the strategy chips, the chart panel and the To
+  vendor table's order as they were instead of building them again. With 400 deals the Deals page
+  makes about a third of the memory garbage it made per redraw, and the To vendor page a fifteenth.
+  During Buy first the next deal is found in one pass instead of sorting every deal each frame.
+
+### Development
+
+- The `UpdateUIPanelPositions` hooks (UIWindow, UIMerchant) and the auction house `OnShow` hook
+  are replaced by watcher frames (`W.houseWatch`, `MW.parkWatch`) that run only while the game's
+  frame is ours to place. The Expected tile reuses a deal's estimate for 10 seconds while that
+  deal is unchanged, instead of dropping every estimate on each `F.Engine.changed()`.
+- `UI.layoutChips(chips, force)` skips a layout whose chips, captions, counts, width, scale and
+  text size are unchanged; font and scale changes pass `force`. `UI.updateDealInsight` and
+  `UI.previewMarket` skip a panel whose item, figures, revision, second, language, icon and name
+  are unchanged. `Trade.runTargets(true)` picks the next deal in one pass and `Trade.runCount()`
+  counts without sorting. The review key sets (`Deals.appendReviews`), the route set
+  (`countRoutes`) and `UI.vendorOrder` are cleared and reused instead of rebuilt.
+
 ## [3.7.0-beta.3] - 2026-12-21
 
 ### Added

@@ -1169,6 +1169,7 @@ ForeverFlip.classicWindow(function()
         end
     end
 
+    F.Engine.listen("input", UI.common.stopTransition)
     function UI.create()
         local f = CreateFrame("Frame", "ForeverFlipFrame", AuctionHouseFrame or UIParent)
         UI.frame = f
@@ -1181,6 +1182,7 @@ ForeverFlip.classicWindow(function()
             end
             F.Engine.changed()
             UI.refresh()
+            UI.common.transition(f, "open", UI.pages and UI.pages[UI.section])
         end)
 
         -- Top bar: scan, sniper and bulk check buttons, status text.
@@ -1464,14 +1466,17 @@ ForeverFlip.classicWindow(function()
 
     function UI.layoutMenu(group, id)
         F.Log.phase("layoutPasses")
+        UI.menuGroup, UI.menuId = group, id
         local left = UI.leftPanel
         local y = NAV_Y
+        local categoryRow, pageRow
         for _, c in ipairs(UI.categories) do
             c:ClearAllPoints()
             c:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
             y = y - NAV_STEP
             if c.group == group then
                 c.selected:Show()
+                categoryRow = c
             else
                 c.selected:Hide()
             end
@@ -1485,6 +1490,7 @@ ForeverFlip.classicWindow(function()
                     local open = sub.id == id or #(sub.kids or {}) > 0 and id:sub(1, #sub.id + 1) == sub.id .. ":"
                     if open then
                         sub.selected:Show()
+                        pageRow = sub
                     else
                         sub.selected:Hide()
                     end
@@ -1497,6 +1503,7 @@ ForeverFlip.classicWindow(function()
                             -- The page itself (no view chosen) is its first view.
                             if k.id == id or (i == 1 and id == sub.id) then
                                 k.selected:Show()
+                                pageRow = k
                             else
                                 k.selected:Hide()
                             end
@@ -1518,6 +1525,7 @@ ForeverFlip.classicWindow(function()
         UI.summary:SetPoint("TOPRIGHT", left, "TOPRIGHT", -4, y - 8)
         UI.summaryTop = y - 8
         UI.fitSummary()
+        return categoryRow, pageRow
     end
 
     -- A long menu (Analytics with its views open) leaves less room: the summary keeps only the lines
@@ -1550,6 +1558,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.show(id)
+        UI.common.stopTransition()
         if id == "deals:shop" then
             id = "shop"
         end
@@ -1638,8 +1647,16 @@ ForeverFlip.classicWindow(function()
                 p:Hide()
             end
         end
-        UI.layoutMenu(group, id)
+        local changedGroup, previous = UI.menuGroup ~= group, UI.menuId
+        local categoryRow, pageRow = UI.layoutMenu(group, id)
         UI.refresh()
+        if previous ~= id then
+            if changedGroup then
+                UI.common.transition(UI.frame, "section", UI.pages[page], categoryRow)
+            else
+                UI.common.transition(UI.frame, "tab", UI.pages[page], pageRow)
+            end
+        end
     end
 
     -- Bottom bar of a page: explanation text on the left, buttons on the right.

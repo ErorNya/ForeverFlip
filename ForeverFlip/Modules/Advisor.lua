@@ -914,7 +914,7 @@ function A.houses(defer)
             return unpack(c.result)
         end
         if defer then
-            return nil
+            return nil, #houseScopes()
         end
         return {}, #houseScopes()
     end
@@ -925,12 +925,17 @@ function A.houses(defer)
     if ready or defer then
         local job = A.housesJob
         if not job or job.here ~= scope or job.stamp ~= stamp then
-            A.housesJob = housesJob(stamp)
+            job = housesJob(stamp)
+            if not ready and #job.legs == 0 then
+                A.housesJob = nil
+                return {}, #job.scopes
+            end
+            A.housesJob = job
         end
         if ready then
             return unpack(c.result)
         end
-        return nil
+        return nil, #A.housesJob.scopes
     end
     A.housesJob = nil
     local result = { A.compareHouses() }

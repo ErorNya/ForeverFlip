@@ -179,7 +179,7 @@ ForeverFlip.classicWindow(function()
             merchantPages(true)
         end
         if on then
-            view:Show()
+            UI.common.showWindow(view)
         else
             view:Hide()
         end

@@ -29,6 +29,17 @@ end
 local state = { line = nil, route = "cheapest", view = "route" }
 UI.levelling = state
 
+function UI.common.switchLevelView()
+    local level = UI.levelling
+    local previous = level.view
+    level.view = previous == "route" and "buy" or "route"
+    level.step, level.material = nil, nil
+    UI.refresh()
+    if previous ~= level.view then
+        UI.common.transition(UI.frame, "tab", level.view == "buy" and level.buyFrame or level.routeFrame)
+    end
+end
+
 local function firstLine()
     for _, line in ipairs(F.Levelling.LINES) do
         if F.Levelling.skillOf(line) then
@@ -222,11 +233,7 @@ function UI.createLevelling(p)
         fromLabel:SetFontObject(UI.theme.labelFont())
         toLabel:SetFontObject(UI.theme.labelFont())
     end
-    UI.levelView = button(bar, "Materials", 130, function()
-        state.view = state.view == "route" and "buy" or "route"
-        state.step, state.material = nil, nil
-        UI.refresh()
-    end)
+    UI.levelView = button(bar, "Materials", 130, UI.common.switchLevelView)
     UI.levelShop = UI.strategyAction(bar, "Buy materials", UI.common.buyLevelMaterials)
     -- While a run buys, Stop buying takes the place of Plan.
     UI.levelStop = button(controls, "Stop buying", 110, UI.stopMaterialRun)

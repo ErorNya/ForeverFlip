@@ -217,6 +217,7 @@ UI.ADVISOR_NOTE = 60
 function UI.createAdvisor(p)
     local list = UI.pageList(p, 0, false, UI.PAGE_ROW + UI.PAGE_GAP + UI.ADVISOR_NOTE)
     UI.advisorPage, UI.advisorList = p, list
+    p.ffFilterList = list
     UI.advisorTables = {}
     for name, columns in pairs(VIEWS) do
         local t = table_(list, columns, 13, function(row)
@@ -640,8 +641,9 @@ function refresh.gather(t)
 end
 
 function refresh.houses(t)
-    local all, scopes = F.Advisor.houses()
-    all = F.Advisor.visible("houses", all)
+    local all, scopes = F.Advisor.houses(true)
+    local comparing = not all and F.Advisor.housesJob
+    all = F.Advisor.visible("houses", all or {})
     local list = advisorRows(t, all, function(e, column)
         return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
     end)
@@ -665,10 +667,10 @@ function refresh.houses(t)
         r.cols[8]:SetText(e.fresh and ago(e.at) or UI.C.dim .. ago(e.at) .. "|r")
     end)
     t.emptyHint(
-        scopes < 2
-                and L(
-                    "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
-                )
+        comparing and L("Comparing auction houses…")
+            or scopes < 2 and L(
+                "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
+            )
             or L("No item is cheap in one house and selling in another by 20% or more.")
     )
     t.empty:SetShown(#all == 0)

@@ -498,7 +498,7 @@ ForeverFlip.classicWindow(function()
             w.import:Hide()
         end
         w.box:SetText(value or "")
-        w:Show()
+        UI.common.showWindow(w)
         w.box:SetFocus()
         w.box:HighlightText()
     end

@@ -1031,7 +1031,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
             -- stay for Buy materials after a Stop.
             w.runItems = run.items
             local current = run.items[run.i]
-            local label, enabled = L("Buy materials"), false
+            local label, enabled
             if current then
                 if current.request then
                     label = L("Checking...")
@@ -1040,9 +1040,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
                         or current.op.state == "quote" and L("Asking the price...")
                         or L("Buying…")
                     enabled = current.op.state == "quoted"
-                elseif current.failed then
-                    label, enabled = L("Check price"), true
-                elseif current.deal then
+                elseif current.deal and not current.failed then
                     label, enabled = string.format(L("Buy %s (%d/%d)"), current.name, run.i, #run.items), true
                 else
                     label, enabled = L("Check price"), true
@@ -1107,7 +1105,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
             return
         end
     end
-    w:Show()
+    UI.common.showWindow(w)
     w.syncRun()
     return w
 end
@@ -1692,7 +1690,7 @@ local function page(title, summary, rows, offset, render, refresh, sellers)
         row.button.action = action
         row.button:SetEnabled(action ~= nil)
     end
-    w:Show()
+    UI.common.showWindow(w)
     return w
 end
 

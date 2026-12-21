@@ -46,7 +46,7 @@ class SortingTests(unittest.TestCase):
         assert(UI.statsTable.rows[1].name:GetText():find('Linen Bag',1,true))''')
 
     def test_market_list_is_sorted_as_a_copy(self):
-        run(SORT + '''fullScan();UI.show('analytics')
+        run(SORT + '''fullScan();UI.show('stats');UI.setMarketPanel(true);UI.refresh()
         local m=F.Analytics.market();local view=m[UI.marketView] or {};local first=view[1]
         header(UI.marketTable,'Usual price'):Click();header(UI.marketTable,'Usual price'):Click()
         assert(F.Analytics.market()[UI.marketView][1]==first,'the cached list keeps its order')''')

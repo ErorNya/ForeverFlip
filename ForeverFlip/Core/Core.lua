@@ -642,7 +642,7 @@ function E.watchdogTouch(job, phase, now)
 end
 
 -- Independent local jobs still advance while the server answers a click, with shorter slices.
--- A purchase always gets 2 ms. `soft`: the cap while the player only clicks or a price check is
+-- A purchase gets up to 2 ms. `soft`: the cap while the player only clicks or a price check is
 -- waited for (2 ms when not given); the full scan's reading keeps half its pace then instead of a
 -- sixth, and reading 200 000 auctions is what the player waits for.
 local workUntil
@@ -681,7 +681,9 @@ function E.pace()
     return E.backgroundMs / E.BACKGROUND_MS
 end
 function E.workSlice(ms, soft)
-    if F.Trade.busy() then
+    if E.transitioning then
+        ms = math.min(ms, 1)
+    elseif F.Trade.busy() then
         ms = math.min(ms, 2)
     elseif E.interacting() or F.Deals.foreground() then
         ms = math.min(ms, soft or 2)
@@ -1877,7 +1879,8 @@ function E.update(elapsed)
         )
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
-    workUntil = debugprofilestop and debugprofilestop() + E.backgroundMs
+    local navigating = E.transitioning or F.UI and F.UI.pendingMenu
+    workUntil = debugprofilestop and debugprofilestop() + (navigating and 2 or E.backgroundMs)
     dispatch(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
@@ -1903,13 +1906,17 @@ function E.update(elapsed)
     if F.Raw.job then
         part(dev, "Raw.step", F.Raw.step)
     end
-    dispatch(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
-    if F.Advisor.housesJob and not F.Advisor.pauseHouses() then
+    -- These two reports can wait a few frames. Trade replies and scan progress still run above.
+    if not navigating then
+        dispatch(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
+    end
+    if F.Advisor.housesJob and not F.Advisor.pauseHouses() and not navigating then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
     end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,
     -- at most 2 ms each time, never while a job that spans frames may hold one of their tables.
-    local jobs = F.Scan.busy()
+    local jobs = navigating
+        or F.Scan.busy()
         or F.Scan.rebuilding()
         or F.Scan.repricing
         or F.Raw.job
@@ -1925,6 +1932,11 @@ function E.update(elapsed)
     -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
     if not jobs and (not workUntil or debugprofilestop() < workUntil) then
         part(dev, "gc.assist", E.collectStep, now, E.workSlice(E.GC_MS))
+    end
+    if F.UI and F.UI.forecastJob and not F.UI.pendingMenu and not F.Trade.busy() and not F.Trade.postingNow() then
+        -- A step job: it keeps its own 1 ms budget and still gets a turn when a scan has used the
+        -- frame's shared deadline, else the Expected tile waited for the scan to end.
+        part(dev, "UI.forecast.step", F.UI.forecastStep)
     end
     workUntil = nil
 
@@ -2002,7 +2014,7 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     if dev then
         F.Log.stat("frame.update.ms", F.Log.ms() - t0, F.Log.kb() - kb0)
         F.Log.settle(E.dirty)
-        F.Log.sampleLoad(GetTime and GetTime() or E.clock())
+        F.Log.sampleLoad(GetTime and GetTime() or E.clock(), true)
     end
 end)
 

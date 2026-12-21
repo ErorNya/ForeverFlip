@@ -457,6 +457,39 @@ class WindowTests(unittest.TestCase):
             assert(clamped and house.alpha == 1 and house.scale == 1)
         """)
 
+    def test_the_house_is_placed_again_from_our_frame_not_the_game_panel_layout(self):
+        # The world map and every other panel run UpdateUIPanelPositions. Code of ours inside it
+        # made the game name Forever Flip for what another addon had blocked.
+        runtime(False).execute(HOUSE + """
+            local UI, points = F.UI, {}
+            enableHooks()
+            local layout = function() house:ClearAllPoints(); house:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, -104) end
+            UpdateUIPanelPositions = layout
+            function house:GetAlpha() return self.alpha end
+            function house:ClearAllPoints() points = {} end
+            function house:SetPoint(...) points[#points + 1] = {...} end
+            function house:GetPoint(i) return unpack(points[i] or {}) end
+            local hookScript, shownHooks = house.HookScript, 0
+            function house:HookScript(script, ...)
+                if script == "OnShow" then shownHooks = shownHooks + 1 end
+                return hookScript(self, script, ...)
+            end
+            fire("AUCTION_HOUSE_SHOW")
+            assert(UpdateUIPanelPositions == layout and shownHooks == 0, "no hook in the game's panel code")
+            assert(points[1][3] == "TOPRIGHT" and house.alpha == 0)
+            local watch = UI.win.houseWatch
+            UpdateUIPanelPositions() -- the world map opened: the layout puts the frame back
+            assert(points[1][3] == "TOPLEFT")
+            watch:GetScript("OnUpdate")(watch, .016)
+            assert(points[1][3] == "TOPRIGHT" and house.alpha == 0, "placed again on the next frame")
+            local placed = #points
+            watch:GetScript("OnUpdate")(watch, .016)
+            assert(#points == placed, "left alone while it stays put")
+            fire("AUCTION_HOUSE_CLOSED")
+            watch:GetScript("OnUpdate")(watch, .016)
+            assert(not watch:IsShown())
+        """)
+
     def test_expert_opening_tab_is_separate_from_the_codex_page(self):
         run(HOUSE + """
             local UI, s = F.UI, F.db.settings

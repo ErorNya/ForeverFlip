@@ -160,7 +160,7 @@ end
 local function lines()
     local trip = F.Transfer.trip()
     if not trip then
-        local plan = F.Transfer.plan(state.direction)
+        local plan = F.Transfer.plan(state.direction, nil, nil, true)
         return plan and plan.lines or {}, plan
     end
     local out = {}
@@ -332,8 +332,9 @@ function UI.refreshTransfer()
     )
     state.take:SetShown(not trip)
     state.take:SetEnabled(#list > 0)
+    local comparing = not plan and F.Transfer.houses(state.direction)
     if not plan then
-        state.route:SetText(L("This server has one auction house."))
+        state.route:SetText(comparing and "" or L("This server has one auction house."))
         state.totals:SetText("")
         state.help:SetText("")
     else
@@ -365,7 +366,8 @@ function UI.refreshTransfer()
     if #list == 0 then
         local needsScans = plan and (not F.Transfer.scannedAt(plan.from) or not F.Transfer.scannedAt(plan.to))
         empty:SetText(
-            not plan and L("No transfer route available.")
+            comparing and L("Comparing auction houses…")
+                or not plan and L("No transfer route available.")
                 or needsScans and L("Scan both auction houses to compare prices.")
                 or L("No items meet the trip requirements.")
         )

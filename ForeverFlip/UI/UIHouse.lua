@@ -1459,10 +1459,12 @@ local function buy()
                     else
                         p.refresh()
                     end
+                    UI.common.transition(p.frame, "tab", p.listFrame)
                 end)
             end
             detail.open(v)
             p.refresh()
+            UI.common.transition(p.frame, "tab", detail.frame)
         end
     )
     p.sort = 1
@@ -2539,9 +2541,13 @@ local function mine()
         tabs[i] = at(UI.theme.rect(tab, "ARTWORK", 0, UI.theme.rgb.blue), 9, 32)
         tabs[i]:SetSize(width - 18, 2)
         tab:SetScript("OnClick", function()
+            local changed = bids ~= (i == 2)
             bids, p.class, p.offset = i == 2, nil, 0
             p.open()
             p.refresh()
+            if changed then
+                UI.common.transition(p.frame, "tab", p.listFrame, tab, i == 1)
+            end
         end)
     end
     local refresh = refreshButton(p.frame, function()
@@ -2744,6 +2750,7 @@ function UI.housePage(key)
     else
         p.refresh()
     end
+    return p.frame
 end
 F.Engine.listen("houseList", function(isBids)
     if pages.mine and UI.win.view == "mine" then

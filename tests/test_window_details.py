@@ -86,7 +86,7 @@ class ResultsViewTests(unittest.TestCase):
         run(BASE + r'''local c = F.Data.char(F.db, F.Engine.owner())
         c.journal[#c.journal + 1] = { at = now - 60, kind = 'sell', key = 'c:10', name = 'Linen Cloth', qty = 5, amount = 1000, profit = 400 }
         c.journal[#c.journal + 1] = { at = now - 30, kind = 'sell', key = 'c:30', name = 'Linen Bag', qty = 1, amount = 500, profit = -100 }
-        UI.show('analytics'); UI.analyticsDays = 1; UI.marketView = 'results'; UI.refreshAnalytics()
+        UI.show('stats'); UI.setMarketPanel(true); UI.analyticsDays = 1; UI.viewButtons.results:Click()
         local h = UI.marketTable.headers
         assert(h[2]:GetText() == 'Profit' and h[5]:GetText() == 'Return', h[2]:GetText())
         local rows = UI.marketTable.rows
@@ -94,13 +94,13 @@ class ResultsViewTests(unittest.TestCase):
         local first, second = rows[1].cols, rows[2].cols
         assert(first[1]:GetText() == F.Util.money(400) and first[3]:GetText() == '5' and first[4]:GetText():find('67'), first[1]:GetText() .. '|' .. first[3]:GetText())
         assert(second[1]:GetText():find('-' .. F.Util.money(100), 1, true), second[1]:GetText())
-        UI.marketView = 'gaps'; UI.refreshAnalytics()
+        UI.viewButtons.gaps:Click()
         assert(h[2]:GetText() == 'Usual price', 'the market lists get their names back')''')
 
 
 class ViewButtonsTests(unittest.TestCase):
     def test_the_list_buttons_share_the_row_and_stay_inside_it(self):
-        run(BASE + r'''UI.show('analytics')
+        run(BASE + r'''UI.show('stats'); UI.setMarketPanel(true)
         local row, n = UI.viewRow, 0
         for _, b in pairs(UI.viewButtons) do
             n = n + 1

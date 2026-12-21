@@ -540,15 +540,15 @@ function UI.createSettings(p)
         UI.settingFrames[name] = frame
     end
     local pages = UI.settingFrames
-    UI.createMessageSettings(pages.messages)
+    -- General, Trading and Presets share the Save button and the unsaved draft.
     UI.createGeneralSettings(pages.general, pages.safety, pages.presets, p)
-    UI.createTooltipSettings(pages.tooltips)
-    UI.createDisplaySettings(pages.display)
-    UI.createKeySettings(pages.keys)
-    UI.createShareSettings(pages.share)
     UI.createDeveloperSettings(pages.developer)
-    UI.createDataSettings(pages.data)
-    UI.setSettingsFrame("general")
+    UI.createMessageSettings(pages.messages)
+    pages.tooltips.build = UI.createTooltipSettings
+    pages.display.build = UI.createDisplaySettings
+    pages.keys.build = UI.createKeySettings
+    pages.share.build = UI.createShareSettings
+    pages.data.build = UI.createDataSettings
 end
 
 UI.PRESET_ORDER = { "careful", "balanced", "aggressive", "hardcore", "vendorHunter" }
@@ -1237,6 +1237,12 @@ function UI.setSettingsFrame(id)
     if not frames[id] then
         id = "general"
     end
+    local active = frames[id]
+    local build = rawget(active, "build")
+    if build then
+        build(active)
+        active.build = nil
+    end
     UI.settingsTab = id
     for name, frame in pairs(frames) do
         if name ~= id then
@@ -1244,6 +1250,7 @@ function UI.setSettingsFrame(id)
         end
     end
     frames[id]:Show()
+    UI.pages.settings.ffFilterList = frames[id]
     local edits = id == "general" or id == "safety" or id == "presets"
     local bar = UI.settingsBar
     if edits then
@@ -1256,7 +1263,6 @@ function UI.setSettingsFrame(id)
     end
     UI.presetTrading:SetShown(id == "presets")
     bar:SetShown(edits)
-    local active = frames[id]
     for _, c in ipairs(rawget(active, "settingsCards") or {}) do
         c.drawRules()
     end
@@ -1881,7 +1887,6 @@ function UI.createGeneralSettings(p, safety, presets, parent)
     if cName then
         cName:SetFontObject(UI.theme.strong("ForeverFlipCommunityTitle", 13, rgb.white))
     end
-    UI.communityCard = community
 
     local purchase = block(safety, "Purchase limits", 1, 1)
     local vendor = block(safety, "Vendor safeguards", 1, 2)

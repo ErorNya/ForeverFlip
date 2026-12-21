@@ -702,8 +702,10 @@ class AnalyticsTests(unittest.TestCase):
 
     def test_analytics_page_renders(self):
         run(SETUP + '''fullScan();local UI=ForeverFlip.UI;UI.show('analytics')
-        assert(UI.resultsHead:GetText():find('days') and UI.resultsPairs.todo.label:GetText():find('What to do') and #UI.bars==7)
-        UI.periodButtons[30]:Click();assert(#UI.bars==30 and UI.analyticsDays==30)
+        assert(UI.analyticsKpis.tiles[1].value:GetText() and UI.overview.gold:IsVisible())
+        assert(UI.overview.last[2]==7 and not UI.marketPanel)
+        UI.periodButtons[30]:Click();assert(UI.overview.last[2]==30 and UI.analyticsDays==30)
+        UI.show('stats');UI.setMarketPanel(true)
         UI.viewButtons.liquid:Click();assert(UI.marketView=='liquid')''')
 
 
@@ -768,7 +770,7 @@ class TimingTests(unittest.TestCase):
         h['c:10']={scan={at=now,market=1000},flow={hours=20,sold={24,24,24,24},pairs=3,at=now,market=1000},t=t,units=40}
         ForeverFlip.Analytics.invalidate();local m=ForeverFlip.Analytics.market(now)
         assert(m.cheapNow[1] and m.cheapNow[1].key=='c:10')
-        local UI=ForeverFlip.UI;UI.show('analytics');UI.viewButtons.cheapNow:Click()
+        local UI=ForeverFlip.UI;UI.show('stats');UI.setMarketPanel(true);UI.viewButtons.cheapNow:Click()
         assert(UI.marketTable.rows[1].cols[3]:GetText()=='-20%')
         ForeverFlip.Data.market(ForeverFlip.db,ForeverFlip.Engine.scope()).scannedAt=now -- the tooltip needs a scan of today (T31)
         GameTooltip.itemLink=link(10);tooltipLines={};tooltipCalls[1](GameTooltip)
