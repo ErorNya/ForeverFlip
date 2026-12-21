@@ -3782,6 +3782,8 @@ local function vendorPrefix(rows, vendor, limit, leave, thresholds)
     return math.min(qty - leave, cap or qty)
 end
 
+local exitList = {}
+
 -- Evaluates one item's listings (sorted cheapest first: {unit, qty, ...}).
 -- ctx: kind, vendor (vendor sell price or nil), budget (copper), history (saved table or nil),
 -- market (typical asking price or nil), now, settings {vendorMinProfit, minProfit, minROI}.
@@ -3956,19 +3958,23 @@ function M.evaluate(rows, ctx, why)
             post.cheapest = nextUnit
             top, topWhy = M.postPrice(post)
         end
-        local prices
+        -- Pairs of price and reason in one list shared by every row of every item: a table per row
+        -- was 65 bytes of garbage for each of a scan's 200,000 rows.
+        local prices, priceCount = exitList, 0
         if U.finite(top) and top > r.unit then
-            prices = { top, topWhy }
+            prices[1], prices[2], priceCount = top, topWhy, 2
             if saleExit and saleExit > r.unit and saleExit < top then
-                prices[3], prices[4] = saleExit, "sales"
+                prices[3], prices[4], priceCount = saleExit, "sales", 4
             end
             if peakTop and peakTop ~= saleExit and peakTop > r.unit and peakTop < top then
-                prices[#prices + 1], prices[#prices + 2] = peakTop, "long"
+                prices[priceCount + 1], prices[priceCount + 2] = peakTop, "long"
+                priceCount = priceCount + 2
             end
         end
-        local risk = prices and M.depositRisk(kind, ctx.depositVendor or ctx.vendor, qty, ctx.deposit, ctx.duration)
+        local risk = priceCount > 0
+            and M.depositRisk(kind, ctx.depositVendor or ctx.vendor, qty, ctx.deposit, ctx.duration)
         local stop = false
-        for n = 1, prices and #prices or 0, 2 do
+        for n = 1, priceCount, 2 do
             local exit, exitWhy = prices[n], prices[n + 1]
             local profit = M.net(exit, qty) - cost - risk
             if profit > 0 then
