@@ -292,6 +292,11 @@ local function nativeFont(key, base, color, size, flags, fontFile, mono)
     if size and size >= 11 and size <= 16 then
         size = size + (T.textDelta or 0)
     end
+    -- The game's font is wider than Inter: button captions measured for Inter ran into the
+    -- panel button's caps.
+    if T.warcraft and size and key:find("^ForeverFlipBtn") then
+        size = size - 1
+    end
     local f = _G[key]
     if not f and CreateFont then
         local ok, made = pcall(CreateFont, key)
@@ -1070,8 +1075,20 @@ local function frameDress(owner, target)
         end
         return t
     end
-    local tl = corner("UI-Frame-Metal-CornerTopLeft", "TOPLEFT", -8, 16)
-    local tr = corner("UI-Frame-Metal-CornerTopRight", "TOPRIGHT", 4, 16)
+    -- The game's top edge carries a title bar about 20 pixels deep, where its windows put their
+    -- name. This window's header has the wordmark, the tabs and the gold there, which sat on that
+    -- bar, so the top is the bottom edge turned over: a thin rim like the other three sides.
+    local function flip(t)
+        if t.GetTexCoord then
+            local ulx, uly, llx, lly, urx, ury, lrx, lry = t:GetTexCoord()
+            if ulx then
+                t:SetTexCoord(llx, lly, ulx, uly, lrx, lry, urx, ury)
+            end
+        end
+        return t
+    end
+    local tl = flip(corner("UI-Frame-Metal-CornerBottomLeft", "TOPLEFT", -8, 3))
+    local tr = flip(corner("UI-Frame-Metal-CornerBottomRight", "TOPRIGHT", 4, 3))
     local bl = corner("UI-Frame-Metal-CornerBottomLeft", "BOTTOMLEFT", -8, -3)
     local br = corner("UI-Frame-Metal-CornerBottomRight", "BOTTOMRIGHT", 4, -3)
     -- Each edge keeps its art's thickness and runs between two corners, as in NineSliceUtil.
@@ -1080,8 +1097,10 @@ local function frameDress(owner, target)
         atlas(t, name, true)
         t:SetPoint(ap, a, ar, 0, 0)
         t:SetPoint(bp, b, br2, 0, 0)
+        return t
     end
-    edge("_UI-Frame-Metal-EdgeTop", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
+    -- The edge itself is not turned: SetTexCoord would end the tiling the client gives "_" atlases.
+    edge("_UI-Frame-Metal-EdgeBottom", tl, "TOPLEFT", "TOPRIGHT", tr, "TOPRIGHT", "TOPLEFT")
     edge("_UI-Frame-Metal-EdgeBottom", bl, "BOTTOMLEFT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "BOTTOMLEFT")
     edge("!UI-Frame-Metal-EdgeLeft", tl, "TOPLEFT", "BOTTOMLEFT", bl, "BOTTOMLEFT", "TOPLEFT")
     edge("!UI-Frame-Metal-EdgeRight", tr, "TOPRIGHT", "BOTTOMRIGHT", br, "BOTTOMRIGHT", "TOPRIGHT")
@@ -2737,6 +2756,9 @@ function T.navPosition(row, slot, y)
     end
     bar:SetColorTexture(C.blue[1], C.blue[2], C.blue[3], 1)
     bar:SetShown(not row.ffNavWash and not (T.warcraft and rawget(row, "ffWcNav")) and selected:IsShown())
+    if T.warcraft and rawget(row, "ffWcNav") then
+        selected:SetColorTexture(0, 0, 0, 0)
+    end
 end
 
 -- Match the two short sides of a page tab to the filtered horizontal rules.
@@ -2937,8 +2959,10 @@ function T.nav(row)
             bar:SetShown(on and not dress and not capped and not rawget(row, "ffNavWash"))
         end
         if dress then
-            -- The auction house's category button: gold caption, white and lit while open.
+            -- The auction house's category button: gold caption, white and lit while open. The
+            -- Codex wash under it goes: navPosition and the page change set its picture again.
             selected:SetAlpha(0)
+            selected:SetColorTexture(0, 0, 0, 0)
             dress.lit:SetShown(on)
         end
         if row.label then
