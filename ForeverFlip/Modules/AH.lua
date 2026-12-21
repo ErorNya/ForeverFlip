@@ -2936,8 +2936,18 @@ end
 function A.depositFn(id, kind, duration)
     if kind == "commodity" and AH.CalculateCommodityDeposit then
         -- Realm and faction stay the same for a session: the house tells the scope apart.
-        local cacheKey = tostring(F.Engine.house) .. ":" .. id .. ":" .. duration
-        local rate = depositRates[cacheKey]
+        local house = F.Engine.house or "none"
+        local byHouse = depositRates[house]
+        if not byHouse then
+            byHouse = {}
+            depositRates[house] = byHouse
+        end
+        local byId = byHouse[id]
+        if not byId then
+            byId = {}
+            byHouse[id] = byId
+        end
+        local rate = byId[duration]
         local now, open = F.Engine.clock(), A.isOpen()
         if rate == nil or rate.failed and (open and not rate.open or now - rate.failed >= A.DEPOSIT_RETRY) then
             local ok1, one = pcall(AH.CalculateCommodityDeposit, id, duration, 1)
@@ -2947,12 +2957,16 @@ function A.depositFn(id, kind, duration)
             else
                 rate = { failed = now, open = open }
             end
-            depositRates[cacheKey] = rate
+            byId[duration] = rate
         end
         if not rate.failed then
-            return function(qty)
-                return math.max(rate.one, math.floor(rate.unit * qty + 0.5))
+            -- One function per rate: the scan asks for it for every item it evaluates.
+            if not rate.fn then
+                rate.fn = function(qty)
+                    return math.max(rate.one, math.floor(rate.unit * qty + 0.5))
+                end
             end
+            return rate.fn
         end
         return nil
     end

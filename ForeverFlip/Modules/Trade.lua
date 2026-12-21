@@ -1958,14 +1958,16 @@ end
 
 -- Expected deposits lost per sale for each duration: { [d] = copper }, the choice, T in hours,
 -- where T came from ("own posts", "own sales", "market") and the undercuts an hour.
-function T.durationCosts(key, qty, price, slice)
+-- The deposit-at-risk of each duration, written into `costs`; the choice, the hours, their source
+-- and the undercuts an hour.
+local function fillCosts(costs, key, qty, price, slice)
     local hours, source = T.expectedHours(key, qty, price, slice)
     if not hours then
         return nil, 3
     end
     local a = 1 / math.max(hours, 0.01)
     local b = T.undercutsPerHour(key)
-    local costs, best = {}, nil
+    local best = nil
     for d = 1, 3 do
         local deposit = T.depositFor(key, qty or 1, d) or 0
         local p = a / (a + b) * (1 - math.exp(-(a + b) * T.DURATION_HOURS[d]))
@@ -1982,8 +1984,19 @@ function T.durationCosts(key, qty, price, slice)
             break
         end
     end
+    return best, choice, hours, source, b
+end
+
+function T.durationCosts(key, qty, price, slice)
+    local costs = {}
+    local best, choice, hours, source, b = fillCosts(costs, key, qty, price, slice)
+    if not best then
+        return nil, 3
+    end
     return costs, choice, hours, source, b
 end
+
+local costScratch = {}
 
 function T.durationFor(key, qty, price, slice)
     local d = F.db and F.db.settings.duration
@@ -1993,8 +2006,8 @@ function T.durationFor(key, qty, price, slice)
     if not key then
         return 3
     end
-    local _, choice = T.durationCosts(key, qty, price, slice)
-    return choice
+    local best, choice = fillCosts(costScratch, key, qty, price, slice)
+    return best and choice or 3
 end
 
 function T.post(item, qty, price, duration)

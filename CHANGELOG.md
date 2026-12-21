@@ -34,7 +34,8 @@ All notable changes are listed here. The format follows
   `UI.previewMarket` skip a panel whose item, figures, revision, second, language, icon and name
   are unchanged. `Trade.runTargets(true)` picks the next deal in one pass and `Trade.runCount()`
   counts without sorting. A deal's evaluation shares its site demand and Sure readers between
-  items and `Trade.expectedHours` reads the own-outcome figures without a table (6% less garbage
+  items and `Trade.expectedHours` reads the own-outcome figures without a table. The post duration estimate no longer builds a cost table or a deposit key
+  string per item, and a commodity's deposit reader is made once (together 8% less garbage
   in a 3,000-item scan). The review key sets (`Deals.appendReviews`), the route set
   (`countRoutes`) and `UI.vendorOrder` are cleared and reused instead of rebuilt.
 

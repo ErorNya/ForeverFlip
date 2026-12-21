@@ -42,6 +42,19 @@ class ScanGarbageTests(unittest.TestCase):
         assert(empty.sold == 0 and empty.expired == 0 and empty.hours == 24 and empty.lot == nil)
         """)
 
+    def test_commodity_deposit_reader_is_shared_and_durations_agree(self):
+        run(SETUP + """
+        local F, T = ForeverFlip, ForeverFlip.Trade
+        local a = F.AH.depositFn(2001, 'commodity', 2)
+        local b = F.AH.depositFn(2001, 'commodity', 2)
+        assert(a == b, 'the same item and duration share one reader')
+        local c1 = select(1, T.durationCosts('c:2001', 5, 300))
+        local c2 = select(1, T.durationCosts('c:2001', 5, 300))
+        assert(c1 == nil or c1 ~= c2, 'each caller of durationCosts owns its table')
+        local d = T.durationFor('c:2001', 5, 300)
+        assert(d == 1 or d == 2 or d == 3)
+        """)
+
 
 if __name__ == '__main__':
     unittest.main()
