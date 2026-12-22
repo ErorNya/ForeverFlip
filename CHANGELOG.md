@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows
 - **Sell can post an item with a starting bid, as the game's Sell tab does.** For an item that is not a commodity, a Starting Bid field sits under the price. Leave it empty for a buyout only. A bid above the buyout is refused before anything is sent, and the post still needs your click on Create Auction.
 - **The Auctions tab has a Quantity column, as the game's list does.** The count used to sit after the item name; a commodity shows no bid, only its price.
 - **An idle session uses less processor time.** Packing item records back ran four times a second for ever, about a millisecond a frame and 70 KB of garbage a frame, even with nothing to pack (a trace showed six packs a minute). A pass that packs nothing now waits a second before the next one; right after a scan, passes still run four times a second.
+- **Logging out takes less time with a large price history.** A trace showed 3.1 s of a logout going to re-encoding 59,000 item records, of which idle time had prepared only 1,024. Idle time now prepares up to 16,384 (at most 16 MB, kept for 15 minutes), so the logout re-encodes only the rest. It uses up to 14 MB more memory while idle.
 
 ### Fixed
 

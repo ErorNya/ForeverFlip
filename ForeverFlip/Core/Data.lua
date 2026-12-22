@@ -2351,9 +2351,9 @@ D.HZ_VERSION = "2"
 
 -- A logout must finish in the event that starts it. Prepare a bounded part of the next save
 -- while repacking, without removing a single live record or rounding a price in play.
-D.PREPARE_ITEMS = 1024
-D.PREPARE_BYTES = 2 * 1024 * 1024
-D.PREPARE_AGE = 300
+D.PREPARE_ITEMS = 16384
+D.PREPARE_BYTES = 16 * 1024 * 1024
+D.PREPARE_AGE = 900
 local prepared, expires, full
 local function clearPrepared()
     prepared, expires, full = nil, nil, nil
