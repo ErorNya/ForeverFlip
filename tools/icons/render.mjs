@@ -32,6 +32,15 @@ const sizes = [[12,29,46], [14,46,46], [16,44,26], [18], [20,42,2], [22,2,40], [
 const price = [[9,35,53], [10,23,53], [11,52,34], [12,38,34], [13,23,38], [14,48,49],
     [15,60], [16,57], [18], [20,1,39], [24,35,4], [32,1,4]];
 const samples = 8;
+// marks.json fills a second sheet: the main one has no free cell. Each 64 px cell holds the same
+// shape at six sizes, listed as size, x, y.
+const markSizes = [[12, 19, 51], [14, 19, 36], [16, 1, 36], [20, 36, 28], [24, 36, 1], [32, 1, 1]];
+const MARK_SHEET = 512;
+const MARK_ROW = MARK_SHEET / CELL;
+// The wordmark at several widths under the marks: width, x, y. Both words are white, the
+// game tints them.
+const wordmarks = [[120, 300, 492], [152, 316, 470], [180, 316, 438], [228, 1, 470], [304, 1, 438], [436, 1, 392]];
+const WORDMARK_TOP = 390;
 
 
 // The Terminal sketch supplies these paths. Keep existing cell numbers stable
@@ -40,7 +49,6 @@ const samples = 8;
 if (!atlasOnly) {
     for (const [source, size, outputs] of [
         ["emblem", 128, ["Logo"]],
-        ["emblem-mini", 64, ["LogoMini"]],
     ]) {
         const svg = readFileSync(join(HERE, source + ".svg"), "utf8");
         const image = new Resvg(svg, {fitTo: {mode: "width", value: size}}).render();
@@ -51,6 +59,45 @@ if (!atlasOnly) {
 }
 if (process.argv.includes("--brand-only")) process.exit(0);
 
+const marks = JSON.parse(readFileSync(join(HERE, "marks.json"), "utf8"));
+const markNames = Object.keys(marks);
+if (Math.ceil(markNames.length / MARK_ROW) * CELL > WORDMARK_TOP) throw new Error("Codex-marks.tga is full");
+{
+    const sheet = new Uint8Array(MARK_SHEET * MARK_SHEET * 4);
+    markNames.forEach((name, i) => {
+        const mark = marks[name];
+        for (const [size, x, y] of markSizes) {
+            // The sketch draws these with a stroke of 1.8 of 24. The small sizes get a little more, as
+            // the game has no subpixel text rendering beside them.
+            const stroke = size <= 16 ? 2.05 : 1.85;
+            const shape = mark.fill
+                ? `<path fill="white" fill-rule="evenodd" d="${mark.fill}"/>`
+                : `<path fill="none" stroke="white" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" d="${mark}"/>`;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`;
+            const image = new Resvg(svg, { fitTo: { mode: "width", value: size } }).render();
+            const left = (i % MARK_ROW) * CELL + x, top = Math.floor(i / MARK_ROW) * CELL + y;
+            for (let row = 0; row < size; row++) {
+                for (let column = 0; column < size; column++) {
+                    const to = ((top + row) * MARK_SHEET + left + column) * 4;
+                    sheet[to] = sheet[to + 1] = sheet[to + 2] = 255;
+                    sheet[to + 3] = image.pixels[(row * size + column) * 4 + 3];
+                }
+            }
+        }
+    });
+    const word = readFileSync(join(HERE, "wordmark.svg"), "utf8")
+        .replace("currentColor", "#fff").replace("var(--spot, #965105)", "#fff");
+    for (const [width, x, y] of wordmarks) {
+        const image = new Resvg(word, { fitTo: { mode: "width", value: width } }).render();
+        for (let row = 0; row < image.height; row++) {
+            for (let column = 0; column < width; column++) {
+                sheet[((y + row) * MARK_SHEET + x + column) * 4 + 3] = image.pixels[(row * width + column) * 4 + 3];
+            }
+        }
+    }
+    for (let at = 0; at < sheet.length; at += 4) sheet[at] = sheet[at + 1] = sheet[at + 2] = 255;
+    writeFileSync(join(MEDIA, "Codex-marks.tga"), tga(MARK_SHEET, MARK_SHEET, sheet));
+}
 const terminal = JSON.parse(readFileSync(join(HERE, "terminal.json"), "utf8"));
 const names = readdirSync(join(HERE, "svg"))
     .filter((f) => f.endsWith(".svg"))
@@ -284,6 +331,30 @@ writeFileSync(
         "    local slot = masks[size]",
         "    return x + slot[1], y + slot[2], size",
         "end",
+        "",
+        "-- The cell of each mark in Media/Codex-marks.tga, eight cells a row, and its sizes in a cell.",
+        "ForeverFlip.UI.MARKS = {",
+        ...markNames.map((name, i) => `    ["${name}"] = ${i},`),
+        "}",
+        "local markSizes = {",
+        ...markSizes.map(([size, x, y]) => `    { ${size}, ${x}, ${y} },`),
+        "}",
+        "",
+        "function ForeverFlip.UI.markPixels(n, width)",
+        "    local slot = markSizes[#markSizes]",
+        "    for _, candidate in ipairs(markSizes) do",
+        "        if candidate[1] >= width - 1 then",
+        "            slot = candidate",
+        "            break",
+        "        end",
+        "    end",
+        "    return n % 8 * 64 + slot[2], math.floor(n / 8) * 64 + slot[3], slot[1]",
+        "end",
+        "",
+        "-- The wordmark on the same sheet: width, x and y of each size.",
+        "ForeverFlip.UI.WORDMARKS = {",
+        ...wordmarks.map(([width, x, y]) => `    { ${width}, ${x}, ${y} },`),
+        "}",
         "",
     ].join("\n"),
 );

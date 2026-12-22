@@ -19,8 +19,8 @@ local function show(results)
     browseShown=results
     fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
 end
-local function row(title)
-    return label(title).parent.entry
+local function lots(title)
+    return row(title).entry
 end
 local function noPurchase()
     assert(not lastCall('PlaceBid') and not lastCall('StartCommoditiesPurchase') and not T.op)
@@ -30,13 +30,7 @@ end
 
 STARS = """
 local function favorites()
-    for _, w in ipairs(widgets) do
-        if w.kind=='Button' and w.parent==search.parent and w:GetText()=='' then
-            w:Click()
-            return
-        end
-    end
-    error('missing favorites toggle')
+    category('Favorites'):Click()
 end
 local function pageCalls()
     local n=0
@@ -67,16 +61,15 @@ C_Item.GetItemInfo=function(item)
 end
 local function expand(low,high,skip)
     input:SetText('Northern Shortsword')
-    button('Filter'):Click()
-    local apply=button('Apply')
-    local a,b=editBoxes(apply.parent)
+    button('Filters'):Click()
+    local apply=button('Apply filters')
+    local _,_,a,b=editBoxes(apply.parent)
     a:SetText(low or '')
     b:SetText(high or '')
     if skip then toggle(skip) end
     apply:Click()
     browseAnswer()
-    local entry=label('Northern Shortsword · View variants').parent
-    entry.scripts.OnClick(entry,'LeftButton')
+    openRow('Northern Shortsword · View variants')
 end
 """
 
@@ -95,11 +88,11 @@ class BuyVersions(unittest.TestCase):
             return {auctionID=bid.id,quantity=1,itemLink=link(20,healing),minBid=3200,owners={'Third'}}
         end
         show({gear(42,123,0,1)})
-        assert(row(healing).price==0)
-        label(healing).parent:Click()
+        assert(lots(healing).price==0)
+        openRow(healing)
         assert(F.Deals.search and F.Deals.search.phase=='keys')
         answer()
-        assert(visible('CURRENT BID') and not button('Buyout'):IsEnabled())
+        assert(visible('CURRENT BID') and not buyButton():IsEnabled())
         local found=false
         for _,w in ipairs(widgets) do
             local e=rawget(w,'entry')
@@ -131,8 +124,8 @@ class BuyVersions(unittest.TestCase):
         expand('19','25')
         assert(#requests==1 and requests[1][4]==19 and requests[1][5]==25)
         answer()
-        assert(not visible(healing) and row(nature).price==800)
-        label(nature).parent:Click()
+        assert(not visible(healing) and lots(nature).price==800)
+        openRow(nature)
         assert(button('Back') and not visible('Check price','Button'))
         run(2)
         assert(#requests==2 and #requests[2]==3)
@@ -146,7 +139,7 @@ class BuyVersions(unittest.TestCase):
         expand(nil,nil,'Uncommon')
         assert(#requests==1 and #requests[1]==3)
         answer()
-        assert(row(healing).price==400 and not visible(nature))
+        assert(lots(healing).price==400 and not visible(nature))
         noPurchase()
         """)
 
@@ -174,17 +167,17 @@ class BuyVersions(unittest.TestCase):
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
-        local pick=label(bucket).parent
-        pick.scripts.OnClick(pick,'LeftButton')
+        local pick=row(bucket)
+        pick:Click(); pick.scripts.OnDoubleClick(pick,'LeftButton')
         answer()
-        local star=label(healing).parent
+        local star=row(healing)
         star.scripts.OnClick(star,'RightButton')
         search:Click()
         browseAnswer()
         favorites()
         local group=assert(buyRow(bucket),'favorite hidden behind an unidentified bucket')
         assert(not visible('Check price','Button') and not next(F.Shopping.orders))
-        group.scripts.OnClick(group,'LeftButton')
+        group:Click(); group.scripts.OnDoubleClick(group,'LeftButton')
         run(2)  -- Allow for the normal gap between two item searches.
         answer()
         assert(buyRow(healing) and not buyRow(nature) and not buyRow(bucket))
@@ -219,9 +212,9 @@ class BuyVersions(unittest.TestCase):
         for fail in (True, False):
             with self.subTest(fail=fail):
                 run(ORE + STARS + """
-                button('Filter'):Click()
-                local apply=button('Apply')
-                local _,_,_,minimum=editBoxes(apply.parent)
+                button('Filters'):Click()
+                local apply=button('Apply filters')
+                local _,minimum=editBoxes(apply.parent)
                 minimum:SetText('99')
                 apply:Click()
                 browseAnswer()
@@ -254,11 +247,11 @@ class BuyVersions(unittest.TestCase):
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
-        local pick=label('Northern Shortsword · View variants').parent
-        pick.scripts.OnClick(pick,'LeftButton')
+        local pick=row('Northern Shortsword · View variants')
+        pick:Click(); pick.scripts.OnDoubleClick(pick,'LeftButton')
         answer()
-        assert(label('Northern Shortsword of Healing').parent.entry.price==400)
-        assert(label('Northern Shortsword of Nature Protection').parent.entry.price==800)
+        assert(row('Northern Shortsword of Healing').entry.price==400)
+        assert(row('Northern Shortsword of Nature Protection').entry.price==800)
         assert(not T.op and not next(F.Shopping.orders) and not lastCall('PlaceBid'))
         """)
 
@@ -303,11 +296,11 @@ class BuyVersions(unittest.TestCase):
         end
         C_AuctionHouse.HasFullBrowseResults=function() return false end
         show({gear(18,11,410,2),gear(18,12,810,1)})
-        assert(row(healing).key==F.Util.key('gear',20,healing))
-        assert(row(nature).price==810 and row(healing).price==410)
+        assert(lots(healing).key==F.Util.key('gear',20,healing))
+        assert(lots(nature).price==810 and lots(healing).price==410)
         fire('AUCTION_HOUSE_BROWSE_RESULTS_ADDED',{gear(19,11,410,3),gear(20,11,450,4)})
-        assert(row(healing).count==9 and row(nature).count==1 and row(healing).price==410)
-        local star=label(nature).parent
+        assert(lots(healing).count==9 and lots(nature).count==1 and lots(healing).price==410)
+        local star=row(nature)
         star.scripts.OnClick(star,'RightButton')
         assert(F.db.settings.favorites[F.Util.key('gear',20,nature)])
         assert(not F.db.settings.favorites[F.Util.key('gear',20,healing)])
@@ -326,9 +319,9 @@ class BuyVersions(unittest.TestCase):
         F.db.itemKeys={[20]={at=F.Engine.clock(),list={{l=22,s=11,e=string.lower(healing)}}}}
         C_AuctionHouse.GetItemKeySampleLink=function() return link(30) end
         show({gear(22,11,420,1),gear(23,11,820,2),gear(24,11,1,1)})
-        assert(row(healing).price==420 and row(nature).price==820)
+        assert(lots(healing).price==420 and lots(nature).price==820)
         assert(not visible('Linen Bag') and not visible('Northern Shortsword','FontString'))
-        assert(row('Northern Shortsword · View variants').price==1)
+        assert(lots('Northern Shortsword · View variants').price==1)
         noPurchase()
         """)
 
@@ -337,54 +330,51 @@ class BuyVersions(unittest.TestCase):
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
-        local entry=label('Northern Shortsword · View variants').parent
+        local entry=row('Northern Shortsword · View variants')
         assert(not lastCall('SendSearchQuery'))
         entry.scripts.OnClick(entry,'RightButton')
         assert(not next(F.db.settings.favorites) and not lastCall('SendSearchQuery'))
-        entry.scripts.OnClick(entry,'LeftButton')
+        entry:Click(); entry.scripts.OnDoubleClick(entry,'LeftButton')
         assert(lastCall('SendSearchQuery')[2]==20)
         assert(not visible('Check price','Button') and not next(F.Shopping.orders))
         answer()
-        assert(row(healing).price==400 and row(healing).count==2)
-        assert(row(nature).price==800 and row(nature).count==2)
+        assert(lots(healing).price==400 and lots(healing).count==2)
+        assert(lots(nature).price==800 and lots(nature).count==2)
         assert(not visible('Northern Shortsword · View variants'))
-        label(nature).parent:Click()
+        openRow(nature)
         assert(visible('Back') and not next(F.Shopping.orders))
-        assert(not visible('QUANTITY') and visible('CURRENT BID'))
-        assert(not button('Buyout'):IsEnabled())
-        assert(not visible('Buy','Button'))
+        assert(not visible('Quantity') and visible('CURRENT BID'))
+        assert(not buyButton():IsEnabled())
         noPurchase()
         """)
 
     def test_quantity_total_follows_price_verification_and_discounted_server_quote(self):
         run(ORE + """
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         local quantity=quantityField()
-        assert(visible('QUANTITY') and visible('TOTAL'))
         answer()
         quantity:SetText('3')
         assert(not button('Buy'):IsEnabled() and not F.Deals.browseOffer)
         quantity:SetText('2')
-        local action=button('Buy (2 clicks)')
-        local total=label(F.Util.exactMoney(32,true))
-        assert(action:IsEnabled())
+        local action=buyButton()
+        assert(action:IsEnabled() and action:GetText()=='Buy for '..F.Util.exactMoney(32,true), action:GetText())
         assert(not F.Deals.search)
         action:Click()
         fire('COMMODITY_PRICE_UPDATED',15,30)
         UI.refreshHousePage()
-        assert(T.op.state=='quoted' and total:GetText()==F.Util.exactMoney(30,true))
+        assert(T.op.state=='quoted')
         assert(action:GetText()=='Confirm '..F.Util.tradeMoney(30))
         assert(visible(UI.quoteText(T.op)))
         quantity:SetText('1')
-        assert(total:GetText()==F.Util.exactMoney(16,true) and not T.op)
+        assert(action:GetText()=='Buy for '..F.Util.exactMoney(16,true) and not T.op, action:GetText())
         assert(lastCall('CancelCommoditiesPurchase') and not lastCall('ConfirmCommoditiesPurchase'))
         """)
 
     def test_late_version_results_cannot_replace_a_new_query(self):
         run(GEAR + """
         show({gear(20,133,400,2)})
-        local entry=label('Northern Shortsword · View variants').parent
-        entry.scripts.OnClick(entry,'LeftButton')
+        local entry=row('Northern Shortsword · View variants')
+        entry:Click(); entry.scripts.OnDoubleClick(entry,'LeftButton')
         assert(F.Deals.search.keys[1].itemSuffix==133 and F.Deals.search.keys[1].itemLevel==20)
         input:SetText('Linen')
         search:Click()
@@ -408,5 +398,5 @@ class BuyVersions(unittest.TestCase):
         items[84].cached=true
         fire('ITEM_DATA_LOAD_RESULT',84,true)
         UI.refreshHousePage()
-        assert(label('Wool Cloth').parent.entry.price==123 and initial==lastCall('SendBrowseQuery'))
+        assert(row('Wool Cloth').entry.price==123 and initial==lastCall('SendBrowseQuery'))
         """)

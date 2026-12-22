@@ -310,9 +310,10 @@ class SiteDemand(unittest.TestCase):
         local lines=table.concat(UI.checkLines(c),' ')
         assert(lines:find('Site',1,true) and lines:find(UI.sureEstimateText(expected),1,true),lines)
         UI.showHistory(key)
-        local summary=UI.historyFrame.summary:GetText()
-        assert(summary:find('4.0',1,true) and summary:find('Site',1,true),summary)
-        assert(not summary:find('Usual -',1,true))
+        local figures=UI.historyFrame.figures
+        assert(figures[3].value:GetText():find('4.0',1,true),figures[3].value:GetText())
+        assert(UI.historyFrame.view.source:GetText():find('Site',1,true),UI.historyFrame.view.source:GetText())
+        assert(figures[2].value:GetText():find(F.Util.money(100),1,true))
         for _,v in ipairs(UI.insights) do
             local original, label = v.setMetric
             v.setMetric=function(i,value,note)
@@ -326,7 +327,7 @@ class SiteDemand(unittest.TestCase):
             UI.fillInsight(v,{key=key,qty=2,perDay=2},h,now)
             assert(v.metrics[3]:GetText()=='~1.0 d' and not label)
             UI.fillInsight(v,{key=key,qty=2,vendor=true},h,now)
-            assert(v.metrics[3]:GetText()=='at once' and label=='merchant')
+            assert(v.metrics[3]:GetText()=='At once' and label=='merchant')
             UI.fillInsight(v,nil,nil,now)
             assert(v.metrics[3]:GetText()=='—' and not label)
             v.setMetric=original

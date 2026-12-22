@@ -78,6 +78,11 @@ ForeverFlip.classicWindow(function()
         end
         UI.dealTables = {}
         UI.dealTable = table_(list, DEAL_COLUMNS, DEAL_ROWS, function(row)
+            local info = rawget(row, "ffInfo") -- a row of another page opens it
+            if info then
+                UI.common.openInfo(info)
+                return
+            end
             UI.selectDeal(row.key, true)
         end, onSort)
         UI.dealTables.all = UI.dealTable
@@ -312,23 +317,32 @@ ForeverFlip.classicWindow(function()
     end
 
     -- Deals -> Market reset. The strategy's money limits, on the line above the footer: gold an
-    -- item may take, gold a day, share of the money on hand (0 in either of the last two turns it off).
-    -- The ordinary limits (spending share, item share, per visit) still apply.
+    -- item may take, gold a day, and what one reset may take (0 in either of the last two turns it
+    -- off). The ordinary limits (one deal, one item, a visit) still apply. The boxes read and show
+    -- the unit chosen for the field in Settings, Buying.
     UI.MEDIAN_FIELDS = {
-        { "medianItemGold", "Per item, g", "Gold one item may take in this strategy", 1 },
-        { "medianDayGold", "Per day, g", "Gold this strategy may spend in a day (0 turns it off)", 1 },
-        { "medianShare", "% of gold", "Share of the money on hand this strategy may use, % (0 turns it off)", 100 },
+        { "medianItemGold", "Per item", "What one item may take in this strategy" },
+        { "medianDayGold", "Per day", "What this strategy may spend in a day. 0 turns it off" },
+        { "medianShare", "Per reset", "What one reset may take of the gold you have left. 0 turns it off" },
     }
 
+    local function showMedianField(box)
+        local key, s = box.field[1], F.db.settings
+        box:SetText(F.Rules.show(key, F.Rules.unit(s, key), tonumber(s[key]) or 0))
+    end
+
     local function saveMedianField(box)
-        local f = box.field
-        local value = tonumber(box:GetText() or "")
-        if value and value >= 0 and (f[4] ~= 100 or value <= 100) then
-            F.db.settings[f[1]] = value / f[4]
+        local key, s = box.field[1], F.db.settings
+        local unit = F.Rules.unit(s, key)
+        local value = F.Rules.read(key, unit, box:GetText())
+        if value and value ~= s[key] then
+            local priced, vendor = F.Rules.apply(s, { [key] = value }, { [key] = unit })
+            if priced then
+                F.Scan.onSettings(not vendor, true)
+            end
             F.Engine.changed()
         end
-        local saved = (tonumber(F.db.settings[f[1]]) or 0) * f[4]
-        box:SetText(tostring(math.floor(saved * 100 + 0.5) / 100))
+        showMedianField(box)
     end
 
     function UI.createMedianControls(bar)
@@ -337,7 +351,7 @@ ForeverFlip.classicWindow(function()
         local anchor = "TOPRIGHT"
         for i = #UI.MEDIAN_FIELDS, 1, -1 do
             local f = UI.MEDIAN_FIELDS[i]
-            local e = editbox(bar, i == 3 and 36 or 50)
+            local e = editbox(bar, i == 3 and 44 or 58)
             e:SetJustifyH("RIGHT")
             e.field = f
             if anchor == "TOPRIGHT" then
@@ -365,7 +379,7 @@ ForeverFlip.classicWindow(function()
     end
 
     -- Shows the Market reset limits on their page and fills the boxes (not while one is typed in). The
-    -- page has no switch: 0 in "% of gold" or "Per day" turns it off (Deals.medianOff).
+    -- page has no switch: 0 in "Per reset" or "Per day" turns it off (Deals.medianOff).
     function UI.refreshMedianControls(shown)
         for _, w in ipairs(UI.medianWidgets or {}) do
             w:SetShown(shown)
@@ -375,8 +389,7 @@ ForeverFlip.classicWindow(function()
         end
         for _, e in ipairs(UI.medianBoxes) do
             if not (e.HasFocus and e:HasFocus()) then
-                local saved = (tonumber(F.db.settings[e.field[1]]) or 0) * e.field[4]
-                e:SetText(tostring(math.floor(saved * 100 + 0.5) / 100))
+                showMedianField(e)
             end
         end
     end
@@ -829,7 +842,7 @@ ForeverFlip.classicWindow(function()
                 )
             end
             if d.vendorHow == "estimate" then
-                lines[#lines + 1] = L("The vendor price counts the safety margin of Settings > Trading.")
+                lines[#lines + 1] = L("The vendor price includes the safety margin in Settings > Buying.")
             end
             if d.refused then
                 lines[#lines + 1] =
@@ -932,7 +945,8 @@ ForeverFlip.classicWindow(function()
         local now = F.Engine.clock()
         local history = F.Data.market(F.db, F.Engine.scope()).history
         local estimate, score = UI.common.dealReaders(history, now)
-        local list = UI.dealsForView(UI.filter, score)
+        local counts = {}
+        local list = UI.dealsForView(UI.filter, score, false, counts)
         UI.showDealTable()
         local view = UI.dealView()
         local vendor = view == UI.vendorTable
@@ -957,7 +971,11 @@ ForeverFlip.classicWindow(function()
         local shown = view.window(list)
         for i, r in ipairs(view.rows) do
             local d = shown[i]
-            if d then
+            local info = d and d.info and d or nil
+            r.ffInfo = info
+            if info then
+                UI.common.paintInfo(r, d, now)
+            elseif d then
                 r.key, r.link = d.key, d.link
                 setRowIcon(r, icon(d.id))
                 local name = nameOf(d.key, d.link)
@@ -1009,7 +1027,7 @@ ForeverFlip.classicWindow(function()
         -- The totals: the vendor page counts the whole offers on the shelf (what is on offer, not only
         -- what the purse covers), every other page the deals as its rows buy them.
         local summary = UI.dealTotals(list, now, vendor, score)
-        UI.onlyReviews = summary.qualified == 0 and #list > 0
+        UI.onlyReviews = summary.qualified == 0 and #list > summary.infos
         local cost, profit, expected = summary.cost, summary.profit, summary.positiveExpected
         local totals = ""
         if summary.qualified > 0 then
@@ -1020,8 +1038,11 @@ ForeverFlip.classicWindow(function()
         end
         UI.pageText:SetText(string.format(L("Deals: %d"), summary.qualified) .. totals)
         local empty = view.empty
+        local why = #list == 0 and UI.filter == "all" and UI.common.allEmptyText(now, counts.hidden)
         if #list == 0 then
-            if UI.filter == "disenchant" and (not F.Scan.busy() or F.Disenchant.status(true)) then
+            if why then
+                empty:SetText(why)
+            elseif UI.filter == "disenchant" and (not F.Scan.busy() or F.Disenchant.status(true)) then
                 empty:SetText(UI.noDisenchantText())
             elseif UI.filter == "median" and F.Deals.medianOff() then
                 empty:SetText(UI.noMedianText())
@@ -1080,7 +1101,10 @@ ForeverFlip.classicWindow(function()
             end
             UI.dealBox.set(lines, d.key)
         else
-            UI.dealBox.set({ L("Select a deal. Its price is checked on the auction house before you can buy.") }, "")
+            UI.dealBox.set({
+                L("Select a deal. Its price is checked on the auction house before you can buy."),
+                UI.filter == "all" and UI.common.hiddenNote(counts.hidden) or nil,
+            }, "")
         end
         UI.checkButton:SetEnabled(
             d ~= nil and not F.Deals.pending(d.key) and not F.Trade.busy() and not F.Scan.blocking()

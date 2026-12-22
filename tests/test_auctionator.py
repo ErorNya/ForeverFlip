@@ -13,6 +13,12 @@ local function checkErrors()
     local err=F.db.errors and F.db.errors[1]
     assert(not err,err and err.message)
 end
+-- The first row's limit, as the player types it and leaves the field.
+local function typeLimit(w,value)
+    local field=w.rows[1].field
+    field:SetText(value)
+    field.scripts.OnEditFocusLost(field)
+end
 """
 
 PRICE_DATABASE = """
@@ -92,7 +98,7 @@ class AuctionatorTests(unittest.TestCase):
         F.Engine.house=nil
         UI.showHistory(key)
         local frame=UI.historyFrame
-        assert(#frame.chart.series.auctionator==14 and #frame.chart.series.usual==0)
+        assert(#frame.view.h.days==14 and frame.figures[1].label:GetText()=="Auctionator median low")
         assert(frame.reference:GetText():find("Auctionator"))
         assert(not D.usualOf(key) and not D.sureOf(key,114,1,now))
         assert(not D.rateOf(key,nil,114,now,1).known)
@@ -151,7 +157,7 @@ class AuctionatorTests(unittest.TestCase):
             assert(display.days[2].min==320 and not display.days[2].auctionator)
             UI.showHistory(key)
             local frame=UI.historyFrame
-            assert(#frame.chart.series.usual==2 and not frame.chart.series.auctionator)
+            assert(#frame.view.h.days==2 and frame.view.h.days[2].m==345)
             assert(#h.days==1 and F.Market.usual(h)==345)
             Auctionator=nil
         end
@@ -171,8 +177,8 @@ class AuctionatorTests(unittest.TestCase):
         assert(UI.localHistory("c:10",nil,now)==h)
         UI.showHistory("c:10")
         local w=UI.historyFrame
-        assert(w.summary:GetText():find("Auctionator") and w.reference:GetText():find("Auctionator"))
-        assert(not w.bars[#w.bars].sold:IsShown() and w.bars[#w.bars].cheap:IsShown())
+        assert(w.reference:GetText():find("Auctionator") and w.figures[1].label:GetText():find("Auctionator"))
+        assert(w.view.h.days[14].min==120 and not w.view.h.days[14].s, "no sale count is made up")
         assert(not history["c:10"] and S.entry("c:10").max==0 and #F.Share.snapshot().items==0)
         assert(not UI.localHistory("c:10",{scan={market=500}},now))
         assert(not UI.localHistory("c:10",{days={{d=math.floor(now/86400),min=300}}},now))
@@ -191,14 +197,12 @@ class AuctionatorTests(unittest.TestCase):
         assert(not UI.localHistory("c:10",h,now) and not h.days)
         UI.showHistory("c:10")
         local w=UI.historyFrame
-        assert(#w.chart.series.usual==1 and #w.chart.series.auctionator==13)
-        assert(w.chart.legend:GetText():find("Auctionator") and not w.reference:GetText():find("Auctionator"))
-        local todayBar,yesterdayBar=w.bars[#w.bars],w.bars[#w.bars-1]
-        assert(todayBar.price:IsShown() and not yesterdayBar.price:IsShown())
+        assert(#w.view.h.days==14 and not w.view.h.externalDays[today] and w.view.h.externalDays[today-1])
+        assert(not w.reference:GetText():find("Auctionator"))
         assert(not h.days and F.Market.usual(h)==345)
         h.days={{d=today,m=345,min=320,s=2}}
         UI.showHistory("c:10")
-        assert(todayBar.sold:IsShown() and not yesterdayBar.sold:IsShown() and #h.days==1)
+        assert(w.view.h.days[14].s==2 and not w.view.h.days[13].s and #h.days==1)
         h.days[2]={d=today-1,m=360,min=310}
         assert(UI.chartHistory("c:10",h,now)==h)
         checkErrors()
@@ -248,7 +252,7 @@ class AuctionatorTests(unittest.TestCase):
         assert(not UI.localHistory("c:10",nil,now))
         Auctionator=nil
         UI.showHistory("c:10")
-        assert(not UI.historyFrame.summary:GetText():find("Auctionator"))
+        assert(not UI.historyFrame.reference:GetText():find("Auctionator"))
         checkErrors()
         """)
 
@@ -258,8 +262,8 @@ class AuctionatorTests(unittest.TestCase):
         assert(UI.shopAuctionator:IsShown())
         UI.shopAuctionator:Click()
         local w=UI.shoppingDialog
-        assert(w.rows[1].title:GetText()=="My list" and not w.rows[2].button:IsShown())
-        w.rows[1].button:Click()
+        assert(w.rows[1].title:GetText()=="My list" and not rawget(w.rows,2))
+        w.rows[1]:Click()
         assert(apiCalls==2 and not S.saved("c:10"))
         local first=w.preview.rows[1]
         assert(first.max==12500 and first.qty==4 and first.key=="c:10")
@@ -313,7 +317,7 @@ class AuctionatorTests(unittest.TestCase):
         end
         UI.show("shop"); UI.previewShopping(b)
         local w=UI.shoppingDialog
-        assert(w.rows[1].title:GetText():find("50s",1,true))
+        assert(w.rows[1].info:GetText():find("50s",1,true))
         w.apply:Click()
         local text=S.export()
         assert(text:find("min=5000;max=12500;qty=4",1,true),text)
@@ -339,11 +343,12 @@ class AuctionatorTests(unittest.TestCase):
             local w=UI.shoppingDialog
             local title=w.rows[1].title:GetText()
             local range=minimum~="" and "1.0001g – 7.552g" or "7.552g"
-            assert(title:find("×22",1,true) and title:find(range,1,true),title)
+            local shown=w.rows[1].info:GetText()
+            assert(title:find("×22",1,true) and shown:find(range,1,true),title.." "..shown)
             w.apply:Click()
             UI.refreshShop()
             local limit=UI.shopTable.rows[1].cols[1]:GetText()
-            assert(limit==range:gsub(" ",""),limit)
+            assert(limit:gsub(" ",""):find(range:gsub(" ",""),1,true),limit)
             S.remove("c:10")
         end
         checkErrors()
@@ -364,9 +369,9 @@ class AuctionatorTests(unittest.TestCase):
         p=S.preview("List^Linen Cloth;;;;;;;;0.5;")
         UI.show("shop");UI.previewShopping(p)
         local w=UI.shoppingDialog
-        w.rows[1].button:Click();w.price:SetText("20s");w.apply:Click()
+        typeLimit(w,"0.2")
         assert(not p.rows[1].max and not S.saved("c:10"))
-        w.price:SetText("50s");w.apply:Click();w.apply:Click()
+        typeLimit(w,"0.5");w.apply:Click()
         assert(S.saved("c:10").min==5000 and S.saved("c:10").max==5000)
         checkErrors()
         """)
@@ -413,17 +418,22 @@ class AuctionatorTests(unittest.TestCase):
         addAuction(40,100,20)
         assert(S.add("c:40",120,4,"Wool Cloth",nil,nil,90))
         fullScan()
+        local function matches()
+            local n=0
+            for _,key in ipairs(S.keys()) do n=n+(UI.shoppingMatch(key,history,now) and 1 or 0) end
+            return n
+        end
         local rows={{unit=89,qty=2},{unit=90,qty=4},{unit=120,qty=4}}
         D.verifyCallback("c:40",rows,true)
         assert(not D.get("c:40") and not S.evaluate(rows,"c:40",100000))
         history["c:40"].days[1].min=89
-        assert(not S.loginCheck() and UI.shoppingMatches()==0)
+        assert(not S.loginCheck() and matches()==0)
         UI.show("shop");UI.refreshShop()
-        assert(UI.shopTable.rows[1].cols[4]:GetText():find("below your minimum",1,true))
+        assert(UI.shopTable.rows[1].cols[4]:GetText():find("Below your minimum",1,true))
         history["c:40"].days[1].min=90
-        assert(UI.shoppingMatches()==0, "a recent live check supersedes the daily low")
+        assert(matches()==0, "a recent live check supersedes the daily low")
         now=now+301
-        assert(S.loginCheck() and UI.shoppingMatches()==1)
+        assert(S.loginCheck() and matches()==1)
         rows={{unit=90,qty=2},{unit=120,qty=3},{unit=121,qty=2}}
         local T=F.Trade
         local function buy()
@@ -452,9 +462,7 @@ class AuctionatorTests(unittest.TestCase):
         UI.show("shop")
         UI.previewShopping(p)
         local w=UI.shoppingDialog
-        w.rows[1].button:Click()
-        w.price:SetText("80%")
-        w.apply:Click()
+        typeLimit(w,"80%")
         assert(p.counts.ready==1 and p.rows[1].percent==80 and not S.saved("c:10"))
         w.apply:Click()
         assert(S.saved("c:10").percent==80 and not S.saved("i:30"))
@@ -474,7 +482,8 @@ class AuctionatorTests(unittest.TestCase):
         UI.previewShopping(p)
         local w=UI.shoppingDialog
         w.rows[1].button:Click()
-        w.rows[2].button:Click()
+        assert(w.rows[2].info:GetText()=="g:20:#102")
+        w.rows[2]:Click()
         w.apply:Click()
         assert(not S.saved("g:20:#101") and S.saved("g:20:#102").max==12500)
         checkErrors()

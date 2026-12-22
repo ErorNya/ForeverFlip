@@ -62,7 +62,7 @@ local function read(i)
         -- type, item, player, bid, buyout, deposit, cut, money delay, eta hour, eta minute, count:
         -- the count is the 11th value. Reading the 10th (the minute of delivery, nearly always 0)
         -- booked no sale from any invoice. Without a count, the subject's "(5)" tells it.
-        local kind, item, player, bid, _, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
+        local kind, item, player, bid, buyout, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
         if not U.finite(count) or count < 1 then
             count = tonumber(type(subject) == "string" and subject:match("%((%d+)%)%s*$")) or 1
         end
@@ -72,6 +72,7 @@ local function read(i)
                 item = item,
                 player = player,
                 bid = bid or 0,
+                buyout = buyout or 0,
                 deposit = deposit or 0,
                 cut = consignment or 0,
                 count = count or 1,
@@ -320,6 +321,63 @@ function Mail.count()
         end
     end
     return n
+end
+
+-- What became of the auction a letter tells about: sold, bought, won (a bid), expired, cancelled or
+-- outbid, with the item's name and count where the letter gives them.
+local function outcome(snap)
+    local name, count = subjectItem(snap.subject, { "AUCTION_EXPIRED_MAIL_SUBJECT" })
+    if name then
+        return "expired", name, count
+    end
+    name, count = subjectItem(snap.subject, { "AUCTION_REMOVED_MAIL_SUBJECT" })
+    if name then
+        return "cancelled", name, count
+    end
+    local inv = snap.invoice
+    if inv and type(inv.item) == "string" then
+        if inv.kind == "buyer" and F.AH.isPlayer(inv.player) then
+            return "cancelled", inv.item, inv.count
+        elseif inv.kind == "buyer" then
+            return inv.buyout > inv.bid and "won" or "bought", inv.item, inv.count
+        end
+        return "sold", inv.item, inv.count
+    end
+    for status, subject in pairs({ outbid = "AUCTION_OUTBID_MAIL_SUBJECT", won = "AUCTION_WON_MAIL_SUBJECT" }) do
+        name, count = subjectItem(snap.subject, { subject })
+        if name then
+            return status, name, count
+        end
+    end
+    name, count = subjectItem(snap.subject, { "AUCTION_SOLD_MAIL_SUBJECT" })
+    return "sold", name or tostring(snap.subject or "?"), count
+end
+
+-- The auction letters for the window beside the mailbox, in the mailbox's order.
+function Mail.list()
+    local out = {}
+    for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+        if Mail.isAuction(i) then
+            local snap = snapAt(i) or {}
+            local status, name, count = outcome(snap)
+            local _, _, _, _, money = GetInboxHeaderInfo(i)
+            local icon
+            if GetInboxItem then
+                local ok, _, id, texture, held = pcall(GetInboxItem, i, 1)
+                if ok and id then
+                    icon, count = texture, math.max(count or 1, held or 1)
+                end
+            end
+            if not icon then
+                -- A sale's letter holds only gold: the client knows the picture by name once it has
+                -- seen the item.
+                local ok, texture = pcall(F.Compat.itemIcon, name)
+                icon = ok and texture or 134400
+            end
+            out[#out + 1] = { status = status, name = name, qty = count, gold = money or 0, icon = icon }
+        end
+    end
+    return out
 end
 
 function Mail.start()

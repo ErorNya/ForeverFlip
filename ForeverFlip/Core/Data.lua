@@ -32,6 +32,10 @@ D.DEFAULTS = {
     alertDuration = 4,
     alertRepeatMinutes = 10,
     allReadyOnly = false,
+    allHideWeak = false, -- Deals, All: resales with fewer than two measured sales intervals are left out
+    allMinSure = 0, -- Deals, All: resales below this chance are left out
+    allMaxGold = 0, -- Deals, All: gold of the dearest deal shown (0 = no limit)
+    profileLimits = false, -- the lists leave out deals below the profile's limits (a profile turns it on)
     alertMinProfit = 50, -- copper: smaller deals are listed without a notice
     tooltipPrices = true, -- price history lines in item tooltips
     tooltipShift = false, -- tooltip lines show without holding Shift
@@ -92,6 +96,28 @@ D.DEFAULTS = {
     -- Advisor: posts of an item that nearly always sells go up to 10% above the cheapest other
     -- seller (never above the usual price). Off until the player turns it on (Advisor -> Plan).
     adaptivePrice = false,
+    -- Posting and My auctions (Settings, Selling). These defaults post as before the settings came:
+    -- everything at once, no reserve, no cap, any undercut answered. A profile sets its own.
+    reserveShare = 0, -- share of the units held that Post next and Post all leave in the bags
+    protectStock = true, -- false: the reserve is not kept
+    stackShare = 1, -- share of the units held one click posts
+    listingCap = 0, -- lots of one item on sale at once (0 = no limit)
+    relistGain = 0, -- the least a new post must bring over the old one, share of the price after the cut
+    flagStale = false, -- My auctions marks lots priced below the item's floor now
+    matchLowest = false, -- match the cheapest seller when an undercut would go below the floor
+    skipOwn = true, -- false: a new post joins the player's own cheapest auction at its price
+    sellHideNoHistory = false, -- For sale leaves out items without a usual price
+    sellHideBelowFloor = false, -- For sale leaves out items the market pays less for than the floor
+    -- Which strategies show in Deals, All (Rules.STRATEGIES). Each keeps its own page.
+    allFlip = true,
+    allMedian = true,
+    allBids = true,
+    allVendor = true,
+    allTransfer = true,
+    allShop = true,
+    allDisenchant = true,
+    -- The unit each number of Rules.FIELDS is saved in: "percent" or "exact".
+    settingsUnits = F.Rules.nativeUnits(),
 }
 
 -- A brand-new profile (no saved file) also starts with the sniper on: the cheap lots of a full scan
@@ -99,9 +125,14 @@ D.DEFAULTS = {
 -- the whole house every ten seconds or so. An existing profile keeps its own choice.
 D.NEW_INSTALL = { sniper = true }
 
--- Profiles keep stable keys for saved data and macros. The UI presents them as Safe start,
--- Balanced, Opportunity, Hardcore and Vendor hunter.
+-- Trading profiles: the limits, the Buying and Selling numbers and the switches each one sets. The
+-- keys are stable (saved data, macros, packages); the names shown are in UISettings.PRESET_LABELS:
+-- aggressive is Opportunity, hardcore Capital guard. A number is in its field's own unit
+-- (Rules.FIELDS) unless PRESET_UNITS says otherwise.
+local NO_LIMIT = F.Market.NO_LIMIT
 D.PRESETS = {
+    -- Safe start, the profile of new installs up to 3.7.0-beta.3. No card any more; kept for the
+    -- saved data and packages that name it, with the eight limits it always had.
     careful = {
         minROI = 0.35,
         minProfit = 500,
@@ -121,6 +152,30 @@ D.PRESETS = {
         spendShare = 0.8,
         itemShare = 0.3,
         alertMinProfit = 50,
+        allMinSure = 0.6,
+        allMaxGold = 0.3,
+        spendLimit = 0.8,
+        medianItemGold = 0.3,
+        medianDayGold = 0.6,
+        medianShare = 0.5,
+        vendorMargin = 0,
+        leaveLots = 0,
+        sellMinReturn = 0.12,
+        minPricePercent = 0.9,
+        reserveShare = 0.1,
+        stackShare = 1,
+        listingCap = 5,
+        relistGain = 0.05,
+        undercutPercent = 0,
+        maxPricePercent = 1.8,
+        profileLimits = true,
+        allReadyOnly = false,
+        allHideWeak = false,
+        belowMin = "min",
+        protectStock = true,
+        matchLowest = true,
+        sellHideNoHistory = false,
+        sellHideBelowFloor = false,
     },
     aggressive = {
         minROI = 0.1,
@@ -131,9 +186,78 @@ D.PRESETS = {
         spendShare = 0.85,
         itemShare = 0.4,
         alertMinProfit = 20,
+        allMinSure = 0.45,
+        allMaxGold = 0.5,
+        spendLimit = 1,
+        medianItemGold = 0.4,
+        medianDayGold = 0.85,
+        medianShare = 0.8,
+        vendorMargin = 0,
+        leaveLots = 0,
+        sellMinReturn = 0.08,
+        minPricePercent = 0.85,
+        reserveShare = 0.05,
+        stackShare = 1,
+        listingCap = 8,
+        relistGain = 0.02,
+        undercutPercent = 0.005,
+        maxPricePercent = 2.5,
+        profileLimits = true,
+        allReadyOnly = false,
+        allHideWeak = false,
+        belowMin = "min",
+        protectStock = false,
+        matchLowest = true,
+        sellHideNoHistory = false,
+        sellHideBelowFloor = false,
     },
-    -- A hardcore realm: one death loses the character and the gold it carries, so less of the money
-    -- goes out at once and only clearer deals are bought (Advisor -> Plan offers it on such a realm).
+    -- Every limit away: 0 where 0 is "off", NO_LIMIT where 0 would spend nothing. The one profile
+    -- that also sets the shared limits and turns every strategy of All on.
+    allDeals = {
+        dealMinProfit = 0,
+        dealMinROI = 0,
+        minROI = 0,
+        minProfit = 0,
+        vendorMinProfit = 0,
+        vendorMinDeal = 0,
+        vendorMinROI = 0,
+        spendShare = NO_LIMIT,
+        itemShare = NO_LIMIT,
+        alertMinProfit = 0,
+        allMinSure = 0,
+        allMaxGold = 0,
+        spendLimit = 0,
+        medianItemGold = NO_LIMIT,
+        medianDayGold = NO_LIMIT,
+        medianShare = NO_LIMIT,
+        vendorMargin = 0,
+        leaveLots = 0,
+        sellMinReturn = 0,
+        minPricePercent = 0,
+        reserveShare = 0,
+        stackShare = 1,
+        listingCap = 0,
+        relistGain = 0,
+        undercutPercent = 0,
+        maxPricePercent = 0,
+        profileLimits = false,
+        allReadyOnly = false,
+        allHideWeak = false,
+        belowMin = "min",
+        protectStock = false,
+        matchLowest = false,
+        sellHideNoHistory = false,
+        sellHideBelowFloor = false,
+        allFlip = true,
+        allMedian = true,
+        allBids = true,
+        allVendor = true,
+        allTransfer = true,
+        allShop = true,
+        allDisenchant = true,
+    },
+    -- One death on a hardcore realm loses the character and the gold it carries, so less of the
+    -- money goes out at once and only clearer deals are bought (Advisor -> Plan offers it there).
     hardcore = {
         minROI = 0.4,
         minProfit = 500,
@@ -143,23 +267,84 @@ D.PRESETS = {
         spendShare = 0.25,
         itemShare = 0.1,
         alertMinProfit = 100,
+        allMinSure = 0.8,
+        allMaxGold = 0.15,
+        spendLimit = 0.25,
+        medianItemGold = 0.1,
+        medianDayGold = 0.25,
+        medianShare = 0.25,
+        vendorMargin = 10,
+        leaveLots = 2,
+        sellMinReturn = 0.25,
+        minPricePercent = 0.95,
+        reserveShare = 0.25,
+        stackShare = 0.5,
+        listingCap = 2,
+        relistGain = 0.12,
+        undercutPercent = 0,
+        maxPricePercent = 1.5,
+        profileLimits = true,
+        allReadyOnly = true,
+        allHideWeak = true,
+        belowMin = "hold",
+        protectStock = true,
+        matchLowest = false,
+        sellHideNoHistory = true,
+        sellHideBelowFloor = true,
     },
-    -- A vendor-hunter profile favours low-risk NPC flips. It keeps auction resale
-    -- selective while allowing small, repeatable vendor opportunities through.
+    -- A vendor pays at once and for sure, but most vendor lots earn a few copper a unit. In a scan of
+    -- 27,622 items a 10% margin alone, or 10s a deal alone, left none of 468; these limits left 59.
     vendorHunter = {
         minROI = 0.35,
         minProfit = 500,
-        vendorMinProfit = 1,
-        vendorMinDeal = 1,
+        vendorMinProfit = 5,
+        vendorMinDeal = 5,
         vendorMinROI = 0,
         spendShare = 0.5,
         itemShare = 0.15,
-        alertMinProfit = 15,
+        alertMinProfit = 100,
+        allMinSure = 0.9,
+        allMaxGold = 25,
+        spendLimit = 0.5,
+        medianItemGold = 0.15,
+        medianDayGold = 0.35,
+        medianShare = 0.5,
+        vendorMargin = 0,
+        leaveLots = 1,
+        sellMinReturn = 0.15,
+        minPricePercent = 0.9,
+        reserveShare = 0.15,
+        stackShare = 1,
+        listingCap = 3,
+        relistGain = 0.05,
+        undercutPercent = 0,
+        maxPricePercent = 1.8,
+        profileLimits = true,
+        allReadyOnly = true,
+        allHideWeak = true,
+        belowMin = "hold",
+        protectStock = true,
+        matchLowest = true,
+        sellHideNoHistory = true,
+        sellHideBelowFloor = true,
     },
 }
--- A brand-new profile (no saved file) starts on Safe start; a profile that exists keeps every value
--- the player has, so an update never changes thresholds behind the player's back.
-D.NEW_PRESET = "careful"
+-- The gold limits a profile sets as a share, so it fits a wallet of any size.
+local SHARES = {
+    allMaxGold = "percent",
+    spendLimit = "percent",
+    medianItemGold = "percent",
+    medianDayGold = "percent",
+}
+D.PRESET_UNITS = {
+    balanced = SHARES,
+    aggressive = SHARES,
+    hardcore = SHARES,
+    vendorHunter = { spendLimit = "percent", medianItemGold = "percent", medianDayGold = "percent" },
+}
+-- A new install starts on Balanced; a player who has settings keeps every value, so an update
+-- never changes limits behind their back.
+D.NEW_PRESET = "balanced"
 
 -- A character's last 500 activities are the authoritative journal. Keep only the auction
 -- purchases that roll out of it, so a recount can correct a buy without leaving a second copy.
@@ -254,9 +439,7 @@ function D.open(saved)
         db.settings.alertFlash = db.settings.alertSound ~= false
     end
     if fresh and D.NEW_PRESET then
-        for k, v in pairs(D.PRESETS[D.NEW_PRESET]) do
-            db.settings[k] = v
-        end
+        F.Rules.apply(db.settings, D.PRESETS[D.NEW_PRESET], D.PRESET_UNITS[D.NEW_PRESET])
     end
     if fresh then
         for k, v in pairs(D.NEW_INSTALL) do
@@ -294,7 +477,7 @@ function D.open(saved)
 end
 
 -- The settings of a new profile (Settings > Data > Reset settings): the defaults and the starting
--- preset. The language and whether the chat tab was made stay; nothing but the settings changes.
+-- profile. The language and whether the chat tab was made stay; My profile goes with the rest.
 D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true, look = true }
 function D.resetSettings(db)
     local fresh = D.open(nil).settings
@@ -442,6 +625,24 @@ D.MIGRATIONS = {
     -- 13: a character can keep purchases that left the journal. Only an eviction creates
     -- the ledger. Older purchases still in the journal must not be copied a second time.
     function() end,
+    -- 14: every number of Settings has a unit beside it, the one it was always saved in; the
+    -- strategies of Deals, All have a switch each. No value of the player changes: allDeals and the
+    -- other profiles live in D.PRESETS, not in the file.
+    function(db)
+        local s = db.settings
+        local units = type(s.settingsUnits) == "table" and s.settingsUnits or {}
+        for key, native in pairs(F.Rules.nativeUnits()) do
+            if units[key] ~= "percent" and units[key] ~= "exact" then
+                units[key] = native
+            end
+        end
+        s.settingsUnits = units
+        for _, strategy in ipairs(F.Rules.STRATEGIES) do
+            if s[strategy[1]] == nil then
+                s[strategy[1]] = true
+            end
+        end
+    end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
 
@@ -3391,8 +3592,16 @@ local function fill(have, old)
     end
 end
 
+-- Whether the owner keys `a` and `b` are known to be two different characters.
+local function otherPlayer(db, a, b)
+    local ids = type(db.characterIdentity) == "table" and db.characterIdentity or {}
+    local x, y = ids[a], ids[b]
+    x, y = type(x) == "table" and x.guid, type(y) == "table" and y.guid
+    return x and y and x ~= y or false
+end
+
 -- Moves everything saved under the realm names `from` (newest first) to `to`. Returns whether
--- there was anything.
+-- there was anything. A character known to be somebody else than the one under the new name stays.
 function D.rehome(db, from, to)
     local moved = false
     for _, old in ipairs(from) do
@@ -3408,11 +3617,19 @@ function D.rehome(db, from, to)
                 end
                 for _, key in ipairs(keys) do
                     local new, value = D.renamed(key, one, to), t[key]
-                    t[key], moved = nil, true
-                    if t[new] == nil then
-                        t[new] = value
-                    elseif type(t[new]) == "table" and type(value) == "table" then
-                        fill(t[new], value)
+                    local owned = name == "chars" or name == "gold"
+                    if not (owned and otherPlayer(db, key, new)) then
+                        moved = true
+                        if name == "chars" and type(value) == "table" and type(t[new]) == "table" then
+                            D.mergeOwner(db, key, new)
+                        else
+                            t[key] = nil
+                            if t[new] == nil then
+                                t[new] = value
+                            elseif type(t[new]) == "table" and type(value) == "table" then
+                                fill(t[new], value)
+                            end
+                        end
                     end
                 end
             end
@@ -3516,6 +3733,7 @@ function D.mergeOwner(db, from, to)
             else
                 local added = {}
                 if name == "chars" then
+                    D.joinLots(have, old)
                     for field in pairs(OWNER_ADDED) do
                         added[field], old[field] = old[field], nil
                     end
@@ -4115,6 +4333,54 @@ function D.lots(char)
     end
     seen.last = log[#log]
     return char.lots
+end
+
+-- The purchases and chains of the older record `old` go before those of `have` (D.mergeOwner). Both
+-- number them from 1, so the numbers of `have` move up, with every reference to them.
+function D.joinLots(have, old)
+    if type(have.lots) ~= "table" and type(old.lots) ~= "table" then
+        return -- built from the joined journal when first asked for
+    end
+    local newer, lots = D.lots(have), D.lots(old)
+    local lotShift, chainShift = old.lotSeq or 0, old.chainSeq or 0
+    for _, lot in ipairs(lots) do
+        lotShift = math.max(lotShift, lot.id or 0)
+    end
+    local function shift(refs)
+        for _, ref in ipairs(type(refs) == "table" and refs or {}) do
+            ref.id = ref.id and ref.id + lotShift
+        end
+    end
+    for _, lot in ipairs(newer) do
+        lot.id = (lot.id or 0) + lotShift
+        lot.chain = lot.chain and lot.chain + chainShift
+        for _, e in ipairs(lot.events) do
+            e.chain = e.chain and e.chain + chainShift
+        end
+        lots[#lots + 1] = lot
+    end
+    for _, e in ipairs(have.journal or {}) do
+        shift(e.lots)
+        e.chain = e.chain and e.chain + chainShift
+    end
+    local chains = type(old.chains) == "table" and old.chains or {}
+    for id, chain in pairs(type(have.chains) == "table" and have.chains or {}) do
+        chain.id = id + chainShift
+        for _, input in ipairs(chain.inputs or {}) do
+            shift(input.lots)
+        end
+        chains[chain.id] = chain
+    end
+    table.sort(lots, function(a, b)
+        if (a.at or 0) ~= (b.at or 0) then
+            return (a.at or 0) < (b.at or 0)
+        end
+        return a.id < b.id
+    end)
+    trimLots(lots)
+    have.lots, have.lotsJoined, have.lotSeq = lots, 1, lotShift + (have.lotSeq or 0)
+    have.chains, have.chainSeq = chains, chainShift + (have.chainSeq or 0)
+    old.lots, old.chains = nil, nil
 end
 
 local function openLots(char, key)

@@ -37,8 +37,9 @@ A.cache = cache
 local function cached(name, fn, seconds)
     local scope, now = F.Engine.scope(), clock()
     local owner = F.Engine.owner()
-    local wallet = name == "plan" and F.Engine.wallet()
-    local version = name == "plan" and F.Engine.version
+    local live = name == "plan" or name == "counts"
+    local wallet = live and F.Engine.wallet()
+    local version = live and F.Engine.version
     local c = cache[name]
     local hit = F.Data.sameMarket(c, scope, F.db.markets[scope])
         and c.owner == owner
@@ -682,6 +683,13 @@ local function lowOf(h)
     if U.finite(low) and low > 0 then
         return low, at
     end
+end
+
+-- The cheapest price known of an item: the last check of it, else the last scan.
+function A.lowest(key)
+    local check = F.Trade.prices and F.Trade.prices[key]
+    local price = check and clock() - check.at <= A.SELLER_SECONDS and F.Trade.priceLevel(key, check.rows)
+    return price or lowOf(F.Data.market(F.db, F.Engine.scope()).history[key])
 end
 
 -- Between houses reads every item of every house of the realm: 2 seconds and 290 MB on two houses
@@ -1538,12 +1546,19 @@ function A.plan()
         end
     end
     add("goodday", nil, #good * 0.15, #good, good)
+    -- Every other advice needs prices: with none of this auction house the scan is the first thing.
+    if not F.Scan.last and F.Compat.caps.fullScan then
+        add("scan", nil, 1, 1)
+    end
     if not F.db.settings.sniper then
         -- What the player really took of its finds, not everything it saw.
         local _, _, taken = A.sniperRate()
         add("sniper", taken and taken > 0 and taken / 3 or nil, 20, 1)
     end
     table.sort(out, function(a, b)
+        if (a.id == "scan") ~= (b.id == "scan") then
+            return a.id == "scan"
+        end
         local x, y = (a.gold or -1) / a.minutes, (b.gold or -1) / b.minutes
         if x ~= y then
             return x > y
@@ -1558,6 +1573,36 @@ end
 A.PLAN_SECONDS = 2
 function A.shownPlan()
     return cached("plan", A.plan, A.PLAN_SECONDS)
+end
+
+-- The kinds of items ready to sell in the bags, merged as For sale merges them. `slice` keeps the
+-- prices read for one pass.
+function A.forSale()
+    local seen, slice, count = {}, {}, 0
+    for _, b in ipairs(F.AH.bagItems()) do
+        if not seen[b.key] and not F.Trade.hidden(b.key) then
+            seen[b.key] = true
+            count = count + (F.Trade.concealed(b.key, b.id, slice) and 0 or 1)
+        end
+    end
+    return count
+end
+
+-- Beside the plan: { sale, listed, undercut }.
+function A.counts()
+    return cached("counts", function()
+        return { sale = A.forSale(), listed = #(F.Trade.owned or {}), undercut = #F.Trade.undercutList() }
+    end, A.PLAN_SECONDS)
+end
+
+-- And the gold there is with the two limits a purchase meets, nil where there is none.
+function A.purse()
+    local wallet = F.Engine.wallet()
+    return {
+        gold = wallet,
+        visit = F.Deals.visitLimit(),
+        deal = F.Market.goldLimit(F.db.settings, "spendShare", wallet, 0.8),
+    }
 end
 
 -- A hardcore realm (its scope carries " (HC)").

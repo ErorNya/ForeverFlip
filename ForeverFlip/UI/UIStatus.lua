@@ -189,8 +189,8 @@ function UI.scanReady()
         or false
 end
 
--- The model's scan: the scan button fills from the left with a light layer as the scan runs, and a
--- thin bar under the scan figures shows the same, or between scans the time left to the next full one.
+-- The scan button fills from the left with a light layer as the scan runs. Between scans its
+-- caption counts down to the next full one.
 function UI.paintScan()
     local share = 0
     UI.theme.spinIcon(UI.scanButton, F.Scan.busy() or F.Sniper.quick ~= nil)
@@ -204,23 +204,31 @@ function UI.paintScan()
         fill:SetWidth(math.max(1, w * share))
         fill:SetShown(share > 0)
     end
-    local bar = UI.scanBar
-    if bar then
-        local wait = F.Scan.window()
-        local left = F.Scan.busy() and share or math.max(0, math.min(1, F.Scan.cooldown() / wait))
-        local w = bar.track:GetWidth() or 0
-        bar.fill:SetWidth(math.max(1, w * left))
-        bar.fill:SetShown(left > 0 and not bar.hidden)
+end
+
+-- The scan button grows with a longer caption ("Quick scan (full 15:20)"). The width is measured with
+-- zeros for the digits, so the countdown does not move the buttons beside it every second.
+local function nameScanButton()
+    local b, caption = UI.scanButton, UI.scanCaption()
+    local shape = caption:gsub("[0-9]", "0") .. UI.theme.textDelta
+    if rawget(b, "captionShape") ~= shape then
+        b.captionShape = shape
+        b:SetText((caption:gsub("[0-9]", "0")))
+        b.fitWidth()
     end
+    b:SetText(caption)
 end
 
 function UI.refreshStatus()
     UI.refreshHouse()
     UI.paintScan()
-    UI.sniperButton:SetText(L(F.db.settings.sniper and "Sniper: ON" or "Sniper: OFF"))
+    UI.sniperButton:SetText(L("Sniper"))
+    UI.theme.variant(UI.sniperButton, F.db.settings.sniper and "on" or nil, true)
+    UI.statusNote = nil
     UI.theme.spinIcon(UI.sniperButton, F.db.settings.sniper and UI.sniperButton:IsEnabled())
-    if UI.sniperBox then
-        UI.sniperBox:SetChecked(F.db.settings.sniper)
+    -- The Sniper switch in Settings, Scanning follows this button.
+    if UI.syncOptions then
+        UI.syncOptions("scan")
     end
     UI.scanButton:SetEnabled(UI.scanReady())
     local batchDone, batchTotal, batchActive, batchFailed = F.Deals.batchProgress()
@@ -235,6 +243,8 @@ function UI.refreshStatus()
             F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and UI.hasStatusTargets()
         )
     end
+    UI.sniperButton.fitWidth()
+    UI.bulkButton.fitWidth()
     local op = F.Trade.op
     if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") then
         UI.status:SetText(
@@ -257,12 +267,12 @@ function UI.refreshStatus()
     if scanLine then
         UI.status:SetText(scanLine)
         -- During a scan the scan button offers Stop. Check all still checks the page.
-        UI.scanButton:SetText(UI.scanCaption())
+        nameScanButton()
         return
     end
     -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
     -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
-    UI.scanButton:SetText(UI.scanCaption())
+    nameScanButton()
     local quickLine = quickWork()
     if quickLine then
         UI.status:SetText(quickLine)
@@ -303,45 +313,101 @@ function UI.refreshStatus()
         UI.status:SetText(summary)
         return
     end
-    -- The same figure as the All chip and the menu's Deals badge (UI.dealCount).
-    local checked, all
-    if UI.dealCount then
-        local count, _, verified = UI.dealCount("all")
-        all, checked = count, verified or 0
-    else
-        checked, all = F.Deals.progress()
-    end
+    -- Nothing runs: the line says where the player is. The state of the scan and the checks is in its
+    -- tip and on the scan card.
+    local all, _, checked = UI.dealCount("all")
+    checked = checked or 0
     local hot = F.Scan.hot and #F.Scan.hot or 0
     if UI.selected and F.Deals.pending(UI.selected) then
         UI.status:SetText(L(F.Deals.search and F.Deals.search.key == UI.selected and "checking..." or "queued"))
-    elseif F.Sniper.paused() then
-        UI.status:SetText(L(F.Sniper.paused()))
-    elseif F.Sniper.active() and F.Sniper.rounds > 0 then
-        UI.status:SetText(string.format(L("Deals: %d • checked: %d"), all, checked))
-    elseif F.Scan.last and F.db.settings.sniper and hot > 0 then
-        UI.status:SetText(
-            string.format(
-                L("Deals: %d • checked: %d • sniper watches %d items, %d checks"),
-                all,
-                checked,
-                hot,
-                F.Deals.snipes or 0
-            )
-        )
-    elseif F.Deals.search then
+        return
+    elseif F.Deals.search and not F.Sniper.active() then
         UI.status:SetText(string.format(L("Checking deals on the auction house: %d / %d"), checked, all))
+        return
+    end
+    if F.Sniper.paused() then
+        UI.statusNote = L(F.Sniper.paused())
+    elseif F.Scan.last and F.db.settings.sniper and hot > 0 then
+        UI.statusNote = string.format(
+            L("Deals: %d • checked: %d • sniper watches %d items, %d checks"),
+            all,
+            checked,
+            hot,
+            F.Deals.snipes or 0
+        )
     elseif F.Scan.last then
-        UI.status:SetText(
-            UI.updateNote()
-                .. string.format(
-                    L("Deals: %d • checked: %d • from the scan %s"),
-                    all,
-                    checked,
-                    UI.age(F.Scan.last.at, true)
-                )
+        UI.statusNote = string.format(
+            L("Deals: %d • checked: %d • from the scan %s"),
+            all,
+            checked,
+            UI.age(F.Scan.last.at, true)
         )
     else
-        UI.status:SetText(UI.updateNote() .. L("Press Full scan to read the whole auction house."))
+        UI.statusNote = L("Press Full scan to read the whole auction house.")
+    end
+    UI.common.paintCrumb()
+end
+
+-- Where the player is, at the right of the toolbar: "Deals > All". It stands only while the status
+-- line has nothing else to say.
+function UI.common.createCrumb(toolbar)
+    local th = UI.theme
+    local page = toolbar:CreateFontString(nil, "OVERLAY")
+    page:SetFontObject(th.strong("ForeverFlipCrumb", 11.4, th.rgb.white))
+    page:SetPoint("RIGHT", toolbar, "RIGHT", 0, 0)
+    page:SetWordWrap(false)
+    local arrow = toolbar:CreateTexture(nil, "OVERLAY")
+    arrow.ff = true
+    th.asset(arrow, "icon-chevron-right", 14.9)
+    arrow:SetPoint("RIGHT", page, "LEFT", -5.3, 0)
+    UI.crumb = { page = page, arrow = arrow }
+    if hooksecurefunc then
+        hooksecurefunc(UI.status, "SetText", function()
+            UI.common.showCrumb(false)
+        end)
+    end
+end
+
+function UI.common.showCrumb(on)
+    local crumb = UI.crumb
+    if not crumb or crumb.on == on then
+        return
+    end
+    crumb.on = on
+    crumb.page:SetShown(on)
+    crumb.arrow:SetShown(on)
+    UI.status:ClearAllPoints()
+    UI.status:SetPoint("LEFT", UI.bulkButton, "RIGHT", 12, 0)
+    if on then
+        UI.status:SetPoint("RIGHT", crumb.arrow, "LEFT", -5.3, 0)
+    else
+        UI.status:SetPoint("RIGHT", UI.toolbar, "RIGHT", 0, 0)
+    end
+end
+
+-- The open group and its page.
+function UI.common.breadcrumb()
+    local id = UI.menuId or UI.currentRoute or ""
+    local group = UI.groupOf(id)
+    for _, entry in ipairs(group.pages) do
+        if entry[1] == id or entry.kids and #entry.kids > 0 and id:sub(1, #entry[1] + 1) == entry[1] .. ":" then
+            return L(group.label), L(entry[2])
+        end
+    end
+    return L(group.label)
+end
+
+function UI.common.paintCrumb()
+    local group, page = UI.common.breadcrumb()
+    -- The breadcrumb is the main window's: the simple one shows UI.status only for real messages.
+    UI.statusIdle = UI.updateNote() .. group
+    UI.status:SetText(UI.statusIdle)
+    if page and UI.crumb then
+        UI.crumb.page:SetText(page)
+        local c, w = UI.theme.rgb.muted, UI.theme.rgb.white
+        UI.crumb.arrow:SetVertexColor(c[1], c[2], c[3])
+        UI.crumb.page:SetTextColor(w[1], w[2], w[3])
+        UI.common.showCrumb(true)
     end
 end
 
@@ -350,14 +416,14 @@ end
 local HOUSES = {
     Neutral = { "Neutral AH, 15% cut", "D6B04A" },
     Server = { "Server AH", "ECECF2" },
-    Horde = { "Horde AH", "E0443A" },
-    Alliance = { "Alliance AH", "4A7CF0" },
+    Horde = { "Horde AH", "FF9486" },
+    Alliance = { "Alliance AH", "9BC0FA" },
 }
--- The house as the window's header names it: the side alone, its cut under it.
+-- The house as the window's header names it, and its cut for the tip.
 function UI.houseShort()
     local side = F.Engine.side()
     local name = HOUSES[side] and side or "Alliance"
-    return L(name == "Server" and "Server AH" or name), math.floor((F.Market.CUT or 0.05) * 100 + 0.5)
+    return L(name .. " AH"), math.floor((F.Market.CUT or 0.05) * 100 + 0.5)
 end
 function UI.houseName()
     local h = HOUSES[F.Engine.side()] or HOUSES.Alliance
@@ -379,7 +445,6 @@ end
 
 -- The open auction house is named in the bottom bar (UI.houseName); the summary does not repeat it.
 function UI.refreshSummary()
-    UI.fitSummary()
     local last = F.Scan.last
     local s = last and last.stats or {}
     -- One short line per figure, so none wraps in the narrow menu.
@@ -397,19 +462,8 @@ function UI.refreshSummary()
         local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse()
         return (grouped:gsub("^,", ""))
     end)
-    -- The blank line before the sniper's figures goes when the room is one line short: the sniper's
-    -- state matters more than the gap.
-    local sniper = UI.sniperSummary()
-    local _, breaks = (figures .. sniper):gsub("\n", "")
-    -- The themed summary draws that blank line as a short gap (UI.SUMMARY_GAP), so it costs less.
-    local fits = UI.summaryLines and breaks + 1 <= UI.summaryLines
-    if UI.summaryRows and UI.summaryRoom then
-        fits = (breaks - 1) * UI.SUMMARY_STEP + UI.SUMMARY_GAP + UI.SUMMARY_TEXT <= UI.summaryRoom
-    end
-    if UI.summaryLines and not fits then
-        sniper = sniper:gsub("^\n\n", "\n")
-    end
-    UI.common.setRowText(UI.summary, figures .. sniper)
+    UI.common.setRowText(UI.summary, figures .. UI.sniperSummary())
+    UI.common.paintScanCard()
 end
 
 -- Sniper figures for the summary on the left.
@@ -436,12 +490,14 @@ end
 local function refreshToolbar()
     local prior = UI.reuseCounts
     UI.reuseCounts = true
-    local ok, err = pcall(UI.refreshStatus)
+    local ok, err = pcall(function()
+        UI.refreshStatus()
+        UI.refreshSummary()
+    end)
     UI.reuseCounts = prior
     if not ok then
         error(err, 0)
     end
-    UI.refreshSummary()
 end
 
 function UI.common.recordRefresh(revision, f)
@@ -539,6 +595,7 @@ function UI.refresh()
     if UI.awaitingTransfer and not F.Advisor.housesJob then
         UI.dealChipCounts(true)
     end
+    UI.common.fitTables()
     F.Log.uiTime("page", phase, UI.section)
     -- Check all needs the current filter and sort, including the first time this page opens.
     phase = phase and F.Log.uiStart()
@@ -768,12 +825,11 @@ local HISTORY_DAYS = F.Scan.DAYS
 local theme = UI.theme
 -- UITheme.lua is a file 3.4 did not have: half-loaded, this one still loads and the restart message shows.
 local rgb = theme and theme.rgb or {}
-local HISTORY_WIDTH, HISTORY_HEIGHT = 798, 704
-local BOOK_ROWS, BOOK_WIDTH, ROW_HEIGHT = 18, 268, 26
-
--- The facts of the reference card: as many rows as it has room for, each FACT_ROW high.
-local HISTORY_FACTS, FACT_ROW = 9, 21
-local NEWLINE = string.char(10)
+local HISTORY_WIDTH, HISTORY_HEIGHT = 700.6, 618.1
+local BOOK_ROWS, BOOK_WIDTH, ROW_HEIGHT = 18, 235.3, 22.9
+-- The cards of the window: the room round them, between them, and the width of the left ones.
+local CARD, CARD_WIDTH, INNER = UI.DIALOG_PAD, 428.5, 11.4
+local REFERENCE, PRICES = 258.1, 274
 
 local function historyLabel(parent, font, align)
     local label = parent:CreateFontString(nil, "OVERLAY")
@@ -783,27 +839,13 @@ local function historyLabel(parent, font, align)
     return label
 end
 
-local function divider(parent, y)
-    local rule = theme.rect(parent, "BORDER", 0, rgb.line)
-    rule:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -y)
-    rule:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -y)
+local function divider(parent, y, inset, color)
+    local c = color or rgb.line
+    local rule = theme.rect(parent, "BORDER", 0, c)
+    rule:SetPoint("TOPLEFT", parent, "TOPLEFT", inset or 1, -y)
+    rule:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -(inset or 1), -y)
     rule:SetHeight(1)
-end
-
-function UI.historyLegend(series)
-    local function marker(color, label)
-        return theme.iconText("dot", 11, color) .. " " .. label
-    end
-    local items = {
-        marker({ 1, 0.82, 0 }, L("Usual price")),
-        marker({ 0.25, 0.75, 1 }, L("Cheapest")),
-        marker({ 0.4, 0.7, 0.4 }, L("Normal range")),
-        marker(rgb.muted, L("No data")),
-    }
-    if series.auctionator then
-        items[#items + 1] = marker({ 0.8, 0.55, 1 }, "Auctionator")
-    end
-    return table.concat(items, "    ")
+    return rule
 end
 
 local function referenceLines(key, h, now, imported)
@@ -822,8 +864,9 @@ local function referenceLines(key, h, now, imported)
     return lines
 end
 
--- The reference as the history window's facts: { label, value, ink } a row (ink: a colour code
--- for a row that is a statement with no figure). The caption row of referenceLines is left out.
+-- The whole reference, for the hover of the window's first card: { label, value, ink } a row (ink: a
+-- colour code for a row that is a statement with no figure). The caption row of referenceLines is
+-- left out.
 local function referenceFacts(key, h, now, imported)
     local facts = {}
     if imported then
@@ -893,32 +936,39 @@ end
 -- Price, units at that price and cumulative units share the same columns across all levels.
 local function createBook(w)
     local book = CreateFrame("Frame", nil, w)
-    book:SetPoint("TOPRIGHT", w, "TOPRIGHT", -10, -65)
-    book:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -10, 10)
+    book:SetPoint("TOPRIGHT", w, "TOPRIGHT", -CARD, -UI.DIALOG_TOP)
+    book:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -CARD, CARD)
     book:SetWidth(BOOK_WIDTH)
-    theme.panel(book)
-    book.title = historyLabel(book, theme.strong("ForeverFlipBookTitle", 13))
-    book.title:SetPoint("TOPLEFT", book, "TOPLEFT", 12, -13)
-    book.title:SetText(theme.iconText("layers", 15, rgb.word) .. "  " .. L("Listed now, by price"))
-    local band = theme.rect(book, "BACKGROUND", 0, rgb.head)
-    band:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -44)
-    band:SetSize(BOOK_WIDTH - 2, 29)
+    theme.panel(book, rgb.panel, rgb.line)
+    local symbol = book:CreateTexture(nil, "ARTWORK")
+    symbol.ff = true
+    theme.asset(symbol, "icon-layers", 14.9, 15)
+    symbol:SetVertexColor(rgb.word[1], rgb.word[2], rgb.word[3])
+    symbol:SetPoint("LEFT", book, "TOPLEFT", INNER, -20.2)
+    book.title = historyLabel(book, theme.heading("ForeverFlipCardHead", 10.1, rgb.word))
+    book.title:SetPoint("LEFT", book, "TOPLEFT", 33.4, -20.2 + theme.TEXT_LIFT)
+    book.title:SetPoint("RIGHT", book, "TOPRIGHT", -INNER, -20.2 + theme.TEXT_LIFT)
+    book.title:SetText(theme.caps(L("Listed now, by price")))
+    local band = theme.rect(book, "BACKGROUND", 0, rgb.panel2)
+    band:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -39.5)
+    band:SetPoint("TOPRIGHT", book, "TOPRIGHT", -1, -39.5)
+    band:SetHeight(26.3)
+    local headFont = theme.heading("ForeverFlipBookHead", 9.7, rgb.word)
     local function column(caption, side, inset)
-        local heading = historyLabel(book, theme.monoFont(), side)
-        heading:SetPoint(side, band, side, inset, 0)
+        local heading = historyLabel(book, headFont, side)
+        heading:SetPoint(side, band, side, inset, theme.TEXT_LIFT)
         heading:SetText(theme.caps(L(caption)))
     end
-    column("Price", "LEFT", 12)
-    column("Qty", "RIGHT", -78)
-    column("Total", "RIGHT", -12)
-    divider(book, 44)
-    divider(book, 73)
-    divider(book, 74 + ROW_HEIGHT * BOOK_ROWS)
-    book.age = historyLabel(book, theme.text("ForeverFlipBookAge", 11, rgb.soft))
-    book.age:SetPoint("BOTTOMLEFT", book, "BOTTOMLEFT", 13, 57)
-    book.note = historyLabel(book, theme.text("ForeverFlipBookNote", 11, rgb.muted))
-    book.note:SetPoint("TOPLEFT", book.age, "BOTTOMLEFT", 0, -7)
-    book.note:SetWidth(BOOK_WIDTH - 25)
+    column("Price", "LEFT", INNER - 1)
+    column("Qty", "RIGHT", 1 - 65.9)
+    column("Total", "RIGHT", 1 - INNER)
+    divider(book, 65.8 + ROW_HEIGHT * BOOK_ROWS)
+    local noteFont = theme.text("ForeverFlipBookNote", 10.5, rgb.muted)
+    book.age = historyLabel(book, noteFont)
+    book.age:SetPoint("LEFT", book, "TOPLEFT", INNER, -493 + theme.TEXT_LIFT)
+    book.note = historyLabel(book, noteFont)
+    book.note:SetPoint("TOPLEFT", book, "TOPLEFT", INNER, -502.8)
+    book.note:SetWidth(BOOK_WIDTH - 2 * INNER)
     book.note:SetWordWrap(true)
     book.note:SetSpacing(2)
     book.empty = historyLabel(book, theme.bodyFont(), "CENTER")
@@ -927,23 +977,26 @@ local function createBook(w)
     book.empty:SetWordWrap(true)
     book.empty:SetText(L("Nothing listed in the data at hand."))
     book.rows = {}
+    local levelFont = theme.text("ForeverFlipBookLevel", 10.5, rgb.white)
     for i = 1, BOOK_ROWS do
         local row = CreateFrame("Button", nil, book)
-        row:SetSize(BOOK_WIDTH - 2, ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -74 - (i - 1) * ROW_HEIGHT)
-        row.bar = theme.rect(row, "BACKGROUND", 0, rgb.info, 0.23)
+        row:SetHeight(ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -65.8 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPRIGHT", book, "TOPRIGHT", -1, -65.8 - (i - 1) * ROW_HEIGHT)
+        divider(row, 0, 0, rgb.rule)
+        row.bar = theme.rect(row, "BACKGROUND", 0, rgb.accentSoft, 0.75)
         row.bar:SetPoint("LEFT", row, "LEFT", 0, 0)
-        row.bar:SetHeight(ROW_HEIGHT - 2)
-        theme.rect(row, "HIGHLIGHT", 0, rgb.blue, 0.18):SetAllPoints()
-        row.price = historyLabel(row, theme.numericFont())
-        row.price:SetPoint("LEFT", row, "LEFT", 12, 0)
-        row.price:SetWidth(121)
-        row.units = historyLabel(row, theme.numericFont(), "RIGHT")
-        row.units:SetPoint("RIGHT", row, "RIGHT", -78, 0)
-        row.units:SetWidth(53)
-        row.total = historyLabel(row, theme.text("ForeverFlipBookTotal", 12, rgb.soft), "RIGHT")
-        row.total:SetPoint("RIGHT", row, "RIGHT", -12, 0)
-        row.total:SetWidth(62)
+        row.bar:SetHeight(ROW_HEIGHT - 4)
+        theme.rect(row, "HIGHLIGHT", 0, rgb.accentSoft):SetAllPoints()
+        row.price = historyLabel(row, levelFont)
+        row.price:SetPoint("LEFT", row, "LEFT", INNER - 1, theme.TEXT_LIFT)
+        row.price:SetWidth(112.4)
+        row.units = historyLabel(row, levelFont, "RIGHT")
+        row.units:SetPoint("RIGHT", row, "RIGHT", 1 - 65.9, theme.TEXT_LIFT)
+        row.units:SetWidth(42)
+        row.total = historyLabel(row, levelFont, "RIGHT")
+        row.total:SetPoint("RIGHT", row, "RIGHT", 1 - INNER, theme.TEXT_LIFT)
+        row.total:SetWidth(50)
         row:SetScript("OnClick", function(self)
             local level = self.level
             if level and F.Shopping.add(w.key, level.unit, level.total, book.itemName) then
@@ -979,7 +1032,7 @@ function UI.fillBook(w, key)
         local level = levels[i]
         row.level = level
         if level then
-            row.price:SetText(U.money(level.unit))
+            row.price:SetText(U.tableMoney(level.unit))
             row.units:SetText(tostring(level.qty))
             row.total:SetText(tostring(level.total))
             row.bar:SetWidth(math.max(1, (BOOK_WIDTH - 2) * level.total / most))
@@ -988,8 +1041,9 @@ function UI.fillBook(w, key)
             row:Hide()
         end
     end
+    local listed = levels[#levels] and levels[#levels].total or 0
     book.age:SetText(
-        #levels > 0 and theme.iconText("clock", 12, rgb.word) .. "  " .. L("Last seen") .. "  " .. UI.age(at) or ""
+        #levels > 0 and L("Last seen") .. " " .. UI.age(at) .. " · " .. string.format(L("%d listed"), listed) or ""
     )
     book.note:SetText(#levels > 0 and L("Click a price to add all units at or below it to your shopping list.") or "")
 end
@@ -1138,225 +1192,156 @@ function UI.chartHistory(key, h, now)
     return display
 end
 
-function UI.common.selectHistoryRange(w, id)
-    local previous, current = w.ranges[w.range], w.ranges[id]
-    w.range = id
-    UI.showHistory(w.key, w.link)
-    if previous ~= current then
-        -- Both interfaces place the first range at the right edge.
-        UI.common.transition(w, "tab", w.chart, current, current.navIndex > previous.navIndex)
+local HOUSES = { Alliance = "Alliance AH", Horde = "Horde AH", Neutral = "Neutral AH" }
+
+-- The item's card: its name and house, the three figures of the last two weeks and the four facts of
+-- the chart under it. Everything else that is known of the price is in the hover of the figures.
+local function createReference(w)
+    local card = CreateFrame("Frame", nil, w)
+    card:SetPoint("TOPLEFT", w, "TOPLEFT", CARD, -UI.DIALOG_TOP)
+    card:SetSize(CARD_WIDTH, REFERENCE)
+    theme.panel(card, rgb.panel, rgb.line)
+    w.house = historyLabel(card, theme.text("ForeverFlipDialogNote", 10.5, rgb.muted), "RIGHT")
+    w.house:SetPoint("RIGHT", card, "TOPRIGHT", -INNER, -20.2 + theme.TEXT_LIFT)
+    divider(card, 39.5, INNER, rgb.rule)
+    w.factsCaption = historyLabel(card, theme.heading("ForeverFlipCardHead", 10.1, rgb.word))
+    w.factsCaption:SetPoint("LEFT", card, "TOPLEFT", INNER, -56.9 + theme.TEXT_LIFT)
+    w.factsCaption:SetText(theme.caps(L("Market reference (14 days)")))
+    local labelFont = theme.text("ForeverFlipHistoryFactLabel", 11.4, rgb.soft)
+    w.figures = {}
+    for i = 1, 3 do
+        local row = {}
+        local mid = -(64.9 + (i - 0.5) * 27.2) + theme.TEXT_LIFT
+        row.label = historyLabel(card, labelFont)
+        local font = i == 3 and theme.strong("ForeverFlipInsightValue", 11.4, rgb.white)
+            or theme.text("ForeverFlipHistoryFactValue", 11.4, rgb.white)
+        row.value = historyLabel(card, font, "RIGHT")
+        row.value:SetPoint("RIGHT", card, "TOPRIGHT", -INNER, mid)
+        row.label:SetPoint("LEFT", card, "TOPLEFT", INNER, mid)
+        row.label:SetPoint("RIGHT", row.value, "LEFT", -10, 0)
+        divider(card, 64.9 + i * 27.2, INNER, rgb.rule)
+        w.figures[i] = row
     end
+    w.referenceText = ""
+    w.reference = {
+        GetText = function()
+            return w.referenceText
+        end,
+    }
+    function w.setFacts(facts)
+        local plain = {}
+        for _, f in ipairs(facts) do
+            plain[#plain + 1] = f[1] .. (f[2] ~= "" and ": " .. f[2] or "")
+        end
+        w.fullFacts = facts
+        w.referenceText = L("Market reference (14 days)") .. "\n" .. table.concat(plain, "\n")
+    end
+    local hit = CreateFrame("Button", nil, card)
+    hit:SetPoint("TOPLEFT", 1, -40.5)
+    hit:SetPoint("BOTTOMRIGHT", card, "TOPRIGHT", -1, -146.5)
+    hit:EnableMouse(true)
+    hit:SetScript("OnEnter", function(self)
+        if not GameTooltip or not rawget(w, "fullFacts") then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L("Market reference (14 days)"), 1, 0.82, 0, 1, true)
+        for _, f in ipairs(w.fullFacts) do
+            local label = (f[3] or "") .. f[1] .. (f[3] and "|r" or "")
+            if f[2] ~= "" then
+                GameTooltip:AddDoubleLine(label, f[2], 0.8, 0.8, 0.8, 1, 1, 1)
+            else
+                GameTooltip:AddLine(label, 0.8, 0.8, 0.8, true)
+            end
+        end
+        UI.tipShow(GameTooltip)
+    end)
+    hit:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    w.referenceTip = hit
+    local facts = CreateFrame("Frame", nil, card)
+    facts:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -146.6)
+    facts:SetSize(CARD_WIDTH, 110.6)
+    w.card, w.metrics = card, facts
+end
+
+-- The three figures of the card. A row with nothing to say keeps its name and a dash.
+local function fillFigures(w, key, h, now, imported)
+    local ref = UI.referenceFor(key, h, now)
+    local stale = not imported and UI.staleData(now) ~= nil
+    local cheapest, usual = nil, not stale and F.Market.usual(h) or nil
+    local current = not stale and ref and ref.current
+    if current and U.finite(current.price) then
+        cheapest = U.money(current.price)
+        if U.finite(current.vsMedian) then
+            local share = math.floor(math.abs(current.vsMedian) * 100 + 0.5)
+            local change = (current.vsMedian < 0 and theme.minus() or "+") .. share .. "%"
+            cheapest = cheapest .. " · " .. string.format(L("%s vs. usual"), change)
+        end
+    end
+    local sale = usual and F.Deals.rateOf(key, h, usual, now) or {}
+    local rate = not stale and sale.known and UI.dailyCell(sale.perDay, sale, true) or nil
+    local rows = {
+        imported and { L("Auctionator median low"), U.money(imported.reference) }
+            or { L("Cheapest in your last scan"), cheapest },
+        { L("Usual price"), usual and U.money(usual) },
+        { L("Sales a day"), rate },
+    }
+    if stale then
+        rows[1] = { UI.sentence(L("data out of date, not shown")), "" }
+    end
+    for i, row in ipairs(w.figures) do
+        row.label:SetText(rows[i][1])
+        row.value:SetText(rows[i][2] or "—")
+    end
+end
+
+local function createHistory()
+    local w = UI.dialog("ForeverFlipHistory", HISTORY_WIDTH, HISTORY_HEIGHT, "Price history")
+    F.moveHistory(w)
+    createReference(w)
+    -- The chart of the Deals page, with the item's name and the facts in the card over it.
+    local view = UI.buildInsight(w, CARD, {
+        height = PRICES,
+        left = CARD,
+        right = CARD_WIDTH + CARD - HISTORY_WIDTH,
+        head = w.card,
+        facts = w.metrics,
+        factsHeight = 110.6,
+        window = w,
+    })
+    view.name:SetPoint("RIGHT", w.house, "LEFT", -10, 0)
+    w.view, w.icon, w.title, w.chart, w.ranges = view, view.icon, view.name, view.spark, {}
+    for _, b in ipairs(view.ranges) do
+        w.ranges[b.range] = b
+    end
+    return w
 end
 
 function UI.showHistory(key, link)
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     local now = F.Engine.clock()
-    local importedHistory = UI.localHistory(key, h, now)
     local w = UI.historyFrame
     if not w then
-        w = CreateFrame("Frame", "ForeverFlipHistory", UIParent)
-        w:SetSize(HISTORY_WIDTH, HISTORY_HEIGHT)
-        UI.scaleWindow(w, HISTORY_WIDTH, HISTORY_HEIGHT)
-        w:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        F.moveHistory(w)
-        w:SetFrameStrata("DIALOG")
-        UI.skin("window", w)
-        UI.padWindow(w)
-        local caption = historyLabel(w, theme.tracked("ForeverFlipHistoryCaption", 10.5, rgb.word))
-        caption:SetPoint("TOPLEFT", w, "TOPLEFT", 267, -20)
-        caption:SetText(theme.iconText("trending-up", 15, rgb.word) .. "  " .. theme.caps(L("Price history")))
-        w.close = UI.closeControl(w)
-        w.close:ClearAllPoints()
-        w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -11, -15)
-        w.range, w.ranges = "month", {}
-        local right
-        for index, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
-            local id, label = option[1], option[2]
-            local b = button(w, label, 65, function()
-                UI.common.selectHistoryRange(w, id)
-            end)
-            b.navIndex = index
-            b:SetText(theme.caps(L(label)))
-            b:SetHeight(27)
-            theme.variant(b, "filter", true)
-            if right then
-                b:SetPoint("RIGHT", right, "LEFT", -4, 0)
-            else
-                b:SetPoint("RIGHT", w.close, "LEFT", -14, 0)
-            end
-            w.ranges[id], right = b, b
-        end
-        local reference = CreateFrame("Frame", nil, w)
-        reference:SetPoint("TOPLEFT", w, "TOPLEFT", 10, -65)
-        reference:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 10, UI.CHART.y + UI.CHART.height + 30)
-        reference:SetWidth(500)
-        theme.panel(reference)
-        w.icon = reference:CreateTexture(nil, "ARTWORK")
-        w.icon:SetSize(26, 26)
-        w.icon:SetPoint("TOPLEFT", reference, "TOPLEFT", 13, -10)
-        theme.itemRim(reference, w.icon)
-        w.title = historyLabel(reference, theme.strong("ForeverFlipHistoryItem", 14))
-        w.title:SetPoint("LEFT", w.icon, "RIGHT", 10, 0)
-        w.title:SetWidth(438)
-        divider(reference, 46)
-        -- The facts as the settings cards' rows: the name in grey at the left, the figure in white at
-        -- the right, a hairline between rows; statements with no figure take the whole row. What the
-        -- rows show is also one text (w.reference), for the hover and the tests.
-        w.referenceText = ""
-        w.reference = {
-            GetText = function()
-                return w.referenceText
-            end,
-        }
-        local factsCaption = historyLabel(reference, theme.tracked("ForeverFlipHistoryFactsCaption", 9.5, rgb.word))
-        factsCaption:SetPoint("TOPLEFT", reference, "TOPLEFT", 13, -58)
-        factsCaption:SetText(theme.caps(L("Market reference (14 days)")))
-        w.factsCaption = factsCaption
-        local labelFont = theme.text("ForeverFlipHistoryFactLabel", 11, rgb.soft)
-        local valueFont = theme.text("ForeverFlipHistoryFactValue", 11.5, rgb.white)
-        w.facts = {}
-        for i = 1, HISTORY_FACTS do
-            local y = 74 + (i - 1) * FACT_ROW
-            local row = {}
-            row.label = historyLabel(reference, labelFont)
-            row.label:SetPoint("TOPLEFT", reference, "TOPLEFT", 13, -y - 4)
-            row.value = historyLabel(reference, valueFont, "RIGHT")
-            row.value:SetPoint("TOPRIGHT", reference, "TOPRIGHT", -13, -y - 4)
-            row.label:SetPoint("RIGHT", row.value, "LEFT", -10, 0)
-            row.rule = theme.rect(reference, "BORDER", 0, rgb.line, 0.6)
-            row.rule:SetPoint("TOPLEFT", reference, "TOPLEFT", 12, -y - FACT_ROW + 1)
-            row.rule:SetPoint("TOPRIGHT", reference, "TOPRIGHT", -12, -y - FACT_ROW + 1)
-            row.rule:SetHeight(1)
-            w.facts[i] = row
-        end
-        function w.setFacts(facts)
-            local plain = {}
-            for i, row in ipairs(w.facts) do
-                local f = facts[i]
-                row.label:SetShown(f ~= nil)
-                row.value:SetShown(f ~= nil and f[2] ~= "")
-                row.rule:SetShown(f ~= nil and facts[i + 1] ~= nil)
-                if f then
-                    row.label:SetText((f[3] or "") .. f[1] .. (f[3] and "|r" or ""))
-                    row.value:SetText(f[2])
-                    -- A statement runs the whole width.
-                    row.label:SetPoint("RIGHT", row.value, "LEFT", f[2] == "" and 0 or -10, 0)
-                end
-            end
-            for _, f in ipairs(facts) do
-                plain[#plain + 1] = f[1] .. (f[2] ~= "" and ": " .. f[2] or "")
-            end
-            w.referenceText = L("Market reference (14 days)") .. NEWLINE .. table.concat(plain, NEWLINE)
-        end
-        w.timing = historyLabel(w, theme.text("ForeverFlipHistoryTiming", 11, rgb.soft), "CENTER")
-        w.timing:SetPoint("TOPLEFT", w, "BOTTOMLEFT", UI.CHART.x, 234)
-        w.timing:SetWidth(UI.CHART.width)
-        w.timing:SetWordWrap(true)
-        w.timing:SetSpacing(2)
-        w.timing:SetMaxLines(2)
-        w.summary = historyLabel(w, theme.text("ForeverFlipHistorySummary", 10.75, rgb.soft))
-        w.summary:SetPoint("TOPLEFT", w, "BOTTOMLEFT", UI.CHART.x, 36)
-        w.summary:SetWidth(UI.CHART.width)
-        w.summary:SetSpacing(2)
-        w.summary:SetWordWrap(true)
-        w.summary:SetMaxLines(2)
-        w.bars = {}
-        for i = 1, F.Market.MONTH_KEPT do
-            local price = w:CreateTexture(nil, "ARTWORK")
-            price:SetColorTexture(1, 0.82, 0, 0.8)
-            local cheap = w:CreateTexture(nil, "ARTWORK")
-            local sold = w:CreateTexture(nil, "ARTWORK")
-            sold:SetColorTexture(0.3, 0.9, 0.3, 0.8)
-            local label = text(w, "GameFontDisableSmall")
-            w.bars[i] = { price = price, cheap = cheap, sold = sold, label = label }
-        end
-        UI.createPriceChart(w)
+        w = createHistory()
         UI.historyFrame = w
     end
     w.key, w.link = key, link
-    local item = U.parseKey(key)
-    w.icon:SetTexture(item and S.icon(item.id) or 134400)
-    w.title:SetText(UI.listName(nameOf(key, link)))
-    for id, b in pairs(w.ranges) do
-        b:SetEnabled(w.range ~= id)
-    end
-    local display = importedHistory or h and UI.chartHistory(key, h, now)
-    local scans = item and F.Raw.pricePoints(F.Engine.scope(), item.id, item.kind == "gear" and item.name or nil) or {}
-    local days, slots, unit, first, count, top, most = F.historyBuckets(key, display, scans, now, w.range, h)
-    F.historyBars(w, slots, unit, first, count, top, most)
-    local series = F.Market.priceSeries(days, scans, now, count, unit)
-    UI.drawPriceChart(w, series)
-    w.timing:SetText(F.observedTimes(series))
-    w.summary:SetText(F.historySummary(key, h, now, series, top, importedHistory, most))
+    local importedHistory = UI.localHistory(key, h, now)
+    w.house:SetText(L(HOUSES[F.Engine.side()] or ""))
     w.factsCaption:SetShown(not importedHistory)
-    local facts = referenceFacts(key, h, now, importedHistory)
-    w.setFacts(facts)
+    fillFigures(w, key, h, now, importedHistory)
+    w.setFacts(referenceFacts(key, h, now, importedHistory))
     if importedHistory then
         w.referenceText = L("Auctionator median low") .. " " .. U.money(importedHistory.reference)
     end
     UI.fillBook(w, key)
     UI.common.showWindow(w)
-end
-
--- The price over time above the bars, drawn with plain textures: the usual price of each
--- hour or day as a yellow line, the cheapest unit of each raw full scan as blue dots, and grey bands where
--- no data came (no scan ran). F.Market.priceSeries makes the points.
-UI.CHART = { x = 14, y = 240, width = 492, height = 120, dot = 3 }
-
-function UI.createPriceChart(w)
-    local c = UI.CHART
-    local frame = CreateFrame("Frame", nil, w)
-    frame:SetSize(c.width, c.height)
-    frame:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", c.x, c.y)
-    UI.theme.editor(frame)
-    frame.textures = {}
-    frame.used = 0
-    frame.high = text(frame, "GameFontDisableSmall")
-    frame.high:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
-    frame.low = text(frame, "GameFontDisableSmall")
-    frame.low:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 2, 2)
-    frame.legend = historyLabel(frame, theme.text("ForeverFlipHistoryLegend", 10.75, rgb.soft), "CENTER")
-    frame.legend:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 8)
-    frame.legend:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 8)
-    frame.empty = text(frame, "GameFontDisable")
-    frame.empty:SetPoint("CENTER", frame, "CENTER", 0, 0)
-    -- The line under the mouse, and what the nearest point says.
-    frame.cross = frame:CreateTexture(nil, "OVERLAY")
-    frame.cross:SetColorTexture(1, 1, 1, 0.5)
-    frame.cross:SetSize(1, c.height)
-    frame.cross:Hide()
-    frame.read = text(frame, "GameFontHighlightSmall")
-    frame.read:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
-    F.trackHistory(frame)
-    w.chart = frame
-end
-
-UI.hoverChart = F.hoverHistory
-
--- A texture of the chart's pool at (x, y) from its bottom left, `width` by `height`.
-local function chartTexture(frame, x, y, width, height, r, g, b, a, dot)
-    frame.used = frame.used + 1
-    local t = frame.textures[frame.used]
-    if not t then
-        t = frame:CreateTexture(nil, "ARTWORK")
-        frame.textures[frame.used] = t
-    end
-    t:ClearAllPoints()
-    t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, y)
-    t:SetSize(math.max(1, width), math.max(1, height))
-    if dot then
-        UI.theme.asset(t, "chart-dot")
-        t:SetVertexColor(r, g, b, a)
-    else
-        t:SetVertexColor(1, 1, 1, 1)
-        t:SetColorTexture(r, g, b, a)
-    end
-    t:Show()
-    return t
-end
-
-function UI.drawPriceChart(w, series)
-    return F.drawHistoryChart(w, series, chartTexture)
+    -- After the window is up: the chart takes its size from the screen.
+    UI.fillInsight(w.view, { key = key, link = link, market = true }, h, now)
 end
 
 -- Shared with the Classic window (Classic.lua keeps UI.common).

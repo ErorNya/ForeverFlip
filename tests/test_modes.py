@@ -82,19 +82,16 @@ class ModeTests(unittest.TestCase):
             w.tabs[name]:Click()
             UI.refreshSimple()
             for id, tab in pairs(w.tabs) do
-                assert(tab.segFill:IsShown() == (id == name))
-                tab:GetScript('OnEnter')(tab)
-                tab:GetScript('OnLeave')(tab)
-                assert(tab.segFill:IsShown() == (id == name))
+                assert(tab.chosen == (id == name))
+                for _, event in ipairs({'OnEnter', 'OnLeave'}) do
+                    if tab:GetScript(event) then tab:GetScript(event)(tab) end
+                end
+                assert(tab.chosen == (id == name))
             end
         end
-        local b, width = w.main, 370
-        b.GetWidth = function() return width end
-        b.GetHeight = function() return 51 end
+        local b = w.main
         local slice = b.ffSlice
-        assert(not b:IsEnabled() and slice.artStyle == 'btn-blue-off')
-        slice:set('btn-blue-off') -- the mock has no secure SetEnabled hook
-        assert(slice.art:IsShown() and not slice.m:IsShown())
+        assert(not b:IsEnabled() and slice.name == 'btn-blue-off')
         F.Trade.op = {state='quoted', cost=150}
         UI.refreshSimple()
         assert(not b:IsEnabled())
@@ -104,16 +101,12 @@ class ModeTests(unittest.TestCase):
         F.Engine.emit('select',d.key)
         F.Trade.op = {state='quoted', key=d.key, route=F.Deals.routeOf(d), cost=150}
         UI.refreshSimple()
-        assert(b:IsEnabled() and b:GetText():find('Confirm') and slice.artStyle == 'btn-blue')
-        slice:set('btn-blue')
-        assert(slice.art:IsShown() and not slice.m:IsShown())
-        width = 385
-        slice:show(true)
-        assert(not slice.art:IsShown() and slice.m:IsShown())
-        width = 370
+        assert(b:IsEnabled() and b:GetText():find('Confirm'))
+        UI.theme.variant(b, b.ffVariant) -- the mock has no secure SetEnabled hook
+        assert(slice.name == 'btn-blue')
         F.db.settings.accent = 'cyan'
         UI.theme.applyPreferences()
-        assert(not slice.art:IsShown() and slice.m:IsShown() and b:IsEnabled())""")
+        assert(slice.name == 'btn-blue' and b:IsEnabled())""")
 
     def test_each_mode_leaves_the_other(self):
         run(SIMPLE + """local clicks = 0
@@ -184,7 +177,7 @@ class ModeTests(unittest.TestCase):
         local hovered
         UI.showTooltip = function(_, key) hovered = key end
         row:GetScript('OnEnter')(row)
-        assert(hovered == row.key and UI.simple.amount:GetText() == 'Profit')
+        assert(hovered == row.key)
         row:Click()
         assert(UI.simpleState.selected == row.key)
         UI.simple.second:Click()

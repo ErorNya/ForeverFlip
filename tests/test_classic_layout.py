@@ -32,7 +32,7 @@ class ClassicLayoutTests(unittest.TestCase):
                 self.assertEqual(problems(page), [])
 
     def test_every_settings_page_ends_inside_the_window(self):
-        for page in ("general", "auto", "display", "presets", "keys", "share", "messages", "data"):
+        for page in ("presets", "general", "safety", "scan", "messages", "display", "tooltips", "keys", "data"):
             with self.subTest(page=page):
                 lua = render.load(classic=True)
                 render.build(lua, "classic:settings:" + page)

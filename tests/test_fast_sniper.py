@@ -89,7 +89,7 @@ class FastSniperTests(unittest.TestCase):
             run(0.5);guard=guard+1;assert(guard<300,'quick scan never ended')
         end
         assert(listedEarly, 'the find is in Deals while the house is still read')
-        assert(statusEarly and statusEarly:find('quick'), tostring(statusEarly))
+        assert(statusEarly and statusEarly:find('Quick'), tostring(statusEarly))
         local d = D.get('c:10')
         assert(d and d.verified and not d.quick, 'its check replaced the unchecked row')''')
 
@@ -154,7 +154,7 @@ class FastSniperTests(unittest.TestCase):
         F.UI.show('deals'); F.UI.refresh()
         local status
         for _, r in ipairs(F.UI.dealTable.rows) do if r:IsShown() and r.key == 'c:10' then status = r.cols[7]:GetText() end end
-        assert(status and status:find('ready'), tostring(status))''')
+        assert(status and status:find('Ready'), tostring(status))''')
 
     def test_quick_scan_runs_its_own_round_while_the_sniper_runs(self):
         lua = runtime()

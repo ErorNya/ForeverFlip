@@ -38,7 +38,7 @@ class PostLabelTests(unittest.TestCase):
         T.depositFor=function(_,q,d) return ({7,26,79})[d] end
         UI.refreshSell()
         assert(UI.sellQtyGhost:GetText()=='7' and auto:GetText()=='Auto')
-        for i,v in ipairs({'0','01','49'}) do assert(UI.sellCoins[i].ghost:GetText()==v) end
+        for i,v in ipairs({'0','1','49'}) do assert(UI.sellCoins[i].ghost:GetText()==v) end
         tooltipLines={}
         auto:GetScript('OnEnter')(auto)
         assert(table.concat(tooltipLines):find('176.7 h',1,true))
@@ -78,12 +78,12 @@ class PostLabelTests(unittest.TestCase):
         assert(UI.durations[4]:GetText()=='Auto')
         UI.saleModes[2]:Click()
         UI.durations[2]:Click()
-        assert(UI.saleModes[2].ffSlice.name=='cell-on' and UI.saleModes[1].ffSlice.name=='cell')
-        assert(UI.durations[2].ffSlice.name=='cell-on' and UI.durations[4].ffSlice.name=='cell')
+        assert(UI.saleModes[2].ffSlice.name=='chip-on' and UI.saleModes[1].ffSlice.name=='btn-gray')
+        assert(UI.durations[2].ffSlice.name=='chip-on' and UI.durations[4].ffSlice.name=='btn-gray')
         saleTab:Click()
         assert(F.db.settings.duration==2 and UI.saleMode()=='patient')
         UI.saleModes[3]:Click()
-        assert(UI.saleMode()=='auto' and UI.saleModes[3].ffSlice.name=='cell-on')
+        assert(UI.saleMode()=='auto' and UI.saleModes[3].ffSlice.name=='chip-on')
         assert(not lastCall('PostCommodity') and not lastCall('PostItem'))""")
 
     def test_post_labels_follow_money_style_without_changing_the_price(self):

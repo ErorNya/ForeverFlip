@@ -50,13 +50,13 @@ class RedrawWakeTests(unittest.TestCase):
             local view = F.UI.dealView()
             return view.rows[1].cols[view == F.UI.vendorTable and 6 or 7]:GetText()
         end
-        assert(status():find('priced') and E.redrawAt == t + 2, status())
+        assert(status():find('Priced') and E.redrawAt == t + 2, status())
         now = t + 1; E.update(1)
         assert(redraws == 0)
         now = t + 2; E.update(1)
-        assert(redraws == 1 and not status():find('priced') and E.redrawAt == t + 5, status())
+        assert(redraws == 1 and not status():find('Priced') and E.redrawAt == t + 5, status())
         now = t + 5; E.update(1)
-        assert(redraws == 2 and status():find('old scan') and E.redrawAt == nil, status())
+        assert(redraws == 2 and status():find('Old scan') and E.redrawAt == nil, status())
         ''')
 
     def test_a_new_draw_replaces_the_old_deadline(self):

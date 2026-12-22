@@ -31,10 +31,12 @@ class RedrawReuseTests(unittest.TestCase):
         UI.refresh()
         UI.layoutChips(UI.chips)
         assert(placed == 0, 'same chips, counts and width: ' .. placed .. ' points set')
+        local before = UI.menuKids['deals:all'].count
         D.list[30] = nil
         F.Engine.changed()
         UI.refresh()
-        assert(placed > 0, 'a new count is laid out')
+        assert(UI.menuKids['deals:all'].count == before - 1)
+        assert(placed == 0, 'a count of the tip moves no tab')
         placed = 0
         UI.layoutChips(UI.chips, true)
         assert(placed > 0, 'a change of fonts or scale forces it')

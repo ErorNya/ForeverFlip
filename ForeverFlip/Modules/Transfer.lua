@@ -59,7 +59,7 @@ local function planTrip(direction, budget, slots, countOnly, defer)
         return nil
     end
     local s = F.db.settings
-    budget = budget or math.floor(F.Engine.wallet() * (s.spendShare or 0.8))
+    budget = budget or F.Deals.budget()
     slots = slots or F.AH.freeBagSlots()
     local candidates = {}
     for _, row in ipairs(offers) do
@@ -79,7 +79,8 @@ local function planTrip(direction, budget, slots, countOnly, defer)
     end)
     local lines = not countOnly and {}
     local cost, gain, used, count = 0, 0, 0, 0
-    local perItem = math.floor(budget * (s.itemShare or 0.3))
+    -- A trip's own budget stands for the money on hand.
+    local perItem = F.Market.goldLimit(s, "itemShare", budget, 0.3) or budget
     for _, row in ipairs(candidates) do
         if used >= slots or cost >= budget then
             break
@@ -90,7 +91,11 @@ local function planTrip(direction, budget, slots, countOnly, defer)
         local proceeds = qty >= 1 and F.Advisor.tripNet(row, qty)
         local profit = proceeds and proceeds - row.buy * qty
         local floorProfit, floorROI = F.Market.floors(s)
-        local least = math.max(s.minProfit or 0, floorProfit, row.buy * qty * math.max(T.MIN_GAIN, floorROI))
+        local minProfit = s.minProfit or 0
+        if F.Market.unit(s, "minProfit") == "percent" then
+            minProfit, floorROI = 0, math.max(floorROI, F.Market.returnOf(minProfit))
+        end
+        local least = math.max(minProfit, floorProfit, row.buy * qty * math.max(T.MIN_GAIN, floorROI))
         if profit and profit >= least then
             local spend, space = row.buy * qty, math.ceil(qty / stack)
             cost, gain, used, count = cost + spend, gain + profit, used + space, count + 1

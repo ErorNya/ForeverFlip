@@ -7,7 +7,6 @@ local F = S.F
 local U = S.U
 local L = S.L
 local button = S.button
-local editbox = S.editbox
 local table_ = S.table_
 local footer = S.footer
 local text = S.text
@@ -114,34 +113,20 @@ function UI.common.buyLevelMaterials()
 end
 
 function UI.createLevelling(p)
-    state.summary = UI.strategySummary(p, { "Materials", "All: cost", "Training", "Vendor return" }, {
-        [1] = function(count)
-            return string.format(L("%d materials needed"), count)
-        end,
-        [2] = "purchase cost",
-        [3] = "training costs",
-        [4] = "vendor prices",
-    })
-    state.insight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
-    local listTop = UI.KPI_HEIGHT + UI.PAGE_GAP
-    local function area()
-        local f = CreateFrame("Frame", nil, p)
-        f:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -listTop)
-        f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 130 + UI.DEAL_DETAIL)
-        return f
-    end
-    state.routeFrame, state.buyFrame = area(), area()
+    state.insight = UI.buildInsight(p)
+    state.routeFrame = UI.pageList(p, 0, true, UI.PAGE_FOOT)
+    state.buyFrame = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     UI.levelTable = table_(
         state.routeFrame,
         {
             { "Name" },
-            { "Skill", 70 },
-            { "Crafts", 90, nil, "On average, and how many to be ready for so it is enough 49 times in 50." },
-            { "Each", 100, nil, "Materials of one craft at today's prices." },
-            { "To learn", 150, "LEFT" },
-            { "Sells at", 92, nil, "What the product sells for on the auction house." },
-            { "Est./day", 66, nil, "Units a day of the product sold on the auction house." },
-            { "Sure", 96, nil, "The chance a lot of the product sells at that price." },
+            { "Skill", 81.1 },
+            { "Crafts", 77.1, nil, "On average, and how many to be ready for so it is enough 49 times in 50." },
+            { "Each", 105.1, nil, "Materials of one craft at today's prices.", money = true },
+            { "To learn", 118.1 },
+            { "Sells at", 105.1, nil, "What the product sells for on the auction house.", money = true },
+            { "Est./day", 94.4, nil, "Units a day of the product sold on the auction house." },
+            { "Sure", 124.5, nil, "The chance a lot of the product sells at that price." },
         },
         ROWS,
         function(row)
@@ -154,18 +139,18 @@ function UI.createLevelling(p)
             UI.refresh()
         end,
         function() end,
-        UI.PAGE_SIZE
+        UI.CRAFT_SIZE
     )
     UI.addSureBars(UI.levelTable, 7)
     UI.levelBuyTable = table_(
         state.buyFrame,
         {
             { "Material" },
-            { "Have", 60 },
-            { "Need", 60 },
-            { "Buy", 60 },
-            { "Each", 116 },
-            { "Cost", 132 },
+            { "Have", 98 },
+            { "Need", 98 },
+            { "Buy", 83.7 },
+            { "Each", 158, money = true },
+            { "Cost", 172.4, money = true },
         },
         ROWS,
         function(row)
@@ -178,101 +163,111 @@ function UI.createLevelling(p)
             UI.refresh()
         end,
         nil,
-        UI.PAGE_SIZE
+        UI.CRAFT_SIZE
     )
-    local bar = footer(p, UI.PAGE_ROW)
-    bar.text:SetText(L("Choose a target skill level. Plan uses the latest prices and the materials in your bags."))
+    -- The route and the materials are two views of one plan, so both carry its figures.
+    local figures = {
+        { "Materials", "Cost", "Training", "Vendor return" },
+        { [2] = "purchase cost", [3] = "training costs", [4] = "vendor prices" },
+    }
+    local route = UI.strategySummary(state.routeFrame, { UI.levelTable }, figures[1], figures[2], 1)
+    local buy = UI.strategySummary(state.buyFrame, { UI.levelBuyTable }, figures[1], figures[2], 1)
+    state.tiles, state.feet = route.tiles, { route.bar, buy.bar }
+    function state.summary(...)
+        route(...)
+        buy(...)
+    end
+    local bar = UI.actionBar(p)
+    bar.inset, bar.space = 9.7, 7
+    bar.text:Hide()
+    state.detail = UI.materialPanel(p)
+    state.layout = UI.strategyLayout(p, { state.routeFrame, state.buyFrame }, state.detail)
+    -- What to plan, between the page's two buttons.
     local controls = CreateFrame("Frame", nil, bar)
     controls:SetHeight(UI.PAGE_ROW)
-    state.detail = UI.strategyDetail(p)
-    state.layout = UI.strategyLayout(p, state.insight, { state.routeFrame, state.buyFrame }, bar, state.detail)
-    UI.levelProfession = button(controls, "Profession", 160, function()
-        local lines = F.Levelling.LINES
-        local at = 1
-        for i, line in ipairs(lines) do
-            if line == state.line then
-                at = i
-            end
+    UI.levelProfession = UI.selectField(controls, 101.8, function()
+        local items = {}
+        for i, line in ipairs(F.Levelling.LINES) do
+            items[i] = { L(F.Levelling.NAMES[line]), line }
         end
-        choose(lines[at % #lines + 1])
+        return items, state.line
+    end, function(line)
+        choose(line)
         UI.refresh()
     end)
-    UI.levelRoute = button(controls, "Cheapest", 110, function()
+    UI.levelRoute = UI.selectField(controls, 101.8, function()
+        local items = {}
         for i, route in ipairs(F.Levelling.ROUTES) do
-            if route == state.route then
-                state.route = F.Levelling.ROUTES[i % #F.Levelling.ROUTES + 1]
-                break
-            end
+            items[i] = { L(ROUTE_LABELS[route]), route }
         end
+        return items, state.route
+    end, function(route)
+        state.route = route
         resetPlan()
         UI.refresh()
     end)
-    UI.levelPlan = button(controls, "Plan", 90, UI.planLevelling)
-    UI.buttonRow(controls, { UI.levelProfession, UI.levelRoute }, { UI.levelPlan })
-    local fromLabel = text(controls, "GameFontNormal")
-    fromLabel:SetPoint("LEFT", UI.levelRoute, "RIGHT", 16, 0)
-    fromLabel:SetText(L("From"))
-    UI.levelFrom = editbox(controls, 50)
-    UI.levelFrom:SetPoint("LEFT", fromLabel, "RIGHT", 8, 0)
-    local toLabel = text(controls, "GameFontNormal")
-    toLabel:SetPoint("LEFT", UI.levelFrom, "RIGHT", 12, 0)
-    toLabel:SetText(L("To"))
-    UI.levelTo = editbox(controls, 50)
-    UI.levelTo:SetPoint("LEFT", toLabel, "RIGHT", 8, 0)
-    UI.levelTo:SetText(tostring(F.Levelling.MAX_SKILL))
-    for _, box in ipairs({ UI.levelFrom, UI.levelTo }) do
-        box:SetHeight(UI.PAGE_ROW)
+    UI.tip(UI.levelProfession, nil, "Profession", "ANCHOR_TOP")
+    UI.tip(UI.levelRoute, nil, "Route", "ANCHOR_TOP")
+    UI.levelPlan = UI.barButton(button(controls, "Plan", 87, UI.planLevelling))
+    UI.tip(
+        UI.levelPlan,
+        nil,
+        "Choose a target skill level. Plan uses the latest prices and the materials in your bags.",
+        "ANCHOR_TOP"
+    )
+    local function field(caption, widest)
+        local label = text(controls, "GameFontHighlightSmall")
+        label:SetFontObject(UI.theme.text("ForeverFlipBarLabel", 11.4, UI.theme.rgb.muted))
+        label:SetText(L(caption))
+        local box = UI.fieldBox(controls, 54.4, 3)
+        box.label = label
         box:HookScript("OnTextChanged", function(_, user)
             if user and state.plan then
                 resetPlan()
                 UI.refresh()
             end
         end)
+        return box
     end
-    if UI.theme and UI.theme.labelFont and UI.theme.labelFont() then
-        fromLabel:SetFontObject(UI.theme.labelFont())
-        toLabel:SetFontObject(UI.theme.labelFont())
-    end
-    UI.levelView = button(bar, "Materials", 130, UI.common.switchLevelView)
-    UI.levelShop = UI.strategyAction(bar, "Buy materials", UI.common.buyLevelMaterials)
+    -- The plan starts at the character's own skill. A profession they do not have has no skill to
+    -- start from, so its first level is asked for too.
+    UI.levelFrom, UI.levelTo = field("From"), field("Target")
+    UI.levelTo:SetText(tostring(F.Levelling.MAX_SKILL))
+    UI.levelView = UI.barButton(button(bar, "Materials", 87, UI.common.switchLevelView))
+    UI.levelShop = UI.barButton(button(bar, "Buy materials", 118, UI.common.buyLevelMaterials), true)
     -- While a run buys, Stop buying takes the place of Plan.
-    UI.levelStop = button(controls, "Stop buying", 110, UI.stopMaterialRun)
-    UI.levelStop:SetPoint("RIGHT", UI.levelPlan, "RIGHT", 0, 0)
+    UI.levelStop = UI.barButton(button(controls, "Stop buying", 87, UI.stopMaterialRun))
     UI.levelStop:Hide()
-    UI.buttonRow(bar, { UI.levelView }, { UI.levelShop })
 
-    -- Keep the table directly under the totals, as on the other strategy pages.
-    -- If the translated inputs don't fit between the footer actions, give them
-    -- their own row above both tables. Allow for the inset of the compact footer.
-    local inline
-    local row =
-        { UI.levelView, UI.levelProfession, UI.levelRoute, UI.levelFrom, UI.levelTo, UI.levelPlan, UI.levelShop }
+    -- The controls stand in the middle of the room between the two buttons.
     local function placeControls()
-        local labels = 16 + (fromLabel:GetStringWidth() or 0) + 8 + 12 + (toLabel:GetStringWidth() or 0) + 8
-        local need = 2 * 7 + 4 * 8 + labels -- side insets and four button gaps
-        for _, widget in ipairs(row) do
-            need = need + (widget:GetWidth() or 0)
+        UI.levelFrom:SetShown(F.Levelling.skillOf(state.line) == nil)
+        UI.levelFrom.label:SetShown(UI.levelFrom:IsShown())
+        UI.barButtons(bar, { UI.levelView }, { UI.levelShop })
+        local x = 0
+        local function add(widget, gap)
+            widget:ClearAllPoints()
+            widget:SetPoint("LEFT", controls, "LEFT", x, 0)
+            x = x + (tonumber((widget:GetWidth())) or 0) + gap
         end
-        local fits = (p:GetWidth() or 0) >= need
-        if fits == inline then
-            return
+        add(UI.levelProfession, 7)
+        add(UI.levelRoute, 7)
+        for _, box in ipairs({ UI.levelFrom, UI.levelTo }) do
+            if box:IsShown() then
+                box.label:ClearAllPoints()
+                box.label:SetPoint("LEFT", controls, "LEFT", x, UI.theme.TEXT_LIFT)
+                x = x + math.ceil(UI.textWidth(box.label, box.label:GetText() or "")) + 6.1
+                add(box, 7)
+            end
         end
-        inline = fits
-        UI.theme.variant(UI.levelPlan, fits and "plain" or "primary", true)
+        add(UI.levelStop:IsShown() and UI.levelStop or UI.levelPlan, 0)
+        controls:SetWidth(x)
         controls:ClearAllPoints()
-        if fits then
-            controls:SetPoint("BOTTOMLEFT", UI.levelView, "BOTTOMRIGHT", 8, 0)
-            controls:SetPoint("BOTTOMRIGHT", UI.levelShop, "BOTTOMLEFT", -8, 0)
-        else
-            controls:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -listTop)
-            controls:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, -listTop)
-        end
-        local offset = fits and listTop or listTop + UI.PAGE_ROW + UI.PAGE_GAP
-        state.routeFrame:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -offset)
-        state.buyFrame:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -offset)
+        local left = tonumber((UI.levelView:GetWidth())) or 87
+        local right = tonumber((UI.levelShop:GetWidth())) or 118
+        controls:SetPoint("CENTER", bar, "CENTER", (left - right) / 2, 0)
     end
     state.placeControls = placeControls
-    p:HookScript("OnSizeChanged", placeControls)
 end
 
 local function stepName(s)
@@ -292,13 +287,13 @@ end
 
 local function learnText(s)
     if s.kind == "rank" then
-        return s.cost > 0 and U.tableMoney(s.cost) or "-"
+        return s.cost > 0 and U.tableMoney(s.cost) or "—"
     end
     if not s.learn then
-        return ""
+        return L("Known")
     end
     local cost = s.learn.cost and U.tableMoney(s.learn.cost) or L("no price")
-    return (s.learn.pattern and L("recipe") or L("trainer")) .. " " .. cost
+    return L(s.learn.pattern and "Recipe" or "Trainer") .. "  " .. cost
 end
 
 local function metric(label, value)
@@ -309,140 +304,154 @@ local function price(value)
     return value and U.money(math.floor(value)) or UI.C.warn .. L("no price") .. "|r"
 end
 
+local GAP = "   •   "
+local function skillRange(s)
+    return s.kind == "rank" and tostring(s.from) or s.from .. " – " .. s.to
+end
+
+-- The whole plan in words: the hover of the panel's head line.
 local function overview(plan, rows, materials, total, need, missing, short)
-    local detail, lines = state.detail, {}
-    detail.setIcon(nil)
-    detail.title:SetText(
-        UI.C.gold
-            .. L(F.Levelling.NAMES[state.line])
-            .. "|r    "
-            .. plan.from
-            .. "–"
-            .. plan.to
-            .. "    "
-            .. L(ROUTE_LABELS[state.route])
-    )
-    detail.metrics:SetText(
-        metric("Materials", price(materials)) .. "      " .. metric("Recipes", price(plan.patternCost))
-    )
-    lines[1] = metric("Training", price(plan.training))
-        .. "      "
-        .. metric("Vendor return", price(plan.vendorBack))
-        .. "      "
-        .. metric("Net cost", price(total))
+    local lines = {
+        UI.C.gold .. L(F.Levelling.NAMES[state.line]) .. "|r    " .. plan.from .. " – " .. plan.to .. "    " .. L(
+            ROUTE_LABELS[state.route]
+        ),
+        metric("Materials", price(materials)) .. "      " .. metric("Recipes", price(plan.patternCost)),
+        metric("Training", price(plan.training))
+            .. "      "
+            .. metric("Vendor return", price(plan.vendorBack))
+            .. "      "
+            .. metric("Net cost", price(total)),
+    }
+    local warning
     if plan.gap then
-        lines[#lines + 1] = UI.C.warn .. string.format(L("No recipe gives points past %d."), plan.gap) .. "|r"
+        warning = string.format(L("No recipe gives points past %d."), plan.gap)
+        lines[#lines + 1] = UI.C.warn .. warning .. "|r"
     end
     if missing or plan.unknownTraining then
-        lines[#lines + 1] = UI.C.warn .. L("The estimate excludes missing material and training prices.") .. "|r"
+        warning = L("The estimate excludes missing material and training prices.")
+        lines[#lines + 1] = UI.C.warn .. warning .. "|r"
     end
     if short > 0 then
-        lines[#lines + 1] = UI.C.bad .. L("The last scan found too few units of the materials shown in red.") .. "|r"
+        warning = L("The last scan found too few units of the materials shown in red.")
+        lines[#lines + 1] = UI.C.bad .. warning .. "|r"
     end
-    if need == 0 then
-        if #rows > 0 then
-            lines[#lines + 1] = UI.C.good .. L("You already have all the required materials.") .. "|r"
-        end
-    else
-        for _, row in ipairs(rows) do
-            if row.buy > 0 then
-                local label = (row.listed and UI.C.bad or UI.C.head) .. row.buy .. " × " .. itemName(row.item) .. "|r"
-                local action = metric("Have", row.have) .. "    " .. metric("Need", row.need)
-                local each, cost = metric("Each", price(row.unit)), metric("Cost", price(row.cost))
-                UI.materialLine(
-                    lines,
-                    table.concat({ metric("Buy", label), action, each, cost }, "    "),
-                    row.item,
-                    label,
-                    UI.C.dim .. L("Buy") .. "|r    " .. action,
-                    each,
-                    cost,
-                    row.buy,
-                    row.cost,
-                    price(row.cost)
-                )
+    if need == 0 and #rows > 0 then
+        warning = L("You already have all the required materials.")
+        lines[#lines + 1] = UI.C.good .. warning .. "|r"
+    end
+    return lines, warning
+end
+
+-- A material of the whole plan: the recipes that use it.
+local function showMaterial(row, plan)
+    local uses = {}
+    for _, step in ipairs(plan.steps) do
+        for _, reagent in ipairs(step.materials or {}) do
+            if reagent[1] == row.item then
+                local count = reagent[2]
+                uses[#uses + 1] = {
+                    id = step.recipe.item,
+                    name = stepName(step),
+                    texture = (step.recipe.item or 0) > 0 and icon(step.recipe.item) or F.Compat.spellTexture(
+                        step.spell
+                    ) or 136244,
+                    skill = skillRange(step),
+                    crafts = step.crafts,
+                    need = count,
+                    each = row.unit,
+                    cost = row.unit and row.unit * count,
+                    pick = function()
+                        state.view, state.step, state.material = "route", step, nil
+                        UI.refresh()
+                    end,
+                }
             end
         end
     end
-    detail.lines.set(lines, plan)
-end
-
-local function showMaterial(row)
-    local detail = state.detail
-    detail.setIcon(row.item)
-    detail.title:SetText(UI.C.gold .. itemName(row.item) .. "|r")
-    detail.metrics:SetText(
-        metric("Each", price(row.unit)) .. "      " .. metric("Cost", price(row.cost or row.buy == 0 and 0))
+    state.detail.fillUses(
+        itemName(row.item)
+            .. GAP
+            .. L("Need")
+            .. " "
+            .. row.need
+            .. GAP
+            .. L("Buy")
+            .. " "
+            .. row.buy
+            .. GAP
+            .. L("Cost")
+            .. " "
+            .. (row.cost and U.tableMoney(math.floor(row.cost)) or row.buy == 0 and "—" or L("no price")),
+        uses,
+        row.item
     )
-    local lines = {
-        metric("Need", row.need) .. "      " .. metric("Have", row.have) .. "      " .. metric("Buy", row.buy),
-    }
+    local lines = {}
     if row.listed then
-        lines[#lines + 1] = UI.C.bad
+        lines[1] = UI.C.bad
             .. string.format(L("Last scan found %d units. You still need %d more."), row.listed, row.buy - row.listed)
             .. "|r"
     end
-    if not row.unit and row.buy > 0 then
-        lines[#lines + 1] = UI.C.warn .. L("The estimate excludes missing material and training prices.") .. "|r"
-    end
     if row.buy > 0 and row.unit then
-        lines[#lines + 1] = UI.C.dim .. L("Buy materials checks the missing supplies for the entire plan.") .. "|r"
+        lines[#lines + 1] = L("Buy materials checks the missing supplies for the entire plan.")
     end
-    local sale = UI.saleLine(F.AH.keyFor(row.item), row.item)
-    if sale then
-        lines[#lines + 1] = sale
-    end
-    detail.lines.set(lines, row.item)
+    lines[#lines + 1] = UI.saleLine(F.AH.keyFor(row.item), row.item)
+    return lines
 end
 
+-- What one step of the plan takes. Returns the first material, whose prices the chart shows.
 local function showStep(step, byItem)
-    local detail, lines = state.detail, {}
-    local first
+    local rows, lines, first = {}, {}, nil
     if step.kind == "rank" then
-        detail.setIcon(step.rank.item)
-        detail.title:SetText(UI.C.gold .. L(step.rank.name) .. "|r")
-        detail.metrics:SetText(metric("Training", price(step.cost)))
-        lines[1] = stepName(step)
-        first = step.rank.item
-    else
-        detail.setIcon((step.recipe.item or 0) > 0 and step.recipe.item or nil)
-        detail.title:SetText(UI.C.gold .. stepName(step) .. "|r    " .. step.from .. "–" .. step.to)
-        detail.metrics:SetText(metric("Crafts", step.crafts) .. "      " .. metric("Each", price(step.costPerCraft)))
-        if step.learn then
-            lines[#lines + 1] = metric("To learn", learnText(step))
-        end
-        if step.safe > step.crafts then
-            lines[#lines + 1] = UI.C.dim
-                .. string.format(L("Allow for up to %d crafts to cover most unlucky runs."), step.safe)
-                .. "|r"
-        end
-        for _, reagent in ipairs(step.materials) do
-            local item, count = reagent[1], reagent[2]
-            first = first or item
-            local row = byItem[item]
-            local unit = row and row.unit
-            local label = UI.C.head .. count .. " × " .. itemName(item) .. "|r"
-            local each, total = metric("Each", price(unit)), metric("Cost", price(unit and unit * count))
-            local action = metric("Have", row and row.have or 0)
-            UI.materialLine(
-                lines,
-                table.concat({ label, action, each, total }, "    "),
-                item,
-                label,
-                action,
-                each,
-                total,
-                math.max(0, count - (row and row.have or 0))
-            )
-        end
-        local product = step.recipe.item
-        local sale = UI.saleLine(F.AH.keyFor(product), product)
-        if sale then
-            lines[#lines + 1] = sale
-        end
+        state.detail.fill(
+            "Training for this step",
+            L(step.rank.name) .. GAP .. L("Training") .. " " .. price(step.cost),
+            rows,
+            stepName(step)
+        )
+        return step.rank.item, lines
     end
-    detail.lines.set(lines, step)
-    return first
+    for _, reagent in ipairs(step.materials) do
+        local item, count = reagent[1], reagent[2]
+        first = first or item
+        local row = byItem[item]
+        local have, unit = row and row.have or 0, row and row.unit
+        local buy = math.max(0, count - have)
+        rows[#rows + 1] = {
+            id = item,
+            name = itemName(item),
+            have = have,
+            need = count,
+            buy = buy,
+            each = unit,
+            cost = unit and unit * buy,
+            short = row and row.listed ~= nil,
+        }
+    end
+    state.detail.fill(
+        "Materials for this step",
+        stepName(step)
+            .. GAP
+            .. L("Skill")
+            .. " "
+            .. skillRange(step)
+            .. GAP
+            .. L("Crafts")
+            .. " "
+            .. step.crafts
+            .. GAP
+            .. L("Each")
+            .. " "
+            .. (step.costPerCraft and U.tableMoney(math.floor(step.costPerCraft)) or L("no price")),
+        rows
+    )
+    if step.learn then
+        lines[#lines + 1] = metric("To learn", learnText(step))
+    end
+    if step.safe > step.crafts then
+        lines[#lines + 1] = string.format(L("Allow for up to %d crafts to cover most unlucky runs."), step.safe)
+    end
+    lines[#lines + 1] = UI.saleLine(F.AH.keyFor(step.recipe.item), step.recipe.item)
+    return first, lines
 end
 
 local MATERIAL_FIELDS = { "item", "have", "need", "buy", "unit", "cost" }
@@ -494,10 +503,9 @@ function UI.refreshLevelling()
         state.view = "route"
     end
     state.layout(plan)
-    UI.levelProfession:SetText(L(F.Levelling.NAMES[state.line]))
-    UI.levelRoute:SetText(L(ROUTE_LABELS[state.route]))
+    UI.levelProfession.show()
+    UI.levelRoute.show()
     UI.levelView:SetText(state.view == "route" and L("Materials") or L("Route"))
-    state.placeControls()
     state.routeFrame:SetShown(state.view == "route")
     state.buyFrame:SetShown(state.view == "buy")
     local rows, total, byItem = {}, 0, {}
@@ -528,21 +536,43 @@ function UI.refreshLevelling()
         or nil
     local running = UI.common.materialButton("level", UI.levelShop, UI.levelStop, canShop, why)
     UI.levelPlan:SetShown(not running)
-    state.summary(#rows, plan and total, plan and plan.training, plan and plan.vendorBack)
-    local first = rows[1]
-    local id = first and first.item
-    local unit = first and first.unit
+    state.placeControls()
+    state.summary(
+        state.view == "route" and plan and #plan.steps or #rows,
+        plan and total,
+        plan and plan.training,
+        plan and plan.vendorBack
+    )
+    local id, unit
     local preview = true
-    if current then
-        showMaterial(current)
-        id, unit, preview = current.item, current.unit, false
-    elseif state.step then
-        local reagent = showStep(state.step, byItem)
-        if reagent then
-            id, unit, preview = reagent, byItem[reagent] and byItem[reagent].unit, false
+    if plan then
+        local lines, warning = overview(plan, rows, materials, total, need, missing, short)
+        for _, foot in ipairs(state.feet) do
+            foot.note:SetText(warning and UI.C.warn .. warning .. "|r" or "")
         end
-    elseif plan then
-        overview(plan, rows, materials, total, need, missing, short)
+        local step = state.step
+        if state.view == "route" and not step then
+            -- With nothing selected the panel previews the first recipe of the plan.
+            for _, s in ipairs(plan.steps) do
+                step = step or s.kind ~= "rank" and s or nil
+            end
+            step = step or plan.steps[1]
+        end
+        local more = {}
+        if state.view == "buy" and (current or rows[1]) then
+            local row = current or rows[1]
+            id, unit, preview = row.item, row.unit, current == nil
+            more = showMaterial(row, plan)
+        elseif step then
+            id, more = showStep(step, byItem)
+            unit, preview = id and byItem[id] and byItem[id].unit, state.step == nil
+        else
+            state.detail.fill("Materials for this step", "", {}, L("No recipe gives points past this skill."))
+        end
+        for _, line in ipairs(more) do
+            table.insert(lines, 1, line)
+        end
+        state.detail.lines.set(lines)
     end
     UI.previewMarket(state.insight, id and F.AH.keyFor(id), unit, preview, id)
     if state.view == "route" then
@@ -553,7 +583,7 @@ function UI.refreshLevelling()
             local texture = s.recipe and (s.recipe.item > 0 and icon(s.recipe.item) or F.Compat.spellTexture(s.spell))
             r.icon:SetTexture(texture or (s.kind == "rank" and 133739 or 136244))
             setRowText(r.name, stepName(s))
-            setRowText(r.cols[1], s.kind == "rank" and tostring(s.from) or s.from .. "–" .. s.to)
+            setRowText(r.cols[1], skillRange(s))
             setRowText(
                 r.cols[2],
                 s.kind == "rank" and "" or s.safe > s.crafts and s.crafts .. " (" .. s.safe .. ")" or tostring(s.crafts)
@@ -568,8 +598,8 @@ function UI.refreshLevelling()
                 and s.recipe.item
                 and s.recipe.item > 0
                 and productSale(s.recipe.item)
-            setRowText(r.cols[5], sale and U.tableMoney(sale.price) or "-")
-            setRowText(r.cols[6], sale and sale.perDay and string.format("%.1f", sale.perDay) or "-")
+            setRowText(r.cols[5], sale and U.tableMoney(sale.price) or "—")
+            setRowText(r.cols[6], UI.perDay(sale and sale.perDay))
             UI.showSure(r, 7, sale and sale.sure, sale and sale.approx)
         end)
     else
@@ -587,15 +617,19 @@ function UI.refreshLevelling()
     end
     local empty = UI.levelTable.empty
     if not plan then
-        empty:SetText(
+        local scan, go
+        if not F.Scan.last then
+            scan, go = UI.scanStep(true)
+        end
+        UI.levelTable.explain(
             L(
                 "Scan the auction house, choose a profession and set your target. Click Plan to see recipes, training and materials."
-            )
+            ),
+            scan,
+            go
         )
-        empty:Show()
     elseif #plan.steps == 0 then
-        empty:SetText(string.format(L("No recipe gives points past %d."), plan.to))
-        empty:Show()
+        UI.levelTable.explain(string.format(L("No recipe gives points past %d."), plan.to))
     else
         empty:Hide()
     end

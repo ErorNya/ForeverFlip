@@ -25,11 +25,11 @@ class InlineCoinTests(unittest.TestCase):
         fields = ("noteMoneyIcons", "moneyIcons", "rowMoneyIcons",
                   "tileMoneyIcons", "insightMoneyIcons", "largeMoneyIcons")
         for page, window, delta, sizes in (
-            (1, 1, 0, (9, 11, 11, 20, 32, 14)),
-            (1.17, 1.17, 0, (9, 13, 13, 24, 32, 16)),
-            (.92, 1, 1, (9, 11, 11, 20, 24, 15)),
-            (1.42, 1.25, -1, (11, 15, 15, 32, 32, 16)),
-            (2, 2, 0, (15, 24, 24, 32, 32, 32)),
+            (1, 1, 0, (9, 10, 10, 20, 32, 11)),
+            (1.17, 1.17, 0, (9, 11, 11, 24, 32, 13)),
+            (.92, 1, 1, (9, 10, 10, 20, 24, 12)),
+            (1.42, 1.25, -1, (11, 12, 12, 32, 32, 13)),
+            (2, 2, 0, (15, 20, 20, 32, 32, 24)),
         ):
             util = refresh(page, window, delta)
             for field, size in zip(fields, sizes):
@@ -72,8 +72,8 @@ class InlineCoinTests(unittest.TestCase):
             original = tuple(map(int, coords(index)))
             self.assertTrue(art(original))
             for name, size in (
-                ("noteMoneyIcons", 9), ("moneyIcons", 11), ("rowMoneyIcons", 11),
-                ("largeMoneyIcons", 12), ("tileMoneyIcons", 14), ("insightMoneyIcons", 16),
+                ("noteMoneyIcons", 9), ("moneyIcons", 10), ("rowMoneyIcons", 10),
+                ("largeMoneyIcons", 11), ("tileMoneyIcons", 14), ("insightMoneyIcons", 16),
             ):
                 with self.subTest(key=key, name=name):
                     tag = util[name][key]

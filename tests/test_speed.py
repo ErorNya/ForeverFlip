@@ -193,7 +193,7 @@ class SellingPagesAndHoverTests(unittest.TestCase):
 
     def test_hovering_the_status_shows_it_in_full(self):
         run(SETUP + '''local F, UI = ForeverFlip, ForeverFlip.UI
-        UI.show('deals'); UI.status:SetText('a very long status line that does not fit')
+        UI.show('deals'); UI.statusNote = 'a very long status line that does not fit'
         local shown
         GameTooltip.SetText = function(_, text) shown = text end
         UI.statusHover.scripts.OnEnter(UI.statusHover)
@@ -211,7 +211,7 @@ class AuctionTotalTests(unittest.TestCase):
         U = F.Util; U.coins = false
         UI.show('auctions'); UI.refresh()
         local line = UI.auctionTotal:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
-        assert(line:find('Total on sale: 1g 84s') and line:find('6s 00c pending'), line)
+        assert(line:find('Total on sale: 1g 84s') and line:find('6s pending'), line)
         assert(not UI.auctionText:GetText():find('Check prices'), UI.auctionText:GetText())''')
 
 

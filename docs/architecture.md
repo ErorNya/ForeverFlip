@@ -14,7 +14,7 @@ ForeverFlip/            the addon, exactly as it is installed in Interface/AddOn
   Locale/               Locale.lua, the Ukrainian translation
   Modules/              the maths and the services: Market, AH, Scan, Deals, Trade, ...
   UI/                   the window, its pages and the tooltip
-  Media/                the logo
+  Media/                pictures and fonts (tools/make_kit.py and tools/icons/render.mjs write them)
 tests/                  automated tests (Python + lupa running Lua 5.1)
   mock.lua              simulated WoW client and WoW Forever auction house
   test_*.py             test suites
@@ -51,6 +51,7 @@ namespace, here written as `F`.
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
 | `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, the Sure maths (`saleChances`, `expectedSold`; `Trade` keeps the names as aliases). Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
+| `Rules.lua` | `F.Rules` | The numbers of Settings: each field's unit, range, hint and how a typed text is read and shown, applying a profile in one step, the seven strategies of All, and the settings package (`Rules.export`, `Rules.import`), which checks every line and never runs text. Calls no game API. |
 | `Data.lua` | `F.Data` | SavedVariables layout, ordered migrations in `Data.open`, positions, journal and item statistics. At logout `D.fitSave` packs day records and rounds history estimates while counting Lua constants. |
 | `Shopping.lua` | `F.Shopping` | Shopping list, ignored items, shopping deals. Looks an item up by link, ID or name, the last through an auction house search. |
 | `AH.lua` | `F.AH` | **The only file that calls the auction house API** (`C_AuctionHouse`: full scan, browse and key queries, exact searches, buying, bidding, posting, deposits, own auctions; bags; item data). It also notes every auction house request, whoever sent it (`AH.hookRequests`, secure hooks), so a refused full scan can be told from a request of another add-on. Everything else goes through it. |
@@ -75,28 +76,45 @@ namespace, here written as `F`.
 | `UITheme.lua` | `F.UI.theme` | The Forever Flip look: palette, fonts, flat buttons, boxes, windows and the side menu, and the recolouring of the game's auction house (textures and fonts only). `UI.skin` falls back to it. |
 | `UISkin.lua` | `F.UI` | Hands our own widgets to ElvUI or EllesmereUI when one runs (`UI.skin`). |
 | `UIGamepad.lua` | `F.UI` | Controller support: our windows in the game's window list, list scrolling and number boxes with the D-pad. |
-| `UIDeals.lua` | `F.UI` | Deals, Shopping list, Bids and My bids pages. |
+| `UIIcons.lua` | `F.UI.ICONS` | The cell of each line icon in `Codex-icons.tga`, written by `tools/icons/render.mjs`. |
+| `UIHistory.lua` | `F.UI` | The right click that opens the price history, and the chart Classic draws in it. |
+| `UISelection.lua` | `F.UI` | Ranges of rows marked with Shift and their sums, and whose figures a page shows (this character or all). |
+| `UIDeals.lua` | `F.UI` | Deals, Shopping list, Bids and My bids pages, the deal panel with its chart, and the Modern price history window. |
+| `UIShopping.lua` | `F.UI` | The shopping list's actions and windows (Add item, Review list, plans), and the run that buys materials one by one. |
 | `UISelling.lua` | `F.UI` | Sell, My auctions and Undercuts pages. |
 | `UIAnalytics.lua` | `F.UI` | Statistics, Analytics and KPI pages. |
 | `UICrafting.lua` | `F.UI` | Crafting page. |
 | `UILevelling.lua` | `F.UI` | Professions → Levelling page. |
 | `UIJournal.lua` | `F.UI` | Journal page. |
 | `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, Gathering, Houses, Rivals, Warehouse. |
-| `UISettings.lua` | `F.UI` | Settings pages. |
-| `UIStatus.lua` | `F.UI` | Status line, `UI.refresh`, Buy tab marks, price history window. |
+| `UISettingsForm.lua` | `F.UI.common.form` | What both windows' Settings pages share: number boxes with their unit and draft, saving all or nothing, profile cards' texts, the package dialogs, the switches' words. |
+| `UISettings.lua` | `F.UI` | Settings pages of the Modern window; `ClassicSettings.lua` draws the Classic ones. |
+| `UIScanCard.lua` | `F.UI` | The foot of the side menu: the last scan, the sniper's state, Discord and Sync. |
+| `UIPageFoot.lua` | `F.UI` | What stands under a page's table: the foot with totals and pages, and the action bar. |
+| `UIDialog.lua` | `F.UI` | The shell of the pop-up windows: header, list panel and the panel of buttons. |
+| `UIConfirm.lua` | `F.UI` | The question before something that cannot be taken back. `UI.common.ask` sends it here in Modern and to the game's popup in Classic. |
+| `UIMaterials.lua` | `F.UI` | The materials window of Crafting and Levelling. The rules are shared; Modern draws it here, Classic in `ClassicMaterials.lua`. |
+| `UIStatus.lua` | `F.UI` | Status line, the scan button's caption, `UI.refresh`, `UI.refreshTimers`, Buy tab marks. |
 | `UITab.lua` | `F.UI` | Auction house tab and attach (through the embedded LibAHTab), best-price text, mailbox button, age text. |
+| `UIWindow.lua` | `F.UI.win` | The Modern window: header, tabs, scale, position, and the game's auction house frame kept open off screen. |
+| `UIBrowseCategories.lua` | `F.UI` | The categories of the Buy page, after the game's own list. |
+| `UIHouse.lua` | `F.UI` | The Buy, Sell and Auctions pages of the header. |
 | `UITooltip.lua` | `F.UI` | Item tooltips and the post price reasons. |
-| `UIMerchant.lua` | `F.UI` | The Forever Flip tab of the merchant window. |
-| `UILauncher.lua` | `F.UI` | Add-on compartment and minimap button, the page in the game's Options, bug report window. |
+| `UINotice.lua` | `F.UI` | The banner over the game when a deal reaches the player's limits. |
+| `UIMail.lua` | `F.UI` | The auction letters beside the mailbox. `F.Mail.list` reads them. |
+| `UIMerchant.lua` | `F.UI` | The Forever Flip window at a merchant; the game's frame waits off screen. |
+| `UILauncher.lua` | `F.UI` | Add-on compartment and minimap button with the launcher they open, the page in the game's Options, bug report window. |
 | `UITransfer.lua` | `F.UI` | The Between houses page. |
-| `UISimple.lua` | `F.UI` | Simple mode's window and the welcome window (setup, and the notes of `Data/Changes.lua` after an update); `Engine.screen` reports it (`simple`) while it is the window in use. |
+| `UISimple.lua` | `F.UI` | Simple mode's window; `Engine.screen` reports it (`simple`) while it is the window in use. |
+| `UIWelcome.lua` | `F.UI` | The setup window: a copy of the settings in five steps, written by Apply settings. After an update it shows the notes of `Data/Changes.lua`. |
 
 `Core.lua` and the UI files load last, because they wire the other modules together. The UI page
 files load after `UI.lua` in the order above: each starts with `local S = UI.shared` and takes the
 locals it uses from earlier UI files (`local button = S.button`). Every public name stays on `F.UI`.
 A new UI file needs a game restart, not a `/reload`, to be loaded.
 
-The Classic 3.5 window loads after the Modern files. `Classic.lua` removes the Modern page copies that
+The Classic window is no longer offered, but a profile that has `classicUI` still opens it, so it stays
+in the package. It loads after the Modern files. `Classic.lua` removes the Modern page copies that
 read only shared state and keeps the shared implementations in `UI.common`. Helpers that read Classic's
 own tables stay local to Classic. Both layouts therefore use the same pricing, demand, Sure, tooltip and
 key-binding rules while keeping their own frame geometry.

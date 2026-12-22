@@ -436,11 +436,7 @@ local function runFigures(d, used)
     if d.short then
         return 0, 0
     end
-    local budget = F.Engine.wallet()
-    local limit = tonumber(F.db.settings.spendLimit) or 0
-    if limit > 0 then
-        budget = math.min(budget, limit * 10000 - (F.Engine.spent or 0))
-    end
+    local budget = F.Deals.spendable()
     local qty, cost = 0, 0
     for _, lot in ipairs(d.lots) do
         if not U.finite(lot.unit) or lot.unit <= 0 or lot.unit >= d.exit then
@@ -704,10 +700,10 @@ function T.runState()
     return d and T.readyToBuy(d) and "ready" or "checking"
 end
 
--- Setting spendLimit (gold): what one auction house visit may spend on deals.
+-- Setting spendLimit: what one auction house visit may spend on deals (Deals.visitLimit).
 function T.overLimit(cost)
-    local limit = tonumber(F.db.settings.spendLimit) or 0
-    return limit > 0 and (F.Engine.spent or 0) + (cost or 0) > limit * 10000
+    local limit = F.Deals.visitLimit()
+    return limit ~= nil and (F.Engine.spent or 0) + (cost or 0) > limit
 end
 
 -- An auction house mail stays in the mailbox up to 30 days: what waits for one is kept that long.
@@ -1392,17 +1388,28 @@ end
 
 function T.undercut(price)
     local step = U.below(price)
-    local share = F.db.settings.undercutPercent or 0
-    if share > 0 then
-        return math.min(step, U.stepDown(price * (1 - share)))
+    local off = M.priceLimit(F.db.settings, "undercutPercent", price)
+    if off then
+        return math.min(step, math.max(U.priceGrid, U.stepDown(price - off)))
     end
     return step
 end
 
--- A cheapest seller above this is ignored when pricing (setting maxPricePercent of the usual price).
+-- The price that answers a seller asking `cheapest`: the undercut, or, where that would break the
+-- item's floor, the seller's own price when the player lets a post match it (setting matchLowest).
+-- Second value: true when it matches.
+function T.answerPrice(cheapest, floor)
+    local price = T.undercut(cheapest)
+    if floor and price < floor and cheapest >= floor and F.db.settings.matchLowest then
+        return U.stepDown(cheapest), true
+    end
+    return price, false
+end
+
+-- A cheapest seller above this is ignored when pricing (setting maxPricePercent of the usual price,
+-- or a price typed in copper).
 function T.postLimit(usual)
-    local share = F.db.settings.maxPricePercent or 0
-    return U.finite(usual) and share > 0 and usual * share or nil
+    return M.priceLimit(F.db.settings, "maxPricePercent", usual)
 end
 
 local function usualOf(key)
@@ -1416,11 +1423,10 @@ function T.floorFor(item)
     local position = char().positions[item.key]
     -- The stock's real cost per unit (its price plus the deposits and cancel fees its posts lost,
     -- Data.addCost) and the least margin a sale must bring over it (Settings, 5% by default).
-    local margin = 1 + math.max(0, tonumber(s.sellMinReturn) or 0.05)
-    local floor = position and position.qty > 0 and M.breakEven(position.cost / position.qty * margin, 1) or nil
-    local usual = usualOf(item.key)
-    if usual and (s.minPricePercent or 0) > 0 then
-        floor = math.max(floor or 0, U.stepUp(usual * s.minPricePercent))
+    local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, position.cost / position.qty), 1) or nil
+    local least = M.priceLimit(s, "minPricePercent", usualOf(item.key))
+    if least then
+        floor = math.max(floor or 0, U.stepUp(least))
     end
     -- A site plan that resells the item: never below what its buy price needs to break even.
     local plan = F.Plans.sell(item.key)
@@ -1641,7 +1647,8 @@ T.warned = {} -- key -> the decoy sentence already shown by Post next
 
 -- Suggested price: below the cheapest other seller (by the undercut setting); the normal price when
 -- nobody else sells or the cheapest asks more than the maximum; else a fallback price.
--- Returns price, floor, cheapest, why ("undercut", "normal", "sales", "last", "aux", "cost", "vendor").
+-- Returns price, floor, cheapest, why ("undercut", "match", "own", "normal", "sales", "last", "aux",
+-- "cost", "vendor").
 function T.suggest(item)
     local check = T.prices[item.key]
     local floor = T.floorFor(item)
@@ -1655,6 +1662,9 @@ function T.suggest(item)
     local normal = usual
     local cap = T.postLimit(normal)
     local cheapest, passed = T.priceLevel(item.key, check.rows)
+    -- With skipOwn off the player's own auctions count too: a new post joins the cheapest of them at
+    -- its price. It is never undercut, that would only take money off the player's own lot.
+    local own = F.db.settings.skipOwn == false and T.ownCheapest(item.key)
     -- One pricing path is shared by the Resale exit and the tooltip (Market.postPrice); the player's normal price
     -- stands over what sales reached, and stock bought by a Deals strategy sells as it planned.
     local strategy = T.heldStrategy(item.key)
@@ -1690,6 +1700,14 @@ function T.suggest(item)
     end
     if price and cap and price > cap then
         price, why = U.stepDown(cap), why == "undercut" and "normal" or why
+    end
+    if own and (not cheapest or own <= cheapest) and (not cap or own <= cap) then
+        price, why = own, "own"
+    elseif price and why == "undercut" and floor and price < floor then
+        local answer, matched = T.answerPrice(cheapest, floor)
+        if matched then
+            price, why = answer, "match"
+        end
     end
     if price and price < U.priceGrid then
         price = U.priceGrid
@@ -1759,6 +1777,12 @@ function T.quote(key, id, slice)
             -- No check: what sells (the usual price, or what buyers paid when that is lower).
             price, why = estimate, how == "undercut" and "undercut" or how == "sales" and "sales" or "estimate"
             cheapest = cheapest or (how == "undercut" and low or nil)
+            if why == "undercut" and cheapest and floor and price < floor then
+                local answer, matched = T.answerPrice(cheapest, floor)
+                if matched then
+                    price, why = answer, "match"
+                end
+            end
         else
             local fallback, source = T.fallbackPrice(item)
             if fallback then
@@ -2363,6 +2387,18 @@ end
 local function cancelSent(id)
     local list = char().cancels
     return T.cancelled[id] ~= nil or (type(list) == "table" and list[id] ~= nil)
+end
+
+-- The lowest price of the player's own auctions of an item, nil without one.
+function T.ownCheapest(key)
+    local low
+    for a in T.eachOwned(key) do
+        local price = a.key == key and not a.sold and not cancelSent(a.auctionID) and a.price
+        if U.finite(price) and price > 0 and (not low or price < low) then
+            low = price
+        end
+    end
+    return low
 end
 
 -- The cancel did not go through: its units are on sale again, and nothing is booked.
@@ -3106,6 +3142,82 @@ local function postableRoute(b, p, count, auctionOnly, slice)
     return way ~= "vendor"
 end
 
+-- Units of an item on sale now and the lots they make: what the game lists, or the posts booked
+-- here when they are more (the game's list is empty until the auction house sends it).
+function T.onSale(key)
+    local units, lots = 0, 0
+    for a in T.eachOwned(key) do
+        if a.key == key and not a.sold and not cancelSent(a.auctionID) then
+            units, lots = units + (a.qty or 1), lots + 1
+        end
+    end
+    local item = U.parseKey(key)
+    local scope, booked, posts = F.Engine.scope(), 0, 0
+    for _, l in ipairs(char().listings) do
+        if l.key == key and (l.open or 0) > 0 and (l.scope == nil or l.scope == scope) then
+            booked = booked + l.open
+            posts = posts + (item and item.kind == "commodity" and 1 or l.open)
+        end
+    end
+    return math.max(units, booked), math.max(lots, posts)
+end
+
+-- How many of the `available` units one click may post: the reserve stays in the bags, a click
+-- posts no more than the player's units per post, and the item gets no more lots than its cap
+-- (Settings, Selling). Second value when that leaves none: "reserve" or "cap". `held`: the units
+-- in the bags, when the caller has counted them.
+function T.postQuantity(item, available, held)
+    local s = F.db.settings
+    available = math.max(0, available or 0)
+    if (tonumber(s.reserveShare) or 0) <= 0 and (tonumber(s.listingCap) or 0) <= 0 and not M.postUnits(s, 2) then
+        return available
+    end
+    local bag = held or T.bagCount(item.key)
+    local units, lots = T.onSale(item.key)
+    local all = bag + units
+    local reserve = M.reserveUnits(s, all)
+    local qty = math.min(available, bag - reserve)
+    if qty < 1 then
+        return 0, available >= 1 and "reserve" or nil
+    end
+    local per = M.postUnits(s, all)
+    local commodity = item.kind == "commodity"
+    local sellable = math.max(1, all - reserve)
+    local cap = M.lotCap(s, commodity and math.ceil(sellable / (per or sellable)) or sellable)
+    if cap and lots >= cap then
+        return 0, "cap"
+    end
+    qty = math.min(qty, per or qty)
+    if cap and not commodity then
+        qty = math.min(qty, cap - lots)
+    end
+    return qty
+end
+
+-- Why Settings, Selling keep an item out of For sale and the posting queues: "history" (no usual
+-- price yet) or "floor" (the market is below the least it may be posted at); nil when it is shown.
+-- Stock for a merchant stays: the auction house price does not decide about it.
+function T.concealed(key, id, slice)
+    local s = F.db.settings
+    if not s.sellHideNoHistory and not s.sellHideBelowFloor then
+        return nil
+    end
+    local p = char().positions[key]
+    if p and p.mode == "vendor" or T.routeChoice(key) == "vendor" then
+        return nil
+    end
+    if s.sellHideNoHistory and not usualOf(key) then
+        return "history"
+    end
+    if s.sellHideBelowFloor then
+        local q = T.quote(key, id, slice)
+        if q and q.belowFloor and not q.guess then
+            return "floor"
+        end
+    end
+    return nil
+end
+
 -- Bought for resale, still in the bags and not yet listed: oldest purchase first. `unposted` is
 -- what is left to post of each: the units bought, less those on sale already.
 function T.toPost(slice)
@@ -3123,7 +3235,12 @@ function T.toPost(slice)
         if p and not own and not T.hidden(b.key) and not seen[b.key] and not F.Transfer.carrying(b.key) then
             seen[b.key] = true
             local unposted = math.min(p.qty - (listed[b.key] or 0), bags[b.key])
-            if unposted >= 1 and postableRoute(b, p, bags[b.key], false, slice) then
+            if
+                unposted >= 1
+                and T.postQuantity(b, unposted, bags[b.key]) >= 1
+                and not T.concealed(b.key, b.id, slice)
+                and postableRoute(b, p, bags[b.key], false, slice)
+            then
                 b.position, b.unposted = p, unposted
                 out[#out + 1] = b
             end
@@ -3329,7 +3446,7 @@ end
 
 function T.postNext()
     return postFirst(U.inOrder(T.toPost(), shownOrder("sell")), function(item)
-        return math.min(F.AH.postCount(item), item.unposted)
+        return (T.postQuantity(item, math.min(F.AH.postCount(item), item.unposted)))
     end)
 end
 
@@ -3583,6 +3700,8 @@ function T.toPostAll(auctionOnly, slice)
                 not T.hidden(b.key)
                 and not (F.Shopping and F.Shopping.blocked(b.key))
                 and not F.Transfer.carrying(b.key)
+                and T.postQuantity(b, counts[b.key], counts[b.key]) >= 1
+                and not T.concealed(b.key, b.id, slice)
                 and postableRoute(b, positions[b.key], counts[b.key], auctionOnly, slice)
             then
                 out[#out + 1] = b
@@ -3610,8 +3729,46 @@ end
 function T.postAll(auctionOnly)
     return postFirst(U.inOrder(T.toPostAll(auctionOnly), shownOrder("sell")), function(item)
         local spare = T.bagCount(item.key)
-        return math.min(F.AH.postCount(item), spare)
+        return (T.postQuantity(item, math.min(F.AH.postCount(item), spare), spare))
     end)
+end
+
+-- An auction asks less than the item may be posted at now (setting flagStale): its floor rose after
+-- the post. It is only marked, the player decides about a cancel.
+function T.stale(a)
+    if not F.db.settings.flagStale or not a or a.sold or not a.key or not U.finite(a.price) then
+        return false
+    end
+    local item = U.parseKey(a.key)
+    local floor = item and T.floorFor({ key = a.key, kind = item.kind })
+    return floor ~= nil and a.price < floor, floor
+end
+
+-- With a least gain set (relistGain), an undercut auction is worth a new post only when that is
+-- expected to bring more than waiting does. Without measured sales nothing is known: it stays.
+-- The plans walk the sale model, so the answers are kept as long as the badge's count.
+local relistKept = {}
+local function worthRelisting(a)
+    local least = tonumber(F.db.settings.relistGain) or 0
+    if least <= 0 then
+        return true
+    end
+    local now, check = clock(), T.prices[a.key]
+    if
+        not relistKept.at
+        or now - relistKept.at >= T.ANSWER_KEEP
+        or now < relistKept.at
+        or relistKept.least ~= least
+    then
+        relistKept = { at = now, least = least }
+    end
+    local kept = relistKept[a]
+    if not kept or kept.check ~= check then
+        local plan = T.fightPlan(a)
+        kept = { check = check, worth = not (plan and plan.undercut and plan.undercut.blocked == "gain") }
+        relistKept[a] = kept
+    end
+    return kept.worth
 end
 
 -- Undercut own auctions worth reposting: the repost price would still reach the item's floor.
@@ -3625,7 +3782,7 @@ function T.undercutList()
         local item = status == "undercut" and U.parseKey(a.key)
         if item then
             local floor = T.floorFor({ key = a.key, kind = item.kind })
-            if not floor or T.undercut(cheapest) >= floor then
+            if (not floor or T.answerPrice(cheapest, floor) >= floor) and worthRelisting(a) then
                 out[#out + 1] = a
             end
         end
@@ -3994,8 +4151,8 @@ function T.fightPlan(a)
     end
     local ownAhead = ownBelow(price)
     local rivalQty = rows[1] and rows[1].qty or 1
-    local new = T.undercut(cheapest)
     local floor = T.floorFor({ key = a.key, kind = item.kind })
+    local new = T.answerPrice(cheapest, floor)
     -- A post of `units` at `at` pays the deposit the post itself books (T.depositFor, for the
     -- duration T.post would pick); cancelling gives up the deposit the cancel books (T.cancel).
     local function depositFor(units, at, d)
@@ -4095,6 +4252,12 @@ function T.fightPlan(a)
         else
             add({ id = "undercut", ev = M.net(new, qty) - fee, guess = true, hours = hours })
         end
+    end
+    -- The least a new post must bring over waiting (setting relistGain), when both are known.
+    local gain = M.relistGain(F.db.settings, M.net(price, 1), qty)
+    local wait, repost = plan.wait, plan.undercut
+    if gain > 0 and wait.ev and repost.ev and not repost.guess and repost.ev - wait.ev < gain then
+        repost.blocked, plan.gain = "gain", gain
     end
     -- Buy out the cheaper units: yours is first again, theirs follow at your price for a day.
     local budget = F.Deals.budget()

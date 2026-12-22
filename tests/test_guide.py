@@ -17,7 +17,8 @@ class GuideTests(unittest.TestCase):
     def test_slash_command_opens_every_section(self):
         run(SETUP + OPEN + r'''
         SlashCmdList.FOREVERFLIP('guide')
-        assert(shown and shown.title == 'Forever Flip guide', 'the guide window')
+        assert(shown and shown.title == 'guide', 'the guide window')
+        assert(UI.exportFrame:IsShown() and UI.exportFrame.box:GetText():find(UI.GUIDE[1][1], 1, true))
         for _, section in ipairs(UI.GUIDE) do
             assert(shown.value:find(section[1], 1, true), section[1])
         end
@@ -26,13 +27,13 @@ class GuideTests(unittest.TestCase):
         SlashCmdList.FOREVERFLIP('help')
         assert(shown, '/ff help opens it too')''')
 
-    def test_the_presets_page_has_a_guide_button(self):
+    def test_the_settings_have_a_guide_button(self):
         run(SETUP + OPEN + r'''
         UI.ensurePage('settings')
-        UI.show('settings:presets')
+        UI.show('settings:data')
         assert(UI.guideButton and UI.guideButton:IsVisible())
         UI.guideButton:Click()
-        assert(shown and shown.title == 'Forever Flip guide')''')
+        assert(shown and shown.title == 'guide')''')
 
     def test_every_paragraph_is_translated(self):
         run(SETUP + r'''

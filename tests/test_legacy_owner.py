@@ -94,3 +94,39 @@ class StaleFileList(unittest.TestCase):
         lua.execute("C_AddOns = { GetAddOnMetadata = function() return ForeverFlip.version end }")
         lua.execute("fire('ADDON_LOADED', 'ForeverFlip')")
         self.assertTrue(lua.eval("ForeverFlip.db ~= nil"))
+
+    def test_new_files_of_the_same_version_ask_for_a_restart_too(self):
+        """A build of the same version leaves the version equal, but /reload still misses its new files."""
+        from test_addon import HERE, load_lua, toc_files
+        import lupa.lua51 as lupa
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        load_lua(lua, HERE / "mock.lua")
+        lua.execute("""
+            C_AddOns = { GetAddOnMetadata = function() return ForeverFlip.version end }
+            said = {}
+            DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) said[#said + 1] = text end }
+            ForeverFlipData = { version = 13, settings = { minProfit = 777, spendShare = 0.4 } }
+            ForeverFlipRaw = { packs = { 5 } }
+            saved, raw = ForeverFlipData, ForeverFlipRaw
+        """)
+        for path in toc_files():
+            if path.name in ("Rules.lua", "UISettingsForm.lua"):
+                continue
+            try:
+                load_lua(lua, path)
+            except lupa.LuaError:
+                pass  # the client reports the file's error and loads the next one
+        out = lua.execute("""
+            for _, event in ipairs({ 'PLAYER_LOGIN', 'PLAYER_ENTERING_WORLD', 'AUCTION_HOUSE_SHOW', 'MERCHANT_SHOW',
+                'BAG_UPDATE_DELAYED', 'PLAYER_LOGOUT' }) do
+                if event == 'PLAYER_LOGIN' then fire('ADDON_LOADED', 'ForeverFlip') end
+                fire(event)
+            end
+            assert(not ForeverFlip.db, 'nothing starts')
+            assert(ForeverFlipData == saved and ForeverFlipRaw == raw and raw.packs[1] == 5)
+            assert(saved.version == 13 and saved.settings.minProfit == 777 and saved.settings.spendShare == 0.4)
+            assert(saved.settings.settingsUnits == nil, 'the save is written back as it was read')
+            return said[1]
+        """)
+        self.assertIn("New Forever Flip files", out)
+        self.assertIn("Exit the game", out)

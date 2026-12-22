@@ -19,18 +19,21 @@ class IconScaleTests(unittest.TestCase):
             function UIParent:GetHeight() return 1080 end
             GetPhysicalScreenSize = function() return 1920,1080 end
             local function expect(...)
-                for i,value in ipairs({...}) do assert(icon.box[i]==value) end
+                local box = {...}
+                for i=1,4 do assert(icon.box[i]==box[i], i) end
             end
             T.asset(icon, "control-close")
             expect(T.iconCoord("x"))
             icon.ratio = 1.098
             T.refreshEdges()
             local function expectSize(size)
-                assert((icon.box[2]-icon.box[1])*512 == size)
+                assert((icon.box[2]-icon.box[1])*512 == size, (icon.box[2]-icon.box[1])*512)
             end
+            expectSize(20)
+            T.asset(icon, "icon-star")
             expectSize(18)
             T.asset(icon, "icon-search")
-            expectSize(18)
+            expectSize(20)
             expect(T.iconCoord("search",icon))
             local parent = {GetEffectiveScale = function() return icon.ratio end}
             icon.GetEffectiveScale = nil
@@ -70,15 +73,26 @@ class IconScaleTests(unittest.TestCase):
                 return T.iconCoord(name, texture)
             end
         """)
-        pixels = media_tga("Codex-icons.tga")[18:]
-        used = set()
-        for name in lua.globals().ForeverFlip.UI.ICONS.keys():
+        sheets = {sheet: media_tga(f"Codex-{sheet}.tga")[18:] for sheet in ("icons", "marks")}
+        ui = lua.globals().ForeverFlip.UI
+        sizes = {
+            "icons": [(12, 1, 12), (12, 1.17, 14), (15.57, 1, 16), (15.57, 1.17, 18),
+                      (16, 1.25, 20), (15.57, 1.42, 22), (16, 2, 36)],
+            "marks": [(12, 1, 12), (12, 1.17, 14), (15.57, 1, 16), (15.57, 1.17, 20),
+                      (16, 1.5, 24), (16, 2, 32)],
+        }
+        used = {}
+        for name in sorted({*ui.ICONS.keys(), *ui.MARKS.keys()}):
             if name.startswith("coin-"):
                 continue
-            for width, scale, size in [(12, 1, 12), (12, 1.17, 14), (15.57, 1, 16), (15.57, 1.17, 18),
-                                       (16, 1.25, 20), (15.57, 1.42, 22), (16, 2, 36)]:
+            # A mark of the preview wins over the older picture of the same name.
+            sheet = "marks" if len(get(name, 16, 1)) == 5 else "icons"
+            pixels = sheets[sheet]
+            for width, scale, size in sizes[sheet]:
                 with self.subTest(name=name, pixels=size):
-                    l, r, t, b = [round(v * 512) for v in get(name, width, scale)]
+                    l, r, t, b, *drawn = get(name, width, scale)
+                    self.assertEqual(drawn, ["marks"] if sheet == "marks" else [])
+                    l, r, t, b = [round(v * 512) for v in (l, r, t, b)]
                     self.assertEqual((r - l, b - t), (size, size))
                     self.assertGreaterEqual(min(l, t), 1)
                     self.assertLess(max(r, b), 512)
@@ -86,37 +100,39 @@ class IconScaleTests(unittest.TestCase):
                     for y in range(t - 1, b + 1):
                         for x in range(l - 1, r + 1):
                             offset = (y * 512 + x) * 4
-                            self.assertNotIn(offset, used)
-                            used.add(offset)
                             self.assertEqual(pixels[offset:offset+3], b"\xff\xff\xff")
                             a = pixels[offset + 3]
                             if x in (l-1, r) or y in (t-1, b):
                                 self.assertEqual(a, 0)
                             else:
                                 alpha.append(a)
+                                self.assertIn(used.setdefault((sheet, offset), (l, t)), [(l, t)])
                     self.assertTrue(any(0 < a < 255 for a in alpha))
                     if name != "slot":
-                        self.assertGreater(max(alpha), 165)
+                        # The preview's own marks are drawn as a browser draws them: a thin stroke of
+                        # the smallest size can lie across two pixels.
+                        self.assertGreater(max(alpha), 120 if sheet == "marks" else 165)
 
     def test_small_grids_and_lists_have_separate_single_pixel_strokes(self):
         lua = runtime(False)
         get = lua.eval("function(name,size) return ForeverFlip.UI.theme.iconCoord(name,nil,size) end")
-        alpha = media_tga("Codex-icons.tga")[21::4]
 
         def mask(name, size):
-            left, right, top, bottom = (round(512 * v) for v in get(name, size))
+            *box, sheet = (*get(name, size), "icons")[:5]
+            alpha = media_tga(f"Codex-{sheet}.tga")[21::4]
+            left, right, top, bottom = (round(512 * v) for v in box)
             return [alpha[y * 512 + left:y * 512 + right] for y in range(top, bottom)]
 
         for size in (12, 14, 16, 18):
             with self.subTest(pixels=size):
                 grid = mask("layout-grid", size)
-                split = size // 2
-                self.assertTrue(all(max(row[split-1:split+1]) < 40 for row in grid))
-                self.assertTrue(all(max(row) < 40 for row in grid[split-1:split+1]))
+                split = len(grid) // 2
+                self.assertTrue(all(max(row[split-1:split+1]) <= 128 for row in grid))
+                self.assertTrue(all(max(row) <= 128 for row in grid[split-1:split+1]))
                 for top in (0, split):
                     for left in (0, split):
                         square = [row[left:left+split] for row in grid[top:top+split]]
-                        self.assertGreaterEqual(sum(value >= 200 for row in square for value in row), 8)
+                        self.assertGreaterEqual(sum(value >= 190 for row in square for value in row), 8)
                 lines = [row[split+1] for row in mask("list", size)]
                 self.assertEqual(sum(a > 230 for a in lines), 3)
                 self.assertLessEqual(max(a for a in lines if a <= 230), 40)

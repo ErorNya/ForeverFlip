@@ -52,11 +52,11 @@ class SalesChartTests(unittest.TestCase):
         v.spark.GetWidth=function() return 300 end
         v.spark.GetHeight=function() return 70 end
         v.h,v.now=h,now
-        UI.dealChartRange='week'
-        UI.dealChartView='history'
+        UI.chartChoice.detail.range='week'
+        UI.chartChoice.detail.mode='history'
         v.paintView()
         v.demandHit:Click()
-        assert(UI.dealChartView=='sales')
+        assert(UI.chartChoice.detail.mode=='sales')
         assert(v.tabs[4].label:GetText()=='Sales' and v.tabs[4].view=='sales')
         assert(#v.drawn==2 and v.drawn[1].v==5 and v.drawn[2].v==4)
         assert(v.coverage=='2/7 days',v.coverage)

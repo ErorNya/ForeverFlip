@@ -132,8 +132,24 @@ function E.realmName()
     return short or "?"
 end
 
+-- Up to 3.4 a client without realms kept saving under the last realm name it had given
+-- (F.db.realmName). nil when that name is a ruleset's own: another region or ruleset is another house.
+local function staleRealm(name)
+    local saved = F.db.realmName
+    if type(saved) ~= "string" or saved == "" or saved == "?" or saved == name then
+        return nil
+    end
+    local kind = saved:match("^%u%u (.+)$")
+    if kind == "Normal" or kind == "PvP" or kind == "Roleplay" or kind == "Roleplay PvP" then
+        return nil
+    end
+    return saved
+end
+
 -- On a realmless client, what was saved while the addon had no name for the house ("" and then
--- "?") goes under the ruleset's name: the same house, the same characters.
+-- "?") goes under the ruleset's name: the same house, the same characters. So does what 3.4 saved
+-- under the last realm name, or the Journal stays blank after the update. Its raw scans keep their
+-- name: Sync shares them, and nothing proves which region's house an old name was.
 function E.rehome()
     local name = F.db and E.realmName()
     if not name or name ~= E.ruleset() then
@@ -145,6 +161,12 @@ function E.rehome()
     if moved then
         local text = "Prices and records saved without a realm name are now under %s."
         F.Log.add("info", string.format(F.Locale.text(text), name), { chat = true })
+    end
+    local stale = staleRealm(name)
+    if stale and F.Data.rehome(F.db, { stale }, name) then
+        moved = true
+        local text = "Prices and records saved under %s are now under %s."
+        F.Log.add("info", string.format(F.Locale.text(text), stale, name), { chat = true })
     end
     return moved
 end
@@ -1031,13 +1053,18 @@ local function staleFiles(listed)
     local L = F.Locale and F.Locale.text or function(s)
         return s
     end
-    local text = string.format(
-        L(
-            "Forever Flip %s was installed while the game ran %s. Exit the game and start it again: /reload does not load the new files. Your saved data is not touched."
-        ),
-        tostring(F.version),
-        listed
-    )
+    -- A build of the same version has no two numbers to name.
+    local text = listed == F.version
+            and L(
+                "New Forever Flip files were installed while the game ran. Exit the game and start it again: /reload does not load them. Your saved data is not touched."
+            )
+        or string.format(
+            L(
+                "Forever Flip %s was installed while the game ran %s. Exit the game and start it again: /reload does not load the new files. Your saved data is not touched."
+            ),
+            tostring(F.version),
+            listed
+        )
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         DEFAULT_CHAT_FRAME:AddMessage("|cffff5a4f" .. text .. "|r")
     end
@@ -1102,9 +1129,10 @@ end
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
-        if listed and F.version and listed ~= F.version then
-            E.staleFiles = listed
-            staleFiles(listed)
+        -- F.Rules is missing when a build of the same version brought new files to a running game.
+        if (listed and F.version and listed ~= F.version) or not F.Rules then
+            E.staleFiles = listed or F.version
+            staleFiles(E.staleFiles)
             return
         end
         -- The client may fail to read the saved file (other Forever addons report it). Starting
@@ -1117,6 +1145,11 @@ local function addonLoaded(addon)
         F.Locale.apply(F.db.settings.language)
         if F.selectInterface then
             F.selectInterface()
+        end
+        -- The merchant, mail and setup windows may open before the auction house does: the look,
+        -- the accent and the text size are theirs too.
+        if F.UI and F.UI.theme and F.UI.theme.applyPreferences then
+            F.UI.theme.applyPreferences()
         end
         if E.noSavedData and F.UI and F.UI.noSavedData then
             F.UI.noSavedData()
@@ -1239,6 +1272,7 @@ E.BACKGROUND_GAP = 1
 local function openHouse()
     -- Each visit spends on its own; a bid counted in an earlier one is not taken off this one's.
     E.spent = 0
+    E.visitGold = E.wallet()
     E.visit = (E.visit or 0) + 1
     F.AH.refreshPlayer()
     E.rehome() -- the rules or the region may not have been told at login

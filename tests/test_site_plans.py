@@ -60,8 +60,6 @@ class SitePlanTests(unittest.TestCase):
 
     def test_advisor_can_hide_a_plan_or_one_of_its_sections(self):
         run(PLANS + '''
-        StaticPopupDialogs={};local asked
-        StaticPopup_Show=function(name) asked=name end
         local UI=F.UI;UI.show('advisor:plan');UI.refresh()
         local head,cloth
         for _,r in ipairs(UI.advisorTables.plan.rows) do
@@ -70,8 +68,8 @@ class SitePlanTests(unittest.TestCase):
         end
         assert(head and cloth,'site rows are present')
         cloth.scripts.OnClick(cloth,'RightButton')
-        assert(asked=='FOREVERFLIP_ADVISOR_DELETE','section asks first')
-        StaticPopupDialogs[asked].OnAccept();UI.refresh()
+        assert(UI.confirmFrame:IsShown() and UI.confirmFrame.which=='FOREVERFLIP_ADVISOR_DELETE','section asks first')
+        UI.confirmFrame.answer(true);UI.refresh()
         assert(F.Plans.find('c:10')==nil,'the removed section is no longer active')
         UI.show('advisor:plan');UI.refresh();head=nil
         for _,r in ipairs(UI.advisorTables.plan.rows) do
@@ -79,21 +77,19 @@ class SitePlanTests(unittest.TestCase):
         end
         assert(head,'the other section keeps its plan')
         head.scripts.OnClick(head,'RightButton')
-        StaticPopupDialogs[asked].OnAccept();UI.refresh()
+        UI.confirmFrame.answer(true);UI.refresh()
         assert(#F.Plans.list(F.Engine.scope())==0,'the removed plan is hidden')''')
 
     def test_advisor_can_hide_a_site_stock_row(self):
         run(SETUP + '''
         local F=ForeverFlip;local scope=F.Engine.scope()
         ForeverFlipPlans={generated=now,plans={},sells={{scope=scope,item=10,held=3,cost=300,expired=0}}}
-        StaticPopupDialogs={};local asked
-        StaticPopup_Show=function(name) asked=name end
         local UI=F.UI;UI.show('advisor:positions');UI.refresh()
         local row=UI.advisorTables.positions.rows[1]
         assert(row:IsShown() and row.name:GetText():find('site'),'site stock row is present')
         row.scripts.OnClick(row,'RightButton')
-        assert(asked=='FOREVERFLIP_ADVISOR_DELETE','stock asks first')
-        StaticPopupDialogs[asked].OnAccept();UI.refresh()
+        assert(UI.confirmFrame:IsShown() and UI.confirmFrame.which=='FOREVERFLIP_ADVISOR_DELETE','stock asks first')
+        UI.confirmFrame.answer(true);UI.refresh()
         assert(#F.Plans.held(scope)==0,'the stock row is hidden')''')
 
     def test_advisor_can_hide_own_stock_the_player_no_longer_has(self):
@@ -102,15 +98,13 @@ class SitePlanTests(unittest.TestCase):
         local F=ForeverFlip;local A=F.Advisor;local c=F.Engine.char()
         ForeverFlipPlans=nil
         F.Data.addPosition(c,'c:10','Linen Cloth',4,400,'flip',150,now)
-        StaticPopupDialogs={};local asked
-        StaticPopup_Show=function(name) asked=name end
         local UI=F.UI;UI.show('advisor:positions');UI.refresh()
         local row=UI.advisorTables.positions.rows[1]
         assert(row:IsShown() and row.name:GetText():find('Linen Cloth'),'own stock row is present')
         assert(A.capital().stock==400)
         row.scripts.OnClick(row,'RightButton')
-        assert(asked=='FOREVERFLIP_ADVISOR_DELETE','stock asks first')
-        StaticPopupDialogs[asked].OnAccept();UI.refresh()
+        assert(UI.confirmFrame:IsShown() and UI.confirmFrame.which=='FOREVERFLIP_ADVISOR_DELETE','stock asks first')
+        UI.confirmFrame.answer(true);UI.refresh()
         assert(#A.positions()==0 and A.capital().stock==0,'the row and its cost leave Advisor')
         assert(c.positions['c:10'] and c.positions['c:10'].qty==4,'the record stays for the Journal')
         F.Data.addPosition(c,'c:10','Linen Cloth',2,200,'flip',150,now)

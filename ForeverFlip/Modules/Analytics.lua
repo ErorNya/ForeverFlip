@@ -697,6 +697,21 @@ function A.itemStats(scope)
     return rows
 end
 
+-- How many rows itemStats has, without building and sorting them: the menu asks on every redraw.
+function A.itemCount(scope)
+    local seen, n = {}, 0
+    for _, who in ipairs(A.characters(scope)) do
+        for _, list in ipairs({ who.data.stats or {}, who.data.positions or {} }) do
+            for key in pairs(list) do
+                if not seen[key] then
+                    seen[key], n = true, n + 1
+                end
+            end
+        end
+    end
+    return n
+end
+
 local function quote(value)
     return '"' .. tostring(value or ""):gsub('"', '""') .. '"'
 end

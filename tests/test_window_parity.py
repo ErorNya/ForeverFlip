@@ -18,9 +18,20 @@ local function visible(text)
         if w:GetText()==text and w:IsVisible() then return w end
     end
 end
+local function viewButton()
+    for _, w in ipairs(widgets) do
+        if w.kind=="Button" and w:GetText()=="View listings" and w:IsVisible() then return w end
+    end
+end
+-- What the hover of the button under the table says about the rows.
+UI.barHover = function(b, read) b.hover = read end
+local function hint() return viewButton().hover() end
 local function openBuy()
     UI.win.show("buy")
-    return assert(visible("Copper Ore"), "missing Buy row").parent
+    for _, w in ipairs(widgets) do
+        if w:GetText()=="Copper Ore" and w:IsVisible() and rawget(w.parent, "cells") then return w.parent end
+    end
+    error("missing Buy row")
 end
 """
 
@@ -33,7 +44,7 @@ class WindowParityTests(unittest.TestCase):
         local atlas = "|A:auctionhouse-icon:12:12|a"
         local link = "|Hitem:71|h"
         local text = "|cffaAbBcCКупити item|r " .. icon .. atlas .. "|n" .. link .. "[Мідь ore]|h"
-        assert(caps(text) == "|cffaAbBcCКупити ITEM|r " .. icon .. atlas .. "|n" .. link .. "[Мідь ORE]|h")
+        assert(caps(text) == "|cffaAbBcCКУПИТИ ITEM|r " .. icon .. atlas .. "|n" .. link .. "[МІДЬ ORE]|h")
         assert(caps("|cnRare_Color:blue|r") == "|cnRare_Color:BLUE|r")
         assert(caps(caps(text)) == caps(text))
         assert(caps(nil) == nil)
@@ -51,10 +62,10 @@ class WindowParityTests(unittest.TestCase):
         F.Locale.apply("uk")
         fire("AUCTION_HOUSE_SHOW")
         UI.show("levelling")
-        assert(UI.win.tabs.buy.label:GetText() == "Купити")
+        assert(UI.win.tabs.buy.label:GetText() == "КУПИТИ")
         local h = UI.levelTable.headers[3]
-        assert(h:GetText() == "Крафтів" and h.text == "Крафтів")
-        assert(UI.levelBuyTable.headers[1].text == "Матеріал")
+        assert(h:GetText() == "Крафтів" and h.text == "КРАФТІВ")
+        assert(UI.levelBuyTable.headers[1].text == "МАТЕРІАЛ")
         """)
 
     def test_buy_shift_click_links_without_selecting_or_changing_favorites(self):
@@ -67,9 +78,10 @@ class WindowParityTests(unittest.TestCase):
                 row:Click()
                 assert(inserted==link(71), "the chat line receives the item link")
                 assert(not visible("Back") and not F.db.settings.favorites["c:71"])
-                assert(visible("Right click items to favorite them · Shift click a row to link it"))
+                assert(hint() == "Right click items to favorite them · Shift click a row to link it", hint())
                 shifted, inserted = false, nil
                 row:Click()
+                viewButton():Click()
                 assert(visible("Back") and not inserted)
                 visible("Back"):Click()
                 row.scripts.OnClick(row, "RightButton")
@@ -79,8 +91,9 @@ class WindowParityTests(unittest.TestCase):
     def test_buy_shift_click_falls_back_when_linking_is_unavailable(self):
         run(BUY + """
         local row = openBuy()
-        assert(visible("Right click items to favorite them"))
+        assert(hint() == "Right click items to favorite them", hint())
         row:Click()
+        viewButton():Click()
         assert(visible("Back"))
         visible("Back"):Click()
         row.scripts.OnClick(row, "RightButton")
@@ -91,6 +104,7 @@ class WindowParityTests(unittest.TestCase):
         run(BUY + """
         ChatFrameUtil = {InsertLink=function(text) inserted=text; return false end}
         openBuy():Click()
+        viewButton():Click()
         assert(inserted==link(71) and visible("Back"))
         """)
 
@@ -110,36 +124,38 @@ class WindowParityTests(unittest.TestCase):
         run(BASE + """
         enableHooks()
         addItem(71, "Copper Ore", 8, "commodity")
-        putBag(0, 1, 71, 3)
         F.Trade.clickPrice = function() return 40506 end
         UI.win.show("sell")
         local function check(enabled, available)
-            local fields, duration, count, post = {}, nil, nil, nil
+            local fields, duration, post = {}, nil, nil
             for _, w in ipairs(widgets) do
                 if w:IsVisible() then
                     if w.kind == "EditBox" then
                         assert(w:IsEnabled() == enabled)
                         fields[#fields+1] = w:GetText()
-                    elseif w.kind == "Button" and w:GetText()=="24 Hours" then
+                    elseif w.kind == "Button" and w:GetText()=="24 h" then
                         duration = w
-                    elseif w.kind == "Button" and w:GetText()=="Create Auction" then
+                    elseif w.kind == "Button" and w:GetText()=="Post auction" then
                         post = w
-                    elseif (w:GetText() or ""):find("In your bags · ", 1, true) then
-                        count = w:GetText()
                     end
                 end
             end
-            assert(duration and duration:IsEnabled() == enabled)
-            assert(count == (available and "In your bags · " .. available or nil))
-            if not enabled or available < 3 then assert(post and not post:IsEnabled()) end
-            assert(#fields == 4 and table.concat(fields,",") == (enabled and "3,4,5,6" or ",,,"))
+            assert(duration and duration:IsEnabled(), "the hours are the next auction's too")
+            assert(post and post:IsEnabled() == enabled)
+            assert(#fields == 4 and table.concat(fields,",") == (enabled and "4,5,6," .. available or ",,,"))
         end
         check(false)
+        putBag(0, 1, 71, 3)
+        F.AH.invalidateBags()
         UI.selectAuctionItem(F.AH.readBags()[1])
         check(true, 3)
-        F.AH.postCount = function() return 2 end
-        UI.refreshHousePage()
+        UI.win.show("buy")
+        F.AH.postCount = function() return 2, 3 end
+        UI.win.show("sell")
+        assert(not F.Trade.postingNow())
         check(true, 2)
+        bags[0][1] = nil
+        F.AH.invalidateBags()
         UI.win.show("buy")
         UI.win.show("sell")
         check(false)
@@ -187,9 +203,11 @@ class WindowParityTests(unittest.TestCase):
         UI.win.show("buy")
         pick(0, 1, "CommoditiesSellFrame")
         UI.win.show("sell")
-        assert(not selected and picks == 2)
+        assert(selected and selected.slot == 1, 'the tab opens with the first item of the bags')
+        selected, picks = nil, 0
+        now = now + 1
         pick(0, 1, "CommoditiesSellFrame")
-        assert(selected and selected.count == 3 and picks == 3)
+        assert(selected and selected.count == 3 and picks == 1)
         selected = nil
         UI.win.hide()
         pick(1, 4, "ItemSellFrame")
@@ -281,77 +299,59 @@ class WindowParityTests(unittest.TestCase):
         fire('MERCHANT_SHOW')
         local win, view = UI.merchantWin, UI.merchantView
         local width, height = win.frame:GetSize()
-        assert(width == 460 and height == 590)
+        assert(math.abs(width - 496.9) < .1 and height > 0)
         local function icons(rows, minimum)
             for _, row in ipairs(rows) do
                 local w, h = row.icon:GetSize()
                 assert(w == h and w >= minimum, 'distorted item icon: '..w..' x '..h)
             end
         end
-        icons(win.goods, 30)
-        icons(win.buyback, 30)
+        icons(win.goods, 22)
+        icons(win.buyback, 22)
         icons(view.sellRows, 20)
-        icons(view.rows, 32)
+        icons(view.rows, 20)
         for _, row in ipairs(view.rows) do
-            assert(row.buy.labelHeight >= 28)
+            assert(row.buy.labelHeight >= 24)
         end
         assert(view.sellGear.labelHeight >= 28 and view.sellAll.labelHeight >= 28)
         assert(#win.goods == 10 and #win.buyback == 12)
-        assert(#view.sellRows == 4 and #view.rows == 3)
+        assert(#view.sellRows == 6 and #view.rows == 3)
         """)
 
-    def test_merchant_reflows_for_wrapped_npc_and_live_font_changes(self):
+    def test_a_long_merchant_name_is_in_the_hover_of_the_heading(self):
         run(BASE + """
         local npc = "Tom"
         function UnitName(unit) return unit == "npc" and npc or "Player" end
         measureText, CHAR_WIDTH = true, 7
         MerchantFrame:Show()
         fire('MERCHANT_SHOW')
-        UI.merchantTab:Click()
-        local win, view = UI.merchantWin, UI.merchantView
-        local row = view.rows[1]
-        assert(win.headerHeight == 46 and not win.nameMore:IsShown())
-        function row:SetHeight(h) self.offerHeight=h end
+        local win = UI.merchantWin
+        local heading, height = win.name:GetText(), win.height
+        assert(win.npcName == npc)
         npc = "Harlan Bagley the Tailor"
         UI.merchant(true)
-        assert(win.headerHeight == 56 and win.nameMore:IsShown())
-        assert(win.name:GetText() .. " " .. win.nameMore:GetText() == npc)
-        local s = ForeverFlip.db.settings
-        s.textSize = "large"
-        UI.theme.applyPreferences()
-        local tall = row.offerHeight
-        assert(row.plainFill:IsShown() and not row.material[1]:IsShown())
-        s.textSize = "normal"
-        UI.theme.applyPreferences()
-        assert(row.offerHeight < tall and not row.plainFill:IsShown() and row.material[1]:IsShown())
-        npc = "Tom"
-        UI.merchant(true)
-        assert(win.headerHeight == 46 and not win.nameMore:IsShown())
+        assert(win.npcName == npc and win.name:GetText() == heading and win.height == height)
         """)
 
-    def test_merchant_stripes_hide_on_empty_slots_and_scale_with_the_panel(self):
+    def test_the_sale_list_is_as_tall_as_its_rows(self):
         run(BASE + """
         MerchantFrame:Show()
         fire("MERCHANT_SHOW")
         UI.merchantTab:Click()
-        local view = UI.merchantView
-        local stripe = view.sellRows[2]
+        local win, view = UI.merchantWin, UI.merchantView
         local rows = {}
         ForeverFlip.Trade.vendorSellList = function() return rows end
         UI.merchant(true)
-        assert(not stripe.material[1]:IsShown())
+        local empty = win.height
+        assert(not view.sellRows[1]:IsShown() and view.sellNote:IsShown())
         local item = {id=71, key="c:71", count=1, price=50, link="Linen Cloth"}
         rows[1], rows[2] = item, item
         UI.merchant(true)
-        assert(stripe:IsShown() and stripe.material[1]:IsShown() and stripe.material[2]:IsShown())
-        local native = UI.theme.nativePixels
-        UI.theme.nativePixels = function() return false end
-        UI.merchant(true)
-        assert(not stripe.material[1]:IsShown() and stripe.plainFill:IsShown())
-        UI.theme.nativePixels = native
+        assert(view.sellRows[2]:IsShown() and not view.sellRows[3]:IsShown() and win.height > empty)
+        local two = win.height
         rows[2] = nil
         UI.merchant(true)
-        assert(not stripe:IsShown() and not stripe.material[2]:IsShown())
+        assert(not view.sellRows[2]:IsShown() and win.height < two)
         """)
 
     def test_merchant_buyback_checks_the_displayed_item_and_cost_at_click(self):
@@ -396,7 +396,7 @@ class WindowParityTests(unittest.TestCase):
             merchantItems[i]={id=70+i,price=10}
         end
         local offers, stacks = {}, {}
-        for i=1,5 do
+        for i=1,8 do
             offers[i]={name="Offer "..i,index=i,qty=i,unit=10,exit=100,each=80,perDay=5}
             stacks[i]={id=70+i,bag=0,slot=i,price=10,count=1}
         end
@@ -493,13 +493,13 @@ class WindowParityTests(unittest.TestCase):
         fire('MERCHANT_SHOW')
         local win = UI.merchantWin
         local row = win.goods[1]
-        assert(row:IsShown() and not row:IsEnabled() and row.price:GetText():find('0 left'))
+        assert(row:IsShown() and not row:IsEnabled() and row.info:GetText():find('0 left'))
         row:Click()
         assert(#merchantBought == 0)
         assert(win.foot.events.MERCHANT_UPDATE)
         merchantItems[1].available = 3
         win.foot:GetScript('OnEvent')(win.foot, 'MERCHANT_UPDATE')
-        assert(row:IsEnabled() and row.price:GetText():find('3 left'))
+        assert(row:IsEnabled() and row.info:GetText():find('3 left'))
         row:Click()
         assert(#merchantBought == 1 and merchantBought[1][2] == 1)
         win.page('buyback')

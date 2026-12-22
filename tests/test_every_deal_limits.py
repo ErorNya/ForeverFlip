@@ -47,8 +47,7 @@ class EveryDealLimitTests(unittest.TestCase):
         local F, UI = ForeverFlip, ForeverFlip.UI
         UI.ensurePage('settings')
         UI.show('settings:presets')
-        local box = {}
-        for _, e in ipairs(UI.generalBoxes) do box[e.field[1]] = e end
+        local box = UI.common.form.byKey
         assert(box.dealMinProfit and box.dealMinROI, 'both boxes')
         box.dealMinProfit:SetText('2s'); box.dealMinROI:SetText('25')
         UI.saveSettings()
@@ -58,9 +57,9 @@ class EveryDealLimitTests(unittest.TestCase):
     def test_classic_presets_page_has_them(self):
         lua = classic()
         lua.execute('''
-        local box = {}
-        for _, e in pairs(UI.settingBoxes or {}) do box[e.field and e.field[1] or ''] = e end
-        assert(box.dealMinProfit and box.dealMinROI, 'both boxes in Classic')''')
+        UI.show('settings:presets')
+        local box = UI.common.form.byKey
+        assert(box.dealMinProfit:IsVisible() and box.dealMinROI:IsVisible(), 'both boxes in Classic')''')
         clean(lua)
 
 

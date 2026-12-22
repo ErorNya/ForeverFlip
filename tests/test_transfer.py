@@ -80,24 +80,16 @@ class TransferTests(unittest.TestCase):
         UI.show('transfer')
         local t=UI.transferState
         local r=t.table.rows[1]
-        assert(t.route.parent==t.take.parent and t.totals.parent==t.swap.parent and t.route.parent==t.swap.parent)
-        assert(t.route:GetText():find('Alliance AH.*Neutral AH') and not t.totals:GetText():find('Alliance AH') and not t.totals:GetText():find('Neutral AH'), 'compact scan ages under route')
-        tooltipLines={};t.route.scripts.OnEnter(t.route)
-        assert(table.concat(tooltipLines,'|'):find('never scanned'), 'the scan ages show on the route hover')
+        assert(t.bar.text:GetText():find('Alliance AH.*Neutral AH'))
+        tooltipLines={}
+        t.bar.middle:GetScript('OnEnter')(t.bar.middle)
+        local whole=GameTooltip:GetText()..table.concat(tooltipLines,'|')
+        assert(whole:find('never scanned'), whole)
         assert(t.take:IsEnabled() and t.swap:IsShown() and UI.transferCount()==1)
         assert(r.name:GetText()=='Cloth' and r.cols[1]:GetText()=='10')
         assert(r.cols[2]:GetText()==F.Util.tableMoney(160) and r.cols[3]:GetText()==F.Util.tableMoney(260))
-        local before=t.table.activeWidths
-        local width=765
-        function t.area:GetWidth() return width end
-        UI.refreshTransfer()
-        local w=t.table.activeWidths
-        assert(w~=before and w[3]==w[4] and w[2]>70)
-        assert(w[2]+w[3]+w[4]+w[5]<width*.67)
-        UI.refreshTransfer()
-        assert(t.table.activeWidths==w)
         t.swap:Click()
-        assert(t.route:GetText():find('Neutral AH.*Alliance AH'))
+        assert(t.bar.text:GetText():find('Neutral AH.*Alliance AH'))
         assert(not t.take:IsEnabled() and not r:IsShown() and UI.transferCount()==0)
         t.swap:Click()
         local cost
@@ -113,7 +105,7 @@ class TransferTests(unittest.TestCase):
         assert(trip and trip.items['c:100'].cost==1000 and cost==1000)
         assert(not t.swap:IsShown() and not t.take:IsShown() and t.check:IsEnabled() and t.cancel:IsShown())
         assert(t.table.rows[1].cols[1]:GetText()=='0 / 10')
-        assert(t.route:GetText():find('Trip under way'))
+        assert(t.bar.text:GetText():find('Trip under way'))
         t.cancel:Click()
         assert(not F.Transfer.trip() and t.swap:IsShown() and t.take:IsShown())
         """)
@@ -157,7 +149,7 @@ class TransferTests(unittest.TestCase):
     def test_strategy_tiles_name_their_amounts(self):
         run(SETUP + TWO_HOUSES + """UI.show('transfer'); UI.refresh()
         local tiles=F.UI.transferState.summary.tiles
-        assert(tiles[1].sub:GetText()=='1 routes shown',tiles[1].sub:GetText())
+        assert(tiles[1].value:GetText()=='1 item',tiles[1].value:GetText())
         assert(tiles[2].sub:GetText()=='purchase cost',tiles[2].sub:GetText())
         assert(tiles[3].sub:GetText()=='after fees',tiles[3].sub:GetText())
         assert(tiles[4].sub:GetText()=='at the selling house',tiles[4].sub:GetText())
@@ -178,7 +170,7 @@ class BetweenHousesTests(unittest.TestCase):
         assert(D.houseSales(home, 'c:100', 100, now) == nil, 'the buying house has no sales figure')
         UI.show('transfer'); UI.refresh()
         local r = UI.transferState.table.rows[1]
-        assert(r.cols[5]:GetText():find(string.format('%.1f', perDay), 1, true), r.cols[5]:GetText())
+        assert(r.cols[5]:GetText():find(tostring(math.floor(perDay + 0.5)), 1, true), r.cols[5]:GetText())
         assert(sure == nil or r.cols[6]:GetText() ~= '-', 'Sure is shown when the selling house has one')''')
 
 

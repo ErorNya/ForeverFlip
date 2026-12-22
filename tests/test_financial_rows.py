@@ -17,6 +17,13 @@ local k='c:500'
 local function plain(fs)
     return (fs:GetText():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''))
 end
+-- The units that are zero are left out, and no figure is padded: 4s 1c.
+local function same(fs,want)
+    want=want:gsub(' 00[sc]',''):gsub(' 0(%d[sc])',' %1')
+    local got=plain(fs)
+    assert(got==want or got:gsub(',','')==want, got..' for '..want)
+    return true
+end
 """
 
 
@@ -49,16 +56,16 @@ class FinancialRows(unittest.TestCase):
         D.list={d}
         UI.show('deals:vendor')
         local r=UI.vendorTable.rows[1]
-        assert(plain(r.cols[1])=='3')
-        assert(plain(r.cols[2])=='~7s 67c',plain(r.cols[2]))
+        assert(same(r.cols[1],'3'))
+        assert(same(r.cols[2],'~7s 67c'),plain(r.cols[2]))
         assert(plain(r.cols[3]):find('10s 50c',1,true))
-        assert(plain(r.cols[4])=='23s 02c')
-        assert(plain(r.cols[5])=='2s 83c')
+        assert(same(r.cols[4],'23s 02c'))
+        assert(same(r.cols[5],'2s 83c'))
         local totals=UI.dealTotals(D.list,now,true)
         assert(totals.cost==2302 and totals.positiveProfit==848 and totals.positiveExpected==848)
         money=0
         UI.refreshDeals()
-        assert(plain(r.cols[2])=='~7s 67c' and plain(r.cols[5])=='2s 83c')
+        assert(same(r.cols[2],'~7s 67c') and same(r.cols[5],'2s 83c'))
         """)
 
     def test_resale_displays_gross_exit_per_unit_and_net_profit_for_the_stack(self):
@@ -69,14 +76,14 @@ class FinancialRows(unittest.TestCase):
         D.list={d}
         UI.show('deals:flip')
         local r=UI.dealTable.rows[1]
-        assert(plain(r.cols[2])=='~4s 00c' and plain(r.cols[3]):find('10s 00c',1,true))
-        assert(plain(r.cols[4])=='12s 49c')
+        assert(same(r.cols[2],'~4s 00c') and plain(r.cols[3]):find('10s',1,true))
+        assert(same(r.cols[4],'12s 49c'))
         local check=D.checkDeal(d,1100,now)
         assert(check.profit==2805-1201-100)
         if UI.classic then
             assert(UI.pageText:GetText():find('expected '..U.money(0),1,true))
         else
-            assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(0))
+            assert(UI.kpis.tiles[4].value:GetText()==U.tableMoney(0))
         end
         """)
 
@@ -118,11 +125,11 @@ class FinancialRows(unittest.TestCase):
         local cell=UI.dealTable.rows[1].cols[3]
         function cell:IsTruncated() return #plain(self)>10 end
         UI.refreshDeals()
-        assert(plain(cell)=='1234g 56s' and not cell:IsTruncated(),plain(cell))
-        assert(math.abs(U.parseMoney(plain(cell))-d.exit)<100)
+        assert(same(cell,'1234g 56s') and not cell:IsTruncated(),plain(cell))
+        assert(math.abs(U.parseMoney((plain(cell):gsub(',','')))-d.exit)<100)
         d.exit=150
         UI.refreshDeals()
-        assert(plain(cell)=='1s 50c',plain(cell))
+        assert(same(cell,'1s 50c'),plain(cell))
         """)
 
     def test_disenchant_exit_is_already_net_per_item(self):
@@ -135,8 +142,8 @@ class FinancialRows(unittest.TestCase):
         UI.show('deals:disenchant')
         local r=UI.dealTable.rows[1]
         assert(d.qty==3 and d.cost==4000 and d.profit==11000)
-        assert(plain(r.cols[2])=='~13s 33c' and plain(r.cols[3])=='50s 00c')
-        assert(plain(r.cols[4])=='1g 10s',plain(r.cols[4]))
+        assert(same(r.cols[2],'~13s 33c') and same(r.cols[3],'50s 00c'))
+        assert(same(r.cols[4],'1g 10s'),plain(r.cols[4]))
         assert(UI.dealTotals(D.list,now,false).positiveExpected==11000)
         """)
 
@@ -195,14 +202,14 @@ class FinancialRows(unittest.TestCase):
         UI.show('bids')
         local r=UI.bidTable.rows[1]
         assert(not UI.bidTable.rows[2]:IsShown(),'an exact offer should appear only once')
-        assert(plain(r.cols[1])=='2' and plain(r.cols[2])=='~2s 01c')
-        assert(plain(r.cols[3])=='1g 00s 00c',plain(r.cols[3]))
-        assert(plain(r.cols[4])=='1g 63s',plain(r.cols[4]))
+        assert(same(r.cols[1],'2') and same(r.cols[2],'~2s 01c'))
+        assert(same(r.cols[3],'1g 00s 00c'),plain(r.cols[3]))
+        assert(same(r.cols[4],UI.classic and '1g 63s' or '1g 63s 99c'),plain(r.cols[4]))
         assert(plain(r.cols[6]):find('~50%',1,true))
         if UI.bidKpis then
             local tiles=UI.bidKpis.tiles
-            assert(tiles[1].value:GetText()=='1' and tiles[2].value:GetText()==U.tileMoney(401))
-            assert(tiles[3].value:GetText()==U.tileMoney(16399) and tiles[4].value:GetText()==U.tileMoney(8100))
+            assert(tiles[1].value:GetText()=='1 item' and tiles[2].value:GetText()==U.tableMoney(401))
+            assert(tiles[3].value:GetText()==U.tableMoney(16399) and tiles[4].value:GetText()==U.tableMoney(8100))
         end
         r:Click()
         assert(plain(UI.bidText):find('Total 4s 1c',1,true))

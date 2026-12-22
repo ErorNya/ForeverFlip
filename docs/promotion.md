@@ -104,7 +104,7 @@ Still to record (GIFs under 5 MB so GitHub shows them):
 1. GIF, 10 s: a scan finishing and the Deals tab filling, sorted by Profit.
 2. GIF, 8 s: **Check all** striking out a stale deal, then a buy with the live check.
 3. Screenshot: Analytics → By strategy after a week of play.
-4. Screenshot: Settings → Sharing with "N players share scans of this house" (after the next
+4. Screenshot: Settings → Scanning with "N players share scans of this house" (after the next
    release).
 5. Screenshot: Professions with a profitable recipe on top, and Selling with a Sure above 0%: the
    current ones show mostly losses and 0%, honest but not the best first impression.

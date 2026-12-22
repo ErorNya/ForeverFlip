@@ -39,7 +39,7 @@ class OwnAuctionTests(unittest.TestCase):
 
     def test_page_shows_only_yours(self):
         run(OWN + '''UI.show('auctions');UI.refresh()
-        assert(UI.auctionTable.rows[1].cols[4]:GetText():find('only yours',1,true))''')
+        assert(UI.auctionTable.rows[1].cols[4]:GetText():find('Only yours',1,true))''')
 
 
 class SummaryTests(unittest.TestCase):

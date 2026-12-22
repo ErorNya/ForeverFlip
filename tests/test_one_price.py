@@ -83,7 +83,7 @@ class TooltipTests(unittest.TestCase):
     def test_a_clear_route_is_one_short_line(self):
         text = clean(run(SETUP + 'fullScan()' + TOOLTIP))
         rec = text.split('Recommendation')[1].split('Demand')[0]
-        self.assertTrue(rec.startswith(' = Vendor at 1s 00c ## '), text)
+        self.assertTrue(rec.startswith(' = Vendor at 1s ## '), text)
         self.assertNotIn('Why ', rec)
         self.assertNotIn('Pays more', rec)
 
@@ -96,7 +96,7 @@ class TooltipTests(unittest.TestCase):
         for _, fn in ipairs(tooltipCalls) do fn(GameTooltip, { lines = { { type = 11, price = 300 } } }) end
         return table.concat(tooltipLines, ' ## ')""")
         text = clean(raw)
-        self.assertIn('Vendor price = (3 x 1s 00c)  3s 00c', text)
+        self.assertIn('Vendor price = (3 x 1s)  3s', text)
         self.assertIn(ForeverFlip_good() + '90%', raw.split('Sells at')[1].split(' ## ')[0])
 
 

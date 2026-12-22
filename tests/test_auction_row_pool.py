@@ -10,6 +10,7 @@ local page = ...
 local F, UI = ForeverFlip, ForeverFlip.UI
 local D, B, S = F.Deals, F.Bids, F.Shopping
 F.db.settings.autoVerify, F.db.settings.autoScan = false, false
+F.db.settings.allBids = false -- the bids of this test have a page of their own
 local deals, bids, mine = {}, {}, {}
 for id = 1, 35 do
     local name, key = string.format("Ore %02d", id), "c:" .. id

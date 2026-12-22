@@ -14,55 +14,55 @@ end
 
 function UI.common.askReload()
     local L = F.Locale.text
-    if not (StaticPopupDialogs and StaticPopup_Show and ReloadUI) then
+    local asked = ReloadUI
+        and UI.common.ask("FOREVERFLIP_INTERFACE", {
+            title = L("Reload the interface?"),
+            note = L("The new look is saved. It applies to every Forever Flip window after a reload."),
+            glyph = "monitor",
+            accept = "Reload now",
+            cancel = "Later",
+            onAccept = function()
+                ReloadUI()
+            end,
+        })
+    if not asked then
         F.Engine.notify(L("Applies after /reload"))
-        return
     end
-    StaticPopupDialogs.FOREVERFLIP_INTERFACE = {
-        text = L("Interface saved for all Forever Flip windows. Reload now to apply it?"),
-        button1 = L("Reload now"),
-        button2 = L("Later"),
-        OnAccept = function()
-            ReloadUI()
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
-    StaticPopup_Show("FOREVERFLIP_INTERFACE")
 end
 
--- Save the choice immediately, but never interrupt a trade or scan by silently reloading.
-function F.interfaceOptions(parent, button)
-    -- Three interfaces: Modern, the same window in the Warcraft look (settings.look), Classic 3.5.
-    local function current()
-        if F.db.settings.classicUI == true then
-            return "classic"
-        end
-        return F.db.settings.look == "warcraft" and "warcraft" or "modern"
+-- The saved interface: Modern, the same window in the Warcraft look (settings.look), or the old
+-- Classic 3.5 window. Classic is no longer offered; a profile that has it (classicUI) keeps it
+-- until the player picks one of the two.
+function UI.common.interfaceStyle()
+    if F.db.settings.classicUI == true then
+        return "classic"
     end
+    return F.db.settings.look == "warcraft" and "warcraft" or "modern"
+end
+
+-- Save the choice immediately, but never interrupt a trade or scan by silently reloading: only a
+-- choice that differs from what this session loaded asks.
+function UI.common.setInterface(style)
+    F.db.settings.classicUI = nil
+    F.db.settings.look = style == "warcraft" and "warcraft" or nil
+    if style ~= UI.loadedInterface then
+        UI.common.askReload()
+    end
+end
+
+function F.interfaceOptions(parent, button)
     local function sync()
-        local now = current()
-        for name, b in pairs({ modern = UI.modernButton, warcraft = UI.warcraftButton, classic = UI.classicButton }) do
+        local now = UI.common.interfaceStyle()
+        for name, b in pairs({ modern = UI.modernButton, warcraft = UI.warcraftButton }) do
             b:SetEnabled(name ~= now)
             if UI.theme then
                 UI.theme.variant(b, name == now and "cell-on" or "cell", true)
             end
         end
     end
-    -- What this session loaded: a choice that differs from it needs a reload.
-    local loaded = UI.loadedInterface or current()
-    UI.loadedInterface = loaded
     local function selectStyle(style)
-        F.db.settings.classicUI = style == "classic" or nil
-        if style ~= "classic" then
-            F.db.settings.look = style == "warcraft" and "warcraft" or nil
-        end
+        UI.common.setInterface(style)
         sync()
-        if style == loaded then
-            return
-        end
-        UI.common.askReload()
     end
     UI.modernButton = button(parent, "Modern", 72, function()
         selectStyle("modern")
@@ -70,10 +70,6 @@ function F.interfaceOptions(parent, button)
     UI.warcraftButton = button(parent, "Warcraft", 76, function()
         selectStyle("warcraft")
     end)
-    UI.classicButton = button(parent, "Classic 3.5", 88, function()
-        selectStyle("classic")
-    end)
-    UI.warcraftButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -4, 0)
     UI.modernButton:SetPoint("RIGHT", UI.warcraftButton, "LEFT", -4, 0)
     UI.tip(
         UI.warcraftButton,
@@ -87,8 +83,10 @@ end
 function F.selectInterface()
     F.selectInterface, F.classicWindow = nil, nil
     if F.db.settings.classicUI ~= true then
+        UI.loadedInterface = UI.common.interfaceStyle()
         return
     end
+    F.Util.closeCoins = true
     for event, count in pairs(listeners) do
         local list = F.Engine.listeners[event]
         for i = count, 1, -1 do
@@ -142,24 +140,34 @@ function F.selectInterface()
         GUIDE = true,
         guideText = true,
         showGuide = true,
+        sentence = true,
         slotName = true, -- the cheapest and dearest hours, as the Modern window names them
         PRESETS = true,
         PRESET_ORDER = true,
         PRESET_LABELS = true,
         presetTip = true,
+        loadSettings = true,
         saveSettings = true,
-        saveSafety = true,
         settingsChanged = true,
+        optionSet = true,
+        showWhy = true,
+        shiftPressed = true,
+        exportSettings = true,
+        importSettings = true,
+        resetSettings = true,
+        confirmResetSettings = true,
         applyPreset = true,
         currentPreset = true,
         personalProfile = true,
         rememberProfile = true,
+        profileSlot = true,
         useMyProfile = true,
         discardChanges = true,
         buyState = true,
         selectDeal = true,
         allShows = true,
         allRoute = true,
+        matchesAll = true,
         dealsForView = true,
         dealExpected = true,
         dealTotals = true,
@@ -221,7 +229,6 @@ function F.selectInterface()
         fitButton = true,
         keepLabelInside = true,
         labelWidth = true,
-        loadSafety = true,
         mail = true,
         minimapWanted = true,
         noDisenchantText = true,
@@ -229,9 +236,11 @@ function F.selectInterface()
         openOptions = true,
         optionChecked = true,
         order = true,
+        perDay = true,
+        scanStep = true,
+        estimateSource = true,
         perDayText = true,
         placeTab = true,
-        popup = true,
         quoteWhy = true,
         rateSource = true,
         refreshKeys = true,
@@ -261,7 +270,7 @@ function F.selectInterface()
             UI[k] = nil
         end
     end
-    UI.classic = true
+    UI.classic, UI.loadedInterface = true, "classic"
     function UI.tipShow(tip)
         tip:Show()
     end

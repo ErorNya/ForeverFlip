@@ -14,7 +14,6 @@ local function recipeName(e)
 end
 local L = S.L
 local button = S.button
-local editbox = S.editbox
 local text = S.text
 local icon = S.icon
 local table_ = S.table_
@@ -23,43 +22,47 @@ local gold = S.gold
 
 local setRowText = UI.common.setRowText
 
+local function toggleUnlearned()
+    F.db.settings.hideUnlearned = not F.db.settings.hideUnlearned
+    UI.craftSelected = nil
+    F.Engine.changed()
+    UI.refresh()
+end
+
 -- Crafting page
 local CRAFT_ROWS = 14
 function UI.createCrafting(p)
-    local list = CreateFrame("Frame", nil, p)
-    UI.craftTotals = UI.strategySummary(p, { "Deals", "All: cost", "Profit", "Expected" }, {
-        [1] = function(count)
-            return string.format(L("%d recipes shown"), count)
-        end,
-        [2] = "Materials of one craft",
-        [3] = "after fees",
-        [4] = "weighted by Sure",
-    })
-    UI.craftInsight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
-    list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -UI.KPI_HEIGHT - 10)
-    list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 130 + UI.DEAL_DETAIL)
+    local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
+    UI.craftInsight = UI.buildInsight(p)
     UI.craftTable = table_(
         list,
         {
             { "Name" },
-            { "Materials", 96, nil, "What the materials of one craft cost now, at their cheapest." },
+            {
+                "Materials",
+                104,
+                nil,
+                "What the materials of one craft cost now, at their cheapest.",
+                money = true,
+            },
             {
                 "Up to",
-                96,
+                110,
                 nil,
                 "The most the materials of one craft may cost while the product still makes a profit.",
+                money = true,
             },
-            { "Product", 96 },
-            { "Profit", 96 },
+            { "Product", 104, money = true },
+            { "Profit", 118.9, money = true },
             {
                 "Can make",
-                78,
+                80.2,
                 nil,
                 "Products that can be made at a profit from the lots, merchants and stock there are now.",
             },
-            { "Est./day", 66 },
-            { "Sure", 90 },
-            { "Best", 68, "LEFT" },
+            { "Est./day", 80.2 },
+            { "Sure", 105.7 },
+            { "Best", 50.8 },
         },
         CRAFT_ROWS,
         function(row)
@@ -73,20 +76,25 @@ function UI.createCrafting(p)
             UI.refresh()
         end,
         nil,
-        UI.PAGE_SIZE
+        UI.CRAFT_SIZE
     )
     UI.addSureBars(UI.craftTable, 7)
+    UI.craftTotals = UI.strategySummary(list, { UI.craftTable }, { "Recipes", "Cost", "Profit", "Expected" }, {
+        [2] = "Materials of one craft",
+        [3] = "after fees",
+        [4] = "weighted by Sure",
+    }, 1)
     UI.craftTable.rowTooltip = function(row)
         if row.recipe then
             UI.craftTooltip(row, row.recipe)
             return true
         end
     end
-    local bar = footer(p, UI.PAGE_ROW)
-    bar.text:SetText(L("Material prices: the cheapest of the auction house, a merchant and your own recipes."))
-    local detail = UI.strategyDetail(p)
-    UI.craftDetail, UI.craftTitle, UI.craftText, UI.craftPlanText = detail, detail.title, detail.metrics, detail.lines
-    UI.craftLayout = UI.strategyLayout(p, UI.craftInsight, { list }, bar, detail)
+    local bar = UI.actionBar(p)
+    bar.inset, bar.space = 9.7, 7
+    local detail = UI.materialPanel(p)
+    UI.craftDetail, UI.craftText, UI.craftPlanText = detail, detail.note, detail.lines
+    UI.craftLayout = UI.strategyLayout(p, { list }, detail)
     local function importHelp(self)
         if not GameTooltip then
             return
@@ -121,9 +129,19 @@ function UI.createCrafting(p)
             true
         )
         GameTooltip:AddLine(string.format(L("Saved recipes on this character: %d"), count), 0.59, 0.88, 0.76, true)
+        GameTooltip:AddLine(
+            L("Material prices: the cheapest of the auction house, a merchant and your own recipes."),
+            0.8,
+            0.8,
+            0.8,
+            true
+        )
         UI.tipShow(GameTooltip)
     end
-    UI.craftHelp = button(bar, "?", UI.PAGE_ROW, importHelp)
+    UI.craftHelp = button(bar, "?", 28.1, importHelp)
+    UI.craftHelp.fitWidth, UI.craftHelp.labelHeight = nil, UI.PAGE_ROW
+    UI.craftHelp:SetSize(28.1, UI.PAGE_ROW)
+    UI.theme.variant(UI.craftHelp, "help", true)
     UI.craftHelp:SetScript("OnEnter", importHelp)
     UI.craftHelp:SetScript("OnLeave", function()
         if GameTooltip then
@@ -131,25 +149,21 @@ function UI.createCrafting(p)
         end
     end)
     -- Recipes the character has not learned cannot be crafted: this leaves them out of the table.
-    -- The label carries the count, so the player sees what is hidden before turning it off.
-    UI.craftHideButton = button(bar, "Learned recipes only", 160, function()
-        F.db.settings.hideUnlearned = not F.db.settings.hideUnlearned
-        UI.craftSelected = nil
-        F.Engine.changed()
-        UI.refresh()
-    end)
-    UI.craftShop = UI.strategyAction(bar, "Buy materials", UI.craftStartRun)
-    UI.craftStop = button(bar, "Stop buying", 110, UI.stopMaterialRun)
-    UI.craftCount = editbox(bar, 54)
-    UI.craftCount:SetNumeric(true)
-    UI.craftCount:SetMaxLetters(4)
-    UI.craftCount:SetJustifyH("RIGHT")
-    -- Product quantity is edited in the material confirmation window.  Keep
-    -- the value field hidden as an internal model input so existing plans and
-    -- material runs continue to use the same source of truth.
-    UI.craftCount:Hide()
-    UI.craftCountLabel = text(bar, "GameFontDisableSmall")
-    UI.craftCountLabel:Hide()
+    UI.craftHideButton = button(bar, "Learned recipes only", 130, toggleUnlearned)
+    UI.barButton(UI.craftHideButton)
+    UI.craftShop = UI.barButton(button(bar, "Buy materials", 118, UI.craftStartRun), true)
+    UI.craftStop = UI.barButton(button(bar, "Stop buying", 87, UI.stopMaterialRun))
+    -- How many products to make: the materials over the chart and the purchase are for that many.
+    local field = CreateFrame("Frame", nil, bar)
+    UI.craftCount = UI.fieldBox(field, 54.4, 4)
+    UI.craftCount:ClearAllPoints()
+    UI.craftCount:SetPoint("RIGHT")
+    UI.craftCountLabel = text(field, "GameFontHighlightSmall")
+    UI.craftCountLabel:SetFontObject(UI.theme.text("ForeverFlipBarLabel", 11.4, UI.theme.rgb.muted))
+    UI.craftCountLabel:SetText(L("Products"))
+    UI.craftCountLabel:SetPoint("LEFT", 0, UI.theme.TEXT_LIFT)
+    field:SetSize(math.ceil(UI.textWidth(UI.craftCountLabel, L("Products"))) + 6.1 + 54.4, UI.PAGE_ROW)
+    UI.craftProducts = field
     UI.craftCountRecipe = nil
     UI.craftCount:SetScript("OnTextChanged", function(_, userInput)
         if userInput then
@@ -157,12 +171,10 @@ function UI.createCrafting(p)
             UI.refreshCrafting()
         end
     end)
-    -- The model's page row: what the list shows at the left, what to do with the selected recipe at
-    -- the right, Buy materials the primary.
-    UI.buttonRow(bar, { UI.craftHelp, UI.craftHideButton }, { UI.craftStop, UI.craftShop })
-    UI.craftStop:ClearAllPoints()
-    UI.craftStop:SetPoint("RIGHT", UI.craftShop, "LEFT", -8, 0)
-    UI.craftHelp:SetWidth(UI.PAGE_ROW)
+    -- What the list shows at the left, what to do with the selected recipe at the right.
+    function UI.layoutCraftActions()
+        UI.barButtons(bar, { UI.craftHelp, UI.craftHideButton }, { UI.craftStop, UI.craftProducts, UI.craftShop })
+    end
 end
 
 -- Products asked for, in crafts of the selected recipe.
@@ -253,16 +265,23 @@ function UI.craftStartRun()
             end
             return label
         end
+        local function warning(count, selected)
+            return count > selected.profitable and string.format(L("only %d profitable now"), selected.profitable)
+        end
         local reviewed, reviewedProducts = F.Crafting.materialOrder(plan), products
         local reviewedProfit = plan.profitable
         local function update(selected, count)
             reviewed, reviewedProducts = F.Crafting.materialOrder(selected), count
             reviewedProfit = selected.profitable
-            UI.materialPopup.updateItems(reviewed, { subtitle = subtitle(count, selected), quantity = count })
+            UI.materialPopup.updateItems(
+                reviewed,
+                { subtitle = subtitle(count, selected), quantity = count, warning = warning(count, selected) }
+            )
         end
         UI.showMaterialPopup("craft", reviewed, {
             title = title,
             subtitle = subtitle(products, plan),
+            warning = warning(products, plan),
             quantity = products,
             product = recipeName(s),
             onQuantity = function(value)
@@ -357,7 +376,7 @@ function UI.refreshCrafting()
         UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
     end
     local unlearned = F.Crafting.unlearnedCount(recipes)
-    UI.craftLayout(UI.craftSelected)
+    UI.craftLayout(#recipes > 0)
     local now = F.Engine.clock()
     local rows = UI.craftTable.sort(recipes, function(e, column)
         if column == 6 then
@@ -389,18 +408,18 @@ function UI.refreshCrafting()
             )
             setRowText(r.cols[1], e.cost and U.tableMoney(e.cost) or "?")
             local upTo = F.Crafting.breakEven(e)
-            setRowText(r.cols[2], upTo and U.tableMoney(upTo) or "-")
+            setRowText(r.cols[2], upTo and U.tableMoney(upTo) or "—")
             setRowText(r.cols[3], e.value and U.tableMoney(e.value) or "?")
             if e.profit then
                 setRowText(r.cols[4], (e.profit < 0 and UI.C.bad or UI.C.good) .. U.tableMoney(e.profit) .. "|r")
             else
-                setRowText(r.cols[4], "-")
+                setRowText(r.cols[4], "—")
             end
             local canMake = e.learned ~= false and F.Crafting.canMake(e, now) or nil
-            setRowText(r.cols[5], canMake and tostring(canMake) or "-")
-            setRowText(r.cols[6], e.perDay and string.format("~%.1f", e.perDay) or "-")
+            setRowText(r.cols[5], canMake and tostring(canMake) or "—")
+            setRowText(r.cols[6], UI.perDay(e.perDay))
             UI.showSure(r, 7, craftSure(e))
-            setRowText(r.cols[8], UI.routeLabel(e.route) or "")
+            setRowText(r.cols[8], ((UI.routeLabel(e.route) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
             r.selected:SetShown(UI.craftSelected == e)
             r:Show()
         else
@@ -431,50 +450,54 @@ function UI.refreshCrafting()
         -- Every recipe is unlearned (not merely "some recipes exist"): a learned recipe with no
         -- material price is still a row, and the reason for an empty page must name the real one.
         local hiddenAll = #recipes == 0 and unlearned > 0
-        empty:SetText(
-            hiddenAll
-                    and L(
-                        "This character has not learned any saved recipes. Click Learned recipes only to show all recipes."
-                    )
-                or L("Open each profession window once to import recipes and compare material costs with sale prices.")
-        )
-        empty:Show()
+        if hiddenAll then
+            UI.craftTable.explain(
+                L("This character has not learned any saved recipes. Click Learned recipes only to show all recipes."),
+                "All recipes",
+                toggleUnlearned
+            )
+        else
+            UI.craftTable.explain(
+                L("Open each profession window once to import recipes and compare material costs with sale prices.")
+            )
+        end
     else
         empty:Hide()
     end
     UI.craftHideButton:SetShown(unlearned > 0)
-    UI.craftHideButton:SetText(
-        (F.db.settings.hideUnlearned and L("Learned recipes only") or L("All recipes"))
-            .. (unlearned > 0 and string.format(" (%d)", unlearned) or "")
-    )
-    UI.craftHideButton.fitWidth() -- the count and the Ukrainian label must stay inside the button
+    local only = F.db.settings.hideUnlearned
+    UI.craftHideButton:SetText(L(only and "Learned recipes only" or "All recipes"))
+    UI.theme.variant(UI.craftHideButton, only and "cell-on" or nil, true)
+    UI.tip(UI.craftHideButton, nil, string.format(L("Recipes not learned: %d"), unlearned), "ANCHOR_TOP")
     local s = UI.craftSelected
     local plan, canStart, why = UI.common.craftSelection(s)
-    UI.craftPlanText.set(s and UI.craftPlanLines(s, plan) or {}, s and ("plan" .. s.id) or "")
+    -- With nothing selected the panel previews the first recipe, as the chart under it does.
+    s = s or rows[1]
+    UI.craftProducts:SetShown(UI.craftSelected ~= nil and canStart)
     if s then
-        UI.craftDetail.setIcon(s.out)
-        local route = UI.routeLabel(s.route)
-        UI.craftTitle:SetText(UI.C.gold .. recipeName(s) .. "|r" .. (route and ("   " .. route) or ""))
+        UI.craftPlanText.set(UI.craftPlanLines(s, plan))
+        local gap = "   •   "
         local unknown = UI.C.warn .. L("no price") .. "|r"
-        UI.craftText:SetText(
-            UI.C.dim
+        UI.craftDetail.fill(
+            "Materials for this craft",
+            recipeName(s)
+                .. gap
                 .. L("Materials")
-                .. "|r  "
-                .. (s.cost and U.money(s.cost) or unknown)
-                .. "      "
-                .. UI.C.dim
+                .. " "
+                .. (s.cost and U.tableMoney(s.cost) or unknown)
+                .. gap
                 .. L("Product")
-                .. "|r  "
-                .. (s.value and U.money(s.value) or unknown)
-                .. "      "
-                .. UI.C.dim
+                .. " "
+                .. (s.value and U.tableMoney(s.value) or unknown)
+                .. gap
                 .. L("Profit per craft")
-                .. "|r  "
-                .. (s.profit and UI.signed(s.profit) or "—")
-                .. (plan and plan.output and string.format(L("  ·  Output %d"), plan.output) or "")
+                .. " "
+                .. (s.profit and U.tableMoney(s.profit) or "—"),
+            UI.craftMaterials(s, plan)
         )
     end
     UI.common.materialButton("craft", UI.craftShop, UI.craftStop, canStart, why)
+    UI.layoutCraftActions()
 end
 
 -- A recipe row's hover, in the look of Forever Flip's item tooltips: the recipe, the Forever Flip
@@ -592,8 +615,45 @@ local PLAN_LIMIT = {
     max = "the most one plan makes",
     selected = "selected number of crafts",
 }
-local function metric(label, value)
-    return UI.C.dim .. L(label) .. "|r  " .. value
+-- The rows of the materials panel: what the plan of `s` takes, or one lot of the products asked for
+-- when no number of crafts pays.
+function UI.craftMaterials(s, plan)
+    local rows = {}
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local ctx = F.Crafting.context()
+    local function each(id)
+        return (F.Crafting.materialCost(history, id, ctx, s.out))
+    end
+    if plan and plan.crafts > 0 then
+        for _, mat in ipairs(plan.materials) do
+            rows[#rows + 1] = {
+                id = mat.id,
+                name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id),
+                have = mat.held,
+                need = mat.needed or mat.per * plan.crafts,
+                buy = mat.buy,
+                each = mat.buy > 0 and mat.spend and mat.spend / mat.buy or each(mat.id),
+                cost = mat.spend,
+            }
+        end
+        return rows
+    end
+    local crafts = UI.craftSelected == s and requestedCrafts(s) or 1
+    for _, m in ipairs(s.reagents or {}) do
+        local id, need = m[1], m[2] * crafts
+        local have, unit = F.Levelling.have(id), each(id)
+        local buy = math.max(0, need - have)
+        rows[#rows + 1] = {
+            id = id,
+            name = U.itemInfo(id) or ("#" .. id),
+            have = have,
+            need = need,
+            buy = buy,
+            each = unit,
+            cost = unit and unit * buy,
+        }
+    end
+    return rows
 end
 
 function UI.craftPlanLines(s, plan)
@@ -622,45 +682,24 @@ function UI.craftPlanLines(s, plan)
     end
     if plan and plan.crafts > 0 then
         for _, mat in ipairs(plan.materials) do
-            local name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id)
-            local needed = mat.needed or mat.per * plan.crafts
-            local line = string.format(
-                L("%s: %d needed, %d held, buy %d"),
-                UI.C.head .. name .. "|r",
-                needed,
-                math.min(mat.held, needed),
-                mat.buy
-            )
+            local notes = {}
             if mat.make > 0 then
-                line = line .. string.format(L(", make %d"), mat.make)
-            end
-            if mat.guessed then
-                line = line .. " " .. UI.C.gold .. L("(merchant price estimated)") .. "|r"
+                notes[#notes + 1] = string.format(L("make %d"), mat.make)
             end
             if mat.buy > 0 and mat.maxPrice then
-                line = line
-                    .. string.format(L(" at up to %s each, %s in all"), U.money(mat.maxPrice), U.money(mat.spend))
-                    .. (mat.estimated and (" " .. UI.C.gold .. L("(usual price: no lots read)") .. "|r") or "")
+                notes[#notes + 1] = string.format(L("buy at up to %s each"), U.money(mat.maxPrice))
             end
-            local action = metric("Have", math.min(mat.held, needed)) .. "    " .. metric("Buy", mat.buy)
-            if mat.make > 0 then
-                action = action .. "    " .. metric("Craft", mat.make)
+            if mat.guessed then
+                notes[#notes + 1] = L("merchant price estimated")
             end
-            if mat.guessed or mat.buy > 0 and mat.maxPrice and mat.estimated then
-                lines[#lines + 1] = line
-                lines.materials = lines.materials or {}
-                lines.materials[#lines] = { id = mat.id, qty = mat.buy }
-            else
-                UI.materialLine(
-                    lines,
-                    line,
-                    mat.id,
-                    UI.C.head .. needed .. " × " .. name .. "|r",
-                    action,
-                    mat.buy > 0 and mat.maxPrice and metric("Up to", U.money(mat.maxPrice)) or nil,
-                    metric("Cost", U.money(mat.spend)),
-                    mat.buy
-                )
+            if mat.buy > 0 and mat.maxPrice and mat.estimated then
+                notes[#notes + 1] = L("usual price: no lots read")
+            end
+            if #notes > 0 then
+                lines[#lines + 1] = UI.C.head
+                    .. (U.itemInfo(mat.id) or mat.name or ("#" .. mat.id))
+                    .. "|r  "
+                    .. table.concat(notes, ", ")
             end
         end
         lines[#lines + 1] = gold("Profit")
@@ -671,28 +710,6 @@ function UI.craftPlanLines(s, plan)
                 plan.crafts,
                 U.money(plan.spend)
             )
-    else
-        local history = F.Data.market(F.db, F.Engine.scope()).history
-        local ctx = F.Crafting.context()
-        for _, m in ipairs(s.reagents or {}) do
-            local id, qty = m[1], m[2]
-            local unit, source = F.Crafting.materialCost(history, id, ctx, s.out)
-            local cost = unit and U.money(math.floor(qty * unit + 0.5)) or UI.C.warn .. L("no price") .. "|r"
-            local label = source and UI.C.dim .. L(SOURCE[source] or source) .. "|r" or ""
-            local name = UI.C.head .. qty .. " × " .. (U.itemInfo(id) or ("#" .. id)) .. "|r"
-            local each = unit and metric("Each", U.money(math.floor(unit + 0.5))) or ""
-            local total = metric("Cost", cost)
-            UI.materialLine(
-                lines,
-                table.concat({ name, label, each, total }, "    "),
-                id,
-                name,
-                label,
-                each,
-                total,
-                qty
-            )
-        end
     end
     local sale = UI.saleLine(s.key or F.AH.keyFor(s.out), s.out)
     if sale then

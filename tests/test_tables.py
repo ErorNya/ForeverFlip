@@ -37,28 +37,17 @@ class TableTests(unittest.TestCase):
         local row=t.rows[1]
         local rim,icon=row.rim,row.icon
         local side=icon.width
-        local u,v,y
         local key,enter=row.key,row:GetScript("OnEnter")
-        function rim:SetPoint(point,anchor,other,x,offset)
-            assert(point=="CENTER" and anchor==icon and other=="CENTER" and x==0)
-            y=offset
-        end
-        function rim:SetTexCoord(l,r,top,bottom)
-            assert(l*1024==992 and r*1024==1023)
-            u,v=top*256,bottom*256
-        end
-        for i=0,3 do
-            UI.theme.positionItemRim(rim, icon, 200.5, 200+i/4, side)
-            assert(y==.5 and u==128+32*i and v==u+32)
-            assert(icon.width==side and icon.height==side and rim.width==31 and rim.height==32)
-        end
+        local normal=UI.PAGE_SIZE.row
+        local many={a,b,z,a,b,z}
         F.db.settings.compactRows=true
-        t.window(D.list)
-        assert(icon.width==math.floor(t.rowHeight*.75) and icon.width<side)
-        assert(math.abs(rim.width/31-icon.width/side)<.0001 and rim.height<t.rowHeight)
+        t.window(many)
+        assert(t.rowHeight==normal-5 and icon.width<=t.rowHeight-4 and icon.height==icon.width)
         F.db.settings.compactRows=false
+        t.window(many)
+        assert(t.rowHeight==normal and icon.width==side and icon.height==side)
         t.window(D.list)
-        assert(icon.width==side and rim.width==31 and rim.height==32)
+        assert(t.rowHeight>normal and icon.width==side,"a short list stands taller, with the same icon")
         assert(row.key==key and row:GetScript("OnEnter")==enter)
         """)
 
@@ -85,47 +74,41 @@ class TableTests(unittest.TestCase):
         local t=UI.dealTable
         local fs=t.empty
         measureText=true
-        local top
         function fs:GetWidth() return 420 end
-        function fs:SetPoint(point,anchor,side,x,y)
-            if point=='TOPLEFT' then top=y end
-        end
-        local function topAfter(message)
+        local function heightAfter(message)
             fs:SetText(message)
             t.showEmpty()
-            return top
+            return t.cardHeight(0)
         end
-        local wrapped=topAfter(string.rep('long message ',8))
-        local short=topAfter('No deals')
-        assert(short and wrapped and wrapped>short)
-        assert(topAfter('First line\\nSecond line')==wrapped)
-        assert(topAfter('Try again')==short)
+        local wrapped=heightAfter(string.rep('long message ',8))
+        local short=heightAfter('No deals')
+        assert(wrapped>short, 'the card makes room for the second line')
+        assert(heightAfter('First line\\nSecond line')==wrapped)
+        assert(heightAfter('Try again')==short)
         assert(fs:IsShown() and fs:GetText()=='Try again')
         """)
 
-    def test_sell_table_swaps_the_empty_rule_for_live_price_rows(self):
+    def test_sell_table_shows_the_live_price_rows_of_the_chosen_item(self):
         runtime().execute("""
         local F = ForeverFlip
         local UI, A, T = F.UI, F.AH, F.Trade
-        local place, head, empty, final = UI.theme.tableRule
-        function UI.theme.tableRule(rule, anchor, origin, depth, style, ...)
-            if style == 0 then head = rule
-            elseif style == 3 and depth > 100 then empty = rule
-            elseif style == 3 then final = rule end
-            return place(rule, anchor, origin, depth, style, ...)
-        end
         addItem(71, "Copper Ore", 8, "commodity")
         putBag(0, 1, 71, 3)
         UI.win.show("sell")
-        assert(head and head:IsShown() and empty and empty:IsShown())
+        local function offers()
+            local n = 0
+            for _, w in ipairs(widgets) do
+                if rawget(w, "entry") and w.entry.price == 18 and w:IsVisible() then n = n + 1 end
+            end
+            return n
+        end
+        assert(offers() == 0)
         local item = A.bagItems()[1]
         T.prices[item.key] = {at=now, rows={{unit=18, qty=4, timeLeft=7200}}}
         UI.selectAuctionItem(item)
-        assert(not empty:IsShown() and final and final:IsVisible())
-        local last = final
+        assert(offers() == 1, offers())
         UI.win.show("buy")
-        UI.win.show("sell")
-        assert(empty:IsShown() and not last:IsVisible())
+        assert(offers() == 0)
         """)
 
     def test_summary_coins_keep_amounts_and_switch_back_to_letters(self):
@@ -143,13 +126,13 @@ class TableTests(unittest.TestCase):
             end
             UI.refreshDeals()
             local totals = UI.kpis.tiles
-            assert(totals[2].value:GetText() == U.tileMoney(z.cost + a.cost + b.cost))
-            assert(totals[3].value:GetText() == U.tileMoney(z.profit + a.profit + b.profit))
+            assert(totals[2].value:GetText() == U.tableMoney(z.cost + a.cost + b.cost))
+            assert(totals[3].value:GetText() == U.tableMoney(z.profit + a.profit + b.profit))
         end
         assert(U.tileMoney(nil) == "?")
         D.list={}
         UI.refreshDeals()
-        assert(UI.kpis.tiles[2].value:GetText() == U.tileMoney(0))
+        assert(UI.kpis.tiles[2].value:GetText() == U.tableMoney(0))
         """)
 
     def test_signed_headlines_include_losses_and_keep_the_gain_breakdown(self):
@@ -165,7 +148,7 @@ class TableTests(unittest.TestCase):
         assert(totals.profit==-650 and totals.positiveProfit==250,totals.profit..' '..totals.positiveProfit)
         """)
 
-    def test_final_column_tracks_the_scrollbar_after_sort_and_resize(self):
+    def test_columns_stay_put_after_sorting_and_when_the_list_grows(self):
         runtime().execute(DEALS + """
         UI.show("shop")
         local t=UI.shopTable
@@ -173,17 +156,18 @@ class TableTests(unittest.TestCase):
         local price=t.rows[1].cols[n-1]
         local list={a,b,z}
         t.window(list)
-        assert(price.ffRight>0 and not t.bar:IsShown())
+        local place=price.ffRight
+        assert(not t.bar:IsShown())
         t.setSort(n,true)
         assert(t.headers[n].Arrow:IsShown())
         for i=4,#t.rows+1 do list[i]=a end
         t.window(list)
-        assert(price.ffRight==-6 and t.bar:IsShown())
+        assert(price.ffRight==place and not t.bar:IsShown() and t.foot, 'a paged list has its pages, not a bar')
         t.setSort(1,false)
         t.window({})
         assert(not t.headers[n].Arrow:IsShown() and not t.bar:IsShown())
         t.window({b})
-        assert(price.ffRight>0 and not t.bar:IsShown())
+        assert(price.ffRight==place and not t.bar:IsShown())
         """)
 
     def test_all_filters_preserve_dedicated_routes_and_order(self):
@@ -202,12 +186,13 @@ class TableTests(unittest.TestCase):
         assert(keys()=="c:20")
         UI.show("settings")
         flip:SetChecked(true);flip:Click()
-        UI.allFilters[2]:SetText("0.02")
-        UI.allFilters[1]:SetText("100")
+        local box=UI.common.form.byKey
+        box.allMaxGold:SetText("0.02")
+        box.allMinSure:SetText("90")
         UI.show("settings:safety")
-        assert(UI.saveButton:IsEnabled() and UI.allFilters[2]:GetText()=="0.02")
+        assert(UI.saveButton:IsEnabled() and box.allMaxGold:GetText()=="0.02")
         UI.show("settings")
-        assert(#UI.dealsForView("all")==3 and s.allMaxGold==nil)
+        assert(#UI.dealsForView("all")==3 and s.allMaxGold==0)
         UI.saveButton:Click()
         assert(s.allMaxGold==0.02 and s.allMinSure==0.9 and not UI.saveButton:IsEnabled())
         assert(not UI.matchesAll(z,now) and UI.matchesAll(b,now))
@@ -216,7 +201,8 @@ class TableTests(unittest.TestCase):
         s.allHideWeak=true
         assert(not UI.matchesAll(a,now) and UI.matchesAll(b,now))
         UI.resetSettings()
-        -- Careful's limits hold back what no longer meets them; the rest stays listed.
+        -- The new profile's limits hold back what no longer meets them; the rest stays listed.
+        s.allMaxGold,s.allMinSure=0,0
         local held=0
         for _ in pairs(D.heldByLimits.deals) do held=held+1 end
         assert(#UI.dealsForView("all")+held==3 and flip:GetChecked())
@@ -248,7 +234,7 @@ class TableTests(unittest.TestCase):
             -- Resale and All use the same seven-column table, so switching strategies must not
             -- move the money columns or the Sure bar.
             assert(t.headers[3].columnWidth==width and price.ffRight==edge)
-            assert(sure:GetSize()==sure.ffWidth-UI.SURE_BAR-7)
+            assert(sure:GetSize()==original)
             assert(first.sureBar.track==meter)
             UI.show("deals:vendor")
             assert(UI.dealView()==UI.vendorTable and keys()=="c:10,c:30")
@@ -343,18 +329,20 @@ class SniperControlTests(unittest.TestCase):
         assert(type(UI.sniperButton)=='table','missing top sniper toggle')
         assert(not F.db.settings.sniper,'a new player has no sniper running')
         F.Deals.setSniper(true);UI.refresh()
-        UI.ensurePage('settings')
+        UI.show('settings:scan')
         UI.refresh()
-        assert(UI.sniperButton:GetText()=='Sniper: ON' and UI.sniperBox:GetChecked())
+        local box
+        for _,b in ipairs(UI.settingFrames.scan.optionBoxes) do if b.setting=='sniper' then box=b end end
+        assert(UI.sniperButton:GetText()=='Sniper' and UI.sniperButton.ffVariant=='on' and box:GetChecked())
         UI.sniperButton:Click()
-        assert(not F.db.settings.sniper and not UI.sniperBox:GetChecked())
-        assert(UI.sniperButton:GetText()=='Sniper: OFF')
+        assert(not F.db.settings.sniper and not box:GetChecked())
+        assert(UI.sniperButton:GetText()=='Sniper' and rawget(UI.sniperButton,'ffVariant')==nil)
         assert(F.Scan.start())
-        UI.sniperBox:SetChecked(true);UI.sniperBox:Click();UI.refresh()
-        assert(F.db.settings.sniper and UI.sniperButton:GetText()=='Sniper: ON')
-        UI.sniperButton:Click();assert(not F.db.settings.sniper and not UI.sniperBox:GetChecked())
+        box:SetChecked(true);box:Click();UI.refresh()
+        assert(F.db.settings.sniper and UI.sniperButton.ffVariant=='on')
+        UI.sniperButton:Click();assert(not F.db.settings.sniper and not box:GetChecked())
         F.Locale.apply('uk');UI.refresh()
-        assert(UI.sniperButton:GetText()=='Снайпер: ВИМК')
+        assert(UI.sniperButton:GetText()=='Снайпер')
         ''')
 
     def test_manual_check_can_queue_behind_background_and_rejects_duplicates(self):
@@ -366,7 +354,7 @@ class SniperControlTests(unittest.TestCase):
         assert(not UI.checkButton:IsEnabled(),'queued request must disable duplicates')
         local found=false
         for _,r in ipairs(UI.dealTable.rows) do
-            if r.key=='c:10' then found=true;local t=r.cols[7]:GetText();assert(t:find('queued') or t:find('checking'),t) end
+            if r.key=='c:10' then found=true;local t=r.cols[7]:GetText();assert(t:lower():find('queued') or t:lower():find('checking'),t) end
         end
         assert(found)
         ''')

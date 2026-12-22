@@ -1,7 +1,7 @@
 -- Forever Flip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, Houses, Rivals
--- and Warehouse. One page with six views (advisor:<view>), each its own table and footer; the
--- figures come from F.Advisor, which never touches the window. Locals of the earlier UI files come
--- through UI.shared.
+-- and Warehouse. One page with six views (advisor:<view>), each its own table over one chart and one
+-- action bar; the figures come from F.Advisor, which never touches the window. Locals of the earlier
+-- UI files come through UI.shared.
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F = S.F
@@ -22,77 +22,79 @@ local VIEWS = {
         { "Name", nil, nil, "What to do now, the most gold a minute first. Click a row to go there." },
         {
             "Gold",
-            110,
+            121,
             nil,
             "What you gain: profit for buying, what the auction house pays above a merchant for posting, the merchant's money for junk.",
+            money = true,
         },
-        { "Minutes", 164.9, nil, "About how long it takes." },
-        { "Per minute", 203.3, nil, "Gold a minute; for a quick turnover, its return a day." },
+        { "Minutes", 74.1, nil, "About how long it takes." },
+        { "Per minute", 121, nil, "Gold a minute; for a quick turnover, its return a day.", money = true },
     },
     positions = {
         { "Name", nil, nil, "Stock you bought and have not sold." },
-        { "Qty", 91.2, nil, "Units held." },
-        { "Cost each", 94.8, nil, "What one unit cost you." },
+        { "Qty", 61.4, nil, "Units held." },
+        { "Cost each", 124.1, nil, "What one unit cost you.", money = true },
         {
             "Sells at",
-            80,
+            115.9,
             nil,
             "The price My items would post at. Orange: the market is below your minimum, shown is what buyers pay now.",
+            money = true,
         },
-        { "Result", 169.2, nil, "What all of it brings at that price after the cut, less what it cost." },
-        { "Days", 105.2, nil, "Days the market needs to take all of it (Est./day)." },
-        { "Do", 96, "LEFT", "Sell now, wait, hold, or take it to a merchant." },
+        { "Result", 168.6, nil, "What all of it brings at that price after the cut, less what it cost.", money = true },
+        { "Days", 71.9, nil, "Days the market needs to take all of it (Est./day)." },
+        { "Do", 107.9, nil, "Sell now, wait, hold, or take it to a merchant." },
     },
     gather = {
         { "Name", nil, nil, "Materials of the profession chosen below." },
-        { "Price", 113.7, nil, "The usual price of one unit." },
-        { "Est./day", 153.5, nil, "Units the market takes a day." },
+        { "Price", 113.8, nil, "The usual price of one unit.", money = true },
+        { "Est./day", 111.6, nil, "Units the market takes a day." },
         {
             "Market a day",
-            176.7,
+            152.6,
             nil,
             "Gold a day the market pays for it: more than it is worth to gather is not sold.",
+            money = true,
         },
-        { "You have", 153.5, nil, "Units in your bags, bank and mail." },
-        { "Long price", 171.5, nil, "The price over the last weeks (30-day average)." },
+        { "You have", 111.6, nil, "Units in your bags, bank and mail." },
+        { "Long price", 165.6, nil, "The price over the last weeks (30-day average).", money = true },
     },
     houses = {
         { "Name", nil, nil, "Items cheap in one auction house of the realm that sell in another." },
-        { "Buy in", 70, "LEFT", "The house to buy in." },
-        { "Price", 72, nil, "The cheapest price seen there." },
-        { "Sell in", 70, "LEFT", "The house to sell in." },
-        { "Sells at", 72, nil, "The usual price there (its cut is taken off the gain)." },
-        { "Gain", 50, nil, "Return after that house's cut." },
-        { "Est./day", 64, nil, "Units the house you sell in takes a day." },
+        { "Buy in", 79.1, nil, "The house to buy in." },
+        { "Price", 89.6, nil, "The cheapest price seen there.", money = true },
+        { "Sell in", 79.8, nil, "The house to sell in." },
+        { "Sells at", 89.6, nil, "The usual price there (its cut is taken off the gain).", money = true },
+        { "Gain", 130.3, nil, "What one unit leaves after that house's cut.", money = true },
+        { "Est./day", 87.8, nil, "Units the house you sell in takes a day." },
         {
             "Carry",
-            56,
-            dataOnly = true,
+            63.6,
             nil,
-            "How many to take: what that house sells in half a day to a day, less what is already listed there.",
+            "The most to take: what that house sells in a day, less what is already listed there.",
         },
-        { "Seen", 70, nil, "How long ago the buy price was seen. Grey: more than a day ago, it may be gone." },
+        { "Seen", 95.6, nil, "How long ago the buy price was seen. Grey: more than a day ago, it may be gone." },
     },
     rivals = {
         { "Name", nil, nil, "Sellers who were the cheapest when you checked the price of your items." },
-        { "Your item", 146, "LEFT", "Your item they were last cheapest on; +N: how many more." },
-        { "Undercut you", 172.1, nil, "Times their lot was under your last price in the last 7 days." },
-        { "Cheapest", 151.3, nil, "Times they were the cheapest seller of your items." },
-        { "Last seen", 164.4, nil, "When they were last the cheapest." },
-        { "Advice", 116.6, "LEFT", "Whether to fight them for the price." },
+        { "Your item", 289.7, nil, "Your item they were last cheapest on; +N: how many more." },
+        { "Undercut you", 156, nil, "Times their lot was under your last price in the last 7 days." },
+        { "Cheapest", 116.4, nil, "The cheapest price of that item now.", money = true },
+        { "Last seen", 124.6, nil, "When they were last the cheapest." },
+        { "Advice", 143.9, nil, "Whether to fight them for the price." },
     },
     chars = {
         { "Name", nil, nil, "What your characters of this realm hold, in bags, bank and mail." },
-        { "Characters", 322, nil, "Which character holds it; with several, how many each." },
-        { "Units", 203.2, nil, "All of them together." },
-        { "Value", 194.6, nil, "At the usual price." },
+        { "Characters", 285.7, nil, "Which character holds it; with several, how many each." },
+        { "Units", 105.8, nil, "All of them together." },
+        { "Value", 176.1, nil, "At the usual price.", money = true },
     },
     merchants = {
         { "Name", nil, nil, "Items merchants sell only a few of at a time." },
-        { "Merchant", 120, "LEFT", "Who sells it." },
-        { "Zone", 110, "LEFT", "Where." },
-        { "Price", 70, nil, "The merchant's price of one." },
-        { "A visit", 80, nil, "What the most seen at once brings on the auction house after the cut." },
+        { "Merchant", 200, nil, "Who sells it." },
+        { "Zone", 180, nil, "Where." },
+        { "Price", 110, nil, "The merchant's price of one.", money = true },
+        { "A visit", 130, nil, "What the most seen at once brings on the auction house after the cut.", money = true },
     },
 }
 
@@ -104,6 +106,8 @@ local VERDICT = {
     hold = "Hold",
 }
 
+local VERDICT_TONE = { sell_now = UI.C.good, vendor = UI.C.white }
+
 local ACTION = {
     buy = "Buy the deals found (%d)",
     post = "Post your items (%d)",
@@ -111,6 +115,7 @@ local ACTION = {
     undercut = "Repost undercut auctions (%d)",
     liquidate = "Sell stock that loses value (%d)",
     sniper = "Turn on the sniper",
+    scan = "Run a full scan",
     goodday = "Good day to sell (%d)",
 }
 local GOTO = {
@@ -126,34 +131,50 @@ local GOTO = {
 
 -- The picture of each action of the plan.
 local ACTION_ICON = {
-    buy = "guide-coins",
-    post = "guide-post",
-    vendor = "guide-bag",
-    undercut = "guide-clock",
-    liquidate = "guide-coins",
-    sniper = "guide-target",
-    goodday = "guide-calendar",
+    buy = "tag",
+    post = "coins",
+    vendor = "shopping-cart",
+    undercut = "chevron-down",
+    liquidate = "shopping-bag",
+    sniper = "crosshair",
+    scan = "search",
+    goodday = "trending-up",
+    details = "layers",
+}
+
+-- Why an action of the plan is worth doing, in one line: the best of what it is made of, or what is
+-- known when nothing of it has a price.
+local REASON = {
+    buy = { "Best: %s, %s profit.", "They cost less than they usually sell for." },
+    post = { "Best: %s, %s more than a merchant pays.", "They are in your bags and not on sale yet." },
+    vendor = { "Best: %s, %s from a merchant.", "A merchant pays at least what a sale would leave." },
+    undercut = { "Acting should bring %s more than waiting.", "Someone sells cheaper, but waiting pays as much." },
+    liquidate = { nil, "They sell slowly or below cost: waiting costs more." },
+    goodday = { "%s sells dearer than usual now: %s.", nil },
+    sniper = { nil, "It watches for cheap new lots between full scans." },
+    scan = { nil, "No prices here yet: the other advice needs them." },
+    details = { nil, "The deals that fit your budget, with what they should bring." },
 }
 
 local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
 
 local function money(c)
-    return U.finite(c) and U.money(math.floor(c + 0.5)) or "-"
+    return U.finite(c) and U.money(math.floor(c + 0.5)) or "—"
 end
 
 local function signed(c)
     if not U.finite(c) then
-        return "-"
+        return "—"
     end
     if c < 0 then
-        return UI.C.bad .. "-" .. U.money(math.floor(-c + 0.5)) .. "|r"
+        return UI.C.bad .. "−" .. U.money(math.floor(-c + 0.5)) .. "|r"
     end
     return UI.C.good .. U.money(math.floor(c + 0.5)) .. "|r"
 end
 
 local function ago(at)
     if not U.finite(at) then
-        return "-"
+        return "—"
     end
     local s = math.max(0, F.Engine.clock() - at)
     if s < 3600 then
@@ -166,9 +187,9 @@ end
 
 local function sellsIn(days)
     if not U.finite(days) then
-        return "-"
+        return "—"
     elseif days <= 0 then
-        return L("at once")
+        return UI.sentence(L("at once"))
     elseif days < 1 then
         return string.format(L("%d h"), math.max(1, math.floor(days * 24 + 0.5)))
     end
@@ -189,7 +210,34 @@ local function houseName(scope)
 end
 
 -- Fills the rows of a table from `list` with `fill(row, entry)`; the rest are hidden.
-local function fillRows(t, list, fill)
+local function reasonOf(a)
+    local text = REASON[a.id]
+    if not text then
+        return nil
+    end
+    local best = a.items and a.items[1]
+    if a.id == "undercut" then
+        return (a.gold or 0) > 0 and string.format(L(text[1]), money(a.gold)) or L(text[2])
+    elseif text[1] and best then
+        local value = best.note or (best.gold or 0) > 0 and money(best.gold)
+        if value then
+            return string.format(L(text[1]), U.linkName(best.name) or best.name, value)
+        end
+    end
+    return text[2] and L(text[2]) or nil
+end
+
+-- What tells an entry of a view from the others, so that the row chosen stays chosen on a redraw.
+local function entryID(e)
+    return table.concat({
+        tostring(e.key or e.id or e.name),
+        tostring(e.from or e.npc or e.siteItem or ""),
+        tostring(e.to or e.siteScope or ""),
+        e.keys and e.name or "",
+    }, "|")
+end
+
+local function fillRows(t, list, fill, picked)
     t.count = t.total or #list
     for i, r in ipairs(t.rows) do
         local e = list[i]
@@ -199,10 +247,10 @@ local function fillRows(t, list, fill)
             r.advisorStockScope, r.advisorStockItem, r.advisorStockName = nil, nil, nil
             r.advisorOwnStock = nil
             r.advisorHideTab, r.advisorHideRow = nil, nil
+            r.reason = nil
+            r.pick = picked and entryID(e) or nil
             fill(r, e)
-            if r.selected then
-                r.selected:Hide()
-            end
+            r.selected:SetShown(picked ~= nil and e == picked)
             r:Show()
         else
             r.key = nil
@@ -211,36 +259,180 @@ local function fillRows(t, list, fill)
     end
 end
 
--- As the model's Advisor pages: the view's table in its card, the view's advice in a card under it,
--- and the button row (the view's own buttons) at the bottom.
-UI.ADVISOR_NOTE = 60
+-- Beside the plan: the gold there is for buying, and the stock.
+local SIDE_WIDTH, SIDE_GAP = 259, 7
+local function sideCard(p, title, linkText, page)
+    local th = UI.theme
+    local c = th.rgb
+    local card = CreateFrame("Frame", nil, p)
+    card:SetWidth(SIDE_WIDTH)
+    th.panel(card, c.panel, c.line)
+    local head = text(card, "GameFontHighlightSmall")
+    head:SetFontObject(th.tracked("ForeverFlipCardHead", 10.1, c.word))
+    head:SetPoint("LEFT", card, "TOPLEFT", 13.2, -16.2 + th.TEXT_LIFT)
+    head:SetText(th.caps(L(title)))
+    local rule = th.rect(card, "ARTWORK", 0, c.line)
+    rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", card, "TOPLEFT", 13.2, -28)
+    rule:SetPoint("TOPRIGHT", card, "TOPRIGHT", -13.2, -28)
+    card.lines = {}
+    function card.line(name)
+        local y = -41.6 - #card.lines * 21.05 + th.TEXT_LIFT
+        local label, value = text(card, "GameFontHighlightSmall"), text(card, "GameFontHighlightSmall")
+        label:SetFontObject(th.text("ForeverFlipCardFact", 11.4, c.bone))
+        value:SetFontObject(th.strong("ForeverFlipCardFactValue", 11.4, c.bone))
+        value:SetPoint("RIGHT", card, "TOPRIGHT", -13.2, y)
+        value:SetJustifyH("RIGHT")
+        label:SetPoint("LEFT", card, "TOPLEFT", 13.2, y)
+        label:SetPoint("RIGHT", value, "LEFT", -8, 0)
+        label:SetJustifyH("LEFT")
+        label:SetWordWrap(false)
+        label:SetText(L(name))
+        value.label = label
+        card.lines[#card.lines + 1] = value
+        card:SetHeight(62.4 + #card.lines * 21.05)
+        return value
+    end
+    local link = CreateFrame("Button", nil, card)
+    link:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 13.2, 9.7)
+    link:SetHeight(19.3)
+    local caption = text(link, "GameFontHighlightSmall")
+    caption:SetFontObject(th.text("ForeverFlipCardLink", 11.4, c.word))
+    caption:SetPoint("LEFT", link, "LEFT", 0, th.TEXT_LIFT)
+    caption:SetText(L(linkText))
+    local arrow = link:CreateTexture(nil, "OVERLAY")
+    th.asset(arrow, "icon-chevron-right", 14.9, 14.9)
+    arrow:SetPoint("LEFT", caption, "RIGHT", 4.4, -th.TEXT_LIFT)
+    local function ink(color)
+        caption:SetTextColor(color[1], color[2], color[3])
+        arrow:SetVertexColor(color[1], color[2], color[3])
+    end
+    ink(c.word)
+    link:SetScript("OnEnter", function()
+        ink(c.white)
+    end)
+    link:SetScript("OnLeave", function()
+        ink(c.word)
+    end)
+    link:SetScript("OnClick", function()
+        F.Engine.input()
+        UI.show(page)
+    end)
+    function card.fit()
+        link:SetWidth((tonumber((caption:GetStringWidth())) or 90) + 20)
+    end
+    card.fit()
+    card.link = link
+    return card
+end
+
+local function createSide(p)
+    local budget = sideCard(p, "Trading budget", "Buying limits", "settings")
+    budget:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
+    budget.gold = budget.line("Gold on hand")
+    budget.visit = budget.line("Visit budget")
+    budget.deal = budget.line("Deal cap")
+    local stock = sideCard(p, "Stock", "Review stock", "advisor:positions")
+    stock:SetPoint("TOPRIGHT", budget, "BOTTOMRIGHT", 0, -SIDE_GAP)
+    stock.sale = stock.line("For sale")
+    stock.listed = stock.line("Listed")
+    stock.undercut = stock.line("Undercut")
+    UI.advisorBudget, UI.advisorStockCard = budget, stock
+end
+
+-- A limit with the share it stands for: "Visit budget · 80%".
+local function limitName(key, name)
+    local s = F.db.settings
+    local unit = F.Rules.unit(s, key)
+    local share = unit == "percent" and tonumber(s[key])
+    return share and share >= 0 and L(name) .. " · " .. F.Rules.show(key, unit, share) or L(name)
+end
+
+local function refreshSide(shown)
+    local budget, stock = UI.advisorBudget, UI.advisorStockCard
+    budget:SetShown(shown)
+    stock:SetShown(shown)
+    if not shown then
+        return
+    end
+    local purse, counts = F.Advisor.purse(), F.Advisor.counts()
+    local none = UI.C.dim .. L("no limit") .. "|r"
+    budget.gold:SetText(U.money(purse.gold))
+    budget.visit.label:SetText(limitName("spendLimit", "Visit budget"))
+    budget.visit:SetText(purse.visit and U.money(purse.visit) or none)
+    budget.deal.label:SetText(limitName("spendShare", "Deal cap"))
+    budget.deal:SetText(purse.deal and U.money(purse.deal) or none)
+    stock.sale:SetText(counts.sale)
+    stock.listed:SetText(counts.listed)
+    stock.undercut:SetText(counts.undercut > 0 and UI.C.bad .. counts.undercut .. "|r" or "0")
+    budget.fit()
+    stock.fit()
+end
+
+-- The plan is a card that ends at its last row, with the two side cards beside it. The other views
+-- have the chart of the row chosen and the action bar under their table.
+local PLAN_SIZE = { row = 45.7, head = 30, icon = 14.9, gap = 8.8, even = true }
+local PAD = 8.8
+local RIVAL_SIZE = { row = 34.25, head = 30.25, icon = 1, gap = 0 }
+local GO = { houses = { "Between houses", "transfer" } }
 function UI.createAdvisor(p)
-    local list = UI.pageList(p, 0, false, UI.PAGE_ROW + UI.PAGE_GAP + UI.ADVISOR_NOTE)
+    local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     UI.advisorPage, UI.advisorList = p, list
     p.ffFilterList = list
-    UI.advisorTables = {}
+    UI.advisorTables, UI.advisorPick = {}, {}
+    local footed = {}
     for name, columns in pairs(VIEWS) do
         local t = table_(list, columns, 13, function(row)
-            if row.action and GOTO[row.action] then
+            if name ~= "plan" then
+                -- The bar's button acts on the row chosen, and the chart shows its item.
+                UI.advisorPick[name] = row.pick
+                UI.refresh()
+            elseif row.action == "details" or row.action == "header" then
+                UI.planExpanded = row.action == "details"
+                UI.advisorTables.plan.offset = 0
+                UI.refresh()
+            elseif GOTO[row.action] then
                 UI.show(GOTO[row.action])
             elseif row.action == "sniper" then
                 F.Deals.setSniper(true)
                 F.Advisor.cache.plan = nil
                 UI.refresh()
+            elseif row.action == "scan" then
+                if UI.scanStep(true) then
+                    UI.scanClick()
+                end
             elseif row.action == "vendor" then
                 F.Engine.notify("open_merchant")
                 UI.refresh()
-            elseif type(row.stockKey) == "string" then
-                UI.sellStock(row.stockKey)
             elseif row.fastKey then
                 local key = row.fastKey
                 UI.show("deals:all")
                 UI.revealDeal = key -- the list scrolls to it
                 UI.selectDeal(key, true)
             end
-        end, nil, UI.PAGE_SIZE)
+        end, nil, name == "plan" and PLAN_SIZE or name == "rivals" and RIVAL_SIZE or UI.PAGE_SIZE)
         t.show(false)
         UI.advisorTables[name] = t
+        if name ~= "plan" then
+            footed[#footed + 1] = t
+        end
+    end
+    UI.advisorFoot = UI.tableFoot(list, footed)
+    -- A rival is a name without a picture; the item stands in the next column, with its own.
+    for _, r in ipairs(UI.advisorTables.rivals.rows) do
+        r.icon:SetAlpha(0)
+        r.rim:Hide()
+        local cell = r.cols[1]
+        r.item = r:CreateTexture(nil, "ARTWORK")
+        r.item:SetSize(22.8, 22.8)
+        r.itemRim = UI.theme.itemRim(r, r.item)
+        cell:SetJustifyH("LEFT")
+        function cell.placeInColumn()
+            r.item:SetPoint("LEFT", r, "RIGHT", cell.ffRight - cell.ffWidth + PAD - 3, 0)
+            cell:SetPoint("RIGHT", r, "RIGHT", cell.ffRight, UI.theme.TEXT_LIFT)
+            cell:SetWidth(cell.ffWidth - PAD - 27.7)
+        end
+        cell.placeInColumn()
     end
     -- A plan row names what it is made of.
     UI.advisorTables.plan.rowTooltip = function(row)
@@ -261,14 +453,21 @@ function UI.createAdvisor(p)
             return true
         end
         if row.action == "header" then
+            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L("Click to close the list."), 1, 1, 1)
+            UI.tipShow(GameTooltip)
             return true
         end
-        local items = row.items
-        if type(items) ~= "table" or not items[1] then
+        local items = type(row.items) == "table" and row.items or {}
+        local reason = rawget(row, "reason")
+        if not items[1] and not reason then
             return false
         end
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetText(row.name:GetText() or "", 1, 1, 1)
+        if reason then
+            GameTooltip:AddLine(reason, 0.7, 0.7, 0.7, true)
+        end
         for i = 1, math.min(5, #items) do
             local e = items[i]
             local value = e.note or e.gold and money(e.gold) or e.count and ("x" .. e.count) or ""
@@ -305,7 +504,12 @@ function UI.createAdvisor(p)
         end
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetText(row.name:GetText() or "", 1, 1, 1)
+        UI.tipPair(GameTooltip, L("Return"), UI.pctText(e.gain), 1, 0.82, 0)
         UI.tipPair(GameTooltip, L("Listed there"), tostring(e.listed or "?"), 1, 0.82, 0)
+        if e.carryMost >= 1 then
+            local least = e.carry < e.carryMost and e.carry .. "–" or ""
+            UI.tipPair(GameTooltip, L("Carry"), least .. e.carryMost, 1, 0.82, 0)
+        end
         UI.tipPair(GameTooltip, L("Bag slots for the most"), tostring(e.slots), 1, 0.82, 0)
         UI.tipPair(GameTooltip, L("Cost of the most"), money(e.buy * e.carryMost), 1, 0.82, 0)
         UI.tipShow(GameTooltip)
@@ -325,117 +529,127 @@ function UI.createAdvisor(p)
         if #e.keys > 8 then
             GameTooltip:AddLine(string.format(L("and %d more"), #e.keys - 8), 0.7, 0.7, 0.7)
         end
-        GameTooltip:AddLine(L("Click: open the item on My items."), 0.5, 0.8, 1)
+        UI.tipPair(GameTooltip, L("Times the cheapest"), tostring(e.cheapest), 1, 0.82, 0)
         UI.tipShow(GameTooltip)
         return true
     end
-    local bar = CreateFrame("Frame", nil, p)
-    bar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
-    bar:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
-    bar:SetHeight(UI.ADVISOR_NOTE)
-    UI.theme.panel(bar, UI.theme.rgb.panel, UI.theme.rgb.hair)
-    UI.advisorNote = bar
-    UI.advisorText = text(bar, "GameFontHighlightSmall")
-    UI.advisorText:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -8)
-    UI.advisorText:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -12, 6)
-    UI.advisorText:SetJustifyH("LEFT")
-    UI.advisorText:SetJustifyV("TOP")
-    UI.advisorText:SetSpacing(3)
+    createSide(p)
+    UI.advisorInsight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
+    local bar = UI.actionBar(p)
+    UI.advisorBar = bar
     UI.advisorButtons = {}
-    local function add(id, label, width, onClick)
-        local b = button(p, label, width, onClick)
-        b:Hide()
-        UI.advisorButtons[id] = b
-        return b
-    end
-    -- Plan
-    -- Keep the short action list legible. Open the full basket, capital
-    -- summary and expected gold without leaving the selected house.
-    add("details", "Plan details", 135, function()
-        UI.planExpanded = not UI.planExpanded
-        UI.advisorTables.plan.offset = 0
+    -- The page where the row chosen is traded.
+    UI.advisorGo = button(bar, "For sale", 118, function()
+        local go = GO[UI.advisorView]
+        local e = UI.advisorPicked
+        local key = e and (e.keys and e.keys[1] or e.key)
+        if go then
+            UI.show(go[2])
+        elseif key and F.Trade.bagCount(key) > 0 then
+            UI.sellStock(key)
+        else
+            UI.show("sell:sale")
+        end
+    end)
+    UI.barButton(UI.advisorGo, true)
+    UI.advisorButtons.hardcore = button(bar, "Capital guard", 110, function()
+        UI.applyPreset("hardcore")
+        F.Engine.notify("saved")
         UI.refresh()
     end)
-    add("sellers", "Ignore seller", 154, function()
+    UI.barButton(UI.advisorButtons.hardcore, true)
+    UI.advisorButtons.sellers = button(bar, "Ignore seller", 130, function()
         local names = {}
         for _, rival in ipairs(F.Advisor.rivals()) do
             names[#names + 1] = rival.name
         end
         UI.showSellers(names)
     end)
-    add("hardcore", "Hardcore limits", 110, function()
-        UI.applyPreset("hardcore")
-        F.Engine.notify("saved")
+    UI.advisorMore = UI.barMenu(bar, { UI.advisorButtons.sellers })
+    -- What the view lists: the materials of a profession, or whose stock.
+    UI.advisorKind = UI.selectField(bar, 118, function()
+        if UI.advisorView == "stock" then
+            return { { L("Characters"), "chars" }, { L("Merchants"), "merchants" } }, UI.advisorStock
+        end
+        local items = {}
+        for i, g in ipairs(F.Advisor.GATHER_ORDER) do
+            items[i] = { L(GROUP[g]), g }
+        end
+        return items, UI.advisorGather
+    end, function(kind)
+        if UI.advisorView == "stock" then
+            UI.advisorStock = kind
+        else
+            UI.advisorGather = kind
+        end
         UI.refresh()
     end)
-    -- Gathering
-    for _, g in ipairs(F.Advisor.GATHER_ORDER) do
-        add("gather_" .. g, GROUP[g], 90, function()
-            UI.advisorGather = g
-            UI.refresh()
-        end)
-    end
-    -- Warehouse
-    add("stock_chars", "Characters", 100, function()
-        UI.advisorStock = "chars"
-        UI.refresh()
-    end)
-    add("stock_merchants", "Merchants", 100, function()
-        UI.advisorStock = "merchants"
-        UI.refresh()
-    end)
+    UI.advisorKind:SetHeight(UI.PAGE_ROW)
 end
 
--- Places the buttons of the view shown on the page's button row, left to right.
-local function showButtons(ids)
-    for _, b in pairs(UI.advisorButtons) do
-        b:Hide()
+-- What stands under the table of the view shown, and the room the table leaves for it.
+local function layoutPage()
+    local view, list, page = UI.advisorView, UI.advisorList, UI.advisorPage
+    local plan = view == "plan"
+    local guard = plan and F.Advisor.hardcore()
+    UI.advisorFoot:SetShown(not plan)
+    UI.advisorInsight.frame:SetShown(not plan)
+    UI.advisorBar:SetShown(not plan or guard)
+    UI.advisorGo:SetShown(not plan)
+    UI.advisorGo:SetText(L(GO[view] and GO[view][1] or "For sale"))
+    UI.advisorButtons.hardcore:SetShown(guard)
+    UI.advisorButtons.sellers:SetShown(view == "rivals")
+    UI.advisorKind:SetShown(view == "gather" or view == "stock")
+    if view == "gather" or view == "stock" then
+        UI.advisorKind.show()
     end
-    local row = {}
-    for _, id in ipairs(ids) do
-        local b = UI.advisorButtons[id]
-        b:Show()
-        row[#row + 1] = b
+    UI.barButtons(UI.advisorBar, { UI.advisorKind }, { UI.advisorMore, UI.advisorButtons.hardcore, UI.advisorGo })
+    list.footerHeight = plan and 0 or UI.TABLE_FOOT
+    list.roomHeight = nil
+    if not plan then
+        list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, UI.PAGE_FOOT + 2 * UI.PAGE_GAP + UI.DEAL_DETAIL)
     end
-    UI.buttonRow(UI.advisorPage, row)
-    if UI.advisorView == "gather" or UI.advisorView == "stock" then
-        for _, b in ipairs(row) do
-            UI.theme.variant(b, "filter", true)
+end
+
+-- The plan's card is as high as its rows: a short plan is a short card.
+local function fitPlan(t, count)
+    local list, page = UI.advisorList, UI.advisorPage
+    local height = tonumber((page:GetHeight())) or 0
+    local bottom = F.Advisor.hardcore() and UI.PAGE_FOOT + UI.PAGE_GAP or 0
+    if height > bottom then
+        list.roomHeight = math.min(t.cardHeight(math.min(count, #t.rows)), height - bottom)
+        bottom = height - list.roomHeight
+    end
+    list:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -SIDE_WIDTH - SIDE_GAP, bottom)
+end
+
+-- The rows of a view: sorted, the chosen one marked (the first until the player chooses) and shown
+-- on the chart. `note` says in the hover of the count what the page is about.
+local function showList(t, name, all, value, fill, note)
+    local shown = t.sort(all, value)
+    local wanted, picked = UI.advisorPick[name], nil
+    for _, e in ipairs(wanted and t.sorted or {}) do
+        if entryID(e) == wanted then
+            picked = e
+            break
         end
     end
-    if row[1] and UI.advisorList.footerHeight > 0 then
-        -- Empty markets still need their filters. Place the whole linked
-        -- button row inside the unused part of the list.
-        row[1]:SetPoint("BOTTOMLEFT", UI.advisorList, "BOTTOMLEFT", 12, 8)
-    end
-end
-
--- Reserve the right amount of room before t.sort fits the visible rows.
--- Gathering and Warehouse keep their filter buttons even when empty.
-local advisorGap = 12 * 787 / 960
-local function advisorRows(t, entries, value, noteHeight)
-    local view = UI.advisorView
-    local filters = view == "gather" or view == "stock"
-    local inset = filters and #entries == 0 and t ~= UI.advisorTables.merchants
-    UI.advisorList.footerHeight = inset and UI.PAGE_ROW + 16 or 0
-    -- Plan and Rivals keep their button row clear: the note under Rivals covered Ignore seller.
-    local buttons = view == "rivals" or view == "plan" and UI.advisorPlanButtons or filters and not inset
-    local bottom = buttons and UI.PAGE_ROW + advisorGap or 0
-    -- The Plan's rows say what to do; the money, mode and sniper lines under them were removed.
-    local note = view ~= "plan" and (#entries > 0 or view == "positions" or t == UI.advisorTables.merchants)
-    if note then
-        local height = noteHeight or UI.ADVISOR_NOTE
-        UI.advisorNote:SetHeight(height)
-        UI.advisorNote:SetPoint("BOTTOMLEFT", UI.advisorPage, "BOTTOMLEFT", 0, bottom)
-        UI.advisorNote:SetPoint("BOTTOMRIGHT", UI.advisorPage, "BOTTOMRIGHT", 0, bottom)
-        bottom = bottom + height + advisorGap
-    end
-    UI.advisorList:SetPoint("BOTTOMRIGHT", UI.advisorPage, "BOTTOMRIGHT", 0, math.max(advisorGap, bottom))
-    return value and t.sort(entries, value) or t.window(entries)
+    picked = picked or t.sorted and t.sorted[1] or shown[1]
+    UI.advisorPicked = picked
+    fillRows(t, shown, fill, picked)
+    UI.advisorFoot.tiles[1]:set(#all, nil, note)
+    local key = picked and (picked.keys and picked.keys[1] or picked.key)
+    UI.previewMarket(
+        UI.advisorInsight,
+        key,
+        picked and (picked.exit or picked.sell or picked.usual),
+        false,
+        picked and not picked.keys and picked.id or nil,
+        picked and not picked.keys and picked.name or nil
+    )
 end
 
 local refresh = {}
-local planWidths = { [2] = 0, [3] = 164.9, [4] = 211.8 }
 
 function refresh.plan(t)
     local A = F.Advisor
@@ -445,21 +659,16 @@ function refresh.plan(t)
     end
     -- The Plan chip counts its actions alone, not the best buys and plans under them.
     UI.advisorPlanCount = #rows
-    -- Keep imported plans, active production queues and hardcore controls
-    -- in view. They need the extra amount column and the full action row.
+    -- Imported plans and the hardcore controls keep the whole plan in view.
     local plans = F.Plans.list(F.Engine.scope())
     local optional = not (plans[1] or A.hardcore()) and #rows > 0
     t.brief = optional and not UI.planExpanded
-    local ids = {}
-    if optional then
-        UI.advisorButtons.details:SetText(L(t.brief and "Plan details" or "Plan"))
-        ids[#ids + 1] = "details"
+    for i = 1, t.brief and #rows or 0 do
+        if rows[i].id == "buy" then
+            rows[#rows + 1] = { id = "details" }
+            break
+        end
     end
-    if A.hardcore() then
-        ids[#ids + 1] = "hardcore"
-    end
-    UI.advisorPlanButtons = ids[1] ~= nil
-    t.columnWidths(t.brief and planWidths or nil)
     local basket = not t.brief and A.basket()
     if basket and basket.deals[1] then
         rows[#rows + 1] = { id = "header" }
@@ -481,10 +690,18 @@ function refresh.plan(t)
             end
         end
     end
-    fillRows(t, advisorRows(t, rows), function(r, a)
+    fitPlan(t, #rows)
+    local white, word = UI.theme.rgb.white, UI.theme.rgb.word
+    fillRows(t, t.window(rows), function(r, a)
         r.icon:SetTexture(nil)
+        r.icon:SetVertexColor(white[1], white[2], white[3])
+        -- An action's glyph is no item: it stands without the frame of an item's picture.
+        r.rim.bare = a.id ~= "siteitem" and a.id ~= "fast"
+        r.rim:SetShown(not r.rim.bare)
         r.action, r.fastKey, r.items = a.id, nil, a.items
         r.advisorPlan, r.advisorItem = a.plan, a.row
+        r.reason = reasonOf(a)
+        t.rowNote(r, r.reason)
         if a.id == "header" then
             -- These deals are counted in days and return, not in minutes: their own column names.
             r.name:SetText(UI.C.gold .. L("Best buys for your gold") .. "|r")
@@ -504,7 +721,7 @@ function refresh.plan(t)
             r.cols[1]:SetText(money(tonumber(row.max)))
             local want = tonumber(row.quantity)
             r.cols[2]:SetText(
-                a.left == nil and "-"
+                a.left == nil and "—"
                     or a.left == 0 and (UI.C.good .. L("done") .. "|r")
                     or string.format("%d / %d", a.left, want)
             )
@@ -524,21 +741,30 @@ function refresh.plan(t)
             r.cols[1]:SetText(signed(b.gain))
             r.cols[2]:SetText("")
             r.cols[3]:SetText(returnText(b.gain / b.cost))
+        elseif a.id == "details" then
+            UI.theme.asset(r.icon, "icon-" .. ACTION_ICON.details)
+            r.icon:SetVertexColor(word[1], word[2], word[3])
+            r.name:SetText(L("Best buys for your gold"))
+            for _, cell in ipairs(r.cols) do
+                cell:SetText("—")
+            end
         else
-            UI.theme.asset(r.icon, ACTION_ICON[a.id] or "guide-coins")
+            UI.theme.asset(r.icon, "icon-" .. (ACTION_ICON[a.id] or "coins"))
+            r.icon:SetVertexColor(word[1], word[2], word[3])
             local label = (a.reviews or 0) > 0
                     and string.format(L("Buy the deals found (%d, %d more to review)"), a.count, a.reviews)
                 or string.format(L(ACTION[a.id]), a.count)
-            r.name:SetText("|cff76c74d" .. label .. "|r")
-            r.cols[1]:SetText(a.gold and signed(a.gold) or "-")
+            r.name:SetText(label)
+            r.cols[1]:SetText(a.gold and money(a.gold) or "—")
             r.cols[2]:SetText(a.minutes < 1 and "<1" or string.format("%.0f", a.minutes))
-            r.cols[3]:SetText(a.gold and money(a.gold / a.minutes) or "-")
+            r.cols[3]:SetText(a.gold and UI.C.good .. money(a.gold / a.minutes) .. "|r" or "—")
         end
     end)
-    t.empty:SetText(L("Nothing to do right now: scan the auction house or check your items."))
-    t.empty:SetShown(#rows == 0)
-    UI.advisorText:SetText("")
-    showButtons(ids)
+    if #rows == 0 then
+        t.explain(L("Nothing to do right now: scan the auction house or check your items."), UI.scanStep())
+    else
+        t.empty:Hide()
+    end
 end
 
 function refresh.positions(t)
@@ -559,24 +785,9 @@ function refresh.positions(t)
     )
     local advice =
         L("Sell now flags a loss with over 2 days to sell, or stock held 3+ days without a price or sales estimate.")
-    -- Keep both lines visible, allowing more room for translations and
-    -- large money totals that wrap in smaller windows.
-    local label = UI.advisorText
-    local width = tonumber((label:GetWidth())) or 0
-    local height = UI.ADVISOR_NOTE
-    if width > 0 and label.GetUnboundedStringWidth then
-        local function lines(line)
-            label:SetText(line)
-            local w = label:GetUnboundedStringWidth()
-            return w and math.max(1, math.ceil(w / width)) or 2
-        end
-        height = UI.PAGE_ROW + 14 * (lines(summary) + lines(advice) - 2)
-    end
-    label:SetText(summary .. "\n" .. UI.C.soft .. advice .. "|r")
-    local list = advisorRows(t, all, function(e, column)
+    showList(t, "positions", all, function(e, column)
         return ({ nameOf(e.key, nil, e.name), e.qty, e.unit, e.exit, e.result, e.days, VERDICT[e.verdict] })[column]
-    end, height)
-    fillRows(t, list, function(r, e)
+    end, function(r, e)
         local item = U.parseKey(e.key)
         r.key, r.stockKey = e.key, e.key
         r.advisorStockScope, r.advisorStockItem, r.advisorStockName = e.siteScope, e.siteItem, e.name
@@ -590,34 +801,22 @@ function refresh.positions(t)
         r.cols[2]:SetText(money(e.unit))
         r.cols[3]:SetText(e.floored and UI.C.warn .. money(e.exit) .. "|r" or money(e.exit))
         r.cols[4]:SetText(signed(e.result))
-        r.cols[5]:SetText(e.days and string.format("%.1f", e.days) or "-")
-        local v = L(VERDICT[e.verdict])
-        r.cols[6]:SetText(e.verdict == "sell_now" and UI.C.bad .. v .. "|r" or v)
-    end)
-    t.empty:SetText(L("No stock bought for resale."))
-    t.empty:SetShown(#all == 0)
-    showButtons({})
+        r.cols[5]:SetText(e.days and (UI.perDay(e.days):gsub("%.0$", "")) or "—")
+        r.cols[6]:SetText((VERDICT_TONE[e.verdict] or UI.C.warn) .. L(VERDICT[e.verdict]) .. "|r")
+    end, summary .. "\n" .. advice)
+    if #all == 0 then
+        t.explain(
+            L("No stock bought for resale. What you buy to sell again is reviewed here."),
+            UI.pageStep("Open Deals", "deals:all")
+        )
+    else
+        t.empty:Hide()
+    end
 end
 
 function refresh.gather(t)
     local g = UI.advisorGather
     local all = F.Advisor.visible("gather", F.Advisor.gathering(g))
-    local list = advisorRows(t, all, function(e, column)
-        return ({ e.name, e.usual, e.perDay, e.market, e.have, e.long })[column]
-    end)
-    fillRows(t, list, function(r, e)
-        r.advisorHideTab, r.advisorHideRow = "gather", e
-        r.key = e.key
-        r.icon:SetTexture(icon(e.id))
-        r.name:SetText(nameOf(e.key))
-        r.cols[1]:SetText(money(e.usual))
-        r.cols[2]:SetText(e.perDay and string.format("%.0f", e.perDay) or "-")
-        r.cols[3]:SetText(money(e.market))
-        r.cols[4]:SetText(e.have > 0 and e.have or "-")
-        r.cols[5]:SetText(money(e.long))
-    end)
-    t.emptyHint(L("No prices of these materials yet: a full scan gives them."))
-    t.empty:SetShown(#all == 0)
     local lines = { string.format(L("%s: what the market pays for, most gold a day first."), L(GROUP[g])) }
     for i, p in ipairs(F.Advisor.processing(g)) do
         if i > 3 then
@@ -631,23 +830,38 @@ function refresh.gather(t)
             L(p.gain > 0.1 and "craft it" or "sell the materials")
         )
     end
-    UI.advisorText:SetText(table.concat(lines, "\n"))
-    local ids = {}
-    for _, name in ipairs(F.Advisor.GATHER_ORDER) do
-        ids[#ids + 1] = "gather_" .. name
-        UI.advisorButtons["gather_" .. name]:SetEnabled(name ~= g)
+    showList(t, "gather", all, function(e, column)
+        return ({ e.name, e.usual, e.perDay, e.market, e.have, e.long })[column]
+    end, function(r, e)
+        r.advisorHideTab, r.advisorHideRow = "gather", e
+        r.key = e.key
+        r.icon:SetTexture(icon(e.id))
+        r.name:SetText(nameOf(e.key))
+        r.cols[1]:SetText(money(e.usual))
+        r.cols[2]:SetText(e.perDay and UI.perDay(e.perDay) or "—")
+        r.cols[3]:SetText(money(e.market))
+        r.cols[4]:SetText(e.have > 0 and e.have or "—")
+        r.cols[5]:SetText(money(e.long))
+    end, table.concat(lines, "\n"))
+    if #all == 0 then
+        t.explain(L("No prices of these materials yet: a full scan gives them."), UI.scanStep(true))
+    else
+        t.empty:Hide()
     end
-    showButtons(ids)
 end
 
 function refresh.houses(t)
     local all, scopes = F.Advisor.houses(true)
     local comparing = not all and F.Advisor.housesJob
     all = F.Advisor.visible("houses", all or {})
-    local list = advisorRows(t, all, function(e, column)
-        return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
-    end)
-    fillRows(t, list, function(r, e)
+    local note = string.format(L("Houses scanned on this realm: %d."), scopes)
+        .. "\n"
+        .. L(
+            "A faction house and the neutral one can be used by one character: buy in one, carry it, post in the other. The neutral house takes 15%, a faction house 5%."
+        )
+    showList(t, "houses", all, function(e, column)
+        return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain * e.buy, e.perDay, e.carryMost, e.at })[column]
+    end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "houses", e
         local item = U.parseKey(e.key)
         r.key = e.key
@@ -657,83 +871,79 @@ function refresh.houses(t)
         r.cols[2]:SetText(e.fresh and money(e.buy) or UI.C.dim .. money(e.buy) .. "|r")
         r.cols[3]:SetText(houseName(e.to))
         r.cols[4]:SetText(money(e.sell))
-        r.cols[5]:SetText(UI.pctText(e.gain))
-        r.cols[6]:SetText(string.format("%.0f", e.perDay))
+        r.cols[5]:SetText(signed(e.gain * e.buy))
+        r.cols[6]:SetText(UI.perDay(e.perDay))
         r.house = e
-        local carry = e.carryMost < 1 and "0"
-            or e.carry < e.carryMost and e.carry .. "-" .. e.carryMost
-            or tostring(e.carryMost)
-        r.cols[7]:SetText(carry)
+        r.cols[7]:SetText(math.max(0, e.carryMost))
         r.cols[8]:SetText(e.fresh and ago(e.at) or UI.C.dim .. ago(e.at) .. "|r")
-    end)
-    t.emptyHint(
-        comparing and L("Comparing auction houses…")
-            or scopes < 2 and L(
-                "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
-            )
-            or L("No item is cheap in one house and selling in another by 20% or more.")
-    )
-    t.empty:SetShown(#all == 0)
-    UI.advisorText:SetText(
-        string.format(L("Houses scanned on this realm: %d."), scopes)
-            .. "\n"
-            .. UI.C.soft
-            .. L(
-                "A faction house and the neutral one can be used by one character: buy in one, carry it, post in the other. The neutral house takes 15%, a faction house 5%."
-            )
-            .. "|r"
-    )
-    showButtons({})
+    end, note)
+    if #all > 0 then
+        t.empty:Hide()
+    elseif comparing then
+        t.explain(L("Comparing auction houses…"))
+    else
+        t.explain(
+            scopes < 2
+                    and L(
+                        "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
+                    )
+                or L("No item is cheap in one house and selling in another by 20% or more."),
+            UI.pageStep("Between houses", "transfer")
+        )
+    end
 end
 
 function refresh.rivals(t)
     local all = F.Advisor.visible("rivals", F.Advisor.rivals())
-    local list = advisorRows(t, all, function(e, column)
+    local avoid = 0
+    for _, e in ipairs(all) do
+        avoid = avoid + (e.avoid and 1 or 0)
+    end
+    local note = string.format(L("Sellers seen: %d, not worth fighting: %d."), #all, avoid)
+        .. "\n"
+        .. L("Check prices on your items to see who is cheapest. Undercuts count only for items you have posted.")
+        .. "\n"
+        .. L("5 undercuts in 7 days: reposting only lowers the price. Hold the item or sell another.")
+    local prices = {}
+    for _, e in ipairs(all) do
+        prices[e] = e.keys[1] and F.Advisor.lowest(e.keys[1])
+    end
+    showList(t, "rivals", all, function(e, column)
         return ({
             e.name,
             e.keys[1] and nameOf(e.keys[1]),
             e.under,
-            e.cheapest,
+            prices[e],
             e.at,
             e.avoid and 2 or e.under > 0 and 1 or 0,
         })[column]
-    end)
-    fillRows(t, list, function(r, e)
+    end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "rivals", e
         local key = e.keys[1]
         local item = key and U.parseKey(key)
-        r.icon:SetTexture(item and icon(item.id) or 134400)
-        r.rival, r.stockKey = e, key
+        r.item:SetTexture(item and icon(item.id) or 134400)
+        r.rival = e
         r.name:SetText(e.name)
-        local what = key and nameOf(key) or "-"
+        local what = key and UI.listName((nameOf(key):gsub("|h%[(.-)%]|h", "|h%1|h"))) or "—"
         r.cols[1]:SetText(e.items > 1 and (what .. " +" .. (e.items - 1)) or what)
-        r.cols[2]:SetText(e.under > 0 and UI.C.bad .. e.under .. "|r" or UI.C.dim .. "0|r")
-        r.cols[3]:SetText(e.cheapest)
+        r.cols[2]:SetText(e.under)
+        r.cols[3]:SetText(money(prices[e]))
         r.cols[4]:SetText(ago(e.at))
         r.cols[5]:SetText(
             e.avoid and UI.C.bad .. L("Do not fight") .. "|r"
                 or e.under > 0 and UI.C.warn .. L("Watch") .. "|r"
                 or UI.C.good .. L("Fine") .. "|r"
         )
-    end)
-    t.emptyHint(L("No seller seen yet: Check prices on My items or My auctions names the cheapest seller."))
-    t.empty:SetShown(#all == 0)
-    local avoid = 0
-    for _, e in ipairs(all) do
-        avoid = avoid + (e.avoid and 1 or 0)
+    end, note)
+    if #all == 0 then
+        t.explain(
+            L("No seller seen yet: Check prices on My items or My auctions names the cheapest seller."),
+            UI.pageStep("My auctions", "auctions")
+        )
+    else
+        t.empty:Hide()
     end
-    UI.advisorText:SetText(
-        UI.C.gold
-            .. string.format(L("Sellers seen: %d, not worth fighting: %d."), #all, avoid)
-            .. "|r\n"
-            .. UI.C.soft
-            .. L("Check prices on your items to see who is cheapest. Undercuts count only for items you have posted.")
-            .. "\n"
-            .. L("5 undercuts in 7 days: reposting only lowers the price. Hold the item or sell another.")
-            .. "|r"
-    )
     UI.advisorButtons.sellers:SetEnabled(#all > 0)
-    showButtons({ "sellers" })
 end
 
 function UI.common.holders(e)
@@ -750,44 +960,62 @@ function UI.common.holders(e)
     return table.concat(names, ", ")
 end
 
+-- Who holds it and how many each: "Lasqa · 16 / Mira · 24".
+local function holdersText(e)
+    local names = {}
+    for who, count in pairs(e.owners) do
+        names[#names + 1] = who .. " · " .. count
+    end
+    table.sort(names)
+    return table.concat(names, " / ")
+end
+
+local STOCK_NOTE =
+    "Characters: every item your characters of this realm hold. Merchants: items sold a few at a time, and what a visit brings on the auction house."
+
 function refresh.chars(t)
     local all = F.Advisor.visible("chars", F.Advisor.warehouse())
-    local holders = UI.common.holders
-    local list = advisorRows(t, all, function(e, column)
-        return ({ e.name, holders(e), e.total, e.value })[column]
-    end)
-    fillRows(t, list, function(r, e)
+    showList(t, "chars", all, function(e, column)
+        return ({ e.name, holdersText(e), e.total, e.value })[column]
+    end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "chars", e
         r.key = e.key
         r.icon:SetTexture(icon(e.id))
         r.name:SetText(nameOf(e.key))
-        r.cols[1]:SetText(holders(e))
+        r.cols[1]:SetText(holdersText(e))
         r.cols[2]:SetText(e.total)
         r.cols[3]:SetText(money(e.value))
-    end)
-    t.emptyHint(
-        L("Nothing recorded yet: each character's bags are read as they change, the bank and the mail when they open.")
-    )
-    t.empty:SetShown(#all == 0)
+    end, L(STOCK_NOTE))
+    if #all == 0 then
+        t.explain(
+            L(
+                "Nothing recorded yet: each character's bags are read as they change, the bank and the mail when they open."
+            )
+        )
+    else
+        t.empty:Hide()
+    end
 end
 
 function refresh.merchants(t)
     local all = F.Advisor.visible("merchants", F.Advisor.limited())
-    local list = advisorRows(t, all, function(e, column)
+    showList(t, "merchants", all, function(e, column)
         return ({ e.key and nameOf(e.key, nil, e.name) or e.name, e.npc, e.zone, e.price, e.visit })[column]
-    end)
-    fillRows(t, list, function(r, e)
+    end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "merchants", e
         r.key, r.historyID = e.key, e.id
         r.icon:SetTexture(icon(e.id))
         r.name:SetText(e.key and nameOf(e.key, nil, e.name) or e.name)
-        r.cols[1]:SetText(e.npc or "-")
-        r.cols[2]:SetText(e.zone or "-")
+        r.cols[1]:SetText(e.npc or "—")
+        r.cols[2]:SetText(e.zone or "—")
         r.cols[3]:SetText(money(e.price))
         r.cols[4]:SetText(signed(e.visit))
-    end)
-    t.empty:SetText(L("No merchant with limited stock seen yet: open a merchant's window to record it."))
-    t.empty:SetShown(#all == 0)
+    end, L(STOCK_NOTE))
+    if #all == 0 then
+        t.explain(L("No merchant with limited stock seen yet: open a merchant's window to record it."))
+    else
+        t.empty:Hide()
+    end
 end
 
 -- The warning on My items and Undercuts when a seller not worth fighting is the cheapest.
@@ -823,20 +1051,12 @@ function UI.refreshAdvisor()
     if not t or not refresh[name] then
         return
     end
-    local stockReview = view == "positions"
-    local bar, label = UI.advisorNote, UI.advisorText
-    bar.ffBg:SetShown(not stockReview)
-    for _, edge in ipairs(bar.ffEdge) do
-        edge:SetShown(not stockReview)
-    end
-    label:SetFontObject(
-        stockReview and UI.theme.text("ForeverFlipStockAdvice", 10, UI.theme.rgb.white)
-            or UI.theme.fontObject("GameFontHighlightSmall")
-    )
-    label:SetSpacing(stockReview and 2 or 3)
-    label:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, stockReview and -3 or -8)
-    label:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -12, stockReview and 3 or 6)
+    layoutPage()
     refresh[name](t)
+    if view == "plan" and t.total == 0 then
+        fitPlan(t, 0) -- the explanation is known now, with its lines and its button
+    end
+    refreshSide(view == "plan")
     -- Populate the other tabs once on entry to a new market. Reuse those
     -- counts on redraws, refreshing each view from its table as it is opened.
     local market = F.Engine.scope()
@@ -871,29 +1091,6 @@ function UI.refreshAdvisor()
         end
         if UI.chips and UI.layoutChips then
             UI.layoutChips(UI.chips)
-        end
-    end
-    if view == "stock" then
-        UI.advisorText:SetText(
-            UI.C.soft
-                .. L(
-                    "Characters: every item your characters of this realm hold. Merchants: items sold a few at a time, and what a visit brings on the auction house."
-                )
-                .. "|r"
-        )
-        UI.advisorButtons.stock_chars:SetEnabled(name ~= "chars")
-        UI.advisorButtons.stock_merchants:SetEnabled(name ~= "merchants")
-        showButtons({ "stock_chars", "stock_merchants" })
-    end
-    -- The empty row carries the diagnostic on hover. Keep the whole card
-    -- available for actual advice and any actions relevant to this view.
-    local compact = t.count == 0 and t.emptyMessage ~= nil
-    UI.advisorNote:SetShown(not compact and not t.brief and view ~= "plan")
-    if compact then
-        local detail = t.emptyMessage .. "\n" .. (UI.advisorText:GetText() or "")
-        if detail ~= t.advisorDetail then
-            UI.tip(t.empty, nil, detail, "ANCHOR_TOP")
-            t.advisorDetail = detail
         end
     end
 end

@@ -30,9 +30,78 @@ end
 local function label(text)
     return assert(visible(text, 'FontString'), 'missing label '..text)
 end
+-- A row of the table: one click chooses it, two open its listings.
+local function row(text)
+    for _, w in ipairs(widgets) do
+        if w.kind=='FontString' and w:GetText()==text and w:IsVisible() and rawget(w.parent,'cells') then
+            return w.parent
+        end
+    end
+    error('missing row '..text)
+end
+local function openRow(text)
+    local r = row(text)
+    r:Click()
+    r.scripts.OnDoubleClick(r, 'LeftButton')
+end
+-- A category of the list under the category field, which closes on a choice without branches.
+local function category(text)
+    local owner
+    for pass = 1, 2 do
+        for _, w in ipairs(widgets) do
+            if w:IsVisible() and w.kind=='FontString' and w.parent.kind=='Button' then
+                if rawget(w.parent,'caption')==w then
+                    owner = w.parent
+                elseif w:GetText()==text and w.parent.parent.kind=='Frame' and not rawget(w.parent,'cells')
+                    and not rawget(w.parent,'title') then
+                    return w.parent
+                end
+            end
+        end
+        if pass==1 then owner:Click() end
+    end
+    error('missing category '..text)
+end
+-- A button that is only an icon, by the name its hover gives it.
+local function iconButton(name)
+    local tip, found = GameTooltip, nil
+    GameTooltip = setmetatable({}, { __index=function() return function() end end })
+    function GameTooltip:SetText(text) if text==name then self.hit=true end end
+    for _, w in ipairs(widgets) do
+        local enter = w.kind=='Button' and w:IsVisible() and w.scripts.OnEnter
+        if enter and not found then
+            GameTooltip.hit = false
+            pcall(enter, w)
+            if GameTooltip.hit then found = w end
+        end
+    end
+    GameTooltip = tip
+    return assert(found, 'missing icon button '..name)
+end
+-- The buying button of the open listings: "Buy", "Buy for 16c", "Confirm …".
+local function buyButton()
+    return assert(rawget(button('Back'), 'purchase') or (function()
+        for _, w in ipairs(widgets) do
+            if w.kind=='Button' and w:IsVisible() and w.parent==button('Back').parent and w~=button('Back') then
+                return w
+            end
+        end
+    end)(), 'missing buying button')
+end
+-- A box to tick: its words are its own, or stand before it in the row.
+local function check(text)
+    for i, w in ipairs(widgets) do
+        if w.kind=='FontString' and w:GetText()==text and w:IsVisible() then
+            if w.parent.kind=='CheckButton' then return w.parent end
+            for j = i + 1, #widgets do
+                if widgets[j].kind=='CheckButton' then return widgets[j] end
+            end
+        end
+    end
+    error('missing box '..text)
+end
 local function toggle(text)
-    local box = label(text).parent
-    assert(box.kind=='CheckButton')
+    local box = check(text)
     -- WoW toggles the value before firing OnClick. The mock leaves it untouched.
     box:SetChecked(not box:GetChecked())
     box:Click()
@@ -47,11 +116,19 @@ local function editBoxes(parent)
     end
     return unpack(out)
 end
+-- The tables ask their card how many rows it has room for.
+local create = CreateFrame
+CreateFrame = function(...)
+    local f = create(...)
+    function f:SetHeight(height) self.height = height end
+    function f:GetHeight() return rawget(self, 'height') end
+    return f
+end
 UI.win.show('buy')
 local search = button('Search')
 local input = editBoxes(search.parent)
 local function quantityField()
-    return assert(editBoxes(label('QUANTITY').parent))
+    return assert(editBoxes(label('Quantity').parent))
 end
 """
 
@@ -63,15 +140,15 @@ end
 input:SetText('Ore')
 search:Click()
 browseAnswer()
-local rows = label('Copper Ore').parent.parent
+local rows = row('Copper Ore').parent
 local function more()
     rows.scripts.OnMouseWheel(rows, -1)
 end
 local function quoteCopper()
-    label('Copper Ore').parent:Click()
+    openRow('Copper Ore')
     assert(visible('Back') and not visible('Check price') and F.Deals.search)
     answer()
-    local action=button('Buy (2 clicks)')
+    local action=buyButton()
     action:Click()
     fire('COMMODITY_PRICE_UPDATED',16,16)
     assert(T.op and T.op.state=='quoted')
@@ -97,11 +174,9 @@ local function buyRow(id)
     return nil
 end
 local function filterIndicator()
-    local filter=button('Filter')
-    for _,w in ipairs(widgets) do
-        if w.parent==filter and w.kind=='Texture' and select(2,w:GetSize())==2 then return w end
-    end
-    error('missing filter indicator')
+    -- The Filters button is marked while a filter is on.
+    local filter=button('Filters')
+    return { IsVisible=function() return rawget(filter,'ffVariant')=='option-on' end }
 end
 """
 
@@ -126,7 +201,7 @@ end
 input:SetText('Hatchet')
 search:Click()
 browseAnswer()
-label('Rusty Hatchet').parent:Click()
+openRow('Rusty Hatchet')
 assert(not visible('Check price') and not lastCall('PlaceBid') and F.Deals.search)
 answer()
 local function lot(id)
@@ -145,7 +220,7 @@ class ListingControls(unittest.TestCase):
         input:SetText("Ore")
         search:Click()
         browseAnswer()
-        label("Copper Ore").parent:Click()
+        openRow("Copper Ore")
         local full,asked=false,0
         C_AuctionHouse.HasFullCommoditySearchResults=function() return full end
         C_AuctionHouse.RequestMoreCommoditySearchResults=function(id) assert(id==71) asked=asked+1 end
@@ -169,15 +244,15 @@ class ListingControls(unittest.TestCase):
 
     def test_missing_page_disables_trade_and_allows_refresh(self):
         run(ORE + """
-        label("Copper Ore").parent:Click()
+        openRow("Copper Ore")
         C_AuctionHouse.HasFullCommoditySearchResults=function() return false end
         C_AuctionHouse.RequestMoreCommoditySearchResults=function() return false end
         answer()
         assert(not F.Deals.search and not F.Deals.browseOffer)
         assert(visible("Incomplete results. Press Refresh to try again."))
-        assert(not button("Buy"):IsEnabled() and button("Refresh"):IsEnabled())
+        assert(not button("Buy"):IsEnabled() and iconButton('Refresh'):IsEnabled())
         C_AuctionHouse.HasFullCommoditySearchResults=function() return true end
-        button("Refresh"):Click()
+        iconButton('Refresh'):Click()
         run(1)
         answer()
         assert(F.Deals.browseOffer.cost==16 and not T.op)
@@ -199,7 +274,7 @@ class ListingControls(unittest.TestCase):
         assert(read():find('Seller = Second',1,true) and not read():find('79s',1,true),read())
         row:Click()
         assert(F.Deals.browseOffer.qty==1 and F.Deals.browseOffer.cost==7900)
-        button("Buyout"):Click()
+        buyButton():Click()
         assert(T.op.qty==1 and T.op.cost==7900 and T.op.auctionID==cheap.id)
         T.onItemBought(cheap.id)
         local j=F.Engine.char().journal
@@ -215,7 +290,7 @@ class ListingControls(unittest.TestCase):
         input:SetText('Ore')
         search:Click()
         browseAnswer()
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         answer()
         local request=lastCall('SendSearchQuery')
         local level
@@ -227,7 +302,7 @@ class ListingControls(unittest.TestCase):
         assert(not read():find('Your order',1,true),read())
         quantityField():SetText('3')
         assert(read():find('Estimated total = 3s 12c',1,true) and read():find('Quantity = 3',1,true),read())
-        button("Buy (2 clicks)"):Click()
+        buyButton():Click()
         fire("COMMODITY_PRICE_UPDATED",100,300)
         UI.refreshHousePage()
         assert(read():find("Final total = 3s",1,true) and read():find("Avg each = 1s",1,true),read())
@@ -241,24 +316,24 @@ class ListingControls(unittest.TestCase):
         assert(lot(cheap.id) and lot(second.id) and lot(bidOnly.id) and not lot(4))
         assert(F.Deals.browseOffer.cost==7900)
         lot(second.id):Click()
-        assert(visible('Next bid 43s') and button('Bid'):IsEnabled())
+        assert(editBoxes(button('Bid').parent):GetText()==F.Util.tradeMoney(4300) and button('Bid'):IsEnabled())
         local selected=F.Deals.browseOffer
         assert(selected.cost==8000 and selected.lots[1].auctionID==second.id)
         assert(not lastCall('PlaceBid'))
-        button('Buyout'):Click()
+        buyButton():Click()
         local purchase=assert(lastCall('PlaceBid'))
         assert(purchase[2]==second.id and purchase[3]==8000)
         assert(T.op.qty==1 and T.op.auctionID==second.id)
         local request=lastCall('SendBrowseQuery')
         button('Back'):Click()
         assert(lastCall('SendBrowseQuery')==request and input:GetText()=='Hatchet')
-        assert(visible('Rusty Hatchet') and not visible('Back') and T.op.state=='awaiting')
+        assert(row('Rusty Hatchet') and not visible('Back') and T.op.state=='awaiting')
         """)
 
     def test_bid_only_row_requires_explicit_bid_and_records_actual_amount(self):
         run(LISTINGS+"""
         lot(bidOnly.id):Click()
-        assert(not button('Buyout'):IsEnabled() and not F.Deals.browseOffer)
+        assert(not buyButton():IsEnabled() and not F.Deals.browseOffer)
         local bid=button('Bid')
         local amount=editBoxes(bid.parent)
         amount:SetText('31s')
@@ -307,7 +382,7 @@ class ListingControls(unittest.TestCase):
         bid:Click()
         second.buyout=8300
         bid:Click()
-        button('Buyout'):Click()
+        buyButton():Click()
         assert(not lastCall('PlaceBid') and not T.op)
         """)
 
@@ -315,12 +390,12 @@ class ListingControls(unittest.TestCase):
         run(LISTINGS+"""
         F.Sellers.set('Second',true)
         lot(second.id):Click()
-        assert(not button('Bid'):IsEnabled() and not button('Buyout'):IsEnabled())
+        assert(not button('Bid'):IsEnabled() and not buyButton():IsEnabled())
         lot(cheap.id):Click()
-        assert(button('Buyout'):IsEnabled())
+        assert(buyButton():IsEnabled())
         F.AH.noteItemSearch({itemID=12})
         UI.refreshHousePage()
-        assert(not button('Buyout'):IsEnabled() and not F.Deals.browseOffer and not T.op)
+        assert(not buyButton():IsEnabled() and not F.Deals.browseOffer and not T.op)
         """)
 
     def test_quantity_levels_and_local_changes_preserve_search_and_sort(self):
@@ -332,7 +407,7 @@ class ListingControls(unittest.TestCase):
         input:SetText('Ore')
         search:Click()
         browseAnswer()
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         answer()
         local last=lastCall('SendSearchQuery')
         assert(visible('9 available'))
@@ -362,11 +437,11 @@ class BuyNavigationTests(unittest.TestCase):
         input:SetText('Ore')
         search:Click()
         browseAnswer()
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         answer()
         local quantity=quantityField()
         quantity:SetText('4')
-        local action=button('Buy (2 clicks)')
+        local action=buyButton()
         local deal=assert(F.Deals.forPurchase('c:71','browse'))
         assert(deal.qty==4 and deal.cost==80 and deal.maxUnit==24 and #deal.lots==2)
         assert(action:IsEnabled() and not lastCall('StartCommoditiesPurchase'))
@@ -393,15 +468,15 @@ class BuyNavigationTests(unittest.TestCase):
         for total in ('0', '-1', '16.5', '20', '0/0'):
             with self.subTest(total=total):
                 run(ORE + """
-                label('Copper Ore').parent:Click()
+                openRow('Copper Ore')
                 answer()
-                local action=button('Buy (2 clicks)')
+                local action=buyButton()
                 action:Click()
                 fire('COMMODITY_PRICE_UPDATED',16,"""+total+""")
                 UI.refreshHousePage()
                 assert(not T.op and not next(F.Shopping.orders))
                 assert(lastCall('CancelCommoditiesPurchase') and not lastCall('ConfirmCommoditiesPurchase'))
-                assert(not F.Deals.searching() and not action:IsEnabled() and button('Refresh'):IsEnabled())
+                assert(not F.Deals.searching() and not action:IsEnabled() and iconButton('Refresh'):IsEnabled())
                 """)
 
     def test_insufficient_gold_or_a_changed_spending_limit_cancels_the_quote(self):
@@ -419,93 +494,67 @@ class BuyNavigationTests(unittest.TestCase):
 
     def test_a_replaced_selection_or_quantity_cannot_reuse_a_delayed_check(self):
         run(ORE + """
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         local quantity=quantityField()
         assert(not quantity:IsEnabled())
         quantity:SetText('2')
         answer()
         assert(F.Deals.browseOffer.qty==2 and F.Deals.browseOffer.cost==32)
         now=now+1
-        button('Refresh'):Click()
+        iconButton('Refresh'):Click()
         assert(not F.Deals.browseOffer)
         button('Back'):Click()
-        label('Iron Ore').parent:Click()
+        openRow('Iron Ore')
         answer()
         assert(not F.Deals.browseOffer and not T.op and visible('Loading auctions…'))
         """)
 
-    def test_theme_keeps_favorite_focus_and_validation_outlines(self):
+    def test_theme_keeps_focus_and_validation_outlines(self):
         run(BUY + """
         local theme=UI.theme
-        local star
-        for _,w in ipairs(widgets) do
-            if w.kind=='Button' and w.parent==search.parent and w:GetText()=='' then star=w end
-        end
-        assert(star):Click()
-        local b,s=input.ffField,star.ffSlice
-        local function tint(self,r,g,b) self.tint={r,g,b} end
-        b.ring.SetVertexColor,s.ring.SetVertexColor=tint,tint
-        local function check(box,color)
-            assert(box.ring:IsShown())
-            for i=1,3 do assert(box.ring.tint[i]==color[i]) end
+        local b=input.ffField
+        function b.ring:SetVertexColor(r,g,b) self.tint={r,g,b} end
+        local function check(color)
+            assert(b.ring:IsShown())
+            for i=1,3 do assert(b.ring.tint[i]==color[i]) end
         end
         input:GetScript('OnEditFocusGained')(input)
         F.db.settings.accent='amber'
         theme.applyPreferences()
-        check(b,theme.rgb.word)
-        check(s,theme.rgb.coin)
+        check(theme.rgb.word)
         input:GetScript('OnEditFocusLost')(input)
         theme.fieldOutline(input,theme.rgb.red)
         theme.applyPreferences()
-        check(b,theme.rgb.red)
-        star:Click()
-        check(s,theme.rgb.hair)
+        check(theme.rgb.red)
         """)
 
     def test_search_focus_and_scaling_keep_the_query_and_filters_live(self):
         run(BUY + """
-        local b=input.ffField
-        function input:GetWidth() return self.width end
-        function input:GetHeight() return 35 end
-        UI.theme.refreshEdges()
-        local function check(filtered)
-            assert(b.art:IsShown()==filtered)
-            assert(b.m:IsShown()~=filtered and b.ring:IsShown()~=filtered)
-        end
-        check(true)
+        assert(input.ghost:IsShown())
         input:GetScript('OnEditFocusGained')(input)
         assert(not input.ghost:IsShown())
-        check(false)
         input:SetText('Ore')
         input:GetScript('OnEditFocusLost')(input)
-        check(true)
         assert(not input.ghost:IsShown())
-        local ratio=UI.theme.pixelRatio
         UI.theme.pixelRatio=function() return .85 end
         UI.theme.refreshEdges()
-        check(false)
-        UI.theme.pixelRatio=ratio
-        UI.theme.refreshEdges()
-        check(true)
         UI.theme.fieldOutline(input, UI.theme.rgb.red)
-        check(false)
         UI.theme.fieldOutline(input, nil)
-        check(true)
-        button('Filter'):Click()
+        button('Filters'):Click()
         toggle('Usable Only')
-        button('Apply'):Click()
+        button('Apply filters'):Click()
         assert(query().searchString=='Ore' and input:GetText()=='Ore')
         """)
 
     def test_simple_shift_search_replaces_the_visible_query_and_restores_filters_on_exit(self):
         run(SIMPLE + """
         input:SetText('Silk')
-        label('Armor').parent:Click()
-        label('Cloth').parent:Click()
-        label('Chest').parent:Click()
-        button('Filter'):Click()
-        local apply=button('Apply')
-        local low,high,quality,minimum=editBoxes(apply.parent)
+        category('Armor'):Click()
+        category('Cloth'):Click()
+        category('Chest'):Click()
+        button('Filters'):Click()
+        local apply=button('Apply filters')
+        local _,minimum,low,high,quality=editBoxes(apply.parent)
         low:SetText('25'); quality:SetText('4'); minimum:SetText('3')
         toggle('Usable Only')
         apply:Click()
@@ -524,25 +573,25 @@ class BuyNavigationTests(unittest.TestCase):
         assert(buyRow(71).entry.count==7 and not UI.simpleState.selected)
         UI.win.show('sell'); UI.win.show('buy')
         assert(input:GetText()=='Silk' and visible('Chest') and indicator:IsVisible())
-        button('Filter'):Click()
+        button('Filters'):Click()
         assert(low:GetText()=='25' and quality:GetText()=='4' and minimum:GetText()=='3')
-        assert(label('Usable Only').parent:GetChecked())
+        assert(check('Usable Only'):GetChecked())
         apply:Click()
         assert(#query().itemClassFilters==2 and query().itemClassFilters[1].inventoryType==5)
         """)
 
     def test_explicit_category_and_filter_changes_after_shift_search_survive_tab_switch(self):
         run(SIMPLE + """
-        label('Weapons').parent:Click()
+        category('Weapons'):Click()
         copper:Click()
         input:SetText('Ore')
         search:Click()
         assert(#query().itemClassFilters==0)
-        label('Trade Goods').parent:Click()
-        label('Metal & Stone').parent:Click()
-        button('Filter'):Click()
+        category('Trade Goods'):Click()
+        category('Metal & Stone'):Click()
+        button('Filters'):Click()
         toggle('Uncollected Only')
-        button('Apply'):Click()
+        button('Apply filters'):Click()
         UI.win.show('sell'); UI.win.show('buy')
         assert(input:GetText()=='Ore' and visible('Metal & Stone') and filterIndicator():IsVisible())
         search:Click()
@@ -554,11 +603,7 @@ class BuyNavigationTests(unittest.TestCase):
     def test_shift_lookup_bypasses_favorites_and_ignores_a_replaced_reply(self):
         run(SIMPLE + """
         addItem(72,'Iron Ore',1,'commodity'); addAuction(72,17,1)
-        local favorite
-        for _,w in ipairs(widgets) do
-            if w.kind=='Button' and w.parent==search.parent and w:GetText()=='' then favorite=w end
-        end
-        assert(favorite):Click()
+        category('Favorites'):Click()
         assert(not buyRow(71))
         copper:Click()
         C_AuctionHouse.SendBrowseQuery({searchString='Iron',sorts={},filters={},itemClassFilters={}})
@@ -639,9 +684,9 @@ class BuyNavigationTests(unittest.TestCase):
         input:SetText('Iron')
         search:Click()
         browseAnswer()
-        buyRow(72):Click()
+        openRow('Iron Ore')
         answer()
-        local action=button('Buy (2 clicks)')
+        local action=buyButton()
         action:Click()
         fire('COMMODITY_PRICE_UPDATED',17,17)
         assert(T.op and T.op.state=='quoted')
@@ -669,10 +714,10 @@ class BuyNavigationTests(unittest.TestCase):
     def test_category_expansion_sends_only_the_selected_branch(self):
         run(BUY + """
         input:SetText('Cloth')
-        local goods = label('Trade Goods').parent
+        local goods = category('Trade Goods')
         assert(not visible('Cloth','FontString'))
         goods:Click()
-        local cloth = label('Cloth').parent
+        local cloth = category('Cloth')
         local group = query().itemClassFilters
         assert(#group==9)
         for i, sub in ipairs({1,5,6,7,8,9,12,10,11}) do
@@ -684,24 +729,25 @@ class BuyNavigationTests(unittest.TestCase):
         goods:Click()
         assert(cloth:IsVisible() and A.browseSerial==serial, 'expanding alone does not search')
         cloth:Click()
+        assert(not cloth:IsVisible(), 'the list closes on a choice')
         local q=query()
         assert(q.searchString=='Cloth' and #q.itemClassFilters==1 and #q.filters==0)
         local entry=q.itemClassFilters[1]
         assert(entry.classID==7 and entry.subClassID==5 and entry.inventoryType==nil)
-        label('Containers').parent:Click()
+        category('Containers'):Click()
         assert(not cloth:IsVisible() and visible('Regular Bags'))
-        label('Regular Bags').parent:Click()
+        category('Regular Bags'):Click()
         local bags=query().itemClassFilters
         assert(#bags==2 and bags[1].classID==1 and bags[1].subClassID==0 and bags[2].subClassID==1)
-        label('All').parent:Click()
+        category('All items'):Click()
         assert(not visible('Regular Bags') and #query().itemClassFilters==0)
         assert(input:GetText()=='Cloth')
         """)
 
     def test_armor_uses_inventory_types_and_includes_robes(self):
         run(BUY + """
-        label('Armor').parent:Click()
-        label('Plate').parent:Click()
+        category('Armor'):Click()
+        category('Plate'):Click()
         local entries=query().itemClassFilters
         assert(#entries==11 and entries[1].inventoryType==nil)
         for i,slot in ipairs({1,3,5,6,7,8,9,10,28,20}) do
@@ -712,18 +758,18 @@ class BuyNavigationTests(unittest.TestCase):
 
     def test_chest_limits_cloth_to_chests_and_robes_until_parent_selected(self):
         run(BUY + """
-        label('Armor').parent:Click()
-        local cloth=label('Cloth').parent
+        category('Armor'):Click()
+        local cloth=category('Cloth')
         cloth:Click()
         local broader=query().itemClassFilters
         assert(#broader>2)
-        label('Chest').parent:Click()
+        category('Chest'):Click()
         local slots=query().itemClassFilters
         assert(#slots==2)
         for i,slot in ipairs({5,20}) do
             assert(slots[i].classID==4 and slots[i].subClassID==1 and slots[i].inventoryType==slot)
         end
-        cloth:Click()
+        category('Cloth'):Click()
         local restored=query().itemClassFilters
         assert(#restored==#broader)
         for i,entry in ipairs(restored) do
@@ -739,20 +785,20 @@ class BuyNavigationTests(unittest.TestCase):
 
     def test_level_range_quality_shortcut_and_independent_checkboxes(self):
         run(BUY + """
-        label('Trade Goods').parent:Click()
-        label('Cloth').parent:Click()
-        button('Filter'):Click()
-        local apply=button('Apply')
-        local low,high,quality,minimum=editBoxes(apply.parent)
+        category('Trade Goods'):Click()
+        category('Cloth'):Click()
+        button('Filters'):Click()
+        local apply=button('Apply filters')
+        local _,minimum,low,high,quality=editBoxes(apply.parent)
         low:SetText('35'); high:SetText('34')
         local serial=A.browseSerial
         apply:Click()
         assert(visible('Minimum level exceeds maximum level') and A.browseSerial==serial)
         low:SetText('15'); minimum:SetText('12')
         quality:SetText('9')
-        assert(quality:GetText()=='5' and not label('Epic').parent:GetChecked())
+        assert(quality:GetText()=='5' and not check('Epic'):GetChecked())
         quality:SetText('3')
-        assert(not label('Uncommon').parent:GetChecked() and label('Rare').parent:GetChecked())
+        assert(not check('Uncommon'):GetChecked() and check('Rare'):GetChecked())
         toggle('Epic')
         assert(quality:GetText()=='', 'noncontiguous qualities have no minimum shortcut')
         toggle('Usable Only'); toggle('Uncollected Only')
@@ -762,27 +808,27 @@ class BuyNavigationTests(unittest.TestCase):
         assert(#q.itemClassFilters==1 and q.itemClassFilters[1].subClassID==5)
         table.sort(q.filters)
         assert(table.concat(q.filters,',')=='1,2,9,11')
-        button('Filter'):Click()
-        assert(minimum:GetText()=='12' and not label('Epic').parent:GetChecked())
-        assert(label('Rare').parent:GetChecked() and label('Legendary').parent:GetChecked())
+        button('Filters'):Click()
+        assert(minimum:GetText()=='12' and not check('Epic'):GetChecked())
+        assert(check('Rare'):GetChecked() and check('Legendary'):GetChecked())
         low:SetText('8')
         low.scripts.OnEscapePressed(low)
-        button('Filter'):Click()
+        button('Filters'):Click()
         assert(low:GetText()=='15', 'Escape discards edits')
         button('Reset'):Click()
         q=query()
         assert(not q.minLevel and not q.maxLevel and #q.filters==0)
         assert(#q.itemClassFilters==1 and q.itemClassFilters[1].subClassID==5)
-        button('Filter'):Click()
-        assert(minimum:GetText()=='' and not label('Usable Only').parent:GetChecked())
-        assert(not label('Uncollected Only').parent:GetChecked() and label('Epic').parent:GetChecked())
+        button('Filters'):Click()
+        assert(minimum:GetText()=='' and not check('Usable Only'):GetChecked())
+        assert(not check('Uncollected Only'):GetChecked() and check('Epic'):GetChecked())
         """)
 
     def test_empty_rarity_selection_never_sends_an_unfiltered_query(self):
         run(BUY + """
-        button('Filter'):Click()
+        button('Filters'):Click()
         for _, name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do toggle(name) end
-        button('Apply'):Click()
+        button('Apply filters'):Click()
         assert(not lastCall('SendBrowseQuery') and visible('Choose at least one rarity'))
         """)
 
@@ -795,9 +841,9 @@ class BuyNavigationTests(unittest.TestCase):
         C_AuctionHouse.SendBrowseQuery=nil
         C_Item.GetItemInfoInstant=function() error('lookup unavailable') end
         C_Item.IsItemDataCachedByID=function() error('cache unavailable') end
-        label('All').parent:Click()
+        category('All items'):Click()
         assert(visible('Copper Ore'))
-        label('Trade Goods').parent:Click()
+        category('Trade Goods'):Click()
         assert(not visible('Copper Ore') and visible('Filters unavailable'))
         """)
 
@@ -810,26 +856,63 @@ class BuyNavigationTests(unittest.TestCase):
         C_Item.GetItemInfoInstant=function(id)
             return id, '', '', '', 1, 7, id==71 and 5 or 7
         end
-        label('Trade Goods').parent:Click()
-        label('Cloth').parent:Click()
+        category('Trade Goods'):Click()
+        category('Cloth'):Click()
         browseAnswer()
         assert(visible('Linen Cloth') and not visible('Copper Ore'))
-        label('Metal & Stone').parent:Click()
+        category('Metal & Stone'):Click()
         browseAnswer()
         assert(not visible('Linen Cloth') and visible('Copper Ore'))
         """)
 
     def test_minimum_available_is_applied_locally_to_server_rows(self):
         run(ORE + """
-        button('Filter'):Click()
-        local apply=button('Apply')
-        local _,_,_,minimum=editBoxes(apply.parent)
+        button('Filters'):Click()
+        local apply=button('Apply filters')
+        local _,minimum=editBoxes(apply.parent)
         minimum:SetText('4')
         apply:Click()
         browseAnswer()
         assert(not visible('Copper Ore') and visible('Iron Ore'))
         more(); browseAnswer()
         assert(visible('Silver Ore') and not visible('Copper Ore'))
+        """)
+
+    def test_maximum_price_and_bag_filters_hide_rows_the_server_sent(self):
+        run(ORE + """
+        assert(visible('Copper Ore') and visible('Iron Ore'))
+        button('Filters'):Click()
+        local apply=button('Apply filters')
+        local ceiling=editBoxes(apply.parent)
+        local serial=A.browseSerial
+        ceiling:SetText('zero'); apply:Click()
+        assert(visible('Enter a price in gold.') and A.browseSerial==serial)
+        local copper,iron=row('Copper Ore').entry.price,row('Iron Ore').entry.price
+        local cheap,dear=math.min(copper,iron),math.max(copper,iron)
+        assert(cheap<dear)
+        ceiling:SetText(tostring(cheap/10000)); apply:Click()
+        browseAnswer()
+        assert(visible(copper==cheap and 'Copper Ore' or 'Iron Ore'))
+        assert(not visible(copper==cheap and 'Iron Ore' or 'Copper Ore'))
+        -- Only items in bags: nothing of these is held.
+        button('Filters'):Click()
+        ceiling:SetText('')
+        for _,w in ipairs(widgets) do
+            if w.kind=='FontString' and w:GetText()=='Only items in bags' and w:IsVisible() then
+                local box=w.parent
+                for _,b in ipairs(widgets) do
+                    if b.kind=='CheckButton' and b.parent==box and not found and rawget(b,'set') and b:IsVisible()
+                        and not b:GetChecked() then
+                        found=b
+                        break
+                    end
+                end
+            end
+        end
+        assert(found, 'the bag switch')
+        found:SetChecked(true); found:Click(); button('Apply filters'):Click()
+        browseAnswer()
+        assert(not visible('Copper Ore') and not visible('Iron Ore'))
         """)
 
     def test_wheel_loads_pages_once_and_preserves_earlier_rows(self):
@@ -917,11 +1000,11 @@ class BuyNavigationTests(unittest.TestCase):
         run(ORE + """
         assert(F.Shopping.order('c:71', 20, 2, 'Copper Ore'))
         local old=F.Shopping.orderEntry('c:71')
-        label('Copper Ore').parent:Click()
-        local check=button('Refresh')
+        openRow('Copper Ore')
+        local check=iconButton('Refresh')
         assert(F.Deals.search and F.Shopping.orderEntry('c:71')==old)
         button('Back'):Click()
-        label('Iron Ore').parent:Click()
+        openRow('Iron Ore')
         assert(F.Shopping.orderEntry('c:71')==old)
         answer()
         assert(check:IsVisible() and not check:IsEnabled() and visible('Loading auctions…'))
@@ -932,14 +1015,14 @@ class BuyNavigationTests(unittest.TestCase):
     def test_price_check_started_before_the_next_page_can_finish_after_it(self):
         run(ORE + """
         more()
-        label('Copper Ore').parent:Click()
+        openRow('Copper Ore')
         local action=button('Buy')
         assert(not F.Shopping.orderEntry('c:71') and F.Deals.search)
         browseAnswer()
         assert(action:IsVisible() and not F.Shopping.orderEntry('c:71'))
         answer()
         assert(not F.Shopping.orderEntry('c:71'))
-        assert(action:IsEnabled() and action:GetText()=='Buy (2 clicks)')
+        assert(action:IsEnabled() and action:GetText():find('^Buy for '))
         assert(not lastCall('StartCommoditiesPurchase') and not lastCall('PlaceBid'))
         """)
 
@@ -949,7 +1032,7 @@ class BuyNavigationTests(unittest.TestCase):
         local action=quoteCopper()
         local quote=T.op
         browseAnswer()
-        assert(not visible('Silver Ore') and action:IsVisible() and T.op==quote)
+        assert(visible('Silver Ore') and action:IsVisible() and T.op==quote, 'the page loads under the open listings')
         assert(not lastCall('CancelCommoditiesPurchase'))
         fire('AUCTION_HOUSE_BROWSE_RESULTS_ADDED', {
             {itemKey={itemID=71,itemLevel=0,itemSuffix=0,battlePetSpeciesID=0},minPrice=14,totalQuantity=2}
@@ -963,7 +1046,7 @@ class BuyNavigationTests(unittest.TestCase):
         local action=quoteCopper()
         more()
         assert(not browsePendingNow(), 'do not request more while an item is selected')
-        label('Trade Goods').parent:Click()
+        category('Trade Goods'):Click()
         assert(not action:IsVisible() and not T.op and lastCall('CancelCommoditiesPurchase'))
         assert(not lastCall('ConfirmCommoditiesPurchase') and not lastCall('PlaceBid'))
         """)

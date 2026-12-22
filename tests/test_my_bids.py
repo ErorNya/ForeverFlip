@@ -134,7 +134,7 @@ class MyBidsTests(unittest.TestCase):
         run(BIDS + '''live(700, 650, 'Player-2')
         UI.show('mybids'); UI.refresh()
         local r = UI.myBidTable.rows[1]
-        assert(r:IsShown() and r.cols[7]:GetText():find('outbid'), r.cols[7]:GetText())
+        assert(r:IsShown() and r.cols[7]:GetText():find('Outbid'), r.cols[7]:GetText())
         r.scripts.OnClick(r); UI.refresh()
         assert(UI.myBidAgain:IsEnabled() and UI.myBidText:GetText():find('Worth bidding up to'))
         UI.myBidAgain:Click()

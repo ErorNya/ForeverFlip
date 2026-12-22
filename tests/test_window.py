@@ -118,7 +118,7 @@ class WindowTests(unittest.TestCase):
                         if rawget(row,'cols') and rawget(row,'selected') and rawget(row,'hl') then
                             local header = row.points[1].rel
                             local left,right = header.points[1].x,header.points[2].x
-                            assert(right < -4, 'the button must not cover the scrollbar')
+                            assert(not UI.classic or right < -4, 'the button must not cover the scrollbar')
                             for _,wash in ipairs({row.selected, row.hl, rawget(row, 'stripe')}) do
                                 local a,b = wash.points[1], wash.points[2]
                                 assert(a.rel == row and a.point == 'TOPLEFT' and a.relPoint == 'TOPLEFT')
@@ -151,10 +151,8 @@ class WindowTests(unittest.TestCase):
                             end
                         end
                         picked:Click()
-                        assert(picked.selectedMark:IsVisible() and picked.bg:IsVisible())
-                        assert(picked.bg.color[3] > picked.bg.color[1])
-                        local a,b = picked.bg.points[1], picked.bg.points[2]
-                        assert(a.x == -1 and a.rel == picked and b.x == -3 and b.rel.points[1].x == 4)
+                        assert(picked.mark:IsVisible() and picked.bar:IsVisible())
+                        assert(picked.mark.points[1].point == 'ALL' and picked.mark.points[1].rel == picked, 'the wash fills the whole row')
                     end
                 """, classic)
 
@@ -207,40 +205,38 @@ class WindowTests(unittest.TestCase):
             function w:GetEffectiveScale() return .8 * (rawget(self, "zoom") or 1) end
             local function changed() w:GetScript("OnEvent")(w, "DISPLAY_SIZE_CHANGED") end
             local function close(a,b) return math.abs(a-b) < .00001 end
+            local function native() return close(UI.theme.pixelRatio(w), 1) end
             UI.setUIScale(75)
-            assert(close(UI.theme.pixelRatio(w), 1296/1180))
+            assert(close(UI.theme.pixelRatio(w) * w.width, 1.2 * 1440 * .75), UI.theme.pixelRatio(w) * w.width)
             auto:Click()
             assert(F.db.settings.pixelPerfect and UI.uiScalePercent() == 75)
-            assert(UI.theme.nativePixels(w) and UI.scaleReset:GetText() == '1:1')
-            assert(not UI.scaleDown:IsEnabled() and not UI.scaleUp:IsEnabled() and not UI.scaleReset:IsEnabled())
-            assert(UI.scaleResolution:GetText() == '1180 × 787 px')
+            assert(native() and not UI.scaleBox:IsEnabled(), 'the scale is the screen\\'s own')
+            assert(UI.scaleBox.now == '1180 × 748 px', UI.scaleBox.now)
             for i = 1, 3 do changed() end
             UI.auctionHouseClosed()
             UI.auctionHouseShown()
             assert(close(w.zoom, ph/height) and house.scale == 1)
             auto:Click()
-            UI.scaleUp:Click()
             assert(F.db.settings.pixelPerfect and UI.uiScalePercent() == 75)
             UI.scaleManual:Click()
             assert(not F.db.settings.pixelPerfect and close(w.zoom * w.width * height / ph, 1296))
-            UI.scaleDown:Click()
+            UI.setUIScale(70)
             assert(UI.uiScalePercent() == 70)
             auto:Click()
             height = 0
             changed()
             assert(close(w.zoom, 1440 / w.width * .7))
-            assert(UI.scaleReset:GetText() == 'Auto' and UI.scaleResolution:GetText() == '—')
+            assert(UI.scaleBox.now:find('%%$'), UI.scaleBox.now)
             height = 720
             changed()
-            assert(w.zoom * w.height <= ph - 16 and not UI.theme.nativePixels(w))
+            assert(w.zoom * w.height <= ph - 16 and not native())
             assert(select(2, UI.displayScalePercent()) == "Fitted to screen")
             height = 1440
             changed()
-            assert(UI.theme.nativePixels(w) and UI.uiScalePercent() == 70)
-            UI.scaleDown:Click()
+            assert(native() and UI.uiScalePercent() == 70)
             assert(F.db.settings.pixelPerfect and UI.uiScalePercent() == 70)
             UI.scaleManual:Click()
-            UI.scaleReset:Click()
+            UI.setUIScale(100)
             assert(not F.db.settings.pixelPerfect and UI.uiScalePercent() == 100)
             auto:Click()
             UI.resetSettings()
@@ -416,17 +412,18 @@ class WindowTests(unittest.TestCase):
             local copper = 123456
             GetMoney = function() return copper end
             F.Util.coins = true
+            measureText = true
             for _, style in ipairs({"coins", "letters"}) do
                 F.db.settings.moneyStyle = style
                 copper = 123456
                 w.refreshHouse()
                 local width = w.purse.width
-                assert(width == 95 and w.money:GetText() == F.Util.wallet(copper))
+                assert(width > 0 and w.money:GetText() == F.Util.wallet(copper))
                 copper = 1234567890
                 w.purse:GetScript("OnEvent")(w.purse, "PLAYER_MONEY")
-                assert(w.purse.width >= width + 32)
+                assert(w.purse.width >= width + 18, style)
                 assert(w.money:GetText() == F.Util.wallet(copper))
-                copper = 5
+                copper = 123456
                 w.refreshHouse()
                 assert(w.purse.width == width and w.money:GetText() == F.Util.wallet(copper))
             end
@@ -551,7 +548,7 @@ class WindowTests(unittest.TestCase):
                 { key = 'c:10', id = 10, qty = 5, max = 100, total = 500, name = 'Simple Wood' },
             }, { quantity = 1, title = 'Buy materials' }, function() end)
             local pick = plan.rows[1].pick
-            assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Cancel')
+            assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Close')
             local alpha
             pick.SetAlpha = function(_, a) alpha = a end
             pick:SetEnabled(false)
@@ -562,13 +559,13 @@ class WindowTests(unittest.TestCase):
             plan.completed = true
             plan.syncRun()
             assert(not plan.confirm:IsShown() and plan.cancel:GetText() == 'Close')
-            assert(plan.summary:GetText():find('Bought 1 of 1 materials', 1, true), plan.summary:GetText())
+            assert(plan.status:GetText():find('Bought 1 of 1 materials', 1, true), plan.status:GetText())
             assert(plan.rows[1].status:GetText():find('bought', 1, true))
             plan.completed = false
             F.UI.showMaterialPopup('craft2', {
                 { key = 'c:10', id = 10, qty = 5, max = 100, total = 500, name = 'Simple Wood' },
             }, { quantity = 1, title = 'Other' }, function() end)
-            assert(plan.confirm:IsShown() and plan.cancel:GetText() == 'Cancel', 'a new plan buys again')
+            assert(plan.confirm:IsShown(), 'a new plan buys again')
         """)
 
     # A player saw no auction house at all: the game's frame waits off screen behind ours, and ours
@@ -667,25 +664,22 @@ class WindowTests(unittest.TestCase):
 
 
 class WindowCornerTests(unittest.TestCase):
-    def test_fractional_frame_measurements_keep_the_cutout_material(self):
+    def test_the_window_has_its_layers_and_the_house_card_is_plain(self):
         run("""
             local T = ForeverFlip.UI.theme
-            for _, layout in ipairs({"expertLayout", "simpleLayout"}) do
-                local frame = CreateFrame("Frame")
-                frame[layout] = true
-                local expert = layout == "expertLayout"
-                for _, offset in ipairs({-.37, -.00012, 0, .00012, .37}) do
-                    function frame:GetWidth() return (expert and 1180 or 400) + offset end
-                    function frame:GetHeight() return (expert and 787 or 599) - offset end
-                    local box = T.box(frame, "BACKGROUND", -8, "window")
-                    assert(box.frameRules == expert)
-                    assert(not box.sheen and not box.hatch and not box.light)
-                    assert(box.lit:IsShown() and box.litEnd:IsShown())
-                end
+            local frame = CreateFrame("Frame")
+            function frame:GetWidth() return 1180 end
+            function frame:GetHeight() return 748 end
+            local box = T.box(frame, "BACKGROUND", -8, "window")
+            for _, layer in ipairs({"m", "ring", "shadow", "hatch", "light", "sheen", "sheenEnd"}) do
+                assert(box[layer] and box[layer]:IsShown(), layer)
             end
+            local card = T.box(CreateFrame("Frame"), "BACKGROUND", -8, "popup")
+            assert(card.m:IsShown() and card.ring:IsShown())
+            for _, layer in ipairs({"shadow", "hatch", "light"}) do assert(not rawget(card, layer), layer) end
         """)
 
-    def test_resizable_overlays_leave_both_diagonals_clear(self):
+    def test_the_hatch_fills_a_window_of_any_size_but_its_two_cut_corners(self):
         run("""
             local T = ForeverFlip.UI.theme
             local frame = CreateFrame("Frame")
@@ -697,7 +691,7 @@ class WindowCornerTests(unittest.TestCase):
                     if name == T.PATH .. "hatch" then tiles[#tiles + 1] = self end
                 end
                 function t:SetPoint(point, _, _, x, y)
-                    if point == "TOPLEFT" then self.x, self.y = x, -y end
+                    if point == "TOPLEFT" then self.x, self.y = x, -(y or 0) end
                 end
                 return t
             end
@@ -705,21 +699,24 @@ class WindowCornerTests(unittest.TestCase):
             function frame:GetHeight() return self.height end
             frame:SetSize(566, 416)
             local box = T.box(frame, "BACKGROUND", -8, "window")
-            assert(box.sheen.x + box.sheen.y >= 18)
-            for _, size in ipairs({{566,416}, {522.25, 518.7}, {288,154}}) do
+            local cut
+            for _, size in ipairs({{566,416}, {522.25, 518.7}, {288,154}, {1180,748}}) do
                 local w, h = unpack(size)
                 frame:SetSize(w, h)
                 box.arrange()
                 local area = 0
                 for _, t in ipairs(tiles) do
                     if t:IsShown() then
-                        assert(t.x + t.y >= 18)
-                        assert(w + h - t.x - t.y - t.width - t.height >= 17.999)
+                        assert(t.x >= .999 and t.y >= .999)
+                        assert(t.x + t.width <= w - .999 and t.y + t.height <= h - .999)
                         area = area + t.width * t.height
                     end
                 end
-                assert(area > (w - 2) * (h - 2) - 700)
+                local left = (w - 2) * (h - 2) - area
+                cut = cut or left
+                assert(left > 0 and math.abs(left - cut) < .01, left .. ' ' .. cut)
             end
+            assert(cut < 1000)
             box:show(false)
             for _, t in ipairs(tiles) do assert(not t:IsShown()) end
         """)

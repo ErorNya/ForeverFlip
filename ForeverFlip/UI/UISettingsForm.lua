@@ -1,0 +1,1242 @@
+-- What the Settings pages of the Modern and the Classic window share: which settings there are and
+-- what they are called, the number boxes with their percent and exact units, Save, the trading
+-- profiles, and the settings package. Each window draws its own cards from these lists; the numbers
+-- themselves (limits, reading, conversion) are Core/Rules.lua.
+local F = ForeverFlip
+local UI = F.UI
+local S = UI.shared
+local U, L = S.U, S.L
+local R = F.Rules
+
+local Form = { boxes = {}, byKey = {} }
+UI.common.form = Form
+
+-- 402427 as 402,427.
+local function grouped(n)
+    local digits = string.format("%d", n)
+    local head = #digits % 3
+    local out = digits:sub(head + 1):gsub("(%d%d%d)", ",%1")
+    return head > 0 and digits:sub(1, head) .. out or out:sub(2)
+end
+
+UI.common.grouped = grouped
+
+-- The number boxes of each card, in the order they stand.
+Form.FIELDS = {
+    every = { "dealMinProfit", "dealMinROI" },
+    resale = { "minProfit", "minROI" },
+    vendor = { "vendorMinDeal", "vendorMinProfit", "vendorMinROI" },
+    spending = { "spendShare", "itemShare" },
+    alerts = { "alertMinProfit" },
+    filters = { "allMinSure", "allMaxGold" },
+    reset = { "medianItemGold", "medianDayGold", "medianShare" },
+    purchase = { "spendLimit" },
+    safeguards = { "vendorMargin", "leaveLots" },
+    price = { "sellMinReturn", "minPricePercent" },
+    reserve = { "reserveShare", "stackShare" },
+    listings = { "listingCap", "relistGain" },
+    undercuts = { "undercutPercent" },
+    market = { "maxPricePercent" },
+}
+
+-- More than the grey line under a number says, shown first in its tooltip.
+Form.HELP = {
+    dealMinProfit = "Every deal, whatever its kind, must bring at least this much in all. It raises the resale, vendor, disenchant and bid limits that are lower.",
+    dealMinROI = "Every deal must return at least this share of its cost. It raises the resale and vendor returns that are lower.",
+    minProfit = "Also used for Disenchant and Bids.",
+    itemShare = "Counts the stock you already hold and the new purchase together.",
+    allMinSure = "Hides resales and market resets below this chance in All. Their own pages keep them.",
+    allMaxGold = "Hides dearer deals in All. The strategy pages keep them.",
+    spendLimit = "Buying stops when the deals of one auction house visit reach it.",
+    vendorMargin = "Vendor prices of deals count less by this safety margin.",
+    leaveLots = "The dearest of the cheap units stay on the auction house for other buyers.",
+    sellMinReturn = "The least a sale brings over the real cost of the item: the price paid plus the deposits lost on reposts. Posts never go below it.",
+    minPricePercent = "The lowest price of a post, whatever others ask. 0 = only the cost of your stock limits it.",
+    reserveShare = "The suggested quantity, Post next and Post all leave these units in your bags. Units on auction count as held.",
+    stackShare = "One click posts at most this many units of an item. The next click posts the rest.",
+    listingCap = "Post next and Post all skip an item that already has this many auctions.",
+    relistGain = "An undercut auction is offered for cancelling only if a new post would bring at least this much more, after the lost deposit.",
+    undercutPercent = "How far below the cheapest other seller your posts go. Used when you post and when Undercuts reposts. 0 = one price step.",
+    maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = always follow the cheapest seller.",
+    alertRepeatMinutes = "The same deal is told again only after this time.",
+}
+
+-- Switches: name, grey line, tooltip.
+Form.SWITCHES = {
+    allReadyOnly = {
+        "Only deals ready to buy",
+        "Hide deals that still need a check",
+        "Check prices on a strategy tab to find more deals. This filter only affects All.",
+    },
+    allHideWeak = {
+        "Hide resales with limited data",
+        "Require two measured sales intervals",
+        "In All, hide resales with fewer than two measured sales intervals.",
+    },
+    profileLimits = {
+        "Only deals within profile limits",
+        "Hide offers below the selected profile",
+        "Hides offers below the profit and return limits of the Profile page. Turn this off to review them.",
+    },
+    reviewLeads = {
+        "Show leads for review",
+        "Include unconfirmed resale and vendor opportunities",
+        "Separate rows in Resale and To vendor. Check the price before a deal can qualify. Review rows cannot be bought.",
+    },
+    belowMin = {
+        "Wait for a better price",
+        "Skip an item when the market falls below your floor",
+        "On: such items stay in your bags. Off: they are posted at your floor.",
+    },
+    protectStock = {
+        "Protect reserved stock",
+        "Leave the reserve out of suggested stacks",
+        "On: the units of Keep in bags are never suggested or posted by Post next and Post all. A quantity you type yourself is posted as typed.",
+    },
+    flagStale = {
+        "Flag auctions below the floor",
+        "Review each auction before you cancel it",
+        "My auctions marks an auction that asks less than the item's floor now. Nothing is cancelled without your click.",
+    },
+    matchLowest = {
+        "Match at the floor",
+        "Match the lowest price if going lower breaks your floor",
+        "Off: when the undercut would go below your floor, the item is handled as one below its floor.",
+    },
+    skipOwn = {
+        "Skip my own auctions",
+        "Compare prices with other sellers only",
+        "Off: your own cheapest auction counts too. A new post then matches it, so you do not undercut yourself.",
+    },
+    adaptivePrice = {
+        "Post higher when nearly all sold",
+        "Up to 10% above the cheapest seller",
+        "When 9 of 10 of at least 5 posts of an item sold, post the next up to 10% above the cheapest other seller, never above the usual price",
+    },
+    sellHideNoHistory = {
+        "Hide items without price history",
+        "Show items once you have a usual price",
+        "For sale, Post next and Post all leave out items that have no usual price yet.",
+    },
+    sellHideBelowFloor = {
+        "Hide items below the floor",
+        "Leave them out of For sale until prices recover",
+        "For sale, Post next and Post all leave out items whose market price is below your floor.",
+    },
+    autoScan = {
+        "Repeat full scans",
+        "While the auction house is open",
+        "Waits for the scan cooldown and any pending searches or trades.",
+    },
+    sniper = {
+        "Sniper between scans",
+        "Recheck items close to a deal",
+        "Sniper: between scans, re-read the items most often near a deal",
+    },
+    sniperNoGear = {
+        "Skip weapons and armor",
+        "The shopping list still includes them",
+        "The sniper and the quick scan skip weapons and armor, except those on the shopping list",
+    },
+    learnBrowsing = {
+        "Learn from my searches",
+        "Use manual Buy-tab searches to update prices",
+        "Learn prices and deals from my own searches in the Buy tab",
+    },
+    backgroundSearch = {
+        "Search in the background",
+        "Turn off to search only when you click",
+        "Off: Forever Flip searches the auction house only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post without waiting for our searches.",
+    },
+    autoVerify = {
+        "Check deals automatically",
+        "One search per second",
+        "Check found deals on the auction house automatically (one search per second)",
+    },
+    rawScans = {
+        "Keep scans for Forever Flip Sync",
+        "Keep full scans for community data",
+        "Keep full scans for Forever Flip Sync (community data)",
+    },
+    shareReceive = {
+        "Accept scans from guild and group",
+        "Their history fills the days you missed",
+        "Accept full scans shared by guild and group members",
+    },
+    shareAuto = {
+        "Send my scans to the guild",
+        "After each full scan",
+        "Send my full scans to the guild after each scan",
+    },
+    shareChannel = {
+        "Share with the whole realm",
+        "With every Forever Flip user of the realm",
+        "Share full scans with every Forever Flip user of the realm",
+    },
+}
+Form.STRATEGY_TIP = "Shows or hides these rows in All. The strategy's own page always stays."
+Form.STRATEGY_NOTE = "Turn a strategy off to hide its rows from All. Its dedicated page stays available."
+
+function Form.strategyCount()
+    local on = 0
+    for _, strategy in ipairs(R.STRATEGIES) do
+        on = on + (F.db.settings[strategy[1]] ~= false and 1 or 0)
+    end
+    return string.format(L("%d of %d shown"), on, #R.STRATEGIES)
+end
+
+-- A switch of one saved setting: whether it is on, and what else follows a change of it.
+function UI.optionChecked(setting)
+    if setting == "belowMin" then
+        return F.db.settings.belowMin == "hold"
+    end
+    if setting == "minimapButton" then
+        return UI.minimapWanted and UI.minimapWanted() or false
+    end
+    return F.db.settings[setting] and true or false
+end
+
+function UI.optionSet(setting, on)
+    if setting == "sniper" then
+        F.Deals.setSniper(on)
+    elseif setting == "belowMin" then
+        F.db.settings.belowMin = on and "hold" or "min"
+    else
+        F.db.settings[setting] = on
+        if setting == "shareChannel" then
+            F.Share[on and "join" or "leave"]()
+        end
+        if setting == "windowEdgeDock" and UI.win and UI.win.setEdgeDock then
+            UI.win.setEdgeDock(on)
+        end
+        if setting == "minimapButton" and UI.updateMinimap then
+            UI.updateMinimap()
+        end
+        if setting == "sniperNoGear" and on then
+            F.Sniper.dropSkipped()
+        end
+    end
+end
+
+-- Number boxes ------------------------------------------------------------------------------
+-- A box is a draft of one setting: the unit shown, its text, and the exact number behind the text
+-- the addon put there (80.123456% reads 80.1235%). Only Save writes it. A draft in the unit the
+-- setting is not saved in starts empty where no conversion exists: nothing typed changes nothing.
+
+local function put(e, unit, value, shown)
+    e.unit, e.value = unit, value
+    e.shown = shown or value and R.show(e.field[1], unit, value) or ""
+    e:SetText(e.shown)
+    if rawget(e, "paintUnit") then
+        e.paintUnit()
+    end
+end
+
+-- A box of the setup window belongs to that window's own copy of the settings (`draft`) and tells it
+-- of a change (`changed`). The boxes of Settings wait for Save.
+local function touched(e)
+    local own = rawget(e, "changed")
+    if own then
+        own(e)
+    else
+        UI.updateSave()
+    end
+end
+
+function Form.load(e)
+    local s, key = rawget(e, "draft") or F.db.settings, e.field[1]
+    e.savedUnit, e.savedValue = R.unit(s, key), tonumber(s[key]) or 0
+    e.origin, e.refused = false, false
+    put(e, e.savedUnit, e.savedValue)
+    e.saved = e.shown
+end
+
+-- "same", "changed" or "bad"; the number, nil when nothing is typed in the other unit; and whether
+-- the player only switched the unit, which leaves the limit worth what it was.
+function Form.read(e)
+    local key, input, home = e.field[1], e:GetText() or "", e.unit == e.savedUnit
+    if home and input == e.saved then
+        return "same", e.savedValue
+    elseif not home and input:match("^%s*$") then
+        return "same", nil
+    end
+    local value
+    if input == e.shown then
+        value = e.value
+    else
+        value = R.read(key, e.unit, input)
+    end
+    if value == nil then
+        return "bad"
+    elseif home and value == e.savedValue then
+        return "same", value
+    end
+    local origin = e.origin
+    return "changed", value, origin and origin.saved and input == e.shown or false
+end
+
+-- Shows the draft in the other unit. Back again without typing gives the first text to the letter.
+function Form.setUnit(e, unit)
+    if unit == e.unit then
+        return
+    end
+    local key, input, origin = e.field[1], e:GetText() or "", e.origin
+    if origin and origin.unit == unit and input == e.shown then
+        put(e, unit, origin.value, origin.shown)
+        if origin.text ~= origin.shown then
+            e:SetText(origin.text)
+        end
+        e.origin = origin.before or false
+    else
+        local state, value = Form.read(e)
+        local before = { unit = e.unit, value = e.value, shown = e.shown, text = input }
+        before.saved, before.before = state == "same" and e.unit == e.savedUnit, origin
+        local converted = value and R.convert(key, value, unit, F.Deals.goldBase(R.field(key).gold))
+        if not converted and unit == e.savedUnit then
+            put(e, unit, e.savedValue, e.saved)
+        else
+            put(e, unit, converted)
+        end
+        e.origin = before
+    end
+    touched(e)
+end
+
+-- The grey line under the name: what the number is taken of, or what stays while the other unit
+-- has nothing typed.
+function Form.note(e)
+    local key = e.field[1]
+    if e.unit ~= e.savedUnit and (e:GetText() or ""):match("^%s*$") then
+        return string.format(L("%s until you type a value"), R.show(key, e.savedUnit, e.savedValue))
+    end
+    return R.hint(key, e.unit)
+end
+
+-- Money inside a grey line: the coin stands against its figure, one space between the two.
+function Form.noteMoney(copper)
+    return (U.noteMoney(copper):gsub("\194\160|T", "|T"):gsub("\194\160 ", " "))
+end
+
+-- What the number of a box is worth now, for the end of its grey line: a return as the profit of each
+-- gold spent, a share of the player's gold as that much gold. Nil where it would say nothing.
+function Form.worth(e)
+    local key = e.field[1]
+    local f = R.field(key)
+    local state, value = Form.read(e)
+    if state == "bad" or value == nil or value == F.Market.NO_LIMIT or e.unit ~= "percent" then
+        return
+    end
+    if key == "uiScalePercent" then
+        return R.show(key, "exact", value)
+    elseif f.exact.kind == "rate" then
+        return U.plainMoney(math.floor(value * 10000 + 0.5))
+    elseif f.gold and value > 0 then
+        local kind = f.exact.kind
+        local worth = R.convert(key, value, "exact", F.Deals.goldBase(f.gold))
+        return worth and Form.noteMoney(kind == "gold" and worth * 10000 or worth)
+    end
+end
+
+function Form.tip(e)
+    local key = e.field[1]
+    local help, note = Form.HELP[key], Form.note(e)
+    local hint = R.hint(key, e.unit)
+    return (help and L(help) .. "\n\n" or "")
+        .. (note ~= hint and note .. ".\n" or "")
+        .. hint
+        .. ".\n"
+        .. R.range(key, e.unit)
+end
+
+local UNITS = { percent = "Percent", exact = "Exact" }
+-- The tooltip of a unit button says which unit it is and whether it is the one in use, so the
+-- colour is not the only sign.
+function Form.unitTip(e, unit)
+    local lines = { R.hint(e.field[1], unit) .. "." }
+    lines[2] = e.unit == unit and L("This unit is in use.") or L("Click to type the number in this unit.")
+    return L(e.field[2]) .. " · " .. L(UNITS[unit]), table.concat(lines, "\n")
+end
+
+-- Every box goes through here. `route`: the page it stands on, opened when Save finds a number it
+-- cannot read there. The window sets e.paintUnit (the unit buttons and the grey line) and e.mark
+-- (a number refused).
+function Form.add(e, key, route)
+    e.field, e.route = { key, R.field(key).label }, route
+    Form.boxes[#Form.boxes + 1], Form.byKey[key] = e, e
+    e:SetScript("OnTextChanged", function()
+        e.refused = false
+        if rawget(e, "paintUnit") then
+            e.paintUnit()
+        end
+        UI.updateSave()
+    end)
+    if e.HookScript then
+        e:HookScript("OnEditFocusLost", function()
+            UI.updateSave()
+        end)
+    end
+    -- Tab walks the numbers of the page in reading order, Shift-Tab back.
+    e:SetScript("OnTabPressed", function()
+        local step = IsShiftKeyDown and IsShiftKeyDown() and -1 or 1
+        local at = 0
+        for i, other in ipairs(Form.boxes) do
+            at = other == e and i or at
+        end
+        for i = 1, #Form.boxes - 1 do
+            local other = Form.boxes[(at - 1 + step * i) % #Form.boxes + 1]
+            if other.route == e.route and other:IsVisible() then
+                other:SetFocus()
+                other:HighlightText()
+                return
+            end
+        end
+    end)
+    e:SetScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L(self.field[2]), 1, 0.82, 0, 1, true)
+            GameTooltip:AddLine(Form.tip(self), 1, 1, 1, true)
+            UI.tipShow(GameTooltip)
+        end
+    end)
+    e:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    Form.load(e)
+    return e
+end
+
+-- Percent and exact beside a box. `make(caption, width, onClick)` is the window's own button;
+-- `paint(b, on)` its look when chosen; `note(text)` shows the grey line.
+function Form.unitButtons(e, make, paint, note)
+    local buttons = {}
+    for unit, spec in pairs({ percent = { "%", 28 }, exact = { "Exact", 46 } }) do
+        local b = make(spec[1], spec[2], function()
+            Form.setUnit(e, unit)
+        end)
+        buttons[unit] = b
+        b:SetScript("OnEnter", function(self)
+            if GameTooltip then
+                local title, body = Form.unitTip(e, unit)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(title, 1, 0.82, 0, 1, true)
+                GameTooltip:AddLine(body, 1, 1, 1, true)
+                UI.tipShow(GameTooltip)
+            end
+        end)
+        b:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end)
+    end
+    e.units = buttons
+    function e.paintUnit()
+        for unit, b in pairs(buttons) do
+            paint(b, e.unit == unit)
+        end
+        if note then
+            note(Form.note(e))
+        end
+    end
+    return buttons
+end
+
+-- How many settings wait for Save, and the first box whose number cannot be read.
+function Form.changes()
+    local count, problem = 0, nil
+    for _, e in ipairs(Form.boxes) do
+        local state = Form.read(e)
+        if state ~= "same" then
+            count = count + 1
+        end
+        if state == "bad" then
+            problem = problem or e
+        end
+        local typing = e.HasFocus and e:HasFocus() == true
+        local wrong = state == "bad" and (rawget(e, "refused") or not typing) or false
+        if rawget(e, "mark") and e.marked ~= wrong then
+            e.marked = wrong
+            e.mark(wrong)
+        end
+    end
+    return count, problem
+end
+
+-- The line beside Save.
+function Form.status()
+    local count, problem = Form.changes()
+    if problem then
+        return UI.C.bad .. L(problem.field[2]) .. " · " .. R.range(problem.field[1], problem.unit) .. "|r", count
+    elseif count > 0 then
+        return UI.C.warn .. string.format(L("Unsaved settings: %d"), count) .. "|r", count
+    end
+    return L(
+        UI.settingsTab == "presets" and "Save values and units. Presets apply immediately."
+            or "Save values and units. Switches apply immediately."
+    ),
+        count
+end
+
+function UI.settingsChanged()
+    return (Form.changes()) > 0
+end
+
+-- Boxes with a draft, and the one being typed in, keep it when the page is drawn again.
+function Form.refresh()
+    for _, e in ipairs(Form.boxes) do
+        if Form.read(e) == "same" and e.unit == e.savedUnit and not (e.HasFocus and e:HasFocus() == true) then
+            Form.load(e)
+        end
+    end
+    UI.updateSave()
+end
+
+function UI.loadSettings(only)
+    for _, e in ipairs(Form.boxes) do
+        if not only or only[e.field[1]] ~= nil then
+            Form.load(e)
+        end
+    end
+    UI.updateSave()
+    if UI.refreshPreset then
+        UI.refreshPreset()
+    end
+end
+
+function UI.discardChanges()
+    UI.loadSettings()
+end
+
+-- "Saved", and that a looser limit needs a Full scan for more deals: only a scan of this session has
+-- the lots its limits left out.
+local function savedNote(priced)
+    return priced and not F.Scan.canReprice() and "saved_old_scan" or "saved"
+end
+
+-- Reads every box before it writes any: one number that cannot be read saves nothing.
+function UI.saveSettings()
+    local typed, moved, units = {}, {}, {}
+    for _, e in ipairs(Form.boxes) do
+        local state, value, sameWorth = Form.read(e)
+        if state == "bad" then
+            if not e:IsVisible() and UI.settingsTab then
+                UI.show(e.route)
+            end
+            e:SetFocus()
+            e:HighlightText()
+            e.refused = true
+            UI.updateSave()
+            F.Engine.notify("not_number")
+            return false
+        elseif state == "changed" then
+            local list = sameWorth and moved or typed
+            list[e.field[1]], units[e.field[1]] = value, e.unit
+        end
+    end
+    local s = F.db.settings
+    -- The windows' scale is applied by the window, which also keeps it on the screen.
+    if units.uiScalePercent then
+        R.apply(s, {}, nil)
+        s.settingsUnits.uiScalePercent = units.uiScalePercent
+        local scale = typed.uiScalePercent
+        typed.uiScalePercent, moved.uiScalePercent = nil, nil
+        if scale then
+            UI.setUIScale(scale)
+        end
+    end
+    -- A switched unit is worth the same today, so the deals found stay as they are.
+    R.apply(s, moved, units)
+    local priced, vendor = R.apply(s, typed, units)
+    if priced then
+        F.Scan.onSettings(not vendor, true)
+    end
+    UI.loadSettings()
+    F.Engine.notify(savedNote(priced))
+    if typed.alertDuration and UI.showDealNotice then
+        UI.showDealNotice(L("New deal"), 10525)
+    end
+    return true
+end
+
+-- Trading profiles --------------------------------------------------------------------------
+-- The keys are saved and exported, so they never change; the names may.
+UI.PRESET_ORDER = { "balanced", "aggressive", "allDeals", "hardcore", "vendorHunter" }
+UI.PRESET_LABELS = {
+    careful = "Safe start", -- no card: the profile of new installs before Balanced
+    balanced = "Balanced",
+    aggressive = "Opportunity",
+    allDeals = "All Deals",
+    hardcore = "Capital guard",
+    vendorHunter = "Vendor hunter",
+    mine = "My profile",
+    mine2 = "My profile 2",
+    mine3 = "My profile 3",
+}
+UI.PRESETS = F.Data.PRESETS
+Form.PRESETS = {
+    balanced = {
+        icon = "chart-no-axes-column-increasing",
+        about = "Steady turnover with measured risk",
+        risk = "Medium risk",
+        why = "The return leaves room for the auction cut and a lost deposit, and one item holds under a third of your gold, so one resale that fails costs a part of it, not all.",
+    },
+    aggressive = {
+        icon = "trending-up",
+        about = "More volume, thinner margins",
+        risk = "High risk",
+        why = "Half the return of Balanced lists more deals. More of them end near zero after deposits, and more gold is tied up at once.",
+    },
+    allDeals = {
+        icon = "filter",
+        about = "Very High Risk",
+        risk = "Very High Risk",
+        why = "This profile removes the safety gates: no profit, return, price or spending limit. Unlikely sales and unchecked prices are listed with the rest. It is not a guarantee of profit, and it does not say that an item will sell. Your click before each purchase stays.",
+    },
+    hardcore = {
+        icon = "wallet",
+        about = "Small exposure, strict exits",
+        risk = "Low risk",
+        why = "Small purchases, a high return and a quarter of each stock kept back. Fewer deals pass, and most of your gold stays in your bags.",
+    },
+    vendorHunter = {
+        icon = "shopping-bag",
+        about = "Low-risk merchant flips",
+        risk = "Low risk",
+        why = "A vendor pays at once, so a deal is listed from 5c while the resale limits stay high. With a 10% margin or 10s per deal, a scan of 27,622 items had no vendor lot left.",
+    },
+}
+
+-- The numbers, units and switches of a profile, or nil when there is none ("mine" never saved).
+function Form.preset(name)
+    if R.SLOT_KEYS[name] then
+        return R.profile(F.db.settings[R.SLOT_KEYS[name]])
+    end
+    return UI.PRESETS[name], F.Data.PRESET_UNITS[name]
+end
+
+-- My profiles: three places for the player's own limits. UI.profileSlot is the one Remember, Apply
+-- and the name box work on; the Classic window has the first only.
+UI.profileSlot = 1
+
+function UI.personalProfile(slot)
+    return (Form.preset(R.SLOTS[slot or UI.profileSlot]))
+end
+
+-- The name the player gave a place, or nil.
+function Form.givenName(slot)
+    local names = F.db.settings.profileNames
+    return type(names) == "table" and R.profileName(names[slot]) or nil
+end
+
+function Form.slotName(slot)
+    return Form.givenName(slot) or string.format(L("Profile %d"), slot)
+end
+
+function Form.nameSlot(slot, value)
+    local s = F.db.settings
+    local names = type(s.profileNames) == "table" and s.profileNames or {}
+    names[slot] = R.profileName(value)
+    s.profileNames = next(names) and names or nil
+    if UI.refreshPreset then
+        UI.refreshPreset()
+    end
+end
+
+-- The name of a profile as the pages show it; "Custom" when the settings are none of them.
+function Form.presetName(name)
+    for slot, key in ipairs(R.SLOTS) do
+        if key == name then
+            return Form.slotName(slot)
+        end
+    end
+    return L(UI.PRESET_LABELS[name] or "Custom")
+end
+
+-- The profile the saved settings are, by its key; nil for numbers of the player's own.
+function UI.currentPreset()
+    local names = { unpack(UI.PRESET_ORDER) }
+    for _, slot in ipairs(R.SLOTS) do
+        names[#names + 1] = slot
+    end
+    names[#names + 1] = "careful"
+    for _, name in ipairs(names) do
+        local values, units = Form.preset(name)
+        if values and R.matches(F.db.settings, values, units) then
+            return name
+        end
+    end
+end
+
+function UI.rememberProfile()
+    if UI.settingsChanged() then
+        return
+    end
+    F.db.settings[R.SLOT_KEYS[R.SLOTS[UI.profileSlot]]] = R.capture(F.db.settings)
+    UI.updateSave()
+    if UI.refreshPreset then
+        UI.refreshPreset()
+    end
+    F.Engine.notify("saved")
+end
+
+function UI.useMyProfile()
+    UI.applyPreset(R.SLOTS[UI.profileSlot])
+end
+
+-- Card text under the name: what the profile asks and what it risks.
+function Form.presetSummary(name)
+    local p = UI.PRESETS[name]
+    if name == "allDeals" then
+        return L("No limits · All strategies")
+    elseif name == "vendorHunter" then
+        return string.format(L("%s per unit · %d%% per deal"), U.plainMoney(p.vendorMinProfit), p.spendShare * 100)
+    end
+    return string.format(L("%d%% ROI · %d%% per deal"), p.minROI * 100, p.spendShare * 100)
+end
+
+-- The four numbers on a profile's card: the return, the share of the wallet, the least Sure of a
+-- resale and what a sale brings over the cost.
+function Form.presetLimits(name)
+    local p = UI.PRESETS[name]
+    if name == "allDeals" then
+        return L("No limits · All strategies")
+    end
+    return string.format(
+        L("%d%% ROI · %d%% wallet · Buy %d%% · Sell +%d%%"),
+        math.floor(p.minROI * 100 + 0.5),
+        math.floor(p.spendShare * 100 + 0.5),
+        math.floor(p.allMinSure * 100 + 0.5),
+        math.floor(p.sellMinReturn * 100 + 0.5)
+    )
+end
+
+-- What one of My profiles holds, for its line: the return and the share of the wallet, then the least
+-- a vendor sale brings.
+function Form.slotSummary(slot)
+    local values, units = Form.preset(R.SLOTS[slot])
+    if not values then
+        return L("Save your limits in one of three slots.")
+    end
+    local function show(key)
+        return R.show(key, units[key], values[key])
+    end
+    return string.format(L("%s return · %s per deal"), show("minROI"), show("spendShare")),
+        string.format(L("Vendor floor %s"), show("vendorMinProfit"))
+end
+
+-- A profile in plain words, for a player who has never seen these numbers.
+function UI.presetTip(name)
+    local p, units = Form.preset(name)
+    local spec = Form.PRESETS[name]
+    local function show(key)
+        return R.show(key, units and units[key] or R.FIELDS[key].native, p[key])
+    end
+    local lines = { L(spec.risk) .. ". " .. L(spec.why), "" }
+    if name ~= "allDeals" then
+        lines[#lines + 1] =
+            string.format(L("Resale: at least %s profit and %s of the cost back."), show("minProfit"), show("minROI"))
+        lines[#lines + 1] = string.format(
+            L("To vendor: at least %s profit an item and %s a deal, %s of the cost."),
+            show("vendorMinProfit"),
+            show("vendorMinDeal"),
+            show("vendorMinROI")
+        )
+        lines[#lines + 1] = string.format(
+            L("One deal may use %s of your gold, one item may hold %s, one visit may spend %s."),
+            show("spendShare"),
+            show("itemShare"),
+            show("spendLimit")
+        )
+        lines[#lines + 1] = string.format(
+            L("Posts keep %s over the cost, and %s of a stock stays in your bags."),
+            show("sellMinReturn"),
+            show("reserveShare")
+        )
+        lines[#lines + 1] = ""
+    end
+    lines[#lines + 1] = L("Sets Profile, Buying and Selling together. Right-click to see every value and why.")
+    return table.concat(lines, "\n")
+end
+
+local function applyNow(name)
+    local values, units = Form.preset(name)
+    local s = F.db.settings
+    local strict = s.profileLimits
+    local priced, vendor = R.apply(s, values, units)
+    if values.profileLimits == nil then
+        -- Eight limits saved by an earlier version: a profile always hid the deals below them.
+        s.profileLimits = true
+    end
+    if priced or s.profileLimits ~= strict then
+        -- Weigh the deals of the last scan again now: a profile changes which of them pass, and the
+        -- list should show it without a new scan.
+        F.Scan.onSettings(not vendor, true)
+    end
+    UI.loadSettings(values)
+    if UI.refreshGeneralSettings then
+        UI.refreshGeneralSettings()
+    end
+    F.Engine.notify(savedNote(priced))
+    UI.refresh()
+end
+
+-- A profile replaces numbers on three pages at once. When some of them hold a value typed and not
+-- saved, the player is asked first; drafts of other settings stay.
+function UI.applyPreset(name)
+    local values = Form.preset(name)
+    if not values then
+        return
+    end
+    local lost = false
+    for _, e in ipairs(Form.boxes) do
+        lost = lost or values[e.field[1]] ~= nil and Form.read(e) ~= "same"
+    end
+    if not lost then
+        applyNow(name)
+        return
+    end
+    UI.common.ask("FOREVERFLIP_APPLY_PRESET", {
+        title = string.format(L("Apply %s?"), Form.presetName(name)),
+        note = L("This replaces your unsaved numbers on Profile, Buying and Selling."),
+        accept = "Apply",
+        onAccept = function()
+            applyNow(name)
+        end,
+    })
+end
+
+-- "Why these values": what a profile sets, what of it was measured, and how it is worked out.
+local WHY_CARDS = {
+    { "Every deal", Form.FIELDS.every },
+    { "Resale limits", Form.FIELDS.resale },
+    { "Vendor limits", Form.FIELDS.vendor },
+    { "Spending limits", Form.FIELDS.spending },
+    { "Trade alerts", Form.FIELDS.alerts },
+    { "Filters for All", Form.FIELDS.filters },
+    { "Market reset", Form.FIELDS.reset },
+    { "Purchase limits", Form.FIELDS.purchase },
+    { "Vendor safeguards", Form.FIELDS.safeguards },
+    { "Price protection", Form.FIELDS.price },
+    { "Inventory reserve", Form.FIELDS.reserve },
+    { "My auctions", Form.FIELDS.listings },
+    { "Undercuts", Form.FIELDS.undercuts },
+    { "Market limits", Form.FIELDS.market },
+}
+
+function Form.why(name)
+    local s, spec, out = F.db.settings, Form.PRESETS[name], {}
+    local values, units
+    if name then
+        values, units = Form.preset(name)
+    end
+    if not values then
+        values = R.capture(s)
+        units = values.units
+    end
+    local function add(line)
+        out[#out + 1] = line
+    end
+    local function heading(title)
+        add("")
+        add(L(title))
+    end
+    add(Form.presetName(name) .. (spec and " · " .. L(spec.risk) or ""))
+    if spec then
+        add(L(spec.why))
+    end
+    heading("Measured")
+    add("- " .. L("The auction house keeps 5% of a sale (15% at a neutral house). Every profit here is after it."))
+    add("- " .. L("4,077 of 4,093 lots below the vendor price in one scan earned under 10c each."))
+    add("- " .. L("Vendors paid the price in the game's data for 113 of 115 items. The other two were worn gear."))
+    add(
+        "- "
+            .. L(
+                "Sales forecasts missed the next day by a median of 57 units a day in 1,135 comparisons on one house, so Sure is an estimate."
+            )
+    )
+    heading("Assumed")
+    add(
+        "- "
+            .. L(
+                "The returns, spending shares, minimum Sure and selling limits are chosen by judgement. No test has shown which of them earn the most."
+            )
+    )
+    heading("Values")
+    for _, card in ipairs(WHY_CARDS) do
+        for _, key in ipairs(card[2]) do
+            local unit = units and units[key] or R.field(key).native
+            if values[key] ~= nil then
+                add(
+                    ("- %s · %s: %s (%s)"):format(
+                        L(card[1]),
+                        L(R.field(key).label),
+                        R.show(key, unit, values[key]),
+                        R.hint(key, unit)
+                    )
+                )
+            end
+        end
+    end
+    for _, key in ipairs(R.SWITCHES) do
+        local value = values[key]
+        if value ~= nil then
+            local on = value == true or value == "hold"
+            add("- " .. L(Form.SWITCHES[key][1]) .. ": " .. L(on and "on" or "off"))
+        end
+    end
+    if name == "allDeals" then
+        add("")
+        add(
+            L(
+                '"no limit" is saved as its own value, because 0 would let these purchases spend nothing. Units per post stays at 100%, which posts all at once, and an Active listing cap of 0 is no cap.'
+            )
+        )
+    end
+    heading("Strategies in All")
+    local shown = {}
+    for _, strategy in ipairs(R.STRATEGIES) do
+        local on = s[strategy[1]] ~= false
+        if values[strategy[1]] ~= nil then
+            on = values[strategy[1]]
+        end
+        if on then
+            shown[#shown + 1] = L(strategy[2])
+        end
+    end
+    add(
+        ("- %s: %s"):format(
+            string.format(L("%d of %d shown"), #shown, #R.STRATEGIES),
+            shown[1] and table.concat(shown, ", ") or L("none")
+        )
+    )
+    if values.allFlip == nil then
+        add("- " .. L("This profile leaves the strategy switches as you set them."))
+    end
+    heading("How it is worked out")
+    add(
+        "- " .. L("Resale profit = price × units, less the auction cut, the cost and the deposits a failed sale loses")
+    )
+    add("- " .. L("Vendor profit = (vendor price less the margin) × units, less the cost"))
+    add("- " .. L("Return = profit / cost"))
+    add(
+        "- "
+            .. L(
+                "Sure = the chance that real buyers take the lot within 2 days, lowered for old data and cleared shelves"
+            )
+    )
+    add(
+        "- "
+            .. L(
+                "Lowest price of a post = the higher of the cost with your minimum profit and cut, and the price floor"
+            )
+    )
+    return table.concat(out, "\n")
+end
+
+function UI.showWhy(name)
+    UI.showText(L("Why these values"), Form.why(name or UI.currentPreset()))
+end
+
+-- Settings package --------------------------------------------------------------------------
+-- What follows a change of many settings at once (a package, Reset settings).
+function Form.applied()
+    UI.tipCache = nil
+    if UI.theme and UI.theme.applyPreferences then
+        UI.theme.applyPreferences()
+    end
+    if UI.applyUIScale then
+        UI.applyUIScale()
+    elseif UI.applyScale then
+        UI.applyScale()
+    end
+    if UI.win and UI.win.setEdgeDock then
+        UI.win.setEdgeDock(F.db.settings.windowEdgeDock and true or false)
+    end
+    if UI.updateMinimap then
+        UI.updateMinimap()
+    end
+    if UI.syncAppearance then
+        UI.syncAppearance()
+    end
+    UI.loadSettings()
+    if UI.refreshGeneralSettings and UI.settingFrames then
+        UI.refreshGeneralSettings()
+    end
+end
+
+function UI.exportSettings()
+    local name = UI.currentPreset()
+    UI.showText(
+        L("Settings package: press Ctrl+A, then Ctrl+C to copy."),
+        R.export(F.db.settings, name, name and UI.PRESET_LABELS[name])
+    )
+end
+
+local REFUSED = {
+    format = "This text is not a Forever Flip settings package.",
+    version = "A newer Forever Flip made this package. Update the addon, then import it.",
+    cut = "The package is cut short. Copy all of it again.",
+    value = "Nothing was imported. This line has a value the setting does not take: %s",
+}
+
+-- True when the text was a package and its settings are in use now.
+function Form.import(input)
+    local pack, why, line = R.import(input)
+    if not pack then
+        F.Engine.notify(string.format(L(REFUSED[why] or REFUSED.format), line or ""))
+        return false
+    end
+    -- The sniper has work of its own to start and stop, so it goes through its switch.
+    local sniper = pack.settings.sniper
+    pack.settings.sniper = nil
+    local _, vendor = R.applyPackage(F.db.settings, pack)
+    if sniper ~= nil and sniper ~= (F.db.settings.sniper and true or false) then
+        F.Deals.setSniper(sniper)
+    end
+    if F.db.settings.sniperNoGear then
+        F.Sniper.dropSkipped()
+    end
+    F.Scan.onSettings(not vendor, true)
+    Form.applied()
+    if pack.unknown > 0 then
+        F.Engine.notify(
+            string.format(L("Settings imported. Lines this version does not know were left out: %d."), pack.unknown)
+        )
+    else
+        F.Engine.notify("settings_imported")
+    end
+    UI.refresh()
+    return true
+end
+
+function UI.importSettings()
+    UI.showText("settings", "", Form.import)
+end
+
+-- Settings back to a new profile's (Data.resetSettings), asked first.
+function UI.resetSettings()
+    if F.db.settings.sniper then
+        F.Deals.setSniper(false)
+    end
+    F.Data.resetSettings(F.db)
+    F.Scan.onSettings(false, true)
+    Form.applied()
+    F.Engine.notify(savedNote(true))
+    UI.refresh()
+end
+
+Form.RESET_SETTINGS_TIP =
+    "Restores Balanced, clears My profiles and turns on the sniper. Prices, sales, journals, language and key bindings stay."
+function UI.confirmResetSettings()
+    UI.common.ask("FOREVERFLIP_RESET_SETTINGS", {
+        title = L("Reset settings?"),
+        item = {
+            glyph = "settings",
+            name = L("Balanced"),
+            detail = L("Limits and options return to a new install's values"),
+            value = L("Default profile"),
+        },
+        note = L("My profiles are cleared. Your data, language and key bindings stay."),
+        accept = "Reset settings",
+        danger = true,
+        onAccept = UI.resetSettings,
+    })
+end
+
+-- Saved data --------------------------------------------------------------------------------
+-- What the saved file holds: rows of a name and a value, which stay with 0 after a reset, and notes
+-- that are there only when there is something to tell.
+function Form.dataFacts()
+    local rows, notes = {}, {}
+    local here, houses, all = 0, 0, 0
+    local scope = F.Engine.scope()
+    for id, m in pairs(F.db.markets or {}) do
+        if type(m) == "table" and type(m.history) == "table" then
+            houses = houses + 1
+            local n = 0
+            for _ in pairs(m.history) do
+                n = n + 1
+            end
+            all = all + n
+            if id == scope then
+                here = n
+            end
+        end
+    end
+    local c = F.Engine.char()
+    local function size(list)
+        local n = 0
+        for _ in pairs(list or {}) do
+            n = n + 1
+        end
+        return n
+    end
+    local function row(label, value)
+        rows[#rows + 1] = { label, type(value) == "number" and grouped(value) or value }
+    end
+    local learned = 0
+    for _, b in pairs(F.db.deSeen or {}) do
+        if (b.n or 0) >= F.Disenchant.LEARN then
+            learned = learned + 1
+        end
+    end
+    row("Items with price history", here)
+    row("Journal entries", #(c.journal or {}))
+    row("Items in stock", size(c.positions))
+    row("Vendor prices confirmed", size(F.db.vendorSeen))
+    row("Disenchant bands learned", learned)
+    local last = tonumber(F.db.lastScan)
+    row("Last full scan", last and last > 0 and UI.age(last) or L("No scans"))
+    if houses > 1 then
+        notes[#notes + 1] = string.format(L("Items with prices on all %d houses: %s."), houses, grouped(all))
+    end
+    local dropped = F.db.fitDropped
+    if type(dropped) == "table" and (tonumber(dropped.items) or 0) > 0 then
+        notes[#notes + 1] = string.format(
+            L("At the last logout %d items seen longest ago were left out, so the saved file stays loadable."),
+            dropped.items
+        )
+    end
+    local differ = F.Merchant.differences()
+    if #differ > 0 then
+        notes[#notes + 1] = string.format(L("Vendor prices different from the game's item data: %d."), #differ)
+    end
+    for i = 1, math.min(2, #differ) do
+        local d = differ[i]
+        local name = U.itemInfo(d.id) or ("item " .. d.id)
+        notes[#notes + 1] = string.format("  %s: %s (%s %s)", name, U.money(d.seen), L("game says"), U.money(d.client))
+    end
+    local limit = F.Deals.visitLimit()
+    if limit then
+        notes[#notes + 1] =
+            string.format(L("Spent on deals this visit: %s of %s."), U.money(F.Engine.spent or 0), U.money(limit))
+    end
+    if (F.AH.forced or 0) > 0 then
+        notes[#notes + 1] = string.format(
+            L("The auction house throttle was stuck %d times; Forever Flip went on after 5 seconds."),
+            F.AH.forced
+        )
+    end
+    return rows, notes
+end
+
+-- What sharing did: groups of a name and its facts, for the Sync status of the Scanning page.
+function Form.shareGroups()
+    local function grey(s)
+        return UI.C.dim .. s .. "|r"
+    end
+    local groups = {}
+    local update = F.Raw.updateText()
+    if update then
+        groups[#groups + 1] = { "Update", { update } }
+    end
+    local left, items = F.Share.messagesLeft()
+    if items then
+        groups[#groups + 1] = { "Sending", { string.format(L("%d items, %d messages left"), items, left) } }
+    end
+    local community = F.Raw.community
+    local official = F.Raw.official(F.Engine.scope())
+    if official then
+        groups[#groups + 1] =
+            { "Blizzard", { string.format(L("Auction data of this house from %s"), UI.age(official)) } }
+    elseif community and community.generated then
+        -- Downloaded (by the helper, read at /reload) and published (by the data repository) are two
+        -- different moments; each is shown with its own time.
+        local here = community.scopes and community.scopes[F.Engine.scope()]
+        local facts =
+            { string.format(L("%d scans, downloaded by the helper %s"), community.scans, UI.age(community.generated)) }
+        if here and here.publishedAt then
+            facts[#facts + 1] = string.format(L("published %s"), UI.age(here.publishedAt))
+        end
+        groups[#groups + 1] = { "Community", facts }
+        local house
+        if here and here.reason then
+            house = grey(string.format(L("No community price yet: %s."), here.reason))
+        elseif not here or here.scans == 0 then
+            house = grey(L("No community price yet: no scan of this auction house is published."))
+        elseif here.own >= here.scans then
+            house = grey(L("No community price yet: only your own scans are published, and you have them."))
+        else
+            house = string.format(
+                L("%d scans by others, %d new, the newest %s"),
+                here.scans - here.own,
+                here.merged,
+                UI.age(here.newest)
+            )
+        end
+        local houseFacts = { house }
+        -- How many players' scans the community price rests on: each one more makes it better.
+        if here and here.sharers and here.sharers > 0 then
+            houseFacts[#houseFacts + 1] = string.format(L("%d players share scans of this house"), here.sharers)
+            if not F.db.settings.rawScans then
+                houseFacts[#houseFacts + 1] = grey(L("Add yours: turn on Keep scans for Forever Flip Sync"))
+            end
+        end
+        groups[#groups + 1] = { "This house", houseFacts }
+    else
+        groups[#groups + 1] = { "Community", { grey(L("none: run the Forever Flip Sync helper to get it")) } }
+    end
+    -- What the helper did with the player's own scans (it lists the ones it shared, read at /reload).
+    local shared, newest = F.Raw.sharedSummary()
+    local own = {}
+    if shared > 0 then
+        own[#own + 1] =
+            string.format(L("Shared by the helper: %d of your scans, the newest %s"), shared, UI.age(newest))
+    end
+    if F.db.settings.rawScans then
+        local saved = F.Raw.saved()
+        own[#own + 1] = #saved > 0 and string.format(L("Full scans waiting for the helper: %d"), #saved)
+            or L("all are shared")
+    end
+    if #own > 0 then
+        groups[#groups + 1] = { "My scans", own }
+    end
+    if #F.Share.received > 0 then
+        local got = {}
+        for i = 1, math.min(3, #F.Share.received) do
+            local r = F.Share.received[i]
+            got[#got + 1] = string.format(L("%s (%d items, %s)"), r.from, r.items, UI.age(r.at))
+        end
+        groups[#groups + 1] = { "Received", got }
+    else
+        groups[#groups + 1] = { "Received", { grey(L("nothing yet")) } }
+    end
+    return groups
+end
+
+-- The same in a few words each, for the four cells of the Modern page: a name and what to show.
+function Form.shareCells()
+    local community, scope = F.Raw.community, F.Engine.scope()
+    local official = F.Raw.official(scope)
+    local here = community and community.scopes and community.scopes[scope]
+    local whole = L("Not downloaded yet")
+    if official then
+        whole = UI.age(official)
+    elseif community and community.generated then
+        whole = string.format(L("%d scans"), community.scans) .. " · " .. UI.age(community.generated)
+    end
+    local house = L("No scans yet")
+    if here and (here.scans or 0) > 0 then
+        local others = here.scans - here.own
+        house = others > 0 and string.format(L("%d scans"), others) .. " · " .. string.format(L("%d new"), here.merged)
+            or L("Only your scans")
+    end
+    local mine = L("Saving is off")
+    if F.db.settings.rawScans then
+        local waiting = #F.Raw.saved()
+        mine = waiting > 0 and string.format(L("%d waiting for Sync"), waiting) or L("All shared")
+    end
+    local last = F.Share.received[1]
+    return {
+        { official and "Blizzard" or "Community", whole },
+        { "This house", house },
+        { "My scans", mine },
+        {
+            "Received",
+            last and string.format(L("%d items"), last.items) .. " · " .. UI.age(last.at) or L("Nothing yet"),
+        },
+    }
+end

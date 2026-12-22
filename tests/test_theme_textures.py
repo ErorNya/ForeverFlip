@@ -17,22 +17,18 @@ class ThemeTextureTests(unittest.TestCase):
         self.assertIn(f'local PATH = "Interface{bs}AddOns{bs}ForeverFlip{bs}Media{bs}Codex-"', THEME)
 
     def test_the_kit_is_its_pictures_and_the_logo(self):
-        # The whole look is drawn from these: a cut-corner fill and its outline for cards, the same for
-        # windows with the lit corners, a glow line, the icon sheet, and the web model's CSS layers
-        # (the window's light, hatch and shadow, the buttons' gradients, a tile's glow), and the house's round dot.
+        # The whole look is drawn from these: the fills and outlines of cards, windows, fields and key
+        # caps, a glow line, the sheets of icons, marks and switches, the window's light, hatch and
+        # shadow, the buttons' gradient, the chart's column, stroke and halo, and a dot.
         pictures = sorted(p.name for p in (ADDON / "Media").glob("*.tga"))
         self.assertEqual(
             pictures,
             [
-                "Codex-allocation.tga",
-                "Codex-btn-primary.tga",
                 "Codex-btn.tga",
-                "Codex-chip.tga",
                 "Codex-clip-ring.tga",
+                "Codex-column.tga",
                 "Codex-dot.tga",
-                "Codex-edge.tga",
                 "Codex-fade.tga",
-                "Codex-frame-lit.tga",
                 "Codex-frame-ring.tga",
                 "Codex-frame.tga",
                 "Codex-glow.tga",
@@ -40,37 +36,22 @@ class ThemeTextureTests(unittest.TestCase):
                     "bar", "belt", "cloth", "dust", "glove", "hearth", "herb", "hide",
                     "oil", "ore", "potion", "stone", "sword", "tooth",
                 )],
+                "Codex-halo.tga",
                 "Codex-hatch.tga",
-                "Codex-header.tga",
                 "Codex-icons.tga",
-                "Codex-item-ring.tga",
                 "Codex-keycap-ring.tga",
                 "Codex-keycap.tga",
-                "Codex-merchant-light.tga",
-                "Codex-orb.tga",
+                "Codex-marks.tga",
                 "Codex-ring.tga",
                 "Codex-round.tga",
-                "Codex-rules.tga",
-                "Codex-scan.tga",
-                "Codex-search.tga",
                 "Codex-shadow.tga",
-                "Codex-sidebar.tga",
-                "Codex-sides.tga",
-                "Codex-simple-controls.tga",
-                "Codex-simple-light.tga",
                 "Codex-square-ring.tga",
                 "Codex-square.tga",
                 "Codex-stroke.tga",
                 "Codex-switch.tga",
-                "Codex-tab-ring.tga",
-                "Codex-tab.tga",
-                "Codex-toolbar.tga",
                 "Codex-tooltip-rule.tga",
-                "Codex-weave-small.tga",
-                "Codex-weave.tga",
                 "Codex-window-light.tga",
                 "Logo.tga",
-                "LogoMini.tga",
             ],
         )
         for name in pictures:
@@ -81,39 +62,6 @@ class ThemeTextureTests(unittest.TestCase):
             for size in (width, height):
                 self.assertGreater(size, 0, name)
                 self.assertEqual(size & (size - 1), 0, name)
-
-    def test_merchant_background_extends_to_both_edges_and_matches_auction_cards(self):
-        data = media_tga("Codex-merchant-light.tga")
-        width, height = struct.unpack_from("<HH", data, 12)
-        self.assertEqual((width, height), (1024, 1024))
-
-        def pixel(x, y):
-            return struct.unpack_from("4B", data, 18 + 4 * (y * width + x))
-
-        for y in range(4, 564):
-            for x in (4, 10, 596, 603):
-                b, g, r, a = pixel(x, y)
-                self.assertEqual(a, 255)
-                self.assertGreaterEqual(min(r, g, b), 16)
-        for top, shade in ((576, 24), (656, 28)):
-            for x in (4, 291, 292, 579):
-                self.assertEqual(pixel(x, top + 32), (shade, shade, shade, 255))
-
-    def test_table_rules_leave_item_centres_clear_at_each_quarter_pixel(self):
-        data = media_tga("Codex-rules.tga")
-        width, height = struct.unpack_from("<HH", data, 12)
-        self.assertEqual((width, height), (1024, 256))
-        def alpha(x, y):
-            return data[18 + 4 * (y * width + x) + 3]
-        profiles = set()
-        for top in range(128, 256, 32):
-            profile = tuple(alpha(1007, top + y) for y in range(32))
-            profiles.add(profile)
-            self.assertLessEqual(max(profile[0], profile[-1]), 8)
-            self.assertGreater(min(max(profile[:6]), max(profile[-6:])), 150)
-            self.assertEqual(max(alpha(x, top + y) for x in range(1003, 1012) for y in range(12, 21)), 0)
-            self.assertEqual(max(alpha(1023, top + y) for y in range(32)), 0)
-        self.assertEqual(len(profiles), 4)
 
     def test_cut_card_has_only_straight_border_strokes(self):
         data = media_tga("Codex-clip-ring.tga")
@@ -134,6 +82,7 @@ class ThemeTextureTests(unittest.TestCase):
             local T, out = ForeverFlip.UI.theme, {}
             for k in pairs(T.STYLE) do out[#out + 1] = k end
             for k in pairs(ForeverFlip.UI.ICONS) do out[#out + 1] = k end
+            for k in pairs(ForeverFlip.UI.MARKS) do out[#out + 1] = k end
             return table.concat(out, " ")
         """).split()
         aliases = set(re.findall(r'\["([a-z-]+)"\] = "[a-z-]+"', THEME))
@@ -168,10 +117,12 @@ class ThemeTextureTests(unittest.TestCase):
         assert(name == "ForeverFlipOffLarge", tostring(name))
         local f = fonts[name]
         -- An English client gets the addon's Inter in the game font's size.
-        assert(f.file == theme.INTER and f.size == 16, "Inter in the game's size: " .. tostring(f.file))
+        local body = "Interface\\\\AddOns\\\\ForeverFlip\\\\Media\\\\Codex-Body.ttf"
+        assert(f.file == body and f.size == 16, "Inter in the game's size: " .. tostring(f.file))
         assert(f.color, "in the theme's colour")
         local sized = theme.face("ForeverFlipTestFace", 13, { 1, 1, 1 })
-        assert(sized == fonts.ForeverFlipTestFace and sized.size == 13 and sized.file == theme.INTER)
+        assert(sized == fonts.ForeverFlipTestFace and sized.file == body)
+        assert(sized.size < 13 and sized.size > 12, "a little smaller, as Inter's letters are larger")
         -- A client whose letters Inter lacks keeps the game's face.
         local locale = GetLocale
         GetLocale = function() return "zhCN" end
@@ -211,7 +162,7 @@ class ThemeTextureTests(unittest.TestCase):
         assert(not tip.ffIcon:IsShown() and not tip.ffIconRim:IsShown())
         """)
 
-    def test_shared_tooltip_and_popup_restore_the_game_art_after_use(self):
+    def test_shared_tooltip_restores_the_game_art_after_use(self):
         run("""
         local theme = ForeverFlip.UI.theme
         local function native(frame, key, initial)
@@ -233,20 +184,6 @@ class ThemeTextureTests(unittest.TestCase):
         theme.tooltip(tip)
         tip.scripts.OnHide(tip)
         assert(border:GetAlpha() == 0.7 and not tip.ffSurface.art.mid:IsShown())
-        local dialog, button = CreateFrame("Frame"), CreateFrame("Button")
-        dialog.HookScript, button.HookScript = dialog.SetScript, button.SetScript
-        dialog.Buttons = { button }
-        local background = native(dialog, "BG", 0.9)
-        local plate = native(button, "normal", 0.8)
-        button.GetNormalTexture = function() return plate end
-        theme.popup(dialog, true)
-        local style = dialog.ffSurface.buttons[button]
-        assert(background:GetAlpha() == 0 and plate:GetAlpha() == 0)
-        assert(style.plate.name == "btn-red" and style.plate.m:IsShown())
-        dialog.scripts.OnHide(dialog)
-        assert(background:GetAlpha() == 0.9 and plate:GetAlpha() == 0.8 and not style.plate.m:IsShown())
-        theme.popup(dialog, false)
-        assert(style.plate.name == "btn-blue" and style.plate.m:IsShown())
         """)
 
     def test_native_auction_house_keeps_its_art_money_and_layout_after_reset(self):
@@ -290,7 +227,8 @@ class ThemeTextureTests(unittest.TestCase):
         UI.welcomeFrame.close:Click()
         assert(UI.frame:IsShown() and UI.win.frame:IsShown() and not UI.welcomeFrame:IsShown())
         assert(UI.summary:GetText():find("Not scanned") and UI.summary:GetText():find("Auctions: 0"))
-        assert(UI.sniperDot:IsShown() and UI.summaryRows[1]:IsShown() and UI.summaryValues[2]:IsShown())
+        assert(UI.sniperDot:IsShown() and UI.scanCard:IsShown() and UI.scanCard.age:GetText() == "Not scanned")
+        assert(UI.scanCard.figures[1]:GetText() == "0")
         fire("AUCTION_HOUSE_CLOSED")
         assert(not styled and alpha == .92 and scale == .85 and strata == "MEDIUM")
         assert(#points==1 and points[1][4]==44 and points[1][5]==-80 and width==910 and height==550)
@@ -324,211 +262,92 @@ class ThemeTextureTests(unittest.TestCase):
             assert(edge:IsShown())
         """)
 
-    def test_card_edges_follow_reflow_and_restore_after_missing_anchors(self):
-        run("""
-            local UI = ForeverFlip.UI
-            local win = UI.win.frame
-            local x, y, width = 248, 150, 913
-            win.GetLeft = function() return 20 end
-            win.GetTop = function() return 900 end
-            local card = CreateFrame("Frame")
-            card.GetTop = function() return 900 - y end
-            card.GetBottom = function() return 306 end
-            card.GetLeft = function() return 20 + x end
-            card.GetRight = function() return 20 + x + width end
-            local function draw(full)
-                UI.theme.cardRules(card, card, true, nil, nil, full)
-                local visible = 0
-                for _, t in pairs(card.ffRules) do
-                    if type(t) == "table" and t:IsShown() then visible = visible + 1 end
-                end
-                return visible
-            end
-            assert(draw(false) == 4)
-            local first = card.ffRules[1]
-            assert(draw(true) == 3)
-            width = 700
-            assert(draw(false) == 3)
-            y = -5
-            assert(draw(false) == 0)
-            x, y, width = 248, 150, 913
-            assert(draw(false) == 4 and card.ffRules[1] == first)
-            UI.theme.houseRules(card, card, 299, 133, 1417, 841, true)
-            assert(not first:IsShown())
-        """)
-
-    def test_tab_edges_and_counts_follow_selection_geometry_and_palette(self):
+    def test_tab_counts_follow_the_selection_and_palette(self):
         run("""
             local F = ForeverFlip
             local UI, T = F.UI, F.UI.theme
-            UI.show("advisor")
-            assert(UI.advisorView == "plan" and F.db.ui.section == "advisor:plan")
-            local chip = UI.chips[1]
-            assert(chip.on)
-            local row, win = chip.row, UI.win.frame
-            local height = 28
-            win.GetLeft = function() return 20 end
-            win.GetTop = function() return 900 end
-            row.GetTop = function() return 788 end
-            row.GetBottom = function() return 788 - height end
-            row.GetLeft = function() return 268 end
-            row.GetRight = function() return 368 end
-            T.cardRules(row, row, false, 34)
+            UI.show("journal:vendor")
+            local row
+            for _, chip in ipairs(UI.chips) do row = chip.kid and chip.row or row end
             T.chipCount(row, 12)
-            local count, edges = row.ffBadge.text, row.ffRules
-            function count:SetTextColor(r, g, b) self.color = {r, g, b} end
+            local count = row.ffBadge.text
+            assert(count:IsShown() and count:GetText() == "12")
+            function count:SetTextColor(r) self.red = r end
+            row.ffPaint(true)
+            assert(count.red == T.rgb.word[1])
             row.ffPaint(false)
-            assert(edges.startCap:IsShown() and edges.endCap:IsShown())
-            function edges.startCap:SetTexCoord(u, r, v, b) self.region = {u, r, v, b} end
-            function edges.endCap:SetTexCoord(u, r, v, b) self.region = {u, r, v, b} end
-            row.ffPaint(false)
-            local function checkSlot(region, boundary, kind)
-                -- One cell per sub-pixel phase: 72 design pixels make 59 of the game's.
-                local slot = (boundary % 72) * 3 + kind
-                assert(region[1] * 512 == 1 + (slot % 56) * 9)
-                assert(region[3] * 256 == 1 + math.floor(slot / 56) * 34)
-                assert((region[2] - region[1]) * 512 == 7 and (region[4] - region[3]) * 256 == 32)
-            end
-            checkSlot(edges.startCap.region, 303, 0)
-            checkSlot(edges.endCap.region, 425, 1)
-            assert(count.color and count.color[1] == T.rgb.dim[1])
-            row.ffPaint(true)
-            checkSlot(edges.startCap.region, 303, 2)
-            row.GetRight = function() return 20 + 1417 * 1180 / 1440 end
-            T.cardRules(row, row, false, 34)
-            row.ffPaint(true)
-            checkSlot(edges.endCap.region, 1417, 1)
-            row.GetRight = function() return 1200 end
-            T.cardRules(row, row, false, 34)
-            row.ffPaint(true)
-            assert(not edges.startCap:IsShown() and not edges.endCap:IsShown() and row.ffBar:IsShown())
-            row.GetRight = function() return 368 end
-            T.cardRules(row, row, false, 34)
+            assert(count.red == T.rgb.muted[1])
+            local violet = T.rgb.word[1]
             F.db.settings.accent = "emerald"
             T.applyPreferences()
-            assert(not edges.startCap:IsShown() and not edges.endCap:IsShown())
-            assert(row.ffBar:IsShown() and count.color[1] == T.rgb.word[1])
-            F.db.settings.accent = "violet"
-            T.applyPreferences()
-            assert(edges.startCap:IsShown() and not row.ffBar:IsShown())
-            assert(count.color[1] == T.rgb.word[1])
-            height = 36
-            T.cardRules(row, row, false, 34)
             row.ffPaint(true)
-            assert(not edges.startCap:IsShown() and row.ffBar:IsShown())
+            assert(count.red == T.rgb.word[1] and count.red ~= violet, "the accent of the settings")
+            T.chipCount(row, nil)
+            assert(not count:IsShown())
         """)
 
-    def test_toolbar_slices_follow_state_size_and_accent(self):
+    def test_buttons_follow_their_state_and_the_accent(self):
         run("""
             local UI = ForeverFlip.UI
-            local T, b = UI.theme, UI.scanButton
-            local w, h = 194, 36
-            b.GetWidth = function() return w end
-            b.GetHeight = function() return h end
-            local s = b.ffSlice
-            s:show(true)
-            assert(s.art:IsShown() and not s.m:IsShown() and not s.ring:IsShown())
-            s:set("btn-blue-off")
-            assert(not s.art:IsShown() and s.m:IsShown())
+            local T = UI.theme
+            local s = T.box(CreateFrame("Button"), "BACKGROUND", 0, "btn-blue")
+            local ink
+            function s.m:SetVertexColor(r, g, b) ink = {r, g, b} end
+            s:set("btn-gray")
+            assert(s.m:IsShown() and ink[1] == 1 and ink[3] == 1, "its own gradient, untinted")
             s:set("btn-blue")
-            w = 190
-            s:show(true)
-            assert(not s.art:IsShown() and s.m:IsShown() and s.ring:IsShown())
-            w = 194
+            local violet = ink[1]
+            assert(s.m:IsShown() and ink[1] ~= 1)
             ForeverFlip.db.settings.accent = "emerald"
             T.applyPreferences()
-            assert(not s.art:IsShown() and s.m:IsShown() and s.ring:IsShown())
-            ForeverFlip.db.settings.accent = "violet"
-            T.applyPreferences()
-            assert(s.art:IsShown() and not s.ring:IsShown())
-            s:show(false)
-            assert(not s.art:IsShown() and not s.m:IsShown() and not s.ring:IsShown())
-        """)
-
-    def test_empty_check_all_keeps_its_bevel_but_is_disabled(self):
-        run("""
-            local b = ForeverFlip.UI.bulkButton
-            b.GetWidth = function() return 131 end
-            b.GetHeight = function() return 36 end
-            b:SetEnabled(false)
-            local s = b.ffSlice
-            s:set("btn-off")
-            s:show(true)
-            assert(not b:IsEnabled() and s.art:IsShown() and not s.m:IsShown())
-            s:set("btn-warn")
-            assert(not s.art:IsShown() and s.ring:IsShown())
             s:set("btn-gray")
-            assert(s.art:IsShown())
+            s:set("btn-blue")
+            assert(ink[1] ~= violet, "the accent of the settings")
+            s:show(false)
+            assert(not s.m:IsShown() and not s.ring:IsShown())
+            s:show(true)
+            assert(s.m:IsShown())
         """)
 
     def test_settings_switches_follow_the_live_check_and_accent(self):
         sheet = (ADDON / "Media" / "Codex-switch.tga").read_bytes()
-        self.assertEqual(struct.unpack_from("<HH", sheet, 12), (512, 512))
+        self.assertEqual(struct.unpack_from("<HH", sheet, 12), (256, 64))
         run("""
             local F, UI = ForeverFlip, ForeverFlip.UI
-            UI.show("settings")
-            local check = UI.strategySwitches.allFlip
-            local art = check.ffSwitch.texture
-            local x, y
-            art.SetTexCoord = function(_, left, right, top, bottom)
-                assert((right - left) * 512 == 44 and (bottom - top) * 512 == 26)
-                x, y = left * 512, top * 512
+            local T = UI.theme
+            local box = CreateFrame("CheckButton", nil, UIParent)
+            local pieces = {}
+            local create = box.CreateTexture
+            box.CreateTexture = function(...)
+                local t = create(...)
+                function t:SetVertexColor(r) self.red = r end
+                function t:SetPoint(_, _, _, x) self.x = x end
+                pieces[#pieces + 1] = t
+                return t
             end
-            check:SetChecked(false)
-            local off, row = x, y
-            assert(off == 10 and row == 35)
-            assert(art:IsShown() and not check:GetChecked())
-            check:SetChecked(true)
-            assert(art:IsShown() and x == off + 64 and y == row and check:GetChecked())
+            box:SetChecked(false)
+            T.check(box)
+            local track, knob
+            for _, t in ipairs(pieces) do
+                if t.x then knob = t end
+                if t.red and not track then track = t end
+            end
+            assert(knob.x == 3.5, tostring(knob.x))
+            local off = track.red
+            box:SetChecked(true)
+            assert(box:GetChecked() and track.red == T.rgb.blueA[1] and knob.x == 18.4)
             F.db.settings.accent = "emerald"
-            UI.theme.applyPreferences()
-            check:SetChecked(false)
-            assert(not art:IsShown() and not check:GetChecked())
-            F.db.settings.accent = "violet"
-            UI.theme.applyPreferences()
-            assert(art:IsShown() and x == off and y == row and not check:GetChecked())
-            local limits = UI.menuKids["settings:safety"]
-            assert(limits:IsVisible() and limits:IsEnabled())
-            limits:Click()
+            T.applyPreferences()
+            assert(track.red == T.rgb.blueA[1], "a switch that is on follows the accent")
+            box:SetChecked(false)
+            assert(track.red == off and knob.x == 3.5)
+            UI.show("settings:safety")
             assert(UI.settingFrames.safety:IsVisible() and UI.settingsBar:IsVisible())
-            assert(UI.saveButton.ffSlice.on)
-            UI.show("settings:data")
-            assert(UI.resetDataButton.ffSlice.on and UI.resetSettingsButton.ffSlice.on)
-        """)
-
-    def test_settings_shortcuts_use_the_keycap_fallback_when_resized(self):
-        run("""
-            local UI = ForeverFlip.UI
-            local T, keys = UI.theme, {}
-            local original = T.box
-            T.box = function(owner, layer, sub, style, ...)
-                local surface = original(owner, layer, sub, style, ...)
-                if style == "keycap" then keys[#keys + 1] = {owner, surface} end
-                return surface
-            end
-            UI.createKeySettings(CreateFrame("Frame", nil, UI.frame))
-            T.box = original
-            local count = 0
-            for _, pair in ipairs(keys) do
-                local frame, surface = pair[1], pair[2]
-                if surface.art then
-                    count = count + 1
-                    local width = 74
-                    frame.GetWidth = function() return width end
-                    frame.GetHeight = function() return 21 end
-                    surface:show(true)
-                    assert(surface.art:IsShown() and not surface.m:IsShown())
-                    width = 100
-                    surface:show(true)
-                    assert(not surface.art:IsShown() and surface.m:IsShown() and surface.ring:IsShown())
-                end
-            end
-            assert(count == 5)
         """)
 
     def test_the_window_is_the_css_layers_in_order(self):
-        # Shadow under the fill, then the hatch, the light, the header's sheen, the outline, the lit
-        # corners; the buttons' fills are their gradient pictures, untinted.
+        # Shadow under the fill, then the hatch, the light, the header's sheen and the outline; the
+        # buttons' fill is its gradient picture, untinted.
         out = run("""
             local T = ForeverFlip.UI.theme
             local f = CreateFrame("Frame")
@@ -542,7 +361,7 @@ class ThemeTextureTests(unittest.TestCase):
             local w = T.box(f, "BACKGROUND", -8, "window")
             local b = T.box(f, "BACKGROUND", 0, "btn-gray")
             local order = {}
-            for _, k in ipairs({ "shadow", "m", "hatch", "light", "sheen", "ring", "lit" }) do
+            for _, k in ipairs({ "shadow", "m", "hatch", "light", "sheen", "ring" }) do
                 order[#order + 1] = tostring(w[k].sub)
             end
             return table.concat(order, " ") .. "|" .. tostring(w.light.file) .. "|" .. tostring(b.m.file)

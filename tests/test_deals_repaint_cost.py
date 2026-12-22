@@ -137,12 +137,12 @@ class DealsRepaintCostTests(unittest.TestCase):
         UI.show('crafting')
         local badge
         for _, chip in ipairs(UI.chips) do
-            if chip.row.id == 'transfer' then badge = chip.row.ffBadge.text end
+            if chip.row.id == 'transfer' then badge = chip.row end
         end
-        assert(badge and badge:GetText() == '' and A.housesJob)
+        assert(badge and rawget(badge, 'count') == nil and A.housesJob)
         while A.housesJob do A.housesStep() end
         UI.refresh()
-        assert(badge:GetText() == '1' and not UI.awaitingTransfer)
+        assert(badge.count == 1 and not UI.awaitingTransfer)
         F.AH.freeBagSlots = function() return 0 end
         assert(UI.transferCount() == 0 and #UI.transferOffers() == 0)
         """)
@@ -191,6 +191,27 @@ class DealsRepaintCostTests(unittest.TestCase):
         F.Engine.changed()
         UI.refresh()
         assert(count == 1 and checked == 1 and #C.profits() == count)
+        """)
+
+    def test_all_prices_no_recipe_and_plans_the_trip_once_a_redraw(self):
+        run(QUIET_SETUP + """
+        fullScan()
+        local C, P = F.Crafting, F.Transfer
+        F.Engine.char().recipes = { [3] = { out = 10, n = 1, learned = true, r = { { 30, 2 } } } }
+        local priced, profits, planned, plan = 0, C.profits, 0, P.plan
+        C.profits = function(...) priced = priced + 1 return profits(...) end
+        P.plan = function(...) planned = planned + 1 return plan(...) end
+        local from, to = P.houses('out')
+        for _, scope in ipairs({ from, to }) do
+            F.db.markets[scope] = F.db.markets[scope] or { history = {} }
+            F.db.markets[scope].history['c:10'] = F.db.markets[scope].history['c:10'] or {}
+        end
+        F.Advisor.houses = function() return {} end
+        UI.show('deals:all')
+        planned = 0
+        for i = 1, 20 do F.Engine.changed() UI.refresh() end
+        -- Once for the rows of All, once for the count of the Between houses tab.
+        assert(priced == 0 and planned > 0 and planned <= 40, priced .. ' ' .. planned)
         """)
 
     def test_page_menu_and_toolbar_share_one_review_walk(self):

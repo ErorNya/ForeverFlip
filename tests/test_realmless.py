@@ -95,6 +95,98 @@ class RealmlessTests(unittest.TestCase):
         F.db.markets['?-Alliance'] = { history = {} }
         assert(F.Engine.rehome() == false and F.db.markets['?-Alliance'])""")
 
+    OLD_NAME = REALMLESS + """
+        UnitName = function() return 'Me', 'Surname' end
+        UnitGUID = function() return 'Player-1' end
+        db.realmName = 'Old Realm'
+        db.chars, db.characterIdentity, db.identityCollisions, db.gold = {}, {}, {}, {}
+        local function bought(at, qty, id)
+            return {
+                journal = { { at = at, kind = 'buy', key = 'c:10', name = 'Linen Cloth', qty = qty, amount = qty * 50,
+                    lots = { { id = id, qty = qty, amount = qty * 50 } } } },
+                lots = { { id = id, key = 'c:10', name = 'Linen Cloth', at = at, qty = qty, cost = qty * 50,
+                    left = qty, sold = 0, received = 0, lost = 0, events = {} } },
+                lotSeq = id, lotsJoined = 1, positions = { ['c:10'] = { qty = qty, cost = qty * 50 } },
+            }
+        end
+    """
+
+    def test_history_3_4_kept_under_the_last_realm_name_moves_to_the_ruleset(self):
+        run(self.OLD_NAME + """
+        db.chars['Old Realm-Me'] = bought(now - 9000, 5, 1)
+        db.gold['Old Realm-Me'] = { [20000] = 5000 }
+        db.markets['Old Realm-Alliance'] = { history = { ['c:10'] = { n = 'kept' } } }
+        assert(E.rehome() == true)
+        assert(E.owner() == 'EU Normal-Me Surname', E.owner())
+        assert(#E.char().journal == 1 and #F.Data.lots(E.char()) == 1, 'the Journal has the old trade')
+        assert(db.gold[E.owner()][20000] == 5000)
+        assert(db.markets['EU Normal-Alliance'].history['c:10'].n == 'kept')
+        assert(not db.chars['Old Realm-Me'] and not db.markets['Old Realm-Alliance'])
+        assert(E.rehome() == false, 'once')""")
+
+    def test_old_purchases_join_the_ones_made_since_the_update(self):
+        run(self.OLD_NAME + """
+        db.chars['Old Realm-Me'] = bought(now - 9000, 5, 1)
+        db.chars['EU Normal-Me Surname'] = bought(now - 10, 2, 1)
+        E.rehome()
+        local c = E.char()
+        local lots = F.Data.lots(c)
+        assert(#lots == 2 and lots[1].qty == 5 and lots[2].qty == 2, 'both purchases, oldest first')
+        assert(lots[1].id ~= lots[2].id and c.lotSeq >= lots[1].id and c.lotSeq >= lots[2].id)
+        for i, e in ipairs(c.journal) do
+            assert(e.lots[1].id == lots[i].id, 'an entry still names its purchase')
+        end
+        assert(c.positions['c:10'].qty == 7 and c.positions['c:10'].cost == 350)""")
+
+    def test_crafts_of_both_records_keep_their_own_chain(self):
+        run(self.OLD_NAME + """
+        local old, new = bought(now - 9000, 5, 1), bought(now - 10, 2, 1)
+        old.chains, old.chainSeq, old.lots[1].chain = { { id = 1, op = 'craft', cost = 111 } }, 1, 1
+        new.chains, new.chainSeq, new.lots[1].chain = { { id = 1, op = 'craft', cost = 222 } }, 1, 1
+        new.lots[1].events = { { kind = 'buy', chain = 1 } }
+        db.chars['Old Realm-Me'], db.chars['EU Normal-Me Surname'] = old, new
+        E.rehome()
+        local c = E.char()
+        local lots = F.Data.lots(c)
+        assert(F.Data.chainProfit(c, lots[1].chain).cost == 111)
+        assert(F.Data.chainProfit(c, lots[2].chain).cost == 222)
+        assert(lots[2].events[1].chain == lots[2].chain and c.chainSeq == 2)""")
+
+    def test_purchases_saved_only_in_the_journal_are_joined_too(self):
+        run(self.OLD_NAME + """
+        local old = bought(now - 9000, 5, 1)
+        old.lots, old.lotSeq, old.lotsJoined = nil, nil, nil
+        db.chars['Old Realm-Me'], db.chars['EU Normal-Me Surname'] = old, bought(now - 10, 2, 1)
+        E.rehome()
+        local lots = F.Data.lots(E.char())
+        assert(#lots == 2 and lots[1].qty == 5 and lots[2].qty == 2)""")
+
+    def test_an_old_record_of_another_character_is_not_joined(self):
+        run(self.OLD_NAME + """
+        db.chars['Old Realm-Me Surname'] = bought(now - 9000, 5, 1)
+        db.gold['Old Realm-Me Surname'] = { [20000] = 5000 }
+        db.characterIdentity['Old Realm-Me Surname'] = { owner = 'Old Realm-Me Surname', guid = 'Player-2',
+            name = 'Me Surname', realm = 'Old Realm' }
+        assert(E.owner() == 'EU Normal-Me Surname')
+        E.rehome()
+        assert(#E.char().journal == 0 and #db.chars['Old Realm-Me Surname'].journal == 1)
+        assert(db.gold['Old Realm-Me Surname'], 'the gold stays with its character')""")
+
+    def test_records_of_another_ruleset_stay_apart(self):
+        run(self.OLD_NAME + """
+        for _, name in ipairs({ 'US Normal', 'EU PvP', 'EU Roleplay PvP' }) do
+            db.realmName = name
+            db.chars[name .. '-Me'] = bought(now - 9000, 5, 1)
+            assert(E.rehome() == false and db.chars[name .. '-Me'], name)
+        end""")
+
+    def test_scans_of_the_old_name_are_not_renamed_for_sharing(self):
+        run(self.OLD_NAME + """
+        db.chars['Old Realm-Me'] = bought(now - 9000, 5, 1)
+        ForeverFlipRaw = { scans = { { scope = 'Old Realm-Alliance', realm = 'Old Realm', at = 500, count = 1 } } }
+        E.rehome()
+        assert(ForeverFlipRaw.scans[1].scope == 'Old Realm-Alliance')""")
+
     def test_own_auctions_under_a_surname(self):
         run("""UnitName = function() return 'Me', 'Surname' end
         local A = ForeverFlip.AH

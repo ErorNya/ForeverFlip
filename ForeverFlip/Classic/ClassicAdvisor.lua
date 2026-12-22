@@ -112,6 +112,7 @@ ForeverFlip.classicWindow(function()
         undercut = "Repost undercut auctions (%d)",
         liquidate = "Sell stock that loses value (%d)",
         sniper = "Turn on the sniper",
+        scan = "Run a full scan",
         goodday = "Good day to sell (%d)",
     }
     local GOTO = {
@@ -133,6 +134,7 @@ ForeverFlip.classicWindow(function()
         undercut = "Interface\\Icons\\INV_Misc_PocketWatch_01",
         liquidate = "Interface\\Icons\\INV_Misc_Coin_06",
         sniper = "Interface\\Icons\\Ability_Marksmanship",
+        scan = "Interface\\Icons\\INV_Misc_Spyglass_03",
         goodday = "Interface\\Icons\\INV_Misc_PocketWatch_02",
     }
 
@@ -186,6 +188,10 @@ ForeverFlip.classicWindow(function()
                     F.Deals.setSniper(true)
                     F.Advisor.cache.plan = nil
                     UI.refresh()
+                elseif row.action == "scan" then
+                    if UI.scanStep(true) then
+                        UI.scanClick()
+                    end
                 elseif row.action == "vendor" then
                     F.Engine.notify("open_merchant")
                     UI.refresh()
@@ -301,7 +307,7 @@ ForeverFlip.classicWindow(function()
         end
         -- Plan
         -- At the right end of the button row.
-        add("hardcore", "Hardcore limits", 110, function()
+        add("hardcore", "Capital guard", 110, function()
             UI.applyPreset("hardcore")
             F.Engine.notify("saved")
             UI.refresh()

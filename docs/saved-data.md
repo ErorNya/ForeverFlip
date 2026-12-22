@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`13`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history and 13 marks saves that can hold purchases after they leave the journal. |
+| `schemaVersion` | number | Number of completed migrations (`14`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal and 14 adds the unit of every numeric setting and a switch per strategy of All. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -71,7 +71,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `traceStats` | table | Measurements by kind: `{ [kind] = { n, total, max, maxAt } }`; values are milliseconds unless the kind specifies seconds. |
 | `traceSlow` | array | Up to 25 slowest searches, sorted by duration: `{ ms, key, name, why, at }`. |
 | `tipSkew` | table | Per-font tooltip width correction (`tipSkew[font]`), learned from rendered tooltips; observations are bounded to ±20 pixels. |
-| `realmName` | string | The last realm name the client gave; it stands in when the client answers an empty name, so the house and the character keep their data. A realmless client gives none: the house is then named after the region and ruleset (such as `EU Normal`), and records saved under `?` or an empty name move there. |
+| `realmName` | string | The last realm name the client gave; it stands in when the client answers an empty name, so the house and the character keep their data. A realmless client gives none: the house is then named after the region and ruleset (such as `EU Normal`), and records saved under `?` or an empty name move there. So do prices, characters and gold saved under this last name, unless it is another region's or ruleset's; its raw scans keep their name. |
 | `sniperStats` | table | Advisor: `{ since, seconds, found, foundProfit, bought, boughtProfit }`, what became buyable while the sniper ran and what of it was bought. |
 | `rivals` | table | Advisor: `rivals[scope][seller] = { cheapest, items = { key = the lot last counted }, hits = { times undercut, last 7 days }, last = item key, at }`, from price checks of the player's items. |
 | `limited` | table | Advisor: `limited[itemID] = { name, npc, zone, price, avail, at, full, fullAt }`, merchants that sell an item a few at a time. |
@@ -79,14 +79,26 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 ## `settings`
 
 These are the fallback values for missing fields in an existing profile. With no saved file,
-`Data.open` first applies the [Safe start profile](user-guide.md#trading-presets) and enables
-the sniper. Upgrading preserves existing limits. Each of the five presets writes eight fields,
-including the alert minimum and both thresholds for the whole vendor deal. Applying a profile
-also enables the profile filter. The two **Every deal** limits stay independent.
+`Data.open` first applies the [Balanced profile](user-guide.md#trading-presets) and enables
+the sniper. Upgrading preserves existing limits. Each of the five profiles writes 24 numbers with
+their units and the switches of `Rules.SWITCHES`. The earlier Safe start (`careful`) stays readable
+with its eight numbers. All Deals turns `profileLimits` off, every other profile turns it on. The two
+**Every deal** limits stay independent.
+
+A numeric setting of `Rules.FIELDS` is one number in one unit. `settingsUnits[key]` is `"percent"` or
+`"exact"`; the values below are in the fallback unit. A percent is stored as a fraction (`0.2` = 20%).
+An exact amount is copper, except the gold limits that were always saved in gold (`medianItemGold`,
+`medianDayGold`, `allMaxGold`, `spendLimit`), units (`leaveLots`, `reserveShare`, `stackShare`,
+`listingCap`), seconds (`alertDuration`), minutes (`alertRepeatMinutes`) and the percent off the vendor
+price (`vendorMargin`, saved as `10` for 10%). An exact return (`minROI`, `vendorMinROI`, `dealMinROI`) and
+an exact Sure are the same fraction, shown as profit per 1g and as points. `-1` in `spendShare`,
+`itemShare`, `medianItemGold`, `medianDayGold` and `medianShare` means no limit, because `0` there means
+spend nothing.
 
 | Field | Fallback | Meaning |
 |---|---|---|
 | `language` | `nil` | `"en"`, `"uk"` or `nil` (follow the game client). |
+| `settingsUnits` | every field in its fallback unit | The unit of each number of Settings: `{ minProfit = "exact", spendShare = "percent", ... }`. |
 | `vendorMinProfit` | `10` | Minimum profit of a vendor deal, per unit. |
 | `minProfit` | `100` | Minimum profit of a resale. |
 | `minROI` | `0.2` | Minimum resale return (profit / cost). |
@@ -101,22 +113,42 @@ also enables the profile filter. The two **Every deal** limits stay independent.
 | `backgroundSearch` | `true` | `false`: the auction house is searched only on the player's click; the quick check, the sniper, automatic checks and scans wait. They also wait while another addon's auction page is open. |
 | `reviewLeads` | `true` | Show review rows on Resale and To vendor. |
 | `alerts` | `true` | Show the deal banner. When disabled, notices stay in Forever Flip chat. |
-| `myProfile` | `nil` | The eight saved trading values from Remember. Use mine reapplies them. |
-| `profileLimits` | `nil` | Hide offers below the active thresholds. Enabled on applying a profile. |
+| `myProfile` | `nil` | The numbers, `units` and switches saved by Remember. Use mine reapplies them. An older profile of eight numbers still works. |
+| `profileLimits` | `false` | Hide offers below the active thresholds. Each profile sets it. |
 | `allReadyOnly` | `false` | Show only offers ready to buy in All. |
+| `allHideWeak` | `false` | In All, hide resales with fewer than two measured sales intervals. |
+| `allMinSure` | `0` | In All, the least Sure of a resale or a market reset; `0` = off. |
+| `allMaxGold` | `0` | In All, the most a deal may cost; `0` = no limit. |
+| `allFlip` | `true` | Resale in All. |
+| `allMedian` | `true` | Market reset in All. |
+| `allBids` | `true` | Bids in All. |
+| `allVendor` | `true` | To vendor in All. |
+| `allTransfer` | `true` | Between houses in All. |
+| `allShop` | `true` | Shopping list in All. |
+| `allDisenchant` | `true` | Disenchant in All. |
 | `alertSound` | `true` | Play the deal sound when the banner is enabled. |
 | `alertFlash` | `alertSound` | Flash the taskbar icon with the banner. On upgrade, copy the old sound choice once. |
-| `alertRepeatMinutes` | `10` | Repeat notices for the same item after 5, 10 or 30 minutes, or sooner if profit rises by more than 20%. |
+| `alertRepeatMinutes` | `10` | Repeat notices for the same item after this many minutes (0 to 1440), or sooner if profit rises by more than 20%. |
 | `alertPosition` | `"BOTTOM"` | Banner position. Also accepts `"LEFT"`, `"TOP"` or `"RIGHT"`. |
-| `alertDuration` | `4` | Banner duration in seconds. The menu offers 2, 4 and 8. |
+| `alertDuration` | `4` | Banner duration in seconds, 1 to 60. |
 | `alertMinProfit` | `50` | Minimum profit in copper for a deal notice in chat or on screen. |
 | `tooltipPrices` | `true` | Price lines in item tooltips. |
 | `tooltipShift` | `false` | Require Shift for the addon's item tooltip lines. |
 | `tooltipCompact` | `nil` | Older profiles may still have this unused preference. |
 | `undercutPercent` | `0` | Undercut below the cheapest other seller; `0` = one legal price step. |
+| `matchLowest` | `false` | Post at the cheapest seller's own price when an undercut would go below the floor. |
+| `skipOwn` | `true` | Compare with other sellers only. `false`: a new post joins the player's own cheapest auction. |
 | `minPricePercent` | `0` | Floor as a share of the usual price; `0` = off. |
 | `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored. |
 | `belowMin` | `"min"` | Below the floor: `"min"` posts at the floor, `"hold"` keeps the item. |
+| `reserveShare` | `0` | Units of each item kept in the bags, a share of those held and on sale, rounded down. |
+| `protectStock` | `true` | Whether the reserve applies. |
+| `stackShare` | `1` | The most units one click posts, a share of those held; `1` = all. |
+| `listingCap` | `0` | The most lots of one item on sale; `0` = no limit. |
+| `relistGain` | `0` | What a new post must bring over waiting before an undercut auction is offered for cancelling. |
+| `flagStale` | `false` | Mark own auctions that ask less than the item's floor. |
+| `sellHideNoHistory` | `false` | Leave items without a usual price out of For sale and the posting queues. |
+| `sellHideBelowFloor` | `false` | Leave items whose market is below their floor out of For sale and the posting queues. |
 | `learnBrowsing` | `true` | The player's own searches update prices and deals. |
 | `highlight` | `true` | Marks in the game's Buy tab. |
 | `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
@@ -142,7 +174,7 @@ also enables the profile filter. The two **Every deal** limits stay independent.
 | `pixelPerfect` | `false` | Match physical pixels when the window fits. Retains the saved manual scale. |
 | `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
-| `classicUI` | `false` | Use Classic 3.5 after the next UI reload. |
+| `classicUI` | `false` | Keeps the old Classic window for a player who had it. Choosing Modern or Warcraft clears it; nothing in the addon sets it any more. |
 | `look` | `nil` | `"warcraft"`: the Modern window in the game's stone, bronze and gold with its fonts, after the next UI reload. Kept by a settings reset. |
 | `materialPricePad` | `0` | Buy materials price allowance as a fraction of the plan price. Choices are `0`, `0.1` and `0.25`. |
 | `materialOrder` | `"list"` | Buy materials in plan order, cheapest first (`"cheap"`) or dearest first (`"dear"`). |

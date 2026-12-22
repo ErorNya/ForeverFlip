@@ -19,6 +19,8 @@ local QUOTE_WHY = {
     cost = "guess: your cost plus 25%",
     vendor = "guess: 1.5 x the vendor price",
     adaptive = "above the cheapest seller %s: your posts of it nearly always sell",
+    own = "your own auction is the cheapest: the same price",
+    match = "the cheapest seller's price %s: a step under it would be below your floor",
 }
 -- "Why <price>: <reason>", grey: the one argument for a sell price, on the tooltip and the Resale
 -- panel alike. how: Market.postPrice's reason ("undercut", "sales", "usual"; "normal" and
@@ -81,7 +83,7 @@ function UI.signed(copper)
     if copper >= 0 then
         return UI.C.good .. "+" .. U.money(copper) .. "|r"
     end
-    return UI.C.bad .. U.money(copper) .. "|r"
+    return UI.C.bad .. UI.common.minus() .. U.money(-copper) .. "|r"
 end
 UI.common.signed = UI.signed
 
@@ -230,7 +232,7 @@ local function useFontOf(tooltip)
         return
     end
     local id = font .. ":" .. size .. ":" .. tostring(flags or "")
-    if UI.tipFont ~= id and meter():SetFont(font, size, flags) ~= false then
+    if UI.tipFont ~= id and F.UI.theme.useFont(meter(), font, size, flags) ~= false then
         UI.tipFont, UI.tipFontSize = id, size
     end
 end
@@ -711,7 +713,7 @@ end
 
 local function refPercent(x)
     local p = UI.pct(math.abs(x))
-    return (x < 0 and "-" or "+") .. p .. "%"
+    return (x < 0 and UI.common.minus() or "+") .. p .. "%"
 end
 
 local function sourceText(s)
@@ -723,7 +725,7 @@ local function sourceText(s)
         U.money(s.median),
         U.money(s.mean),
         s.n,
-        s.seen and UI.age(s.seen) or "-"
+        s.seen and UI.age(s.seen) or UI.common.none()
     )
 end
 
@@ -755,7 +757,8 @@ function UI.referenceRows(ref)
     add(L("External: not available (Undermine Exchange has no documented API for WoW Forever)"), "")
     local parts = {}
     for _, t in ipairs(ref.trends) do
-        parts[#parts + 1] = string.format(L("%d d %s (%d)"), t.span, t.change and refPercent(t.change) or "-", t.n or 0)
+        parts[#parts + 1] =
+            string.format(L("%d d %s (%d)"), t.span, t.change and refPercent(t.change) or UI.common.none(), t.n or 0)
     end
     add(L("Trend (days with a price)"), table.concat(parts, " • "))
     if ref.disagree then
@@ -1458,7 +1461,7 @@ function UI.tooltipLines(tooltip, data)
         end
         local parts = {}
         for _, t in ipairs(ref.trends) do
-            parts[#parts + 1] = t.change and refPercent(t.change) or "-"
+            parts[#parts + 1] = t.change and refPercent(t.change) or UI.common.none()
         end
         line("Trend 3d / 7d / 14d", table.concat(parts, " / "))
     end

@@ -71,13 +71,18 @@ class RawTests(unittest.TestCase):
         h['c:10'] = { days = { { d = today - 3, m = 120, min = 100, n = 5, s = 1 },
             { d = today - 2, m = 130, min = 110, n = 5, s = 1 }, { d = today, m = 125, min = 100, n = 5, s = 1 } } }
         F.UI.showHistory('c:10')
-        local chart = F.UI.historyFrame.chart
-        assert(chart.used > 10, 'a line of textures: ' .. chart.used)
-        assert(not chart.empty:IsShown())
+        local view = F.UI.historyFrame.view
+        view.spark.GetWidth = function() return 480 end
+        view.spark.GetHeight = function() return 90 end
+        view.paintView()
+        assert(#view.xy == 3 and view.lines[2]:IsShown() and view.dot:IsShown(), 'a stroke from price to price')
+        assert(view.xy[2].y > view.xy[3].y and view.xy[3].y > view.xy[1].y, 'the dearest stands highest')
+        assert(view.xy[3].x - view.xy[2].x > view.xy[2].x - view.xy[1].x, 'a day without a price keeps its place')
+        assert(not view.empty:IsShown())
         h['c:30'] = { days = {} }
         ForeverFlipRaw = nil
         F.UI.showHistory('c:30')
-        assert(chart.used == 0 and chart.empty:IsShown(), 'no prices: the chart says so')''')
+        assert(not view.lines[1]:IsShown() and view.empty:IsShown(), 'no prices: the chart says so')''')
 
 
 if __name__ == '__main__':

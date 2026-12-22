@@ -95,7 +95,7 @@ class ExpectedProfitTests(unittest.TestCase):
         UI.show('analytics')
         UI.analyticsKpis.tiles[4].set=function(_,text,_,note) v,label=text,note end
         UI.refreshAnalytics()
-        assert(v=='-' and label=='Sure for 0/1 deals')
+        assert(v=='—' and label=='Sure for 0/1 deals',tostring(v)..' '..tostring(label))
         """)
 
     def test_approximate_sure_weights_the_reset_and_may_show_a_loss(self):
@@ -132,7 +132,7 @@ class ExpectedProfitTests(unittest.TestCase):
             target.scripts.OnLeave(target)
         end
         UI.show('deals:median')
-        check(UI.kpis.tiles[4])
+        check(UI.kpis.tiles[3]) -- Profit; Expected is told in its hover
         UI.show('analytics')
         local target=UI.analyticsKpis.tiles[4].target
         check(target)
@@ -140,7 +140,7 @@ class ExpectedProfitTests(unittest.TestCase):
         assert(UI.section=='deals' and UI.filter=='all')
         F.Locale.apply('uk')
         UI.show('deals:median')
-        local tile=UI.kpis.tiles[4]
+        local tile=UI.kpis.tiles[3]
         tooltipLines={}
         tile.scripts.OnEnter(tile)
         local note=table.concat(tooltipLines," ")

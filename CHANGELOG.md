@@ -9,6 +9,70 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Every window has a new look.** The auction house, the merchant and Simple mode share one dark design with
+  larger text, the same header, the same table rows and one bar at the bottom with the buttons for the row
+  you chose. Buttons you need less often are behind **…** in that bar. The foot of the side menu shows the
+  last scan: its age, what it read, how many deals are ready and what the sniper is doing. Restart the game
+  once after the update, because `/reload` does not load new files.
+- **Choosing a deal shows everything about it beside the table.** The panel has the prices, a chart for
+  24 hours, 7 days or 30 days and the best hours to buy and sell. The price history window keeps its own
+  period and opens on 30 days, so changing one does not change the other.
+- **A new setup window in five steps: Profile, Interface, Limits, Scanning and Review.** Everything you
+  choose is a draft until **Apply settings**, and **Skip setup** changes nothing. After an update it opens
+  once with a line about what is new; tick **Don't show setup after updates** if you do not want that.
+- **The mailbox shows what became of your auctions.** A window beside it lists the auction letters as Sold,
+  Bought, Won bid, Expired, Cancelled or Outbid with the item and the gold, and one button takes them all.
+  Close it and the old button stands on the mailbox for that visit.
+- **Questions before a cancel, a reset or a sale show the item, the amount and what is lost** in a window of
+  Forever Flip's own instead of the game's grey popup.
+- **The minimap button opens a small launcher when you are away from the auction house,** and a right-click
+  opens it anywhere. It has switches for tooltip prices, alerts and the minimap button, links to Discord and
+  GitHub, and the way to Settings and the setup window.
+- **Three places for your own trading profiles.** **Remember** used to keep one set of numbers. Settings now
+  has three slots, each with a name you choose. What you saved before is in slot 1.
+- **Add item and Review list on the shopping list.** Add item finds the item as you type and takes the most
+  you pay and a quantity. Review list opens the whole list in one window where you check prices, change
+  quantities and buy.
+- **A plan for one bid.** **Plan** on My bids sets the most you bid on that item, the hours and how many bids a
+  day.
+- **Filters on the Buy page take a maximum price and "Only items in bags".**
+- **By item opens on your own results** when you have any, and **Market** switches to the market lists.
+- **The Advisor's plan says why.** Each action has a small line with its reason, such as the best deal and
+  its profit. Before the first full scan the plan starts with **Run a full scan**, because the other advice
+  needs prices. Two cards beside it show your trading budget and what is for sale, listed and undercut.
+- **Undercuts opens the first undercut auction for you.** After you answer one, the next opens, and the
+  button waits a moment so a double click cannot answer that one too.
+- **Relist cheaper on My auctions.** It is behind **…** when the auction you select is undercut and a new
+  post would still pay. It cancels that auction; post the item again when the mail brings it back.
+- **An empty page says what to do next.** Instead of an empty table there is a short reason and a button,
+  such as **Full scan**, **Open Deals** or **Clear search**.
+- **The shopping list shows a plan's budget.** An item with a saved plan has a line with the gold spent of
+  its budget and today's buys of its daily limit.
+- **Every number in Settings takes a percent or an exact amount.** Two buttons beside each box choose
+  between them, and the line under the name says what the percent is taken of and what zero means. What
+  you typed is what is saved: 50g stays 50g when your gold grows, 80% stays 80%. A limit on your gold is
+  converted at the gold you carry when you switch; a limit per item starts empty and the old one stays in
+  use until you save a new value.
+- **All Deals, a fifth trading profile without limits.** Its card is red and says Very High Risk: no limits
+  and all seven strategies. It shows more than you should buy and promises neither a profit nor a sale.
+  **Why these values** on the Profile page lists every number of a profile and says which facts were
+  measured and which values are assumed.
+- **All can show seven strategies, each with its own switch** under **Settings → Buying → Strategies in All**. Bids and
+  Between houses joined the list. Their rows stand below the deals, and a click opens their own page
+  with the row chosen; nothing of theirs is bought or checked from All. A lot that belongs to a trip is
+  listed once, as Between houses.
+- **All says how many rows its filters hide, and which setting did it.** The Market reset tab could count 113
+  while All showed 33, because Minimum Sure is about resets too and nothing said so. The line under the
+  table now reads "Hidden in All: 80 below Minimum Sure 60%".
+- **Selling can keep a reserve and post in parts.** Under **Settings → Selling** you can keep some units of every
+  item in your bags, limit how many units one click posts and how many lots of one item are on sale. You
+  can also match the cheapest seller where an undercut would go below your floor, ask for a least gain
+  before an undercut auction is cancelled, mark your auctions that ask less than the floor, and hide items
+  without a usual price or below their floor from For sale. For an existing profile all of these start
+  switched off, so nothing changes until you choose a profile or set them.
+- **Settings can be exported and imported as text** under **Settings → Data**. The whole text is checked first; one that
+  is cut short, comes from a newer version or holds a wrong value changes nothing. Language, key bindings
+  and the sharing switches are left out.
 - **`/ff trace` opens a window you can copy from, and says where the processor time went.** `/ff trace`, `/ff trace slow`, `/ff trace load` and the other reports now open a window
   (Ctrl+A, Ctrl+C) instead of printing into the chat. A new `/ff trace cpu` shows what the game
   measures for Forever Flip, the busiest parts of its frame update and events, the frames that took
@@ -23,6 +87,31 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **A number you save is applied to the last scan, however old it is.** Choosing a profile worked the scan's
+  deals out again, but a number typed by hand, or Reset settings, only hid deals once the scan was more
+  than 5 minutes old, so a looser limit brought nothing back. After `/reload` the scan's prices are gone from
+  memory, and the message now says that more deals need a Full scan.
+- **Only deals within profile limits counts the two Every deal limits.** It ignored them for review rows, bids
+  and deals of an older scan.
+- **A review row names the limit it misses as Settings calls it,** the Every deal limits included.
+- **A new build of the same version installed while WoW runs asks for a restart too.** `/reload` does not load
+  files the game did not list at its start, so Forever Flip now says so and leaves your saved data as it is.
+  Before, it only noticed a different version number.
+- **The Journal, Analytics and prices saved by 0x34 under an old realm name come back** (reported on Discord).
+  WoW Forever has no realm names any more. 0x34 kept saving under the last one it knew, while newer versions
+  use the region and ruleset, such as EU Normal, so Journal and profit looked empty after the update. At
+  login the old records now join the ones made since, once, and a chat line says so.
+- **Journal and profit lists your trades again when ElvUI or EllesmereUI styles the addon's buttons** (reported on
+  Discord). The page stopped with an "ffSlice" error before it filled the table, so it looked empty. The trades
+  were saved all along.
+- **Joining two records of a character keeps every purchase.** The oldest purchases in the Journal could
+  disappear when both records had some.
+- **`/ff bug` hides your surname too.** It replaced only the first name, so on WoW Forever a report pasted
+  in public could still show the surname.
+- **Sell shows the real deposit before you post** (reported on CurseForge). For gear and other items that
+  do not stack, the Deposit line read 0 until you had posted that item for the same duration once, so a
+  50s deposit came as a surprise. It now asks the game for the item in your bags, and shows a dash when
+  the game gives no answer.
 - **Expected no longer goes below zero.** A deal that loses money on average (its deposit risk outweighs its profit at a low Sure) is one nobody buys, so the Expected tile, the Classic totals line and the Analytics tile now add up only the deals worth buying. The tooltip still lists the losing deals and their sum so you can skip them.
 - **The Buy tab's Filter panel warns when no rarity is ticked** instead of closing and showing an empty list.
 - **Sell shows the form the game uses.** A commodity keeps Quantity, Max and a Unit Price; any other item is posted as one auction, so the quantity row is hidden and the price reads Buyout Price.
@@ -39,6 +128,20 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **The interface choice is Modern or Warcraft.** Classic 3.5 is no longer offered under **Settings →
+  Interface** or in the welcome window. If you use it, it stays until you pick one of the two.
+- **Table states start with a capital and read shorter,** such as Ready, Recheck and Funds. Hover a row to see
+  the reason. Classic keeps the old words.
+- **Undercuts, Crafting, Levelling and the merchant window hold the same controls in new places.** The advice
+  for an undercut auction stands in a card beside the list, the materials of a recipe open in one window for
+  both professions pages, and the merchant window lists what to sell with its total under it.
+- **Settings have nine pages: Profile, Buying, Selling, Scanning, Alerts, Interface, Tooltips, Shortcuts and Data.**
+  Sharing moved to Scanning. Classic has the same pages in the same order, and **Only deals ready to buy** now
+  works there too. If a box holds something that cannot be read, Save changes nothing and names the box.
+- **A profile now sets the numbers of Profile, Buying and Selling together**, and asks first when you have
+  unsaved numbers. Hardcore is called Capital guard. Safe start has no card any more. Updating keeps your
+  own numbers. New installs and **Reset settings** start on Balanced, and the reset also clears the profiles
+  you saved.
 - **Forever Flip Official Prices and Shared Data stay off when Forever Flip is disabled.** The
   two price packs now need Forever Flip, so turning it off in the AddOns list also keeps them from
   loading, and their 20 MB or so of data stays out of memory. Forever Flip no longer lists them
@@ -54,6 +157,22 @@ All notable changes are listed here. The format follows
 
 ### Development
 
+- The window is drawn from parts: `UIPageFoot.lua` (what stands under a table), `UIDialog.lua` (the shell of
+  every pop-up window), `UIScanCard.lua` (foot of the side menu), `UIConfirm.lua`, `UIMaterials.lua`,
+  `UIMail.lua`, `UINotice.lua` and `UIWelcome.lua`. `UISimple.lua` holds only Simple mode. Classic draws its
+  materials window in `ClassicMaterials.lua` from the same rules.
+- 26 pictures and fonts nothing draws any more are gone from `Media/`; `tools/make_kit.py` writes the rest and
+  `docs/assets/ui-asset-manifest.json` lists them.
+- `UI.chartChoice.detail` and `UI.chartChoice.history` replace `UI.dealChartRange` and `UI.dealChartView`.
+- `tests/test_dialogs.py` covers the pop-up windows and `tests/test_ui_words.py` the capitals, counts, captions
+  and the texts kept in tables. The column width test measures the widened columns.
+- A page explains an empty list with `table.explain(message, label, onClick)`, and `table.rowNote(row, note)`
+  puts a second small line under a row's name. `F.Advisor.counts()` and `F.Advisor.purse()` feed the two
+  cards of the plan. Pages set fonts through `UITheme.useFont` and `UITheme.wordmarkFont`.
+- `Core/Rules.lua` holds the fields of Settings with their units, ranges and hints, the profile lists and the
+  settings package. `UI/UISettingsForm.lua` holds what the Modern and Classic pages share. Migration 14 adds
+  `settingsUnits` and the seven strategy switches without changing a value. `tests/test_preferences.py` covers
+  units, limits, posting rules, packages and the seven strategies in both windows.
 - The `UpdateUIPanelPositions` hooks (UIWindow, UIMerchant) and the auction house `OnShow` hook
   are replaced by watcher frames (`W.houseWatch`, `MW.parkWatch`) that run only while the game's
   frame is ours to place. The Expected tile reuses a deal's estimate for 10 seconds while that

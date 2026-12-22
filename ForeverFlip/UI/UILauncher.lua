@@ -1,5 +1,5 @@
--- Forever Flip outside the auction house: the add-on compartment entry and the minimap button, the
--- page in the game's Options and the bug report window.
+-- Forever Flip outside the auction house: the add-on compartment entry and the minimap button with
+-- the launcher they open, the page in the game's Options and the bug report window.
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F = S.F
@@ -19,7 +19,7 @@ local function label(parent, font, x, y, value)
 end
 
 function UI.showReport()
-    UI.showText(L("Bug report: press Ctrl+C to copy, then paste it into your message."), F.Report.text())
+    UI.showText("report", F.Report.text())
 end
 
 -- The short guide (/ff guide, the Guide button by Discord and GitHub): what the numbers mean, the
@@ -64,7 +64,7 @@ UI.GUIDE = {
             "Low Est./day and low Sure: your gold stays in stock for days.",
             "Many cheap sellers left after your purchase: expect to be undercut.",
             "Items anyone gets for free and a merchant buys for a copper, like crates and grey drops: other sellers go down to the merchant price. Ignore item keeps them off the list.",
-            "Set the share of gold for a single deal under Settings > Profile > Spending limits.",
+            "One deal, under Settings > Profile > Spending limits, sets how much of your gold a single purchase may take.",
         },
     },
     {
@@ -76,7 +76,7 @@ UI.GUIDE = {
     {
         "Settings worth a look",
         {
-            "Start with Safe start under Settings > Profile. Every deal sets a minimum profit and return across strategies.",
+            "Start with Balanced under Settings > Profile. All Deals removes the profit, return and spending limits, so nothing holds back a bad purchase.",
             "Search in the background: turn it off when another addon needs the auction house to itself. Tooltips: show prices only while you hold Shift.",
         },
     },
@@ -101,7 +101,7 @@ function UI.guideText()
 end
 
 function UI.showGuide()
-    UI.showText(L("Forever Flip guide"), UI.guideText())
+    UI.showText("guide", UI.guideText())
 end
 
 -- Opening
@@ -116,19 +116,126 @@ function UI.openOptions()
     return false
 end
 
--- The Forever Flip tab while the auction house is open, else the Options page.
-function UI.openFromButton(mouse)
-    if mouse ~= "RightButton" and F.AH.isOpen() then
+-- The launcher: what is worth changing away from the auction house, the links and the way to the rest.
+local QUICK = {
+    { "tooltipPrices", "Price lines in item tooltips", "Show the latest, usual and suggested selling prices." },
+    { "alerts", "Deal notifications", "Show a banner and play a sound when a deal reaches your limits." },
+    { "minimapButton", "Minimap button", "Open Forever Flip from the minimap." },
+}
+
+local function openSettings()
+    if F.AH.isOpen() then
         if UI.simpleMode() then
             UI.setMode("expert")
-        else
-            UI.win.show("codex")
         end
+        UI.win.show("codex")
+        UI.show("settings")
+    elseif not UI.openOptions() then
+        F.Log.say("Forever Flip: " .. L("open the auction house and use the Forever Flip tab."))
+    end
+end
+
+local function buildLauncher()
+    local T, C = UI.theme, UI.theme.rgb
+    local PAD, ROW = UI.DIALOG_PAD, 47.4
+    local w = UI.dialog("ForeverFlipLauncher", 491.7, 332.8, "Launcher")
+    w:Hide()
+    local function words(parent, font, x, y, value)
+        local fs = S.text(parent, "GameFontHighlight")
+        fs:SetFontObject(font)
+        fs:SetPoint("LEFT", parent, "TOPLEFT", x, y + T.TEXT_LIFT)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        fs:SetText(value)
+        return fs
+    end
+    words(w, T.heading("ForeverFlipBookHead", 9.7, C.word), PAD, -70.4, T.caps(L("Quick settings")))
+    local card = CreateFrame("Frame", nil, w)
+    card:SetPoint("TOPLEFT", PAD, -83.7)
+    card:SetPoint("TOPRIGHT", -PAD, -83.7)
+    card:SetHeight(#QUICK * ROW + 1.8)
+    T.panel(card, C.panel, C.line)
+    w.boxes = {}
+    for i, option in ipairs(QUICK) do
+        local top = -0.9 - (i - 1) * ROW
+        if i > 1 then
+            local rule = T.rect(card, "BORDER", 0, C.rule)
+            rule:SetHeight(1)
+            rule:SetPoint("TOPLEFT", 10.6, top)
+            rule:SetPoint("TOPRIGHT", -10.6, top)
+        end
+        local box = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
+        box:SetSize(34.2, 19.3)
+        box:SetPoint("RIGHT", card, "TOPRIGHT", -10.6, top - ROW / 2)
+        box.setting = option[1]
+        UI.skin("check", box)
+        box:SetScript("OnClick", function(self)
+            F.Engine.input()
+            UI.optionSet(self.setting, self:GetChecked() and true or false)
+            F.Engine.changed()
+        end)
+        words(card, T.text("ForeverFlipDialogState", 12.3, C.white), 10.6, top - 16.6, L(option[2]))
+        local note = words(card, T.text("ForeverFlipDialogInfo", 10.5, C.muted), 10.6, top - 32, L(option[3]))
+        note:SetPoint("RIGHT", card, "TOPRIGHT", -54.8, top - 32 + T.TEXT_LIFT)
+        UI.hoverOnly(note)
+        w.boxes[i] = box
+    end
+    local function link(caption, which, icon)
+        local b = button(w, caption, 227.4, function()
+            UI.common.showLink(which)
+        end)
+        b.fitWidth, b.labelHeight = nil, 28.1
+        b:SetSize(227.4, 28.1)
+        T.buttonIcon(b, icon)
+        return b
+    end
+    w.discordButton = link("Discord", "discord", "chat")
+    w.discordButton:SetPoint("TOPLEFT", PAD, -234.7)
+    w.githubButton = link("GitHub", "github", "arrow-up-right")
+    w.githubButton:SetPoint("TOPRIGHT", -PAD, -234.7)
+    local foot = UI.dialogFoot(w)
+    w.welcome = UI.dialogButton(button(foot, "Welcome window", 116.5, function()
+        w:Hide()
+        UI.showWelcome()
+    end))
+    w.welcome:SetPoint("LEFT", 12.3, 0)
+    w.settings = UI.dialogButton(
+        button(foot, "Open Settings", 119, function()
+            w:Hide()
+            openSettings()
+        end),
+        true
+    )
+    w.settings.labelPad = 45.7
+    T.buttonIcon(w.settings, "settings")
+    foot.buttons({ w.settings })
+    w:SetScript("OnShow", function(self)
+        for _, box in ipairs(self.boxes) do
+            box:SetChecked(UI.optionChecked(box.setting))
+        end
+    end)
+    UI.launcher = w
+    return w
+end
+
+function UI.showLauncher()
+    local w = UI.launcher or buildLauncher()
+    if w:IsShown() then
+        w:Hide()
         return
     end
-    if not UI.openOptions() then
-        local text = "Forever Flip: " .. L("open the auction house and use the Forever Flip tab.")
-        F.Log.say(text)
+    w:GetScript("OnShow")(w)
+    UI.common.showWindow(w)
+end
+
+-- The Forever Flip tab while the auction house is open, else the launcher.
+function UI.openFromButton(mouse)
+    if mouse == "RightButton" or not F.AH.isOpen() then
+        UI.showLauncher()
+    elseif UI.simpleMode() then
+        UI.setMode("expert")
+    else
+        UI.win.show("codex")
     end
 end
 
@@ -145,8 +252,8 @@ function UI.launcherTooltip(owner)
         0.9,
         0.9
     )
-    GameTooltip:AddLine(L("Click: the Forever Flip tab at the auction house, else the options."), 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine(L("Right-click: the options."), 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(L("Click: the Forever Flip tab at the auction house, else the launcher."), 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(L("Right-click: the launcher."), 0.7, 0.7, 0.7, true)
     UI.tipShow(GameTooltip)
 end
 
@@ -245,43 +352,27 @@ function UI.common.communityText()
     local line = L(UI.common.COMMUNITY_TEXT)
     return (line:gsub("Forever Flip Sync", UI.common.SYNC_COLOR .. "Forever Flip Sync|r"))
 end
+local LINK_TITLES = { discord = "Forever Flip Discord", github = "Forever Flip on GitHub" }
 local LINK_NOTES = {
-    discord = "Forever Flip Discord, for talking with players and getting help. Press Ctrl+C to copy the link, then open it in your browser.",
-    github = "Forever Flip on GitHub: report a problem, and download Forever Flip Sync, the app that updates prices every hour. Press Ctrl+C to copy the link, then open it in your browser.",
+    discord = "Talk with players and get help. Press Ctrl+C to copy the link, then open it in your browser.",
+    github = "Report a problem, or download Forever Flip Sync, the app that updates prices every hour. Press Ctrl+C to copy the link, then open it in your browser.",
 }
 function UI.common.showLink(which)
     local url = UI.common.LINKS[which]
     if not url then
         return
     end
-    if not (StaticPopupDialogs and StaticPopup_Show) then
+    local asked = UI.common.ask("FOREVERFLIP_LINK", {
+        name = "Link",
+        title = L(LINK_TITLES[which]),
+        note = L(LINK_NOTES[which]),
+        glyph = which,
+        url = url,
+        cancel = "Close",
+    })
+    if not asked then
         F.Log.add("info", L(LINK_NOTES[which]) .. " " .. url, { chat = true, raw = true })
-        return
     end
-    StaticPopupDialogs.FOREVERFLIP_LINK = {
-        text = "%s",
-        button1 = L("Close"),
-        hasEditBox = 1,
-        editBoxWidth = 320,
-        OnShow = function(self, data)
-            local box = rawget(self, "editBox") or rawget(self, "EditBox") or (self.GetEditBox and self:GetEditBox())
-            if box then
-                box:SetText(data or "")
-                box:HighlightText()
-                box:SetFocus()
-            end
-        end,
-        EditBoxOnEnterPressed = function(self)
-            self:GetParent():Hide()
-        end,
-        EditBoxOnEscapePressed = function(self)
-            self:GetParent():Hide()
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
-    StaticPopup_Show("FOREVERFLIP_LINK", L(LINK_NOTES[which]), nil, url)
 end
 
 -- Two buttons, Discord and GitHub, the second at `x`, `y` from the top left of `p`, with the text
@@ -388,7 +479,7 @@ function UI.updateBroker()
         return
     end
     local last = F.Scan.last
-    local age = last and last.at and UI.age(last.at, true) or "-"
+    local age = last and last.at and UI.age(last.at, true) or UI.common.none()
     local gold, deals = F.Engine.wallet(), #F.Deals.list
     if
         broker.gold == gold
@@ -420,8 +511,8 @@ function UI.initBroker()
         OnTooltipShow = function(tip)
             tip:AddLine("Forever Flip", 1, 0.82, 0)
             tip:AddLine(UI.broker and UI.broker.text or L("No full scan yet."))
-            tip:AddLine(L("Click: the Forever Flip tab at the auction house, else the options."))
-            tip:AddLine(L("Right-click: the options."))
+            tip:AddLine(L("Click: the Forever Flip tab at the auction house, else the launcher."))
+            tip:AddLine(L("Right-click: the launcher."))
         end,
     })
     if UI.broker then

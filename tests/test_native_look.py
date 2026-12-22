@@ -69,8 +69,7 @@ class NativeMenuLayoutTests(unittest.TestCase):
     def test_the_menu_and_tabs_use_codex_controls(self):
         run(QUIET_SETUP + '''UI.show('bids')
         local deals = UI.categories[1]
-        local w, h = deals:GetSize()
-        assert(w == 215 and h == 32, 'top entries 215 by 32')
+        assert(deals.height == UI.categories[6].height and deals.height > 30, 'the entries of the menu are of one height')
         local sub = deals.subs[1]
         assert(not rawget(deals,'normal') and not rawget(sub,'normal'))
         assert(deals.ffNavIcon and deals.ffBar and sub.ffChipBox)
@@ -85,14 +84,17 @@ class CoinTests(unittest.TestCase):
         U.coins = true
         local icons = U.moneyIcons
         assert(icons and icons.g ~= icons.s and icons.s ~= icons.c)
-        assert(U.money(123456) == '12' .. icons.g .. ' 34' .. icons.s)
-        assert(U.money(2650) == '26' .. icons.s .. ' 50' .. icons.c)
+        local n = '\\194\\160' -- a figure never leaves its coin at the end of a line
+        assert(U.money(123456) == '12' .. n .. icons.g .. n .. ' 34' .. n .. icons.s .. n .. ' 56' .. n .. icons.c)
+        assert(U.money(2650) == '26' .. n .. icons.s .. n .. ' 50' .. n .. icons.c)
+        assert(U.money(20000) == '2' .. n .. icons.g and U.money(0) == '0' .. n .. icons.c, 'only the coins it has')
+        assert(not U.money(12345678):find('78', 1, true) and U.money(12345678):find('1,234', 1, true))
         icons = U.largeMoneyIcons
-        assert(U.wallet(123456) == '12' .. icons.g .. ' 34' .. icons.s .. ' 56' .. icons.c)
+        assert(U.wallet(12345678):find('78', 1, true), 'the wallet is exact')
         U.moneyIcons = nil  -- core-only fallback
         local shown = U.money(123456)
-        assert(shown:find('12|T', 1, true) and shown:find('UI-GoldIcon', 1, true) and shown:find('34|T', 1, true) and not shown:find('CopperIcon', 1, true), 'gold and silver, the copper left out: ' .. shown)
-        assert(U.money(2650):find('26|T', 1, true) and U.money(2650):find('50|T', 1, true), 'silver and copper')
+        assert(shown:find('12' .. n .. '|T', 1, true) and shown:find('UI-GoldIcon', 1, true) and shown:find('CopperIcon', 1, true), shown)
+        assert(U.money(2650):find('26' .. n .. '|T', 1, true) and U.money(2650):find('50' .. n .. '|T', 1, true), 'silver and copper')
         assert(U.plainMoney(123456) == '12g 34s 56c', U.plainMoney(123456))
         assert(U.parseMoney(U.plainMoney(123456)) == 123456)
         assert(U.money(-250):sub(1, 1) == '-')''')

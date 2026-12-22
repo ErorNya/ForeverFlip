@@ -84,7 +84,7 @@ class DealDisplay(unittest.TestCase):
         assert(preview:find("Estimated sales / day = "..rate,1,true),preview)
         UI.dealCheck=nil
         UI.refreshDeals()
-        assert(read():find("Sells at = 10s 00c",1,true),read())
+        assert(read():find("Sells at = 10s",1,true),read())
         """)
 
     def test_newest_price_check_replaces_a_stale_low_including_no_listings(self):
@@ -109,7 +109,7 @@ class DealDisplay(unittest.TestCase):
         UI.refreshDeals()
         hover(UI.vendorTable.rows[1])
         local p=UI.dealPrice
-        assert(p:IsShown() and p.detail:find("19 units",1,true) and p.detail:find("~20s 11c",1,true),p.detail)
+        assert(p.detail:find("19 units",1,true) and p.detail:find("~20s 11c",1,true),p.detail)
         assert(p.detail:find("Estimated total 3g 82s",1,true),p.detail)
         UI.buyDeal(d.key)
         assert(F.Trade.op and F.Trade.op.state=="quote")

@@ -21,7 +21,7 @@ class HiddenItemsTests(unittest.TestCase):
         run(HIDE + """
         assert(UI.menuGroup == UI.groupOf('sell:sale') and UI.menuId == 'sell:sale')
         assert(saleTab.selected:IsShown() and not hiddenTab.selected:IsShown())
-        assert(saleTab.ffBadge.text:GetText()=='2')
+        assert(saleTab.count==2)
         """)
 
     def test_selling_counts_refresh_from_either_auction_view(self):
@@ -32,9 +32,7 @@ class HiddenItemsTests(unittest.TestCase):
         putBag(0,3,10,5)
         F.UI.show('auctions')
         local function count(id)
-            local fs = F.UI.menuKids['sell:' .. id].ffBadge.text
-            assert(fs:IsShown())
-            return fs:GetText()
+            return tostring(F.UI.menuKids['sell:' .. id].count)
         end
         assert(count('sale') == '2' and count('hidden') == '0')
         F.Trade.hide('i:30', 'Linen Bag')
@@ -49,7 +47,7 @@ class HiddenItemsTests(unittest.TestCase):
         run(HIDE + '''assert(row('i:30'));row('i:30'):Click();UI.sellHide:Click()
         assert(T.hidden('i:30') and not row('i:30'),'hidden from the list')
         for _,b in ipairs(T.toPostAll()) do assert(b.key~='i:30','not posted by Post all') end
-        assert(hiddenTab.ffBadge.text:GetText()=='1' and saleTab.ffBadge.text:GetText()=='1',hiddenTab.ffBadge.text:GetText())''')
+        assert(hiddenTab.count==1 and saleTab.count==1)''')
 
     def test_leaving_a_selected_sale_clears_the_old_stack_size(self):
         run(HIDE + '''row('c:10'):Click()
@@ -65,7 +63,7 @@ class HiddenItemsTests(unittest.TestCase):
     def test_hidden_view_lists_and_returns_items(self):
         run(HIDE + '''row('i:30'):Click();UI.sellHide:Click()
         hiddenTab:Click();assert(row('i:30') and not row('c:10'),'only hidden items')
-        assert(UI.sellHide:GetText()=='Return to sale' and not UI.postButton:IsEnabled())
+        assert(UI.sellHide:GetText()=='Show again' and not UI.postButton:IsEnabled())
         if F.Deals.search then answer() end;run(1.1)
         row('i:30'):Click();assert(not F.Deals.search,'no price check in the hidden view')
         UI.sellHide:Click();assert(not T.hidden('i:30'))
@@ -73,7 +71,7 @@ class HiddenItemsTests(unittest.TestCase):
 
     def test_hidden_item_not_in_the_bags_is_still_listed(self):
         run(HIDE + '''T.hide('c:99','Old Junk');hiddenTab:Click()
-        local r=row('c:99');assert(r and r.name:GetText()=='Old Junk' and r.cols[1]:GetText()=='-')''')
+        local r=row('c:99');assert(r and r.name:GetText()=='Old Junk' and r.cols[1]:GetText()=='—')''')
 
     def test_hidden_purchase_is_skipped_by_post_next_bought(self):
         run(HIDE + '''local c=F.Data.char(F.db,F.Engine.owner())

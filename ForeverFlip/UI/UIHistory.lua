@@ -1,4 +1,5 @@
--- Both window styles share the same elapsed time, sample precedence and price scale.
+-- The right click that opens the price history, in both windows, and the chart of the Classic one: the
+-- same sample precedence as the Deals chart, with its own drawing.
 local F = ForeverFlip
 local UI, U = F.UI, F.Util
 local function L(s)
@@ -32,7 +33,7 @@ function F.moveHistory(w, bookWidth)
     w:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
     end)
-    -- Classic docks the order book outside the frame. Modern includes it in the window.
+    -- Classic docks the order book outside the frame.
     if bookWidth then
         w:SetClampRectInsets(0, bookWidth + 2, 0, 0)
     end
@@ -362,8 +363,7 @@ function F.drawHistoryChart(w, series, chartTexture)
     frame.cross:Hide()
     frame.read:SetText("")
     frame.legend:SetText(
-        UI.historyLegend and UI.historyLegend(series)
-            or series.auctionator and L("Purple dots show Auctionator daily lows. Yellow and blue show FF prices.")
+        series.auctionator and L("Purple dots show Auctionator daily lows. Yellow and blue show FF prices.")
             or L("Yellow: usual price • blue: cheapest • green: normal range • grey: no data")
     )
     if series.empty then

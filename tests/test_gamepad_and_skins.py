@@ -92,7 +92,10 @@ class GamepadAndSkinTests(unittest.TestCase):
         UI.show('settings'); UI.show('analytics'); UI.show('shop')
         UI.refresh()
         assert(#errors == 0, tostring(errors[1]))
-        assert(UI.sniperBox, 'the Sniper switch was made')""")
+        local sniper
+        UI.show('settings:scan')
+        for _, b in ipairs(UI.settingFrames.scan.optionBoxes) do sniper = sniper or b.setting == 'sniper' and b end
+        assert(sniper and sniper:IsVisible(), 'the Sniper switch was made')""")
 
 
 if __name__ == "__main__":

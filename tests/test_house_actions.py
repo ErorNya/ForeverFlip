@@ -19,6 +19,29 @@ local function row()
         if type(entry) == 'table' and entry.auction and w:IsVisible() then return w end
     end
 end
+-- Opens or closes the bags under the Items in bags field, whose caption is the item for sale.
+local function openBags()
+    local box = visible('Items in bags', 'FontString').parent
+    for _, w in ipairs(widgets) do
+        if w.kind == 'Button' and w.parent == box and rawget(w, 'caption') then return w:Click() end
+    end
+end
+-- What the hover of the item for sale says about the bags.
+local function held(text)
+    local found
+    local tip = GameTooltip
+    GameTooltip = setmetatable({}, { __index = function() return function() end end })
+    local show = UI.showTooltip
+    UI.showTooltip = function() end
+    function GameTooltip:AddLine(line) if line == text then found = true end end
+    for _, w in ipairs(widgets) do
+        if w.kind == 'Button' and w:IsVisible() and w.scripts.OnEnter and w.parent == visible('Post auction', 'Button').parent then
+            pcall(w.scripts.OnEnter, w)
+        end
+    end
+    GameTooltip, UI.showTooltip = tip, show
+    return found
+end
 local function sell()
     putBag(0, 1, 10, 3)
     T.clickPrice = function() return 40506 end
@@ -29,7 +52,8 @@ local function sell()
         if w.kind == 'EditBox' and w:IsVisible() then fields[#fields + 1] = w end
     end
     assert(#fields == 4)
-    return visible('Create Auction', 'Button'), fields
+    -- Quantity first, then gold, silver and copper.
+    return visible('Post auction', 'Button'), { fields[4], fields[1], fields[2], fields[3] }
 end
 """
 
@@ -47,22 +71,23 @@ class SellFormTests(unittest.TestCase):
         bags[0][1].isLocked=true
         bags[1][3].isBound=true
         UI.win.show('sell')
+        openBags()
         local grid, quantity
         for _,w in ipairs(widgets) do
             if w:IsVisible() and rawget(w,'bagItem') and w.bagItem.slot==2 then grid=w end
-            if w.kind=='EditBox' and w:IsVisible() then quantity=quantity or w end
+            if w.kind=='EditBox' and w:IsVisible() then quantity=w end
         end
         assert(grid and grid.clicks[2]=='RightButtonUp')
         grid.scripts.OnClick(grid, 'RightButton')
-        assert(visible('In bags 35  ·  Available 15') and quantity:GetText()=='15')
+        assert(held('In bags 35  ·  Available 15') and quantity:GetText()=='15')
         bags[0][1].isLocked=false
         fire('ITEM_LOCK_CHANGED',0,1)
         UI.refreshHousePage()
-        assert(visible('In your bags · 35') and quantity:GetText()=='35')
+        assert(held('In your bags · 35') and quantity:GetText()=='35')
         quantity:SetText('9')
         C_AuctionHouse.GetAvailablePostCount=function() return 12 end
         UI.refreshHousePage()
-        assert(visible('In bags 35  ·  Available 12') and quantity:GetText()=='9')
+        assert(held('In bags 35  ·  Available 12') and quantity:GetText()=='9')
         local cell={GetBagID=function() return 1 end,GetID=function() return 2 end}
         modified=true
         ContainerFrameItemButton_OnClick(cell,'RightButton')
@@ -93,7 +118,7 @@ class SellFormTests(unittest.TestCase):
         bags[0][1].isLocked=false
         fire('ITEM_LOCK_CHANGED',0,1)
         UI.refreshHousePage()
-        assert(visible('In your bags · 35') and not lastCall('PostCommodity'))
+        assert(held('In your bags · 35') and not lastCall('PostCommodity'))
         UI.win.show('buy')
         house:SetPostItem(loc)
         assert(house.CommoditiesSellFrame.item==loc)
@@ -108,12 +133,14 @@ class SellFormTests(unittest.TestCase):
         bags[0][3].isBound=true
         C_AuctionHouse.GetAvailablePostCount=function() return 11 end
         UI.win.show('sell')
+        openBags()
         local cells,fields={},{}
         for _,w in ipairs(widgets) do
             if w:IsVisible() and rawget(w,'bagItem') then cells[w.bagItem.slot]=w end
             if w.kind=='EditBox' and w:IsVisible() then fields[#fields+1]=w end
         end
-        local post=visible('Create Auction','Button')
+        fields={fields[4],fields[1],fields[2],fields[3]}
+        local post=visible('Post auction','Button')
         assert(cells[1] and cells[2] and not cells[2]:IsEnabled() and not cells[3])
         cells[1]:Click()
         assert(fields[1]:GetText()=='3' and not post:IsEnabled())
@@ -137,7 +164,9 @@ class SellFormTests(unittest.TestCase):
     def test_scroll_to_next_bag_page_and_revalidate_before_selecting(self):
         run(BASE + """
         for i=1,30 do putBag(math.floor((i-1)/16),1+(i-1)%16,10,i) end
+        T.clickPrice=function() return 40506 end
         UI.win.show('sell')
+        openBags()
         local first
         for _,w in ipairs(widgets) do
             if rawget(w,'bagItem') and w:IsVisible() then first=w;break end
@@ -147,7 +176,7 @@ class SellFormTests(unittest.TestCase):
         assert(first.bagItem.count==29 and visible('2 / 2'))
         putBag(1,13,30,1)
         first:Click()
-        assert(not F.Deals.searching() and not visible('Create Auction','Button'):IsEnabled())
+        assert(not F.Deals.searching() and first:IsVisible(), 'another item stands in that slot now')
         """)
 
     def test_forever_keeps_edited_copper_and_quantity_after_a_delayed_warning(self):
@@ -325,7 +354,58 @@ class SellFormTests(unittest.TestCase):
         assert(not T.pendingPost and not T.postingNow())
         UI.win.show('sell')
         UI.refreshHousePage()
-        assert(not post:IsEnabled() and not visible('Confirm'))
+        assert(post:GetText()=='Post auction' and not visible('Confirm'), 'the first item of the bags, not the old request')
+        """)
+
+    DEPOSIT = """
+        local rate = 2500
+        local asked
+        C_AuctionHouse.CalculateItemDeposit = function(loc, duration, qty)
+            asked = duration
+            return rate and rate * duration * qty
+        end
+        C_AuctionHouse.CalculateCommodityDeposit = function(_, duration, qty)
+            return rate and rate * duration * qty
+        end
+        local function shown()
+            for _, w in ipairs(widgets) do
+                if w:GetText() == 'Deposit' and w:IsVisible() then
+                    local after
+                    for _, v in ipairs(widgets) do
+                        if v == w then after = true
+                        elseif after and (v:GetText() or '') ~= '' and v:IsVisible() then return v:GetText() end
+                    end
+                end
+            end
+        end
+        local function open(id, count)
+            putBag(0, 1, id, count)
+            UI.win.show('sell')
+            UI.selectAuctionItem(F.AH.readBags()[1])
+            UI.refreshHousePage()
+        end
+    """
+
+    def test_an_item_never_posted_before_shows_the_deposit_of_the_game(self):
+        run(BASE + self.DEPOSIT + """
+        open(30, 1)
+        assert(not next(F.db.deposits or {}), 'nothing learned yet')
+        assert(shown() == F.Util.exactMoney(2500 * (asked or 3), true), tostring(shown()))
+        """)
+
+    def test_a_commodity_shows_the_deposit_of_its_whole_stack(self):
+        run(BASE + self.DEPOSIT + """
+        rate = 7
+        F.db.settings.duration = 3
+        open(10, 3)
+        assert(shown() == F.Util.exactMoney(7 * 3 * 3, true), tostring(shown()))
+        """)
+
+    def test_an_unknown_deposit_is_not_shown_as_zero(self):
+        run(BASE + self.DEPOSIT + """
+        rate = nil
+        open(30, 1)
+        assert(shown() == '—', tostring(shown()))
         """)
 
     def test_retail_shows_actual_hours_and_accepts_only_whole_silver(self):
@@ -334,10 +414,10 @@ class SellFormTests(unittest.TestCase):
         fire('AUCTION_HOUSE_CLOSED')
         fire('AUCTION_HOUSE_SHOW')
         local post, fields = sell()
-        assert(visible('48 Hours', 'Button') and not fields[4]:IsEnabled())
+        assert(visible('48 h', 'Button') and not fields[4]:IsEnabled())
         assert(fields[4]:GetText() == '0')
-        visible('48 Hours', 'Button'):Click()
-        visible('12 Hours', 'Button'):Click()
+        visible('48 h', 'Button'):Click()
+        visible('12 h', 'Button'):Click()
         post:Click()
         local call = lastCall('PostCommodity')
         assert(call and call[3] == 1 and call[5] == 40500)
@@ -356,7 +436,7 @@ class OwnedAuctionTests(unittest.TestCase):
         fire('OWNED_AUCTIONS_UPDATED')
         UI.refreshHousePage()
         row():Click()
-        local cancel=assert(visible('Cancel Auction','Button'))
+        local cancel=assert(visible('Cancel auction','Button'))
         cancel:Click()
         assert(not lastCall('CancelAuction') and cancel:GetText()=='Confirm')
         fee=125
@@ -385,7 +465,7 @@ class OwnedAuctionTests(unittest.TestCase):
         row():Click()
         F.Deals.search={key='c:999',item={id=999,kind='commodity'},source='sniper',at=now,callbacks={}}
         UI.refreshHousePage()
-        local cancel=assert(visible('Cancel Auction','Button'))
+        local cancel=assert(visible('Cancel auction','Button'))
         assert(cancel:IsEnabled(), 'a sniper search keeps Cancel on')
         cancel:Click()
         assert(not lastCall('CancelAuction') and (F.Deals.holdUntil or 0) > F.Engine.clock(), 'the background rests')
@@ -401,7 +481,7 @@ class OwnedAuctionTests(unittest.TestCase):
         C_AuctionHouse.GetCancelCost=function() error('late') end
         UI.win.show('mine')
         row():Click()
-        local cancel=visible('Cancel Auction','Button')
+        local cancel=visible('Cancel auction','Button')
         assert(not cancel:IsEnabled())
         C_AuctionHouse.GetCancelCost=function() return 0 end
         C_AuctionHouse.CancelAuction=function() return false end
@@ -418,8 +498,30 @@ class OwnedAuctionTests(unittest.TestCase):
         UI.win.show('mine')
         assert(row() and row().entry.auction.auctionID == 701)
         C_AuctionHouse.GetBidInfo = nil
-        visible('BIDS').parent:Click()
-        assert(not row() and not visible('Cancel Auction', 'Button'))
+        visible('Bids').parent:Click()
+        assert(not row() and not visible('Cancel auction', 'Button'))
+        """)
+
+    def test_bid_again_asks_the_same_rule_as_my_bids(self):
+        run(BASE + """
+        local answered
+        F.Bids.answer = function(id, answer) answered = { id, answer } return true end
+        F.Bids.mine = function() return {{ auctionID=703, canBid=can }} end
+        F.Trade.wayShown = function() return true end
+        F.AH.bids = function()
+            return {{ id=30, key='c:30', auctionID=703, qty=1, bid=130, minBid=140, buyout=900, timeLeft=3600 }}
+        end
+        UI.win.show('mine')
+        visible('Bids').parent:Click()
+        local r = assert(row(), 'the bid is listed')
+        r:Click()
+        local again = assert(visible('Bid again', 'Button'))
+        assert(not visible('Cancel auction', 'Button') and not again:IsEnabled(), 'the rule says no')
+        can = true
+        UI.refresh()
+        r:Click(); r:Click()
+        again:Click()
+        assert(answered and answered[1]==703 and answered[2]=='rebid')
         """)
 
     def test_bid_only_owned_listing_has_no_buyout(self):
@@ -427,23 +529,37 @@ class OwnedAuctionTests(unittest.TestCase):
         owned = {{ auctionID=702, itemKey={itemID=30}, quantity=1, bidAmount=130, timeLeftSeconds=3600 }}
         fire('OWNED_AUCTIONS_UPDATED')
         UI.win.show('mine')
-        assert(row().cells[3]:GetText() ~= '-' and row().cells[4]:GetText() == '-' and row().cells[2]:GetText() == '1')
+        assert(row().cells[3]:GetText() ~= '—' and row().cells[4]:GetText() == '—' and row().cells[2]:GetText() == '1')
         """)
 
     def test_tab_switch_drops_cancel_selection_and_a_new_click_cancels_once(self):
         run(BASE + """
-        owned = {{ auctionID=703, itemKey={itemID=30}, quantity=1, buyoutAmount=220, timeLeftSeconds=3600 }}
+        owned = {}
+        for i = 1, 2 do
+            owned[i] = { auctionID=702+i, itemKey={itemID=30}, quantity=1, buyoutAmount=220, timeLeftSeconds=3600 }
+        end
         fire('OWNED_AUCTIONS_UPDATED')
+        -- The table asks its card how many rows it has room for.
+        local create = CreateFrame
+        CreateFrame = function(...)
+            local f = create(...)
+            function f:GetHeight() return rawget(self, 'height') end
+            return f
+        end
         UI.win.show('mine')
-        local cancel = visible('Cancel Auction', 'Button')
-        row():Click()
-        assert(cancel:IsEnabled())
+        local cancel = visible('Cancel auction', 'Button')
+        local function other()
+            for _, w in ipairs(widgets) do
+                local entry = rawget(w, 'entry')
+                if type(entry) == 'table' and entry.auction and entry.auction.auctionID == 704 and w:IsVisible() then return w end
+            end
+        end
+        other():Click()
+        assert(cancel:IsEnabled() and other().bar:IsShown() and not row().bar:IsShown())
         UI.win.show('buy')
         UI.win.show('mine')
-        assert(not cancel:IsEnabled())
-        cancel:Click()
+        assert(row().bar:IsShown() and not other().bar:IsShown(), 'the first one again')
         assert(not lastCall('CancelAuction'))
-        row():Click()
         cancel:Click()
         assert(lastCall('CancelAuction')[2] == 703 and not cancel:IsEnabled())
         """)

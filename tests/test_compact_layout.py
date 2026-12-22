@@ -35,73 +35,46 @@ class CompactListTests(unittest.TestCase):
             end
             return fallback(w,key)
         end
-        local font=UI.theme.text
-        UI.theme.text=function(key,...)
-            if key=='ForeverFlipStrategyHint' then return key end
-            return font(key,...)
-        end
         fire('AUCTION_HOUSE_SHOW')
         for _,id in ipairs({'deals:all','bids','transfer','crafting','levelling','sell:sale','shop','auctions','mybids'}) do
             UI.show(id)
         end
-        local detail=UI.DEAL_DETAIL-12
+        local detail=UI.DEAL_DETAIL-2*6.6 -- the card's own edge
         assert(#UI.insights>=9)
         for _,view in ipairs(UI.insights) do
             local edges=view.frame.offsets
-            assert(edges.BOTTOMLEFT[3]==0 and edges.BOTTOMRIGHT[3]==-UI.STAT_CARD-10)
+            assert(edges.BOTTOMLEFT[3]==0 and edges.BOTTOMRIGHT[3]==-UI.STAT_CARD-UI.PAGE_GAP)
             assert(#view.captions==4 and #view.metrics==4)
             for i,caption in ipairs(view.captions) do
                 local point=caption.offsets.LEFT
                 local icon=point[1]
                 local center=icon.offsets.LEFT
-                assert(point[4]==0 and center[2]=='TOPLEFT' and -center[4]==(i-.5)*detail/4)
+                assert(point[4]==UI.theme.TEXT_LIFT and center[2]=='TOPLEFT' and math.abs(-center[4]-(i-.5)*detail/4)<.001)
                 assert(view.metrics[i].offsets.LEFT[1]==caption and view.metrics[i].offsets.LEFT[4]==0)
             end
         end
-        local left=UI.dealBox.rowTexts[1]
-        local right=UI.transferState.help
-        assert(right.chosenFont=='ForeverFlipStrategyHint' and left.chosenFont==right.chosenFont)
-        for _,hint in ipairs({left,right}) do
-            assert(hint.offsets.BOTTOMLEFT[3]==5 and hint.offsets.BOTTOMLEFT[4]==10)
-        end
         """)
 
-    def test_packed_rows_reclaim_only_padding_for_the_hint(self):
+    def test_a_long_list_is_paged_in_whole_rows_above_its_footer(self):
         run(SETUP + '''
         local F, UI = ForeverFlip, ForeverFlip.UI
         local entries = {}
         for i = 1, 21 do entries[i] = i end
         for _, t in ipairs({UI.dealTable, UI.vendorTable}) do
             local parent, height = t.frame.parent, 351
-            local heights, gap, scroll = {}
             function parent:GetHeight() return height end
-            function parent.cardInset(inset) gap = inset end
-            function t.bar:SetHeight(h) scroll = h end
-            for _, row in ipairs(t.rows) do
-                function row:SetHeight(h) heights[self] = h end
-            end
             for _, compact in ipairs({false, true, false}) do
                 F.db.settings.compactRows = compact
                 local shown = t.window(entries)
-                assert(#shown == (compact and 10 or 9))
-                local tail = t.rows[#shown]
-                local actual = heights[tail] or t.rowHeight
-                assert(gap == 6 and scroll == (#shown - 1) * t.rowHeight + actual)
-                assert(actual == (compact and t.rowHeight or 30))
-                assert(scroll + gap <= height - 33 and t.bar:IsShown())
+                local free = height - UI.PAGE_SIZE.head - 2 - UI.TABLE_FOOT
+                assert(#shown == t.size and #shown == math.floor(free / t.rowHeight), #shown)
+                assert(t.rowHeight == UI.PAGE_SIZE.row - (compact and 5 or 0), t.rowHeight)
+                assert(not t.bar:IsShown() and t.foot.next:IsEnabled() and not t.foot.prev:IsEnabled(), 'pages, no scrollbar')
                 t.offset = 99
                 shown = t.window(entries)
-                assert(shown[#shown] == 21 and t.bar.forward:IsEnabled() == false)
-                assert(t.bar.back:IsEnabled())
+                assert(shown[#shown] == 21 and not t.foot.next:IsEnabled() and t.foot.prev:IsEnabled())
                 t.window({1, 2})
-                assert(gap == 6 and (heights[tail] or t.rowHeight) == t.rowHeight)
-                assert(t.offset == 0 and not t.bar:IsShown())
-                t.window(entries)
-                height = 362
-                t.window(entries)
-                assert((heights[tail] or t.rowHeight) == t.rowHeight)
-                assert(scroll == t.size * t.rowHeight)
-                height = 351
+                assert(t.offset == 0 and not t.foot.next:IsEnabled() and not t.foot.prev:IsEnabled())
             end
         end
         ''')
@@ -143,10 +116,9 @@ class CompactListTests(unittest.TestCase):
                         height = room
                         local shown = t.window(entries)
                         local free = panel:GetTop() - panel:GetBottom() - UI.PAGE_SIZE.head - 2
-                        free = free - UI.PAGE_ROW - 12
-                        assert(#shown == math.min(#t.rows, math.floor(free / t.rowHeight)), #shown)
-                        if expanded and height == 613 then assert(#shown == (compact and 7 or 6)) end
-                        assert(t.bar:IsShown())
+                        free = free - (rawget(panel, "footerHeight") or 0)
+                        assert(#shown == math.min(#t.rows, math.floor(free / t.rowHeight + .01)), #shown)
+                        assert(#shown < #entries and t.bar:IsShown() and not rawget(t, "foot"))
                     end
                 end
             end
@@ -165,7 +137,7 @@ class CompactListTests(unittest.TestCase):
             for _, compact in ipairs({false, true}) do
                 F.db.settings.compactRows = compact
                 local shown = t.window(entries)
-                local used = UI.PAGE_SIZE.head + 2 + #shown * t.rowHeight
+                local used = UI.PAGE_SIZE.head + 2 + UI.TABLE_FOOT + #shown * t.rowHeight
                 assert(used <= room, 'table exceeds its available room')
                 assert(room - used < t.rowHeight, 'space for another whole row')
                 assert(#shown == t.size and #shown <= #t.rows)
@@ -185,15 +157,16 @@ class CompactListTests(unittest.TestCase):
         UI.ensurePage("crafting")
         local list = UI.craftTable.frame.parent
         function list:SetPoint(point, other, relative, x, y)
-            if point == 'BOTTOMRIGHT' then room = 625 - UI.KPI_HEIGHT - 10 - y end
+            if point == 'BOTTOMRIGHT' then room = 625 - y end
         end
         function list:GetHeight() return room end
         UI.refreshCrafting()
+        local before, size = room, UI.craftTable.size
+        assert(before > 300 and size > 5, before)
         for i=1,3 do
             UI.craftHelp:Click()
             UI.refreshCrafting()
-            assert(room == 353, room)
-            assert(UI.craftTable.size == 9, UI.craftTable.size)
+            assert(room == before and UI.craftTable.size == size, room)
         end
         ''')
 

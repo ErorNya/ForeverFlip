@@ -114,6 +114,21 @@ local function parseQuery(text, viaAPI)
     return e
 end
 
+-- "Bismuth | 20 | 200": a name on a line of its own, then how many and the most to pay for one in
+-- gold, both optional. The same entry in Auctionator's form, or nil for any other line.
+local function plainLine(line)
+    local parts = {}
+    for value in (line .. "|"):gmatch("([^|]*)|") do
+        parts[#parts + 1] = trim(value)
+    end
+    local name = parts[1]:gsub('^"(.*)"$', "%1")
+    local listed = #parts == 1 and (name:find("[,;]") or name:find("^i:%d+$"))
+    if #parts > 3 or name == "" or listed or not name:find("%a") or name:find('[";]') then
+        return nil
+    end
+    return '"' .. name .. '";;;;;;;;;' .. (parts[3] or "") .. ";;;;" .. (parts[2] or "")
+end
+
 -- Build the name index once per preview, from names already in memory.
 -- Never issue thousands of item-data requests to index the market.
 local function indexNames()
@@ -308,6 +323,8 @@ function S.preview(text, listName)
                         accept(piece)
                     end
                 end
+            elseif plainLine(line) then
+                accept(plainLine(line))
             else
                 for piece in (line .. ","):gmatch("([^,]*),") do
                     local item = trim(piece)

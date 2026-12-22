@@ -10,23 +10,18 @@ local nameOf = S.nameOf
 local table_ = S.table_
 local rowMoney = S.rowMoney
 
--- The strategy chips sit above a single card. Reserve its foot for the
--- purchase history (or weekly summary) and the reconciliation and export
--- buttons. An unconfirmed purchase gets a separate row above the card.
-local JOURNAL_TOP, JOURNAL_ASK = 38, 70
-local JOURNAL_DETAIL = 66
--- The six numeric/text columns after Name in the sketch. Reserve the Loss
--- column whenever fees are present, including lots outside the visible page.
-local NO_FEES = { 0, 126.5, 72.5, 116.7, 116.7, 0, 116.7, 107.92, 0 }
-local WITH_FEES = { 0, 92, 70, 110, 88, 64, 90, 108, 0 }
-local REALM = { 0, 88, 68, 96, 93, 0, 96, 102, 102 }
-local REALM_FEES = { 0, 82, 64, 88, 84, 64, 85, 95, 98 }
+-- The strategy chips stand over one card. An unconfirmed purchase asks its question between them.
+local JOURNAL_TOP, JOURNAL_ASK = 0, 36.8
+-- The foot of the card: the week's sums and a hint, or the chosen purchase over the sums.
+local JOURNAL_FOOT, JOURNAL_LOT_FOOT = 89.3, 108.5
+-- The widths of the columns after the name.
+local LOT_WIDTHS = { 0, 103.1, 49.3, 88.5, 88.5, 50.7, 88.5, 82.9, 86.8 }
 local HOUSES = { "Alliance", "Horde", "Neutral", "Server", "Unknown" }
 function UI.createJournal(p)
     UI.journalPage = p
     UI.unknownText = text(p, "GameFontHighlightSmall")
-    UI.unknownText:SetPoint("TOPLEFT", p, "TOPLEFT", 4, -JOURNAL_TOP)
-    UI.unknownText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -290, -JOURNAL_TOP)
+    UI.unknownText:SetPoint("TOPLEFT", p, "TOPLEFT", 4, -JOURNAL_TOP - 6)
+    UI.unknownText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -290, -JOURNAL_TOP - 6)
     UI.unknownText:SetJustifyH("LEFT")
     UI.unknownText:SetSpacing(2)
     UI.unknownNo = button(p, "Not bought", 130, function()
@@ -44,70 +39,148 @@ function UI.createJournal(p)
     -- Every purchase and what became of it: what it cost, what its posts lost, what it sold for.
     UI.journalList = CreateFrame("Frame", nil, p)
     p.ffFilterList = UI.journalList
-    UI.journalList.footerHeight = UI.PAGE_ROW + JOURNAL_DETAIL + UI.PAGE_GAP
+    UI.journalList.footerHeight = JOURNAL_FOOT
     UI.theme.panel(UI.journalList, UI.theme.rgb.panel, UI.theme.rgb.line, p)
     UI.lotTable = table_(
         UI.journalList,
         {
             { "Name" },
-            { "Strategy", 92 },
-            { "Sold", 70 }, -- "4878/5148" fits
-            { "Buy at", 110 },
-            { "Cost", 88 },
+            { "Strategy", LOT_WIDTHS[2] },
+            { "Sold", LOT_WIDTHS[3] },
+            { "Buy at", LOT_WIDTHS[4], money = true },
+            { "Cost", LOT_WIDTHS[5], money = true },
             {
                 "Lost",
-                64,
+                LOT_WIDTHS[6],
                 nil,
                 "Lost deposits and cancellation fees. ~ includes estimates or charges without a surviving journal entry.",
+                money = true,
             },
-            { "Sold for", 90 },
+            { "Sold for", LOT_WIDTHS[7], money = true },
             {
                 "Profit",
-                108,
+                LOT_WIDTHS[8],
                 nil,
                 "Unconfirmed: some vendor stock is absent from bags, but no sale was recorded. It may be elsewhere; no revenue is invented.",
+                money = true,
             },
-            { "Character", 102 },
+            { "Character", LOT_WIDTHS[9] },
         },
-        12,
+        16,
         function(r)
             if r.lotID and r.key then
-                UI.journalSelected = { id = r.lotID, key = r.key, owner = rawget(r, "lotOwner") }
+                local pick, owner = UI.journalSelected, rawget(r, "lotOwner")
+                -- A second click on the purchase closes it.
+                local open = pick and pick.id == r.lotID and pick.key == r.key and pick.owner == owner
+                UI.journalSelected = not open and { id = r.lotID, key = r.key, owner = owner } or nil
                 UI.refreshJournal()
             end
         end,
         nil,
-        UI.PAGE_SIZE
+        UI.LEDGER_SIZE
     )
     -- Some saved lots have only a plain name. A live item link still
     -- supplies its own quality colour when one is available.
+    local T = UI.theme
+    local green = T.rgb.green
     for _, row in ipairs(UI.lotTable.rows) do
-        row.name:SetTextColor(118 / 255, 199 / 255, 77 / 255)
-        -- Loss and profit use coloured inline amounts or status text.
-        for i = 3, 7 do
-            local price = row.cols[i]
-            price.columnLift = i == 7 and 0 or i == 5 and -0.35 or 0.82
-            price:SetPoint("RIGHT", row, "RIGHT", price.ffRight, price.columnLift)
+        row.name:SetTextColor(green[1], green[2], green[3])
+    end
+    local foot = UI.ledgerFoot(p, JOURNAL_FOOT)
+    foot:SetPoint("BOTTOMLEFT", UI.journalList, "BOTTOMLEFT", 1, 1)
+    foot:SetPoint("BOTTOMRIGHT", UI.journalList, "BOTTOMRIGHT", -1, 1)
+    foot:SetFrameLevel((UI.journalList:GetFrameLevel() or 1) + 4)
+    UI.journalFoot = foot
+    -- The chosen purchase: what became of it in one line, every movement in the line's hover.
+    local lot = CreateFrame("Frame", nil, foot)
+    lot:SetPoint("TOPLEFT", foot, "TOPLEFT", 10.5, -9.6)
+    lot:SetPoint("TOPRIGHT", foot, "TOPRIGHT", -10.5, -9.6)
+    lot:SetHeight(35.1)
+    lot:EnableMouse(true)
+    foot.lot = lot
+    local rule = T.rect(lot, "ARTWORK", 0, T.rgb.rule)
+    rule:SetHeight(1)
+    rule:SetPoint("BOTTOMLEFT", lot, "BOTTOMLEFT", 0, 0)
+    rule:SetPoint("BOTTOMRIGHT", lot, "BOTTOMRIGHT", 0, 0)
+    local clock = lot:CreateTexture(nil, "ARTWORK")
+    T.asset(clock, "icon-clock", 14.9, 14.9)
+    clock:SetVertexColor(T.rgb.word[1], T.rgb.word[2], T.rgb.word[3])
+    clock:SetPoint("LEFT", lot, "TOPLEFT", 0, -13.6)
+    lot.name = lot:CreateFontString(nil, "OVERLAY")
+    lot.name:SetFontObject(T.strong("ForeverFlipLedgerName", 10.5, T.rgb.word))
+    lot.name:SetPoint("LEFT", clock, "RIGHT", 6.2, T.TEXT_LIFT)
+    lot.name:SetWordWrap(false)
+    lot.close = button(lot, "Close", 101, function()
+        UI.journalSelected = nil
+        UI.refreshJournal()
+    end)
+    lot.close.labelHeight, lot.close.labelPad, lot.close.minWidth = UI.LEDGER_ROW, 24.6, 101
+    lot.close:SetHeight(UI.LEDGER_ROW)
+    lot.close.fitWidth()
+    lot.close:SetPoint("TOPRIGHT", lot, "TOPRIGHT", 0, 0)
+    lot.about = lot:CreateFontString(nil, "OVERLAY")
+    lot.about:SetFontObject(T.text("ForeverFlipLedgerLot", 10.5, T.rgb.bone))
+    lot.about:SetPoint("LEFT", lot.name, "RIGHT", 6.2, 0)
+    lot.about:SetPoint("RIGHT", lot.close, "LEFT", -UI.LEDGER_ROW - 14, 0)
+    lot.about:SetJustifyH("LEFT")
+    lot.about:SetWordWrap(false)
+    foot.sums = foot.line(T.rgb.soft)
+    foot.sums:SetPoint("LEFT", foot, "BOTTOMLEFT", 10.5, 71.1 + T.TEXT_LIFT)
+    foot.sums:SetPoint("RIGHT", foot, "BOTTOMRIGHT", -10.5, 71.1 + T.TEXT_LIFT)
+    foot.hint = foot.line(T.rgb.muted)
+    foot.hint:SetPoint("LEFT", foot, "BOTTOMLEFT", 10.5, 51.1 + T.TEXT_LIFT)
+    foot.hint:SetPoint("RIGHT", foot, "BOTTOMRIGHT", -10.5, 51.1 + T.TEXT_LIFT)
+    foot.hint:SetText(L("Choose a purchase to see its history."))
+    local sums = CreateFrame("Frame", nil, foot)
+    sums:SetPoint("TOPLEFT", foot.sums, "TOPLEFT", 0, 4)
+    sums:SetPoint("BOTTOMRIGHT", foot.sums, "BOTTOMRIGHT", 0, -4)
+    sums:EnableMouse(true)
+    -- `lines`: what the hover of the chosen purchase, or of the sums, says.
+    UI.journalHistory = {
+        lines = {},
+        full = function()
+            return table.concat(UI.journalHistory.lines, "\n")
+        end,
+    }
+    local function hover(frame, read)
+        frame:SetScript("OnEnter", function(self)
+            local lines = read()
+            if GameTooltip and lines[1] then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
+                for i = 2, #lines do
+                    GameTooltip:AddLine(lines[i], 0.8, 0.8, 0.8, true)
+                end
+                UI.tipShow(GameTooltip)
+            end
+        end)
+        frame:SetScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:IsOwned(self) then
+                GameTooltip:Hide()
+            end
+        end)
+    end
+    -- A lot sold off one by one has hundreds of movements: the hover has room for the latest.
+    local ROOM = 24
+    hover(lot, function()
+        local lines, shown = UI.journalHistory.lines, {}
+        local first = math.max(2, #lines - ROOM + 1)
+        shown[1] = lines[1]
+        if first > 2 then
+            shown[2] = string.format(L("%d earlier movements are in the CSV."), first - 2)
         end
-    end
-    -- The movements scroll independently of the table above them.
-    -- Anchor the footer to the list but keep it steady during a filter change.
-    UI.journalHistoryFrame = CreateFrame("Frame", nil, p)
-    UI.journalHistoryFrame:SetPoint("BOTTOMLEFT", UI.journalList, "BOTTOMLEFT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
-    UI.journalHistoryFrame:SetPoint("BOTTOMRIGHT", UI.journalList, "BOTTOMRIGHT", 0, UI.PAGE_ROW + UI.PAGE_GAP)
-    UI.journalHistoryFrame:SetHeight(JOURNAL_DETAIL)
-    UI.journalHistory = UI.scrollText(UI.journalHistoryFrame, 4, 8, 8, nil, 14, 12)
-    local note = UI.theme.text("ForeverFlipJournalHistory", 11, UI.theme.rgb.soft)
-    for _, line in ipairs(UI.journalHistory.rowTexts) do
-        line:SetFontObject(note)
-    end
-    local actions = CreateFrame("Frame", nil, p)
-    actions:SetPoint("BOTTOMLEFT", UI.journalList, "BOTTOMLEFT", 12, 7)
-    actions:SetPoint("BOTTOMRIGHT", UI.journalList, "BOTTOMRIGHT", -12, 7)
-    actions:SetHeight(UI.PAGE_ROW)
-    UI.exportButton = button(actions, "Export CSV", 120, function()
+        for i = first, #lines do
+            shown[#shown + 1] = lines[i]
+        end
+        return shown
+    end)
+    hover(sums, function()
+        return foot.about or {}
+    end)
+    UI.exportButton = button(foot, "Export CSV", 101, function()
         UI.showExport()
     end)
+    T.variant(UI.exportButton, "primary", true)
     UI.journalResolve = {}
     local function resolve(state)
         local pick = UI.journalSelected
@@ -155,16 +228,24 @@ function UI.createJournal(p)
         { "Still held", "held" },
         { "Sold outside addon", "external" },
     }) do
-        local b = button(actions, spec[1], 130, function()
+        local b = button(lot, spec[1], 130, function()
             resolve(spec[2])
         end)
         UI.journalResolve[spec[2]] = b
         left[#left + 1] = b
     end
-    UI.journalScope = UI.characterButton(actions)
-    UI.journalCharacter = button(actions, "Next character", 150, UI.nextCharacter)
-    UI.journalCharacter:SetPoint("BOTTOMLEFT", actions, "BOTTOMLEFT")
-    UI.journalHouseButton = button(actions, "All houses", 105, function()
+    -- How a purchase ended that the game never told: rarely needed, so behind the three dots.
+    UI.journalMore = UI.barMenu(lot, left)
+    UI.journalMore:SetSize(UI.LEDGER_ROW, UI.LEDGER_ROW)
+    UI.journalMore:SetPoint("RIGHT", lot.close, "LEFT", -6.2, 0)
+    UI.journalScope = UI.characterButton(foot)
+    UI.journalCharacter = button(foot, "Next character", 101, UI.nextCharacter)
+    UI.journalCharacter.labelHeight, UI.journalCharacter.labelPad, UI.journalCharacter.minWidth =
+        UI.LEDGER_ROW, 24.6, 101
+    UI.journalCharacter:SetHeight(UI.LEDGER_ROW)
+    UI.journalCharacter.fitWidth()
+    UI.journalCharacter:SetPoint("BOTTOMLEFT", foot, "BOTTOMLEFT", 10.5, 8.8)
+    UI.journalHouseButton = button(foot, "All houses", 101, function()
         local index = 0
         for i, house in ipairs(HOUSES) do
             if UI.journalHouse == house then
@@ -176,14 +257,14 @@ function UI.createJournal(p)
         UI.lotTable.offset = 0
         UI.refresh()
     end)
-    UI.buttonRow(actions, left, { UI.journalHouseButton, UI.journalScope, UI.exportButton })
+    foot.buttons(UI.exportButton, UI.journalScope, UI.journalHouseButton)
     UI.placeJournalLines(false)
 end
 
 function UI.placeJournalLines(ask)
     UI.journalList:ClearAllPoints()
     UI.journalList:SetPoint("TOPLEFT", UI.journalPage, "TOPLEFT", 0, -(ask and JOURNAL_ASK or JOURNAL_TOP))
-    UI.journalList:SetPoint("BOTTOMRIGHT", UI.journalPage, "BOTTOMRIGHT", 0, UI.PAGE_GAP)
+    UI.journalList:SetPoint("BOTTOMRIGHT", UI.journalPage, "BOTTOMRIGHT", 0, 0)
 end
 
 -- Each line is one observed movement, with the purchase's original intent kept on the buy.
@@ -313,6 +394,42 @@ local function purchaseHouse(lot, houses)
     return side or "Unknown"
 end
 
+-- The house the units of one lot were bought on.
+local function lotHouse(lot)
+    local houses = {}
+    for _, e in ipairs((lot.characterData or F.Engine.char()).journal or {}) do
+        if e.kind == "buy" and e.scope then
+            local side = F.Analytics.house(e)
+            for _, ref in ipairs(e.lots or {}) do
+                if ref.id == lot.id then
+                    houses[lot.id] = houses[lot.id] and houses[lot.id] ~= side and "Unknown" or side
+                end
+            end
+        end
+    end
+    return purchaseHouse(lot, houses)
+end
+
+-- The chosen purchase in one line: where it was bought, for how much, and what became of it.
+function UI.lotLine(lot)
+    local parts = {}
+    local house = lotHouse(lot)
+    if house ~= "Unknown" then
+        parts[1] = L(house)
+    end
+    parts[#parts + 1] = string.format(L("Bought %d for %s"), lot.qty, U.money(lot.cost))
+    if (lot.lost or 0) > 0 then
+        parts[#parts + 1] = string.format(L("Deposits lost %s"), U.money(lot.lost))
+    end
+    if lot.sold > 0 then
+        parts[#parts + 1] = string.format(L("Sold %d for %s"), lot.sold, U.money(lot.received))
+    end
+    if lot.left > 0 then
+        parts[#parts + 1] = lot.sold > 0 and string.format(L("%d in stock"), lot.left) or L("Still in stock")
+    end
+    return table.concat(parts, " · ")
+end
+
 -- Check all uses the same filter. Only the page needs counts and bag reconciliation.
 function UI.journalLots(counts, pending)
     local view = UI.journalFilter or "all"
@@ -421,14 +538,16 @@ end
 function UI.refreshJournal()
     local scope = UI.characterScope
     UI.journalScope:SetText(UI.scopeLabel())
-    UI.journalCharacter:SetShown(not not scope)
+    UI.journalScope.fitWidth()
+    UI.journalCharacter:SetEnabled(#F.Analytics.characters(true) > 1)
     UI.journalHouseButton:SetText(L(UI.journalHouse or "All houses"))
+    UI.journalHouseButton.fitWidth()
     local s = F.Analytics.summary(7, scope)
     local summary = string.format(
-        L("Last 7 days: spent %s • received %s • profit of closed sales %s\nIn stock (bought, not sold yet): %s"),
+        L("7 days · Spent %s · Received %s · Profit on closed sales %s · In stock %s"),
         U.noteMoney(s.spent),
         U.noteMoney(s.earned),
-        U.noteMoney(s.profit),
+        UI.signed(s.profit),
         U.noteMoney(s.held)
     )
     local c = F.Engine.char()
@@ -458,40 +577,25 @@ function UI.refreshJournal()
             held[item.key] = (held[item.key] or 0) + item.count
         end
     end
-    local selected, fees
+    local selected
     for _, lot in ipairs(lots) do
-        if (lot.lost or 0) > 0 then
-            fees = true
-        end
         local pick = UI.journalSelected
         if pick and lot.id == pick.id and lot.key == pick.key and pick.owner == lot.owner then
             selected = lot
         end
     end
-    if not scope and UI.lotTable.sortIndex == 9 then
-        UI.lotTable.sortIndex = nil
-    end
-    local loss = fees or UI.lotTable.sortIndex == 6
-    local widths = scope and (loss and REALM_FEES or REALM) or (loss and WITH_FEES or NO_FEES)
-    UI.lotTable.columnWidths(widths)
     if not selected then
         UI.journalSelected = nil
     end
-    local week = {}
-    for line in summary:gmatch("[^\n]+") do
-        week[#week + 1] = line
-    end
-    week[#week + 1] = UI.C.dim .. L("Click a purchase for its history.") .. "|r"
-    week[#week + 1] = L("Daily totals in UTC • events in local time • CSV up to 500 events per character")
-    -- Keep secondary actions on the card's surface. Give a reconciliation
-    -- its normal button face only while a purchase can be resolved.
+    local foot = UI.journalFoot
+    local about = { L("Daily totals in UTC • events in local time • CSV up to 500 events per character") }
+    -- Resolving a purchase is for this character's own, and once.
     local enabled = not scope and selected ~= nil and not selected.reconciled
     for _, b in pairs(UI.journalResolve or {}) do
-        b:SetShown(not scope)
+        b:SetShown(enabled)
         b:SetEnabled(enabled)
-        b.ffSlice:set(enabled and "btn-gray" or "chip")
     end
-    UI.exportButton.ffSlice:set("tab-active")
+    UI.journalMore.sync()
     table.sort(lots, function(a, b)
         if (a.at or 0) ~= (b.at or 0) then
             return (a.at or 0) > (b.at or 0)
@@ -502,10 +606,17 @@ function UI.refreshJournal()
         return a.id > b.id
     end)
     if UI.journalHouse then
-        week[1] = L("Filtered by purchase house. CSV uses the house recorded on each event.")
-        week[2] = #lots > 0 and date("%Y-%m-%d", lots[#lots].at or 0) .. " – " .. date("%Y-%m-%d", lots[1].at or 0)
-            or "-"
+        summary = L("Filtered by purchase house. CSV uses the house recorded on each event.")
+            .. (
+                #lots > 0
+                    and " · " .. date("%Y-%m-%d", lots[#lots].at or 0) .. " – " .. date("%Y-%m-%d", lots[1].at or 0)
+                or ""
+            )
     end
+    -- The rows the card has room for depend on its foot.
+    foot:SetHeight(selected and JOURNAL_LOT_FOOT or JOURNAL_FOOT)
+    UI.theme.panelRule(foot.rule, foot, 0)
+    UI.journalList.footerHeight = selected and JOURNAL_LOT_FOOT or JOURNAL_FOOT
     lots = UI.lotTable.sort(lots, sortValue)
     local measured = UI.measure(
         UI.lotTable,
@@ -516,14 +627,18 @@ function UI.refreshJournal()
         end,
         "Received"
     )
-    local lines = selected and UI.lotHistory(selected) or week
-    if measured then
-        table.insert(lines, 1, measured)
+    foot.sums:SetText(measured or summary)
+    foot.about = about
+    UI.journalHistory.lines = selected and UI.lotHistory(selected) or { summary, about[1] }
+    foot.hint:SetShown(not selected)
+    foot.lot:SetShown(selected ~= nil)
+    foot.sums:SetPoint("LEFT", foot, "BOTTOMLEFT", 10.5, (selected and 48 or 71.1) + UI.theme.TEXT_LIFT)
+    foot.sums:SetPoint("RIGHT", foot, "BOTTOMRIGHT", -10.5, (selected and 48 or 71.1) + UI.theme.TEXT_LIFT)
+    if selected then
+        local name = nameOf(selected.key or "", nil, selected.name)
+        foot.lot.name:SetText(U.linkName(name) or name)
+        foot.lot.about:SetText(UI.lotLine(selected))
     end
-    UI.journalHistory.set(
-        lines,
-        measured or selected and ((selected.owner or "") .. ":" .. selected.key .. ":" .. selected.id) or "week"
-    )
     local keys = {}
     for _, lot in ipairs(lots) do
         if (lot.lost or 0) > 0 then
@@ -544,11 +659,11 @@ function UI.refreshJournal()
             UI.bindRowItem(r, lot.key)
             r.lotID = lot.id
             r.lotOwner = lot.owner
-            r.cols[8]:SetText(lot.character or "")
+            r.cols[8]:SetText(lot.character or UnitName and UnitName("player") or "")
             r.icon:SetTexture(icon(item and item.id))
             r.name:SetText(nameOf(lot.key or "", nil, lot.name))
             local st = F.STRATEGY[UI.lotKind(lot)]
-            r.cols[1]:SetText(st and L(st.label) or "-")
+            r.cols[1]:SetText(st and L(st.label) or "—")
             r.cols[2]:SetText(lot.sold == lot.qty and tostring(lot.sold) or row.sold)
             r.cols[3]:SetText(rowMoney(row.each))
             r.cols[4]:SetText(rowMoney(lot.cost))
@@ -558,9 +673,9 @@ function UI.refreshJournal()
             r.cols[5]:SetText(
                 (lot.lost or 0) > 0
                         and (UI.C.warn .. (approximate and "~" or "") .. rowMoney(lot.lost, U.money) .. "|r")
-                    or "-"
+                    or "—"
             )
-            r.cols[6]:SetText(lot.sold > 0 and rowMoney(lot.received) or "-")
+            r.cols[6]:SetText(lot.sold > 0 and rowMoney(lot.received) or "—")
             if row.profit then
                 r.cols[7]:SetText((approximate and (lot.lost or 0) > 0 and "~" or "") .. UI.signed(row.profit))
             elseif lot.reconciled then
@@ -583,8 +698,10 @@ function UI.refreshJournal()
     end
     local empty = UI.lotTable.empty
     if #lots == 0 then
-        empty:SetText(L("No trades yet."))
-        empty:Show()
+        UI.lotTable.explain(
+            L("No trades here yet. What you buy is listed with what it cost and brought."),
+            UI.pageStep("Open Deals", "deals:all")
+        )
     else
         empty:Hide()
     end
@@ -728,75 +845,226 @@ function UI.showDump()
     UI.showText(L("Auction house window: press Ctrl+C to copy, then paste it into the message."), UI.dumpAuctionHouse())
 end
 
--- CSV export: the journal of the character in a text box to copy (Ctrl+A, Ctrl+C).
+-- The text window: a text to copy, or a box to paste into. The journal, the bug report and the guide
+-- share the row of tabs of the first, the three things that can be read in that of the second; any
+-- other text (a trace, a settings package) opens the window with none of them chosen.
+local EXPORTS = {
+    {
+        id = "journal",
+        label = "Journal CSV",
+        icon = "book-open",
+        hint = "Copy this text into a spreadsheet. It contains the current journal rows.",
+        open = "showExport",
+    },
+    {
+        id = "report",
+        label = "Bug report",
+        icon = "info",
+        hint = "Copy the report and include it in your message. It contains timings and settings, never your account password.",
+        open = "showReport",
+    },
+    {
+        id = "guide",
+        label = "Guide",
+        icon = "layers",
+        hint = "Copy the short guide when you want to keep the rules beside the game.",
+        open = "showGuide",
+    },
+}
+local IMPORTS = {
+    {
+        id = "shopping",
+        label = "Shopping list",
+        icon = "shopping-cart",
+        hint = "Paste one item per line. You can add a quantity and a maximum price in gold.",
+        open = "importShopping",
+        action = "Review",
+        ghost = "Bismuth | 20 | 200\nIronclaw Ore | 10 | 80",
+        example = function()
+            return "Bismuth | 20 | 200\nIronclaw Ore | 10 | 80\nStorm Dust | 40 | 500"
+        end,
+    },
+    {
+        id = "settings",
+        label = "Settings package",
+        icon = "settings",
+        hint = "Paste a settings package. Its values replace the settings you use now.",
+        open = "importSettings",
+        example = function()
+            return F.Rules.export(F.db.settings, UI.currentPreset())
+        end,
+    },
+    {
+        id = "scan",
+        label = "Shared scan",
+        icon = "search",
+        hint = "Paste a scan another player sent you. Its prices join your own.",
+        open = "importScan",
+        ghost = "FF3|…",
+    },
+}
+
 function UI.showExport()
-    UI.showText(
-        L("Journal as CSV: press Ctrl+A, then Ctrl+C to copy."),
-        F.Analytics.csv(UI.characterScope, UI.journalHouse)
-    )
+    UI.showText("journal", F.Analytics.csv(UI.characterScope, UI.journalHouse))
 end
 
--- A window with a text to copy, or (with onImport) a box to paste into and an Import button.
+function UI.importShopping()
+    UI.showText("shopping", "", function(value)
+        UI.previewShopping(F.Shopping.preview(value))
+        return true
+    end)
+end
+
+function UI.importScan()
+    UI.showText("scan", "", function(value)
+        local merged, why = F.Share.import(value)
+        F.Engine.notify(merged and "share_received" or why)
+        return merged ~= nil
+    end)
+end
+
+local TEXT_WIDTH, TEXT_HEIGHT = 614.6, 365.2
+
+local function textTabs(w, list)
+    local tabs = {}
+    for i, kind in ipairs(list) do
+        local b = UI.viewTab(w, 192.6, kind.label, kind.icon)
+        b:SetPoint("TOPLEFT", UI.DIALOG_PAD + (i - 1) * 196.1, -UI.DIALOG_TOP)
+        b.kind = kind
+        b:SetScript("OnClick", function()
+            F.Engine.input()
+            UI[kind.open]()
+        end)
+        tabs[i] = b
+    end
+    return tabs
+end
+
+local function createTextWindow()
+    local T, C = UI.theme, UI.theme.rgb
+    local w = UI.dialog("ForeverFlipExport", TEXT_WIDTH, TEXT_HEIGHT, "Export")
+    w.exports, w.imports = textTabs(w, EXPORTS), textTabs(w, IMPORTS)
+    local hint = CreateFrame("Frame", nil, w)
+    hint:SetPoint("TOPLEFT", UI.DIALOG_PAD, -98.3)
+    hint:SetPoint("TOPRIGHT", -UI.DIALOG_PAD, -98.3)
+    hint:SetHeight(33)
+    T.panel(hint, C.panel, C.line)
+    w.title = text(hint, "GameFontHighlight")
+    w.title:SetFontObject(T.text("ForeverFlipDialogHint", 11.4, C.soft))
+    w.title:SetPoint("LEFT", 10.6, T.TEXT_LIFT)
+    w.title:SetPoint("RIGHT", -10.6, T.TEXT_LIFT)
+    w.title:SetJustifyH("LEFT")
+    w.title:SetWordWrap(false)
+    UI.hoverOnly(w.title)
+    local editor = CreateFrame("Frame", nil, w)
+    editor:SetPoint("TOPLEFT", UI.DIALOG_PAD, -138.3)
+    editor:SetPoint("BOTTOMRIGHT", -UI.DIALOG_PAD, 61.4)
+    T.box(editor, "BACKGROUND", -7, "field")
+    editor:EnableMouse(true)
+    editor:SetScript("OnMouseDown", function()
+        w.box:SetFocus()
+    end)
+    local scroll = CreateFrame("ScrollFrame", nil, editor, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 11.4, -11.4)
+    scroll:SetPoint("BOTTOMRIGHT", -24, 6)
+    w.box = CreateFrame("EditBox", nil, scroll)
+    w.box:SetMultiLine(true)
+    w.box:SetAutoFocus(false)
+    w.box:SetFontObject(T.mono("ForeverFlipDialogCode", 11.4, C.white))
+    if w.box.SetSpacing then
+        w.box:SetSpacing(4)
+    end
+    w.box:SetWidth(546)
+    w.box:SetPoint("TOPLEFT")
+    w.box:SetScript("OnEscapePressed", function()
+        w:Hide()
+    end)
+    w.box:SetScript("OnTextChanged", function(self)
+        w.ghost:SetShown(self:GetText() == "" and w.ghostText ~= "")
+    end)
+    scroll:SetScrollChild(w.box)
+    UI.skin("scrollbar", rawget(scroll, "ScrollBar"))
+    w.ghost = text(editor, "GameFontHighlight")
+    w.ghost:SetFontObject(T.mono("ForeverFlipDialogCodeGhost", 11.4, C.muted))
+    w.ghost:SetPoint("TOPLEFT", 11.4, -11.4)
+    w.ghost:SetJustifyH("LEFT")
+    w.ghost:SetSpacing(4)
+    w.ghostText = ""
+    local foot = UI.dialogFoot(w)
+    local mark = foot:CreateTexture(nil, "ARTWORK")
+    T.asset(mark, "icon-info", 14.9, 15)
+    mark:SetVertexColor(C.word[1], C.word[2], C.word[3])
+    mark:SetPoint("LEFT", 12.3, 0)
+    w.mark = mark
+    w.example = UI.dialogButton(button(foot, "Use example", 90, function()
+        w.box:SetText(w.kind.example())
+        w.box:SetFocus()
+    end))
+    w.cancel = UI.dialogButton(button(foot, "Close", 79, function()
+        w:Hide()
+    end))
+    -- The game gives an addon no way to write to the clipboard: the text is selected for Ctrl+C.
+    w.copy = UI.dialogButton(
+        button(foot, "Copy text", 112, function()
+            w.box:SetFocus()
+            w.box:HighlightText()
+            w.status:SetText(L("Selected. Press Ctrl+C to copy."))
+        end),
+        true
+    )
+    w.import = UI.dialogButton(
+        button(foot, "Import", 112, function()
+            if w.onImport and w.onImport(w.box:GetText()) then
+                w:Hide()
+            else
+                w.status:SetText(L("Check the text or use the example."))
+            end
+        end),
+        true
+    )
+    -- A copied journal or dump is not kept once the window closes. A paste waiting to be
+    -- imported is kept.
+    w:SetScript("OnHide", function()
+        if not w.onImport then
+            w.box:SetText("")
+        end
+    end)
+    return w
+end
+
+-- `title`: the id of one of the tabs above, or the line that says what the text is.
 function UI.showText(title, value, onImport)
     local w = UI.exportFrame
     if not w then
-        w = CreateFrame("Frame", "ForeverFlipExport", UIParent)
-        w:SetSize(640, 420)
-        UI.scaleWindow(w, 640, 420)
-        w:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        w:SetFrameStrata("DIALOG")
-        local bg = w:CreateTexture(nil, "BACKGROUND")
-        bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
-        bg:SetAllPoints()
-        UI.skin("window", w, bg)
-        UI.padWindow(w)
-        w.title = text(w, "GameFontNormal")
-        w.title:SetPoint("TOPLEFT", w, "TOPLEFT", 12, -63)
-        w.title:SetText(L("Journal as CSV: press Ctrl+A, then Ctrl+C to copy."))
-        w.close = UI.closeControl(w)
-        local editor = CreateFrame("Frame", nil, w)
-        editor:SetPoint("TOPLEFT", w, "TOPLEFT", 9, -84)
-        editor:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -10, 10)
-        UI.theme.editor(editor)
-        local scroll = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", editor, "TOPLEFT", 5, -5)
-        scroll:SetPoint("BOTTOMRIGHT", editor, "BOTTOMRIGHT", -24, 5)
-        w.box = CreateFrame("EditBox", nil, scroll)
-        w.box:SetMultiLine(true)
-        w.box:SetAutoFocus(false)
-        w.box:SetFontObject(ChatFontNormal or "GameFontHighlightSmall")
-        w.box:SetWidth(584)
-        w.box:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
-        w.box:SetScript("OnEscapePressed", function()
-            w:Hide()
-        end)
-        scroll:SetScrollChild(w.box)
-        UI.skin("scrollbar", rawget(scroll, "ScrollBar"))
-        -- A copied journal or dump is not kept once the window closes. A paste waiting to be
-        -- imported is kept.
-        w:SetScript("OnHide", function()
-            if not rawget(w, "onImport") then
-                w.box:SetText("")
-            end
-        end)
+        w = createTextWindow()
         UI.exportFrame = w
     end
-    if not rawget(w, "import") then
-        w.import = button(w, "Import", 110, function()
-            if w.onImport and w.onImport(w.box:GetText()) then
-                w:Hide()
-            end
-        end)
-        w.import:SetPoint("TOPRIGHT", w.close, "TOPLEFT", -6, 0)
+    local chosen
+    for list, used in pairs({ [w.exports] = not onImport, [w.imports] = onImport ~= nil }) do
+        for _, b in ipairs(list) do
+            local on = used and b.kind.id == title
+            b:SetShown(used)
+            b.choose(on)
+            chosen = on and b.kind or chosen
+        end
     end
-    w.title:SetText(title)
-    w.onImport = onImport
-    if onImport then
-        w.import:Show()
-    else
-        w.import:Hide()
-    end
+    w.kind, w.onImport = chosen or false, onImport or false
+    w.setName(onImport and "Import" or "Export")
+    w.title:SetText(chosen and L(chosen.hint) or title)
+    w.ghostText = chosen and onImport and chosen.ghost or ""
+    w.ghost:SetText(w.ghostText)
+    w.import:SetText(L(chosen and rawget(chosen, "action") or "Import"))
+    w.import:SetShown(onImport ~= nil)
+    w.example:SetShown(onImport ~= nil and chosen ~= nil and rawget(chosen, "example") ~= nil)
+    w.copy:SetShown(not onImport)
+    w.cancel:SetText(onImport and L("Cancel") or L("Close"))
+    w.mark:SetShown(not onImport)
+    w.status:ClearAllPoints()
+    w.status:SetPoint("LEFT", onImport and 12.3 or 35.9, UI.theme.TEXT_LIFT)
+    w.status:SetText(onImport and L("Paste the text with Ctrl+V.") or L("Copy the text or select the rows you need."))
+    w.foot.buttons({ w.example, w.cancel, w.import, w.copy })
     w.box:SetText(value or "")
+    w.ghost:SetShown(w.box:GetText() == "" and w.ghostText ~= "")
     UI.common.showWindow(w)
     w.box:SetFocus()
     w.box:HighlightText()

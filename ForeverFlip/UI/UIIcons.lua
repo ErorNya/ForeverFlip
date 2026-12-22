@@ -107,3 +107,79 @@ function ForeverFlip.UI.iconPixels(n, width)
     local slot = masks[size]
     return x + slot[1], y + slot[2], size
 end
+
+-- The cell of each mark in Media/Codex-marks.tga, eight cells a row, and its sizes in a cell.
+ForeverFlip.UI.MARKS = {
+    ["arrow-up-right"] = 0,
+    ["bell"] = 1,
+    ["keyboard"] = 2,
+    ["database"] = 3,
+    ["book-open"] = 4,
+    ["plus"] = 5,
+    ["info"] = 6,
+    ["download"] = 7,
+    ["monitor"] = 8,
+    ["mail"] = 9,
+    ["chat"] = 10,
+    ["sound"] = 11,
+    ["eye"] = 12,
+    ["discord"] = 13,
+    ["github"] = 14,
+    ["x"] = 15,
+    ["shopping-cart"] = 16,
+    ["tag"] = 17,
+    ["gavel"] = 18,
+    ["layers"] = 19,
+    ["house"] = 20,
+    ["coins"] = 21,
+    ["lightbulb"] = 22,
+    ["chart-no-axes-column-increasing"] = 23,
+    ["settings"] = 24,
+    ["search"] = 25,
+    ["crosshair"] = 26,
+    ["check"] = 27,
+    ["chevron-right"] = 28,
+    ["chevron-left"] = 29,
+    ["chevron-down"] = 30,
+    ["trending-up"] = 31,
+    ["wallet"] = 32,
+    ["shopping-bag"] = 33,
+    ["layout-grid"] = 34,
+    ["upload"] = 35,
+    ["filter"] = 36,
+    ["clock"] = 37,
+    ["refresh-cw"] = 38,
+    ["sparkles"] = 39,
+    ["hammer"] = 40,
+    ["time-buy"] = 41,
+    ["time-sell"] = 42,
+}
+local markSizes = {
+    { 12, 19, 51 },
+    { 14, 19, 36 },
+    { 16, 1, 36 },
+    { 20, 36, 28 },
+    { 24, 36, 1 },
+    { 32, 1, 1 },
+}
+
+function ForeverFlip.UI.markPixels(n, width)
+    local slot = markSizes[#markSizes]
+    for _, candidate in ipairs(markSizes) do
+        if candidate[1] >= width - 1 then
+            slot = candidate
+            break
+        end
+    end
+    return n % 8 * 64 + slot[2], math.floor(n / 8) * 64 + slot[3], slot[1]
+end
+
+-- The wordmark on the same sheet: width, x and y of each size.
+ForeverFlip.UI.WORDMARKS = {
+    { 120, 300, 492 },
+    { 152, 316, 470 },
+    { 180, 316, 438 },
+    { 228, 1, 470 },
+    { 304, 1, 438 },
+    { 436, 1, 392 },
+}

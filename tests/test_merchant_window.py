@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import AXE, QUIET_SETUP, SETUP, run
+from test_classic_ui import classic
 
 
 class MerchantTests(unittest.TestCase):
@@ -34,7 +35,7 @@ class MerchantTests(unittest.TestCase):
         addItem(71, 'Murloc Fin', 28, 'commodity'); putBag(0, 1, 71, 4)
         F.Data.market(F.db, F.Engine.scope()).history['c:71'] = { scan = { at = now, market = 20 } }
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
-        assert(UI.merchantButton:IsShown() and UI.merchantButton:GetText():find('^Sell %(1%)'), UI.merchantButton:GetText())
+        assert(UI.merchantButton:IsShown() and UI.merchantButton:GetText() == 'Sell to vendor' and UI.merchantButton.fullSale:find('^Sell %(1%)'))
         UI.merchantTab:Click()
         assert(UI.merchantView:IsShown() and UI.merchantView.sellRows[1]:IsShown())
         UI.merchantView.sellAll:Click()
@@ -51,10 +52,11 @@ class MerchantLayoutTests(unittest.TestCase):
         assert(not UI.merchantButton:IsShown(), 'the Forever Flip tab has Sell all instead')
         UI.merchantSelect(false)
         assert(UI.merchantButton:IsShown(), 'back on the Merchant tab')
+        UI.merchantTab:Click()
         local row = UI.merchantView.sellRows[1]
         assert(row.bag == 0 and row.slot == 1 and type(row.scripts.OnEnter) == 'function', 'the row shows the bag item tooltip')
         fire('MERCHANT_CLOSED')
-        assert(not UI.merchantButton:IsShown() and not UI.merchantView:IsShown())''')
+        assert(not UI.merchantButton:IsShown() and not UI.merchantView:IsVisible())''')
 
 class MerchantScrollTests(unittest.TestCase):
     def test_more_offers_than_rows_scroll_with_the_mouse_wheel(self):
@@ -68,9 +70,13 @@ class MerchantScrollTests(unittest.TestCase):
         end
         MerchantFrame:Show(); fire('MERCHANT_SHOW'); UI.merchantTab:Click()
         local view = UI.merchantView
-        assert(view.buyTitle:GetText():find('1%-3 / 7'), view.buyTitle:GetText())
+        assert(view.pages:GetText() == '1–3 / 7', view.pages:GetText())
         view.buyWheel(nil, -1); view.buyWheel(nil, -1); view.buyWheel(nil, -1); view.buyWheel(nil, -1)
-        assert(view.buyTitle:GetText():find('5%-7 / 7'), 'scrolled to the end: ' .. view.buyTitle:GetText())''')
+        assert(view.pages:GetText() == '5–7 / 7', 'scrolled to the end: ' .. view.pages:GetText())
+        view.pager[1]:Click()
+        assert(view.pages:GetText() == '4–6 / 7', view.pages:GetText())
+        view.pager[1]:Click()
+        assert(view.pages:GetText() == '1–3 / 7' and not view.pager[1]:IsEnabled(), view.pages:GetText())''')
 
     def test_a_price_line_too_wide_for_the_row_drops_its_labels(self):
         # Vendor 36s 40c • AH 46s 00c ran onto a second line, over the next offer.
@@ -84,15 +90,14 @@ class MerchantScrollTests(unittest.TestCase):
         assert(row:IsShown() and row.prices:GetText():find('Vendor', 1, true), row.prices:GetText())
         assert(row.gain:GetText():find('each', 1, true), row.gain:GetText())
         row.prices.GetWidth = function() return 60 end
-        row.gain.GetWidth = function() return 60 end
         UI.merchant(true)
         assert(not row.prices:GetText():find('Vendor', 1, true) and row.prices:GetText():find('->', 1, true), row.prices:GetText())
-        assert(not row.gain:GetText():find('each', 1, true) and row.gain:GetText():find('/day', 1, true), row.gain:GetText())''')
+        assert(row.cost:GetText():find('/day', 1, true), row.cost:GetText())''')
 
 
     def test_the_deals_total_ends_before_sell_at_and_shows_whole_on_hover(self):
         # "Deals: 5 • all: cost ..., profit ..., expected 33s" ran under Sell at and its box.
-        run(QUIET_SETUP + '''measureText = true
+        classic().execute('''local UI=ForeverFlip.UI UI.show('deals:all') measureText = true
         local fs = UI.pageText
         fs:SetText('Deals: 5  •  all: cost 6g 18s, profit 1g 83s, expected 33s')
         fs.GetLeft = function() return 100 end
@@ -108,7 +113,7 @@ class MerchantScrollTests(unittest.TestCase):
         UI.runStop.GetLeft = function() return 300 end
         UI.runButton.GetLeft = function() return 380 end
         UI.fitPageText()
-        assert(fs.width == 0, 'Buy first and Stop are in the footer, not on this line')''')
+        assert(fs.width == 300 - 100 - UI.PAGE_TEXT_GAP, 'Stop and Buy first stand at the end of this line')''')
 
 class MerchantRefreshTests(unittest.TestCase):
     def test_the_sell_list_empties_once_the_bags_settle(self):
@@ -261,7 +266,7 @@ class MerchantWindowTests(unittest.TestCase):
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
         local MW = UI.merchantWin
         local row = MW.goods[1]
-        assert(row.price:GetText():find('you have 7', 1, true), row.price:GetText())
+        assert(row.info:GetText():find('you have 7', 1, true), row.info:GetText())
         MW.amount:SetText('5')
         row:Click()
         assert(bought and bought[1] == 1 and bought[2] == 5, 'five bought with one click')
@@ -280,11 +285,13 @@ class MerchantWindowTests(unittest.TestCase):
         local win, sell=UI.merchantWin, UI.merchantButton
         win.money.GetStringWidth=function() return 140 end
         UI.merchant(true)
-        assert(sell:IsShown() and sell:GetText()=='Sell (1)', sell:GetText())
-        assert(win.repair:GetSize()+sell:GetSize()+140+52<=win.frame:GetSize())
+        assert(sell:IsShown() and sell:GetText()=='Sell to vendor', sell:GetText())
+        local function room() return win.repair:GetSize()+sell:GetSize()+140+52 end
+        local shown=win.repair:GetText():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')
+        assert(win.repair:GetSize()-(#win.repair:GetText()-#shown)*7+sell:GetSize()+140+52<=win.frame:GetSize(),room())
         tooltipLines={}
         sell.scripts.OnEnter(sell)
-        assert(table.concat(tooltipLines):find(sell.fullSale,1,true))
+        assert(GameTooltip:GetText()==sell.fullSale and sell.fullSale:find('1,234',1,true))
         ''')
 
 

@@ -28,17 +28,27 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(field=key):
                 self.assertIn(f"| `{key}` |", fields)
 
-        def money(copper):
-            return f"{copper // 100}s" if copper >= 100 and copper % 100 == 0 else f"{copper}c"
-
+        # One table per page the profile sets, each number as its box shows it.
+        rules, data = addon.Rules, addon.Data
+        tables = (
+            ("minROI", "minProfit", "vendorMinProfit", "vendorMinDeal", "vendorMinROI", "spendShare",
+             "itemShare", "alertMinProfit"),
+            ("allMinSure", "allMaxGold", "spendLimit", "medianItemGold", "medianDayGold", "medianShare",
+             "vendorMargin", "leaveLots"),
+            ("sellMinReturn", "minPricePercent", "reserveShare", "stackShare", "listingCap", "relistGain",
+             "undercutPercent", "maxPricePercent"),
+        )
+        self.assertEqual(sorted(key for keys in tables for key in keys), sorted(rules.PROFILE.values()))
         for i in range(1, len(ui.PRESET_ORDER) + 1):
             name = ui.PRESET_ORDER[i]
-            p = ui.PRESETS[name]
-            with self.subTest(preset=name):
-                row = [ui.PRESET_LABELS[name], f"{p.minROI:.0%}", money(p.minProfit),
-                       money(p.vendorMinProfit), money(p.vendorMinDeal), f"{p.vendorMinROI:.0%}",
-                       f"{p.spendShare:.0%}", f"{p.itemShare:.0%}", money(p.alertMinProfit)]
-                self.assertIn("| " + " | ".join(row) + " |", guide)
+            values, units = data.PRESETS[name], data.PRESET_UNITS[name]
+            for keys in tables:
+                with self.subTest(preset=name, first=keys[0]):
+                    row = [ui.PRESET_LABELS[name]]
+                    for key in keys:
+                        unit = units and units[key] or rules.FIELDS[key].native
+                        row.append(rules.show(key, unit, values[key]))
+                    self.assertIn("| " + " | ".join(row) + " |", guide)
 
     def test_release_and_runtime_versions_match_documentation(self):
         toc = (ROOT / "ForeverFlip/ForeverFlip.toc").read_text(encoding="utf-8")

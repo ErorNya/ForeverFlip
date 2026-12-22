@@ -1,7 +1,8 @@
 """Settings keep their interactive controls when the physical UI scale changes."""
+import sys
 import unittest
 
-from test_addon import run, runtime
+from test_addon import HERE, run, runtime
 
 
 PIXELS = """
@@ -19,110 +20,55 @@ local function scale(value)
     ratio = value
     UI.theme.refreshEdges()
 end
-local function texture(parent, width, height)
+local function near(a, b) return math.abs(a - b) < .001 end
+-- A switch or a segment of a choice, by its caption.
+local function captioned(kind, label)
     for _, w in ipairs(widgets) do
-        if w.kind == "Texture" and w.parent == parent and w.width == width and (not height or w.height == height) then
-            return w
+        if w.kind == "FontString" and w:GetText() == label then
+            if w.parent.kind == kind then return w.parent end
+            for _, box in ipairs(widgets) do
+                if box.kind == kind and rawget(box, "label") == w then return box end
+            end
         end
     end
-    error("missing " .. width .. "px texture")
-end
-local function segment(label)
-    for _, w in ipairs(widgets) do
-        if w.kind == "FontString" and w:GetText() == label and w.parent.kind == "Button"
-            and rawget(w.parent, "ffBg") then return w.parent end
-    end
-    error("missing segment " .. label)
+    error("missing " .. kind .. " " .. label)
 end
 """
 
 
 class SettingsPixelTests(unittest.TestCase):
-    def test_check_and_slider_keep_their_state_and_draft(self):
+    def test_check_and_unit_keep_their_state_and_draft(self):
         run(PIXELS + """
-            UI.show("settings")
-            local check = UI.strategySwitches.allFlip
-            local art = check.ffSwitch.texture
-            local track, knob = texture(check, 36, 20), texture(check, 15, 15)
-            local draft, slider
-            for _, edit in ipairs(UI.settingBoxes) do
-                if edit.field[1] == "minProfit" then draft = edit end
-            end
-            for _, w in ipairs(widgets) do
-                if w.parent == draft.parent and w.kind == "Button" and w.width == 128 then
-                    slider = w
-                    break
-                end
-            end
-            local rail = texture(slider, 128)
+            local check = captioned("CheckButton", "Compact rows")
+            local draft = UI.common.form.byKey.minProfit
             local saved = F.db.settings.minProfit
-            draft:SetText("9.75s")
-            local function expectSheet(on)
-                assert(art:IsShown() == on)
-                assert(track:IsShown() ~= on and knob:IsShown() ~= on)
-                assert(draft:GetText() == "9.75s" and F.db.settings.minProfit == saved)
-            end
-            local height
-            rail.SetHeight = function(_, h) height = h end
-            scale(1)
-            expectSheet(true)
-            assert(height == 14)
+            draft.units.percent:Click()
+            draft:SetText("9.75")
             local count = #widgets
-            check:SetChecked(false)
-            scale(1.098)
-            expectSheet(false)
-            assert(not check:GetChecked() and math.abs(height - 5 - 2 / 1.098) < .001)
-            check:SetChecked(true)
-            scale(.75)
-            expectSheet(false)
-            scale(1)
-            expectSheet(true)
-            assert(check:GetChecked() and #widgets == count)
+            for i, size in ipairs({1, 1.098, .75, 1}) do
+                check:SetChecked(i % 2 == 1)
+                scale(size)
+                assert(check:GetChecked() == (i % 2 == 1))
+                assert(draft:GetText() == "9.75" and draft.unit == "percent")
+                assert(F.db.settings.minProfit == saved and F.db.settings.settingsUnits.minProfit == "exact")
+            end
+            assert(#widgets == count, "a scale change builds nothing")
         """)
 
-    def test_choice_art_swaps_with_live_segments_and_swatches(self):
+    def test_choices_and_swatches_stay_live_at_every_scale(self):
         run(PIXELS + """
-            UI.show("settings:display")
-            local coins, letters, simple = segment("Coins"), segment("Letters"), segment("Simple mode")
-            local palette = texture(coins.parent, 128, 30)
-            local textSize = segment("Normal")
-            local tiles, swatches = {}, {}
-            for _, w in ipairs(widgets) do
-                if w.parent == coins.parent or w.parent == simple.parent or w.parent == textSize.parent then
-                    if w.kind == "Texture" and w.height == 38 then tiles[#tiles + 1] = w end
-                    if w.kind == "Button" and math.abs(w.width - 24 * 1180 / 1440) < .01 then
-                        swatches[#swatches + 1] = w
-                    end
-                end
-            end
-            assert(#tiles == 4 and #swatches == 5)
-            local function checkSheet(on)
-                assert(palette:IsShown() == on)
-                for _, t in ipairs(tiles) do assert(t:IsShown() == on) end
-            end
-            scale(1)
-            checkSheet(true)
-            assert(not coins.ffBg:IsShown() and not letters.ffBg:IsShown())
-            scale(1.098)
-            checkSheet(false)
-            assert(coins.ffBg:IsShown() and not letters.ffBg:IsShown())
+            local letters, simple = UI.moneyChoice.buttons[2], UI.startMode.buttons[2]
             letters:Click()
             simple:Click()
-            swatches[2]:Click()
+            UI.accentSwatches.emerald:Click()
             assert(F.db.settings.moneyStyle == "letters" and F.db.settings.openSimple)
             assert(F.db.settings.accent == "emerald" and UI.theme.customAccent)
             local count = #widgets
             for _, size in ipairs({.75, 1.464, 1, 1.098}) do
                 scale(size)
-                checkSheet(size == 1)
-                assert(not coins.ffBg:IsShown())
-                for _, b in ipairs({letters, simple}) do
-                    assert(b:IsEnabled() and b.ffBg:IsShown() == (size ~= 1))
-                    assert(math.abs(b.ffEdge.width * size - 1) < .001)
-                    for _, line in ipairs(b.ffEdge) do
-                        assert(line:IsShown() == (size ~= 1))
-                    end
-                end
+                assert(UI.moneyChoice.value == "letters" and UI.startMode.value == true)
+                assert(UI.accentSwatches.emerald.ring:IsShown() and not UI.accentSwatches.violet.ring:IsShown())
+                assert(near(UI.accentSwatches.emerald.ring.ffEdge.width * size, 1), "one pixel of the screen")
             end
             assert(#widgets == count)
         """)
@@ -133,40 +79,35 @@ class SettingsPixelTests(unittest.TestCase):
             measureText = true
             fire("AUCTION_HOUSE_SHOW")
         """ + PIXELS + """
-            UI.show("settings:display")
-            local b = segment(F.Locale.text("Coins"))
+            local b = UI.moneyChoice.buttons[1]
+            assert(b:GetText() == F.Locale.text("Coins"))
             local width = b.width
             for _, size in ipairs({1, 1.098, 1}) do
                 scale(size)
-                assert(b.width == width and b.ffBg:IsShown())
+                assert(b.width == width and width >= #b:GetText() * CHAR_WIDTH / 2)
             end
         """)
 
-    def test_pixel_perfect_uses_live_controls_at_the_same_physical_ratio(self):
+    def test_pixel_perfect_paints_lines_one_pixel_high_and_keeps_the_draft(self):
         run(PIXELS + """
-            UI.show("settings:display")
-            local coins, shop = segment("Coins"), segment("Shopping list")
-            local check = UI.strategySwitches.allFlip
-            local palette = texture(coins.parent, 128, 30)
-            local rule = coins.parent:CreateTexture()
-            local divider = coins.parent:CreateTexture()
-            function UI.win.frame:GetTop() return 860 end
-            function coins.parent:GetTop() return 710 end
+            local host = CreateFrame("Frame", nil, UI.win.frame)
+            host.GetEffectiveScale = UI.win.frame.GetEffectiveScale
+            local rule, divider = host:CreateTexture(), host:CreateTexture()
             function rule:SetHeight(h) self.h = h end
             function divider:SetHeight(h) self.h = h end
-            UI.theme.tableRule(divider, coins.parent, 25, 30, 2, 0)
-            local draft = UI.settingBoxes[1]
+            UI.theme.tableRule(divider, host, 25, 30, 2, 0)
+            local draft = UI.common.form.byKey.minProfit
             draft:SetText("13s")
-            measureText = true
-            for _,on in ipairs({false, true, false, true}) do
-                UI.setPixelPerfect(on)
-                UI.theme.panelRule(rule, coins.parent, 36)
-                assert(UI.theme.nativePixels(coins) and UI.theme.filteredArt(coins) ~= on)
-                assert(palette:IsShown() ~= on and coins.ffBg:IsShown() == on)
-                assert(check.ffSwitch.texture:IsShown() ~= on)
-                assert(rule.h == (on and 1 or 5) and divider.h == (on and 1 or 5))
-                assert(shop.width >= #"Shopping list" * CHAR_WIDTH + 14)
-                assert(draft:GetText() == "13s")
+            for _, size in ipairs({1, 1.25, .8}) do
+                scale(size)
+                for _, on in ipairs({false, true, false}) do
+                    UI.setPixelPerfect(on)
+                    UI.syncUIScale()
+                    UI.theme.panelRule(rule, host, 36)
+                    assert(near(rule.h * size, 1) and near(divider.h * size, 1))
+                    assert(UI.scaleMode.value == on)
+                    assert(draft:GetText() == "13s")
+                end
             end
         """)
 
@@ -184,178 +125,198 @@ class SettingsPixelTests(unittest.TestCase):
                 _G[key] = f
                 return f
             end
-            local heading = T.tracked("ForeverFlipCardHead", 9.25, T.rgb.white)
             local label = T.text("ForeverFlipSettingLabel", 12)
-            local pref = T.face("ForeverFlipPreference", 10, T.rgb.white)
-            local desc = T.text("ForeverFlipSettingDescription", 10)
-            local button = T.text("ForeverFlipBtnPrimary", 12)
-            local status = T.statusFont("ForeverFlipStatus", 11.9)
-            local original = label.file
-            for _,on in ipairs({true, false, true, false}) do
+            local strong = T.strong("ForeverFlipSettingShare", 12)
+            local mono = T.tracked("ForeverFlipSettingTab", 9.7)
+            local fonts, manual = {label, strong, mono}, {}
+            assert(label.file ~= "font" and strong.file == T.INTER_BOLD)
+            F.db.settings.pixelPerfect = false
+            T.refreshFonts()
+            for i, f in ipairs(fonts) do manual[i] = {f.file, f.size} end
+            for _, on in ipairs({true, false, true, false}) do
                 F.db.settings.pixelPerfect = on
                 T.refreshFonts()
-                assert(heading.size == (on and 11 or 9.25))
-                assert(label.size == (on and 13 or 12))
-                assert(pref.size == (on and 12 or 10) and desc.size == pref.size)
-                assert(heading.shadow == (on and 0 or 1))
-                assert(button.shadow == heading.shadow and status.shadow == heading.shadow)
-                assert(label.file == (on and T.INTER or original))
-                assert(button.file == (on and T.INTER_BOLD or original))
-                assert(status.size == (on and 12 or 11.9))
+                for i, f in ipairs(fonts) do
+                    assert(f.shadow == 0 and f.file == (on and f == label and T.INTER or manual[i][1]))
+                    assert(on and near(f.size, math.floor(f.size + .5)) or not on and f.size == manual[i][2])
+                end
+                assert(not on or label.size >= manual[1][2], "no smaller than by hand")
             end
             F.db.settings.pixelPerfect = true
             scale(.81)
-            assert(math.abs(label.size * .81 - 11) < .001)
+            assert(near(label.size * .81, math.floor(label.size * .81 + .5)), "whole pixels of the screen")
             GetLocale = function() return "koKR" end
             local fallback = T.text("ForeverFlipSettingFallback", 12)
             assert(fallback.file ~= T.INTER and fallback.file ~= T.INTER_BOLD)
         """)
 
-    def test_exact_icons_use_matching_masks_and_live_controls_on_each_toggle(self):
+    def test_icons_are_cut_from_their_own_place_on_each_toggle(self):
         run(PIXELS + """
-            UI.show("settings:display")
             local T = UI.theme
-            local panel = segment("Coins").parent
-            local nav = UI.categories[6]
-            -- At the real panel width the ten settings tabs keep full-size icons.
-            function UI.chipBar:GetWidth() return 913 end
-            local chip = UI.chips[1].row
-            local knob = texture(UI.strategySwitches.allFlip, 15, 15)
-            local icons = {
-                {nav.ffNavIcon, 18}, {chip.ffNavIcon, 14}, {panel.headingIcon, 16},
-                {UI.win.tabs.buy.icon, 14}, {UI.win.mode.icon, 16}, {UI.win.close.icon, 16},
-            }
-            for _, pair in ipairs(icons) do
-                local icon = pair[1]
-                function icon:GetWidth() return self.width end
-                function icon:SetTexCoord(l, r, t, b)
-                    self.maskW, self.maskH = (r - l) * 512, (b - t) * 512
-                end
-            end
+            local icon = UI.win.frame:CreateTexture()
+            function icon:SetTexCoord(l, r, t, b) self.coord = table.concat({l, r, t, b}, " ") end
+            T.asset(icon, "icon-check", 13.2, 16)
+            local first = icon.coord
             for _, on in ipairs({true, false, true, false}) do
                 UI.setPixelPerfect(on)
                 T.refreshIcons()
-                assert(knob.width == (on and 16 or 15) and knob.height == knob.width)
-                assert(nav.ffNavWash ~= on and nav.ffBar:IsShown() == on)
-                if on then
-                    for _, pair in ipairs(icons) do
-                        local icon, side = pair[1], pair[2]
-                        assert(icon.width == side and icon.height == side, tostring(icon.width))
-                        assert(icon.maskW == side and icon.maskH == side, tostring(icon.maskW))
-                        assert(T.scaledIcons[icon])
-                    end
-                    assert(chip.width == math.floor(chip.width))
-                else
-                    assert(nav.ffNavIcon.width == 22 and not T.scaledIcons[nav.ffNavIcon])
-                    assert(panel.headingIcon.width == 14 and UI.win.mode.icon.width == 19)
-                end
+                assert(icon.width == (on and 16 or 13.2) and icon.height == icon.width)
+                assert(T.scaledIcons[icon] == "icon-check")
             end
+            assert(icon.coord == first)
+            T.asset(icon, "chart-bar")
+            assert(not T.scaledIcons[icon], "a bar is no icon")
         """)
 
-    def test_switching_at_one_to_one_remeasures_translated_tabs_and_footer(self):
+    def test_switching_remeasures_translated_window_tabs(self):
         run(PIXELS + """
-            UI.show("deals:all")
             local buy, sell = UI.win.tabs.buy, UI.win.tabs.sell
-            local check, cancel = UI.checkButton:GetFontString(), UI.cancelButton:GetFontString()
-            local plain = UI.theme.check(CreateFrame("CheckButton", nil, UI.frame))
-            plain:SetChecked(true)
-            local knob = texture(plain, 15, 15)
             buy.label:SetText("КУПІВЛЯ")
             function buy.label:GetStringWidth() return F.db.settings.pixelPerfect and 56.3 or 50.7 end
             function sell:SetPoint(_, _, _, x) self.x = x end
-            function check:GetUnboundedStringWidth() return F.db.settings.pixelPerfect and 104 or 102 end
-            function cancel:GetUnboundedStringWidth() return F.db.settings.pixelPerfect and 66 or 64 end
             local m = UI.theme.metrics.header
             for _, on in ipairs({true, false, true, false}) do
                 UI.setPixelPerfect(on)
                 local width = on and 111 or 50.7 + 2 * m.pad + m.icon + m.space
-                assert(math.abs(buy.width - width) < .001)
-                assert(math.abs(sell.x - (on and 249 or m.start + m.gap) - width) < .001)
-                assert(UI.win.more.icon.width == 10)
-                assert(UI.checkButton.width == (on and 124 or 122))
-                assert(UI.cancelButton.width == (on and 78 or 76))
-                assert(knob.width == (on and 16 or 15) and plain:GetChecked())
+                assert(near(buy.width, width), tostring(buy.width))
+                assert(near(sell.x, (on and 249 or m.start + m.gap) + width), tostring(sell.x))
             end
         """)
 
-    def test_strategy_tabs_preserve_labels_icons_and_counts(self):
+    def test_strategy_tabs_stand_in_one_row_with_whole_captions(self):
         run(PIXELS + """
-            UI.setPixelPerfect(true)
             local room = 913
             function UI.chipBar:GetWidth() return room end
             function UI.chipBar:SetHeight(height) self.height = height end
             function UI.chipBar:GetHeight() return self.height end
             measureText = true
-            for _, page in ipairs({"deals:disenchant", "journal:vendor"}) do
-                UI.show(page)
+            for _, exact in ipairs({false, true}) do
+                UI.setPixelPerfect(exact)
+                UI.show("journal:vendor")
                 local rows = {}
-                local journal = page == "journal:vendor"
-                local offset = journal and UI.KID_ROW or 0
                 for _, chip in ipairs(UI.chips) do
-                    if (chip.kid or false) == journal then
+                    if chip.kid then
                         local row = chip.row
                         rows[#rows + 1] = row
-                        function row:SetPoint(_, _, _, x, y) self.x, self.y = x, -y - offset end
+                        function row:SetPoint(_, _, _, x) self.x = x end
                     end
                 end
-                assert(#rows == 9)
-                for _, width in ipairs({913, 840, 1300, 913}) do
+                assert(#rows == 9, #rows)
+                for _, width in ipairs({913, 1300, 913}) do
                     room = width
-                    local grid = width < 1300
-                    local expectedHeight = grid and 62 or 28
-                    local positions = {}
-                    for _, counts in ipairs({{116, 7, 111, 3, 392, 1, 0, 11, 0}, {}, {0, 0, 0, 0, 0, 0, 0, 0, 0}}) do
+                    for _, counts in ipairs({{116, 7, 111, 3, 392, 1, 0, 11, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}}) do
                         for i, row in ipairs(rows) do
-                            UI.theme.chipCount(row, counts[i] or 1234)
+                            UI.theme.chipCount(row, counts[i])
                         end
                         UI.layoutChips(UI.chips)
-                        assert(UI.chipBar:GetHeight() == expectedHeight)
                         local right = 0
                         for i, row in ipairs(rows) do
-                            local icon, count = row.ffNavIcon, row.ffBadge.text
-                            assert(row.x == math.floor(row.x) and row.width == math.floor(row.width))
-                            assert(row.y == (grid and i > 5 and 34 or 0))
-                            assert(row.height == (i == 1 and expectedHeight or 28))
-                            assert(icon:IsShown() and icon.width == 14)
-                            assert(count:GetText() == tostring(counts[i] or 1234) and count:IsShown())
-                            assert(row.width >= icon.width + row.label:GetStringWidth() + count:GetStringWidth() + 24)
-                            if grid then
-                                positions[i] = positions[i] or row.x
-                                assert(row.x == positions[i])
-                                if i > 5 then
-                                    assert(row.x == rows[i - 4].x and row.width == rows[i - 4].width)
-                                end
-                                if i == 6 then right = rows[1].width end
-                            end
-                            assert(i == 1 and row.x == 0 or row.x >= right + (grid and 6 or 4))
+                            local count = row.ffBadge.text
+                            assert(count:GetText() == tostring(counts[i]) and count:IsShown())
+                            assert(row.width >= row.label:GetStringWidth() + count:GetStringWidth(), row.label:GetText())
+                            assert(i == 1 and row.x == 0 or row.x > right)
                             right = row.x + row.width
                         end
-                        assert(right <= room and (not grid or right == room))
+                        assert(right <= room + .001, right)
                     end
                 end
-                UI.setPixelPerfect(false)
-                assert(UI.chipBar:GetHeight() == 28 and rows[1].height == 28)
-                UI.setPixelPerfect(true)
-                assert(UI.chipBar:GetHeight() == 62 and rows[1].height == 62)
-                UI.show("settings:display")
-                assert(UI.chipBar:GetHeight() == 28)
             end
         """)
 
-    def test_emblem_uses_the_whole_image_when_leaving_the_header_sheet(self):
-        run(PIXELS + """
-            local W = UI.win
-            local tab = W.headerTab(W.head, "codex", "Forever Flip", function() end, false, true, 525)
-            local emblem
-            for _,w in ipairs(widgets) do
-                if w.parent == W.head and w.kind == "Texture" and w.width == 39 then emblem = w end
-            end
-            for _,icon in ipairs({tab.icon, emblem}) do
-                function icon:SetTexCoord(l,r,t,b) self.full = l == 0 and r == 1 and t == 0 and b == 1 end
-            end
-            for _,on in ipairs({true, false, true}) do
-                UI.setPixelPerfect(on)
-                tab:select(true)
-                assert(tab.icon.full == on and emblem.full == on)
-            end
-        """)
+
+class SettingsFitTests(unittest.TestCase):
+    """Nothing on the ten pages overlaps or leaves the window, measured by the renderer's layout."""
+
+    PAGES = ("presets", "general", "safety", "scan", "messages", "display", "tooltips", "keys", "data", "developer")
+
+    def problems(self, classic, language, changes):
+        sys.path.insert(0, str(HERE.parent / "tools" / "render"))
+        import overlaps
+        import render
+
+        lua = render.load(classic=classic)
+        lua.execute("ForeverFlip.Locale.apply('%s')" % language)
+        render.build(lua, "%s:settings:presets" % ("classic" if classic else "expert"))
+        found = []
+        for change in changes:
+            lua.execute(change)
+            for page in self.PAGES:
+                lua.execute("ForeverFlip.UI.show('settings%s')" % ("" if page == "general" else ":" + page))
+                found += ["%s %s: %s" % (page, change, line) for line in overlaps.check(lua)]
+        return found
+
+    def test_modern_pages_fit_at_every_scale(self):
+        scales = ["ForeverFlip.UI.setPixelPerfect(false) ForeverFlip.UI.setUIScale(%d)" % n
+                  for n in (70, 100, 130)]
+        for language in ("en", "uk"):
+            with self.subTest(language=language):
+                self.assertEqual(self.problems(False, language, scales + [
+                    "ForeverFlip.UI.setPixelPerfect(true)",
+                    "ForeverFlip.db.settings.compactRows = true ForeverFlip.db.settings.reduceMotion = true"]), [])
+
+    def test_no_grey_line_is_cut_with_large_text_and_exact_pixels(self):
+        """The game draws these fonts up to a fifth wider than the renderer: "Chance that the resale
+        sells. 0 = off" took 85% of its room here and lost its end in the client."""
+        sys.path.insert(0, str(HERE.parent / "tools" / "render"))
+        import render
+
+        for language in ("en", "uk"):
+            lua = render.load(classic=False)
+            lua.execute("ForeverFlip.Locale.apply('%s')" % language)
+            render.build(lua, "expert:settings:presets")
+            lua.execute("""local F = ForeverFlip
+                F.db.settings.textSize = 'large'
+                F.UI.setPixelPerfect(true)
+                F.UI.theme.refreshFonts()""")
+            words = lua.eval("ForeverFlip.UI.shared.L")
+            for unit in ("percent", "exact"):
+                with self.subTest(language=language, unit=unit):
+                    cut = []
+                    for page in self.PAGES:
+                        lua.execute("""local F = ForeverFlip
+                            F.UI.show('settings%s')
+                            for _, e in pairs(F.UI.common.form.byKey) do e.units.%s:Click() end"""
+                                    % ("" if page == "general" else ":" + page, unit))
+                        layout = render.Layout(lua)
+                        for label in self.lines(lua, layout):
+                            x0, _, x1, _ = layout.rect(label)
+                            wide = layout.text_width(label) * 1.18
+                            if x1 - x0 > 200 and wide > x1 - x0 + 2 and "|T" not in render.get(label, "text"):
+                                cut.append("%s: %s" % (page, render.strip_codes(render.get(label, "text"))))
+                    self.assertEqual(cut, [])
+            # An empty box says how long the old limit holds instead of its hint, so measure every hint.
+            room = 226 if language == "uk" else 230
+            font = layout.pil_font("Interface\\AddOns\\ForeverFlip\\Media\\Codex-Regular.ttf", 12)
+            hints = [words(field[unit].hint) for field in lua.eval("ForeverFlip.Rules.FIELDS").values()
+                     for unit in ("percent", "exact")]
+            self.assertEqual([hint for hint in hints if font.getlength(hint) * 1.18 > room], [])
+
+    @staticmethod
+    def lines(lua, layout):
+        """Every visible label under the window that is kept on one line."""
+        import render
+
+        shown = lua.eval("function(w) return not w.IsVisible or w:IsVisible() end")
+        out, seen, queue = [], set(), [lua.eval("ForeverFlip.UI.frame")]
+        while queue:
+            widget = queue.pop()
+            key = layout.ident(widget)
+            if key in seen or not shown(widget):
+                continue
+            seen.add(key)
+            if (render.get(widget, "kind") == "FontString" and render.get(widget, "wordWrap") is False
+                    and render.get(widget, "text")):
+                out.append(widget)
+            for group in ("children", "regions"):
+                kids = render.get(widget, group)
+                if render.lupa.lua_type(kids) == "table":
+                    queue.extend(kids.values())
+        return out
+
+    def test_classic_pages_fit(self):
+        for language in ("en", "uk"):
+            with self.subTest(language=language):
+                # The window's own row of scan buttons and the house's name stand outside its body, and
+                # the game's 26 px check boxes stand on rows of 24 px.
+                self.assertEqual([line for line in self.problems(True, language, [""])
+                                  if "outside the window" not in line and "26x2: CheckButton" not in line], [])

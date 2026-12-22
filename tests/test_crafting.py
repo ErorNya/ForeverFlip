@@ -90,7 +90,7 @@ class CraftingTests(unittest.TestCase):
         assert(tiles[2].value:GetText()==money(1000))
         assert(tiles[3].value:GetText()==money(150))
         assert(tiles[4].value:GetText()==money(55)) -- 250 x 25% less 10 x 75%
-        assert(tiles[1].sub:GetText()=='2 recipes shown')
+        assert(tiles[1].value:GetText()=='2 items',tiles[1].value:GetText())
         assert(tiles[2].sub:GetText()=='Materials of one craft')
         assert(tiles[3].sub:GetText()=='after fees')
         assert(tiles[4].sub:GetText()=='weighted by Sure')
@@ -142,9 +142,9 @@ class CraftingTests(unittest.TestCase):
         UI.refreshCrafting()
         assert(asset==123456 and asset==listed and not UI.craftSelected,'use the product, not the spell')
         assert(opacity==1,'the first row preview must show its icon before selection')
-        assert(view.prompt:IsShown() and view.prompt:GetText()=='Select an item')
+        assert(view.name:GetText()=='Bolt of Linen Cloth')
         row:Click()
-        assert(UI.craftSelected and asset==123456 and opacity==1 and not view.prompt:IsShown())
+        assert(UI.craftSelected and asset==123456 and opacity==1)
         C_Item.GetItemIconByID=function() return 134400 end
         UI.refreshCrafting()
         assert(type(asset)=='string' and asset==listed and opacity==1,'same fallback while loading')
@@ -193,14 +193,14 @@ class CraftingTests(unittest.TestCase):
             assert(row.cols[7]:GetText():find(text,1,true), row.cols[7]:GetText())
             assert(bar.track:IsShown()==(width~=nil))
             assert(bar.fill:IsShown()==(width~=nil and width>0))
-            if width and width>0 then assert(w==width) end
+            if width and width>0 then assert(w==math.max(1,math.floor(width+.5)),w) end
         end
-        check('auction',.04,nil,'4%',1)
-        check('auction',nil,.1,'~10%',3)
+        check('auction',.04,nil,'4%',2)
+        check('auction',nil,.1,'~10%',4)
         check('vendor',.1,nil,'100%',UI.SURE_BAR)
         check('auction',0,nil,'0%',0)
-        check('auction',nil,nil,'-',nil)
-        check(nil,nil,nil,'-',nil)
+        check('auction',nil,nil,'—',nil)
+        check(nil,nil,nil,'—',nil)
         """)
 
     def test_removed_recipe_clears_the_selected_product(self):
@@ -298,15 +298,15 @@ class UnlearnedRecipeTests(unittest.TestCase):
           end
           return false
         end
-        assert(UI.craftHideButton:GetText()=='All recipes (1)',UI.craftHideButton:GetText())
+        assert(UI.craftHideButton:GetText()=='All recipes' and UI.craftHideButton:IsShown(),UI.craftHideButton:GetText())
         assert(listed(2657),'off by default: the unlearned recipe is listed')
         UI.craftHideButton:Click()
         assert(F.db.settings.hideUnlearned==true)
         assert(not listed(2657),'the unlearned row is gone')
         assert(listed(2963),'the learned one stays')
-        assert(UI.craftHideButton:GetText()=='Learned recipes only (1)',UI.craftHideButton:GetText())
+        assert(UI.craftHideButton:GetText()=='Learned recipes only',UI.craftHideButton:GetText())
         UI.craftHideButton:Click()
-        assert(listed(2657) and UI.craftHideButton:GetText()=='All recipes (1)')''')
+        assert(listed(2657) and UI.craftHideButton:GetText()=='All recipes')''')
 
     def test_a_recipe_saved_before_the_flag_counts_as_learned(self):
         run(UNLEARNED + '''fire('TRADE_SKILL_SHOW');F.db.settings.hideUnlearned=true
@@ -477,25 +477,23 @@ class CraftPlanTests(unittest.TestCase):
         C.computeProfits=function(...) calls=calls+1;return compute(...) end
         C.kept=nil
         UI.show('crafting')
-        local position
-        local set=UI.craftDetail.SetPoint
-        function UI.craftDetail:SetPoint(point,other,relative,x,y)
-            if point=='BOTTOMLEFT' then position=y end
-            return set(self,point,other,relative,x,y)
-        end
+        local detail=UI.craftDetail
+        assert(detail:IsShown() and not UI.craftShop:IsEnabled(), 'the first recipe is only previewed')
+        local moved=0
+        local set=detail.SetPoint
+        function detail:SetPoint(...) moved=moved+1; return set(self,...) end
         local cell=UI.craftTable.rows[1]
-        assert(not UI.craftDetail:IsShown())
         calls=0
         cell:Click()
         UI.refreshCrafting()
         UI.refreshCrafting()
         assert(calls==1,calls)
-        assert(UI.craftDetail:IsShown() and position>UI.PAGE_FOOT+UI.PAGE_GAP+UI.DEAL_DETAIL)
-        assert(UI.craftTitle:GetText():find('Bolt of Linen Cloth'))
-        assert(UI.craftText:GetText():find('Profit per craft'))
-        assert(UI.craftShop:IsEnabled() and UI.craftQueue == nil, 'no Queue button')
+        assert(moved==0,'its place was set once')
+        assert(detail.note:GetText():find('Bolt of Linen Cloth') or detail.lines.full():find('Bolt of Linen Cloth'))
+        assert(detail.parts.rows[1]:IsShown() and detail.parts.rows[1].name:GetText()=='Linen Cloth')
+        assert(UI.craftShop:IsEnabled())
         cell:Click()
-        assert(not UI.craftDetail:IsShown() and not UI.craftShop:IsEnabled())
+        assert(detail:IsShown() and not UI.craftShop:IsEnabled())
         """)
 
     def test_zero_crafts_explain_the_cost_and_cannot_create_orders_or_queue(self):
@@ -505,7 +503,8 @@ class CraftPlanTests(unittest.TestCase):
         UI.show('crafting')
         UI.craftTable.rows[1]:Click()
         local summary=UI.craftPlanText.full()
-        assert(summary:find('0 crafts') and summary:find('Linen Cloth') and summary:find('cheapest materials'),summary)
+        assert(summary:find('0 crafts') and summary:find('cheapest materials'),summary)
+        assert(UI.craftDetail.parts.rows[1].name:GetText()=='Linen Cloth')
         assert(UI.craftShop:IsEnabled(), 'a plan that does not pay can still be reviewed and bought')
         UI.craftCount:SetText('4'); UI.refreshCrafting()
         assert(UI.craftShop:IsEnabled(), 'more products than pay can still be bought, after a question')
@@ -524,7 +523,10 @@ class CraftPlanTests(unittest.TestCase):
         UI.show('crafting')
         UI.craftTable.rows[1]:Click()
         local summary=UI.craftPlanText.full()
-        assert(summary:find('Coarse Thread') and summary:find('no price') and summary:find('Not learned'),summary)
+        assert(summary:find('Not learned'),summary)
+        local material=UI.craftDetail.parts.rows[1]
+        assert(material:IsShown() and material.name:GetText()=='Coarse Thread')
+        assert(material.cols[4]:GetText()=='?' and material.cols[5]:GetText()=='?','no price: '..material.cols[4]:GetText())
         assert(not UI.craftShop:IsEnabled())
         """)
 
@@ -543,7 +545,9 @@ class CraftPlanTests(unittest.TestCase):
     def test_the_page_shows_the_plan(self):
         run(self.PLAN + """local UI = F.UI; UI.show('crafting'); UI.craftTable.rows[1]:Click(); UI.refresh()
         local t = UI.craftPlanText.full()
-        assert(t:find('5 crafts', 1, true) and t:find('buy 10', 1, true), t)
+        assert(t:find('5 crafts', 1, true), t)
+        local material = UI.craftDetail.parts.rows[1]
+        assert(material.name:GetText() == 'Linen Cloth' and material.cols[3]:GetText() == '10', material.cols[3]:GetText())
         assert(UI.craftCount:GetText() == '5', 'the field counts products: ' .. UI.craftCount:GetText())
         UI.craftShop:Click()
         assert(UI.materialPopup and UI.materialPopup:IsShown() and not UI.materialRun, 'review opens first')

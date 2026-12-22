@@ -180,57 +180,97 @@ class AntiUndercutTests(unittest.TestCase):
         assert(not plan.undercut.guess and plan.undercut.p, 'so has an undercut')
         assert(plan.answersHourly and plan.answers > 0, 'rivals from the hourly prices')''')
 
-    def test_undercut_warning_rules_follow_the_live_card_and_scale(self):
+    def test_the_line_over_the_undercuts_turns_red_only_while_someone_is_below(self):
         run(self.PLAN + """UI.show('undercuts')
-        local bar, width, height = UI.warBar, 909.72, 48
-        function bar:GetLeft() return 248 end
-        function bar:GetRight() return 248 + width end
-        function bar:GetHeight() return height end
-        local function check(expected)
-            assert(bar.topRule:IsShown() == expected and bar.bottomRule:IsShown() == expected)
-            assert(bar.ffCard.m:IsShown() and bar.text:IsShown())
-        end
+        local bar, alert = UI.warBar, UI.theme.rgb.alert
+        local tint
+        bar.ffCard.m.SetVertexColor = function(_, r, g, b, a) tint = { r, g, b, a } end
         UI.refreshUndercuts()
-        local message = bar.text:GetText()
-        check(true)
-        width = 895; bar.scripts.OnSizeChanged(bar); check(false)
-        width, height = 909.72, 58; bar.scripts.OnSizeChanged(bar); check(false)
-        height = 48; bar.scripts.OnSizeChanged(bar); check(true)
-        local ratio = UI.theme.pixelRatio
-        UI.theme.pixelRatio = function() return .9 end; UI.refreshUndercuts(); check(false)
-        UI.theme.pixelRatio = ratio; UI.theme.textDelta = 1; UI.refreshUndercuts(); check(false)
-        UI.theme.textDelta = 0; UI.refreshUndercuts(); check(true)
-        assert(bar.text:GetText() == message)
+        assert(tint[1] == alert[1] and tint[4] < 0.2 and bar.text:GetText() ~= '')
         T.fightPlans = function() return {} end
-        UI.refreshUndercuts(); check(false)
+        UI.refreshUndercuts()
+        assert(tint[1] == UI.theme.rgb.panel[1] and tint[4] == 1)
         assert(bar.text:GetText() == UI.shared.L('Nobody is below you.'))""")
 
-    def test_undercuts_prompt_until_selection_and_clear_an_expired_auction(self):
+    def test_the_first_undercut_is_open_until_its_panel_is_closed(self):
         run(self.PLAN + """UI.show('undercuts')
         local card,box=UI.fightCard,UI.fightBox
         local function prompt()
-            assert(not UI.fightSelected and not box.options and box.full()=='')
+            assert(not UI.fightSelected and box.full()=='')
             assert(card.prompt:IsShown() and card.prompt:GetText():find('Select an item',1,true))
-            assert(card.title:GetText()=='' and card.metrics:GetText()=='')
-            assert(card.activeHeight<UI.UCARD and not card.rule:IsShown())
+            assert(card.activeHeight<UI.UCARD and not card.body:IsShown() and not card.close:IsShown())
             for _, b in pairs(UI.fightButtons) do assert(not b:IsEnabled()) end
-            for _, c in ipairs(box.cells) do assert(not c.bg:IsShown() and not c.note:IsShown() and not c.value:IsShown()) end
         end
+        assert(UI.fightSelected == 6 and card.close:IsShown(), 'the first row is open at once')
+        card.close:Click()
+        prompt()
+        UI.refreshUndercuts()
         prompt()
         UI.undercutTable.rows[1]:Click()
         assert(UI.fightSelected and UI.fightButtons.wait:IsEnabled())
-        assert(not card.prompt:IsShown() and card.activeHeight==UI.UCARD and card.rule:IsShown())
+        assert(not card.prompt:IsShown() and card.activeHeight==UI.UCARD and card.body:IsShown())
         assert(card.title:GetText()~='' and card.metrics:GetText():find('My price',1,true))
         local count, best = 0, 0
-        for line, cells in pairs(box.options) do
-            assert(box.full():find(line, 1, true) and #cells == 3)
-            count = count + 1
-            if cells.best then best=best+1 end
+        for _, option in ipairs(card.options) do
+            if option:IsShown() then
+                assert(box.full():find(option.name:GetText(), 1, true))
+                assert(option.value:GetText() ~= '' and option.note:GetText() ~= '')
+                count = count + 1
+                if option.mark:IsShown() then best=best+1 end
+            end
         end
-        assert(count == #T.fightPlans()[1].options + 1 and best==1)
+        assert(count == #T.fightPlans()[1].options and best==1)
         T.fightPlans=function() return {} end
         UI.refreshUndercuts()
-        prompt()""")
+        -- Nobody below: no empty panel and no dead buttons, but the way to check the prices.
+        local t = UI.undercutTable
+        assert(not UI.fightSelected and not card:IsShown() and not UI.fightNext:IsShown())
+        for _, b in pairs(UI.fightButtons) do assert(not b:IsShown()) end
+        assert(t.empty:IsShown() and t.stepButton:IsShown())
+        t.stepButton:Click()
+        assert(UI.section == 'auctions')""")
+
+    def test_a_double_click_answers_one_auction(self):
+        run(self.PLAN + """
+        local at = 100
+        GetTime = function() return at end
+        local a = T.fightPlans()[1]
+        local b = {}
+        for k, v in pairs(a) do b[k] = v end
+        b.auction = {}
+        for k, v in pairs(a.auction) do b.auction[k] = v end
+        b.auction.auctionID = 7
+        T.owned = { a.auction, b.auction }
+        local plans, answered = { a, b }, {}
+        T.fightPlans = function() return plans end
+        T.fight = function(plan) answered[#answered + 1] = plan.auction.auctionID; plans = { b }; return true end
+        UI.show('undercuts')
+        assert(UI.fightSelected == 6)
+        UI.fightButtons.wait:Click()
+        UI.refreshUndercuts()
+        assert(UI.fightSelected == 7 and #answered == 1, 'the panel goes on to the next one')
+        at = 100.2
+        UI.fightButtons.wait:Click()
+        assert(#answered == 1, 'the second click of a double click changes nothing')
+        at = 101
+        UI.fightButtons.wait:Click()
+        assert(#answered == 2 and answered[2] == 7)""")
+
+    def test_my_auctions_relists_only_an_undercut_auction(self):
+        run(self.PLAN + """
+        UI.show('auctions')
+        assert(not UI.relistOwned:IsShown(), 'nothing selected')
+        local row
+        for _, r in ipairs(UI.auctionTable.rows) do local a = rawget(r, 'auction'); if a and a.auctionID == 6 then row = r end end
+        row:Click()
+        assert(UI.relistOwned:IsShown() and UI.relistOwned:IsEnabled())
+        local sent
+        T.cancelAuction = function(auction) sent = auction.auctionID; return true end
+        UI.relistOwned:Click()
+        assert(sent == 6, 'one press cancels the selected auction')
+        T.prices['i:30'] = { rows = {}, at = now }
+        UI.refreshAuctions()
+        assert(not UI.relistOwned:IsShown(), 'nobody below: nothing to relist')""")
 
     def test_undercut_values_preserve_losses_and_distinguish_unknown_from_zero(self):
         run(self.PLAN + """local plan=T.fightPlans()[1]
@@ -260,7 +300,7 @@ class AntiUndercutTests(unittest.TestCase):
         end
         UI.show('undercuts'); UI.undercutTable.rows[1]:Click()
         local text = UI.fightBox.full()
-        assert(text:find('> ', 1, true) and text:find('chance', 1, true), text)''')
+        assert(text:find('(advised)', 1, true) and text:find('chance', 1, true), text)''')
 
     def test_undercut_below_the_floor_is_not_offered(self):
         run(self.PLAN + '''F.db.settings.minPricePercent = 0.96
@@ -335,7 +375,7 @@ class UndercutModelTests(unittest.TestCase):
         UI.refreshUndercuts()
         message = UI.warBar.text:GetText()
         assert(message:find('3 auctions') and not message:find('Linen Bag'), message)
-        assert(UI.fightBox.full():find('answer about', 1, true), UI.fightBox.full())''')
+        assert(UI.fightBox.full():find('Answer about', 1, true), UI.fightBox.full())''')
 
     def test_raise_clears_the_shelf_below_the_next_seller(self):
         run(self.PLAN + '''T.prices['i:30'].rows = {{unit = 20000, qty = 2}, {unit = 40000, qty = 1}}

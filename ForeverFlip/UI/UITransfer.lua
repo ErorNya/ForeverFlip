@@ -31,41 +31,30 @@ local state = { direction = "out" }
 UI.transferState = state
 
 function UI.createTransfer(p)
-    state.summary = UI.strategySummary(p, { "Deals", "All: cost", "Profit", "Sells there" }, {
-        [1] = function(count)
-            return string.format(L("%d routes shown"), count)
-        end,
-        [2] = "purchase cost",
-        [3] = "after fees",
-        [4] = "at the selling house",
-    })
-    state.insight = UI.buildInsight(p, UI.DEAL_ACTIONS + 9)
-    state.help = UI.strategyHint(p, state.insight)
-    local area = CreateFrame("Frame", nil, p)
+    state.insight = UI.buildInsight(p)
+    local area = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     state.area = area
-    area.hintGap = 6
-    area:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -UI.KPI_HEIGHT - UI.PAGE_GAP)
-    area:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, UI.DEAL_ACTIONS + 9 + UI.DEAL_DETAIL + UI.DEAL_HINT + 5)
     state.table = table_(
         area,
         {
             { "Name" },
-            { "Qty", 60, nil, "How many to take; under way, bought of how many." },
+            { "Qty", 57.3, nil, "How many to take; under way, bought of how many." },
             {
                 "Buy up to",
-                90,
+                115.7,
                 nil,
                 "The most to pay each and still make 25% after the other house's cut and deposit.",
+                money = true,
             },
-            { "Sells there", 90, nil, "The usual price at the house you sell in." },
-            { "Profit", 90 },
+            { "Sells there", 135.2, nil, "The usual price at the house you sell in.", money = true },
+            { "Profit", 147.4, money = true },
             {
                 "Est./day",
-                66,
+                106,
                 nil,
                 "Units a day sold at the house you sell in, at its price there; from the site while that house has no sales of its own.",
             },
-            { "Sure", 102, nil, "The chance a lot sells at that price at the house you sell in." },
+            { "Sure", 139.7, nil, "The chance a lot sells at that price at the house you sell in." },
         },
         ROWS,
         function(row)
@@ -77,20 +66,17 @@ function UI.createTransfer(p)
     )
     UI.addSureBars(state.table, 6)
 
-    local bar = UI.dealActionBar(p, state.insight)
-    state.route = bar.text
-    state.route:ClearAllPoints()
-    state.route:SetPoint("LEFT", bar, "LEFT", 15, 8)
-    state.route:SetPoint("RIGHT", bar, "RIGHT", -340, 8)
-    state.route:SetJustifyH("LEFT")
-    state.route:SetWordWrap(false)
-    state.route:SetFontObject(UI.theme.strong("ForeverFlipRoute", 13, UI.theme.rgb.word))
-    state.totals = text(bar, "GameFontHighlightSmall")
-    state.totals:SetPoint("LEFT", bar, "LEFT", 15, -9)
-    state.totals:SetPoint("RIGHT", bar, "RIGHT", -340, -9)
-    state.totals:SetFontObject(UI.theme.text("ForeverFlipRouteInfo", 11, UI.theme.rgb.muted))
-    state.totals:SetWordWrap(false)
-    state.totals:SetJustifyH("LEFT")
+    state.summary = UI.strategySummary(area, { state.table }, { "Deals", "Cost", "Profit", "Sells there" }, {
+        [2] = "purchase cost",
+        [3] = "after fees",
+        [4] = "at the selling house",
+    }, 3)
+
+    local bar = UI.actionBar(p)
+    state.bar = bar
+    state.houses = button(bar, "Houses", 87, function()
+        UI.show("houses")
+    end)
     state.swap = button(bar, "Other direction", 150, function()
         if not F.Transfer.trip() then
             state.direction = state.direction == "out" and "back" or "out"
@@ -98,7 +84,8 @@ function UI.createTransfer(p)
             UI.refresh()
         end
     end)
-    state.take = UI.strategyAction(bar, "Take this trip", function()
+    -- Every item of the trip becomes a shopping deal at the house to buy in.
+    state.take = button(bar, "Add to list", 118, function()
         if F.Transfer.start(state.direction) then
             local wanted = F.Transfer.wanted()
             if wanted[1] then
@@ -111,8 +98,6 @@ function UI.createTransfer(p)
             UI.refresh()
         end
     end)
-    state.take:SetPoint("RIGHT", bar, "RIGHT", -7, 0)
-    state.swap:SetPoint("RIGHT", state.take, "LEFT", -9, 0)
     state.check = button(bar, "Check prices", 130, function()
         if state.purchase then
             local key, T = state.purchase, F.Trade
@@ -147,20 +132,18 @@ function UI.createTransfer(p)
         F.Transfer.cancel()
         UI.refresh()
     end)
-    state.cancel:SetPoint("RIGHT", bar, "RIGHT", -7, 0)
-    state.check:SetPoint("RIGHT", state.cancel, "LEFT", -9, 0)
-    for _, action in ipairs({ state.take, state.swap, state.check, state.cancel }) do
-        action.labelHeight = 33
-        action:SetHeight(33)
-    end
-    UI.theme.variant(state.take, "primary", true)
-    UI.theme.variant(state.check, "primary", true)
+    UI.barButton(state.houses)
+    UI.barButton(state.cancel)
+    UI.barButton(state.take, true)
+    UI.barButton(state.check, true)
+    state.more = UI.barMenu(bar, { state.swap })
+    bar.explain(state.houses, state.take, state.check, state.cancel)
 end
 
-local function lines()
+local function lines(direction)
     local trip = F.Transfer.trip()
     if not trip then
-        local plan = F.Transfer.plan(state.direction, nil, nil, true)
+        local plan = F.Transfer.plan(direction or state.direction, nil, nil, true)
         return plan and plan.lines or {}, plan
     end
     local out = {}
@@ -187,16 +170,9 @@ local function age(scope)
     return houseOf(scope) .. ": " .. (at and UI.age(at) or L("never scanned"))
 end
 
--- The route already names both houses. Keep the line below it compact and avoid
--- repeating those names while still showing when each source was scanned.
-local function ageOnly(scope)
-    local at = F.Transfer.scannedAt(scope)
-    return at and UI.age(at) or L("never scanned")
-end
-
 -- Count the same transfer lines the visible page will display.
-local function canPlan()
-    local from, to = F.Transfer.houses(state.direction)
+local function canPlan(direction)
+    local from, to = F.Transfer.houses(direction or state.direction)
     if not from then
         return false
     end
@@ -205,12 +181,15 @@ local function canPlan()
     return UI.section == "transfer" or a and a.history and next(a.history) and b and b.history and next(b.history)
 end
 
-function UI.transferOffers()
-    if not F.Transfer.trip() and not canPlan() then
+-- Both windows: the direction is the one chosen on the page of the window in use.
+function UI.common.transferOffers()
+    local direction = UI.transferState and UI.transferState.direction
+    if not F.Transfer.trip() and not canPlan(direction) then
         return {}
     end
-    return lines()
+    return lines(direction)
 end
+UI.transferOffers = UI.common.transferOffers
 
 function UI.transferCount()
     local trip = F.Transfer.trip()
@@ -240,17 +219,6 @@ function UI.refreshTransfer()
         state.purchase = nil
     end
     local t = state.table
-    local width = math.floor((state.area:GetWidth() or 0) + 0.5)
-    width = width >= 700 and width - 18 or 894
-    if state.width ~= width then
-        state.width = width
-        t.columnWidths({
-            [2] = math.floor(width * 0.11),
-            [3] = math.floor(width * 0.18),
-            [4] = math.floor(width * 0.18),
-            [5] = math.floor(width * 0.17),
-        })
-    end
     -- Est./day and Sure are those of the house the goods are sold in (plan.to), at its price there.
     local now, sells = F.Engine.clock(), {}
     for _, e in ipairs(list) do
@@ -296,7 +264,7 @@ function UI.refreshTransfer()
             local gainColor = (e.profit or 0) < 0 and UI.C.bad or UI.C.good
             r.cols[4]:SetText(gainColor .. U.tableMoney(e.profit or 0) .. "|r")
             local there = sells[e]
-            local day = there.perDay and string.format("%.1f", there.perDay) or "-"
+            local day = UI.perDay(there.perDay)
             r.cols[5]:SetText(there.site and there.perDay and UI.C.warn .. "~" .. day .. "|r" or day)
             UI.showSure(r, 6, there.sure, there.site)
             r:Show()
@@ -332,26 +300,16 @@ function UI.refreshTransfer()
     )
     state.take:SetShown(not trip)
     state.take:SetEnabled(#list > 0)
+    UI.barButtons(state.bar, { state.houses, state.more }, { state.cancel, state.check, state.take })
     local comparing = not plan and F.Transfer.houses(state.direction)
     if not plan then
-        state.route:SetText(comparing and "" or L("This server has one auction house."))
-        state.totals:SetText("")
-        state.help:SetText("")
+        state.bar.say(comparing and "" or L("This server has one auction house."))
     else
-        local route = houseOf(plan.from) .. "   >   " .. houseOf(plan.to)
-        local extra = trip and L("Trip under way.")
-            or plan.slots == 1 and L("1 bag slot")
-            or string.format(L("%d bag slots"), plan.slots)
-        state.route:SetText(route .. "    " .. UI.C.dim .. extra .. "|r")
-        state.totals:SetText(ageOnly(plan.from) .. "  •  " .. ageOnly(plan.to))
-        UI.hoverOnly(state.route)
-        UI.tip(state.route, route, age(plan.from) .. "\n" .. age(plan.to), "ANCHOR_TOP")
-        local here = F.Engine.scope()
-        local help
+        local here, help = F.Engine.scope(), nil
         if not trip and #list == 0 then
             help = L("Check bag space and spending limits. Buy prices must be at most a day old.")
         elseif not trip then
-            help = L("Take this trip: its items become shopping deals at the house you buy in.")
+            help = L("The items of this trip become shopping deals at the house you buy in.")
         elseif here == trip.from then
             help = L("Buy here: the next trip lot is checked and bought from this page. Then walk to the other house.")
         elseif here == trip.to then
@@ -359,19 +317,29 @@ function UI.refreshTransfer()
         else
             help = L("Go to the house you buy in.")
         end
-        state.help:SetText(help)
-        UI.tip(state.help, nil, help, "ANCHOR_TOP")
+        local extra = trip and L("Trip under way.")
+            or plan.slots == 1 and L("1 bag slot")
+            or string.format(L("%d bag slots"), plan.slots)
+        local route = houseOf(plan.from) .. "  >  " .. houseOf(plan.to)
+        -- The bar names the route while there is something to do about it. A planned trip has it in the
+        -- hover of its buttons.
+        state.bar.say(
+            route .. "   " .. extra .. "\n" .. help .. "\n" .. age(plan.from) .. "\n" .. age(plan.to),
+            trip == nil and #list > 0
+        )
     end
     local empty = t.empty
     if #list == 0 then
         local needsScans = plan and (not F.Transfer.scannedAt(plan.from) or not F.Transfer.scannedAt(plan.to))
-        empty:SetText(
-            comparing and L("Comparing auction houses…")
-                or not plan and L("No transfer route available.")
-                or needsScans and L("Scan both auction houses to compare prices.")
-                or L("No items meet the trip requirements.")
-        )
-        empty:Show()
+        if not comparing and needsScans then
+            t.explain(L("Scan both auction houses to compare prices."), UI.scanStep(true))
+        else
+            t.explain(
+                comparing and L("Comparing auction houses…")
+                    or not plan and L("No transfer route available.")
+                    or L("No items meet the trip requirements.")
+            )
+        end
     else
         empty:Hide()
     end

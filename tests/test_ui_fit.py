@@ -17,19 +17,16 @@ class FitButtonTests(unittest.TestCase):
                 F.db.settings.language = "%s"
                 F.Locale.apply(F.db.settings.language)
                 fire("AUCTION_HOUSE_SHOW")
+                for _, id in ipairs({'crafting', 'levelling', 'transfer', 'deals'}) do UI.ensurePage(id) end
                 UI.show("bids")
                 for _, b in ipairs({UI.bidButton, UI.craftShop, UI.levelShop, UI.transferState.take}) do
-                    assert(b.labelHeight == UI.PAGE_ROW and b.width >= 156)
+                    assert(b.labelHeight == UI.PAGE_ROW and b.width >= 117)
                     assert(b.width >= UI.labelWidth(b) + 20, b:GetText())
                 end
-                for _, b in ipairs({UI.bidIgnore, UI.bidCheck}) do
-                    assert(b.height == UI.PAGE_ROW and b.width == math.max(88, UI.labelWidth(b) + 20), b:GetText())
-                end
+                assert(UI.bidCheck.height == UI.PAGE_ROW and UI.bidCheck.width >= UI.labelWidth(UI.bidCheck) + 20)
                 if F.db.settings.language == "uk" then
                     assert(UI.bidCheck:GetText() == "Перевірити ціну" and UI.bidCheck.width > 88)
-                    for _, b in ipairs({UI.checkButton, UI.ignoreSeller}) do
-                        assert(b.width >= UI.labelWidth(b) + 20, b:GetText())
-                    end
+                    assert(UI.checkButton.width >= UI.labelWidth(UI.checkButton) + 20, UI.checkButton:GetText())
                 end
                 """ % language)
 
@@ -67,8 +64,8 @@ class FitButtonTests(unittest.TestCase):
         F.Data.market(F.db, F.Engine.scope()).history['c:71'] = { scan = { at = now, market = 20 } }
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
         local b=UI.merchantButton
-        assert(b:GetText():find('^Sell %(1%): '),b:GetText())
-        assert(b.height==22,'a little lower than the header buttons: '..tostring(b.height))
+        assert(b:GetText():find('^Sell to vendor'),b:GetText())
+        assert(b.height==29 and b.width<UI.merchantWin.frame:GetSize()/3,b.height..' '..b.width)
         b:GetScript('OnEnter')(b)
         assert(GameTooltip:IsShown(),'the hover says it is Forever Flip')
         b:GetScript('OnLeave')(b)""")

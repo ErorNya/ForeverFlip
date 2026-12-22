@@ -65,6 +65,25 @@ end
 function rec.SetTexCoord(self, l, r, t, b)
     self.coord = { l, r, t, b }
 end
+function rec.SetParent(self, parent)
+    local old = rawget(self, "parent")
+    for i, child in ipairs(old and list(old, "children") or {}) do
+        if child == self then
+            table.remove(old.children, i)
+            break
+        end
+    end
+    rawset(self, "parent", parent)
+    if parent then
+        local l = list(parent, "children")
+        l[#l + 1] = self
+    end
+end
+-- A corner of a texture moved from its place: 1 upper left, 2 lower left, 3 upper right, 4 lower right.
+function rec.SetVertexOffset(self, corner, x, y)
+    self.corners = rawget(self, "corners") or {}
+    self.corners[corner] = { x, y }
+end
 function rec.SetRotation(self, radians)
     self.rotation = radians
 end
@@ -104,9 +123,18 @@ end
 function rec.SetJustifyH(self, j)
     self.justify = j
 end
+function rec.SetTextInsets(self, left, right)
+    self.insets = { left, right }
+end
 -- The game wraps a string that has a width at word ends unless told not to; render.py needs to know.
 function rec.SetWordWrap(self, on)
     self.wordWrap = not not on
+end
+function rec.SetJustifyV(self, j)
+    self.justifyV = j
+end
+function rec.SetSpacing(self, n)
+    self.spacing = type(n) == "number" and n or nil
 end
 function rec.SetMaxLines(self, n)
     self.maxLines = type(n) == "number" and n or nil
@@ -178,6 +206,7 @@ function CreateFrame(kind, name, parent, template)
     local arrow = rawget(w, "Arrow")
     if type(arrow) == "table" then
         rawset(arrow, "layer", rawget(arrow, "layer") or "OVERLAY")
+        rawset(w, "fontString", rawget(w, "Text")) -- measured with the header's caption
         local l = list(w, "regions")
         l[#l + 1] = arrow
     end

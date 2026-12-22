@@ -4,11 +4,11 @@ from test_addon import SETUP, run, runtime
 from test_classic_ui import classic
 
 BASE = SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
-local function boxes()
-    local box = {}
-    for _, e in ipairs(UI.settingBoxes) do box[e.field[1]] = e end
-    for _, e in ipairs(UI.safetyBoxes) do box[e.field[1]] = e end
-    return box
+local function boxes() return UI.common.form.byKey end
+local function options(page)
+    local found = {}
+    for _, b in ipairs(UI.settingFrames[page].optionBoxes) do found[b.setting] = b end
+    return found
 end
 '''
 
@@ -24,23 +24,24 @@ class MergedSettingsTests(unittest.TestCase):
         UI.saveButton:Click()
         UI.rememberButton:Click()
         assert(s.myProfile.minROI == .27 and UI.currentPreset() == 'mine')
-        assert(UI.useMineButton:IsEnabled() and not s.myProfile.spendLimit)
+        assert(UI.useMineButton:IsEnabled() and s.myProfile.units.spendLimit == 'exact')
         UI.presetButtons.hardcore:Click()
         assert(s.minROI == .4 and s.spendShare == .25 and s.itemShare == .10)
-        UI.show('settings')
-        b.spendLimit:SetText('100')
+        assert(s.reserveShare == .25 and s.belowMin == 'hold' and s.sellHideNoHistory)
+        UI.show('settings:messages')
+        b.alertRepeatMinutes:SetText('25')
         UI.show('settings:presets')
         b.dealMinROI:SetText('18')
         UI.useMineButton:Click()
-        assert(s.minROI == .27 and b.minROI:GetText() == '27')
-        assert(b.spendLimit:GetText() == '100' and b.dealMinROI:GetText() == '18')
+        assert(s.minROI == .27 and b.minROI:GetText() == '27%' and s.reserveShare == 0 and s.belowMin == 'min')
+        assert(b.alertRepeatMinutes:GetText() == '25' and b.dealMinROI:GetText() == '18')
         UI.discardButton:Click()
-        assert(not UI.settingsChanged() and b.spendLimit:GetText() == b.spendLimit.saved)
+        assert(not UI.settingsChanged() and b.alertRepeatMinutes:GetText() == '10 min')
         assert(s.minROI == .27 and s.dealMinROI == 0 and not UI.discardButton:IsEnabled())
-        -- A malformed saved table cannot change any setting outside the profile.
-        s.myProfile.spendLimit = 777
+        -- A malformed saved table changes nothing: neither a key outside the profile nor a bad number.
+        s.myProfile.dealMinProfit, s.myProfile.minimapAngle = 777, 777
         UI.useMyProfile()
-        assert(s.spendLimit ~= 777)
+        assert(s.dealMinProfit == 0 and s.minimapAngle ~= 777)
         s.myProfile.minROI = -1
         UI.useMyProfile()
         assert(s.minROI == .27 and not UI.personalProfile())
@@ -49,14 +50,15 @@ class MergedSettingsTests(unittest.TestCase):
     def test_scanning_and_ready_filter_have_separate_controls(self):
         run(BASE + r'''
         UI.show('settings')
-        local found = {}
-        for _, b in ipairs(UI.scanOptions) do found[b.setting] = b end
-        assert(found.allReadyOnly:IsVisible() and not found.allReadyOnly:GetChecked())
-        found.allReadyOnly:SetChecked(true)
-        found.allReadyOnly:Click()
+        local ready = options('general').allReadyOnly
+        assert(ready:IsVisible() and not ready:GetChecked())
+        ready:SetChecked(true)
+        ready:Click()
         UI.show('settings:scan')
-        assert(F.db.settings.allReadyOnly and not found.allReadyOnly:IsVisible())
-        for _, key in ipairs({'sniper','autoScan','sniperNoGear','learnBrowsing','backgroundSearch','autoVerify'}) do
+        assert(F.db.settings.allReadyOnly and not ready:IsVisible())
+        local found = options('scan')
+        for _, key in ipairs({'sniper','autoScan','sniperNoGear','learnBrowsing','backgroundSearch','autoVerify',
+                'rawScans','shareReceive','shareAuto','shareChannel'}) do
             assert(found[key]:IsVisible(), key)
         end
         assert(not UI.saveButton:IsVisible())
@@ -69,12 +71,18 @@ class MergedSettingsTests(unittest.TestCase):
         UI.noticeSound:SetChecked(false)
         UI.noticeSound:Click()
         assert(not s.alertSound and s.alertFlash)
-        for _, minutes in ipairs({5, 30, 10}) do
-            for b, option in pairs(UI.noticeButtons) do
-                if option[1] == 'alertRepeatMinutes' and option[2] == minutes then b:Click() end
-            end
-            assert(s.alertRepeatMinutes == minutes)
+        local again, stay = boxes().alertRepeatMinutes, boxes().alertDuration
+        for text, minutes in pairs({['5'] = 5, ['0.5 min'] = .5, ['1440'] = 1440}) do
+            again:SetText(text)
+            UI.saveButton:Click()
+            assert(s.alertRepeatMinutes == minutes, tostring(s.alertRepeatMinutes))
         end
+        -- The percent is of the default, so it is only another way to write the same time.
+        again.units.percent:Click()
+        assert(again:GetText() == '14400%', again:GetText())
+        again:SetText('50%'); stay:SetText('6'); UI.saveButton:Click()
+        assert(s.alertRepeatMinutes == 5 and s.alertDuration == 6)
+        assert(UI.dealNotice:IsShown() and UI.dealNotice.remaining == 6, 'a new duration shows itself')
         UI.noticeFlash:SetChecked(false)
         UI.noticeFlash:Click()
         assert(not s.alertFlash)
@@ -84,48 +92,44 @@ class MergedSettingsTests(unittest.TestCase):
         run(BASE + r'''UI.show('settings:display')
         UI.uiScaleLimit = function() return 130 end
         UI.syncUIScale()
-        local down, reset, up = UI.scaleDown, UI.scaleReset, UI.scaleUp
-        assert(not UI.gameOptions and not UI.scaleButtons and reset:GetText() == '100%')
-        down:Click()
-        assert(UI.uiScalePercent() == 95 and reset:GetText() == '95%')
-        up:Click()
-        assert(UI.uiScalePercent() == 100 and reset:GetText() == '100%')
-        for i = 1, 7 do up:Click() end
-        assert(UI.uiScalePercent() == 130 and reset:GetText() == '130%' and not up:IsEnabled())
-        reset:Click()
-        assert(up:IsEnabled() and UI.uiScalePercent() == 100)
-        for i = 1, 7 do down:Click() end
-        assert(UI.uiScalePercent() == 70 and not down:IsEnabled() and reset:GetText() == '70%')
-        assert(not F.db.settings.windowScale)
-        reset:Click()
-        assert(down:IsEnabled() and UI.uiScalePercent() == 100)''')
+        local box = UI.scaleBox
+        assert(not UI.gameOptions and not UI.scaleButtons and box:GetText() == '100%' and box:IsEnabled())
+        for _, set in ipairs({ { '95', 95 }, { '130%', 130 }, { '70', 70 }, { '100', 100 } }) do
+            local percent = set[2]
+            box:SetText(set[1])
+            UI.saveButton:Click()
+            assert(UI.uiScalePercent() == percent and box:GetText() == percent .. '%', box:GetText())
+        end
+        box:SetText('140')
+        UI.saveButton:Click()
+        assert(UI.uiScalePercent() == 100 and F.Engine.message == 'not_number', 'out of its range')
+        UI.discardButton:Click()
+        assert(box:GetText() == '100%' and not F.db.settings.windowScale)
+        UI.scaleAuto:Click()
+        assert(F.db.settings.pixelPerfect and not box:IsEnabled(), 'Pixel Perfect sets the size itself')
+        UI.scaleManual:Click()
+        assert(not F.db.settings.pixelPerfect and box:IsEnabled() and UI.uiScalePercent() == 100)''')
 
-    def test_scale_buttons_follow_available_room_without_overwriting_the_preference(self):
+    def test_a_small_screen_limits_the_window_without_overwriting_the_preference(self):
         run(BASE + r'''UI.show('settings:display')
-        local limit = 107
+        local limit = 130
         UI.uiScaleLimit = function() return limit end
-        UI.syncUIScale()
-        UI.scaleUp:Click()
-        assert(UI.scaleReset:GetText() == '105%' and UI.scaleUp:IsEnabled())
-        UI.scaleUp:Click()
-        assert(UI.uiScalePercent() == 107 and UI.scaleReset:GetText() == '107%' and not UI.scaleUp:IsEnabled())
+        UI.scaleBox:SetText('107')
+        UI.saveButton:Click()
+        assert(UI.uiScalePercent() == 107 and UI.displayScalePercent() == 107)
         limit = 100
         UI.syncUIScale()
-        UI.scaleUp:Click()
-        assert(UI.uiScalePercent() == 107 and UI.scaleReset:GetText() == '100%' and not UI.scaleUp:IsEnabled())
+        assert(UI.uiScalePercent() == 107 and UI.scaleBox:GetText() == '107%', 'the number the player set')
+        assert(UI.displayScalePercent() == 100 and UI.scaleBox.now == '100%')
+        assert(UI.scaleBox.row.note:GetText():find('Maximum size for this screen', 1, true), UI.scaleBox.row.note:GetText())
         limit = 130
         UI.syncUIScale()
-        assert(UI.scaleReset:GetText() == '107%' and UI.scaleUp:IsEnabled())
-        limit = 100
-        UI.syncUIScale()
-        UI.scaleDown:Click()
-        assert(UI.uiScalePercent() == 95 and UI.scaleReset:GetText() == '95%')
-        UI.scaleReset:Click()
-        assert(UI.uiScalePercent() == 100 and not UI.scaleUp:IsEnabled())''')
+        assert(UI.displayScalePercent() == 107 and UI.scaleBox.now == '107%')
+        assert(not UI.scaleBox.row.note:GetText():find('Maximum size', 1, true), UI.scaleBox.row.note:GetText())''')
 
     def test_all_settings_are_reachable_without_a_scrollbar(self):
         run(BASE + r'''local settings = UI.categories[#UI.categories]
-        local pages = {'presets', 'general', 'safety', 'scan', 'messages', 'display', 'tooltips', 'keys', 'share', 'data'}
+        local pages = {'presets', 'general', 'safety', 'scan', 'messages', 'display', 'tooltips', 'keys', 'data'}
         assert(settings.group.label == 'Settings')
         assert(#settings.subs == #pages and not UI.settingScrolls and not UI.advancedSettings)
         UI.show('settings:display')
@@ -143,7 +147,7 @@ class MergedSettingsTests(unittest.TestCase):
                 seen[b.setting] = id
             end
             assert(UI.section == 'settings' and not UI.devBox:IsVisible())
-            local edit = id == 'general' or id == 'safety' or id == 'presets'
+            local edit = id == 'general' or id == 'safety' or id == 'presets' or id == 'messages' or id == 'display'
             assert(UI.settingsBar:IsVisible() == edit and UI.saveButton:IsVisible() == edit, id)
         end
         assert(seen.soundSold == 'messages' and seen.belowMin == 'safety')
@@ -152,8 +156,11 @@ class MergedSettingsTests(unittest.TestCase):
         assert(UI.settingsTab == 'developer' and UI.devBox:IsVisible() and UI.menuId == 'settings:data')
         UI.backToData:Click()
         assert(UI.settingsTab == 'data' and not UI.devBox:IsVisible())
-        UI.show('settings:auto')
-        assert(UI.settingsTab == 'scan' and UI.sniperBox:IsVisible())
+        for _, old in ipairs({'settings:auto', 'settings:share'}) do
+            UI.show('settings:data')
+            UI.show(old)
+            assert(UI.settingsTab == 'scan' and options('scan').sniper:IsVisible() and UI.shareGuild:IsVisible())
+        end
         for _, name in ipairs({'settings:general', 'settings'}) do
             UI.show(name)
             assert(UI.settingsTab == 'general' and UI.settingFrames.general:IsVisible())
@@ -163,8 +170,8 @@ class MergedSettingsTests(unittest.TestCase):
         run(BASE + r'''UI.show('settings')
         local box, s = boxes(), F.db.settings
         local before = s.vendorMinProfit
-        for _, key in ipairs({'allFlip', 'allMedian', 'allVendor', 'allDisenchant', 'allShop'}) do
-            assert(UI.strategySwitches[key]:IsVisible(), key)
+        for _, strategy in ipairs(F.Rules.STRATEGIES) do
+            assert(UI.strategySwitches[strategy[1]]:IsVisible(), strategy[1])
         end
         assert(not box.minROI:IsVisible() and not box.minProfit:IsVisible())
         assert(box.spendLimit:IsVisible() and not box.vendorMinProfit:IsVisible() and not box.vendorMinDeal:IsVisible())
@@ -185,60 +192,54 @@ class MergedSettingsTests(unittest.TestCase):
         assert(s.vendorMinProfit == 301 and math.abs(s.undercutPercent - .02) < 1e-9)
         assert(s.alertMinProfit == 100 and math.abs(s.minROI - .21) < 1e-9)''')
 
-    def test_all_profiles_edit_only_their_eight_fields_and_keep_unrelated_drafts(self):
+    def test_all_profiles_apply_whole_and_keep_unrelated_drafts(self):
         for load in (runtime, classic):
             with self.subTest(interface=load.__name__):
                 load().execute(BASE + """
-                UI.show('settings')
+                UI.show('settings:messages')
                 local b, settings = boxes(), F.db.settings
-                assert(#UI.PRESET_ORDER == 5)
-                local initial = settings.spendLimit
-                b.spendLimit:SetText('1,25')
-                b.undercutPercent:SetText('3')
+                assert(table.concat(UI.PRESET_ORDER, ' ') == 'balanced aggressive allDeals hardcore vendorHunter')
+                b.alertDuration:SetText('7,5')
                 UI.show('settings:presets')
-                local fields = {'minROI','minProfit','vendorMinProfit','vendorMinDeal',
-                    'vendorMinROI','spendShare','itemShare','alertMinProfit'}
+                b.dealMinROI:SetText('12')
                 local independent = {}
                 for k,v in pairs(settings) do independent[k]=v end
-                for _,k in ipairs(fields) do independent[k]=nil end
+                independent.settingsUnits = nil
+                for k in pairs(F.Data.PRESETS.balanced) do independent[k]=nil end
                 local updates, refresh = 0, F.Scan.onSettings
                 F.Scan.onSettings=function(keepVendor)
                     updates=updates+1
                     refresh(keepVendor)
                 end
-                for _, name in ipairs({'careful','balanced','aggressive','hardcore','vendorHunter'}) do
+                for _, name in ipairs({'aggressive','balanced','hardcore','vendorHunter','aggressive'}) do
                     local profile, button = F.Data.PRESETS[name], UI.presetButtons[name]
+                    local units = F.Data.PRESET_UNITS[name] or {}
                     assert(button:IsVisible() and button:IsEnabled(), name)
                     local before=updates
                     button:Click()
                     assert(updates==before+1, name)
-                    for _,k in ipairs(fields) do assert(profile[k]~=nil,name..' '..k) end
+                    for _,k in ipairs(F.Rules.PROFILE) do
+                        assert(settings[k] == profile[k], name..' '..k)
+                        local unit = units[k] or F.Rules.FIELDS[k].native
+                        assert(F.Rules.unit(settings, k) == unit and b[k].unit == unit, name..' unit '..k)
+                        assert(b[k]:GetText() == F.Rules.show(k, unit, profile[k]), name..' box '..k)
+                    end
+                    for _,k in ipairs(F.Rules.SWITCHES) do assert(settings[k] == profile[k], name..' '..k) end
                     for k,v in pairs(independent) do assert(settings[k]==v,name..' changed '..k) end
                     assert(UI.currentPreset() == name and UI.saveButton:IsVisible())
-                    local count = 0
-                    for k, v in pairs(profile) do
-                        count = count + 1
-                        assert(b[k]:IsVisible() and settings[k] == v and b[k].saved == b[k]:GetText(), k)
-                    end
-                    assert(count == 8)
-                    for k, field in pairs(b) do
-                        -- Every deal stands beside the profile's limits; a profile leaves it alone.
-                        local every = k == 'dealMinProfit' or k == 'dealMinROI'
-                        assert(field:IsVisible() == (profile[k] ~= nil or every), k)
-                    end
-                    assert(settings.spendLimit == initial and b.spendLimit:GetText() == '1,25')
-                    assert(b.undercutPercent:GetText() == '3' and UI.saveButton:IsEnabled())
+                    assert(b.alertDuration:GetText() == '7,5' and b.dealMinROI:GetText() == '12')
+                    assert(UI.saveButton:IsEnabled())
                 end
                 b.minROI:SetText('24')
                 UI.saveButton:Click()
                 assert(not UI.currentPreset() and settings.minROI == .24)
-                assert(settings.spendLimit == 1.25 and settings.undercutPercent == .03)
+                assert(settings.alertDuration == 7.5 and settings.dealMinROI == .12)
                 assert(not UI.saveButton:IsEnabled())
                 UI.applyPreset('unknown')
                 assert(settings.minROI == .24)
-                UI.presetButtons.careful:Click()
-                assert(settings.minROI == .35 and settings.spendShare == .5 and settings.vendorMinDeal == 1000)
-                assert(UI.currentPreset() == 'careful' and not UI.saveButton:IsEnabled())
+                UI.presetButtons.balanced:Click()
+                assert(settings.minROI == .2 and settings.spendShare == .8 and settings.vendorMinDeal == 100)
+                assert(UI.currentPreset() == 'balanced' and not UI.saveButton:IsEnabled())
                 """)
 
     def test_limits_and_drafts_across_pages(self):
@@ -246,7 +247,7 @@ class MergedSettingsTests(unittest.TestCase):
         local limits = boxes()
         limits.spendLimit:SetText('0.25')
         UI.show('settings')
-        local sure, cost = UI.allFilters[1], UI.allFilters[2]
+        local sure, cost = limits.allMinSure, limits.allMaxGold
         assert(sure:GetText() == '0%' and cost:GetText() == 'no limit')
         sure:SetText('37%')
         cost:SetText('1,5g')
@@ -257,10 +258,10 @@ class MergedSettingsTests(unittest.TestCase):
         UI.saveButton:Click()
         local s = F.db.settings
         assert(s.spendLimit == .25 and s.allMaxGold == 1.5 and s.allMinSure == .37)
-        assert(cost:GetText() == '1.5g' and sure:GetText() == '37%')
+        assert(cost:GetText() == '1g 50s' and sure:GetText() == '37%')
         cost:SetText('bad')
         UI.saveButton:Click()
-        assert(s.allMaxGold == 1.5)
+        assert(s.allMaxGold == 1.5 and cost:GetText() == 'bad')
         cost:SetText('0')
         UI.saveButton:Click()
         assert(s.allMaxGold == 0 and cost:GetText() == 'no limit')''')
@@ -269,7 +270,7 @@ class MergedSettingsTests(unittest.TestCase):
         run(BASE + r'''UI.show('settings')
         F.db.settings.allMinSure, F.db.settings.allMaxGold = nil, nil
         UI.loadSettings()
-        local sure, cost = UI.allFilters[1], UI.allFilters[2]
+        local sure, cost = boxes().allMinSure, boxes().allMaxGold
         sure:SetText('37%'); cost:SetText('1,5g'); boxes().minROI:SetText('bad')
         UI.saveButton:Click()
         assert(F.db.settings.allMinSure == nil and F.db.settings.allMaxGold == nil, 'optional filters rolled back')
@@ -280,17 +281,20 @@ class MergedSettingsTests(unittest.TestCase):
         local box = boxes()
         local n = 0
         for _ in pairs(box) do n = n + 1 end
-        assert(n == 20, n .. ' boxes on the page')
-        box.vendorMargin:SetText('150'); box.spendLimit:SetText('2,5'); box.leaveLots:SetText('3.7')
+        assert(n == 29, n .. ' boxes on five pages')
+        box.vendorMargin:SetText('90'); box.spendLimit:SetText('2,5'); box.leaveLots:SetText('3')
         box.minROI:SetText('40'); box.undercutPercent:SetText('2')
         UI.saveButton:Click()
         local s = F.db.settings
         assert(s.vendorMargin == 90 and s.spendLimit == 2.5 and s.leaveLots == 3, 'the limits are saved')
         assert(math.abs(s.minROI - 0.4) < 1e-9 and math.abs(s.undercutPercent - 0.02) < 1e-9, 'the rest too')
-        assert(box.vendorMargin:GetText() == '90', 'the box shows what was kept')
-        -- A box without a number keeps its value, and Save says so instead of "saved".
-        box.leaveLots:SetText('lots'); UI.saveButton:Click()
-        assert(s.leaveLots == 3 and box.leaveLots:GetText() == '3')''')
+        assert(box.vendorMargin:GetText() == '90%', 'the box shows what was kept')
+        -- A number the setting does not take is refused with its range, not cut to fit.
+        for text, key in pairs({ lots = 'leaveLots', ['3.7'] = 'leaveLots', ['150'] = 'vendorMargin' }) do
+            box[key]:SetText(text); UI.saveButton:Click()
+            assert(s.leaveLots == 3 and s.vendorMargin == 90 and F.Engine.message == 'not_number', key)
+            UI.discardButton:Click()
+        end''')
 
     def test_save_is_off_until_a_box_changes(self):
         run(BASE + r'''UI.show('settings')
@@ -308,69 +312,54 @@ class MergedSettingsTests(unittest.TestCase):
         assert(not UI.saveButton:IsEnabled(), 'a preset is saved at once')''')
 
     def test_the_sections_do_not_overlap_and_stay_above_the_bottom_bar(self):
-        run(BASE + r'''local barY, anchor
-        UI.ensurePage('settings')
-        function UI.settingsBar:SetPoint(point, rel, _, _, y)
-            if point == 'TOPLEFT' then barY, anchor = y, rel end
-        end
+        run(BASE + r'''UI.ensurePage('settings')
         local pages = {unpack(UI.SETTING_PAGES)}
         pages[#pages + 1] = 'developer'
         for _, id in ipairs(pages) do
             UI.show('settings:' .. id)
-            local bottom = UI.settingsBar:IsVisible() and 566 or 623
+            -- The page is 625 high; its bar with Save and Discard stands at the bottom.
+            local bottom = 625 - (UI.settingsBar:IsVisible() and UI.PAGE_FOOT + UI.PAGE_GAP or 0)
             local ends = {0, 0}
-            local cards = UI.settingFrames[id].settingsCards
-            for _, c in ipairs(cards) do
-                local side = c.switchColumn
+            for _, c in ipairs(UI.settingFrames[id].settingsCards) do
                 local top = -c.designTop
                 local last = top + c.contentHeight
-                assert(top >= ends[side] and last <= bottom, id .. ' ' .. side)
+                for side = 1, 2 do
+                    if c.side == 0 or c.side == side then
+                        assert(top >= ends[side] and last <= bottom, id .. ' ' .. side)
+                        ends[side] = last
+                    end
+                end
                 if c.count > 0 then
                     local pitch = (c.contentHeight - UI.SET_HEAD) / c.count
-                    assert(pitch >= 40 and pitch <= 60, id .. ' ' .. pitch)
-                    if id == 'display' or id == 'keys' or id == 'messages' then
-                        assert(pitch == UI.SET_ROW, id)
-                    end
+                    assert(pitch >= 28 and pitch <= (id == 'developer' and 120 or 70), id .. ' ' .. pitch)
                 else
-                    assert(c.contentHeight > UI.SET_HEAD and c.contentHeight < 250, id)
-                end
-                ends[side] = last
-                if c.count == 0 and (id == 'keys' or id == 'share' or id == 'presets') then
-                    assert(top >= ends[2])
-                    ends[2] = last
+                    assert(c.contentHeight > 40 and c.contentHeight < 250, id)
                 end
             end
-            local last = math.max(ends[1], ends[2])
-            assert(last < bottom, id)
-            if UI.settingsBar:IsVisible() then
-                assert(anchor == UI.settingFrames[id] and -barY == last + 10, id)
-            end
-        end
-        assert(#UI.safetyBoxes == 3 and #UI.settingDurations == 4)''')
+            assert(math.max(ends[1], ends[2]) < bottom, id)
+        end''')
 
-    def test_settings_text_cards_resize_with_their_content(self):
+    def test_the_sync_card_keeps_its_height_and_names_what_goes_on(self):
         run(BASE + """
-            UI.show('settings:share')
+            UI.show('settings:scan')
             local status = UI.shareStatusPage
-            local initial = status.contentHeight
-            F.Share.received = {{from='Alice', items=4, at=now}, {from='Bob', items=3, at=now}}
-            UI.refreshShare()
-            assert(status.contentHeight == initial + 30)
-            F.Share.received = {}
-            UI.refreshShare()
-            assert(status.contentHeight == initial)
-            UI.show('settings:data')
-            for _, h in ipairs({105, 154, 400, 93}) do
-                function UI.safetyText:GetStringHeight() return h end
-                UI.refreshSafety()
-                local card = UI.learnedCard
-                assert(card.contentHeight == math.min(623 + card.designTop, UI.SET_HEAD + h + 22))
+            local height = status.contentHeight
+            assert(status.subtitle:GetText() == '')
+            for i, cell in ipairs(UI.shareLines) do
+                assert(cell.label:GetText() ~= '' and cell.value:GetText() ~= '', i)
             end
+            F.Share.messagesLeft = function() return 3, 40 end
+            UI.refreshShare()
+            assert(status.contentHeight == height and status.subtitle:GetText():find('Sending', 1, true), status.subtitle:GetText())
+            assert(height - status.designTop <= 623)
         """)
 
     def test_what_was_learned_is_on_the_data_page(self):
         run(BASE + r'''UI.show('settings:data')
-        assert(UI.safetyText:GetText():find('Vendor prices confirmed at merchants', 1, true), UI.safetyText:GetText())
+        local rows = {}
+        for _, row in ipairs((UI.common.form.dataFacts())) do rows[row[1]] = row[2] end
+        assert(rows['Vendor prices confirmed'] == '0' and rows['Disenchant bands learned'] == '0')
+        assert(rows['Last full scan'] == 'No scans', rows['Last full scan'])
         assert(UI.resetDataButton and UI.resetSettingsButton, 'both resets are on the page')''')
 
     def test_market_reset_limits_save_and_refresh(self):
@@ -383,17 +372,10 @@ class MergedSettingsTests(unittest.TestCase):
         -- Changed elsewhere: the page shows the new value when it is opened again.
         s.medianDayGold = 333
         UI.show('settings:keys'); UI.show('settings')
-        assert(box.medianDayGold:GetText() == '333', box.medianDayGold:GetText())
+        assert(box.medianDayGold:GetText() == '333g', box.medianDayGold:GetText())
         -- A box being typed in keeps its text.
         box.minROI:SetText('41'); UI.show('settings:keys'); UI.show('settings')
         assert(box.minROI:GetText() == '41' and UI.saveButton:IsEnabled())''')
-
-    def test_the_duration_buttons_are_the_selling_ones(self):
-        run(BASE + r'''UI.show('settings:safety')
-        UI.settingDurations[4]:Click()
-        assert(F.db.settings.duration == 0 and not UI.settingDurations[4]:IsEnabled())
-        UI.settingDurations[1]:Click()
-        assert(F.db.settings.duration == 1 and UI.settingDurations[4]:IsEnabled())''')
 
     def test_options_pages_follow_the_setting(self):
         run(BASE + r'''UI.show('settings:display')
@@ -417,19 +399,22 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_reset_settings_keeps_the_language_and_the_data(self):
         run(BASE + r'''local s = F.db.settings
+        s.myProfile = F.Rules.capture(s)
         s.language = 'uk'; s.minROI = 0.9; s.autoScan = true; s.belowMin = 'hold'; s.medianDayGold = 1
         F.Deals.setSniper(false)
         F.db.markets.keep = { marker = true }
         UI.show('settings:data')
         UI.resetSettings()
         s = F.db.settings
-        local careful = F.Data.PRESETS.careful
+        local balanced = F.Data.PRESETS.balanced
         assert(s.language == 'uk', 'the language stays')
-        assert(math.abs(s.minROI - careful.minROI) < 1e-9 and s.autoScan == false and s.belowMin == 'min')
-        assert(s.medianDayGold == F.Data.DEFAULTS.medianDayGold and s.sniper == F.Data.NEW_INSTALL.sniper, 'a new profile starts with the sniper on')
+        assert(s.minROI == balanced.minROI and s.autoScan == false and s.belowMin == 'min')
+        assert(UI.currentPreset() == 'balanced' and s.myProfile == nil, 'the saved profile of the player is cleared')
+        assert(s.medianDayGold == .6 and s.settingsUnits.medianDayGold == 'percent')
+        assert(s.sniper == F.Data.NEW_INSTALL.sniper, 'a new profile starts with the sniper on')
         assert(F.db.markets.keep and F.db.markets.keep.marker, 'the data stays')
         local box = boxes()
-        assert(box.minROI:GetText() == string.format('%g', careful.minROI * 100), 'the boxes show it')''')
+        assert(box.minROI:GetText() == '20%' and box.medianDayGold:GetText() == '60%', 'the boxes show it')''')
 
 
 if __name__ == '__main__':

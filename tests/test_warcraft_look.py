@@ -46,32 +46,61 @@ class WarcraftLookTests(unittest.TestCase):
         end
         assert(file('ForeverFlipLookProbe'):find('Codex', 1, true))''')
 
-    def test_three_interface_buttons_and_a_reload_prompt(self):
+    def test_the_selector_offers_modern_and_warcraft_and_asks_for_a_reload(self):
         run(SETUP + r'''
         local F, UI = ForeverFlip, ForeverFlip.UI
         local asked = 0
         UI.common.askReload = function() asked = asked + 1 end
         UI.ensurePage('settings')
         UI.show('settings:display')
-        assert(UI.modernButton and UI.warcraftButton and UI.classicButton)
-        assert(not UI.modernButton:IsEnabled() and UI.warcraftButton:IsEnabled())
+        assert(UI.modernButton and UI.warcraftButton and not UI.classicButton, 'two looks')
+        for _, w in ipairs(widgets) do
+            assert(w:GetText() ~= 'Classic 3.5', 'Classic is no longer offered')
+        end
+        assert(rawget(UI.modernButton, 'ffVariant') and UI.modernButton.ffVariant ~= UI.warcraftButton.ffVariant)
+        local on = UI.modernButton.ffVariant
         UI.warcraftButton:Click()
         assert(F.db.settings.look == 'warcraft' and not F.db.settings.classicUI and asked == 1)
-        assert(not UI.warcraftButton:IsEnabled() and UI.modernButton:IsEnabled())
+        assert(UI.warcraftButton.ffVariant == on and UI.modernButton.ffVariant ~= on)
         UI.modernButton:Click()
-        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded: no reload')
-        UI.classicButton:Click()
-        assert(F.db.settings.classicUI == true and asked == 2)''')
+        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded: no reload')''')
+
+    def test_the_welcome_window_offers_the_same_two_looks(self):
+        run(SETUP + r'''
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        local asked = 0
+        UI.common.askReload = function() asked = asked + 1 end
+        UI.showWelcome()
+        local w = UI.welcomeFrame
+        assert(w.modernChoice and w.warcraftChoice and not rawget(w, 'classicChoice'))
+        local function done() w.go(5); w.nextButton:Click(); assert(not w:IsShown()) end
+        w.warcraftChoice:Click()
+        assert(F.db.settings.look == nil, 'the look waits for the last step')
+        done()
+        assert(F.db.settings.look == 'warcraft' and asked == 1)
+        UI.showWelcome()
+        done()
+        assert(F.db.settings.look == 'warcraft' and asked == 1, 'nothing chosen: nothing asked')
+        UI.showWelcome()
+        w.modernChoice:Click()
+        done()
+        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded')''')
 
     def test_a_reset_keeps_the_look(self):
         run(SETUP + r'''
         assert(ForeverFlip.Data.KEPT_SETTINGS.look)''')
 
-    def test_classic_settings_show_the_three_choices(self):
+    def test_a_classic_profile_stays_until_a_look_is_chosen(self):
         lua = classic()
         lua.execute(r'''
+        local asked = 0
+        UI.common.askReload = function() asked = asked + 1 end
         UI.show('settings')
-        assert(UI.warcraftButton, 'the Warcraft choice in Classic')''')
+        assert(UI.classic and F.db.settings.classicUI == true, 'an old profile still opens Classic')
+        assert(UI.modernButton:IsEnabled() and UI.warcraftButton:IsEnabled() and not UI.classicButton)
+        UI.warcraftButton:Click()
+        assert(F.db.settings.classicUI == nil and F.db.settings.look == 'warcraft' and asked == 1)
+        assert(not UI.warcraftButton:IsEnabled() and UI.modernButton:IsEnabled())''')
         clean(lua)
 
     def test_the_look_dresses_window_buttons_panels_and_menu_in_the_game_art(self):

@@ -609,6 +609,16 @@ ForeverFlip.classicWindow(function()
         )
     end
 
+    local function selectRange(w, id)
+        local previous, current = w.ranges[w.range], w.ranges[id]
+        w.range = id
+        UI.showHistory(w.key, w.link)
+        if previous ~= current then
+            -- The first range stands at the right edge.
+            UI.common.transition(w, "tab", w.chart, current, current.navIndex > previous.navIndex)
+        end
+    end
+
     function UI.showHistory(key, link)
         local h = F.Data.market(F.db, F.Engine.scope()).history[key]
         local w = UI.historyFrame
@@ -635,7 +645,7 @@ ForeverFlip.classicWindow(function()
             for index, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
                 local id, label = option[1], option[2]
                 local b = button(w, label, 58, function()
-                    UI.common.selectHistoryRange(w, id)
+                    selectRange(w, id)
                 end)
                 b.navIndex = index
                 b:SetPoint("RIGHT", right, "LEFT", -4, 0)

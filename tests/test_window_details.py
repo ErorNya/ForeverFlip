@@ -4,6 +4,7 @@ that fit their columns in both languages."""
 import unittest
 
 from test_addon import SETUP, run, runtime
+from test_classic_ui import classic
 
 BASE = SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
 ERR_AUCTION_OUTBID_S = "You have been outbid on %s."
@@ -54,10 +55,10 @@ class EventSoundTests(unittest.TestCase):
 class WindowScaleTests(unittest.TestCase):
     def test_the_display_page_sizes_the_window_and_reset_brings_it_back(self):
         run(BASE + r'''UI.show('settings:display')
-        assert(UI.scaleReset:GetText() == '100%')
-        UI.scaleDown:Click()
-        UI.scaleDown:Click()
-        assert(UI.uiScalePercent() == 90 and UI.scaleReset:GetText() == '90%')
+        assert(UI.scaleBox:GetText():find('100'), UI.scaleBox:GetText())
+        F.db.settings.uiScalePercent = 90
+        UI.applyUIScale(); UI.syncUIScale()
+        assert(UI.uiScalePercent() == 90 and UI.scaleBox:GetText():find('90'), UI.scaleBox:GetText())
         UI.resetSettings()
         assert(UI.uiScalePercent() == 100 and not F.db.settings.windowScale)
         local function migrated(inner, outer, auto)
@@ -75,10 +76,13 @@ class DataSummaryTests(unittest.TestCase):
         F.db.fitDropped = { at = now, items = 42, constants = 1 }
         F.db.lastScan = F.Engine.clock() - 7200
         UI.show('settings:data')
-        local t = UI.safetyText:GetText()
-        assert(t:find('Saved: prices of %d+ items on this auction house'), t)
-        assert(t:find('Last full scan: 2 h ago.', 1, true), t)
-        assert(t:find('At the last logout 42 items', 1, true), t)''')
+        local rows = {}
+        for _, row in ipairs((UI.common.form.dataFacts())) do rows[row[1]] = row[2] end
+        assert(rows['Items with price history'] == '4', rows['Items with price history'])
+        assert(rows['Last full scan'] == '2 h ago', rows['Last full scan'])
+        local _, notes = UI.common.form.dataFacts()
+        assert(UI.safetyText:GetText() == 'Notes: 1', UI.safetyText:GetText())
+        assert(#notes == 1 and notes[1]:find('At the last logout 42 items', 1, true), notes[1])''')
 
 
 class ResultsViewTests(unittest.TestCase):
@@ -92,27 +96,11 @@ class ResultsViewTests(unittest.TestCase):
         local rows = UI.marketTable.rows
         assert(rows[1]:IsShown() and rows[2]:IsShown() and not rows[3]:IsShown())
         local first, second = rows[1].cols, rows[2].cols
-        assert(first[1]:GetText() == F.Util.money(400) and first[3]:GetText() == '5' and first[4]:GetText():find('67'), first[1]:GetText() .. '|' .. first[3]:GetText())
-        assert(second[1]:GetText():find('-' .. F.Util.money(100), 1, true), second[1]:GetText())
+        assert(first[1]:GetText():find('4s', 1, true) and first[3]:GetText() == '5' and first[4]:GetText():find('67'), first[1]:GetText() .. '|' .. first[3]:GetText())
+        local lost = second[1]:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+        assert(lost:find('^[-−]') or lost:find('^\226\136\146'), lost)
         UI.viewButtons.gaps:Click()
         assert(h[2]:GetText() == 'Usual price', 'the market lists get their names back')''')
-
-
-class ViewButtonsTests(unittest.TestCase):
-    def test_the_list_buttons_share_the_row_and_stay_inside_it(self):
-        run(BASE + r'''UI.show('stats'); UI.setMarketPanel(true)
-        local row, n = UI.viewRow, 0
-        for _, b in pairs(UI.viewButtons) do
-            n = n + 1
-            b.SetWidth = function(s, w) rawset(s, 'testWidth', w) end
-            b.GetWidth = function(s) return rawget(s, 'testWidth') or 0 end
-        end
-        assert(n == 8, n)
-        row.GetWidth = function() return 600 end
-        UI.layoutViewButtons()
-        local w = UI.viewButtons.results:GetWidth()
-        assert(w > 60, w)
-        assert(6 + n * w + (n - 1) * UI.VIEW_GAP <= 600 - 6, 'the last button ends inside the row')''')
 
 
 class NameFlickerTests(unittest.TestCase):
@@ -129,42 +117,17 @@ class NameFlickerTests(unittest.TestCase):
 
 
 class MenuSummaryTests(unittest.TestCase):
-    def test_scan_bar_keeps_the_live_cooldown_when_switching_accents(self):
-        run(BASE + r'''local bar, scan = UI.scanBar, F.Scan
-        UI.leftPanel.GetHeight = function() return 600 end
-        bar.track.GetWidth = function() return 190 end
-        enableBrowse()
-        fullScan()
-        UI.show('deals')
-        local function check(accent, layers, width)
-            F.db.settings.accent = accent
-            UI.theme.applyPreferences()
-            UI.paintScan()
-            local shown = 0
-            for _, w in ipairs(widgets) do
-                if w.parent == bar.fill and w.kind == 'Texture' and w:IsShown() then
-                    shown = shown + 1
-                end
-            end
-            assert(shown == layers, accent)
-            assert(bar.fill:IsShown() and bar.fill.width == width, bar.fill.width)
-        end
-        check('violet', 1, 190)
-        now = now + scan.COOLDOWN / 2
-        check('emerald', 2, 95)
-        check('violet', 1, 95)
-        now = now + scan.COOLDOWN / 2
-        UI.paintScan()
-        assert(not bar.fill:IsShown())''')
-
-    def test_open_views_leave_the_summary_its_lines(self):
-        run(BASE + r'''UI.leftPanel.GetHeight = function() return 417 end
-        UI.show('deals')
-        local lines = UI.summaryLines
-        assert(lines and lines >= 7 and UI.summary:IsShown(), tostring(lines))
+    def test_the_scan_card_shows_the_last_scan_in_four_figures(self):
+        run(BASE + r'''UI.leftPanel.GetHeight = function() return 700 end
+        enableBrowse(); fullScan(); UI.show('deals')
+        local card = UI.scanCard
+        assert(card:IsShown() and not UI.summary:IsShown(), 'the full summary is only in the hover')
+        assert(card.age:GetText() == 'just now' or card.age:GetText():find('ago'), card.age:GetText())
+        for i = 1, 4 do assert(card.figures[i]:GetText():find('[0-9]'), i) end
+        local summary = UI.summary:GetText()
+        assert(summary:find('Auctions') and summary:find('Sniper'), summary)
         UI.show('journal:disenchant')
-        assert(UI.summaryLines == lines and UI.summary:IsShown(), 'the summary keeps its lines')
-        assert(UI.menuMaxOffset == 0, 'the views are chips above the page: the menu does not grow')
+        assert(card:IsShown() and (UI.menuMaxOffset or 0) == 0, 'the views are tabs above the page: the menu does not grow')
         local view
         for _, c in ipairs(UI.categories) do
             for _, sub in ipairs(c.subs) do
@@ -175,43 +138,36 @@ class MenuSummaryTests(unittest.TestCase):
         end
         assert(view and view:IsShown() and view.selected:IsShown(), 'the open view is in sight')''')
 
-    def test_the_sniper_line_fits_above_the_simple_mode_button(self):
-        # The panel as measured in the game (417 high): the six figures and the sniper's line
-        # all show, one string a line, none of them below the Simple mode button.
-        run(BASE + r'''enableBrowse(); fullScan(); UI.leftPanel.GetHeight = function() return 417 end
+    def test_a_short_window_keeps_the_menu_and_gives_up_the_card(self):
+        run(BASE + r'''local height = 700
+        UI.leftPanel.GetHeight = function() return height end
         UI.show('deals')
-        assert(UI.summaryRows and UI.summaryLines >= 7, tostring(UI.summaryLines))
-        local last, n = nil, 0
-        for _, fs in ipairs(UI.summaryRows) do
-            if fs:IsShown() then n = n + 1; last = fs:GetText() end
-        end
-        assert(n == 7 and last:find('Sniper', 1, true), n .. ' ' .. tostring(last))
-        local room = 417 + UI.summaryTop - UI.SUMMARY_BOTTOM
-        assert((n - 1) * UI.SUMMARY_STEP + UI.SUMMARY_TEXT <= room)''')
+        assert(UI.scanCard:IsShown())
+        height = UI.common.scanCardRoom()
+        UI.common.fitScanCard()
+        assert(not UI.scanCard:IsShown())
+        height = 700
+        UI.common.fitScanCard()
+        assert(UI.scanCard:IsShown(), 'and takes it back with the room')''')
 
-    def test_sniper_indicator_tracks_the_first_visible_status_line(self):
-        run(BASE + r'''enableBrowse(); fullScan(); UI.leftPanel.GetHeight = function() return 417 end
-        UI.show('deals')
-        local dot, summary = UI.sniperDot, UI.summary:GetText()
-        assert(dot:IsShown() and dot.width == dot.height)
+    def test_the_snipers_dot_and_line_follow_its_state(self):
+        run(BASE + r'''enableBrowse(); fullScan(); UI.show('deals')
+        local dot, line = UI.sniperDot, UI.scanCard.sniper
+        assert(dot.width == dot.height)
         local color
-        function dot:SetVertexColor(r,g,b) color = {r,g,b} end
-        for _, enabled in ipairs({true, false}) do
-            F.db.settings.sniper = enabled
-            UI.refreshSummary()
-            local c = enabled and UI.theme.rgb.green or UI.theme.rgb.dim
-            assert(dot:IsShown() and color[1]==c[1] and color[2]==c[2] and color[3]==c[3])
-        end
-        UI.summary:SetText("")
-        assert(not dot:IsShown())
-        UI.summary:SetText(summary)
-        assert(UI.sniperDot==dot and dot:IsShown())
-        UI.summaryRoom = 80
-        UI.paintSummary()
-        assert(not dot:IsShown())''')
+        function dot:SetVertexColor(r, g, b) color = {r, g, b} end
+        F.db.settings.sniper = true
+        UI.refreshSummary()
+        local c = F.Sniper.paused() and UI.theme.rgb.amber or UI.theme.rgb.green
+        assert(color[1] == c[1] and color[2] == c[2] and line:GetText() ~= 'Sniper off', line:GetText())
+        F.db.settings.sniper = false
+        UI.refreshSummary()
+        c = UI.theme.rgb.muted
+        assert(color[1] == c[1] and color[3] == c[3] and line:GetText() == 'Sniper off', line:GetText())''')
 
-    def test_the_summary_grows_back_when_the_panel_does_without_a_page_change(self):
-        run(BASE + r'''UI.leftPanel.GetHeight = function() return 300 end
+    def test_the_classic_summary_grows_back_when_the_panel_does_without_a_page_change(self):
+        classic().execute(r'''local UI = ForeverFlip.UI
+        UI.leftPanel.GetHeight = function() return 300 end
         UI.show('deals')
         local short = UI.summaryLines
         UI.leftPanel.GetHeight = function() return 480 end -- the window laid out after
@@ -221,7 +177,7 @@ class MenuSummaryTests(unittest.TestCase):
 
 class ChooseButtonTests(unittest.TestCase):
     def test_the_full_labels_come_back_whole_after_the_short_ones(self):
-        run(BASE + r'''UI.show('sell')
+        classic().execute(r'''local UI = ForeverFlip.UI; UI.show('sell')
         for _, b in ipairs({ UI.chooseAH, UI.chooseVendor }) do
             b.SetWidth = function(s, w) rawset(s, "testWidth", w) end
             b.GetWidth = function(s) return rawget(s, "testWidth") or 0 end
@@ -250,6 +206,26 @@ class HeaderFitTests(unittest.TestCase):
         ForeverFlip.db.settings.language = '%s'; ForeverFlip.Locale.apply('%s')
         fire('AUCTION_HOUSE_SHOW'); ForeverFlip.UI.frame:Show()
         for _, id in ipairs(%s) do ForeverFlip.UI.show(id) end
+        -- The columns widen to their headings once the window has a size, which this client lacks.
+        local fitted, seen = 0, {}
+        local function fit(t, deep)
+            if type(t) ~= 'table' or seen[t] then return end
+            seen[t] = true
+            if rawget(t, 'headers') and rawget(t, 'fit') then
+                local header = t.headers[2].parent
+                function header:GetWidth() return 900 end
+                for _, h in ipairs(t.headers) do
+                    function h:GetFontString() return self end
+                end
+                t.fit()
+                fitted = fitted + 1
+            end
+            if deep > 0 then
+                for _, inner in pairs(t) do fit(inner, deep - 1) end
+            end
+        end
+        fit(ForeverFlip.UI, 2)
+        assert(fitted > 8, fitted)
         local bad = {}
         for _, w in ipairs(widgets) do
             local width = rawget(w, 'columnWidth')

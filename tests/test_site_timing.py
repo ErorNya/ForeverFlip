@@ -91,7 +91,7 @@ class SiteTiming(unittest.TestCase):
         r=M.timing(h,now)
         assert(r.ready and not r.low.p and r.low.w==2 and UI.slotName(r.low)=='~Any time')
         assert(UI.postTimeText(h,now):find('Any time',1,true))
-        UI.dealChartView='sell'
+        UI.chartChoice.detail.mode='sell'
         UI.dealInsight.spark.GetWidth=function() return 300 end
         UI.dealInsight.spark.GetHeight=function() return 70 end
         UI.previewMarket(UI.dealInsight,'c:10',nil,true)
@@ -106,7 +106,7 @@ class SiteTiming(unittest.TestCase):
             v.spark.GetHeight=function() return 70 end
             UI.previewMarket(v,'c:10',nil,true)
             for _,mode in ipairs({'buy','sell'}) do
-                UI.dealChartView=mode
+                UI.chartChoice.detail.mode=mode
                 v.paintView()
                 assert(v.metrics[1]:GetText()=='~12 AM - 6 AM',v.metrics[1]:GetText())
                 assert(v.metrics[2]:GetText()=='~12 PM - 6 PM',v.metrics[2]:GetText())

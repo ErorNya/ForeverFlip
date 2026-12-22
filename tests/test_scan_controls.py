@@ -111,8 +111,7 @@ class ScanControlTests(unittest.TestCase):
         run(BASE + """
         local perUnit = F.db.settings.vendorMinProfit
         UI.show("settings")
-        local boxes = {}
-        for _, b in ipairs(UI.settingBoxes) do boxes[b.field[1]]=b end
+        local boxes = UI.common.form.byKey
         assert(not boxes.vendorMinROI:IsVisible())
         UI.menuKids["settings:presets"]:Click()
         assert(boxes.vendorMinROI:IsVisible() and boxes.vendorMinDeal:IsVisible())
@@ -131,17 +130,19 @@ class SellerControlTests(unittest.TestCase):
         UI.showSellers()
         local w=UI.shoppingDialog
         local width, height=w:GetSize()
-        assert(width<500 and height<220 and w.empty:IsShown() and w.help:IsShown())
-        assert(not w.page:IsShown() and not w.next:IsShown() and not w.prev:IsShown())
+        assert(width<500 and height<320 and w.empty:IsShown() and w.help:IsShown())
+        assert(not w.next:IsShown() and not w.prev:IsShown())
         for i=1,8 do assert(F.Sellers.set("Seller"..i,true)) end
         UI.showSellers()
         assert(not w.empty:IsShown() and w.next:IsShown() and w.next:IsEnabled())
         w.next:Click()
-        assert(w.page:GetText()=="2 / 2" and not w.rows[2].button:IsShown())
+        assert(w.page:GetText():find("8 ignored",1,true) and w.rows[2]:IsShown() and not w.rows[3]:IsShown())
         w.rows[1].button:Click()
-        assert(#F.Sellers.names()==7 and not w.next:IsShown() and not w.page:IsShown())
-        for i=1,7 do w.rows[1].button:Click() end
-        assert(w.empty:IsShown() and not w.rows[1].button:IsShown() and #F.Sellers.names()==0)
+        assert(#F.Sellers.names()==7 and w.next:IsShown())
+        w.rows[1].button:Click()
+        assert(#F.Sellers.names()==6 and not w.next:IsShown())
+        for i=1,6 do w.rows[1].button:Click() end
+        assert(w.empty:IsShown() and not w.rows[1]:IsShown() and #F.Sellers.names()==0)
         assert(select(2,w:GetSize())==height)
         UI.showSellers({"Seller1"})
         w.rows[1].button:Click()

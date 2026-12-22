@@ -345,7 +345,7 @@ end
 -- items ran past its three minutes. False when the item has no price to sell at.
 local function exitCeiling(h, settings)
     local c = entryOf(h)
-    local roi = settings and math.max(settings.minROI or 0, select(2, F.Market.floors(settings)))
+    local _, roi = F.Market.resaleFloors(settings)
     if c.ceiling == nil or c.roi ~= roi then
         local market = F.Market.usual(h)
         local top = math.max(U.finite(market) and market or 0, F.Market.salePrice(h) or 0)

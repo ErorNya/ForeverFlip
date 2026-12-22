@@ -25,15 +25,14 @@ class ResetDataTests(unittest.TestCase):
         local F, D = ForeverFlip, ForeverFlip.Data
         local reloaded
         ReloadUI = function() reloaded = true end
-        StaticPopupDialogs = {}
-        StaticPopup_Show = function() end
         F.db.settings.minProfit = 50
         D.market(F.db, 'Realm-Alliance').history['i:1'] = { scan = { at = 1, market = 10 } }
         ForeverFlipRaw = { scans = { {} } }
         SlashCmdList.FOREVERFLIP('reset')
-        assert(StaticPopupDialogs.FOREVERFLIP_RESET, 'asked first')
+        local ask = F.UI.confirmFrame
+        assert(ask:IsShown() and ask.which == 'FOREVERFLIP_RESET', 'asked first')
         assert(not F.resetPending, 'nothing happens before the answer')
-        StaticPopupDialogs.FOREVERFLIP_RESET.OnAccept()
+        ask.answer(true)
         assert(F.resetPending and reloaded)
         fire('PLAYER_LOGOUT')
         assert(ForeverFlipRaw == nil, 'the full scans go')

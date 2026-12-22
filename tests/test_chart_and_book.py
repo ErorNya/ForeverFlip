@@ -39,7 +39,7 @@ class ChartAndBookTests(unittest.TestCase):
         assert(rows[1].level.total == 3 and rows[2].level.total == 5)
         rows[2]:GetScript('OnClick')(rows[2])
         assert(F.db.shopping['c:100'].max == 12 and F.db.shopping['c:100'].qty == 5)
-        UI.hoverChart(UI.historyFrame.chart, 10)""")
+        assert(#UI.historyFrame.view.drawn == 0 and UI.historyFrame.view.empty:IsShown(), 'no price history yet')""")
 
 
 if __name__ == "__main__":

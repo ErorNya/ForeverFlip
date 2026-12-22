@@ -59,23 +59,25 @@ class LevellingTests(unittest.TestCase):
         assert(plan and #plan.steps>0 and detail:IsVisible())
         UI.ensurePage('crafting')
         assert(detail.layoutHeight==UI.craftDetail.layoutHeight)
-        assert(detail.title:GetText():find('First Aid') and detail.metrics:GetText():find('Recipes'))
+        assert(detail.lines.full():find('First Aid') and detail.lines.full():find('Recipes'))
         assert(detail.lines.full():find('Net cost') and detail.lines.full():find('shown in red'))
         assert(UI.levelShop:IsEnabled() and UI.levelView:IsEnabled())
         UI.levelTable.rows[1]:Click()
-        assert(state.step==plan.steps[1] and detail.lines.full():find('Linen Cloth'))
-        assert(state.insight.name:GetText()=='Linen Cloth' and not state.insight.prompt:IsShown())
+        assert(state.step==plan.steps[1] and detail.parts.rows[1].name:GetText()=='Linen Cloth')
+        assert(state.insight.name:GetText()=='Linen Cloth')
         UI.levelTable.rows[1]:Click()
         assert(not state.step and detail.lines.full():find('Net cost'))
         UI.levelView:Click()
         assert(state.view=='buy' and not state.step)
         UI.levelBuyTable.rows[1]:Click()
-        assert(state.material==2589 and detail.title:GetText():find('Linen Cloth'))
-        assert(detail.lines.full():find('Last scan found 3 units') and detail.lines.full():find('entire plan'))
+        assert(state.material==2589 and detail.uses.rows[1]:IsShown() and not detail.parts.rows[1]:IsVisible())
+        assert(detail.lines.full():find('scan found 3 units') and detail.lines.full():find('entire plan'))
         assert(state.insight.empty:GetText()~='Select an item to see its prices.')
         UI.levelBuyTable.rows[1]:Click()
-        assert(not state.material and detail.lines.full():find('Net cost') and state.insight.prompt:IsShown())
-        UI.levelRoute:Click()
+        assert(not state.material and detail.lines.full():find('Net cost'))
+        UI.levelView:Click()
+        assert(state.view=='route')
+        UI.levelRoute.pick(state.route)
         assert(not state.plan and not detail:IsShown() and not UI.levelShop:IsEnabled())
         assert(state.view=='route' and state.routeFrame:IsShown())
         """)
@@ -117,7 +119,7 @@ class LevellingTests(unittest.TestCase):
         assert(not UI.levelShop:IsEnabled() and state.detail.lines.full():find('already have'))
         P.have=function() return 0 end
         UI.refreshLevelling()
-        assert(UI.levelShop:IsEnabled() and state.detail.lines.full():find('Linen Cloth'))
+        assert(UI.levelShop:IsEnabled() and state.detail.parts.rows[1].name:GetText()=='Linen Cloth')
         """)
 
     def test_the_page_plans_and_lists(self):
@@ -165,21 +167,6 @@ class LevellingPageTests(unittest.TestCase):
         assert(#t.headers >= 7 or t.headers[7], 'Sells at, Est./day and Sure columns')
         local r = t.rows[1]
         assert(r.cols[5]:GetText() and r.cols[6]:GetText() and r.cols[7]:GetText())''')
-
-    def test_the_materials_hover_is_one_row_each_dearest_first_and_capped(self):
-        run(self.PLAN + '''local lines = { 'Training 1g' }
-        for i = 1, 30 do
-            UI.materialLine(lines, 'Buy ' .. i .. ' x Cloth Have 0 Need ' .. i .. ' Each 1s Cost ' .. i .. 's',
-                2589, i .. ' x Cloth', 'Have 0', 'Each 1s', 'Cost ' .. i .. 's', i, i * 100, i .. 's')
-        end
-        state.detail.lines.set(lines, 'hover')
-        tooltipLines = {}
-        state.detail.scripts.OnEnter(state.detail)
-        local all = table.concat(tooltipLines, '|')
-        assert(not all:find('Have 0', 1, true), 'no Have/Need/Each per line: ' .. all)
-        assert(#tooltipLines <= UI.MATERIAL_TIP_ROWS + 2, #tooltipLines)
-        assert(all:find('30 x Cloth', 1, true) and all:find('and 18 more', 1, true), all)''')
-
 
 if __name__ == "__main__":
     unittest.main()

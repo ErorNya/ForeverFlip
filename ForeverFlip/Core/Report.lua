@@ -7,12 +7,23 @@ F.Report = R
 
 R.MAX = 1900
 
--- The character's own name and the account folder of a Lua error's path stay out.
+-- The character's own name (WoW Forever adds a surname) and the account folder of a Lua error's path
+-- stay out.
 local function private(text)
     text = tostring(text):gsub("Account[/\\][^/\\]+[/\\]", "Account/…/")
-    local name = UnitName and UnitName("player")
-    if type(name) == "string" and #name > 1 then
-        text = text:gsub((name:gsub("%W", "%%%0")), "(me)")
+    local first, last
+    if UnitName then
+        first, last = UnitName("player")
+    end
+    -- The longer one first: a first name inside the surname would leave the rest of it.
+    if type(first) == "string" and type(last) == "string" and #last > #first then
+        first, last = last, first
+    end
+    for i = 1, 2 do
+        local name = i == 1 and first or i == 2 and last
+        if type(name) == "string" and #name > 1 then
+            text = text:gsub((name:gsub("%W", "%%%0")), "(me)")
+        end
     end
     return text
 end

@@ -14,14 +14,20 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
             local ids = {}
             for i, page in ipairs(pages) do ids[i] = page[1] .. "=" .. page[2] end
             assert(table.concat(ids, ",") ==
-                "settings:presets=Profile,settings=Trading,settings:auto=Scanning,settings:messages=Alerts," ..
-                "settings:display=Interface,settings:keys=Shortcuts,settings:share=Sharing,settings:data=Data")
+                "settings:presets=Profile,settings=Buying,settings:safety=Selling,settings:scan=Scanning," ..
+                "settings:messages=Alerts,settings:display=Interface,settings:tooltips=Tooltips," ..
+                "settings:keys=Shortcuts,settings:data=Data")
             UI.show("settings:safety")
-            assert(UI.settingsTab == "general")
+            assert(UI.settingsTab == "safety")
+            for _, old in ipairs({ "settings:auto", "settings:share" }) do
+                UI.show("settings:data")
+                UI.show(old)
+                assert(UI.settingsTab == "scan", old)
+            end
             UI.show("settings:developer")
             assert(UI.settingsTab == "messages")
             UI.show("settings:tooltips")
-            assert(UI.settingsTab == "display")
+            assert(UI.settingsTab == "tooltips")
             '''
         )
         clean(lua)
@@ -32,10 +38,7 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
             r'''
             UI.show("settings:presets")
             assert(UI.rememberButton and UI.useMineButton and UI.profileStatus)
-            local box
-            for _, e in ipairs(UI.settingBoxes) do
-                if e.field[1] == "minProfit" then box = e end
-            end
+            local box = UI.common.form.byKey.minProfit
             assert(box and not UI.saveButton:IsEnabled() and not UI.discardButton:IsEnabled())
             local saved = box.saved
             box:SetText("999")
@@ -45,13 +48,15 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
             UI.rememberButton:Click()
             assert(UI.personalProfile() ~= nil and UI.useMineButton:IsEnabled())
             UI.presetButtons.hardcore:Click()
-            assert(UI.profileStatus:GetText():find("Hardcore", 1, true))
+            assert(UI.profileStatus:GetText():find("Capital guard", 1, true))
             assert(UI.profileLimitsBox:GetChecked())
             UI.profileLimitsBox:SetChecked(false)
             UI.profileLimitsBox:Click()
             assert(not F.db.settings.profileLimits)
+            UI.presetButtons.hardcore:Click()
+            assert(F.db.settings.profileLimits)
             UI.useMineButton:Click()
-            assert(box:GetText() == saved and UI.profileLimitsBox:GetChecked())
+            assert(box:GetText() == saved and not UI.profileLimitsBox:GetChecked())
             box:SetText("3s")
             UI.saveButton:Click()
             assert(F.db.settings.minProfit == 300 and UI.profileStatus:GetText():find("Custom"))
@@ -64,15 +69,18 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
         lua.execute(
             r'''
             UI.show("settings:messages")
-            assert(UI.alertFlashBox and UI.alertRepeatButtons and UI.alertRepeatButtons[10])
+            assert(UI.alertFlashBox)
             UI.alertFlashBox:SetChecked(false)
             UI.alertFlashBox:Click()
             assert(F.db.settings.alertFlash == false and F.db.settings.alertSound)
-            UI.alertRepeatButtons[5]:Click()
+            local again = UI.common.form.byKey.alertRepeatMinutes
+            assert(again:IsVisible() and again:GetText() == "10 min", again:GetText())
+            again:SetText("5")
+            UI.saveButton:Click()
             assert(F.db.settings.alertRepeatMinutes == 5)
-            UI.show("settings:auto")
+            UI.show("settings:scan")
             local found = {}
-            for _, box in ipairs(UI.settingFrames.auto.optionBoxes) do found[box.setting] = true end
+            for _, box in ipairs(UI.settingFrames.scan.optionBoxes) do found[box.setting] = true end
             assert(not found.soundSold and not found.alertSound and not found.tellAuctions and found.autoScan)
             '''
         )

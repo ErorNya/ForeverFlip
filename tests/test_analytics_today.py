@@ -90,7 +90,7 @@ class TodayTests(unittest.TestCase):
         UI.show('analytics'); UI.periodButtons[1]:Click()
         assert(UI.analyticsDays == 1 and UI.overview.last[2] == 1)
         assert(UI.overview.hourBars[0]:IsVisible() and UI.overview.hourBars[23]:IsVisible())
-        assert(not UI.periodButtons[1]:IsEnabled() and UI.periodButtons[7]:IsEnabled())''')
+        assert(UI.periodButtons[1].chosen and not UI.periodButtons[7].chosen)''')
 
     def test_classic_today_chart_shows_hourly_profits(self):
         lua = classic()
@@ -115,7 +115,7 @@ class OverviewTests(unittest.TestCase):
         UI.show('analytics')
         local function check(expected)
             UI.refreshAnalytics()
-            local label = UI.overview.goldKeys[4].text:GetText()
+            local label = UI.overview.goldKeys[4].value:GetText()
             assert(label:find(F.Util.noteMoney(expected), 1, true), label)
         end
         check(4 * 140 + 30000 + 3 * 17)
@@ -225,7 +225,7 @@ class OverviewTests(unittest.TestCase):
         local o, by = UI.overview, {}
         for _,col in ipairs(o.strategies) do by[col.id]=col end
         o.realized:Click()
-        assert(o.purchased and o.zero:IsShown() and not o.realized:IsEnabled())
+        assert(o.purchased and o.zero:IsShown() and o.realized.chosen and not o.projections.chosen)
         assert(by.flip.profit == -150 and by.vendor.profit == 60 and by.vendor.sold == 1 and by.vendor.qty == 2)
         UI.periodButtons[30]:Click()
         assert(by.vendor.profit == 460)
@@ -234,7 +234,7 @@ class OverviewTests(unittest.TestCase):
         assert(UI.section=='journal' and UI.journalFilter=='vendor')
         UI.show('analytics')
         o.projections:Click()
-        assert(not o.purchased and not o.zero:IsShown() and not o.projections:IsEnabled())
+        assert(not o.purchased and not o.zero:IsShown() and o.projections.chosen and not o.realized.chosen)
         by.median.target:Click()
         assert(UI.section=='deals' and UI.filter=='median')''')
 
@@ -249,7 +249,7 @@ class FitTests(unittest.TestCase):
         assert(UI.compactMoney(big, 2) == '1234567g', UI.compactMoney(big, 2))
         assert(UI.compactMoney(big, 3) == '1.2Mg', UI.compactMoney(big, 3))
         assert(UI.compactMoney(45678 * 10000, 3) == '45.6kg', UI.compactMoney(45678 * 10000, 3))
-        assert(UI.compactMoney(-2000 * 10000, 3) == '-2kg', UI.compactMoney(-2000 * 10000, 3))
+        assert(UI.compactMoney(-2000 * 10000, 3) == '−2kg', UI.compactMoney(-2000 * 10000, 3))
         assert(UI.compactMoney(5050, 3) == plain(F.Util.money(5050)), 'under a gold nothing is shortened')''')
 
     def test_every_classic_kpi_line_fits_with_huge_numbers(self):
@@ -271,7 +271,7 @@ class FitTests(unittest.TestCase):
                 assert(UI.textWidth(pair.value, v) <= 2 * (W - 100), id .. ': ' .. v)
             end
             local shown = UI.resultsText:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
-            assert(shown:find('Spent on purchases: [%d%.]+[kM]?g'), shown)
+            assert(shown:find('Spent on purchases: [%d%.,]+[kM]?g'), shown)
         end''')
         clean(lua)
 

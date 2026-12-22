@@ -353,15 +353,13 @@ class SafetyTests(unittest.TestCase):
 
     def test_missing_saved_data_asks_the_player(self):
         lua = runtime(open_ah=False)
-        lua.execute('''shown = nil
-        StaticPopupDialogs = {}
-        function StaticPopup_Show(name) shown = name end
-        ForeverFlipData = nil
+        lua.execute('''ForeverFlipData = nil
         fire('ADDON_LOADED', 'ForeverFlip')
-        assert(shown == 'FOREVERFLIP_NO_DATA' and ForeverFlip.Engine.noSavedData)
-        shown = nil
+        local ask = ForeverFlip.UI.confirmFrame
+        assert(ask:IsShown() and ask.which == 'FOREVERFLIP_NO_DATA' and ForeverFlip.Engine.noSavedData)
+        ask:Hide()
         fire('ADDON_LOADED', 'ForeverFlip')
-        assert(not shown, 'data that was read is not questioned')''')
+        assert(not ask:IsShown(), 'data that was read is not questioned')''')
 
 
 class OtherTests(unittest.TestCase):

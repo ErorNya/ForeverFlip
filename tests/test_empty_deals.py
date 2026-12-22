@@ -7,10 +7,8 @@ BASE = """
 local F,UI=ForeverFlip,ForeverFlip.UI
 local s,stats=F.db.settings,{items=100,vendorKnown=99,belowVendor=9,salesReady=20}
 F.Scan.last={at=now,scope=F.Engine.scope(),total=100,stats=stats}
-local boxes={}
 UI.ensurePage("settings")
-for _,e in ipairs(UI.settingBoxes) do boxes[e.field[1]]=e end
-for _,e in ipairs(UI.safetyBoxes) do boxes[e.field[1]]=e end
+local boxes=UI.common.form.byKey
 """
 
 
@@ -38,7 +36,7 @@ class EmptyDealsTests(unittest.TestCase):
         local text=view.empty:GetText()
         for _,value in ipairs({"9 below vendor price","0 vendor deals","4 below minimum profit per unit",
                 "2 below minimum total profit","1 below minimum return","2 left for other buyers",
-                "17c per unit","1g 0s 43c total","3.25% return"}) do
+                "17c per unit","1g 43c total","3.25% return"}) do
             assert(text:find(value,1,true),text)
         end
         assert(view.profitSettings:IsVisible() and not rawget(view,"vendorLimits"))

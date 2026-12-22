@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import SETUP, run
+from test_classic_ui import classic, clean
 
 RUN = SETUP + '''local F, T, D, UI = ForeverFlip, ForeverFlip.Trade, ForeverFlip.Deals, ForeverFlip.UI
 F.db.settings.autoVerify = false
@@ -68,29 +69,18 @@ class BuyRunTests(unittest.TestCase):
 
     def test_action_surfaces_follow_batch_selection_and_button_state(self):
         run(RUN + '''
-        local b, cancel = UI.runButton, UI.cancelButton
-        local slice, other = b.ffSlice, cancel.ffSlice
-        local w = 118
-        function b:GetWidth() return w end
-        function b:GetHeight() return 33 end
-        slice:show(true)
-        assert(slice.art:IsShown() and not slice.m:IsShown())
-        local art = other.art
-        assert(other.artWidth == 63)
-        w = 186
-        slice:show(true)
-        assert(not slice.art:IsShown() and slice.m:IsShown())
-        w = 118
+        local b, slice = UI.runButton, UI.runButton.ffSlice
+        assert(b:IsShown() and b:IsEnabled() and slice.name == 'btn-blue')
         b:SetEnabled(false)
         -- The test client has no secure post-hooks on SetEnabled.
         UI.theme.variant(b, b.ffVariant)
-        assert(slice.name == 'btn-blue-off' and not slice.art:IsShown() and slice.m:IsShown())
+        assert(slice.name == 'btn-blue-off')
         UI.selectDeal(D.list[1].key); UI.refresh()
-        assert(other.art == art and other.artWidth == 62 and not b:IsShown())
+        assert(not b:IsShown())
         UI.selected = nil; UI.refresh()
         UI.theme.variant(b, b.ffVariant)
-        assert(other.art == art and other.artWidth == 63 and b:IsShown())
-        assert(b:IsEnabled() and slice.art:IsShown() and purchases() == 0)
+        assert(b:IsShown() and b:IsEnabled() and slice.name == 'btn-blue')
+        assert(purchases() == 0)
         ''')
 
     def test_a_busy_moment_does_not_skip_a_checked_deal(self):
@@ -273,19 +263,18 @@ class BuyoutFigureTests(unittest.TestCase):
 
 
 class ScrollTextTests(unittest.TestCase):
-    def test_the_undercuts_text_scrolls_like_the_tables(self):
-        run(SETUP + '''local UI = ForeverFlip.UI
-        UI.show('undercuts')
+    def test_the_undercuts_text_of_classic_scrolls_like_its_tables(self):
+        lua = classic()
+        lua.execute('''UI.show('undercuts')
         local lines = {}
         for i = 1, 12 do lines[i] = 'line ' .. i end
         UI.fightBox.set(lines)
-        assert(UI.fightText:GetText():find('line 9') and not UI.fightText:GetText():find('line 10'), 'nine shown')
+        local first = UI.fightText:GetText()
         UI.fightBox.bar.forward:Click()
         local shown = UI.fightText:GetText()
-        assert(shown:find('line 8') and shown:sub(1, 6) == 'line 2', shown)
-        assert(UI.fightBox.full():find('line 12'), 'the whole text stays readable')
-        assert(UI.fightBox.rowTexts[1]:GetText() == 'line 2' and UI.fightBox.rowTexts[7]:GetText() == 'line 8',
-            'one line on each row: the block is filled')''')
+        assert(first:sub(1, 6) == 'line 1' and shown:sub(1, 6) == 'line 2' and first ~= shown, shown)
+        assert(UI.fightBox.full():find('line 12'), 'the whole text stays readable')''')
+        clean(lua)
 
 
 class UndercutsHoldTests(unittest.TestCase):

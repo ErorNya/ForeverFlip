@@ -82,28 +82,67 @@ function UI.closeControl(window)
     return close
 end
 
--- Imported site plans are refreshed from Sync, so Advisor removals are local hides keyed by the
--- site's stable plan and item IDs. The confirmation keeps a row click from changing the plan by
--- accident and gives both window styles the same cleanup behavior.
-function UI.confirmAdvisorDelete(kind, label, onAccept)
+-- A question before something that cannot be taken back. `q`: title, item (icon or glyph, name, detail,
+-- value), note, accept and cancel (the buttons), onAccept, onCancel, danger, url (a link to copy) and
+-- keep (Escape does not answer it). The Modern window asks in its own style (UIConfirm.lua), Classic
+-- with the game's popup. False when neither can be shown.
+function UI.common.ask(which, q)
+    if UI.askWindow then
+        return UI.askWindow(which, q)
+    end
     if not StaticPopupDialogs or not StaticPopup_Show then
         return false
     end
-    local text = kind == "plan" and string.format(L("Remove the plan %s from Advisor?"), tostring(label))
-        or kind == "item" and string.format(L("Remove the section %s from Advisor?"), tostring(label))
-        or kind == "stock" and string.format(L("Remove the stock row %s from Advisor?"), tostring(label))
-        or string.format(L("Remove %s from Advisor?"), tostring(label))
-    StaticPopupDialogs.FOREVERFLIP_ADVISOR_DELETE = {
-        text = text,
-        button1 = L("Remove"),
-        button2 = L("Cancel"),
-        OnAccept = onAccept,
+    local lines, about = { q.title }, q.item
+    if about then
+        lines[2] = about.name .. (about.detail and ": " .. about.detail or "")
+    end
+    lines[#lines + 1] = q.note
+    StaticPopupDialogs[which] = {
+        text = "%s",
+        button1 = L(q.accept or "Close"),
+        button2 = q.accept and L(q.cancel or "Cancel") or nil,
+        OnAccept = q.onAccept,
+        hasEditBox = q.url and 1 or nil,
+        editBoxWidth = q.url and 320 or nil,
+        OnShow = q.url and function(self, data)
+            local box = rawget(self, "editBox") or rawget(self, "EditBox") or (self.GetEditBox and self:GetEditBox())
+            if box then
+                box:SetText(data or "")
+                box:HighlightText()
+                box:SetFocus()
+            end
+        end,
+        EditBoxOnEnterPressed = function(self)
+            self:GetParent():Hide()
+        end,
+        EditBoxOnEscapePressed = function(self)
+            self:GetParent():Hide()
+        end,
         timeout = 0,
         whileDead = true,
-        hideOnEscape = true,
+        hideOnEscape = not q.keep,
     }
-    UI.popup("FOREVERFLIP_ADVISOR_DELETE", true)
+    StaticPopup_Show(which, table.concat(lines, "\n\n"), nil, q.url)
     return true
+end
+
+-- Imported site plans are refreshed from Sync, so Advisor removals are local hides keyed by the
+-- site's stable plan and item IDs. The confirmation keeps a row click from changing the plan by
+-- accident and gives both window styles the same cleanup behavior.
+local ADVISOR_KINDS = { plan = "Plan", item = "Section of a plan", stock = "Stock", row = "Row" }
+function UI.confirmAdvisorDelete(kind, label, onAccept)
+    return UI.common.ask("FOREVERFLIP_ADVISOR_DELETE", {
+        title = L("Remove from Advisor?"),
+        item = { glyph = "lightbulb", name = tostring(label), detail = L(ADVISOR_KINDS[kind] or "Row") },
+        note = L(
+            kind == "row" and "The row is only hidden. Settings > Data brings it back."
+                or "It is only hidden in Advisor. Your stock and Journal stay as they are."
+        ),
+        accept = "Remove",
+        danger = true,
+        onAccept = onAccept,
+    })
 end
 
 -- The last tooltip line of a row Advisor can remove (Advisor.hideRow).
@@ -173,21 +212,29 @@ F.UI = UI
 -- thin data, lost deposits; vendor and purple: the vendor and disenchant routes; info: a price or
 -- a check the player asked for; head: a section heading in a tooltip.
 UI.C = {
-    good = "|cff85CA70",
-    bad = "|cffFF5A4F",
-    gold = "|cff9784FF",
-    dim = "|cffA9A9B5",
-    soft = "|cff858592",
-    warn = "|cffE3A008",
-    vendor = "|cffE3A008",
-    purple = "|cff9784FF",
-    info = "|cff9784FF",
-    head = "|cff7863ED",
-    rule = "|cff41414E",
-    white = "|cffEEEEEE",
+    good = "|cff90D87B",
+    bad = "|cffFF9486",
+    gold = "|cffB4B1FF",
+    dim = "|cffB0B0B0",
+    soft = "|cffB0B0B0",
+    warn = "|cffFFCA71",
+    vendor = "|cffFFCA71",
+    purple = "|cffB4B1FF",
+    info = "|cffB4B1FF",
+    head = "|cffB4B1FF",
+    rule = "|cff464646",
+    white = "|cffEDEDED",
 }
 function UI.paint(kind, text)
     return UI.C[kind] .. tostring(text) .. "|r"
+end
+-- The sign of a loss (UITheme.lua).
+function UI.common.minus()
+    return UI.theme and UI.theme.minus() or "-"
+end
+-- What stands for a figure nobody has.
+function UI.common.none()
+    return UI.classic and "-" or "—"
 end
 
 -- The sell routes, one colour and name each: the Best columns, the item tooltip and Crafting.
@@ -210,6 +257,18 @@ end
 function UI.optionDetail(s)
     -- Money ends its colour with |r: the grey is taken up again after each amount.
     return "      " .. UI.C.soft .. s:gsub("|r", "|r" .. UI.C.soft) .. "|r"
+end
+
+-- Words that can stand inside a sentence ("from scan", "at once") as the start of a line or a cell.
+-- The Classic interface keeps them as they are.
+function UI.sentence(words)
+    if not UI.theme or type(words) ~= "string" then
+        return words
+    end
+    local code = words:match("^|c%x%x%x%x%x%x%x%x") or ""
+    local rest = words:sub(#code + 1)
+    local first = rest:match("^[%z\1-\127\194-\244][\128-\191]*") or ""
+    return code .. UI.theme.caps(first) .. rest:sub(#first + 1)
 end
 
 -- A share as a whole percent, rounded half up: one rule for every ROI, Sure and return shown.
@@ -291,6 +350,27 @@ function UI.scanClick()
     end
 end
 
+-- The scan as the next step of an empty page: its label and its click. Nothing while one runs or
+-- cannot start: the scan button above says why. `full`: only a full scan would fill the page.
+function UI.scanStep(full)
+    if F.Scan.busy() or F.Scan.wanted or F.Scan.rebuilding() or F.Sniper.quick then
+        return nil
+    end
+    if F.Compat.caps.fullScan and F.Scan.cooldown() <= 0 then
+        return "Full scan", UI.scanClick
+    elseif not full and F.Sniper.canQuick() then
+        return "Quick scan", UI.scanClick
+    end
+end
+
+-- And a page as the next step.
+function UI.pageStep(label, page)
+    return label, function()
+        F.Engine.input()
+        UI.show(page)
+    end
+end
+
 -- Every bulk button (Check all, Post all, Post AH-worthy, Post next bought, Check prices, Answer
 -- next, Cancel next undercut) works down its list as the player sorted it, top to bottom. A page's
 -- list: the table that shows it, and the keys of one row (an item key; an auction's ID as well, for
@@ -358,6 +438,18 @@ function UI.common.checkRows(scope)
     end
     local t = orderTable(scope)
     return t and t.sorted
+end
+
+-- Scrolls the table of a page to the first row `match` accepts.
+function UI.common.revealRow(scope, match)
+    local t = orderTable(scope)
+    for i, e in ipairs(t and t.sorted or {}) do
+        if match(e) then
+            t.offset = i - 1
+            UI.refresh()
+            return
+        end
+    end
 end
 
 function UI.captureOrder(batch)
@@ -435,7 +527,6 @@ F.Engine.listen("select", function(key)
     UI.selected = key
 end)
 
-local DEFAULT_ROW = 20
 -- Left-aligned columns after the first (Status) stand this far in from their edge, as in the concept.
 UI.LEFT_CELL_INSET = 10
 -- The height of a button, as in the concept.
@@ -517,6 +608,7 @@ local MESSAGES = {
     craft_nothing = "Nothing to buy: the plan holds no craft, or the bags already hold its materials.",
     open_merchant = "Open a merchant: Forever Flip's button there sells the junk.",
     not_in_bags = "That item is not in your bags (on auction, in the bank or hidden).",
+    sell_concealed = "Settings > Selling > Visibility keeps that item out of For sale.",
     materials_bought = "You bought all the missing materials.",
     over_cap = "That is more than the limit you set for this auction on My bids.",
     post_refused = "The auction house refused the post (the game said why). The item is skipped until the auction house is opened again.",
@@ -533,7 +625,9 @@ local MESSAGES = {
     throttled = "The auction house is busy. Try again in a moment.",
     error = "The game refused the action.",
     values = "Check the quantity and the price.",
-    not_number = "A box did not hold a number and kept its old value; the others were saved.",
+    not_number = "Nothing was saved: the box marked red holds a value it does not take.",
+    settings_imported = "Settings imported.",
+    saved_old_scan = "Saved. Prices of the last scan are no longer in memory: run a Full scan to find deals the old limits left out.",
     confirm = "The game asks for a confirmation: press Post again.",
     cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
     spend_limit = "You reached the spending limit for this visit. See Settings > Buying.",
@@ -578,7 +672,8 @@ function UI.fitButton(b, width)
         if not need or need <= 0 then
             need = #caption * 7 -- letterfont: about 7 px a character, one line
         end
-        b:SetSize(math.max(width or 0, math.ceil(need) + 20), b.labelHeight or UI.BUTTON_HEIGHT)
+        local least, pad = rawget(b, "minWidth") or width or 0, rawget(b, "labelPad") or 20
+        b:SetSize(math.max(least, math.ceil(need) + pad), b.labelHeight or UI.BUTTON_HEIGHT)
         if b.fitLabel then
             b:fitLabel() -- the label in the grown button: back to the normal font if it fits now
         end
@@ -626,7 +721,7 @@ end
 function UI.keepLabelInside(b)
     -- b.smallLabel: a button that sits among the game's own (the merchant's) keeps the small font.
     b.resetLabel = function(self)
-        fonts(self, self.smallLabel and SMALL or NORMAL)
+        fonts(self, rawget(self, "smallLabel") and SMALL or NORMAL)
         local fs = self.GetFontString and self:GetFontString()
         if fs and fs.SetWidth then
             fs:SetWidth(0) -- unbounded again, so the measure is the label's own
@@ -638,7 +733,8 @@ function UI.keepLabelInside(b)
         if width <= 0 then
             return
         end
-        local room = width - 14
+        -- A choice in a tight group says how little stands beside its caption (labelPad).
+        local room = width - math.min(14, (rawget(self, "labelPad") or 20) - 2)
         self:resetLabel()
         if UI.labelWidth(self) > room then
             fonts(self, SMALL)
@@ -706,7 +802,7 @@ local function editbox(parent, width)
 end
 
 -- Compact rows keep the full category tree above the scan summary.
-local NAV_WIDTH, NAV_HEIGHT, NAV_STEP = 215, 32, 34
+local NAV_WIDTH, NAV_HEIGHT, NAV_STEP = 189, 38.6, 38.6
 local NAV_X, NAV_Y = 0, 0
 
 -- A cell of a table row with a tooltip of its own: it takes the hover only, so a click on it still
@@ -775,7 +871,20 @@ local function menuRoute(row)
     return group.current or group.pages[1][1]
 end
 
+-- How many entries a tab's page has, where the tab itself does not say it (T.chipCount).
+local function countTip(row)
+    local n, badge = rawget(row, "count"), rawget(row, "ffBadge")
+    if n and n > 0 and not (badge and badge.text:IsShown()) then
+        GameTooltip:SetOwner(row, "ANCHOR_TOP")
+        GameTooltip:SetText(row.label:GetText() or "", 1, 1, 1)
+        GameTooltip:AddLine(UI.countItems(n), nil, nil, nil, true)
+        UI.tipShow(GameTooltip)
+        row.tipped = true
+    end
+end
+
 local function menuEntered(row)
+    countTip(row)
     local id = menuRoute(row):match("^%a+")
     local page = UI.pages and UI.pages[id]
     if not page or page.ffPageReady or not (C_Timer and C_Timer.After) then
@@ -808,6 +917,10 @@ local function menuEntered(row)
 end
 
 local function menuLeft(row)
+    if rawget(row, "tipped") then
+        row.tipped = nil
+        GameTooltip_Hide()
+    end
     if UI.hoverPage and UI.hoverPage.row == row then
         UI.hoverPage = nil
     end
@@ -1216,6 +1329,9 @@ local function showTooltip(owner, key, link, count)
     if not ok then
         error(err, 0)
     end
+    if UI.common.infoTip then
+        UI.common.infoTip(GameTooltip, owner)
+    end
     UI.tipShow(GameTooltip, true)
 end
 
@@ -1477,7 +1593,8 @@ function UI.common.wrapText(probe)
         else
             local indent = (line:match("^(%s*)") or "") .. "   "
             local current
-            for word in line:gmatch("%S+") do
+            -- Only a plain space breaks a line: "%s" takes half of the space inside a price for one too.
+            for word in line:gmatch("[^ \t]+") do
                 if not current then
                     current = (line:match("^(%s*)") or "") .. word
                 elseif fits(current .. " " .. word, width) then
@@ -1503,8 +1620,7 @@ end
 -- wheel, one line per step. A line wider than the block goes on in the next rows, indented, its
 -- colour carried over; hovering shows the whole block. box.set(lines) replaces them and keeps the
 -- place when the text stays alike.
--- The rows of a materials hover (UI.scrollText): the dearest first, the rest counted.
-UI.MATERIAL_TIP_ROWS = 12
+-- A block of text lines that the wheel reads on; the hover has all of them.
 function UI.scrollText(parent, rows, top, bottom, height, spacing, inset)
     local LINE = spacing or 14
     inset = inset or 8
@@ -1550,9 +1666,6 @@ function UI.scrollText(parent, rows, top, bottom, height, spacing, inset)
         local width = probe.GetWidth and probe:GetWidth() or 0
         width = width > 0 and width or nil
         local out = {}
-        if box.wrapRows then
-            return box.wrapRows(lines, wrap, width)
-        end
         for _, line in ipairs(lines) do
             for _, piece in ipairs(wrap(line, width)) do
                 out[#out + 1] = piece
@@ -1564,10 +1677,7 @@ function UI.scrollText(parent, rows, top, bottom, height, spacing, inset)
         local shown = {}
         for i = 1, rows do
             local line = box.wrapped[box.offset + i]
-            -- A structured row may use separate value and note columns.
-            -- Wrapped text and the full hover text retain the same source.
-            local label = box.formatRow and box.formatRow(i, line, box.offset + i)
-            box.rowTexts[i]:SetText(label or line or "")
+            box.rowTexts[i]:SetText(line or "")
             shown[#shown + 1] = line
         end
         box.shown = table.concat(shown, "\n")
@@ -1584,6 +1694,11 @@ function UI.scrollText(parent, rows, top, bottom, height, spacing, inset)
     local scrollHeight = height or math.max(ARROW_H * 2 + TRACK_GAP * 2, rows * LINE - (bottom or 0))
     box.bar = UI.scrollBar(parent, anchor, scrollHeight, scrollTo, wheel)
     box.bar.autoHide = true
+    -- One line has no room for arrows: the wheel reads on and the hover has the whole text.
+    if rows == 1 then
+        box.bar.update = function() end
+        box.bar:Hide()
+    end
     if parent.EnableMouseWheel then
         parent:EnableMouseWheel(true)
         parent:SetScript("OnMouseWheel", wheel)
@@ -1606,46 +1721,7 @@ function UI.scrollText(parent, rows, top, bottom, height, spacing, inset)
         local value = table.concat(box.lines, "\n")
         if hoverText ~= value or not GameTooltip:IsOwned(parent) or not GameTooltip:IsShown() then
             GameTooltip:SetOwner(parent, "ANCHOR_TOP")
-            local materials = box.lines.materials
-            if materials then
-                -- A list of materials reads as one row each, name and cost, the most expensive
-                -- first: printed whole, a levelling plan of 30 materials ran down the screen.
-                GameTooltip:SetText(L("Materials to buy"), 1, 0.82, 0)
-                local materialsByCost = {}
-                for i, line in ipairs(box.lines) do
-                    if materials[i] then
-                        materialsByCost[#materialsByCost + 1] = materials[i]
-                    elseif i > 1 then
-                        GameTooltip:AddLine(line, 1, 1, 1, true)
-                    end
-                end
-                table.sort(materialsByCost, function(a, b)
-                    return (a.value or 0) > (b.value or 0)
-                end)
-                for i = 1, math.min(UI.MATERIAL_TIP_ROWS, #materialsByCost) do
-                    UI.tipPair(
-                        GameTooltip,
-                        materialsByCost[i].label,
-                        materialsByCost[i].price or materialsByCost[i].cost,
-                        1,
-                        1,
-                        1,
-                        1,
-                        1,
-                        1
-                    )
-                end
-                if #materialsByCost > UI.MATERIAL_TIP_ROWS then
-                    GameTooltip:AddLine(
-                        string.format(L("and %d more"), #materialsByCost - UI.MATERIAL_TIP_ROWS),
-                        0.7,
-                        0.7,
-                        0.7
-                    )
-                end
-            else
-                GameTooltip:SetText(value, 1, 1, 1, 1, true)
-            end
+            GameTooltip:SetText(value, 1, 1, 1, 1, true)
             UI.tipShow(GameTooltip)
             hoverText = value
         end
@@ -1701,8 +1777,8 @@ function UI.common.clippedCells(row, columns)
     return added
 end
 
-function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
-    local metrics = size and UI.theme and UI.theme.metrics.table
+function UI.common.tableColumns(t, header, columns, onSort, size)
+    local PAD = size and (size.pad or UI.theme.metrics.table.pad)
     if not onSort then
         -- Built-in sorting: a header click sorts by that column, a second click reverses it. Names
         -- start A to Z, numbers start with the largest.
@@ -1730,26 +1806,15 @@ function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
         local fs = h.GetFontString and h:GetFontString()
         if fs then
             fs:ClearAllPoints()
-            -- The sort arrow takes the right 11 px; narrow columns (Qty, Sure) keep their names
-            -- whole with the rest (the padding was 6 and 16, and "Qty" became "...").
-            -- A left-aligned name stands in from its column's edge, over the text of the rows under
-            -- it, as in the concept (the item names after their icons, Status after its gap).
-            local inset = not UI.classic
-                    and align == "LEFT"
-                    and (index == 1 and (metrics and metrics.pad - 3 or 6) or padding or UI.LEFT_CELL_INSET)
-                or 2
-            fs:SetPoint("LEFT", h, "LEFT", inset, size and 1 or 0)
-            -- Allow the sort arrow a gap on wide columns. Keep the compact inset for long translations.
+            -- The arrow of the sorted column stands in the padding at the right of its name. In the
+            -- Classic look it takes the right 11 px.
+            local pad = PAD and align ~= "LEFT" and PAD or 11
+            local inset = PAD and align == "LEFT" and PAD or padding or 2
             local measure = fs.GetUnboundedStringWidth or fs.GetStringWidth
             local labelWidth = measure and (measure(fs) or 0)
-            local pad = width and size and align ~= "LEFT" and labelWidth and labelWidth + 19 <= width and 17 or 11
-            -- Generic page tables only reserve the arrow on the selected
-            -- sort key. Deals columns always have an arrow slot.
-            if size and size == UI.PAGE_SIZE and align ~= "LEFT" then
-                h.sortInset = pad
-                pad = -headingRight(index)
-            end
-            fs:SetPoint("RIGHT", h, "RIGHT", -pad, size and 1 or 0)
+            h.labelPad = pad + inset
+            fs:SetPoint("LEFT", h, "LEFT", inset, 0)
+            fs:SetPoint("RIGHT", h, "RIGHT", -pad, 0)
             fs:SetJustifyH(align or "RIGHT")
             fs:SetWordWrap(false)
             -- A name that still does not fit (a long translation) is cut with "...": the header
@@ -1766,14 +1831,21 @@ function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
         h:SetEnabled(onSort ~= nil)
         if UI.theme then
             -- One continuous header fill already spans these cells.
-            UI.theme.header(h, metrics ~= nil)
+            UI.theme.header(h, size ~= nil)
         elseif UI.classic then
             UI.skin("header", h)
         end
 
-        h.Arrow:ClearAllPoints()
-        h.Arrow:SetPoint("RIGHT", h, "RIGHT", -3, 0)
         h.Arrow:SetSize(8, 8)
+        function h.placeArrow()
+            h.Arrow:ClearAllPoints()
+            if PAD and align == "LEFT" and fs then
+                h.Arrow:SetPoint("LEFT", h, "LEFT", PAD + (tonumber((fs:GetStringWidth())) or 0) + 3, 0)
+            else
+                h.Arrow:SetPoint("RIGHT", h, "RIGHT", PAD and 0 or -3, 0)
+            end
+        end
+        h.placeArrow()
         if UI.theme then
             UI.theme.asset(h.Arrow, "scroll-down")
         end
@@ -1785,9 +1857,9 @@ function UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
     local cells, x = {}, 0
     for i = #columns, 2, -1 do
         local c = columns[i]
-        local h = headerCell(c[1], c[2], c[3], i, c[4], c.inset)
+        local h = headerCell(c[1], c[2], c[3], i, c[4], c.inset or UI.LEFT_CELL_INSET)
         h:SetPoint("TOPRIGHT", header, "TOPRIGHT", -x, 0)
-        cells[i] = { x = x, width = c[2], align = c[3], inset = c.inset or UI.LEFT_CELL_INSET }
+        cells[i] = { x = x, width = c[2], align = c[3], inset = c.inset }
         x = x + c[2]
     end
     local first = headerCell(columns[1][1], nil, "LEFT", 1, columns[1][4])
@@ -1840,6 +1912,11 @@ function UI.common.tableScroll(t, parent, header, rows, height)
         else
             setOffset(offset)
         end
+    end
+    -- A page forward or back.
+    function t.turn(step)
+        local furthest = math.max(0, (t.total or 0) - t.size)
+        setOffset(math.max(0, math.min(furthest, (t.offset or 0) + step * t.size)))
     end
     local function wheel(_, delta)
         t.scroll(-delta)
@@ -1980,6 +2057,10 @@ function UI.common.visibleRows(t, list, title)
         t.offset = 0
         UI.common.setRowText(first, label)
         bar.update(0, total, t.size)
+        if rawget(t, "foot") then
+            bar:Hide()
+            t.foot.update(t)
+        end
         preferVisible(list, 1, total)
         return list
     end
@@ -1997,8 +2078,23 @@ function UI.common.visibleRows(t, list, title)
     for i = 1, t.size do
         out[i] = list[t.offset + i]
     end
+    if rawget(t, "foot") then
+        bar:Hide()
+        t.foot.update(t)
+    end
     preferVisible(out, 1, t.size)
     return out
+end
+
+-- A larger text size or a longer language needs wider columns than the ones the lists were drawn
+-- for. The name gives them the room.
+function UI.common.fitTables()
+    for t in pairs(nameTables) do
+        local fit = rawget(t, "fit")
+        if fit and t.frame:IsVisible() then
+            fit()
+        end
+    end
 end
 
 function UI.common.tableVisibility(t, header)
@@ -2013,8 +2109,11 @@ function UI.common.tableVisibility(t, header)
         end
         if not shown then
             t.empty:Hide()
+            if t.stepButton then
+                t.stepButton:Hide()
+            end
         end
-        t.bar:SetShown(shown and (UI.classic or (t.total or 0) > t.size))
+        t.bar:SetShown(shown and (UI.classic or not rawget(t, "foot") and (t.total or 0) > t.size))
     end
 end
 
@@ -2049,14 +2148,12 @@ function UI.common.poolRows(t)
     local gutter = t.scrollWidth or SCROLL_WIDTH
     for i, row in ipairs(t.rows) do
         row.ffIndex = i
-        UI.common.fullWidthSelection(row, gutter)
+        if UI.classic then
+            UI.common.fullWidthSelection(row, gutter)
+        end
         if not rawget(row, "stripe") then
             local stripe = row:CreateTexture(nil, "BACKGROUND")
-            if UI.classic then
-                stripe:SetAtlas("auctionhouse-rowstripe-1")
-            else
-                UI.atlasTexture(stripe, "auctionhouse-rowstripe-1")
-            end
+            stripe:SetAtlas("auctionhouse-rowstripe-1")
             UI.common.rowWash(stripe, row, gutter)
             stripe:Hide()
             row.stripe = stripe
@@ -2086,51 +2183,39 @@ function UI.common.poolRows(t)
     end
 end
 
-local function tableRows(t, parent, header, columns, rows, onClick, size, cells, alignName, alignCell, cellRight)
-    local metrics = size and UI.theme and UI.theme.metrics.table
-    local ROW = t.rowHeight
+local function tableRows(t, parent, columns, rows, onClick, size, cells)
+    local theme = UI.theme
+    local rgb = theme.rgb
+    local small = size.small
+    local nameFont = small and theme.text("ForeverFlipTableSmall", 11.4, rgb.white) or theme.tableFont()
+    local figures = small and nameFont or theme.numericFont()
+    local money = theme.text("ForeverFlipTableMoney", 11.4, rgb.white)
     for i = 1, rows do
         local r = CreateFrame("Button", nil, parent)
-        r:SetHeight(ROW)
-        r:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW)
-        r:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * ROW)
-        if i % 2 == 0 then
-            r.stripe = r:CreateTexture(nil, "BACKGROUND")
-            UI.atlasTexture(r.stripe, "auctionhouse-rowstripe-1")
-            UI.common.rowWash(r.stripe, r, SCROLL_WIDTH)
+        r.stripe = theme.rect(r, "BACKGROUND", 0, rgb.rowTint, theme.rowAlpha)
+        r.stripe:SetShown(i % 2 == 0)
+        -- The line under the row, painted on the screen's own pixels by layoutRules.
+        r.rule = theme.rect(r, "BACKGROUND", 2, rgb.rule)
+        r.hl = theme.rect(r, "HIGHLIGHT", 0, rgb.goldLine, 0.08)
+        r.selected = theme.rect(r, "BACKGROUND", 1, rgb.accentSoft)
+        -- The bar at the left end of the selected row comes and goes with its wash.
+        local accent = theme.rect(r, "ARTWORK", 1, rgb.blue)
+        accent:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
+        accent:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+        accent:SetWidth(2.6)
+        for _, method in ipairs({ "Show", "Hide", "SetShown" }) do
+            local set = r.selected[method]
+            r.selected[method] = function(self, ...)
+                accent[method](accent, ...)
+                return set(self, ...)
+            end
         end
-        if metrics then
-            local rule = UI.theme.rect(r, "BACKGROUND", 2, UI.theme.rgb.line, 0.55)
-            r.rule = rule
-            rule:SetHeight(1)
-            -- The collapsed rule straddles the row boundary. Bias just
-            -- past half a unit so the two edges never round to one pixel
-            -- on the quarter-unit pitch of the normal and compact rows.
-            rule:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", -3, -0.55)
-            rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", SCROLL_WIDTH + 3, -0.55)
-        end
-        local hl = r:CreateTexture(nil, "HIGHLIGHT")
-        UI.atlasTexture(hl, "auctionhouse-ui-row-highlight")
-        hl:SetBlendMode("ADD")
-        r.hl = hl
-        r.selected = r:CreateTexture(nil, "ARTWORK")
-        UI.atlasTexture(r.selected, "auctionhouse-ui-row-select")
-        UI.common.rowWash(hl, r, SCROLL_WIDTH)
-        UI.common.rowWash(r.selected, r, SCROLL_WIDTH)
-        r.selected:SetBlendMode("ADD")
         r.selected:Hide()
         r.icon = r:CreateTexture(nil, "ARTWORK")
-        local iconSize = metrics and ROW == metrics.row and (metrics.icon - 2 * metrics.rim)
-            or (size and math.floor(ROW * 0.75) or ROW - 2)
-        r.icon:SetSize(iconSize, iconSize)
-        r.icon:SetPoint("LEFT", r, "LEFT", metrics and metrics.pad + metrics.rim - 3 or 7, 0)
-        if UI.theme then
-            r.rim = UI.theme.itemRim(r, r.icon, false, metrics and ROW == metrics.row)
-        end
+        r.icon:SetPoint("LEFT", r, "LEFT", size.pad or theme.metrics.table.pad, 0)
+        r.rim = theme.itemRim(r, r.icon)
         r.name = text(r, "GameFontHighlight")
-        if UI.theme and UI.theme.tableFont then
-            r.name:SetFontObject(UI.theme.tableFont())
-        end
+        r.name:SetFontObject(nameFont)
         local setName = r.name.SetText
         r.name.SetText = function(self, value)
             local source = value
@@ -2141,20 +2226,13 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
             self.ffSource, self.ffLabel = source, value
             return setName(self, value)
         end
-        alignName(r)
         r.name:SetWordWrap(false)
         r.cols = {}
         for n = 2, #columns do
             local c = text(r, "GameFontHighlight")
-            if UI.theme and UI.theme.numericFont then
-                c:SetFontObject(UI.theme.numericFont())
-            end
-            c.ffRight = cellRight(n, cells[n].x, cells[n].align)
-            alignCell(r, c)
-            c:SetWidth(cells[n].width - (cells[n].align == "LEFT" and cells[n].inset + 6 or 10))
+            c:SetFontObject(columns[n].money and money or figures)
             c:SetJustifyH(cells[n].align or "RIGHT")
             c:SetWordWrap(false)
-            c.ffWidth = cells[n].width - (cells[n].align == "LEFT" and cells[n].inset + 6 or 10)
             r.cols[n - 1] = c
         end
         if r.RegisterForClicks then
@@ -2255,101 +2333,37 @@ local function tableRows(t, parent, header, columns, rows, onClick, size, cells,
     end
 end
 
+-- The lists of the pages. `columns` = { {label, width, align, tip, money = true}, ... }: the first is
+-- the item (icon and name) and takes the width the others leave, money cells are set a size smaller.
+-- `size`: the height of a row and of the headings, the icon's side, and `small` for the lists inside
+-- a card. Up to four rows stand taller, so that a short list does not look like a broken long one.
+local SPARSE_ROWS, SPARSE_HEIGHT = 5, 41.25
+local NAME_ROOM = 170 -- what a widened column leaves the name, its icon included
+
 local function table_(parent, columns, rows, onClick, onSort, size)
-    local ROW = size and size.row or DEFAULT_ROW
-    local normalHeight = ROW
-    local HEAD = size and size.head or 20
-    local topInset = size and size.top or (size == UI.PAGE_SIZE and 1 or 4)
-    local t = { rows = {}, headers = {}, rowHeight = ROW }
-    if size and UI.theme and not rawget(parent, "ffBg") then
-        UI.theme.panel(parent, UI.theme.rgb.panel, UI.theme.rgb.line)
+    size = size or UI.PAGE_SIZE
+    local theme = UI.theme
+    local metrics = theme.metrics.table
+    local PAD, HEAD, normalHeight = size.pad or metrics.pad, size.head, size.row
+    local iconSide = size.icon or metrics.icon
+    local ROW, gutter = 0, 0
+    local t = { rows = {}, headers = {}, rowHeight = normalHeight }
+    if not rawget(parent, "ffBg") then
+        theme.panel(parent, theme.rgb.panel, theme.rgb.line)
     end
     local header = CreateFrame("Frame", nil, parent)
-    header:SetPoint("TOPLEFT", parent, "TOPLEFT", 4, -topInset)
-    -- Room on the right for the scrollbar.
-    header:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4 - SCROLL_WIDTH, -topInset)
+    header:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -1)
     header:SetHeight(HEAD)
-    local metrics = size and UI.theme and UI.theme.metrics.table
-    local textLift = size and 1 or 0
-    if metrics then
-        -- Paint through the scrollbar gutter without changing any hit targets.
-        local band = UI.theme.rect(header, "BACKGROUND", -7, UI.theme.rgb.head)
-        band:SetPoint("TOPLEFT", header, "TOPLEFT", -3, 0)
-        band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", SCROLL_WIDTH + 3, 0)
-        local function divider(depth, opacity)
-            local line = UI.theme.rect(header, "BACKGROUND", -6, UI.theme.rgb.line, opacity)
-            line:SetHeight(1)
-            line:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -3, -depth)
-            line:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", SCROLL_WIDTH + 3, -depth)
-            return line
-        end
-        t.headerRule = divider(0, 0.74)
-        -- 50 CSS px on either side of one 1.6-em line of text.
-        t.emptyRule = divider((100 + 15.5 * 1.6) * 1180 / 1440, 0.4)
-        t.emptyRule:Hide()
-    end
-    -- Page column spans include the padding between two numeric cells.
-    -- Reserve the scrollbar gutter only at the end of the row. The tracked
-    -- capitals have a little more trailing space than the figures below.
-    local last = #columns
-    local endRight = -6
-    local function headingRight(index, empty)
-        if index < last then
-            return -1.5
-        end
-        if empty then
-            return SCROLL_WIDTH + 3 - metrics.pad + 2.5
-        end
-        return endRight > 0 and endRight + 2.5 or endRight
-    end
-    local function cellRight(n, offset, align)
-        if n == last then
-            return endRight
-        end
-        return -offset - (size == UI.PAGE_SIZE and align ~= "LEFT" and 3 or 6)
-    end
-    local cells, x, first = UI.common.tableColumns(t, header, columns, onSort, size, headingRight)
-    local bar = UI.common.tableScroll(t, parent, header, rows, ROW)
-    -- An empty table has no item cells to determine its column widths.
-    -- Distribute the space in proportion to the header text and padding,
-    -- using the same fixed advance as the monospaced heading. Restore the
-    -- data layout as soon as the first row appears. Explicit layouts (the
-    -- Journal's optional fee column, for example) retain priority.
-    local emptyWidths, emptySpan
-    local function fitEmpty(empty)
-        if not metrics or #columns < 2 or (t.activeWidths and t.activeWidths ~= emptyWidths) then
-            return
-        end
-        local span = empty and tonumber((header:GetWidth()))
-        if not span or span < 700 then
-            if emptyWidths and t.activeWidths == emptyWidths then
-                t.columnWidths(nil)
-            end
-            return
-        end
-        if span ~= emptySpan then
-            local total, weights = 0, {}
-            local arrow = size.iconTip and 12.29 or 0
-            for i, col in ipairs(columns) do
-                local heading = L(col[1]):gsub("[\128-\191]", "")
-                -- Columns used only by populated Lua rows do not need a
-                -- placeholder in the empty market view.
-                weights[i] = col.dataOnly and 0 or #heading * 6.5 + 2 * metrics.pad + arrow
-                total = total + weights[i]
-            end
-            local gutter = size.iconTip and 11.9 or 8.6
-            for i = 2, #columns do
-                weights[i] = weights[i] * (span + 20) / total
-            end
-            weights[#columns] = weights[#columns] - gutter
-            emptyWidths, emptySpan = weights, span
-        end
-        t.columnWidths(emptyWidths)
-    end
+    theme.headBand(header, parent, HEAD, size.inner)
+    t.headerRule = theme.rect(header, "BACKGROUND", -5, theme.rgb.line)
+    local cells, x, first = UI.common.tableColumns(t, header, columns, onSort, size)
+    local bar = UI.common.tableScroll(t, parent, header, rows, normalHeight)
+    tableRows(t, parent, columns, rows, onClick, size, cells)
+
     local function alignName(row)
-        local lift = textLift - (rawget(row, "baseline") or 0)
-        local gap = metrics and metrics.gap + metrics.rim or 7
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", gap, lift + (rawget(row, "iconShift") or 0))
+        local lift = theme.TEXT_LIFT + (rawget(row, "nameLift") or 0)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", size.gap or metrics.gap, lift)
         row.name:SetPoint("RIGHT", row, "RIGHT", -x - 4, lift)
     end
     local function alignCell(row, cell)
@@ -2357,186 +2371,118 @@ local function table_(parent, columns, rows, onClick, onSort, size)
         if place then
             place()
         else
-            local lift = rawget(cell, "columnLift") or textLift
-            cell:SetPoint("RIGHT", row, "RIGHT", cell.ffRight, lift - (rawget(row, "baseline") or 0))
+            cell:SetPoint("RIGHT", row, "RIGHT", cell.ffRight, theme.TEXT_LIFT)
+            cell:SetWidth(cell.ffWidth)
         end
     end
-    -- Project the dividers only after the parent has been laid out. Lists
-    -- outside the expert window retain their normal one-pixel rules.
-    local ruleOrigin, ruleHeight, ruleCount, ruleLimit, ruleJoined
-    local emptyOrigin, emptyLines = nil, 1
-    local function emptyDivider()
-        if not emptyOrigin then
+    -- A row's own marks run on under the scrollbar, where a list has one.
+    function t.washRow(row)
+        for _, field in ipairs({ "stripe", "hl", "selected" }) do
+            local mark = rawget(row, field)
+            if mark then
+                mark:ClearAllPoints()
+                mark:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+                mark:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", gutter, 0)
+            end
+        end
+    end
+    local function placeRow(row, i)
+        row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW)
+        row:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * ROW)
+    end
+    local ruleOrigin, ruleHeight, ruleCount, ruleGutter
+    local function setHeight(height)
+        if ROW == height then
             return
         end
-        local depth = emptyOrigin - ruleOrigin + (101 + 15.5 * 1.6 * emptyLines) * 787 / 960
-        UI.theme.tableRule(t.emptyRule, header, ruleOrigin, depth, 3, SCROLL_WIDTH, ruleLimit)
+        ROW, t.rowHeight, ruleHeight = height, height, nil
+        local side = math.min(iconSide, height - 4)
+        for i, row in ipairs(t.rows) do
+            row:SetHeight(height)
+            placeRow(row, i)
+            row.icon:SetSize(side, side)
+        end
+        bar.resize(t.size * height)
     end
-    local function layoutRules(count, available, gap, footerHeight, joined)
+    local function wantedRow(count)
+        local compact = F.db and F.db.settings.compactRows and normalHeight >= 28
+        if not (size.small or size.even or compact) and normalHeight >= 28 and count > 0 and count < SPARSE_ROWS then
+            return SPARSE_HEIGHT
+        end
+        return compact and normalHeight - 5 or normalHeight
+    end
+    local function layoutRules(count)
         local win = UI.win and UI.win.frame
-        if not metrics or normalHeight ~= metrics.row or not win or not win.GetTop or not header.GetBottom then
+        if not win or not win.GetTop or not header.GetBottom then
             return
         end
-        local top, bottom = UI.theme.windowTop(header), header:GetBottom()
+        local top, bottom = theme.windowTop(header), header:GetBottom()
         if not top or not bottom or top <= bottom then
             return
         end
         local origin = top - bottom
-        local limit = available and origin + available
-        if available and topInset == 1 and rawget(parent, "ffCard") then
-            UI.theme.cardRules(
-                header,
-                parent,
-                true,
-                nil,
-                gap,
-                not joined and footerHeight == 0 and available - count * ROW < 3
-            )
-        end
-        if
-            ruleOrigin == origin
-            and ruleHeight == ROW
-            and ruleCount == count
-            and ruleLimit == limit
-            and ruleJoined == joined
-        then
+        if ruleOrigin == origin and ruleHeight == ROW and ruleCount == count and ruleGutter == gutter then
             return
         end
-        ruleOrigin, ruleHeight, ruleCount, ruleLimit = origin, ROW, count, limit
-        ruleJoined = joined
-        local place = UI.theme.tableRule
-        place(t.headerRule, header, origin, 0, 0, SCROLL_WIDTH)
-        -- Regular page cards start on the design grid. Snap their top
-        -- edge before adding the border and the 38 px header. The KPI
-        -- stack above strategy lists leaves a fractional origin instead.
-        local scale = 787 / 960
-        local emptyStart = origin
-        if size == UI.PAGE_SIZE and not rawget(parent, "hintGap") then
-            emptyStart = (math.floor((origin - HEAD - topInset) / scale + 0.5) + 1 + 38) * scale
-        end
-        -- Headers snap to the logical grid. Carry the remaining fraction
-        -- into the text baseline, without moving icons or the coin columns.
-        local lift = 1 + (size.iconTip and 0.25 or math.max(0, origin - emptyStart))
-        if textLift ~= lift then
-            textLift = lift
-            for _, row in ipairs(t.rows) do
-                alignName(row)
-                for _, cell in ipairs(row.cols) do
-                    alignCell(row, cell)
-                end
-            end
-        end
-        emptyOrigin = emptyStart
-        emptyDivider()
-        -- Avoid accumulating the rounded logical height across a tall list.
-        -- Hit targets keep the native row height, including compact mode.
-        local pitch = ROW == metrics.row and 43 * 787 / 960 or ROW
-        -- Snap the icon centre once. Rounding the panel, header and half
-        -- row separately can move the rim a whole pixel on stacked cards.
-        local firstCenter = math.floor((origin + ROW / 2) / scale + 0.5) * scale
-        local edge
+        ruleOrigin, ruleHeight, ruleCount, ruleGutter = origin, ROW, count, gutter
+        theme.tableRule(t.headerRule, header, origin, 0, 0, gutter)
         for i = 1, count do
-            local row = t.rows[i]
-            local center = origin + (i - 0.5) * ROW
-            if ROW == metrics.row and not (joined and i == count) then
-                UI.theme.positionItemRim(
-                    row.rim,
-                    row.icon,
-                    center,
-                    firstCenter + (i - 1) * pitch,
-                    metrics.icon - 2 * metrics.rim
-                )
-            else
-                UI.theme.positionItemRim(
-                    row.rim,
-                    row.icon,
-                    0,
-                    0,
-                    ROW == metrics.row and metrics.icon - 2 * metrics.rim or math.floor(ROW * 0.75)
-                )
-            end
-            local stripe = i % 2 == 0 and rawget(row, "stripe")
-            if stripe then
-                -- Leave the preceding row's filtered edge clear.
-                stripe:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -3, -edge)
-            end
-            -- When the last row meets the border, the card supplies its divider.
-            local border = joined and i == count
-            row.rule:SetShown(not border)
-            if not border then
-                local style = stripe and 2 or (i == count and 3 or 1)
-                edge = place(row.rule, header, origin, pitch * i, style, SCROLL_WIDTH, limit)
+            local rule = t.rows[i].rule
+            rule:SetShown(i < count)
+            if i < count then
+                theme.tableRule(rule, header, origin, ROW * i, 1, gutter)
             end
         end
     end
-    -- Right-aligned figures use the normal card inset while the entire
-    -- list fits. Reclaim that space for the scrollbar on overflow.
-    local function fitGutter(total)
-        if size ~= UI.PAGE_SIZE or last < 2 or cells[last].align == "LEFT" then
+    -- A list without pages under it has a scrollbar once it is longer than its card.
+    local function setGutter(width)
+        if gutter == width then
             return
         end
-        local right = total > 0 and total <= t.size and SCROLL_WIDTH + 3 - metrics.pad or -6
-        if right == endRight then
-            return
-        end
-        endRight = right
-        local h = t.headers[last]
-        if not h.sorted and total > 0 then
-            h:GetFontString():SetPoint("RIGHT", h, "RIGHT", headingRight(last), 1)
-        end
-        for _, r in ipairs(t.rows) do
-            local cell = r.cols[last - 1]
-            if not rawget(cell, "placeInColumn") then
-                cell.ffRight = right
-                alignCell(r, cell)
-            end
+        gutter = width
+        header:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1 - width, -1)
+        for _, row in ipairs(t.rows) do
+            t.washRow(row)
         end
     end
-    local shortRow, shortBy
-    local function fitTail(row, trim)
-        -- Keep the text on the same baseline as other full-height rows.
-        -- The taller item rim needs a little more clearance at the bottom.
-        row:SetHeight(ROW - trim)
-        row.baseline = trim / 2
-        local iconSize = ROW == metrics.row and metrics.icon or math.floor(ROW * 0.75) + 2 * metrics.rim
-        local shift = math.min(row.baseline, math.max(0, (ROW - trim - iconSize) / 2 - 0.5))
-        row.icon:SetPoint("LEFT", row, "LEFT", metrics.pad + metrics.rim - 3, -shift)
-        row.iconShift = shift
-        alignName(row)
-        for _, cell in ipairs(row.cols) do
-            alignCell(row, cell)
+    local emptyLines, stepRoom = 1, 0
+    -- How high the card is with `count` rows and nothing under them. With none it holds the
+    -- explanation and its button.
+    function t.cardHeight(count)
+        local body = count > 0 and count * wantedRow(count) or 62 + 20 * emptyLines + stepRoom
+        return HEAD + 2 + body + 0.5 -- a hair over, so rounding never costs a row
+    end
+    -- A second, smaller line under the name of a row: why the row is there.
+    function t.rowNote(row, note)
+        local line = rawget(row, "note")
+        if not line then
+            line = text(row, "GameFontHighlightSmall")
+            line:SetFontObject(theme.text("ForeverFlipRowNote", 10.5, theme.rgb.muted))
+            line:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -1)
+            line:SetPoint("TOPRIGHT", row.name, "BOTTOMRIGHT", 0, -1)
+            line:SetWordWrap(false)
+            row.note = line
+        end
+        line:SetText(note or "")
+        line:SetShown(note ~= nil)
+        local lift = note and 7 or nil
+        if rawget(row, "nameLift") ~= lift then
+            row.nameLift = lift
+            alignName(row)
         end
     end
     -- The part of a sorted list the rows show, from the scroll offset; the first header counts.
     function t.window(list)
-        local compact = F.db and F.db.settings.compactRows
-        local height = compact and normalHeight >= 28 and normalHeight - 5 or normalHeight
-        if ROW ~= height then
-            if shortRow then
-                fitTail(shortRow, 0)
-            end
-            ROW, t.rowHeight = height, height
-            for i, row in ipairs(t.rows) do
-                row:SetHeight(ROW)
-                row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW)
-                row:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * ROW)
-                local side = metrics and ROW == metrics.row and (metrics.icon - 2 * metrics.rim)
-                    or math.floor(ROW * 0.75)
-                row.icon:SetSize(side, side)
-                if metrics and normalHeight == metrics.row then
-                    -- Header geometry may be unavailable on a hidden page.
-                    UI.theme.positionItemRim(row.rim, row.icon, 0, 0, side)
-                end
-            end
-            ruleHeight = nil
-            shortRow, shortBy = nil, nil
-            bar.resize(t.size * ROW)
-        end
+        local total = #list
+        setHeight(wantedRow(total))
         -- No more rows than the card has room for: the By item page's lists ran past its card and
         -- out of the window. The rows past it stay empty (and hidden by the page's fill).
         local footerHeight = rawget(parent, "footerHeight") or 0
-        local room = tonumber((parent:GetHeight()))
-        if footerHeight > 0 and parent.GetTop and parent.GetBottom then
+        -- A page that fits its card to the rows gives the new height: the old one is still read
+        -- back until the next layout.
+        local planned = rawget(parent, "roomHeight")
+        local room = planned or tonumber((parent:GetHeight()))
+        if not planned and footerHeight > 0 and parent.GetTop and parent.GetBottom then
             -- Opening the market panel moves the top anchor. On the first
             -- refresh GetHeight can still describe the unexpanded list.
             local top, bottom = parent:GetTop(), parent:GetBottom()
@@ -2544,123 +2490,56 @@ local function table_(parent, columns, rows, onClick, onSort, size)
                 room = top - bottom
             end
         end
-        local available, gap, trim
         if room and room > 0 then
-            -- A footer sharing the table card has its own controls and scroll area.
-            available = room - HEAD - topInset * 2 - footerHeight
-            local fit = math.max(1, math.min(rows, math.floor(available / ROW)))
+            local available = room - HEAD - 2 - footerHeight
+            local fit = math.max(1, math.min(rows, math.floor(available / ROW + 0.01)))
             if fit ~= t.size then
                 t.size = fit
                 bar.resize(fit * ROW)
             end
-            -- Take a tight hint gap out of the last row's padding only.
-            -- Keep the whole icon, rim and at least 1.5 units on each side.
-            local inset = rawget(parent, "hintGap")
-            if inset and rawget(parent, "cardInset") then
-                local slack = available - math.min(fit, #list) * ROW
-                if metrics and #list >= fit and slack >= 0 and slack < inset then
-                    local iconSize = ROW == metrics.row and metrics.icon or math.floor(ROW * 0.75) + 2 * metrics.rim
-                    trim = math.min(inset - slack, ROW - iconSize - 3)
-                    if trim <= 0 then
-                        trim = nil
-                    end
-                end
-                gap = math.max(0, math.min(inset, slack + (trim or 0)))
-                parent.cardInset(gap)
-                available = available - gap
-            end
         end
-        local tail = trim and t.rows[t.size]
-        if shortRow ~= tail or shortBy ~= trim then
-            if shortRow and shortRow ~= tail then
-                fitTail(shortRow, 0)
-            end
-            if tail then
-                fitTail(tail, trim)
-            end
-            bar.resize(t.size * ROW - (trim or 0))
-            shortRow, shortBy = tail, trim
-        end
-        local total = #list
         t.total = total
-        if t.emptyRule then
-            t.emptyRule:SetShown(total == 0 and room and room >= HEAD + topInset + 104 or false)
-            layoutRules(math.min(total, t.size), available, gap, footerHeight, trim ~= nil)
+        if total > 0 and t.nextStep then
+            t.explain(nil)
         end
-        fitEmpty(total == 0)
-        fitGutter(total)
+        setGutter(total > t.size and not rawget(t, "foot") and SCROLL_WIDTH or 0)
+        layoutRules(math.min(total, t.size))
         return UI.common.visibleRows(t, list, columns[1][1])
     end
     function t.setSort(index, descending)
         for i, h in ipairs(t.headers) do
-            local inset = rawget(h, "sortInset")
-            if inset and h.sorted ~= (i == index) then
-                h.sorted = i == index
-                local right = headingRight(i, emptyWidths and t.activeWidths == emptyWidths)
-                h:GetFontString():SetPoint("RIGHT", h, "RIGHT", h.sorted and -inset or right, 1)
-            end
+            h.Arrow:SetShown(i == index)
             if i == index then
-                h.Arrow:Show()
-            else
-                h.Arrow:Hide()
-            end
-            if UI.theme then
                 -- A cell of the icon sheet cannot be flipped by its corners: each way has its icon.
-                UI.theme.asset(h.Arrow, descending and "chevron-down" or "chevron-up")
-            else
-                h.Arrow:SetTexCoord(0, 1, descending and 0 or 1, descending and 1 or 0)
+                theme.asset(h.Arrow, descending and "chevron-down" or "chevron-up")
+                h.placeArrow()
             end
         end
     end
-    tableRows(t, parent, header, columns, rows, onClick, size, cells, alignName, alignCell, cellRight)
     function t.invalidateRules()
         ruleHeight = nil
     end
-    -- Optional columns can collapse when a whole result set has no data
-    -- for them. Re-anchor the same widgets so sorting, tooltips and row
-    -- actions always address the original column index.
-    function t.columnWidths(widths)
-        if t.activeWidths == widths then
-            return
+    local widths, fittedFor = {}, nil
+    local function plainWidths()
+        for n = 2, #columns do
+            widths[n] = cells[n].width
         end
-        t.activeWidths = widths
+    end
+    -- The columns stand from the right edge inwards; the name has what they leave.
+    local function placeColumns()
         local right = 0
         for n = #columns, 2, -1 do
-            local spec, h = cells[n], t.headers[n]
-            -- Hidden controls retain their natural size and only stop
-            -- contributing to the offset of the next visible column.
-            local requested = widths and widths[n] or spec.width
-            local visible = requested > 0
-            local width = visible and requested or spec.width
-            h:SetShown(visible)
-            -- With no rows the whole gutter is clear. Generic headings
-            -- align on the trailing cell edge except for the first name.
-            local empty = widths and widths == emptyWidths
-            local fs = h:GetFontString()
-            if fs and size == UI.PAGE_SIZE then
-                fs:SetJustifyH(empty and "RIGHT" or spec.align or "RIGHT")
-                fs:SetPoint(
-                    "RIGHT",
-                    h,
-                    "RIGHT",
-                    h.sorted and rawget(h, "sortInset") and -h.sortInset or headingRight(n, empty),
-                    1
-                )
-            end
+            local h, width = t.headers[n], widths[n]
             h:SetPoint("TOPRIGHT", header, "TOPRIGHT", -right, 0)
             h:SetWidth(width)
             h.columnWidth = width
             for _, r in ipairs(t.rows) do
                 local c = r.cols[n - 1]
-                c:SetShown(visible)
-                c.ffRight = cellRight(n, right, spec.align)
-                c.ffWidth = math.max(1, width - (spec.align == "LEFT" and spec.inset + 6 or 10))
+                c.ffRight = -right - PAD
+                c.ffWidth = math.max(1, width - PAD - (cells[n].align == "LEFT" and PAD or 4))
                 alignCell(r, c)
-                if not rawget(c, "placeInColumn") then
-                    c:SetWidth(c.ffWidth)
-                end
             end
-            right = right + requested
+            right = right + width
         end
         first:SetPoint("TOPRIGHT", header, "TOPRIGHT", -right, 0)
         x = right
@@ -2668,28 +2547,112 @@ local function table_(parent, columns, rows, onClick, onSort, size)
             alignName(r)
         end
     end
-    t.empty = text(parent, "GameFontHighlight")
-    -- Centre the empty message in the card including the unused scroll
-    -- gutter. Account for the leading of the 1.6-em line box.
-    local offset = size == UI.PAGE_SIZE and 2 or 0
-    local down = size == UI.PAGE_SIZE and 43.75 or 43
-    local pad = size and size.iconTip and 40 * 1180 / 1440 - 3 or 14
-    local function placeMessage(y)
-        t.empty:SetPoint("TOPLEFT", header, "BOTTOMLEFT", pad + offset, -y)
-        t.empty:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", (metrics and SCROLL_WIDTH or 0) - pad + offset, -y)
+    local function wide(fs)
+        return tonumber((fs:GetUnboundedStringWidth())) or 0
     end
-    placeMessage(down)
+    -- The width of all a cell has to say: a sum shortened to fit counts in full.
+    local function cellWidth(cell)
+        local fitted, shown = rawget(cell, "ffFittedPrice"), cell:GetText()
+        if not fitted or fitted.text ~= shown then
+            return shown and shown ~= "" and wide(cell) or 0
+        end
+        cell:SetText(fitted.exact)
+        local whole = wide(cell)
+        cell:SetText(shown)
+        return whole
+    end
+    local function columnNeed(n)
+        local h, need = t.headers[n], 0
+        local label = h.GetFontString and h:GetFontString()
+        if label then
+            need = wide(label) + h.labelPad
+        end
+        for _, row in ipairs(t.rows) do
+            local cell = row.cols[n - 1]
+            if rawget(cell, "placeInColumn") then
+                return math.max(need, widths[n] - 2) -- holds a bar or a picture too
+            elseif row:IsShown() then
+                need = math.max(need, cellWidth(cell) + widths[n] - cell.ffWidth)
+            end
+        end
+        return need
+    end
+    local function nameNeed()
+        local need = 0
+        for _, row in ipairs(t.rows) do
+            if row:IsShown() then
+                need = math.max(need, wide(row.name))
+            end
+        end
+        return math.max(NAME_ROOM, math.min(1.4 * NAME_ROOM, need + PAD + iconSide + (size.gap or metrics.gap) + 5))
+    end
+    -- Widens the columns whose heading or cells in view are cut, with room from the name and then
+    -- from the columns that have more than they need. The widths stay until the text size, the
+    -- language or the look of the money changes: scrolling does not move the columns about.
+    function t.fit()
+        local room = tonumber((header:GetWidth())) or 0
+        if room <= NAME_ROOM then
+            return -- not laid out yet
+        end
+        local s = F.db and F.db.settings or {}
+        local known =
+            table.concat({ tostring(theme.textDelta), tostring(F.Locale.current), tostring(s.moneyStyle) }, " ")
+        if fittedFor ~= known then
+            fittedFor = known
+            plainWidths()
+            placeColumns()
+        end
+        local needs, short, spare, total = {}, 0, 0, 0
+        for n = 2, #columns do
+            local need = columnNeed(n)
+            needs[n] = need > widths[n] + 0.3 and need + 2 or math.min(need + 2, widths[n])
+            short = short + math.max(0, needs[n] - widths[n])
+            spare = spare + math.max(0, widths[n] - needs[n])
+            total = total + widths[n]
+        end
+        if short < 1 then
+            return
+        end
+        local over = total + short + nameNeed() - room
+        local give = spare > 0 and math.max(0, math.min(1, over / spare)) or 0
+        local grow = math.max(0, math.min(1, 1 - (over - spare) / short))
+        for n = 2, #columns do
+            local lacks = needs[n] - widths[n]
+            widths[n] = widths[n] + lacks * (lacks > 0 and grow or give)
+        end
+        placeColumns()
+        for _, row in ipairs(t.rows) do
+            for _, cell in ipairs(row.cols) do
+                local fitted = rawget(cell, "ffFittedPrice")
+                if fitted and fitted.text == cell:GetText() and wide(cell) <= cell.ffWidth then
+                    cell:SetText(fitted.exact)
+                    if wide(cell) <= cell.ffWidth then
+                        cell.ffFittedPrice = nil
+                    else
+                        cell:SetText(fitted.text)
+                    end
+                end
+            end
+        end
+    end
+    setHeight(normalHeight)
+    plainWidths()
+    placeColumns()
+    for _, row in ipairs(t.rows) do
+        t.washRow(row)
+    end
+
+    t.empty = text(parent, "GameFontHighlight")
+    t.empty:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 30, -40)
+    t.empty:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", -30, -40)
     t.empty:SetJustifyH("CENTER")
-    t.empty:SetFontObject(UI.theme.face("ForeverFlipEmptyList", 12, UI.theme.rgb.dim))
+    t.empty:SetFontObject(theme.text("ForeverFlipEmptyList", 12.3, theme.rgb.muted))
     t.empty:SetSpacing(4)
     -- Strategy tables fill their explanation after laying out the rows.
     -- Recheck wrapping after a filter, font size or language change.
     function t.showEmpty()
         local fs = t.empty
         fs:Show()
-        if not t.emptyRule then
-            return
-        end
         local lines = fs.GetNumLines and tonumber((fs:GetNumLines())) or 1
         local span = tonumber((fs:GetWidth()))
         if span and span > 0 and fs.GetUnboundedStringWidth then
@@ -2699,27 +2662,49 @@ local function table_(parent, columns, rows, onClick, onSort, size)
             end
         end
         local _, breaks = (fs:GetText() or ""):gsub("\n", "")
-        lines = math.max(lines, breaks + 1)
-        if emptyLines ~= lines then
-            emptyLines = lines
-            -- Wrapped text starts with a full line box instead of a single
-            -- centred baseline. Allow for the leading above the first line.
-            placeMessage(lines > 1 and down - 5 or down)
-            emptyDivider()
-        end
-        if ruleLimit and ruleOrigin then
-            t.emptyRule:SetShown(ruleLimit - ruleOrigin >= (101 + lines * 15.5 * 1.6) * 787 / 960)
-        end
+        emptyLines = math.max(lines, breaks + 1)
     end
-    -- Keep the explanation available on hover for the short empty rows.
-    function t.emptyHint(message)
-        if t.emptyMessage == message then
-            return
+    -- Why the list is empty and the one thing to do about it: `label` names a button under the
+    -- text that calls `onClick` (opens a page, starts a scan). nil hides both.
+    function t.explain(message, label, onClick)
+        local b = t.stepButton
+        if message and label then
+            if not b then
+                b = button(parent, label, 120, function()
+                    if t.nextStep then
+                        t.nextStep()
+                    end
+                end)
+                b:SetHeight(28)
+                t.stepButton = b
+            elseif t.stepLabel ~= label then
+                b:SetText(L(label))
+                if b.fitWidth then
+                    b.fitWidth()
+                end
+            end
         end
-        t.emptyMessage = message
-        t.empty:SetText(L("Nothing here yet."))
-        UI.hoverOnly(t.empty)
-        UI.tip(t.empty, nil, message, "ANCHOR_TOP")
+        t.stepLabel, t.nextStep = message and label or nil, message and onClick or nil
+        if b then
+            b:SetShown(t.nextStep ~= nil)
+        end
+        stepRoom = t.nextStep and 40 or 0
+        if message then
+            t.empty:SetText(message)
+            t.showEmpty()
+            if t.nextStep then
+                -- Under the last line: a text just set still has its old height until the next layout.
+                local _, breaks = message:gsub("\n", "")
+                local measured = tonumber((t.empty:GetStringHeight())) or 0
+                local under = math.max(measured, math.max(emptyLines, breaks + 1) * 16) + 12
+                if t.stepUnder ~= under then
+                    t.stepUnder = under
+                    b:SetPoint("TOP", t.empty, "TOP", 0, -under)
+                end
+            end
+        else
+            t.empty:Hide()
+        end
     end
     UI.common.tableVisibility(t, header)
     return t
@@ -2745,14 +2730,14 @@ function UI.create(deferPage)
     -- The site's layout: the menu runs down the left from the header to the foot; on the right the
     -- scan bar, the chips of the open group's pages and the page under them.
     local toolbar = CreateFrame("Frame", nil, f)
-    toolbar:SetPoint("TOPLEFT", f, "TOPLEFT", layout.inset + layout.sidebar + layout.gap + 1, 0)
-    toolbar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -layout.inset, 0)
-    toolbar:SetHeight(layout.toolbar - layout.gap)
+    toolbar:SetPoint("TOPLEFT", f, "TOPLEFT", layout.sidebar + layout.gap, 0)
+    toolbar:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+    toolbar:SetHeight(layout.toolbar)
     UI.toolbar = toolbar
     -- The chips of the open group's pages, under the scan bar (UI.layoutMenu fills them).
     local chips = CreateFrame("Frame", nil, f)
-    chips:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 0, -layout.gap - 1)
-    chips:SetPoint("TOPRIGHT", toolbar, "BOTTOMRIGHT", 0, -layout.gap - 1)
+    chips:SetPoint("TOPLEFT", toolbar, "BOTTOMLEFT", 0, -layout.toolbarGap)
+    chips:SetPoint("TOPRIGHT", toolbar, "BOTTOMRIGHT", 0, -layout.toolbarGap)
     chips:SetHeight(layout.chips)
     UI.chipBar = chips
     f:Hide()
@@ -2778,14 +2763,15 @@ function UI.create(deferPage)
     end)
 
     -- Top bar: scan, sniper and bulk check buttons, status text.
-    UI.scanButton = button(toolbar, "Full scan", 194, UI.scanClick)
+    UI.scanButton = button(toolbar, "Full scan", 144, UI.scanClick)
     UI.scanButton:SetPoint("LEFT", toolbar, "LEFT", 0, 0)
-    UI.sniperButton = button(toolbar, "Sniper: ON", 131, function()
+    UI.sniperButton = button(toolbar, "Sniper", 112.4, function()
         F.Deals.setSniper(not F.db.settings.sniper)
         UI.refresh()
     end)
-    UI.sniperButton:SetPoint("LEFT", UI.scanButton, "RIGHT", 10, 0)
-    UI.bulkButton = button(toolbar, "Check all", 131, function()
+    UI.sniperButton:SetPoint("LEFT", UI.scanButton, "RIGHT", 7.9, 0)
+    UI.tip(UI.sniperButton, "Sniper", UI.common.sniperHint, "ANCHOR_BOTTOM")
+    UI.bulkButton = button(toolbar, "Check all", 112.4, function()
         if F.Deals.stoppingWork() then
             F.Deals.stopAll()
             UI.refresh()
@@ -2793,34 +2779,30 @@ function UI.create(deferPage)
             UI.checkStatuses()
         end
     end)
-    UI.bulkButton:SetPoint("LEFT", UI.sniperButton, "RIGHT", 10, 0)
+    UI.bulkButton:SetPoint("LEFT", UI.sniperButton, "RIGHT", 7.9, 0)
     UI.tip(UI.bulkButton, "Check all", UI.checkAllHint, "ANCHOR_BOTTOM")
-    -- The model's toolbar buttons: 44 high, 236 and 160 wide, 12 apart (at 0.82).
     for _, b in ipairs({ UI.scanButton, UI.sniperButton, UI.bulkButton }) do
-        b.labelHeight = layout.toolbar - layout.gap
+        b.labelHeight, b.ffSize, b.labelPad = layout.toolbar, 12.3, 36
         b:SetHeight(b.labelHeight)
     end
     if theme then
         -- The model keeps the scan button violet while it runs (Stop scan) and fills it from the left
         -- with a light layer as far as the scan has come (UI.paintScan).
         theme.variant(UI.scanButton, "primary", true)
-        -- The last 160 px control projects one pixel farther left at this scale.
-        theme.toolbarButton(UI.scanButton, 4, 194, 0, "btn-blue")
-        theme.toolbarButton(UI.sniperButton, 208, 131, 0, "btn-gray")
-        theme.toolbarButton(UI.bulkButton, 352, 132, -1, "btn-gray")
         UI.scanFill = theme.progressFill(UI.scanButton)
     end
     if theme and theme.buttonIcon then
-        theme.buttonIcon(UI.scanButton, "search", nil, 1)
-        theme.buttonIcon(UI.sniperButton, "crosshair", nil, -0.5)
-        theme.buttonIcon(UI.bulkButton, "check", nil, -1)
+        theme.buttonIcon(UI.scanButton, "search")
+        theme.buttonIcon(UI.sniperButton, "crosshair")
+        theme.buttonIcon(UI.bulkButton, "check")
     end
     -- Keep the full house description available. The visible badge is in the header.
     UI.houseBadge = text(f, "GameFontNormal")
     UI.houseBadge:Hide()
     UI.status = text(toolbar, "GameFontNormal")
     UI.status:SetPoint("LEFT", UI.bulkButton, "RIGHT", 12, 0)
-    UI.status:SetPoint("RIGHT", toolbar, "RIGHT", -3, 0)
+    UI.status:SetPoint("RIGHT", toolbar, "RIGHT", 0, 0)
+    UI.common.createCrumb(toolbar)
     UI.status:SetWordWrap(false)
     if UI.theme then
         UI.theme.statusBox(UI.status)
@@ -2832,7 +2814,8 @@ function UI.create(deferPage)
         UI.statusHover:EnableMouse(true)
     end
     UI.statusHover:SetScript("OnEnter", function(self)
-        local shown = UI.status:GetText()
+        -- The breadcrumb has the state of the scan and the checks in its tip.
+        local shown = UI.statusNote or UI.status:GetText()
         if GameTooltip and shown and shown ~= "" then
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             GameTooltip:SetText(shown, 1, 0.82, 0, 1, true)
@@ -2852,8 +2835,8 @@ function UI.create(deferPage)
     end)
     -- Left: categories and the last scan in short.
     local left = CreateFrame("Frame", nil, f)
-    left:SetPoint("TOPLEFT", f, "TOPLEFT", layout.inset, 0)
-    left:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", layout.inset, layout.bottom)
+    left:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    left:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
     left:SetWidth(layout.sidebar)
     UI.leftPanel = left
     UI.categories, UI.menuKids = {}, {}
@@ -2899,79 +2882,12 @@ function UI.create(deferPage)
         end
     end
     UI.modeButton = UI.win.mode
-    -- The scan figures sit in a box of their own, as in the concept.
-    local summaryBox = theme.box(left, "BACKGROUND", 2, "status")
-    summaryBox.m:ClearAllPoints()
-    summaryBox.ring:ClearAllPoints()
-    summaryBox.m:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
-    summaryBox.m:SetPoint("TOPRIGHT", left, "BOTTOMRIGHT", -4, layout.summary + 33)
-    summaryBox.ring:SetAllPoints(summaryBox.m)
-    UI.summaryBox = summaryBox
-    if theme then
-        -- The model's scan bar: 3 px under the figures, violet over the hairline, as far as the scan
-        -- has come or, between scans, the time left to the next full one (UI.paintScan).
-        local track = left:CreateTexture(nil, "ARTWORK")
-        track:SetHeight(3)
-        track:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 12, 7)
-        track:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -12, 7)
-        track:SetColorTexture(theme.rgb.line[1], theme.rgb.line[2], theme.rgb.line[3], 1)
-        local fill = CreateFrame("Frame", nil, left)
-        fill:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0)
-        fill:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT", 0, 0)
-        fill:SetWidth(1)
-        local function stop(layer, v)
-            local t = fill:CreateTexture(nil, "ARTWORK", nil, layer)
-            t.ff = true
-            t:SetTexture(theme.PATH .. "scan")
-            t:SetTexCoord(0, 1, v, v + 0.25)
-            t:SetAllPoints()
-            return t
-        end
-        local first, last = stop(0, 0), stop(1, 0.25)
-        -- The default gradient includes the panel's two-pixel fringe.
-        -- Anchor it to the live fill so the scan and cooldown drive its length.
-        local gradient = fill:CreateTexture(nil, "ARTWORK")
-        gradient.ff = true
-        gradient:SetTexture(theme.PATH .. "scan")
-        gradient:SetTexCoord(0, 195 / 256, 8 / 16, 15 / 16)
-        gradient:SetPoint("TOPLEFT", fill, "TOPLEFT", -2, 2)
-        gradient:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 2, -2)
-        local function recolor()
-            local custom = theme.customAccent == true
-            gradient:SetShown(not custom)
-            first:SetShown(custom)
-            last:SetShown(custom)
-            local a, b = theme.rgb.blue, theme.rgb.word
-            first:SetVertexColor(a[1], a[2], a[3])
-            last:SetVertexColor(b[1], b[2], b[3])
-        end
-        recolor()
-        UI.scanBar = { track = track, fill = fill, recolor = recolor }
-    end
-    UI.summary = text(left, "GameFontHighlightSmall")
-    UI.summary:ClearAllPoints()
-    UI.summary:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 12, 14)
-    UI.summary:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -16, 14)
-    UI.summary:SetHeight(layout.summary)
-    UI.summary:SetSpacing(1)
-    if UI.summary.SetJustifyV then
-        UI.summary:SetJustifyV("TOP")
-    end
-    -- Draw summary lines at a fixed step so the last line fits even with a tall font.
-    if UI.theme then
-        UI.summaryRows, UI.summaryParent = {}, left
-        UI.summary:SetAlpha(0)
-        local setText = UI.summary.SetText
-        UI.summary.SetText = function(self, value)
-            setText(self, value)
-            UI.paintSummary()
-        end
-    end
+    UI.common.createScanCard(left)
 
     -- Right: one page per category.
     local right = CreateFrame("Frame", nil, f)
-    right:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -layout.gap)
-    right:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -layout.inset, layout.bottom)
+    right:SetPoint("TOPLEFT", chips, "BOTTOMLEFT", 0, -layout.chipGap)
+    right:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
     UI.right = right
     UI.pages = {}
     UI.filter, UI.dealPage = "all", 1
@@ -3104,7 +3020,6 @@ UI.GROUPS = {
             { "settings:display", "Interface" },
             { "settings:tooltips", "Tooltips" },
             { "settings:keys", "Shortcuts" },
-            { "settings:share", "Sharing" },
             { "settings:data", "Data" },
         },
     },
@@ -3136,32 +3051,31 @@ UI.NAV_ICONS = {
     ["deals:disenchant"] = "sparkles",
     crafting = "hammer",
     levelling = "trending-up",
-    shop = "list",
-    ["shop:hidden"] = "eye-off",
+    shop = "book-open",
+    ["shop:hidden"] = "eye",
     mybids = "gavel",
     ["sell:sale"] = "coins",
-    ["sell:hidden"] = "eye-off",
+    ["sell:hidden"] = "eye",
     auctions = "clock",
-    undercuts = "down",
-    ["advisor:plan"] = "route",
+    undercuts = "chevron-down",
+    ["advisor:plan"] = "crosshair",
     ["settings:display"] = "layout-grid",
-    ["settings:tooltips"] = "book",
-    settings = "tag",
-    ["settings:safety"] = "wallet",
+    ["settings:tooltips"] = "book-open",
+    settings = "shopping-cart",
+    ["settings:safety"] = "coins",
     ["settings:presets"] = "layers",
-    ["settings:messages"] = "lightbulb",
-    ["settings:keys"] = "target",
-    ["settings:share"] = "upload",
-    ["settings:data"] = "list",
-    ["settings:scan"] = "scan-search",
-    ["advisor:positions"] = "target",
-    ["advisor:gather"] = "sprout",
+    ["settings:messages"] = "bell",
+    ["settings:keys"] = "keyboard",
+    ["settings:data"] = "database",
+    ["settings:scan"] = "search",
+    ["advisor:positions"] = "shopping-bag",
+    ["advisor:gather"] = "sparkles",
     ["advisor:houses"] = "house",
-    ["advisor:rivals"] = "swords",
-    ["advisor:stock"] = "package",
+    ["advisor:rivals"] = "tag",
+    ["advisor:stock"] = "layers",
     analytics = "chart-no-axes-column-increasing",
     stats = "layers",
-    journal = "book",
+    journal = "book-open",
 }
 
 -- Deals and Journal list the strategies in the order of F.STRATEGIES: one table, so the two
@@ -3211,12 +3125,6 @@ function UI.groupOf(id)
 end
 
 -- Fallback line height and bottom inset for the scan summary.
-UI.SUMMARY_LINE, UI.SUMMARY_BOTTOM = 11, 31
--- The themed summary: 13.5 px between 12 px rows, with a short gap before the sniper line.
-UI.SUMMARY_STEP, UI.SUMMARY_TEXT, UI.SUMMARY_GAP = 13.5, 12, 3
-
--- Scroll the active branch independently of the fixed scan summary. keepOffset: the player scrolled,
--- so the rows stay where the wheel or the arrow put them instead of following the selected page.
 function UI.layoutMenu(group, id, keepOffset, refreshing)
     F.Log.phase("layoutPasses")
     local left, layout = UI.leftPanel, UI.theme.expert
@@ -3275,7 +3183,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     if not height or height <= 0 then
         height = 410
     end
-    local room = height - layout.summary - 26 - layout.menuTop
+    local room = height - UI.common.scanCardRoom() - layout.menuTop
     local count = math.max(1, math.floor(room / layout.menuStep))
     local maxOffset = math.max(0, #list - count)
     local offset = changed and 0 or (UI.menuOffset or 0)
@@ -3294,7 +3202,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
             row:Hide()
         end
     end
-    -- The model's .navsep: a hairline in a 14 px gap between the trading groups and Settings.
+    -- A hairline in a gap between the trading groups and Settings.
     if not UI.navSep and UI.theme then
         UI.navSep = UI.theme.rect(left, "ARTWORK", 0, UI.theme.rgb.line)
         UI.navSep:SetHeight(1)
@@ -3308,16 +3216,9 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
         if UI.navSep and i > offset + 1 and row.group and row.group.label == "Settings" then
             local y = -layout.menuTop - (i - offset - 1) * layout.menuStep - extra
             -- Unlike card dividers, the menu separator lies on the darker window.
-            UI.theme.navRule(
-                UI.navSep,
-                left,
-                maxOffset == 0 and i == 6,
-                6 - y,
-                NAV_X + 3.28,
-                NAV_X + NAV_WIDTH - layout.sidebar - 4
-            )
+            UI.theme.navRule(UI.navSep, left, 8 - y, NAV_X + 4, NAV_X + NAV_WIDTH - layout.sidebar - 4)
             UI.navSep:Show()
-            extra = extra + 13
+            extra = extra + 17
         end
         local x = NAV_X
         local y = -layout.menuTop - (i - offset - 1) * layout.menuStep - extra
@@ -3329,8 +3230,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
             row:SetWidth(width)
         end
         if row.open then
-            local slot = maxOffset == 0 and i or nil
-            UI.theme.navPosition(row, slot, layout.menuTop + (i - offset - 1) * layout.menuStep + extra)
+            UI.theme.navPosition(row)
         end
         row:Show()
     end
@@ -3349,7 +3249,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
             if top then
                 b:SetPoint("TOPRIGHT", left, "TOPRIGHT", -1, -layout.menuTop)
             else
-                b:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -1, layout.summary + 26)
+                b:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -1, UI.common.scanCardRoom())
             end
             UI.theme.glyph(b, top and "scroll-up" or "scroll-down", 10)
             b:SetScript("OnClick", function()
@@ -3380,24 +3280,51 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     UI.menuArrows[2]:SetShown(maxOffset > 0)
     UI.menuArrows[1]:SetEnabled(offset > 0)
     UI.menuArrows[2]:SetEnabled(offset < maxOffset)
-    UI.summaryTop = -height + layout.summary + UI.SUMMARY_BOTTOM
-    UI.fitSummary()
+    UI.common.fitScanCard()
 end
 
-local function strategyCell(index, columns, room, height)
-    local gap = 6
-    local all = math.min(108, math.floor(room / (columns + 1)))
-    if index == 1 then
-        return 0, 0, all, height * 2 + gap
+-- One row of tabs across the page. The tabs are equal, and one whose caption needs more than its
+-- share gets it from the others; the Journal's strategies share out only what their captions leave.
+local function tabCells(chips, room, height, byCaption)
+    local gap = UI.theme.metrics.chip.between
+    local free, open = room - gap * (#chips - 1), #chips
+    local widths, natural, total = {}, {}, 0
+    for i, chip in ipairs(chips) do
+        natural[i] = UI.theme.chipWidth(chip.row)
+        total = total + natural[i]
     end
-    local column = (index - 2) % columns
-    local step = (room - all) / columns
-    local left = all + math.floor(column * step + 0.5) + gap
-    local right = all + math.floor((column + 1) * step + 0.5)
-    return left, index > columns + 1 and height + gap or 0, right - left, height
+    local over = total - free
+    local changed = over <= 0 and not byCaption
+    while changed do
+        changed = false
+        local share = free / open
+        for i = 1, #chips do
+            if not widths[i] and natural[i] > share then
+                widths[i], free, open, changed = natural[i], free - natural[i], open - 1, true
+                break
+            end
+        end
+    end
+    local cells, x = {}, 0
+    -- Without the room for that, each keeps its caption and they share the space at their sides.
+    local m = UI.theme.metrics.chip
+    local spare = #chips * 2 * (m.inset - 3 + m.gap - 3)
+    for i = 1, #chips do
+        local width = widths[i] or free / open
+        if over > 0 and over <= spare then
+            width = natural[i] - over / #chips
+        elseif over > 0 then
+            width = natural[i] * free / total
+        elseif byCaption then
+            width = natural[i] + (free - total) / #chips
+        end
+        cells[i] = { x, 0, width, height }
+        x = x + width + gap
+    end
+    return cells, height
 end
 
-UI.KID_ROW = 38
+UI.KID_GAP = 7 -- between the Journal's pages and its strategies
 -- What the last chip layout was made from. Every redraw of a page with chips laid them out again,
 -- though the counts rarely change between two: 17 KB of garbage and nine fittings of the chips on
 -- each click on the Deals page. A layout with the same chips, captions, counts, width and scale
@@ -3461,76 +3388,37 @@ function UI.layoutChips(chips, force)
         UI.chips = chips
         return
     end
-    local barHeight = height
+    local barHeight = 0
     for _, kid in ipairs({ false, true }) do
-        local gap = exact and 4 or UI.theme and UI.theme.metrics.chip.between or 4
-        local widths, total, count = {}, 0, 0
-        local firstId
-        for i, chip in ipairs(chips) do
+        local row = {}
+        for _, chip in ipairs(chips) do
             if (chip.kid or false) == kid then
-                firstId = firstId or chip.row.id
-                widths[i] = UI.theme and UI.theme.chipWidth(chip.row, chip.on) or 90
-                total = total + widths[i] + (count > 0 and gap or 0)
-                count = count + 1
+                row[#row + 1] = chip
             end
         end
-        local trim, columns
-        local strategies = kid and "journal:all" or "deals:all"
-        if exact and firstId == strategies and count > 3 and (room < count * 120 or total > room) then
-            columns = math.ceil((count - 1) / 2)
-        elseif exact and count > 0 then
-            if total > room + count * 10 then
-                gap = 2
-                total = total - 2 * (count - 1)
-            end
-            if total > room + count * 20 then
-                for i, width in pairs(widths) do
-                    local chip = chips[i]
-                    widths[i] = UI.theme.chipWidth(chip.row, chip.on, true)
-                    total = total - width + widths[i]
-                end
-            end
-            trim = math.max(0, (total - room) / count)
-        end
-        local fit = not exact and total > room and room / total or 1
-        -- The chip strip shares the toolbar's snapped origin. Keep the
-        -- fractional inset of the 303px design column within that strip.
-        local x = not exact and not kid and fit == 1 and UI.theme.metrics.chip.start or 0
-        local index = 0
-        for i, chip in ipairs(chips) do
-            if widths[i] then
-                local row = chip.row
-                local left, width
-                local top, cellHeight, adjustment = 0, height, trim
-                index = index + 1
-                if columns then
-                    left, top, width, cellHeight = strategyCell(index, columns, room, height)
-                    adjustment = widths[i] - width
-                    barHeight = math.max(barHeight, top + cellHeight)
-                else
-                    local finish = x + widths[i] * fit - (trim or 0)
-                    left = exact and math.floor(x + 0.5) or x
-                    width = (exact and math.floor(finish + 0.5) or finish) - left
-                    x = finish + gap * fit
-                end
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", bar, "TOPLEFT", left, -top - (kid and UI.KID_ROW or 0))
-                row:SetSize(width, cellHeight)
-                if UI.theme and not kid and width > 12 then
-                    UI.theme.cardRules(row, row, false, 34)
-                end
-                row.selected:SetShown(chip.on and true or false)
-                local paint = rawget(row, "ffPaint")
+        if row[1] then
+            local top = barHeight > 0 and barHeight + UI.KID_GAP or 0
+            local cells, tall = tabCells(row, room, height, kid)
+            barHeight = top + tall
+            for i, chip in ipairs(row) do
+                local left, down, width, cellHeight = unpack(cells[i])
+                local r = chip.row
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", bar, "TOPLEFT", left, -top - down)
+                r:SetSize(width, cellHeight)
+                r.selected:SetShown(chip.on and true or false)
+                local paint = rawget(r, "ffPaint")
                 if paint then
                     paint(chip.on and true or false)
                 end
                 if UI.theme then
-                    UI.theme.fitChip(row, width, adjustment)
+                    UI.theme.fitChip(r, width)
                 end
-                row:Show()
+                r:Show()
             end
         end
     end
+    barHeight = math.max(1, barHeight)
     if bar:GetHeight() ~= barHeight then
         bar:SetHeight(barHeight)
     end
@@ -3538,259 +3426,16 @@ function UI.layoutChips(chips, force)
     UI.chips = chips
 end
 
--- The counts at the right of the menu's groups, as on the site: the deals found, the undercut
--- auctions whose advice waits for an answer in red (Trade.unanswered), the shopping list's items.
+-- The one count in the menu: the undercut auctions whose advice waits for an answer
+-- (Trade.unanswered). The other counts stand on the pages' own tabs.
 function UI.menuBadges()
     if not (UI.theme and UI.theme.badge) then
         return
     end
-    local counts = {
-        Deals = { UI.dealCount and UI.dealCount("all") or #(F.Deals.list or {}) },
-        Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true },
-
-        ["Shopping list"] = { UI.shoppingMatches and UI.shoppingMatches() or 0 },
-    }
+    local counts = { Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true } }
     for _, c in ipairs(UI.categories or {}) do
         local n = counts[c.group.label] or {}
         UI.theme.badge(c, n[1], n[2])
-    end
-end
-
--- A long menu (Analytics with its views open) leaves less room: the summary keeps only the lines
--- that fit above the money at the bottom, or none, rather than run out of the window. Asked again
--- at each refresh of the summary: the panel measured while the window was still being laid out
--- was short, and the summary stayed cut to four lines until another page was opened.
-function UI.fitSummary()
-    local left, top = UI.leftPanel, UI.summaryTop
-    local height = left and top and left:GetHeight()
-    if type(height) == "number" and height > 0 then
-        local fs = UI.summary
-        local room = height + top - UI.SUMMARY_BOTTOM
-        UI.summaryRoom = room
-        local lines
-        if UI.summaryRows then
-            lines = room >= UI.SUMMARY_TEXT and math.floor((room - UI.SUMMARY_TEXT) / UI.SUMMARY_STEP) + 1 or 0
-        else
-            local line = fs.GetLineHeight and tonumber((fs:GetLineHeight()))
-            line = (line and line > 0) and line + 1 or UI.SUMMARY_LINE
-            lines = math.floor(room / line)
-        end
-        UI.summaryLines = math.max(0, lines)
-        if lines >= 1 then
-            UI.summary:SetMaxLines(lines)
-            UI.summary:Show()
-        else
-            UI.summary:Hide()
-        end
-        UI.paintSummary()
-    end
-end
-
--- Draws the themed summary's lines, as many as fit (UI.summaryLines), from the summary's text.
-function UI.paintSummary()
-    local rows = UI.summaryRows
-    if not rows then
-        return
-    end
-    local shown = UI.summary:IsShown()
-    -- The source text only feeds the rows. A change of its font gives it its alpha back, and it
-    -- drew a second copy under the rows, so it is cleared on each paint.
-    UI.summary:SetAlpha(0)
-    local th = UI.theme
-    UI.summaryValues = UI.summaryValues or {}
-    local summary = UI.summary:GetText() or ""
-    -- The running sniper adds two lines below the scan figures. Expand the card
-    -- upward where the menu leaves room and use tighter gaps in a short panel.
-    local parent, settings = UI.summaryParent, F.db.settings
-    local width, height = UI.summary:GetWidth() or 0, parent:GetHeight() or 0
-    local cached = UI.summaryPaint
-    if
-        cached
-        and cached.rows == rows
-        and cached.text == summary
-        and cached.shown == shown
-        and cached.width == width
-        and cached.height == height
-        and cached.room == UI.summaryRoom
-        and cached.scale == parent:GetEffectiveScale()
-        and cached.sniper == settings.sniper
-        and cached.pixel == settings.pixelPerfect
-        and cached.size == settings.textSize
-        and cached.accent == settings.accent
-        and cached.locale == F.Locale.current
-    then
-        return
-    end
-    F.Log.phase("summaryPaints")
-    UI.summaryPaint = {
-        rows = rows,
-        text = summary,
-        shown = shown,
-        width = width,
-        height = height,
-        room = UI.summaryRoom,
-        scale = parent:GetEffectiveScale(),
-        sniper = settings.sniper,
-        pixel = settings.pixelPerfect,
-        size = settings.textSize,
-        accent = settings.accent,
-        locale = F.Locale.current,
-    }
-    local _, linesAfterFirst = summary:gsub("\n[^\n]+", "")
-    local multiline = linesAfterFirst > 6 -- five figures and the sniper's first line
-    local layout = th.expert
-    local menuEnd = #UI.categories * layout.menuStep + 13
-    local SNIPER_STEP = 15
-    local available = (parent:GetHeight() or 0) - menuEnd - 10 - (layout.summary + 33)
-    local extra = multiline and available >= 2 * SNIPER_STEP and 2 * SNIPER_STEP or 0
-    if extra ~= (UI.summaryExtension or 0) then
-        UI.summaryExtension = extra
-        UI.summary:SetHeight(layout.summary + extra)
-        UI.summaryBox.m:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", -4, layout.summary + 33 + extra)
-    end
-    if UI.summaryBox then
-        th.cardRules(parent, UI.summaryBox.m, false, extra == 0 and 235 or nil)
-    end
-    local function pooled(pool, n, fontName, size, colour, justify)
-        local fs = pool[n]
-        if not fs then
-            fs = text(UI.summaryParent, "GameFontHighlightSmall")
-            local font = (pool == UI.summaryValues and th.strong or th.face)(fontName, size, colour)
-            if font then
-                fs:SetFontObject(font)
-            end
-            fs:SetWordWrap(false)
-            fs:SetJustifyH(justify)
-            pool[n] = fs
-        end
-        return fs
-    end
-    -- The model's scan card (.scan): "SCAN" and the scan's age on one line, the figures two to a row
-    -- (a dim name over its figure), the scan bar, then the sniper's line with its dot.
-    local room = (UI.summaryRoom or math.huge) + extra
-    local half = (width > 0 and width or 180) / 2 + 3.5
-    local n, figure, sniper = 0, 0, 0
-    -- Offsets from the summary, 19 units below the card's top. Keep the fractional
-    -- position of the divider below the progress bar until its stroke is sampled.
-    local GRID_TOP, GRID_STEP, BAR_TOP, RULE_TOP, SNIPER_TOP = 16.65, 36, 127, 139.63, 148
-    if multiline and extra == 0 then
-        GRID_TOP, GRID_STEP, BAR_TOP, RULE_TOP, SNIPER_TOP = 10, 31, 104, 111, 118
-    end
-    -- Use the gap below the divider before dropping the first line in a short panel.
-    SNIPER_TOP = math.max(RULE_TOP + 4, math.min(SNIPER_TOP, room - UI.SUMMARY_TEXT))
-    local sniperTop
-    for line in (summary .. "\n"):gmatch("(.-)\n") do
-        n = n + 1
-        local fs = pooled(rows, n, "ForeverFlipSummaryLabel", 9.43, th.rgb.dim, "LEFT")
-        local valueText = pooled(
-            UI.summaryValues,
-            n,
-            n == 1 and "ForeverFlipSummaryAge" or "ForeverFlipSummaryValue",
-            n == 1 and 11.47 or 12,
-            th.rgb.white,
-            "LEFT"
-        )
-        fs:ClearAllPoints()
-        valueText:ClearAllPoints()
-        local label, value = line:match("^(.-):%s+(.+)$")
-        local y, visible, hasValue = 0, shown and line ~= "", false
-        if n == 1 then
-            local caption = th.caption("ForeverFlipSummaryCaption", 9, th.rgb.dim)
-            if caption then
-                fs:SetFontObject(caption)
-            end
-            fs:SetText(th.caps(label or line))
-            fs:SetPoint("TOPLEFT", UI.summary, "TOPLEFT", -1, 4)
-            valueText:SetJustifyH("RIGHT")
-            valueText:SetPoint("TOPRIGHT", UI.summary, "TOPRIGHT", 0, 7)
-            valueText:SetText(value or "")
-            hasValue = value ~= nil
-            y = 12
-        elseif label and not sniperTop and figure < 5 and line ~= "" then
-            figure = figure + 1
-            local col, row = (figure - 1) % 2, math.floor((figure - 1) / 2)
-            y = GRID_TOP + row * GRID_STEP
-            local named = th.text("ForeverFlipSummaryLabel", 9.43, th.rgb.dim)
-            if named then
-                fs:SetFontObject(named)
-            end
-            fs:SetText(label)
-            fs:SetPoint("TOPLEFT", UI.summary, "TOPLEFT", col * (half + 0.75), -y - 1)
-            fs:SetPoint("RIGHT", UI.summary, "LEFT", (col + 1) * half - 4, 0)
-            valueText:SetJustifyH("LEFT")
-            valueText:SetPoint("TOPLEFT", UI.summary, "TOPLEFT", col * half - 0.75, -(y + 13.5))
-            valueText:SetText(value)
-            hasValue = true
-            y = y + 29
-        elseif line == "" then
-            visible = false
-        else
-            if not sniperTop then
-                sniperTop = SNIPER_TOP
-            end
-            sniper = sniper + 1
-            y = sniperTop + (sniper - 1) * SNIPER_STEP
-            local on = F.db.settings.sniper
-            local c = on and th.rgb.soft or th.rgb.muted
-            local sniperFont = th.text("ForeverFlipSummarySniper", 10.65, c)
-            if sniperFont then
-                fs:SetFontObject(sniperFont)
-            end
-            fs:SetText(line)
-            fs:SetTextColor(c[1], c[2], c[3])
-            fs:SetPoint("TOPLEFT", UI.summary, "TOPLEFT", 13, -y)
-            fs:SetPoint("RIGHT", UI.summary, "RIGHT", 0, 0)
-            valueText:SetText("")
-            y = y + 12
-        end
-        if n == 1 or hasValue then
-            local d = F.db.settings.pixelPerfect and th.rgb.muted or th.rgb.dim
-            fs:SetTextColor(d[1], d[2], d[3])
-        end
-        visible = visible and y <= room
-        fs:SetShown(visible)
-        valueText:SetShown(visible and hasValue)
-    end
-    for i = n + 1, #rows do
-        rows[i]:Hide()
-        if UI.summaryValues[i] then
-            UI.summaryValues[i]:Hide()
-        end
-    end
-    -- One indicator beside the entire block. Inline icons inherit the
-    -- font baseline and move the first line relative to the other two.
-    if not UI.sniperDot then
-        UI.sniperDot = UI.summaryParent:CreateTexture(nil, "ARTWORK")
-        UI.sniperDot:SetTexture(th.PATH .. "dot")
-        UI.sniperDot:SetSize(7.25, 7.25)
-    end
-    local dot = UI.sniperDot
-    if sniperTop then
-        local tint = F.db.settings.sniper and th.rgb.green or th.rgb.dim
-        dot:SetVertexColor(tint[1], tint[2], tint[3])
-        dot:SetPoint("CENTER", UI.summary, "TOPLEFT", 3.5, -sniperTop - 8)
-    end
-    dot:SetShown(shown and sniperTop ~= nil and sniperTop + 12 <= room)
-    -- The hairline over the sniper's line (.sniperline's border-top).
-    if not UI.sniperRule then
-        UI.sniperRule = th.rect(UI.summaryParent, "ARTWORK", 0, th.rgb.line)
-        UI.sniperRule:SetHeight(1)
-    end
-    th.panelRule(UI.sniperRule, UI.summary, RULE_TOP, 0, -0.75)
-    UI.sniperRule:SetShown(shown and sniper > 0 and RULE_TOP <= room)
-    -- The scan bar between the figures and the sniper's line.
-    local bar = UI.scanBar
-    if bar then
-        local top = BAR_TOP
-        bar.track:ClearAllPoints()
-        bar.track:SetPoint("TOPLEFT", UI.summary, "TOPLEFT", 0, -top)
-        bar.track:SetPoint("TOPRIGHT", UI.summary, "TOPRIGHT", 0, -top)
-        local on = shown and figure > 0 and top <= room
-        bar.track:SetShown(on)
-        if not on then
-            bar.fill:Hide()
-        end
-        bar.hidden = not on
     end
 end
 
@@ -3804,14 +3449,6 @@ local function dropSelection()
     end
     UI.selected = nil
 end
-
-local pageGutter = {
-    advisor = true,
-    analytics = true,
-    stats = true,
-    journal = true,
-    undercuts = true,
-}
 
 function UI.show(id, reveal)
     UI.cancelNavigation()
@@ -3927,7 +3564,7 @@ function UI.show(id, reveal)
                 p.pageAnchor = UI.right
                 p:ClearAllPoints()
                 p:SetPoint("TOPLEFT", UI.right, "TOPLEFT", 0, -1)
-                p:SetPoint("BOTTOMRIGHT", UI.right, "BOTTOMRIGHT", pageGutter[key] and -3.28 or 0, 0)
+                p:SetPoint("BOTTOMRIGHT", UI.right, "BOTTOMRIGHT", 0, 0)
             end
             p:Show()
         elseif p:IsShown() then
@@ -3976,6 +3613,12 @@ local function footer(page, height, font)
     return bar
 end
 
+-- A limit in gold, or "no limit" where the player set none.
+function UI.common.limitMoney(copper, format)
+    return U.finite(copper) and (format or U.money)(math.floor(copper)) or L("no limit")
+end
+local limitMoney = UI.common.limitMoney
+
 local NO_VENDOR = {
     unit = "%d below minimum profit per unit",
     total = "%d below minimum total profit",
@@ -4012,6 +3655,23 @@ local NO_MEDIAN = {
     undercut = "%d are undercut too often to hold the price until they sell",
     blocked = "%d are on your ignore list",
 }
+-- The least profit of a resale as the player set it: an amount, or a share of what the sale brings.
+function UI.common.leastProfit(money)
+    money = money or U.money
+    local s = F.db.settings
+    local copper, shown = F.Market.thresholds(s).minProfit, {}
+    for _, key in ipairs({ "minProfit", "dealMinProfit" }) do
+        if F.Market.unit(s, key) == "percent" and (tonumber(s[key]) or 0) > 0 then
+            shown[#shown + 1] = s[key]
+        end
+    end
+    local share = shown[1] and UI.pctText(math.max(unpack(shown)))
+    if not share then
+        return money(copper)
+    end
+    return copper > 0 and money(copper) .. " / " .. share or share
+end
+
 function UI.common.rejectionReasons(lines, counts, labels, median)
     local s = F.db.settings
     local order = {}
@@ -4027,20 +3687,15 @@ function UI.common.rejectionReasons(lines, counts, labels, median)
         local r = order[i]
         local line
         if r.reason == "small" then
-            line = string.format(
-                L(labels.small),
-                r.n,
-                U.money(F.Market.thresholds(s).minProfit),
-                UI.pct(F.Market.thresholds(s).minROI)
-            )
+            line = string.format(L(labels.small), r.n, UI.common.leastProfit(), UI.pct(F.Market.thresholds(s).minROI))
         elseif r.reason == "budget" and not median then
-            line = string.format(L(labels.budget), r.n, U.money(F.Deals.budget()), U.money(F.Deals.itemBudget()))
+            line = string.format(L(labels.budget), r.n, U.money(F.Deals.budget()), limitMoney(F.Deals.itemBudget()))
         elseif r.reason == "budget" then
             line = string.format(
                 L(labels.budget),
                 r.n,
                 U.money(F.Deals.medianRoom()),
-                U.money(math.floor((tonumber(s.medianItemGold) or 0) * 10000))
+                limitMoney(F.Market.goldLimit(s, "medianItemGold", F.Engine.wallet()))
             )
         elseif r.reason == "too_much" then
             line = string.format(L(labels.too_much), r.n, F.Market.RESET_MAX_LOTS)
@@ -4054,7 +3709,7 @@ end
 
 function UI.noMedianText(stats)
     if F.Deals.medianOff() then
-        return L("Market reset is off. Set both Per day and % of gold above zero in Settings > Buying > Market reset.")
+        return L("Market reset is off. Set Per day and Per reset above zero in Settings > Buying.")
     end
     local lines = {}
     stats = stats or {}
@@ -4112,10 +3767,14 @@ local function vendorLines(stats)
         lines[#lines + 1] = L("Run Full scan for a breakdown by strategy.")
     end
     local first = rejectionLines(lines, stats.vendorReasons, NO_VENDOR)
-    local t = F.Market.thresholds(F.db.settings)
+    local s = F.db.settings
+    local t = F.Market.thresholds(s)
+    -- Set as a share, the least profit per unit differs with every item's vendor price.
+    local share = F.Market.unit(s, "vendorMinProfit") == "percent"
     lines[#lines + 1] = string.format(
         L("Current minimums   ·   %s per unit   ·   %s total   ·   %s%% return"),
-        U.plainMoney(math.max(1, t.vendorMinProfit)),
+        share and F.Rules.show("vendorMinProfit", "percent", s.vendorMinProfit)
+            or U.plainMoney(math.max(1, t.vendorMinProfit)),
         U.plainMoney(t.vendorMinDeal),
         string.format("%.14g", t.vendorMinROI * 100)
     )
@@ -4156,13 +3815,13 @@ local function resaleLines(stats)
     local t = F.Market.thresholds(F.db.settings)
     lines[#lines + 1] = string.format(
         L("Current minimums   ·   %s profit   ·   %s%% return"),
-        U.plainMoney(t.minProfit),
+        UI.common.leastProfit(U.plainMoney),
         string.format("%.14g", t.minROI * 100)
     )
     lines[#lines + 1] = string.format(
         L("Budget   ·   %s per deal   ·   %s per item including stock"),
         U.plainMoney(F.Deals.budget()),
-        U.plainMoney(F.Deals.itemBudget())
+        limitMoney(F.Deals.itemBudget(), U.plainMoney)
     )
     return lines, first
 end
@@ -4191,58 +3850,25 @@ function UI.reviewLines(vendor)
     return lines
 end
 
--- The model's other pages (renderPage), at the window's 0.82: an input row on top, the table, the
--- detail (UI.buildInsight) and a row of buttons at the foot, all 8 apart.
-UI.PAGE_GAP, UI.PAGE_ROW, UI.PAGE_BUTTON = 10, 33, 90
-UI.PAGE_SIZE = { row = 35.25, head = 31 }
--- The row of the post fields (their names above, 40 + 7 + 10.5 in the model) and the pages that
--- line their buttons up with it (.pbuttons.even), so the chart card sits at one height; a field 70.
-UI.PAGE_FOOT, UI.POST_CELL = 47, 57
+-- Every page stands on the same parts from the bottom up: the action bar (PAGE_FOOT high, its buttons
+-- PAGE_ROW), the chart (DEAL_DETAIL) and the table, PAGE_GAP apart. Fields and buttons over a table
+-- take a PAGE_ROW too.
+UI.PAGE_GAP, UI.PAGE_ROW, UI.PAGE_BUTTON = 7, 29.85, 87
+UI.PAGE_WIDTH = 940.3 -- the window is one size, and so is the room beside its menu
+UI.PAGE_SIZE = { row = 34.25, head = 30.25 }
+UI.CRAFT_SIZE = { row = 27.25, head = 26.75, icon = 21, pad = 8.8 }
+UI.PART_SIZE = { row = 25.4, head = 20.9, icon = 18.4, pad = 8.8, gap = 6.1, small = true, inner = true }
+UI.PAGE_FOOT, UI.POST_CELL = 40.4, 57
 
--- One button of a page's row: 33 high, at least 90 wide (the model's 40 and 110).
-local function rowButton(b)
-    b.labelHeight = UI.PAGE_ROW
-    b:SetHeight(UI.PAGE_ROW)
-    -- The label measured again at the row's height; never under the model's 110 (x 0.82).
-    if b.fitWidth then
-        b.fitWidth()
+-- Units sold a day, as the tables show them: whole from ten up.
+function UI.perDay(n, approximate)
+    if not n then
+        return UI.common.none()
     end
-    local w = tonumber((b:GetWidth())) or tonumber(rawget(b, "width")) or 0
-    if w < UI.PAGE_BUTTON then
-        b:SetWidth(UI.PAGE_BUTTON)
-    end
-    b:ClearAllPoints()
-end
-
--- The model's pageButtons(): `left` from the left edge of the page `p`, `right` from its right edge
--- in their order, the last one the primary (filled violet). `mid`, a frame, sits between them.
-function UI.buttonRow(p, left, right, mid)
-    for i, b in ipairs(left or {}) do
-        rowButton(b)
-        if i == 1 then
-            b:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
-        else
-            b:SetPoint("LEFT", left[i - 1], "RIGHT", 8, 0)
-        end
-    end
-    right = right or {}
-    for i = #right, 1, -1 do
-        local b = right[i]
-        rowButton(b)
-        if i == #right then
-            b:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
-            if UI.theme and UI.theme.variant then
-                UI.theme.variant(b, "primary", true)
-            end
-        else
-            b:SetPoint("RIGHT", right[i + 1], "LEFT", -8, 0)
-        end
-    end
-    if mid then
-        mid:ClearAllPoints()
-        mid:SetHeight(UI.PAGE_ROW)
-        mid:SetPoint("BOTTOMRIGHT", right[1] or p, right[1] and "BOTTOMLEFT" or "BOTTOMRIGHT", right[1] and -10 or 0, 0)
-    end
+    local shown = n >= 10 and BreakUpLargeNumbers and BreakUpLargeNumbers(math.floor(n + 0.5))
+        or n >= 10 and tostring(math.floor(n + 0.5))
+        or string.format("%.1f", n)
+    return (approximate and "~" or "") .. shown
 end
 
 -- The model's .addrow: one field across the page, a grey hint in it while it is empty.

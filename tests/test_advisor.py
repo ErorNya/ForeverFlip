@@ -339,11 +339,10 @@ class PageTests(unittest.TestCase):
         local UI, D = F.UI, F.Deals
         UI.show('advisor:plan'); UI.refresh()
         local t=UI.advisorTables.plan
-        if UI.advisorButtons.details:IsShown() then
-            assert(t.brief and not UI.advisorNote:IsShown() and not t.headers[2]:IsShown())
-            UI.advisorButtons.details:Click()
-            assert(not t.brief and not UI.advisorNote:IsShown() and t.headers[2]:IsShown(), 'the Plan has no note')
+        for _, r in ipairs(t.rows) do
+            if r:IsShown() and r.action == 'details' then r:Click(); break end
         end
+        assert(UI.planExpanded, 'the best buys open under the actions')
         local row
         for _, r in ipairs(UI.advisorTables.plan.rows) do
             if r:IsShown() and r.action == 'fast' then row = r; break end
@@ -361,23 +360,24 @@ class PageTests(unittest.TestCase):
     def test_gathering_and_warehouse_filters_keep_the_active_choice_visible(self):
         run(ADVISOR + """
         local UI = F.UI
-        local function check(active, inactive)
-            local a, b = UI.advisorButtons[active], UI.advisorButtons[inactive]
-            assert(a:IsVisible() and not a:IsEnabled() and a.ffSlice.name == 'tab-active', active)
-            assert(b:IsVisible() and b:IsEnabled() and b.ffSlice.name == 'chip', inactive)
-            b:Click()
-            assert(b:IsVisible() and not b:IsEnabled() and b.ffSlice.name == 'tab-active')
-            assert(a:IsEnabled() and a.ffSlice.name == 'chip')
+        local kind
+        local function check(active, value, caption)
+            assert(kind:IsVisible() and kind.caption:GetText() == active, kind.caption:GetText())
+            kind.pick(value)
+            assert(kind:IsVisible() and kind.caption:GetText() == caption, kind.caption:GetText())
         end
         UI.show('advisor:gather')
-        check('gather_mining', 'gather_skinning')
+        kind = UI.advisorKind
+        check('Mining', 'skinning', 'Skinning')
         assert(UI.advisorGather == 'skinning')
         UI.show('advisor:stock')
-        check('stock_chars', 'stock_merchants')
+        check('Characters', 'merchants', 'Merchants')
         assert(UI.advisorStock == 'merchants')
         UI.show('advisor:gather')
-        check('gather_skinning', 'gather_cloth')
+        check('Skinning', 'cloth', 'Cloth')
         assert(UI.advisorGather == 'cloth')
+        UI.show('advisor:houses')
+        assert(not kind:IsShown(), 'nothing to choose on the other views')
         """)
 
     def test_every_advisor_view_draws(self):
@@ -389,7 +389,6 @@ class PageTests(unittest.TestCase):
             UI.show('advisor:' .. view)
             assert(UI.section == 'advisor' and UI.advisorView == view, view)
             UI.refresh()
-            assert(UI.advisorText:GetText() ~= nil, view)
         end
         UI.show('advisor:positions'); UI.refresh()
         assert(UI.advisorTables.positions.rows[1]:IsShown(), 'the stock is listed')
@@ -399,7 +398,6 @@ class PageTests(unittest.TestCase):
         UI.show('advisor:plan'); UI.refresh()
         assert(not UI.advisorButtons.adaptive and not UI.advisorButtons.sniper and not UI.advisorReset,
             'the Plan has no sniper, learning prices or reset buttons')
-        assert(not UI.advisorNote:IsShown() and UI.advisorText:GetText() == '', 'no money and sniper block')
         local box
         UI.show('settings:safety')
         for _, w in ipairs(widgets) do if rawget(w, 'setting') == 'adaptivePrice' then box = w end end
@@ -426,11 +424,11 @@ class ImprovementTests(unittest.TestCase):
         A.snapshot(false)
         UI.advisorStock = 'chars'; UI.show('advisor:stock'); UI.refresh()
         local row = UI.advisorTables.chars.rows[1]
-        assert(row.cols[1]:GetText() == 'Me', row.cols[1]:GetText())
+        assert(row.cols[1]:GetText() == 'Me · 5', row.cols[1]:GetText())
         F.Data.char(F.db, F.Engine.realm() .. '-Alt').stock = { bags = { [10] = 3 } }
         A.cache.warehouse = nil
         UI.refresh()
-        assert(row.cols[1]:GetText() == 'Alt 3, Me 5', row.cols[1]:GetText())''')
+        assert(row.cols[1]:GetText() == 'Alt · 3 / Me · 5', row.cols[1]:GetText())''')
 
     def test_a_rival_row_names_the_item_and_opens_it(self):
         run(ADVISOR + """
@@ -441,9 +439,12 @@ class ImprovementTests(unittest.TestCase):
         assert(A.rivals()[1].keys[1] == key)
         UI.show('advisor:rivals'); UI.refresh()
         local row = UI.advisorTables.rivals.rows[1]
-        assert(row.cols[1]:GetText() ~= '-' and row.cols[5]:GetText():find('Fine'), row.cols[5]:GetText())
+        assert(row.cols[1]:GetText():find('Linen Cloth') and row.cols[5]:GetText():find('Fine'), row.cols[5]:GetText())
         assert(UI.advisorTables.rivals.rowTooltip(row))
         row:Click()
+        assert(UI.section == 'advisor' and UI.advisorPicked.name == 'Bob' and row.selected:IsShown())
+        assert(UI.advisorGo:GetText() == 'For sale')
+        UI.advisorGo:Click()
         assert(UI.section == 'sell' and UI.sellSelected.key == key)""")
 
     def test_old_undercuts_stop_counting_and_the_warning_follows_the_cheapest(self):
@@ -478,6 +479,8 @@ class ImprovementTests(unittest.TestCase):
         local key = F.AH.bagItems()[1].key
         UI.show('advisor:positions'); UI.refresh()
         UI.advisorTables.positions.rows[1]:Click()
+        assert(UI.section == 'advisor' and UI.advisorPicked.key == key, 'a click chooses the row')
+        UI.advisorGo:Click()
         assert(UI.section == 'sell' and UI.sellSelected and UI.sellSelected.key == key, tostring(UI.section))
         assert(UI.sellStock('c:999') == false, 'not in the bags')''')
 
@@ -701,18 +704,82 @@ class RealmNameTests(unittest.TestCase):
 
 
 class AdvisorLayoutTests(unittest.TestCase):
-    def test_the_rivals_note_stays_above_ignore_seller(self):
+    def test_the_views_leave_room_for_the_chart_and_the_buttons(self):
         run(ADVISOR + '''
         local UI = F.UI
         F.db.rivals = { [F.Engine.scope()] = { Bob = { under = 6, cheapest = 6, items = { ['c:10'] = true }, at = now } } }
-        local bottom
+        local listBottom
         UI.show('advisor:plan'); UI.refresh()
-        UI.advisorNote.SetPoint = function(_, point, _, _, _, y)
-            if point == 'BOTTOMLEFT' then bottom = y end
+        assert(not UI.advisorFoot:IsShown() and not UI.advisorInsight.frame:IsShown() and not UI.advisorGo:IsShown())
+        UI.advisorList.SetPoint = function(_, point, _, _, _, y)
+            if point == 'BOTTOMRIGHT' then listBottom = y end
         end
+        UI.advisorPage.GetHeight = function() return 560 end
         UI.show('advisor:rivals'); UI.refresh()
-        assert(UI.advisorButtons.sellers:IsShown() and UI.advisorNote:IsShown())
-        assert(bottom and bottom >= UI.PAGE_ROW, 'the note sits above the button row: ' .. tostring(bottom))''')
+        assert(UI.advisorButtons.sellers:IsShown() and UI.advisorFoot:IsShown() and UI.advisorInsight.frame:IsShown())
+        assert(listBottom == UI.PAGE_FOOT + 2 * UI.PAGE_GAP + UI.DEAL_DETAIL, 'room for the chart and the buttons')
+        assert(UI.advisorList.footerHeight == UI.TABLE_FOOT)
+        -- The plan's card is as high as its rows, whatever room the page has.
+        UI.show('advisor:plan'); UI.refresh()
+        assert(UI.advisorList.footerHeight == 0 and UI.advisorList.roomHeight < 200, UI.advisorList.roomHeight)
+        assert(listBottom == 560 - UI.advisorList.roomHeight, listBottom)''')
+
+    def test_the_plan_gives_a_reason_and_shows_the_limits_and_the_stock(self):
+        run(ADVISOR + '''fullScan()
+        local UI, A = F.UI, F.Advisor
+        F.db.settings.language = 'en'
+        UI.show('advisor:plan'); UI.refresh()
+        local t = UI.advisorTables.plan
+        local first = t.rows[1]
+        assert(first.action and first.reason and first.note:IsShown() and first.note:GetText() == first.reason)
+        for _, r in ipairs(t.rows) do
+            if r:IsShown() and r.action == 'sniper' then assert(r.reason:find('between full scans', 1, true)) end
+        end
+        local budget, stock = UI.advisorBudget, UI.advisorStockCard
+        assert(budget:IsShown() and stock:IsShown())
+        assert(budget.gold:GetText() == F.Util.money(F.Engine.wallet()))
+        assert(budget.deal:GetText() == F.Util.money(F.Market.goldLimit(F.db.settings, 'spendShare', F.Engine.wallet(), 0.8)))
+        assert(budget.visit:GetText():find('no limit', 1, true), 'a budget of 0 is no limit')
+        F.db.settings.spendLimit = 25
+        UI.refreshAdvisor()
+        assert(budget.visit:GetText() == F.Util.money(250000), budget.visit:GetText())
+        assert(tostring(stock.sale:GetText()) == tostring(A.forSale()))
+        budget.link:Click()
+        assert(UI.section == 'settings', tostring(UI.section))
+        UI.show('advisor:plan')
+        stock.link:Click()
+        assert(UI.advisorView == 'positions')
+        assert(not budget:IsShown() and not stock:IsShown(), 'the cards belong to the Plan')''')
+
+    def test_the_plan_card_ends_at_its_last_row(self):
+        run(ADVISOR + '''fullScan()
+        local UI = F.UI
+        local offset
+        UI.show('advisor:plan')
+        UI.advisorList.SetPoint = function(_, point, _, _, _, y)
+            if point == 'BOTTOMRIGHT' then offset = y end
+        end
+        UI.advisorPage.GetHeight = function() return 600 end
+        UI.refreshAdvisor()
+        local t, shown = UI.advisorTables.plan, 0
+        for _, r in ipairs(t.rows) do shown = shown + (r:IsShown() and 1 or 0) end
+        assert(shown > 0 and shown == t.total)
+        assert(math.abs(600 - offset - t.cardHeight(shown)) < 0.01, offset)
+        assert(t.size == shown, 'every row fits the shorter card')''')
+
+    def test_an_empty_view_says_why_and_offers_the_next_step(self):
+        run(ADVISOR + '''
+        local UI, A = F.UI, F.Advisor
+        F.db.rivals = {}
+        UI.show('advisor:rivals'); UI.refresh()
+        local t = UI.advisorTables.rivals
+        assert(t.empty:IsShown() and t.empty:GetText():find('No seller seen yet', 1, true), t.empty:GetText())
+        assert(t.stepButton:IsShown())
+        t.stepButton:Click()
+        assert(UI.section == 'auctions', tostring(UI.section))
+        F.db.rivals = { [F.Engine.scope()] = { Bob = { under = 6, cheapest = 6, items = { ['c:10'] = true }, at = now } } }
+        UI.show('advisor:rivals'); UI.refresh()
+        assert(not t.empty:IsShown() and not t.stepButton:IsShown(), 'gone with the first row')''')
 
 
 if __name__ == '__main__':

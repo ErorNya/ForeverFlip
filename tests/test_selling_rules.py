@@ -77,7 +77,7 @@ class DurationTests(unittest.TestCase):
         end
         UI.sellPrice:SetText('9s 61c')
         UI.sellQty:SetText('1')
-        assert(auto:GetText()=='Auto' and UI.durations[3].width<auto.width)
+        assert(auto:GetText()=='Auto')
         tooltipLines={}
         auto:GetScript('OnEnter')(auto)
         assert(table.concat(tooltipLines):find('Auto will post for 24 hours.',1,true))

@@ -771,9 +771,11 @@ function A.vendorPrice(id, raw)
     if A.noSellLine(id) then
         return nil, "seen"
     end
-    local margin = not raw and F.db and tonumber(F.db.settings.vendorMargin) or 0
-    if margin > 0 then
-        return math.max(1, math.floor(price * (1 - math.min(90, margin) / 100))), "estimate"
+    if not raw and F.db then
+        local estimate, reduced = F.Market.vendorEstimate(price, F.db.settings)
+        if reduced then
+            return estimate, "estimate"
+        end
     end
     return price, "client"
 end
@@ -2979,6 +2981,19 @@ function A.depositFn(id, kind, duration)
         end
     end
     return nil
+end
+
+-- What the game charges to post `qty` units of a bag item for `duration`, or nil when it does not
+-- say. For the Sell form: the player pays this, so an estimate is no answer there.
+function A.bagDeposit(item, duration, qty)
+    local commodity = item.kind == "commodity"
+    local fn = commodity and AH.CalculateCommodityDeposit or not commodity and AH.CalculateItemDeposit
+    local what = commodity and item.id or not commodity and item.loc
+    if not fn or not what then
+        return nil
+    end
+    local ok, deposit = pcall(fn, what, duration, qty)
+    return ok and U.finite(deposit) and deposit or nil
 end
 
 -- Remembers the deposit per unit of an item about to be posted (the game knows it for a bag item).

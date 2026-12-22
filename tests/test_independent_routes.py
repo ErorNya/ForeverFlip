@@ -152,9 +152,9 @@ class SellRouteTests(unittest.TestCase):
         UI.bestTooltip(UI.frame,w(q,5),'Linen Cloth')
         return GameTooltip:GetText()..' ## '..table.concat(tooltipLines,' ## ')''')
         text = clean(text)
-        for part in ('Best: AH / V', 'Both routes pass their thresholds', 'Expected revenue = 50s 00c',
-                     'Cost of the stock = -5s 00c', 'Cut 5% and lost deposits', 'Risk: sells about 2.0 a day',
-                     'Threshold: profit at least', 'Expected revenue = 30s 00c', 'Cut and fees = none',
+        for part in ('Best: AH / V', 'Both routes pass their thresholds', 'Expected revenue = 50s',
+                     'Cost of the stock = −5s', 'Cut 5% and lost deposits', 'Risk: sells about 2.0 a day',
+                     'Threshold: profit at least', 'Expected revenue = 30s', 'Cut and fees = none',
                      'Risk: none: a merchant pays at once'):
             self.assertIn(part, text)
 

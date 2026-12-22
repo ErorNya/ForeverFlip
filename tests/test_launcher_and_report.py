@@ -6,6 +6,20 @@ from test_addon import SETUP, run
 
 
 class LauncherAndReportTests(unittest.TestCase):
+    def test_the_report_hides_the_surname_too(self):
+        run(SETUP + """local F = ForeverFlip
+        for _, name in ipairs({ { 'Nysara', 'Riventide' }, { 'Riven', 'Riventide' }, { 'Nysara' } }) do
+            UnitName = function() return name[1], name[2] end
+            F.db.errors = {}
+            F.Engine.report('EU Normal-' .. table.concat(name, ' ') .. ' failed, ' .. (name[2] or name[1]) .. ' again')
+            local text = F.Report.text()
+            assert(text:find('EU Normal-(me)', 1, true) and text:find('failed, (me) again', 1, true), text)
+            for _, part in ipairs({ 'Nysara', 'Riven', 'tide' }) do
+                assert(not text:find(part, 1, true), part .. ' is in the report: ' .. text)
+            end
+            for i = #F.Log.history, 1, -1 do F.Log.history[i] = nil end
+        end""")
+
     def test_report_is_short_and_names_no_character(self):
         run(SETUP + """local F = ForeverFlip
         UnitName = function() return 'Zyxwen' end
@@ -38,7 +52,9 @@ class LauncherAndReportTests(unittest.TestCase):
         UI.updateMinimap()
         assert(not UI.minimapButton:IsShown())
         ForeverFlip_OnCompartmentClick('ForeverFlip', 'RightButton')
-        assert(added.opened == 'Forever Flip')
+        assert(UI.launcher:IsShown() and not added.opened, 'the launcher, which leads to the Settings')
+        ForeverFlip_OnCompartmentClick('ForeverFlip', 'RightButton')
+        assert(not UI.launcher:IsShown(), 'a second click closes it')
         ForeverFlip_OnCompartmentEnter('ForeverFlip', Minimap)
         ForeverFlip_OnCompartmentLeave()""")
 
@@ -46,28 +62,31 @@ class LauncherAndReportTests(unittest.TestCase):
         # Players asked where to talk, get help and download Sync.
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         local shown = {}
-        StaticPopupDialogs = {}
-        StaticPopup_Show = function(name, text, _, data) shown = { name = name, text = text, data = data } end
+        local function asked()
+            local w = UI.confirmFrame
+            shown = { name = w:IsShown() and w.which, text = w.note:GetText(), data = w.link:GetText() }
+        end
         Settings = { RegisterCanvasLayoutCategory = function(p, name) return { name = name } end,
             RegisterAddOnCategory = function() end }
         UI.registerOptions()
         UI.optionsFrame:GetScript('OnShow')(UI.optionsFrame)
         local p = UI.optionsFrame
         assert(p.discordButton and p.githubButton, 'Options -> AddOns -> Forever Flip has both')
-        p.discordButton:Click()
+        p.discordButton:Click(); asked()
         assert(shown.name == 'FOREVERFLIP_LINK' and shown.data == 'https://discord.gg/4GCQkCXE2S', tostring(shown.data))
         assert(shown.text:find('help', 1, true))
-        p.githubButton:Click()
+        p.githubButton:Click(); asked()
         assert(shown.data:find('github.com/ErorNya/ForeverFlipSync', 1, true) and shown.text:find('Sync', 1, true))
-        local box = { SetText = function(self, t) self.text = t end, HighlightText = function() end, SetFocus = function() end }
-        StaticPopupDialogs.FOREVERFLIP_LINK.OnShow({ editBox = box }, shown.data)
-        assert(box.text == shown.data, 'the link is in the box to copy')
+        -- What is typed over the link by mistake does not stay.
+        UI.confirmFrame.link:SetText('x')
+        UI.confirmFrame.link.scripts.OnTextChanged(UI.confirmFrame.link, true)
+        assert(UI.confirmFrame.link:GetText() == shown.data, 'the link stays in the box to copy')
         UI.show('settings:data')
         assert(UI.discordButton:IsVisible() and UI.githubButton:IsVisible(), 'the Data page has both')
-        assert(UI.communityNote:GetText():find('Get 7 day prices', 1, true), 'what GitHub brings, over its button')
+        assert(UI.communityNote:GetText():find('seven days of prices', 1, true), 'what GitHub brings, over its button')
         assert(UI.common.communityText():find(UI.common.SYNC_COLOR .. 'Forever Flip Sync|r', 1, true), 'Sync in its own colour')
 
-        UI.githubButton:Click()
+        UI.githubButton:Click(); asked()
         assert(shown.data:find('ForeverFlipSync', 1, true))""")
 
 

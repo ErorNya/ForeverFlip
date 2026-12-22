@@ -73,7 +73,7 @@ class FirstScanLeadTests(unittest.TestCase):
         assert(S.last.stats.belowVendor==1 and S.last.stats.vendorDeals==0)
         assert(S.last.stats.vendorReasons.unit==1 and D.review(k,'vendor').review=='unit')
         UI.show('deals:vendor'); UI.selectDeal(k,true); answer(); UI.refresh()
-        assert(UI.dealBox.rowTexts[1]:GetText():find('Minimum profit per unit'))
+        assert(UI.dealBox.rowTexts[1]:GetText():find('Vendor limits: Profit per unit',1,true))
         UI.approveVendor:Click(); now=now+1; D.step(); answer(); UI.refresh()
         local approved=assert(D.forPurchase(k,'vendor'))
         assert(approved.profit==2 and T.canBuy(approved) and s.vendorMinProfit==5)
@@ -147,8 +147,8 @@ class FirstScanLeadTests(unittest.TestCase):
             assert(UI.dealCount(mode)==1 and #UI.dealSorted==1)
             assert(UI.dealSorted[1].review and not UI.dealExpected(UI.dealSorted[1],now))
             local tiles=UI.kpis.tiles
-            assert(tiles[1].value:GetText()=="1" and tiles[1].sub:GetText()=="No qualifying deals")
-            assert(tiles[2].value:GetText()==F.Util.tileMoney(0) and tiles[3].value:GetText()==F.Util.tileMoney(0))
+            assert(tiles[1].value:GetText()=="1 item" and tiles[1].sub:GetText()=="No qualifying deals")
+            assert(tiles[2].value:GetText()==F.Util.tableMoney(0) and tiles[3].value:GetText()==F.Util.tableMoney(0))
             assert(#select(2,UI.statusTargets())==1 and UI.dealCount(mode,nil,true)==0)
             UI.selectDeal(k)
             assert(not UI.buyButton:IsEnabled())
@@ -169,7 +169,7 @@ class FirstScanLeadTests(unittest.TestCase):
         end
         assert(#D.list==1 and UI.dealCount('all')==1)
         UI.show('deals:all')
-        assert(UI.kpis.tiles[1].label:GetText()==UI.theme.caps("Deals"))
+        assert(UI.kpis.tiles[1].value:GetText()=="1 item")
         assert(not UI.selected and not UI.buyButton:IsEnabled() and not T.op)
         assert(UI.dealBox.full():find('each item once'))
         """)
@@ -295,7 +295,6 @@ class FirstScanLeadTests(unittest.TestCase):
 
     def test_duration_changes_recalculate_deposits_from_each_control(self):
         for page, action in (
-            ("settings:safety", "UI.settingDurations[3]:Click()"),
             ("sell", "UI.durations[3]:Click()"),
             ("simple", "UI.setMode('simple'); UI.simple.tabs.sell:Click(); UI.simple.post.durations[3]:Click()"),
         ):
@@ -369,17 +368,13 @@ class FirstScanLeadTests(unittest.TestCase):
         run(1)
         assert(D.forPurchase(k,'vendor'))
         UI.show('settings:safety')
-        for _,e in ipairs(UI.safetyBoxes) do
-            if e.field[1]=='leaveLots' then e:SetText('1') end
-        end
+        UI.common.form.byKey.leaveLots:SetText('1')
         UI.saveButton:Click()
         assert(S.repricing)
         while S.repricing do S.step() end
         assert(not D.forPurchase(k,'vendor') and not D.review(k,'vendor'))
         UI.show('settings')
-        for _,e in ipairs(UI.settingBoxes) do
-            if e.field[1]=='allMaxGold' then e:SetText('5') end
-        end
+        UI.common.form.byKey.allMaxGold:SetText('5')
         UI.saveButton:Click()
         assert(not S.repricing)
         """)

@@ -224,6 +224,13 @@ ForeverFlip.classicWindow(function()
         if not F.db or not F.db.settings.tooltipPrices or not tooltip.GetItem then
             return
         end
+        local prefs = F.db.settings
+        if prefs.tooltipShift and not (IsShiftKeyDown and IsShiftKeyDown()) then
+            -- Pressing Shift later adds the block (UI.shiftPressed).
+            UI.tipHeldBack = tooltip
+            return
+        end
+        UI.tipHeldBack = nil
         -- Retail 12 hides some tooltips' items (in combat, among others): a secret link cannot be read.
         local link = F.Compat.tooltipLink(tooltip, data)
         if type(link) ~= "string" then
@@ -295,7 +302,15 @@ ForeverFlip.classicWindow(function()
         local section, grey, line = UI.common.tooltipWriters(tooltip, UI.C.head)
         local house, colour = UI.houseName()
 
-        section("Selling")
+        -- Each line has a switch of its own (Settings, Tooltips). The writer of a line switched off
+        -- does nothing, so the values worked out on the way stay the same for the lines below.
+        local function quiet() end
+        local write, writeTip = line, tipLine
+        local line = prefs.tooltipSelling ~= false and write or quiet
+        local tipLine = prefs.tooltipSelling ~= false and writeTip or quiet
+        if prefs.tooltipSelling ~= false then
+            section("Selling")
+        end
         -- The units under the mouse: a bag stack, or 1.
         local stack = stackOf(data, id)
         local vendor, vendorHow = advice and advice.vendor, advice and advice.vendorHow
@@ -331,7 +346,7 @@ ForeverFlip.classicWindow(function()
         if usual then
             -- A translated source name must not push the price out of its column.
             line("Median AH price", U.money(usual), UI.age(usualAt))
-            if sharer then
+            if sharer and prefs.tooltipSelling ~= false then
                 local source = F.Raw.siteQuote(F.Engine.scope(), key, h, now) and L("Site")
                     or sharer == "community" and L("Community")
                     or sharer
@@ -350,8 +365,10 @@ ForeverFlip.classicWindow(function()
             -- No price of its own: the one its other versions sell at, as the Sell page suggests.
             line("Median AH price", U.money(advice.post), L("other versions"))
         end
-        for _, warning in ipairs(UI.warningLines(h, now)) do
-            tipLine(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
+        if prefs.tooltipWarnings ~= false then
+            for _, warning in ipairs(UI.warningLines(h, now)) do
+                writeTip(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
+            end
         end
         local crafts = UI.craftRoutes(id, 3, now)
         if #crafts > 0 then
@@ -377,10 +394,10 @@ ForeverFlip.classicWindow(function()
             end
         end
         local timing = h and F.Market.timing(h, now)
-        if timing and timing.ready and timing.spread >= 0.05 then
+        if prefs.tooltipTimes ~= false and timing and timing.ready and timing.spread >= 0.05 then
             tooltip:AddLine(" ")
-            line("Best time for buy", slotName(timing.low))
-            line("Worst time for buy", slotName(timing.high) .. string.format(" (+%d%%)", UI.pct(timing.spread)))
+            write("Best time for buy", slotName(timing.low))
+            write("Worst time for buy", slotName(timing.high) .. string.format(" (+%d%%)", UI.pct(timing.spread)))
         end
         -- The deal list is the last open house's (as ForeverFlipAPI.GetDeal): once a neutral house
         -- closes, its deals are not on sale at the faction house the prices above come from.
@@ -430,6 +447,10 @@ ForeverFlip.classicWindow(function()
                 0.25
             )
         end
+        tipLine, line = writeTip, write
+        if prefs.tooltipRecommendation == false then
+            best, bestEntry = nil, nil
+        end
         if best then
             -- "Auction at 5g"; the reason only when another route pays nearly as much.
             tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. best .. "|r", 1, 0.82, 0)
@@ -455,7 +476,7 @@ ForeverFlip.classicWindow(function()
                 true
             )
         end
-        if h and not bound then
+        if h and not bound and prefs.tooltipDemand ~= false then
             section("Demand")
             line("Your last scan", U.finite(market.scannedAt) and UI.age(market.scannedAt) or L("none yet"))
             local at = chainAdvice and chainAdvice.net and chainAdvice.post or usual
@@ -491,7 +512,8 @@ ForeverFlip.classicWindow(function()
                 end
                 line("Sure", string.format(L("Sells at %s - %s"), U.money(at), text))
             end
-
+        end
+        if h and not bound and prefs.tooltipReferences ~= false then
             section("References")
             local ref = UI.referenceFor(key, h, now)
             local c = ref.community
@@ -510,7 +532,7 @@ ForeverFlip.classicWindow(function()
             line("Trend 3d / 7d / 14d", table.concat(parts, " / "))
             UI.common.tipTrend(tooltip, h, now, ref, grey, line)
         end
-        if not h and not bound then
+        if not h and not bound and prefs.tooltipDemand ~= false then
             UI.common.tipGearDemand(
                 key,
                 now,
@@ -520,7 +542,9 @@ ForeverFlip.classicWindow(function()
                 line
             )
         end
-        UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice)
+        if prefs.tooltipStock ~= false then
+            UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice)
+        end
         UI.tipCache = {
             classic = true,
             link = link,

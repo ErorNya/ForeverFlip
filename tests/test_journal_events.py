@@ -80,16 +80,22 @@ class JournalEventTests(unittest.TestCase):
         UI.show('journal:vendor'); assert(UI.journalSelected==nil)
         for _,r in ipairs(UI.lotTable.rows) do assert(not r:IsShown()) end''')
 
-    def test_history_scrolls_independently_without_covering_table(self):
+    def test_the_hover_of_a_long_history_has_the_latest_movements(self):
         run(EVENTS + '''buy('c:10',1,100,now)
-        for i=1,8 do D.log(c,{kind='post',key='c:10',qty=1,amount=200,at=now+i}) end
+        for i=1,40 do D.log(c,{kind='post',key='c:10',qty=1,amount=200,at=now+i}) end
         UI.show('journal'); UI.lotTable.rows[1]:Click()
-        local box=UI.journalHistory
-        assert(#box.lines>box.rows and box.rows==4)
-        local before=box.text:GetText()
-        UI.journalHistoryFrame.scripts.OnMouseWheel(UI.journalHistoryFrame,-1)
-        assert(box.offset==1 and box.text:GetText()~=before and UI.lotTable.offset==0)
-        UI.refreshJournal(); assert(box.offset==1,'refresh preserves selected history scroll')
-        assert(UI.lotTable.size<16,'reserve table rows for the history panel')''')
+        local whole=UI.journalHistory.lines
+        assert(#whole>40)
+        local hover
+        for _,w in ipairs(widgets) do
+            local on=w.scripts and w.scripts.OnEnter
+            if on and w:IsVisible() and not hover then
+                tooltipLines={}; GameTooltip.text=nil
+                pcall(on,w)
+                if tooltipLines[1] and #tooltipLines>=20 then hover=table.concat(tooltipLines,'|') end
+            end
+        end
+        assert(hover and #tooltipLines<30, 'as many lines as fit a hover')
+        assert(hover:find(whole[#whole],1,true),'the latest is there')''')
 
 if __name__ == '__main__': unittest.main()

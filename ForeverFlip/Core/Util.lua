@@ -538,6 +538,9 @@ end
 -- Money as shown: digits with gold, silver and copper coins (as the game shows money). Without
 -- the coin textures (U.coins = false) the letters g, s and c in their colours. Keep the coin below cap height so the amount stays prominent.
 U.coins = true
+-- The Classic window's columns are narrow and set in the game's own font: its coins stand close to
+-- their figures, and a sum with gold in it leaves the copper out.
+U.closeCoins = false
 local COIN = {
     g = "|TInterface\\MoneyFrame\\UI-GoldIcon:9:9:1:0|t",
     s = "|TInterface\\MoneyFrame\\UI-SilverIcon:9:9:1:0|t",
@@ -578,15 +581,18 @@ end
 -- Prices repeat in several columns. Reuse a fixed number of slots, including the icon
 -- strings in the comparison because changing text size can replace them in place.
 local moneySlots = {}
-local function denomination(value, unit, smaller, icons, secondary)
-    local n = smaller and string.format("%02d", value) or tostring(value)
-    if not icons then
-        return string.format(LETTER[unit], n)
+local SPACE = "\194\160" -- a line never breaks between a figure and its coin
+local function denomination(value, unit, icons)
+    local n = tostring(value)
+    if unit == "g" and value >= 1000 then
+        n = n:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
     end
-    return (smaller and secondary and (secondary .. n .. "|r") or n) .. icons[unit]
+    return icons and n .. (U.closeCoins and "" or SPACE) .. icons[unit] or string.format(LETTER[unit], n)
 end
 
-local function formatMoney(copper, icons, secondary, exact)
+-- Only the coins a sum has: "5g 4s", never "5g 04s 00c". From a thousand gold the copper goes,
+-- unless the caller wants the exact sum, so that long sums fit their column.
+local function formatMoney(copper, icons, exact)
     if not U.finite(copper) then
         return "?"
     end
@@ -595,38 +601,38 @@ local function formatMoney(copper, icons, secondary, exact)
         return U.shortMoney(copper)
     end
     local whole = math.floor(math.abs(copper) + 0.5)
-    local slot = (whole + (exact and 73 or 0) + (secondary and 151 or 0)) % 257
+    local slot = (whole + (exact and 73 or 0)) % 257
     local entry = moneySlots[slot]
     local coins = U.coins and (style or "coins") == "coins" and icons or nil
     if
         entry
         and entry.amount == copper
         and entry.exact == exact
-        and entry.secondary == secondary
         and entry.coins == coins
         and (not coins or entry.g == coins.g and entry.s == coins.s and entry.c == coins.c)
     then
         return entry.text
     end
     local g, s, c = math.floor(whole / 10000), math.floor(whole / 100) % 100, whole % 100
-    local text = copper < 0 and "-" or ""
+    if g >= (U.closeCoins and 1 or 1000) and not exact then
+        c = 0
+    end
+    local text, gap = copper < 0 and whole > 0 and "-" or "", ""
+    local between = coins and not U.closeCoins and SPACE .. " " or " "
     if g > 0 then
-        text = text .. denomination(g, "g", false, coins, secondary) .. " "
+        text, gap = text .. denomination(g, "g", coins), between
     end
-    if g > 0 or s > 0 then
-        text = text .. denomination(s, "s", g > 0, coins, secondary)
-        if exact or g == 0 then
-            text = text .. " "
-        end
+    if s > 0 then
+        text, gap = text .. gap .. denomination(s, "s", coins), between
     end
-    if exact or g == 0 then
-        text = text .. denomination(c, "c", g > 0 or s > 0, coins, secondary)
+    if c > 0 or (g == 0 and s == 0) then
+        text = text .. gap .. denomination(c, "c", coins)
     end
     if not entry then
         entry = {}
         moneySlots[slot] = entry
     end
-    entry.amount, entry.exact, entry.secondary, entry.text = copper, exact, secondary, text
+    entry.amount, entry.exact, entry.text = copper, exact, text
     entry.coins, entry.g, entry.s, entry.c = coins, coins and coins.g, coins and coins.s, coins and coins.c
     return text
 end
@@ -635,18 +641,16 @@ function U.money(copper)
     return formatMoney(copper, U.moneyIcons or COIN)
 end
 
--- Neutral table cells use a softer figure for the smaller denomination.
--- Keep prices embedded in coloured text and editable values separate.
 function U.tableMoney(copper, inline)
     -- The Merchant lists prices beside the item name on the text baseline.
     local icons = not inline and U.rowMoneyIcons or U.moneyIcons
-    return formatMoney(copper, icons or COIN, "|cffb2b2b2")
+    return formatMoney(copper, icons or COIN)
 end
 
 -- A summary value uses the same units and rounding as the table. The
 -- larger type needs its own 0.86-em coin rather than the 11px row coin.
 function U.tileMoney(copper)
-    return formatMoney(copper, U.tileMoneyIcons or COIN, U.finite(copper) and copper >= 0 and "|cffb2b2b2" or nil)
+    return formatMoney(copper, U.tileMoneyIcons or COIN)
 end
 
 -- Keep the same denomination, signs and money preferences at every size.
@@ -655,7 +659,7 @@ function U.noteMoney(copper)
 end
 
 function U.insightMoney(copper)
-    return formatMoney(copper, U.insightMoneyIcons or COIN, "|cffb2b2b2")
+    return formatMoney(copper, U.insightMoneyIcons or COIN)
 end
 
 function U.largeMoney(copper)
@@ -664,11 +668,11 @@ end
 
 -- The whole wallet, copper included, as the concept's balance shows it (10g 82s 90c).
 function U.wallet(copper)
-    return formatMoney(copper, U.largeMoneyIcons or COIN, nil, true)
+    return formatMoney(copper, U.largeMoneyIcons or COIN, true)
 end
 
 function U.exactMoney(copper, row)
-    return formatMoney(copper, (row and U.rowMoneyIcons or U.moneyIcons) or COIN, row and "|cffb2b2b2" or nil, true)
+    return formatMoney(copper, (row and U.rowMoneyIcons or U.moneyIcons) or COIN, true)
 end
 
 -- Money without colour codes or coins, for edit boxes and text ("1g 20s 5c").
@@ -679,9 +683,11 @@ function U.plainMoney(copper)
     if moneyStyle() == "short" then
         return U.shortMoney(copper)
     end
-    local shown = {}
-    for i, p in ipairs(parts(copper)) do
-        shown[i] = p[2] .. p[1]
+    local shown, rows = {}, parts(copper)
+    for i, p in ipairs(rows) do
+        if p[2] ~= 0 or i == #rows and #shown == 0 then
+            shown[#shown + 1] = p[2] .. p[1]
+        end
     end
     return (copper < 0 and "-" or "") .. table.concat(shown, " ")
 end

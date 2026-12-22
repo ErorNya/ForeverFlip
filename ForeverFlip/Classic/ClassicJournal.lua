@@ -439,7 +439,13 @@ ForeverFlip.classicWindow(function()
     end
 
     -- A window with a text to copy, or (with onImport) a box to paste into and an Import button.
+    -- The shared pages name the Modern window's tab.
+    local TAB_TITLES = {
+        guide = "Forever Flip guide",
+        settings = "Paste a settings package (Ctrl+V), then press Import.",
+    }
     function UI.showText(title, value, onImport)
+        title = TAB_TITLES[title] and L(TAB_TITLES[title]) or title
         local w = UI.exportFrame
         if not w then
             w = CreateFrame("Frame", "ForeverFlipExport", UIParent)

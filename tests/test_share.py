@@ -118,7 +118,7 @@ class ShareTests(unittest.TestCase):
 
     def test_sharing_tab(self):
         run(SHARE + '''local UI=F.UI;UI.show('settings');UI.show('settings:share')
-        assert(UI.settingFrames.share:IsShown() and not UI.settingFrames.general:IsShown())
+        assert(UI.settingsTab=='scan' and UI.settingFrames.scan:IsShown() and not UI.settingFrames.general:IsShown())
         UI.shareGuild:Click();assert(#Sh.outbox>0)
         UI.shareExport:Click();assert(UI.exportFrame.box:GetText():sub(1,4)=='FF3|')''')
 
@@ -168,7 +168,7 @@ class StatisticsDisplayTests(unittest.TestCase):
         run(SETUP + '''local F=ForeverFlip;local UI=F.UI;local c=F.Data.char(F.db,F.Engine.owner())
         F.Data.addPosition(c,'i:30','Linen Bag',1,20000,'flip',29900,now)
         UI.show('stats');local r=UI.statsTable.rows[1]
-        assert(r.cols[2]:GetText()=='-' and r.cols[4]:GetText()=='-' and r.cols[5]:GetText()=='-')''')
+        assert(r.cols[2]:GetText()=='—' and r.cols[4]:GetText()=='—' and r.cols[5]:GetText()=='—')''')
 
 
 

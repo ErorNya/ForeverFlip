@@ -16,28 +16,18 @@ C_TooltipInfo={GetItemByID=function(id) asked=asked+1;return {lines=lines[id] or
 
 
 class SellLineTests(unittest.TestCase):
-    def test_scale_change_repaints_open_cards_without_reloading_merchant_data(self):
+    def test_scale_change_keeps_the_open_page_without_reloading_merchant_data(self):
         run(BASE + '''
         local UI=F.UI
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
-        local win, view=UI.merchantWin, UI.merchantView
+        local win=UI.merchantWin
         win.page('codex')
-        local native=UI.theme.nativePixels
-        local sharp=false
-        UI.theme.nativePixels=function(frame)
-            if frame==view then return sharp end
-            return native(frame)
-        end
         local function unexpected() error('merchant data reloaded on scale change') end
         F.Compat.merchantCount, F.Compat.buybackCount=unexpected, unexpected
         F.Trade.vendorSellList, F.Merchant.offers=unexpected, unexpected
-        local card=view.sellList
-        for _,value in ipairs({false,true,false}) do
-            sharp=value
-            win.frame.ffScaleChanged()
-            assert(view.sharpCards==sharp and card.filteredSurface==sharp)
-            assert(card.plainFill:IsShown()~=sharp)
-            assert(card.material[1]:IsShown()==sharp)
+        for _=1,3 do
+            if win.frame.ffScaleChanged then win.frame.ffScaleChanged() end
+            UI.applyUIScale()
             assert(win.view=='codex' and win.frame:IsShown())
         end
         ''')
@@ -53,12 +43,11 @@ class SellLineTests(unittest.TestCase):
         F.Compat.buybackGoods=function() return item end
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
         local win=UI.merchantWin
-        -- One list in the narrow window: every row is a full-width row.
-        assert(win.goods[1].wideStock and win.goods[10].wideStock and win.goods[10].goods==10)
-        assert(win.buyback[1].wideStock and win.buyback[11].wideStock)
-        win.next:Click()
         local rows=win.goods
-        assert(rows[1].goods==11 and rows[4].goods==14 and not rows[5]:IsShown())
+        assert(rows[10].goods==10 and win.buyback[11].buyback==11 and win.pageText:GetText()=='1 / 2')
+        assert(not win.prev:IsEnabled() and win.next:IsEnabled())
+        win.next:Click()
+        assert(rows[1].goods==11 and rows[4].goods==14 and not rows[5]:IsShown() and not win.next:IsEnabled())
         win.prev:Click()
         assert(rows[10].goods==10)
         for i=1,12 do
@@ -67,8 +56,6 @@ class SellLineTests(unittest.TestCase):
             for _,lst in ipairs({rows, win.buyback}) do
                 local goods=lst==rows
                 local count=goods and n or back
-                local last=lst[count]
-                assert(last.stockTop+last.stockStep <= (goods and 422 or 460) and last.stockStep <= 56)
                 for j,r in ipairs(lst) do
                     assert(r:IsShown()==(j<=count))
                     if j<=count then assert((goods and r.goods or r.buyback)==j) end
@@ -77,12 +64,11 @@ class SellLineTests(unittest.TestCase):
         end
         ''')
 
-    def test_long_names_and_currency_use_separate_rows_and_collapse_after_restock(self):
+    def test_the_line_under_a_name_holds_stock_and_currency_and_follows_a_restock(self):
         run(BASE + '''
         local UI = F.UI
         local name = "Shredder Operating Manual - Page 16"
         local item = { name=name, price=2467890, extended=true, available=12, stack=1, usable=true }
-        measureText, CHAR_WIDTH = true, 8
         F.Compat.merchantCount = function() return 10 end
         F.Compat.merchantGoods = function() return item end
         F.Compat.buybackCount = function() return 12 end
@@ -91,20 +77,13 @@ class SellLineTests(unittest.TestCase):
         fire("MERCHANT_SHOW")
         local win = UI.merchantWin
         local row, back = win.goods[1], win.buyback[12]
-        for _,r in ipairs({row,back}) do
-            assert(r:IsShown() and r.nameMore:IsShown())
-            assert(r.name:GetText() .. " " .. r.nameMore:GetText() == name)
-            local room = r.name:GetSize()
-            assert(r.name:GetStringWidth() <= room and r.nameMore:GetStringWidth() <= room)
-        end
-        assert((row.price:GetText() .. (row.priceMore:GetText() or '')):find("12 left"))
-        assert((row.price:GetText() .. (row.priceMore:GetText() or '')):find("special currency"))
-        assert(not back.priceMore:IsShown())
+        assert(row.name:GetText() == name and back.name:GetText() == name, 'the whole name')
+        assert(row.info:GetText():find("12 left", 1, true) and row.info:GetText():find("special currency", 1, true))
         item.name, item.extended, item.available = "Thread", false, 0
         UI.merchant(true)
-        assert(not row.nameMore:IsShown() and not row.priceMore:IsShown())
-        assert(row.name:GetText() == "Thread" and row.price:GetText():find("0 left"))
-        assert(not row:IsEnabled())
+        assert(row.name:GetText() == "Thread" and row.info:GetText():find("0 left", 1, true), row.info:GetText())
+        assert(not row.info:GetText():find("special currency", 1, true))
+        assert(not row:IsEnabled() and not row.buy:IsEnabled())
         ''')
 
     def test_no_price_in_the_tooltip_means_no_vendor_sale(self):

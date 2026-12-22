@@ -8,6 +8,21 @@ from test_classic_ui import classic, clean
 from test_crafting import CRAFT
 
 
+CHART_ONLY = """
+        local function size(view)
+            view.spark.GetWidth=function() return 480 end
+            view.spark.GetHeight=function() return 90 end
+            view.paintView()
+        end
+"""
+CHART = CHART_ONLY + """
+        local day,hour=math.floor(now/86400),math.floor(now/3600)
+        local market=F.Data.market(F.db,F.Engine.scope())
+        local h={}
+        market.history['c:10']=h
+"""
+
+
 class ModernHistoryTests(unittest.TestCase):
     def test_product_and_reagent_history_leave_the_plan_selection_untouched(self):
         run(CRAFT + """
@@ -37,21 +52,15 @@ class ModernHistoryTests(unittest.TestCase):
         assert(not state.step)
         UI.levelTable.rows[1]:Click()
         assert(state.detail.lines.full():find('Net per item', 1, true))
-        local material
-        for _,cell in ipairs(state.detail.lines.cells) do
-            if cell.target:IsShown() then material=cell.target break end
-        end
-        assert(material and material.material.id==2589)
+        local material=state.detail.parts.rows[1]
+        assert(material:IsShown() and material.historyID==2589)
         open(material, 'c:2589')
         assert(state.step)
         assert(state.detail.lines.full():find('Net per item', 1, true))
-        material.scripts.OnEnter(material)
-        assert(tooltipLines[#tooltipLines]:find('Right%-click for price history'))
-        material.scripts.OnLeave(material)
         local opened
         UI.shopLink=function(key, link, qty) opened={key=key, qty=qty} end
         material:Click()
-        assert(opened.key=='c:2589' and opened.qty==state.step.materials[1][2]-2)
+        assert(opened.key=='c:2589' and opened.qty==math.max(1,state.step.materials[1][2]-2))
         UI.levelView:Click()
         open(UI.levelBuyTable.rows[1],'c:2589')
         assert(not state.material)
@@ -63,27 +72,11 @@ class ModernHistoryTests(unittest.TestCase):
         local UI=F.UI
         UI.show('crafting')
         UI.craftTable.rows[1]:Click()
-        local box=UI.craftDetail.lines
-        local recipe=UI.craftSelected
-        box.set(UI.craftPlanLines(recipe, nil), recipe)
-        local function click(qty)
-            for _,cell in ipairs(box.cells) do
-                if cell.target:IsShown() then
-                    assert(cell.target.material.id==10 and cell.target.material.qty==qty)
-                    cell.target:Click()
-                    assert(UI.section=='shop' and UI.shopDraft.key=='c:10')
-                    assert(tonumber(UI.shopQty:GetText())==qty and not F.Shopping.saved('c:10'))
-                    return
-                end
-            end
-            error('missing ingredient')
-        end
-        click(2)
-        UI.show('crafting')
-        local plan={crafts=4,profit=1,spend=120,limit='stock',
-            materials={{id=10,per=2,held=3,buy=5,make=0,guessed=true,maxPrice=24,spend=120}}}
-        box.set(UI.craftPlanLines(recipe,plan), recipe)
-        click(5)
+        local row=UI.craftDetail.parts.rows[1]
+        assert(row:IsShown() and row.key=='c:10' and row.buy==2)
+        row:Click()
+        assert(UI.section=='shop' and UI.shopDraft.key=='c:10')
+        assert(tonumber(UI.shopQty:GetText())==2 and not F.Shopping.saved('c:10'))
         """)
 
     def test_right_click_in_the_simple_window_keeps_the_purchase_selection(self):
@@ -100,7 +93,7 @@ class ModernHistoryTests(unittest.TestCase):
         checkErrors()
         """)
 
-    def test_dragging_and_hovering_the_same_hour_at_two_prices_in_both_styles(self):
+    def test_classic_dragging_and_hovering_the_same_hour_at_two_prices(self):
         check = """
         local F,UI=ForeverFlip,ForeverFlip.UI
         local h=F.Data.market(F.db,F.Engine.scope()).history
@@ -152,77 +145,102 @@ class ModernHistoryTests(unittest.TestCase):
         UI.drawPriceChart(w,{empty=true})
         assert(#dots==0 and not rawget(chart,'series'))
         """
-        run(BASE + check)
         lua = classic()
         lua.execute(check)
         clean(lua)
 
+    def test_the_window_can_be_moved_and_answers_the_mouse(self):
+        run(BASE + CHART + """
+        for i=0,3 do h.hr=F.Market.ringPut(h.hr,hour-i*3,100+i*10,24) end
+        UI.showHistory('c:10')
+        local w,view=UI.historyFrame,UI.historyFrame.view
+        local moving
+        function w:StartMoving() moving=true end
+        function w:StopMovingOrSizing() moving=false end
+        w.scripts.OnDragStart(w)
+        assert(moving)
+        w.scripts.OnDragStop(w)
+        assert(moving==false)
+        size(view)
+        view.ranges[1]:Click()
+        assert(#view.drawn==4 and #view.xy==4 and view.dot:IsShown() and not view.empty:IsShown())
+        local spark=view.spark
+        function GetCursorPosition() return (view.xy[2].x+50)*1.5,0 end
+        function spark:GetEffectiveScale() return 1.5 end
+        function spark:GetLeft() return 50 end
+        spark:GetScript('OnEnter')(spark)
+        assert(view.chartTip:IsShown())
+        assert(view.chartTipText:GetText():find(UI.slotDay(view.drawn[2].d,3600),1,true))
+        assert(view.chartTipText:GetText():find(F.Util.money(view.drawn[2].v),1,true))
+        assert(spark:GetScript('OnUpdate'))
+        spark:GetScript('OnLeave')(spark)
+        assert(not view.chartTip:IsShown() and not spark:GetScript('OnUpdate'))
+        for _,b in ipairs(view.tabs) do if b.view=='buy' then b:Click() end end
+        size(view); view.paintView()
+        assert(view.slots and view.extreme.v==100 and view.summary:IsShown())
+        function GetCursorPosition() return (479+50)*1.5,0 end
+        spark:GetScript('OnEnter')(spark)
+        assert(view.chartTip:IsShown())
+        spark:GetScript('OnHide')(spark)
+        assert(not view.chartTip:IsShown() and not spark:GetScript('OnUpdate'))
+        checkErrors()
+        """)
+
     def test_ranges_switch_observations_without_changing_the_reference(self):
-        run(BASE + """
-        local M,U=F.Market,F.Util
-        local day,hour=math.floor(now/86400),math.floor(now/3600)
-        local h={days={{d=day,min=79,s=7}},shared={from='community',at=now,m=100}}
-        local market=F.Data.market(F.db,F.Engine.scope())
-        market.siteAt,history['c:10']=now,h
+        run(BASE + CHART + """
+        local M=F.Market
+        h.days={{d=day,min=79,s=7}}
+        h.shared={from='community',at=now,m=100}
+        market.siteAt=now
         for i=29,0,-1 do h.sharedDays=M.ringPut(h.sharedDays,day-i,100+i,30) end
         for i=23,0,-1 do h.siteHours=M.ringPut(h.siteHours,hour-i,100+i,24) end
-        h.hr=M.ringPut(nil,hour-2,85,24)
-        h.mo=M.ringPut(nil,day,111,30)
         local original=h.sharedDays
         UI.showHistory('c:10',link(10))
-        local w=UI.historyFrame
+        local w,view=UI.historyFrame,UI.historyFrame.view
+        size(view)
         local reference=w.reference:GetText()
-        local function check(range,n,unit,low,high)
-            assert(w.range==range and not w.ranges[range]:IsEnabled())
-            assert(w.chart.series.unit==unit and #w.chart.series.usual==n)
-            assert(w.timing:GetText():find('Observed low') and w.timing:GetText():find('Observed high'))
-            assert(w.timing:GetText():find(U.exactMoney(low),1,true),w.timing:GetText())
-            assert(w.timing:GetText():find(U.exactMoney(high),1,true),w.timing:GetText())
+        -- The window has a choice of its own, a month at first; the pages' charts keep theirs.
+        assert(UI.chartChoice.history.range=='month' and #view.drawn==30)
+        local function check(i,range,n,unit)
+            view.ranges[i]:Click()
+            assert(UI.chartChoice.history.range==range and view.ranges[i].range==range)
+            assert(view.unit==unit and #view.drawn==n and #view.xy==n,#view.drawn)
+            assert(view.coverage:find(n..'/'..n,1,true),view.coverage)
             assert(w.reference:GetText()==reference and w.link==link(10))
         end
-        check('month',30,86400,101,129)
-        assert(w.summary:GetText():find('units sold per day') and not w.summary:GetText():find('Sells at %-'))
-        assert(#w.bars==30 and w.bars[30].price:IsShown() and w.bars[30].cheap:IsShown())
-        assert(w.bars[30].sold:IsShown() and not w.bars[1].sold:IsShown())
-        w.ranges.week:Click()
-        check('week',7,86400,101,111)
-        assert(w.bars[7].sold:IsShown() and not w.bars[8].price:IsShown())
-        w.ranges.hours:Click()
-        check('hours',24,3600,85,123)
-        assert(w.summary:GetText():find('Hourly prices') and not w.summary:GetText():find('units sold per day'))
-        assert(not w.bars[24].cheap:IsShown() and not w.bars[24].sold:IsShown())
-        UI.hoverChart(w.chart,UI.CHART.width)
-        assert(w.chart.cross:IsShown() and w.chart.read:GetText():find(date('%H:%M',hour*3600),1,true))
+        check(3,'month',30,86400)
+        check(2,'week',7,86400)
+        check(1,'hours',24,3600)
+        assert(UI.chartChoice.detail.range=='week' and UI.chartChoice.detail.mode=='history')
         UI.showHistory('c:20')
-        assert(w.range=='hours' and w.chart.empty:IsShown() and w.timing:GetText()=='')
-        assert(not w.chart.cross:IsShown() and w.chart.read:GetText()=='')
+        assert(UI.chartChoice.history.range=='hours' and #view.drawn==0 and view.empty:IsShown())
+        assert(not view.chartTip:IsShown() and not view.dot:IsShown())
         assert(h.sharedDays==original and not h.days[1].m)
         checkErrors()
         """)
 
     def test_imported_lows_are_daily_only_and_never_fill_missing_hours(self):
-        run(PRICES + """
+        run(PRICES + CHART_ONLY + """
         local key,M='c:10',F.Market
         UI.showHistory(key)
-        local w=UI.historyFrame
-        assert(w.timing:GetText():find('Auctionator') and w.chart.legend:GetText():find('Auctionator'))
-        w.ranges.week:Click()
-        assert(#w.chart.series.auctionator==7 and #w.chart.series.usual==0)
-        UI.hoverChart(w.chart,UI.CHART.width)
-        assert(w.chart.read:GetText():find('Auctionator'))
-        w.ranges.hours:Click()
-        assert(w.chart.empty:IsShown() and w.summary:GetText()=='' and w.timing:GetText()=='')
-        assert(not w.chart.legend:GetText():find('Auctionator') and not history[key])
+        local w,view=UI.historyFrame,UI.historyFrame.view
+        size(view)
+        view.ranges[2]:Click()
+        assert(#view.drawn==7 and view.source:GetText():find('Auctionator'),view.source:GetText())
+        assert(w.figures[1].label:GetText():find('Auctionator'))
+        function GetCursorPosition() return view.xy[7].x,0 end
+        function view.spark:GetEffectiveScale() return 1 end
+        function view.spark:GetLeft() return nil end
+        view.spark:GetScript('OnEnter')(view.spark)
+        assert(view.chartTipText:GetText():find('Auctionator'))
+        view.ranges[1]:Click()
+        assert(#view.drawn==0 and view.empty:IsShown() and not history[key])
         local hour=math.floor(now/3600)
         local h={shared={from='community',at=now,m=385},siteHours=M.ringPut(nil,hour-3,328,24)}
         local market=F.Data.market(F.db,F.Engine.scope())
         history[key],market.siteAt=h,now
         UI.showHistory(key)
-        assert(#w.chart.series.usual==2 and #w.chart.series.gaps>0 and not w.chart.series.auctionator)
-        assert(w.bars[21].price:IsShown() and not w.bars[22].price:IsShown() and w.bars[24].price:IsShown())
-        assert(w.chart.series.usual[2].v==385 and not h.days)
-        w.ranges.month:Click()
-        assert(#w.chart.series.auctionator==13 and #w.chart.series.usual==1)
-        assert(w.timing:GetText():find('Only one price') and not w.timing:GetText():find('Auctionator'))
+        assert(#view.drawn==2 and view.drawn[2].v==385 and view.drawn[2].d-view.drawn[1].d==3)
+        assert(not h.days)
         checkErrors()
         """)

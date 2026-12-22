@@ -103,7 +103,7 @@ class DisenchantScanTests(unittest.TestCase):
         local approve=UI.approveVendor
         assert(approve:IsShown() and approve:IsEnabled(), 'Approve once on a checked disenchant review')
         local limits=UI.common.reviewLimits(r)
-        assert(#limits==1 and limits[1].label=='Resale return, %', #limits)
+        assert(#limits==1 and limits[1].label=='Resale return', #limits)
         assert(limits[1].now=='20%' and limits[1].this=='9%', limits[1].now..' '..limits[1].this)
         tooltipLines={}
         UI.common.approveTip(approve, r)
@@ -126,12 +126,12 @@ class DisenchantScanTests(unittest.TestCase):
     def test_review_detail_explains_the_disenchant_estimate_and_failed_limit(self):
         run(self.REVIEW + '''
         local detail=table.concat(F.UI.dealDetail(r,nil,nil,now),' | ')
-        assert(detail:find('Minimum return',1,true) and detail:find('Disenchant value',1,true),detail)
+        assert(detail:find('Resale limits: Resale return',1,true) and detail:find('Disenchant value',1,true),detail)
         assert(detail:find('expected materials',1,true) and detail:find('before buying',1,true),detail)
         F.Deals.verifyCallback(key,{{unit=3680,qty=1}},true)
         r=assert(D.review(key,'disenchant'))
         detail=table.concat(F.UI.dealDetail(r,nil,nil,now),' | ')
-        assert(detail:find('Minimum total profit',1,true),detail)
+        assert(detail:find('Resale limits: Resale profit',1,true),detail)
         money=200
         F.Deals.verifyCallback(key,{{unit=400,qty=1}},true)
         r=assert(D.review(key,'disenchant'))

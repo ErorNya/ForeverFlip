@@ -18,10 +18,11 @@ local L = S.L
 local W = {}
 UI.win = W
 
-W.HEAD = 54 -- the header row's height (the model's 66 at 0.82, the scale of the whole window)
+W.HEAD = 57 -- the header row's height, with the line under it
+W.HEAD_RULE_GAP = 15.8 -- from the gold and from the buttons to the hairline between them
 -- The line icon before each header tab's name (the model's 14 px svg, 7 before the caption); the
 -- addon's own tab has the emblem.
-local TAB_ICON = { buy = "shopping-cart", sell = "tag", mine = "gavel", more = "chevron-down" }
+local TAB_ICON = { buy = "shopping-cart", sell = "tag", mine = "gavel", codex = "layers", more = "chevron-down" }
 local DEFAULT_SPOT = { "TOPLEFT", "TOPLEFT", 40, -90 }
 
 local function T()
@@ -254,39 +255,12 @@ function W.placeHouse()
 end
 
 -- Header
-local function headerEmblem(icon, projected, tab)
-    if projected then
-        -- The fixed expert layout uses the two filtered sizes in make_kit.header_marks.
-        local u, size = tab and 984 or 936, tab and 18 or 33
-        icon:SetTexture(T().PATH .. "toolbar", nil, nil, "TRILINEAR")
-        icon:SetTexCoord(u / 1024, (u + size) / 1024, 336 / 512, (336 + size) / 512)
-    else
-        local mark = tab and "LogoMini" or "Logo"
-        icon:SetTexCoord(0, 1, 0, 1)
-        icon:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\" .. mark, nil, nil, "TRILINEAR")
-    end
+local function headerEmblem(icon)
+    icon:SetTexCoord(0, 1, 0, 1)
+    icon:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\Logo", nil, nil, "TRILINEAR")
 end
 
--- The native-size glyphs keep three pixels of transparent filter fringe.
--- Origins match tools/icons/header.py. The icon remains on its own button.
-local function projectedGlyph(icon, parent, u, v, side, x, y, point)
-    T().releaseIcon(icon)
-    icon:SetTexture(T().PATH .. "header", nil, nil, "TRILINEAR")
-    icon:SetTexCoord(u / 256, (u + side) / 256, v / 128, (v + side) / 128)
-    icon:SetVertexColor(1, 1, 1)
-    icon:SetSize(side, side)
-    icon:ClearAllPoints()
-    icon:SetPoint("TOPLEFT", parent, point or "TOPLEFT", x, y)
-end
-
-local TAB_GLYPH = {
-    buy = { u = 4, left = 246 },
-    sell = { u = 36, left = 325 },
-    mine = { u = 68, left = 411 },
-    codex = { u = 100, left = 525 },
-}
-
-local function headerTab(parent, key, label, onClick, merchant, projected, x)
+local function headerTab(parent, key, label, onClick, merchant)
     local th, C = T(), rgb()
     local b = CreateFrame("Button", nil, parent)
     b.key = key
@@ -294,70 +268,38 @@ local function headerTab(parent, key, label, onClick, merchant, projected, x)
     local fs = b:CreateFontString(nil, "OVERLAY")
     local m = th.metrics.header
     local titleFont = merchant and th.strong("ForeverFlipMerchantTab", 11, C.muted)
-        or th.tracked("ForeverFlipHeadTab", 9.92, C.muted)
+        or th.tracked("ForeverFlipHeadTab", 10.3, C.muted)
     fs:SetFontObject(titleFont or GameFontHighlight)
     fs:SetText(th.caps(L(label)))
     local icon = b:CreateTexture(nil, "OVERLAY")
     icon.ff = true
     -- Only the auction house's tabs and ours have an icon (the merchant's own tabs have none).
-    local size = key == "codex" and m.mark or TAB_ICON[key] and m.icon
+    local size = TAB_ICON[key] and m.icon
     local iw = size and size + m.space or 0
     if not size then
         icon:Hide()
     end
-    local glyph = projected and TAB_GLYPH[key]
     local original
     local function paintIcon(on, color)
         if not size then
             return
         end
-        -- Translated or resized captions can move the following tabs off
-        -- the design grid. Use the tintable sheet at any other origin.
-        if
-            glyph
-            and x
-            and math.floor(x + 0.5) == glyph.left
-            and not th.customAccent
-            and th.textDelta == 0
-            and th.filteredArt(b)
-        then
-            local mark = key == "codex"
-            projectedGlyph(
-                icon,
-                b,
-                glyph.u,
-                on and 86 or 54,
-                mark and 24 or 19,
-                glyph.left - x + (mark and 14 or 13),
-                mark and -15 or -17
-            )
-            original = false
-            return
-        end
-        if key ~= "codex" then
-            icon:SetVertexColor(color[1], color[2], color[3])
-        end
+        icon:SetVertexColor(color[1], color[2], color[3])
         -- More places its arrow after the label once the tab is built.
         local exact = key ~= "more" and F.db and F.db.settings.pixelPerfect
-        local source = exact and "pixel" or key == "codex" and projected and th.filteredArt(b) and "toolbar" or "icon"
+        local source = exact and "pixel" or "icon"
         if original == source then
             return
         end
         original = source
         icon:ClearAllPoints()
-        local side = exact and (key == "codex" and 18 or 14) or size
+        local side = exact and 14 or size
         icon:SetSize(side, side)
-        if key == "codex" then
-            headerEmblem(icon, source == "toolbar", true)
-        else
-            th.asset(icon, "icon-" .. TAB_ICON[key])
-        end
+        th.asset(icon, "icon-" .. TAB_ICON[key])
         if exact and not merchant then
             icon:SetPoint("LEFT", b, "LEFT", 16, 0)
-        elseif projected and key == "codex" then
-            icon:SetPoint("LEFT", b, "LEFT", math.ceil(m.pad), 0)
         else
-            icon:SetPoint("RIGHT", fs, "LEFT", -m.space, (merchant or key == "codex") and 0 or -0.5)
+            icon:SetPoint("RIGHT", fs, "LEFT", -m.space, 0)
         end
     end
     b.label, b.icon = fs, icon
@@ -366,35 +308,45 @@ local function headerTab(parent, key, label, onClick, merchant, projected, x)
     function b.place(left)
         local exact = not merchant and F.db and F.db.settings.pixelPerfect
         local pad = exact and 16 or m.pad
-        local indent = exact and (key == "codex" and 26 or 22) or iw
-        fs:SetPoint("LEFT", b, "LEFT", pad + indent, merchant and 1 or exact and 0 or 0.5)
+        local indent = exact and 22 or iw
+        fs:SetPoint("LEFT", b, "LEFT", pad + indent, merchant and 1 or 0)
         local words = fs:GetText() or ""
         local measured = tonumber((fs:GetStringWidth())) or 0
         if not merchant and words:match("^[A-Z ]+$") and (not exact or measured <= 0) then
-            measured = #words * (exact and 8 or 7.14)
+            measured = #words * (exact and 8 or 6.745)
         end
         local width = (measured > 0 and measured or 60) + pad * 2 + indent + (key == "more" and 16 or 0)
         width = exact and math.ceil(width) or width
         b:SetWidth(width)
         if left then
-            x = left
             b:SetPoint("TOPLEFT", parent, "TOPLEFT", left, 0)
-            if projected and th.filteredArt(b) and not rawget(b, "ffSelection") then
-                th.headerSelection(b, left, width)
-            end
         end
         return width
     end
     b.place()
-    -- The open tab: white text, an accent line along its foot and a faint light over it.
+    -- The open tab: white text over the accent's wash, which rises from an accent line at the foot.
     local glow = th.rect(b, "BACKGROUND", 0, C.white, merchant and 0.04 or 0.02)
     glow:SetAllPoints()
-    if not merchant and glow.SetGradient and CreateColor then
+    local function paintGlow()
+        if merchant then
+            return
+        end
+        local a = C.accentSoft
         glow:SetColorTexture(1, 1, 1, 1)
-        if not pcall(glow.SetGradient, glow, "VERTICAL", CreateColor(1, 1, 1, 0.04), CreateColor(1, 1, 1, 0)) then
-            glow:SetColorTexture(1, 1, 1, 0.02)
+        local ok = glow.SetGradient
+            and CreateColor
+            and pcall(
+                glow.SetGradient,
+                glow,
+                "VERTICAL",
+                CreateColor(a[1], a[2], a[3], 1),
+                CreateColor(a[1], a[2], a[3], 0)
+            )
+        if not ok then
+            glow:SetColorTexture(a[1], a[2], a[3], 0.6)
         end
     end
+    paintGlow()
     local line = th.rect(b, "ARTWORK", 0, C.blue)
     line:SetHeight(2)
     line:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
@@ -402,15 +354,13 @@ local function headerTab(parent, key, label, onClick, merchant, projected, x)
     local hover = th.rect(b, "HIGHLIGHT", 0, C.white, 0.05)
     hover:SetAllPoints()
     function b:select(on)
-        local wash = rawget(self, "ffSelection")
-        local filtered = wash and not th.customAccent and th.filteredArt(b)
-        if wash then
-            wash:SetShown(on and filtered)
-        end
-        glow:SetShown(on and not filtered)
-        line:SetShown(on and not filtered)
-        if on and not filtered then
+        glow:SetShown(on)
+        line:SetShown(on)
+        if on then
+            paintGlow()
             line:SetColorTexture(C.blue[1], C.blue[2], C.blue[3], 1)
+            -- Two pixels of the screen at every window scale, as the art at the design scale has.
+            line:SetHeight(2 / (th.pixelRatio(b) or 1))
         end
         local c = on and C.white or C.muted
         fs:SetTextColor(c[1], c[2], c[3])
@@ -637,7 +587,7 @@ function W.refreshMore(open)
     end
 end
 
-local function buildHeader(win, frameRules)
+local function buildHeader(win)
     local th, C = T(), rgb()
     local head = CreateFrame("Frame", nil, win)
     -- Set this before creating the tabs. Switching strata on a live header
@@ -669,61 +619,22 @@ local function buildHeader(win, frameRules)
         end
     end)
     W.head = head
-    if not frameRules then
-        -- The fixed expert material already contains this hairline.
-        local rule = th.rect(head, "ARTWORK", 0, C.line)
-        rule:SetHeight(1)
-        rule:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 1, 0)
-        rule:SetPoint("TOPRIGHT", head, "BOTTOMRIGHT", -1, 0)
-    end
+    local rule = th.rect(head, "ARTWORK", 0, C.line)
+    rule:SetHeight(1)
+    rule:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", 1, 0)
+    rule:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", -1, 0)
 
     -- The brand: emblem and wordmark.
     local emblem = head:CreateTexture(nil, "OVERLAY")
     emblem.ff = true
-    local projectedEmblem
-    local mark = head:CreateFontString(nil, "OVERLAY")
-    mark:SetPoint("LEFT", head, "LEFT", 59.9, 0.68)
-    -- The wordmark is part of the fixed header artwork. Use the scalable
-    -- display face for custom palettes.
-    local function logoPart(x, width, v)
-        local art = head:CreateTexture(nil, "OVERLAY")
-        art.ff = true
-        art:SetTexture(th.PATH .. "header", nil, nil, "TRILINEAR")
-        art:SetTexCoord(132 / 256, (132 + width) / 256, v / 128, (v + 21) / 128)
-        art:SetSize(width, 21)
-        art:SetPoint("TOPLEFT", head, "TOPLEFT", x, -18)
-        return art
-    end
-    local title = frameRules and logoPart(58, 117, 4)
-    local suffix = frameRules and logoPart(175, 57, 36)
+    headerEmblem(emblem)
+    emblem:SetPoint("LEFT", head, "LEFT", 18.4, 0)
+    local mark = th.brand(head, 151.9)
+    mark:SetPoint("LEFT", head, "LEFT", 59.7, 0)
     function W.refreshMark()
-        local projected = frameRules and th.filteredArt(win) or false
-        local side = F.db and F.db.settings.pixelPerfect and 34 or 32.78
-        local source = projected or side
-        if projectedEmblem ~= source then
-            projectedEmblem = source
-            if projected then
-                projectedGlyph(emblem, head, 4, 4, 39, 16, -8)
-            else
-                headerEmblem(emblem)
-                emblem:ClearAllPoints()
-                emblem:SetSize(side, side)
-                emblem:SetPoint("LEFT", head, "LEFT", 19, -0.82)
-            end
-        end
-        local art = projected and not th.customAccent and th.textDelta == 0
-        if title then
-            title:SetShown(art)
-            suffix:SetShown(art)
-        end
-        mark:SetShown(not art)
-        if not art then
-            mark:SetFont(th.DISPLAY, th.pixelFontHeight(win, 17 + (th.textDelta or 0)), "")
-            if not (mark.GetFont and mark:GetFont()) then
-                mark:SetFontObject(GameFontHighlightLarge)
-            end
-            mark:SetText(th.wordmark())
-        end
+        local side = F.db and F.db.settings.pixelPerfect and 34 or 33.4
+        emblem:SetSize(side, side)
+        mark.refresh()
     end
     W.refreshMark()
     W.mark = mark
@@ -740,7 +651,7 @@ local function buildHeader(win, frameRules)
         local key = t[1]
         local b = headerTab(head, key, t[2], function()
             W.show(key)
-        end, false, frameRules)
+        end)
         b.navIndex = index
         tabs[index] = b
         W.tabs[key] = b
@@ -767,8 +678,8 @@ local function buildHeader(win, frameRules)
     local close = squareButton(head, "control-close", nil, function()
         F.AH.close()
     end, true)
-    close:SetSize(28, 28)
-    close:SetPoint("RIGHT", head, "RIGHT", -12, 0)
+    close:SetSize(24.6, 24.6)
+    close:SetPoint("RIGHT", head, "RIGHT", -12.3, 0)
     -- The split-pane glyph switches to Simple mode.
     local mode = squareButton(
         head,
@@ -777,37 +688,33 @@ local function buildHeader(win, frameRules)
         function()
             UI.setMode("simple")
         end,
-        frameRules
+        true
     )
-    mode:SetSize(28, 28)
-    mode:SetPoint("RIGHT", close, "LEFT", -18, 0)
-    local modeBorder
-    if frameRules then
-        local edge = mode:CreateTexture(nil, "BACKGROUND")
-        modeBorder = edge
-        th.border(mode, C.line)
-        edge.ff = true
-        edge:SetTexture(th.PATH .. "toolbar")
-        edge:SetTexCoord(2 / 1024, 34 / 1024, 432 / 512, 465 / 512)
-        edge:SetSize(32, 33)
-        edge:SetPoint("CENTER", mode, "CENTER", 0, -0.5)
-        local hover = th.box(mode, "HIGHLIGHT", 0, "chip")
-        hover.hasFill = false
-        hover:outline(C.blue)
-    end
+    mode:SetSize(24.6, 24.6)
+    mode:SetPoint("RIGHT", close, "LEFT", -15.8, 0)
+    th.border(mode, C.line)
     W.close, W.mode = close, mode
 
     local purse = CreateFrame("Frame", nil, head)
-    purse:SetSize(95, 36)
-    purse:SetPoint("RIGHT", mode, "LEFT", -18, 0)
-    local label = purse:CreateFontString(nil, "OVERLAY")
-    label:SetFontObject(th.caption("ForeverFlipPurseLabel", 8.3, C.dim) or GameFontDisableSmall)
-    label:SetText(th.caps(L("Gold")))
-    label:SetPoint("TOPRIGHT", purse, "TOPRIGHT", -1, -1)
+    purse:SetSize(112, 28)
+    purse:SetPoint("RIGHT", mode, "LEFT", -2 * W.HEAD_RULE_GAP, 0)
     local money = purse:CreateFontString(nil, "OVERLAY")
-    money:SetFontObject(th.face("ForeverFlipPurse", 14, C.white) or GameFontHighlightLarge)
-    money:SetPoint("BOTTOMRIGHT", purse, "BOTTOMRIGHT", 0, 2.5)
+    money:SetFontObject(th.mono("ForeverFlipPurse", 12.3, C.white) or GameFontHighlightLarge)
+    money:SetPoint("RIGHT", purse, "RIGHT", 0, 0)
     money:SetJustifyH("RIGHT")
+    local layoutPurse = th.sum(purse, money, {
+        font = th.mono("ForeverFlipPurse", 12.3, C.white) or GameFontHighlight,
+        coin = 11.4,
+        near = 4.4,
+        between = 7,
+        side = "RIGHT",
+        icons = function()
+            return U.largeMoneyIcons
+        end,
+        resized = function(wide)
+            purse:SetWidth(wide > 0 and wide or 112)
+        end,
+    })
     local balance
     local function update()
         local value = U.wallet(GetMoney and GetMoney() or 0)
@@ -816,10 +723,7 @@ local function buildHeader(win, frameRules)
         end
         balance = value
         money:SetText(value)
-        -- Allow an extra tabular advance per digit beyond the usual six.
-        -- Measuring the formatted string can include the inline icon tags.
-        local digits = value:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("%D", "")
-        purse:SetWidth(95 + math.max(0, #digits - 6) * 8)
+        layoutPurse()
     end
     W.refreshPurse = update
     purse:SetScript("OnShow", update)
@@ -833,11 +737,16 @@ local function buildHeader(win, frameRules)
     end
     update()
     W.purse, W.money = purse, money
+    -- The same hairline on either side of the gold: before the house, and before Simple and Close.
     local line = th.rect(head, "ARTWORK", 0, C.line)
-    line:SetHeight(34)
-    line:SetPoint("RIGHT", purse, "LEFT", -16, 0)
+    line:SetPoint("RIGHT", purse, "LEFT", -W.HEAD_RULE_GAP, 0)
+    local modeLine = th.rect(head, "ARTWORK", 0, C.line)
+    modeLine:SetPoint("RIGHT", mode, "LEFT", -W.HEAD_RULE_GAP, 0)
+    W.headRules = { line, modeLine }
     function W.refreshHeaderScale()
-        line:SetWidth(1 / (th.pixelRatio(head) or 1))
+        for _, rule in ipairs(W.headRules) do
+            rule:SetSize(1 / (th.pixelRatio(head) or 1), 16)
+        end
         local exact = F.db and F.db.settings.pixelPerfect or false
         local x = exact and 246 or th.metrics.header.start
         for _, b in ipairs(tabs) do
@@ -845,49 +754,46 @@ local function buildHeader(win, frameRules)
             b:select(b.key == W.view)
         end
         more.place(x)
-        if modeBorder then
-            modeBorder:SetShown(not exact)
-            for _, edge in ipairs(mode.ffEdge) do
-                edge:SetShown(exact)
-            end
-        end
-        if frameRules and th.filteredArt(win) then
-            projectedGlyph(mode.icon, mode, 68, 4, 19, -10, 9, "CENTER")
-            projectedGlyph(close.icon, close, 100, 4, 21, -11, 10, "CENTER")
-        else
-            local side = exact and 16 or 13
-            mode.icon:SetSize(side, side)
-            close.icon:SetSize(16, 16)
-            th.asset(mode.icon, "icon-split")
-            th.asset(close.icon, "control-close")
-            local c = C.muted
-            mode.icon:SetVertexColor(c[1], c[2], c[3])
-            close.icon:SetVertexColor(c[1], c[2], c[3])
-            close.icon:ClearAllPoints()
-            mode.icon:ClearAllPoints()
-            close.icon:SetPoint("CENTER", close, "CENTER", 0, exact and 0 or -1)
-            mode.icon:SetPoint("CENTER", mode, "CENTER", 0, exact and 0 or -1)
+        mode.icon:SetSize(14.05, 14.05)
+        close.icon:SetSize(14.9, 14.9)
+        th.asset(mode.icon, "icon-split")
+        th.asset(close.icon, "control-close")
+        for _, b in ipairs({ mode, close }) do
+            b.icon:SetVertexColor(C.soft[1], C.soft[2], C.soft[3])
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
         end
     end
     W.refreshHeaderScale()
 
-    -- The house as the model's .faction: the side in white mono capitals after a round dot in its
-    -- colour, the cut in small grey under it, both at the right.
+    -- The open house on one line: a house and its name in the side's colour. Its cut is in the tip,
+    -- because it only changes at a neutral house.
     local faction = head:CreateFontString(nil, "OVERLAY")
-    faction:SetFontObject(th.caption("ForeverFlipFaction", 10, C.white) or GameFontHighlight)
-    faction:SetPoint("BOTTOMRIGHT", line, "LEFT", -19, 2)
+    faction:SetFontObject(th.tracked("ForeverFlipFaction", 10.3, C.white) or GameFontHighlight)
+    faction:SetPoint("RIGHT", line, "LEFT", -W.HEAD_RULE_GAP, 0)
     faction:SetJustifyH("RIGHT")
-    local cut = head:CreateFontString(nil, "OVERLAY")
-    cut:SetFontObject(th.text("ForeverFlipFactionCut", 9.83, C.dim) or GameFontDisableSmall)
-    cut:SetPoint("TOPRIGHT", line, "LEFT", -18, -2)
-    cut:SetJustifyH("RIGHT")
-    local dot = head:CreateTexture(nil, "OVERLAY")
-    dot.ff = true
-    dot:SetTexture(th.PATH .. "toolbar")
-    dot:SetTexCoord(48 / 1024, 74 / 1024, 432 / 512, 458 / 512)
-    dot:SetSize(26, 26)
-    dot:SetPoint("CENTER", faction, "LEFT", -8, 0)
-    W.faction, W.factionDot, W.factionCut = faction, dot, cut
+    local icon = head:CreateTexture(nil, "OVERLAY")
+    icon.ff = true
+    th.asset(icon, "icon-house", 14.9)
+    icon:SetPoint("RIGHT", faction, "LEFT", -5.3, 0)
+    local hover = CreateFrame("Frame", nil, head)
+    hover:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 6)
+    hover:SetPoint("BOTTOMRIGHT", faction, "BOTTOMRIGHT", 4, -6)
+    hover:SetScript("OnEnter", function(self)
+        if GameTooltip then
+            local _, share = UI.houseShort()
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(faction.house or "", 1, 0.82, 0, 1, true)
+            GameTooltip:AddLine(string.format(L("%d%% cut"), share), 1, 1, 1, true)
+            UI.tipShow(GameTooltip)
+        end
+    end)
+    hover:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    W.faction, W.factionIcon, W.factionHover = faction, icon, hover
 end
 
 function W.refreshHouse()
@@ -903,10 +809,11 @@ function W.refreshHouse()
         return
     end
     W.lastFaction, W.lastHouse, W.lastCut, W.lastTint = W.faction, name, cut, color
+    W.faction.house = name
     W.faction:SetText(T().caps(name))
-    W.factionCut:SetText(string.format(L("%d%% cut"), cut))
     local r, g, b = tonumber(color:sub(1, 2), 16), tonumber(color:sub(3, 4), 16), tonumber(color:sub(5, 6), 16)
-    W.factionDot:SetVertexColor(r / 255, g / 255, b / 255, 1)
+    W.faction:SetTextColor(r / 255, g / 255, b / 255)
+    W.factionIcon:SetVertexColor(r / 255, g / 255, b / 255, 1)
 end
 
 -- The window
@@ -1363,12 +1270,12 @@ function W.create()
     local s = spot()
     win:SetPoint(s[1], UIParent, s[2], s[3], s[4])
     win.expertLayout = true
-    local surface = T().box(win, "BACKGROUND", -8, "window")
+    T().box(win, "BACKGROUND", -8, "window")
     local body = CreateFrame("Frame", nil, win)
     body:SetPoint("TOPLEFT", win, "TOPLEFT", 0, -W.HEAD)
     body:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", 0, 0)
     W.body = body
-    buildHeader(win, surface.frameRules)
+    buildHeader(win)
     win:Hide()
     win:SetScript("OnHide", function()
         UI.cancelNavigation()

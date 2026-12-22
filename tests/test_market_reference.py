@@ -147,8 +147,8 @@ class TooltipTests(unittest.TestCase):
         h.shared = { at = now - 3600, m = 100, min = 90, n = 12, from = 'community' }
         F.UI.referenceCache = {}''' + TOOLTIP))
         self.assertIn('References', text)
-        self.assertIn('Community data = median 1s 00c • 7 d', text)
-        self.assertIn('14-day median / mean = 1s 00c / 1s 00c', text)
+        self.assertIn('Community data = median 1s • 7 d', text)
+        self.assertIn('14-day median / mean = 1s / 1s', text)
         self.assertIn('Trend 3d / 7d / 14d = +0% / +0% / +0%', text)
         self.assertNotIn('available now', text)
         self.assertNotIn('30-day price', text, 'no long price yet')

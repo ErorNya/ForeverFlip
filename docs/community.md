@@ -28,7 +28,7 @@ The game gives addons no network access, so a small program, the **Forever Flip 
 next to the game and moves the files.
 
 Inside the game, without the helper, Forever Flip also shares scans with every Forever Flip user of
-your realm over a hidden chat channel (Settings → Sharing, on by default); see
+your realm over a hidden chat channel (Settings → Scanning, on by default); see
 [Sharing scans](user-guide.md#sharing-scans). That covers the players online with you; the GitHub
 data adds everyone's history and keeps the full scans.
 
@@ -153,7 +153,7 @@ A folder that is a developer's checkout (a link or a `.git` folder inside) is ne
 
 ### Contributing your scans
 
-1. In game: **Settings → Sharing → Keep scans for Forever Flip Sync**. Up to
+1. In game: **Settings → Scanning → Keep scans for Forever Flip Sync**. Up to
    three full scans are retained until the helper acknowledges them, so `/reload` within 45 minutes
    of scanning. They occupy several megabytes each and are written when the game saves, including
    `/reload` and logout.
@@ -169,7 +169,7 @@ A folder that is a developer's checkout (a link or a `.git` folder inside) is ne
    checked, uploaded to a secret gist of your account, and announced by a **Scan upload: ...**
    issue in the data repository. The repository checks it again and archives it within minutes;
    the helper shows its answer and deletes the gist.
-4. In game, after `/reload`: **Settings → Sharing** shows **Shared by the helper: N of your scans**
+4. In game, after `/reload`: **Settings → Scanning** shows **Shared by the helper: N of your scans**
    with the age of the newest one, and how many full scans still wait for the helper. Shared scans
    are dropped from the saved file at login. Under **This house** it also shows how many players'
    scans the published prices rest on (`uploaders` in the market's `status.json`); while full

@@ -209,10 +209,12 @@ ForeverFlip.classicWindow(function()
         values = "Check the quantity and the price.",
         select_item = "Select an item first.",
         planned_later = "This purchase is outside its plan and will wait.",
-        not_number = "A box did not hold a number and kept its old value; the others were saved.",
+        not_number = "Nothing was saved: the box marked red holds a value it does not take.",
+        settings_imported = "Settings imported.",
+        saved_old_scan = "Saved. Prices of the last scan are no longer in memory: run a Full scan to find deals the old limits left out.",
         confirm = "The game asks for a confirmation: press Post again.",
         cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-        spend_limit = "The spending limit of this auction house visit is reached (Settings > Trading > Limits).",
+        spend_limit = "You reached the spending limit for this visit. See Settings > Buying.",
         no_deal = "No deal to buy right now.",
         run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
         run_checking = "Checking the current price first: press again when it is ready.",
@@ -701,6 +703,7 @@ ForeverFlip.classicWindow(function()
         if not ok then
             error(err, 0)
         end
+        UI.common.infoTip(GameTooltip, owner)
         GameTooltip:Show()
     end
 
@@ -1159,6 +1162,9 @@ ForeverFlip.classicWindow(function()
         if f.SetScale then
             f:SetScale(scale)
         end
+        if UI.fitSettings then
+            UI.fitSettings()
+        end
         f:ClearAllPoints()
         if AuctionHouseFrame then
             f:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 4 / scale, -73 / scale)
@@ -1414,12 +1420,13 @@ ForeverFlip.classicWindow(function()
             label = "Settings",
             pages = {
                 { "settings:presets", "Profile" },
-                { "settings", "Trading" },
-                { "settings:auto", "Scanning" },
+                { "settings", "Buying" },
+                { "settings:safety", "Selling" },
+                { "settings:scan", "Scanning" },
                 { "settings:messages", "Alerts" },
                 { "settings:display", "Interface" },
+                { "settings:tooltips", "Tooltips" },
                 { "settings:keys", "Shortcuts" },
-                { "settings:share", "Sharing" },
                 { "settings:data", "Data" },
             },
         },
@@ -1562,13 +1569,13 @@ ForeverFlip.classicWindow(function()
         if id == "deals:shop" then
             id = "shop"
         end
-        -- Safety, scan, developer and tooltip links are kept as aliases while the Classic menu
-        -- uses the task names shared with Modern.
+        -- Names the pages had before; Sharing is part of Scanning, and the diagnostics stand under
+        -- Alerts in this window.
         id = ({
-            ["settings:safety"] = "settings",
-            ["settings:scan"] = "settings:auto",
+            ["settings:general"] = "settings",
+            ["settings:auto"] = "settings:scan",
+            ["settings:share"] = "settings:scan",
             ["settings:developer"] = "settings:messages",
-            ["settings:tooltips"] = "settings:display",
         })[id] or id
         if F.Log.dev() then
             F.Log.trace("show", "%s", tostring(id))
@@ -1622,7 +1629,8 @@ ForeverFlip.classicWindow(function()
             -- A lot that pays both ways answers with the route of the page shown (Deals.get).
             F.Deals.view = UI.filter
             local d = UI.selected and F.Deals.get(UI.selected, "all")
-            if d and not F.Deals.route(d, UI.filter) then
+            local hidden = d and UI.filter == "all" and not F.Trade.op and not UI.matchesAll(d, F.Engine.clock())
+            if hidden or d and not F.Deals.route(d, UI.filter) then
                 dropSelection()
             end
             local op = F.Trade.op
@@ -1738,8 +1746,8 @@ ForeverFlip.classicWindow(function()
         lines[#lines + 1] = string.format(
             L("Budget: %s; one item at most %s; minimum profit %s."),
             U.money(F.Deals.budget()),
-            U.money(F.Deals.itemBudget()),
-            U.money(F.Market.thresholds(s).minProfit)
+            UI.common.limitMoney(F.Deals.itemBudget()),
+            UI.common.leastProfit()
         )
         local onePair = stats.onePair or 0
         if onePair > 0 and onePair * 2 >= (stats.salesReady or 0) then

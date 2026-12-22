@@ -58,18 +58,33 @@ def load_lua(lua, path):
     return loader(chunk)
 
 
+# What a player who had the addon before the Balanced start has: the defaults of every number and
+# switch a profile sets now, with the eight Balanced limits. Most tests were written for these; a new
+# install has its own tests (test_new_profile_preset.py).
+EXISTING = """
+do
+    local D, R, s = ForeverFlip.Data, ForeverFlip.Rules, ForeverFlip.db.settings
+    for _, list in ipairs({ R.PROFILE, R.SWITCHES }) do
+        for _, key in ipairs(list) do s[key] = D.DEFAULTS[key] end
+    end
+    for _, key in ipairs(R.CORE) do s[key] = D.PRESETS.balanced[key] end
+    s.settingsUnits = R.nativeUnits()
+end
+"""
+
+
 def runtime(open_ah=True):
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     load_lua(lua, HERE / 'mock.lua')
     for path in toc_files():
         load_lua(lua, path)
     lua.execute("fire('ADDON_LOADED','ForeverFlip')")
+    # A client without saved data asks about it first; test_core_events.py reads the question.
+    lua.execute("local ask=ForeverFlip.UI.confirmFrame if ask then ask:Hide() end")
     # Vendor prices in the tests are what merchants really pay; the safety margin for unconfirmed
     # prices has its own tests (test_forever12.py).
     lua.execute("ForeverFlip.db.settings.vendorMargin=0")
-    # A new profile starts on Careful (test_new_profile_preset.py); the tests were written for the
-    # Balanced thresholds, which are the defaults every existing profile has.
-    lua.execute("for k,v in pairs(ForeverFlip.Data.PRESETS.balanced) do ForeverFlip.db.settings[k]=v end")
+    lua.execute(EXISTING)
     # The tests were written before the whole-deal vendor minimum and with the sniper off on a new
     # profile; both have their own tests (test_advisor.py).
     lua.execute("local s=ForeverFlip.db.settings;s.vendorMinDeal=0;s.vendorMinROI=0;s.sniper=false;s.mode='expert'")
@@ -415,7 +430,8 @@ class UITests(unittest.TestCase):
 
     def test_settings_are_saved(self):
         run('''local UI=ForeverFlip.UI;UI.show('settings')
-        UI.settingBoxes[1]:SetText('5s');UI.settingBoxes[3]:SetText('30')
+        local box=UI.common.form.byKey
+        box.vendorMinProfit:SetText('5s');box.minROI:SetText('30')
         for _,w in ipairs(widgets) do if w.text=='Save' then w:Click() end end
         assert(ForeverFlip.db.settings.vendorMinProfit==500 and math.abs(ForeverFlip.db.settings.minROI-0.3)<1e-9)''')
 
@@ -615,8 +631,9 @@ class FeatureTests(unittest.TestCase):
           {sender='Friend',subject='hi',money=500},
           {sender='Auction House',subject='Auction expired: Boots',items=1},
           {sender='Shady',subject='Auction won: Fake',items=1,cod=100}}
-        fire('MAIL_SHOW');assert(ForeverFlip.Mail.count()==3 and ForeverFlip.UI.mailButton:IsShown())
-        ForeverFlip.UI.mailButton:Click();for _=1,40 do run(0.1) end
+        fire('MAIL_SHOW');local w=ForeverFlip.UI.mailWindow
+        assert(ForeverFlip.Mail.count()==3 and w:IsShown() and w.take:GetText()=='Take auction mail (3)')
+        w.take:Click();for _=1,40 do run(0.1) end
         assert(#mailTaken==3 and not ForeverFlip.Mail.job,#mailTaken)
         assert(#inbox==2 and inbox[1].sender=='Friend' and inbox[2].cod==100,'player mail and COD stay')
         local said=false;for _,e in ipairs(ForeverFlip.Log.history) do said=said or e.text:find('auction mail taken') end;assert(said)''')
@@ -727,11 +744,11 @@ class DealTabTests(unittest.TestCase):
         run(SETUP + '''fullScan();local UI=ForeverFlip.UI;local D=ForeverFlip.Deals
         local d=D.get('c:10');d.found=now-1300;UI.refresh()
         local function status(key) for _,r in ipairs(UI.dealTable.rows) do if r.key==key then return r.cols[7]:GetText() end end end
-        assert(status('c:10'):find('old scan'))
-        money=1;UI.refresh();assert(status('c:10'):find('funds'),'not one unit affordable')
+        assert(status('c:10'):find('Old scan'))
+        money=1;UI.refresh();assert(status('c:10'):find('Funds'),'not one unit affordable')
         assert(UI.dealStateText(d):find('afford it yet'))
         money=1000000;UI.selectDeal('c:10');answer();UI.refresh()
-        assert(UI.dealText:GetText():find('Profit') and UI.pageText:GetText():find('profit'))''')
+        assert(UI.dealText:GetText():find('Profit'))''')
 
     def test_merchant_items_worth_reselling_are_listed_and_bought_by_click(self):
         run('''addItem(60,'Fine Thread',5,'commodity');addItem(61,'Cheap Thing',5,'commodity')
@@ -778,7 +795,7 @@ class TimingTests(unittest.TestCase):
         ForeverFlip.Analytics.invalidate();local m=ForeverFlip.Analytics.market(now)
         assert(m.cheapNow[1] and m.cheapNow[1].key=='c:10')
         local UI=ForeverFlip.UI;UI.show('stats');UI.setMarketPanel(true);UI.viewButtons.cheapNow:Click()
-        assert(UI.marketTable.rows[1].cols[3]:GetText()=='-20%')
+        assert(UI.marketTable.rows[1].cols[3]:GetText()=='−20%')
         ForeverFlip.Data.market(ForeverFlip.db,ForeverFlip.Engine.scope()).scannedAt=now -- the tooltip needs a scan of today (T31)
         GameTooltip.itemLink=link(10);tooltipLines={};tooltipCalls[1](GameTooltip)
         local found=false;for _,l in ipairs(tooltipLines) do found=found or l:find('Worst time for buy') end;assert(found)''')

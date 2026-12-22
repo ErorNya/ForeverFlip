@@ -378,7 +378,7 @@ class ScanMemoryTests(unittest.TestCase):
         local n=0
         for name,preset in pairs(Data.PRESETS) do
             n=n+1
-            for k,v in pairs(preset) do F.db.settings[k]=v end
+            F.Rules.apply(F.db.settings,preset,Data.PRESET_UNITS[name])
             S.onSettings(false,true)
             while S.repricing do S.step() end
             for _,deal in ipairs(D.list) do
@@ -387,7 +387,7 @@ class ScanMemoryTests(unittest.TestCase):
                 end
             end
         end
-        assert(n==5 and #out>=5)
+        assert(n==6 and #out>=5)
         table.sort(out)
         return table.concat(out,'\\n')
         """

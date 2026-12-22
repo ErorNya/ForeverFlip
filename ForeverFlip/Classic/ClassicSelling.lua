@@ -45,7 +45,18 @@ ForeverFlip.classicWindow(function()
     UI.SELL_BOX_GAP = 10 -- around the Check Sure box (its border is drawn outside it)
     UI.SELL_MIN_SPACE = 12 -- the least space between two groups
 
-    local labelButton = UI.common.labelButton
+    -- SetText fits the label to the button's old width (cut and in the small font when it was the
+    -- short one): the label is measured whole again, the button sized to it, and then fitted anew.
+    local function labelButton(b, text)
+        b:SetText(L(text))
+        if b.resetLabel then
+            b:resetLabel()
+        end
+        b:SetWidth(math.ceil(UI.labelWidth(b)) + 24)
+        if b.fitLabel then
+            b:fitLabel()
+        end
+    end
 
     function UI.layoutSellButtons()
         local list = UI.sellButtonsList
@@ -412,7 +423,7 @@ ForeverFlip.classicWindow(function()
             if not F.Scan.notListed(item.key) then
                 F.Trade.checkPrice(item.key)
             end
-            UI.sellQty:SetText(item.count)
+            UI.sellQty:SetText(UI.common.suggestQuantity(item))
         end
         F.Engine.changed()
         UI.refresh()
@@ -501,7 +512,14 @@ ForeverFlip.classicWindow(function()
 
     local sellItems = UI.common.sellItems
 
-    local routeText = UI.common.routeText
+    -- Coloured by the route, as the rest of this window colours it.
+    local function routeText(w)
+        local label = UI.routeLabel(w.name)
+        if label and w.name == "craft" and w.quote and w.quote.craftName then
+            label = label .. ": " .. tostring(w.quote.craftName)
+        end
+        return label or UI.common.routeText(w)
+    end
     local routePrice = UI.common.routePrice
     local priceText = UI.common.priceText
     local function sortPrice(w)
@@ -554,7 +572,8 @@ ForeverFlip.classicWindow(function()
             end
             return w
         end
-        local items = UI.sellTable.sort(sellItems(hiddenView), function(item, column)
+        local shown, concealed = sellItems(hiddenView)
+        local items = UI.sellTable.sort(shown, function(item, column)
             local p = item.position
             local w = way(item)
             if column == 3 then
@@ -575,7 +594,7 @@ ForeverFlip.classicWindow(function()
         end)
         if UI.sellSelected then
             local found
-            for _, it in ipairs(sellItems(hiddenView)) do
+            for _, it in ipairs(shown) do
                 if it.key == UI.sellSelected.key then
                     found = it
                     break
@@ -590,7 +609,9 @@ ForeverFlip.classicWindow(function()
         -- The counts go on the views' entries in the menu.
         local kids = UI.menuKids or {}
         if kids["sell:sale"] then
-            kids["sell:sale"].label:SetText(L("For sale") .. " (" .. #sellItems(false) .. ")")
+            kids["sell:sale"].label:SetText(
+                L("For sale") .. " (" .. (hiddenView and #sellItems(false) or #shown) .. ")"
+            )
         end
         if kids["sell:hidden"] then
             kids["sell:hidden"].label:SetText(L("Hidden") .. " (" .. hiddenCount .. ")")
@@ -665,6 +686,7 @@ ForeverFlip.classicWindow(function()
                         and L(
                             "No hidden items. Select an item under For sale and press Hide to keep it out of the list and out of Post all."
                         )
+                    or concealed > 0 and UI.common.concealedText(concealed)
                     or L("No items in your bags can be sold on the auction house.")
             )
             empty:Show()
@@ -695,7 +717,10 @@ ForeverFlip.classicWindow(function()
         UI.refreshPostAll()
         local item = UI.sellSelected
         if not item then
-            UI.sellBox.set({ L("Select an item. Its current listings are read to suggest a price.") }, "empty")
+            UI.sellBox.set({
+                L("Select an item. Its current listings are read to suggest a price."),
+                #items > 0 and concealed > 0 and UI.common.concealedText(concealed) or nil,
+            }, "empty")
             UI.postButton:Disable()
             UI.refreshPostNext()
             UI.sellCheck:Disable()
@@ -1042,6 +1067,16 @@ ForeverFlip.classicWindow(function()
             return {
                 head .. "  " .. L("not offered"),
                 detail(string.format(L("%s would be below your floor of %s"), U.money(plan.new), U.money(plan.floor))),
+            }
+        elseif o.blocked == "gain" then
+            return {
+                head .. "  " .. L("not offered"),
+                detail(
+                    string.format(
+                        L("Expected to bring %s more than waiting, below your gain to relist"),
+                        U.money(math.max(0, math.floor((plan.gain or 0) + 0.5)))
+                    )
+                ),
             }
         elseif o.blocked == "many" then
             return {
@@ -1421,6 +1456,8 @@ ForeverFlip.classicWindow(function()
                     r.cols[4]:SetText(UI.C.good .. L("sold") .. "|r")
                 elseif status == "undercut" then
                     r.cols[4]:SetText(UI.C.bad .. L("undercut") .. "|r")
+                elseif F.Trade.stale(a) then
+                    r.cols[4]:SetText(UI.C.gold .. L("below floor") .. "|r")
                 elseif status == "cheapest" then
                     r.cols[4]:SetText(UI.C.good .. L("cheapest") .. "|r")
                 elseif status == "alone" then

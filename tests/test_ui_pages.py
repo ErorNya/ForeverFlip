@@ -124,7 +124,7 @@ class BidsPageTests(unittest.TestCase):
         UI.show('mybids'); UI.myBidTable.rows[1]:Click(); UI.refresh()
         assert(UI.myBidBuyout:IsEnabled(), 'a running auction can be bought out')
         now = now + 60; myBids = {}; fire('BIDS_UPDATED'); UI.refresh() -- gone from the list: it ended
-        assert(UI.myBidTable.rows[1].cols[7]:GetText():find('ended', 1, true))
+        assert(UI.myBidTable.rows[1].cols[7]:GetText():find('Ended', 1, true))
         assert(not UI.myBidBuyout:IsEnabled(), 'the auction is over')''')
 
     def test_an_open_bid_without_a_name_does_not_break_the_bids_page(self):
@@ -132,8 +132,11 @@ class BidsPageTests(unittest.TestCase):
         myBids = { { auctionID = 88, itemKey = { itemID = 40 }, minBid = 600, bidAmount = 500,
             buyoutAmount = 0, timeLeft = 1, bidder = 'Player-1' } }
         fire('BIDS_UPDATED')
-        UI.show('bids'); UI.refreshBids()
-        assert(UI.bidText:GetText():find('Your open bids: 1', 1, true), UI.bidText:GetText())''')
+        UI.show('bids')
+        local said
+        UI.bidSay = function(message) said = message end
+        UI.refreshBids()
+        assert(said:find('Your open bids: 1', 1, true), said)''')
 
 
 class TableTests(unittest.TestCase):
@@ -159,7 +162,7 @@ class TableTests(unittest.TestCase):
         local t = UI.undercutTable
         assert(t.headers[1]:GetText() == 'Name', 'the model names the column only: ' .. t.headers[1]:GetText())
         local list = UI.fightList
-        function list:GetHeight() return 7 * t.rowHeight + UI.PAGE_SIZE.head + 2 end
+        function list:GetHeight() return 7 * t.rowHeight + UI.PAGE_SIZE.head + 2 + UI.TABLE_FOOT end
         UI.refreshUndercuts()
         assert(t.size == 7 and #shownRows(t) == 7, 'seven rows of thirteen')
         local seen = {}
@@ -177,9 +180,11 @@ class TableTests(unittest.TestCase):
         UI.show('undercuts')
         local t, list, card = UI.undercutTable, UI.fightList, UI.fightCard
         function list:GetHeight()
-            return (card.prompt:IsShown() and 13 or 7) * t.rowHeight + UI.PAGE_SIZE.head + 2
+            return (card.prompt:IsShown() and 13 or 7) * t.rowHeight + UI.PAGE_SIZE.head + 2 + UI.TABLE_FOOT
         end
         UI.refreshUndercuts()
+        assert(t.size == 7 and not card.prompt:IsShown(), 'the first undercut is open')
+        card.close:Click()
         assert(t.size == 13 and card.prompt:IsShown())
         local id = t.rows[13].plan.auction.auctionID
         t.rows[13]:Click()
@@ -199,7 +204,7 @@ class TableTests(unittest.TestCase):
                 name = string.format('Stock %02d', n) }
         end
         UI.show('stats')
-        local function stale() return tonumber(UI.statsText:GetText():match('stale items[^:]*: (%d+)')) end
+        local function stale() return tonumber(UI.statsText:GetText():match('Stale items[^)]*%) (%d+)')) end
         assert(stale() == 18, UI.statsText:GetText())
         for _ = 1, 2 do UI.statsTable.wheel(nil, -1) end
         assert(UI.statsTable.offset > 0 and stale() == 18, 'scrolling does not change it')''')
@@ -224,7 +229,7 @@ class TableTests(unittest.TestCase):
     def test_a_short_text_box_can_be_scrolled_with_its_thumb(self):
         run(BASE + r'''local cy = 500
         GetCursorPosition = function() return 0, cy end
-        local box, lines = UI.dealBox, {}
+        UI.show('sell'); local box, lines = UI.sellBox, {}
         for i = 1, 12 do lines[i] = 'line ' .. i end
         local thumb, track = box.bar.thumb, box.bar.track
         thumb.SetHeight = function(self, h) rawset(self, 'h', h) end -- the mock keeps no height
@@ -364,9 +369,9 @@ class PricesShownTests(unittest.TestCase):
         run(BASE + r'''F.Shopping.add('c:10', 200, nil, 'Linen Cloth')
         fullScan()
         UI.show('shop')
-        assert(UI.shopTable.rows[1].cols[3]:GetText() ~= '-', 'scanned today')
+        assert(UI.shopTable.rows[1].cols[3]:GetText() ~= '—', 'scanned today')
         now = now + 3 * 86400; UI.refresh()
-        assert(UI.shopTable.rows[1].cols[3]:GetText() == '-', UI.shopTable.rows[1].cols[3]:GetText())''')
+        assert(UI.shopTable.rows[1].cols[3]:GetText() == '—', UI.shopTable.rows[1].cols[3]:GetText())''')
 
     def test_the_shopping_list_shows_the_saved_rule_not_an_undercuts_order(self):
         run(BASE + r'''local S = F.Shopping
@@ -374,15 +379,15 @@ class PricesShownTests(unittest.TestCase):
         assert(S.order('c:10', 299, 2, 'Linen Cloth', 300))
         UI.show('shop')
         local r = UI.shopTable.rows[1]
-        assert(r.key == 'c:10' and r.cols[1]:GetText() == F.Util.money(5000) and r.cols[2]:GetText() == 'any',
+        assert(r.key == 'c:10' and r.cols[1]:GetText():find(F.Util.money(5000), 1, true) and r.cols[2]:GetText() == 'any',
             r.cols[1]:GetText() .. ' / ' .. r.cols[2]:GetText())
         S.block('i:30', 'Linen Bag'); assert(S.order('i:30', 100, 1, 'Linen Bag', 200))
         UI.refresh()
         for _,row in ipairs(shownRows(UI.shopTable)) do assert(row.key~='i:30') end
         UI.show('shop:hidden')
-        assert(UI.shopRemove:GetText()=='Show again')
         for _, row in ipairs(shownRows(UI.shopTable)) do if row.key == 'i:30' then row:Click() end end
-        UI.shopRemove:Click()
+        assert(UI.shopShow:IsShown() and UI.shopShow:GetText()=='Show again', UI.shopShow:GetText())
+        UI.shopShow:Click()
         assert(not S.blocked('i:30'), 'Remove on the ignored row stops ignoring it')''')
 
     def test_why_the_normal_price_when_nobody_else_sells(self):
@@ -400,12 +405,15 @@ class PricesShownTests(unittest.TestCase):
         fullScan()
         local h = F.Data.market(F.db, F.Engine.scope()).history['c:10']
         local day = h.days[#h.days].d
-        UI.showHistory('c:10')
-        local label
-        for _, bar in ipairs(UI.historyFrame.bars) do
-            if bar.label:GetText() ~= '' then label = bar.label:GetText() end
+        date = function(fmt, t)
+            if fmt == '!*t' then return os.date(fmt, t) end
+            return os.date('!' .. fmt:gsub('^!', ''), (t or now) - (fmt:sub(1, 1) == '!' and 0 or 5 * 3600))
         end
-        assert(label == os.date('!%d.%m', day * 86400), tostring(label))''')
+        local utc = os.date('!*t', day * 86400)
+        local months = {'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'}
+        local want = utc.day .. ' ' .. months[utc.month]
+        assert(UI.shortDay(day) == want, UI.shortDay(day))
+        assert(UI.slotDay(day, 86400):find(want .. '$'), UI.slotDay(day, 86400))''')
 
     def test_sell_suggestions_name_the_price_the_box_gets(self):
         run(HIDE + r'''F.db.settings.vendorMargin = 0
@@ -557,11 +565,7 @@ KEYS = PAGE_BASE + START_CAPTURE
 
 
 SETTINGS = PAGE_BASE + r'''UI.show('settings')
-local box = {}
-for _, e in ipairs(UI.settingBoxes) do box[e.field[1]] = e end
-local function safetyBox(name)
-    for _, e in ipairs(UI.safetyBoxes) do if e.field[1] == name then return e end end
-end
+local box = UI.common.form.byKey
 '''
 
 
@@ -599,23 +603,28 @@ class KeyCaptureTests(unittest.TestCase):
 
 class SettingsSaveTests(unittest.TestCase):
     def test_a_spending_limit_below_one_gold_is_kept(self):
-        run(SETTINGS + r'''UI.show('settings:safety')
-        local limit = safetyBox('spendLimit')
+        run(SETTINGS + r'''local limit = box.spendLimit
+        assert(limit:IsVisible() and limit:GetText() == 'no limit', limit:GetText())
         limit:SetText('0.5'); UI.saveButton:Click()
-        assert(F.db.settings.spendLimit == 0.5 and limit:GetText() == '0.5', tostring(F.db.settings.spendLimit))
+        assert(F.db.settings.spendLimit == 0.5 and limit:GetText() == '50s', tostring(F.db.settings.spendLimit))
         F.Engine.spent = 0
         assert(T.overLimit(6000), 'a 60 silver purchase is over the limit of 50 silver')
         limit:SetText('1,25'); UI.saveButton:Click()
         assert(F.db.settings.spendLimit == 1.25 and F.Engine.message == 'saved', tostring(F.db.settings.spendLimit))''')
 
-    def test_a_safety_box_without_a_number_is_not_announced_as_saved(self):
-        run(SETTINGS + r'''UI.show('settings:safety')
-        F.db.settings.spendLimit = 3; UI.loadSafety()
-        safetyBox('spendLimit'):SetText('50s'); safetyBox('vendorMargin'):SetText('12,5')
+    def test_a_box_without_a_number_saves_nothing_and_keeps_both_drafts(self):
+        run(SETTINGS + r'''F.db.settings.spendLimit = 3; UI.loadSettings()
+        box.spendLimit:SetText('fifty'); box.vendorMargin:SetText('12,5')
+        UI.show('settings:scan')
         UI.saveButton:Click()
-        assert(F.db.settings.spendLimit == 3 and safetyBox('spendLimit'):GetText() == '3', 'the old limit stays')
-        assert(F.db.settings.vendorMargin == 0 and safetyBox('vendorMargin'):GetText() == '0', 'the other box stays unchanged')
-        assert(F.Engine.message == 'not_number', tostring(F.Engine.message))''')
+        assert(F.db.settings.spendLimit == 3 and box.spendLimit:GetText() == 'fifty', 'the text can be corrected')
+        assert(F.db.settings.vendorMargin == 0 and box.vendorMargin:GetText() == '12,5', 'the other box waits')
+        assert(F.Engine.message == 'not_number', tostring(F.Engine.message))
+        assert(UI.settingsTab == 'general' and box.spendLimit:IsVisible(), 'the page of the wrong number opens')
+        assert(UI.draftLabel:GetText():find('Visit budget', 1, true), UI.draftLabel:GetText())
+        box.spendLimit:SetText('50s'); UI.saveButton:Click()
+        assert(F.db.settings.spendLimit == 0.5 and F.db.settings.vendorMargin == 12.5)
+        assert(F.Engine.message == 'saved', tostring(F.Engine.message))''')
 
     def test_percent_boxes_take_a_decimal_comma_and_a_percent_sign(self):
         run(SETTINGS + r'''box.minROI:SetText('12,5'); box.sellMinReturn:SetText('15%')
@@ -634,7 +643,7 @@ class SettingsSaveTests(unittest.TestCase):
 
     def test_a_fractional_percent_survives_an_unrelated_save(self):
         run(SETTINGS + r'''box.undercutPercent:SetText('2.5'); UI.saveButton:Click()
-        assert(box.undercutPercent:GetText() == '2.5', box.undercutPercent:GetText())
+        assert(box.undercutPercent:GetText() == '2.5%', box.undercutPercent:GetText())
         box.minProfit:SetText('2g'); UI.saveButton:Click()
         assert(F.db.settings.undercutPercent == 0.025, tostring(F.db.settings.undercutPercent))
         box.undercutPercent:SetText('0,4'); UI.saveButton:Click(); UI.saveButton:Click()
@@ -726,7 +735,7 @@ class RefreshTests(unittest.TestCase):
 
 
 class AgeTextTests(unittest.TestCase):
-    def test_my_auctions_time_left_is_the_games_translated_band(self):
+    def test_my_auctions_time_left_is_in_hours_and_translated(self):
         run(PAGE_BASE + r'''F.Locale.apply('uk'); fullScan()
         owned = {
             { auctionID = 6, itemKey = { itemID = 30 }, quantity = 1, buyoutAmount = 25000, status = 0,
@@ -739,16 +748,17 @@ class AgeTextTests(unittest.TestCase):
         for _, r in ipairs(UI.auctionTable.rows) do
             if r:IsShown() then got[r.cols[5]:GetText()] = true; cells[#cells + 1] = r.cols[5]:GetText() end
         end
-        -- The game's bands, as its Auctions tab and the model: under 30 min Short, under 2 h Medium.
-        assert(got['Короткий'] and got['Середній'], table.concat(cells, ' | '))''')
+        -- The client knows the seconds of the player's own auctions: minutes in the last hour, then hours.
+        assert(got['1 хв'] and got['2 год'], table.concat(cells, ' | '))''')
 
     def test_scan_age_reads_in_days_not_thousands_of_minutes(self):
         run(PAGE_BASE + r'''fullScan(); F.Scan.last.at = F.Engine.clock() - 2 * 86400 - 60
         F.Engine.message = nil
         UI.show('deals:all')
-        local summary, status = UI.summary:GetText(), UI.status:GetText()
+        local summary = UI.summary:GetText()
         assert(summary:find('Scan: 2 d ago', 1, true), summary)
-        assert(status:find('from the scan 2 d ago', 1, true), status)
+        assert(UI.scanCard.age:GetText() == '2 d ago', UI.scanCard.age:GetText())
+        assert(UI.statusNote:find('from the scan 2 d ago', 1, true), UI.statusNote)
         UI.show('bids')
         local empty = UI.bidTable.empty:GetText()
         assert(empty:find('The last full scan was 2 d ago:', 1, true), empty)''')
@@ -834,7 +844,7 @@ class DealNoticeTests(unittest.TestCase):
         local banner=ForeverFlip.UI.dealNotice
         local caption=banner.caption:GetText()
         assert(banner:IsShown() and caption~='c:40' and not caption:find('^c:'), caption)
-        assert(caption==ForeverFlip.Util.itemInfo(40), caption)''')
+        assert(caption:find(ForeverFlip.Util.itemInfo(40), 1, true), caption)''')
 
 
 if __name__ == '__main__':

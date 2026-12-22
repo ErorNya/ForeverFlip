@@ -71,8 +71,8 @@ class ShoppingTests(unittest.TestCase):
         assert(UI.shopAdd:GetText():find('Retry', 1, true), UI.shopAdd:GetText() .. ':' .. #UI.shopAdd:GetText())
         assert(UI.shopAdd:IsEnabled(), 'retry should enable Add')
         UI.shopItem:SetText('Linen Cloth')
-        assert(UI.shopAdd:GetText() == 'Add', 'draft change: '..UI.shopAdd:GetText())
-        assert(UI.shopAdd:IsEnabled(), 'changed draft should enable Add')
+        assert(UI.shopAdd:GetText() == 'Choose item', 'draft change: '..UI.shopAdd:GetText())
+        assert(UI.shopAdd:IsEnabled(), 'changed draft should enable Choose item')
         """)
 
     def test_selected_list_rule_checks_and_buys_its_own_route(self):
@@ -81,17 +81,18 @@ class ShoppingTests(unittest.TestCase):
         UI.show('shop')
         UI.shopTable.rows[1]:Click()
         assert(D.search.key=='c:10' and not UI.shopBuy:IsEnabled())
-        assert(UI.shopBar.glyph == 'scan-search' and UI.shopBar.summary:GetText()=='Checking live prices')
-        assert(UI.shopCheck.ffIcon and UI.shopBuy.ffIcon and not UI.shopCheck:IsEnabled())
+        local function say() return UI.shopBar.text:GetText() end
+        assert(say()=='Checking live prices',say())
+        assert(not UI.shopCheck:IsEnabled())
         assert(not lastCall('StartCommoditiesPurchase'))
         answer(); UI.refresh()
         assert(D.get('c:10','vendor') and D.buyHolding() and not D.buyHolding('c:10'))
         assert(UI.shopBuy:IsEnabled() and UI.shopBar:IsShown())
-        assert(UI.shopBar.summary:GetText():find('15 units',1,true) and UI.shopBar.glyph == 'check')
+        assert(say():find('15 units',1,true),say())
         UI.shopBuy:Click()
         assert(T.op.route=='shop' and T.op.qty==15 and T.op.cost==900)
         fire('COMMODITY_PRICE_UPDATED',60,900); UI.refresh()
-        assert(UI.shopBar.glyph == 'shopping-cart' and UI.shopCancel:IsVisible() and not UI.shopCheck:IsVisible())
+        assert(UI.shopCancel:IsVisible() and not UI.shopCheck:IsVisible())
         UI.shopBuy:Click()
         assert(not lastCall('ConfirmCommoditiesPurchase'), 'a double click cannot confirm')
         now=now+1; UI.shopBuy:Click()
@@ -134,7 +135,8 @@ class ShoppingTests(unittest.TestCase):
         assert(T.op and T.op.route=='shop' and T.op.cost==30000)
         assert(Sh.saved('i:30').qty==1)
         T.onItemBought(T.op.auctionID); UI.refresh()
-        assert(not Sh.saved('i:30') and not UI.shopBar:IsShown() and UI.shopSelected==nil)
+        assert(not Sh.saved('i:30') and UI.shopSelected==nil)
+        assert(not UI.shopBuy:IsShown() and not UI.shopCheck:IsShown() and UI.shopBar.text:GetText()=='')
         """)
 
     def test_shop_quote_cannot_escape_the_active_rule(self):
@@ -162,7 +164,7 @@ class ShoppingTests(unittest.TestCase):
         Sh.add('c:10',55,3,'Linen Cloth')
         UI.shopCheck:Click(); run(1); answer(); UI.refresh()
         assert(not UI.shopBuy:IsEnabled())
-        assert(UI.shopTable.rows[1].cols[4]:GetText():find('above your price',1,true))
+        assert(UI.shopTable.rows[1].cols[4]:GetText():find('Above your price',1,true),UI.shopTable.rows[1].cols[4]:GetText())
         assert(not lastCall('StartCommoditiesPurchase'))
         """)
 
@@ -184,7 +186,8 @@ class ShoppingTests(unittest.TestCase):
         UI.openShopping('c:2996'); answer(); UI.refresh()
         assert(UI.shopTable.rows[2].cols[5]:GetText()==F.Util.tableMoney(9))
         assert(UI.shopTable.rows[1].cols[6]:GetText()=='~'..F.Util.tableMoney(36))
-        assert(UI.shopBar.detail:GetText():find('2 × Linen Cloth',1,true))
+        UI.shopBar.middle:GetScript('OnEnter')(UI.shopBar.middle)
+        assert(GameTooltip:GetText():find('2 × Linen Cloth',1,true),GameTooltip:GetText())
         assert(UI.shopIngredients:IsShown())
         UI.shopIngredients:Click()
         assert(UI.shopSelected=='c:2589' and D.pending('c:2589'))
@@ -206,7 +209,8 @@ class ShoppingTests(unittest.TestCase):
         assert(Sh.shopIngredients('c:41')=='c:40')
         assert(Sh.saved('c:40').qty==6 and Sh.saved('c:40').max==9)
         UI.openShopping('c:41')
-        assert(UI.shopBar.detail:GetText():find('/ 3',1,true))
+        UI.shopBar.middle:GetScript('OnEnter')(UI.shopBar.middle)
+        assert(GameTooltip:GetText():find('/ 3',1,true),GameTooltip:GetText())
         """)
 
     def test_lot_at_or_below_the_wanted_price_is_a_shop_deal(self):
@@ -229,23 +233,20 @@ class ShoppingTests(unittest.TestCase):
         run(SHOP + '''Sh.block('c:10','Linen Cloth');fullScan();assert(not D.get('c:10'))
         Sh.unblock('c:10');now=now+901;F.db.lastScan=0;fullScan();assert(D.get('c:10'))''')
 
-    def test_search_field_follows_the_quantity_and_price_inputs(self):
+    def test_the_item_picker_asks_for_limits_once_an_item_is_typed(self):
         run(SHOP + '''local UI=F.UI; UI.show('shop')
         local item=UI.shopItem
-        function item:GetHeight() return UI.PAGE_ROW end
-        function item:GetLeft() return 254 end
-        function item:GetRight() return UI.shopQty:IsShown() and 949.72 or 1157.72 end
-        UI.layoutShopEntry()
-        assert(item.ffField.art:IsShown())
+        UI.shopAddItem:Click()
+        assert(UI.itemPicker:IsShown() and item:IsShown() and not UI.hiddenItem:IsShown())
+        assert(not UI.shopMax:IsShown() and not UI.shopQty:IsShown() and not UI.shopAdd:IsEnabled())
         item:SetText('Silk Cloth')
-        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown())
-        assert(not item.ffField.art:IsShown() and item.ffField.ring:IsShown())
+        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown() and UI.shopAdd:IsEnabled())
         UI.shopMax:SetText('2s')
         item:SetText('')
-        assert(not item.ffField.art:IsShown())
+        assert(UI.shopMax:IsShown(), 'a typed limit stays in sight')
         UI.shopMax:SetText('')
         UI.layoutShopEntry()
-        assert(item.ffField.art:IsShown() and not UI.shopQty:IsShown())
+        assert(not UI.shopQty:IsShown())
         for _,e in ipairs({item, UI.hiddenItem}) do
             e:GetScript('OnEditFocusGained')(e)
             e:SetText('Ore')
@@ -257,44 +258,17 @@ class ShoppingTests(unittest.TestCase):
             assert(not e.ghost:IsShown())
         end''')
 
-    def test_footer_refits_on_the_first_hidden_visit_and_reuses_the_remove_button(self):
-        run(SHOP + '''local UI=F.UI; UI.show('shop')
-        local remove, refresh=UI.shopRemove, UI.hiddenRefresh
-        for _,b in ipairs({remove, refresh, UI.hiddenRemove}) do
-            function b:GetHeight() return self.height end
-            function b:GetWidth() return self.width end
-        end
-        UI.show('shop:hidden')
-        local r, s=refresh.ffSlice, remove.ffSlice
-        assert(r.art:IsShown() and UI.hiddenRemove.ffSlice.art:IsShown())
-        local art=s.art
-        assert(art:IsShown() and art.width==99)
+    def test_the_bar_shows_what_each_list_can_do(self):
+        run(SHOP + '''local UI=F.UI
+        Sh.add('c:10',90,20,'Linen Cloth')
         UI.show('shop')
-        assert(s.art==art and art:IsShown() and art.width==95)
+        assert(UI.shopIgnore:IsShown() and UI.shopReview:IsShown() and not UI.shopShow:IsShown())
         UI.show('shop:hidden')
-        assert(s.art==art and art:IsShown() and art.width==99)
-        local u
-        function art:SetTexCoord(x) u=x end
-        -- The art is only cut again when the state changes: start from the other state.
-        local start = not remove:IsEnabled()
-        for _,enabled in ipairs({start,not start,start}) do
-            u = nil
-            remove:SetEnabled(enabled)
-            UI.theme.variant(remove, nil)
-            assert(art:IsShown() and u==(enabled and 202 or 882)/1024)
-        end
-        refresh:SetText('Обновить список скрытых товаров')
-        UI.layoutShopButtons()
-        assert(refresh.width>90 and not r.art:IsShown() and r.m:IsShown())
-        refresh:SetText('Refresh')
-        UI.layoutShopButtons()
-        assert(refresh.width==90 and r.art:IsShown() and not r.m:IsShown())
-        refresh.height=36
-        r:show(true)
-        assert(not r.art:IsShown() and r.m:IsShown())
-        UI.theme.nativePixels=function() return false end
-        s:show(true)
-        assert(not art:IsShown() and s.m:IsShown())''')
+        assert(not UI.shopIgnore:IsShown() and not UI.shopReview:IsShown() and UI.shopShow:IsShown())
+        assert(UI.shopShow:GetText()=='Show again' and not UI.shopShow:IsEnabled())
+        UI.show('shop')
+        UI.shopTable.rows[1]:Click(); answer(); UI.refresh()
+        assert(UI.shopBuy:IsShown() and not UI.shopReview:IsShown(), 'Buy takes the place of Review list')''')
 
     def test_shopping_page_adds_an_item_from_a_link(self):
         run(SHOP + '''local UI=F.UI;UI.show('shop')
@@ -330,7 +304,7 @@ class ShoppingTests(unittest.TestCase):
         UI.show('shop')
         assert(not UI.shopMax:IsShown() and not UI.shopQty:IsShown())
         UI.shopItem:SetText('Silk Cloth')
-        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown() and UI.shopIgnore:IsEnabled())''')
+        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown() and not UI.shopIgnore:IsEnabled())''')
 
     def test_ignore_button_on_a_deal(self):
         run(SHOP + '''fullScan();local UI=F.UI;UI.show('deals:all');UI.selectDeal('c:10')
@@ -440,9 +414,11 @@ class LookupTests(unittest.TestCase):
         Sh.step();browseAnswer();assert(Sh.entry('c:8170') and Sh.entry('c:8170').max==300)''')
 
     def test_an_item_can_be_ignored_by_name(self):
-        run(LOOKUP + '''local UI=F.UI;UI.show('shop')
-        UI.shopItem:SetText('Rugged Leather');UI.shopIgnore:Click()
-        Sh.step();browseAnswer();assert(Sh.blocked('c:8170') and not Sh.entry('c:8170'))''')
+        run(LOOKUP + '''local UI=F.UI;UI.show('shop:hidden');UI.shopAddItem:Click()
+        assert(UI.itemPicker:IsShown() and UI.hiddenItem:IsShown() and not UI.shopItem:IsShown())
+        UI.hiddenItem:SetText('Rugged Leather');UI.shopAdd:Click()
+        Sh.step();browseAnswer();assert(Sh.blocked('c:8170') and not Sh.entry('c:8170'))
+        assert(not UI.itemPicker:IsShown())''')
 
     def test_shift_click_fills_the_item_box(self):
         run(SETUP + '''enableHooks();ChatFrameUtil={InsertLink=function() return false end}
@@ -473,17 +449,16 @@ class SniperGearTests(unittest.TestCase):
 class ShoppingListRemoveAllTests(unittest.TestCase):
     def test_remove_all_asks_then_empties_the_list_and_keeps_orders(self):
         run(SETUP + '''local F, UI = ForeverFlip, ForeverFlip.UI
-        StaticPopupDialogs = {}
-        local shown
-        StaticPopup_Show = function(which) shown = which end
         assert(F.Shopping.add('c:10', 500, 20, 'Linen Cloth'))
         assert(F.Shopping.add('c:20', 900, 5, 'Wool Cloth'))
         assert(F.Shopping.order('c:30', 100, 1, 'Silk'))
         UI.show('shop'); UI.refresh()
         assert(UI.shopRemoveAll:IsShown() and UI.shopRemoveAll:IsEnabled())
         UI.shopRemoveAll:Click()
-        assert(shown == 'FOREVERFLIP_SHOP_CLEAR' and #F.Shopping.keys() == 2, 'asked first, nothing removed yet')
-        StaticPopupDialogs.FOREVERFLIP_SHOP_CLEAR.OnAccept()
+        local ask = UI.confirmFrame
+        assert(ask:IsShown() and ask.which == 'FOREVERFLIP_SHOP_CLEAR' and #F.Shopping.keys() == 2, 'asked first, nothing removed yet')
+        assert(ask.item.detail:GetText() == '2 items')
+        ask.answer(true)
         assert(#F.Shopping.keys() == 0 and F.Shopping.orderEntry('c:30'), 'the list is empty, the order stays')
         UI.refresh()
         assert(not UI.shopRemoveAll:IsEnabled())''')
@@ -536,6 +511,30 @@ class PurchasePlannerTests(unittest.TestCase):
         for _, r in ipairs(UI.shopTable.rows) do if r:IsShown() and r.key == 'c:10' then row = r end end
         row = row or UI.shopTable.rows[1]
         assert(row.cols[4]:GetText():find('waits until', 1, true), row.cols[4]:GetText())''')
+
+    def test_a_row_says_what_its_plan_has_left(self):
+        run(SETUP + '''local F, UI = ForeverFlip, ForeverFlip.UI
+        local Sh, U = F.Shopping, F.Util
+        assert(Sh.add('c:10', 500, 20, 'Linen Cloth') and Sh.add('c:11', 500, 20, 'Wool Cloth'))
+        Sh.setPlan('c:10', { budget = 50000, perDay = 3 })
+        local function note(key)
+            UI.show('shop'); UI.refresh()
+            for _, r in ipairs(UI.shopTable.rows) do
+                if r:IsShown() and r.key == key then
+                    local line = rawget(r, 'note')
+                    return line and line:IsShown() and line:GetText() or nil
+                end
+            end
+            error('no row for ' .. key)
+        end
+        local p = Sh.saved('c:10').plan
+        p.spent, p.today, p.day = 12500, 1, math.floor(F.Engine.clock() / 86400)
+        assert(note('c:10') == U.money(12500) .. ' / ' .. U.money(50000) .. '  ·  1/3 today', note('c:10'))
+        assert(note('c:11') == nil, 'an item without a plan has one line')
+        p.day = p.day - 1
+        assert(note('c:10'):find('0/3 today', 1, true), 'yesterday does not count')
+        Sh.setPlan('c:10', nil)
+        assert(note('c:10') == nil, 'the line goes with the plan')''')
 
 
 if __name__ == '__main__':

@@ -25,15 +25,15 @@ class MaterialPopupTests(unittest.TestCase):
             for _, r in ipairs(w.rows) do
                 if r:IsShown() then shown = shown + 1 end
             end
-            assert(shown == 8, 'eight rows fit, got ' .. shown)
+            assert(shown == 6, 'six rows fit, got ' .. shown)
             assert(w.rows[1].name:GetText() == 'Material 1')
             w.scripts.OnMouseWheel(w, -3)
             assert(w.rows[1].name:GetText() == 'Material 4', w.rows[1].name:GetText())
             w.scripts.OnMouseWheel(w, -20)
-            assert(w.rows[8].name:GetText() == 'Material 14', 'the last material can be reached')
+            assert(w.rows[6].name:GetText() == 'Material 14', 'the last material can be reached')
             return w.offset
         """)
-        self.assertEqual(out, 6)
+        self.assertEqual(out, 8)
 
     def test_a_short_plan_has_no_empty_rows(self):
         run(ITEMS + """
@@ -56,7 +56,8 @@ class MaterialPopupTests(unittest.TestCase):
             w.rows[3].qty:SetText('7'); w.rows[3].qty.scripts.OnTextChanged(w.rows[3].qty, true)
             w.padSeg.buttons[3]:Click()
             w.orderSeg.buttons[3]:Click()
-            assert(w.summary:GetText():find('2 of 3', 1, true), w.summary:GetText())
+            assert(w.status:GetText() == 'Next purchase · Material 3', w.status:GetText())
+            assert(not w.all:GetChecked(), 'one material is switched off')
             w.confirm:Click()
             assert(#got == 2, 'the switched-off material stays out')
             assert(got[1].id == 103 and got[1].qty == 7 and got[1].max == 13, 'dearest first, 7 at +25%')
@@ -70,11 +71,9 @@ class MaterialPopupTests(unittest.TestCase):
         run(ITEMS + """
             local w = F.UI.showMaterialPopup('level', { items[1], items[2] }, {}, function() end)
             -- The chosen allowance and order stand out from the other choices.
-            assert(rawget(w.padSeg.buttons[1], 'ffVariant') == 'cell-on')
-            assert(rawget(w.padSeg.buttons[2], 'ffVariant') == 'cell')
+            assert(w.padSeg.buttons[1].chosen and not w.padSeg.buttons[2].chosen)
             w.orderSeg.buttons[2]:Click()
-            assert(rawget(w.orderSeg.buttons[2], 'ffVariant') == 'cell-on')
-            assert(rawget(w.orderSeg.buttons[1], 'ffVariant') == 'cell', 'order 1 plain')
+            assert(w.orderSeg.buttons[2].chosen and not w.orderSeg.buttons[1].chosen, 'order 1 plain')
             -- Rows carry the item rim and the selected wash; Status shows only while a run fills it.
             assert(rawget(w.rows[1], 'rim'), 'rim')
             assert(not w.rows[1].selected:IsShown(), 'not selected')
@@ -82,9 +81,10 @@ class MaterialPopupTests(unittest.TestCase):
             assert(not w.rows[1].status:IsShown(), 'status hidden')
             w.showStatus(true)
             assert(w.statusHead:IsShown() and w.rows[1].status:IsShown())
-            -- The two option groups share a line when they fit, else Buy order takes a line of its own.
-            assert(w.layoutOptions(2000) == 28 and not w.optionsWrapped, 'one line when both fit')
-            assert(w.layoutOptions(300) == 60 and w.optionsWrapped, 'Buy order on its own line')
+            -- What the plan costs, its most with the allowance, and the gold in the bags.
+            for i, label in ipairs({ 'Total', 'Maximum', 'Available' }) do
+                assert(w.sums[i].label:GetText() == label and w.sums[i].value:GetText() ~= '', label)
+            end
         """)
 
     def test_a_greyed_buy_materials_says_why(self):

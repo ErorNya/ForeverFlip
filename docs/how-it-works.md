@@ -58,7 +58,7 @@ A successful read or a confirmed empty list resets the extra delay.
    query is in flight, the click stays queued for up to 20 seconds and can be cancelled. The request
    goes out as soon as the query clears. The job starts before the API call so it can catch an
    immediate reply. The status shows elapsed time while waiting for the server, followed by the
-   number of rows received, reading progress and evaluation progress. **Settings → Developer**
+   number of rows received, reading progress and evaluation progress. **Settings → Data → Diagnostics**
    shows how long each phase took in the last scan. While the server answers, bulk
    checks and background queries pause. A direct click can still request an individual check.
    The addon also preloads item data from this house's history, scanning up to 400 keys in 2 ms
@@ -343,15 +343,15 @@ none.
 Take every unit priced below the vendor sell price, within budget. Profit is
 `qty × vendor price − cost`. There is no auction cut, no deposit and no waiting: the units are sold
 to any merchant right away. Every unit must meet the per-unit profit floor. The whole deal must
-also meet **Total profit per deal** and **Minimum return, %** under **Settings → Presets → Vendor limits**. These default to 10 silver and 5% of cost. The **Below vendor** count
-includes items that miss these thresholds. **Settings → Developer** shows the rejection counts.
+also meet **Total profit per deal** and **Minimum return, %** under **Settings → Profile → Vendor limits**. The Balanced profile asks 1 silver and 2% of cost. The **Below vendor** count
+includes items that miss these thresholds. **Settings → Data → Diagnostics** shows the rejection counts.
 
 The vendor price is the game's item data, the same figure as the game's own Sell Price line: of 115
 items sold by hand and read back from the buyback list, 113 were paid exactly that, and the other two
-were worn gear. For deals it is less the safety margin (Settings → Trading → Vendor safeguards) if you set one (0% by default; 20% removed
+were worn gear. For deals it is less the safety margin (Settings → Buying → Vendor safeguards) if you set one (0% by default; 20% removed
 nearly all vendor deals). When a merchant pays a different price for a non-gear item (buyback list),
 that price is used for it from then on; gear keeps the item data's price, since worn gear pays less.
-With **Cheap units left for other buyers** set, the priciest of the cheap units are not bought.
+With **Leave for others** set, the priciest of the cheap units are not bought.
 
 ### Resale
 
@@ -552,12 +552,33 @@ larger deposit.
 
 ## Money limits
 
-`Deals.lua`, applied to every evaluation:
+`Deals.lua`, applied to every evaluation. Each limit is a share of your gold or an amount
+(`Market.goldLimit` turns either into copper):
 
-- **Money one deal may use** (default 80%): a deal may spend at most this share of the gold you
-  carry.
-- **Money one item may hold** (default 30%): for a resale, the cost of the stock already held of
-  that item plus the new purchase may not exceed this share of your gold.
+- **One deal** (Balanced: 80%): a deal may spend at most this much of the gold you carry.
+- **One item** (Balanced: 30%): for a resale, the cost of the stock already held of
+  that item plus the new purchase may not exceed this limit.
+- **Visit budget** (Balanced: 80%): a share is taken of the gold the visit began with
+  (`Engine.visitGold`). Of the gold left, it would shrink with every purchase.
+- **Market reset, per day** (Balanced: 60%): a share is taken of the gold left plus what today's resets
+  cost, for the same reason.
+
+A least profit set as a percent is a share `p` of what the sale brings, which is a return of
+`p / (1 - p)` on the cost (`Market.returnOf`). A percent profit per vendor unit is a share of the vendor
+price, rounded up.
+
+### Which rows All shows
+
+`UI.dealsForView("all")` takes the deals and adds the rows of Bids and Between houses
+(`UI.common.infoRows`), which only open their page. The trips are the lots the Between houses tab counts
+(`UI.common.transferOffers`). The switches of
+**Settings → Buying → Strategies in All** apply first, then the ready, profile, data, Sure and cost filters. An
+item with a route switched off shows its next route, never the one that is off. A lot of a trip is
+listed as Between houses and leaves its resale route out while that switch is on. Each filter counts what
+it hides, and `UI.common.hiddenNote` names the settings under the table.
+
+**Only deals within profile limits** compares a row with `Market.thresholds`, as a scan does, so a
+percent limit and the two **Every deal** limits count there too (`Deals.profileAllows`).
 
 ## Live verification
 
@@ -740,6 +761,9 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     values the item; "cheapest" below means this price;
   - **undercut:** one legal step below the cheapest listing of another seller, or `undercutPercent`
     below it (never less than one step);
+  - **match** (`matchLowest`): the seller's own price, when the undercut would go below the floor and
+    that price does not;
+  - **own** (`skipOwn` off): the price of the player's own cheapest auction, when it is the lowest;
   - **normal price:** the usual price. It is used when nobody else sells, or when the cheapest
     other seller asks more than `maxPricePercent` × the usual price (200% by default);
   - **fallback** (`T.fallbackPrice`) when nobody else sells and there is no normal price, in this
@@ -752,12 +776,11 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     The last two are guesses (`T.GUESSES`) that the posting queues never post;
   - **minimum:** one price step (1 copper on WoW Forever).
 - **Floor** (`T.floorFor`), the highest of:
-  - the break-even price of the stock plus the selling margin (`sellMinReturn`, 5%): the price
-    that returns the real unit cost × 1.05 after the cut (`Market.breakEven`). The real cost is the
+  - the break-even price of the stock plus the least profit (`sellMinReturn`, 12% on Balanced): the price
+    that returns the real unit cost × 1.12 after the cut (`Market.breakEven`). The real cost is the
     price paid plus the deposits lost on expired and cancelled posts and the cancel fees
     (`Data.addCost`), so reposts never hide a loss;
-  - the global minimum-price setting;
-  - `minPricePercent` × the usual price.
+  - `minPricePercent` × the usual price, or the price typed there.
 - **Selling preference.** Close decisions favor the original Deals strategy. A fresh, reliable
   market check can redirect a purchase when its intended sale no longer pays or the alternative
   has a clear advantage. Choosing **AH** or **Vendor** overrides that preference until **Reset**.
@@ -768,6 +791,11 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     Disenchant stock needs an explicit auction choice before it can enter a posting queue.
   - Each click either reads a missing price or posts one item. Below the floor, an item is posted at
     the floor (`belowMin = "min"`) or skipped for the session (`"hold"`).
+- **Quantity** (`T.postQuantity`): the units in the bags less the reserve (a share of the units held and
+  on sale, rounded down), at most the units per post, and none once the item has as many lots as
+  its cap. The queues use it and the Sell page fills it in; a typed quantity is posted as typed.
+- **Hidden from the queues** (`T.concealed`): items without a usual price or below their floor, when the
+  switches ask for it. Stock bought for a merchant is never hidden.
 - **Duration** (`T.durationFor`): 2, 8 or 24 hours from the setting. With **Auto**, the expected
   time to sell is worked out, and the shortest duration of at least three times that is taken
   (`T.SAFETY`): within 40 minutes → 2 h; within 2.7 hours → 8 h; else 24 h. The time is the item's
@@ -783,7 +811,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   second, and compares your price with the cheapest other seller.
 - **Cancel undercut** (`T.undercutList`, `T.cancelNextUndercut`): an undercut auction is offered for
   cancelling only if its repost price (the undercut of the cheapest other seller) still reaches the
-  item's floor. Each click cancels one. The deposit and fee a cancel loses are booked once the next
+  item's floor, and with `relistGain` set only if a new post is expected to bring that much more than
+  waiting. Each click cancels one. The deposit and fee a cancel loses are booked once the next
   list of your auctions no longer shows it (or its mail comes); a cancel the server refused or dropped
   books nothing and the auction can be cancelled again. The list of your auctions is refreshed even
   while checks wait in the queue.

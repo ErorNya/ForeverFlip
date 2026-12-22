@@ -21,7 +21,11 @@ class WelcomeTests(unittest.TestCase):
         assert(w and w:IsShown() and w.step == 1, 'the notes open after an update')
         local name = F.Util.brand(F.version)
         assert(w.noteLines[1]:GetText():find(name, 1, true), w.noteLines[1]:GetText())
-        assert(w.hello.heading:GetText():find(name, 1, true), w.hello.heading:GetText())
+        assert(w.news:IsShown() and w.news.line:GetText():find(name, 1, true), w.news.line:GetText())
+        w.newsButton:Click()
+        assert(w.notes:IsShown() and not w.pages[1]:IsShown(), 'all of them, over the first step')
+        w.notesBack:Click()
+        assert(not w.notes:IsShown() and w.pages[1]:IsShown())
         w.skip:Click()
         assert(not w:IsShown() and F.db.seenVersion == F.version)
         fire('AUCTION_HOUSE_CLOSED')
@@ -114,28 +118,39 @@ class WelcomeTests(unittest.TestCase):
         F.CHANGES[1].version = F.version
         assert(F.changesSince('3.4.0')[2].version == '3.6.0-beta.4')""")
 
-    def test_setup_steps_apply_presets_limits_and_helpers(self):
+    def test_the_setup_is_a_draft_until_the_last_step(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         UI.showWelcome()
-        local w = UI.welcomeFrame
+        local w, s = UI.welcomeFrame, F.db.settings
+        local plan, sniper = UI.currentPreset(), s.sniper
+        for _, card in ipairs(w.presetCards) do
+            if card.preset == 'vendorHunter' then card:Click() end
+        end
+        assert(w.choice.plan == 'vendorHunter' and UI.currentPreset() == plan, 'chosen, not applied')
         w.nextButton:Click()
         w.nextButton:Click()
         assert(w.step == 3)
-        for _, card in ipairs(w.presetCards) do
-            if card.preset == 'careful' then card:Click() end
-        end
-        assert(UI.currentPreset() == 'careful')
+        w.boxOf.spendLimit:SetText('40')
+        assert(w.limitState:GetText():find('Custom limits', 1, true), w.limitState:GetText())
         w.nextButton:Click()
-        w.visit:SetText('250')
-        w.visit:GetScript('OnEditFocusLost')(w.visit)
-        w.shareChips[1]:Click()
-        assert(F.db.settings.spendShare == 0.25)
+        w.switches.sniper:SetChecked(not sniper)
+        w.switches.sniper:Click()
         w.nextButton:Click()
-        local sniper = F.db.settings.sniper
-        w.helperCards[1]:Click()
-        assert(F.db.settings.sniper == not sniper)
+        assert(w.step == 5 and s.sniper == sniper and s.spendLimit ~= .4 and UI.currentPreset() == plan)
         w.nextButton:Click()
-        assert(not w:IsShown() and F.db.settings.spendLimit == 250)""")
+        assert(not w:IsShown() and s.spendLimit == .4 and s.sniper == not sniper)
+        assert(s.vendorMinProfit == UI.PRESETS.vendorHunter.vendorMinProfit)""")
+
+    def test_closing_the_setup_changes_nothing(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        UI.showWelcome()
+        local w, s = UI.welcomeFrame, F.db.settings
+        local plan, share = UI.currentPreset(), s.spendShare
+        w.presetCards[#w.presetCards]:Click()
+        w.close:Click()
+        assert(not w:IsShown() and UI.currentPreset() == plan and s.spendShare == share)
+        UI.showWelcome()
+        assert(w.choice.plan == plan or w.choice.plan == nil, 'opened again, it starts from the settings')""")
 
     def test_every_preset_explains_its_numbers_and_roi(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
@@ -149,7 +164,12 @@ class WelcomeTests(unittest.TestCase):
             shown = {}
             card:GetScript('OnEnter')(card)
             local body = table.concat(shown, ' ')
-            assert(body:find('ROI', 1, true) and body:find('Resale', 1, true) and body:find('To vendor', 1, true), body)
+            if card.preset == 'allDeals' then
+                assert(body:find('not a guarantee of profit', 1, true) and not body:find('0%', 1, true), body)
+            else
+                assert(body:find('of the cost back', 1, true) and body:find('Resale', 1, true)
+                    and body:find('To vendor', 1, true), body)
+            end
         end""")
 
     def test_the_deal_banner_opens_its_deal(self):

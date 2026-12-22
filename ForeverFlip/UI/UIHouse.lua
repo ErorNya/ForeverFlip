@@ -5,63 +5,102 @@ local F, U, L = S.F, S.U, S.L
 local A, D, T = F.AH, F.Deals, F.Trade
 local pages = {}
 local theme, colors = UI.theme, UI.theme.rgb
+
+-- The three tabs stand in one area under the window's header: a row of controls, a table, the chart
+-- with its facts and, on Buy and Auctions, the action bar.
+local WIDTH, HEIGHT = 1146.6, 658.5
+local CONTROL, TABLE_HEIGHT, DETAIL, FACTS = 28.1, 392.5, 165.9, 393
+local TABLE = { head = 30.3, row = 36.9, compact = 31.9 }
+local LISTING = { head = 27.2, row = 31.6, compact = 27.2, bare = true }
+
 local function at(w, x, y)
     w:SetPoint("TOPLEFT", x, -y)
     return w
 end
-local function panel(parent, x, y, w, h)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(w, h)
-    at(f, x, y)
-    theme.panel(f, colors.panel, colors.line)
-    return f
-end
-local function label(p, x, y, w, s)
+local function label(p, x, y, w, s, font)
     local f = at(S.text(p, "GameFontHighlight"), x, y)
     f:SetSize(w, 22)
-    f:SetFontObject(theme.tableFont())
+    f:SetFontObject(font or theme.tableFont())
+    f:SetWordWrap(false)
     f:SetText(s or "")
     return f
 end
-local function textWidth(fs)
-    return fs:GetStringWidth() or #fs:GetText() * 7
+-- A line of text whose middle is `y` under the top of `p`.
+local function line(p, x, y, font, words)
+    local f = S.text(p, "GameFontHighlight")
+    f:SetPoint("LEFT", p, "TOPLEFT", x, -y + theme.TEXT_LIFT)
+    f:SetFontObject(font)
+    f:SetWordWrap(false)
+    f:SetText(words or "")
+    return f
 end
-local function button(p, x, y, w, title, fn)
-    local b = at(S.button(p, title, w, fn), x, y)
-    b:SetHeight(31)
+local function button(p, title, height, fn)
+    local b = S.button(p, title, 40, fn)
+    b.labelHeight, b.labelPad, b.minWidth = height, 22.8, 40
+    b:SetHeight(height)
+    b.fitWidth()
     return b
 end
--- Keep a shared right edge for the translated actions and reserve room for the icon.
-local function refreshButton(parent, fn)
-    local b = button(parent, 0, 15, 84, "Refresh", fn)
-    theme.buttonIcon(b, "refresh-cw"):SetSize(13, 13)
-    b:SetSize(math.max(84, math.ceil(UI.labelWidth(b)) + 42), 30)
-    b:ClearAllPoints()
-    b:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -19, -15)
+local function glyphButton(p, icon, side, fn)
+    local b = CreateFrame("Button", nil, p)
+    b:SetSize(28.1, 28.1)
+    local picture = b:CreateTexture(nil, "ARTWORK")
+    theme.asset(picture, icon, side, math.floor(side + 0.5))
+    picture:SetPoint("CENTER")
+    b.picture, b.tint = picture, colors.muted
+    function b.paint(hover)
+        local c = hover and b:IsEnabled() and colors.white or b.tint
+        picture:SetVertexColor(c[1], c[2], c[3], b:IsEnabled() and 1 or 0.5)
+    end
+    b:SetScript("OnClick", function()
+        F.Engine.input()
+        fn()
+    end)
+    b:HookScript("OnEnter", function()
+        b.paint(true)
+    end)
+    b:HookScript("OnLeave", function()
+        b.paint(false)
+    end)
+    b.paint(false)
     return b
 end
-local function rule(parent, x, y, w)
-    at(theme.rect(parent, "BORDER", 0, colors.line), x, y):SetSize(w, 1)
-end
-local function field(p, x, y, w, value)
-    local e = at(S.editbox(p, w), x, y)
-    e:SetHeight(31)
+local function field(p, w, value)
+    local e = UI.fieldBox(p, w, 40)
+    e:SetNumeric(false)
     e:SetText(value or "")
     return e
 end
 local function page()
     local p = CreateFrame("Frame", nil, UI.win.body)
     p:SetAllPoints()
-    return { frame = p, offset = 0 }
+    local area = at(CreateFrame("Frame", nil, p), 16.7, 15.9)
+    area:SetSize(WIDTH, HEIGHT)
+    return { frame = p, area = area, offset = 0 }
 end
 local function name(v)
     return U.linkName(v.link) or v.name or U.itemInfo(v.id) or tostring(v.id)
 end
 local function money(v)
-    return v and U.exactMoney(v, true) or "-"
+    return v and U.exactMoney(v, true) or "—"
 end
 local function actionMessage(key)
     return L(S.MESSAGES[key] or key or "Error")
+end
+local function qualityColor(id, link)
+    local quality = select(3, U.itemInfo(link or id))
+    if not U.finite(quality) then
+        quality = select(3, U.itemInfo(id))
+    end
+    local color = U.finite(quality) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    if color then
+        return color.r, color.g, color.b
+    end
+    return colors.white[1], colors.white[2], colors.white[3]
+end
+local function timeLeft(row)
+    return row.timeLeft and string.format(L("%d h"), math.ceil(row.timeLeft / 3600))
+        or L(({ "Short", "Medium", "Long", "Very long" })[row.band] or "—")
 end
 local function showListing(self)
     if self.entry and not self.entry.version and rawget(self, "key") then
@@ -101,139 +140,188 @@ local function bindListing(row, entry, order, final)
         style = F.db.settings.moneyStyle,
     })
 end
-local function list(p, x, w, cols, click)
-    local browse = cols[1][1] == "Price"
-    local owned = cols[1][1] == "Item"
-    local rowHeight, top = 30.32, browse and 32.8 or 35.2
-    local height, inset = p.height or (browse and 581 or owned and 622 or 656), p.inset or 55.5
-    local t = panel(p.frame, x, inset, w, height)
-    p.listFrame = t
-    local rows, headings = {}, {}
-    -- The Buy and Sell headings end just before their first row hit target.
-    local headHeight = owned and top or top - 1
-    local header = at(CreateFrame("Frame", nil, t), 4, 0)
-    header:SetSize(w - 8, headHeight)
-    at(theme.rect(header, "BACKGROUND", 0, colors.head), -3, 1):SetSize(w - 2, headHeight - 1)
-    local origin = UI.win.HEAD + inset + headHeight
-    local line = theme.rect(header, "BORDER", 0, colors.line)
-    local firstEdge = theme.tableRule(line, header, origin, 0, 0, 0)
-    local emptyRule
-    -- Draw on the heading layer, below the row buttons. Only the artwork
-    -- uses the design bounds, so the existing click and scroll areas stay put.
-    if browse then
-        theme.houseRules(header, t, 299, 133, 1417, 841, true)
-    elseif owned then
-        theme.houseRules(header, t, 299, 134, 1417, 893, true)
-    elseif not p.inset then
-        theme.houseRules(header, t, 437, 133, 1417, 933, true)
-        -- Empty auction cell with 4 px table padding and a 70 px inset
-        -- either side of one 1.7-em line, plus its collapsed border.
-        emptyRule = theme.rect(header, "BORDER", 0, colors.line)
-        theme.tableRule(emptyRule, header, origin, (149 + 15 * 1.7) * 787 / 960, 3, 0)
+
+-- A table of a house page in the card `card`. `cols`: caption, width, side, and `item` for the column
+-- with the icon and the name, `money` for prices. `size` gives the heights; a bare one stands in a
+-- window without a card and a foot of its own. Returns the draw function, which sorts what it shows.
+local PAD, ICON, NAME = 8.8, 22.8, 30.7
+local function list(p, card, cols, size, click)
+    p.listFrame = card
+    local bare = size.bare
+    local inset = bare and 0 or 1
+    if not bare then
+        theme.panel(card, colors.panel, colors.line)
     end
-    local function align(c)
-        return (c[1] == "Name" or c[1] == "Item" or c[1] == "Seller" or c[1] == "Time left") and "LEFT" or "RIGHT"
+    local header = CreateFrame("Frame", nil, card)
+    header:SetPoint("TOPLEFT", card, "TOPLEFT", inset, -inset)
+    header:SetPoint("TOPRIGHT", card, "TOPRIGHT", -inset, -inset)
+    header:SetHeight(size.head)
+    if bare then
+        theme.rect(header, "BACKGROUND", -7, colors.head):SetAllPoints()
+    else
+        theme.headBand(header, card, size.head)
     end
+    local headRule = theme.rect(header, "BACKGROUND", -5, colors.line)
+    local headings, rows, grid = {}, {}, { total = 0, size = 1, offset = 0 }
+    local x = 0
     for i, c in ipairs(cols) do
-        local h = at(CreateFrame("Button", nil, t), c[2], 0)
-        h:SetSize(c[3], top)
-        local time = c[1] == "Time left"
-        local title = label(h, 12, top / 2 - 11.5, c[3] - 24)
-        title:SetFontObject(UI.theme.monoFont())
-        title:SetJustifyH(align(c))
-        if time then
-            UI.tip(h, nil, c[1])
-        end
-        headings[i] = title
+        c.x, x = x, x + c[2]
+        local h = at(CreateFrame("Button", nil, header), c.x, 0)
+        h:SetSize(c[2], size.head)
+        h.title = S.text(h, "GameFontHighlightSmall")
+        h.title:SetFontObject(theme.monoFont())
+        h.title:SetPoint("LEFT", PAD, theme.TEXT_LIFT)
+        h.title:SetPoint("RIGHT", -PAD, theme.TEXT_LIFT)
+        h.title:SetJustifyH(c[3])
+        h.title:SetWordWrap(false)
+        h.title:SetText(theme.caps(L(c[1])))
+        h.arrow = h:CreateTexture(nil, "ARTWORK")
+        h.arrow:SetSize(8, 8)
+        h.arrow:Hide()
         h:SetScript("OnClick", function()
+            F.Engine.input()
             p.desc = p.sort == i and not p.desc or false
             p.sort, p.offset = i, 0
             p.refresh()
         end)
+        headings[i] = h
     end
     local function addRow(i)
-        local r = at(CreateFrame("Button", nil, t), 0, top + (i - 1) * rowHeight)
-        r:SetSize(w, rowHeight)
+        local r = CreateFrame("Button", nil, card)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        if browse or p.inset then
-            r:SetScript("OnEnter", showListing)
-            r:SetScript("OnLeave", hideListing)
-            r:SetScript("OnHide", hideListing)
-        end
+        r:SetScript("OnEnter", showListing)
+        r:SetScript("OnLeave", hideListing)
+        r:SetScript("OnHide", hideListing)
+        r.stripe = theme.rect(r, "BACKGROUND", 0, colors.rowTint, theme.rowAlpha)
+        r.stripe:SetAllPoints()
+        r.stripe:SetShown(not bare and i % 2 == 0)
+        r.mark = theme.rect(r, "BACKGROUND", 1, colors.accentSoft)
+        r.mark:SetAllPoints()
+        r.bar = theme.rect(r, "ARTWORK", 1, colors.blue)
+        r.bar:SetPoint("TOPLEFT")
+        r.bar:SetPoint("BOTTOMLEFT")
+        r.bar:SetWidth(2.6)
+        theme.rect(r, "HIGHLIGHT", 0, colors.goldLine, 0.08):SetAllPoints()
+        r.rule = theme.rect(r, "BACKGROUND", 2, colors.rule)
         r.cells = {}
         for j, c in ipairs(cols) do
-            local item = c[1] == "Name" or c[1] == "Item"
-            if item then
-                r.itemIcon = at(r:CreateTexture(nil, "ARTWORK"), c[2] + 12, 4)
-                r.itemIcon:SetSize(22, 22)
-                UI.theme.itemRim(r, r.itemIcon)
+            if c.item then
+                r.itemIcon = r:CreateTexture(nil, "ARTWORK")
+                r.itemIcon:SetPoint("LEFT", c.x + PAD, 0)
+                theme.itemRim(r, r.itemIcon)
             end
-            local pad = item and 43 or 12
-            r.cells[j] = label(r, c[2] + pad, 3.3, c[3] - pad - 12)
-            r.cells[j]:SetFontObject(UI.theme.tableFont())
-            r.cells[j]:SetJustifyH(align(c))
-            r.cells[j]:SetWordWrap(false)
+            local cell = S.text(r, "GameFontHighlight")
+            local left = c.x + PAD + (c.item and NAME or 0)
+            cell:SetPoint("LEFT", left, theme.TEXT_LIFT)
+            cell:SetWidth(c.x + c[2] - PAD - left)
+            cell:SetFontObject(
+                c.money and not bare and theme.text("ForeverFlipTableMoney", 11.4, colors.white) or theme.tableFont()
+            )
+            cell:SetJustifyH(c[3])
+            cell:SetWordWrap(false)
+            r.cells[j] = cell
         end
-        local bg = UI.theme.rect(r, "BACKGROUND", 0, UI.theme.rgb.panel2)
-        r.bg, r.wasSelected = bg, false
-        r.selectedMark = at(theme.rect(r, "ARTWORK", 0, colors.blue), 1, 2)
-        r.selectedMark:SetSize(3, rowHeight - 4)
-        local hover = theme.rect(r, "HIGHLIGHT", 0, colors.accentSoft, 0.3)
-        hover:SetAllPoints()
-        bg:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -1, 0)
-        r.rule = theme.rect(r, "BORDER", 0, colors.line, 0.55)
-        r:SetScript("OnClick", function(self, b)
+        r:SetScript("OnClick", function(self, mouse)
             if self.entry then
-                click(self.entry, b)
+                F.Engine.input()
+                click(self.entry, mouse)
             end
         end)
+        if p.activate then
+            r:SetScript("OnDoubleClick", function(self, mouse)
+                if self.entry and mouse ~= "RightButton" then
+                    F.Engine.input()
+                    p.activate(self.entry)
+                end
+            end)
+        end
         rows[i] = r
     end
-    local capacity = math.floor((height - top) / rowHeight)
-    t:EnableMouseWheel(true)
-    t:SetScript("OnMouseWheel", function(_, d)
+    local foot = not bare and UI.tableFoot(card, { grid }) or nil
+    local footHeight = foot and UI.TABLE_FOOT or 0
+    function grid.turn(step)
+        local last = math.max(0, grid.total - grid.size)
+        if step > 0 and p.offset >= last then
+            p.wantNext = p.more ~= nil or nil
+        else
+            p.offset = math.max(0, math.min(last, p.offset + step * grid.size))
+            p.refresh()
+        end
+        if step > 0 and p.more and p.offset >= math.max(0, p.resultCount - grid.size) then
+            p.more()
+        end
+    end
+    -- A page of the server's list may follow the last one shown here.
+    grid.more = p.hasMore and function()
+        return p.hasMore()
+    end or nil
+    card:EnableMouseWheel(true)
+    card:SetScript("OnMouseWheel", function(_, d)
         p.offset = p.offset - d * 3
         p.refresh()
-        if d < 0 and p.more and p.offset >= math.max(0, p.resultCount - capacity) then
+        if d < 0 and p.more and p.offset >= math.max(0, p.resultCount - grid.size) then
             p.more()
         end
     end)
-    local thumb = theme.rect(t, "OVERLAY", 1, colors.muted, 0.65)
-    local visible, sorted, column, descending, previousHeight
-    return function(data, chosen, order, final)
-        rowHeight = F.db.settings.compactRows and 25.32 or 30.32
-        capacity = math.floor((height - top) / rowHeight)
+    local thumb = bare and theme.rect(card, "OVERLAY", 1, colors.hair) or nil
+    local rowHeight, sorted, column, descending, painted
+    -- Rules sit on the screen's own pixels, measured from the window, so that they are one pixel each.
+    local function layoutRules(count)
+        local top, bottom = theme.windowTop(header), header.GetBottom and header:GetBottom()
+        if not top or not bottom or top <= bottom then
+            return
+        end
+        local origin = top - bottom
+        local state = origin .. ":" .. rowHeight .. ":" .. count
+        if painted == state then
+            return
+        end
+        painted = state
+        theme.tableRule(headRule, header, origin, 0, 0, 0)
+        for i = 1, count do
+            rows[i].rule:SetShown(i < count)
+            if i < count then
+                theme.tableRule(rows[i].rule, header, origin, rowHeight * i, 1, 0)
+            end
+        end
+    end
+    local function draw(data, chosen, order, final)
+        local height = F.db.settings.compactRows and size.compact or size.row
+        -- Up to four rows stand taller, as in the other tables.
+        if not bare and height == size.row and #data > 0 and #data < 5 then
+            height = 38.6
+        end
+        local room = (tonumber((card:GetHeight())) or 0) - 2 * inset - size.head - footHeight
+        local capacity = math.max(1, math.floor(room / height + 0.01))
         local count = math.min(capacity, #data)
-        local first = previousHeight == rowHeight and #rows + 1 or 1
         for i = #rows + 1, count do
             addRow(i)
+            rowHeight = nil
         end
-        for i = first, #rows do
-            local r = rows[i]
-            r:ClearAllPoints()
-            at(r, 0, top + (i - 1) * rowHeight)
-            r:SetHeight(rowHeight)
-            r.selectedMark:SetHeight(rowHeight - 4)
-            if rawget(r, "itemIcon") then
-                local size = rowHeight < 28 and 18 or 22
-                r.itemIcon:SetSize(size, size)
-                r.itemIcon:ClearAllPoints()
-                at(r.itemIcon, cols[2][1] == "Name" and cols[2][2] + 12 or cols[1][2] + 12, (rowHeight - size) / 2)
-            end
-            for j, text in ipairs(r.cells) do
-                local c = cols[j]
-                local item = c[1] == "Name" or c[1] == "Item"
-                text:ClearAllPoints()
-                at(text, c[2] + (item and 43 or 12), (rowHeight - 22) / 2)
+        if rowHeight ~= height then
+            rowHeight, painted = height, nil
+            local side = math.min(ICON, height - 6)
+            for i, r in ipairs(rows) do
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * height)
+                r:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -(i - 1) * height)
+                r:SetHeight(height)
+                if rawget(r, "itemIcon") then
+                    r.itemIcon:SetSize(side, side)
+                end
             end
         end
-        for i, c in ipairs(cols) do
-            local arrow = i == p.sort
-                    and (" " .. theme.iconText(p.desc and "descending" or "ascending", 8, colors.muted))
-                or ""
-            local caption = c[1] == "Time left" and UI.theme.iconText("clock", 11, UI.theme.rgb.muted)
-                or theme.caps(L(c[1]))
-            headings[i]:SetText(caption .. arrow)
+        for i, h in ipairs(headings) do
+            h.arrow:SetShown(i == p.sort)
+            if i == p.sort then
+                theme.asset(h.arrow, p.desc and "chevron-down" or "chevron-up")
+                h.arrow:ClearAllPoints()
+                if cols[i][3] == "LEFT" then
+                    h.arrow:SetPoint("LEFT", PAD + (tonumber((h.title:GetStringWidth())) or 0) + 5, 0)
+                else
+                    h.arrow:SetPoint("RIGHT", 0, 0)
+                end
+            end
         end
         -- Buy replaces the array on each search, page or changed quote.
         -- Selection, quantity edits and scrolling leave its sort keys intact.
@@ -248,114 +336,246 @@ local function list(p, x, w, cols, click)
                 end
                 return leftValue < y
             end)
-            if browse or p.inset then
-                sorted, column, descending = data, p.sort, p.desc
-            end
+            sorted, column, descending = data, p.sort, p.desc
+        end
+        if p.wantNext and #data > p.offset + capacity then
+            p.offset = p.offset + capacity
+            p.wantNext = nil
         end
         p.offset = math.max(0, math.min(p.offset, #data - capacity))
-        thumb:SetShown(#data > capacity)
-        if #data > capacity then
-            local track = height - top - 4
-            local size = math.max(16, math.floor(track * capacity / #data))
-            thumb:SetSize(3, size)
-            thumb:ClearAllPoints()
-            at(thumb, w - 5, top + 2 + math.floor((track - size) * p.offset / (#data - capacity)))
+        grid.total, grid.size, grid.offset = #data, capacity, p.offset
+        if type(chosen) == "function" then
+            chosen = chosen(data, p.offset, capacity)
         end
-        if count ~= visible or rowHeight ~= previousHeight then
-            -- The 28 px item with 4 px padding above and below and a 1 px
-            -- line repeats every 37 design pixels. Keep the buttons in place.
-            local edge = firstEdge
-            for i = 1, count do
-                local row = rows[i]
-                row.bg:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -3, -edge)
-                local style = i % 2 == 0 and 2 or (i == count and 3 or 1)
-                edge = theme.tableRule(row.rule, header, origin, i * rowHeight, style, 0)
+        if foot then
+            foot.update(grid)
+        else
+            thumb:SetShown(#data > capacity)
+            if #data > capacity then
+                local track = capacity * height - 4
+                local long = math.max(16, math.floor(track * capacity / #data))
+                thumb:SetSize(2.6, long)
+                thumb:ClearAllPoints()
+                thumb:SetPoint(
+                    "TOPRIGHT",
+                    header,
+                    "BOTTOMRIGHT",
+                    -2,
+                    -2 - math.floor((track - long) * p.offset / (#data - capacity))
+                )
             end
-            visible, previousHeight = count, rowHeight
         end
         for i, r in ipairs(rows) do
             local v = i <= capacity and data[p.offset + i] or nil
             r.entry = v
             r:SetShown(v ~= nil)
-            if browse or p.inset then
-                bindListing(r, v, chosen and v == chosen and order or nil, chosen and v == chosen and final or nil)
-            end
+            bindListing(r, v, chosen and v == chosen and order or nil, chosen and v == chosen and final or nil)
             if v then
                 if rawget(r, "itemIcon") then
                     r.itemIcon:SetTexture(S.icon(v.id))
                 end
-                local selected = v == chosen or v.selected or false
-                r.bg:SetShown(i % 2 == 0 or selected)
-                if selected ~= r.wasSelected then
-                    r.wasSelected = selected
-                    local tint = selected and colors.accentSoft or colors.panel2
-                    r.bg:SetColorTexture(tint[1], tint[2], tint[3], 1)
-                end
-                r.bg:SetAlpha(selected and 1 or 0.4)
-                r.selectedMark:SetShown(selected)
+                local selected = v == chosen
+                r.mark:SetShown(selected)
+                r.bar:SetShown(selected and not bare)
                 for j, cell in ipairs(r.cells) do
                     cell:SetText(v[j])
                 end
+                if v.color then
+                    for j, c in ipairs(cols) do
+                        if c.item then
+                            r.cells[j]:SetTextColor(v.color[1], v.color[2], v.color[3])
+                        end
+                    end
+                end
             end
         end
-    end,
-        emptyRule
+        layoutRules(count)
+        return chosen
+    end
+    grid.foot = foot
+    return draw, grid
+end
+
+-- What a table without rows says in its place, with the button that helps.
+local function emptyState(card, caption, fn)
+    local f = CreateFrame("Frame", nil, card)
+    f:SetPoint("TOPLEFT", 0, -31)
+    f:SetPoint("BOTTOMRIGHT", 0, 35)
+    local message = S.text(f, "GameFontHighlight")
+    message:SetFontObject(theme.text("ForeverFlipHouseEmpty", 12.3, colors.soft))
+    message:SetPoint("LEFT", 60, 14)
+    message:SetPoint("RIGHT", -60, 14)
+    message:SetJustifyH("CENTER")
+    message:SetWordWrap(true)
+    local b
+    if caption then
+        b = button(f, caption, CONTROL, fn)
+        b:SetPoint("TOP", f, "CENTER", 0, -8)
+    end
+    f:Hide()
+    return function(shown, help)
+        f:SetShown(shown ~= nil)
+        message:SetText(shown or "")
+        if b then
+            b:SetShown(help and true or false)
+        end
+    end
+end
+
+-- A panel that opens under its button and closes on a click anywhere else.
+local function dropdown(p, owner, width)
+    local f = CreateFrame("Frame", nil, p.frame)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetWidth(width)
+    f:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -3)
+    theme.panel(f, colors.panel, colors.line)
+    f:Hide()
+    f:SetScript("OnShow", function(self)
+        pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN")
+    end)
+    f:SetScript("OnHide", function(self)
+        self:UnregisterAllEvents()
+        self:Hide()
+    end)
+    f:SetScript("OnEvent", function(self)
+        if not self:IsMouseOver() and not owner:IsMouseOver() then
+            self:Hide()
+        end
+    end)
+    owner:SetScript("OnClick", function()
+        F.Engine.input()
+        f:SetShown(not f:IsShown())
+        if f:IsShown() then
+            f.opened()
+        end
+    end)
+    return f
+end
+
+-- A field that opens a list: the choice at its left and an arrow at its right.
+local function selector(p, width)
+    local b = S.button(p, "", width, function() end)
+    b.fitWidth, b.labelHeight = nil, CONTROL
+    b:SetSize(width, CONTROL)
+    theme.variant(b, "select", true)
+    local caption = S.text(b, "GameFontHighlightSmall")
+    caption:SetFontObject(theme.text("ForeverFlipSelect", 11.4, colors.white))
+    caption:SetPoint("LEFT", 12, theme.TEXT_LIFT)
+    caption:SetPoint("RIGHT", -20, theme.TEXT_LIFT)
+    caption:SetJustifyH("LEFT")
+    caption:SetWordWrap(false)
+    local arrow = b:CreateTexture(nil, "ARTWORK")
+    theme.asset(arrow, "chevron-down", 9, 9)
+    arrow:SetPoint("RIGHT", -7, 0)
+    arrow:SetVertexColor(colors.white[1], colors.white[2], colors.white[3])
+    b.caption = caption
+    return b
+end
+
+-- A window over the page: the rest of the auction house is dimmed and does not answer until it is
+-- closed. `w.box` is the window, `w.head` its header, `w.size(height)` fits it to what it holds.
+local function modal(p, width, height, close)
+    local mask = CreateFrame("Frame", nil, p.frame)
+    mask:SetAllPoints(UI.win.frame)
+    mask:SetFrameStrata("DIALOG")
+    mask:SetFrameLevel((UI.win.HEADER_LEVEL or 5000) + 100)
+    mask:EnableMouse(true)
+    mask:EnableMouseWheel(true)
+    mask:SetScript("OnMouseWheel", function() end)
+    theme.shade(mask, 0.66)
+    mask:Hide()
+    local box = CreateFrame("Frame", nil, mask)
+    box:SetPoint("CENTER")
+    box:SetSize(width, height)
+    box:EnableMouse(true)
+    box.headHeight = 43.9
+    theme.box(box, "BACKGROUND", -8, "popup")
+    local head = CreateFrame("Frame", nil, box)
+    head:SetPoint("TOPLEFT", 1, -1)
+    head:SetPoint("TOPRIGHT", -1, -1)
+    head:SetHeight(43.9)
+    local rule = theme.rect(head, "ARTWORK", 0, colors.line)
+    rule:SetHeight(1)
+    rule:SetPoint("BOTTOMLEFT")
+    rule:SetPoint("BOTTOMRIGHT")
+    local cross = UI.closeControl(box)
+    cross:ClearAllPoints()
+    cross:SetParent(head)
+    cross:SetSize(28.1, 28.1)
+    cross:SetPoint("RIGHT", -11.4, 0)
+    if rawget(cross, "ffCross") then
+        theme.asset(cross.ffCross, "control-close", 18)
+    end
+    cross:SetScript("OnClick", function()
+        F.Engine.input()
+        close()
+    end)
+    return { frame = mask, box = box, head = head, cross = cross }
 end
 
 -- One open path at a time. A branch can narrow the same query twice, e.g.
 -- Armor > Cloth > Chest, without pushing the last category out of the panel.
-local function browseCategories(p)
+local function browseCategories(p, owner)
     local groups = UI.browseCategories()
-    local left = panel(p.frame, 19, 12, 214, 684)
-    theme.houseRules(left, left, 23, 81, 285, 915, false)
-    label(left, 14, 4.5, 187, theme.caps(L("Categories"))):SetFontObject(
-        theme.tracked("ForeverFlipGroup", 9, colors.dim)
-    )
-    local wash = left:CreateTexture(nil, "BACKGROUND", nil, 1)
-    wash:SetTexture(theme.PATH .. "fade")
-    wash:SetVertexColor(unpack(colors.accentSoft))
-    local stripe = theme.rect(left, "ARTWORK", 0, colors.blue)
-    stripe:SetPoint("LEFT", wash, "LEFT")
-    stripe:SetSize(2.46, 19.67)
-    local opened, expanded, selected
+    local left = dropdown(p, owner, 214)
+    local main, opened, expanded, selected
+    local function caption()
+        local shown = p.stars and L("Favorites") or selected and selected.title or L("All items")
+        owner.caption:SetText(shown)
+        UI.tip(owner, nil, expanded and opened and opened.title .. " · " .. shown or shown, "ANCHOR_TOP")
+    end
+    -- The filters window names the main category too: `false` is every item.
+    p.categories = groups
+    function p.category()
+        return not p.stars and main or false
+    end
+    function p.setCategory(group)
+        main, opened, expanded, selected = group or nil, group or nil, nil, group or nil
+        p.stars = false
+    end
     function p.suspendCategories()
-        local group, child, row = opened, expanded, selected
-        opened, expanded, selected = nil, nil, nil
+        local first, group, child, row = main, opened, expanded, selected
+        main, opened, expanded, selected = nil, nil, nil, nil
         return function()
-            opened, expanded, selected = group, child, row
+            main, opened, expanded, selected = first, group, child, row
         end
     end
     local function choose(group, child, leaf)
         local entry = leaf or child or group
+        local branch = entry and entry.children and #entry.children > 0
         if entry and entry == selected and not p.stars then
-            if entry.children and #entry.children > 0 then
+            if branch then
                 if child then
                     expanded = expanded ~= child and child or nil
                 else
                     opened, expanded = opened ~= group and group or nil, nil
                 end
                 p.layoutCategories()
+            else
+                left:Hide()
             end
             return
         end
-        opened, expanded, selected = group, child, entry
+        main, opened, expanded, selected = group, group, child, entry
         p.beforeLookup = nil
         p.stars = false
         p.spec.class = group and group.class
         p.spec.sub = entry and entry.sub
+        if not branch then
+            left:Hide()
+        end
         p.newSearch()
     end
     local function make(group, child, leaf)
         local node = leaf or child or group
         local b = CreateFrame("Button", nil, left)
-        local x = leaf and 54 or child and 46 or group and 32 or 14
+        local x = leaf and 47 or child and 37 or group and 25 or 12
         local width = (child and 205 or 173) - x
-        local caption = label(b, x, 0, width, node and node.title or L("All"))
-        caption:SetWordWrap(child ~= nil)
-        if leaf then
-            caption:SetFontObject(theme.text("ForeverFlipBrowseDetail", 11, colors.soft))
-        end
-        local row = { button = b, caption = caption, node = node, width = width }
+        local words = label(b, x, 0, width, node and node.title or L("All items"))
+        words:SetFontObject(theme.text("ForeverFlipPopup", 11.4, colors.white))
+        local row = { button = b, caption = words, node = node }
         if group and not child then
             row.count = label(b, 173, 0, 30)
             row.count:SetJustifyH("RIGHT")
@@ -363,32 +583,53 @@ local function browseCategories(p)
         end
         if node and node.children and #node.children > 0 then
             row.arrow = b:CreateTexture(nil, "ARTWORK")
-            row.arrow:SetSize(13, 13)
-            row.arrow:SetPoint("LEFT", b, "LEFT", x - 21, 0)
+            row.arrow:SetSize(11, 11)
+            row.arrow:SetPoint("LEFT", b, "LEFT", x - 16, 0)
             row.arrow:SetVertexColor(unpack(colors.muted))
         end
-        theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.045):SetAllPoints()
+        row.mark = theme.rect(b, "BACKGROUND", 0, colors.accentSoft)
+        row.mark:SetAllPoints()
+        theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.06):SetAllPoints()
         b:SetScript("OnClick", function()
+            F.Engine.input()
             choose(group, child, leaf)
         end)
         return row
     end
     local rows, all = {}, make()
+    local star = make()
+    star.star = true
+    star.caption:SetText(L("Favorites"))
+    star.button:SetScript("OnClick", function()
+        F.Engine.input()
+        left:Hide()
+        p.showFavorites()
+    end)
     for i, group in ipairs(groups) do
         rows[i] = make(group)
     end
     function p.layoutCategories()
-        local order, extra = {}, 0
+        caption()
+        if not left:IsShown() then
+            return
+        end
+        local totals = {}
+        for _, entry in pairs(p.counted or {}) do
+            local ok, class = pcall(A.browseClass, entry.id)
+            if ok and U.finite(class) then
+                if class == 11 then
+                    class = 1
+                end -- Quivers and ammo pouches belong to Containers.
+                totals[class] = (totals[class] or 0) + 1
+            end
+        end
+        for i, group in ipairs(groups) do
+            rows[i].count:SetText(totals[group.class] or "")
+        end
+        local order = { all, star }
         local function collect(row, group)
             order[#order + 1] = row
-            local node, caption = row.node, row.caption
-            row.extra = 0
-            if group then
-                local measure = caption.GetUnboundedStringWidth or caption.GetStringWidth
-                if (tonumber((measure(caption))) or 0) > row.width then
-                    row.extra, extra = 15, extra + 15
-                end
-            end
+            local node = row.node
             if not row.arrow then
                 return
             end
@@ -406,163 +647,91 @@ local function browseCategories(p)
                 end
             end
         end
-        -- Rows are siblings to share the highlight and align to a single grid.
         for _, row in ipairs(rows) do
             collect(row)
         end
-        order[#order + 1] = all
-        local step = math.min(29.51, (650 - extra) / #order)
-        local y = 29
-        wash:Hide()
-        stripe:Hide()
+        local step = math.min(24, 600 / #order)
         for _, row in ipairs(p.visibleCategories or {}) do
             row.button:Hide()
         end
         p.visibleCategories = order
-        for _, row in ipairs(order) do
-            local h = step + (row.extra or 0)
-            local current = not p.stars and row.node == selected
-            local c = current and colors.word or (row.count or row == all) and colors.white or colors.soft
-            row.button:SetSize(214, h)
+        for i, row in ipairs(order) do
             row.button:ClearAllPoints()
-            at(row.button, 0, y)
+            at(row.button, 3, 3 + (i - 1) * step)
+            row.button:SetSize(208, step)
             row.button:Show()
-            row.caption:SetHeight(h - 1)
-            row.caption:SetTextColor(unpack(c))
+            row.caption:SetHeight(step)
+            row.mark:SetShown(row.star and p.stars or not row.star and not p.stars and row.node == selected)
             if row.count then
-                row.count:SetHeight(h - 1)
+                row.count:SetHeight(step)
             end
-            if current then
-                wash:SetSize(212, h)
-                wash:ClearAllPoints()
-                at(wash, 1, y)
-                wash:Show()
-                stripe:Show()
-            end
-            y = y + h
         end
+        left:SetHeight(#order * step + 6)
     end
+    left.opened = p.layoutCategories
     function p.updateCounts(data)
-        local totals = {}
-        for _, entry in pairs(data) do
-            local ok, class = pcall(A.browseClass, entry.id)
-            if ok and U.finite(class) then
-                if class == 11 then
-                    class = 1
-                end -- Quivers and ammo pouches belong to Containers.
-                totals[class] = (totals[class] or 0) + 1
-            end
-        end
-        for i, group in ipairs(groups) do
-            rows[i].count:SetText(totals[group.class] or "")
-        end
+        p.counted = data
         p.layoutCategories()
     end
 end
-local function ownedCategories(p, title, all)
-    local step = 27.87
-    local left = panel(p.frame, 19, 12, 214, 666)
-    theme.houseRules(left, left, 23, 81, 285, 893, false)
-    label(left, 14, 4.5, 187, theme.caps(L(title))):SetFontObject(theme.tracked("ForeverFlipGroup", 9, colors.dim))
-    local active = left:CreateTexture(nil, "BACKGROUND", nil, 1)
-    active:SetTexture(theme.PATH .. "fade")
-    active:SetVertexColor(unpack(colors.accentSoft))
-    active:SetSize(212, step)
-    local stripe = theme.rect(left, "ARTWORK", 0, colors.blue)
-    stripe:SetPoint("LEFT", active, "LEFT")
-    stripe:SetSize(2.46, 19.67)
-    local function choose(class)
-        p.class, p.offset = class, 0
-        p.refresh()
-    end
-    local categoriesByIndex = {}
-    function p.updateCounts(data)
-        local totals = {}
-        for _, entry in pairs(data) do
-            local class = select(12, U.itemInfo(entry.id))
-            if class then
-                totals[class] = (totals[class] or 0) + 1
-            end
-        end
-        local y = 29
-        active:Hide()
-        stripe:Hide()
-        for _, row in ipairs(categoriesByIndex) do
-            local class = row.class
-            local visible = not class or totals[class] or p.class == class
-            row.button:SetShown(visible and true or false)
-            if visible then
-                row.button:ClearAllPoints()
-                at(row.button, 0, y)
-                if class == p.class and not p.stars then
-                    active:ClearAllPoints()
-                    at(active, 1, y)
-                    active:Show()
-                    stripe:Show()
-                end
-                row.label:SetText(class and totals[class] or not class and #data or "")
-                y = y + step
-            end
-        end
-    end
-    local function category(caption, class)
-        local b = CreateFrame("Button", nil, left)
-        b:SetSize(214, step)
-        label(b, class and 29 or 14, step / 2 - 11.5, 156, L(caption))
-        local count = label(b, 173, step / 2 - 11.5, 28)
-        count:SetJustifyH("RIGHT")
-        count:SetFontObject(theme.text("ForeverFlipCategoryCount", 10, colors.dim))
-        categoriesByIndex[#categoriesByIndex + 1] = { label = count, button = b, class = class }
-        b:SetScript("OnClick", function()
-            choose(class)
-        end)
-    end
-    category(all)
-    for _, c in ipairs({
-        { "Weapons", 2 },
-        { "Armor", 4 },
-        { "Containers", 1 },
-        { "Consumables", 0 },
-        { "Trade Goods", 7 },
-        { "Ammo", 6 },
-        { "Recipes", 9 },
-        { "Quest Items", 12 },
-        { "Miscellaneous", 15 },
-    }) do
-        category(c[1], c[2])
-    end
-end
--- Build once. Edits stay in the flyout until Apply, so closing it cannot
+
+-- Build once. Edits stay in the window until Apply, so closing it cannot
 -- leave the visible rows out of sync with the next server query.
-local function browseFilters(p)
-    local box = panel(p.frame, 815, 53, 346, 441)
-    box:SetFrameStrata("DIALOG")
-    box:EnableMouse(true)
-    box:Hide()
-    local function heading(title, top)
-        label(box, 16, top, 314, theme.caps(L(title))):SetFontObject(
-            theme.strong("ForeverFlipBrowseSection", 11, colors.word)
-        )
+local function browseFilters(p, filter)
+    local w
+    w = modal(p, 361.7, 400, function()
+        w.frame:Hide()
+    end)
+    local box = w.box
+    line(w.head, 17.6, 22, theme.strong("ForeverFlipWindowName", 14, colors.white), L("Filters"))
+    local SIDE, STEP = 15.8, 38.6
+    local quiet = theme.text("ForeverFlipFilterName", 11.4, colors.muted)
+    local y = 73.8
+    local function number(limit, right, tip)
+        local e = field(box, 75.5)
+        e:SetNumeric(true)
+        e:SetMaxLetters(limit)
+        e:SetJustifyH("LEFT")
+        e:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE - (right or 0), -y)
+        local ghost = S.text(e, "GameFontHighlightSmall")
+        ghost:SetFontObject(theme.text("ForeverFlipFilterAny", 11.4, colors.dim))
+        ghost:SetPoint("LEFT", 8, theme.TEXT_LIFT)
+        ghost:SetText(L("Any"))
+        e:SetScript("OnTextChanged", function(self)
+            ghost:SetShown((self:GetText() or "") == "")
+            if self.typed then
+                self:typed()
+            end
+        end)
+        e.typed = false
+        if tip then
+            UI.tip(e, nil, tip, "ANCHOR_TOP")
+        end
+        return e
     end
-    local function number(title, x, top, w, limit)
-        label(box, x, top, w, L(title))
-        local input = field(box, x, top + 24, w)
-        input:SetNumeric(true)
-        input:SetMaxLetters(limit)
-        return input
+    local function row(caption)
+        line(box, SIDE, y, quiet, L(caption))
     end
-    local function option(title, x, y, w, c)
-        local b = at(CreateFrame("CheckButton", nil, box), x, y)
-        b:SetSize(w, 27)
-        local square = at(CreateFrame("Frame", nil, b), 2, 5)
-        square:SetSize(17, 17)
+    local function option(title, width, tint)
+        local b = CreateFrame("CheckButton", nil, box)
+        b:SetSize(width, 22)
+        local square = CreateFrame("Frame", nil, b)
+        square:SetSize(14, 14)
         local fill = theme.surface(square, colors.panel2, colors.hair)
         local tick = square:CreateTexture(nil, "OVERLAY")
-        tick:SetSize(13, 13)
+        tick:SetSize(11, 11)
         tick:SetPoint("CENTER")
         theme.asset(tick, "icon-check")
-        local text = label(b, 28, 2, w - 29, L(title))
-        text:SetTextColor(unpack(c or colors.white))
+        if title then
+            square:SetPoint("LEFT")
+            local words = S.text(b, "GameFontHighlightSmall")
+            words:SetFontObject(theme.text("ForeverFlipFilterChoice", 11.4, colors.white))
+            words:SetPoint("LEFT", 20, theme.TEXT_LIFT)
+            words:SetText(L(title))
+            words:SetTextColor(unpack(tint))
+        else
+            square:SetPoint("CENTER")
+        end
         theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.05):SetAllPoints()
         function b:set(on)
             self:SetChecked(on)
@@ -578,13 +747,42 @@ local function browseFilters(p)
         end)
         return b
     end
-    heading("Level Range", 9)
-    local low = number("Minimum level", 16, 33, 150, 3)
-    local high = number("Maximum level", 180, 33, 150, 3)
-    local uncollected = option("Uncollected Only", 16, 99, 314)
-    local usable = option("Usable Only", 16, 127, 314)
-    rule(box, 16, 163, 314)
-    heading("Rarity", 171)
+    local function switch(caption)
+        row(caption)
+        local b = option(nil, 75.5)
+        b:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
+        y = y + 25.9
+        return b
+    end
+    row("Category")
+    local category, picked = selector(box, 138.7), nil
+    category:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
+    local function showCategory(group)
+        picked = group or false
+        category.caption:SetText(group and group.title or L("All items"))
+    end
+    category:SetScript("OnClick", function(self)
+        F.Engine.input()
+        local items = { { L("All items"), false } }
+        for i, group in ipairs(p.categories) do
+            items[i + 1] = { group.title, group }
+        end
+        UI.popupList(self, items, picked, showCategory)
+    end)
+    y = y + STEP
+    row("Maximum price in gold")
+    local ceiling = number(12)
+    ceiling:SetNumeric(false)
+    y = y + STEP
+    row("Minimum available")
+    local minimum = number(9)
+    y = y + STEP
+    row("Level Range")
+    local low, high = number(3, 84.3, "Minimum level"), number(3, 0, "Maximum level")
+    y = y + STEP
+    row("Minimum quality")
+    local quality = number(1)
+    y = y + 31.6
     local choices, syncing = {}, false
     local names = { "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary" }
     local tints = {
@@ -596,21 +794,24 @@ local function browseFilters(p)
         { 1, 0.5, 0 },
     }
     for i, title in ipairs(names) do
-        choices[i] = option(title, i <= 3 and 16 or 180, 198 + ((i - 1) % 3) * 28, 150, tints[i])
+        choices[i] = option(title, 108, tints[i])
+        choices[i]:SetPoint("LEFT", box, "TOPLEFT", SIDE + ((i - 1) % 3) * 110.7, -y - math.floor((i - 1) / 3) * 24)
     end
-    rule(box, 16, 290, 314)
-    label(box, 16, 303, 214, L("Minimum quality"))
-    local quality = field(box, 238, 299, 92)
-    quality:SetNumeric(true)
-    quality:SetMaxLetters(1)
-    label(box, 16, 342, 214, L("Minimum available"))
-    local minimum = field(box, 238, 338, 92)
-    minimum:SetNumeric(true)
-    minimum:SetMaxLetters(9)
-    local warning = label(box, 16, 367, 314)
-    warning:SetTextColor(unpack(colors.red))
-    warning:SetHeight(36)
-    warning:SetWordWrap(true)
+    y = y + 57
+    local held = switch("Only items in bags")
+    local usable = switch("Usable Only")
+    local uncollected = switch("Uncollected Only")
+    local warning = S.text(box, "GameFontHighlightSmall")
+    warning:SetFontObject(theme.text("ForeverFlipFilterWarning", 11.4, colors.red))
+    warning:SetPoint("LEFT", box, "TOPLEFT", SIDE, -y)
+    warning:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
+    warning:SetJustifyH("LEFT")
+    warning:SetWordWrap(false)
+    local function warn(message)
+        warning:SetText(message or "")
+        box:SetHeight(y + (message and 14 or -8) + 48.3)
+    end
+    warn()
     -- The original numeric shortcut selects a contiguous range. A custom
     -- selection (e.g. Common and Epic) clears that shortcut, not the checks.
     local function syncQuality()
@@ -629,7 +830,7 @@ local function browseFilters(p)
     for _, choice in ipairs(choices) do
         choice.changed = syncQuality
     end
-    quality:SetScript("OnTextChanged", function(self)
+    function quality:typed()
         if syncing then
             return
         end
@@ -641,12 +842,15 @@ local function browseFilters(p)
         for i, choice in ipairs(choices) do
             choice:set(i - 1 >= floor)
         end
-    end)
+    end
     local function showValues()
         local spec = p.spec
+        showCategory(p.category())
         low:SetText(tostring(spec.minLevel or ""))
         high:SetText(tostring(spec.maxLevel or ""))
         minimum:SetText(tostring(p.minimum or ""))
+        ceiling:SetText(p.ceiling and U.plainMoney(p.ceiling) or "")
+        held:set(p.held or false)
         uncollected:set(spec.uncollected or false)
         usable:set(spec.usable or false)
         for i, choice in ipairs(choices) do
@@ -654,30 +858,36 @@ local function browseFilters(p)
         end
         syncQuality()
     end
-    local filter = button(p.frame, 998, 12, 88, "Filter", function()
-        if box:IsShown() then
-            box:Hide()
-            return
-        end
-        warning:SetText("")
+    filter:SetScript("OnClick", function()
+        F.Engine.input()
+        warn()
         showValues()
-        box:Show()
+        UI.common.showWindow(w.frame)
     end)
-    filter:SetSize(88, 33)
-    theme.searchControl(filter, "filter")
-    theme.buttonIcon(filter, "filter")
-    local indicator = theme.rect(filter, "OVERLAY", 1, colors.blue)
-    indicator:SetSize(66, 2)
-    indicator:SetPoint("BOTTOM", filter, "BOTTOM")
-    indicator:Hide()
-    function p.updateFilterIndicator()
+    function p.filtered()
         local spec = p.spec
-        indicator:SetShown(
-            not not (spec.minLevel or spec.maxLevel or p.minimum or spec.rarities or spec.usable or spec.uncollected)
+        return (
+            spec.minLevel
+            or spec.maxLevel
+            or p.minimum
+            or p.ceiling
+            or p.held
+            or spec.rarities
+            or spec.usable
+            or spec.uncollected
         )
+                and true
+            or false
+    end
+    function p.updateFilterIndicator()
+        theme.variant(filter, p.filtered() and "option-on" or nil, true)
     end
     local function apply(reset)
+        local moved = not reset and picked ~= p.category()
         local spec = { class = p.spec.class, sub = p.spec.sub }
+        if moved then
+            spec.class, spec.sub = picked and picked.class or nil, picked and picked.sub or nil
+        end
         if not reset then
             local function bound(edit)
                 local n = tonumber(edit:GetText())
@@ -687,7 +897,7 @@ local function browseFilters(p)
             end
             spec.minLevel, spec.maxLevel = bound(low), bound(high)
             if spec.minLevel and spec.maxLevel and spec.minLevel > spec.maxLevel then
-                warning:SetText(L("Minimum level exceeds maximum level"))
+                warn(L("Minimum level exceeds maximum level"))
                 return
             end
             spec.usable, spec.uncollected = usable:GetChecked(), uncollected:GetChecked()
@@ -698,42 +908,57 @@ local function browseFilters(p)
                 end
             end
             if count == 0 then
-                warning:SetText(L("Choose at least one rarity"))
+                warn(L("Choose at least one rarity"))
                 return
+            end
+            local typed, most = ceiling:GetText() or "", nil
+            if typed:match("%S") then
+                -- A bare number is gold, as the row says.
+                most = tonumber(typed) and math.floor(tonumber(typed) * 10000 + 0.5) or U.parseMoney(typed, true)
+                if not U.finite(most) or most <= 0 then
+                    warn(L("Enter a price in gold."))
+                    return
+                end
             end
             if count < #choices then
                 spec.rarities = selected
             end
-            p.minimum = bound(minimum)
+            p.minimum, p.ceiling, p.held = bound(minimum), most, held:GetChecked() or nil
         else
-            p.minimum = nil
+            p.minimum, p.ceiling, p.held = nil, nil, nil
+        end
+        if moved then
+            p.setCategory(picked)
         end
         p.spec, p.beforeLookup = spec, nil
         p.updateFilterIndicator()
-        box:Hide()
+        w.frame:Hide()
         p.newSearch()
     end
-    button(box, 16, 401, 116, "Reset", function()
+    p.applyFilters = apply
+    button(box, "Reset", CONTROL, function()
         apply(true)
-    end)
-    local submit = button(box, 142, 401, 188, "Apply", function()
+    end):SetPoint("BOTTOMLEFT", SIDE, 15.8)
+    local submit = button(box, "Apply filters", CONTROL, function()
         apply(false)
     end)
     theme.variant(submit, "primary", true)
-    for _, edit in ipairs({ low, high, quality, minimum }) do
+    submit:SetPoint("BOTTOMRIGHT", -SIDE, 15.8)
+    local edits = { ceiling, minimum, low, high, quality }
+    for _, edit in ipairs(edits) do
         edit:SetScript("OnEnterPressed", function()
             apply(false)
         end)
         edit:SetScript("OnEscapePressed", function()
-            box:Hide()
+            w.frame:Hide()
         end)
     end
-    box:SetScript("OnHide", function()
-        for _, edit in ipairs({ low, high, quality, minimum }) do
+    w.frame:SetScript("OnHide", function()
+        for _, edit in ipairs(edits) do
             edit:ClearFocus()
         end
     end)
-    return box
+    return w.frame
 end
 
 local function listingRows(key, rows, atTime, scope, link)
@@ -781,9 +1006,8 @@ local function listingRows(key, rows, atTime, scope, link)
         for _, entry in ipairs(result) do
             local lot, bid = entry.lot, entry.bid
             local band = lot.band or bid and bid.band
-            local timeLeft = ({ "Short", "Medium", "Long", "Very long" })[band]
             entry[1], entry[2], entry[3] = money(bid and bid.current), money(entry.price), entry.count
-            entry[4], entry[5] = lot.owner or "-", timeLeft and L(timeLeft) or "-"
+            entry[4], entry[5] = lot.owner or "—", timeLeft({ band = band })
             entry.values =
                 { bid and bid.current or math.huge, entry.price or math.huge, entry.count, lot.owner or "", band or 0 }
         end
@@ -808,92 +1032,46 @@ local function listingMessage(why)
     return actionMessage(why)
 end
 
-local function listingTables(view, selectLot)
-    local tables = {}
-    local function showTable(kind)
-        if not tables[kind] then
-            local grid = {
-                frame = view.frame,
-                height = 511,
-                inset = 70,
-                offset = 0,
-                refresh = function()
-                    view.refresh()
-                end,
-            }
-            local cols = kind == "commodity"
-                    and {
-                        { "Price each", 0, 226 },
-                        { "Quantity", 226, 182 },
-                        { "Up to", 408, 215 },
-                        { "Running total", 623, 288 },
-                    }
-                or {
-                    { "Current bid", 0, 176 },
-                    { "Buyout Price", 176, 181 },
-                    { "Available", 357, 121 },
-                    { "Seller", 478, 268 },
-                    { "Time left", 746, 165 },
-                }
-            grid.draw = list(grid, 0, 916, cols, selectLot)
-            tables[kind] = grid
-        end
-        for groupName, grid in pairs(tables) do
-            grid.listFrame:SetShown(kind == groupName)
-        end
-        local grid = tables[kind]
-        grid.sort, grid.offset, grid.desc = kind == "commodity" and 1 or 2, 0, false
-        return grid.draw
-    end
-    return showTable
-end
-
-local function listingForms(footer)
-    local function caption(parent, x, width, key)
-        local text = label(parent, x, 14, width, theme.caps(L(key)))
-        text:SetFontObject(theme.tracked("ForeverFlipBuyCaption", 9, colors.muted))
-        return text
-    end
-    local form = CreateFrame("Frame", nil, footer)
-    form:SetAllPoints()
-    caption(form, 15, 100, "Quantity")
-    local qty = field(form, 108, 10, 78, "1")
-    qty:SetJustifyH("RIGHT")
-    qty:SetNumeric(true)
-    qty:SetMaxLetters(9)
-    caption(form, 212, 90, "Avg each")
-    local each = label(form, 304, 14, 144)
-    caption(form, 459, 76, "Total")
-    local total = label(form, 533, 14, 146)
-    total:SetFontObject(theme.strong("ForeverFlipOrderCost", 13))
-    local bidForm = CreateFrame("Frame", nil, footer)
-    bidForm:SetAllPoints()
-    local minimum = label(bidForm, 12, 14, 228)
-    minimum:SetWordWrap(false)
-    local bidInput = field(bidForm, 248, 10, 153)
-    bidInput:SetJustifyH("RIGHT")
-    bidInput:SetMaxLetters(23)
-    return form, bidForm, qty, each, total, minimum, bidInput
-end
-
+-- The listings of one item in a window over the page: a commodity by price, any other item lot by
+-- lot with its bids.
+local COMMODITY = {
+    { "Price each", 161.3, "LEFT" },
+    { "Quantity", 136.3, "LEFT" },
+    { "Up to", 98.7, "LEFT" },
+    { "Running total", 198.9, "LEFT" },
+}
+local LOTS = {
+    { "Current bid", 132.2, "LEFT" },
+    { "Buyout Price", 141.7, "LEFT" },
+    { "Available", 113.1, "LEFT" },
+    { "Seller", 95, "LEFT" },
+    { "Time left", 113.2, "LEFT" },
+}
+local LONGEST = 12
 local function buyListings(p, fav, close)
-    local view = { frame = at(CreateFrame("Frame", nil, p.frame), 245, 55.5) }
-    view.frame:SetSize(916, 665)
-    view.frame:Hide()
-    local head = panel(view.frame, 0, 0, 916, 61)
-    local footer = panel(view.frame, 0, 589.5, 916, 51)
-    local back = button(head, 12, 15, 88, "Back", close)
-    local icon = at(head:CreateTexture(nil, "ARTWORK"), 115, 10)
-    icon:SetSize(41, 41)
+    local w = modal(p, 597, 248.5, close)
+    local box, head = w.box, w.head
+    local view = { frame = w.frame, resultCount = 0 }
+    local icon = head:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("LEFT", 17.5, 0)
+    icon:SetSize(24.6, 24.6)
     theme.itemRim(head, icon)
-    local title = label(head, 171, 18, 376)
-    title:SetFontObject(theme.strong("ForeverFlipLotName", 15))
+    local title = S.text(head, "GameFontHighlight")
+    title:SetFontObject(theme.strong("ForeverFlipLotName", 12.3, colors.white))
+    title:SetPoint("LEFT", 50, theme.TEXT_LIFT)
     title:SetWordWrap(false)
-    local count = label(head, 541, 18, 193)
-    count:SetJustifyH("RIGHT")
+    local count = S.text(head, "GameFontHighlightSmall")
+    count:SetFontObject(theme.text("ForeverFlipLotCount", 10.5, colors.muted))
+    count:SetPoint("LEFT", title, "RIGHT", 10, 0)
     local selected, entries, rows, picked, ready, sent, status, bidConfirm, bidUntil
     local commodity, atTime, scope, draw
-    local star = button(head, 749, 15, 34, "", function()
+    entries = {}
+    local refresh = glyphButton(head, "icon-refresh-cw", 14, function()
+        view.open(selected, true)
+    end)
+    refresh:SetPoint("RIGHT", w.cross, "LEFT", -4, 0)
+    UI.tip(refresh, "Refresh", nil, "ANCHOR_TOP")
+    local star = glyphButton(head, "favorite", 14, function()
         if selected.favorite then
             fav[selected.favorite], selected.favorite = nil, nil
         else
@@ -902,25 +1080,10 @@ local function buyListings(p, fav, close)
         view.favoriteChanged = true
         view.refresh()
     end)
-    local starIcon = star:CreateTexture(nil, "ARTWORK")
-    theme.asset(starIcon, "favorite")
-    starIcon:SetPoint("CENTER")
-    starIcon:SetSize(16, 16)
-    UI.tip(star, nil, "Favorites")
-    local refresh = refreshButton(head, function()
-        view.open(selected, true)
-    end)
-    local empty = label(view.frame, 20, 169, 876)
-    empty:SetJustifyH("CENTER")
-    empty:SetFontObject(theme.text("ForeverFlipLotEmpty", 13, colors.dim))
-    local feedback = label(view.frame, 0, 644, 916)
-    feedback:SetFontObject(theme.text("ForeverFlipBrowseStatus", 11, colors.amber))
-    feedback:SetWordWrap(false)
-    local form, bidForm, qty, each, total, minimum, bidInput = listingForms(footer)
-    local function bidValue()
-        local value = bidInput:GetText() or ""
-        return U.parseMoney(value, true)
-    end
+    star:SetPoint("RIGHT", refresh, "LEFT", -2, 0)
+    UI.tip(star, "Favorites", nil, "ANCHOR_TOP")
+
+    local tables = {}
     local function release()
         if ready and T.op and T.op.browseOrder == ready.browseOrder then
             T.cancel()
@@ -929,6 +1092,44 @@ local function buyListings(p, fav, close)
             D.browseOffer = nil
         end
         ready, sent, status, bidConfirm, bidUntil = nil, nil, nil, nil, nil
+    end
+    local footer = CreateFrame("Frame", nil, box)
+    footer:SetPoint("BOTTOMLEFT", 1, 1)
+    footer:SetPoint("BOTTOMRIGHT", -1, 1)
+    footer:SetHeight(49.2)
+    local feedback = S.text(footer, "GameFontHighlightSmall")
+    feedback:SetFontObject(theme.text("ForeverFlipLotNote", 11.4, colors.amber))
+    feedback:SetPoint("LEFT", footer, "TOPLEFT", 14, 5)
+    feedback:SetPoint("RIGHT", footer, "TOPRIGHT", -14, 5)
+    feedback:SetJustifyH("LEFT")
+    feedback:SetWordWrap(false)
+    local form, bidForm = CreateFrame("Frame", nil, footer), CreateFrame("Frame", nil, footer)
+    form:SetAllPoints()
+    bidForm:SetAllPoints()
+    local function caption(parent, key)
+        local text = S.text(parent, "GameFontHighlight")
+        text:SetFontObject(theme.tableFont())
+        text:SetText(L(key))
+        text:SetPoint("LEFT", 14, theme.TEXT_LIFT)
+        return text
+    end
+    local qty = field(form, 70.2, "1")
+    qty:SetJustifyH("LEFT")
+    qty:SetPoint("LEFT", caption(form, "Quantity"), "RIGHT", 7.9, -theme.TEXT_LIFT)
+    qty:SetNumeric(true)
+    qty:SetMaxLetters(9)
+    local bidInput = field(bidForm, 105.4)
+    bidInput:SetPoint("LEFT", caption(bidForm, "Bid"), "RIGHT", 7.9, -theme.TEXT_LIFT)
+    bidInput:SetMaxLetters(23)
+    local empty = S.text(box, "GameFontHighlight")
+    empty:SetPoint("LEFT", 40, 0)
+    empty:SetPoint("RIGHT", -40, 0)
+    empty:SetJustifyH("CENTER")
+    empty:SetWordWrap(true)
+    empty:SetFontObject(theme.text("ForeverFlipHouseEmpty", 12.3, colors.soft))
+    local function bidValue()
+        local value = bidInput:GetText() or ""
+        return U.parseMoney(value, true)
     end
     local function stale()
         return not atTime
@@ -985,8 +1186,43 @@ local function buyListings(p, fav, close)
             view.refresh()
         end
     end
-    local showTable = listingTables(view, selectLot)
-    local bidButton = button(bidForm, 413, 10, 153, "Bid", function()
+    local function showTable(kind)
+        local grid = tables[kind]
+        if not grid then
+            local card = CreateFrame("Frame", nil, box)
+            card:SetPoint("TOPLEFT", 1, -44.9)
+            card:SetPoint("TOPRIGHT", -1, -44.9)
+            grid = { frame = view.frame, resultCount = 0, card = card }
+            function grid.refresh()
+                view.refresh()
+            end
+            grid.draw = list(grid, card, kind == "commodity" and COMMODITY or LOTS, LISTING, selectLot)
+            tables[kind] = grid
+        end
+        for groupName, other in pairs(tables) do
+            other.card:SetShown(kind == groupName)
+        end
+        grid.sort, grid.offset, grid.desc = kind == "commodity" and 1 or 2, 0, false
+        view.table = grid
+        return grid.draw
+    end
+    -- The window is as long as its lots need, up to a dozen, with a line more for a message.
+    local shape
+    local function fit(message)
+        local row = F.db.settings.compactRows and LISTING.compact or LISTING.row
+        local shown = #entries == 0 and 4 or math.min(LONGEST, #entries)
+        local long = LISTING.head + shown * row
+        local extra = message and 20 or 0
+        if shape ~= long + extra then
+            shape = long + extra
+            view.table.card:SetHeight(long)
+            footer:SetPoint("BOTTOMLEFT", 1, 1)
+            box:SetHeight(44.9 + long + extra + 50.2)
+            empty:SetPoint("LEFT", box, "TOPLEFT", 40, -44.9 - LISTING.head - shown * row / 2)
+            empty:SetPoint("RIGHT", box, "TOPRIGHT", -40, -44.9 - LISTING.head - shown * row / 2)
+        end
+    end
+    local bidButton = button(bidForm, "Bid", CONTROL, function()
         local value = bidValue()
         if not picked or not picked.bid or stale() or not F.Bids.canBid(selected.key, picked.bid, value) then
             bidConfirm = nil
@@ -1008,10 +1244,8 @@ local function buyListings(p, fav, close)
         end
         view.refresh()
     end)
-    local price = label(bidForm, 575, 14, 119)
-    price:SetJustifyH("RIGHT")
-    price:SetWordWrap(false)
-    local action = button(footer, 705, 9, 199, "Buyout", function()
+    bidButton:SetPoint("LEFT", bidInput, "RIGHT", 7.9, 0)
+    local action = button(footer, "Buy", CONTROL, function()
         local deal = selected and D.forPurchase(selected.key, "browse")
         local n = commodity and tonumber(qty:GetText()) or 1
         if
@@ -1032,7 +1266,21 @@ local function buyListings(p, fav, close)
         view.refresh()
     end)
     theme.variant(action, "primary", true)
-    action:SetHeight(33)
+    action:SetPoint("RIGHT", -14, 0)
+    local back = button(footer, "Back", CONTROL, close)
+    back:SetPoint("RIGHT", action, "LEFT", -8.8, 0)
+    local about
+    for _, b in ipairs({ action, bidButton }) do
+        UI.barHover(b, function()
+            return about
+        end)
+    end
+    local function name(b, words)
+        if b:GetText() ~= words then
+            b:SetText(words)
+            b.fitWidth()
+        end
+    end
     function view.refresh()
         if not selected then
             return
@@ -1049,26 +1297,28 @@ local function buyListings(p, fav, close)
             rows, picked, entries, atTime = nil, nil, {}, nil
             op = T.op
         end
-        starIcon:SetVertexColor(unpack(selected.favorite and colors.amber or colors.muted))
+        star.tint = selected.favorite and colors.amber or colors.muted
+        star.paint(false)
         count:SetText(rows and string.format(L("%d available"), view.available) or "")
         empty:SetShown(#entries == 0)
         empty:SetText(view.pending and L("Loading auctions…") or status or L("No auctions found."))
         refresh:SetEnabled(not view.pending and not op and A.isOpen() or false)
-        back:SetEnabled(true)
+        refresh.paint(false)
         form:SetShown(commodity)
         bidForm:SetShown(not commodity)
         local valid = ready and ready == D.forPurchase(selected.key, "browse")
         local other = op and op ~= sent
         local busy = op and op.state == "awaiting"
         local quoted = valid and sent and op == sent and op.state == "quoted"
-        draw(entries, picked, quoted and op or valid and ready, quoted)
-        local captionText, enabled = commodity and L("Buy") or L("Buyout"), false
+        local cost = quoted and op.cost or valid and ready.cost
+        local words, enabled = L("Buy"), false
         local message = status
+        about = nil
         if valid and not other then
             if busy then
-                captionText, message = L("Buying…"), L("Waiting for purchase confirmation.")
+                words, message = L("Buying…"), L("Waiting for purchase confirmation.")
             elseif commodity then
-                captionText, enabled = UI.buyState(ready)
+                words, enabled = UI.buyState(ready)
                 if quoted then
                     enabled = enabled and not T.confirmTooSoon()
                 end
@@ -1076,17 +1326,21 @@ local function buyListings(p, fav, close)
                 enabled = T.buyShown(ready)
             end
         end
+        if cost and not quoted and not busy and enabled then
+            words = string.format(L("Buy for %s"), U.exactMoney(cost, true))
+        end
         if commodity then
-            local cost = quoted and op.cost or valid and ready.cost
             local n = valid and ready.qty
             qty:SetEnabled(not busy and not other and rows and view.available > 0 or false)
-            each:SetText(cost and ((cost % n ~= 0 and "~" or "") .. money(cost / n)) or "-")
-            total:SetText(money(cost))
             if quoted then
                 message = UI.quoteText(op)
             elseif valid and not message then
-                message =
+                about =
                     string.format(L("Cheapest units first. Highest price per item %s."), U.tradeMoney(ready.maxUnit))
+            end
+            if cost and n and n > 1 then
+                local each = (cost % n ~= 0 and "~" or "") .. money(cost / n)
+                about = (about and about .. "\n" or "") .. L("Avg each") .. " " .. each
             end
         else
             local bid = picked and picked.bid
@@ -1097,28 +1351,26 @@ local function buyListings(p, fav, close)
                 bidConfirm = nil
             end
             bidButton:SetEnabled(canBid and T.wayShown() or false)
-            bidButton:SetText(bidConfirm and L("Confirm bid") or L("Bid"))
-            minimum:SetText(
-                bid and string.format(L("Next bid %s"), U.tradeMoney(bid.bid)) or picked and L("Buyout only") or ""
-            )
-            local amount = picked and picked.price
-            price:SetText(money(amount))
-            local width = price.GetUnboundedStringWidth and price:GetUnboundedStringWidth() or textWidth(price)
-            if amount and width > 119 then
-                price:SetText(U.tradeMoney(amount))
-            end
+            name(bidButton, bidConfirm and L("Confirm bid") or L("Bid"))
             if bidConfirm then
                 message = string.format(L("Place a bid of %s for one item?"), U.tradeMoney(bidConfirm))
             elseif bid and not canBid and not message then
                 message = why == "values" and L("Bid at least the next bid and stay below the buyout.")
                     or listingMessage(why)
-            elseif picked and not message then
-                message = L("Each bid or buyout is for one auction.")
+            elseif picked then
+                about = bid and string.format(L("Next bid %s"), U.tradeMoney(bid.bid)) .. "\n" or ""
+                about = about .. L("Each bid or buyout is for one auction.")
+                if not bid then
+                    about = L("Buyout only") .. "\n" .. about
+                end
             end
         end
-        action:SetText(captionText)
+        message = #entries > 0 and message or nil
+        fit(message)
+        draw(entries, picked, quoted and op or valid and ready, quoted)
+        name(action, words)
         action:SetEnabled(enabled and not other and not A.restricted() or false)
-        feedback:SetText(#entries > 0 and message or "")
+        feedback:SetText(message or "")
     end
     function view.close()
         release()
@@ -1133,24 +1385,16 @@ local function buyListings(p, fav, close)
         selected, rows, picked, entries, atTime = item, nil, nil, {}, nil
         scope = F.Engine.scope()
         commodity = item.key:sub(1, 2) == "c:"
-        view.frame:Show()
+        UI.common.showWindow(view.frame)
         draw = showTable(commodity and "commodity" or "item")
+        shape = nil
         if not refreshing then
             qty:SetText("1")
         end
         bidInput:SetText("")
         icon:SetTexture(S.icon(item.id))
         title:SetText(item.title)
-        local quality = select(3, U.itemInfo(item.link or item.id))
-        if not U.finite(quality) then
-            quality = select(3, U.itemInfo(item.id))
-        end
-        local color = U.finite(quality) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-        if color then
-            title:SetTextColor(color.r, color.g, color.b)
-        else
-            title:SetTextColor(unpack(colors.white))
-        end
+        title:SetTextColor(qualityColor(item.id, item.link))
         local ticket = {}
         view.pending = ticket
         local function receive(key, answer, complete)
@@ -1378,42 +1622,51 @@ end
 
 local function buy()
     local p = page()
+    local area = p.area
     p.spec = {}
-    browseCategories(p)
     local saved = F.db.settings
     saved.favorites = saved.favorites or {}
     local fav = saved.favorites
-    local q = field(p.frame, 292, 11, 695)
-    q:SetHeight(35)
+    local q = field(area, 228.3)
+    q:SetPoint("TOPLEFT")
+    q:SetJustifyH("LEFT")
+    q:SetTextInsets(8.8, 8, 0, 0)
+    q:SetFontObject(theme.text("ForeverFlipSelect", 11.4, colors.white))
     theme.searchControl(q, "query")
-    local ghost = label(q, 6, 6.5, 230, L("Search"))
-    ghost:SetFontObject(theme.text("ForeverFlipSearchHint", 12, colors.dim))
+    local ghost = S.text(q, "GameFontHighlightSmall")
+    ghost:SetFontObject(theme.text("ForeverFlipSearchHint", 11.4, colors.muted))
+    ghost:SetPoint("LEFT", 8.8, theme.TEXT_LIFT)
+    ghost:SetText(L("Search items"))
     q.ghost = ghost
     q:SetScript("OnTextChanged", function(self)
         local field = rawget(self, "ffField") -- none under ElvUI or EllesmereUI
         ghost:SetShown((self:GetText() or "") == "" and not (field and field.typing))
         p.request = nil
     end)
+    local category = selector(area, 138.7)
+    category:SetPoint("LEFT", q, "RIGHT", 10.5, 0)
+    local filter = button(area, "Filters", CONTROL, function() end)
+    theme.buttonIcon(filter, "filter")
+    filter.labelPad = 43.8
+    filter.fitWidth()
+    filter:SetPoint("LEFT", category, "RIGHT", 10.5, 0)
+    local search = button(area, "Search", CONTROL, function()
+        p.stars = false
+        p.newSearch()
+    end)
+    theme.variant(search, "primary", true)
+    search:SetPoint("LEFT", filter, "RIGHT", 10.5, 0)
+    browseCategories(p, category)
+    local info = S.text(area, "GameFontHighlight")
+    info:SetFontObject(theme.text("ForeverFlipBrowseStatus", 11.4, colors.soft))
+    info:SetPoint("RIGHT", area, "TOPRIGHT", 0, -CONTROL / 2 + theme.TEXT_LIFT)
+    info:SetPoint("LEFT", search, "RIGHT", 16, theme.TEXT_LIFT)
+    info:SetJustifyH("RIGHT")
+    info:SetWordWrap(false)
     local linking = IsShiftKeyDown and (ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink)
-    local hint = label(
-        p.frame,
-        480,
-        702,
-        681,
-        L(
-            linking and "Right click items to favorite them · Shift click a row to link it"
-                or "Right click items to favorite them"
-        )
-    )
-    hint:SetFontObject(theme.text("ForeverFlipBrowseHint", 11, colors.dim))
-    hint:SetJustifyH("RIGHT")
-    local footer = panel(p.frame, 245, 645, 916, 51)
-    theme.houseRules(footer, footer, 299, 853, 1417, 915, false)
-    local info = label(footer, 12, 15, 565)
-    info:SetFontObject(UI.theme.bodyFont())
     local data, chosen, detail = {}, nil, nil
+    local current, clicked
     p.stars = next(fav) ~= nil
-    local favoriteIcon, favoriteBorder
     local function clear()
         p.inspecting = nil
         if detail then
@@ -1422,19 +1675,48 @@ local function buy()
         end
         chosen = nil
     end
+    local function open(v)
+        if not v then
+            return
+        end
+        if v.version then
+            p.inspect(v)
+            return
+        end
+        clear()
+        chosen = v
+        if not detail then
+            detail = buyListings(p, fav, function()
+                local changed = detail.favoriteChanged
+                clear()
+                if changed then
+                    p.search(false, true, true)
+                else
+                    p.refresh()
+                end
+            end)
+        end
+        detail.open(v)
+        p.refresh()
+    end
+    p.activate = open
+    local card = at(CreateFrame("Frame", nil, area), 0, 38.6)
+    card:SetSize(WIDTH, TABLE_HEIGHT)
+    function p.hasMore()
+        local r = p.request
+        return r and r == p.live and not r.at and not A.browseFull() or false
+    end
     local draw = list(
         p,
-        245,
-        916,
-        { { "Price", 0, 164 }, { "Name", 164, 590 }, { "Available", 754, 162 } },
+        card,
+        {
+            { "Price", 251, "LEFT", money = true },
+            { "Name", 625, "LEFT", item = true },
+            { "Available", 268.6, "RIGHT" },
+        },
+        TABLE,
         function(v, b)
-            if v.version then
-                if b == "LeftButton" then
-                    p.inspect(v)
-                end
-                return
-            end
-            if linking and IsShiftKeyDown() then
+            if linking and IsShiftKeyDown() and not v.version then
                 local link = v.link or select(2, U.itemInfo(v.id))
                 if v.key:sub(1, 2) == "g:" and U.key("gear", v.id, U.linkName(link)) ~= v.key then
                     return
@@ -1444,6 +1726,9 @@ local function buy()
                 end
             end
             if b == "RightButton" then
+                if v.version then
+                    return
+                end
                 if v.favorite then
                     fav[v.favorite] = nil
                 else
@@ -1452,26 +1737,40 @@ local function buy()
                 p.search()
                 return
             end
-            clear()
-            chosen = v
-            if not detail then
-                detail = buyListings(p, fav, function()
-                    local changed = detail.favoriteChanged
-                    clear()
-                    if changed then
-                        p.search(false, true, true)
-                    else
-                        p.refresh()
-                    end
-                    UI.common.transition(p.frame, "tab", p.listFrame)
-                end)
-            end
-            detail.open(v)
+            clicked = v.key
             p.refresh()
-            UI.common.transition(p.frame, "tab", detail.frame)
         end
     )
     p.sort = 1
+    local nothing = emptyState(card, "Clear filters", function()
+        p.clearSearch()
+    end)
+    p.insight = UI.buildInsight(area, UI.PAGE_FOOT + 10.6, { height = DETAIL, card = FACTS })
+    local bar = UI.actionBar(area)
+    local view = button(bar, "View listings", UI.PAGE_ROW, function()
+        open(current)
+    end)
+    UI.barButton(view, true)
+    local reset = button(bar, "Reset search", UI.PAGE_ROW, function()
+        p.clearSearch()
+    end)
+    UI.barButton(reset)
+    UI.barHover(view, function()
+        return current
+            and L(
+                linking and "Right click items to favorite them · Shift click a row to link it"
+                    or "Right click items to favorite them"
+            )
+    end)
+    -- The row the page shows under the table: the one clicked while it is on this page, else the first.
+    local function shownRow(list, offset, size)
+        for i = offset + 1, math.min(#list, offset + size) do
+            if list[i].key == clicked then
+                return list[i]
+            end
+        end
+        return list[offset + 1]
+    end
     local filters
     local function currentQuery(request)
         return request
@@ -1514,6 +1813,14 @@ local function buy()
             send(r)
         end
     end
+    -- The line at the right of the controls says only what the table does not show by itself.
+    local function report(message, help)
+        info:SetText(#data > 0 and message or "")
+        nothing(#data == 0 and message or nil, help)
+        if #data == 0 and not message then
+            nothing("", false)
+        end
+    end
     function p.refresh()
         updateRequest()
         if
@@ -1529,23 +1836,33 @@ local function buy()
             p.search(false, true, true)
             return
         end
-        favoriteIcon:SetVertexColor(unpack(p.stars and colors.amber or colors.muted))
-        if favoriteBorder then
-            favoriteBorder(p.stars)
+        current = draw(data, shownRow)
+        UI.previewMarket(
+            p.insight,
+            current and not current.version and current.key or nil,
+            current and current.price,
+            current and current.key ~= clicked,
+            current and current.id,
+            current and current.title
+        )
+        view:SetShown(current ~= nil)
+        reset:SetShown(current == nil)
+        bar.say(current and "" or L("No selection"))
+        local caption = L(current and current.version and "View variants" or "View listings")
+        if view:GetText() ~= caption then
+            view:SetText(caption)
+            view.fitWidth()
         end
-        p.listFrame:SetShown(not chosen)
-        footer:SetShown(not chosen)
-        hint:SetShown(not chosen)
+        view:SetEnabled(not p.inspecting)
+        UI.barButtons(bar, {}, { reset, view })
         if chosen then
             detail.refresh()
-            return
         end
-        draw(data)
         if p.inspecting then
-            info:SetText(L("Loading item data…"))
+            report(L("Loading item data…"))
             return
         end
-        if #data == 0 or (not chosen and p.failure) then
+        if #data == 0 or p.failure then
             local waiting = p.request and not p.live or p.live and next(p.live.waiting)
             -- Local filters (especially favorites and quantity) can hide an
             -- entire server page. No scrollbar is available in an empty list.
@@ -1553,18 +1870,16 @@ local function buy()
                 p.more(true)
                 waiting = p.request and (p.request.at or p.request.wantMore)
             end
-            info:SetText(
+            report(
                 waiting and (L("Search") .. "…")
                     or p.failure
                     or p.live and p.live.unavailable and L("Item data unavailable. Try searching again.")
-                    or p.empty
-                    or ""
+                    or p.empty,
+                not waiting and (p.filtered() or p.stars or p.spec.sub ~= nil or p.live ~= nil)
             )
             return
         end
-        info:SetText(
-            UI.C.dim .. L(p.stars and "Favorites · select an item to buy it" or "Select an item to buy") .. "|r"
-        )
+        report(p.request and p.request.queued and L("Search") .. "…" or nil)
     end
     function p.search(online, append, reply)
         if not reply then
@@ -1584,6 +1899,10 @@ local function buy()
         end
         local query = U.fold(q:GetText())
         local unknown, kept = false, false
+        local held = p.held and {} or nil
+        for _, item in ipairs(held and A.bagItems() or {}) do
+            held[item.key] = true
+        end
         -- Gear saved by name can acquire a numbered key at the next login.
         -- Only expose an unresolved group for inspection, never for purchase.
         local byKey, gear = {}, {}
@@ -1602,6 +1921,9 @@ local function buy()
                 return
             end
             if not price or not count or count < (p.minimum or 1) then
+                return
+            end
+            if p.ceiling and price > p.ceiling or held and not held[k] then
                 return
             end
             local match = A.matchesBrowse(g.id, p.spec, p.live ~= nil)
@@ -1677,7 +1999,7 @@ local function buy()
         end
         p.resultCount = #data
         if not append then
-            p.offset = 0
+            p.offset, p.wantNext = 0, nil
         end
         if unknown then
             p.empty = L("Filters unavailable")
@@ -1686,6 +2008,8 @@ local function buy()
             or p.spec.sub
             or p.spec.rarities
             or p.minimum
+            or p.ceiling
+            or p.held
             or p.spec.minLevel
             or p.spec.maxLevel
             or p.spec.usable
@@ -1702,8 +2026,22 @@ local function buy()
         if filters then
             filters:Hide()
         end
+        clicked = nil
         p.request, p.live, p.failure = nil, nil, nil
         p.search(true)
+    end
+    function p.clearSearch()
+        p.suspendCategories()
+        p.stars, p.beforeLookup = false, nil
+        p.spec = {}
+        q:SetText("")
+        q:ClearFocus()
+        p.applyFilters(true)
+    end
+    function p.showFavorites()
+        p.stars = not p.stars
+        clicked = nil
+        p.search()
     end
     function p.more(automatic)
         local r = p.request
@@ -1733,25 +2071,6 @@ local function buy()
         end
     end
     browseReplies(p, currentQuery, expired, clear)
-    local favorites = button(p.frame, 245, 12, 33, "", function()
-        filters:Hide()
-        p.stars = not p.stars
-        p.search()
-    end)
-    favorites:SetSize(33, 33)
-    favoriteBorder = theme.searchControl(favorites, "star")
-    favoriteIcon = favorites:CreateTexture(nil, "OVERLAY")
-    theme.asset(favoriteIcon, "favorite")
-    favoriteIcon:SetSize(16, 16)
-    favoriteIcon:SetPoint("CENTER")
-    UI.tip(favorites, nil, "Favorites")
-    local search = button(p.frame, 1095, 12, 66, "Search", function()
-        p.stars = false
-        p.newSearch()
-    end)
-    search:SetSize(66, 33)
-    theme.variant(search, "primary", true)
-    theme.searchControl(search, "search")
     q:SetScript("OnEnterPressed", function()
         q:ClearFocus()
         p.stars = false
@@ -1787,7 +2106,7 @@ local function buy()
         p.stars = false
         p.newSearch()
     end)
-    filters = browseFilters(p)
+    filters = browseFilters(p, filter)
     -- Simple's explicit item lookup needs a clean search. Remember the previous
     -- Buy view until the player chooses a category or applies different filters.
     function p.findItem(text)
@@ -1797,9 +2116,11 @@ local function buy()
                 stars = p.stars,
                 spec = p.spec,
                 minimum = p.minimum,
+                ceiling = p.ceiling,
+                held = p.held,
                 restoreCategories = p.suspendCategories(),
             }
-        p.spec, p.minimum, p.stars = {}, nil, false
+        p.spec, p.minimum, p.ceiling, p.held, p.stars = {}, nil, nil, nil, false
         p.updateFilterIndicator()
         q:SetText(text)
         q:ClearFocus()
@@ -1814,49 +2135,48 @@ local function buy()
         if previous and not p.stars then
             previous.restoreCategories()
             p.spec, p.minimum, p.stars = previous.spec, previous.minimum, previous.stars
+            p.ceiling, p.held = previous.ceiling, previous.held
             p.updateFilterIndicator()
             q:SetText(previous.text)
         end
     end
     return p
 end
-local function bagPicker(form, choose)
-    local grid = at(CreateFrame("Frame", nil, form), 15, 399)
-    grid:SetSize(297, 210)
-    rule(grid, 0, 0, 297)
-    local title = label(grid, 0, 9, 136, theme.caps(L("Bags")))
-    title:SetFontObject(theme.monoFont())
-    local count = label(grid, 135, 9, 86)
-    count:SetJustifyH("RIGHT")
-    count:SetFontObject(theme.text("ForeverFlipBagCount", 11, colors.dim))
-    local empty = label(grid, 0, 88, 297, L("No sellable items in your bags."))
+-- The bags as a grid of icons under the Items in bags field.
+local function bagPicker(p, owner, choose)
+    local COLUMNS, ROWS, CELL, STEP, EDGE = 7, 4, 39, 42.5, 9
+    local grid = dropdown(p, owner, COLUMNS * STEP + 2 * EDGE - (STEP - CELL))
+    local empty = S.text(grid, "GameFontHighlight")
+    empty:SetFontObject(theme.text("ForeverFlipHouseEmpty", 12.3, colors.soft))
+    empty:SetPoint("LEFT", 16, 0)
+    empty:SetPoint("RIGHT", -16, 0)
     empty:SetJustifyH("CENTER")
-    local cells, pageNumber, capacity = {}, 1, 28
-    local items, selected, redraw
+    empty:SetText(L("No sellable items in your bags."))
+    local cells, pageNumber, capacity = {}, 1, COLUMNS * ROWS
+    local items, selected, redraw = {}, nil, nil
     local function step(delta)
         pageNumber = pageNumber + delta
         redraw(items, selected)
     end
-    local function arrow(x, delta, icon)
-        local b = button(grid, x, 6, 28, "", function()
-            step(delta)
-        end)
-        b:SetSize(28, 27)
-        local texture = b:CreateTexture(nil, "ARTWORK")
-        theme.asset(texture, "icon-" .. icon)
-        texture:SetPoint("CENTER")
-        texture:SetSize(13, 13)
-        texture:SetVertexColor(unpack(colors.white))
-        return b
-    end
-    local prev, nextPage = arrow(232, -1, "chevron-left"), arrow(269, 1, "chevron-right")
+    local nextPage = glyphButton(grid, "icon-chevron-right", 14.9, function()
+        step(1)
+    end)
+    nextPage:SetPoint("BOTTOMRIGHT", -4, 3)
+    local count = S.text(grid, "GameFontHighlightSmall")
+    count:SetFontObject(theme.text("ForeverFlipFootValue", 11.4, colors.soft))
+    count:SetPoint("RIGHT", nextPage, "LEFT", -4, theme.TEXT_LIFT)
+    local prev = glyphButton(grid, "icon-chevron-left", 14.9, function()
+        step(-1)
+    end)
+    prev:SetPoint("RIGHT", count, "LEFT", -4, -theme.TEXT_LIFT)
     grid:EnableMouseWheel(true)
     grid:SetScript("OnMouseWheel", function(_, delta)
         step(delta > 0 and -1 or 1)
     end)
     for i = 1, capacity do
-        local cell = at(CreateFrame("Button", nil, grid), (i - 1) % 7 * 43, 41 + math.floor((i - 1) / 7) * 42)
-        cell:SetSize(39, 39)
+        local cell = CreateFrame("Button", nil, grid)
+        at(cell, EDGE + (i - 1) % COLUMNS * STEP, EDGE + math.floor((i - 1) / COLUMNS) * STEP)
+        cell:SetSize(CELL, CELL)
         cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         theme.panel(cell, colors.ink, colors.line)
         local mark = theme.rect(cell, "BORDER", 1, colors.blue)
@@ -1864,8 +2184,8 @@ local function bagPicker(form, choose)
         local icon = at(cell:CreateTexture(nil, "ARTWORK"), 2, 2)
         icon:SetSize(35, 35)
         icon:SetTexCoord(0.055, 0.945, 0.055, 0.945)
-        local amount = label(cell, 1, 19, 34)
-        amount:SetHeight(17)
+        local amount = S.text(cell, "GameFontHighlight")
+        amount:SetPoint("BOTTOMRIGHT", -4, 3)
         amount:SetFontObject(theme.strong("ForeverFlipBagStack", 11))
         amount:SetJustifyH("RIGHT")
         amount:SetShadowOffset(1, -1)
@@ -1884,6 +2204,7 @@ local function bagPicker(form, choose)
                     and not item.locked
                     and (item.kind == "commodity" or item.link == target.link)
                 then
+                    grid:Hide()
                     choose(item, true)
                     return
                 end
@@ -1911,12 +2232,22 @@ local function bagPicker(form, choose)
     end
     function redraw(listing, current)
         items, selected = listing, current
+        if not grid:IsShown() then
+            return
+        end
         local pageCount = math.max(1, math.ceil(#items / capacity))
         pageNumber = math.min(pageCount, math.max(1, pageNumber))
+        for _, w in ipairs({ prev, nextPage, count }) do
+            w:SetShown(pageCount > 1)
+        end
         prev:SetEnabled(pageNumber > 1)
         nextPage:SetEnabled(pageNumber < pageCount)
+        prev.paint(false)
+        nextPage.paint(false)
         count:SetText(pageNumber .. " / " .. pageCount)
         empty:SetShown(#items == 0)
+        local lines = pageCount > 1 and ROWS or math.max(1, math.ceil(#items / COLUMNS))
+        grid:SetHeight(2 * EDGE + lines * STEP - (STEP - CELL) + (pageCount > 1 and 26 or 0))
         for i, c in ipairs(cells) do
             local item = items[(pageNumber - 1) * capacity + i]
             c.frame.bagItem = item
@@ -1934,7 +2265,10 @@ local function bagPicker(form, choose)
             end
         end
     end
-    return redraw
+    grid.opened = function()
+        redraw(A.bagItems(), selected)
+    end
+    return redraw, grid
 end
 
 local function bagSelection(p, choose, current)
@@ -2028,138 +2362,206 @@ end
 
 local function sell()
     local p = page()
-    local form = panel(p.frame, 19, 12, 327, 699)
-    theme.houseRules(form, form, 23, 81, 423, 933, false)
-    local heading = label(form, 15, 6, 290, theme.caps(L("Create Auction")))
-    heading:SetFontObject(theme.monoFont(colors.white))
-    rule(form, 1, 33.5, 325)
-    rule(form, 15, 122.6, 297)
-    rule(form, 15, 280, 297)
-    at(theme.rect(form, "ARTWORK", 0, colors.blue), 10, 32.5):SetSize(104, 2)
-    local selected, duration = nil, 3
-    local slot = at(CreateFrame("Button", nil, form), 15, 48)
-    slot:SetSize(62, 62)
-    theme.panel(slot, colors.ink, false)
-    local rim = slot:CreateTexture(nil, "BORDER")
-    theme.asset(rim, "slot")
-    rim:SetAllPoints()
-    rim:SetVertexColor(unpack(colors.hair))
-    local plus = label(slot, 0, 17, 62, "+")
-    plus:SetFontObject(theme.text("ForeverFlipSlotPrompt", 21, colors.dim))
-    plus:SetJustifyH("CENTER")
-    local picture = at(slot:CreateTexture(nil, "ARTWORK"), 3, 3)
-    picture:SetSize(56, 56)
-    local prompt = UI.C.dim .. L("Right-click an item in your bags to prepare a sale.") .. "|r"
-    local hint = label(form, 89, 55, 223, prompt)
-    hint:SetHeight(48)
-    hint:SetWordWrap(true)
-    hint:SetFontObject(theme.statusFont("ForeverFlipSlotLabel", 11, colors.white))
-    hint:SetJustifyH("CENTER")
-    local itemName = label(form, 89, 59, 225)
-    itemName:SetFontObject(theme.strong("ForeverFlipSlotItem", 13))
+    local area = p.area
+    local FORM, INNER, SIDE = 298.5, 268.7, 14.9
+    local selected = nil
+    local bagLabel = line(area, 0, 14.1, theme.tableFont(), L("Items in bags"))
+    local bags = selector(area, 186.1)
+    bags:SetPoint("LEFT", bagLabel, "RIGHT", 8.8, -theme.TEXT_LIFT)
+    line(area, 297.9, 14.1, theme.strong("ForeverFlipAuctionsTitle", 14, colors.white), L("Current auctions"))
+
+    local form = at(CreateFrame("Frame", nil, area), 0, 38.6)
+    form:SetSize(FORM, 619.9)
+    theme.panel(form, colors.panel, colors.line)
+    local mono = theme.tracked("ForeverFlipPostCaption", 9.7, colors.muted)
+    line(form, SIDE, 21.4, theme.tracked("ForeverFlipPostTitle", 10.1, colors.word), theme.caps(L("Post auction")))
+    -- The item for sale. A click on it empties the form.
+    local slot = at(CreateFrame("Button", nil, form), SIDE, 38.6)
+    slot:SetSize(INNER, 31.6)
+    local picture = slot:CreateTexture(nil, "ARTWORK")
+    picture:SetPoint("LEFT")
+    picture:SetSize(31.6, 31.6)
+    theme.itemRim(slot, picture)
+    local itemName = S.text(slot, "GameFontHighlight")
+    itemName:SetFontObject(theme.strong("ForeverFlipSlotItem", 12.3, colors.white))
+    itemName:SetPoint("LEFT", 39.5, theme.TEXT_LIFT)
+    itemName:SetPoint("RIGHT", 0, theme.TEXT_LIFT)
+    itemName:SetJustifyH("LEFT")
     itemName:SetWordWrap(false)
-    local inBags = label(form, 89, 77, 225)
-    inBags:SetFontObject(theme.text("ForeverFlipSlotCount", 11, colors.dim))
-    local quantityCaption = label(form, 15, 139, 115, L("Quantity"))
-    local qty = field(form, 189, 134, 70)
-    qty:SetHeight(33)
-    local max = button(form, 267, 136, 45, "Max", function()
+    local prompt = S.text(slot, "GameFontHighlight")
+    prompt:SetFontObject(theme.text("ForeverFlipSlotLabel", 11.4, colors.muted))
+    prompt:SetPoint("LEFT", 0, 0)
+    prompt:SetPoint("RIGHT", 0, 0)
+    prompt:SetJustifyH("LEFT")
+    prompt:SetWordWrap(true)
+    prompt:SetText(L("Right-click an item in your bags to prepare a sale."))
+    local held
+    slot:SetScript("OnEnter", function(self)
+        if selected then
+            UI.showTooltip(self, selected.key, selected.link)
+            if GameTooltip and held then
+                GameTooltip:AddLine(held, 0.8, 0.8, 0.8, true)
+                GameTooltip:Show()
+            end
+        end
+    end)
+    slot:SetScript("OnLeave", hideListing)
+
+    local function option(caption, onClick)
+        local b = S.button(form, caption, 40, onClick)
+        b.fitWidth, b.labelHeight, b.labelPad = nil, UI.PAGE_ROW, 8
+        b:SetHeight(UI.PAGE_ROW)
+        return b
+    end
+    local function stand(y, controls, first)
+        local n = #controls
+        local each = (INNER - (n - 1) * 4.4) / (first and first + n - 1 or n)
+        local x = SIDE
+        for i, control in ipairs(controls) do
+            local wide = i == 1 and first and each * first or each
+            at(control, x, y)
+            control:SetSize(wide, UI.PAGE_ROW)
+            if control.fitLabel then
+                control:fitLabel()
+            end
+            x = x + wide + 4.4
+        end
+    end
+    local filling, edited, checking, postStatus, autoQty, initialStock, setPrice
+    line(form, SIDE, 90.4, mono, theme.caps(L("Sale")))
+    local modes = {}
+    for i, mode in ipairs({
+        { "auto", "Auto", UI.AUTO_SALE_TIP },
+        { "quick", "Quick", "Quick sale: at the Sells at price. It goes soon." },
+        { "patient", "Patient", "Patient sale: at the price sales usually reach. It takes longer." },
+    }) do
+        local b = option(mode[2], function()
+            F.db.settings.saleMode = mode[1]
+            if selected and not checking then
+                edited = nil
+                setPrice(T.clickPrice(selected) or 0)
+            end
+            F.Engine.changed()
+            p.refresh()
+        end)
+        b.mode = mode[1]
+        UI.tip(b, mode[2], mode[3], "ANCHOR_TOP")
+        modes[i] = b
+    end
+    stand(101.8, modes)
+
+    line(form, SIDE, 147.5, mono, theme.caps(L("Price per unit")))
+    local function box(digits)
+        local e = UI.fieldBox(form, 60, digits)
+        e:SetHeight(UI.PAGE_ROW)
+        e:SetFontObject(theme.mono("ForeverFlipPostField", 12.3, colors.white))
+        return e
+    end
+    local coins = {}
+    for i, currency in ipairs({ "Gold", "Silver", "Copper" }) do
+        local e = box(i == 1 and 7 or 2)
+        e:SetTextInsets(4, 22, 0, 0)
+        theme.postUnit(e, i, 6.1)
+        UI.tip(e, nil, currency, "ANCHOR_TOP")
+        coins[i] = e
+    end
+    stand(158.9, coins, 1.28)
+    local gold, silver, copper = coins[1], coins[2], coins[3]
+    for i, e in ipairs(coins) do
+        e:SetScript("OnTabPressed", function()
+            coins[i % 3 + 1]:SetFocus()
+        end)
+    end
+
+    local quantityCaption = line(form, SIDE, 213.2, mono, theme.caps(L("Quantity")))
+    local qty = box(9)
+    qty:SetWidth(83.4)
+    qty:SetPoint("TOPRIGHT", form, "TOPRIGHT", -SIDE, -199.2)
+    -- The whole stack again, once another quantity was typed.
+    local max = CreateFrame("Button", nil, form)
+    max:SetHeight(20)
+    max:SetPoint("RIGHT", qty, "LEFT", -8, 0)
+    max.text = S.text(max, "GameFontHighlightSmall")
+    max.text:SetFontObject(theme.text("ForeverFlipPostLink", 11.4, colors.word))
+    max.text:SetPoint("RIGHT", 0, theme.TEXT_LIFT)
+    max:SetScript("OnClick", function()
+        F.Engine.input()
         if selected then
             qty:SetText(tostring(A.postCount(selected)))
         end
     end)
-    max:SetWidth(45)
-    local cost = label(form, 15, 171, 47, L("Buyout Price"))
-    cost:SetHeight(31)
-    cost:SetWordWrap(true)
-    local per = label(form, 15, 206.5, 70, L("per item"))
-    per:SetFontObject(theme.text("ForeverFlipPerUnit", 10, colors.dim))
-    local function amount(index, x, width, currency)
-        local entry = field(form, x + 6, 185, width - 8)
-        entry:SetHeight(33)
-        local coin = at(form:CreateTexture(nil, "ARTWORK"), x + width + 5, 196)
-        coin:SetSize(11, 11)
-        theme.priceCoin(coin, index)
-        UI.tip(entry, nil, currency)
-        return entry
-    end
-    local gold = amount(1, 63, 68, "Gold")
-    local silver = amount(2, 157, 54, "Silver")
-    local copper = amount(3, 237, 54, "Copper")
     local inputs = { qty, gold, silver, copper }
     -- The game sells commodities by unit price and quantity, and every other item as
     -- one auction with a single buyout, so the quantity row only fits the first.
-    local bidCaption = label(form, 15, 396, 160, L("Starting Bid"))
-    local bidBox = field(form, 189, 392, 123)
-    bidBox:SetHeight(33)
-    bidBox:SetJustifyH("RIGHT")
-    bidBox:SetMaxLetters(24)
-    UI.tip(bidBox, nil, "Optional. Leave empty to post a buyout only. Example: 12g 50s")
+    local bidCaption = line(form, SIDE, 213.2, mono, theme.caps(L("Starting Bid")))
+    local bidBox = box(24)
+    bidBox:SetNumeric(false)
+    bidBox:SetWidth(130)
+    bidBox:SetPoint("TOPRIGHT", form, "TOPRIGHT", -SIDE, -199.2)
+    UI.tip(bidBox, nil, "Optional. Leave empty to post a buyout only. Example: 12g 50s", "ANCHOR_TOP")
     local function shape(v)
         local stack = not v or v.kind == "commodity"
         bidCaption:SetShown(not stack)
         bidBox:SetShown(not stack)
         quantityCaption:SetShown(stack)
         qty:SetShown(stack)
-        max:SetShown(stack)
-        per:SetShown(stack)
-        cost:SetText(L(stack and "Unit Price" or "Buyout Price"))
     end
     shape(nil)
-    label(form, 15, 240, 110, L("Duration"))
-    -- Store the original duration index. The trade API expects 1/2/3.
-    local function period(i)
-        return string.format(L("%d Hours"), T.DURATION_HOURS[i])
-    end
-    local menu = panel(form, 189, 269, 123, 99)
-    menu:SetFrameStrata("DIALOG")
-    menu:Hide()
-    local toggle = button(form, 189, 237, 123, "", function()
-        menu:SetShown(not menu:IsShown())
-    end)
-    theme.variant(toggle, "select", true)
-    local durationText = toggle:GetFontString()
-    durationText:ClearAllPoints()
-    durationText:SetPoint("LEFT", toggle, "LEFT", 12, 0)
-    durationText:SetJustifyH("LEFT")
-    local arrow = at(toggle:CreateTexture(nil, "OVERLAY"), 108, 10)
-    theme.asset(arrow, "chevron-down")
-    arrow:SetSize(12, 12)
-    arrow:SetVertexColor(unpack(colors.dim))
-    local function selectPeriod(index)
-        duration = index
-        toggle:SetText(period(index))
-        menu:Hide()
-    end
-    for i = 1, #T.DURATION_HOURS do
-        button(menu, 3, (i - 1) * 31 + 3, 117, period(i), function()
-            selectPeriod(i)
+
+    line(form, SIDE, 244.9, mono, theme.caps(L("Duration")))
+    local durations = {}
+    for i, value in ipairs({ 1, 2, 3, 0 }) do
+        local b = option(UI.durationLabel(value), function()
+            UI.setDuration(value)
+            F.Engine.changed()
             p.refresh()
         end)
+        b.value = value
+        durations[i] = b
     end
-    selectPeriod(duration)
-    local function summary(y, title)
-        label(form, 15, y + 4, 120, L(title))
-        local value = CreateFrame("Frame", nil, form)
-        value:SetPoint("TOPRIGHT", form, "TOPRIGHT", -15, -y)
-        value:SetSize(39, 31)
-        theme.panel(value, colors.ink, colors.line)
-        local number = label(value, 3, 4, 33)
-        number:SetJustifyH("CENTER")
-        return function(copperValue)
-            number:SetWidth(155)
-            number:SetText(money(copperValue))
-            local width = math.min(155, math.max(25, math.ceil(textWidth(number))))
-            value:SetWidth(width + 14)
-            number:SetWidth(width + 8)
+    stand(256.3, durations)
+    -- The hours the auction is posted for: the ones chosen, or the ones Auto works out for this item.
+    -- Working them out weighs every length, so the answer stands for as long as the form does.
+    local hours, hoursFor, hoursAt
+    local function period(n, price)
+        local d = F.db.settings.duration
+        if d == 1 or d == 2 or d == 3 then
+            return d
+        elseif not selected then
+            return 3
         end
+        local state, now = selected.key .. ":" .. n .. ":" .. price, F.Engine.clock()
+        if state ~= hoursFor or now - (hoursAt or 0) > 5 then
+            hours, hoursFor, hoursAt = T.durationFor(selected.key, n, price), state, now
+        end
+        return hours
     end
-    local deposit, total = summary(293, "Deposit"), summary(335, "Total Price")
-    local note = label(form, 15, 368, 297)
-    note:SetHeight(30)
-    note:SetFontObject(theme.text("ForeverFlipPostStatus", 11, colors.amber))
+    UI.autoDurationTip(durations[4])
+
+    local function figure(y, caption)
+        line(form, SIDE, y, theme.tableFont(), L(caption))
+        local value = S.text(form, "GameFontHighlight")
+        value:SetFontObject(theme.strong("ForeverFlipPostFigure", 12.3, colors.white))
+        value:SetPoint("RIGHT", form, "TOPRIGHT", -SIDE, -y + theme.TEXT_LIFT)
+        value:SetJustifyH("RIGHT")
+        value:SetWordWrap(false)
+        return value
+    end
+    local cut = figure(305, "Auction cut")
+    local deposit = figure(332.1, "Deposit")
+    local facts = at(CreateFrame("Frame", nil, form), SIDE, 350.9)
+    facts:SetSize(INNER, 127.3)
+    theme.panel(facts, colors.ink, colors.line)
+    p.insight = UI.buildInsight(area, 0, { height = 200.2, left = 307.3, facts = facts, factsHeight = 127.3 })
+    local note = S.text(form, "GameFontHighlightSmall")
+    note:SetPoint("TOPLEFT", SIDE, -487)
+    note:SetSize(INNER, 58)
+    note:SetFontObject(theme.text("ForeverFlipPostStatus", 11.4, colors.amber))
+    note:SetJustifyH("LEFT")
+    note:SetJustifyV("MIDDLE")
     note:SetWordWrap(true)
-    local filling, edited, checking, postStatus, autoQty, initialStock
+    local total = figure(559.8, "Total price")
+
     local picks
     local function values()
         local g, s, c =
@@ -2171,7 +2573,7 @@ local function sell()
         end
         return tonumber(qty:GetText()) or 0, g * 10000 + s * 100 + c
     end
-    local function setPrice(n)
+    function setPrice(n)
         filling = true
         n = U.stepDown(n)
         gold:SetText(tostring(math.floor(n / 10000)))
@@ -2215,6 +2617,13 @@ local function sell()
             received()
         end
     end
+    local refresh = glyphButton(form, "control-refresh", 12.3, function()
+        requestPrice()
+        p.refresh()
+    end)
+    refresh:SetSize(21.1, 19.3)
+    refresh:SetPoint("TOPRIGHT", form, "TOPRIGHT", -SIDE, -137.8)
+    UI.tip(refresh, "Refresh", "Reads the item's current listings again.", "ANCHOR_TOP")
     local function choose(v, fromGrid)
         if not v or v.locked or v.bound or T.postingNow() then
             return
@@ -2222,16 +2631,10 @@ local function sell()
         abandon()
         selected, edited, checking, postStatus, p.offset, picks.waiting = v, nil, nil, nil, 0, nil
         filling = true
-        menu:Hide()
         itemName:SetText(name(v))
-        local _, _, quality = U.itemInfo(v.id)
-        local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-        if color then
-            itemName:SetTextColor(color.r, color.g, color.b)
-        else
-            itemName:SetTextColor(unpack(colors.white))
-        end
+        itemName:SetTextColor(qualityColor(v.id))
         autoQty, initialStock = A.postCount(v)
+        autoQty = T.postQuantity(v, autoQty)
         qty:SetText(tostring(autoQty))
         bidBox:SetText("")
         shape(v)
@@ -2244,7 +2647,7 @@ local function sell()
         end
         p.refresh()
     end
-    local drawBags = bagPicker(form, choose)
+    local drawBags, bagList = bagPicker(p, bags, choose)
     slot:SetScript("OnClick", function()
         if selected and not T.postingNow() then
             p.reset()
@@ -2270,7 +2673,7 @@ local function sell()
         end
     end
     local create
-    create = button(form, 15, 619, 297, "Create Auction", function()
+    create = button(form, "Post auction", CONTROL, function()
         -- A lock or bag change may have happened since the last frame's redraw.
         local items = A.readBags()
         local item = selected and selectedItem(items)
@@ -2299,7 +2702,7 @@ local function sell()
                 return
             end
         end
-        local ok, why = T.post(item, n, price, duration, bid)
+        local ok, why = T.post(item, n, price, period(n, price), bid)
         if not ok then
             F.Engine.notify(why)
             postStatus = actionMessage(why)
@@ -2310,48 +2713,53 @@ local function sell()
         end
         p.refresh()
     end)
-    create:SetHeight(38)
+    create.fitWidth = nil
+    at(create, SIDE, 576.8)
+    create:SetSize(INNER, CONTROL)
     theme.variant(create, "primary", true)
-    theme.toolbarButton(create, 364, 297, 0, "btn-blue-off", 316, 38)
-    -- Buyout is the only supported posting mode. This is a status, not a toggle.
-    at(theme.rect(form, "BACKGROUND", 0, colors.blue), 15, 668.5):SetSize(13, 13)
-    local checkMark = at(form:CreateTexture(nil, "ARTWORK"), 15, 668.5)
-    theme.asset(checkMark, "check")
-    checkMark:SetVertexColor(unpack(colors.plate))
-    checkMark:SetSize(13, 13)
-    local buyout = label(form, 36, 664, 265, L("Buyout Mode"))
-    local explanation = label(form, 44 + textWidth(buyout), 664, 165, "· " .. L("bid optional"))
-    explanation:SetFontObject(theme.text("ForeverFlipBuyoutNote", 11, colors.dim))
-    label(p.frame, 358, 18, 430, L("Current auctions")):SetFontObject(theme.strong("ForeverFlipAuctionsTitle", 13))
-    local refresh = refreshButton(p.frame, function()
-        requestPrice()
-        p.refresh()
-    end)
-    local draw, emptyRule = list(p, 358, 803, {
-        { "Bid price", 0, 183 },
-        { "Buyout price", 183, 224 },
-        { "Available", 407, 180 },
-        { "Seller", 587, 138 },
-        { "Time left", 725, 78 },
-    }, function(v)
-        if not selected or T.postingNow() then
-            return
+
+    local card = at(CreateFrame("Frame", nil, area), 307.3, 38.6)
+    card:SetSize(839.3, 410.9)
+    local draw = list(
+        p,
+        card,
+        {
+            { "Bid price", 163.6, "LEFT" },
+            { "Buyout price", 204.9, "RIGHT", money = true },
+            { "Available", 163.6, "RIGHT" },
+            { "Seller", 141.7, "RIGHT" },
+            { "Time left", 163.5, "RIGHT" },
+        },
+        TABLE,
+        function(v)
+            if not selected or T.postingNow() then
+                return
+            end
+            edited = true
+            abandon()
+            setPrice(v.price)
+            p.refresh()
         end
-        edited = true
-        abandon()
-        setPrice(v.price)
-        p.refresh()
-    end)
-    local empty = label(p.listFrame, 13, 95, 777, L("Put an item in the slot to see the auctions of it."))
-    empty:SetFontObject(theme.text("ForeverFlipAuctionPrompt", 12, colors.dim))
-    empty:SetJustifyH("CENTER")
+    )
+    local nothing = emptyState(card)
+    -- The lot whose price the form has; a price between the lots marks none.
+    local function sameLot(price)
+        return function(lots, offset, size)
+            for i = offset + 1, math.min(#lots, offset + size) do
+                if lots[i].price == price then
+                    return lots[i]
+                end
+            end
+        end
+    end
+    local listed, listedFrom
     function p.refresh()
         if filling then
             return
         end
         local n, price = values()
         if request then
-            if request.qty ~= n or request.price ~= price or request.duration ~= duration then
+            if request.qty ~= n or request.price ~= price or request.duration ~= period(n, price) then
                 abandon()
             elseif T.pendingPost == request then
                 note:SetText(L("Confirm"))
@@ -2406,36 +2814,57 @@ local function sell()
                 entry:SetEnabled(enabled)
                 entry:SetAlpha(enabled and 1 or theme.fieldDisabledAlpha)
             end
-            toggle:SetEnabled(active and not posting)
-            max:SetEnabled(active and not posting)
-            hint:SetShown(not active)
+            for _, b in ipairs(modes) do
+                b:SetEnabled(not posting)
+            end
+            for _, b in ipairs(durations) do
+                b:SetEnabled(not posting)
+            end
+            prompt:SetShown(not active)
             itemName:SetShown(active)
-            inBags:SetShown(active)
+            picture:SetShown(active)
+        end
+        local mode, chosenHours = T.saleSetting(), F.db.settings.duration or 0
+        for _, b in ipairs(modes) do
+            theme.variant(b, b.mode == mode and "option-on" or nil, true)
+        end
+        for _, b in ipairs(durations) do
+            theme.variant(b, b.value == chosenHours and "option-on" or nil, true)
         end
         refresh:SetEnabled(active and item and not (posting or checking or request) or false)
+        refresh.paint(false)
         slot:SetEnabled(active and not posting)
-        plus:SetShown(not selected)
         picture:SetTexture(selected and S.icon(selected.id) or nil)
-        local calc = selected and A.depositFn(selected.id, selected.kind, duration)
-        deposit(calc and n > 0 and calc(n) or 0)
-        total(n * price)
+        bags.caption:SetText(
+            selected and (totalHeld > 1 and string.format("%s ×%d", name(selected), totalHeld) or name(selected))
+                or L(#items > 0 and "Choose an item" or "No sellable items in your bags.")
+        )
+        cut:SetText(string.format("%d%%", math.floor(F.Market.CUT * 100 + 0.5)))
+        if item and n > 0 and n % 1 == 0 then
+            deposit:SetText(money(A.bagDeposit(item, period(n, price), n)))
+        else
+            deposit:SetText(money(not selected and 0 or nil))
+        end
+        total:SetText(money(n * price))
         -- Show the same live limit used by the posting check, even
         -- when the player is still editing the quantity or price.
+        held = nil
         if selected then
-            inBags:SetText(
-                totalHeld
-                        and totalHeld > available
-                        and string.format(L("In bags %d  ·  Available %d"), totalHeld, available)
-                    or string.format(L("In your bags · %d"), available)
-            )
+            held = totalHeld
+                    and totalHeld > available
+                    and string.format(L("In bags %d  ·  Available %d"), totalHeld, available)
+                or string.format(L("In your bags · %d"), available)
         end
+        max:SetShown(item ~= nil and item.kind == "commodity" and n ~= available and available > 0 and not posting)
+        max.text:SetText(L("Max") .. " " .. available)
+        max:SetWidth((tonumber((max.text:GetStringWidth())) or 0) + 4)
         local valid = item ~= nil and price >= U.priceGrid and n % 1 == 0 and n > 0 and n <= available
         if request and not posting and not valid then
             abandon()
         end
         create:SetEnabled(valid and not checking and T.wayShown() or false)
         local confirm = request and T.pendingPost == request
-        create:SetText(L(confirm and "Confirm" or "Create Auction"))
+        create:SetText(L(confirm and "Confirm" or "Post auction"))
         if not request then
             local message = postStatus
             if selected then
@@ -2457,45 +2886,44 @@ local function sell()
             end
             note:SetText(message or "")
         end
-        local data = {}
         local check = selected and (T.prices[selected.key] or T.scanPrice(selected.key))
-        for _, r in ipairs(check and check.rows or {}) do
-            data[#data + 1] = {
-                "-",
-                money(r.unit),
-                r.qty,
-                r.owner or "-",
-                r.timeLeft and math.ceil(r.timeLeft / 3600) .. " h"
-                    or L(({ "Short", "Medium", "Long", "Very long" })[r.band] or "-"),
-                price = r.unit,
-                title = "",
-                values = {
-                    0,
-                    r.unit,
+        local rows = check and check.rows or nil
+        -- The lots are made into rows once an answer, not on every redraw.
+        if not listed or listedFrom ~= rows then
+            listed, listedFrom = {}, rows
+            for _, r in ipairs(rows or {}) do
+                listed[#listed + 1] = {
+                    "—",
+                    money(r.unit),
                     r.qty,
-                    r.owner or "",
-                    r.timeLeft or r.band or 0,
-                },
-            }
+                    r.owner or "—",
+                    timeLeft(r),
+                    price = r.unit,
+                    title = "",
+                    values = { 0, r.unit, r.qty, r.owner or "", r.timeLeft or r.band or 0 },
+                }
+            end
         end
-        empty:SetShown(#data == 0)
-        emptyRule:SetShown(#data == 0)
-        if #data == 0 then
-            empty:SetText(
-                L(
-                    not selected and "Choose an item from the bags below."
-                        or checking and "Checking the current price first..."
-                        or check and "No competing auctions."
-                        or "Refresh to check current listings."
-                )
-            )
-        end
-        draw(data)
+        nothing(
+            #listed == 0
+                    and L(
+                        not selected and "Choose an item from your bags."
+                            or checking and "Checking the current price first..."
+                            or check and "No competing auctions."
+                            or "Refresh to check current listings."
+                    )
+                or nil
+        )
+        draw(listed, sameLot(price))
+        UI.previewMarket(
+            p.insight,
+            selected and selected.key,
+            price > 0 and price or nil,
+            false,
+            selected and selected.id
+        )
     end
     for _, e in ipairs(inputs) do
-        e:SetNumeric(true)
-        e:SetJustifyH("RIGHT")
-        e:SetMaxLetters(e == qty and 9 or e == gold and 9 or 2)
         e:SetScript("OnTextChanged", function(self)
             if filling then
                 return
@@ -2520,14 +2948,27 @@ local function sell()
             abandon()
         end
     end)
+    -- The tab opens with the first item of the bags. After a sale the form stays empty, so that a
+    -- second click never posts another item.
+    function p.open()
+        if selected or request or T.postingNow() then
+            return
+        end
+        for _, item in ipairs(A.bagItems()) do
+            if not item.locked and not item.bound then
+                choose(item)
+                return
+            end
+        end
+    end
     function p.reset()
         abandon()
         bidBox:SetText("")
         autoQty, picks.at, picks.waiting, initialStock = nil, nil, nil, nil
         selected, checking, edited, postStatus = nil, nil, nil, nil
         shape(nil)
+        bagList:Hide()
         filling = true
-        menu:Hide()
         for _, fieldBox in ipairs(inputs) do
             fieldBox:SetText("")
         end
@@ -2536,12 +2977,24 @@ local function sell()
     return p
 end
 
+local CLASSES = {
+    { "Weapons", 2 },
+    { "Armor", 4 },
+    { "Containers", 1 },
+    { "Consumables", 0 },
+    { "Trade Goods", 7 },
+    { "Ammo", 6 },
+    { "Recipes", 9 },
+    { "Quest Items", 12 },
+    { "Miscellaneous", 15 },
+}
 local function mine()
     local p = page()
-    ownedCategories(p, "Your auctions", "All Auctions")
+    local area = p.area
     local bids, chosen = false, nil
     -- busy: the last Cancel click found the way busy; the selection's fee line gives way to saying so.
-    local pending, notice, accepted, scope, waiting, busy
+    -- first: the tab was just opened, so the first auction of the list is chosen when it comes.
+    local pending, notice, accepted, scope, waiting, busy, first
     local function clear()
         chosen, accepted, notice, busy = nil, nil, nil, nil
     end
@@ -2567,6 +3020,7 @@ local function mine()
     end
     function p.open()
         clear()
+        first = true
         scope, pending, waiting = F.Engine.scope(), nil, nil
         request()
     end
@@ -2576,54 +3030,89 @@ local function mine()
             F.Engine.changed()
         end
     end
-    local tabs, captions = {}, {}
+    local tabs, card = {}, nil
     for i, title in ipairs({ "Auctions", "Bids" }) do
-        local tab = at(CreateFrame("Button", nil, p.frame), i == 1 and 245 or 327, 12)
-        local width = i == 1 and 82 or 57
-        tab:SetSize(width, 34)
-        local caption = label(tab, 0, 5, width, UI.theme.caps(L(title)))
-        captions[i] = caption
-        caption:SetFontObject(UI.theme.monoFont())
-        caption:SetJustifyH("CENTER")
-        tabs[i] = at(UI.theme.rect(tab, "ARTWORK", 0, UI.theme.rgb.blue), 9, 32)
-        tabs[i]:SetSize(width - 18, 2)
+        local tab = UI.viewTab(area, 134.3, title)
+        at(tab, (i - 1) * 137.8, 0)
         tab:SetScript("OnClick", function()
+            F.Engine.input()
             local changed = bids ~= (i == 2)
             bids, p.class, p.offset = i == 2, nil, 0
             p.open()
             p.refresh()
             if changed then
-                UI.common.transition(p.frame, "tab", p.listFrame, tab, i == 1)
+                UI.common.transition(p.frame, "tab", card, tab, i == 1)
             end
         end)
+        tabs[i] = tab
     end
-    local refresh = refreshButton(p.frame, function()
+    -- A longer list of several kinds of items can be narrowed to one of them.
+    local kinds, kindList = {}, {}
+    local kind
+    kind = selector(area, 170)
+    kind:SetPoint("TOPRIGHT")
+    kind:SetScript("OnClick", function(self)
+        F.Engine.input()
+        UI.popupList(self, kindList, p.class or false, function(class)
+            p.class, p.offset = class or nil, 0
+            p.refresh()
+        end)
+    end)
+    local function countKinds(auctions)
+        local n = 0
+        kinds, kindList = {}, {}
+        for _, a in ipairs(auctions) do
+            local class = select(12, U.itemInfo(a.id))
+            if class then
+                n = n + (kinds[class] and 0 or 1)
+                kinds[class] = (kinds[class] or 0) + 1
+            end
+        end
+        kindList[1] = { L("All items"), false }
+        kind.caption:SetText(L("All items"))
+        for _, c in ipairs(CLASSES) do
+            if kinds[c[2]] or p.class == c[2] then
+                kindList[#kindList + 1] = { L(c[1]) .. "  " .. (kinds[c[2]] or 0), c[2] }
+                if p.class == c[2] then
+                    kind.caption:SetText(L(c[1]))
+                end
+            end
+        end
+        kind:SetShown(p.class ~= nil or n > 1 and #auctions > 8)
+    end
+    card = at(CreateFrame("Frame", nil, area), 0, 37.7)
+    card:SetSize(WIDTH, 393.3)
+    local draw = list(
+        p,
+        card,
+        {
+            { "Item", 410, "LEFT", item = true },
+            { "Quantity", 161.5, "RIGHT" },
+            { "Bid price", 176.3, "RIGHT", money = true },
+            { "Buyout price", 220.8, "RIGHT", money = true },
+            { "Time left", 176.0, "RIGHT" },
+        },
+        TABLE,
+        function(v)
+            if v.auction.auctionID == chosen then
+                return
+            end
+            clear()
+            chosen = v.auction.auctionID
+            p.refresh()
+        end
+    )
+    local nothing = emptyState(card)
+    p.insight = UI.buildInsight(area, UI.PAGE_FOOT + 10.6, { height = DETAIL, card = FACTS })
+    local bar = UI.actionBar(area)
+    local refresh = button(bar, "Refresh", UI.PAGE_ROW, function()
         if not pending and not waiting then
             notice, accepted = nil, nil
             request()
         end
         p.refresh()
     end)
-    local refreshWidth = refresh:GetSize()
-    local count = label(p.frame, 1061 - refreshWidth, 18, 170)
-    count:SetJustifyH("RIGHT")
-    count:SetFontObject(UI.theme.tracked("ForeverFlipAuctionCount", 9, UI.theme.rgb.dim))
-    local draw = list(p, 245, 916, {
-        { "Item", 0, 380 },
-        { "Quantity", 380, 90 },
-        { "Bid price", 470, 170 },
-        { "Buyout price", 640, 160 },
-        { "Time left", 800, 116 },
-    }, function(v)
-        clear()
-        chosen = v.auction.auctionID
-        p.refresh()
-    end)
-    local status = label(p.frame, 247, 692, 717)
-    status:SetFontObject(theme.text("ForeverFlipAuctionNotice", 12, colors.muted))
-    status:SetWordWrap(false)
-    local empty = label(p.listFrame, 14, 108, 888)
-    empty:SetJustifyH("CENTER")
+    local more = UI.barMenu(bar, { refresh })
     local function feeFor(id)
         local ok, fee = pcall(A.cancelCost, id)
         if ok and U.finite(fee) and fee >= 0 then
@@ -2633,7 +3122,7 @@ local function mine()
             return 0
         end
     end
-    local cancel = button(p.frame, 976, 687, 185, "Cancel Auction", function()
+    local cancel = button(bar, "Cancel auction", UI.PAGE_ROW, function()
         -- A busy way is T.cancelAuction's to answer: it makes the background rest. Returning here
         -- before it left a pressable button doing nothing, and the next click found the way busy too.
         if not chosen or bids or scope ~= F.Engine.scope() then
@@ -2672,6 +3161,43 @@ local function mine()
         end
         p.refresh()
     end)
+    theme.variant(cancel, "danger", true)
+    -- The same answer Shopping > My bids gives for the auction: the next bid, within your limits.
+    local again = button(bar, "Bid again", UI.PAGE_ROW, function()
+        if chosen and bids then
+            local _, why = F.Bids.answer(chosen, "rebid")
+            if why then
+                notice = actionMessage(why)
+            end
+            p.refresh()
+        end
+    end)
+    UI.barButton(again, true)
+    local about
+    for _, b in ipairs({ cancel, again }) do
+        UI.barHover(b, function()
+            return about
+        end)
+    end
+    local function row(a)
+        local title = a.id and name(a) or U.linkName(a.link) or L("Loading item data…")
+        local price = a.hasBuyout and a.price or a.buyout
+        return {
+            title,
+            tostring(a.qty or 1),
+            -- A commodity has no bid, only a unit price.
+            a.kind == "commodity" and "—" or money(a.bid or a.minBid),
+            money(price),
+            a.sold and L("Sold") or not bids and not T.canCancel(a) and L("Pending") or timeLeft(a),
+            id = a.id,
+            key = a.key or a.id and A.keyFor(a.id, a.link) or nil,
+            link = a.link,
+            price = price,
+            auction = a,
+            title = title,
+            values = { title, a.qty or 1, a.bid or a.minBid or 0, price or 0, a.timeLeft or a.band or 0 },
+        }
+    end
     function p.refresh()
         if scope ~= F.Engine.scope() then
             p.open()
@@ -2683,83 +3209,101 @@ local function mine()
             pending, notice = nil, L("Auction data unavailable. Try Refresh.")
         end
         local data = {}
-        local selected
         local ok, auctions = pcall(bids and A.bids or A.owned)
         local available = ok and type(auctions) == "table"
         if not available then
             auctions = {}
         end
-        p.updateCounts(auctions)
+        countKinds(auctions)
         for _, a in ipairs(auctions) do
             if not p.class or select(12, U.itemInfo(a.id)) == p.class then
-                local title = a.id and name(a) or U.linkName(a.link) or L("Loading item data…")
-                local left = a.timeLeft and math.ceil(a.timeLeft / 3600) .. " h"
-                    or L(({ "Short", "Medium", "Long", "Very long" })[a.band] or "-")
-                local price = a.hasBuyout and a.price or a.buyout
-                data[#data + 1] = {
-                    title,
-                    tostring(a.qty or 1),
-                    -- A commodity has no bid, only a unit price.
-                    a.kind == "commodity" and "-" or money(a.bid or a.minBid),
-                    money(price),
-                    a.sold and L("Sold") or not bids and not T.canCancel(a) and L("Pending") or left,
-                    id = a.id,
-                    auction = a,
-                    selected = chosen == a.auctionID,
-                    title = title,
-                    values = { title, a.qty or 1, a.bid or a.minBid or 0, price or 0, a.timeLeft or a.band or 0 },
-                }
-                if chosen == a.auctionID and (bids or T.canCancel(a)) then
-                    selected = a
-                end
+                data[#data + 1] = row(a)
             end
         end
-        count:SetText(#data .. " " .. UI.theme.caps(L(bids and "Bids" or "Auctions")))
         for i, tab in ipairs(tabs) do
-            local active = (i == 2) == bids
-            tab:SetShown(active)
-            local c = active and UI.theme.rgb.white or UI.theme.rgb.muted
-            captions[i]:SetTextColor(c[1], c[2], c[3])
+            tab.choose((i == 2) == bids)
         end
-        if chosen and not selected then
+        local current = draw(data, function(list, offset, size)
+            for _, v in ipairs(list) do
+                if v.auction.auctionID == chosen then
+                    return v
+                end
+            end
+            if first and list[offset + 1] and size > 0 then
+                chosen = list[offset + 1].auction.auctionID
+                return list[offset + 1]
+            end
+        end)
+        if #data > 0 then
+            first = nil
+        end
+        local selected = current and (bids or T.canCancel(current.auction)) and current.auction or nil
+        if chosen and not current then
             clear()
         end
+        UI.previewMarket(
+            p.insight,
+            current and current.key,
+            current and current.price,
+            false,
+            current and current.id,
+            current and current.title
+        )
         local fee = selected and not bids and feeFor(chosen)
         if fee ~= accepted then
             accepted = nil
         end
+        -- What needs an answer is said on the bar, the rest in the hover of the button.
         local message = notice
-        if not available then
-            message = L("Auction data unavailable. Try Refresh.")
-        elseif selected and bids then
-            message = selected.leading == true and L("You are the highest bidder.")
+        about = nil
+        if selected and bids then
+            about = selected.leading == true and L("You are the highest bidder.")
                 or selected.leading == false and L("You have been outbid.")
                 or name(selected)
         elseif selected and busy then
             message = L("The auction house is busy. Try again in a moment.")
+        elseif selected and accepted then
+            message = string.format(L("Confirm cancellation • Fee %s • The deposit is lost."), U.money(fee))
         elseif selected and fee then
-            message = accepted
-                    and string.format(L("Confirm cancellation • Fee %s • The deposit is lost."), U.money(fee))
-                or fee > 0 and string.format(L("Cancel cost besides the deposit: %s."), U.money(fee))
+            about = fee > 0 and string.format(L("Cancel cost besides the deposit: %s."), U.money(fee))
                 or L("Cancelling returns the item by mail and forfeits the deposit.")
         elseif selected then
             message = L("Auction data unavailable. Try Refresh.")
         end
-        status:SetText(message or (pending or waiting) and L("Waiting for the complete list") or "")
-        empty:SetShown(#data == 0)
-        empty:SetText(
-            not available and L("Auction data unavailable. Try Refresh.")
-                or (pending or waiting) and L("Waiting for the complete list")
-                or L(bids and "No active bids" or "No active auctions")
+        local loading = pending or waiting
+        nothing(
+            #data == 0
+                    and (not available and L("Auction data unavailable. Try Refresh.") or loading and L(
+                        "Waiting for the complete list"
+                    ) or notice or L(bids and "No active bids" or "No active auctions"))
+                or nil
         )
-        refresh:SetEnabled(not (waiting or pending))
+        bar.say(#data > 0 and (message or not current and L("No selection")) or "")
+        refresh:SetEnabled(not loading)
         cancel:SetShown(not bids)
-        cancel:SetText(L(accepted and "Confirm" or "Cancel Auction"))
+        again:SetShown(bids)
+        local caption = L(accepted and "Confirm" or "Cancel auction")
+        if cancel:GetText() ~= caption then
+            cancel:SetText(caption)
+            cancel.fitWidth()
+        end
         cancel:SetEnabled(not bids and selected and fee ~= nil and T.wayShown() or false)
-        draw(data)
+        if bids then
+            local answer
+            for _, b in ipairs(chosen and F.Bids.mine() or {}) do
+                answer = b.auctionID == chosen and b or answer
+            end
+            again:SetEnabled(answer and answer.canBid and T.wayShown() or false)
+            if answer and answer.canBid and answer.next then
+                about = about .. "\n" .. string.format(L("Next bid %s"), U.tradeMoney(answer.next))
+            end
+        end
+        more.sync()
+        UI.barButtons(bar, { more }, { cancel, again })
     end
     function p.reset()
         clear()
+        first = nil
         pending, waiting = nil, nil
     end
     return p

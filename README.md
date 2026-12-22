@@ -47,8 +47,9 @@ catalog uploads and the live-client checks that remain open.
 
 ## Why Forever Flip
 
-- **Choose your interface.** In **Settings → Interface**, select **Modern** or **Classic 3.5**
-  and reload to apply the style to all windows. To switch back from Classic, use **Settings → Interface**.
+- **Choose your interface.** In **Settings → Interface**, select **Modern** or **Warcraft**
+  and reload to apply the style to all windows. Warcraft is the same window in the game's own frames,
+  fonts and gold.
 - **Compare prices over time.** Price history and the buy and sell timing panels offer 24 hourly
   slots, 7 days or 30 days. Gaps mean no observation. Public Sync adds up to seven daily prices
   per item from the site, including neutral auctions. Your scans can cover a longer period.
@@ -59,7 +60,7 @@ catalog uploads and the live-client checks that remain open.
 - **Checks every deal live.** Nothing can be bought from an old scan: an exact search confirms the
   price first.
 - **Gets better with every player.** Scans shared through [Forever Flip Sync](docs/community.md) fill
-  in the prices of items you have not seen sell yet; **Settings → Sharing** shows how many players
+  in the prices of items you have not seen sell yet; **Settings → Scanning** shows how many players
   share scans of your auction house.
 - **Shows what really paid.** **Analytics → Overview → By strategy** books every sale against what it cost.
 

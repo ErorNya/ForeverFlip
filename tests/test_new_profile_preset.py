@@ -1,4 +1,4 @@
-"""T27: new profiles use Safe start and existing profiles keep their values."""
+"""New profiles start on Balanced and existing profiles keep their values."""
 
 import unittest
 
@@ -28,21 +28,28 @@ class NewProfilePresetTests(unittest.TestCase):
         F.Data.open(F.db)
         assert(s.alertFlash and not s.alertSound)''')
 
-    def test_a_new_profile_starts_careful_with_a_15_copper_vendor_minimum(self):
-        load('ForeverFlipData=nil').execute('''local s=ForeverFlip.db.settings
-        assert(s.vendorMinProfit==15, tostring(s.vendorMinProfit))
-        assert(s.minProfit==500 and math.abs(s.minROI-0.35)<1e-9 and s.alertMinProfit==100)
-        assert(math.abs(s.spendShare-0.5)<1e-9 and math.abs(s.itemShare-0.15)<1e-9)''')
+    def test_a_new_profile_starts_on_balanced_with_its_units(self):
+        load('ForeverFlipData=nil').execute('''local F=ForeverFlip
+        local s,p=F.db.settings,F.Data.PRESETS.balanced
+        for key,value in pairs(p) do assert(s[key]==value, key..' '..tostring(s[key])) end
+        assert(F.Rules.matches(s,p,F.Data.PRESET_UNITS.balanced) and F.UI.currentPreset()=='balanced')
+        assert(s.settingsUnits.spendLimit=='percent' and s.settingsUnits.minProfit=='exact')''')
 
     def test_an_existing_profile_keeps_what_it_has(self):
         load('ForeverFlipData={settings={minProfit=123}}').execute('''local s=ForeverFlip.db.settings
         assert(s.minProfit==123, 'the saved value stays')
-        assert(s.vendorMinProfit==10, 'a missing value gets the old default, not Careful')''')
+        assert(s.vendorMinProfit==10, 'a missing value gets the old default, not the new profile')
+        assert(s.reserveShare==0 and s.listingCap==0 and s.relistGain==0 and s.skipOwn and not s.matchLowest,
+            'selling works as before the new settings')
+        assert(s.settingsUnits.spendLimit=='exact' and s.settingsUnits.spendShare=='percent')''')
 
-    def test_the_careful_button_sets_the_same_values(self):
-        load('ForeverFlipData={settings={}}').execute('''local F=ForeverFlip
+    def test_safe_start_keeps_its_name_without_a_card(self):
+        load('ForeverFlipData={settings={minROI=0.35,minProfit=500,vendorMinProfit=15,vendorMinDeal=1000,'
+             'vendorMinROI=0.05,spendShare=0.5,itemShare=0.15,alertMinProfit=100}}').execute('''
+        local F=ForeverFlip
         assert(F.UI.PRESETS==F.Data.PRESETS, 'the Settings buttons use the same table')
-        assert(F.UI.PRESETS.careful.vendorMinProfit==15)''')
+        assert(F.UI.currentPreset()=='careful' and F.UI.PRESET_LABELS.careful=='Safe start')
+        for _,name in ipairs(F.UI.PRESET_ORDER) do assert(name~='careful') end''')
 
 
 if __name__ == '__main__':

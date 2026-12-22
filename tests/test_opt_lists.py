@@ -157,12 +157,12 @@ class OptimizedListTests(unittest.TestCase):
         assert(T.op.state == 'quote' and T.op.key == 'c:11')
         """)
 
-    def test_counters_and_check_all_obey_filters_and_selected_exception(self):
+    def test_counters_and_check_all_obey_the_filters(self):
         run(ROWS + """
         local layout, count = UI.layoutChips, 0
         function UI.layoutChips(chips) count = count + 1; return layout(chips) end
         UI.show('deals:vendor')
-        assert(count == 1 and UI.menuKids['deals:vendor'].ffBadge.text:GetText() == '60')
+        assert(count == 1 and UI.menuKids['deals:vendor'].count == 60)
         local original = D.visible
         D.visible = function() error('settings queried hidden Deals') end
         UI.show('settings:display')
@@ -170,12 +170,16 @@ class OptimizedListTests(unittest.TestCase):
         F.db.settings.allVendor = false
         UI.show('deals:all')
         assert(not UI.bulkButton:IsEnabled() and #UI.dealSorted == 0)
+        -- A strategy switched off stays out of All, the selected deal included.
         UI.selected = 'c:10'
         UI.refresh()
-        assert(UI.bulkButton:IsEnabled())
+        assert(not UI.bulkButton:IsEnabled() and #UI.dealSorted == 0)
+        F.db.settings.allVendor = true
+        F.db.settings.allMaxGold = 0.0005
+        UI.refresh()
         local scope, keys = UI.statusTargets()
-        assert(scope == 'deals:all' and #keys == 1 and keys[1] == 'c:10')
-        assert(UI.menuKids['deals:all'].ffBadge.text:GetText() == '1')
+        assert(scope == 'deals:all' and #keys == 5 and UI.bulkButton:IsEnabled(), #keys)
+        assert(UI.menuKids['deals:all'].count == 5)
         """)
 
     def test_simple_formats_visible_rows_and_retains_offscreen_selection(self):
@@ -205,7 +209,8 @@ class OptimizedListTests(unittest.TestCase):
         end
         assert(row and row.entry.price == 1)
         for _,w in ipairs(widgets) do
-            if w.parent == row.parent and w.width == 164 and w.scripts.OnClick then head = w; break end
+            if w.scripts.OnClick and w:IsVisible() and rawget(w, 'title') and w.title.GetText
+                and w.title:GetText() == 'PRICE' then head = w; break end
         end
         local sorts, sort = 0, table.sort
         function table.sort(data, cmp)
@@ -215,12 +220,7 @@ class OptimizedListTests(unittest.TestCase):
         row.parent:GetScript('OnMouseWheel')(row.parent,-1)
         assert(row.entry.price == 4 and sorts == 0)
         row:Click()
-        assert(not row:IsVisible() and sorts == 0)
-        local back
-        for _,w in ipairs(widgets) do
-            if w:IsVisible() and w.scripts.OnClick and w:GetText()=='Back' then back=w;break end
-        end
-        assert(back):Click()
+        assert(row:IsVisible() and row.mark:IsShown() and sorts == 0)
         assert(row:IsVisible() and row.entry.price == 4 and sorts == 0)
         head:Click()
         assert(row.entry.price == 60 and sorts == 1)

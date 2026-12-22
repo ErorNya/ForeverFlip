@@ -15,7 +15,7 @@ local now = hour * 3600
 
 class SharedHistoryTests(unittest.TestCase):
     def test_sales_without_prices_draw_in_both_layouts_and_do_not_create_prices(self):
-        check = BASE + """
+        both = BASE + """
         local UI=F.UI
         local L=F.Locale.text
         F.Engine.clock=function() return now end
@@ -24,6 +24,8 @@ class SharedHistoryTests(unittest.TestCase):
         F.Data.market(F.db,F.Engine.scope()).history[key]=h
         UI.showHistory(key)
         local w=UI.historyFrame
+        """
+        check = both + """
         for _,r in ipairs({{'month',30,7},{'week',7,7},{'hours',24,4}}) do
             w.ranges[r[1]]:Click()
             local points=M.salesPoints(h,now,r[1])
@@ -39,10 +41,26 @@ class SharedHistoryTests(unittest.TestCase):
         UI.showHistory(key)
         assert(not w.bars[24].sold:IsShown() and w.summary:GetText()=='')
         """
-        run(check)
         lua = classic('uk')
         lua.execute(check)
         clean(lua)
+        run(both + """
+        local v=w.view
+        v.spark.GetWidth=function() return 480 end
+        v.spark.GetHeight=function() return 90 end
+        for _,b in ipairs(v.tabs) do if b.view=='sales' then b:Click() end end
+        for i,r in ipairs({{'hours',4},{'week',7},{'month',7}}) do
+            assert(v.ranges[i].range==r[1])
+            v.ranges[i]:Click()
+            assert(#v.drawn==1 and v.drawn[1].v==r[2] and v.summary:IsShown())
+            assert(v.summary:GetText():find(r[2]..' units',1,true),v.summary:GetText())
+        end
+        for _,b in ipairs(v.tabs) do if b.view=='history' then b:Click() end end
+        for i=1,3 do
+            v.ranges[i]:Click()
+            assert(#v.drawn==0 and v.empty:IsShown() and not v.dot:IsShown(),'sales are no prices')
+        end
+        """)
 
     def test_sale_and_auctionator_price_in_the_same_slot_stay_independent(self):
         run(BASE + """
@@ -110,7 +128,7 @@ class SharedHistoryTests(unittest.TestCase):
         """)
 
     def test_midnight_and_hour_boundaries_never_connect_across_a_gap(self):
-        run(BASE + """
+        classic().execute(BASE + """
         for _,unit in ipairs({3600,86400}) do
             local slot=math.floor(now/unit)
             local endAt=slot*unit
@@ -124,7 +142,7 @@ class SharedHistoryTests(unittest.TestCase):
         """)
 
     def test_curve_between_observations_stays_within_their_bounds(self):
-        run(BASE + """
+        classic().execute(BASE + """
         local values={120,400,410,70,70,180}
         local days={}
         for i,v in ipairs(values) do days[i]={d=hour-7+i,m=v} end

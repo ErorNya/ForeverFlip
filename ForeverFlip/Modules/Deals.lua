@@ -114,16 +114,42 @@ local function settings()
     return F.db.settings
 end
 
--- The money one deal may use (settings.spendShare of the money on hand); the crafting plan uses
--- the same.
+-- The money one deal may use (settings.spendShare, Market.goldLimit), never more than there is; the
+-- crafting plan uses the same.
 function D.budget()
-    local s = settings()
-    return math.floor(F.Engine.wallet() * (s.spendShare or 0.8))
+    local wallet = F.Engine.wallet()
+    local limit = F.Market.goldLimit(settings(), "spendShare", wallet, 0.8)
+    return limit and math.min(limit, wallet) or wallet
 end
 
--- The money one item may hold in all, stock and new resale (settings.itemShare).
+-- The money one item may hold in all, stock and new resale (settings.itemShare); math.huge without
+-- a limit.
 function D.itemBudget()
-    return math.floor(F.Engine.wallet() * (settings().itemShare or 0.3))
+    return F.Market.goldLimit(settings(), "itemShare", F.Engine.wallet(), 0.3) or math.huge
+end
+
+-- What one auction house visit may spend on deals (settings.spendLimit), nil without a limit. A
+-- share is taken of the gold the visit began with: of the gold left, it would shrink with each buy.
+function D.visitLimit()
+    return F.Market.goldLimit(settings(), "spendLimit", D.goldBase("visit"))
+end
+
+-- The copper a share of a gold limit is taken of (Rules.FIELDS[key].gold): what is carried now, what
+-- the visit began with, or what there was before today's resets.
+function D.goldBase(kind)
+    local wallet = F.Engine.wallet()
+    if kind == "visit" then
+        return F.Engine.visitGold or wallet + (F.Engine.spent or 0)
+    elseif kind == "day" then
+        return wallet + D.medianSpent()
+    end
+    return wallet
+end
+
+-- What may be spent now: the money in the bags, and no more than what is left of this visit's limit.
+function D.spendable()
+    local wallet, limit = F.Engine.wallet(), D.visitLimit()
+    return limit and math.min(wallet, limit - (F.Engine.spent or 0)) or wallet
 end
 
 -- One item may hold at most this share of the money (in stock plus the new purchase).
@@ -199,7 +225,8 @@ end
 
 -- Copper the resale below the median may still spend: the day's limit less today's
 -- purchases, its share of the money on hand and, with `key`, the item's limit less the stock of it.
--- Never more than the ordinary budget (D.budget).
+-- Never more than the ordinary budget (D.budget). A day's limit set as a share is taken of the gold
+-- before today's resets (what is left plus what they cost), so it does not shrink as they are bought.
 function D.medianRoom(key, now, slice)
     local s = settings()
     local wallet = F.Engine.wallet()
@@ -212,14 +239,13 @@ function D.medianRoom(key, now, slice)
             slice.spent = spent
         end
     end
-    local room = math.min(
-        D.budget(),
-        math.floor((tonumber(s.medianDayGold) or 0) * 10000) - spent,
-        math.floor(wallet * (tonumber(s.medianShare) or 0))
-    )
+    local limit = F.Market.goldLimit
+    local day, each = limit(s, "medianDayGold", wallet + spent), limit(s, "medianShare", wallet)
+    local room = math.min(D.budget(), day and day - spent or math.huge, each or math.huge)
     if key then
         local p = F.Engine.char().positions[key]
-        room = math.min(room, math.floor((tonumber(s.medianItemGold) or 0) * 10000) - (p and p.cost or 0))
+        local item = limit(s, "medianItemGold", wallet)
+        room = math.min(room, item and item - (p and p.cost or 0) or math.huge)
     end
     return math.max(0, room)
 end
@@ -227,7 +253,11 @@ end
 -- The market reset is off when its share of the gold or its day's gold is 0 (it has no switch).
 function D.medianOff()
     local s = settings()
-    return s.median == false or (tonumber(s.medianShare) or 0) <= 0 or (tonumber(s.medianDayGold) or 0) <= 0
+    local function off(key)
+        local value = tonumber(s[key]) or 0
+        return value <= 0 and value ~= F.Market.NO_LIMIT
+    end
+    return s.median == false or off("medianShare") or off("medianDayGold")
 end
 
 local function ctxSiteDemand(price, ctx)
@@ -418,10 +448,11 @@ local function vendorLead(reason, g, vendor, now, rows)
         vendorOnly = true,
         vendorBudget = math.huge,
         settings = {
-            vendorMinProfit = reason == "unit" and 1 or s.vendorMinProfit,
+            vendorMinProfit = reason == "unit" and 1 or F.Market.thresholds(s, vendor).vendorMinProfit,
             leaveLots = s.leaveLots,
             vendorMinDeal = 0,
             vendorMinROI = 0,
+            settingsUnits = { leaveLots = F.Market.unit(s, "leaveLots") },
         },
     })
     if preview and preview.profit > 0 then
@@ -2074,7 +2105,7 @@ function D.addFound(keys, price, now, anyEnding)
 end
 
 -- Whether a route of a listed deal still meets the player's limits (Market.thresholds `t`), as a
--- scan tests them while it builds the list. Other routes have rules of their own and pass.
+-- scan tests them while it builds the list. A shopping list entry has the player's own most and passes.
 function D.meetsLimits(route, t)
     local mode = route.mode
     if mode == "vendor" then
@@ -2084,10 +2115,14 @@ function D.meetsLimits(route, t)
         end
         local unit = route.cost / qty
         local gain = route.vendor - unit
-        return gain >= math.max(1, t.vendorMinProfit)
+        -- A least profit per unit set as a share is a share of this item's vendor price.
+        local least = F.Market.unit(settings(), "vendorMinProfit") == "percent"
+                and F.Market.thresholds(settings(), route.vendor).vendorMinProfit
+            or t.vendorMinProfit
+        return gain >= math.max(1, least)
             and gain * qty >= t.vendorMinDeal
             and (unit <= 0 or gain / unit >= t.vendorMinROI)
-    elseif mode == "flip" or mode == "median" then
+    elseif mode == "flip" or mode == "median" or mode == "disenchant" then
         if not U.finite(route.profit) or not U.finite(route.cost) or route.cost <= 0 then
             return true
         end
@@ -2223,12 +2258,15 @@ local function reviewRows(mode)
     return last.reviews[mode]
 end
 
--- Review rows are kept for manual inspection even when a profile hides them.
+-- Setting profileLimits: rows the limits of now would not list are left out (a deal of an older scan,
+-- a review, a bid). The limits are worked out first: a share compared as the number it is saved as
+-- (0.2) let every profit of a copper through, and the limits of every deal were not asked at all.
+local rowLimits = {}
 function D.profileAllows(d)
     if not settings().profileLimits or not d then
         return true
     end
-    return D.meetsLimits(d, settings())
+    return D.meetsLimits(d, F.Market.thresholds(settings(), d.vendor, rowLimits))
 end
 
 local function reviewAllowed(d)
@@ -2577,17 +2615,8 @@ function D.holding()
     return selectedHold(ui)
 end
 
--- What may be spent now: the money in the bags, and no more than what is left of this visit's
--- spending limit (Settings) when one is set. The Buy button, Buy next and Buy first shrink a
--- vendor deal to the same amount; T.overLimit stays the last guard of a purchase.
-local function spendable()
-    local budget = F.Engine.wallet()
-    local limit = tonumber(settings().spendLimit) or 0
-    if limit > 0 then
-        budget = math.min(budget, limit * 10000 - (F.Engine.spent or 0))
-    end
-    return budget
-end
+-- The Buy button, Buy next and Buy first shrink a vendor deal to D.spendable; T.overLimit stays the
+-- last guard of a purchase.
 
 -- A vendor deal is listed as the whole offer (d.offer: every unit on the shelf below the vendor
 -- price, its cost and its lots); what can be bought now is the part the money covers, cheapest lots
@@ -2610,7 +2639,7 @@ function D.fitWallet(d)
     if type(lots) ~= "table" or not U.finite(d.exit) then
         return d
     end
-    local budget, budgetSpent = spendable(), d.fitBudget
+    local budget, budgetSpent = D.spendable(), d.fitBudget
     if budgetSpent == budget then
         return d
     end
@@ -5241,7 +5270,7 @@ local function screenReview(batch, pre, low, i, d, now)
     end
     d.provisional, d.browseUnit, d.checkFailed, d.checkedAt = now, unit, nil, nil
     if d.mode == "vendor" and d.vendor and F.AH.vendorPrice(item.id) == d.vendor then
-        local t = F.Market.thresholds(settings())
+        local t = F.Market.thresholds(settings(), d.vendor)
         local gain = d.vendor - unit
         local total = gain * pre.quantities[item.id]
         local belowUnit = gain < math.max(1, t.vendorMinProfit)
@@ -6544,12 +6573,12 @@ function D.alert(d)
     if F.Advisor then
         F.Advisor.onFound(d)
     end
-    if d.profit < s.alertMinProfit then
+    if d.profit < F.Market.alertFloor(s, d.cost) then
         return false
     end
     local last = D.alerted[d.key]
-    local minutes = s.alertRepeatMinutes
-    local interval = (minutes == 5 or minutes == 30) and minutes or 10
+    local minutes = tonumber(s.alertRepeatMinutes)
+    local interval = U.finite(minutes) and minutes >= 0 and minutes <= 1440 and minutes or 10
     if last and clock() - last.at < interval * 60 and d.profit <= last.profit * 1.2 then
         return false
     end

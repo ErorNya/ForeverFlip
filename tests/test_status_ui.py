@@ -174,7 +174,7 @@ class SaleabilityTableTests(unittest.TestCase):
         -- Lots that vanished only (no lot tracked in part): the number, marked "~" as thin data.
         assert(plain('c:10')=='~8.0','must use history at resale exit, not purchase or cached rate: '..cell('c:10'))
         assert(plain('c:20')=='~0','observed zero is known')
-        assert(cell('c:30')=='-','unknown is not zero')
+        assert(cell('c:30')=='—','unknown is not zero')
         assert(cell('c:40')=='vendor','vendor sale does not need AH demand')
         assert(cell('c:50'):find(UI.C.dim,1,true) and cell('c:50'):find('2.0',1,true),'old data in the muted colour: '..cell('c:50'))
         ''')

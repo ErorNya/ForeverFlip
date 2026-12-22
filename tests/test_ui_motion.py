@@ -117,12 +117,13 @@ class MotionTests(unittest.TestCase):
             UI.show("analytics")
             assert(calls==1 and not UI.marketPanel:IsVisible())
             UI.show("settings:presets")
-            assert(not UI.standardAuctionButton and not UI.keyButtons)
+            assert(not UI.keyButtons and not UI.settingFrames.data:IsShown(), 'a page without fields waits for its visit')
+            UI.show("settings:keys")
+            local control, n = assert(UI.keyButtons), #widgets
             UI.show("settings:display")
-            local control, n = assert(UI.standardAuctionButton), #widgets
             UI.show("settings:presets")
-            UI.show("settings:display")
-            assert(control==UI.standardAuctionButton and #widgets==n)
+            UI.show("settings:keys")
+            assert(control==UI.keyButtons and #widgets==n)
         """)
 
     def test_large_forecast_paints_only_the_final_total_and_discards_old_routes(self):
@@ -230,8 +231,6 @@ class MotionTests(unittest.TestCase):
                     UI.show("journal:all")
                     UI.show("journal:vendor")
                     assert(active(UI.journalList)==fade and light.Scale.origin=="LEFT")
-                    assert(UI.journalHistoryFrame:GetParent()==UI.pages.journal)
-                    assert(UI.journalList.ffBg:GetParent()==UI.pages.journal)
                     local n, starts, count = #groups, fade.plays, #widgets
                     local badge = UI.menuKids["journal:vendor"].ffBadge.text
                     local writes, original = 0, badge.SetText
@@ -280,14 +279,18 @@ class MotionTests(unittest.TestCase):
 
     def test_buy_list_and_details_animate_only_on_navigation(self):
         runtime(False).execute(OPEN + ANIMATIONS + 'fire("AUCTION_HOUSE_SHOW")\n' + ORE + r"""
-            label("Copper Ore").parent:Click()
+            openRow("Copper Ore")
             local detail = W.motion.target
-            assert(active(detail) and detail:IsVisible())
+            assert(active(detail) and detail:IsVisible() and rows:IsVisible())
             local starts = W.motion.group.plays
             answer()
-            assert(W.motion.group.plays == starts)
-            button("Back"):Click()
-            assert(active(rows) and rows:IsVisible() and not detail:IsVisible())
+            assert(W.motion.group.plays == starts, 'the reply does not play it again')
+            local cross
+            for _, w in ipairs(widgets) do
+                if rawget(w, 'ffCross') and w:IsVisible() and w.parent.parent == detail then cross = w end
+            end
+            assert(cross):Click()
+            assert(not detail:IsVisible() and rows:IsVisible())
             assert(not F.db.errors or #F.db.errors == 0)
         """)
 
@@ -326,8 +329,8 @@ class MotionTests(unittest.TestCase):
             assert(not simple.playing and simple.plays==2)
             UI.showHistory("c:71")
             local history = assert(active(UI.historyFrame))
-            UI.historyFrame.ranges.week:Click()
-            assert(active(UI.historyFrame.chart)==history)
+            UI.historyFrame.view.ranges[2]:Click()
+            assert(active(UI.historyFrame.view.spark)==history)
             assert(groups[#groups].Scale.origin=="RIGHT")
             fire("AUCTION_HOUSE_CLOSED")
             MerchantFrame:Show()

@@ -65,7 +65,7 @@ class BestRouteTests(unittest.TestCase):
         assert(T.routeChoice('i:30') == 'vendor')
         r = row('i:30')
         assert(r.cols[5]:GetText():find('100%', 1, true), 'a merchant pays at once: 100%, as the model')
-        assert(r.cols[6]:GetText():find('your choice', 1, true), 'the Note says it is your choice')
+        assert(r.cols[6]:GetText():find('Your choice', 1, true), 'the Note says it is your choice')
         assert(UI.sellSureReset:IsEnabled(), 'the choice of a doubtful item can be reset')
         local chosen = r.cols[2]:GetText()
         UI.sellSureReset:Click()

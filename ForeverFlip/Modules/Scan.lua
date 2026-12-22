@@ -559,7 +559,7 @@ function S.onOtherScan()
         at = clock(),
         scope = F.Engine.scope(),
         base = F.AH.replicateCount(),
-        baseMark = F.AH.replicateMark(base),
+        baseMark = F.AH.replicateMark(),
         last = -1,
         other = true,
     }
@@ -899,7 +899,11 @@ end
 -- Return a vendor price and whether item data is known for this scan. Gear endings
 -- share item IDs, so cache definitive lookups for the duration of this scan.
 local function scanVendor(j, id)
-    local margin = tonumber(F.db and F.db.settings and F.db.settings.vendorMargin) or 0
+    local s = F.db and F.db.settings
+    local margin = tonumber(s and s.vendorMargin) or 0
+    if margin > 0 and F.Market.unit(s, "vendorMargin") == "exact" then
+        margin = -margin -- copper taken off, not a percent: another price for the same number
+    end
     if j.vendorMargin ~= margin then
         -- Settings can be changed while a large finish is split over frames. Do not
         -- reuse a price calculated with a previous vendor margin.
@@ -1647,6 +1651,13 @@ function S.scheduleReprice(last, settingsChanged, forceOld)
     }
 end
 
+-- Whether a changed limit can find deals the last scan left out: its rows are in memory until the
+-- next scan or /reload. True without a scan of this house too, when there is nothing to miss.
+function S.canReprice()
+    local last = S.last
+    return S.job ~= nil or not last or last.scope ~= F.Engine.scope() or (last.groups or last.profileGroups) ~= nil
+end
+
 function S.onSettings(keepVendor, forceOld)
     local last = S.last
     if F.Trade.op and F.Trade.op.route and not (keepVendor and F.Trade.op.route == "vendor") then
@@ -1675,7 +1686,8 @@ function S.onSettings(keepVendor, forceOld)
         end
     end
     F.Engine.changed()
-    if not loaded or not fresh and not forceOld then
+    if not fresh then
+        -- A deal the sniper or a search found after the scan has no rows in it to price again.
         F.Deals.applyLimits()
     end
     if fresh or forceOld and loaded then

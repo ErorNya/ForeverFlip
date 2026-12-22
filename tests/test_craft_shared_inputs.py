@@ -176,7 +176,7 @@ class SharedInputs(unittest.TestCase):
     def test_review_rechecks_lots_and_stock_before_starting_the_run(self):
         code = RECIPES + """
         local w = review(1)
-        assert(w.subtitle:GetText():find('30c') and w.summary:GetText():find('30c'))
+        assert(w.subtitle:GetText():find('30c') and (rawget(w, 'summary') or w.sums[1].value):GetText():find('30c'))
         assert(w.items[1].qty == 3 and w.items[1].total == 30)
         w.steps[1]:Click()
         assert(w.items[1].qty == 6 and w.subtitle:GetText():find('60c'))
@@ -200,7 +200,8 @@ class SharedInputs(unittest.TestCase):
         local w = review(1)
         assert(w.confirm:IsEnabled())
         w.padSeg.buttons[3]:Click()
-        assert(not w.confirm:IsEnabled() and w.wallet:GetText():find('not enough'))
+        assert(not w.confirm:IsEnabled() and w.sums[3].value:GetText():find('32c'))
+        assert(w.status:GetText():find('Reduce the quantity'),w.status:GetText())
         w.padSeg.buttons[1]:Click()
         money = 29
         w.confirm:Click()
@@ -215,9 +216,9 @@ class SharedInputs(unittest.TestCase):
         money=25
         r.qty:SetText('2')
         r.qty.scripts.OnTextChanged(r.qty,true)
-        assert(w.summary:GetText():find('20c') and r.detail:GetText():find('10c'))
+        assert(w.sums[1].value:GetText():find('20c') and r.detail:GetText():find('10c'))
         w.padSeg.buttons[3]:Click()
-        assert(w.confirm:IsEnabled() and w.summary:GetText():find('25c'))
+        assert(w.confirm:IsEnabled() and w.sums[1].value:GetText():find('20c') and w.sums[2].value:GetText():find('25c'))
         w.confirm:Click()
         local it=assert(UI.materialRun).items[1]
         assert(it.qty==2 and it.budget==25 and it.max==13 and not F.Trade.op)
@@ -235,7 +236,7 @@ class SharedInputs(unittest.TestCase):
         assert(not UI.materialRun and not F.Trade.op)
         edit:SetText('1')
         edit.scripts.OnTextChanged(edit,true)
-        assert(w.summary:GetText():find('9c'))
+        assert(w.sums[1].value:GetText():find('9c') and w.sums[2].value:GetText():find('9c'))
         w.confirm:Click()
         local it=assert(UI.materialRun).items[1]
         assert(it.qty==1 and it.budget==9 and it.max==9 and not F.Trade.op)

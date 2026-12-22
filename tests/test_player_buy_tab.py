@@ -129,7 +129,7 @@ class PlayerBuyTabTests(unittest.TestCase):
         lua.execute(BUY + '''
         run(21) -- the scan's message has had its time
         playerBrowse('');F.UI.refreshStatus()
-        assert(F.UI.status:GetText():find('Sniper paused'),F.UI.status:GetText())
+        assert(F.UI.statusNote:find('Sniper paused'),F.UI.statusNote)
         assert(F.UI.sniperSummary():find('Sniper paused'))''')
 
 

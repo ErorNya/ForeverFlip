@@ -58,7 +58,7 @@ class RealmTests(unittest.TestCase):
         end
         UI.show('stats'); UI.statsScope:Click(); UI.marketPanel:Show(); UI.viewButtons.strategies:Click()
         ctrl=true; UI.marketTable.rows[1]:Click()
-        assert(UI.marketText:GetText():find('Profit 3s 34c'), UI.marketText:GetText())
+        assert(UI.statsText:GetText():find('Profit 3s 34c'), UI.statsText:GetText())
         ''')
 
     def test_half_copper_rounds_toward_the_cost_of_the_units_sold(self):
@@ -177,6 +177,8 @@ class MeasureTests(unittest.TestCase):
         F.Deals.list = deals
         UI.show('stats')
         local prices, trades = UI.priceTable, UI.statsTable
+        assert(UI.tradeList:IsShown(), 'the player has results of their own')
+        UI.statsToggle:Click()
         ctrl = true
         prices.rows[1]:Click()
         UI.refreshStats()
@@ -203,15 +205,15 @@ class MeasureTests(unittest.TestCase):
         me.lots[1].received=103
         UI.show('journal'); UI.journalScope:Click()
         ctrl=true; UI.lotTable.rows[1]:Click(); UI.lotTable.rows[2]:Click()
-        local line=UI.journalHistory.lines[1]
-        assert(line:find('Rows 2') and line:find('Cost 2g 0s 3c') and line:find('Received 1s 3c'),line)
+        local line=UI.journalFoot.sums:GetText()
+        assert(line:find('Rows 2') and line:find('Cost 2g 3c') and line:find('Received 1s 3c'),line)
         UI.lotTable.headers[9]:Click()
-        assert(UI.journalHistory.lines[1]==line)
+        assert(UI.journalFoot.sums:GetText()==line)
         UI.journalHouseButton:Click()
         assert(not next(UI.lotTable.measure.ids))
         me.stats['c:10'].profit=-20001; me.stats['c:10'].sold=1
         UI.show('stats'); UI.statsTable.rows[1]:Click()
-        assert(UI.statsText:GetText():find('Profit -2g 0s 1c',1,true),UI.statsText:GetText())
+        assert(UI.statsText:GetText():find('Profit -2g 1c',1,true),UI.statsText:GetText())
         ''')
 
     def test_my_auctions_preserves_duplicate_items_and_drops_expired_ids(self):
@@ -235,16 +237,16 @@ class MeasureTests(unittest.TestCase):
         assert(t.rows[1].measureMark:IsShown() and not UI.journalSelected)
         t.scroll(1)
         shift=true; t.rows[2]:Click(); shift=false
-        local line=UI.journalHistory.lines[1]
+        local line=UI.journalFoot.sums:GetText()
         assert(line:find('Rows 5') and line:find('units 10') and line:find('Cost 5s') and line:find('Received'),line)
         ctrl=true; t.rows[2]:Click(); ctrl=false
-        assert(UI.journalHistory.lines[1]:find('Rows 4'))
+        assert(UI.journalFoot.sums:GetText():find('Rows 4'))
         t.headers[1]:Click()
-        assert(UI.journalHistory.lines[1]:find('Rows 4'))
+        assert(UI.journalFoot.sums:GetText():find('Rows 4'))
         shift=true; IsModifiedClick=function() return true end
         F.Compat.insertLink=function() return true end
         t.rows[2].link='item:10'; t.rows[2]:Click()
-        assert(UI.journalHistory.lines[1]:find('Rows 4'))
+        assert(UI.journalFoot.sums:GetText():find('Rows 4'))
         UI.show('journal:vendor'); UI.show('journal:all')
         assert(not next(t.measure.ids))
         ''')
@@ -267,7 +269,7 @@ class MeasureTests(unittest.TestCase):
         UI.marketPanel:Show(); sale(me,now,25,5)
         UI.viewButtons.results:Click()
         ctrl=true; UI.marketTable.rows[1]:Click(); ctrl=false
-        assert(UI.marketText:GetText():find('Profit 5c'),UI.marketText:GetText())
+        assert(UI.statsText:GetText():find('Profit 5c'),UI.statsText:GetText())
         UI.viewButtons.strategies:Click()
         assert(not next(UI.marketTable.measure.ids))
         ''')

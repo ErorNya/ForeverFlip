@@ -106,23 +106,214 @@ M.THRESHOLDS = {
     vendorMinDeal = 0,
     vendorMinROI = 0,
 }
+-- A limit is one saved number in one unit: "percent" or "exact" in s.settingsUnits (Core/Rules.lua
+-- lists the fields). A setting without a unit there is in the unit it always had, so the functions
+-- below ask only for the other one.
+-- NO_LIMIT stands where 0 already means "spend nothing": one deal, one item and the Market reset.
+M.NO_LIMIT = -1
+function M.unit(s, key)
+    local units = s and s.settingsUnits
+    return type(units) == "table" and units[key] or nil
+end
+
+-- A profit of `share` of what the sale brings is a return of share / (1 - share) on the cost.
+function M.returnOf(share)
+    share = tonumber(share)
+    if not U.finite(share) or share <= 0 then
+        return 0
+    end
+    return share < 1 and share / (1 - share) or math.huge
+end
+
+-- A minimum profit as copper and as a return: one of the two is 0, by the unit of the setting.
+local function profitFloor(s, key, default)
+    local value = tonumber(s[key]) or default
+    if not U.finite(value) or value < 0 then
+        value = 0
+    end
+    if M.unit(s, key) == "percent" then
+        return 0, M.returnOf(value)
+    end
+    return value, 0
+end
+
 -- dealMinProfit and dealMinROI (Settings -> Every deal) raise each kind's own limit: a whole deal of
 -- any kind must bring that much and that return.
 function M.floors(s)
-    local profit, roi = s and tonumber(s.dealMinProfit) or 0, s and tonumber(s.dealMinROI) or 0
-    return U.finite(profit) and math.max(0, profit) or 0, U.finite(roi) and math.max(0, roi) or 0
+    s = s or {}
+    local profit, share = profitFloor(s, "dealMinProfit", 0)
+    local roi = tonumber(s.dealMinROI) or 0
+    return profit, math.max(U.finite(roi) and math.max(0, roi) or 0, share)
 end
-function M.thresholds(s)
+
+-- The least profit and return of a resale. The Sniper asks for each browsed row: no table is built.
+function M.resaleFloors(s)
+    s = s or M.THRESHOLDS
+    local profit, roi = M.floors(s)
+    local resale, resaleROI = profitFloor(s, "minProfit", M.THRESHOLDS.minProfit)
+    return math.max(resale, profit), math.max(s.minROI or M.THRESHOLDS.minROI, roi, resaleROI)
+end
+
+-- The least profit of one unit sold to a merchant who pays `vendor` for it.
+local function vendorUnit(s, vendor)
+    local value = s.vendorMinProfit or M.THRESHOLDS.vendorMinProfit
+    if M.unit(s, "vendorMinProfit") == "percent" then
+        return U.finite(vendor) and math.ceil(vendor * value - 1e-6) or 0
+    end
+    return value
+end
+
+-- `vendor`: the vendor price of one unit, for a profit per unit set as a share of it. `out` is
+-- filled instead of a new table, for a caller that asks for every row of a list.
+function M.thresholds(s, vendor, out)
     s = s or {}
     local d = M.THRESHOLDS
     local profit, roi = M.floors(s)
-    return {
-        minProfit = math.max(s.minProfit or d.minProfit, profit),
-        minROI = math.max(s.minROI or d.minROI, roi),
-        vendorMinProfit = s.vendorMinProfit or d.vendorMinProfit,
-        vendorMinDeal = math.max(s.vendorMinDeal or d.vendorMinDeal, profit),
-        vendorMinROI = math.max(s.vendorMinROI or d.vendorMinROI, roi),
-    }
+    local deal, dealROI = profitFloor(s, "vendorMinDeal", d.vendorMinDeal)
+    out = out or {}
+    out.minProfit, out.minROI = M.resaleFloors(s)
+    out.vendorMinProfit = vendorUnit(s, vendor)
+    out.vendorMinDeal = math.max(deal, profit)
+    out.vendorMinROI = math.max(s.vendorMinROI or d.vendorMinROI, roi, dealROI)
+    return out
+end
+
+-- The gold limits: the unit each always had, "gold" a number of gold and "percent" a share of
+-- `gold` (copper). The other unit is a share, or copper. Returns copper, or nil without a limit.
+M.GOLD_LIMITS = {
+    spendShare = "percent",
+    itemShare = "percent",
+    medianShare = "percent",
+    medianItemGold = "gold",
+    medianDayGold = "gold",
+    allMaxGold = "gold",
+    spendLimit = "gold",
+}
+M.ZERO_IS_NO_LIMIT = { allMaxGold = true, spendLimit = true }
+function M.goldLimit(s, key, gold, default)
+    local value = tonumber(s and s[key]) or default or 0
+    if not U.finite(value) then
+        value = default or 0
+    end
+    if value == M.NO_LIMIT or M.ZERO_IS_NO_LIMIT[key] and value <= 0 then
+        return nil
+    end
+    local first = M.GOLD_LIMITS[key]
+    local unit = M.unit(s, key) or (first == "percent" and "percent" or "exact")
+    if unit == "percent" then
+        return math.floor(math.max(0, gold or 0) * math.max(0, value) + 1e-6)
+    elseif first == "gold" then
+        return math.floor(math.max(0, value) * 10000 + 0.5)
+    end
+    return math.floor(math.max(0, value))
+end
+
+-- What a merchant is expected to pay after the player's margin (Settings -> Vendor safeguards).
+-- Second value: whether the margin took anything.
+function M.vendorEstimate(price, s)
+    local margin = tonumber(s and s.vendorMargin) or 0
+    if not U.finite(margin) or margin <= 0 then
+        return price, false
+    end
+    if M.unit(s, "vendorMargin") == "exact" then
+        return math.max(1, price - math.floor(margin)), true
+    end
+    return math.max(1, math.floor(price * (1 - math.min(90, margin) / 100))), true
+end
+
+-- Units of `available` left on the shelf for other buyers. A share is rounded down, so a single
+-- unit is still a deal.
+function M.leftForOthers(s, available)
+    local value = tonumber(s and s.leaveLots) or 0
+    if not U.finite(value) or value <= 0 then
+        return 0
+    end
+    if M.unit(s, "leaveLots") == "percent" then
+        return math.floor(available * math.min(1, value) + 1e-6)
+    end
+    return math.floor(value)
+end
+
+-- The smallest profit a notice is shown for, of a deal that costs `cost`.
+function M.alertFloor(s, cost)
+    local value = tonumber(s and s.alertMinProfit) or 0
+    if M.unit(s, "alertMinProfit") == "percent" then
+        return math.ceil((cost or 0) * value - 1e-6)
+    end
+    return value
+end
+
+-- Selling (Settings -> Selling). `held`: units of one item in the bags and on sale together, so a
+-- share does not shrink with every click that posts a part of them.
+--   reserveUnits  units kept in the bags. A share is rounded down: 10% of a single sword is none,
+--                 and rounded up it would never be posted.
+--   postUnits     the most units one click posts, nil without a cap (a share of 100%)
+--   lotCap        the most lots of one item on sale, nil without a cap; `lots` = the lots the whole
+--                 stock would make
+--   relistGain    what a new post must bring over the old one: `net` is one unit at the old price
+--                 after the cut
+function M.reserveUnits(s, held)
+    local value = tonumber(s and s.reserveShare) or 0
+    if s and s.protectStock == false or not U.finite(value) or value <= 0 then
+        return 0
+    end
+    if M.unit(s, "reserveShare") == "exact" then
+        return math.floor(value)
+    end
+    return math.floor(held * math.min(1, value) + 1e-6)
+end
+
+function M.postUnits(s, held)
+    local value = tonumber(s and s.stackShare) or 1
+    if not U.finite(value) or value <= 0 then
+        return nil
+    end
+    if M.unit(s, "stackShare") == "exact" then
+        return math.max(1, math.floor(value))
+    end
+    return value < 1 and math.max(1, math.ceil(held * value - 1e-6)) or nil
+end
+
+function M.lotCap(s, lots)
+    local value = tonumber(s and s.listingCap) or 0
+    if not U.finite(value) or value <= 0 then
+        return nil
+    end
+    if M.unit(s, "listingCap") == "percent" then
+        return math.max(1, math.ceil(lots * math.min(1, value) - 1e-6))
+    end
+    return math.floor(value)
+end
+
+function M.relistGain(s, net, qty)
+    local value = tonumber(s and s.relistGain) or 0
+    if not U.finite(value) or value <= 0 then
+        return 0
+    end
+    return (M.unit(s, "relistGain") == "exact" and value or math.max(0, net) * value) * qty
+end
+
+-- What a sale must bring per unit after the cut to cover `cost` with the least profit wanted.
+function M.sellCost(s, cost)
+    local value = tonumber(s and s.sellMinReturn) or 0.05
+    value = U.finite(value) and math.max(0, value) or 0.05
+    if M.unit(s, "sellMinReturn") == "exact" then
+        return cost + value
+    end
+    return cost * (1 + value)
+end
+
+-- A price limit of the Selling page (undercutPercent, minPricePercent, maxPricePercent) in copper:
+-- a share of `price`, or the copper typed. Nil when the setting is 0, or when a share has no price.
+function M.priceLimit(s, key, price)
+    local value = tonumber(s and s[key]) or 0
+    if not U.finite(value) or value <= 0 then
+        return nil
+    end
+    if M.unit(s, key) == "exact" then
+        return value
+    end
+    return U.finite(price) and price * value or nil
 end
 
 -- The long price of an item: an average of its usual prices with a 30-day half-life, one number
@@ -200,17 +391,16 @@ function M.maxBuy(value, route, s, perUnit)
     if not U.finite(value) or value <= 0 then
         return nil
     end
-    local defaults = M.THRESHOLDS
-    s = s or defaults
+    s = s or M.THRESHOLDS
     if route == "vendor" then
-        return value - math.max(1, s.vendorMinProfit or defaults.vendorMinProfit)
+        return value - math.max(1, vendorUnit(s, value))
     end
-    local floorProfit, floorROI = M.floors(s)
-    local byReturn = value / (1 + math.max(0, s.minROI or defaults.minROI, floorROI))
+    local minProfit, minROI = M.resaleFloors(s)
+    local byReturn = value / (1 + math.max(0, minROI))
     if perUnit then
         return math.floor(byReturn)
     end
-    return math.floor(math.min(value - math.max(s.minProfit or defaults.minProfit, floorProfit), byReturn))
+    return math.floor(math.min(value - minProfit, byReturn))
 end
 
 local function qtyAbove(buckets, price)
@@ -2366,7 +2556,7 @@ function M.sellRoutes(q, count, s)
     count = math.max(1, math.floor(tonumber(count) or 1))
     local each = U.finite(q.cost) and q.cost > 0 and q.cost or 0
     local cost = each * count
-    local limits = M.thresholds(s)
+    local limits = M.thresholds(s, q.vendor)
     local out = {}
     if U.finite(q.vendor) and q.vendor > 0 then
         local revenue = q.vendor * count
@@ -3746,7 +3936,7 @@ function M.listingLead(rows, ctx)
     }
 end
 
-local function vendorPrefix(rows, vendor, limit, leave, thresholds)
+local function vendorPrefix(rows, vendor, limit, s, thresholds)
     local qty, cost = 0, 0
     local cap
     local roi = thresholds.vendorMinROI
@@ -3770,6 +3960,8 @@ local function vendorPrefix(rows, vendor, limit, leave, thresholds)
         end
         qty, cost = nextQty, nextCost
     end
+    -- Setting leaveLots: the priciest units below the vendor price stay listed for others.
+    local leave = M.leftForOthers(s, qty)
     if qty <= leave then
         return 0, qty == 0 and "unit" or "leave"
     end
@@ -3814,10 +4006,8 @@ function M.evaluate(rows, ctx, why)
         -- Setting vendorMinProfit is per unit: only lots that each earn it are taken. Counted on
         -- the whole deal, 3 units at 7c passed a 15c minimum, and the page showed profits of 7c.
         local limit = M.maxBuy(ctx.vendor, "vendor", s)
-        -- Setting leaveLots: the priciest units below the vendor price stay listed for others.
-        local leave = math.max(0, math.floor(s.leaveLots or 0))
-        thresholds = M.thresholds(s)
-        local allowed, rejected = vendorPrefix(rows, ctx.vendor, limit, leave, thresholds)
+        thresholds = M.thresholds(s, ctx.vendor)
+        local allowed, rejected = vendorPrefix(rows, ctx.vendor, limit, s, thresholds)
         local offerQty, offerCost, offerLots = 0, 0, {}
         for _, r in ipairs(rows) do
             if r.unit > limit or offerQty >= allowed then

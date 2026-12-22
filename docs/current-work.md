@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 19 December 2026.
+Updated 22 December 2026.
 
 ## Releases
 
@@ -66,6 +66,57 @@ lookup costs and Check all. Your own scans, shared scans and the site have separ
 FF3 keeps the daily records and supports optional forecasts (`fc`), hourly sales (`sh`) and
 hour-of-day price profiles (`hp`) in the linked pack. Public packs have no hourly section.
 
+## UI rebuild, not released
+
+[The specification](ui-full-rebuild-spec.md) and its [preview](assets/Forever-Flip-Preview.html) are implemented
+in the working copy: the main window with every page, Simple mode, the merchant window, the setup window,
+the launcher and all pop-up windows, in Modern and Warcraft. Where the two differ, the preview decides.
+Studio's QA compares the drawn pages with the preview. No check ran in the client.
+
+What differs from the preview on purpose:
+
+- The window is 1180 by 748 px, as the preview draws it. The specification says 787 px high.
+- Names of items keep the game's quality colours, and the Warcraft look uses the game's own art and fonts.
+- Actions the preview does not show (Ignore item, Ignore seller, Relist cheaper, Refresh, Other direction) stay
+  behind **…**. Posting in Simple mode keeps its price, quantity and duration.
+- Expected is in the hover of Profit under the table. Levelling has a **From** field, because the plan starts at
+  the character's skill.
+- Settings words say what the addon does where the preview's text promised something else.
+- Deals does not choose a row to buy by itself; the panel shows the first row until the player picks one.
+
+Classic is no longer offered. A profile with `classicUI` keeps it until the player picks Modern or
+Warcraft, so its files stay in the package.
+
+Still to do in the client, after a full restart: buy, post, cancel, relist and bid once each on Forever and
+Retail; both looks at 70%, 100% and 130% with and without Pixel Perfect; the fonts of the languages listed below.
+
+## Settings redesign, not released
+
+[The specification](settings-ui-implementation-spec.md) is implemented in the working copy for Modern and
+Classic. The offline tests pass. The maintainer has the build installed and looked at Buying and All in
+the client; the manual checklist is still open.
+
+Decided with the maintainer on 22 December 2026:
+
+- One number is saved with its unit. 50g stays 50g when the wallet grows. A limit per item starts empty in
+  the other unit.
+- The profiles use the values of the design preview. **Why these values** marks what is assumed.
+- Units per post caps one post; the rest goes with the next click.
+- New installs and **Reset settings** start on Balanced. Existing players keep their numbers.
+- All has seven strategies. Crafting and Levelling remain dedicated pages and are not All filters.
+
+Every setting was run alone over the maintainer's own scan of 27,622 items, from All Deals, in both
+units. The preview's **Vendor hunter** listed no vendor offer there: its 10% price margin alone left none
+of the 468 that All Deals finds, and so did its 10s minimum per deal. The maintainer chose Opportunity's
+vendor limits for it instead (no margin, 5c per unit, 5c per deal, 0% return), which list 59.
+
+Still to do:
+
+- Run the manual checklist at the end of the specification in the client, on Forever and Retail, in
+  English and Ukrainian, at 70%, 100% and 130%.
+- Check the bundled fonts in German, French, Spanish, Portuguese, Italian, Korean and Chinese clients.
+- Compare the profile values with confirmed sales before calling any of them measured.
+
 ## Checks for 0x36
 
 - **Tooltips.** Check [individual lines and Shift](user-guide.md#item-tooltips). Legacy compact
@@ -83,10 +134,8 @@ hour-of-day price profiles (`hp`) in the linked pack. Public packs have no hourl
 
 ## UI verification
 
-The maintainer asked for the whole UI to look and work like `studio/addon/sketches/forever_flip_web.html`.
-Studio renders the pages against the model. Start the game from a full shutdown after upgrading
-so it loads all new files. The [in-game checklist and simulation results](testing.md) identify
-the checks still open on the current client.
+Studio renders the pages in the simulated client and compares them with the preview. The
+[in-game checklist and simulation results](testing.md) identify the checks still open on the current client.
 
 - Our own window (`UI/UIWindow.lua`, `UI.win`), dragged by its header, the spot kept in
   `settings.windowPos`. The header holds Buy, Sell, Auctions, Forever Flip and More (other addons'
@@ -96,43 +145,30 @@ the checks still open on the current client.
   queue, purchase confirmation and posting rules.
 - The game's auction house frame stays open off screen at a scale of at least 0.5 so Auctionator can
   create its tabs. More updates when addons register tabs and brings the selected page into our window.
-- The look comes from `UITheme.lua` (the model's palette and cut corners), pictures drawn by
-  `tools/make_kit.py` (window light, hatch, shadow, button fills, tile glow), the 512 px icon sheet from
-  `tools/icons/render.mjs` (cells in `UI/UIIcons.lua`), Inter for text and Cascadia Mono for labels on
-  Latin clients.
-- Every page follows the model: the side menu lists groups with counts, a group's pages are chips, tiles
-  sit on top, Sure has a bar, the chart has History 24 H / 7 D / 30 D and the best times to buy and sell.
-  Sell has the Quick / Patient switch and gold, silver and copper boxes. Modern has
-  [ten Settings pages](user-guide.md#settings). Open Data → Diagnostics for scan timings,
-  rejection counts and trace controls. `test_settings_merged.py` opens each page.
-- Simple mode is the model's small window. The merchant has a window of our own (`UI/UIMerchant.lua`);
-  the game's merchant frame waits off screen at its normal size.
+- The look comes from `UITheme.lua`, pictures drawn by `tools/make_kit.py`, the icon sheet from
+  `tools/icons/render.mjs` (cells in `UI/UIIcons.lua`), Inter for text and Cascadia Mono for figures on
+  Latin and Cyrillic clients. [The manifest](assets/ui-asset-manifest.json) lists every picture and font.
+- The merchant has a window of our own (`UI/UIMerchant.lua`); the game's merchant frame waits off screen
+  at its normal size.
 - The game's category list and column headers are restyled through post-hooks, at the maintainer's
   choice and risk: watch for "blocked action" or "interface action failed" after a buy or a post.
 
-Decided with the maintainer: the merchant window has no border and no game window shows beside it; count
-badges keep cut corners; 24 H / 7 D / 30 D stand to the left of the chart, the history window starts on 30 D; the bag view
-in the Studio is a Studio helper and does not go into the addon.
+Decided with the maintainer: no game window shows beside the merchant window; 24 H / 7 D / 30 D stand to the
+left of the chart, the history window starts on 30 D and has its own period; the bag view in the Studio is a
+Studio helper and does not go into the addon.
 
-The item tooltip layout, the Sync window layout, and the hidden legacy Sell at / Check Sure / Reset
-controls are covered by the current implementation and automated UI checks. The legacy controls stay
-hidden because the current pages expose price checks in their selected-item actions. The user guide,
-README and screenshots show the current window.
-
-Modern and Classic Advisor use the same compact Plan layout. Sniper, Learning prices and Reset figures
-are controlled from their dedicated settings and scan controls rather than from the Plan footer.
-
-Check in game after a full restart (new pictures and fonts):
+Check in game after a full restart (new files, pictures and fonts):
 
 - the window: dragging, its spot after `/reload`, Escape, the game's frame never visible or clickable on
   our pages, More with TSM or Auctionator;
-- our Buy, Sell and Auctions pages: browsing the categories, a search, a purchase with its confirmation,
-  posting and cancelling;
-- the pictures: round or cut corners at every size (`SetTextureSliceMargins`), the hatch tiling, the
-  shadow not covering other windows, the icons' sharpness, that Cascadia Mono loads;
-- the pages at 1080p in English and Ukrainian: the switches, the scan button's fill during a full scan,
-  the chart's hover and range tabs, Simple mode's Sell bar, the merchant's offer cards, Bids' tiles,
-  To vendor's Buy first and Stop, Levelling's input row;
+- our Buy, Sell and Auctions pages: browsing the categories, a search with a maximum price, a purchase with
+  its confirmation, posting and cancelling;
+- the pictures: corners at every size (`SetTextureSliceMargins`), the shadow not covering other windows, the
+  icons' sharpness, that both fonts load;
+- the pages at 1080p in English and Ukrainian: the scan button's fill during a full scan, the chart's hover
+  and periods, Simple mode's three tabs, To vendor's Buy first and Stop, Levelling's input row;
+- the pop-up windows: setup from the first step to Apply settings and the reload it asks for, the mail window
+  while letters are taken, the materials window through a whole purchase, a deal banner during a fight;
 - once seen, not reproduced: a gold bar across the screen on the Auctions page.
 
 ## Older checks still open
@@ -141,9 +177,9 @@ Check in game after a full restart (new pictures and fonts):
   equipment, the data under "EU Normal", and Ignore item ([in-game checks](testing.md#in-game-checklist)).
 - The Advisor: every page fits in both languages, Plan's rows lead to their pages, the sniper's count after
   10 minutes, Rivals after Check prices, the Warehouse counting a bank tab once, Crafting → Buy materials,
-  the login report and the global limits on My items. The holidays need `C_Calendar` on WoW Forever.
+  the login report and the global limits on For sale. The holidays need `C_Calendar` on WoW Forever.
 - Full scan, Quick scan, Check all and a paused quick scan on Selling; login and `/reload` without freezes.
-- The ForeverTrading audit (checks T33–T36), the Goldwright audit (T37–T44), simple mode, the welcome page
+- The ForeverTrading audit (checks T33–T36), the Goldwright audit (T37–T44), simple mode, the setup window
   and Between houses (T45, T46).
 - Official prices (`ForeverFlip_Official`, written on the maintainer's PC by `..\site`): the prices, the
   "Blizzard" labels and Between houses, which needs 12 hours of sales.

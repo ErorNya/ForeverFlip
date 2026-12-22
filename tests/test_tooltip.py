@@ -118,8 +118,9 @@ class LayoutTests(unittest.TestCase):
             return #self:GetText() * 6
         end
         local price = U.money(225)
-        assert(price:find("Codex%-icons") and UI.tipTextWidth(price) == 4 * 6 + 2 * 11)
-        assert(UI.tipTextWidth("|cffAABBCC" .. price .. "|r") == 4 * 6 + 2 * 11)
+        local n1 = #(price:gsub("|T.-|t", ""))
+        assert(price:find("Codex%-icons") and UI.tipTextWidth(price) == n1 * 6 + 2 * 10, UI.tipTextWidth(price))
+        assert(UI.tipTextWidth("|cffAABBCC" .. price .. "|r") == n1 * 6 + 2 * 10)
         local bars = UI.tipSpark({{v=1}, {v=2}, {v=3}})
         assert(UI.tipTextWidth(bars) == 3 * 4 + 2 * 2)
         local rec = UI.tipRecorder()
@@ -415,7 +416,7 @@ class SecretTooltipTests(unittest.TestCase):
         ''')
         for _ in range(2):
             text = clean(lua.eval('hover()'))
-            self.assertIn('Vendor price = (5 x 1s 00c)  5s 00c', text)
+            self.assertIn('Vendor price = (5 x 1s)  5s', text)
             self.assertIn('FOREVER FLIP', text)
             self.assertFalse(lua.eval('holdsSecret(ForeverFlip.UI.tipRules)'))
             self.assertEqual(lua.eval('tooltipErrors()'), '')
@@ -427,12 +428,12 @@ class SecretTooltipTests(unittest.TestCase):
 
     def test_a_secret_sell_price_prices_one_item(self):
         lua = instance()
-        self.assertIn('Vendor price = (5 x 1s 00c)  5s 00c', clean(lua.eval('hover()')))
+        self.assertIn('Vendor price = (5 x 1s)  5s', clean(lua.eval('hover()')))
         lua = instance(['price'])
         text = clean(lua.eval('hover()'))
         self.assertEqual(lua.eval('tooltipErrors()'), '')
         self.assertIn('FOREVER FLIP', text)
-        self.assertIn('Vendor price = 1s 00c', text)
+        self.assertIn('Vendor price = 1s', text)
 
     def test_secret_lines_leave_the_block_whole(self):
         everything = ('count', 'text', 'width', 'font', 'price')

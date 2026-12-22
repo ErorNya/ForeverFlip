@@ -35,7 +35,7 @@ class DealCheckTests(unittest.TestCase):
         local before=snapshot(h.sales)..'|'..d.exit..'|'..d.profit
         assert(UI.checkDeal('80s'))
         local r=row('c:10')
-        assert(clean(r.cols[3]:GetText())=='80s 00c', r.cols[3]:GetText())
+        assert(clean(r.cols[3]:GetText())=='80s', r.cols[3]:GetText())
         assert(D.checkDeal(d,8000,now).profit>d.profit, 'a higher price, a higher profit')
         assert(snapshot(h.sales)..'|'..d.exit..'|'..d.profit==before, 'market data and deal unchanged')
         assert(UI.dealBox.full():find('Check'), UI.dealBox.full())''')
@@ -44,10 +44,10 @@ class DealCheckTests(unittest.TestCase):
         run(RESALE + '''UI.checkDeal('80s')
         UI.dealSort=1;UI.refresh();F.Engine.changed();UI.refresh()
         assert(UI.selected=='c:10' and UI.dealCheck and UI.dealCheck.price==8000)
-        assert(clean(row('c:10').cols[3]:GetText())=='80s 00c')
+        assert(clean(row('c:10').cols[3]:GetText())=='80s')
         UI.dealCheckReset:Click()
         assert(UI.dealCheck==nil)
-        assert(clean(row('c:10').cols[3]:GetText())~='80s 00c')
+        assert(clean(row('c:10').cols[3]:GetText())~='80s')
         assert(UI.dealCheckPrice:GetText()==U.plainMoney(D.get('c:10').exit), UI.dealCheckPrice:GetText())''')
 
     def test_another_deal_or_the_vendor_page_drops_the_check(self):
@@ -77,7 +77,7 @@ class MyItemsTests(unittest.TestCase):
     def test_for_sale_and_hidden_are_menu_views(self):
         run(SELL + '''local kids=UI.menuKids
         assert(kids['sell:sale'] and kids['sell:hidden'])
-        assert(kids['sell:sale'].ffBadge.text:GetText()=='1', kids['sell:sale'].ffBadge.text:GetText())
+        assert(kids['sell:sale'].count==1, kids['sell:sale'].count)
         assert(kids['sell:sale']:IsShown() and kids['sell:sale'].selected:IsShown())
         kids['sell:hidden']:Click()
         assert(UI.sellView=='hidden' and UI.sellSelected==nil)
@@ -103,7 +103,7 @@ class MyItemsTests(unittest.TestCase):
         assert(not UI.sellCheckPrice:IsShown() and not UI.sellSureButton:IsShown())
         return full''')
         text = clean(text)
-        self.assertIn('Check at 5g 00s each', text)
+        self.assertIn('Check at 5g each', text)
         self.assertIn('Too few sales were seen', text)
 
 

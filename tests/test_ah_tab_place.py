@@ -134,17 +134,14 @@ class PriceSettingHintTests(unittest.TestCase):
         run(SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
         UI.show('settings')
         local seen = {}
-        for _, e in ipairs(UI.settingBoxes) do
-            local key = e.field[1]
-            if key == 'undercutPercent' or key == 'minPricePercent' or key == 'maxPricePercent' then
-                tooltipLines = {}
-                e.scripts.OnEnter(e)
-                local body = tooltipLines[#tooltipLines]
-                assert(body and #body > 80 and body:find('0 =', 1, true), key .. ': ' .. tostring(body))
-                assert(not seen[body], 'each says something of its own'); seen[body] = key
-            end
-        end
-        assert(seen and next(seen), 'the three boxes are on the page')''')
+        for _, key in ipairs({ 'undercutPercent', 'minPricePercent', 'maxPricePercent' }) do
+            local e = UI.common.form.byKey[key]
+            tooltipLines = {}
+            e.scripts.OnEnter(e)
+            local body = tooltipLines[#tooltipLines]
+            assert(body and #body > 80 and body:find('0 =', 1, true), key .. ': ' .. tostring(body))
+            assert(not seen[body], 'each says something of its own'); seen[body] = key
+        end''')
 
 
 if __name__ == '__main__':

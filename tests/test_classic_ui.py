@@ -19,7 +19,7 @@ def classic(language="en", welcome=False):
         F, UI = ForeverFlip, ForeverFlip.UI
         assert(UI.classic and not UI.win and not UI.theme)
         local s=F.db.settings
-        for k,v in pairs(F.Data.PRESETS.balanced) do s[k]=v end
+        for _,k in ipairs(F.Rules.CORE) do s[k]=F.Data.PRESETS.balanced[k] end
         s.mode, s.vendorMargin, s.vendorMinDeal, s.vendorMinROI='expert',0,0,0
         fire('AUCTION_HOUSE_SHOW')
         if not showWelcome then UI.frame:Show() end
@@ -556,7 +556,7 @@ class ClassicUI(unittest.TestCase):
                     end
                     local coins=F.Util.money(435)
                     assert(coins:find("|T",1,true))
-                    assert(UI.tipTextWidth(coins)==4*6+2*11)
+                    assert(UI.tipTextWidth(coins)==4*6+2*10)
                     F.Util.moneyIcons=nil
                     assert(UI.tipTextWidth(F.Util.money(435))==4*6+2*10)
                     GameTooltip.itemLink=link(10)

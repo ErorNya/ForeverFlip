@@ -112,7 +112,11 @@ class PriceWar(unittest.TestCase):
         s.alertDuration,s.alertPosition=8,"LEFT"
         assert(D.alert(d) and say==1 and sound==0 and flash==0)
         local frame=UI.dealNotice
-        assert(frame:IsShown() and frame.remaining==8 and frame.caption:GetText()==d.link)
+        assert(frame:IsShown() and frame.remaining==8 and frame.caption:GetText():find('Item 10',1,true))
+        function frame:IsMouseOver() return true end
+        frame:GetScript("OnUpdate")(frame,8.1)
+        assert(frame:IsShown(),'it waits while the pointer is on it')
+        function frame:IsMouseOver() return false end
         frame:GetScript("OnUpdate")(frame,8.1)
         assert(not frame:IsShown())
         s.alertSound,s.alertFlash=true,true

@@ -153,9 +153,7 @@ class RouteCoverageTests(unittest.TestCase):
         fullScan()
         assert(not F.Deals.forPurchase('c:10','vendor'))
         UI.show('settings:safety')
-        for _,b in ipairs(UI.settingBoxes) do
-            if b.field[1]=='vendorMinDeal' then b:SetText('1s') end
-        end
+        UI.common.form.byKey.vendorMinDeal:SetText('1s')
         UI.saveButton:Click()
         assert(S.repricing)
         while S.repricing do S.step() end

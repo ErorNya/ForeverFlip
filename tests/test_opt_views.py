@@ -65,16 +65,17 @@ class ViewWorkTests(unittest.TestCase):
         F.Analytics.market=function(...) market=market+1; return fetch(...) end
         F.Trade.itemStats=function(...) trades=trades+1; return stats(...) end
         UI.show("stats")
-        assert(trades==1)
+        assert(UI.tradeList:IsShown() and trades==1, 'opens on the results there are: '..trades)
         local found
         for _,r in ipairs(UI.statsTable.rows) do
             if r.key=="c:104" then found=r.name:GetText() end
         end
         assert(found and found:find("Copper Modulator",1,true),found)
+        UI.statsToggle:Click()
         trades=0
         UI.refreshStats()
         assert(UI.priceList:IsShown() and work==0 and market==0 and trades==0)
-        assert(UI.statsText:GetText():find(": 2",1,true),UI.statsText:GetText())
+        assert(UI.statsText:GetText():find("days) 2",1,true),UI.statsText:GetText())
         UI.marketPanel:Show()
         UI.refreshStats()
         assert(market==1 and work==0)
@@ -89,7 +90,7 @@ class ViewWorkTests(unittest.TestCase):
         assert(staleRows==2 and F.Trade.staleCount()==staleRows)
         c.positions["c:104"].qty=0
         UI.statsToggle:Click()
-        assert(UI.statsText:GetText():find(": 1",1,true))
+        assert(UI.statsText:GetText():find("days) 1",1,true))
         """)
 
     def test_price_table_scroll_follows_pointer_and_only_prices_visible_items(self):
@@ -141,5 +142,5 @@ class ViewWorkTests(unittest.TestCase):
         F.Engine.homeSide=function() return nil end
         UI.refreshTransfer()
         assert(not s.take:IsEnabled() and s.table.empty:GetText():find("No transfer route"))
-        assert(s.help:GetText()=="" and F.Transfer.trip()==nil)
+        assert(F.Transfer.trip()==nil)
         """)

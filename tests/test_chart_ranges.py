@@ -35,7 +35,7 @@ class ChartRanges(unittest.TestCase):
             for _,v in ipairs(UI.insights) do
                 assert(v.source:GetText()=='Site · 30/30 days', v.source:GetText())
                 assert(#v.drawn==30 and v.drawn[1].v==471 and v.drawn[30].v==500)
-                assert(v.xy[1].x==0 and v.xy[30].x==300)
+                assert(v.xy[1].x==5 and v.xy[30].x==295, 'each price in the middle of its day')
             end
             UI.dealInsight.ranges[1]:Click()
             for _,v in ipairs(UI.insights) do
@@ -63,10 +63,10 @@ class ChartRanges(unittest.TestCase):
             assert(F.Raw.importCommunity()==1)
             v.spark.GetWidth=function() return 300 end
             v.spark.GetHeight=function() return 70 end
-            UI.dealChartRange='month'
+            UI.chartChoice.detail.range='month'
             UI.previewMarket(v, key, nil, true, 10164, 'Templar Chestplate')
-            assert(v.prompt:IsShown() and v.source:GetText()=='Site · 7/30 days', v.source:GetText())
-            assert(#v.drawn==7 and math.abs(v.xy[1].x - 300*23/29)<.0001 and v.xy[7].x==300)
+            assert(v.itemTip:IsShown() and v.source:GetText()=='Site · 7/30 days', v.source:GetText())
+            assert(#v.drawn==7 and math.abs(v.xy[1].x - 300*23.5/30)<.0001 and v.xy[7].x==295)
             assert(v.site.m==299999 and v.median==186663)
             assert(v.price:GetText():find('18g',1,true) and v.change:GetText():find('+20.0%',1,true))
             tooltipLines={}
@@ -75,19 +75,19 @@ class ChartRanges(unittest.TestCase):
             assert(lines:find('Website price',1,true) and lines:find('29g',1,true))
             assert(lines:find('Displayed median',1,true) and lines:find('18g',1,true))
             assert(lines:find('7/30 days',1,true) and lines:find('up to 30 days',1,true))
-            UI.dealChartRange='week'
+            UI.chartChoice.detail.range='week'
             v.paintView()
-            assert(v.source:GetText()=='Site · 7/7 days' and v.xy[1].x==0)
-            UI.dealChartRange='hours'
+            assert(v.source:GetText()=='Site · 7/7 days' and math.abs(v.xy[1].x-300*.5/7)<.0001)
+            UI.chartChoice.detail.range='hours'
             v.paintView()
             assert(v.source:GetText()=='Site · 1/24 h')
             assert(#v.drawn==1 and v.drawn[1].v==299999 and v.dot:IsShown() and not v.empty:IsShown())
             for _,line in ipairs(v.lines) do assert(not line:IsShown()) end
-            UI.dealChartView='sell'
+            UI.chartChoice.detail.mode='sell'
             v.paintView()
             assert(v.source:GetText()=='Site · 1/24 h' and v.coverage=='1/24 h' and not v.dot:IsShown())
             assert(not v.extreme and #v.drawn==1 and not v.empty:IsShown())
-            UI.dealChartView='history'
+            UI.chartChoice.detail.mode='history'
             UI.previewMarket(v,nil)
             assert(not v.site and not v.median and not v.coverage and v.empty:IsShown())
             assert(not v.source:GetText():find('Site',1,true))
@@ -111,7 +111,7 @@ class ChartRanges(unittest.TestCase):
             h.shared.from='Guildmate'
             assert(not F.Raw.siteQuote(scope,key,h,now))
             h.shared.from='community'
-            UI.dealChartRange='hours'
+            UI.chartChoice.detail.range='hours'
             UI.previewMarket(v,key,nil,false)
             assert(v.site and not v.median and v.localLow==175 and v.source:GetText()=='FF + Site · 1/24 h')
             assert(#v.drawn==1 and v.drawn[1].v==200 and not v.drawn[1].site)
@@ -141,7 +141,7 @@ class ChartRanges(unittest.TestCase):
             assert(count == 3 and tableView.offset == 1)
         """)
 
-    def test_smooth_curve_keeps_real_extrema_and_time_order_across_missing_slots(self):
+    def test_the_curve_goes_straight_from_price_to_price_across_missing_slots(self):
         run("""
             local v=ForeverFlip.UI.dealInsight
             local spark, create=v.spark, v.spark.CreateTexture
@@ -151,26 +151,20 @@ class ChartRanges(unittest.TestCase):
                 local tex=create(self,...)
                 function tex:SetPoint(_,_,_,x,y) self.x,self.y=x,y end
                 function tex:SetSnapToPixelGrid(enabled) self.snap=enabled end
-                function tex:SetRoundLayoutToNearestPixel(enabled) self.round=enabled end
                 function tex:SetTexelSnappingBias(value) self.bias=value end
                 return tex
             end
             local prices={{d=1,v=100},{d=2,v=900},{d=3,v=900},{d=23,v=101},{d=24,v=100},{d=30,v=500}}
             v.draw(prices,1,30)
-            local i, prev, lastY=1, -1, v.xy[1].y
-            for _,line in ipairs(v.lines) do
-                assert(line.snap==false and line.round==false and line.bias==0)
-                assert(line.x>prev)
-                if line.x>v.xy[i+1].x then
-                    i=i+1
-                    lastY=v.xy[i].y
-                end
+            assert(#v.lines==#prices-1 and v.drawn==prices and #v.xy==#prices)
+            for i,line in ipairs(v.lines) do
+                -- A piece snapped to the pixel grid on its own would leave a step at the join.
+                assert(line.snap==false and line.bias==0)
                 local a,b=v.xy[i],v.xy[i+1]
-                assert(line.y>=math.min(a.y,b.y) and line.y<=math.max(a.y,b.y))
-                assert((line.y-lastY)*(b.y-a.y)>=0)
-                prev,lastY=line.x,line.y
+                assert(line.x==(a.x+b.x)/2 and line.y==(a.y+b.y)/2 and b.x>a.x)
             end
-            assert(i==#prices-1 and v.drawn==prices and #v.xy==#prices)
+            assert(v.xy[2].y==v.xy[3].y and v.xy[2].y>v.xy[6].y, 'the dearest stands highest')
+            assert(v.xy[1].y==v.xy[5].y and v.xy[1].y>0, 'the cheapest still over the bottom line')
         """)
 
     def test_scrolling_preserves_the_curve_but_new_samples_and_layout_redraw_it(self):
@@ -194,12 +188,12 @@ class ChartRanges(unittest.TestCase):
             assert(moved == 1 and view.xy[2].y < xy[2].y)
             fresh[2].d = 6
             view.draw(fresh, 1, 7)
-            assert(moved == 2 and view.xy[2].x == 100)
+            assert(moved == 2 and math.abs(view.xy[2].x-120*5.5/7)<.0001)
             view.draw(fresh, 2, 8)
-            assert(moved == 3 and view.xy[2].x == 80)
+            assert(moved == 3 and math.abs(view.xy[2].x-120*4.5/7)<.0001)
             width, height = 60, 50
             view.draw(fresh, 2, 8)
-            assert(moved == 4 and view.xy[2].x == 40 and not view.lines[#view.lines]:IsShown())
+            assert(moved == 4 and math.abs(view.xy[2].x-60*4.5/7)<.0001)
             view.draw({})
             assert(not line:IsShown() and view.empty:IsShown() and not view.xy)
             view.draw(fresh, 2, 8)
@@ -217,24 +211,25 @@ class ChartRanges(unittest.TestCase):
             view.spark.GetHeight = function() return 70.5 end
             view.now = 400 * 86400
             view.h = {days = {{d=395, m=200}, {d=397, m=900}, {d=400, m=500}}}
-            assert(UI.dealChartRange == "week")
+            assert(UI.chartChoice.detail.range == "week")
             view.paintView()
-            assert(#view.xy == 3 and view.xy[1].x == 40 and view.xy[3].x == 240)
+            -- Seven days share the width; each price stands in the middle of its own.
+            assert(#view.xy == 3 and math.abs(view.xy[1].x-240*1.5/7)<.0001 and math.abs(view.xy[3].x-240*6.5/7)<.0001)
             assert(view.drawn[2].v == 900 and view.xy[2].y > view.xy[3].y)
             assert(view.dot:IsShown() and not view.empty:IsShown())
-            right, UI.dealChartRange = 400, "month"
+            right, UI.chartChoice.detail.range = 400, "month"
             view.paintView()
-            assert(math.abs(view.xy[1].x - 300*24/29)<.0001 and view.xy[3].x == 300)
-            UI.dealChartRange = "hours"
+            assert(math.abs(view.xy[1].x - 300*24.5/30)<.0001 and view.xy[3].x == 295)
+            UI.chartChoice.detail.range = "hours"
             view.paintView()
             assert(not view.xy and not view.dot:IsShown() and view.empty:IsShown())
             for _, line in ipairs(view.lines) do assert(not line:IsShown()) end
             local hour = math.floor(view.now / 3600)
             view.h.hr = M.ringPut(M.ringPut(nil, hour - 1, 200, 24), hour, 400, 24)
             view.paintView()
-            assert(#view.xy == 2 and view.xy[1].x > 280 and view.xy[2].x == 300)
+            assert(#view.xy == 2 and view.xy[1].x > 280 and view.xy[2].x == 300*23.5/24)
             view.draw({{v=200}, {v=200}})
-            assert(view.xy[1].y == 70.5 * 6 / 80 and view.xy[2].y == view.xy[1].y)
+            assert(math.abs(view.xy[1].y - 70.5 / 2 / 1.06)<.0001 and view.xy[2].y == view.xy[1].y, 'across the middle')
         """)
 
     def test_hover_respects_selected_history_tab(self):
@@ -244,14 +239,14 @@ class ChartRanges(unittest.TestCase):
             local red
             tab.label.SetTextColor = function(_, r) red = r end
             tab.scripts.OnEnter(tab)
-            assert(red == c.soft[1])
+            assert(red == c.white[1])
             tab.scripts.OnLeave(tab)
-            assert(red == c.dim[1])
+            assert(red == c.muted[1])
             tab:Click()
             tab.scripts.OnLeave(tab)
-            assert(UI.dealChartView == "buy" and red == c.word[1])
+            assert(UI.chartChoice.detail.mode == "buy" and red == c.word[1])
             UI.dealInsight.tabs[1]:Click()
-            assert(UI.dealChartView == "history" and red == c.dim[1])
+            assert(UI.chartChoice.detail.mode == "history" and red == c.muted[1])
         """)
 
     def test_curve_reuses_the_active_palette_and_a_white_gradient_base(self):
@@ -348,8 +343,8 @@ class ChartRanges(unittest.TestCase):
             local v = UI.dealInsight
             v.spark.GetWidth = function() return 300 end
             v.spark.GetHeight = function() return 70 end
-            UI.dealChartRange = 'month'
-            UI.dealChartView = 'sales'
+            UI.chartChoice.detail.range = 'month'
+            UI.chartChoice.detail.mode = 'sales'
             UI.fillInsight(v, {key='c:10', id=10, source='Market reference', price=500}, h, now)
             assert(#v.drawn == 2 and v.drawn[1].v == 4 and v.drawn[2].v == 7,
                 #v.drawn)

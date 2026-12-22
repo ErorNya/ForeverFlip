@@ -75,13 +75,13 @@ class TimerCountTests(unittest.TestCase):
 
 class SavedDataDialogTests(unittest.TestCase):
     def test_no_saved_data_dialog_uses_the_client_language(self):
-        lua = load('''function GetLocale() return "ukUA" end
-        StaticPopupDialogs={};function StaticPopup_Show(name) popup=StaticPopupDialogs[name] end''')
+        lua = load('''function GetLocale() return "ukUA" end''')
         lua.execute('''ForeverFlipData=nil;fire('ADDON_LOADED','ForeverFlip')
         local L=ForeverFlip.Locale
-        assert(ForeverFlip.Engine.noSavedData and popup)
-        assert(popup.button1==L.uk['Reload'] and popup.button2==L.uk['Continue'],popup.button1)
-        assert(not popup.text:find('found no saved data',1,true),popup.text)''')
+        local ask=ForeverFlip.UI.confirmFrame
+        assert(ForeverFlip.Engine.noSavedData and ask:IsShown())
+        assert(ask.accept:GetText()==L.uk['Reload'] and ask.cancel:GetText()==L.uk['Continue'],ask.accept:GetText())
+        assert(not ask.heading:GetText():find('found no saved data',1,true),ask.heading:GetText())''')
 
 
 class ApiDealTests(unittest.TestCase):

@@ -10,7 +10,7 @@ how the numbers are calculated, read [How it works](how-it-works.md).
 - [Buying](#buying)
 - [Shopping list and ignored items](#shopping-list-and-ignored-items)
 - [Bids](#bids) (Deals → Bids)
-- [Sell my items](#sell-my-items) (Selling → My items)
+- [Sell my items](#sell-my-items) (Selling → For sale)
 - [My auctions](#my-auctions) (Selling → My auctions)
 - [Statistics by item](#statistics-by-item) (Analytics → By item)
 - [Analytics](#analytics) (Analytics → Overview)
@@ -46,14 +46,22 @@ with the pages below, and **More** for the tabs other addons add (hidden when no
 are the house, your gold, the Simple mode switch and close. On the first visit, choose a mode or
 dismiss the welcome panel to continue in Expert mode. To use the game's own auction window for one
 visit, press **Open standard auction** under **Settings → Interface → Opening**; its **Forever Flip**
-tab brings you back. **Settings → Interface** also switches every window between **Modern**,
-**Warcraft** (the Modern window in the game's own stone, bronze and gold, with the game's fonts) and
-**Classic 3.5** after `/reload`. Type `/ff guide` for a short guide to the numbers, the kinds of
+tab brings you back. **Settings → Interface** also switches every window between **Modern** and
+**Warcraft** (the same window in the game's own stone, bronze and gold, with the game's fonts) after
+`/reload`. The old Classic window is no longer offered. If you use it, it stays until you pick one of
+the two. Type `/ff guide` for a short guide to the numbers, the kinds of
 deals and what to check before you buy.
 
-The top bar shows scan controls and the current task. The left menu includes the scan summary.
-Use the tabs above the table to choose a strategy. Scroll a long table with the wheel.
-Shift-click an item to put its link in chat.
+The top bar shows scan controls and the current task. The foot of the left menu shows the last scan:
+its age, the auctions and items it read, how many deals are checked and ready, and what the sniper is
+doing. **Discord** and **Sync** under it open a link to copy.
+Use the chips above the table to choose a page of the group. Scroll a long table with the wheel, or use
+the page buttons under it. Shift-click an item to put its link in chat.
+
+A click on a row chooses it. The panel on the right then shows the item's prices, its chart and the best
+hours to buy and sell, and the bar at the bottom holds the buttons for that row. Actions you need less
+often, such as **Ignore item** and **Ignore seller**, are behind the **…** button of the bar. Rest the
+pointer on the text in the bar to read the full explanation.
 
 | Entry | Tabs |
 |---|---|
@@ -62,7 +70,7 @@ Shift-click an item to put its link in chat.
 | **Selling** | For sale · Hidden · My auctions · Undercuts |
 | **Advisor** | Plan · Stock review · Gathering · Houses · Rivals · Warehouse |
 | **Analytics** | Overview · By item · Journal and profit |
-| **Settings** | Profile · Buying · Selling · Scanning · Alerts · Interface · Tooltips · Shortcuts · Sharing · Data |
+| **Settings** | Profile · Buying · Selling · Scanning · Alerts · Interface · Tooltips · Shortcuts · Data |
 
 Forever Flip remembers the last page you opened, and each entry opens the tab you used last.
 
@@ -71,19 +79,40 @@ Forever Flip remembers the last page you opened, and each entry opens the tab yo
 - **Right-click any item row** in any table to open its
 [price history](#price-history-window).
 
+### Buy, Sell and Auctions
+
+These three pages in the header replace the game's own tabs. They share the addon's search queue, price
+checks and purchase confirmation.
+
+- **Buy.** Pick a category from the list on the left or type a name and press **Search**. **Filters** sets
+  the level range, the rarity, a maximum price, usable items and **Only items in bags**. Click an item to
+  choose it, then press **View listings**, or double-click it. On the listings, choose a lot and press
+  **Buy**; for a commodity type the quantity first. **Reset search** clears the text and the filters.
+- **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
+  the quantity, the price and the duration, and press **Post auction**. The page shows the total, the
+  deposit and the auction cut before you post, and the sellers you compete with beside it. **Quick sale**
+  and **Patient sale** fill in the price for you.
+- **Auctions.** Your active auctions and your active bids. **Cancel auction** cancels the chosen one.
+  **Bid again** places the next bid on an auction where you were outbid. **Refresh** is behind the **…**
+  button.
+
 At a neutral auction house (Booty Bay, Gadgetzan, Everlook) Forever Flip keeps a separate price
 history, because the listings are separate, and counts the 15% cut.
 
 ## Simple and expert mode
 
-The first time you open the auction house, the welcome window walks through a short setup before
-the auction window shows, in five steps: **Welcome** (what is new), **Look** (Modern or Classic 3.5, simple or expert mode, window size or Pixel Perfect),
-**Trading** (one of the five presets), **Limits** (gold per visit and the share one deal may use) and
-**Helpers** (sniper, deal banner, sound, taskbar flash, tooltip prices and automatic scans). A preset, limit or
-helper applies at once; the mode on **Finish**, and Classic 3.5 after a reload. **Skip setup** keeps
-the defaults. After an update, Modern opens the welcome window once to show what changed.
-Check **Don't show after updates** to skip it for future versions. To turn it back on, open
-**Welcome window** from the launcher and clear the checkbox.
+The first time you open the auction house, the setup window opens before the auction window. It has five
+steps: **Profile** (one of the five [trading profiles](#trading-presets)), **Interface** (Modern or
+Warcraft, Simple or Expert, money, text size, scale, compact rows and motion), **Limits** (what one
+visit, deal and item may take, and the selling rules), **Scanning** (background search, checks, the
+sniper, saved scans and alerts) and **Review**, which lists every choice with an **Edit** link.
+Everything you choose there is a draft. **Apply settings** on the last step saves it, and Modern or
+Warcraft then asks for a reload. **Skip setup** leaves the settings as they were.
+
+After an update the window opens once with a line about what changed; click it for the full notes.
+**Keep settings** closes it without changes. Tick **Don't show setup after updates** to skip it from then
+on, or turn **Show setup after updates** off under **Settings → Interface**. **Open setup** on the same
+page and **Welcome window** in the [launcher](#launcher-options-and-bug-reports) open it at any time.
 
 - **Simple mode** puts a compact window beside Forever Flip Buy. It has
   **Full scan**, a progress bar (it fills while the next full scan recharges), and three tabs, **Buy**, **Sell** and **My auctions**, each with one big button. Pick a deal and press
@@ -92,18 +121,19 @@ Check **Don't show after updates** to skip it for future versions. To turn it ba
   quickly roll the mouse wheel over that button: one item per notch;
   on **My auctions** each click cancels one undercut auction. **Expert mode** at the bottom switches.
   **Shift-click** an item to search for it in the game's **Buy** tab (while you are typing in chat, it
-  puts the link there instead).
+  puts the link there instead). The window stands beside Buy; drag it by its header and it stays where you
+  leave it.
 - **Expert mode** gives you access to all pages. Set the mode, starting tab and preferred
   page under **Settings → Interface**.
 
 ## Between houses
 
 **Deals → Between houses** plans what to buy at your faction's auction house and sell at a neutral
-one, or back. The footer shows the route, scan ages and required bag slots. Use
-**Other direction** to reverse the route before starting a trip. Scan both houses first,
+one, or back. The footer shows the route and the bag slots it needs. **Other direction**, behind the **…**
+button, reverses the route before you start a trip, and **Houses** opens the Advisor's comparison. Scan both houses first,
 unless shared data newer than your scans covers them.
 
-1. **Take this trip.** Its items become shopping deals at the house you buy in.
+1. **Add to list.** The trip's items become shopping deals at the house you buy in.
 2. There, press **Check prices** and buy the deals.
 3. Walk to the other house and post from **Selling**. Until you are there, **Post next** and
    **Post all** leave these items alone.
@@ -214,6 +244,10 @@ cost and profit. Buying uses the strategy on the selected row. For example, buyi
 leaves a separate shopping order for the same item open.
 
 - **All** shows each item once, using a qualifying alternative if a filter hides the first choice.
+  Bids, trips between houses, crafts and levelling steps stand below the deals. A click on such a
+  row opens its own page with the row chosen. They are never bought or checked from All and stay out
+  of its cost and profit totals. A lot that belongs to a trip is listed once, as Between houses.
+  [Strategies in All](#strategies-in-all) decides what shows.
 - **Market reset** targets the listings below a relist price. With limited sales history the
   strategy may accept a single speculative unit. Ordinary Resale requires evidence of demand.
 - **To vendor:** lots priced below what a vendor pays. You buy them and sell them to any merchant.
@@ -264,17 +298,22 @@ change pages.
 
 | Status | Meaning |
 |---|---|
-| **ready** (green) | Checked on the auction house in the last 5 minutes. You can buy it. |
-| **price only** | Group screening kept the offer. Select it to verify the current listings. |
-| **checking...** | The exact search for this item is running now. |
-| **queued** | Waiting for its turn to be checked. |
-| **check again** | It was checked more than 5 minutes ago. Click it to check it again. |
-| **from scan** | Found by the full scan and not checked yet. |
-| **old scan** | Found by a scan more than 20 minutes ago. The lots may be gone. |
-| **not enough money** (red) | The deal costs more than you carry. |
+| **Ready** (green) | Checked on the auction house in the last 5 minutes. You can buy it. |
+| **Priced** | Group screening kept the offer. Select it to verify the current listings. |
+| **Checking** | The exact search for this item is running now. |
+| **Queued** | Waiting for its turn to be checked. |
+| **Retry** | The last check got no usable answer. Click it to check it again. |
+| **Recheck** | It was checked more than 5 minutes ago, or your limits changed since. Click it to check it again. |
+| **From scan** | Found by the full scan and not checked yet. |
+| **Quick** | Found by Quick scan and not checked yet. |
+| **Few sales** | Found by the scan with little sales history behind the estimate. |
+| **Old scan** | Found by a scan more than 20 minutes ago. The lots may be gone. |
+| **Review** | A lead below your limits or without sales. It needs a live check and stays out of the totals. |
+| **Funds** (red) | The deal costs more than you carry. |
 
 Unchecked deals remain leads until refreshed or removed. A deal that no longer holds when checked
-disappears from the list; buying always requires a fresh check.
+disappears from the list; buying always requires a fresh check. Classic writes some of these in full, such as
+**check again** and **not enough money**.
 
 ### Details of the selected deal
 
@@ -287,8 +326,9 @@ Under the table, the selected deal is explained in one or two sentences:
 - When the [time-of-week pattern](how-it-works.md#time-of-week-pattern) of the item is known, it says
   when prices are usually higher, which is the better time to post.
 
-**Ignore item** puts the selected item on the ignore list: it never becomes a deal again until you
-remove it on the Shopping list page.
+**Ignore item**, behind the **…** button, puts the selected item on the ignore list: it never becomes a deal
+again until you remove it on **Shopping list → Hidden**. **Ignore seller** does the same for a seller's lots.
+A row shows its dimmed name and the word **Ignored** until the page is drawn again.
 
 With **Check deals automatically** on (Settings), Forever Flip checks the best unchecked deals
 by itself.
@@ -349,25 +389,27 @@ is skipped. **Stop** ends the run. Sell what you bought at any merchant with **S
 
 The **Shopping list** page holds items you want to buy and the most you pay for one.
 
-- **Add an entry:** Shift-click an item (in your bags or a chat link) into the **Item** field, or
-  type its name or item ID. A name the game does not know yet is looked up on the auction house; an
-  item nobody is selling needs a link or its ID. Enter **Up to, each** and, optionally, a **Quantity**, then click **Add**.
+- **Add an entry:** press **Add item**. Type a name, an item ID or Shift-click a link into the window, pick
+  the item, then set **the most you pay for one** and a quantity, or leave them empty. A name the game
+  does not know yet is looked up on the auction house; an item nobody is selling needs a link or its ID.
 - **What it does:** the full scan, the sniper and your own searches find lots at or below that price.
-  They appear under **Shopping list → Deals from the list** and are bought like any other deal.
+  The row then reads **For sale now**, and the bar offers **Buy**. They also show under **Deals → All**.
 - **Which deal wins:** if the same item also has a vendor deal or a resale with more profit, that
   deal is shown instead.
-- **What you buy:** items bought from the shopping list are for your own use. They are kept out of
-  Post next bought.
+- **What you buy:** items bought from the shopping list are for your own use. **Post next** and
+  **Post all** leave them alone.
 
-**Ignore item** next to the Item field puts that item on the ignore list at once.
+Click **Price range** or **Qty** in a row to change it. The price also takes a share of the usual price
+(`80%`), which then follows the market. **Review list** opens the whole list in one window where you can
+check prices, change quantities and buy. **Plan** sets a budget, a daily limit and the hours for one item.
+**Export** gives the list as one line of text and **Import** reads such a line (Goldwright's lists too).
+**Sellers** opens the sellers you ignore. The buttons that do not fit the bar are behind **…**. A few
+seconds after login a chat line says which items of the list are listed cheap enough.
 
-**Up to, each** also takes a share of the usual price (`80%`), which then follows the market.
-**Export** gives the list as one line of text and **Import** reads such a line (Goldwright's lists
-too). A few seconds after login a chat line says which items of the list are listed cheap enough.
-
-The table shows each entry's price, quantity, the cheapest price seen today and its status
-(**watching** or **for sale now**). **Ignored items** are listed on the same page. Select a row and
-click **Remove** to delete an entry or to stop ignoring an item.
+The table shows each entry's price range, quantity, the cheapest price seen today and its status:
+**For sale now**, **At your price**, **Above your price**, **Below your minimum**, **Not on sale** or
+**Watching**. **Shopping list → Hidden** lists the ignored items. Choose one and press **Show again** to let
+it become a deal again.
 
 ## Bids
 
@@ -376,7 +418,7 @@ scan that end within 2 hours and whose next bid is well below what the item is w
 worth is its vendor price, or its usual auction price after the cut if it sells.
 
 1. Click a row. The auction is read with an exact search (**Check price**), and the status turns
-   **ready** when a bid is still worth placing.
+   **Ready** when a bid is still worth placing.
 2. Click **Place bid**. Forever Flip bids the minimum the game accepts.
 3. If you win, the item arrives by mail. The chat line or the "Auction won" mail books it as stock.
    If you are outbid, the money comes back by mail at once, while the auction still runs.
@@ -392,20 +434,22 @@ minute (and at once after you are outbid).
 | My bid | What you bid. |
 | Next bid | The lowest bid the auction house accepts now. |
 | Worth | What the item brings you: the vendor price, or its usual price after the cut and deposit. |
-| Status | **leading**, **outbid**, **ended** (you led when it was last seen, or the bids list never showed the bid; the mail tells, and a bid the list never showed is forgotten an hour after its auction's latest end), **won** or **lost**. |
-| Advice | **bid X**, **buy out X**, **keep**, **let it go** or **not enough money**. |
+| Status | **Winning**, **Outbid**, **Ended** (you led when it was last seen, or the bids list never showed the bid; the mail tells, and a bid the list never showed is forgotten an hour after its auction's latest end), **Won** or **Lost**. |
+| Up to | The most worth bidding, from the rule below. |
+| Advice | **Bid again**, **Buy out**, **Wait**, **Let it go** or **No money**. |
 
 The advice comes from one rule. A bid that is outbid costs nothing, because the money comes back.
 So bidding again pays whenever winning at that price would. The most worth bidding is
 
     worth - minimum profit,  and at most  worth / (1 + minimum return)
 
-using **Minimum profit** and **Minimum return** from Settings. An outbid bid gets **bid X** while the
-next bid is within that, and **let it go** past it. When the auction has hours left (more than
-2 hours) and its buyout is within that limit too, the advice is **buy out**. Other bidders have
+using **Minimum profit** and **Minimum return** from Settings. An outbid bid gets **Bid again** while the
+next bid is within that, and **Let it go** past it. When the auction has hours left (more than
+2 hours) and its buyout is within that limit too, the advice is **Buy out**. Other bidders have
 time to come back, and the buyout ends the auction now.
 
-Select a row to see the numbers, then click **Bid again** or **Buy out**. Won and lost bids stay
+Select a row to see the numbers, then click **Bid again**. **Buy out**, **Refresh** and **Plan** are behind the
+**…** button. **Plan** limits one item: the most you bid, the hours and how many bids a day. Won and lost bids stay
 listed for two days. Bids without news for two days are closed.
 
 ## Sell my items
@@ -416,69 +460,68 @@ out.
 | Column | Meaning |
 |---|---|
 | Qty | Units in the bags. |
-| Cost each | What you paid per unit, if it was bought through Forever Flip. |
-| Listed | Units you already have on the auction house. |
-| Best | Where one unit brings the most, and how much: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **Disenchant** (a character who can disenchant), or *AH: no price yet* when no scan priced the item. It is the same comparison as the item tooltip. |
-| Note | Whether the item was bought for resale or as a vendor deal. |
+| Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. |
+| Sells at | The price of a quick sale. |
+| Patient | The price sales usually reach. It takes longer. |
+| Sure | The chance the item sells within 2 days at the chosen price. |
+| Note | Whether the item was bought for resale or as a vendor deal, and other warnings. |
 
-Under the table:
+**For sale** and **Hidden** above the table switch between the items for sale and the items you hid.
+**Hide** takes the selected item off the list; the posting queues skip it from then on. Use it for items
+you want to keep, such as consumables, tools or keepsakes. On **Hidden**, **Show again** puts the item
+back. Hidden items that are no longer in your bags stay listed there.
 
-- **For sale (N)** and **Hidden (N)** switch between the items for sale and the items you hid.
-- **Hide** takes the selected item out of the list for sale. Post all and Post next bought skip it
-  from then on. Use it for items you want to keep, such as consumables, tools or keepsakes.
-- In the **Hidden** view, **Return to sale** puts the selected item back. Hidden items that are no
-  longer in your bags stay listed there, so you can still return them.
+**Selecting an item** reads its current listings at once. The bar at the bottom then holds:
 
-At the bottom:
+- **Sale**: **Quick** fills in the Sells at price, **Patient** the price sales usually reach, and **Auto**
+  picks between them for each item.
+- **Price per unit** in gold, silver and copper boxes. The suggested price stands in them in grey until
+  you type your own. The small **refresh** icon at the end of its caption reads the listings again
+  (**Check price**). A price stays fresh for 5 minutes.
+- **Quantity**, with the suggested stack in grey until you type a number.
+- **Duration**: 2, 8 or 24 hours on WoW Forever, or **Auto**. Hover **Auto** to see how long the selected
+  item will be listed. Auto compares expected deposit losses, allowing a slightly longer post when the cost
+  difference is small. It chooses 24 hours without a sales estimate. Your choice here is kept for the
+  next posts; Settings has no box for it.
+- **Post** creates the auction. Hover it for what buyers paid lately, what the units cost you and the
+  warnings for this item. With nothing selected the button reads **Post next**.
 
-- **Selecting an item** reads its current listings at once and fills in the quantity.
-- **Price each**, **Quantity** and **Duration** fields, and **Post** to create the auction for the
-  selected item.
-  - The price field accepts `1g 20s 5c`, `20s`, `1.5g` or a bare number of silver.
-  - Choose 2, 8 or 24 hours on WoW Forever. Hover **Auto** to see how long the selected
-    item will be listed. Auto compares expected deposit losses, allowing a slightly longer
-    post when the cost difference is small. It chooses 24 hours without a sales estimate.
-- The text above the fields says what buyers paid lately (the middle of the sales seen between full
-  scans) and how many units a day sell at the suggested price.
-- The small **refresh** button right of the price reads the current listings of the selected item
-  again (**Check price**). A price stays fresh for 5 minutes.
-- Selling uses the global price floor, maximum-price and stock-protection settings. They apply
-  consistently to every item, so there is no per-item Rule window to maintain.
-- **Post next bought (N)** handles purchased items directed to the auction house, oldest first.
-  N counts the items still in your bags and waiting to be listed.
-- **Post all (N)** also handles other sellable bag items. Both queues protect shopping stock,
+- The [selling rules](#selling-rules) apply to every item alike: the price floor, the reserve, units per
+  post and the listing cap. The quantity filled in follows them, and the hover of **Post** says when a part
+  stays in the bags. You can type another quantity.
+- **Post next** handles purchased items directed to the auction house, oldest first.
+- **Post all** also handles other sellable bag items. It is on a [key](#key-bindings), in Simple mode and
+  in Classic. Both queues protect shopping stock,
   items directed to a merchant and active transfers. Disenchant
   purchases require an explicit auction choice before posting.
-- **Post AH-worthy (N)** is Post all without the items whose Best is **Vendor**: only what the
+- **Post AH-worthy** (Classic) is Post all without the items whose Best is **Vendor**: only what the
   auction house pays more for is posted, and the rest stays in the bags for a merchant. Items with no
   auction price yet are posted (nothing says a vendor pays more).
 
 How the two posting queues work:
 
-- **Each click:** posts all available units of the first ready item across bag stacks, within the
-  client's posting limit and global stock-protection settings, at the suggested price, using a fresh local scan
+- **Each click:** posts the units of the first ready item across bag stacks, within the client's
+  posting limit and your [selling rules](#selling-rules), at the suggested price, using a fresh local scan
   price immediately when available. Checks of unrelated items do not occupy the connection first.
 - **When no item is ready:** the click prepares missing prices as a bulk queue (*Reading the current
   prices of the items to post*). A single-item Check price takes priority over remaining bulk work.
   Click again when a price is ready; the game allows one post per hardware click.
 - Opening Selling alone does not start a bag-wide price search. Use Check price, Check all or one
   of the posting queues when you want that work.
-- **Below the floor:** the item is posted at the floor, or skipped with **Keep items in the bags
-  when the market is below their floor** (Settings).
+- **Below the floor:** the item is posted at the floor, or skipped with **Wait for a better price**
+  under **Settings → Selling**.
 
 Selling remembers why you bought a deal. When the returns are close, the original strategy
 wins. A fresh price check can favor another option if the original sale stops paying or the
-alternative pays substantially more. Choose **AH** or **Vendor** to override the suggestion.
-Use **Reset** to return to automatic recommendations.
+alternative pays substantially more. For an item marked **AH / V**, press **Choose AH** or **Choose vendor**
+beside the page buttons; **Reset** returns to the automatic recommendation.
 
 The **Best** route compares vendor proceeds with auction proceeds at observed market prices.
 Raising a suggested post to your minimum profit or global floor does not prove buyers will pay it.
-When the market is below that minimum, the tooltip shows market proceeds separately. The
-explanation above the posting controls shows three lines; use its scrollbar or mouse wheel to
-read the remaining warnings without covering the price and quantity fields.
+When the market is below that minimum, the tooltip shows market proceeds separately.
 
-The **suggested price** is one legal step below the cheapest other seller, or the **Undercut %**
-from Settings. Prices go to the copper on WoW Forever, gear too.
+The **suggested price** is one legal step below the cheapest other seller, or the **Undercut by**
+of Settings. Prices go to the copper on WoW Forever, gear too.
 
 - **No other seller,** or the cheapest one asks more than the configured maximum-price share: the
   usual price from the scans is used.
@@ -496,13 +539,13 @@ from Settings. Prices go to the copper on WoW Forever, gear too.
   last full scan (up to 20 minutes old), or when the auction house did not answer the check: on WoW
   Forever a search for an item without any lot gets no answer.
 
-  The last two are guesses: they are shown in yellow and Post next bought / Post all skip them.
+  The last two are guesses: they are shown in yellow, and Post next and Post all skip them.
   Check the price, change it if needed and press **Post**. Every price you post is remembered for
   the next time.
 - **The floor** is the highest of:
-  - your break-even price for stock bought through Forever Flip;
-  - the global minimum-price setting;
-  - the **Never post below** percent of the usual price.
+  - the price that returns what stock bought through Forever Flip cost you, plus your
+    **Minimum profit**, after the cut;
+  - the **Price floor** under **Settings → Selling**.
 - **A confirmation from the game** (for example, the price is far from the market): the status line
   says so and the next **Post** click confirms.
 
@@ -515,8 +558,8 @@ Your active auctions, with:
 | Qty | Units in the auction. |
 | My price | Your unit price. |
 | Cheapest other | The cheapest listing of another seller, after a check. |
-| Status | **cheapest**, **undercut**, **only yours** (nobody else sells the item), **sold, gold in the mail**, or **no answer** (the check got no answer). |
-| Time left | The game's remaining time band. |
+| Status | **Lowest**, **Undercut**, **Only yours** (nobody else sells the item), **Sold** (the gold is in the mail), **Not checked** or **No answer** (the check got no answer). **Below floor** marks an auction that asks less than the item may be posted at now, with **Flag auctions below the floor** on. |
+| Time | The game's remaining time band. |
 
 Buttons:
 
@@ -524,14 +567,18 @@ Buttons:
   full scan of the last 20 minutes saw only as many units of as you have listed is marked **only
   yours** without a search: WoW Forever does not answer a search for an item that nobody else sells.
 - **Refresh** reloads your auctions from the server.
+- **Search** looks the chosen item up on the Buy page.
 - **Cancel auction** cancels the selected auction. The item comes back by mail. **The deposit is
   lost**, and the game may charge more for cancelling. The loss is booked in the journal once the
   cancel is confirmed (the next list of your auctions, about 2 seconds later, or the "Auction
   cancelled" mail), once per auction; a cancel the server refused costs nothing.
-- **Cancel undercut (N)** cancels the next undercut auction on each click. It only counts auctions
+- **Relist cheaper**, behind the **…** button, is there when the chosen auction is undercut and a new post
+  would still pay. It cancels that auction; post the item again when the mail brings it back.
+- **Cancel undercut** (Classic, Simple mode and a [key](#key-bindings)) cancels the next undercut auction on each click. It only counts auctions
   whose repost price would still reach the item's floor; an auction that could only be reposted
-  below its floor is left alone. Each cancel still costs the deposit. When the items are back from
-  the mail, post them again with **Post next bought** or **Post all**.
+  below its floor is left alone, and so is one that would not bring the **Gain to relist** you set.
+  Each cancel still costs the deposit. When the items are back from
+  the mail, post them again with **Post next** or **Post all**.
 
 When an auction is marked sold, the sale is booked once with its real quantity and price. The
 profit is calculated against the average cost of your stock. The mail invoice later confirms it
@@ -543,13 +590,16 @@ When another seller lists your item cheaper than your auction, this page prices 
 advises the one that brings the most money. You choose.
 
 Each undercut auction is listed with your price, the cheaper price, the units ahead of yours, and
-the advice. Click a row: every option is shown with its numbers, the advice marked with `>`.
+the advice. The first undercut auction opens by itself; click a row to open another. The card beside the
+list shows your listing, the cheapest competitor, how fast rivals answer and what each way out brings.
+The bar under it has a button for every option that is possible now. After you answer one, the next opens, and the button
+waits a moment so a double click cannot answer it too. With no undercut auctions the card is hidden.
 
 | Option | What it does | How it is valued |
 |---|---|---|
 | **wait** | Keep the auction. | The units of yours expected to sell before it ends, behind the cheaper units and your own cheaper lots of the item, at your price after the cut, with the deposit back; unsold units come back and are worth posting again. |
-| **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from My items. | The units expected to sell at the new price while yours stays first, and behind the rival's next lot once a rival answers, less what cancelling costs and the new deposit. Not offered below the item's floor. |
-| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from Shopping list → Deals from the list. | Yours and the bought units sold at your price (rivals may answer here too), less what they cost. Not offered for more than 50 units or more money than one deal may use. |
+| **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from For sale. | The units expected to sell at the new price while yours stays first, and behind the rival's next lot once a rival answers, less what cancelling costs and the new deposit. Not offered below the item's floor. |
+| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from **Shopping list → My list**. | Yours and the bought units sold at your price (rivals may answer here too), less what they cost. Not offered for more than 50 units or more money than one deal may use. |
 | **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. The lots go on the shopping list; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target in a day, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
 | **to a vendor** | Cancel and sell to a merchant (the item joins the merchant's Sell all). | The merchant's price less what cancelling costs. |
 
@@ -565,7 +615,7 @@ unless a merchant pays more.
 answer rate; the page shows it when it is notable. A step down only lasts until the next answer, so
 undercutting is worth less on such items, and buying out or raising may be worth more.
 
-- **Answer next (N)** answers the next auction whose advice is to act (undercut or to a vendor), one
+- **Answer next** answers the next auction whose advice is to act (undercut or to a vendor), one
   auction per click.
 - A **!** after the advice marks a price war: you answered three times in a day, or rivals answer
   every 4 hours or sooner. Each round costs a deposit.
@@ -574,18 +624,20 @@ undercutting is worth less on such items, and buying out or raising may be worth
 
 ## Statistics by item
 
-One row per item you have traded through Forever Flip:
+One row per item you have traded through Forever Flip. The page opens on your own results when there are
+any. **Market** switches to the [market lists](#analytics) and **My results** back. **This character**
+switches to every character of the realm.
 
 | Column | Meaning |
 |---|---|
 | Bought | Units bought through Forever Flip. |
 | Sold | Units sold (auction house and vendor). |
-| Stock | Units bought and not sold yet. **Red** when they have been held for 3 days or more without a sale. |
-| Profit | Money received minus the cost of the units sold. `-` while nothing has sold. |
-| Days | Average days between buying and selling a unit; only for units bought through Forever Flip. |
-| Sell % | Share of your posts that sold, from auction mail (sold against expired and cancelled). Shown after 3 posts. |
+| In stock | Units bought and not sold yet. **Red** when they have been held for 3 days or more without a sale. |
+| Profit | Money received minus the cost of the units sold. A dash while nothing has sold. |
+| Days to sell | Average days between buying and selling a unit; only for units bought through Forever Flip. |
+| Posts sold | Share of your posts that sold, from auction mail (sold against expired and cancelled). Shown after 3 posts. |
 
-`-` means "nothing yet". Each ending of a gear item ("of the Bear", "of the Wolf") has its own row;
+A dash means "nothing yet". Each ending of a gear item ("of the Bear", "of the Wolf") has its own row;
 hover a row to see its full name.
 
 When your own results for an item are poor, Forever Flip trusts the scan estimate for that item less,
@@ -597,36 +649,29 @@ so fewer resale deals are suggested for it:
 
 ## Analytics
 
-**Deals expected** forecasts the current offers. **Earned** measures completed sales during
-the selected period. Hover over **Deals expected** here or **Expected** in Deals to see which
-estimates count and how much the profitable and losing deals contribute. Click the Analytics
-tile to open All deals.
+The page shows today, the last 7 or the last 30 days, for this character or for all your characters of
+the realm. Four figures stand on top: **Earned** (completed sales of the period), **On sale now**,
+**Undercut auctions** and **Deals expected** (a forecast of the current offers). A click opens the page a
+figure comes from. Hover over **Deals expected** here or **Profit** under the Deals table to see which
+estimates count and how much the profitable and losing deals contribute. 
 
 For example, a resale with a 10s profit, a 1s deposit and a 3% chance of selling has an expected
 return of **−67c**. The sale contributes 30c on average, while expired auctions cost 97c in
 deposits on average. A low chance of selling can make the forecast negative even when a sale
 would be profitable. Review rows and deals without an estimate are excluded.
 
-The page answers three questions, for the last 7 or 30 days.
+Under the figures:
 
-**Did I earn?** The big line on top: **Earned** (green) or **Lost** (red), and how much a day.
+- **Where your gold is**: gold in the purse, on the auction house, in undercut auctions and in the bags.
+- **Earned by item**: the items that brought the most in the period. **By item** opens the full list.
+- **When things sell**: your sales by hour of the day. Click an hour to filter the items beside it.
+- **Profit by strategy**: **Current deals** shows what the offers of each strategy would bring now,
+  **Purchased lots** what the lots you bought in the period turned into. Click a strategy to open it.
 
-**How?** In plain words below it:
+**The market** of the current auction house, from the saved scans, is behind **Analytics → By item →
+Market**. Hover a list's name for what to do with it:
 
-- what you spent on purchases, and how many times you sold (and how many of those with a profit);
-- what each 1g you spent brought back;
-- what is still to sell (at what it cost; shopping-list and disenchant purchases are not counted) and how long items take to sell;
-- the gold of all your characters of the realm, when you have more than one;
-- the items that earned and lost the most.
-
-**What to do now?** One line, in gold: stock that has not sold for 3 days, a loss, no purchases
-yet, or "all good". The bar chart shows each day's profit (green earned, red lost; today on the
-right).
-
-**The market** of the current auction house, from the saved scans. Each tab says under the table
-what to do with it:
-
-| Tab | Shows |
+| List | Shows |
 |---|---|
 | Bargains | Items selling today far below their usual price. Click one to check it and buy. |
 | Popular | Items bought the most every day: the easiest to resell. |
@@ -671,16 +716,18 @@ a recipe that loses gold. Hover over a disabled button to see which requirement 
 
 1. Compare what you have in your bags with the **Buy** amount. Change the quantity or turn off
    materials you intend to get elsewhere. Raise **Products** if your bags already cover the plan.
-2. Set **Pay up to** to the plan price, **+10%** or **+25%**. Set **Buy order** to plan order,
+2. Set **Price limit** to the plan price, **+10%** or **+25%**. Set **Buy order** to plan order,
    cheapest first or dearest first. The window remembers both choices.
-3. Check the total against your gold. Click **Buy** for each material. If the quote changes,
-   check the new price and quantity. For commodities, review the total and click **Confirm purchase**.
-   **Stop** keeps your quantities and switches. The shopping list stays unchanged.
+3. Check **Total** and **Maximum** against **Available**. The button names the next purchase, such as
+   *Buy Silk Cloth (1/4)*. If the quote changes, check the new price and quantity. For commodities, review
+   the total and click **Confirm purchase**. **Stop** keeps your quantities and switches. The shopping list
+   stays unchanged.
 
 ## Levelling a profession
 
-In **Deals → Levelling**, choose the profession, a route (cheapest, balanced or fastest) and a
-target skill, then **Plan**. It lists what to craft for each stretch of skill, what to learn on the
+In **Deals → Levelling**, choose the profession, a route (cheapest, balanced or fastest) and the skill you
+want to reach under **Target**, then press **Plan**. **From** holds your current skill; type another
+number to plan for a character that is further on. It lists what to craft for each stretch of skill, what to learn on the
 way and what the materials cost at today's prices. **Materials** shows what you need.
 **Buy materials** opens the same [purchase window](#crafting) for the whole plan.
 Crafts are averages. The number in brackets is enough 49 times in 50.
@@ -693,13 +740,17 @@ The third-level menu under **Analytics → Journal and profit** offers **All**, 
 when the item can later be sold to a merchant; purchases using different strategies are not
 merged into one purchase lot.
 
-- A summary of the last 7 days: money spent, money received, profit of closed sales (from the daily
-  totals, so a busy week is not cut short by the 500-entry journal), and stock bought and not sold yet.
+- The line under the table sums the last 7 days: spent, received, profit on closed sales and stock not
+  sold yet. It counts the daily totals, so a busy week is not cut short by the 500-entry journal.
+- Choose a purchase to read its own history in the same line: what it cost, the deposits lost, what sold
+  and what is still in stock.
 - **Unknown purchases**, if any, with **It was bought** and **Not bought** to settle them.
 - The latest entries of the journal: purchases, auction sales, vendor sales, posts that came back
   unsold and failed purchases.
-- **Export CSV** opens the whole journal as CSV text. Press Ctrl+A, then Ctrl+C, and paste it into a
+- **Export CSV** opens the whole journal as CSV text. Press **Copy text**, then Ctrl+C, and paste it into a
   spreadsheet. `/ff export` does the same.
+
+**Next character** and **All houses** choose whose trades and which auction houses are listed.
 
 The journal keeps the latest 500 entries per character.
 
@@ -711,19 +762,17 @@ prices. In Modern, left-click a material in the detail panel to open the shoppin
 An existing entry keeps its settings. New materials open as drafts with a suggested quantity.
 Drag the title bar to move the window and order book together.
 
-In both Modern and Classic, the window starts on **30 D**. Choose **7 D** for the past week
-or **24 H** for hourly prices. Hours use local time and calendar days use UTC. The market
-reference under the title keeps its 14-day window.
+The window starts on **30 D**. Choose **7 D** for the past week or **24 H** for hourly prices; the charts on
+the pages keep their own choice. Hours use local time and calendar days use UTC. The market reference keeps its 14-day window;
+hover it for every figure.
 
-Hover over a blue dot for the lowest price or a yellow point for the usual price.
-Individual scans also show the scan time and total units listed. The green band marks
-the normal price range. Gaps show where observations are missing.
+In Modern the curve is the price of each hour or day; a missing stretch has no price. Rest the pointer on
+a day for its lowest and usual price, the units listed and the source, such as Auctionator, which fills
+up to 14 days that Forever Flip has not seen. **Buy time** and **Sell time** show the best hours, and
+**Sales** the units sold.
 
-- **Yellow bars** show the usual price for each hour or day.
-- **Blue bars** show the lowest price seen in that hour or day.
-- **Green bars** below the daily chart show units sold that day.
-- **Purple bars** in Modern show Auctionator daily lows when Forever Flip lacks a price.
-  Auctionator can fill up to 14 days of gaps.
+Classic draws bars instead: yellow for the usual price, blue for the lowest, green for units sold and
+purple for Auctionator lows.
 
 **Best time to buy** and **Best time to sell** show when the usual price was lowest and highest
 in the selected period. If only lows are available, the window compares those and labels the
@@ -733,9 +782,9 @@ source. With one price or no variation, it says so.
 scans are sparse, Sync can supply enough history for a preliminary **Site estimate**. Changing
 the chart period leaves this forecast unchanged.
 
-The summary below the chart shows the usual price, estimated selling price, estimated units
-sold per day and the top of the chart. The sales rate stays daily even in **24 H**. On the
-right, click a price in the order book to add all units up to that price to your shopping list.
+The card over the chart shows the cheapest price of your last scan, the usual price, sales a day, the days
+to buy and sell, how soon a unit sells and how far the price swings. **Listed now, by price** on the right
+is the order book: click a price to add all units up to it to your shopping list.
 Close the window with **X**.
 
 ## Advisor
@@ -748,20 +797,24 @@ cancels nothing: it shows where to do it.
   products. **Gold**
   is what doing it gains: the profit of a purchase; for posting and losing stock, what the auction
   house pays above a merchant; for junk, what the merchant pays less what it cost. Hover a line to
-  see its largest items, click it to go there. **Good day to sell** names items that usually sell dearer at this time of the week. Under them,
+  see its largest items. Click it to choose it; the button in the bar goes there. **Good day to sell** names items that usually sell dearer at this time of the week. Under them,
   **Best buys for your gold**: the deals with the most expected money per day that your gold covers,
   leaving out items that have lost you money before. The plan opens the relevant page for each action.
   Sniper and price-learning controls are in Settings, where their current values and explanations are
   kept with the other scan and posting rules. On a hardcore realm, the plan also offers the Hardcore
   limits preset.
+  The small line under each action says why it is there. Before the first full scan the plan starts with
+  **Run a full scan**, because the other advice needs prices. Beside the plan, **Trading budget** shows
+  your gold, what is left of the visit budget and what one deal may use, and **Stock** counts what is
+  for sale, listed and undercut.
 - **Stock review.** Every unit you bought and still hold, against the market now: where it sells
-  (the price My items would post; orange when
+  (the price For sale would post; orange when
   the market is below your minimum), what that brings or loses, the days the market needs to take it,
   and what to do: **Sell now** (below its cost and slow, or nothing sold for 3 days), **To a
-  merchant**, **Slow: price lower**, **Wait** or **Hold**. A click on a line opens the item on My
-  items. Stock bought from the shopping list or to disenchant is
+  merchant**, **Slow: price lower**, **Wait** or **Hold**. Choose a line and press **For sale** to open the item there. Stock bought from the shopping list or to disenchant is
   not listed.
-- **Gathering.** The materials of mining, herbalism, skinning and cloth: price, units the market
+- **Gathering.** The materials of the profession you pick in the bar (mining, herbalism, skinning or
+  cloth): price, units the market
   takes a day and the gold a day that is, what you have, and the long price. Under it, your recipes
   made of them against selling the materials.
 - **Houses.** Items cheap in one auction house of your realm and selling in another by 20% or more,
@@ -769,8 +822,9 @@ cancels nothing: it shows where to do it.
   **Seen** says how old the buy price is; one older than a day is grey and listed last.
 - **Rivals.** Sellers who were the cheapest when you checked the price of your items, on which item,
   and how often they were under your last price in the last 7 days (**Watch** from the first time).
-  Hover a seller for all their items; click to open the item on My items. One who did it 5 times or more is marked
-  **Do not fight**, and My items and Undercuts warn you while that seller is the cheapest.
+  Hover a seller for all their items. Choose one and press **For sale** or **My auctions** to open the item
+  there; **Ignore seller** is behind the **…** button. One who did it 5 times or more is marked
+  **Do not fight**, and For sale and Undercuts warn you while that seller is the cheapest.
 - **Warehouse.** What all your characters of the realm hold (bags as they change, the bank when it
   opens), and merchants that sell an item a few at a time with what a visit brings. Bound items are left out. A
   deal on an item that has lost you money before says so under the Deals list.
@@ -791,31 +845,52 @@ not delete prices, sales or journal history, and they do not change the plan on 
 
 In the Modern interface, open **Forever Flip → Settings** and choose a page.
 
-- **Profile** sets the trading profile, resale and vendor thresholds, spending shares and minimum
-  profit for alerts. You can edit the eight values individually. **Every deal** sets a minimum
-  profit and return across strategies. These two limits override lower thresholds and stay in
-  place when you switch profiles. Set either to zero to turn it off.
-- **Buying** holds the [per-visit limit and vendor safeguards](#limits), Market reset budgets,
-  review rows and the strategies and filters used in All. **Only deals ready to buy** limits All
-  to checked offers you can buy now. Open a strategy tab to check other offers.
-- **Selling** sets price floors, undercutting, the auction duration and what to do below the floor.
+- **Profile** holds the five [trading profiles](#trading-presets) and the numbers they set: the least
+  profit and return of each kind of deal, how much gold one deal and one item may take, and the
+  smallest profit worth an alert. **Every deal** sets a minimum profit and return across strategies.
+  These two raise lower limits and stay in place when you switch profiles. Set either to zero to
+  turn it off.
+- **Buying** chooses which [strategies and filters](#strategies-in-all) All uses, the Market reset
+  budgets, the [visit budget and vendor safeguards](#limits) and the review rows.
+- **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
+  sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
 - **Scanning** controls full scans, the sniper, background checks and learning from your searches.
-- **Alerts** controls the [deal banner](#alerts), repeat interval, sounds, taskbar flash and chat messages.
-- **Interface** controls appearance, opening behaviour and window scale. **Pixel Perfect**
+  [Scan sharing](#sharing-scans) and the Sync status are on the same page.
+- **Alerts** controls the [deal banner](#alerts), sounds, taskbar flash and chat messages.
+- **Interface** controls appearance, opening behaviour, the setup window and window scale. **Pixel Perfect**
   uses one screen pixel per design pixel when the window fits. It scales down for a smaller
-  display. **Manual** retains the last percentage you set. If you tuck the window behind a
-  screen edge, right-click its header to bring it back.
-- **Tooltips** controls [item details](#item-tooltips) and whether you need to hold Shift.
+  display. **Manual** uses the number under it, from 70% to 130%, typed as a percent or as a factor such
+  as 1.1. It applies when you press **Save**. If you tuck the window
+  behind a screen edge, right-click its header to bring it back.
+- **Tooltips** sets the [item lines](#item-tooltips) to **Off**, **Only with Shift** or **Always**, and which
+  lines appear.
 - **Shortcuts** lets you assign [shortcuts](#key-bindings).
-- **Sharing** controls [scan sharing](#sharing-scans), export and import.
-- **Data** shows learned prices, ignored items and sellers, and reset options.
-  Open **Diagnostics** to see how long each part of a full scan took and why offers were
-  rejected. Use **Slow searches** to see what delayed a check. Turn on **DEV**
+- **Data** shows what is saved, ignored items and sellers, the [settings package](#settings-package)
+  and reset options. Open **Diagnostics** to see how long each part of a full scan took and why
+  offers were rejected. Use **Slow searches** to see what delayed a check. Turn on **DEV**
   to trace clicks, game events and frame timings while reproducing a problem. DEV keeps the
   last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
   and clear the log.
 
-In Classic, **Trading** combines buying and selling. Tooltip options are under **Interface**.
+Classic has the same nine pages in the same order. It leaves out the options that only the Modern
+window has.
+
+### Percent and Exact
+
+Every number has two buttons beside its box. **%** reads the number as a share, **Exact** as an
+amount: gold, silver, units, seconds or minutes. The line under the name says what the share is
+taken of and what zero means.
+
+- **One number is saved, with its unit.** 50g stays 50g when your gold grows; 80% stays 80% of what
+  you carry.
+- **Limits on your gold** are converted at the gold you have now when you switch the unit.
+- **Limits on an item**, such as a profit, cannot be converted, because every item has its own price.
+  The box starts empty, and the old limit stays in use until you type a value and save.
+- Money accepts `1g 20s 5c`, `20s`, `1.5g` or a bare number. A bare number is silver, or gold in the
+  boxes that limit your gold. Where a limit can be lifted, type `no limit`.
+- Click **Save** to apply numbers and units. If one box holds something that cannot be read, nothing is
+  saved and the box is marked. **Discard** restores the last saved numbers on every page. Switches
+  apply immediately.
 
 **Shortcuts**
 
@@ -825,67 +900,160 @@ In Classic, **Trading** combines buying and selling. Tooltip options are under *
   under AddOns;
 - keys cannot be changed in combat.
 
-**Common settings on a new profile**
+**Common settings of a new install**
 
-| Setting | Default | Meaning |
+A new install starts on **Balanced**. An update keeps the numbers you had.
+
+| Setting | Balanced | Meaning |
 |---|---|---|
-| Minimum profit of a vendor deal, per unit | 15c | Lots that earn less on each unit are not listed. |
-| Minimum profit of a resale | 5s | Smaller resale deals are not listed. Also the minimum profit of disenchant deals and bids. |
-| Minimum resale return, % | 35 | Profit divided by cost, for resale deals. |
-| Money one deal may use, % | 50 | The share of the gold you carry that one deal may spend. |
-| Money one item may hold (stock and new resale), % | 15 | The share of your gold one item may hold, counting stock already bought plus the new resale. |
-| Smallest profit with a sound notice | 1s | Smaller deals are listed without an alert. |
-| Undercut, % | 0 | How far below the cheapest other seller to post. 0 means one legal price step. |
-| Never post below, % | 0 | A floor for every post. 0 turns it off. |
-| Ignore sellers above, % | 200 | A cheapest seller above this is ignored, and the item is posted at its usual price. |
+| Profit per unit (Vendor limits) | 10c | Vendor lots that earn less on each unit are not listed. |
+| Resale profit | 1s | Smaller resale deals are not listed. Also the minimum profit of disenchant deals and bids. |
+| Resale return | 20% | Profit divided by cost, for resale deals. |
+| One deal | 80% | The share of the gold you carry that one deal may spend. |
+| One item | 30% | The share of your gold one item may hold, counting stock already bought plus the new resale. |
+| Profit for an alert | 50c | Smaller deals are listed without an alert. |
+| Undercut by | 0% | How far below the cheapest other seller to post. 0 means one legal price step. |
+| Price floor | 90% | A floor for every post, of the usual price. 0 turns it off. |
+| Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. |
 | Search in the background | on | Off: the auction house is searched only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post. They also wait while another addon's auction page is open. |
 | Check deals automatically | off | Checks the best unchecked deals by itself when enabled; saved between logins. |
-| Full scan every 15 minutes | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
-| Sniper | on | See [Sniper](#sniper). |
-| Sound and screen notice | on | See [Alerts](#alerts). |
+| Repeat full scans | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
+| Sniper between scans | on | See [Sniper](#sniper). |
+| Deal banner, Deal sound | on | See [Alerts](#alerts). |
 | Forever Flip lines in item tooltips | on | See [Item tooltips](#item-tooltips). |
-| Keep items in the bags when the market is below their floor | off | Off: such items are posted at the floor. On: they are skipped. |
-| Learn prices and deals from my own searches | on | Your searches in the game's Buy tab update prices and check deals. |
+| Wait for a better price | off | Off: an item whose market is below its floor is posted at the floor. On: it is skipped and stays in your bags. |
+| Learn from my searches | on | Your searches in the game's Buy tab update prices and check deals. |
 | Mark deals in the game's Buy tab | on | See [Marks in the Buy tab](#marks-in-the-buy-tab). |
-| Disenchant deals | on | Only for a character who knows Disenchant. There is no switch; **Settings → Buying → Strategies in All → Disenchant** decides whether they also show in All. |
+| Disenchant deals | on | Only for a character who knows Disenchant. **Settings → Buying → Strategies in All → Disenchant** decides whether they also show in All. |
 | Language | client | English or Ukrainian. Ukrainian clients start in Ukrainian; other clients start in English. Takes effect after `/reload`. |
 
 ### Trading presets
 
-New profiles start on **Safe start**. Under **Settings → Profile**, **Per deal** limits how much
-of your available gold one deal can use. **Per item** includes stock you already hold.
+A profile sets the numbers of the Profile, Buying and Selling pages together. Click a card under
+**Settings → Profile** and it applies at once. If you have numbers you did not save, Forever Flip
+asks first. A new install and **Reset settings** start on **Balanced**; an update keeps your numbers.
 
-| Preset | Resale return | Resale profit | Vendor per unit | Vendor total | Vendor return | Per deal | Per item | Alert from |
+- **Balanced** aims for steady turnover with measured risk.
+- **Opportunity** takes thinner margins for more volume.
+- **All Deals** is marked **Very High Risk**: no limits and all seven strategies. It shows more than you
+  should buy. It promises neither a profit nor a sale, and it leaves **Only deals within profile
+  limits** off.
+- **Capital guard** puts little gold into each deal and asks for wide margins.
+- **Vendor hunter** looks for lots a merchant pays more for, from 5c a unit. **Only deals ready to buy**
+  is on, so check prices on **To vendor** before they show in All.
+
+**Why these values** lists every number of the profile and says which facts were measured and which
+values are assumptions to be checked against your own sales.
+
+**Profile page**
+
+| Profile | Resale return | Resale profit | Vendor per unit | Vendor total | Vendor return | Per deal | Per item | Alert from |
 |---|---|---|---|---|---|---|---|---|
-| Safe start | 35% | 5s | 15c | 10s | 5% | 50% | 15% | 1s |
 | Balanced | 20% | 1s | 10c | 1s | 2% | 80% | 30% | 50c |
 | Opportunity | 10% | 50c | 5c | 5c | 0% | 85% | 40% | 20c |
-| Hardcore | 40% | 5s | 15c | 10s | 5% | 25% | 10% | 1s |
-| Vendor hunter | 35% | 5s | 1c | 1c | 0% | 50% | 15% | 15c |
+| All Deals | 0% | 0c | 0c | 0c | 0% | no limit | no limit | 0c |
+| Capital guard | 40% | 5s | 15c | 10s | 5% | 25% | 10% | 1s |
+| Vendor hunter | 35% | 5s | 5c | 5c | 0% | 50% | 15% | 1s |
 
-Choosing a preset applies its eight values immediately and enables **Only deals within profile limits**.
-Existing profiles keep their current
-limits on upgrade. Changing a trading limit cancels any pending purchase quote. The addon
-recalculates recent scan results when possible. A fresh check is required before buying.
+**Buying page**
 
-Money fields accept `1g 20s 5c`, `20s`, `1.5g` or a bare number of silver. Click **Save** to apply
-them. **Discard** restores the last saved numbers across pages. Switches apply immediately.
+| Profile | Minimum Sure | Maximum deal cost | Visit budget | Reset per item | Reset per day | Per reset | Vendor price margin | Leave for others |
+|---|---|---|---|---|---|---|---|---|
+| Balanced | 60% | 30% | 80% | 30% | 60% | 50% | 0% | 0 |
+| Opportunity | 45% | 50% | 100% | 40% | 85% | 80% | 0% | 0 |
+| All Deals | 0% | no limit | no limit | no limit | no limit | no limit | 0% | 0 |
+| Capital guard | 80% | 15% | 25% | 10% | 25% | 25% | 10% | 2 |
+| Vendor hunter | 90% | 25g | 50% | 15% | 35% | 50% | 0% | 1 |
 
-After saving your numbers, click **Remember** to keep one personal profile. **Use mine** restores
-those eight values after you try another preset. The two **Every deal** limits, gold cap per visit
-and posting settings stay separate. **Remember** replaces your previous personal profile.
+**Selling page**
+
+| Profile | Minimum profit | Price floor | Keep in bags | Stack size | Listing cap | Gain to relist | Undercut by | Ignore prices above |
+|---|---|---|---|---|---|---|---|---|
+| Balanced | 12% | 90% | 10% | 100% | 5 | 5% | 0% | 180% |
+| Opportunity | 8% | 85% | 5% | 100% | 8 | 2% | 0.5% | 250% |
+| All Deals | 0% | 0% | 0% | 100% | no limit | 0% | 0% | 0% |
+| Capital guard | 25% | 95% | 25% | 50% | 2 | 12% | 0% | 150% |
+| Vendor hunter | 15% | 90% | 15% | 100% | 3 | 5% | 0% | 180% |
+
+Percent limits on gold are shares of what you carry. A listing cap counts lots of one item.
+
+Changing a trading limit cancels any pending purchase quote. The addon works out the deals of the last
+scan again, whether you picked a profile or saved a number. After `/reload` the scan's prices are no
+longer in memory: looser limits then bring no new deals until the next Full scan, and the message
+says so. A fresh check is required before buying. When your numbers match no profile, the
+page says **Custom**. A player who kept the earlier **Safe start** numbers sees that name, although it
+has no card any more.
+
+**My profiles** keeps three sets of your own. Choose **1**, **2** or **3**, set your numbers and press
+**Remember**; the slot then holds the numbers, units and filters of all three pages. Click its name to
+give it one of your own, up to 24 letters. **Apply** restores the slot after you try another profile, and
+**Update** writes the current numbers into it. The two **Every deal** limits stay separate. A personal
+profile saved by an earlier version is in slot 1. Classic has one slot, with **Remember** and **Use mine**.
+
+### Strategies in All
+
+**Settings → Buying → Strategies in All** has a switch for each of the seven strategies: Resale,
+Market reset, Bids, To vendor, Between houses, Shopping list and Disenchant. The title counts how many
+are shown. A switch only changes **Deals → All**. The strategy's own page stays, with everything on
+it. Crafting and Levelling have their own pages and are not listed in All.
+
+The filters beside it apply after the switches, to the rows, the counts and the messages alike:
+
+- **Only deals ready to buy** limits All to checked offers you can buy now. Open a strategy tab to check
+  other offers.
+- **Hide resales with limited data** needs two measured sales intervals.
+- **Minimum Sure** hides resales and market resets less likely to sell. Most resets are below 60%, so the
+  **Market reset** tab can count many more than All shows. Vendor deals are not affected.
+- **Maximum deal cost** hides anything that costs more.
+- **Only deals within profile limits** hides offers below the profit and return of the Profile page,
+  the two **Every deal** limits included.
+
+When these filters hide rows, the line under the table says how many and which setting did it, for
+example "Hidden in All: 80 below Minimum Sure 60%". A strategy you switched off is not counted there.
+
+### Selling rules
+
+These rules are under **Settings → Selling**. They shape what Forever Flip suggests and what **Post
+next bought** and **Post all** do. A price or a quantity you type yourself is posted as typed.
+
+| Setting | Meaning |
+|---|---|
+| Minimum profit | What a sale must bring over your cost, after the cut and lost deposits. It sets the item's floor. |
+| Price floor | No post goes below this share of the usual price, or this price per unit. |
+| Keep in bags | Units of each item that stay in your bags. A share counts the units you hold with those already on sale and is rounded down, so a single item can still be sold. **Protect reserved stock** turns the reserve on or off. |
+| Stack size | The most units one click posts. 100% posts everything at once; with 50% or 20 units the rest goes with the next click. |
+| Active listing cap | The most lots of one item on sale. Each unit of gear is a lot of its own. |
+| Gain to relist | An undercut auction is offered for cancelling only if a new post is expected to bring at least this much more per unit than waiting. Without measured sales it is left alone. |
+| Flag auctions below the floor | Marks your auctions that ask less than the item may be posted at now. Nothing is cancelled for you. |
+| Undercut by, Match at the floor | How far below the cheapest seller to post. When that would go below your floor, **Match at the floor** posts at the seller's own price if your floor allows it. |
+| Skip my own auctions | On: only other sellers count. Off: a new post joins your own cheapest auction at its price and never undercuts it. |
+| Ignore prices above | Sellers asking more than this are ignored. |
+| Hide items without price history, Hide items below the floor | Leaves such items out of **For sale**, **Post next** and **Post all**. Stock you bought for a merchant stays in the list. |
+
+### Settings package
+
+**Settings → Data → Settings package** turns your settings into a text. **Export** opens it in a window;
+press **Copy text**, then Ctrl+C. **Import** reads one you paste. The package holds the numbers with their
+units, the switches and your three profiles. It leaves out the language, the window's look and
+place, key bindings and the sharing switches, so nobody's text can turn sharing on for you.
+
+The whole text is checked before anything changes. A text that is cut short, comes from a newer
+version or holds a value out of range is refused, and your settings stay as they were.
+
+**Reset settings** restores **Balanced** and clears your three profiles. Prices, the journal and
+stock stay.
 
 ### Limits
 
-Open **Settings → Buying**. **Purchase limits** sets the gold cap for a visit.
+Open **Settings → Buying**. **Purchase limits** sets the budget of a visit.
 **Vendor safeguards** sets the price margin and how many units to leave for others.
-To change profit or return thresholds, use [Presets](#trading-presets).
+To change profit or return thresholds, use [Profile](#trading-presets).
 
-| Setting | Default | Meaning |
+| Setting | Balanced | Meaning |
 |---|---|---|
-| Vendor prices of deals count less by this safety margin, % | 0 | A safety margin for vendor deals. The game's Sell Price is what merchants pay (113 of 115 items sold by hand matched it; the other two were worn gear), so it is off. Set it if **Data** lists items a merchant paid less for. A vendor deal on a price with the margin shows a yellow `*`. |
-| Gold one auction house visit may spend on deals | 0 | 0 = no limit. Otherwise buying stops for the visit once this much gold was spent. |
-| Cheap units of a vendor deal left for other buyers | 0 | The priciest of the cheap units stay listed, so you do not empty the market. |
+| Vendor price margin | 0% | A safety margin for vendor deals. The game's Sell Price is what merchants pay (113 of 115 items sold by hand matched it; the other two were worn gear), so it is off. Set it if **Data** lists items a merchant paid less for. A vendor deal on a price with the margin shows a yellow `*`. |
+| Visit budget | 80% | A share of the gold the visit began with, or an amount. Buying stops for the visit once this much was spent. 0 = no limit. |
+| Leave for others | 0 | The priciest of the cheap units stay listed, so you do not empty the market. |
 
 The **Data** tab lists the vendor prices learned at merchants that differ from the game's data, how many
 of your own disenchants were recorded, what you spent this visit, and how often the auction house
@@ -903,7 +1071,7 @@ them:
 A shared scan carries, for every item seen, its usual price, cheapest price and units listed. It never
 creates deals by itself: deals still come from your own scans and live checks.
 
-On the **Settings → Sharing** tab:
+On the **Settings → Scanning** page:
 
 | Control | What it does |
 |---|---|
@@ -915,7 +1083,8 @@ On the **Settings → Sharing** tab:
 | Keep scans for Forever Flip Sync | On by default. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
 | Share with the whole realm | On by default. A hidden chat channel (`ForeverFlipPrices`, never shown in chat): after logging in Forever Flip asks who has a newer scan, one player answers and sends it, and everyone who is behind keeps it. Your new scans are offered the same way. |
 
-The tab also shows the community data the Sync helper wrote, and how many full scans are kept for it.
+**Sync status** on the page shows the community data the Sync helper wrote, the newest scan of this
+house, how many of your scans wait for Sync and what you received.
 
 How a scan is sent and received:
 
@@ -924,14 +1093,16 @@ How a scan is sent and received:
 - **What is accepted:** scans of your own realm, at most 7 days old, each scan once, and never your
   own scan back. An item whose shared price is more than 10 times off the usual price you know is
   left out.
-- **The list of received scans** is on the same tab.
+- **Received** in the Sync status lists the scans you got.
 
 ## Outside the auction house
 
-### Buttons, options and bug reports
+### Launcher, options and bug reports
 
-The add-on compartment (or a minimap button) opens the Forever Flip tab at the auction house, else
-the options; the game's **Options → AddOns → Forever Flip** page has the common switches. `/ff bug` gives one block of text to copy into a bug report.
+A click on the add-on compartment entry or the minimap button opens Forever Flip at the auction house and
+the launcher anywhere else. A right-click always opens the launcher: three quick switches, links to
+Discord and GitHub, the **Welcome window** and **Open Settings**. The game's **Options → AddOns → Forever
+Flip** page has the common switches too. `/ff bug` gives one block of text to copy into a bug report.
 Reading the mailbox ends with one chat line of what it brought.
 
 ### Controller and other interfaces
@@ -950,16 +1121,17 @@ Playing on would replace your history with an empty one at logout.
 ### Alerts
 
 When a checked deal is available and meets **Settings → Profile → Trade alerts**, the addon
-logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds.
+logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds, with the item, what
+it costs and what it should bring; click it to open the deal.
 Under **Settings → Alerts → Auction notices**, choose a side, top or bottom and a duration
-of 2, 4 or 8 seconds. **Deal sound** and **Flash the taskbar** work independently. Turn off
-**Deal banner** for chat only. **Repeat after** sets the interval for the same item to 5, 10
-or 30 minutes. The default is 10 minutes. A profit increase of more than 20% triggers an earlier notice.
+from 1 to 60 seconds. **Deal sound** and **Flash the taskbar** work independently. Turn off
+**Deal banner** for chat only. **Repeat after** sets the interval for the same item, up to a day.
+The default is 10 minutes. A profit increase of more than 20% triggers an earlier notice.
 
 ### Item tooltips
 
-Under **Settings → Tooltips**, choose the lines you want under **Prices and advice** and
-**Market and stock**. Turn on **Only while holding Shift** to hide the extra lines until
+Under **Settings → Tooltips**, set **Forever Flip lines** to **Always**, **Only with Shift** or **Off** and
+choose which lines appear. With **Only with Shift** the lines stay hidden until
 you press Shift. Pressing Shift over an open tooltip adds them. They disappear the next time
 the game draws the tooltip after you let go.
 
@@ -1006,8 +1178,9 @@ gets no mark: there is no profit in it.
 
 ### Mailbox
 
-At a mailbox, **Take auction mail (N)** takes everything from auction house mail: gold from sales,
-won items, and expired or cancelled items.
+At a mailbox, the **Auction mail** window opens beside the game's own and lists the auction house letters:
+what sold, what you bought or won, and what came back. **Take auction mail** takes everything in them:
+gold and items. Close the window and its button stays on the mailbox for that visit.
 
 - It takes one mail every 0.4 seconds, because faster looting causes errors.
 - It skips player mail and any mail with cash on delivery.
@@ -1025,11 +1198,12 @@ button, with the game's own mailbox or with another mail addon:
 
 ### Merchant
 
-In Modern, the merchant opens in a window with **Merchant**, **Buyback** and **Forever Flip** tabs.
+In Modern, the merchant opens in a window with **Merchant**, **Buyback** and **Forever Flip** tabs. The
+buttons under the list repair your gear, sell to the merchant and show the profit of what is chosen.
 Use **Game window** to see the game's own merchant window. Click **Forever Flip** to return.
 
 - **Sell to vendor** sells, in one click, everything a merchant
-  pays the most for: every bag item whose **Best** on Selling → My items is **Vendor**, and the
+  pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
   stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
   **Hidden** items, items without an auction price yet, stock bought
   for resale (it goes to the auction house), and items a merchant has been seen to refuse (a
@@ -1040,8 +1214,8 @@ Use **Game window** to see the game's own merchant window. Click **Forever Flip*
   items fit every class and are kept; so are hidden items and stock bought for resale.
 - The **Forever Flip** tab lists the same items under **Sell to this merchant**, each with what the
   merchant pays; **Sell all** and **Gear I can't use** sell them. **Keep** on a row takes the item
-  off the list for good (a skinning knife, bandages): it is the same as **Hide** on Selling → My
-  items. **Kept (N)** above the list shows the kept items in your bags, each with **Return to sale**;
+  off the list for good (a skinning knife, bandages): it is the same as **Hide** on Selling → For
+  sale. **Kept (N)** above the list shows the kept items in your bags, each with **Return to sale**;
   **For sale** goes back.
 - Below, **Buy here, sell on the auction house** lists the items this merchant sells for less than
   they fetch on the auction house. Each row shows the item (hover it for its tooltip), **Vendor** (the
@@ -1158,8 +1332,8 @@ search or purchase may be running. Click the deal to check it again.
 are tracked lot by lot, and expired or cancelled auctions are not counted. Otherwise they look like
 sales between two scans. Either way, Forever Flip limits each purchase to about one day of sales (two
 units while only one pair of scans exists), caps the resale price at what real sales reached, and
-lowers its trust when your own stock does not sell. Raise **Minimum resale return** or use the
-**Safe start** profile.
+lowers its trust when your own stock does not sell. Raise **Resale return** or use the
+**Capital guard** profile.
 
 **Crafting page is empty.** Open your own profession windows, wait for the recipe lists to load and check **?** for the saved count.
 
@@ -1176,7 +1350,7 @@ The result of `/ff diag` helps too.
    the cooldown allows, and the sniper watches the house between scans.
 2. Buy the **ready** vendor deals and react to alerts (bind the Buy key to be quick).
 3. Check the **Resale** page after a few scans. Buy deals with a good return and a good Est./day.
-4. Use **Selling → My items → Post next bought** (or Post all) to list your purchases.
+4. Use **Selling → For sale → Post next** (or Post all) to list your purchases.
 5. Every so often, run **Selling → My auctions → Check prices**, then **Cancel undercut**, and repost
    when the items are back.
 6. At a mailbox, **Take auction mail**. At a merchant, **Sell to vendor**.

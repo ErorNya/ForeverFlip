@@ -14,9 +14,6 @@ A.snapshot(false)
 local alt = F.Data.char(F.db, F.Engine.realm() .. '-Alt')
 alt.stock = { bags = { [10] = 5 } }
 A.cache.warehouse = nil
-StaticPopupDialogs = {}
-local asked
-StaticPopup_Show = function(name) asked = name end
 local function shownRows(t)
     local n = 0
     for _, r in ipairs(t.rows) do if r:IsShown() then n = n + 1 end end
@@ -36,8 +33,8 @@ for _, line in ipairs(tooltipLines) do
 end
 assert(hint, 'the tooltip says how')
 row.scripts.OnClick(row, 'RightButton')
-assert(asked == 'FOREVERFLIP_ADVISOR_DELETE', 'it asks first')
-StaticPopupDialogs[asked].OnAccept(); UI.refresh()
+assert(shownRows(t) == 1, 'nothing goes before the answer')
+answerQuestion('FOREVERFLIP_ADVISOR_DELETE'); UI.refresh()
 assert(shownRows(t) == 0, 'the row is gone')
 assert(#A.warehouse() == 1 and A.hiddenRows() == 1, 'only hidden: the stock record stays')
 '''
@@ -45,7 +42,13 @@ assert(#A.warehouse() == 1 and A.hiddenRows() == 1, 'only hidden: the stock reco
 
 class AdvisorRowTests(unittest.TestCase):
     def test_a_warehouse_row_is_removed_and_brought_back(self):
-        run(SETUP + WAREHOUSE + REMOVE + r'''
+        run(SETUP + r'''
+        local function answerQuestion(which)
+            local ask = ForeverFlip.UI.confirmFrame
+            assert(ask:IsShown() and ask.which == which, 'it asks first')
+            ask.answer(true)
+        end
+        ''' + WAREHOUSE + REMOVE + r'''
         UI.show('settings:data'); UI.refresh()
         assert(UI.advisorRestore:IsEnabled())
         UI.advisorRestore.scripts.OnClick(UI.advisorRestore, 'LeftButton')
@@ -69,7 +72,15 @@ class AdvisorRowTests(unittest.TestCase):
 
     def test_the_classic_window_removes_and_brings_back_too(self):
         lua = classic()
-        lua.execute(WAREHOUSE + REMOVE + r'''
+        lua.execute(r'''
+        StaticPopupDialogs = {}
+        local asked
+        StaticPopup_Show = function(name) asked = name end
+        local function answerQuestion(which)
+            assert(asked == which, 'it asks first')
+            StaticPopupDialogs[asked].OnAccept()
+        end
+        ''' + WAREHOUSE + REMOVE + r'''
         UI.show('settings:data'); UI.refresh()
         UI.advisorRestore.scripts.OnClick(UI.advisorRestore, 'LeftButton')
         UI.show('advisor:chars'); UI.refresh()

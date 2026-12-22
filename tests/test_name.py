@@ -25,7 +25,10 @@ class NameTests(unittest.TestCase):
         paths = [path for path in paths if path.name != '.luarc.json' or path.exists()]
         for path in paths:
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
-                self.assertIsNone(OLD.search(without_urls(path.read_text(encoding='utf-8'))))
+                text = without_urls(path.read_text(encoding='utf-8'))
+                if path.name.endswith('-spec.md'):
+                    text = text.replace('./acx ', '')  # the workspace's Linux launcher, in its test commands
+                self.assertIsNone(OLD.search(text))
         self.assertFalse((ROOT / 'AuctionCodex').exists())
 
     def test_only_the_current_commands_and_api(self):

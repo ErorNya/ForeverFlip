@@ -17,7 +17,7 @@ import re
 import sys
 
 import lupa.lua51 as lupa
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -108,7 +108,8 @@ class Layout:
         if "FOREVERFLIP\\MEDIA\\" in str(file).replace("/", "\\").upper() and own_file.is_file():
             k = (str(own_file), size)
             if k not in self.fonts:
-                self.fonts[k] = ImageFont.truetype(str(own_file), max(int(round(size)), 6))
+                # The client scales its fonts without whole-pixel steps: 10.5 is drawn as 10.5.
+                self.fonts[k] = ImageFont.truetype(str(own_file), max(size, 6))
             return self.fonts[k]
         own = "CARLITO" in str(file).upper()
         narrow = "ARIALN" in str(file).upper()
@@ -122,19 +123,24 @@ class Layout:
                 self.fonts[k] = ImageFont.truetype(FONT_FILE, max(int(round(size * (0.9 if narrow else 1.0))), 6))
         return self.fonts[k]
 
+    def measure(self, file, size, txt):
+        """The width at the exact size: pil_font rounds it to whole pixels, which is up to a tenth off."""
+        return self.pil_font(file, 100).getlength(txt) * size / 100
+
     def text_width(self, w):
         raw = str(get(w, "text", "") or "")
-        txt = strip_codes(raw)
+        # The pictures are measured apart (pictures), not as the spaces strip_codes leaves for them.
+        txt = strip_codes(re.sub(r"\|T.*?\|t", "", raw))
         parent = get(w, "parent")
-        if not txt and parent is not None and get(parent, "fontString") is not None and self.ident(get(parent, "fontString")) == self.ident(w):
+        if not raw and parent is not None and get(parent, "fontString") is not None and self.ident(get(parent, "fontString")) == self.ident(w):
             # In the game a button's caption is its font string's text; the mock keeps it on the
             # button, so the font string (and what is anchored to it) takes the button's caption.
             raw = str(get(parent, "text", "") or "")
-            txt = strip_codes(raw)
+            txt = strip_codes(re.sub(r"\|T.*?\|t", "", raw))
             file, size, _, _ = self.font_of(parent)
-            return self.pil_font(file, size).getlength(txt) + self.pictures(raw, size) if txt else 0
+            return self.measure(file, size, txt) + self.pictures(raw, size) if raw else 0
         file, size, _, _ = self.font_of(w)
-        return self.pil_font(file, size).getlength(txt) + self.pictures(raw, size) if txt else 0
+        return self.measure(file, size, txt) + self.pictures(raw, size) if raw else 0
 
     @staticmethod
     def pictures(raw, size):
@@ -279,6 +285,20 @@ def rotated_texture(src, box, angle, canvas):
     return out, left, top
 
 
+def gradient_ramp(grad, w, h):
+    """SetGradient's picture: the first colour is at the bottom or at the left, the second across from
+    it. The colours' own alpha is part of it, as the game blends them (a wash fading out)."""
+    across = str(grad[1]).upper() == "HORIZONTAL"
+    first, last = (grad[2], grad[3]) if across else (grad[3], grad[2])
+    size = w if across else h
+    ramp = Image.new("RGBA", (size, 1) if across else (1, size))
+    ends = [(first[k] if first[k] is not None else 1, last[k] if last[k] is not None else 1) for k in ("r", "g", "b", "a")]
+    for i in range(size):
+        t = i / max(size - 1, 1)
+        ramp.putpixel((i, 0) if across else (0, i), tuple(int(round(255 * (p + (q - p) * t))) for p, q in ends))
+    return ramp.resize((w, h))
+
+
 class Painter:
     def __init__(self, lua, size, zoom=1.0):
         self.lay = Layout(lua)
@@ -396,21 +416,25 @@ class Painter:
                     [piece.getchannel(i).point(lambda p, f=v[i + 1]: int(p * f)) for i in range(3)] + [piece.getchannel(3)],
                 )
                 a *= v[4] if v[4] is not None else 1
+            if grad:
+                piece = ImageChops.multiply(piece, gradient_ramp(grad, w, h))
         elif grad:
-            lo, hi = grad[2], grad[3]
-            piece = Image.new("RGBA", (w, h))
-            d = ImageDraw.Draw(piece)
-            for y in range(h):
-                t = y / max(h - 1, 1)
-                col = tuple(int(round(255 * (hi[k] + (lo[k] - hi[k]) * t))) for k in ("r", "g", "b"))
-                # the colours' own alpha, as the game blends them (a wash fading out)
-                ha, la = (hi["a"] if hi["a"] is not None else 1), (lo["a"] if lo["a"] is not None else 1)
-                d.line([(0, y), (w, y)], fill=col + (int(round(255 * (ha + (la - ha) * t))),))
+            piece = gradient_ramp(grad, w, h)
         elif colour:
             piece = Image.new("RGBA", (w, h), tuple(int(round(colour[i] * 255)) for i in (1, 2, 3)) + (255,))
             a *= colour[4]
         if piece is None:
             return
+        corners = get(r, "corners")
+        if corners:
+            # The texture's four corners after SetVertexOffset, inside its own box.
+            shape = {1: (0, 0), 2: (0, h), 4: (w, h), 3: (w, 0)}
+            for k, (x, y) in shape.items():
+                if corners[k]:
+                    shape[k] = (x + corners[k][1] * self.z, y - corners[k][2] * self.z)
+            cut = Image.new("L", (w * 4, h * 4))
+            ImageDraw.Draw(cut).polygon([(x * 4, y * 4) for x, y in shape.values()], fill=255)
+            piece.putalpha(ImageChops.multiply(piece.getchannel(3), cut.resize((w, h), Image.BOX)))
         if rotation is not None:
             rotated = rotated_texture(piece, box, rotation, self.img.size)
             if rotated is None:
@@ -467,13 +491,20 @@ class Painter:
         if not txt:
             return
         lines = self.wrap(w, txt)
+        size = self.lay.font_of(w)[1] * self.z
+        spacing = get(w, "spacing")
+        pitch = size * 1.08 + spacing * self.z if spacing else size * 1.18
+        # A string with a height of its own stands at its bottom or top when told to.
+        stand = get(w, "justifyV") if get(w, "height") and not centre else None
+        _, y0, _, y1 = self.box(w)
         if len(lines) > 1:
             # Several lines: each one under the last, from the top of the box.
-            size = self.lay.font_of(w)[1] * self.z
+            start = y1 - y0 - (len(lines) - 1) * pitch - size * 1.2 if stand == "BOTTOM" else 0
             for n, line in enumerate(lines):
-                self.draw_line(w, alpha, line, centre, n * size * 1.18 - (len(lines) - 1) * size * 0.59 if centre else n * size * 1.18, multi=True)
+                self.draw_line(w, alpha, line, centre, n * pitch - (len(lines) - 1) * pitch / 2 if centre else start + n * pitch, multi=True)
             return
-        self.draw_line(w, alpha, txt, centre, 0)
+        half = max(0, (y1 - y0) / 2 - size * 0.6)
+        self.draw_line(w, alpha, txt, centre, half if stand == "BOTTOM" else -half if stand == "TOP" else 0)
 
     def draw_line(self, w, alpha, txt, centre, dy, multi=False):
         file, size, flags, colour = self.lay.font_of(w)
@@ -484,6 +515,9 @@ class Painter:
                 _, _, _, colour = self.lay.font_of(fs)
         font = self.lay.pil_font(file, size)
         x0, y0, x1, y1 = self.box(w)
+        insets = get(w, "insets")
+        if insets:
+            x0, x1 = x0 + insets[1] * self.z, x1 - insets[2] * self.z
         txt = re.sub(r"\|H.*?\|h|\|h", "", txt)
         parts = re.split(r"(\|c[0-9a-fA-F]{8}|\|r|\|T.*?\|t)", txt)
         runs, cur = [], colour
@@ -494,11 +528,11 @@ class Painter:
                 cur = colour
             elif p.startswith("|T"):
                 rule = re.search(r"Codex-tooltip-rule:2:(\d+)\|t", p)
-                icon = re.search(r"Codex-icons:(\d+):\d+:0:(-?\d+):512:512:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
+                icon = re.search(r"Codex-(?:icons|marks):(\d+):\d+:0:(-?\d+):512:512:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)\|t$", p)
                 if rule:
                     runs.append(("rule", int(rule[1])))
                 elif icon:
-                    runs.append(("icon", tuple(int(v) for v in icon.groups())))
+                    runs.append(("icon", tuple(int(v) for v in icon.groups()) + ("marks" if "Codex-marks" in p else "icons",)))
                 else:
                     kind = "gold" if "Gold" in p else "silver" if "Silver" in p else "copper" if "Copper" in p else None
                     dims = re.search(r"\.?:(\d+):(\d+)", p)
@@ -525,6 +559,10 @@ class Painter:
                     used += length((t, c))
                     out.append((t, c))
                     continue
+                if used + font.getlength(t + "...") <= room:
+                    out.append((t, c))
+                    used += font.getlength(t)
+                    continue
                 keep = ""
                 for ch in t:
                     if used + font.getlength(keep + ch + "...") > room:
@@ -536,7 +574,11 @@ class Painter:
             runs, total = out, sum(length(r) for r in out)
         j = get(w, "justify", "CENTER" if centre else "LEFT")
         x = x0 if j == "LEFT" else x1 - total if j == "RIGHT" else (x0 + x1) / 2 - total / 2
-        y = ((y0 + size * 0.6) if multi and not centre else (y0 + y1) / 2 - size * 0.55) + dy
+        # The game centres a line by its font's own ascent and descent, scaled to the size asked for: in a
+        # screenshot the capitals of a 13 px Inter caption stand 0.75 px over the middle of their button.
+        ascent, descent = font.getmetrics()
+        middle = size * (ascent / (ascent + descent) - 0.5) - ascent
+        y = ((y0 + size * 0.6) if multi and not centre else (y0 + y1) / 2) + middle + dy
         d = ImageDraw.Draw(self.img)
         for t, c in runs:
             if t == "rule":
@@ -545,9 +587,9 @@ class Painter:
                 x += c * self.z
                 continue
             if t == "icon":
-                side, offset_y, l, r, top, b, cr, cg, cb = c
+                side, offset_y, l, r, top, b, cr, cg, cb, sheet = c
                 px = max(1, round(side * self.z))
-                image = texture_file("ForeverFlip/Media/Codex-icons.tga").crop((l, top, r, b)).resize((px, px), Image.LANCZOS)
+                image = texture_file(f"ForeverFlip/Media/Codex-{sheet}.tga").crop((l, top, r, b)).resize((px, px), Image.LANCZOS)
                 image = Image.merge("RGBA", [image.getchannel(i).point(lambda v, f=f: v * f // 255) for i, f in enumerate((cr, cg, cb))] + [image.getchannel(3)])
                 centre_y = y + font.getmetrics()[0] - size * 0.3 - offset_y * self.z
                 self.img.alpha_composite(image, (max(0, round(x)), max(0, round(centre_y - px / 2))))
@@ -561,7 +603,15 @@ class Painter:
                 d.ellipse([x0, cy - r, x0 + 2 * r, cy + r], fill=col, outline=tuple(int(v * 0.6) for v in col))
                 x += length((t, c))
                 continue
-            d.text((x, y), t, font=font, fill=c[:3] + (int(c[3] * alpha),))
+            ink = int(c[3] * alpha)
+            if ink < 255:
+                # Text drawn straight onto the picture would replace its opacity, not blend with it.
+                left, top = max(0, int(x) - 2), max(0, int(y) - 2)
+                line = Image.new("RGBA", (int(font.getlength(t)) + 6, int(size * 2) + 4), c[:3] + (0,))
+                ImageDraw.Draw(line).text((x - left, y - top), t, font=font, fill=c[:3] + (ink,))
+                self.img.alpha_composite(line, (left, top))
+            else:
+                d.text((x, y), t, font=font, fill=c[:3] + (ink,))
             x += font.getlength(t)
 
 
@@ -630,22 +680,8 @@ for i, m in ipairs({ 21, 20, 22, 19, 18, 19, 17, 18, 16, 15, 16, 14, 14, 13 }) d
 end
 ui.showHistory("c:101")
 place(ui.historyFrame, 680, 20)
-local dialog = CreateFrame("Frame", nil, UIParent)
-dialog:SetSize(312, 130)
-dialog.HookScript = dialog.SetScript
-place(dialog, 700, 744)
-local label = dialog:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-label:SetPoint("TOP", dialog, "TOP", 0, -25)
-label:SetText("Reset all Forever Flip data?")
-dialog.Buttons = {}
-for i, text in ipairs({ "Reset", "Cancel" }) do
-    local button = CreateFrame("Button", nil, dialog)
-    button:SetText(text)
-    button:SetSize(116, 22)
-    button:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 32 + (i - 1) * 128, 16)
-    dialog.Buttons[i] = button
-end
-ui.theme.popup(dialog, true)
+ui.confirmReset()
+place(ui.confirmFrame, 700, 744)
 local tip = CreateFrame("GameTooltip", "ForeverFlipPreviewTooltip", UIParent)
 tip:SetSize(468, 250)
 tip.HookScript = tip.SetScript
@@ -742,13 +778,36 @@ def build(lua, what):
 
 
 def settle(lua):
+    # Twice: what the first pass lays out again (the chart's tabs, a card's cells) changes the sizes under it.
+    if lua.eval("RENDER_RECT") is None:  # the UI Studio answers GetWidth and the rest from the layout itself
+        sized = lua.eval(SIZED)
+        for _ in range(2):
+            measure(lua, sized)
+            relayout(lua)
+    else:
+        relayout(lua)
+
+
+# Gives a widget the size and place the layout found, and tells it about a new size as the game does.
+SIZED = """function(w, x0, y0, x1, y1)
+    local W, H = x1 - x0, y1 - y0
+    local changed = rawget(w, 'ffW') ~= W or rawget(w, 'ffH') ~= H
+    rawset(w, 'ffW', W) rawset(w, 'ffH', H)
+    rawset(w, 'GetWidth', function() return W end)
+    rawset(w, 'GetHeight', function() return H end)
+    rawset(w, 'GetSize', function() return W, H end)
+    rawset(w, 'GetLeft', function() return x0 end)
+    rawset(w, 'GetRight', function() return x1 end)
+    rawset(w, 'GetTop', function() return 2000 - y0 end)
+    rawset(w, 'GetBottom', function() return 2000 - y1 end)
+    local f = changed and rawget(w, 'scripts') and w.scripts.OnSizeChanged
+    if f then f(w, W, H) end
+end"""
+
+
+def measure(lua, sized):
     lay = Layout(lua)
-    seen = set()
-    sized = lua.eval(
-        "function(w, x, y) rawset(w, 'GetWidth', function() return x end) "
-        "rawset(w, 'GetHeight', function() return y end) "
-        "rawset(w, 'GetSize', function() return x, y end) end"
-    )
+    seen, found = set(), []
 
     def walk(w):
         k = lay.ident(w)
@@ -758,7 +817,7 @@ def settle(lua):
         if get(w, "kind") != "FontString" and lupa.lua_type(get(w, "points")) == "table":
             x0, y0, x1, y1 = lay.rect(w)
             if x1 > x0 and y1 > y0:
-                sized(w, x1 - x0, y1 - y0)
+                found.append((w, x0, y0, x1, y1))
         kids = get(w, "children")
         if lupa.lua_type(kids) == "table":
             for c in kids.values():
@@ -766,12 +825,18 @@ def settle(lua):
 
     for c in (get(lua.globals().UIParent, "children") or {}).values():
         walk(c)
+    for w, *box in found:
+        sized(w, *box)
+
+
+def relayout(lua):
     lua.execute(
         "local UI = ForeverFlip.UI "
         "if UI.kpis and UI.kpis.place then UI.kpis.place() end "
         "if UI.menuGroup then UI.layoutMenu(UI.menuGroup, UI.menuId) end "
         "UI.refresh()"
     )
+
 
 def main(out, what="expert"):
     lua = load(classic=what.startswith("classic"))
