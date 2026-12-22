@@ -333,6 +333,13 @@ class TradeTests(unittest.TestCase):
         for i=#auctions,1,-1 do if auctions[i].item==10 and auctions[i].buyout<500 then table.remove(auctions,i) end end
         D.verify('c:10');answer();assert(not D.get('c:10'))''')
 
+    def test_an_item_auction_can_carry_a_starting_bid_up_to_the_buyout(self):
+        run(SETUP + '''putBag(0,1,30,1)
+        local T=ForeverFlip.Trade;local item=ForeverFlip.AH.bagItems()[1]
+        local ok,why=T.post(item,1,29900,3,40000);assert(not ok and why=='values','a bid above the buyout')
+        ok,why=T.post(item,1,29900,3,10000);assert(ok and why=='post_sent',why)
+        local call=lastCall('PostItem');assert(call[5]==10000 and call[6]==29900,tostring(call[5]))''')
+
     def test_automatic_verification_keeps_the_short_pace(self):
         run(SETUP + '''ForeverFlip.db.settings.autoVerify=true;fullScan()
         run(0.5);local D=ForeverFlip.Deals;assert(D.search);local t1=D.lastRequest;answer()

@@ -2089,14 +2089,23 @@ local function sell()
     local inputs = { qty, gold, silver, copper }
     -- The game sells commodities by unit price and quantity, and every other item as
     -- one auction with a single buyout, so the quantity row only fits the first.
+    local bidCaption = label(form, 15, 396, 160, L("Starting Bid"))
+    local bidBox = field(form, 189, 392, 123)
+    bidBox:SetHeight(33)
+    bidBox:SetJustifyH("RIGHT")
+    bidBox:SetMaxLetters(24)
+    UI.tip(bidBox, nil, "Optional. Leave empty to post a buyout only. Example: 12g 50s")
     local function shape(v)
         local stack = not v or v.kind == "commodity"
+        bidCaption:SetShown(not stack)
+        bidBox:SetShown(not stack)
         quantityCaption:SetShown(stack)
         qty:SetShown(stack)
         max:SetShown(stack)
         per:SetShown(stack)
         cost:SetText(L(stack and "Unit Price" or "Buyout Price"))
     end
+    shape(nil)
     label(form, 15, 240, 110, L("Duration"))
     -- Store the original duration index. The trade API expects 1/2/3.
     local function period(i)
@@ -2224,6 +2233,7 @@ local function sell()
         end
         autoQty, initialStock = A.postCount(v)
         qty:SetText(tostring(autoQty))
+        bidBox:SetText("")
         shape(v)
         local price = T.clickPrice(v)
         setPrice(price or 0)
@@ -2277,7 +2287,19 @@ local function sell()
             create:SetEnabled(false)
             return
         end
-        local ok, why = T.post(item, n, price, duration)
+        local bid
+        local typed = bidBox:IsShown() and (bidBox:GetText() or ""):match("%S") and bidBox:GetText()
+        if typed then
+            bid = U.parseMoney(typed, true)
+            if not bid or bid < 1 or bid > price then
+                abandon()
+                postStatus = L("The starting bid must be a price up to the buyout.")
+                note:SetText(postStatus)
+                p.refresh()
+                return
+            end
+        end
+        local ok, why = T.post(item, n, price, duration, bid)
         if not ok then
             F.Engine.notify(why)
             postStatus = actionMessage(why)
@@ -2298,7 +2320,7 @@ local function sell()
     checkMark:SetVertexColor(unpack(colors.plate))
     checkMark:SetSize(13, 13)
     local buyout = label(form, 36, 664, 265, L("Buyout Mode"))
-    local explanation = label(form, 44 + textWidth(buyout), 664, 165, "· " .. L("no starting bid"))
+    local explanation = label(form, 44 + textWidth(buyout), 664, 165, "· " .. L("bid optional"))
     explanation:SetFontObject(theme.text("ForeverFlipBuyoutNote", 11, colors.dim))
     label(p.frame, 358, 18, 430, L("Current auctions")):SetFontObject(theme.strong("ForeverFlipAuctionsTitle", 13))
     local refresh = refreshButton(p.frame, function()
@@ -2490,8 +2512,17 @@ local function sell()
             p.refresh()
         end)
     end
+    bidBox:SetScript("OnTextChanged", function()
+        if filling then
+            return
+        end
+        if request and not T.postingNow() then
+            abandon()
+        end
+    end)
     function p.reset()
         abandon()
+        bidBox:SetText("")
         autoQty, picks.at, picks.waiting, initialStock = nil, nil, nil, nil
         selected, checking, edited, postStatus = nil, nil, nil, nil
         shape(nil)

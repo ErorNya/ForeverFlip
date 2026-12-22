@@ -2878,7 +2878,8 @@ function A.restricted()
 end
 
 -- Returns true when the game asks for a confirmation (call again with confirm = true).
-function A.post(item, qty, price, duration, confirm)
+-- `bid` is the optional starting bid of an item auction; commodities have none.
+function A.post(item, qty, price, duration, confirm, bid)
     F.Log.devTrace(
         "post.send",
         "%s %s x%s at %s, duration %s%s",
@@ -2898,7 +2899,7 @@ function A.post(item, qty, price, duration, confirm)
     if commodity then
         return fn(item.loc, duration, qty, price)
     end
-    return fn(item.loc, duration, qty, nil, price)
+    return fn(item.loc, duration, qty, bid, price)
 end
 
 -- Deposit of a stack of n units as the game charges it, for deal evaluation. Commodities ask the

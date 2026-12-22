@@ -2010,7 +2010,7 @@ function T.durationFor(key, qty, price, slice)
     return best and choice or 3
 end
 
-function T.post(item, qty, price, duration)
+function T.post(item, qty, price, duration, bid)
     if T.postingNow() or not F.AH.isOpen() then
         return false, "busy"
     end
@@ -2059,6 +2059,14 @@ function T.post(item, qty, price, duration)
         T.dismissPostWarning()
         return false, "values"
     end
+    -- A starting bid belongs to an item auction only, and the game refuses one above the buyout.
+    if bid ~= nil then
+        bid = U.finite(bid) and U.stepDown(bid) or nil
+        if item.kind == "commodity" or not bid or bid < U.priceGrid or bid > price then
+            T.dismissPostWarning()
+            return false, "values"
+        end
+    end
     local confirm = T.pendingPost
         and T.pendingPost.key == item.key
         and T.pendingPost.bag == item.bag
@@ -2068,6 +2076,7 @@ function T.post(item, qty, price, duration)
         and T.pendingPost.price == price
         and T.pendingPost.qty == qty
         and T.pendingPost.duration == duration
+        and T.pendingPost.bid == bid
     local request = {
         key = item.key,
         bag = item.bag,
@@ -2077,6 +2086,7 @@ function T.post(item, qty, price, duration)
         price = price,
         qty = qty,
         duration = duration,
+        bid = bid,
     }
     F.AH.learnDeposit(item, duration)
     -- Booked when the game reports the created auction (AUCTION_HOUSE_AUCTION_CREATED).
@@ -2112,7 +2122,7 @@ function T.post(item, qty, price, duration)
     postLockdown, postChecked = F.Compat.combatLockdown(), checked
     T.pendingPost, T.lastItem = nil, request
     setPosting(listing)
-    local ok, needs, failure = pcall(F.AH.post, item, qty, price, duration, confirm)
+    local ok, needs, failure = pcall(F.AH.post, item, qty, price, duration, confirm, bid)
     if #listing.ids == 0 then
         if not ok or failure == "post_unavailable" then
             setPosting(nil)
