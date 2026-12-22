@@ -666,7 +666,7 @@ function UI.highlightBrowse()
         local list = type(frame) == "table" and rawget(frame, "ItemList")
         local box = type(list) == "table" and rawget(list, "ScrollBox")
         if type(box) == "table" and frame:IsShown() then
-            UI.markRows(box, spec[2], frame)
+            UI.markRows(box, spec[2], frame, list)
         end
     end
 end
@@ -717,7 +717,7 @@ function UI.hideMarks()
     end
 end
 
-function UI.markRows(box, perRow, frame)
+function UI.markRows(box, perRow, frame, list)
     local on = F.db.settings.highlight
     eachRow(box, function(row)
         local data = rowData(row)
@@ -728,6 +728,11 @@ function UI.markRows(box, perRow, frame)
             if not id and frame then
                 local itemKey = rawget(frame, "itemKey")
                 id = type(itemKey) == "table" and rawget(itemKey, "itemID") or rawget(frame, "itemID")
+            end
+            -- A commodity's price tiers carry no item: the game keeps its ID on the list
+            -- (AuctionHouseCommoditiesListMixin:SetItemID), not on the buy frame around it.
+            if not id and type(list) == "table" then
+                id = rawget(list, "itemID")
             end
             price = data.minPrice or data.buyoutAmount or data.unitPrice
             link = data.itemLink

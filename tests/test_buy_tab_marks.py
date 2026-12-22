@@ -66,6 +66,21 @@ class MarkTests(unittest.TestCase):
         assert(not UI.markOf(dear) or not UI.markOf(dear):IsShown())
         assert(rawget(cheap,'ffMark')==nil,'nothing is written into the rows of the game')''')
 
+    def test_commodity_tiers_take_the_item_from_the_list_the_game_keeps_it_on(self):
+        # The game's price tiers hold only quantity and unit price; the item ID is on the list
+        # (AuctionHouseCommoditiesListMixin:SetItemID), not on the buy frame around it.
+        run(SETUP + '''local F=ForeverFlip;fullScan()
+        local function row(data) local r=CreateFrame('Button');r.rowData=data;return r end
+        local cheap=row({unitPrice=60,quantity=5})
+        local dear=row({unitPrice=150,quantity=5})
+        local box={GetFrames=function() return {cheap,dear} end}
+        AuctionHouseFrame=CreateFrame('Frame');AuctionHouseFrame:Show()
+        local buy=CreateFrame('Frame');buy:Show();AuctionHouseFrame.CommoditiesBuyFrame=buy
+        buy.ItemList={ScrollBox=box,itemID=10}
+        run(0.6)
+        assert(F.UI.markOf(cheap) and F.UI.markOf(cheap):IsShown(),'60c tier is below the 100c vendor price')
+        assert(not F.UI.markOf(dear) or not F.UI.markOf(dear):IsShown())''')
+
     def test_rows_are_found_by_the_game_method_not_by_a_field(self):
         # A ScrollBox is a frame of the client, not a Lua table: a field read with rawget returns
         # nothing (a table with ScrollTarget is what the tests used to build) and the rows must be

@@ -9,6 +9,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Deal marks on the price tiers of a commodity in the Buy tab.** The green mark showed on item
+  lists but never on the price tiers of a commodity, because Forever Flip looked for the item on
+  the buy frame while the game keeps it on the list inside it. Tiers at or below what the sniper
+  would check are marked again.
+
 - **"Forever Flip has been blocked from an action only available to the Blizzard UI" when the
   world map or another game window opened** (reported on CurseForge). Forever Flip ran a small
   piece of code inside the game's window layout every time any game window opened, so the game
