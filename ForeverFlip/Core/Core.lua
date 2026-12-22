@@ -1805,8 +1805,11 @@ local function part(dev, name, fn, ...)
 end
 
 function E.repackPass(db, budget, at, ms)
+    local stats = F.Data.historyStats
+    local prepared = stats and stats.prepared or 0
     local packed = F.Data.repackStep(db, budget, at, ms)
-    E.repackGap = (packed or 0) > 0 and 0.25 or 1
+    -- Preparing records for the next save is work too: backing off then left the cache half full at logout.
+    E.repackGap = ((packed or 0) > 0 or stats and stats.prepared ~= prepared) and 0.25 or 1
     return packed
 end
 
