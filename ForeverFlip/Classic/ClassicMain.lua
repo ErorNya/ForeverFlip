@@ -126,6 +126,7 @@ ForeverFlip.classicWindow(function()
 
     local MESSAGES = {
         nothing_to_post = "Nothing bought for resale is waiting in the bags.",
+        over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
         nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
         bid_placed = "Bid placed. If nobody bids more, the item arrives by mail when the auction ends.",
         bid_won = "Auction won: the item is booked as stock.",
@@ -523,7 +524,9 @@ ForeverFlip.classicWindow(function()
         end
         local font = firstText(native, 0)
         local path, size, flags
-        if font then
+        -- The file behind the native rows has the letters of the client's language only: copied onto ours it
+        -- turned Ukrainian into empty squares, so Ukrainian keeps the game's own set of fonts.
+        if font and F.Locale.current ~= "uk" then
             path, size, flags = font:GetFont()
         end
         for _, t in ipairs(UI.tables) do

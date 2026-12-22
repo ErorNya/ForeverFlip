@@ -127,6 +127,21 @@ function UI.common.ask(which, q)
     return true
 end
 
+-- Call it straight from the player's click, before anything is hidden: the game takes a reload from
+-- nowhere else. A refused one raises no error, so a second later the chat says what to type; after
+-- a reload that timer is gone.
+function UI.common.reload()
+    if not ReloadUI then
+        return
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(1, function()
+            F.Log.add("info", L("The game did not reload. Type /reload in the chat."), { chat = true })
+        end)
+    end
+    ReloadUI()
+end
+
 -- Imported site plans are refreshed from Sync, so Advisor removals are local hides keyed by the
 -- site's stable plan and item IDs. The confirmation keeps a row click from changing the plan by
 -- accident and gives both window styles the same cleanup behavior.
@@ -534,6 +549,7 @@ UI.BUTTON_HEIGHT = 22
 
 local MESSAGES = {
     nothing_to_post = "Nothing bought for resale is waiting in the bags.",
+    over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
     price_unknown = "No price for this item yet: type one, or press Check all.",
     nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
     bid_placed = "Bid placed. If nobody bids more, the item arrives by mail when the auction ends.",
@@ -871,20 +887,7 @@ local function menuRoute(row)
     return group.current or group.pages[1][1]
 end
 
--- How many entries a tab's page has, where the tab itself does not say it (T.chipCount).
-local function countTip(row)
-    local n, badge = rawget(row, "count"), rawget(row, "ffBadge")
-    if n and n > 0 and not (badge and badge.text:IsShown()) then
-        GameTooltip:SetOwner(row, "ANCHOR_TOP")
-        GameTooltip:SetText(row.label:GetText() or "", 1, 1, 1)
-        GameTooltip:AddLine(UI.countItems(n), nil, nil, nil, true)
-        UI.tipShow(GameTooltip)
-        row.tipped = true
-    end
-end
-
 local function menuEntered(row)
-    countTip(row)
     local id = menuRoute(row):match("^%a+")
     local page = UI.pages and UI.pages[id]
     if not page or page.ffPageReady or not (C_Timer and C_Timer.After) then
@@ -917,10 +920,6 @@ local function menuEntered(row)
 end
 
 local function menuLeft(row)
-    if rawget(row, "tipped") then
-        row.tipped = nil
-        GameTooltip_Hide()
-    end
     if UI.hoverPage and UI.hoverPage.row == row then
         UI.hoverPage = nil
     end
@@ -3426,13 +3425,18 @@ function UI.layoutChips(chips, force)
     UI.chips = chips
 end
 
--- The one count in the menu: the undercut auctions whose advice waits for an answer
--- (Trade.unanswered). The other counts stand on the pages' own tabs.
+-- The counts at the right of the menu: the deals found, the items of the shopping list at the
+-- player's price, and in red the undercut auctions whose advice waits for an answer
+-- (Trade.unanswered).
 function UI.menuBadges()
     if not (UI.theme and UI.theme.badge) then
         return
     end
-    local counts = { Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true } }
+    local counts = {
+        Deals = { UI.dealCount and UI.dealCount("all") or #(F.Deals.list or {}) },
+        ["Shopping list"] = { UI.shoppingMatches and UI.shoppingMatches() or 0 },
+        Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true },
+    }
     for _, c in ipairs(UI.categories or {}) do
         local n = counts[c.group.label] or {}
         UI.theme.badge(c, n[1], n[2])

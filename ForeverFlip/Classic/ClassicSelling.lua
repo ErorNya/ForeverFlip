@@ -372,7 +372,8 @@ ForeverFlip.classicWindow(function()
         end)
         UI.postButton:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
         UI.postNext = button(bar, "Post next bought", 165, function()
-            local _, why = F.Trade.postNext()
+            local approve = rawget(UI.postNext, "approve")
+            local _, why = F.Trade.postNext(approve and approve.item.key)
             F.Engine.notify(why)
         end)
         UI.postNext:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
@@ -387,6 +388,23 @@ ForeverFlip.classicWindow(function()
             F.Engine.notify(why)
         end)
         UI.postAuction:SetPoint("LEFT", UI.postAll, "RIGHT", 4, 0)
+        -- "Approve once" names the limits the post goes beyond.
+        for _, b in ipairs({ UI.postButton, UI.postNext }) do
+            b:SetScript("OnEnter", function(self)
+                local approve = rawget(self, "approve")
+                local limits = approve and approve.text or rawget(self, "limits")
+                if GameTooltip and limits then
+                    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                    GameTooltip:SetText(limits, 1, 1, 1, 1, true)
+                    GameTooltip:Show()
+                end
+            end)
+            b:SetScript("OnLeave", function()
+                if GameTooltip then
+                    GameTooltip:Hide()
+                end
+            end)
+        end
         for b, tip in pairs({
             [UI.postAll] = "Posts all available units of the next item for sale per click.",
             [UI.postAuction] = "Posts all available units of one item per click, only when the auction house pays more than a vendor, after the cut and the deposits (Best column). Items a vendor pays as much for stay in the bags for the merchant.",
@@ -910,7 +928,10 @@ ForeverFlip.classicWindow(function()
         UI.sellSureButton:SetEnabled(U.parseMoney(UI.sellCheckPrice:GetText() or "") ~= nil)
         UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
         UI.refreshPostNext()
-        UI.postButton:SetText(F.Trade.pendingPost and L("Confirm post") or L("Post"))
+        local wanted = U.parseMoney(UI.sellPrice:GetText())
+        local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
+        UI.postButton:SetText(caption)
+        UI.postButton.limits = over and UI.common.limitText(over, wanted) or nil
     end
 
     -- My auctions page ---------------------------------------------------------------------------------

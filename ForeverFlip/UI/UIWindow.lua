@@ -24,6 +24,8 @@ W.HEAD_RULE_GAP = 15.8 -- from the gold and from the buttons to the hairline bet
 -- addon's own tab has the emblem.
 local TAB_ICON = { buy = "shopping-cart", sell = "tag", mine = "gavel", codex = "layers", more = "chevron-down" }
 local DEFAULT_SPOT = { "TOPLEFT", "TOPLEFT", 40, -90 }
+-- What stays between the screen's edge and the pair of windows in Simple mode.
+local EDGE = 8
 
 local function T()
     return UI.theme
@@ -51,13 +53,33 @@ local function savePlace(win)
     end
 end
 
--- Simple mode's window docks at the right of ours (`dock` wide, in our window's units): ours moves
--- left by half of it, so the pair is centred where our window alone was. 0 moves it back.
+-- How far left the pair goes: half the small window, so it is centred where ours alone was, but
+-- never past the screen's edge. A window kept at the left side lost its search box and first
+-- column off screen when Simple mode opened.
+local function pairShift(win, dock)
+    local want = dock / 2
+    local pw = UIParent and tonumber((UIParent:GetWidth()))
+    local left, right = win:GetLeft(), win:GetRight()
+    if not (U.finite(pw) and pw > 0 and U.finite(left) and U.finite(right)) then
+        return want -- not laid out yet: nothing to measure
+    end
+    local own, parent = win:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    local ratio = U.finite(own) and U.finite(parent) and parent > 0 and own > 0 and own / parent or 1
+    local moved = W.simpleShift or 0
+    local past = right + moved + dock - (pw / ratio - EDGE)
+    return math.min(math.max(want, past), left + moved - EDGE)
+end
+
+-- Simple mode's window docks at the right of ours (`dock` wide, in our window's units), so ours
+-- moves to make room for it. 0 moves it back.
 function W.shiftFor(dock)
     local win = W.frame
-    local want = (dock or 0) / 2
+    if not win then
+        return
+    end
+    local want = (dock or 0) > 0 and pairShift(win, dock) or 0
     local shift = want - (W.simpleShift or 0)
-    if not win or shift == 0 then
+    if math.abs(shift) < 0.01 then
         return
     end
     local point, rel, relPoint, x, y = win:GetPoint(1)
@@ -680,16 +702,27 @@ local function buildHeader(win)
     end, true)
     close:SetSize(24.6, 24.6)
     close:SetPoint("RIGHT", head, "RIGHT", -12.3, 0)
-    -- The split-pane glyph switches to Simple mode.
-    local mode = squareButton(
-        head,
-        "control-min",
-        "Simple mode: the small window with the three everyday jobs, beside the auction house",
-        function()
-            UI.setMode("simple")
-        end,
-        true
-    )
+    -- The split-pane glyph opens Simple mode; while that is open the button leads back to Expert mode.
+    local mode = squareButton(head, "control-min", nil, function()
+        UI.setMode(UI.simple and UI.simple:IsShown() and "expert" or "simple")
+    end, true)
+    function W.refreshMode()
+        local open = UI.simple and UI.simple:IsShown()
+        th.asset(mode.icon, open and "layout-grid" or "control-min")
+        mode.icon:SetVertexColor(C.muted[1], C.muted[2], C.muted[3])
+        UI.tip(
+            mode,
+            nil,
+            open and "Expert mode: the full Forever Flip tab"
+                or "Simple mode: the small window with the three everyday jobs, beside the auction house",
+            "ANCHOR_BOTTOM"
+        )
+        -- Under the pointer that just clicked it: its hover says the new thing at once.
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(mode) then
+            mode:GetScript("OnEnter")(mode)
+        end
+    end
+    W.refreshMode()
     mode:SetSize(24.6, 24.6)
     mode:SetPoint("RIGHT", close, "LEFT", -15.8, 0)
     th.border(mode, C.line)
@@ -991,6 +1024,9 @@ local function fitWindow(win, event)
         simple:SetScale(scale)
         if simple.refreshScaleMark then
             simple.refreshScaleMark()
+        end
+        if event then
+            W.shiftFor(dock) -- measured again: the pair can be drawn smaller than our window alone
         end
     end
     T().refreshFonts()

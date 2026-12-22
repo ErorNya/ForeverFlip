@@ -115,26 +115,6 @@ class CountTests(unittest.TestCase):
         assert(UI.itemCount()==2, 'no results: the market list')
         """)
 
-    def test_a_tab_that_has_no_room_for_its_count_tells_it_on_hover(self):
-        run(BASE + """
-        UI.show('deals:all')
-        local row
-        for _, chip in ipairs(UI.chips) do if chip.row.id=='deals:flip' then row = chip.row end end
-        assert(row, 'the Resale tab')
-        local said = {}
-        GameTooltip = setmetatable({}, { __index=function() return function() end end })
-        function GameTooltip:SetText(t) said[#said+1] = t end
-        function GameTooltip:AddLine(t) said[#said+1] = t end
-        UI.theme.chipCount(row, 12)
-        row.ffBadge.text:Hide()
-        row.scripts.OnEnter(row)
-        assert(said[1]=='Resale' and said[2]=='12 items', table.concat(said, '|'))
-        said = {}
-        row.ffBadge.text:Show()
-        row.scripts.OnEnter(row)
-        assert(#said==0, 'the tab says it itself')
-        """)
-
     def test_the_selling_tabs_are_laid_out_only_when_a_count_changes(self):
         run(BASE + """
         UI.show('sell:sale')

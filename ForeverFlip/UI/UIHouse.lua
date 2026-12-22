@@ -1,4 +1,5 @@
--- Auction house tabs share the addon's search queue, confirmation state and posting queue.
+-- The auction house's Sell and Auctions tabs. They share the addon's search queue, confirmation state
+-- and posting queue with the Buy tab (UIHouseBuy.lua).
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L = S.F, S.U, S.L
@@ -11,7 +12,6 @@ local theme, colors = UI.theme, UI.theme.rgb
 local WIDTH, HEIGHT = 1146.6, 658.5
 local CONTROL, TABLE_HEIGHT, DETAIL, FACTS = 28.1, 392.5, 165.9, 393
 local TABLE = { head = 30.3, row = 36.9, compact = 31.9 }
-local LISTING = { head = 27.2, row = 31.6, compact = 27.2, bare = true }
 
 local function at(w, x, y)
     w:SetPoint("TOPLEFT", x, -y)
@@ -78,15 +78,6 @@ local function page()
     area:SetSize(WIDTH, HEIGHT)
     return { frame = p, area = area, offset = 0 }
 end
-local function name(v)
-    return U.linkName(v.link) or v.name or U.itemInfo(v.id) or tostring(v.id)
-end
-local function money(v)
-    return v and U.exactMoney(v, true) or "—"
-end
-local function actionMessage(key)
-    return L(S.MESSAGES[key] or key or "Error")
-end
 local function qualityColor(id, link)
     local quality = select(3, U.itemInfo(link or id))
     if not U.finite(quality) then
@@ -102,65 +93,24 @@ local function timeLeft(row)
     return row.timeLeft and string.format(L("%d h"), math.ceil(row.timeLeft / 3600))
         or L(({ "Short", "Medium", "Long", "Very long" })[row.band] or "—")
 end
-local function showListing(self)
-    if self.entry and not self.entry.version and rawget(self, "key") then
-        UI.showTooltip(self, self.key, rawget(self, "link"))
-    end
-end
-local function hideListing(self)
-    if GameTooltip and GameTooltip:IsOwned(self) then
-        GameTooltip:Hide()
-    end
-end
-local function bindListing(row, entry, order, final)
-    if not entry or entry.version or not entry.key then
-        if rawget(row, "dealView") then
-            UI.bindRowItem(row)
-        end
-        return
-    end
-    local old = rawget(row, "dealView")
-    local qty, cost = order and order.qty, order and order.cost
-    if
-        old
-        and old.listing == entry
-        and old.qty == qty
-        and old.cost == cost
-        and old.quoted == final
-        and old.style == F.db.settings.moneyStyle
-    then
-        return
-    end
-    UI.bindRowItem(row, entry.key, entry.link, nil, {
-        listing = entry,
-        key = entry.key,
-        qty = qty,
-        cost = cost,
-        quoted = final,
-        style = F.db.settings.moneyStyle,
-    })
-end
+-- The row helpers of the Buy tab.
+local house = UI.common.house
+local name, money, actionMessage = house.name, house.money, house.message
+local showListing, hideListing, bindListing = house.show, house.hide, house.bind
 
 -- A table of a house page in the card `card`. `cols`: caption, width, side, and `item` for the column
--- with the icon and the name, `money` for prices. `size` gives the heights; a bare one stands in a
--- window without a card and a foot of its own. Returns the draw function, which sorts what it shows.
+-- with the icon and the name, `money` for prices. `size` gives the heights. Returns the draw function,
+-- which sorts what it shows.
 local PAD, ICON, NAME = 8.8, 22.8, 30.7
 local function list(p, card, cols, size, click)
     p.listFrame = card
-    local bare = size.bare
-    local inset = bare and 0 or 1
-    if not bare then
-        theme.panel(card, colors.panel, colors.line)
-    end
+    local inset = 1
+    theme.panel(card, colors.panel, colors.line)
     local header = CreateFrame("Frame", nil, card)
     header:SetPoint("TOPLEFT", card, "TOPLEFT", inset, -inset)
     header:SetPoint("TOPRIGHT", card, "TOPRIGHT", -inset, -inset)
     header:SetHeight(size.head)
-    if bare then
-        theme.rect(header, "BACKGROUND", -7, colors.head):SetAllPoints()
-    else
-        theme.headBand(header, card, size.head)
-    end
+    theme.headBand(header, card, size.head)
     local headRule = theme.rect(header, "BACKGROUND", -5, colors.line)
     local headings, rows, grid = {}, {}, { total = 0, size = 1, offset = 0 }
     local x = 0
@@ -194,7 +144,7 @@ local function list(p, card, cols, size, click)
         r:SetScript("OnHide", hideListing)
         r.stripe = theme.rect(r, "BACKGROUND", 0, colors.rowTint, theme.rowAlpha)
         r.stripe:SetAllPoints()
-        r.stripe:SetShown(not bare and i % 2 == 0)
+        r.stripe:SetShown(i % 2 == 0)
         r.mark = theme.rect(r, "BACKGROUND", 1, colors.accentSoft)
         r.mark:SetAllPoints()
         r.bar = theme.rect(r, "ARTWORK", 1, colors.blue)
@@ -214,9 +164,7 @@ local function list(p, card, cols, size, click)
             local left = c.x + PAD + (c.item and NAME or 0)
             cell:SetPoint("LEFT", left, theme.TEXT_LIFT)
             cell:SetWidth(c.x + c[2] - PAD - left)
-            cell:SetFontObject(
-                c.money and not bare and theme.text("ForeverFlipTableMoney", 11.4, colors.white) or theme.tableFont()
-            )
+            cell:SetFontObject(c.money and theme.text("ForeverFlipTableMoney", 11.4, colors.white) or theme.tableFont())
             cell:SetJustifyH(c[3])
             cell:SetWordWrap(false)
             r.cells[j] = cell
@@ -227,43 +175,19 @@ local function list(p, card, cols, size, click)
                 click(self.entry, mouse)
             end
         end)
-        if p.activate then
-            r:SetScript("OnDoubleClick", function(self, mouse)
-                if self.entry and mouse ~= "RightButton" then
-                    F.Engine.input()
-                    p.activate(self.entry)
-                end
-            end)
-        end
         rows[i] = r
     end
-    local foot = not bare and UI.tableFoot(card, { grid }) or nil
-    local footHeight = foot and UI.TABLE_FOOT or 0
+    local foot = UI.tableFoot(card, { grid })
+    local footHeight = UI.TABLE_FOOT
     function grid.turn(step)
-        local last = math.max(0, grid.total - grid.size)
-        if step > 0 and p.offset >= last then
-            p.wantNext = p.more ~= nil or nil
-        else
-            p.offset = math.max(0, math.min(last, p.offset + step * grid.size))
-            p.refresh()
-        end
-        if step > 0 and p.more and p.offset >= math.max(0, p.resultCount - grid.size) then
-            p.more()
-        end
+        p.offset = math.max(0, math.min(math.max(0, grid.total - grid.size), p.offset + step * grid.size))
+        p.refresh()
     end
-    -- A page of the server's list may follow the last one shown here.
-    grid.more = p.hasMore and function()
-        return p.hasMore()
-    end or nil
     card:EnableMouseWheel(true)
     card:SetScript("OnMouseWheel", function(_, d)
         p.offset = p.offset - d * 3
         p.refresh()
-        if d < 0 and p.more and p.offset >= math.max(0, p.resultCount - grid.size) then
-            p.more()
-        end
     end)
-    local thumb = bare and theme.rect(card, "OVERLAY", 1, colors.hair) or nil
     local rowHeight, sorted, column, descending, painted
     -- Rules sit on the screen's own pixels, measured from the window, so that they are one pixel each.
     local function layoutRules(count)
@@ -288,7 +212,7 @@ local function list(p, card, cols, size, click)
     local function draw(data, chosen, order, final)
         local height = F.db.settings.compactRows and size.compact or size.row
         -- Up to four rows stand taller, as in the other tables.
-        if not bare and height == size.row and #data > 0 and #data < 5 then
+        if height == size.row and #data > 0 and #data < 5 then
             height = 38.6
         end
         local room = (tonumber((card:GetHeight())) or 0) - 2 * inset - size.head - footHeight
@@ -323,8 +247,7 @@ local function list(p, card, cols, size, click)
                 end
             end
         end
-        -- Buy replaces the array on each search, page or changed quote.
-        -- Selection, quantity edits and scrolling leave its sort keys intact.
+        -- Selection, quantity edits and scrolling keep the array and its sort keys.
         if p.sort and (data ~= sorted or p.sort ~= column or p.desc ~= descending) then
             table.sort(data, function(a, b)
                 local leftValue, y = a.values[p.sort], b.values[p.sort]
@@ -338,33 +261,12 @@ local function list(p, card, cols, size, click)
             end)
             sorted, column, descending = data, p.sort, p.desc
         end
-        if p.wantNext and #data > p.offset + capacity then
-            p.offset = p.offset + capacity
-            p.wantNext = nil
-        end
         p.offset = math.max(0, math.min(p.offset, #data - capacity))
         grid.total, grid.size, grid.offset = #data, capacity, p.offset
         if type(chosen) == "function" then
             chosen = chosen(data, p.offset, capacity)
         end
-        if foot then
-            foot.update(grid)
-        else
-            thumb:SetShown(#data > capacity)
-            if #data > capacity then
-                local track = capacity * height - 4
-                local long = math.max(16, math.floor(track * capacity / #data))
-                thumb:SetSize(2.6, long)
-                thumb:ClearAllPoints()
-                thumb:SetPoint(
-                    "TOPRIGHT",
-                    header,
-                    "BOTTOMRIGHT",
-                    -2,
-                    -2 - math.floor((track - long) * p.offset / (#data - capacity))
-                )
-            end
-        end
+        foot.update(grid)
         for i, r in ipairs(rows) do
             local v = i <= capacity and data[p.offset + i] or nil
             r.entry = v
@@ -376,7 +278,7 @@ local function list(p, card, cols, size, click)
                 end
                 local selected = v == chosen
                 r.mark:SetShown(selected)
-                r.bar:SetShown(selected and not bare)
+                r.bar:SetShown(selected)
                 for j, cell in ipairs(r.cells) do
                     cell:SetText(v[j])
                 end
@@ -474,1674 +376,6 @@ local function selector(p, width)
     return b
 end
 
--- A window over the page: the rest of the auction house is dimmed and does not answer until it is
--- closed. `w.box` is the window, `w.head` its header, `w.size(height)` fits it to what it holds.
-local function modal(p, width, height, close)
-    local mask = CreateFrame("Frame", nil, p.frame)
-    mask:SetAllPoints(UI.win.frame)
-    mask:SetFrameStrata("DIALOG")
-    mask:SetFrameLevel((UI.win.HEADER_LEVEL or 5000) + 100)
-    mask:EnableMouse(true)
-    mask:EnableMouseWheel(true)
-    mask:SetScript("OnMouseWheel", function() end)
-    theme.shade(mask, 0.66)
-    mask:Hide()
-    local box = CreateFrame("Frame", nil, mask)
-    box:SetPoint("CENTER")
-    box:SetSize(width, height)
-    box:EnableMouse(true)
-    box.headHeight = 43.9
-    theme.box(box, "BACKGROUND", -8, "popup")
-    local head = CreateFrame("Frame", nil, box)
-    head:SetPoint("TOPLEFT", 1, -1)
-    head:SetPoint("TOPRIGHT", -1, -1)
-    head:SetHeight(43.9)
-    local rule = theme.rect(head, "ARTWORK", 0, colors.line)
-    rule:SetHeight(1)
-    rule:SetPoint("BOTTOMLEFT")
-    rule:SetPoint("BOTTOMRIGHT")
-    local cross = UI.closeControl(box)
-    cross:ClearAllPoints()
-    cross:SetParent(head)
-    cross:SetSize(28.1, 28.1)
-    cross:SetPoint("RIGHT", -11.4, 0)
-    if rawget(cross, "ffCross") then
-        theme.asset(cross.ffCross, "control-close", 18)
-    end
-    cross:SetScript("OnClick", function()
-        F.Engine.input()
-        close()
-    end)
-    return { frame = mask, box = box, head = head, cross = cross }
-end
-
--- One open path at a time. A branch can narrow the same query twice, e.g.
--- Armor > Cloth > Chest, without pushing the last category out of the panel.
-local function browseCategories(p, owner)
-    local groups = UI.browseCategories()
-    local left = dropdown(p, owner, 214)
-    local main, opened, expanded, selected
-    local function caption()
-        local shown = p.stars and L("Favorites") or selected and selected.title or L("All items")
-        owner.caption:SetText(shown)
-        UI.tip(owner, nil, expanded and opened and opened.title .. " · " .. shown or shown, "ANCHOR_TOP")
-    end
-    -- The filters window names the main category too: `false` is every item.
-    p.categories = groups
-    function p.category()
-        return not p.stars and main or false
-    end
-    function p.setCategory(group)
-        main, opened, expanded, selected = group or nil, group or nil, nil, group or nil
-        p.stars = false
-    end
-    function p.suspendCategories()
-        local first, group, child, row = main, opened, expanded, selected
-        main, opened, expanded, selected = nil, nil, nil, nil
-        return function()
-            main, opened, expanded, selected = first, group, child, row
-        end
-    end
-    local function choose(group, child, leaf)
-        local entry = leaf or child or group
-        local branch = entry and entry.children and #entry.children > 0
-        if entry and entry == selected and not p.stars then
-            if branch then
-                if child then
-                    expanded = expanded ~= child and child or nil
-                else
-                    opened, expanded = opened ~= group and group or nil, nil
-                end
-                p.layoutCategories()
-            else
-                left:Hide()
-            end
-            return
-        end
-        main, opened, expanded, selected = group, group, child, entry
-        p.beforeLookup = nil
-        p.stars = false
-        p.spec.class = group and group.class
-        p.spec.sub = entry and entry.sub
-        if not branch then
-            left:Hide()
-        end
-        p.newSearch()
-    end
-    local function make(group, child, leaf)
-        local node = leaf or child or group
-        local b = CreateFrame("Button", nil, left)
-        local x = leaf and 47 or child and 37 or group and 25 or 12
-        local width = (child and 205 or 173) - x
-        local words = label(b, x, 0, width, node and node.title or L("All items"))
-        words:SetFontObject(theme.text("ForeverFlipPopup", 11.4, colors.white))
-        local row = { button = b, caption = words, node = node }
-        if group and not child then
-            row.count = label(b, 173, 0, 30)
-            row.count:SetJustifyH("RIGHT")
-            row.count:SetFontObject(theme.text("ForeverFlipCategoryCount", 10, colors.dim))
-        end
-        if node and node.children and #node.children > 0 then
-            row.arrow = b:CreateTexture(nil, "ARTWORK")
-            row.arrow:SetSize(11, 11)
-            row.arrow:SetPoint("LEFT", b, "LEFT", x - 16, 0)
-            row.arrow:SetVertexColor(unpack(colors.muted))
-        end
-        row.mark = theme.rect(b, "BACKGROUND", 0, colors.accentSoft)
-        row.mark:SetAllPoints()
-        theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.06):SetAllPoints()
-        b:SetScript("OnClick", function()
-            F.Engine.input()
-            choose(group, child, leaf)
-        end)
-        return row
-    end
-    local rows, all = {}, make()
-    local star = make()
-    star.star = true
-    star.caption:SetText(L("Favorites"))
-    star.button:SetScript("OnClick", function()
-        F.Engine.input()
-        left:Hide()
-        p.showFavorites()
-    end)
-    for i, group in ipairs(groups) do
-        rows[i] = make(group)
-    end
-    function p.layoutCategories()
-        caption()
-        if not left:IsShown() then
-            return
-        end
-        local totals = {}
-        for _, entry in pairs(p.counted or {}) do
-            local ok, class = pcall(A.browseClass, entry.id)
-            if ok and U.finite(class) then
-                if class == 11 then
-                    class = 1
-                end -- Quivers and ammo pouches belong to Containers.
-                totals[class] = (totals[class] or 0) + 1
-            end
-        end
-        for i, group in ipairs(groups) do
-            rows[i].count:SetText(totals[group.class] or "")
-        end
-        local order = { all, star }
-        local function collect(row, group)
-            order[#order + 1] = row
-            local node = row.node
-            if not row.arrow then
-                return
-            end
-            local show = node == opened or node == expanded
-            theme.asset(row.arrow, show and "icon-chevron-down" or "icon-chevron-right")
-            if show then
-                if not row.children then
-                    row.children = {}
-                    for i, entry in ipairs(node.children) do
-                        row.children[i] = group and make(group, node, entry) or make(node, entry)
-                    end
-                end
-                for _, sub in ipairs(row.children) do
-                    collect(sub, group or node)
-                end
-            end
-        end
-        for _, row in ipairs(rows) do
-            collect(row)
-        end
-        local step = math.min(24, 600 / #order)
-        for _, row in ipairs(p.visibleCategories or {}) do
-            row.button:Hide()
-        end
-        p.visibleCategories = order
-        for i, row in ipairs(order) do
-            row.button:ClearAllPoints()
-            at(row.button, 3, 3 + (i - 1) * step)
-            row.button:SetSize(208, step)
-            row.button:Show()
-            row.caption:SetHeight(step)
-            row.mark:SetShown(row.star and p.stars or not row.star and not p.stars and row.node == selected)
-            if row.count then
-                row.count:SetHeight(step)
-            end
-        end
-        left:SetHeight(#order * step + 6)
-    end
-    left.opened = p.layoutCategories
-    function p.updateCounts(data)
-        p.counted = data
-        p.layoutCategories()
-    end
-end
-
--- Build once. Edits stay in the window until Apply, so closing it cannot
--- leave the visible rows out of sync with the next server query.
-local function browseFilters(p, filter)
-    local w
-    w = modal(p, 361.7, 400, function()
-        w.frame:Hide()
-    end)
-    local box = w.box
-    line(w.head, 17.6, 22, theme.strong("ForeverFlipWindowName", 14, colors.white), L("Filters"))
-    local SIDE, STEP = 15.8, 38.6
-    local quiet = theme.text("ForeverFlipFilterName", 11.4, colors.muted)
-    local y = 73.8
-    local function number(limit, right, tip)
-        local e = field(box, 75.5)
-        e:SetNumeric(true)
-        e:SetMaxLetters(limit)
-        e:SetJustifyH("LEFT")
-        e:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE - (right or 0), -y)
-        local ghost = S.text(e, "GameFontHighlightSmall")
-        ghost:SetFontObject(theme.text("ForeverFlipFilterAny", 11.4, colors.dim))
-        ghost:SetPoint("LEFT", 8, theme.TEXT_LIFT)
-        ghost:SetText(L("Any"))
-        e:SetScript("OnTextChanged", function(self)
-            ghost:SetShown((self:GetText() or "") == "")
-            if self.typed then
-                self:typed()
-            end
-        end)
-        e.typed = false
-        if tip then
-            UI.tip(e, nil, tip, "ANCHOR_TOP")
-        end
-        return e
-    end
-    local function row(caption)
-        line(box, SIDE, y, quiet, L(caption))
-    end
-    local function option(title, width, tint)
-        local b = CreateFrame("CheckButton", nil, box)
-        b:SetSize(width, 22)
-        local square = CreateFrame("Frame", nil, b)
-        square:SetSize(14, 14)
-        local fill = theme.surface(square, colors.panel2, colors.hair)
-        local tick = square:CreateTexture(nil, "OVERLAY")
-        tick:SetSize(11, 11)
-        tick:SetPoint("CENTER")
-        theme.asset(tick, "icon-check")
-        if title then
-            square:SetPoint("LEFT")
-            local words = S.text(b, "GameFontHighlightSmall")
-            words:SetFontObject(theme.text("ForeverFlipFilterChoice", 11.4, colors.white))
-            words:SetPoint("LEFT", 20, theme.TEXT_LIFT)
-            words:SetText(L(title))
-            words:SetTextColor(unpack(tint))
-        else
-            square:SetPoint("CENTER")
-        end
-        theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.05):SetAllPoints()
-        function b:set(on)
-            self:SetChecked(on)
-            local tone = on and colors.blueA or colors.panel2
-            fill:SetColorTexture(tone[1], tone[2], tone[3], 1)
-            tick:SetShown(on)
-        end
-        b:SetScript("OnClick", function(self)
-            self:set(self:GetChecked() and true or false)
-            if self.changed then
-                self.changed()
-            end
-        end)
-        return b
-    end
-    local function switch(caption)
-        row(caption)
-        local b = option(nil, 75.5)
-        b:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
-        y = y + 25.9
-        return b
-    end
-    row("Category")
-    local category, picked = selector(box, 138.7), nil
-    category:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
-    local function showCategory(group)
-        picked = group or false
-        category.caption:SetText(group and group.title or L("All items"))
-    end
-    category:SetScript("OnClick", function(self)
-        F.Engine.input()
-        local items = { { L("All items"), false } }
-        for i, group in ipairs(p.categories) do
-            items[i + 1] = { group.title, group }
-        end
-        UI.popupList(self, items, picked, showCategory)
-    end)
-    y = y + STEP
-    row("Maximum price in gold")
-    local ceiling = number(12)
-    ceiling:SetNumeric(false)
-    y = y + STEP
-    row("Minimum available")
-    local minimum = number(9)
-    y = y + STEP
-    row("Level Range")
-    local low, high = number(3, 84.3, "Minimum level"), number(3, 0, "Maximum level")
-    y = y + STEP
-    row("Minimum quality")
-    local quality = number(1)
-    y = y + 31.6
-    local choices, syncing = {}, false
-    local names = { "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary" }
-    local tints = {
-        { 0.62, 0.62, 0.62 },
-        { 1, 1, 1 },
-        { 0.12, 1, 0 },
-        { 0.26, 0.6, 1 },
-        { 0.75, 0.45, 1 },
-        { 1, 0.5, 0 },
-    }
-    for i, title in ipairs(names) do
-        choices[i] = option(title, 108, tints[i])
-        choices[i]:SetPoint("LEFT", box, "TOPLEFT", SIDE + ((i - 1) % 3) * 110.7, -y - math.floor((i - 1) / 3) * 24)
-    end
-    y = y + 57
-    local held = switch("Only items in bags")
-    local usable = switch("Usable Only")
-    local uncollected = switch("Uncollected Only")
-    local warning = S.text(box, "GameFontHighlightSmall")
-    warning:SetFontObject(theme.text("ForeverFlipFilterWarning", 11.4, colors.red))
-    warning:SetPoint("LEFT", box, "TOPLEFT", SIDE, -y)
-    warning:SetPoint("RIGHT", box, "TOPRIGHT", -SIDE, -y)
-    warning:SetJustifyH("LEFT")
-    warning:SetWordWrap(false)
-    local function warn(message)
-        warning:SetText(message or "")
-        box:SetHeight(y + (message and 14 or -8) + 48.3)
-    end
-    warn()
-    -- The original numeric shortcut selects a contiguous range. A custom
-    -- selection (e.g. Common and Epic) clears that shortcut, not the checks.
-    local function syncQuality()
-        local floor, gap = nil, false
-        for i, choice in ipairs(choices) do
-            if choice:GetChecked() then
-                floor = floor or i - 1
-            elseif floor then
-                gap = true
-            end
-        end
-        syncing = true
-        quality:SetText(not gap and floor and floor > 0 and tostring(floor) or "")
-        syncing = false
-    end
-    for _, choice in ipairs(choices) do
-        choice.changed = syncQuality
-    end
-    function quality:typed()
-        if syncing then
-            return
-        end
-        local floor = tonumber(self:GetText()) or 0
-        if floor > 5 then
-            self:SetText("5")
-            return
-        end
-        for i, choice in ipairs(choices) do
-            choice:set(i - 1 >= floor)
-        end
-    end
-    local function showValues()
-        local spec = p.spec
-        showCategory(p.category())
-        low:SetText(tostring(spec.minLevel or ""))
-        high:SetText(tostring(spec.maxLevel or ""))
-        minimum:SetText(tostring(p.minimum or ""))
-        ceiling:SetText(p.ceiling and U.plainMoney(p.ceiling) or "")
-        held:set(p.held or false)
-        uncollected:set(spec.uncollected or false)
-        usable:set(spec.usable or false)
-        for i, choice in ipairs(choices) do
-            choice:set(not spec.rarities or spec.rarities[i - 1] or false)
-        end
-        syncQuality()
-    end
-    filter:SetScript("OnClick", function()
-        F.Engine.input()
-        warn()
-        showValues()
-        UI.common.showWindow(w.frame)
-    end)
-    function p.filtered()
-        local spec = p.spec
-        return (
-            spec.minLevel
-            or spec.maxLevel
-            or p.minimum
-            or p.ceiling
-            or p.held
-            or spec.rarities
-            or spec.usable
-            or spec.uncollected
-        )
-                and true
-            or false
-    end
-    function p.updateFilterIndicator()
-        theme.variant(filter, p.filtered() and "option-on" or nil, true)
-    end
-    local function apply(reset)
-        local moved = not reset and picked ~= p.category()
-        local spec = { class = p.spec.class, sub = p.spec.sub }
-        if moved then
-            spec.class, spec.sub = picked and picked.class or nil, picked and picked.sub or nil
-        end
-        if not reset then
-            local function bound(edit)
-                local n = tonumber(edit:GetText())
-                if n and n > 0 then
-                    return math.floor(n)
-                end
-            end
-            spec.minLevel, spec.maxLevel = bound(low), bound(high)
-            if spec.minLevel and spec.maxLevel and spec.minLevel > spec.maxLevel then
-                warn(L("Minimum level exceeds maximum level"))
-                return
-            end
-            spec.usable, spec.uncollected = usable:GetChecked(), uncollected:GetChecked()
-            local selected, count = {}, 0
-            for i, choice in ipairs(choices) do
-                if choice:GetChecked() then
-                    selected[i - 1], count = true, count + 1
-                end
-            end
-            if count == 0 then
-                warn(L("Choose at least one rarity"))
-                return
-            end
-            local typed, most = ceiling:GetText() or "", nil
-            if typed:match("%S") then
-                -- A bare number is gold, as the row says.
-                most = tonumber(typed) and math.floor(tonumber(typed) * 10000 + 0.5) or U.parseMoney(typed, true)
-                if not U.finite(most) or most <= 0 then
-                    warn(L("Enter a price in gold."))
-                    return
-                end
-            end
-            if count < #choices then
-                spec.rarities = selected
-            end
-            p.minimum, p.ceiling, p.held = bound(minimum), most, held:GetChecked() or nil
-        else
-            p.minimum, p.ceiling, p.held = nil, nil, nil
-        end
-        if moved then
-            p.setCategory(picked)
-        end
-        p.spec, p.beforeLookup = spec, nil
-        p.updateFilterIndicator()
-        w.frame:Hide()
-        p.newSearch()
-    end
-    p.applyFilters = apply
-    button(box, "Reset", CONTROL, function()
-        apply(true)
-    end):SetPoint("BOTTOMLEFT", SIDE, 15.8)
-    local submit = button(box, "Apply filters", CONTROL, function()
-        apply(false)
-    end)
-    theme.variant(submit, "primary", true)
-    submit:SetPoint("BOTTOMRIGHT", -SIDE, 15.8)
-    local edits = { ceiling, minimum, low, high, quality }
-    for _, edit in ipairs(edits) do
-        edit:SetScript("OnEnterPressed", function()
-            apply(false)
-        end)
-        edit:SetScript("OnEscapePressed", function()
-            w.frame:Hide()
-        end)
-    end
-    w.frame:SetScript("OnHide", function()
-        for _, edit in ipairs(edits) do
-            edit:ClearFocus()
-        end
-    end)
-    return w.frame
-end
-
-local function listingRows(key, rows, atTime, scope, link)
-    local result, total, byID = {}, 0, {}
-    if key:sub(1, 2) == "c:" then
-        local cost = 0
-        for _, row in ipairs(rows) do
-            local level = result[#result]
-            if not level or level.price ~= row.unit then
-                level = { key = key, link = link, price = row.unit, count = 0, title = tostring(row.unit) }
-                result[#result + 1] = level
-            end
-            total, cost = total + row.qty, cost + row.qty * row.unit
-            level.count = level.count + row.qty
-            level.through = total
-            level[1], level[2], level[3], level[4] = money(row.unit), level.count, total, money(cost)
-            level.values = { row.unit, level.count, total, cost }
-        end
-    else
-        local function add(lot, unit)
-            local id = lot.auctionID
-            if not U.finite(id) or id <= 0 or byID[id] then
-                return
-            end
-            local quantity = lot.available or lot.qty or 1
-            local entry =
-                { key = key, link = lot.link or link, lot = lot, title = tostring(id), count = quantity, price = unit }
-            byID[id] = entry
-            result[#result + 1] = entry
-            total = total + quantity
-        end
-        for _, lot in ipairs(rows) do
-            add(lot, lot.unit)
-        end
-        for _, bid in ipairs(F.Bids.rows(key) or {}) do
-            if not bid.buyout then
-                add(bid)
-            end
-            local entry = byID[bid.auctionID]
-            if entry and entry.price == bid.buyout then
-                bid.at, bid.scope = atTime, scope
-                entry.bid = bid
-            end
-        end
-        for _, entry in ipairs(result) do
-            local lot, bid = entry.lot, entry.bid
-            local band = lot.band or bid and bid.band
-            entry[1], entry[2], entry[3] = money(bid and bid.current), money(entry.price), entry.count
-            entry[4], entry[5] = lot.owner or "—", timeLeft({ band = band })
-            entry.values =
-                { bid and bid.current or math.huge, entry.price or math.huge, entry.count, lot.owner or "", band or 0 }
-        end
-        table.sort(result, function(a, b)
-            if a.values[2] == b.values[2] then
-                return a.lot.auctionID < b.lot.auctionID
-            end
-            return a.values[2] < b.values[2]
-        end)
-    end
-    return result, total
-end
-
-local function listingMessage(why)
-    if why == "ignored" then
-        return L("The item or its seller is on your ignore list.")
-    elseif why == "unavailable" then
-        return L("Too few units available. Change the quantity or search again.")
-    elseif why == "search_failed" then
-        return L("Incomplete results. Press Refresh to try again.")
-    end
-    return actionMessage(why)
-end
-
--- The listings of one item in a window over the page: a commodity by price, any other item lot by
--- lot with its bids.
-local COMMODITY = {
-    { "Price each", 161.3, "LEFT" },
-    { "Quantity", 136.3, "LEFT" },
-    { "Up to", 98.7, "LEFT" },
-    { "Running total", 198.9, "LEFT" },
-}
-local LOTS = {
-    { "Current bid", 132.2, "LEFT" },
-    { "Buyout Price", 141.7, "LEFT" },
-    { "Available", 113.1, "LEFT" },
-    { "Seller", 95, "LEFT" },
-    { "Time left", 113.2, "LEFT" },
-}
-local LONGEST = 12
-local function buyListings(p, fav, close)
-    local w = modal(p, 597, 248.5, close)
-    local box, head = w.box, w.head
-    local view = { frame = w.frame, resultCount = 0 }
-    local icon = head:CreateTexture(nil, "ARTWORK")
-    icon:SetPoint("LEFT", 17.5, 0)
-    icon:SetSize(24.6, 24.6)
-    theme.itemRim(head, icon)
-    local title = S.text(head, "GameFontHighlight")
-    title:SetFontObject(theme.strong("ForeverFlipLotName", 12.3, colors.white))
-    title:SetPoint("LEFT", 50, theme.TEXT_LIFT)
-    title:SetWordWrap(false)
-    local count = S.text(head, "GameFontHighlightSmall")
-    count:SetFontObject(theme.text("ForeverFlipLotCount", 10.5, colors.muted))
-    count:SetPoint("LEFT", title, "RIGHT", 10, 0)
-    local selected, entries, rows, picked, ready, sent, status, bidConfirm, bidUntil
-    local commodity, atTime, scope, draw
-    entries = {}
-    local refresh = glyphButton(head, "icon-refresh-cw", 14, function()
-        view.open(selected, true)
-    end)
-    refresh:SetPoint("RIGHT", w.cross, "LEFT", -4, 0)
-    UI.tip(refresh, "Refresh", nil, "ANCHOR_TOP")
-    local star = glyphButton(head, "favorite", 14, function()
-        if selected.favorite then
-            fav[selected.favorite], selected.favorite = nil, nil
-        else
-            fav[selected.key], selected.favorite = true, selected.key
-        end
-        view.favoriteChanged = true
-        view.refresh()
-    end)
-    star:SetPoint("RIGHT", refresh, "LEFT", -2, 0)
-    UI.tip(star, "Favorites", nil, "ANCHOR_TOP")
-
-    local tables = {}
-    local function release()
-        if ready and T.op and T.op.browseOrder == ready.browseOrder then
-            T.cancel()
-        end
-        if D.browseOffer == ready then
-            D.browseOffer = nil
-        end
-        ready, sent, status, bidConfirm, bidUntil = nil, nil, nil, nil, nil
-    end
-    local footer = CreateFrame("Frame", nil, box)
-    footer:SetPoint("BOTTOMLEFT", 1, 1)
-    footer:SetPoint("BOTTOMRIGHT", -1, 1)
-    footer:SetHeight(49.2)
-    local feedback = S.text(footer, "GameFontHighlightSmall")
-    feedback:SetFontObject(theme.text("ForeverFlipLotNote", 11.4, colors.amber))
-    feedback:SetPoint("LEFT", footer, "TOPLEFT", 14, 5)
-    feedback:SetPoint("RIGHT", footer, "TOPRIGHT", -14, 5)
-    feedback:SetJustifyH("LEFT")
-    feedback:SetWordWrap(false)
-    local form, bidForm = CreateFrame("Frame", nil, footer), CreateFrame("Frame", nil, footer)
-    form:SetAllPoints()
-    bidForm:SetAllPoints()
-    local function caption(parent, key)
-        local text = S.text(parent, "GameFontHighlight")
-        text:SetFontObject(theme.tableFont())
-        text:SetText(L(key))
-        text:SetPoint("LEFT", 14, theme.TEXT_LIFT)
-        return text
-    end
-    local qty = field(form, 70.2, "1")
-    qty:SetJustifyH("LEFT")
-    qty:SetPoint("LEFT", caption(form, "Quantity"), "RIGHT", 7.9, -theme.TEXT_LIFT)
-    qty:SetNumeric(true)
-    qty:SetMaxLetters(9)
-    local bidInput = field(bidForm, 105.4)
-    bidInput:SetPoint("LEFT", caption(bidForm, "Bid"), "RIGHT", 7.9, -theme.TEXT_LIFT)
-    bidInput:SetMaxLetters(23)
-    local empty = S.text(box, "GameFontHighlight")
-    empty:SetPoint("LEFT", 40, 0)
-    empty:SetPoint("RIGHT", -40, 0)
-    empty:SetJustifyH("CENTER")
-    empty:SetWordWrap(true)
-    empty:SetFontObject(theme.text("ForeverFlipHouseEmpty", 12.3, colors.soft))
-    local function bidValue()
-        local value = bidInput:GetText() or ""
-        return U.parseMoney(value, true)
-    end
-    local function stale()
-        return not atTime
-            or scope ~= F.Engine.scope()
-            or F.Engine.clock() - atTime > D.FRESH
-            or not commodity and not A.searchedLast(selected.id)
-    end
-    local function reprice()
-        release()
-        if not rows or stale() then
-            return
-        end
-        local n = commodity and tonumber(qty:GetText()) or 1
-        if commodity then
-            picked = nil
-            if not n or n < 1 or n % 1 ~= 0 or n > view.available then
-                status = string.format(L("Enter a quantity from 1 to %d."), view.available)
-                return
-            end
-            for _, level in ipairs(entries) do
-                if n <= level.through and n > level.through - level.count then
-                    picked = level
-                    break
-                end
-            end
-        elseif not picked or not picked.price then
-            return
-        end
-        local request = {
-            key = selected.key,
-            qty = n,
-            scope = scope,
-            link = selected.link,
-            auctionID = not commodity and picked.lot.auctionID or nil,
-        }
-        local deal, why = D.browsePrice(request, rows, true)
-        if deal then
-            deal.verified = atTime
-            ready, D.browseOffer = deal, deal
-        else
-            status = listingMessage(why)
-        end
-    end
-    local function selectLot(entry, mouse)
-        if not rows or T.op and T.op.state == "awaiting" or mouse == "RightButton" then
-            return
-        end
-        if commodity then
-            qty:SetText(tostring(entry.through))
-        else
-            picked = entry
-            bidInput:SetText(entry.bid and U.tradeMoney(entry.bid.bid) or "")
-            reprice()
-            view.refresh()
-        end
-    end
-    local function showTable(kind)
-        local grid = tables[kind]
-        if not grid then
-            local card = CreateFrame("Frame", nil, box)
-            card:SetPoint("TOPLEFT", 1, -44.9)
-            card:SetPoint("TOPRIGHT", -1, -44.9)
-            grid = { frame = view.frame, resultCount = 0, card = card }
-            function grid.refresh()
-                view.refresh()
-            end
-            grid.draw = list(grid, card, kind == "commodity" and COMMODITY or LOTS, LISTING, selectLot)
-            tables[kind] = grid
-        end
-        for groupName, other in pairs(tables) do
-            other.card:SetShown(kind == groupName)
-        end
-        grid.sort, grid.offset, grid.desc = kind == "commodity" and 1 or 2, 0, false
-        view.table = grid
-        return grid.draw
-    end
-    -- The window is as long as its lots need, up to a dozen, with a line more for a message.
-    local shape
-    local function fit(message)
-        local row = F.db.settings.compactRows and LISTING.compact or LISTING.row
-        local shown = #entries == 0 and 4 or math.min(LONGEST, #entries)
-        local long = LISTING.head + shown * row
-        local extra = message and 20 or 0
-        if shape ~= long + extra then
-            shape = long + extra
-            view.table.card:SetHeight(long)
-            footer:SetPoint("BOTTOMLEFT", 1, 1)
-            box:SetHeight(44.9 + long + extra + 50.2)
-            empty:SetPoint("LEFT", box, "TOPLEFT", 40, -44.9 - LISTING.head - shown * row / 2)
-            empty:SetPoint("RIGHT", box, "TOPRIGHT", -40, -44.9 - LISTING.head - shown * row / 2)
-        end
-    end
-    local bidButton = button(bidForm, "Bid", CONTROL, function()
-        local value = bidValue()
-        if not picked or not picked.bid or stale() or not F.Bids.canBid(selected.key, picked.bid, value) then
-            bidConfirm = nil
-            view.refresh()
-            return
-        end
-        if bidConfirm ~= value or not bidUntil or F.Engine.clock() > bidUntil then
-            bidConfirm, bidUntil = value, F.Engine.clock() + 10
-        else
-            local ok, why = F.Bids.placeListing(selected.key, picked.bid, value)
-            bidConfirm = nil
-            if ok then
-                release()
-                rows, picked, entries, atTime = nil, nil, {}, nil
-                status = actionMessage("bid_placed")
-            else
-                status = listingMessage(why)
-            end
-        end
-        view.refresh()
-    end)
-    bidButton:SetPoint("LEFT", bidInput, "RIGHT", 7.9, 0)
-    local action = button(footer, "Buy", CONTROL, function()
-        local deal = selected and D.forPurchase(selected.key, "browse")
-        local n = commodity and tonumber(qty:GetText()) or 1
-        if
-            deal
-            and deal == ready
-            and n == deal.qty
-            and not stale()
-            and (T.matchesQuote(deal.key, "browse") or T.buyShown(deal))
-        then
-            bidConfirm = nil
-            UI.buyDeal(deal.key, "browse")
-            if T.op and T.op.browseOrder == ready.browseOrder then
-                sent = T.op
-            else
-                status = actionMessage(F.Engine.message or "error")
-            end
-        end
-        view.refresh()
-    end)
-    theme.variant(action, "primary", true)
-    action:SetPoint("RIGHT", -14, 0)
-    local back = button(footer, "Back", CONTROL, close)
-    back:SetPoint("RIGHT", action, "LEFT", -8.8, 0)
-    local about
-    for _, b in ipairs({ action, bidButton }) do
-        UI.barHover(b, function()
-            return about
-        end)
-    end
-    local function name(b, words)
-        if b:GetText() ~= words then
-            b:SetText(words)
-            b.fitWidth()
-        end
-    end
-    function view.refresh()
-        if not selected then
-            return
-        end
-        local op = T.op
-        if sent and op ~= sent then
-            local notice = sent.result or F.Engine.message
-            release()
-            status = notice and actionMessage(notice) or L("Refresh to see current listings.")
-            rows, picked, entries, atTime = nil, nil, {}, nil
-        elseif rows and stale() and not (sent and sent.state == "awaiting") then
-            release()
-            status = L("Refresh to see current listings.")
-            rows, picked, entries, atTime = nil, nil, {}, nil
-            op = T.op
-        end
-        star.tint = selected.favorite and colors.amber or colors.muted
-        star.paint(false)
-        count:SetText(rows and string.format(L("%d available"), view.available) or "")
-        empty:SetShown(#entries == 0)
-        empty:SetText(view.pending and L("Loading auctions…") or status or L("No auctions found."))
-        refresh:SetEnabled(not view.pending and not op and A.isOpen() or false)
-        refresh.paint(false)
-        form:SetShown(commodity)
-        bidForm:SetShown(not commodity)
-        local valid = ready and ready == D.forPurchase(selected.key, "browse")
-        local other = op and op ~= sent
-        local busy = op and op.state == "awaiting"
-        local quoted = valid and sent and op == sent and op.state == "quoted"
-        local cost = quoted and op.cost or valid and ready.cost
-        local words, enabled = L("Buy"), false
-        local message = status
-        about = nil
-        if valid and not other then
-            if busy then
-                words, message = L("Buying…"), L("Waiting for purchase confirmation.")
-            elseif commodity then
-                words, enabled = UI.buyState(ready)
-                if quoted then
-                    enabled = enabled and not T.confirmTooSoon()
-                end
-            else
-                enabled = T.buyShown(ready)
-            end
-        end
-        if cost and not quoted and not busy and enabled then
-            words = string.format(L("Buy for %s"), U.exactMoney(cost, true))
-        end
-        if commodity then
-            local n = valid and ready.qty
-            qty:SetEnabled(not busy and not other and rows and view.available > 0 or false)
-            if quoted then
-                message = UI.quoteText(op)
-            elseif valid and not message then
-                about =
-                    string.format(L("Cheapest units first. Highest price per item %s."), U.tradeMoney(ready.maxUnit))
-            end
-            if cost and n and n > 1 then
-                local each = (cost % n ~= 0 and "~" or "") .. money(cost / n)
-                about = (about and about .. "\n" or "") .. L("Avg each") .. " " .. each
-            end
-        else
-            local bid = picked and picked.bid
-            local value = bid and bidValue()
-            local canBid, why = F.Bids.canBid(selected.key, bid, value)
-            bidInput:SetEnabled(bid and not op or false)
-            if not canBid or not bidUntil or F.Engine.clock() > bidUntil or op then
-                bidConfirm = nil
-            end
-            bidButton:SetEnabled(canBid and T.wayShown() or false)
-            name(bidButton, bidConfirm and L("Confirm bid") or L("Bid"))
-            if bidConfirm then
-                message = string.format(L("Place a bid of %s for one item?"), U.tradeMoney(bidConfirm))
-            elseif bid and not canBid and not message then
-                message = why == "values" and L("Bid at least the next bid and stay below the buyout.")
-                    or listingMessage(why)
-            elseif picked then
-                about = bid and string.format(L("Next bid %s"), U.tradeMoney(bid.bid)) .. "\n" or ""
-                about = about .. L("Each bid or buyout is for one auction.")
-                if not bid then
-                    about = L("Buyout only") .. "\n" .. about
-                end
-            end
-        end
-        message = #entries > 0 and message or nil
-        fit(message)
-        draw(entries, picked, quoted and op or valid and ready, quoted)
-        name(action, words)
-        action:SetEnabled(enabled and not other and not A.restricted() or false)
-        feedback:SetText(message or "")
-    end
-    function view.close()
-        release()
-        selected, rows, picked, entries, atTime, view.pending = nil, nil, nil, {}, nil, nil
-        view.frame:Hide()
-    end
-    function view.open(item, refreshing)
-        if not item then
-            return
-        end
-        release()
-        selected, rows, picked, entries, atTime = item, nil, nil, {}, nil
-        scope = F.Engine.scope()
-        commodity = item.key:sub(1, 2) == "c:"
-        UI.common.showWindow(view.frame)
-        draw = showTable(commodity and "commodity" or "item")
-        shape = nil
-        if not refreshing then
-            qty:SetText("1")
-        end
-        bidInput:SetText("")
-        icon:SetTexture(S.icon(item.id))
-        title:SetText(item.title)
-        title:SetTextColor(qualityColor(item.id, item.link))
-        local ticket = {}
-        view.pending = ticket
-        local function receive(key, answer, complete)
-            if view.pending ~= ticket or selected ~= item or key ~= item.key then
-                return
-            end
-            view.pending = nil
-            if not complete or not answer or scope ~= F.Engine.scope() then
-                status = listingMessage("search_failed")
-            else
-                atTime = F.Engine.clock()
-                entries, view.available = listingRows(key, answer, atTime, scope, selected.link)
-                rows = answer
-                if #entries > 0 then
-                    if commodity then
-                        reprice()
-                    else
-                        selectLot(entries[1])
-                    end
-                end
-            end
-            view.refresh()
-        end
-        if not D.enqueue(item.key, receive, nil, nil, true, nil, true) then
-            receive(item.key)
-        else
-            view.refresh()
-        end
-    end
-    qty:SetScript("OnTextChanged", function()
-        if selected and commodity and rows and not (sent and sent.state == "awaiting") then
-            reprice()
-            view.refresh()
-        end
-    end)
-    bidInput:SetScript("OnTextChanged", function()
-        bidConfirm = nil
-        if selected and not commodity and rows then
-            view.refresh()
-        end
-    end)
-    function view.quantity()
-        return commodity and tonumber(qty:GetText()) or 1
-    end
-    return view
-end
-
-local function browseReplies(p, currentQuery, expired, clear)
-    local function collect(groups, key, id, link, title, unit, count, version)
-        local g = groups[key]
-        if not g then
-            -- A previous scan can supply the original case and link for a
-            -- learned ending. Its prices and quantities stay out of this page.
-            local last = F.Scan.last
-            local known = not link and last and last.scope == F.Engine.scope() and last.groups and last.groups[key]
-            if known and U.linkName(known.link) then
-                link = known.link
-            end
-            g = { id = id, link = link, name = title, version = version, rows = {} }
-            groups[key] = g
-        end
-        g.rows[#g.rows + 1] = { unit = unit, qty = count }
-    end
-    local function receive(live, row)
-        if not A.matchesBrowse(row.id, p.spec, true, row.itemKey) then
-            return
-        end
-        local key, link, title = A.browseIdentity(row)
-        if key then
-            collect(live.groups, key, row.id, link, title, row.minPrice, row.qty)
-        elseif title and row.itemKey then
-            local k = row.itemKey
-            local index = "version:" .. row.id .. ":" .. (k.itemLevel or 0) .. ":" .. (k.itemSuffix or 0)
-            collect(live.groups, index, row.id, nil, title, row.minPrice, row.qty, k)
-        else
-            if not next(live.waiting) then
-                live.waitingAt = F.Engine.clock()
-            end
-            local rows = live.waiting[row.id] or {}
-            live.waiting[row.id] = rows
-            rows[#rows + 1] = row
-        end
-    end
-    function p.itemReady(id, ok)
-        local live = p.live
-        local waiting = live and live.waiting[id]
-        if not waiting or not currentQuery(live) then
-            return
-        end
-        live.waiting[id] = nil
-        if ok then
-            for _, row in ipairs(waiting) do
-                receive(live, row)
-            end
-        else
-            live.unavailable = true
-        end
-        -- Coalesce item loads until the next regular refresh.
-        live.redraw = true
-    end
-    function p.inspect(v)
-        local live = p.live
-        if not currentQuery(live) or p.inspecting or T.op then
-            return
-        end
-        clear()
-        p.inspecting, p.failure = v, nil
-        local function inspected(_, rows, complete)
-            if p.inspecting ~= v then
-                return
-            end
-            p.inspecting = nil
-            if live ~= p.live or not currentQuery(live) then
-                return
-            end
-            local found = false
-            if complete and rows then
-                local ok, bids = pcall(A.bidRows, { id = v.id, kind = "item" }, v.version)
-                for _, bid in ipairs(ok and bids or {}) do
-                    if not bid.buyout then
-                        rows[#rows + 1] = { link = bid.link, qty = bid.qty, unit = 0 }
-                    end
-                end
-            end
-            for _, lot in ipairs(complete and rows or {}) do
-                local title = U.linkName(lot.link)
-                if
-                    title
-                    and title ~= ""
-                    and tonumber(lot.link:match("|Hitem:(%d+)")) == v.id
-                    and A.matchesVariant(lot.link, p.spec)
-                then
-                    local key = A.keyFor(v.id, lot.link)
-                    if key then
-                        collect(live.groups, key, v.id, lot.link, title, lot.unit, lot.qty)
-                        found = true
-                    end
-                end
-            end
-            if found then
-                live.groups[v.key] = nil
-                p.search(false, true, true)
-            else
-                p.failure = L("No available variants. Try searching again.")
-                p.refresh()
-            end
-        end
-        if not D.inspectVersion(v.version, inspected, p.spec) then
-            inspected()
-        end
-        p.refresh()
-    end
-    -- UPDATED has no request ID. When two name queries overlap, leave the
-    -- current request open if every identifiable result belongs exclusively
-    -- to the displaced query. Preserve server matching for unknown names.
-    local function displaced(r, rows)
-        if A.displacedBrowse(rows, r.replacedSpec, p.spec) then
-            return true
-        end
-        if not r.replaced or r.text == "" or #rows == 0 then
-            return false
-        end
-        local before, now = U.fold(r.replaced), U.fold(r.text)
-        if before == now then
-            return false
-        end
-        for _, row in ipairs(rows) do
-            local key, _, title = A.browseIdentity(row)
-            if not key then
-                return false
-            end
-            local value = U.fold(title or U.itemInfo(row.id))
-            if value == "" or value:find(now, 1, true) or not value:find(before, 1, true) then
-                return false
-            end
-        end
-        return true
-    end
-    -- Keep browse results separate from the scan. A purchase always checks
-    -- the exact item and quantity again through the trade module.
-    function p.browse(rows, first, bidOnly)
-        local r = p.request
-        if not currentQuery(r) or r.queued then
-            return
-        end
-        if expired(r) then
-            p.failed()
-            return
-        end
-        if first then
-            if displaced(r, rows) then
-                return
-            end
-            p.sent, r.replaced, r.replacedSpec, r.unavailable = nil, nil, nil, nil
-            r.groups, r.waiting, p.inspecting = {}, {}, nil
-            p.live = r
-        end
-        if not p.live then
-            return
-        end
-        -- A complete UPDATED page must grow. An empty ADDED event is not
-        -- progress either. Avoid issuing an unbounded chain on a stuck page.
-        local added = #rows + (bidOnly and #bidOnly or 0)
-        local received = first and added or (r.received or 0) + added
-        local stalled = r.received and received <= r.received and r.at
-        r.at, r.wantMore, r.received = nil, nil, received
-        for _, row in ipairs(rows) do
-            receive(r, row)
-        end
-        for _, row in ipairs(bidOnly or {}) do
-            if A.kindOf(row.id) ~= "commodity" then
-                A.rememberKey(row.itemKey)
-                receive(r, row)
-            end
-        end
-        if A.browseFull() then
-            p.request = nil
-        elseif stalled then
-            p.request = nil
-            p.failure = L("The auction house is busy. Try again in a moment.")
-        end
-        p.search(false, not first, true)
-    end
-end
-
-local function buy()
-    local p = page()
-    local area = p.area
-    p.spec = {}
-    local saved = F.db.settings
-    saved.favorites = saved.favorites or {}
-    local fav = saved.favorites
-    local q = field(area, 228.3)
-    q:SetPoint("TOPLEFT")
-    q:SetJustifyH("LEFT")
-    q:SetTextInsets(8.8, 8, 0, 0)
-    q:SetFontObject(theme.text("ForeverFlipSelect", 11.4, colors.white))
-    theme.searchControl(q, "query")
-    local ghost = S.text(q, "GameFontHighlightSmall")
-    ghost:SetFontObject(theme.text("ForeverFlipSearchHint", 11.4, colors.muted))
-    ghost:SetPoint("LEFT", 8.8, theme.TEXT_LIFT)
-    ghost:SetText(L("Search items"))
-    q.ghost = ghost
-    q:SetScript("OnTextChanged", function(self)
-        local field = rawget(self, "ffField") -- none under ElvUI or EllesmereUI
-        ghost:SetShown((self:GetText() or "") == "" and not (field and field.typing))
-        p.request = nil
-    end)
-    local category = selector(area, 138.7)
-    category:SetPoint("LEFT", q, "RIGHT", 10.5, 0)
-    local filter = button(area, "Filters", CONTROL, function() end)
-    theme.buttonIcon(filter, "filter")
-    filter.labelPad = 43.8
-    filter.fitWidth()
-    filter:SetPoint("LEFT", category, "RIGHT", 10.5, 0)
-    local search = button(area, "Search", CONTROL, function()
-        p.stars = false
-        p.newSearch()
-    end)
-    theme.variant(search, "primary", true)
-    search:SetPoint("LEFT", filter, "RIGHT", 10.5, 0)
-    browseCategories(p, category)
-    local info = S.text(area, "GameFontHighlight")
-    info:SetFontObject(theme.text("ForeverFlipBrowseStatus", 11.4, colors.soft))
-    info:SetPoint("RIGHT", area, "TOPRIGHT", 0, -CONTROL / 2 + theme.TEXT_LIFT)
-    info:SetPoint("LEFT", search, "RIGHT", 16, theme.TEXT_LIFT)
-    info:SetJustifyH("RIGHT")
-    info:SetWordWrap(false)
-    local linking = IsShiftKeyDown and (ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink)
-    local data, chosen, detail = {}, nil, nil
-    local current, clicked
-    p.stars = next(fav) ~= nil
-    local function clear()
-        p.inspecting = nil
-        if detail then
-            detail.close()
-            detail.favoriteChanged = nil
-        end
-        chosen = nil
-    end
-    local function open(v)
-        if not v then
-            return
-        end
-        if v.version then
-            p.inspect(v)
-            return
-        end
-        clear()
-        chosen = v
-        if not detail then
-            detail = buyListings(p, fav, function()
-                local changed = detail.favoriteChanged
-                clear()
-                if changed then
-                    p.search(false, true, true)
-                else
-                    p.refresh()
-                end
-            end)
-        end
-        detail.open(v)
-        p.refresh()
-    end
-    p.activate = open
-    local card = at(CreateFrame("Frame", nil, area), 0, 38.6)
-    card:SetSize(WIDTH, TABLE_HEIGHT)
-    function p.hasMore()
-        local r = p.request
-        return r and r == p.live and not r.at and not A.browseFull() or false
-    end
-    local draw = list(
-        p,
-        card,
-        {
-            { "Price", 251, "LEFT", money = true },
-            { "Name", 625, "LEFT", item = true },
-            { "Available", 268.6, "RIGHT" },
-        },
-        TABLE,
-        function(v, b)
-            if linking and IsShiftKeyDown() and not v.version then
-                local link = v.link or select(2, U.itemInfo(v.id))
-                if v.key:sub(1, 2) == "g:" and U.key("gear", v.id, U.linkName(link)) ~= v.key then
-                    return
-                end
-                if link and F.Compat.insertLink(link) then
-                    return
-                end
-            end
-            if b == "RightButton" then
-                if v.version then
-                    return
-                end
-                if v.favorite then
-                    fav[v.favorite] = nil
-                else
-                    fav[v.key] = true
-                end
-                p.search()
-                return
-            end
-            clicked = v.key
-            p.refresh()
-        end
-    )
-    p.sort = 1
-    local nothing = emptyState(card, "Clear filters", function()
-        p.clearSearch()
-    end)
-    p.insight = UI.buildInsight(area, UI.PAGE_FOOT + 10.6, { height = DETAIL, card = FACTS })
-    local bar = UI.actionBar(area)
-    local view = button(bar, "View listings", UI.PAGE_ROW, function()
-        open(current)
-    end)
-    UI.barButton(view, true)
-    local reset = button(bar, "Reset search", UI.PAGE_ROW, function()
-        p.clearSearch()
-    end)
-    UI.barButton(reset)
-    UI.barHover(view, function()
-        return current
-            and L(
-                linking and "Right click items to favorite them · Shift click a row to link it"
-                    or "Right click items to favorite them"
-            )
-    end)
-    -- The row the page shows under the table: the one clicked while it is on this page, else the first.
-    local function shownRow(list, offset, size)
-        for i = offset + 1, math.min(#list, offset + size) do
-            if list[i].key == clicked then
-                return list[i]
-            end
-        end
-        return list[offset + 1]
-    end
-    local filters
-    local function currentQuery(request)
-        return request
-            and request.text == (q:GetText() or "")
-            and request.scope == F.Engine.scope()
-            and request.serial == A.browseSerial
-            and p.frame:IsShown()
-            and UI.win.frame:IsShown()
-    end
-    local function send(r)
-        r.queued = nil
-        local previous = p.sent
-        if A.playerBrowse(r.text, p.spec) then
-            r.serial, r.at = A.browseSerial, F.Engine.clock()
-            if previous and r.at - previous.at <= F.Shopping.LOOKUP_TIMEOUT then
-                r.replaced = previous.text
-                r.replacedSpec = previous.spec
-            end
-            p.sent = { text = r.text, at = r.at, spec = A.browseSpec(p.spec) }
-        else
-            p.request = nil
-            p.failure = L("Filters unavailable")
-        end
-    end
-    local function expired(r)
-        local since = r.at or r.wantMore
-        return since and F.Engine.clock() - since > F.Shopping.LOOKUP_TIMEOUT
-    end
-    local function updateRequest()
-        local r = p.request
-        if not r then
-            return
-        end
-        if not currentQuery(r) then
-            p.request = nil
-        elseif expired(r) then
-            p.request = nil
-            p.failure = L("The auction house is busy. Try again in a moment.")
-        elseif r.queued and not chosen and not F.Shopping.lookup and T.wayReady() and T.wayFree() then
-            send(r)
-        end
-    end
-    -- The line at the right of the controls says only what the table does not show by itself.
-    local function report(message, help)
-        info:SetText(#data > 0 and message or "")
-        nothing(#data == 0 and message or nil, help)
-        if #data == 0 and not message then
-            nothing("", false)
-        end
-    end
-    function p.refresh()
-        updateRequest()
-        if
-            p.live
-            and p.live.waitingAt
-            and next(p.live.waiting)
-            and F.Engine.clock() - p.live.waitingAt > F.Shopping.LOOKUP_TIMEOUT
-        then
-            p.live.waiting, p.live.unavailable = {}, true
-        end
-        if p.live and p.live.redraw then
-            p.live.redraw = nil
-            p.search(false, true, true)
-            return
-        end
-        current = draw(data, shownRow)
-        UI.previewMarket(
-            p.insight,
-            current and not current.version and current.key or nil,
-            current and current.price,
-            current and current.key ~= clicked,
-            current and current.id,
-            current and current.title
-        )
-        view:SetShown(current ~= nil)
-        reset:SetShown(current == nil)
-        bar.say(current and "" or L("No selection"))
-        local caption = L(current and current.version and "View variants" or "View listings")
-        if view:GetText() ~= caption then
-            view:SetText(caption)
-            view.fitWidth()
-        end
-        view:SetEnabled(not p.inspecting)
-        UI.barButtons(bar, {}, { reset, view })
-        if chosen then
-            detail.refresh()
-        end
-        if p.inspecting then
-            report(L("Loading item data…"))
-            return
-        end
-        if #data == 0 or p.failure then
-            local waiting = p.request and not p.live or p.live and next(p.live.waiting)
-            -- Local filters (especially favorites and quantity) can hide an
-            -- entire server page. No scrollbar is available in an empty list.
-            if not waiting and #data == 0 and p.request and p.live == p.request and (not p.stars or next(fav)) then
-                p.more(true)
-                waiting = p.request and (p.request.at or p.request.wantMore)
-            end
-            report(
-                waiting and (L("Search") .. "…")
-                    or p.failure
-                    or p.live and p.live.unavailable and L("Item data unavailable. Try searching again.")
-                    or p.empty,
-                not waiting and (p.filtered() or p.stars or p.spec.sub ~= nil or p.live ~= nil)
-            )
-            return
-        end
-        report(p.request and p.request.queued and L("Search") .. "…" or nil)
-    end
-    function p.search(online, append, reply)
-        if not reply then
-            clear()
-        end
-        if p.request then
-            p.request.wantMore = nil
-        end
-        data = {}
-        local last = F.Scan.last
-        local groups = last and last.scope == F.Engine.scope() and last.groups or {}
-        local live = p.live
-        if currentQuery(live) then
-            groups = live.groups
-        else
-            p.live = nil
-        end
-        local query = U.fold(q:GetText())
-        local unknown, kept = false, false
-        local held = p.held and {} or nil
-        for _, item in ipairs(held and A.bagItems() or {}) do
-            held[item.key] = true
-        end
-        -- Gear saved by name can acquire a numbered key at the next login.
-        -- Only expose an unresolved group for inspection, never for purchase.
-        local byKey, gear = {}, {}
-        for key, active in pairs(fav) do
-            if active and type(key) == "string" then
-                byKey[U.currentKey(key)] = key
-                local id = key:match("^g:(%d+):")
-                if id then
-                    gear[tonumber(id)] = true
-                end
-            end
-        end
-        local function add(k, g, price, count)
-            local favorite = byKey[k]
-            if p.stars and not favorite and not (g.version and gear[g.id]) then
-                return
-            end
-            if not price or not count or count < (p.minimum or 1) then
-                return
-            end
-            if p.ceiling and price > p.ceiling or held and not held[k] then
-                return
-            end
-            local match = A.matchesBrowse(g.id, p.spec, p.live ~= nil)
-            if match == nil then
-                unknown = true
-            end
-            if not match then
-                return
-            end
-            -- A page can arrive during price verification. Its callback owns
-            -- this exact row object. Never carry a quote over to a new price.
-            if chosen and k == chosen.key and price == chosen.price and count >= (detail.quantity() or 1) then
-                chosen.count, chosen[3], chosen.values[3] = count, count, count
-                data[#data + 1] = chosen
-                kept = true
-                return
-            end
-            local title = name(g)
-            if g.version then
-                title = title .. " · " .. L("View variants")
-            end
-            if not p.live and query ~= "" and not string.find(U.fold(title), query, 1, true) then
-                return
-            end
-            data[#data + 1] = {
-                price > 0 and money(price) or L("Bid only"),
-                title .. (favorite and ("    " .. theme.iconText("favorite", 10, colors.coin)) or ""),
-                count,
-                id = g.id,
-                link = g.link,
-                version = g.version,
-                favorite = favorite,
-                key = k,
-                title = title,
-                price = price,
-                count = count,
-                values = { price > 0 and price or math.huge, title, count },
-            }
-        end
-        p.updateCounts(groups)
-        for k, g in pairs(groups) do
-            local count, price = g.keptUnits or 0, g.keptLow
-            if not g.keptUnits then
-                for _, r in ipairs(g.rows or {}) do
-                    if r.unit and r.qty and r.unit > 0 and r.qty > 0 then
-                        count, price = count + r.qty, math.min(price or r.unit, r.unit)
-                    elseif p.live and r.unit == 0 and k:sub(1, 2) ~= "c:" then
-                        count = count + r.qty
-                    end
-                end
-            end
-            add(k, g, price or (count > 0 and 0 or nil), count)
-        end
-        for _, d in ipairs(D.list) do
-            if not p.live and not groups[d.key] and d.qty > 0 then
-                add(d.key, d, math.ceil(d.cost / d.qty), d.qty)
-            end
-        end
-        if chosen and not kept then
-            clear()
-        end
-        if online and A.canBrowse() and (not p.spec.rarities or next(p.spec.rarities)) then
-            p.request = {
-                text = q:GetText() or "",
-                scope = F.Engine.scope(),
-                serial = A.browseSerial,
-                at = F.Engine.clock(),
-                queued = true,
-            }
-            if not F.Shopping.lookup and T.wayFree() then
-                send(p.request)
-            end
-        end
-        p.resultCount = #data
-        if not append then
-            p.offset, p.wantNext = 0, nil
-        end
-        if unknown then
-            p.empty = L("Filters unavailable")
-        elseif
-            p.live
-            or p.spec.sub
-            or p.spec.rarities
-            or p.minimum
-            or p.ceiling
-            or p.held
-            or p.spec.minLevel
-            or p.spec.maxLevel
-            or p.spec.usable
-            or p.spec.uncollected
-            or query ~= ""
-        then
-            p.empty = L("No items found")
-        else
-            p.empty = L("Enter an item name or press Search to browse live auctions.")
-        end
-        p.refresh()
-    end
-    function p.newSearch()
-        if filters then
-            filters:Hide()
-        end
-        clicked = nil
-        p.request, p.live, p.failure = nil, nil, nil
-        p.search(true)
-    end
-    function p.clearSearch()
-        p.suspendCategories()
-        p.stars, p.beforeLookup = false, nil
-        p.spec = {}
-        q:SetText("")
-        q:ClearFocus()
-        p.applyFilters(true)
-    end
-    function p.showFavorites()
-        p.stars = not p.stars
-        clicked = nil
-        p.search()
-    end
-    function p.more(automatic)
-        local r = p.request
-        if not currentQuery(r) or r ~= p.live or r.at or chosen or p.inspecting then
-            return
-        end
-        if A.browseFull() then
-            p.request = nil
-            return
-        end
-        if automatic then
-            r.wantMore = r.wantMore or F.Engine.clock()
-        end
-        if not F.Shopping.lookup and (not automatic or T.wayReady()) and T.wayFree() then
-            r.at, r.wantMore = F.Engine.clock(), nil
-            if not pcall(A.browseMore) then
-                p.failed()
-            end
-        end
-    end
-    function p.failed()
-        local r = p.request
-        if currentQuery(r) and r.at and not r.queued then
-            p.request, p.sent = nil, nil
-            p.failure = L("The auction house is busy. Try again in a moment.")
-            p.refresh()
-        end
-    end
-    browseReplies(p, currentQuery, expired, clear)
-    q:SetScript("OnEnterPressed", function()
-        q:ClearFocus()
-        p.stars = false
-        p.newSearch()
-    end)
-    -- Shift-click on an item (bags, a chat link, a list) while the search line is focused: its name
-    -- goes in and the Buy page searches for it, as the game's own search box does. The name is the
-    -- link's text, as the Simple window's lookup sends it, so gear keeps its ending and the reply
-    -- shows its versions (View variants) as for a typed name. The game has already offered the link
-    -- to whatever else takes it (a chat line, a macro, the profession search, the Shopping list's
-    -- item field); none of those can hold the focus while this line does. The line keeps the focus,
-    -- so the next Shift-click replaces the name.
-    F.Compat.onInsertLink(function(link)
-        if type(link) ~= "string" or not (p.frame:IsVisible() and q.HasFocus and q:HasFocus()) then
-            return
-        end
-        -- A chat line being typed took the link.
-        if F.Compat.typingChat() then
-            return
-        end
-
-        if not (link:find("|Hitem:", 1, true) or link:find("|Hbattlepet:", 1, true)) then
-            return
-        end
-        local text = U.linkName(link)
-        if not text or text == "" then
-            return
-        end
-        q:SetText(text)
-        if q.SetCursorPosition then
-            q:SetCursorPosition(#text)
-        end
-        p.stars = false
-        p.newSearch()
-    end)
-    filters = browseFilters(p, filter)
-    -- Simple's explicit item lookup needs a clean search. Remember the previous
-    -- Buy view until the player chooses a category or applies different filters.
-    function p.findItem(text)
-        p.beforeLookup = p.beforeLookup
-            or {
-                text = q:GetText(),
-                stars = p.stars,
-                spec = p.spec,
-                minimum = p.minimum,
-                ceiling = p.ceiling,
-                held = p.held,
-                restoreCategories = p.suspendCategories(),
-            }
-        p.spec, p.minimum, p.ceiling, p.held, p.stars = {}, nil, nil, nil, false
-        p.updateFilterIndicator()
-        q:SetText(text)
-        q:ClearFocus()
-        p.newSearch()
-    end
-    function p.reset()
-        clear()
-        filters:Hide()
-        p.request, p.live, p.failure = nil, nil, nil
-        local previous = p.beforeLookup
-        p.beforeLookup = nil
-        if previous and not p.stars then
-            previous.restoreCategories()
-            p.spec, p.minimum, p.stars = previous.spec, previous.minimum, previous.stars
-            p.ceiling, p.held = previous.ceiling, previous.held
-            p.updateFilterIndicator()
-            q:SetText(previous.text)
-        end
-    end
-    return p
-end
 -- The bags as a grid of icons under the Items in bags field.
 local function bagPicker(p, owner, choose)
     local COLUMNS, ROWS, CELL, STEP, EDGE = 7, 4, 39, 42.5, 9
@@ -2427,7 +661,7 @@ local function sell()
             x = x + wide + 4.4
         end
     end
-    local filling, edited, checking, postStatus, autoQty, initialStock, setPrice
+    local edited, checking, postStatus, autoQty, autoOf, initialStock, setPrice
     line(form, SIDE, 90.4, mono, theme.caps(L("Sale")))
     local modes = {}
     for i, mode in ipairs({
@@ -2439,7 +673,7 @@ local function sell()
             F.db.settings.saleMode = mode[1]
             if selected and not checking then
                 edited = nil
-                setPrice(T.clickPrice(selected) or 0)
+                setPrice(T.clickPrice(selected, true) or 0)
             end
             F.Engine.changed()
             p.refresh()
@@ -2574,12 +808,10 @@ local function sell()
         return tonumber(qty:GetText()) or 0, g * 10000 + s * 100 + c
     end
     function setPrice(n)
-        filling = true
         n = U.stepDown(n)
-        gold:SetText(tostring(math.floor(n / 10000)))
-        silver:SetText(tostring(math.floor(n / 100) % 100))
-        copper:SetText(tostring(n % 100))
-        filling = nil
+        UI.common.put(gold, math.floor(n / 10000))
+        UI.common.put(silver, math.floor(n / 100) % 100)
+        UI.common.put(copper, n % 100)
     end
     -- Keep the exact request until the server either creates the auction or asks
     -- for a second click. Editing or leaving the form abandons its confirmation.
@@ -2605,7 +837,7 @@ local function sell()
             if not rows then
                 postStatus = L("No reply. Refresh or enter your own price.")
             elseif not edited then
-                local price = T.clickPrice(v)
+                local price = T.clickPrice(v, true)
                 setPrice(price or 0)
                 if not price then
                     postStatus = L("Enter a buyout price per item.")
@@ -2630,15 +862,16 @@ local function sell()
         end
         abandon()
         selected, edited, checking, postStatus, p.offset, picks.waiting = v, nil, nil, nil, 0, nil
-        filling = true
         itemName:SetText(name(v))
         itemName:SetTextColor(qualityColor(v.id))
-        autoQty, initialStock = A.postCount(v)
-        autoQty = T.postQuantity(v, autoQty)
-        qty:SetText(tostring(autoQty))
-        bidBox:SetText("")
+        -- What the selling limits let one post take. When they leave nothing, or hold the price back,
+        -- the form is filled all the same and its button reads "Approve once".
+        autoOf, initialStock = A.postCount(v)
+        autoQty = T.approvedQuantity(v, autoOf)
+        UI.common.put(qty, autoQty)
+        UI.common.put(bidBox, "")
         shape(v)
-        local price = T.clickPrice(v)
+        local price = T.clickPrice(v, true)
         setPrice(price or 0)
         note:SetText("")
         local live = T.prices[v.key]
@@ -2717,6 +950,9 @@ local function sell()
     at(create, SIDE, 576.8)
     create:SetSize(INNER, CONTROL)
     theme.variant(create, "primary", true)
+    UI.barHover(create, function()
+        return create.limits
+    end)
 
     local card = at(CreateFrame("Frame", nil, area), 307.3, 38.6)
     card:SetSize(839.3, 410.9)
@@ -2754,9 +990,6 @@ local function sell()
     end
     local listed, listedFrom
     function p.refresh()
-        if filling then
-            return
-        end
         local n, price = values()
         if request then
             if request.qty ~= n or request.price ~= price or request.duration ~= period(n, price) then
@@ -2797,14 +1030,20 @@ local function sell()
                 and not request
                 and not T.postingNow()
                 and n == autoQty
-                and available > n
+                and available > autoOf
             then
-                autoQty, n, filling = available, available, true
-                qty:SetText(tostring(n))
-                filling = nil
+                autoOf, autoQty = available, T.approvedQuantity(item, available)
+                n = autoQty
+                UI.common.put(qty, n)
             end
         end
         local posting = T.postingNow()
+        -- A longer caption (Ukrainian) takes its room from the field, not from the title beside it.
+        local caption = tonumber((bagLabel:GetStringWidth())) or 0
+        if p.bagCaption ~= caption then
+            p.bagCaption = caption
+            bags:SetWidth(math.min(186.1, 278 - caption))
+        end
         drawBags(items, selected)
         if p.inputsActive ~= active or p.posting ~= posting then
             p.posting = posting
@@ -2864,7 +1103,9 @@ local function sell()
         end
         create:SetEnabled(valid and not checking and T.wayShown() or false)
         local confirm = request and T.pendingPost == request
-        create:SetText(L(confirm and "Confirm" or "Post auction"))
+        local over = valid and not request and T.overLimits(item, n, price) or nil
+        create.limits = over and UI.common.limitText(over, price) or false
+        create:SetText(L(confirm and "Confirm" or over and "Approve once" or "Post auction"))
         if not request then
             local message = postStatus
             if selected then
@@ -2882,6 +1123,8 @@ local function sell()
                     message = message or L("Enter a buyout price per item.")
                 elseif not T.wayReady() then
                     message = L("The auction house is busy. Try again in a moment.")
+                elseif over then
+                    message = message or L("Beyond your selling limits. Hover the button to see which.")
                 end
             end
             note:SetText(message or "")
@@ -2925,7 +1168,7 @@ local function sell()
     end
     for _, e in ipairs(inputs) do
         e:SetScript("OnTextChanged", function(self)
-            if filling then
+            if not UI.common.typed(self) then
                 return
             end
             if self ~= qty then
@@ -2940,8 +1183,8 @@ local function sell()
             p.refresh()
         end)
     end
-    bidBox:SetScript("OnTextChanged", function()
-        if filling then
+    bidBox:SetScript("OnTextChanged", function(self)
+        if not UI.common.typed(self) then
             return
         end
         if request and not T.postingNow() then
@@ -2963,16 +1206,14 @@ local function sell()
     end
     function p.reset()
         abandon()
-        bidBox:SetText("")
-        autoQty, picks.at, picks.waiting, initialStock = nil, nil, nil, nil
+        UI.common.put(bidBox, "")
+        autoQty, autoOf, picks.at, picks.waiting, initialStock = nil, nil, nil, nil, nil
         selected, checking, edited, postStatus = nil, nil, nil, nil
         shape(nil)
         bagList:Hide()
-        filling = true
         for _, fieldBox in ipairs(inputs) do
-            fieldBox:SetText("")
+            UI.common.put(fieldBox, "")
         end
-        filling = nil
     end
     return p
 end
@@ -3309,7 +1550,7 @@ local function mine()
     return p
 end
 
-local builders = { buy = buy, sell = sell, mine = mine }
+local builders = { buy = UI.houseBuyPage, sell = sell, mine = mine }
 function UI.searchHouseItem(text)
     if not pages.buy or UI.win.view ~= "buy" then
         return false

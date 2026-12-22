@@ -240,12 +240,14 @@ function UI.actionBar(page)
     return bar
 end
 
--- The hover of a bar's button: `read` gives its text when the pointer comes.
+-- The hover of a bar's button or line: `read` gives its text when the pointer comes. A line lets the
+-- clicks through; a button keeps its own (UI.hoverOnly turned Buy, Check price and Post off).
 function UI.barHover(b, read)
-    if b.SetMotionScriptsWhileDisabled then
+    if b.IsObjectType and b:IsObjectType("Button") then
         b:SetMotionScriptsWhileDisabled(true)
+    else
+        UI.hoverOnly(b)
     end
-    UI.hoverOnly(b)
     b:HookScript("OnEnter", function(self)
         local message = read()
         if GameTooltip and message and message ~= "" then
@@ -443,6 +445,22 @@ function UI.barButtons(bar, left, right, bare)
         middle:SetPoint("LEFT", first or bar, first and "RIGHT" or "LEFT", 14, 0)
         middle:SetPoint("RIGHT", last or bar, last and "LEFT" or "RIGHT", -14, 0)
     end
+end
+
+-- What a page writes into its own box, and whether the box now holds something the player typed.
+-- The game runs OnTextChanged on the frame after SetText, so a flag raised around SetText is down
+-- again by then: the page would take its own text for the player's.
+function UI.common.put(box, value)
+    box.ffPut = tostring(value)
+    box:SetText(box.ffPut)
+end
+
+function UI.common.typed(box)
+    if rawget(box, "ffPut") == box:GetText() then
+        return false
+    end
+    box.ffPut = nil -- the same text typed again later is the player's
+    return true
 end
 
 -- A typed value of an action bar: `width` is the field's own, edge to edge.

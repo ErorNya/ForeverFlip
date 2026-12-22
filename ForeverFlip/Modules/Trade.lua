@@ -1417,23 +1417,25 @@ local function usualOf(key)
 end
 
 -- Lowest price a post of `item` may use: break-even of the stock and the global minimum percent
--- of the usual price.
+-- of the usual price. Second value: which of them it is ("cost", "percent" or "plan").
 function T.floorFor(item)
     local s = F.db.settings
     local position = char().positions[item.key]
     -- The stock's real cost per unit (its price plus the deposits and cancel fees its posts lost,
     -- Data.addCost) and the least margin a sale must bring over it (Settings, 5% by default).
     local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, position.cost / position.qty), 1) or nil
+    local source = floor and "cost"
     local least = M.priceLimit(s, "minPricePercent", usualOf(item.key))
-    if least then
-        floor = math.max(floor or 0, U.stepUp(least))
+    least = least and U.stepUp(least)
+    if least and least > (floor or 0) then
+        floor, source = least, "percent"
     end
     -- A site plan that resells the item: never below what its buy price needs to break even.
     local plan = F.Plans.sell(item.key)
-    if plan and plan.floor then
-        floor = math.max(floor or 0, plan.floor)
+    if plan and plan.floor and plan.floor > (floor or 0) then
+        floor, source = plan.floor, "plan"
     end
-    return floor
+    return floor, source
 end
 
 -- Price of an item nobody sells and Forever Flip has no market price for, with its source:
@@ -3194,6 +3196,54 @@ function T.postQuantity(item, available, held)
     return qty
 end
 
+-- The units one click posts of an item the player picked: what the limits let it take, and when the
+-- reserve or the cap leaves none, as many as one post takes of a stack or one of anything else.
+function T.approvedQuantity(item, available, held)
+    local qty = T.postQuantity(item, available, held)
+    if qty >= 1 or (available or 0) < 1 then
+        return qty
+    elseif item.kind ~= "commodity" then
+        return 1
+    end
+    return math.min(
+        available,
+        M.postUnits(F.db.settings, (held or T.bagCount(item.key)) + T.onSale(item.key)) or available
+    )
+end
+
+-- Which of the player's selling limits (Settings, Selling) a post of `qty` units at `price` goes
+-- beyond, or nil: { id = "floor", limit = copper, source = T.floorFor's }, { id = "reserve", limit =
+-- units kept }, { id = "stack", limit = units a post }, { id = "cap", limit = auctions, now = on sale }.
+-- They hold back what Post next and Post all choose; a post the player asks for goes out, and the
+-- button says so first ("Approve once").
+function T.overLimits(item, qty, price, held)
+    if not item or not U.finite(qty) or qty < 1 then
+        return nil
+    end
+    local s, out = F.db.settings, {}
+    local floor, source = T.floorFor(item)
+    if floor and U.finite(price) and price < math.floor(floor) then
+        out[1] = { id = "floor", limit = floor, source = source }
+    end
+    local bag = held or T.bagCount(item.key)
+    local units, lots = T.onSale(item.key)
+    local all = bag + units
+    local reserve, per = M.reserveUnits(s, all), M.postUnits(s, all)
+    if reserve > 0 and qty > bag - reserve then
+        out[#out + 1] = { id = "reserve", limit = reserve }
+    end
+    if per and qty > per then
+        out[#out + 1] = { id = "stack", limit = per }
+    end
+    local commodity = item.kind == "commodity"
+    local sellable = math.max(1, all - reserve)
+    local cap = M.lotCap(s, commodity and math.ceil(sellable / (per or sellable)) or sellable)
+    if cap and lots + (commodity and 1 or qty) > cap then
+        out[#out + 1] = { id = "cap", limit = cap, now = lots }
+    end
+    return out[1] and out or nil
+end
+
 -- Why Settings, Selling keep an item out of For sale and the posting queues: "history" (no usual
 -- price yet) or "floor" (the market is below the least it may be posted at); nil when it is shown.
 -- Stock for a merchant stays: the auction house price does not decide about it.
@@ -3219,7 +3269,8 @@ function T.concealed(key, id, slice)
 end
 
 -- Bought for resale, still in the bags and not yet listed: oldest purchase first. `unposted` is
--- what is left to post of each: the units bought, less those on sale already.
+-- what is left to post of each: the units bought, less those on sale already. Second value: those
+-- only the reserve or the cap keeps back (T.limitedPost).
 function T.toPost(slice)
     slice = slice or {}
     local c = char()
@@ -3228,7 +3279,7 @@ function T.toPost(slice)
         listed[l.key] = (listed[l.key] or 0) + l.open
     end
     local items, bags = postingBags(slice)
-    local out, seen = {}, {}
+    local out, kept, seen = {}, {}, {}
     for _, b in ipairs(items) do
         local p = c.positions[b.key]
         local own = p and p.mode == "other"
@@ -3237,23 +3288,25 @@ function T.toPost(slice)
             local unposted = math.min(p.qty - (listed[b.key] or 0), bags[b.key])
             if
                 unposted >= 1
-                and T.postQuantity(b, unposted, bags[b.key]) >= 1
                 and not T.concealed(b.key, b.id, slice)
                 and postableRoute(b, p, bags[b.key], false, slice)
             then
                 b.position, b.unposted = p, unposted
-                out[#out + 1] = b
+                local list = T.postQuantity(b, unposted, bags[b.key]) >= 1 and out or kept
+                list[#list + 1] = b
             end
         end
     end
-    table.sort(out, function(a, b)
+    local function older(a, b)
         local x, y = a.position.since or 0, b.position.since or 0
         if x ~= y then
             return x < y
         end
         return a.key < b.key
-    end)
-    return out
+    end
+    table.sort(out, older)
+    table.sort(kept, older)
+    return out, kept
 end
 
 -- One click of a posting queue: the first item that is not held reads its price or is posted.
@@ -3341,8 +3394,8 @@ end
 
 -- The price a click of Post next or Post all posts the item at now, and why; nil when a click would
 -- not post it (no fresh price, a guess, or held below its floor). The one figure shown beside those
--- buttons must be this one.
-function T.clickPrice(item)
+-- buttons must be this one. `approved`: an item held below its floor has its price all the same.
+function T.clickPrice(item, approved)
     -- Local scan data can price a click immediately; only network read-ahead waits.
     local check = T.prices[item.key]
     if not (check and clock() - check.at <= 300) then
@@ -3360,12 +3413,44 @@ function T.clickPrice(item)
         price = T.patientPrice(item.key, price) or price
     end
     if price and floor and price < floor then
-        if F.db.settings.belowMin == "hold" then
+        if F.db.settings.belowMin ~= "hold" then
+            price = U.stepUp(floor)
+        elseif not approved then
             return nil, why
         end
-        price = U.stepUp(floor)
     end
     return price, why
+end
+
+local function priceRead(key)
+    local check = T.prices[key]
+    return check and clock() - check.at <= 300 or T.noSellers(key)
+end
+
+-- What only the player's limits keep in the bags, once a click could post nothing else of the queue:
+-- `queue` and `kept` are the two lists of T.toPost or T.toPostAll in the order of the page. Returns
+-- the item, the units and the price one approved click posts and the limits it goes beyond
+-- (T.overLimits). The price is nil while it is not read: the click reads it. `only`: this item's key.
+function T.limitedPost(queue, kept, only)
+    for _, item in ipairs(queue) do
+        if not T.held[item.key] and (T.clickPrice(item) or not priceRead(item.key)) then
+            return nil
+        end
+    end
+    for _, list in ipairs({ queue, kept }) do
+        for _, item in ipairs(list) do
+            local price = (not only or item.key == only) and T.clickPrice(item, true)
+            if price or list == kept and (not only or item.key == only) and not priceRead(item.key) then
+                local held = T.bagCount(item.key)
+                local qty = T.approvedQuantity(item, math.min(F.AH.postCount(item), item.unposted or held), held)
+                local over = T.overLimits(item, qty, price or nil, held)
+                if over then
+                    return item, qty, price or nil, over
+                end
+            end
+        end
+    end
+    return nil
 end
 
 -- One click posts the first item of the queue whose price is known; items whose search is still on
@@ -3444,8 +3529,31 @@ local function shownOrder(name)
     return order and order(name) or nil
 end
 
-function T.postNext()
-    return postFirst(U.inOrder(T.toPost(), shownOrder("sell")), function(item)
+-- A click on a posting button. `approved`: the key of the item the button offered beyond the
+-- player's limits ("Approve once"); a key press or a button that did not say so posts within them.
+local function postQueue(queue, kept, approved, quantity)
+    local rank = shownOrder("sell")
+    queue, kept = U.inOrder(queue, rank), U.inOrder(kept, rank)
+    if not approved then
+        local ok, why = postFirst(queue, quantity)
+        if not ok and why == "nothing_to_post" and T.limitedPost(queue, kept) then
+            why = "over_limits"
+        end
+        return ok, why
+    end
+    local item, qty, price = T.limitedPost(queue, kept, approved)
+    if not item then
+        return false, "nothing_to_post"
+    elseif not price then
+        readAhead({ item })
+        return true, "checking"
+    end
+    return T.post(item, qty, price, T.durationFor(item.key, qty, price))
+end
+
+function T.postNext(approved)
+    local queue, kept = T.toPost()
+    return postQueue(queue, kept, approved, function(item)
         return (T.postQuantity(item, math.min(F.AH.postCount(item), item.unposted)))
     end)
 end
@@ -3688,10 +3796,11 @@ end
 -- list or to disenchant (for the player's own use) and blocked items are left out. With `auctionOnly`, items a merchant pays at least as much for
 -- (T.bestWay) are left out too: they are better sold to a vendor, as are items the player chose to
 -- sell to one (T.sellWay); an item both routes pay for and no choice yet goes by T.bestWay.
+-- Second value: those only the reserve or the cap keeps back (T.limitedPost).
 function T.toPostAll(auctionOnly, slice)
     slice = slice or {}
     local positions = char().positions
-    local out, seen = {}, {}
+    local out, kept, seen = {}, {}, {}
     local bags, counts = postingBags(slice)
     for _, b in ipairs(bags) do
         if not seen[b.key] then
@@ -3700,15 +3809,15 @@ function T.toPostAll(auctionOnly, slice)
                 not T.hidden(b.key)
                 and not (F.Shopping and F.Shopping.blocked(b.key))
                 and not F.Transfer.carrying(b.key)
-                and T.postQuantity(b, counts[b.key], counts[b.key]) >= 1
                 and not T.concealed(b.key, b.id, slice)
                 and postableRoute(b, positions[b.key], counts[b.key], auctionOnly, slice)
             then
-                out[#out + 1] = b
+                local list = T.postQuantity(b, counts[b.key], counts[b.key]) >= 1 and out or kept
+                list[#list + 1] = b
             end
         end
     end
-    return out
+    return out, kept
 end
 
 -- Units of every item in the bags, by key: one read of the bags for a whole list.
@@ -3726,8 +3835,9 @@ function T.bagCount(key)
     return n
 end
 
-function T.postAll(auctionOnly)
-    return postFirst(U.inOrder(T.toPostAll(auctionOnly), shownOrder("sell")), function(item)
+function T.postAll(auctionOnly, approved)
+    local queue, kept = T.toPostAll(auctionOnly)
+    return postQueue(queue, kept, approved, function(item)
         local spare = T.bagCount(item.key)
         return (T.postQuantity(item, math.min(F.AH.postCount(item), spare), spare))
     end)

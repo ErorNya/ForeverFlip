@@ -171,17 +171,23 @@ local INTER_BOLD = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-SemiBold.ttf"
 -- Media/CascadiaMono.ttf, Latin and Cyrillic).
 local MONO = "Interface\\AddOns\\ForeverFlip\\Media\\CascadiaMono.ttf"
 local TRACKED = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Mono.ttf"
+-- The Warcraft look is set in the game's font, a file with the letters of the client's language only: on an
+-- English client every Ukrainian letter came out as an empty square. Ukrainian, and the names of the
+-- languages wherever they are listed (a key with Own), are set in the addon's own letters.
+local function gameLetters(key)
+    return T.warcraft and F.Locale.current ~= "uk" and not (key and key:find("^ForeverFlipOwn")) and true or false
+end
 -- The sign of a loss. The game's own font draws only the hyphen.
 function T.minus()
-    return T.warcraft and "-" or "−"
+    return gameLetters() and "-" or "−"
 end
 local HEADING = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Heading.ttf"
 local CAPTION = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Caption.ttf"
 local MONO_BOLD = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-MonoBold.ttf"
 local BODY = "Interface\\AddOns\\ForeverFlip\\Media\\Codex-Body.ttf"
 local LATIN = { enUS = 1, enGB = 1, deDE = 1, esES = 1, esMX = 1, frFR = 1, itIT = 1, ptBR = 1, ruRU = 1, ukUA = 1 }
-local function ownFace(color)
-    if T.warcraft or type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
+local function ownFace(color, key)
+    if gameLetters(key) or type(GetLocale) ~= "function" or not LATIN[GetLocale()] then
         return nil
     end
     return color == C.gold and INTER_BOLD or BODY
@@ -311,7 +317,7 @@ local function nativeFont(key, base, color, size, flags, fontFile, mono)
     end
     -- The game's font is wider than Inter: button captions measured for Inter ran into the
     -- panel button's caps.
-    if T.warcraft and size and key:find("^ForeverFlipBtn") then
+    if gameLetters(key) and size and key:find("^ForeverFlipBtn") then
         size = size - 1
     end
     local f = _G[key]
@@ -328,17 +334,18 @@ local function nativeFont(key, base, color, size, flags, fontFile, mono)
         fontRatios.exact
         and size
         and (mono == "text" or key == "ForeverFlipBtnPrimary")
-        and ownFace(color)
+        and ownFace(color, key)
         and INTER
     )
         or (mono == "caption" and ownMono() and CAPTION)
         or (mono == "tracked" and ownMono() and TRACKED)
-        or (mono == "bold" and ownFace(color) and INTER_BOLD)
+        or (mono == "bold" and ownFace(color, key) and INTER_BOLD)
         or (mono == "figure" and ownMono() and MONO_BOLD)
         or (mono == "heading" and ownMono() and HEADING)
         or (mono == true and ownMono())
-        or ownFace(color)
+        or ownFace(color, key)
         or fontFile
+        or (base.GetFont and base:GetFont())
         or "Fonts\\FRIZQT__.TTF"
     -- Set up once per look: copying the game's font back and setting Inter again on every call
     -- made the game redraw each string of that font, which reset their alpha, so the summary's
@@ -445,6 +452,15 @@ function T.rect(frame, layer, sub, color, alpha)
     local t = frame:CreateTexture(nil, layer or "BACKGROUND", nil, sub or 0)
     t.ff = true
     t:SetColorTexture(color[1], color[2], color[3], alpha or 1)
+    return t
+end
+
+-- The accent over a button or row under the pointer. The game draws this layer over the caption and
+-- the icons, so the colour is added to them: a solid one left an empty box.
+function T.hoverWash(frame)
+    local t = T.rect(frame, "HIGHLIGHT", 0, C.accentSoft, 0.6)
+    t:SetBlendMode("ADD")
+    t:SetAllPoints()
     return t
 end
 
@@ -1848,7 +1864,8 @@ local function captionFonts(b, variant, small)
     if size then
         local plain = rawget(b, "ffPlain")
         size = small and size - 1 or size
-        local key = "ForeverFlipBtn" .. (plain and "Plain" or "") .. math.floor(size * 10 + 0.5)
+        local own = rawget(b, "ffOwn") and "ForeverFlipOwn" or "ForeverFlipBtn"
+        local key = own .. (plain and "Plain" or "") .. math.floor(size * 10 + 0.5)
         local set = plain and T.text or T.strong
         return set(key, size, C.white), set(key .. "Off", size, C.white)
     elseif variant == "help" then
@@ -2601,8 +2618,7 @@ function T.chip(row)
     return row
 end
 
--- How many entries a tab's page has: beside the caption on the Analytics tabs, in the tip on the
--- others. A missing count hides it.
+-- How many entries a tab's page has, beside the caption. A missing count hides it.
 function T.chipCount(row, value)
     local b = rawget(row, "ffBadge")
     if not b then
@@ -2613,8 +2629,7 @@ function T.chipCount(row, value)
     end
     local n = tonumber(value)
     row.count = n
-    local id = tostring(rawget(row, "id") or "")
-    local shown = n ~= nil and n >= 0 and (id == "stats" or id:find("^journal") ~= nil)
+    local shown = n ~= nil and n >= 0
     b.text:SetText(shown and tostring(n) or "")
     b.text:SetShown(shown)
     T.fitChip(row, tonumber((row:GetWidth())) or 0)

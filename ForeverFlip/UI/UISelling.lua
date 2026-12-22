@@ -59,6 +59,10 @@ local function previewNext(queue)
     if UI.sellSelected or UI.sellView == "hidden" then
         return
     end
+    local approve = rawget(UI.postNext, "approve")
+    if approve then
+        return approve.item, approve.qty, approve.price
+    end
     for _, item in ipairs(U.inOrder(queue, UI.order("sell"))) do
         if not F.Trade.held[item.key] then
             local price = F.Trade.clickPrice(item)
@@ -73,11 +77,50 @@ local function previewNext(queue)
 end
 
 -- The quantity suggested for an item picked under For sale: what Settings, Selling let one post of
--- it take. The box stays the player's to change. Nothing is suggested when the reserve or the cap
--- leaves nothing.
+-- it take. The box stays the player's to change. When the reserve or the cap leaves nothing, the
+-- least a post takes stands there and the button reads "Approve once".
 function UI.common.suggestQuantity(item)
-    local qty = F.Trade.postQuantity(item, item.count or 0, item.count)
+    local qty = F.Trade.approvedQuantity(item, item.count or 0, item.count)
     return qty >= 1 and tostring(qty) or ""
+end
+
+-- The hover of "Approve once" on a posting button: every selling limit (F.Trade.overLimits) the post
+-- goes beyond, as Settings, Selling name them. `item` is named when the page has none selected.
+local FLOOR_LIMIT = { cost = "Minimum profit", percent = "Price floor", plan = "Site plan" }
+function UI.common.limitText(over, price, item)
+    local lines = {
+        UI.C.gold .. L("Approve once") .. "|r" .. (item and "  " .. nameOf(item.key, item.link) or ""),
+        L("This post goes beyond your selling limits. A click posts it this one time, the limits stay as they are."),
+    }
+    for _, limit in ipairs(over) do
+        local line
+        if limit.id == "floor" then
+            line = string.format(
+                L("%s: at least %s each, this post asks %s."),
+                L(FLOOR_LIMIT[limit.source] or "Price floor"),
+                U.money(limit.limit),
+                U.money(price or 0)
+            )
+        elseif limit.id == "reserve" then
+            line = string.format(L("%s: %d of this item stay with you."), L("Keep in bags"), limit.limit)
+        elseif limit.id == "stack" then
+            line = string.format(L("%s: %d units at most."), L("Stack size"), limit.limit)
+        else
+            line = string.format(L("%s: %d allowed, %d on sale now."), L("Active listing cap"), limit.limit, limit.now)
+        end
+        lines[#lines + 1] = UI.C.warn .. line .. "|r"
+    end
+    lines[#lines + 1] = UI.C.dim .. L("Settings > Selling changes them.") .. "|r"
+    return table.concat(lines, "\n")
+end
+
+-- What the posting button of a page says and does for `item`: "Approve once" beyond the limits.
+function UI.common.postCaption(item, qty, price)
+    local over = item and not F.Trade.pendingPost and F.Trade.overLimits(item, qty, price, item.count)
+    if over then
+        return L("Approve once"), over
+    end
+    return F.Trade.pendingPost and L("Confirm post") or L("Post")
 end
 
 -- Why nothing is suggested, or that a part stays in the bags; nil when all of it may be posted.
@@ -480,8 +523,11 @@ function UI.createSell(p)
     UI.sellQty = field(63.2, 7)
     -- The stack Post takes when the box is empty.
     UI.sellQtyGhost = ghost(UI.sellQty, 8)
-    UI.sellQty:SetScript("OnTextChanged", function(self)
+    UI.sellQty:SetScript("OnTextChanged", function(self, userInput)
         UI.sellQtyGhost:SetShown((self:GetText() or "") == "")
+        if userInput then
+            F.Engine.changed() -- the button follows the limits of the quantity typed
+        end
     end)
     UI.durations = {}
     for i, value in ipairs({ 1, 2, 3, 0 }) do
@@ -508,7 +554,8 @@ function UI.createSell(p)
     end)
     -- Nothing selected: the same place reads Post next and posts the next item bought.
     UI.postNext = button(fields, "Post next", 88, function()
-        local _, why = F.Trade.postNext()
+        local approve = rawget(UI.postNext, "approve")
+        local _, why = F.Trade.postNext(approve and approve.item.key)
         F.Engine.notify(why)
     end)
     -- Post all and Post AH-worthy stay for key bindings and the simple window.
@@ -541,7 +588,9 @@ function UI.createSell(p)
         UI.barButton(b, true)
         b.minWidth = 87.8
         UI.barHover(b, function()
-            return table.concat(UI.sellBox.lines or {}, "\n")
+            local approve, limits = rawget(b, "approve"), rawget(b, "limits")
+            limits = approve and approve.text or limits
+            return (limits and limits .. "\n\n" or "") .. table.concat(UI.sellBox.lines or {}, "\n")
         end)
     end
     UI.barButton(UI.sellHide)
@@ -1511,7 +1560,10 @@ local function refreshSell(slice)
     UI.sellBox.set(lines, measured or item.key)
     UI.sellSureButton:SetEnabled(U.parseMoney(UI.sellCheckPrice:GetText() or "") ~= nil)
     UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
-    UI.postButton:SetText(F.Trade.pendingPost and L("Confirm post") or L("Post"))
+    local wanted = U.parseMoney(UI.sellPrice:GetText())
+    local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
+    UI.postButton:SetText(caption)
+    UI.postButton.limits = over and UI.common.limitText(over, wanted) or nil
 end
 
 function UI.refreshSell()

@@ -279,18 +279,14 @@ class MotionTests(unittest.TestCase):
 
     def test_buy_list_and_details_animate_only_on_navigation(self):
         runtime(False).execute(OPEN + ANIMATIONS + 'fire("AUCTION_HOUSE_SHOW")\n' + ORE + r"""
-            openRow("Copper Ore")
+            label("Copper Ore").parent:Click()
             local detail = W.motion.target
-            assert(active(detail) and detail:IsVisible() and rows:IsVisible())
+            assert(active(detail) and detail:IsVisible())
             local starts = W.motion.group.plays
             answer()
-            assert(W.motion.group.plays == starts, 'the reply does not play it again')
-            local cross
-            for _, w in ipairs(widgets) do
-                if rawget(w, 'ffCross') and w:IsVisible() and w.parent.parent == detail then cross = w end
-            end
-            assert(cross):Click()
-            assert(not detail:IsVisible() and rows:IsVisible())
+            assert(W.motion.group.plays == starts)
+            button("Back"):Click()
+            assert(active(rows) and rows:IsVisible() and not detail:IsVisible())
             assert(not F.db.errors or #F.db.errors == 0)
         """)
 

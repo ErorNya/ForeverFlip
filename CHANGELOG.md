@@ -22,7 +22,7 @@ All notable changes are listed here. The format follows
   once with a line about what is new; tick **Don't show setup after updates** if you do not want that.
 - **The mailbox shows what became of your auctions.** A window beside it lists the auction letters as Sold,
   Bought, Won bid, Expired, Cancelled or Outbid with the item and the gold, and one button takes them all.
-  Close it and the old button stands on the mailbox for that visit.
+  Close it and the old button stands on the mailbox for that visit. It closes together with the mailbox.
 - **Questions before a cancel, a reset or a sale show the item, the amount and what is lost** in a window of
   Forever Flip's own instead of the game's grey popup.
 - **The minimap button opens a small launcher when you are away from the auction house,** and a right-click
@@ -35,7 +35,19 @@ All notable changes are listed here. The format follows
   quantities and buy.
 - **A plan for one bid.** **Plan** on My bids sets the most you bid on that item, the hours and how many bids a
   day.
-- **Filters on the Buy page take a maximum price and "Only items in bags".**
+- **The setup window switches between English and Ukrainian at once.** It loads both languages, so the
+  buttons at its top change its own words without a reload. If you leave it in the other language, it offers
+  the reload that changes the rest of Forever Flip.
+- **Approve once on a posting button.** When a post would go beyond your selling limits, the button
+  says **Approve once** and its hover names each limit: the price floor, the reserve, units per post or the
+  listing cap. Your click posts that item once and leaves the limits as they are. It
+  works on For sale, on the Sell page, in Simple mode and in Classic. The mouse wheel, Post all and the
+  keys still stay within the limits.
+- **The deal notice has two buttons, Open Buy and Hide.** Hide counts the seconds until the notice goes away by
+  itself and puts away only the notice: the deal stays in the list. Pointing at the notice stops the count.
+- **Shift-click an item anywhere while the Buy page is open to search for it.** Before, the search line had
+  to have the cursor first. A chat line or another field you are typing in still gets the link.
+- **Simple mode's switch reads Expert mode while Simple mode is open,** so the same button takes you back.
 - **By item opens on your own results** when you have any, and **Market** switches to the market lists.
 - **The Advisor's plan says why.** Each action has a small line with its reason, such as the best deal and
   its profit. Before the first full scan the plan starts with **Run a full scan**, because the other advice
@@ -52,7 +64,8 @@ All notable changes are listed here. The format follows
   between them, and the line under the name says what the percent is taken of and what zero means. What
   you typed is what is saved: 50g stays 50g when your gold grows, 80% stays 80%. A limit on your gold is
   converted at the gold you carry when you switch; a limit per item starts empty and the old one stays in
-  use until you save a new value.
+  use until you save a new value. A box takes its number with or without its unit, so the window scale
+  reads both 1.1 and 1.1x.
 - **All Deals, a fifth trading profile without limits.** Its card is red and says Very High Risk: no limits
   and all seven strategies. It shows more than you should buy and promises neither a profit nor a sale.
   **Why these values** on the Profile page lists every number of a profile and says which facts were
@@ -87,6 +100,18 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Sell fills in the price on the first right-click in your bags.** The game reports a filled box one frame
+  later, and Forever Flip took its own quantity for your typing, so it kept the price empty until the second
+  click.
+- **A mixed rarity choice in the Buy page's Filter stays as you ticked it.** It changed back to a minimum
+  quality a frame later.
+- **Opening Simple mode no longer pushes the auction window off the screen.** A window kept at the left edge
+  lost its search line and first column. It now moves only as far as there is room.
+- **The Warcraft look shows Ukrainian letters instead of squares.** The game's fonts on an English client have
+  no Ukrainian letters, so the look now uses Forever Flip's own fonts for Ukrainian.
+- **Forever Flip notices when you close the mailbox on WoW Forever.** The game sends no event for it there, so
+  the visit never ended and the chat line with what the mail brought did not come. Forever Flip now goes by the
+  mailbox's own window.
 - **A number you save is applied to the last scan, however old it is.** Choosing a profile worked the scan's
   deals out again, but a number typed by hand, or Reset settings, only hid deals once the scan was more
   than 5 minutes old, so a looser limit brought nothing back. After `/reload` the scan's prices are gone from
@@ -128,8 +153,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- **The interface choice is Modern or Warcraft.** Classic 3.5 is no longer offered under **Settings →
-  Interface** or in the welcome window. If you use it, it stays until you pick one of the two.
+- **Classic 3.5 has the new settings too.** Its Interface page has **Opening**: Simple or Expert, the
+  starting tab and the start page. Modern, Warcraft and Classic 3.5 are all offered under **Settings →
+  Interface** and in the setup window.
 - **Table states start with a capital and read shorter,** such as Ready, Recheck and Funds. Hover a row to see
   the reason. Classic keeps the old words.
 - **Undercuts, Crafting, Levelling and the merchant window hold the same controls in new places.** The advice
@@ -160,7 +186,14 @@ All notable changes are listed here. The format follows
 - The window is drawn from parts: `UIPageFoot.lua` (what stands under a table), `UIDialog.lua` (the shell of
   every pop-up window), `UIScanCard.lua` (foot of the side menu), `UIConfirm.lua`, `UIMaterials.lua`,
   `UIMail.lua`, `UINotice.lua` and `UIWelcome.lua`. `UISimple.lua` holds only Simple mode. Classic draws its
-  materials window in `ClassicMaterials.lua` from the same rules.
+  materials window in `ClassicMaterials.lua` from the same rules. The Buy page is in `UIHouseBuy.lua`.
+- The game runs an edit box's `OnTextChanged` on a later frame than `SetText`, so a flag raised around
+  `SetText` is down again when the event comes. `UI.common.put(box, value)` fills a box and
+  `UI.common.typed(box)` tells the player's typing from it. In the mock, `deferText = true` queues the event
+  and `nextFrame()` delivers it.
+- `Trade.overLimits` lists the selling limits a post goes beyond, and `Trade.postNext(approved)` posts past
+  them only for the item the button named. `tests/test_post_limits.py` and `tests/test_button_clicks.py` cover
+  the posting buttons and a click on every button of the bars.
 - 26 pictures and fonts nothing draws any more are gone from `Media/`; `tools/make_kit.py` writes the rest and
   `docs/assets/ui-asset-manifest.json` lists them.
 - `UI.chartChoice.detail` and `UI.chartChoice.history` replace `UI.dealChartRange` and `UI.dealChartView`.

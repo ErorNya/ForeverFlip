@@ -53,6 +53,60 @@ class ModeTests(unittest.TestCase):
         UI.setMode('expert')
         assert(math.abs(x() - alone) < 0.01, 'back where it was')""")
 
+    def test_simple_mode_keeps_the_main_window_on_the_screen(self):
+        run(SIMPLE + """F.db.settings.simpleAt = nil
+        F.db.settings.mode = 'expert'
+        UI.auctionHouseShown()
+        local win, screen = UI.win.frame, 1600
+        local at = {"TOPLEFT", UIParent, "TOPLEFT", 40, -90}
+        local width = 900
+        UIParent.GetWidth = function() return screen end
+        function win:GetPoint() return unpack(at) end
+        function win:SetPoint(...) at = {...} end
+        function win:GetLeft() return at[4] end
+        function win:GetRight() return at[4] + width end
+        function win:GetEffectiveScale() return 1 end
+        UIParent.GetEffectiveScale = function() return 1 end
+        local function pair(x)
+            UI.setMode('expert')
+            at[4] = x
+            UI.setMode('simple')
+            local left, right = at[4], at[4] + width + UI.simple.dockWidth
+            assert(left >= 0, 'our window stays whole: ' .. left)
+            assert(right <= screen, 'so does the small one: ' .. right)
+            local place = at[4]
+            UI.setMode('expert')
+            assert(math.abs(at[4] - x) < 0.01, 'back where the player keeps it')
+            return place
+        end
+        assert(pair(40) == 8, 'from the left side it only goes up to the edge')
+        pair(-60)
+        pair(690)
+        local dock = UI.simple.dockWidth
+        assert(math.abs(pair(300) - (300 - dock / 2)) < 0.01, 'with room for both, centred')
+        """)
+
+    def test_the_header_button_leads_back_to_expert_mode_while_simple_is_open(self):
+        run(SIMPLE + """UI.auctionHouseShown()
+        local b, name, said = UI.win.mode, nil, nil
+        local asset = UI.theme.asset
+        UI.theme.asset = function(t, n, ...) if t == b.icon then name = n end return asset(t, n, ...) end
+        GameTooltip.SetText = function(_, t) said = t end
+        b:Click()
+        assert(UI.simple:IsShown() and name == 'layout-grid')
+        b:GetScript('OnEnter')(b)
+        assert(said:find('Expert mode'), said)
+        b:Click()
+        assert(not UI.simple:IsShown() and UI.win.view == 'codex' and F.db.settings.mode == 'expert')
+        assert(name == 'control-min')
+        b:GetScript('OnEnter')(b)
+        assert(said:find('Simple mode'), said)
+        b:Click()
+        assert(UI.simple:IsShown() and name == 'layout-grid')
+        fire('AUCTION_HOUSE_CLOSED')
+        assert(name == 'control-min', 'closed with the auction house as well')
+        """)
+
     def test_the_house_opens_on_our_window_and_simple_mode_is_a_choice(self):
         run(SIMPLE + """UI.auctionHouseShown()
         assert(UI.win.frame:IsShown() and UI.frame:IsShown(), 'our window, not the game frame')

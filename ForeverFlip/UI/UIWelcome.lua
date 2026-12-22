@@ -61,6 +61,10 @@ local SEGMENT = { inset = 3.5, height = 25.1, gap = 1.9, pad = 21, frame = 32.2,
 local UNIT = { inset = 2.6, height = 21.1, gap = 0.9, pad = 15.8, frame = 26.3, size = 10.5 }
 
 local w -- the window, once it is made
+-- Its text is set while it is built, so each language has a window of its own, made when it is first
+-- asked for. `switching` tells a window that gives way to the other language from one that closes.
+local windows, switching = {}, false
+local speak
 
 -- Words -------------------------------------------------------------------------------------
 local function words(owner, font, value, justify)
@@ -662,7 +666,7 @@ local function interfaceStep(page)
         look,
         "Interface",
         "Applies after /reload",
-        { { "Modern", "modern" }, { "Warcraft", "warcraft" } },
+        { { "Modern", "modern" }, { "Warcraft", "warcraft" }, { "Classic 3.5", "classic" } },
         nil,
         function()
             return w.choice.style or UI.common.interfaceStyle()
@@ -671,7 +675,7 @@ local function interfaceStep(page)
             w.choice.style = value
         end
     )
-    w.modernChoice, w.warcraftChoice = style.buttons[1], style.buttons[2]
+    w.modernChoice, w.warcraftChoice, w.classicChoice = style.buttons[1], style.buttons[2], style.buttons[3]
     local space = choiceRow(
         look,
         "Workspace",
@@ -787,7 +791,7 @@ end
 
 local MONEY_WORDS = { coins = "Coins", letters = "Letters", short = "Short" }
 local SIZE_WORDS = { small = "Small", normal = "Normal", large = "Large" }
-local LOOK_WORDS = { modern = "Modern", warcraft = "Warcraft", classic = "Classic" }
+local LOOK_WORDS = { modern = "Modern", warcraft = "Warcraft", classic = "Classic 3.5" }
 local function reviewStep(page)
     local readers = {}
     -- Pairs of a name and its value, two to a line.
@@ -1086,7 +1090,13 @@ local function buildHeader()
     bar:SetPoint("LEFT", 754.1, 0)
     w.context = words(head, T.text("ForeverFlipSetupContext", 11.4, { 0.725, 0.722, 0.761 }), "", "RIGHT")
     w.context:SetPoint("RIGHT", head, "LEFT", 740.1, LIFT)
-    w.nameText:SetPoint("RIGHT", w.context, "LEFT", -12, 0)
+    -- The one choice here that shows at once: the window comes back in the other language.
+    local languages = UI.common.languages("This window changes at once, the other windows after a reload.")
+    w.languageChoice = UI.common.segments(head, languages, function(language)
+        speak(language)
+    end, UNIT)
+    w.languageChoice:SetPoint("RIGHT", w.context, "LEFT", -14, -LIFT)
+    w.nameText:SetPoint("RIGHT", w.languageChoice, "LEFT", -12, 0)
 end
 
 -- A small tick box and its caption, the whole line one button to press.
@@ -1335,6 +1345,7 @@ local function navigation()
         if refresh then
             refresh()
         end
+        w.languageChoice.show(F.Locale.current == "uk" and "uk" or "en")
         w.setName(STEPS[w.step][3])
         w.count:SetText(w.step .. " / " .. #STEPS)
         w.back:SetShown(w.step > 1)
@@ -1357,9 +1368,16 @@ local function navigation()
             UI.common.transition(w, "tab", w.pages[w.step], w.stepButtons[w.step], w.step < previous)
         end
     end
-    -- Apply settings: the workspace opens now, a new interface after the reload question.
+    -- The language picked here, once: it is kept however the window closes.
+    local function language()
+        local picked = rawget(w.choice, "language")
+        w.choice.language = nil
+        return UI.common.settleLanguage(picked)
+    end
+    -- Apply settings: the workspace opens now, a new interface or language after the reload question.
     function w.finish()
         local s = F.db.settings
+        local spoken = language() -- first, so what is drawn again below has the words of the other windows
         local simple = s.openSimple and true or false
         applyDraft()
         F.db.introSeen = true
@@ -1370,7 +1388,9 @@ local function navigation()
             UI.setMode(s.openSimple and "simple" or "expert")
         end
         if w.choice.style and w.choice.style ~= UI.common.interfaceStyle() then
-            UI.common.setInterface(w.choice.style)
+            UI.common.setInterface(w.choice.style, spoken)
+        elseif spoken then
+            UI.common.askReload(spoken)
         end
         F.Engine.notify("saved")
         UI.refresh()
@@ -1383,6 +1403,10 @@ local function navigation()
     -- as a later visit would. The auction house closing first (UI.auctionHouseClosed lifts the veil
     -- before this) leaves the setup to come again.
     function w.release()
+        if switching then
+            return
+        end
+        local spoken = language()
         F.db.seenVersion = F.version
         if UI.win and UI.win.veiled then
             UI.win.veiled = nil
@@ -1391,14 +1415,17 @@ local function navigation()
                 UI.auctionHouseShown()
             end
         end
+        if spoken then
+            UI.common.askReload(spoken)
+        end
     end
     w:HookScript("OnHide", w.release)
     w.close:SetScript("OnClick", w.leave)
 end
 
 local function build()
-    w = UI.dialog("ForeverFlipWelcome", WIDTH, HEIGHT, nil, nil, HEAD)
-    UI.welcomeFrame = w
+    local name = "ForeverFlipWelcome" .. (next(windows) and F.Locale.current or "")
+    w = UI.dialog(name, WIDTH, HEIGHT, nil, nil, HEAD)
     w.draft, w.syncs, w.switches, w.boxes, w.boxOf, w.pages = U.copy(F.db.settings), {}, {}, {}, {}, {}
     w.visited, w.choice = {}, {}
     buildHeader()
@@ -1416,21 +1443,25 @@ local function build()
     notesPage()
 end
 
--- `mode`: "update" is the window an update opens; the first setup is told by the profile that has not
--- finished one. Without either it is the player who opened it.
-function UI.showWelcome(mode)
+-- The window in the language of the moment, in place of the other one.
+local function pick()
+    local old = w
+    w = windows[F.Locale.current]
     if not w then
         build()
+        windows[F.Locale.current] = w
     end
-    mode = mode == "update" and "update" or not F.db.introSeen and "first" or "manual"
+    UI.welcomeFrame = w
+    if old and old ~= w then
+        switching = true
+        old:Hide()
+        switching = false
+    end
+end
+
+-- What the window says and shows for its mode, before a step opens.
+local function fill(mode)
     w.mode = mode
-    w.draft, w.choice = U.copy(F.db.settings), {}
-    w.draft.settingsUnits = type(w.draft.settingsUnits) == "table" and w.draft.settingsUnits or R.nativeUnits()
-    w.choice.plan = UI.currentPreset()
-    if w.choice.plan and not Form.PRESETS[w.choice.plan] then
-        -- One of My profiles, or the profile of old installs: no card of its own.
-        w.choice.plan = nil
-    end
     w.context:SetText(L(MODES[mode][1]))
     w.skip.say(L(MODES[mode][2]))
     local entries = F.changesSince(mode == "update" and F.db.seenVersion or nil, 2)
@@ -1439,8 +1470,50 @@ function UI.showWelcome(mode)
     w.news.line:SetText(first and U.brand(F.version) .. " · " .. L(first) or "")
     w.fillNotes(entries)
     w.pages[1].layout()
-    w.step, w.visited = nil, {}
+    w.step = nil
     w.loadBoxes()
+end
+
+-- The same step, draft and place in the other language.
+function speak(language)
+    if language == F.Locale.current then
+        return
+    end
+    local old, notes = w, w.notes:IsShown()
+    local at = { old:GetPoint(1) }
+    UI.common.previewLanguage(language)
+    pick()
+    w.draft, w.choice = old.draft, old.choice
+    w.choice.language = language ~= w.choice.opened and language or nil
+    fill(old.mode)
+    w.visited = old.visited
+    if at[1] then
+        w:ClearAllPoints()
+        w:SetPoint(unpack(at))
+    end
+    w.go(old.step)
+    if notes then
+        w.showNotes(true)
+    end
+    w.ffOpened = true -- it was open already: no opening animation
+    w:Show()
+end
+
+-- `mode`: "update" is the window an update opens; the first setup is told by the profile that has not
+-- finished one. Without either it is the player who opened it.
+function UI.showWelcome(mode)
+    local opened = UI.common.savedLanguage()
+    pick()
+    mode = mode == "update" and "update" or not F.db.introSeen and "first" or "manual"
+    w.draft, w.choice = U.copy(F.db.settings), { opened = opened }
+    w.draft.settingsUnits = type(w.draft.settingsUnits) == "table" and w.draft.settingsUnits or R.nativeUnits()
+    w.choice.plan = UI.currentPreset()
+    if w.choice.plan and not Form.PRESETS[w.choice.plan] then
+        -- One of My profiles, or the profile of old installs: no card of its own.
+        w.choice.plan = nil
+    end
+    fill(mode)
+    w.visited = {}
     w.go(1)
     UI.common.showWindow(w)
 end

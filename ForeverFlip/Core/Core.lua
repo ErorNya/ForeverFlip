@@ -1465,6 +1465,13 @@ local function mailChanged(event)
     end
 end
 
+-- The mailbox's window is gone (UI.mail watches it), whether or not the game sends MAIL_CLOSED too.
+function E.mailClosed()
+    if F.Mail.open then
+        mailChanged("MAIL_CLOSED")
+    end
+end
+
 local function bagsChanged()
     F.AH.invalidateBags()
     E.emit("inventoryChanged")
@@ -2210,9 +2217,9 @@ function E.keyPost()
     end
     E.input()
     local ok, why = F.Trade.postNext()
-    if not ok and why == "nothing_to_post" then
+    if not ok and (why == "nothing_to_post" or why == "over_limits") then
         local _, result = F.Trade.postAll()
-        why = result
+        why = result ~= "nothing_to_post" and result or why
     end
     E.notify(why)
 end

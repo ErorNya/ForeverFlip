@@ -60,6 +60,49 @@ class FieldTests(unittest.TestCase):
             assert(R.read('minProfit', 'exact', text) == nil, 'a least profit has no such word')
         end''')
 
+    def test_a_box_takes_the_number_alone_and_with_its_unit(self):
+        # The client lowers every byte with the system's code page; Lua here does too, or is made to.
+        for language in ('en', 'uk'):
+            with self.subTest(language=language):
+                run(RULES + r'''s.language = '%s'
+                local old = string.lower
+                string.lower = function(t)
+                    return (old(t):gsub('[\192-\222]', function(c) return string.char(c:byte() + 32) end))
+                end
+                local sample = { factor = 78, whole = 78, seconds = 5, minutes = 7, share = 6, units = 5,
+                    money = 12345, budget = 120000, gold = 12.5, rate = .35 }
+                for key in pairs(R.nativeUnits()) do
+                    for _, unit in ipairs({ 'percent', 'exact' }) do
+                        local spec = R.field(key)[unit]
+                        local value = sample[spec.kind] or .5
+                        local shown = R.show(key, unit, value)
+                        for _, typed in ipairs({ shown, ' ' .. shown .. ' ', (shown:gsub(' ', '')) }) do
+                            local got = R.read(key, unit, typed)
+                            assert(got and math.abs(got - value) < 1e-6, key .. ' ' .. unit .. ' refused ' .. typed)
+                        end
+                    end
+                end
+                for _, typed in ipairs({ '0.78', '0,78', '0.78×', '0.78 ×', '0.78x', '0.78X', '0.78х', '.78x' }) do
+                    local got = R.read('uiScalePercent', 'exact', typed)
+                    assert(got and near(got, 78), 'refused ' .. typed)
+                end
+                assert(R.read('alertDuration', 'exact', '6') == 6 and R.read('alertDuration', 'exact', '6s') == 6)
+                assert(R.read('allMinSure', 'exact', '50%%') == .5)
+                assert(R.read('minProfit', 'exact', '5с') == 5, 'the Cyrillic letter of the same key')
+                for _, bad in ipairs({ '0.78y', 'x', '0.78xx', '78' }) do
+                    assert(R.read('uiScalePercent', 'exact', bad) == nil, 'took ' .. bad)
+                end''' % language)
+
+    def test_the_scale_box_takes_its_letter_and_saves(self):
+        run(FORM + r'''UI.ensurePage('settings:display')
+        local e = UI.scaleBox
+        Form.setUnit(e, 'exact')
+        for _, typed in ipairs({ '0.85×', '0.8x', '0.9' }) do
+            e:SetText(typed)
+            local state, value = Form.read(e)
+            assert(state == 'changed' and near(value, tonumber(typed:match('[%d.]+')) * 100), typed .. ' ' .. state)
+        end''')
+
     def test_wallet_fields_convert_at_the_gold_there_is(self):
         run(RULES + r'''assert(R.convert('spendShare', .8, 'exact', 500000) == 400000)
         assert(near(R.convert('spendShare', 400000, 'percent', 500000), .8))

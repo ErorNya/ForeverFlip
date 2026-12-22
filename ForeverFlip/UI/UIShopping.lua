@@ -1241,7 +1241,7 @@ end
 
 -- Reads the list again for what the field holds.
 function UI.shopSuggest()
-    if not picker or UI.shopChoosing then
+    if not picker then
         return
     end
     picker.items, picker.offset, picker.cursor = found(), 0, nil
@@ -1252,9 +1252,7 @@ function UI.shopSuggestChoose(e)
     if not e then
         return
     end
-    UI.shopChoosing = true
-    pickerEntry():SetText(e.name)
-    UI.shopChoosing = nil
+    UI.common.put(pickerEntry(), e.name)
     local h = F.Data.market(F.db, F.Engine.scope()).history[e.key]
     local usual = h and F.Market.usual(h)
     if not UI.shopHidden and UI.shopMax:GetText() == "" and U.finite(usual) and usual > 0 then

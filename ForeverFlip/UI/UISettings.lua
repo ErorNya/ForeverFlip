@@ -284,6 +284,13 @@ end
 -- goes through L unless the item says `plain`. `choose(value)` answers a click on another one.
 local SEGMENT = { inset = 4 * K, height = 25.4 * K, gap = 2 * K, pad = 20 * K, frame = 33.4 * K, size = 10.5 }
 local UNIT = { inset = 3 * K, height = 24 * K, gap = K, pad = 11.5 * K, frame = 30 * K, size = 10.5, strong = true }
+-- Each language under its own name, in letters every look can draw.
+function UI.common.languages(tip)
+    return {
+        { "English", "en", plain = true, own = true, tip = tip },
+        { "Українська", "uk", plain = true, own = true, tip = tip },
+    }
+end
 local groups = setmetatable({}, { __mode = "k" })
 local function segments(parent, items, choose, kind)
     kind = kind or SEGMENT
@@ -298,7 +305,7 @@ local function segments(parent, items, choose, kind)
         if item.plain then
             b:SetText(item[1])
         end
-        b.ffSize, b.ffPlain = kind.size, not kind.strong
+        b.ffSize, b.ffPlain, b.ffOwn = kind.size, not kind.strong, item.own
         b.labelHeight, b.labelPad, b.minWidth = kind.height, item.pad or kind.pad, item.width or 22
         T.variant(b, "seg", true)
         if item.tip then
@@ -1437,9 +1444,7 @@ function UI.confirmReset()
         danger = true,
         onAccept = function()
             F.resetPending = true
-            if ReloadUI then
-                ReloadUI()
-            end
+            UI.common.reload()
         end,
     })
 end
@@ -1531,11 +1536,7 @@ function UI.noSavedData()
         cancel = "Continue",
         glyph = "info",
         keep = true,
-        onAccept = function()
-            if ReloadUI then
-                ReloadUI()
-            end
-        end,
+        onAccept = UI.common.reload,
     })
 end
 
@@ -1993,7 +1994,7 @@ function UI.createDisplaySettings(p)
         appearance,
         "Language",
         "Applies after /reload",
-        { { "English", "en", plain = true }, { "Українська", "uk", plain = true } },
+        UI.common.languages(),
         nil,
         function(language)
             F.db.settings.language = language
@@ -2173,6 +2174,7 @@ function UI.createDisplaySettings(p)
                 "warcraft",
                 tip = "The Modern window in the stone, bronze and gold of the game's own frames, with the game's fonts",
             },
+            { "Classic 3.5", "classic", tip = UI.common.CLASSIC_TIP },
         },
         nil,
         function(style)
@@ -2181,7 +2183,7 @@ function UI.createDisplaySettings(p)
         end,
         UI.common.interfaceStyle
     )
-    UI.modernButton, UI.warcraftButton = look.buttons[1], look.buttons[2]
+    UI.modernButton, UI.warcraftButton, UI.classicButton = look.buttons[1], look.buttons[2], look.buttons[3]
     syncs[#syncs + 1] = look.sync
     -- The Warcraft look is always the game's gold: the swatches would change nothing there.
     if not T.warcraft then
@@ -2193,7 +2195,7 @@ function UI.createDisplaySettings(p)
         game,
         "windowEdgeDock",
         "Allow edge docking",
-        "Modern interface only",
+        "Not in Classic 3.5",
         "Let the window tuck partly offscreen like TSM. Right-click its header to restore it."
     )
     UI.syncAppearance = sync

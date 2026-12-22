@@ -12,27 +12,74 @@ function F.classicWindow(create)
     windows[#windows + 1] = create
 end
 
-function UI.common.askReload()
+-- The setup window alone shows another language before a reload. Without `language` the one the other
+-- windows were built in comes back.
+function UI.common.previewLanguage(language)
+    F.Locale.preview(language)
+    UI.tipCache = nil
+    if UI.theme and UI.theme.warcraft then
+        -- The Warcraft look sets Ukrainian in other letters.
+        UI.theme.applyPreferences()
+    end
+end
+
+-- The setup window opens in the language chosen last, also while its reload is still to come.
+function UI.common.savedLanguage()
+    local saved = F.db.settings.language
+    if F.Locale.previewing() then
+        UI.common.previewLanguage()
+    end
+    if (saved == "en" or saved == "uk") and saved ~= F.Locale.current then
+        UI.common.previewLanguage(saved)
+    end
+    return F.Locale.current
+end
+
+-- The setup window closed: `picked`, the language chosen in it, is saved. Returns it when the other
+-- windows need a reload to follow.
+function UI.common.settleLanguage(picked)
+    if picked then
+        F.db.settings.language = picked
+    end
+    if F.Locale.previewing() then
+        UI.common.previewLanguage()
+        if UI.syncAppearance then
+            UI.syncAppearance()
+        end
+        UI.refresh()
+    end
+    return picked ~= F.Locale.current and picked or nil
+end
+
+-- `language`: a language that waits for the reload too, and the one to ask in.
+function UI.common.askReload(language)
     local L = F.Locale.text
+    if language then
+        UI.common.previewLanguage(language)
+    end
+    local look = UI.common.interfaceStyle() ~= UI.loadedInterface
+    local note = not language and "The new look is saved. It applies to every Forever Flip window after a reload."
+        or look and "The new look and the language are saved. They apply to every Forever Flip window after a reload."
+        or "The language is saved. It applies to every Forever Flip window after a reload."
     local asked = ReloadUI
         and UI.common.ask("FOREVERFLIP_INTERFACE", {
             title = L("Reload the interface?"),
-            note = L("The new look is saved. It applies to every Forever Flip window after a reload."),
+            note = L(note),
             glyph = "monitor",
             accept = "Reload now",
             cancel = "Later",
-            onAccept = function()
-                ReloadUI()
-            end,
+            onAccept = UI.common.reload,
         })
     if not asked then
         F.Engine.notify(L("Applies after /reload"))
     end
+    if language then
+        UI.common.previewLanguage()
+    end
 end
 
--- The saved interface: Modern, the same window in the Warcraft look (settings.look), or the old
--- Classic 3.5 window. Classic is no longer offered; a profile that has it (classicUI) keeps it
--- until the player picks one of the two.
+-- The saved interface: Modern, the same window in the Warcraft look (settings.look), or the
+-- Classic 3.5 window (settings.classicUI).
 function UI.common.interfaceStyle()
     if F.db.settings.classicUI == true then
         return "classic"
@@ -41,19 +88,24 @@ function UI.common.interfaceStyle()
 end
 
 -- Save the choice immediately, but never interrupt a trade or scan by silently reloading: only a
--- choice that differs from what this session loaded asks.
-function UI.common.setInterface(style)
-    F.db.settings.classicUI = nil
-    F.db.settings.look = style == "warcraft" and "warcraft" or nil
-    if style ~= UI.loadedInterface then
-        UI.common.askReload()
+-- choice that differs from what this session loaded asks. `language` as in askReload.
+function UI.common.setInterface(style, language)
+    F.db.settings.classicUI = style == "classic" or nil
+    if style ~= "classic" then
+        F.db.settings.look = style == "warcraft" and "warcraft" or nil
+    end
+    if style ~= UI.loadedInterface or language then
+        UI.common.askReload(language)
     end
 end
+
+UI.common.CLASSIC_TIP =
+    "The earlier window: a Forever Flip tab in the game's own auction house, with the game's frames and colours"
 
 function F.interfaceOptions(parent, button)
     local function sync()
         local now = UI.common.interfaceStyle()
-        for name, b in pairs({ modern = UI.modernButton, warcraft = UI.warcraftButton }) do
+        for name, b in pairs({ modern = UI.modernButton, warcraft = UI.warcraftButton, classic = UI.classicButton }) do
             b:SetEnabled(name ~= now)
             if UI.theme then
                 UI.theme.variant(b, name == now and "cell-on" or "cell", true)
@@ -70,7 +122,12 @@ function F.interfaceOptions(parent, button)
     UI.warcraftButton = button(parent, "Warcraft", 76, function()
         selectStyle("warcraft")
     end)
+    UI.classicButton = button(parent, "Classic 3.5", 88, function()
+        selectStyle("classic")
+    end)
+    UI.warcraftButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -4, 0)
     UI.modernButton:SetPoint("RIGHT", UI.warcraftButton, "LEFT", -4, 0)
+    UI.tip(UI.classicButton, nil, UI.common.CLASSIC_TIP)
     UI.tip(
         UI.warcraftButton,
         nil,
@@ -165,6 +222,8 @@ function F.selectInterface()
         discardChanges = true,
         buyState = true,
         selectDeal = true,
+        showDealNotice = true,
+        openNoticeDeal = true,
         allShows = true,
         allRoute = true,
         matchesAll = true,
@@ -277,4 +336,5 @@ function F.selectInterface()
     for _, create in ipairs(windows) do
         create()
     end
+    F.Engine.listen("dealNotice", UI.showDealNotice)
 end

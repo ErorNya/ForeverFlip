@@ -167,7 +167,7 @@ local function signed(c)
         return "—"
     end
     if c < 0 then
-        return UI.C.bad .. "−" .. U.money(math.floor(-c + 0.5)) .. "|r"
+        return UI.C.bad .. UI.theme.minus() .. U.money(math.floor(-c + 0.5)) .. "|r"
     end
     return UI.C.good .. U.money(math.floor(c + 0.5)) .. "|r"
 end

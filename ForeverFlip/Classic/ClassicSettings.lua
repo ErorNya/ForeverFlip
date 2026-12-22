@@ -820,9 +820,7 @@ ForeverFlip.classicWindow(function()
     function UI.confirmReset()
         local function reset()
             F.resetPending = true
-            if ReloadUI then
-                ReloadUI()
-            end
+            UI.common.reload()
         end
         if not StaticPopupDialogs or not StaticPopup_Show then
             return
@@ -880,11 +878,7 @@ ForeverFlip.classicWindow(function()
             ),
             button1 = L("Reload"),
             button2 = L("Continue"),
-            OnAccept = function()
-                if ReloadUI then
-                    ReloadUI()
-                end
-            end,
+            OnAccept = UI.common.reload,
             timeout = 0,
             whileDead = true,
             hideOnEscape = false,
@@ -997,13 +991,15 @@ ForeverFlip.classicWindow(function()
             )
         end
         left.label("Interface")
+        left.next(20)
         local y = left.next()
         syncs[#syncs + 1] = F.interfaceOptions(p, button)
-        for _, b in ipairs({ UI.modernButton, UI.warcraftButton }) do
+        for i, b in ipairs({ UI.modernButton, UI.warcraftButton, UI.classicButton }) do
             b:ClearAllPoints()
-            b:SetHeight(22)
+            b:SetSize(({ 66, 70, 86 })[i], 22)
         end
-        UI.warcraftButton:SetPoint("TOPRIGHT", p, "TOPLEFT", COL[1] + WIDTH, y)
+        UI.classicButton:SetPoint("TOPRIGHT", p, "TOPLEFT", COL[1] + WIDTH, y)
+        UI.warcraftButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -3, 0)
         UI.modernButton:SetPoint("RIGHT", UI.warcraftButton, "LEFT", -3, 0)
         left.switch("reduceMotion", "Reduce motion", "Open the auction house and switch pages without animation.")
 
@@ -1019,6 +1015,31 @@ ForeverFlip.classicWindow(function()
             "Minimap button",
             "A button on the minimap; where the game has an add-on list by the minimap, Forever Flip is in it either way"
         )
+        right.heading("Opening")
+        choose(right, "Start in", function()
+            return not UI.startsExpert()
+        end, { { "Expert", false, 74 }, { "Simple", true, 74 } }, function(simple)
+            F.db.settings.openSimple = simple
+        end)
+        right.label("Expert starting tab")
+        right.next(20)
+        choose(right, nil, function()
+            return F.db.settings.startTab or "codex"
+        end, { { "Buy", "buy", 60 }, { "Forever Flip", "codex", 92 } }, function(tab)
+            F.db.settings.startTab = tab
+        end)
+        right.label("Start page")
+        right.next(20)
+        choose(right, nil, function()
+            return F.db.settings.openPage or "last"
+        end, {
+            { "Last", "last", 56 },
+            { "Deals", "deals:all", 56 },
+            { "Shopping list", "shop", 94 },
+            { "Selling", "sell:sale", 60 },
+        }, function(page)
+            F.db.settings.openPage = page ~= "last" and page or nil
+        end)
         function UI.syncDisplay()
             for _, sync in ipairs(syncs) do
                 sync()

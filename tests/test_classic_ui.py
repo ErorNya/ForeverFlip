@@ -33,6 +33,94 @@ def clean(lua):
 
 
 class ClassicUI(unittest.TestCase):
+    def test_classic_opens_as_its_settings_say(self):
+        lua = classic()
+        lua.execute(r"""
+            local s = F.db.settings
+            UI.show('settings:display')
+            local function press(caption)
+                for _, w in ipairs(widgets) do
+                    if w.kind == 'Button' and w:IsVisible() and w:GetText() == caption then w:Click() return end
+                end
+                error('missing ' .. caption)
+            end
+            local function visit()
+                fire('AUCTION_HOUSE_CLOSED')
+                UI.frame:Hide()
+                fire('AUCTION_HOUSE_SHOW')
+                return UI.frame:IsShown(), UI.simple and UI.simple:IsShown() or false
+            end
+            assert(s.openSimple == nil and s.mode == 'expert')
+            press('Selling')
+            assert(s.openPage == 'sell:sale')
+            local tab, simple = visit()
+            assert(tab and not simple and UI.section == 'sell', 'the Forever Flip tab at My items')
+            UI.show('settings:display')
+            press('Buy')
+            assert(s.startTab == 'buy')
+            tab, simple = visit()
+            assert(not tab and not simple, "the game's own Buy tab")
+            UI.frame:Show()
+            UI.show('settings:display')
+            press('Simple')
+            assert(s.openSimple == true)
+            s.mode = 'expert' -- switched during the visit
+            tab, simple = visit()
+            assert(simple and s.mode == 'simple')
+        """)
+        clean(lua)
+
+    def test_classic_shows_the_deal_notice_with_its_two_buttons(self):
+        lua = classic()
+        lua.execute(r"""
+            local s = F.db.settings
+            s.alerts, s.alertDuration = true, 4
+            F.Engine.emit('dealNotice', 'Copper Ore', 1200, 'c:71')
+            local w = UI.dealNotice
+            assert(w:IsShown() and w.caption:GetText() == 'Copper Ore' and w.gain:GetText():find('+', 1, true))
+            assert(w.open:GetText() == 'Open Buy' and w.hide:GetText() == 'Hide 4s', w.hide:GetText())
+            w.IsMouseOver = function() return false end
+            w.scripts.OnUpdate(w, 1.5)
+            assert(w.hide:GetText() == 'Hide 3s', w.hide:GetText())
+            w.hide:Click()
+            assert(not w:IsShown())
+        """)
+        clean(lua)
+
+    def test_classic_offers_approve_once_beyond_the_selling_limits(self):
+        lua = classic()
+        lua.execute(r"""
+            local T, s = F.Trade, F.db.settings
+            s.maxPricePercent = 0
+            C_AuctionHouse.GetAvailablePostCount = function() return 20 end
+            T.wayFree = function() return true end
+            T.wayShown = function() return true end
+            local function price() T.prices['c:10'] = { at = F.Engine.clock(), rows = { { unit = 90000, qty = 100 } } } end
+            UI.show('sell:sale')
+            putBag(0, 1, 10, 20)
+            fire('BAG_UPDATE_DELAYED')
+            price()
+            F.Rules.apply(s, { listingCap = 1 }, { listingCap = 'exact' })
+            owned = { { auctionID = 5, itemKey = { itemID = 10 }, quantity = 1, buyoutAmount = 99000, status = 0 } }
+            fire('OWNED_AUCTIONS_UPDATED')
+            UI.selectSell(F.AH.bagItems()[1])
+            price()
+            UI.refresh()
+            assert(UI.postButton:GetText() == 'Approve once' and UI.postButton:IsEnabled(), UI.postButton:GetText())
+            assert(rawget(UI.postButton, 'limits'):find('Active listing cap: 1 allowed, 1 on sale now.', 1, true))
+            assert(not lastCall('PostCommodity'))
+            UI.setMode('simple')
+            UI.simpleState.tab = 'sell'
+            UI.refresh()
+            local w = UI.simple
+            assert(w.main:GetText() == 'Approve once' and w.rows[1].key == 'c:10', w.main:GetText())
+            w.wheelPress:Click()
+            assert(not lastCall('PostCommodity'), 'the wheel keeps to the limits')
+            w.main:Click()
+            assert(lastCall('PostCommodity')[4] == 20, tostring(F.Engine.message))
+        """)
+        clean(lua)
+
     def test_classic_merchant_restores_only_native_controls_that_were_visible(self):
         lua = classic()
         lua.execute(r'''
@@ -256,6 +344,13 @@ class ClassicUI(unittest.TestCase):
         lua = classic(welcome=True)
         lua.execute("""
             assert(UI.welcomeFrame:IsShown())
+            local first, asked = UI.welcomeFrame, 0
+            UI.common.askReload = function() asked = asked + 1 end
+            first.languageButtons.uk:Click()
+            assert(UI.welcomeFrame ~= first and UI.welcomeFrame:IsShown() and not first:IsShown())
+            assert(asked == 0 and not UI.welcomeFrame.languageButtons.uk:IsEnabled())
+            UI.welcomeFrame.languageButtons.en:Click()
+            assert(UI.welcomeFrame == first and first:IsShown())
             UI.welcomeFrame.simpleChoice:Click()
             UI.frame:Hide()
             assert(UI.simple:IsShown() and F.Engine.screen().simple)

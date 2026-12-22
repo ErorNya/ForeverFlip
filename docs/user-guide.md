@@ -46,10 +46,9 @@ with the pages below, and **More** for the tabs other addons add (hidden when no
 are the house, your gold, the Simple mode switch and close. On the first visit, choose a mode or
 dismiss the welcome panel to continue in Expert mode. To use the game's own auction window for one
 visit, press **Open standard auction** under **Settings → Interface → Opening**; its **Forever Flip**
-tab brings you back. **Settings → Interface** also switches every window between **Modern** and
-**Warcraft** (the same window in the game's own stone, bronze and gold, with the game's fonts) after
-`/reload`. The old Classic window is no longer offered. If you use it, it stays until you pick one of
-the two. Type `/ff guide` for a short guide to the numbers, the kinds of
+tab brings you back. **Settings → Interface** also switches every window between **Modern**,
+**Warcraft** (the same window in the game's own stone, bronze and gold, with the game's fonts) and
+**Classic 3.5** after `/reload`. Type `/ff guide` for a short guide to the numbers, the kinds of
 deals and what to check before you buy.
 
 The top bar shows scan controls and the current task. The foot of the left menu shows the last scan:
@@ -84,12 +83,14 @@ Forever Flip remembers the last page you opened, and each entry opens the tab yo
 These three pages in the header replace the game's own tabs. They share the addon's search queue, price
 checks and purchase confirmation.
 
-- **Buy.** Pick a category from the list on the left or type a name and press **Search**. **Filters** sets
-  the level range, the rarity, a maximum price, usable items and **Only items in bags**. Click an item to
-  choose it, then press **View listings**, or double-click it. On the listings, choose a lot and press
-  **Buy**; for a commodity type the quantity first. **Reset search** clears the text and the filters.
+- **Buy.** Pick a category from the list on the left or type a name and press **Search**. Shift-click an
+  item in your bags, a chat link or a list to search for it; if you are typing in chat, the link goes there.
+  **Filter** sets the level range, the rarity, usable items and the least units available. Click an item to
+  open its listings, choose a lot and press **Buyout**, or **Buy** for a commodity after you type the
+  quantity. **Back** returns to the results. Right-click an item to keep it among your favorites.
 - **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
-  the quantity, the price and the duration, and press **Post auction**. The page shows the total, the
+  the quantity, the price and the duration, and press **Post auction**. Past your [selling
+  rules](#selling-rules) the button reads **Approve once**; hover it to see which limit. The page shows the total, the
   deposit and the auction cut before you post, and the sellers you compete with beside it. **Quick sale**
   and **Patient sale** fill in the price for you.
 - **Auctions.** Your active auctions and your active bids. **Cancel auction** cancels the chosen one.
@@ -102,12 +103,14 @@ history, because the listings are separate, and counts the 15% cut.
 ## Simple and expert mode
 
 The first time you open the auction house, the setup window opens before the auction window. It has five
-steps: **Profile** (one of the five [trading profiles](#trading-presets)), **Interface** (Modern or
-Warcraft, Simple or Expert, money, text size, scale, compact rows and motion), **Limits** (what one
+steps: **Profile** (one of the five [trading profiles](#trading-presets)), **Interface** (Modern,
+Warcraft or Classic 3.5, Simple or Expert, money, text size, scale, compact rows and motion), **Limits** (what one
 visit, deal and item may take, and the selling rules), **Scanning** (background search, checks, the
 sniper, saved scans and alerts) and **Review**, which lists every choice with an **Edit** link.
-Everything you choose there is a draft. **Apply settings** on the last step saves it, and Modern or
-Warcraft then asks for a reload. **Skip setup** leaves the settings as they were.
+Everything you choose there is a draft. **Apply settings** on the last step saves it, and a different
+interface then asks for a reload. **Skip setup** leaves the settings as they were. **English** and
+**Українська** at the top change the words of this window at once; when it closes in the other language it
+offers the reload that changes the rest.
 
 After an update the window opens once with a line about what changed; click it for the full notes.
 **Keep settings** closes it without changes. Tick **Don't show setup after updates** to skip it from then
@@ -488,7 +491,9 @@ back. Hidden items that are no longer in your bags stay listed there.
 
 - The [selling rules](#selling-rules) apply to every item alike: the price floor, the reserve, units per
   post and the listing cap. The quantity filled in follows them, and the hover of **Post** says when a part
-  stays in the bags. You can type another quantity.
+  stays in the bags. You can type another quantity or price. If the post then goes beyond a limit, the button
+  reads **Approve once** and its hover names the limit. The click posts that item once and changes no limit.
+  Post all, the mouse wheel and the keys never go beyond them.
 - **Post next** handles purchased items directed to the auction house, oldest first.
 - **Post all** also handles other sellable bag items. It is on a [key](#key-bindings), in Simple mode and
   in Classic. Both queues protect shopping stock,
@@ -872,8 +877,8 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
   last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
   and clear the log.
 
-Classic has the same nine pages in the same order. It leaves out the options that only the Modern
-window has.
+Classic 3.5 has the same nine pages in the same order, with the opening mode, starting tab and start page
+under **Interface → Opening**. It leaves out the options that only the Modern window has.
 
 ### Percent and Exact
 
@@ -1121,8 +1126,9 @@ Playing on would replace your history with an empty one at logout.
 ### Alerts
 
 When a checked deal is available and meets **Settings → Profile → Trade alerts**, the addon
-logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds, with the item, what
-it costs and what it should bring; click it to open the deal.
+logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds, with the item and
+the profit it should bring. **Open Buy** opens the deal. **Hide** counts down to the moment the banner goes
+away and puts only the banner away; the deal stays in the list. The count waits while you point at it.
 Under **Settings → Alerts → Auction notices**, choose a side, top or bottom and a duration
 from 1 to 60 seconds. **Deal sound** and **Flash the taskbar** work independently. Turn off
 **Deal banner** for chat only. **Repeat after** sets the interval for the same item, up to a day.
@@ -1180,7 +1186,8 @@ gets no mark: there is no profit in it.
 
 At a mailbox, the **Auction mail** window opens beside the game's own and lists the auction house letters:
 what sold, what you bought or won, and what came back. **Take auction mail** takes everything in them:
-gold and items. Close the window and its button stays on the mailbox for that visit.
+gold and items. Close the window and its button stays on the mailbox for that visit. The window closes with
+the mailbox.
 
 - It takes one mail every 0.4 seconds, because faster looting causes errors.
 - It skips player mail and any mail with cash on delivery.

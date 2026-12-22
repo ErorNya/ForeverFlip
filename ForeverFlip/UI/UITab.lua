@@ -788,10 +788,21 @@ function UI.bestTooltip(cell, w, name)
     UI.tipShow(GameTooltip)
 end
 
+-- What Post next offers once only the player's selling limits keep the rest in the bags, or nil.
+function UI.common.approvePost(queue, kept)
+    local rank = UI.order("sell")
+    local item, qty, price, over = F.Trade.limitedPost(U.inOrder(queue, rank), U.inOrder(kept, rank))
+    if item then
+        return { item = item, qty = qty, price = price, text = UI.common.limitText(over, price, item) }
+    end
+end
+
 function UI.refreshPostNext(slice)
-    local queue = F.Trade.toPost(slice)
-    UI.postNext:SetText(L("Post next"))
-    UI.postNext:SetEnabled(#queue > 0 and not F.Trade.posting and F.Trade.wayShown())
+    local queue, kept = F.Trade.toPost(slice)
+    local approve = UI.common.approvePost(queue, kept)
+    UI.postNext.approve = approve
+    UI.postNext:SetText(L(approve and "Approve once" or "Post next"))
+    UI.postNext:SetEnabled((approve or #queue > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
     return queue
 end
 
@@ -808,6 +819,10 @@ function UI.mail(open)
             UI.mail(true)
         end)
         UI.mailButton:SetPoint("TOPRIGHT", MailFrame, "TOPRIGHT", -40, -28)
+        -- WoW Forever sends no MAIL_CLOSED. A child of the mailbox's window is hidden with it, which
+        -- tells of the end of a visit without a hook on the game's frame.
+        UI.mailWatch = CreateFrame("Frame", nil, MailFrame)
+        UI.mailWatch:SetScript("OnHide", F.Engine.mailClosed)
     end
     local n = open and F.Mail.count() or 0
     if UI.showMail and UI.showMail(open) then

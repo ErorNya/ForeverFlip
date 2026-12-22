@@ -297,7 +297,7 @@ function UI.common.approveTip(owner, d)
         end
         GameTooltip:AddLine(
             string.format(
-                L("Settings → Profile → %s. Lower it to buy such items without approving."),
+                L("Settings > Profile > %s. Lower it to buy such items without approving."),
                 L(limits[1].where)
             ),
             0.65,
@@ -2572,7 +2572,7 @@ end
 function UI.expectedNote(t)
     local lines = { string.format(L("Forecast for %d of %d current deals."), t.known, t.qualified) }
     if t.resale then
-        lines[#lines + 1] = L("Resale = profit × chance of selling − deposit × chance of no sale.")
+        lines[#lines + 1] = L("Resale = profit × chance of selling – deposit × chance of no sale.")
     end
     if t.vendor then
         lines[#lines + 1] = L("Vendor profit is the vendor price less the purchase cost. No auction deposit.")
@@ -3536,7 +3536,7 @@ function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
     view.timing = timing
     local function gap(f)
         local v = (f or 1) - 1
-        return (v < 0 and "−" or "+") .. string.format("%.1f%%", math.abs(v * 100))
+        return (v < 0 and UI.theme.minus() or "+") .. string.format("%.1f%%", math.abs(v * 100))
     end
     if timing and timing.ready and UI.slotName then
         -- A site pattern can know only the weekday: its slot then has no time of day and read
@@ -3694,7 +3694,7 @@ function UI.fillInsight(view, o, h, now)
         change = trend and trend.change
     end
     if U.finite(change) and math.abs(change) >= 0.0005 then
-        local sign = change > 0 and "+" or "−"
+        local sign = change > 0 and "+" or UI.theme.minus()
         local color = change > 0 and UI.C.good or UI.C.bad
         view.change:SetText(color .. sign .. string.format("%.1f%%", math.abs(change * 100)) .. "|r")
     else
@@ -5265,11 +5265,15 @@ function UI.createShop(p)
         if UI.common.shopLookupState then
             UI.common.shopLookupState()
         end
-        UI.shopSuggest()
+        if UI.common.typed(self) then
+            UI.shopSuggest()
+        end
     end
     function UI.hiddenItem:onEntryChanged()
         UI.common.shopLookupState()
-        UI.shopSuggest()
+        if UI.common.typed(self) then
+            UI.shopSuggest()
+        end
     end
     UI.tip(
         UI.shopMax,
@@ -5533,6 +5537,18 @@ end
 function UI.shoppingMatch(key, history, now)
     local cheap, match = shoppingQuote(key, history, now, F.Shopping.maxPrice(key), F.Shopping.saved(key).min)
     return match, cheap
+end
+
+-- The items of the list on sale at the player's price: the count beside Shopping list in the menu.
+function UI.shoppingMatches()
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local now, count = F.Engine.clock(), 0
+    for _, key in ipairs(F.Shopping.keys()) do
+        if UI.shoppingMatch(key, history, now) then
+            count = count + 1
+        end
+    end
+    return count
 end
 
 -- Both layouts use the same price range, live quote and source estimates.

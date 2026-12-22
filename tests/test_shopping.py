@@ -402,6 +402,19 @@ class LookupTests(unittest.TestCase):
     def test_several_matches_are_named(self):
         run(LOOKUP + '''lookup('rugged');assert(not got.key and got.message:find('Rugged Hide',1,true),got.message)''')
 
+    def test_the_list_stays_as_it_was_when_a_row_of_it_is_chosen(self):
+        run(SHOP + '''local UI=F.UI; UI.show('shop'); UI.shopAddItem:Click()
+        local read=0
+        local suggest=UI.shopSuggest
+        UI.shopSuggest=function() read=read+1; suggest() end
+        deferText=true
+        UI.shopSuggestChoose({ key='c:10', name='Linen Cloth' })
+        nextFrame()
+        assert(UI.shopItem:GetText()=='Linen Cloth' and read==0, 'read again '..read)
+        UI.shopItem:SetText('Silk')
+        nextFrame()
+        assert(read==1, 'a typed name reads it')''')
+
     def test_nothing_listed_says_so(self):
         run(LOOKUP + '''lookup('Dreamfoil');assert(got.message=='not_listed')''')
 

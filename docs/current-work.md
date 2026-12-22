@@ -69,7 +69,7 @@ hour-of-day price profiles (`hp`) in the linked pack. Public packs have no hourl
 ## UI rebuild, not released
 
 [The specification](ui-full-rebuild-spec.md) and its [preview](assets/Forever-Flip-Preview.html) are implemented
-in the working copy: the main window with every page, Simple mode, the merchant window, the setup window,
+on `main`: the main window with every page, Simple mode, the merchant window, the setup window,
 the launcher and all pop-up windows, in Modern and Warcraft. Where the two differ, the preview decides.
 Studio's QA compares the drawn pages with the preview. No check ran in the client.
 
@@ -84,8 +84,14 @@ What differs from the preview on purpose:
 - Settings words say what the addon does where the preview's text promised something else.
 - Deals does not choose a row to buy by itself; the panel shows the first row until the player picks one.
 
-Classic is no longer offered. A profile with `classicUI` keeps it until the player picks Modern or
-Warcraft, so its files stay in the package.
+The maintainer tried the build in the client on 22 December 2026 and chose against the preview in four places:
+
+- The deal notice keeps its earlier strip, with **Open Buy** and a **Hide** that counts down.
+- The Buy page is the earlier one, in `UI/UIHouseBuy.lua`.
+- Classic 3.5 is offered again, with the new settings pages.
+- The menu and the tabs show their counts.
+
+A post beyond the selling limits is no longer refused: the button reads **Approve once** and names the limit.
 
 Still to do in the client, after a full restart: buy, post, cancel, relist and bid once each on Forever and
 Retail; both looks at 70%, 100% and 130% with and without Pixel Perfect; the fonts of the languages listed below.
@@ -140,7 +146,7 @@ Studio renders the pages in the simulated client and compares them with the prev
 - Our own window (`UI/UIWindow.lua`, `UI.win`), dragged by its header, the spot kept in
   `settings.windowPos`. The header holds Buy, Sell, Auctions, Forever Flip and More (other addons'
   tabs, hidden when none run), the house, the gold, simple mode and close.
-- Buy, Sell and Auctions are pages of our own (`UI/UIHouse.lua`; Buy's categories in
+- Buy, Sell and Auctions are pages of our own (`UI/UIHouseBuy.lua` and `UI/UIHouse.lua`; Buy's categories in
   `UI/UIBrowseCategories.lua`, after the game's `Blizzard_AuctionData.lua`), sharing the addon's search
   queue, purchase confirmation and posting rules.
 - The game's auction house frame stays open off screen at a scale of at least 0.5 so Auctionator can
@@ -161,8 +167,8 @@ Check in game after a full restart (new files, pictures and fonts):
 
 - the window: dragging, its spot after `/reload`, Escape, the game's frame never visible or clickable on
   our pages, More with TSM or Auctionator;
-- our Buy, Sell and Auctions pages: browsing the categories, a search with a maximum price, a purchase with
-  its confirmation, posting and cancelling;
+- our Buy, Sell and Auctions pages: browsing the categories, a Shift-click search from the bags, a
+  purchase with its confirmation, posting on the first right-click, Approve once and cancelling;
 - the pictures: corners at every size (`SetTextureSliceMargins`), the shadow not covering other windows, the
   icons' sharpness, that both fonts load;
 - the pages at 1080p in English and Ukrainian: the scan button's fill during a full scan, the chart's hover

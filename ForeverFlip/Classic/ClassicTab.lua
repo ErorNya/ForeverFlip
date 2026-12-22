@@ -280,9 +280,11 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refreshPostNext()
-        local n = #F.Trade.toPost()
-        UI.postNext:SetText(L("Post next bought") .. " (" .. n .. ")")
-        UI.postNext:SetEnabled(n > 0 and not F.Trade.posting and F.Trade.wayShown())
+        local queue, kept = F.Trade.toPost()
+        local approve = UI.common.approvePost(queue, kept)
+        UI.postNext.approve = approve
+        UI.postNext:SetText(approve and L("Approve once") or L("Post next bought") .. " (" .. #queue .. ")")
+        UI.postNext:SetEnabled((approve or #queue > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
     end
 
     -- How long ago a time was: "5 min ago", "3 h ago", "2 d ago".

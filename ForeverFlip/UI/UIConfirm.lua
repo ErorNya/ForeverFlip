@@ -115,12 +115,16 @@ local function build()
         end)
     end
 
+    -- The answer runs before the window closes, as in the game's own popups: the game forgets the
+    -- player's click once the window it was made in is hidden, and refuses a reload after that.
     function w.answer(yes)
         local q = w.question
-        w:Hide()
         local act = yes and q.onAccept or not yes and q.onCancel
         if act then
             act()
+        end
+        if w.question == q then
+            w:Hide()
         end
         -- A question asked while an important one stood open.
         local waiting = w.waiting
@@ -194,6 +198,7 @@ function UI.askWindow(which, q)
         return true
     end
     w.which, w.question = which, q
+    w.setName("Confirm") -- the setup window may ask in another language
     paint(w, q)
     UI.common.showWindow(w)
     if q.url then

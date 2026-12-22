@@ -47,9 +47,9 @@ catalog uploads and the live-client checks that remain open.
 
 ## Why Forever Flip
 
-- **Choose your interface.** In **Settings → Interface**, select **Modern** or **Warcraft**
-  and reload to apply the style to all windows. Warcraft is the same window in the game's own frames,
-  fonts and gold.
+- **Choose your interface.** In **Settings → Interface**, select **Modern**, **Warcraft** or
+  **Classic 3.5** and reload to apply the style to all windows. Warcraft is the same window in the
+  game's own frames, fonts and gold.
 - **Compare prices over time.** Price history and the buy and sell timing panels offer 24 hourly
   slots, 7 days or 30 days. Gaps mean no observation. Public Sync adds up to seven daily prices
   per item from the site, including neutral auctions. Your scans can cover a longer period.

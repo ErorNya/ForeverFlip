@@ -98,7 +98,8 @@ namespace, here written as `F`.
 | `UITab.lua` | `F.UI` | Auction house tab and attach (through the embedded LibAHTab), best-price text, mailbox button, age text. |
 | `UIWindow.lua` | `F.UI.win` | The Modern window: header, tabs, scale, position, and the game's auction house frame kept open off screen. |
 | `UIBrowseCategories.lua` | `F.UI` | The categories of the Buy page, after the game's own list. |
-| `UIHouse.lua` | `F.UI` | The Buy, Sell and Auctions pages of the header. |
+| `UIHouseBuy.lua` | `F.UI` | The Buy page of the header: search, filter, results and listings. |
+| `UIHouse.lua` | `F.UI` | The Sell and Auctions pages of the header; it opens the page the player chose of the three. |
 | `UITooltip.lua` | `F.UI` | Item tooltips and the post price reasons. |
 | `UINotice.lua` | `F.UI` | The banner over the game when a deal reaches the player's limits. |
 | `UIMail.lua` | `F.UI` | The auction letters beside the mailbox. `F.Mail.list` reads them. |
@@ -113,8 +114,11 @@ files load after `UI.lua` in the order above: each starts with `local S = UI.sha
 locals it uses from earlier UI files (`local button = S.button`). Every public name stays on `F.UI`.
 A new UI file needs a game restart, not a `/reload`, to be loaded.
 
-The Classic window is no longer offered, but a profile that has `classicUI` still opens it, so it stays
-in the package. It loads after the Modern files. `Classic.lua` removes the Modern page copies that
+The game runs an edit box's `OnTextChanged` on a later frame than `SetText`. A page that fills a box uses
+`UI.common.put(box, value)`, and the box's handler asks `UI.common.typed(box)` before it treats the text as
+the player's. A flag raised around `SetText` is down again when the event comes.
+
+The Classic 3.5 window opens for a profile that has `classicUI`. It loads after the Modern files. `Classic.lua` removes the Modern page copies that
 read only shared state and keeps the shared implementations in `UI.common`. Helpers that read Classic's
 own tables stay local to Classic. Both layouts therefore use the same pricing, demand, Sure, tooltip and
 key-binding rules while keeping their own frame geometry.

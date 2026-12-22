@@ -26,8 +26,7 @@ local function link(parent, icon, caption, which, tip)
     local out = b:CreateTexture(nil, "ARTWORK")
     out.ff = true
     th.asset(out, "icon-arrow-up-right", 10.5)
-    local wash = th.rect(b, "HIGHLIGHT", 0, th.rgb.accentSoft)
-    wash:SetAllPoints()
+    th.hoverWash(b)
     -- The mark, the name and the arrow stand in the middle of the link together.
     label:SetPoint("CENTER", b, "CENTER", 1.8, 0)
     mark:SetPoint("RIGHT", label, "LEFT", -5.3, 0)

@@ -83,6 +83,7 @@ UI\UIStatus.lua
 UI\UITab.lua
 UI\UIWindow.lua
 UI\UIBrowseCategories.lua
+UI\UIHouseBuy.lua
 UI\UIHouse.lua
 UI\UITooltip.lua
 UI\UINotice.lua

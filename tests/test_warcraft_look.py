@@ -23,7 +23,9 @@ class WarcraftLookTests(unittest.TestCase):
             _G[name] = f
             return f
         end
-        GameFontHighlight = GameFontHighlight or CreateFont('GameFontHighlight')
+        for _, name in ipairs({ 'GameFontHighlight', 'GameFontHighlightSmall', 'GameFontHighlightLarge' }) do
+            _G[name] = _G[name] or CreateFont(name)
+        end
         local function file(key)
             local f = T.text(key, 12)
             return (f:GetFont())
@@ -38,6 +40,18 @@ class WarcraftLookTests(unittest.TestCase):
         assert(T.code.white ~= '|cffeeeeee')
         local used = file('ForeverFlipLookProbe')
         assert(tostring(used):find('FRIZQT', 1, true), tostring(used))
+        -- That file has no Ukrainian letters: they came out as empty squares.
+        F.Locale.current = 'uk'
+        T.applyPreferences()
+        for _, set in ipairs({ 'text', 'strong', 'mono', 'tracked', 'heading', 'caption', 'figure', 'face' }) do
+            local name = (T[set]('ForeverFlipLookProbe' .. set, 12, C.white):GetFont())
+            assert(name:find('ForeverFlip\\Media\\Codex', 1, true), set .. ': ' .. tostring(name))
+        end
+        assert(T.warcraft and T.minus() == '−')
+        F.Locale.current = 'en'
+        T.applyPreferences()
+        assert(file('ForeverFlipLookProbe'):find('FRIZQT', 1, true) and T.minus() == '-')
+        assert(file('ForeverFlipOwnPlain105'):find('Codex', 1, true), 'a language is named in letters that have it')
         F.db.settings.look = nil
         T.applyPreferences()
         assert(not T.warcraft and T.expert.menuStep > 34, 'Modern keeps its step')
@@ -46,33 +60,34 @@ class WarcraftLookTests(unittest.TestCase):
         end
         assert(file('ForeverFlipLookProbe'):find('Codex', 1, true))''')
 
-    def test_the_selector_offers_modern_and_warcraft_and_asks_for_a_reload(self):
+    def test_the_selector_offers_three_looks_and_asks_for_a_reload(self):
         run(SETUP + r'''
         local F, UI = ForeverFlip, ForeverFlip.UI
         local asked = 0
         UI.common.askReload = function() asked = asked + 1 end
         UI.ensurePage('settings')
         UI.show('settings:display')
-        assert(UI.modernButton and UI.warcraftButton and not UI.classicButton, 'two looks')
-        for _, w in ipairs(widgets) do
-            assert(w:GetText() ~= 'Classic 3.5', 'Classic is no longer offered')
-        end
+        assert(UI.modernButton and UI.warcraftButton and UI.classicButton:GetText() == 'Classic 3.5')
         assert(rawget(UI.modernButton, 'ffVariant') and UI.modernButton.ffVariant ~= UI.warcraftButton.ffVariant)
         local on = UI.modernButton.ffVariant
         UI.warcraftButton:Click()
         assert(F.db.settings.look == 'warcraft' and not F.db.settings.classicUI and asked == 1)
         assert(UI.warcraftButton.ffVariant == on and UI.modernButton.ffVariant ~= on)
         UI.modernButton:Click()
-        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded: no reload')''')
+        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded: no reload')
+        UI.classicButton:Click()
+        assert(F.db.settings.classicUI == true and UI.classicButton.ffVariant == on and asked == 2)
+        UI.modernButton:Click()
+        assert(F.db.settings.classicUI == nil and asked == 2)''')
 
-    def test_the_welcome_window_offers_the_same_two_looks(self):
+    def test_the_setup_window_offers_the_same_three_looks(self):
         run(SETUP + r'''
         local F, UI = ForeverFlip, ForeverFlip.UI
         local asked = 0
         UI.common.askReload = function() asked = asked + 1 end
         UI.showWelcome()
         local w = UI.welcomeFrame
-        assert(w.modernChoice and w.warcraftChoice and not rawget(w, 'classicChoice'))
+        assert(w.modernChoice and w.warcraftChoice and w.classicChoice)
         local function done() w.go(5); w.nextButton:Click(); assert(not w:IsShown()) end
         w.warcraftChoice:Click()
         assert(F.db.settings.look == nil, 'the look waits for the last step')
@@ -84,23 +99,36 @@ class WarcraftLookTests(unittest.TestCase):
         UI.showWelcome()
         w.modernChoice:Click()
         done()
-        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded')''')
+        assert(F.db.settings.look == nil and asked == 1, 'back to what was loaded')
+        UI.showWelcome()
+        w.classicChoice:Click()
+        w.go(5)
+        local said = false
+        for _, t in ipairs(widgets) do
+            said = said or t:IsVisible() and t:GetText() == 'Classic 3.5 · Expert'
+        end
+        assert(said, 'the review names it')
+        assert(F.db.settings.classicUI == nil, 'the last step applies it')
+        done()
+        assert(F.db.settings.classicUI == true and asked == 2)''')
 
     def test_a_reset_keeps_the_look(self):
         run(SETUP + r'''
         assert(ForeverFlip.Data.KEPT_SETTINGS.look)''')
 
-    def test_a_classic_profile_stays_until_a_look_is_chosen(self):
+    def test_classic_settings_show_the_three_choices(self):
         lua = classic()
         lua.execute(r'''
         local asked = 0
         UI.common.askReload = function() asked = asked + 1 end
         UI.show('settings')
-        assert(UI.classic and F.db.settings.classicUI == true, 'an old profile still opens Classic')
-        assert(UI.modernButton:IsEnabled() and UI.warcraftButton:IsEnabled() and not UI.classicButton)
+        assert(UI.classic and F.db.settings.classicUI == true)
+        assert(UI.modernButton:IsEnabled() and UI.warcraftButton:IsEnabled() and not UI.classicButton:IsEnabled())
         UI.warcraftButton:Click()
         assert(F.db.settings.classicUI == nil and F.db.settings.look == 'warcraft' and asked == 1)
-        assert(not UI.warcraftButton:IsEnabled() and UI.modernButton:IsEnabled())''')
+        assert(not UI.warcraftButton:IsEnabled() and UI.classicButton:IsEnabled())
+        UI.classicButton:Click()
+        assert(F.db.settings.classicUI == true and F.db.settings.look == 'warcraft' and asked == 1)''')
         clean(lua)
 
     def test_the_look_dresses_window_buttons_panels_and_menu_in_the_game_art(self):

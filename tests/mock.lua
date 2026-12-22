@@ -123,11 +123,28 @@ function methods:SetShown(on)
         self:Hide()
     end
 end
--- As in the game, setting an edit box's text runs its OnTextChanged (userInput false).
+-- Setting an edit box's text runs its OnTextChanged (userInput false). The game does so on the next
+-- frame, once SetText and the code around it are long done (its own MoneyInputFrame counts on that);
+-- here it runs at once, unless a test sets `deferText` and calls nextFrame().
+local lateText = {}
 function methods:SetText(v)
     self.text = tostring(v or "")
     if self.kind == "EditBox" and self.scripts.OnTextChanged then
-        self.scripts.OnTextChanged(self, false)
+        if deferText then
+            lateText[#lateText + 1] = self
+        else
+            self.scripts.OnTextChanged(self, false)
+        end
+    end
+end
+function nextFrame()
+    local boxes, seen = lateText, {}
+    lateText = {}
+    for _, box in ipairs(boxes) do
+        if not seen[box] then
+            seen[box] = true
+            box.scripts.OnTextChanged(box, false)
+        end
     end
 end
 function methods:GetText()
@@ -236,6 +253,9 @@ function methods:GetAttribute(name)
     return a and a[name]
 end
 function methods:Click()
+    if deferText then
+        nextFrame() -- a click comes on a later frame than the text before it
+    end
     if self.enabled and self.scripts.OnClick then
         self.scripts.OnClick(self)
     end

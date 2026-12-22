@@ -28,6 +28,38 @@ class AllCountTests(unittest.TestCase):
         local status_all = select(1, UI.dealCount('all'))
         assert(status_all == 4)""")
 
+    def test_the_menu_and_the_tabs_say_how_much_waits_on_them(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        fullScan()
+        F.Trade.unanswered = function() return 2 end
+        F.Shopping.add('c:10', 1e6)
+        UI.attach()
+        UI.auctionHouseShown()
+        UI.show('deals:all')
+        local function beside(label)
+            for _, c in ipairs(UI.categories) do
+                if c.group.label == label then
+                    return c.ffBadge.text:IsShown() and c.ffBadge.text:GetText() or nil
+                end
+            end
+        end
+        local all = UI.dealCount('all')
+        assert(all > 0 and beside('Deals') == tostring(all), tostring(beside('Deals')))
+        assert(beside('Selling') == '2' and beside('Shopping list') == '1', tostring(beside('Shopping list')))
+        assert(beside('Settings') == nil and beside('Advisor') == nil)
+        local seen = 0
+        for _, chip in ipairs(UI.chips) do
+            local text = chip.row.ffBadge.text
+            assert(text:IsShown() and tonumber(text:GetText()), chip.row.id)
+            if chip.row.id == 'deals:all' then assert(text:GetText() == tostring(all)) end
+            seen = seen + 1
+        end
+        assert(seen == 9, seen)
+        F.Shopping.saved('c:10').max = 1
+        F.Trade.unanswered = function() return 0 end
+        UI.menuBadges()
+        assert(not beside('Selling') and not beside('Shopping list'), 'nothing waits: no figure')""")
+
 
 if __name__ == "__main__":
     unittest.main()

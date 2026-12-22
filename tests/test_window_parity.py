@@ -18,14 +18,6 @@ local function visible(text)
         if w:GetText()==text and w:IsVisible() then return w end
     end
 end
-local function viewButton()
-    for _, w in ipairs(widgets) do
-        if w.kind=="Button" and w:GetText()=="View listings" and w:IsVisible() then return w end
-    end
-end
--- What the hover of the button under the table says about the rows.
-UI.barHover = function(b, read) b.hover = read end
-local function hint() return viewButton().hover() end
 local function openBuy()
     UI.win.show("buy")
     for _, w in ipairs(widgets) do
@@ -78,10 +70,9 @@ class WindowParityTests(unittest.TestCase):
                 row:Click()
                 assert(inserted==link(71), "the chat line receives the item link")
                 assert(not visible("Back") and not F.db.settings.favorites["c:71"])
-                assert(hint() == "Right click items to favorite them · Shift click a row to link it", hint())
+                assert(visible("Right click items to favorite them · Shift click a row to link it"))
                 shifted, inserted = false, nil
                 row:Click()
-                viewButton():Click()
                 assert(visible("Back") and not inserted)
                 visible("Back"):Click()
                 row.scripts.OnClick(row, "RightButton")
@@ -91,9 +82,8 @@ class WindowParityTests(unittest.TestCase):
     def test_buy_shift_click_falls_back_when_linking_is_unavailable(self):
         run(BUY + """
         local row = openBuy()
-        assert(hint() == "Right click items to favorite them", hint())
+        assert(visible("Right click items to favorite them"))
         row:Click()
-        viewButton():Click()
         assert(visible("Back"))
         visible("Back"):Click()
         row.scripts.OnClick(row, "RightButton")
@@ -104,8 +94,20 @@ class WindowParityTests(unittest.TestCase):
         run(BUY + """
         ChatFrameUtil = {InsertLink=function(text) inserted=text; return false end}
         openBuy():Click()
-        viewButton():Click()
         assert(inserted==link(71) and visible("Back"))
+        """)
+
+    def test_buy_shift_click_on_a_row_searches_its_item_when_no_field_takes_the_link(self):
+        run(BUY + """
+        enableHooks()
+        ChatFrameUtil = {InsertLink=function(text) inserted=text; return false end}
+        openBuy():Click()
+        assert(inserted==link(71) and not visible("Back"))
+        local input
+        for _, w in ipairs(widgets) do
+            if w.kind=="EditBox" and w:IsVisible() and w:GetText()=="Copper Ore" then input = w end
+        end
+        assert(input, "the name is in the search line")
         """)
 
     def test_inventory_helper_is_not_part_of_the_addon(self):

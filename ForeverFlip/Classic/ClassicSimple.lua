@@ -105,6 +105,15 @@ ForeverFlip.classicWindow(function()
         return F.db.settings.mode ~= "expert"
     end
 
+    -- Settings, Interface, Start in. A profile that never chose starts as it was left.
+    function UI.startsExpert()
+        local simple = F.db.settings.openSimple
+        if simple == nil then
+            return not UI.simpleMode()
+        end
+        return not simple
+    end
+
     -- The game's own Buy tab, as if the player had clicked it: our tab gives way to it.
     local function showBuyTab()
         local house = AuctionHouseFrame
@@ -141,55 +150,107 @@ ForeverFlip.classicWindow(function()
         { "INV_Misc_Bag_10", "3. Sell", "It prices your items and posts them, one click each." },
     }
 
-    function UI.showWelcome()
-        local w = UI.welcomeFrame
-        if not w then
-            w = window("ForeverFlipWelcome", 460, 420, L("Welcome to ForeverFlip"))
-            w:SetFrameStrata("DIALOG")
-            w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
-            local page = inset(w, "auctionhouse-background-index")
-            page:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -64)
-            page:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -6, 40)
-            for i, step in ipairs(STEPS) do
-                local y = -16 - (i - 1) * 60
-                local picture = page:CreateTexture(nil, "ARTWORK")
-                picture:SetTexture("Interface\\Icons\\" .. step[1])
-                picture:SetSize(36, 36)
-                picture:SetPoint("TOPLEFT", page, "TOPLEFT", 16, y)
-                local head = text(page, "GameFontNormalLarge")
-                head:SetPoint("TOPLEFT", page, "TOPLEFT", 64, y)
-                head:SetText(L(step[2]))
-                local body = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                body:SetJustifyH("LEFT")
-                body:SetPoint("TOPLEFT", page, "TOPLEFT", 64, y - 20)
-                body:SetPoint("RIGHT", page, "RIGHT", -14, 0)
-                body:SetText(L(step[3]))
-            end
-            local promise = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-            promise:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -206)
-            promise:SetPoint("RIGHT", page, "RIGHT", -16, 0)
-            promise:SetJustifyH("LEFT")
-            promise:SetText(
-                L(
-                    "Nothing is bought, posted or cancelled without your click. Sales speed is learned from your own scans, so it fills in over the first days."
-                )
-            )
-            local ask = text(page, "GameFontNormal")
-            ask:SetPoint("BOTTOM", page, "BOTTOM", 0, 14)
-            ask:SetText(L("How do you want to work? You can switch at any time."))
-            w.simpleChoice = action(w, "Simple mode", 180, function()
-                w:Hide()
-                UI.setMode("simple")
-            end)
-            w.simpleChoice:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 8, 9)
-            w.expertChoice = action(w, "Expert mode", 180, function()
-                w:Hide()
-                UI.setMode("expert")
-            end)
-            w.expertChoice:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -8, 9)
-            UI.welcomeFrame = w
+    -- Its text is set while it is built, so each language has a window of its own, made when it is first
+    -- asked for. `picked`: the language chosen in it, saved however the window closes.
+    local welcomes, switching, opened, picked = {}, false, nil, nil
+    local function welcomeClosed()
+        if switching then
+            return
         end
-        UI.common.showWindow(w)
+        local spoken = UI.common.settleLanguage(picked)
+        picked = nil
+        if spoken then
+            UI.common.askReload(spoken)
+        end
+    end
+
+    local speak
+    local function buildWelcome()
+        local w = window(
+            "ForeverFlipWelcome" .. (next(welcomes) and F.Locale.current or ""),
+            460,
+            420,
+            L("Welcome to ForeverFlip")
+        )
+        w:SetFrameStrata("DIALOG")
+        w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+        local page = inset(w, "auctionhouse-background-index")
+        page:SetPoint("TOPLEFT", w, "TOPLEFT", 6, -64)
+        page:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -6, 40)
+        for i, step in ipairs(STEPS) do
+            local y = -16 - (i - 1) * 60
+            local picture = page:CreateTexture(nil, "ARTWORK")
+            picture:SetTexture("Interface\\Icons\\" .. step[1])
+            picture:SetSize(36, 36)
+            picture:SetPoint("TOPLEFT", page, "TOPLEFT", 16, y)
+            local head = text(page, "GameFontNormalLarge")
+            head:SetPoint("TOPLEFT", page, "TOPLEFT", 64, y)
+            head:SetText(L(step[2]))
+            local body = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            body:SetJustifyH("LEFT")
+            body:SetPoint("TOPLEFT", page, "TOPLEFT", 64, y - 20)
+            body:SetPoint("RIGHT", page, "RIGHT", -14, 0)
+            body:SetText(L(step[3]))
+        end
+        local promise = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        promise:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -206)
+        promise:SetPoint("RIGHT", page, "RIGHT", -16, 0)
+        promise:SetJustifyH("LEFT")
+        promise:SetText(
+            L(
+                "Nothing is bought, posted or cancelled without your click. Sales speed is learned from your own scans, so it fills in over the first days."
+            )
+        )
+        local ask = text(page, "GameFontNormal")
+        ask:SetPoint("BOTTOM", page, "BOTTOM", 0, 14)
+        ask:SetText(L("How do you want to work? You can switch at any time."))
+        w.simpleChoice = action(w, "Simple mode", 180, function()
+            w:Hide()
+            UI.setMode("simple")
+            welcomeClosed()
+        end)
+        w.simpleChoice:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 8, 9)
+        w.expertChoice = action(w, "Expert mode", 180, function()
+            w:Hide()
+            UI.setMode("expert")
+            welcomeClosed()
+        end)
+        w.expertChoice:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -8, 9)
+        w.languageButtons = {}
+        for i, language in ipairs(UI.common.languages()) do
+            local b = action(w, "", 90, function()
+                speak(language[2])
+            end)
+            b:SetText(language[1])
+            b:SetEnabled(language[2] ~= F.Locale.current)
+            b:SetPoint("TOPRIGHT", w, "TOPRIGHT", i == 1 and -104 or -10, -32)
+            w.languageButtons[language[2]] = b
+        end
+        w:HookScript("OnHide", welcomeClosed)
+        return w
+    end
+
+    local function openWelcome()
+        local language, old = F.Locale.current, UI.welcomeFrame
+        welcomes[language] = welcomes[language] or buildWelcome()
+        UI.welcomeFrame = welcomes[language]
+        if old and old ~= UI.welcomeFrame then
+            switching = true
+            old:Hide()
+            switching = false
+        end
+        UI.common.showWindow(UI.welcomeFrame)
+    end
+
+    function speak(language)
+        picked = language ~= opened and language or nil
+        UI.common.previewLanguage(language)
+        openWelcome()
+    end
+
+    function UI.showWelcome()
+        opened = UI.common.savedLanguage()
+        openWelcome()
     end
 
     -- The auction house opened (UI.attach): the welcome the first time, else the window of the mode.
@@ -197,8 +258,27 @@ ForeverFlip.classicWindow(function()
         if not F.db.introSeen then
             F.db.introSeen = true
             UI.showWelcome()
-        elseif UI.simpleMode() then
+            return
+        end
+        local s = F.db.settings
+        s.mode = UI.startsExpert() and "expert" or "simple"
+        if UI.simpleMode() then
             UI.showSimple()
+        elseif s.startTab ~= "buy" and UI.tab then
+            -- The house picks its Buy tab while it opens: ours is chosen once that is done.
+            local function open()
+                if F.AH.isOpen() and not UI.simpleMode() then
+                    if s.openPage then
+                        UI.show(s.openPage)
+                    end
+                    UI.openFromButton()
+                end
+            end
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0, open)
+            else
+                open()
+            end
         end
     end
 
@@ -305,7 +385,8 @@ ForeverFlip.classicWindow(function()
                 UI.buyDeal(state.selected, "all")
             end
         elseif state.tab == "sell" then
-            local _, why = F.Trade.postAll(true)
+            local approve = rawget(UI.simple, "approve")
+            local _, why = F.Trade.postAll(true, approve and approve.item.key)
             say(why)
         else
             local _, why = F.Trade.cancelNextUndercut()
@@ -448,7 +529,10 @@ ForeverFlip.classicWindow(function()
         local press = CreateFrame("Button", "ForeverFlipWheelPost", w)
         press:RegisterForClicks("AnyDown")
         press:SetScript("OnClick", function()
-            w.main:Click()
+            -- A turn of the wheel posts within the limits only: Approve once takes a click of its own.
+            if not rawget(w, "approve") then
+                w.main:Click()
+            end
         end)
         local function fighting()
             return InCombatLockdown and InCombatLockdown()
@@ -463,7 +547,9 @@ ForeverFlip.classicWindow(function()
             end
             if GameTooltip then
                 GameTooltip:SetOwner(w.main, "ANCHOR_TOP")
-                GameTooltip:SetText(L("Roll the mouse wheel here: one item is posted per notch."), 1, 1, 1, 1, true)
+                local approve = rawget(w, "approve")
+                local wheel = L("Roll the mouse wheel here: one item is posted per notch.")
+                GameTooltip:SetText(approve and approve.text or wheel, 1, 1, 1, 1, true)
                 GameTooltip:Show()
             end
         end
@@ -658,9 +744,11 @@ ForeverFlip.classicWindow(function()
             w.main:SetEnabled(ready)
         elseif state.tab == "sell" then
             w.main:SetText(
-                F.Trade.postReady(list) and string.format(L("Post next (%d)"), #list) or L("Check prices, then post")
+                w.approve and L("Approve once")
+                    or F.Trade.postReady(list) and string.format(L("Post next (%d)"), #list)
+                    or L("Check prices, then post")
             )
-            w.main:SetEnabled(#list > 0 and not F.Trade.posting and F.Trade.wayShown())
+            w.main:SetEnabled((w.approve or #list > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
         else
             local n = #F.Trade.undercutList()
             w.main:SetText(string.format(L("Cancel undercut (%d)"), n))
@@ -674,10 +762,24 @@ ForeverFlip.classicWindow(function()
             return
         end
         -- The Sell tab's items, read from the bags once for the whole refresh.
-        local list = state.tab == "sell" and F.Trade.toPostAll(true) or nil
-        readSellPrices(list)
+        local list, kept
+        if state.tab == "sell" then
+            list, kept = F.Trade.toPostAll(true)
+        end
+        w.approve = list and UI.common.approvePost(list, kept) or false
+        -- Items only the selling limits keep back stand after the others: Approve once posts them.
+        local all = list
+        if list and kept[1] then
+            all = {}
+            for _, part in ipairs({ list, kept }) do
+                for _, item in ipairs(part) do
+                    all[#all + 1] = item
+                end
+            end
+        end
+        readSellPrices(all)
         local tab = tabOf(state.tab)
-        local rows = list and sellRows(list) or tab.rows()
+        local rows = all and sellRows(all) or tab.rows()
         state.visible = rows
         w.say:SetText(advice(#rows))
         w.sub:SetText(UI.houseName())

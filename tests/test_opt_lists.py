@@ -209,8 +209,7 @@ class OptimizedListTests(unittest.TestCase):
         end
         assert(row and row.entry.price == 1)
         for _,w in ipairs(widgets) do
-            if w.scripts.OnClick and w:IsVisible() and rawget(w, 'title') and w.title.GetText
-                and w.title:GetText() == 'PRICE' then head = w; break end
+            if w.parent == row.parent and w.width == 164 and w.scripts.OnClick then head = w; break end
         end
         local sorts, sort = 0, table.sort
         function table.sort(data, cmp)
@@ -220,7 +219,12 @@ class OptimizedListTests(unittest.TestCase):
         row.parent:GetScript('OnMouseWheel')(row.parent,-1)
         assert(row.entry.price == 4 and sorts == 0)
         row:Click()
-        assert(row:IsVisible() and row.mark:IsShown() and sorts == 0)
+        assert(not row:IsVisible() and sorts == 0)
+        local back
+        for _,w in ipairs(widgets) do
+            if w:IsVisible() and w.scripts.OnClick and w:GetText()=='Back' then back=w;break end
+        end
+        assert(back):Click()
         assert(row:IsVisible() and row.entry.price == 4 and sorts == 0)
         head:Click()
         assert(row.entry.price == 60 and sorts == 1)

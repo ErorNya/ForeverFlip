@@ -51,6 +51,14 @@ local function action(parent, caption, width, onClick)
 end
 
 -- Modes
+local function hideSimple()
+    if UI.simple then
+        UI.simple:Hide()
+        UI.win.shiftFor(0)
+        UI.win.refreshMode()
+    end
+end
+
 function UI.simpleMode()
     return F.db.settings.mode ~= "expert"
 end
@@ -68,10 +76,7 @@ function UI.setMode(mode)
         end
         return
     end
-    if UI.simple then
-        UI.simple:Hide()
-        UI.win.shiftFor(0)
-    end
+    hideSimple()
     if F.AH.isOpen() then
         UI.win.show("codex")
     end
@@ -97,10 +102,7 @@ function UI.auctionHouseShown()
         return
     end
     s.mode = "expert"
-    if UI.simple then
-        UI.simple:Hide()
-        UI.win.shiftFor(0)
-    end
+    hideSimple()
     if not first and s.startTab == "buy" then
         UI.win.show("buy")
         newsAfterUpdate()
@@ -132,10 +134,7 @@ function UI.auctionHouseClosed()
     UI.common.clearMaterialRun()
     UI.awaitingHouse = nil
     UI.win.hide()
-    if UI.simple then
-        UI.simple:Hide()
-        UI.win.shiftFor(0)
-    end
+    hideSimple()
     if UI.welcomeFrame then
         UI.welcomeFrame:Hide()
     end
@@ -152,7 +151,7 @@ local function dealRow(d)
     if detail == UI.C.white .. L("from scan") .. "|r" then
         detail = L("from scan")
     end
-    local value = profit and ((profit < 0 and "−" or "") .. U.largeMoney(math.abs(profit)))
+    local value = profit and ((profit < 0 and UI.theme.minus() or "") .. U.largeMoney(math.abs(profit)))
         or U.largeMoney(d.cost or 0)
     return d.qty or 1, detail, value, profit == nil or profit >= 0
 end
@@ -292,15 +291,31 @@ local function say(why)
     end
 end
 
--- The item Post acts on: the selected one, else the next of the list (the model's .next row).
-local function sellTarget(list)
-    list = list or F.Trade.toPostAll(true)
-    for _, item in ipairs(list) do
-        if item.key == state.selected then
-            return item, true
+-- The item Post acts on: the selected one, else the next of the list (the model's .next row). When
+-- only the player's selling limits keep the rest in the bags, the next of those, with its limits
+-- as a third value: { item, qty, price, text }.
+local function sellTarget(list, kept)
+    if not list then
+        list, kept = F.Trade.toPostAll(true)
+    end
+    for _, part in ipairs({ list, kept }) do
+        for _, item in ipairs(part) do
+            if item.key == state.selected then
+                return item, true
+            end
         end
     end
+    local approve = UI.common.approvePost(list, kept)
+    if approve then
+        return approve.item, false, approve
+    end
     return list[1], false
+end
+
+-- The units a click posts of the item when no quantity is typed.
+local function stackOf(item)
+    local held = F.Trade.bagCount(item.key) or 0
+    return F.Trade.approvedQuantity(item, held, held)
 end
 
 -- What the post bar's boxes hold: the price typed in the coin boxes and the quantity, or nil.
@@ -344,14 +359,15 @@ local function primary()
     elseif state.tab == "sell" then
         local w = UI.simple
         local price, qty = typed(w)
-        local item, chosen = sellTarget()
+        local item, chosen, approve = sellTarget()
         if item and (chosen or price or qty) then
             -- A chosen item or a typed price or quantity: this one item, as the player set it.
-            price = price or F.Trade.clickPrice(item)
+            price = price or F.Trade.clickPrice(item, true)
             if not price then
                 say("price_unknown")
                 return
             end
+            qty = qty or stackOf(item)
             local ok, why = F.Trade.post(item, qty, price, F.Trade.durationFor(item.key, qty, price))
             say(why)
             if ok then
@@ -360,7 +376,10 @@ local function primary()
             end
             return
         end
-        local _, why = F.Trade.postAll(true)
+        -- Past the limits only what the button named: it read "Approve once" for this item.
+        local shown = rawget(w, "approve")
+        local named = shown and approve and shown.item.key == approve.item.key
+        local _, why = F.Trade.postAll(true, named and approve.item.key or nil)
         say(why)
     else
         local a = cancelTarget()
@@ -547,7 +566,10 @@ local function wheelPost(w)
     local press = CreateFrame("Button", "ForeverFlipWheelPost", w)
     press:RegisterForClicks("AnyDown")
     press:SetScript("OnClick", function()
-        w.main:Click()
+        -- A turn of the wheel posts within the limits only: Approve once takes a click of its own.
+        if not rawget(w, "limits") then
+            w.main:Click()
+        end
     end)
     local function fighting()
         return InCombatLockdown and InCombatLockdown()
@@ -562,7 +584,8 @@ local function wheelPost(w)
         end
         if GameTooltip then
             GameTooltip:SetOwner(w.main, "ANCHOR_TOP")
-            GameTooltip:SetText(L("Roll the mouse wheel here: one item is posted per notch."), 1, 1, 1, 1, true)
+            local wheel = L("Roll the mouse wheel here: one item is posted per notch.")
+            GameTooltip:SetText(rawget(w, "limits") or wheel, 1, 1, 1, 1, true)
             UI.tipShow(GameTooltip)
         end
     end
@@ -673,7 +696,7 @@ local function createPostBar(w)
         local price, qty = typed(w)
         local item, selected = sellTarget()
         if item and (selected or price or qty) then
-            return item, qty, price or F.Trade.clickPrice(item)
+            return item, qty or stackOf(item), price or F.Trade.clickPrice(item, true)
         end
         for _, candidate in ipairs(U.inOrder(F.Trade.toPostAll(true), UI.order("sell"))) do
             if not F.Trade.held[candidate.key] then
@@ -691,7 +714,7 @@ local function createPostBar(w)
 end
 
 -- The post bar's cells and hints for the item Post acts on.
-local function refreshPostBar(w, list)
+local function refreshPostBar(w, list, kept)
     local bar = w.post
     if not bar then
         return
@@ -709,7 +732,7 @@ local function refreshPostBar(w, list)
         b:SetText(L(UI.durationLabel(b.value)))
         th.variant(b, chosen == b.value and "option-on" or nil, true)
     end
-    local item = sellTarget(list)
+    local item = sellTarget(list, kept)
     -- Another item: what was typed for the last one goes, as the model's bar forgets it.
     local key = item and item.key
     if bar.typedFor ~= key then
@@ -719,7 +742,7 @@ local function refreshPostBar(w, list)
         end
         bar.qty:SetText("")
     end
-    local price = item and F.Trade.clickPrice(item)
+    local price = item and F.Trade.clickPrice(item, true)
     local copper = U.finite(price) and price > 0 and price or 0
     local parts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
     for i, box in ipairs(bar.coins) do
@@ -727,8 +750,7 @@ local function refreshPostBar(w, list)
         box.ghost:SetShown((box:GetText() or "") == "")
     end
     -- The ghost is what a click posts: the reserve and the units per post count.
-    local stack = item and F.Trade.bagCount(item.key) or 0
-    stack = item and F.Trade.postQuantity(item, stack, stack) or 0
+    local stack = item and stackOf(item) or 0
     bar.qty.ghost:SetText(stack > 0 and tostring(stack) or "")
     bar.qty.ghost:SetShown((bar.qty:GetText() or "") == "")
 end
@@ -867,6 +889,7 @@ local function createSimple()
         state.hover, state.asked = nil, nil
         select_(nil)
         UI.win.fitSimple()
+        UI.win.refreshMode()
     end)
     UI.simple = w
     return w
@@ -877,6 +900,7 @@ function UI.showSimple(houseDrawn)
     place(w)
     UI.win.shiftFor(w.dockWidth)
     UI.common.showWindow(w, UI.win.fitSimple)
+    UI.win.refreshMode()
     if UI.houseBags and UI.win and UI.win.frame:IsShown() then
         UI.houseBags()
     end
@@ -969,7 +993,11 @@ function UI.refreshSimple()
         return
     end
     -- Check prices and selection against the whole list. Only format visible rows.
-    local list = state.tab == "sell" and F.Trade.toPostAll(true) or nil
+    -- Items only the selling limits keep back stand after the others: a click on one can post it.
+    local list, kept
+    if state.tab == "sell" then
+        list, kept = F.Trade.toPostAll(true)
+    end
     readSellPrices(list)
     local tab = tabOf(state.tab)
     local rows = list or (tab.id == "buy" and F.Deals.list) or F.Trade.owned or {}
@@ -984,6 +1012,14 @@ function UI.refreshSimple()
         rows = UI.batchRows(rows, batch.keySet)
         if list then
             list = rows
+        end
+    end
+    if kept and kept[1] then
+        rows = {}
+        for _, part in ipairs({ list, kept }) do
+            for _, item in ipairs(part) do
+                rows[#rows + 1] = item
+            end
         end
     end
     state.visible = rows
@@ -1016,10 +1052,11 @@ function UI.refreshSimple()
     for _, t in ipairs(TABS) do
         w.tabs[t.id].choose(t.id == state.tab)
     end
-    local target, chosen = nil, false
+    local target, chosen, approve = nil, false, nil
     if state.tab == "sell" then
-        target, chosen = sellTarget(list)
+        target, chosen, approve = sellTarget(list, kept)
     end
+    w.approve = approve
     local next_ = target and not chosen and target.key or nil
     for i = 1, math.max(visibleRows, #w.rows) do
         local r = w.rows[i]
@@ -1058,7 +1095,7 @@ function UI.refreshSimple()
             r:Hide()
         end
     end
-    refreshPostBar(w, list)
+    refreshPostBar(w, list, kept)
     w.thumb:SetShown(#rows > visibleRows)
     if #rows > visibleRows then
         local track = visibleRows * ROW - 4
@@ -1072,7 +1109,7 @@ function UI.refreshSimple()
             -3 - math.floor((track - long) * state.offset / (#rows - visibleRows))
         )
     end
-    w.amount:SetText(tab.count(#rows))
+    w.amount:SetText(tab.count(#(list or rows)))
     local last = F.Scan.last
     w.age:SetText(last and " · " .. UI.age(last.at, true) or "")
     w.empty:SetText(L(tab.empty))
@@ -1107,17 +1144,20 @@ function UI.refreshSimple()
     elseif state.tab == "sell" then
         -- Post for the chosen item, Post next for the next one.
         local price, qty = typed(w)
-        name(
-            w.main,
-            (chosen or price or qty) and L("Post")
-                or F.Trade.postReady(list) and L("Post next")
-                or L("Check prices, then post")
-        )
-        w.main:SetEnabled(#list > 0 and not F.Trade.posting and F.Trade.wayShown())
-        each = target and (price or F.Trade.clickPrice(target))
+        each = target and (price or F.Trade.clickPrice(target, true)) or nil
+        local caption
+        w.limits = nil
+        if chosen or price or qty then
+            local over
+            caption, over = UI.common.postCaption(target, qty or target and stackOf(target), each)
+            w.limits = over and UI.common.limitText(over, each)
+        elseif approve then
+            caption, w.limits = L("Approve once"), approve.text
+        end
+        name(w.main, caption or F.Trade.postReady(list) and L("Post next") or L("Check prices, then post"))
+        w.main:SetEnabled(#rows > 0 and not F.Trade.posting and F.Trade.wayShown())
         if each then
-            local stack = F.Trade.bagCount(target.key) or 0
-            total = each * (qty or F.Trade.postQuantity(target, stack, stack) or 0)
+            total = each * (qty or stackOf(target))
         end
         total = total and total > 0 and total or nil
     else

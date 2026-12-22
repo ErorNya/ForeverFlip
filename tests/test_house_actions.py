@@ -124,6 +124,75 @@ class SellFormTests(unittest.TestCase):
         assert(house.CommoditiesSellFrame.item==loc)
         """)
 
+    # The game tells a page about the text it put into a box itself one frame later.
+    LATE = BASE + """
+        function ContainerFrameItemButton_OnClick() end
+        enableHooks()
+        putBag(0,1,10,3)
+        putBag(0,2,10,20)
+        UI.win.show('sell')
+        UI.selectAuctionItem(F.AH.readBags()[1])
+        local boxes={}
+        for _,w in ipairs(widgets) do
+            if w.kind=='EditBox' and w:IsVisible() then boxes[#boxes+1]=w end
+        end
+        local gold,silver,copper,quantity=unpack(boxes)
+        local post=visible('Post auction','Button')
+        local function price()
+            return (tonumber(gold:GetText()) or 0)*10000+(tonumber(silver:GetText()) or 0)*100
+                +(tonumber(copper:GetText()) or 0)
+        end
+        local function typed(box,text) box.text=text; box.scripts.OnTextChanged(box,true) end
+        local function rightClick(slot)
+            ContainerFrameItemButton_OnClick({GetBagID=function() return 0 end,GetID=function() return slot end},
+                'RightButton')
+        end
+        T.prices={}
+        F.Deals.search=nil
+        deferText=true
+        now=now+1
+    """
+
+    def test_the_first_right_click_shows_the_price(self):
+        run(self.LATE + """
+        rightClick(2)
+        assert(F.Deals.search and F.Deals.search.key=='c:10','the click asks for the price')
+        assert(price()==0)
+        nextFrame()
+        answer()
+        nextFrame()
+        UI.refreshHousePage()
+        assert(price()==T.clickPrice(F.AH.readBags()[1]) and price()>0,'price '..price())
+        assert(post:IsEnabled())
+        """)
+
+    def test_a_price_typed_while_the_search_runs_stays(self):
+        run(self.LATE + """
+        rightClick(2)
+        nextFrame()
+        typed(silver,'77')
+        answer()
+        nextFrame()
+        assert(price()==7700,'price '..price())
+        """)
+
+    def test_the_quantity_the_page_chose_follows_the_bags_and_a_typed_one_stays(self):
+        run(self.LATE + """
+        C_AuctionHouse.GetAvailablePostCount=function() return 3 end
+        rightClick(2)
+        nextFrame()
+        assert(quantity:GetText()=='3')
+        C_AuctionHouse.GetAvailablePostCount=function() return 23 end
+        UI.refreshHousePage()
+        assert(quantity:GetText()=='23',quantity:GetText())
+        nextFrame()
+        typed(quantity,'5')
+        typed(quantity,'23')
+        typed(quantity,'5')
+        UI.refreshHousePage()
+        assert(quantity:GetText()=='5')
+        """)
+
     def test_bag_grid_checks_the_slot_and_keeps_user_prices_after_a_late_search(self):
         run(BASE + """
         putBag(0,1,10,3)

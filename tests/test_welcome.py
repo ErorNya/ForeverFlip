@@ -141,6 +141,70 @@ class WelcomeTests(unittest.TestCase):
         assert(not w:IsShown() and s.spendLimit == .4 and s.sniper == not sniper)
         assert(s.vendorMinProfit == UI.PRESETS.vendorHunter.vendorMinProfit)""")
 
+    def test_the_setup_window_changes_its_language_at_once_and_the_rest_after_a_reload(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        local asked = {}
+        ReloadUI = function() end
+        local ask = UI.common.ask
+        UI.common.ask = function(which, q) asked[#asked+1] = q return ask(which, q) end
+        F.db.settings.reserveShare = 0
+        UI.showWelcome()
+        local w, s = UI.welcomeFrame, F.db.settings
+        local before = s.language
+        w.nextButton:Click()
+        w.nextButton:Click()
+        w.boxOf.spendLimit:SetText('40')
+        local typed = w.draft.spendLimit
+        assert(typed ~= s.spendLimit)
+        local ends, en, uk = w.nameText:GetText(), w.languageChoice.buttons[1], w.languageChoice.buttons[2]
+        assert(ends == 'Trading limits' and uk:GetText() == 'Українська' and w.languageChoice.value == 'en')
+        uk:Click()
+        local other = UI.welcomeFrame
+        assert(other ~= w and other:IsShown() and not w:IsShown(), 'its place is taken')
+        assert(other.step == 3 and other.languageChoice.value == 'uk', other.step)
+        assert(other.draft.spendLimit == typed, other.draft.spendLimit)
+        assert(other.nameText:GetText() == F.Locale.uk['Trading limits'], other.nameText:GetText())
+        assert(other.boxOf.spendLimit:GetText():find('40', 1, true), 'the draft came along')
+        assert(#asked == 0 and s.language == before and s.spendLimit ~= typed, 'nothing is saved yet')
+        other.languageChoice.buttons[1]:Click()
+        assert(UI.welcomeFrame == w and w:IsShown() and not other:IsShown(), 'and back')
+        uk:Click()
+        assert(UI.welcomeFrame == other, 'each language is built once')
+        other.nextButton:Click()
+        other.nextButton:Click()
+        other.nextButton:Click()
+        assert(not other:IsShown() and s.language == 'uk' and s.spendLimit == typed)
+        assert(#asked == 1 and asked[1].title == F.Locale.uk['Reload the interface?'], 'asked at once, in Ukrainian')
+        assert(asked[1].note == F.Locale.uk['The language is saved. It applies to every Forever Flip window after a reload.'])
+        assert(F.Locale.current == 'en', 'the windows already built keep theirs until the reload')
+        UI.confirmFrame.cancel:Click()
+        -- Later was the answer: the setup opens in Ukrainian, and closing it asks nothing again.
+        UI.showWelcome()
+        assert(UI.welcomeFrame == other and other:IsShown())
+        other.close:Click()
+        assert(#asked == 1 and s.language == 'uk' and F.Locale.current == 'en')""")
+
+    def test_a_language_picked_before_the_setup_is_skipped_is_kept(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        local asked = {}
+        UI.common.ask = function(_, q) asked[#asked+1] = q return true end
+        ReloadUI = function() end
+        UI.showWelcome()
+        local limit = F.db.settings.spendLimit
+        UI.welcomeFrame.boxOf.spendLimit:SetText('40')
+        UI.welcomeFrame.languageChoice.buttons[2]:Click()
+        UI.welcomeFrame.skip:Click()
+        assert(not UI.welcomeFrame:IsShown() and F.db.settings.language == 'uk' and #asked == 1)
+        assert(F.db.settings.spendLimit == limit and F.Locale.current == 'en')
+        -- A new look and a new language are one question.
+        F.db.settings.language = 'en'
+        UI.showWelcome()
+        UI.welcomeFrame.languageChoice.buttons[2]:Click()
+        UI.welcomeFrame.choice.style = 'warcraft'
+        UI.welcomeFrame.finish()
+        assert(#asked == 2 and F.db.settings.look == 'warcraft' and F.db.settings.language == 'uk')
+        assert(asked[2].note == F.Locale.uk['The new look and the language are saved. They apply to every Forever Flip window after a reload.'])""")
+
     def test_closing_the_setup_changes_nothing(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         UI.showWelcome()

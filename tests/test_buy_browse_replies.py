@@ -32,15 +32,15 @@ local function reply(...)
     UI.refreshHousePage()
 end
 local function range(low,high)
-    button('Filters'):Click()
-    local apply=button('Apply filters')
-    local _,_,a,b=editBoxes(apply.parent)
+    button('Filter'):Click()
+    local apply=button('Apply')
+    local a,b=editBoxes(apply.parent)
     a:SetText(tostring(low)); b:SetText(tostring(high)); apply:Click()
     assert(query().minLevel==low and query().maxLevel==high)
 end
-category('Armor'):Click()
-category('Cloth'):Click()
-category('Chest'):Click()
+label('Armor').parent:Click()
+label('Cloth').parent:Click()
+label('Chest').parent:Click()
 """
 
 
@@ -65,11 +65,11 @@ local function reply(...)
     UI.refreshHousePage()
 end
 local function only(grade)
-    button('Filters'):Click()
+    button('Filter'):Click()
     for _,name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do
-        if check(name):GetChecked()~=(name==grade) then toggle(name) end
+        if label(name).parent:GetChecked()~=(name==grade) then toggle(name) end
     end
-    button('Apply filters'):Click()
+    button('Apply'):Click()
     assert(#query().filters==1 and query().filters[1]==Enum.AuctionHouseFilter[grade..'Quality'])
 end
 """
@@ -191,7 +191,7 @@ class BrowseReplies(unittest.TestCase):
 
     def test_late_slot_reply_does_not_consume_the_new_request(self):
         run(CLOTH + """
-        category('Head'):Click()
+        label('Head').parent:Click()
         assert(query().itemClassFilters[1].inventoryType==1)
         reply(row(73),row(74))
         reply(row(71),row(72))
@@ -200,7 +200,7 @@ class BrowseReplies(unittest.TestCase):
 
     def test_incomplete_page_of_other_slots_can_still_append_matching_rows(self):
         run(CLOTH + """
-        category('Head'):Click()
+        label('Head').parent:Click()
         full=false
         reply(row(73),row(74))
         full=true
@@ -213,10 +213,7 @@ class BrowseReplies(unittest.TestCase):
         AH.GetItemKeyRequiredLevel=function(key) return key.itemLevel==42 and 30 or 20 end
         range(30,30)
         reply(row(73,30,10),row(73,42,90))
-        local e
-        for _,w in ipairs(widgets) do
-            if rawget(w,'entry') and w:IsVisible() and w.entry.title=='Cloth vest' then e=w.entry end
-        end
+        local e=label('Cloth vest').parent.entry
         assert(e.price==90 and e.count==1)
         """)
 

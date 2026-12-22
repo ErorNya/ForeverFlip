@@ -79,6 +79,8 @@ local function ukrainian() return {
     ["Market reset: every lot under the usual price is bought (%d lots, the cheapest up to %s), so your relist is the cheapest left. All or nothing: at most three days of the item's sales and %d lots. Others can list under you later: the risk is the range above."] = "Викуп ринку: купуються всі лоти нижче звичної ціни (%d лотів, найдешевші до %s), тож ваш лот лишається найдешевшим. Усе або нічого: щонайбільше три дні продажів предмета і %d лотів. Інші можуть виставити дешевше пізніше: ризик — діапазон вище.",
     ["Materials %s, product %s (%s): profit %s per craft at the usual prices."] = "Матеріали %s, виріб %s (%s): прибуток %s за крафт за звичайними цінами.",
     ["Modern"] = "Сучасний",
+    ["Classic 3.5"] = "Класичний 3.5",
+    ["The earlier window: a Forever Flip tab in the game's own auction house, with the game's frames and colours"] = "Попереднє вікно: вкладка Forever Flip у власному аукціоні гри, з рамками й кольорами гри",
     ["No lot below the vendor price right now. Vendor prices load during the first minutes after a scan; deals appear here as soon as they are found."] = "Зараз немає лотів, дешевших за ціну торговця. Ціни торговця підвантажуються в перші хвилини після скану; угоди з'являться тут, щойно їх буде знайдено.",
     ["No resale right now. Why, for the items of the last scan:"] = "Зараз перепродажів немає. Чому, для предметів останнього скану:",
     ["No sales measured yet: two full scans at least 5 minutes apart measure them. Until then a reset is offered (few sales data) only when the lots under the price are a day of sales."] = "Продажі ще не виміряно: їх вимірюють два повні скани з проміжком щонайменше 5 хвилин. До того викуп пропонується («мало даних продажів»), лише коли лоти нижче ціни — це день продажів.",
@@ -140,6 +142,11 @@ local function ukrainian() return {
     ["|cffffd100Sure|r %s chance of selling one lot at this price in %d h. Buyers took %d units at 95%% of this price or more in %.1f h. Estimated real buyers %d%%."] = "|cffffd100Sure|r %s шанс продати один лот за цією ціною за %d год. Куплено %d од. за 95%% ціни чи дорожче за %.1f год. Оцінка частки справжніх покупців %d%%.",
     ["%d units  ·  Avg each %s  ·  Total %s"] = "%d шт.  ·  Сер. ціна %s  ·  Разом %s",
     ["  ·  Previous total %s"] = "  ·  До уточнення %s",
+    ["Categories"] = "Категорії",
+    ["Filter"] = "Фільтр",
+    ["Rarity"] = "Рідкісність",
+    ["Select an item to buy"] = "Виберіть предмет для купівлі",
+    ["Favorites · select an item to buy it"] = "Обране · виберіть предмет для купівлі",
     ["Avg each"] = "Сер. ціна",
     ["Back"] = "Назад",
     ["Bid"] = "Ставка",
@@ -291,6 +298,7 @@ local function ukrainian() return {
     ["Waiting for item data to calculate the deposit. Check the price again once it loads."] = "Чекаємо на дані предмета для обчислення застави. Коли дані завантажаться, перевірте ціну ще раз.",
     ["1 bag slot"] = "1 комірка сумки",
     ["Applies after /reload"] = "Після /reload",
+    ["The game did not reload. Type /reload in the chat."] = "Гра не перезавантажила інтерфейс. Введіть /reload у чат.",
     ["Auction notices"] = "Сповіщення аукціону",
     ["Ignored items"] = "Ігноровані предмети",
     ["Manual"] = "Вручну",
@@ -368,10 +376,18 @@ local function ukrainian() return {
     ["Choose a target skill level. Plan uses the latest prices and the materials in your bags."] = "Вкажіть бажаний рівень навички. План врахує останні ціни та матеріали в сумках.",
     ["Review only"] = "Лише перегляд",
     ["Approve once"] = "Підтвердити разово",
+    ["This post goes beyond your selling limits. A click posts it this one time, the limits stay as they are."] = "Цей лот виходить за ваші обмеження продажу. Клік виставить його лише цього разу, обмеження не зміняться.",
+    ["Beyond your selling limits. Hover the button to see which."] = "Виходить за ваші обмеження продажу. Наведіть на кнопку, щоб побачити, які саме.",
+    ["%s: at least %s each, this post asks %s."] = "%s: щонайменше %s за одиницю, а тут %s.",
+    ["%s: %d of this item stay with you."] = "%s: у вас мають лишитися %d шт. цього предмета.",
+    ["%s: %d units at most."] = "%s: не більше ніж %d шт.",
+    ["%s: %d allowed, %d on sale now."] = "%s: дозволено %d, зараз на продажу %d.",
+    ["Settings > Selling changes them."] = "Змінити їх можна тут: Налаштування > Продаж.",
+    ["Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway."] = "Решту тримають у сумках ваші обмеження продажу. «Підтвердити разово» на сторінці «Продаж» усе одно виставить предмет.",
     ["Recheck this offer and allow one purchase below your profit limits. A higher price or a different quantity requires another review. Buying still needs a separate click."] = "Ще раз перевіряє пропозицію й дозволяє одну купівлю нижче ваших лімітів прибутку. Вища ціна чи інша кількість потребує нового огляду. Купівля — окремим кліком.",
     ["Not bought regularly because of:"] = "Не входить у звичайні покупки через:",
     ["set %s  ·  here %s"] = "задано %s  ·  тут %s",
-    ["Settings → Profile → %s. Lower it to buy such items without approving."] = "Налаштування → Профіль → %s. Зменште, щоб купувати такі предмети без підтвердження.",
+    ["Settings > Profile > %s. Lower it to buy such items without approving."] = "Налаштування > Профіль > %s. Зменште, щоб купувати такі предмети без підтвердження.",
     ["Approve once checks the exact price again. Buy is a separate step."] = "Разове підтвердження ще раз перевіряє точну ціну. Купівля виконується окремо.",
     ["Buy %s  •  Cut %s (%d%%)  •  Deposit at risk %s  •  Break-even %s each  •  Profit %s (%s if it sells on the first post)"] = "Купівля %s  •  Комісія %s (%d%%)  •  Під загрозою застава %s  •  Беззбитковість %s за шт.  •  Прибуток %s (%s, якщо продасться з першого лоту)",
     ["Market in 24 h %+.1f%% (%s to %s)"] = "Ринок за 24 год %+.1f%% (з %s до %s)",
@@ -710,7 +726,7 @@ local function ukrainian() return {
     ["Keep"] = "Залишити",
     ["Kept (%d)"] = "Залишені (%d)",
     ["Kept: merchants and the posting queues leave this item in your bags."] = "Залишено: торговці й черги виставлення не чіпатимуть цей предмет у сумках.",
-    ["None of the kept items are in your bags. Return them on Selling, My items, Hidden."] = "Жодного залишеного предмета немає в сумках. Повернути їх можна в Продаж → Мої предмети → Приховані.",
+    ["None of the kept items are in your bags. Return them on Selling, My items, Hidden."] = "Жодного залишеного предмета немає в сумках. Повернути їх можна в Продаж > Мої предмети > Приховані.",
     ["hidden"] = "приховано",
     ["not in the bags"] = "немає в сумках",
     ["No hidden items. Select an item under For sale and press Hide to keep it out of the list and out of Post all."] = "Прихованих предметів немає. Виберіть предмет у «Продаю» і натисніть «Приховати», щоб прибрати його зі списку та з «Виставити все».",
@@ -912,7 +928,7 @@ local function ukrainian() return {
     ["based on vendor prices"] = "за цінами торговця",
     ["based on material prices"] = "за цінами матеріалів",
     ["Forecast for %d of %d current deals."] = "Прогноз для %d із %d поточних угод.",
-    ["Resale = profit × chance of selling − deposit × chance of no sale."] = "Перепродаж = прибуток × шанс продажу − застава × шанс, що лот не продасться.",
+    ["Resale = profit × chance of selling – deposit × chance of no sale."] = "Перепродаж = прибуток × шанс продажу – застава × шанс, що лот не продасться.",
     ["Vendor profit is the vendor price less the purchase cost. No auction deposit."] = "Прибуток від продажу торговцю дорівнює його ціні за вирахуванням вартості купівлі. Застави немає.",
     ["Disenchanting uses the estimated value of the materials recovered."] = "Для розпилення враховано орієнтовну вартість отриманих матеріалів.",
     ["Profitable deals %s • Losing deals %s"] = "Прибуткові угоди %s • Збиткові угоди %s",
@@ -2726,7 +2742,6 @@ local function ukrainian() return {
     ["%d waiting for Sync"] = "чекають на Sync: %d",
     ["%d%% ROI · %d%% wallet · Buy %d%% · Sell +%d%%"] = "%d%% ROI · %d%% гаманця · Купівля %d%% · Продаж +%d%%",
     ["%s return · %s per deal"] = "Дохідність %s · %s на угоду",
-    ["%s sure"] = "шанс %s",
     ["%s usual"] = "звичайна %s",
     ["%s vs. usual"] = "%s до звичайної",
     ["1 auction"] = "1 лот",
@@ -2741,7 +2756,6 @@ local function ukrainian() return {
     ["All shared"] = "Усе надіслано",
     ["All visible"] = "Усі видимі",
     ["Answer about %.1f times a day  •  An undercut lasts %s"] = "Відповідають близько %.1f разів на день  •  Ваша ціна діє %s",
-    ["Any"] = "Будь-яка",
     ["Applies to Buying and Selling."] = "Діє в розділах «Купівля» і «Продаж».",
     ["At your price"] = "За вашою ціною",
     ["Banner and chat"] = "Банер і чат",
@@ -2749,7 +2763,6 @@ local function ukrainian() return {
     ["Best hour · %02d:00 · %d sold"] = "Найкраща година · %02d:00 · продано: %d",
     ["Bid plan: %s"] = "План ставок: %s",
     ["Bought %d for %s"] = "Куплено %d за %s",
-    ["Buy for %s"] = "Купити за %s",
     ["Cheaper listings found"] = "Знайдено дешевші лоти",
     ["Cheapest in your last scan"] = "Найдешевше в останньому скані",
     ["Check the text or use the example."] = "Перевірте текст або скористайтеся прикладом.",
@@ -2770,9 +2783,7 @@ local function ukrainian() return {
     ["Don't show setup after updates"] = "Не показувати після оновлень",
     ["Done"] = "Готово",
     ["Empty"] = "Порожньо",
-    ["Enter a price in gold."] = "Введіть ціну в золоті.",
     ["Every character"] = "Усі персонажі",
-    ["Filters"] = "Фільтри",
     ["Filters and hidden rows"] = "Фільтри й приховані рядки",
     ["First time? Press Continue.\n\nUsed it before? The game did not read the file: press Reload. Playing on would replace your history at logout."] = "Уперше тут? Натисніть «Продовжити».\n\nУже користувалися? Гра не прочитала файл: натисніть «Перезавантажити». Якщо грати далі, під час виходу історію буде перезаписано.",
     ["Forever Flip found no saved data."] = "Forever Flip не знайшов збережених даних.",
@@ -2826,7 +2837,6 @@ local function ukrainian() return {
     ["Sales a day"] = "Продажів за день",
     ["Save your limits in one of three slots."] = "Збережіть ліміти в одному з трьох місць.",
     ["Saving is off"] = "Збереження вимкнено",
-    ["Search items"] = "Пошук предметів",
     ["Select a material to buy."] = "Виберіть матеріал для купівлі.",
     ["Select one item"] = "Виберіть один предмет",
     ["Selected %s"] = "Вибрано: %s",
@@ -2843,6 +2853,9 @@ local function ukrainian() return {
     ["The items of this trip become shopping deals at the house you buy in."] = "Предмети цієї поїздки стають покупками на аукціоні, де ви купуєте.",
     ["The list has no items."] = "У списку немає предметів.",
     ["The new look is saved. It applies to every Forever Flip window after a reload."] = "Новий вигляд збережено. Він з'явиться в усіх вікнах Forever Flip після перезавантаження.",
+    ["The language is saved. It applies to every Forever Flip window after a reload."] = "Мову збережено. Вона з'явиться в усіх вікнах Forever Flip після перезавантаження.",
+    ["The new look and the language are saved. They apply to every Forever Flip window after a reload."] = "Новий вигляд і мову збережено. Вони з'являться в усіх вікнах Forever Flip після перезавантаження.",
+    ["This window changes at once, the other windows after a reload."] = "Це вікно змінюється одразу, решта вікон — після перезавантаження.",
     ["The shopping list is empty."] = "Список покупок порожній.",
     ["This data is forgotten for good. Settings stay. The interface reloads now."] = "Ці дані зникнуть назавжди. Налаштування лишаться. Інтерфейс одразу перезавантажиться.",
     ["Times the cheapest"] = "Разів був найдешевшим",
@@ -2881,12 +2894,6 @@ local function ukrainian() return {
     ["From hour"] = "Від години",
     ["To hour"] = "До години",
     ["Bids a day"] = "Ставок на день",
-    ["Maximum price in gold"] = "Найбільша ціна в золоті",
-    ["Only items in bags"] = "Лише предмети в сумках",
-    ["Apply filters"] = "Застосувати",
-    ["Clear filters"] = "Очистити фільтри",
-    ["View listings"] = "Показати лоти",
-    ["Reset search"] = "Скинути пошук",
     ["Auction cut"] = "Комісія аукціону",
     ["Total price"] = "Загальна ціна",
     ["Choose an item from your bags."] = "Виберіть предмет із сумок.",
@@ -2992,7 +2999,7 @@ local function ukrainian() return {
     ["Open setup"] = "Відкрити майстер",
     ["Show a quick entry point"] = "Швидкий доступ до аддона",
     ["Allow edge docking"] = "Притягування до країв",
-    ["Modern interface only"] = "Лише сучасний інтерфейс",
+    ["Not in Classic 3.5"] = "Крім класичного 3.5",
     ["Choose when the block appears"] = "Коли показувати блок",
     ["Only with Shift"] = "Лише з Shift",
     ["Show the house or faction line"] = "Рядок аукціону або фракції",
@@ -3089,7 +3096,6 @@ local function ukrainian() return {
     ["on"] = "увімк.",
     ["off"] = "вимк.",
     ["Target"] = "Ціль",
-    ["Category"] = "Категорія",
     ["Maximum"] = "Максимум",
     ["Layout"] = "Режим",
     ["Layout and scale"] = "Вигляд і масштаб",
@@ -3122,7 +3128,9 @@ local function ukrainian() return {
     ["Save values and units. Presets apply immediately."] = "Збережіть значення й одиниці. Профілі діють одразу.",
     ["Simple"] = "Простий",
     ["Open Buy"] = "Відкрити купівлю",
-    ["Dismiss"] = "Закрити",
+    ["Hide %ds"] = "Приховати %d с",
+    ["Put this notice away. The deal stays in the list."] = "Прибирає це сповіщення. Угода лишається у списку.",
+    ["Open this deal in Forever Flip."] = "Відкриває цю угоду у Forever Flip.",
     ["Of default size · 70–130%"] = "Від типового розміру · 70–130%",
     ["Scale factor · 0.7–1.3×"] = "Множник масштабу · 0.7–1.3×",
     ["Auction mail"] = "Пошта аукціону",
@@ -3205,6 +3213,21 @@ function T.apply(language)
     local client = GetLocale and GetLocale() or "enUS"
     T.current = client == "ukUA" and "uk" or "en"
     T.bindings()
+end
+
+-- The setup window shows another language before a reload. The windows already built keep the one they
+-- were made in, so it comes back when the setup closes: `home` holds it meanwhile.
+local home
+function T.preview(language)
+    home = home or T.current
+    T.current = language or home
+    if not language then
+        home = nil
+    end
+    T.bindings()
+end
+function T.previewing()
+    return home ~= nil
 end
 
 function T.text(s)

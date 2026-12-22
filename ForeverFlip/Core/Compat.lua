@@ -341,6 +341,33 @@ function C.typingChat()
     return active ~= nil and active() ~= nil
 end
 
+-- Whether the field being typed in took the link of a Shift-click: a chat line, a macro, the
+-- professions' search or a community's chat, in the order the game itself offers it.
+function C.linkTaken()
+    local function typing(box)
+        return type(box) == "table" and box.HasFocus and box:HasFocus() or false
+    end
+    local craft = ProfessionsFrame and ProfessionsFrame.CraftingPage
+    local recipes = craft and craft.RecipeList
+    return C.typingChat()
+        or typing(MacroFrameText)
+        or typing(recipes and recipes.SearchBox)
+        or typing(CommunitiesFrame and CommunitiesFrame.ChatEditBox)
+end
+
+-- A Shift-click on a stack nobody takes the link of opens the game's window to split the stack, right
+-- after the click. The addon has used the link, so that window is closed again.
+function C.keepStack()
+    local split = StackSplitFrame
+    if split and not split:IsShown() and C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            if split:IsShown() then
+                split:Hide()
+            end
+        end)
+    end
+end
+
 function C.onInsertLink(fn)
     if not hooksecurefunc then
         return

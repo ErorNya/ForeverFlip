@@ -50,6 +50,57 @@ class ConfirmTests(unittest.TestCase):
         checkErrors()
         """)
 
+    def test_the_reload_is_asked_for_while_the_window_still_stands(self):
+        # The game forgets the player's click once the window it was made in is hidden, and then
+        # refuses the reload ("blocked Reload()").
+        run(BASE + """
+        local asked = {}
+        function ReloadUI()
+            local w = UI.confirmFrame
+            assert(w:IsShown(), w.which .. ': hidden before the reload')
+            asked[#asked+1] = w.which
+        end
+        UI.common.askReload()
+        UI.confirmFrame.accept:Click()
+        UI.confirmReset()
+        UI.confirmFrame.accept:Click()
+        assert(F.resetPending)
+        UI.noSavedData()
+        UI.confirmFrame.accept:Click()
+        assert(not UI.confirmFrame:IsShown())
+        local got = table.concat(asked, ' ')
+        assert(got == 'FOREVERFLIP_INTERFACE FOREVERFLIP_RESET FOREVERFLIP_NO_DATA', got)
+        checkErrors()
+        """)
+
+    def test_a_refused_reload_says_what_to_type(self):
+        run(BASE + """
+        local later = {}
+        C_Timer = { After = function(_, fn) later[#later+1] = fn end }
+        function ReloadUI() end -- refused: the game raises nothing and the code goes on
+        UI.common.askReload()
+        later = {}
+        UI.confirmFrame.accept:Click()
+        assert(not UI.confirmFrame:IsShown())
+        for _, fn in ipairs(later) do fn() end
+        local last = F.Log.history[#F.Log.history]
+        assert(last and last.text == 'The game did not reload. Type /reload in the chat.', last and last.text)
+        checkErrors()
+        """)
+
+    def test_a_question_asked_by_an_answer_stays_open(self):
+        run(BASE + """
+        UI.common.ask('FIRST', { title='First', accept='Go', onAccept=function()
+            UI.common.ask('SECOND', { title='Second', accept='Go' })
+        end })
+        local w = UI.confirmFrame
+        w.accept:Click()
+        assert(w:IsShown() and w.which=='SECOND' and w.heading:GetText()=='Second')
+        w.accept:Click()
+        assert(not w:IsShown())
+        checkErrors()
+        """)
+
     def test_a_link_is_ready_to_copy_and_a_question_can_show_its_item(self):
         run(BASE + """
         UI.common.ask('LINK', { title='Discord', url='https://example.org/x', cancel='Close' })
@@ -133,6 +184,39 @@ class MailWindowTests(unittest.TestCase):
         checkErrors()
         """)
 
+    def test_the_window_closes_with_the_mailbox_when_the_game_sends_no_event(self):
+        # WoW Forever sends MAIL_SHOW and never MAIL_CLOSED. The client runs OnHide of everything in a
+        # window that closes, which the mock's Hide() does not.
+        run(MAIL + """
+        local function closeMailbox()
+            MailFrame:Hide()
+            for _, w in ipairs(widgets) do
+                if rawget(w, 'parent')==MailFrame and rawget(w, 'shown') and w.scripts.OnHide then
+                    w.scripts.OnHide(w)
+                end
+            end
+        end
+        for i = 1, 3 do letter('Auction expired: Wolf Meat', { items=1, attach={ { 2672, i } } }) end
+        MailFrame:Show()
+        fire('MAIL_SHOW')
+        fire('MAIL_INBOX_UPDATE')
+        local w = UI.mailWindow
+        assert(w:IsShown() and F.Mail.open)
+        w.take:Click()
+        assert(F.Mail.job)
+        closeMailbox()
+        assert(not w:IsShown(), 'the window stays when the mailbox is gone')
+        assert(not F.Mail.open and not F.Mail.job, 'nothing is taken from a closed mailbox')
+        fire('MAIL_INBOX_UPDATE')
+        assert(not w:IsShown(), 'a late inbox update opens it again')
+        fire('MAIL_CLOSED') -- Retail sends it as well
+        MailFrame:Show()
+        fire('MAIL_SHOW')
+        fire('MAIL_INBOX_UPDATE')
+        assert(w:IsShown() and F.Mail.open, 'the next visit has it again')
+        checkErrors()
+        """)
+
     def test_a_mailbox_without_auction_mail_has_no_window(self):
         run(MAIL + """
         inbox[1] = { sender='Friend', subject='Hello', money=5 }
@@ -179,8 +263,8 @@ class DealNoticeTests(unittest.TestCase):
         UI.showDealNotice('Bismuth', 1500, 'c:10')
         local w = UI.dealNotice
         local plain = w.width
-        assert(w:IsShown() and w.caption:GetText()=='New deal · Bismuth' and w.open:IsEnabled())
-        assert(w.gain:GetText():find('Profit',1,true))
+        assert(w:IsShown() and w.caption:GetText()=='Bismuth' and w.open:IsEnabled())
+        assert(w.open:GetText()=='Open Buy' and w.gain:GetText():find('+',1,true))
         UI.showDealNotice(string.rep('Long Name ', 6), 1500, 'c:10')
         local wide = w.width
         assert(wide > plain, wide)
@@ -188,11 +272,45 @@ class DealNoticeTests(unittest.TestCase):
         assert(w.width >= wide and w.width < 1000, w.width)
         -- The sample of Settings has nothing to open.
         UI.showDealNotice('Sample', 1500)
-        assert(w.caption:GetText()=='New deal' and not w.open:IsEnabled())
+        assert(w.caption:GetText()=='Sample' and not w.open:IsEnabled())
         F.db.settings.alerts = false
         w:Hide()
         UI.showDealNotice('Bismuth', 1500, 'c:10')
         assert(not w:IsShown())
+        checkErrors()
+        """)
+
+
+    def test_hide_counts_down_and_leaves_the_deal_alone(self):
+        run(BASE + """
+        local s = F.db.settings
+        s.alerts, s.alertDuration = true, 5
+        UI.showDealNotice('Bismuth', 1500, 'c:10')
+        local w = UI.dealNotice
+        local tick = w:GetScript('OnUpdate')
+        function w:IsMouseOver() return false end
+        assert(w.hide:GetText()=='Hide 5s', w.hide:GetText())
+        tick(w, 1.2)
+        assert(w.hide:GetText()=='Hide 4s', w.hide:GetText())
+        -- The count waits with the notice while the pointer is on it.
+        function w:IsMouseOver() return true end
+        tick(w, 60)
+        assert(w:IsShown() and w.hide:GetText()=='Hide 4s')
+        function w:IsMouseOver() return false end
+        tick(w, 3)
+        assert(w:IsShown() and w.hide:GetText()=='Hide 1s')
+        local opened
+        UI.openNoticeDeal = function() opened = true return true end
+        local ignored = 0
+        for _ in pairs(F.db.ignored or {}) do ignored = ignored + 1 end
+        w.hide:Click()
+        assert(not w:IsShown() and not opened)
+        for _ in pairs(F.db.ignored or {}) do ignored = ignored - 1 end
+        assert(ignored == 0)
+        UI.showDealNotice('Bismuth', 1500, 'c:10')
+        assert(w:IsShown() and w.hide:GetText()=='Hide 5s')
+        w.open:Click()
+        assert(opened and not w:IsShown())
         checkErrors()
         """)
 

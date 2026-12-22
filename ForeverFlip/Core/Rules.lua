@@ -40,6 +40,13 @@ local function coins(copper)
     return out[1] and table.concat(out, " ") or "0c"
 end
 
+-- Lower case for the Latin letters alone: the client's own lower() goes byte by byte with the
+-- system's code page, which broke the two bytes of "×", "с" and "хв", so a box refused the very
+-- text it showed.
+local function lower(input)
+    return (input:gsub("[A-Z]", string.lower))
+end
+
 -- A plain number with an allowed unit after it.
 local function plain(input, ...)
     local digits, unit = input:gsub(",", "."):match("^%s*(%d*%.?%d*)%s*(.-)%s*$")
@@ -60,6 +67,8 @@ local function plain(input, ...)
 end
 
 local function money(input, bare)
+    -- The Cyrillic letter on the key of "c" looks the same.
+    input = input:gsub("с", "c")
     if input:match("^%s*[%d%.,]+%s*$") then
         input = input .. bare
     end
@@ -101,7 +110,7 @@ local KINDS = {
             return number(v * 100)
         end,
         read = function(input)
-            local n = plain(input)
+            local n = plain(input, "%")
             return n and n / 100
         end,
     },
@@ -160,7 +169,7 @@ local KINDS = {
             return number(v / 100) .. "×"
         end,
         read = function(input)
-            local n = plain(input, "×", "x")
+            local n = plain(input, "×", "x", "х", "Х") -- the last two are Cyrillic
             return n and n * 100
         end,
     },
@@ -497,10 +506,12 @@ end
 -- fit: a number out of range is the player's to correct.
 function R.read(key, chosen, input)
     local f = fieldOf(key)
-    input = tostring(input or ""):lower():match("^%s*(.-)%s*$")
-    if f.none ~= nil and (input == "no limit" or input == text("no limit"):lower() or input == "-") then
+    input = tostring(input or ""):match("^%s*(.-)%s*$")
+    local none = text("no limit")
+    if f.none ~= nil and (input == "-" or input:lower() == none:lower() or lower(input) == "no limit") then
         return f.none
     end
+    input = lower(input)
     local spec = f[chosen]
     local value = KINDS[spec.kind].read(input, spec)
     if not value or value == NONE or not R.valid(key, chosen, value) then
