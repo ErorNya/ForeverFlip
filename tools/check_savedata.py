@@ -108,6 +108,10 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
     """)
     timed("login", "fire('ADDON_LOADED', 'ForeverFlip'); if HOUSE then ForeverFlip.Engine.scope = function() return HOUSE end end")
 
+    # The game starts the import from a login task once every addon has loaded (the price packs
+    # load after Forever Flip): here the packs are already read, so it starts now.
+    lua.execute("ForeverFlip.Raw.startImport()")
+
     worst = 0.0
     for _ in range(20000):
         if not lua.eval("ForeverFlip.Raw.job ~= nil"):

@@ -32,6 +32,13 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Forever Flip Official Prices and Shared Data stay off when Forever Flip is disabled.** The
+  two price packs now need Forever Flip, so turning it off in the AddOns list also keeps them from
+  loading, and their 20 MB or so of data stays out of memory. Forever Flip no longer lists them
+  as optional dependencies; the price import starts once every addon has loaded. Sync rewrites
+  the Shared pack's TOC at its next run and the collector writes the Official one, so update Sync
+  together with the addon.
+
 - **Pages redraw with less work and less memory.** A redraw that has nothing new to show,
   after a click or an item's name arriving, keeps the strategy chips, the chart panel and the To
   vendor table's order as they were instead of building them again. With 400 deals the Deals page

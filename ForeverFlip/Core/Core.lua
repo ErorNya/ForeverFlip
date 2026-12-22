@@ -1136,7 +1136,12 @@ local function addonLoaded(addon)
         F.Mail.hook()
         F.Merchant.hook()
         F.Share.register()
-        F.Raw.startImport()
+        -- The price packs are addons of their own that need this one (so they stay off when it is
+        -- disabled): they load after it, and the import starts once every addon has loaded.
+        E.deferLogin("raw_import", function()
+            F.Raw.startImport()
+            return true
+        end, 0)
         E.deferLogin("announce", F.Raw.announceUpdate, 1)
         E.deferLogin("raw_prune", function()
             return not F.Raw.job and F.Raw.prune() ~= nil

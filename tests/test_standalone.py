@@ -24,6 +24,19 @@ class StandaloneTests(unittest.TestCase):
         toc = (ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')
         self.assertNotRegex(toc, r'(?im)^##\s*(RequiredDeps|Dependencies|Dep\w*)\s*:')
 
+    def test_the_price_pack_import_starts_after_every_addon_has_loaded(self):
+        # The packs need Forever Flip, so they load after it: reading them at its own ADDON_LOADED
+        # would find nothing.
+        from test_addon import SETUP, run
+        run(SETUP + '''local F=ForeverFlip
+        local started=0
+        local original=F.Raw.startImport
+        F.Raw.startImport=function(...) started=started+1 return original(...) end
+        fire('ADDON_LOADED','ForeverFlip')
+        assert(started==0,'not at its own load')
+        run(5)
+        assert(started>=1,'from the login tasks')''')
+
     def test_only_compat_reads_optional_auctionator_data(self):
         found = [f'{p.name}:{n}: {c.strip()}' for p in toc_files() for n, c in code_lines(p)
                  for name in FOREIGN.findall(STRING.sub('', c))

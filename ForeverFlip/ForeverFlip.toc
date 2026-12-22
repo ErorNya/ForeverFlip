@@ -19,7 +19,7 @@
 ## AddonCompartmentFunc: ForeverFlip_OnCompartmentClick
 ## AddonCompartmentFuncOnEnter: ForeverFlip_OnCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ForeverFlip_OnCompartmentLeave
-## OptionalDeps: auxForever, ForeverFlip_Shared, ForeverFlip_Official, ElvUI, EllesmereUI
+## OptionalDeps: auxForever, ElvUI, EllesmereUI
 ## SavedVariables: ForeverFlipData, ForeverFlipRaw
 
 Libs\Libs.xml

@@ -130,11 +130,13 @@ shared.scans = kept
             self.assertIn('could not reopen 1 history chunks', errors)
             self.assertIn('EU-Alliance: 1 price entries before logout, 0 after reopening', errors)
 
-    def test_both_price_packs_are_optional_dependencies(self):
+    def test_the_price_packs_need_forever_flip_and_it_does_not_list_them(self):
+        # A pack that needs Forever Flip stays off while it is disabled; listing the packs as its
+        # own optional dependencies as well would make the two wait for each other.
         toc = (check_savedata.HERE.parent / 'ForeverFlip' / 'ForeverFlip.toc').read_text(encoding='utf-8')
         deps = next(line for line in toc.splitlines() if line.startswith('## OptionalDeps:'))
-        names = [name.strip() for name in deps.split(':', 1)[1].split(',')]
-        self.assertLess(names.index('ForeverFlip_Shared'), names.index('ForeverFlip_Official'))
+        self.assertNotIn('ForeverFlip_Shared', deps)
+        self.assertNotIn('ForeverFlip_Official', deps)
 
     def test_official_prices_reach_the_saved_realm_even_with_an_older_shared_pack(self):
         for shared in (False, True):
