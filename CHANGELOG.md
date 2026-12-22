@@ -19,6 +19,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Expected no longer goes below zero.** A deal that loses money on average (its deposit risk outweighs its profit at a low Sure) is one nobody buys, so the Expected tile, the Classic totals line and the Analytics tile now add up only the deals worth buying. The tooltip still lists the losing deals and their sum so you can skip them.
+- **The Buy tab's Filter panel warns when no rarity is ticked** instead of closing and showing an empty list.
+- **Sell shows the form the game uses.** A commodity keeps Quantity, Max and a Unit Price; any other item is posted as one auction, so the quantity row is hidden and the price reads Buyout Price.
 - **Deal marks on the price tiers of a commodity in the Buy tab.** The green mark showed on item
   lists but never on the price tiers of a commodity, because Forever Flip looked for the item on
   the buy frame while the game keeps it on the list inside it. Tiers at or below what the sniper

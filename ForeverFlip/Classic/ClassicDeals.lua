@@ -1010,7 +1010,7 @@ ForeverFlip.classicWindow(function()
         -- what the purse covers), every other page the deals as its rows buy them.
         local summary = UI.dealTotals(list, now, vendor, score)
         UI.onlyReviews = summary.qualified == 0 and #list > 0
-        local cost, profit, expected = summary.cost, summary.profit, summary.expected
+        local cost, profit, expected = summary.cost, summary.profit, summary.positiveExpected
         local totals = ""
         if summary.qualified > 0 then
             totals = L("  •  ") .. string.format(L("all: cost %s, profit %s"), U.money(cost), U.money(profit))

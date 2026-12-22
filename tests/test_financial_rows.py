@@ -74,9 +74,9 @@ class FinancialRows(unittest.TestCase):
         local check=D.checkDeal(d,1100,now)
         assert(check.profit==2805-1201-100)
         if UI.classic then
-            assert(UI.pageText:GetText():find('expected '..U.money(-30),1,true))
+            assert(UI.pageText:GetText():find('expected '..U.money(0),1,true))
         else
-            assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(-30))
+            assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(0))
         end
         """)
 
@@ -106,7 +106,7 @@ class FinancialRows(unittest.TestCase):
         if UI.classic then
             assert(UI.pageText:GetText():find(U.money(-30),1,true), UI.pageText:GetText())
         else
-            assert(UI.kpis.tiles[4].value:GetText():find(U.tileMoney(-30),1,true), UI.kpis.tiles[4].value:GetText())
+            assert(UI.kpis.tiles[4].value:GetText():find(U.tileMoney(0),1,true), UI.kpis.tiles[4].value:GetText())
         end
         """)
 

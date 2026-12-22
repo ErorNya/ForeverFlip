@@ -2892,9 +2892,10 @@ function UI.expectedNote(t)
     if t.losses < 0 then
         lines[#lines + 1] = string.format(
             L("Profitable deals %s • Losing deals %s"),
-            UI.signed(math.floor(t.expected - t.losses + 0.5)),
+            UI.signed(math.floor(t.positiveExpected + 0.5)),
             UI.signed(math.floor(t.losses + 0.5))
         )
+        lines[#lines + 1] = L("Losing deals are left out of Expected; skip them.")
         if t.resale then
             lines[#lines + 1] = L("When sales are unlikely, lost deposits can outweigh the likely profit.")
         end
@@ -4640,7 +4641,8 @@ end
 local function paintDealForecast(t)
     local vendor, cost, known, qualified = t.vendorView, t.cost, t.known, t.qualified
     local totals = ""
-    local shownProfit, shownExpected = t.profit, t.expected
+    -- A deal worth less than nothing on average is one nobody buys, so it does not take from the sum.
+    local shownProfit, shownExpected = t.profit, t.positiveExpected
     if t.count > 0 then
         totals = L("  •  ") .. string.format(L("all: cost %s  •  profit %s"), U.money(cost), U.money(shownProfit))
         if not t.pending and not vendor and known > 0 and math.floor(shownExpected) < shownProfit then
@@ -5940,7 +5942,7 @@ function UI.common.bidRows(now)
         cost = cost + row.cost
         profit = profit + row.profit
         if U.finite(row.sure) then
-            expected = expected + F.Market.expectedProfit(row.profit, row.risk, row.sure)
+            expected = expected + math.max(0, F.Market.expectedProfit(row.profit, row.risk, row.sure))
             known = known + 1
         end
         checked = checked + (F.Bids.offers[c.key] and 1 or 0)

@@ -160,7 +160,7 @@ class TableTests(unittest.TestCase):
         D.list={loss,gain}
         UI.show('deals:all');UI.refreshDeals()
         assert(UI.kpis.tiles[3].value:GetText()==U.tileMoney(-650),UI.kpis.tiles[3].value:GetText())
-        assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(-650),UI.kpis.tiles[4].value:GetText())
+        assert(UI.kpis.tiles[4].value:GetText()==U.tileMoney(250),UI.kpis.tiles[4].value:GetText())
         local totals=UI.dealTotals(D.list,now,true)
         assert(totals.profit==-650 and totals.positiveProfit==250,totals.profit..' '..totals.positiveProfit)
         """)

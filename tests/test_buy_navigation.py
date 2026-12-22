@@ -783,7 +783,7 @@ class BuyNavigationTests(unittest.TestCase):
         button('Filter'):Click()
         for _, name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do toggle(name) end
         button('Apply'):Click()
-        assert(not lastCall('SendBrowseQuery') and visible('No items found'))
+        assert(not lastCall('SendBrowseQuery') and visible('Choose at least one rarity'))
         """)
 
     def test_unavailable_item_class_does_not_break_local_preview_or_match_a_category(self):

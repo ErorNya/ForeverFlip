@@ -1304,7 +1304,7 @@ local function paintOverviewForecast(totals)
         return
     end
     -- Match Deals. The tooltip keeps the losing candidates separate.
-    local ev = math.floor(totals.expected + 0.5)
+    local ev = math.floor(totals.positiveExpected + 0.5)
     tiles[4].note = UI.expectedNote(totals)
     tiles[4]:set(
         totals.known > 0 and U.tileMoney(ev) or "-",

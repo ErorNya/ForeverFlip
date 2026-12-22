@@ -697,6 +697,10 @@ local function browseFilters(p)
                     selected[i - 1], count = true, count + 1
                 end
             end
+            if count == 0 then
+                warning:SetText(L("Choose at least one rarity"))
+                return
+            end
             if count < #choices then
                 spec.rarities = selected
             end
@@ -2056,7 +2060,7 @@ local function sell()
     itemName:SetWordWrap(false)
     local inBags = label(form, 89, 77, 225)
     inBags:SetFontObject(theme.text("ForeverFlipSlotCount", 11, colors.dim))
-    label(form, 15, 139, 115, L("Quantity"))
+    local quantityCaption = label(form, 15, 139, 115, L("Quantity"))
     local qty = field(form, 189, 134, 70)
     qty:SetHeight(33)
     local max = button(form, 267, 136, 45, "Max", function()
@@ -2083,6 +2087,16 @@ local function sell()
     local silver = amount(2, 157, 54, "Silver")
     local copper = amount(3, 237, 54, "Copper")
     local inputs = { qty, gold, silver, copper }
+    -- The game sells commodities by unit price and quantity, and every other item as
+    -- one auction with a single buyout, so the quantity row only fits the first.
+    local function shape(v)
+        local stack = not v or v.kind == "commodity"
+        quantityCaption:SetShown(stack)
+        qty:SetShown(stack)
+        max:SetShown(stack)
+        per:SetShown(stack)
+        cost:SetText(L(stack and "Unit Price" or "Buyout Price"))
+    end
     label(form, 15, 240, 110, L("Duration"))
     -- Store the original duration index. The trade API expects 1/2/3.
     local function period(i)
@@ -2210,6 +2224,7 @@ local function sell()
         end
         autoQty, initialStock = A.postCount(v)
         qty:SetText(tostring(autoQty))
+        shape(v)
         local price = T.clickPrice(v)
         setPrice(price or 0)
         note:SetText("")
@@ -2479,6 +2494,7 @@ local function sell()
         abandon()
         autoQty, picks.at, picks.waiting, initialStock = nil, nil, nil, nil
         selected, checking, edited, postStatus = nil, nil, nil, nil
+        shape(nil)
         filling = true
         menu:Hide()
         for _, fieldBox in ipairs(inputs) do
