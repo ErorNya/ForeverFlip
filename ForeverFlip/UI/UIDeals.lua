@@ -43,6 +43,8 @@ function UI.quoteText(op)
     return line
 end
 
+-- What one click buys: units, cost, and whether the game has confirmed them. The total can change
+-- between the first and second clicks, and gear goes one auction at a time.
 local function purchaseLot(d, op)
     if not d or d.review or d.provisional or d.limitsChanged or not d.qty then
         return
@@ -59,6 +61,8 @@ local function purchaseLot(d, op)
     end
     return d.qty, d.cost
 end
+
+UI.common.purchaseLot = purchaseLot
 
 function UI.purchaseSummary(d, op)
     local count, cost, quoted = purchaseLot(d, op)
@@ -86,39 +90,10 @@ function UI.purchaseSummary(d, op)
     return each, total, previous, war
 end
 
--- Quote totals can change between the first and second clicks. Use this
--- click's quantity and cost, including the one-auction limit for gear.
-function UI.purchaseRisk(d, op, h, now)
-    if not d or d.mode ~= "flip" or not U.finite(d.exit) then
-        return
-    end
-    local qty, cost = purchaseLot(d, op)
-    if not qty or qty < 1 or not U.finite(cost) or cost <= 0 then
-        return
-    end
-    local m = F.Market
-    local net = m.net(d.exit, qty)
-    local risk = U.finite(d.risk) and math.floor(d.risk * qty / d.qty + 0.5) or m.postDeposit(d.id, d.kind, qty)
-    local detail = string.format(
-        L(
-            "Buy %s  •  Cut %s (%d%%)  •  Deposit at risk %s  •  Break-even %s each  •  Profit %s (%s if it sells on the first post)"
-        ),
-        U.money(cost),
-        U.money(qty * d.exit - net),
-        UI.pct(m.CUT),
-        U.money(risk),
-        U.money(m.breakEven(cost, qty)),
-        UI.signed(net - cost - risk),
-        UI.signed(net - cost)
-    )
-    local change, before, current = m.dayChange(h, now)
-    local day = change
-            and string.format(L("Market in 24 h %+.1f%% (%s to %s)"), change * 100, U.money(before), U.money(current))
-        or L("24 h change unknown. The price forecast is uncertain.")
-    if change and change <= m.WARN_DROP - 1 then
-        return detail, UI.C.bad .. day .. "|r", true
-    end
-    return detail, day
+-- Whether the market fell in the last 24 hours enough to say so before a resale is bought.
+function UI.common.falling(d, h, now)
+    local change = d and d.mode == "flip" and F.Market.dayChange(h, now)
+    return change and change <= F.Market.WARN_DROP - 1 or false
 end
 
 function UI.buyDeal(key, mode)
@@ -2000,7 +1975,7 @@ function UI.createDeals(p)
     UI.tip(
         UI.fastCheck,
         "Fast check",
-        "Checks prices across this list, then verifies the top 10 offers and uncertain results. Select any other item to verify its listings before buying.",
+        "Checks the price of every item in this list, then the exact listings of the best 10. Any other item is checked when you select it.",
         "ANCHOR_TOP"
     )
     UI.fastCheck:Hide()
@@ -2058,19 +2033,6 @@ function UI.createDeals(p)
     for _, label in ipairs({ price.each, price.total }) do
         label:SetWordWrap(false)
     end
-    price:EnableMouse(true)
-    price:SetScript("OnEnter", function(self)
-        if GameTooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(self.detail, 1, 1, 1, 1, true)
-            UI.tipShow(GameTooltip)
-        end
-    end)
-    price:SetScript("OnLeave", function()
-        if GameTooltip then
-            GameTooltip:Hide()
-        end
-    end)
     price:Hide()
     for _, b in ipairs({ UI.shopButton, UI.runStop, UI.checkButton, UI.cancelButton }) do
         UI.barButton(b)
@@ -2086,15 +2048,14 @@ function UI.createDeals(p)
         UI.barButtons(bar, left, right)
     end
     UI.fitDealActions = UI.layoutDealActions
-    -- What the purchase costs and what is known about the offer.
     local function about()
-        if not UI.selected then
-            return
-        end
-        return (rawget(price, "detail") and price.detail .. "\n\n" or "") .. table.concat(UI.dealBox.lines, "\n")
+        return UI.dealAbout and UI.dealAbout()
     end
-    UI.barHover(UI.checkButton, about)
+    UI.barHover(price, about)
     UI.barHover(UI.buyButton, about)
+    UI.barHover(UI.checkButton, function()
+        return UI.common.checkTip(about(), UI.selected and not UI.buyButton:IsShown())
+    end)
     UI.fitDealActions()
     -- A sell price of the player's own for the selected resale, on the same line (the To vendor
     -- page has the Buy first buttons there instead): Check Sure recomputes Sells at, Profit, Est./day
@@ -4881,7 +4842,7 @@ function UI.refreshDeals(scrolled)
         UI.dealSettingsLinks(view, vendor, reviewSettings)
     end
     local d, op = selectedDeal, F.Trade.op
-    local risk, change, falling
+    local falling = UI.common.falling(d, d and history[d.key], now)
     if
         op
         and op.dealSelection
@@ -4934,10 +4895,10 @@ function UI.refreshDeals(scrolled)
         if d.checkFailed then
             table.insert(lines, 1, UI.C.warn .. L("No complete reply. Use Check price to retry.") .. "|r")
         end
-        risk, change, falling = UI.purchaseRisk(d, op, history[d.key], now)
-        if risk then
-            table.insert(lines, 1, risk)
-            table.insert(lines, falling and 1 or 2, change)
+        if falling then
+            local _, before, current = F.Market.dayChange(history[d.key], now)
+            local drop = L("The price is falling: %s a day ago, %s now.")
+            table.insert(lines, 1, UI.C.bad .. string.format(drop, U.money(before), U.money(current)) .. "|r")
         end
         UI.ignoreSeller:SetShown(#sellers > 0)
         UI.dealBox.set(lines, d.key)
@@ -4999,7 +4960,6 @@ function UI.refreshDeals(scrolled)
     local buying = run and run.key and F.Deals.forPurchase(run.key, "vendor") or d
     local each, total, previous, war = UI.purchaseSummary(buying, op)
     local price = UI.dealPrice
-    price.detail = nil
     price:SetShown(each ~= nil and op ~= nil)
     -- With a deal selected the line is for what the player must know before buying; the rest is in
     -- the hover of Check price and Buy.
@@ -5007,21 +4967,8 @@ function UI.refreshDeals(scrolled)
         not price:IsShown() and (not d or falling or d.checkFailed or d.review) and true or false
     )
     if each then
-        price.detail = each .. "\n" .. total .. (previous and "\n" .. previous or "") .. (war and "\n" .. war or "")
-        if risk then
-            price.detail = price.detail
-                .. "\n"
-                .. risk
-                .. "\n"
-                .. change
-                .. "\n"
-                .. L("The deposit is refunded on sale and lost once on expiry or cancellation.")
-        end
         price.total:SetText(UI.C.gold .. total .. "|r" .. (previous and "  ·  " .. previous or ""))
         price.each:SetText((war and UI.C.warn .. L("Price war") .. "|r  ·  " or "") .. each)
-        if GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(price) then
-            GameTooltip:SetText(price.detail, 1, 1, 1, 1, true)
-        end
     end
     local vendorReview = vendor and d and d.review
     -- A disenchant review on the Disenchant page can be approved once too (a player could not get
@@ -5047,6 +4994,24 @@ function UI.refreshDeals(scrolled)
     )
     UI.fastCheck:SetEnabled(F.AH.isOpen() and not F.Scan.blocking() and not F.Trade.busy())
     UI.layoutDealActions()
+    -- Worked out when the pointer comes, for the lot the next click buys.
+    UI.dealAbout = buying
+            and function()
+                local units, cost, quoted = purchaseLot(buying, op)
+                return UI.common.dealTip(UI.buyButton:GetText(), buying, {
+                    qty = units,
+                    cost = cost,
+                    quoted = quoted,
+                    op = op,
+                    estimate = estimate(buying),
+                    history = history[buying.key],
+                    now = now,
+                })
+            end
+        or nil
+    for _, hovered in ipairs({ UI.buyButton, UI.checkButton, price }) do
+        UI.common.renewHover(hovered)
+    end
 end
 
 -- What a planned entry waits for, in its Status cell (F.Shopping.waiting).
@@ -5460,7 +5425,7 @@ function UI.createShop(p)
     UI.tip(
         UI.shopPlanButton,
         "Plan",
-        "When the selected item may be bought: between set hours, only at its cheapest time of day, within a total budget or a number of buys a day. Outside its plan it is not offered and makes no alert.",
+        "Limits when this item is bought: certain hours, its cheapest time of day, a budget or a number of buys a day. Outside the plan it is not offered.",
         "ANCHOR_TOP"
     )
     UI.createShopPlanner(p)
@@ -5496,7 +5461,16 @@ function UI.createShop(p)
         UI.shopDrafts,
         UI.hiddenRemove,
     })
-    bar.explain(UI.shopBuy, UI.shopReview, UI.shopCancel)
+    UI.barHover(UI.shopBuy, function()
+        return UI.shopAbout and UI.shopAbout()
+    end)
+    UI.tip(
+        UI.shopReview,
+        "Review list",
+        "Opens the whole list in one window, where you check prices, change quantities and buy.",
+        "ANCHOR_TOP"
+    )
+    UI.tip(UI.shopCancel, nil, "Drops this purchase. Nothing is bought.", "ANCHOR_TOP")
     UI.listButton(UI.shopImport, "download")
     UI.listButton(UI.shopExport, "upload")
     UI.barButtons(top, { UI.shopAddItem, UI.shopSellers }, { UI.shopImport, UI.shopExport }, true)
@@ -5774,6 +5748,14 @@ function UI.refreshShop()
     end
 end
 
+local function bidOf(key)
+    for _, c in ipairs(F.Bids.current()) do
+        if c.key == key then
+            return c
+        end
+    end
+end
+
 -- Bids page
 -- As the model's Bids, a deal view like Resale: the four tiles, the deal columns (one unit's next bid
 -- under Buy at, its worth under Sells at), and Ignore item, Check price and the bid in the page row.
@@ -5853,7 +5835,13 @@ function UI.createBids(p)
     function UI.bidSay(message)
         bar.say(message, UI.bidSelected ~= nil and not UI.bidChecked)
     end
-    bar.explain(UI.bidCheck, UI.bidButton)
+    UI.barHover(UI.bidButton, function()
+        local c = UI.bidSelected and bidOf(UI.bidSelected)
+        return c and UI.common.bidTip(c, F.Bids.figures(c), F.Engine.clock())
+    end)
+    UI.barHover(UI.bidCheck, function()
+        return UI.common.checkTip()
+    end)
     UI.layoutBidActions(false)
     -- Check Sure for the selected bid at a sell price of the player's own, as on Resale: the price
     -- box starts at the item's usual price, Reset brings the bid's own figures back.
@@ -5881,14 +5869,6 @@ function UI.createBids(p)
     -- Not in the model: the Sell at / Check Sure / Reset bar stays hidden.
     for _, w in ipairs({ UI.bidCheckLabel, UI.bidCheckPrice, UI.bidCheckButton, UI.bidCheckReset }) do
         w:Hide()
-    end
-end
-
-local function bidOf(key)
-    for _, c in ipairs(F.Bids.current()) do
-        if c.key == key then
-            return c
-        end
     end
 end
 

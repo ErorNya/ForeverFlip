@@ -3404,5 +3404,7 @@ function T.applyPreferences()
             tab:select(key == UI.win.view)
         end
         UI.win.more:select(UI.win.view == "other")
+        -- Another text size or font changes how wide the captions are.
+        UI.win.placeTabs()
     end
 end

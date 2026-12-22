@@ -325,8 +325,8 @@ local function headerTab(parent, key, label, onClick, merchant)
         end
     end
     b.label, b.icon = fs, icon
-    -- For the fixed-pitch caption use its design advance, without rounding each
-    -- glyph. Let the client measure translated titles in its fallback fonts.
+    -- The client rounds every letter's advance up to whole pixels, so the caption is wider than the
+    -- font's own figures: the tab takes the drawn width, and those figures only before it is known.
     function b.place(left)
         local exact = not merchant and F.db and F.db.settings.pixelPerfect
         local pad = exact and 16 or m.pad
@@ -334,7 +334,7 @@ local function headerTab(parent, key, label, onClick, merchant)
         fs:SetPoint("LEFT", b, "LEFT", pad + indent, merchant and 1 or 0)
         local words = fs:GetText() or ""
         local measured = tonumber((fs:GetStringWidth())) or 0
-        if not merchant and words:match("^[A-Z ]+$") and (not exact or measured <= 0) then
+        if not merchant and words:match("^[A-Z ]+$") and measured <= 0 then
             measured = #words * (exact and 8 or 6.745)
         end
         local width = (measured > 0 and measured or 60) + pad * 2 + indent + (key == "more" and 16 or 0)
@@ -776,10 +776,8 @@ local function buildHeader(win)
     local modeLine = th.rect(head, "ARTWORK", 0, C.line)
     modeLine:SetPoint("RIGHT", mode, "LEFT", -W.HEAD_RULE_GAP, 0)
     W.headRules = { line, modeLine }
-    function W.refreshHeaderScale()
-        for _, rule in ipairs(W.headRules) do
-            rule:SetSize(1 / (th.pixelRatio(head) or 1), 16)
-        end
+    -- The tabs follow the width their captions are drawn at, which changes with the window's scale.
+    function W.placeTabs()
         local exact = F.db and F.db.settings.pixelPerfect or false
         local x = exact and 246 or th.metrics.header.start
         for _, b in ipairs(tabs) do
@@ -787,6 +785,12 @@ local function buildHeader(win)
             b:select(b.key == W.view)
         end
         more.place(x)
+    end
+    function W.refreshHeaderScale()
+        for _, rule in ipairs(W.headRules) do
+            rule:SetSize(1 / (th.pixelRatio(head) or 1), 16)
+        end
+        W.placeTabs()
         mode.icon:SetSize(14.05, 14.05)
         close.icon:SetSize(14.9, 14.9)
         th.asset(mode.icon, "icon-split")
@@ -1032,6 +1036,9 @@ local function fitWindow(win, event)
     T().refreshFonts()
     if W.refreshMark then
         W.refreshMark()
+    end
+    if W.placeTabs then
+        W.placeTabs()
     end
     if event then
         if win:IsShown() then

@@ -189,7 +189,7 @@ function UI.autoDurationTip(control, preview)
         GameTooltip:AddLine(
             string.format(
                 L(
-                    "The deposit is refunded on sale and lost on expiry or cancellation. Auto compares expected losses per sale. It prefers a longer listing if the extra loss is at most %d%% of the lot price (minimum tolerance 1 copper)."
+                    "An auction that does not sell loses its deposit. Auto takes a longer duration when it adds at most %d%% of the price in lost deposits."
                 ),
                 UI.pct(F.Trade.DURATION_SLACK)
             ),
@@ -267,13 +267,13 @@ function UI.createSell(p)
     UI.tip(
         UI.sellTable.headers[5],
         "Patient",
-        "The price for a patient sale: what sales of this item usually reach, the median of the last 14 days. It sells later than at Sells at. Choose Quick or Patient in the post bar."
+        "The price this item usually sells for, over the last 14 days. It brings more than Sells at and takes longer. Choose Patient in the post bar to use it."
     )
     local noteHeader = UI.sellTable.headers[7]
     UI.tip(
         noteHeader,
         "Note",
-        "The note shows why you bought the item. Current prices can favor another route. Choose AH or Vendor to override the recommendation. Reset restores it."
+        "Why you bought the item. If prices now favor another way to sell it, AH and Vendor let you choose and Reset takes the choice back."
     )
     -- The Best and Sells at cells answer "why this route": a vendor pays at once with no cut, the
     -- auction house pays after its cut and the deposits a lot is expected to lose. The Note cell of
@@ -449,8 +449,13 @@ function UI.createSell(p)
         UI.saleModes[i] = b
     end
     UI.tip(UI.saleModes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(UI.saleModes[1], "Quick", "Quick sale: at the Sells at price. It goes soon.", "ANCHOR_TOP")
-    UI.tip(UI.saleModes[2], "Patient", "Patient sale: at the price sales usually reach. It takes longer.", "ANCHOR_TOP")
+    UI.tip(UI.saleModes[1], "Quick", "Posts at the Sells at price, so it sells soon.", "ANCHOR_TOP")
+    UI.tip(
+        UI.saleModes[2],
+        "Patient",
+        "Posts at the price this item usually sells for. It brings more and takes longer.",
+        "ANCHOR_TOP"
+    )
     UI.sellCoins = {}
     local function compose()
         local g = {}
@@ -588,9 +593,7 @@ function UI.createSell(p)
         UI.barButton(b, true)
         b.minWidth = 87.8
         UI.barHover(b, function()
-            local approve, limits = rawget(b, "approve"), rawget(b, "limits")
-            limits = approve and approve.text or limits
-            return (limits and limits .. "\n\n" or "") .. table.concat(UI.sellBox.lines or {}, "\n")
+            return UI.common.postTip(b)
         end)
     end
     UI.barButton(UI.sellHide)
@@ -1071,7 +1074,7 @@ function UI.saleMode()
 end
 
 UI.AUTO_SALE_TIP =
-    "Auto sale: picks Quick or Patient for each item. Patient when the usual price is at least 10% over the Sells at price and the item sells at the usual price fast enough to sell your whole stack within 2 days. Otherwise Quick: little to gain, no sales seen at the usual price, or too slow."
+    "Picks Quick or Patient for each item. Patient when the usual price is at least 10% higher and your whole stack should sell there within 2 days. Otherwise Quick."
 
 -- What Auto chose for `item` on the auction house and why, as a line of the post box; nil off it.
 function UI.autoReason(item, w)
@@ -1566,6 +1569,110 @@ local function refreshSell(slice)
     UI.postButton.limits = over and UI.common.limitText(over, wanted) or nil
 end
 
+-- The hover of Post and Post next: what this post brings and what stands against it. Beyond the selling
+-- limits it opens with them (UI.common.limitText: the title, what a click does, a line for each).
+function UI.common.postTip(b)
+    local approve = rawget(b, "approve")
+    local limits = approve and approve.text or rawget(b, "limits")
+    local card = { title = b:GetText(), rows = {} }
+    local rows = card.rows
+    local function add(label, value)
+        if value then
+            rows[#rows + 1] = { label, value }
+        end
+    end
+    local function note(said, tone)
+        if said then
+            rows[#rows + 1] = { said, tone = tone }
+        end
+    end
+    local function gap()
+        rows[#rows + 1] = { gap = true }
+    end
+    if limits then
+        local n = 0
+        for line in (limits .. "\n"):gmatch("(.-)\n") do
+            n = n + 1
+            if n == 1 then
+                card.title = line
+            elseif n == 2 then
+                card.lead = line
+            else
+                note(line)
+            end
+        end
+        gap()
+    end
+    local item, qty, price = UI.sellSelected, tonumber(UI.sellQty:GetText()), U.parseMoney(UI.sellPrice:GetText())
+    if item then
+        qty = qty or item.count
+    else
+        item, qty, price = nextItem, nextQty, nextPrice
+        if not item then
+            note(L("Select an item. Its current listings are read to suggest a price."))
+            return card
+        end
+        if not limits then
+            add(L("Item"), nameOf(item.key, item.link))
+        end
+    end
+    local now = F.Engine.clock()
+    local name, _, quote = F.Trade.sellWay(item.key, item.id, item.count)
+    local w, q = { name = name, quote = quote }, quote or {}
+    if not U.finite(price) or price <= 0 or not U.finite(qty) or qty < 1 then
+        note(
+            F.Deals.pending(item.key) and L("Reading current listings...")
+                or L("Press Check price to read the current listings, or type a price.")
+        )
+        return card
+    end
+    local net = F.Market.net(price, qty)
+    if qty > 1 then
+        add(L("Quantity"), tostring(qty))
+        add(L("Price per unit"), U.money(price))
+    else
+        add(L("Price"), U.money(price))
+    end
+    add(string.format(L("Cut %d%%"), UI.pct(F.Market.CUT)), UI.common.minus() .. U.money(qty * price - net))
+    add(L("You receive"), U.money(net))
+    local deposit = F.Trade.depositFor(item.key, qty, F.Trade.durationFor(item.key, qty, price))
+    add(L("Deposit"), deposit and U.money(deposit))
+    if U.finite(q.cost) and q.cost > 0 then
+        local cost = math.floor(q.cost * qty + 0.5)
+        gap()
+        add(L("You paid"), U.money(cost))
+        add(L("Profit"), UI.signed(net - cost))
+    end
+    gap()
+    local suggested, floor, cheapest, why = F.Trade.suggest(item)
+    add(L("Cheapest seller"), cheapest and U.money(cheapest))
+    local h = F.Data.market(F.db, F.Engine.scope()).history[item.key]
+    local paid = h and F.Market.salePrice(h)
+    add(L("Buyers paid lately"), paid and "~" .. U.money(paid))
+    local demand = h and F.Deals.rateOf(item.key, h, price, now)
+    if demand and demand.known then
+        add(L("Est./day"), UI.perDayText(demand.perDay, F.Market.quality(h, price, now), demand))
+    end
+    add(L("Merchant pays"), U.finite(q.vendor) and q.vendor > 0 and U.money(q.vendor))
+    add(L("Your minimum"), floor and U.money(floor))
+    gap()
+    if floor and suggested and suggested < floor then
+        note(L("The market is below your minimum: wait, change the settings, or choose another sale route."), "bad")
+    end
+    if w.name == "vendor" then
+        note(L("A merchant is the better way to sell this item now."), "warn")
+    end
+    note(F.Trade.decoy(item), "warn")
+    note(UI.rivalLine(item.key))
+    if F.Trade.GUESSES[why] then
+        note(L("The price is a guess, because nobody sells the item now. Check it before you post."), "warn")
+    end
+    note(UI.common.quantityNote(item), "dim")
+    note(UI.saleMode() == "auto" and UI.autoReason(item, w) or nil, "dim")
+    note(L("The deposit comes back only if the item sells."), "dim")
+    return card
+end
+
 function UI.refreshSell()
     local slice = { posting = {} }
     refreshSell(slice)
@@ -1701,7 +1808,7 @@ function UI.createAuctions(p)
     UI.tip(
         UI.relistOwned,
         "Relist cheaper",
-        "Cancels this auction. The item comes back by mail: post it again under For sale, below the cheapest listing. The deposit is lost."
+        "Cancels this auction and loses its deposit. When the mail brings the item back, post it again under For sale."
     )
     UI.relistOwned:Hide()
     for _, b in ipairs({ UI.refreshOwned, UI.checkOwned, UI.searchOwned, UI.cancelAuction }) do

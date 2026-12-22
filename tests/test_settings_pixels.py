@@ -183,6 +183,24 @@ class SettingsPixelTests(unittest.TestCase):
             end
         """)
 
+    def test_window_tabs_are_as_wide_as_their_captions_are_drawn(self):
+        run(PIXELS + """
+            local tab, right = UI.win.tabs.mine, UI.win.tabs.codex
+            local drawn = 62.9
+            function tab.label:GetStringWidth() return drawn end
+            function right:SetPoint(_, _, _, x) self.x = x end
+            local m = UI.theme.metrics.header
+            for _, percent in ipairs({100, 115, 80}) do
+                drawn = drawn + 1.5
+                UI.setUIScale(percent)
+                assert(near(tab.width, drawn + 2 * m.pad + m.icon + m.space), tostring(tab.width))
+            end
+            local x = right.x
+            drawn = drawn + 8
+            UI.theme.applyPreferences()
+            assert(near(right.x, x + 8), "a larger text size moves the next tab")
+        """)
+
     def test_strategy_tabs_stand_in_one_row_with_whole_captions(self):
         run(PIXELS + """
             local room = 913

@@ -110,6 +110,15 @@ function UI.pagerArrow(parent, name, click)
     return b
 end
 
+-- The first row of the page before (`step` -1) or after (1) the rows at `offset`. The last page ends
+-- with the last row and so can start between two pages: the way back goes by whole pages all the same,
+-- and page 2 shows the rows it showed on the way there.
+function UI.pageStart(offset, size, total, step)
+    local at = offset / size
+    local page = step < 0 and math.ceil(at) or math.floor(at)
+    return math.max(0, math.min(math.max(0, total - size), (page + step) * size))
+end
+
 -- The line under the rows of `tables`, which share the card `list`: how many rows there are, the
 -- page's own figures (`specs`: a caption and the colour of its value) and the pages at the right.
 -- The first `visible` figures are on the line, the hover of the last of them has the rest.
@@ -230,30 +239,71 @@ function UI.actionBar(page)
         bar.text:SetText(((message or ""):gsub("\n.*", "")))
         UI.tip(middle, nil, message, "ANCHOR_TOP")
     end
-    function bar.explain(...)
-        for _, b in ipairs({ ... }) do
-            UI.barHover(b, function()
-                return full
-            end)
-        end
-    end
     return bar
 end
 
--- The hover of a bar's button or line: `read` gives its text when the pointer comes. A line lets the
--- clicks through; a button keeps its own (UI.hoverOnly turned Buy, Check price and Post off).
+-- A tooltip of figures, one to a line. `card`: title, lead (what a click does) and rows, each
+-- { label, value }, { note, tone = "warn", "bad" or "dim" } or { gap = true }.
+local TONES = { warn = { 1, 0.7, 0.3 }, bad = { 1, 0.4, 0.4 }, dim = { 0.65, 0.65, 0.7 } }
+function UI.common.showCard(owner, card)
+    local tip = GameTooltip
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:SetText(card.title, 1, 0.82, 0, 1, true)
+    if card.lead then
+        tip:AddLine(card.lead, 1, 1, 1, true)
+    end
+    local gap = card.lead ~= nil
+    for _, row in ipairs(card.rows or {}) do
+        if row.gap then
+            gap = true
+        else
+            if gap then
+                tip:AddLine(" ")
+                gap = false
+            end
+            if row[2] then
+                tip:AddDoubleLine(row[1], row[2], 0.75, 0.75, 0.8, 1, 1, 1)
+            else
+                local c = TONES[row.tone] or { 1, 1, 1 }
+                tip:AddLine(row[1], c[1], c[2], c[3], true)
+            end
+        end
+    end
+    UI.tipShow(tip)
+end
+
+local function showHover(self, read)
+    local said = read()
+    if type(said) == "table" then
+        UI.common.showCard(self, said)
+    elseif said and said ~= "" then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(said, 1, 1, 1, 1, true)
+        UI.tipShow(GameTooltip)
+    end
+end
+
+-- The figures under the pointer change with a check or a quote: draws the open tooltip of `b` again.
+function UI.common.renewHover(b)
+    local read = rawget(b, "ffHover")
+    if read and GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(b) then
+        showHover(b, read)
+    end
+end
+
+-- The hover of a bar's button or line: `read` gives its text or its card (UI.common.showCard) when
+-- the pointer comes. A line lets the clicks through; a button keeps its own (UI.hoverOnly turned Buy,
+-- Check price and Post off).
 function UI.barHover(b, read)
+    b.ffHover = read
     if b.IsObjectType and b:IsObjectType("Button") then
         b:SetMotionScriptsWhileDisabled(true)
     else
         UI.hoverOnly(b)
     end
     b:HookScript("OnEnter", function(self)
-        local message = read()
-        if GameTooltip and message and message ~= "" then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(message, 1, 1, 1, 1, true)
-            UI.tipShow(GameTooltip)
+        if GameTooltip then
+            showHover(self, read)
         end
     end)
     b:HookScript("OnLeave", function(self)

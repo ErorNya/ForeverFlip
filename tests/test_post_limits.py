@@ -137,6 +137,20 @@ class LimitTests(unittest.TestCase):
         assert(post:GetText() == 'Post auction', post:GetText())
         """)
 
+    def test_the_sell_tab_leaves_the_reserve_in_the_bags(self):
+        run(self.TAB + r"""
+        for _, case in ipairs({ { 5, 0, '15', 'Post auction' }, { 0, 10, '10', 'Post auction' }, { 30, 0, '20', 'Approve once' } }) do
+            F.Rules.apply(s, { reserveShare = case[1], stackShare = case[2] }, { reserveShare = 'exact', stackShare = 'exact' })
+            UI.win.show('buy')
+            local post, quantity = open()
+            for _ = 1, 3 do
+                assert(quantity:GetText() == case[3], case[1] .. ' ' .. quantity:GetText())
+                assert(post:GetText() == case[4], post:GetText())
+                UI.refreshHousePage()
+            end
+        end
+        """)
+
     def test_the_sell_tab_names_the_floor_when_better_prices_are_waited_for(self):
         run(self.TAB + r"""
         F.Data.addPosition(c, 'c:10', 'Linen Cloth', 20, 10000, 'flip', 150, now)

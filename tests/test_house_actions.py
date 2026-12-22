@@ -634,5 +634,123 @@ class OwnedAuctionTests(unittest.TestCase):
         """)
 
 
+class AuctionPageTests(unittest.TestCase):
+    # `n` auctions, 8 to a page, with the IDs on the screen and the two page arrows.
+    MINE = BASE + """
+    local function list(n)
+        C_AuctionHouse.GetCancelCost=function() return 0 end
+        owned={}
+        for i=1,n do
+            owned[i]={auctionID=i,itemKey={itemID=30},quantity=1,buyoutAmount=220,timeLeftSeconds=3600}
+        end
+        local create=CreateFrame
+        CreateFrame=function(...)
+            local f=create(...)
+            function f:GetHeight() return rawget(self,'height') end
+            return f
+        end
+        UI.win.show('mine')
+        fire('OWNED_AUCTIONS_UPDATED')
+        UI.refreshHousePage()
+    end
+    local function ids()
+        local out={}
+        for _,w in ipairs(widgets) do
+            local entry=rawget(w,'entry')
+            if type(entry)=='table' and entry.auction and w:IsVisible() then out[#out+1]=entry.auction.auctionID end
+        end
+        return out
+    end
+    local function pages()
+        for _,w in ipairs(widgets) do
+            if rawget(w,'pages') and rawget(w,'prev') and rawget(w,'next') and w:IsVisible() then return w end
+        end
+    end
+    """
+
+    def test_an_auction_off_the_screen_is_never_cancelled(self):
+        run(self.MINE + """
+        list(21)
+        local function gone(why)
+            local cancel=visible('Cancel auction','Button')
+            assert(not cancel:IsEnabled(), why)
+            cancel.scripts.OnClick(cancel)
+            assert(not lastCall('CancelAuction'), why)
+        end
+        local foot=pages()
+        local size=#ids()
+        assert(size > 1 and size < 11, size)
+        row():Click()
+        assert(visible('Cancel auction','Button'):IsEnabled())
+        foot.next:Click()
+        assert(ids()[1]==size+1, ids()[1])
+        gone('the next page')
+        foot.prev:Click()
+        gone('back on its page it is chosen again only by a click')
+        row():Click()
+        local card=row().parent
+        card.scripts.OnMouseWheel(card,-1)
+        gone('scrolled away')
+        card.scripts.OnMouseWheel(card,1)
+        row():Click()
+        visible('Cancel auction','Button'):Click()
+        assert(lastCall('CancelAuction')[2]==1)
+        """)
+
+    def test_a_page_has_the_same_rows_from_either_side(self):
+        run(self.MINE + """
+        list(21)
+        local foot=pages()
+        local size=#ids()
+        local last=math.ceil(21/size)
+        local there={}
+        for i=1,last do
+            there[i]=table.concat(ids(),' ')
+            if i<last then foot.next:Click() end
+        end
+        assert(not foot.next:IsEnabled() and ids()[#ids()]==21)
+        for i=last-1,1,-1 do
+            foot.prev:Click()
+            assert(table.concat(ids(),' ')==there[i], i..': '..table.concat(ids(),' ')..' / '..there[i])
+        end
+        for _,total in ipairs({8,9,16,17,21,24}) do
+            local offset,seen=0,{}
+            for i=1,math.ceil(total/8) do
+                seen[i]=offset
+                offset=UI.pageStart(offset,8,total,1)
+            end
+            assert(offset==math.max(0,total-8), total)
+            for i=#seen-1,1,-1 do
+                offset=UI.pageStart(offset,8,total,-1)
+                assert(offset==(i-1)*8 and offset==seen[i], total..' '..i..' '..offset)
+            end
+        end
+        """)
+
+    def test_choosing_a_price_takes_the_request_for_one_away(self):
+        run(BASE + """
+        putBag(0,1,10,3)
+        T.clickPrice=function() end
+        T.checkPrice=function(_,_,done) return false end
+        UI.win.show('sell')
+        T.checkPrice=function(key,done) T.prices[key]={at=now,rows={{unit=547,qty=3}}} done(true,T.prices[key].rows) return true end
+        UI.selectAuctionItem(F.AH.readBags()[1])
+        local ask='Enter a buyout price per item.'
+        local post=visible('Post auction','Button') or visible('Approve once','Button')
+        assert(visible(ask) and not post:IsEnabled())
+        local lot
+        for _,w in ipairs(widgets) do
+            local entry=rawget(w,'entry')
+            if type(entry)=='table' and entry.price==547 and w:IsVisible() then lot=w end
+        end
+        assert(lot,'the listing is shown'):Click()
+        assert(not visible(ask) and post:IsEnabled(), 'a price is chosen')
+        local boxes={}
+        for _,w in ipairs(widgets) do if w.kind=='EditBox' and w:IsVisible() then boxes[#boxes+1]=w end end
+        for i=1,3 do boxes[i]:SetText('0') end
+        assert(visible(ask) and not post:IsEnabled(), 'zero again')
+        """)
+
+
 if __name__ == '__main__':
     unittest.main()

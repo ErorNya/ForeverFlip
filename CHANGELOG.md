@@ -100,6 +100,15 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Cancel auction only cancels an auction you can see.** On the Auctions page a chosen auction stayed chosen after
+  you turned the page or scrolled, so a click could cancel one that was off the screen. Now the choice ends when
+  its row leaves the page.
+- **A page of a list has the same rows from either side.** Going back from a short last page showed page 2
+  shifted by a few rows. The same went for the other tables with pages.
+- **Sell stops asking for a price once you choose one.** After a click on a listing the line "Enter a buyout price
+  per item." stayed although the price was filled in.
+- **Buy, Sell, Auctions and Forever Flip at the top of the window are as wide as their names.** The game draws the
+  letters wider than the tab allowed for, so the right side of each tab was cut short.
 - **Sell fills in the price on the first right-click in your bags.** The game reports a filled box one frame
   later, and Forever Flip took its own quantity for your typing, so it kept the price empty until the second
   click.
@@ -153,6 +162,10 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **The hover of Buy, Check price, Post, Bid and the trip buttons is a short table instead of a wall of text.** Each
+  figure has its own line and stands once: what you pay, what it sells at, the cut, the deposit, the profit and
+  the chance it sells. Warnings come under the figures. Shorter words explain Quick, Patient, Auto, Fast check
+  and the other buttons.
 - **Classic 3.5 has the new settings too.** Its Interface page has **Opening**: Simple or Expert, the
   starting tab and the start page. Modern, Warcraft and Classic 3.5 are all offered under **Settings →
   Interface** and in the setup window.

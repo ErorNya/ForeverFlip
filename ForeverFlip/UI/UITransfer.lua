@@ -137,7 +137,19 @@ function UI.createTransfer(p)
     UI.barButton(state.take, true)
     UI.barButton(state.check, true)
     state.more = UI.barMenu(bar, { state.swap })
-    bar.explain(state.houses, state.take, state.check, state.cancel)
+    UI.tip(state.houses, nil, "Compares the prices of your auction houses.", "ANCHOR_TOP")
+    UI.tip(
+        state.cancel,
+        "End the trip",
+        "Takes the trip's items off your shopping list. What you already bought stays yours.",
+        "ANCHOR_TOP"
+    )
+    UI.barHover(state.take, function()
+        return state.about and state.about(L("Add to list"))
+    end)
+    UI.barHover(state.check, function()
+        return state.about and state.about(state.check:GetText())
+    end)
 end
 
 local function lines(direction)
@@ -165,9 +177,12 @@ local function lines(direction)
     return out, trip
 end
 
-local function age(scope)
+local function scanned(scope)
     local at = F.Transfer.scannedAt(scope)
-    return houseOf(scope) .. ": " .. (at and UI.age(at) or L("never scanned"))
+    return at and UI.age(at) or L("never scanned")
+end
+local function age(scope)
+    return houseOf(scope) .. ": " .. scanned(scope)
 end
 
 -- Count the same transfer lines the visible page will display.
@@ -302,6 +317,7 @@ function UI.refreshTransfer()
     state.take:SetEnabled(#list > 0)
     UI.barButtons(state.bar, { state.houses, state.more }, { state.cancel, state.check, state.take })
     local comparing = not plan and F.Transfer.houses(state.direction)
+    state.about = nil
     if not plan then
         state.bar.say(comparing and "" or L("This server has one auction house."))
     else
@@ -321,6 +337,21 @@ function UI.refreshTransfer()
             or plan.slots == 1 and L("1 bag slot")
             or string.format(L("%d bag slots"), plan.slots)
         local route = houseOf(plan.from) .. "  >  " .. houseOf(plan.to)
+        state.about = function(title)
+            local rows = {
+                { L("Route"), route },
+                { L("Bag slots"), tostring(plan.slots or "?") },
+                { L("Cost"), U.money(cost) },
+                { L("Profit"), UI.signed(profit) },
+                { gap = true },
+                { string.format(L("Last scan: %s"), houseOf(plan.from)), scanned(plan.from) },
+                { string.format(L("Last scan: %s"), houseOf(plan.to)), scanned(plan.to) },
+            }
+            if not plan.slots then
+                table.remove(rows, 2)
+            end
+            return { title = title, lead = help, rows = rows }
+        end
         -- The bar names the route while there is something to do about it. A planned trip has it in the
         -- hover of its buttons.
         state.bar.say(

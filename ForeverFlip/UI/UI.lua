@@ -1914,8 +1914,7 @@ function UI.common.tableScroll(t, parent, header, rows, height)
     end
     -- A page forward or back.
     function t.turn(step)
-        local furthest = math.max(0, (t.total or 0) - t.size)
-        setOffset(math.max(0, math.min(furthest, (t.offset or 0) + step * t.size)))
+        setOffset(UI.pageStart(t.offset or 0, t.size, t.total or 0, step))
     end
     local function wheel(_, delta)
         t.scroll(-delta)

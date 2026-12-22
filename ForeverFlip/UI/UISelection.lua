@@ -145,7 +145,7 @@ function UI.characterButton(parent)
     UI.tip(
         b,
         "Character",
-        "Switch between this character and all characters on this realm. Today uses local time, 7 and 30 days use UTC. Item details cover up to 500 events per character. Ctrl-click a row to toggle it or Shift-click for a range."
+        "Shows this character or every character on the realm. Ctrl-click rows, or Shift-click a range, to add them up."
     )
     return b
 end

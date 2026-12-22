@@ -652,8 +652,13 @@ local function createPostBar(w)
     end
     caption(1, "Sale")
     UI.tip(bar.modes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(bar.modes[1], "Quick", "Quick sale: at the Sells at price. It goes soon.", "ANCHOR_TOP")
-    UI.tip(bar.modes[2], "Patient", "Patient sale: at the price sales usually reach. It takes longer.", "ANCHOR_TOP")
+    UI.tip(bar.modes[1], "Quick", "Posts at the Sells at price, so it sells soon.", "ANCHOR_TOP")
+    UI.tip(
+        bar.modes[2],
+        "Patient",
+        "Posts at the price this item usually sells for. It brings more and takes longer.",
+        "ANCHOR_TOP"
+    )
     -- Price per unit in gold, silver and copper, then Quantity: what is typed posts the item; the
     -- grey hints say what Post would post without it.
     local figures = th.mono("ForeverFlipPostField", 12.3, C.white)

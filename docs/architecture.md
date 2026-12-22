@@ -106,6 +106,7 @@ namespace, here written as `F`.
 | `UIMerchant.lua` | `F.UI` | The Forever Flip window at a merchant; the game's frame waits off screen. |
 | `UILauncher.lua` | `F.UI` | Add-on compartment and minimap button with the launcher they open, the page in the game's Options, bug report window. |
 | `UITransfer.lua` | `F.UI` | The Between houses page. |
+| `UIButtonTips.lua` | `F.UI` | The hovers of the buttons that buy and bid. `UI.common.showCard` in `UIPageFoot.lua` draws them. |
 | `UISimple.lua` | `F.UI` | Simple mode's window; `Engine.screen` reports it (`simple`) while it is the window in use. |
 | `UIWelcome.lua` | `F.UI` | The setup window: a copy of the settings in five steps, written by Apply settings. After an update it shows the notes of `Data/Changes.lua`. |
 

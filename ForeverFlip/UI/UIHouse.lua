@@ -180,7 +180,7 @@ local function list(p, card, cols, size, click)
     local foot = UI.tableFoot(card, { grid })
     local footHeight = UI.TABLE_FOOT
     function grid.turn(step)
-        p.offset = math.max(0, math.min(math.max(0, grid.total - grid.size), p.offset + step * grid.size))
+        p.offset = UI.pageStart(p.offset, grid.size, grid.total, step)
         p.refresh()
     end
     card:EnableMouseWheel(true)
@@ -666,13 +666,13 @@ local function sell()
     local modes = {}
     for i, mode in ipairs({
         { "auto", "Auto", UI.AUTO_SALE_TIP },
-        { "quick", "Quick", "Quick sale: at the Sells at price. It goes soon." },
-        { "patient", "Patient", "Patient sale: at the price sales usually reach. It takes longer." },
+        { "quick", "Quick", "Posts at the Sells at price, so it sells soon." },
+        { "patient", "Patient", "Posts at the price this item usually sells for. It brings more and takes longer." },
     }) do
         local b = option(mode[2], function()
             F.db.settings.saleMode = mode[1]
             if selected and not checking then
-                edited = nil
+                edited, postStatus = nil, nil
                 setPrice(T.clickPrice(selected, true) or 0)
             end
             F.Engine.changed()
@@ -837,11 +837,8 @@ local function sell()
             if not rows then
                 postStatus = L("No reply. Refresh or enter your own price.")
             elseif not edited then
-                local price = T.clickPrice(v, true)
-                setPrice(price or 0)
-                if not price then
-                    postStatus = L("Enter a buyout price per item.")
-                end
+                -- Without a price the form asks for one for as long as the field says zero.
+                setPrice(T.clickPrice(v, true) or 0)
             end
             p.refresh()
         end
@@ -971,7 +968,7 @@ local function sell()
             if not selected or T.postingNow() then
                 return
             end
-            edited = true
+            edited, postStatus = true, nil
             abandon()
             setPrice(v.price)
             p.refresh()
@@ -1235,7 +1232,8 @@ local function mine()
     local bids, chosen = false, nil
     -- busy: the last Cancel click found the way busy; the selection's fee line gives way to saying so.
     -- first: the tab was just opened, so the first auction of the list is chosen when it comes.
-    local pending, notice, accepted, scope, waiting, busy, first
+    -- onScreen: the auction whose row the last redraw showed as chosen.
+    local pending, notice, accepted, scope, waiting, busy, first, onScreen
     local function clear()
         chosen, accepted, notice, busy = nil, nil, nil, nil
     end
@@ -1366,7 +1364,7 @@ local function mine()
     local cancel = button(bar, "Cancel auction", UI.PAGE_ROW, function()
         -- A busy way is T.cancelAuction's to answer: it makes the background rest. Returning here
         -- before it left a pressable button doing nothing, and the next click found the way busy too.
-        if not chosen or bids or scope ~= F.Engine.scope() then
+        if not chosen or chosen ~= onScreen or bids or scope ~= F.Engine.scope() then
             return
         end
         busy = nil
@@ -1465,9 +1463,10 @@ local function mine()
             tab.choose((i == 2) == bids)
         end
         local current = draw(data, function(list, offset, size)
-            for _, v in ipairs(list) do
-                if v.auction.auctionID == chosen then
-                    return v
+            -- Only a row on the screen stays chosen: Cancel must never take an auction out of sight.
+            for i = offset + 1, math.min(#list, offset + size) do
+                if list[i].auction.auctionID == chosen then
+                    return list[i]
                 end
             end
             if first and list[offset + 1] and size > 0 then
@@ -1482,6 +1481,7 @@ local function mine()
         if chosen and not current then
             clear()
         end
+        onScreen = chosen
         UI.previewMarket(
             p.insight,
             current and current.key,

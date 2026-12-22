@@ -543,7 +543,7 @@ function UI.common.shoppingButtons(bar)
     UI.tip(
         UI.shopIngredients,
         "Buy materials",
-        "Adds missing ingredients for the quantity on your list. Keeps the finished item and your existing limits.",
+        "Adds the materials you are missing for this quantity to the list. The finished item stays on it.",
         "ANCHOR_TOP"
     )
 end
@@ -636,6 +636,24 @@ function UI.refreshShoppingActions(key, history, ctx)
         detail = name .. "  ·  " .. detail
     end
     if not UI.classic then
+        UI.shopAbout = d
+                and function()
+                    local units, cost, quoted = UI.common.purchaseLot(d, op)
+                    local card = UI.common.dealTip(UI.shopBuy:GetText(), d, {
+                        qty = units,
+                        cost = cost,
+                        quoted = quoted,
+                        op = op,
+                        now = F.Engine.clock(),
+                    })
+                    if detail ~= name then
+                        card.rows[#card.rows + 1] = { gap = true }
+                        card.rows[#card.rows + 1] = { overview(source), tone = "dim" }
+                    end
+                    return card
+                end
+            or nil
+        UI.common.renewHover(UI.shopBuy)
         -- Buy takes the place of Review list while there is something to buy.
         UI.shopBuy:SetShown(quoting or ready)
         bar.say(summary .. "\n" .. detail, not (quoting or progress or waits))

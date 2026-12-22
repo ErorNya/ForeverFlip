@@ -91,6 +91,7 @@ UI\UIMail.lua
 UI\UIMerchant.lua
 UI\UILauncher.lua
 UI\UITransfer.lua
+UI\UIButtonTips.lua
 UI\UISimple.lua
 UI\UIWelcome.lua
 Classic\Classic.lua

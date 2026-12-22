@@ -108,15 +108,22 @@ class DealDisplay(unittest.TestCase):
         UI.selected=d.key
         UI.refreshDeals()
         hover(UI.vendorTable.rows[1])
-        local p=UI.dealPrice
-        assert(p.detail:find("19 units",1,true) and p.detail:find("~20s 11c",1,true),p.detail)
-        assert(p.detail:find("Estimated total 3g 82s",1,true),p.detail)
+        local function about()
+            tooltipLines={}
+            UI.common.showCard(UI.dealPrice,UI.dealPrice.ffHover())
+            return read()
+        end
+        local said=about()
+        assert(said:find("Quantity = 19",1,true) and said:find("Avg each = ~20s 11c",1,true),said)
+        assert(said:find("Estimated total = 3g 82s",1,true),said)
         UI.buyDeal(d.key)
         assert(F.Trade.op and F.Trade.op.state=="quote")
         fire("COMMODITY_PRICE_UPDATED",1347,25600)
         UI.refresh()
-        assert(p.detail:find("Final total 2g 56s",1,true) and p.detail:find("was 3g 82s",1,true),p.detail)
-        assert(p.detail:find("~13s 47c",1,true) and UI.buyButton:GetText()=="Confirm 2g 56s",p.detail)
+        said=about()
+        assert(said:find("Final total = 2g 56s",1,true) and said:find("was 3g 82s",1,true),said)
+        assert(said:find("~13s 47c",1,true) and UI.buyButton:GetText()=="Confirm 2g 56s",said)
+        hover(UI.vendorTable.rows[1])
         assert(read():find("Final total = (19 units)  2g 56s",1,true) and read():find("Final average = ~13s 47c",1,true),read())
         assert(not lastCall("ConfirmCommoditiesPurchase"))
         d.qty=18
