@@ -1092,9 +1092,10 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff refused` | Lists the items a merchant refused (saved; left off **Sell to vendor** and **To vendor**). `/ff refused clear` forgets them, for a sale the server was too busy to take. |
 | `/ff export` | Opens the journal as CSV. |
 | `/ff log` | Opens Forever Flip's own message window. |
-| `/ff trace` | Prints timing statistics, ten slowest searches and the last 20 trace lines. |
-| `/ff trace stats` · `/ff trace slow` · `/ff trace N` | Prints timing totals, slow searches or the last `N` trace entries. |
-| `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. |
+| `/ff trace` | Opens a window with the text to copy (Ctrl+A, Ctrl+C): where the processor time went, timing statistics, the slowest searches and the last 20 trace lines. |
+| `/ff trace cpu` | The processor report alone: what the game measures for the addon, the busiest parts of its frame update and events, the heaviest frames with what ran in them, and the addons with the longest frames. |
+| `/ff trace stats` · `/ff trace slow` · `/ff trace N` | Timing totals, the processor report with the slowest searches (their time is waiting for the server, not processor time), or the last `N` trace entries. |
+| `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. These three answer in the chat; every other `/ff trace` report opens the copy window. |
 | `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Prints the addon's memory and time per frame with its processes, your last clicks and page changes with their times, or the item records each house holds open in memory. |
 | `/ff dev` | Toggles detailed developer traces for actions and events; the basic trace remains separate. |
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |

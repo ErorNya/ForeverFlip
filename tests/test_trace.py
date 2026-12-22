@@ -108,7 +108,7 @@ class TraceTests(unittest.TestCase):
         run(TRACE + '''Log.stat('search.batch.s',2);Log.slow(6000,'c:10','why')
         Log.trace('hello')
         printed={}
-        SlashCmdList.FOREVERFLIP('trace')
+        SlashCmdList.FOREVERFLIP('trace'); printed={F.UI.exportFrame.box:GetText()}
         local all=table.concat(printed,'\\n')
         assert(all:find('search%.batch%.s: 1 times') and all:find('6000 ms') and all:find('hello'),all)''')
 
@@ -207,7 +207,7 @@ class TraceTests(unittest.TestCase):
         Log.stat('part.Deals.step.ms', 30, 900)
         Log.stat('event.BAG_UPDATE.ms', 5, 2000)
         printed={}
-        SlashCmdList.FOREVERFLIP('trace load')
+        SlashCmdList.FOREVERFLIP('trace load'); printed={F.UI.exportFrame.box:GetText()}
         local all=table.concat(printed,'\\n')
         assert(updated and all:find('memory: 20.0 MB',1,true), all)
         assert(all:find('0.50 ms a frame lately (25% of all addons)',1,true) and all:find('120 ms',1,true), all)
@@ -216,7 +216,7 @@ class TraceTests(unittest.TestCase):
         assert(all:find('event.BAG_UPDATE.ms',byKb,true) < all:find('part.Deals.step.ms',byKb,true), 'most memory first')
         C_AddOnProfiler=nil
         printed={}
-        SlashCmdList.FOREVERFLIP('trace load')
+        SlashCmdList.FOREVERFLIP('trace load'); printed={F.UI.exportFrame.box:GetText()}
         assert(table.concat(printed):find('profiler does not answer'), table.concat(printed))
         Log.sampleLoad(1000)
         assert(has('load memory 20480 KB %(first%)'))
@@ -312,7 +312,7 @@ class TraceTests(unittest.TestCase):
         assert(c and c.items>=2 and c.open>=1 and c.dayRows>=2 and c.items-c.open>=1, c and c.open)
         local before=rawget(m.history['c:9002'],'days')
         printed={}
-        SlashCmdList.FOREVERFLIP('trace memory')
+        SlashCmdList.FOREVERFLIP('trace memory'); printed={F.UI.exportFrame.box:GetText()}
         local all=table.concat(printed,'\\n')
         assert(all:find('Item records in memory',1,true) and all:find(F.Engine.scope()..': ',1,true), all)
         assert(all:find('Deals listed',1,true), all)
@@ -388,6 +388,57 @@ class TraceTests(unittest.TestCase):
         F.Trade.busy=function() return false end
         run(D.STALL_GIVEUP+1)
         assert(not D.batch.active and has('batch%.giveup i:30 lost'))''')
+
+
+class CpuReportTests(unittest.TestCase):
+    def test_trace_reports_open_a_window_to_copy_and_short_answers_stay_in_the_chat(self):
+        run(TRACE + '''for _, arg in ipairs({'trace','trace slow','trace cpu','trace load','trace stats'}) do
+            if F.UI.exportFrame then F.UI.exportFrame:Hide() end
+            printed={}
+            SlashCmdList.FOREVERFLIP(arg)
+            assert(F.UI.exportFrame:IsShown(), arg..' opens the window')
+            assert(#F.UI.exportFrame.box:GetText()>20, arg)
+            assert(#printed==0, arg..' prints nothing to the chat')
+        end
+        F.UI.exportFrame:Hide()
+        printed={}
+        SlashCmdList.FOREVERFLIP('trace clear')
+        assert(not F.UI.exportFrame:IsShown() and #printed>0,'a one-line answer stays in the chat')''')
+
+    def test_cpu_report_names_the_parts_events_and_heavy_frames(self):
+        run(TRACE + '''Log.cpuReset()
+        Log.frameStart()
+        Log.cpuNote('part','Scan.step',40);Log.cpuNote('part','UI.refresh',9);Log.cpuNote('part','Trade.step',0.2)
+        Log.cpuNote('event','BAG_UPDATE',3)
+        Log.frameEnd(52)
+        Log.frameStart();Log.cpuNote('part','UI.refresh',2);Log.frameEnd(5)
+        local text=table.concat(Log.traceCommand('cpu'),'\\n')
+        assert(text:find('Frame update: 2 frames',1,true) and text:find('50 / 100 ms: 1 / 1 / 1 / 0',1,true) or text:find('1 / 1 / 1 / 0',1,true), text)
+        assert(text:find('Scan.step: 1 times, 40 ms in all',1,true), text)
+        assert(text:find('UI.refresh: 2 times, 11 ms in all',1,true), text)
+        assert(text:find('BAG_UPDATE',1,true), text)
+        local heavy=text:find('52 ms: Scan.step 40 ms, UI.refresh 9 ms',1,true)
+        assert(heavy, text)
+        assert(not text:find('Trade.step 0',1,true),'parts under a millisecond are left out of a frame')
+        assert(has('heavyframe 52 ms: Scan.step 40 ms'),'saved for after a reload')
+        Log.clearTrace()
+        assert(not table.concat(Log.traceCommand('cpu'),'\\n'):find('Scan.step',1,true),'clear resets the ledger')''')
+
+    def test_the_parts_of_the_frame_update_are_counted_without_dev_mode(self):
+        run(TRACE + '''assert(not Log.dev())
+        Log.cpuReset()
+        run(0.2)
+        local text=table.concat(Log.traceCommand('cpu'),'\\n')
+        assert(text:find('Trade.step: ',1,true) and text:find('AH.pump: ',1,true), text)''')
+
+    def test_other_addons_are_ranked_by_the_game_profiler(self):
+        run(TRACE + '''Enum.AddOnProfilerMetric={PeakTime=4,SessionAverageTime=0}
+        C_AddOnProfiler={IsEnabled=function() return true end,
+            GetTopKAddOnsForMetric=function(m,k) return {{addOnName='Platynator',metricValue=7.5},{addOnName='ForeverFlip',metricValue=3}} end}
+        local text=table.concat(Log.traceCommand('cpu'),'\\n')
+        assert(text:find('Platynator 7.5',1,true), text)
+        C_AddOnProfiler=nil
+        assert(F.Compat.topAddons('PeakTime',5)==nil,'no profiler, no ranking')''')
 
 
 if __name__ == '__main__':

@@ -773,6 +773,7 @@ function Log.clearTrace()
         F.db.trace, F.db.traceStats, F.db.traceSlow = {}, {}, {}
     end
     Log.skipped, Log.phases, Log.jobs, Log.cacheStats = {}, {}, {}, {}
+    Log.cpuReset()
     traceLast = nil
 end
 
@@ -1409,7 +1410,196 @@ function Log.actionLines(count)
     return out
 end
 
--- /ff trace [stats|slow|clear|on|off|<lines>]: the answer, as lines for the chat.
+-- Where the processor time of this session went, kept always (not only in DEV mode) because a
+-- player reports "high CPU" after the fact: the frame update by part, the events by name, and the
+-- frames that took long with what ran in them. Session numbers only, a few table updates a call.
+Log.FRAME_MS = 1000 / 60
+Log.HEAVY_MS = 33
+local ledger, frames, heavy, framePart, frameMs, frameParts = nil, nil, nil, {}, {}, 0
+function Log.cpuReset()
+    ledger = { part = {}, event = {} }
+    frames = { n = 0, total = 0, max = 0, over17 = 0, over33 = 0, over50 = 0, over100 = 0 }
+    heavy = {}
+    frameParts = 0
+end
+Log.cpuReset()
+
+function Log.cpuNote(kind, name, ms)
+    local list = ledger[kind]
+    local e = list[name]
+    if not e then
+        e = { n = 0, total = 0, max = 0 }
+        list[name] = e
+    end
+    e.n, e.total = e.n + 1, e.total + ms
+    if ms > e.max then
+        e.max = ms
+    end
+    if kind == "part" and ms >= 1 and frameParts < 8 then
+        frameParts = frameParts + 1
+        framePart[frameParts], frameMs[frameParts] = name, ms
+    end
+end
+
+function Log.frameStart()
+    frameParts = 0
+end
+
+-- What the player was doing while a heavy frame ran: the job states, as short words.
+local function activity()
+    local words = {}
+    local scan = F.Scan and F.Scan.job
+    if scan then
+        words[#words + 1] = "scan:" .. tostring(scan.state)
+    end
+    if F.Deals and F.Deals.batch and F.Deals.batch.active then
+        words[#words + 1] = "check-all"
+    end
+    if F.Sniper and (F.Sniper.quick or F.db and F.db.settings and F.db.settings.sniper) then
+        words[#words + 1] = "sniper"
+    end
+    if F.Raw and F.Raw.job then
+        words[#words + 1] = "import"
+    end
+    local ui = F.UI
+    if ui and ui.frame and ui.frame.IsShown and ui.frame:IsShown() then
+        words[#words + 1] = "window:" .. tostring(ui.section)
+    end
+    return #words > 0 and table.concat(words, " ") or "idle"
+end
+
+local lastHeavyTrace = 0
+-- The whole frame update took `ms`: counted, and when it was long, kept with its parts.
+function Log.frameEnd(ms)
+    frames.n, frames.total = frames.n + 1, frames.total + ms
+    if ms > frames.max then
+        frames.max = ms
+    end
+    if ms < Log.FRAME_MS then
+        return
+    end
+    frames.over17 = frames.over17 + 1
+    if ms < Log.HEAVY_MS then
+        return
+    end
+    frames.over33 = frames.over33 + 1
+    if ms >= 50 then
+        frames.over50 = frames.over50 + 1
+    end
+    if ms >= 100 then
+        frames.over100 = frames.over100 + 1
+    end
+    local parts = {}
+    for i = 1, frameParts do
+        parts[i] = string.format("%s %.0f ms", framePart[i], frameMs[i])
+    end
+    local what = #parts > 0 and table.concat(parts, ", ") or "nothing measured in the frame update"
+    local now = clock()
+    heavy[#heavy + 1] = { at = now, ms = ms, parts = what, doing = activity() }
+    if #heavy > 12 then
+        table.remove(heavy, 1)
+    end
+    -- Saved too, so the answer is there after a reload; one line a second at most.
+    if now - lastHeavyTrace >= 1 then
+        lastHeavyTrace = now
+        Log.trace("heavyframe", "%.0f ms: %s (%s)", ms, what, heavy[#heavy].doing)
+    end
+end
+
+local function ledgerLines(kind, limit, out, L)
+    local names = {}
+    for name in pairs(ledger[kind]) do
+        names[#names + 1] = name
+    end
+    table.sort(names, function(a, b)
+        return ledger[kind][a].total > ledger[kind][b].total
+    end)
+    for i, name in ipairs(names) do
+        if i > limit then
+            break
+        end
+        local e = ledger[kind][name]
+        out[#out + 1] = string.format(
+            L("  %s: %d times, %.0f ms in all, %.2f ms a time, longest %.0f ms"),
+            name,
+            e.n,
+            e.total,
+            e.total / e.n,
+            e.max
+        )
+    end
+    return #names
+end
+
+-- The processor report: what the game measures for the addon, what the frame update and the events
+-- account for, the busiest parts, the heaviest frames and the other addons' peaks.
+function Log.cpuLines()
+    local L = F.Locale.text
+    local out = {}
+    local r = Log.load()
+    for _, line in ipairs(loadSummary(r)) do
+        out[#out + 1] = line
+    end
+    if r.session and frames.n > 0 then
+        local events = 0
+        for _, e in pairs(ledger.event) do
+            events = events + e.total
+        end
+        local measured = (frames.total + events) / frames.n
+        out[#out + 1] = string.format(
+            L(
+                "The game counts %.2f ms a frame for Forever Flip this session; its frame update and events explain %.2f. The rest is clicks, tooltips, window scripts and the game calling back."
+            ),
+            r.session,
+            measured
+        )
+    end
+    out[#out + 1] = string.format(
+        L(
+            "Frame update: %d frames, %.2f ms on average, longest %.0f ms. Over 17 / 33 / 50 / 100 ms: %d / %d / %d / %d."
+        ),
+        frames.n,
+        frames.n > 0 and frames.total / frames.n or 0,
+        frames.max,
+        frames.over17,
+        frames.over33,
+        frames.over50,
+        frames.over100
+    )
+    out[#out + 1] = L("Busiest parts of the frame update (this session):")
+    if ledgerLines("part", 14, out, L) == 0 then
+        out[#out + 1] = L("  none yet")
+    end
+    out[#out + 1] = L("Busiest game events:")
+    if ledgerLines("event", 8, out, L) == 0 then
+        out[#out + 1] = L("  none yet")
+    end
+    out[#out + 1] = L("Heaviest frames, newest last (what ran in them, and what was going on):")
+    if #heavy == 0 then
+        out[#out + 1] = L("  none: no frame update took 33 ms or more")
+    end
+    for _, h in ipairs(heavy) do
+        local stamp = date and date("%m-%d %H:%M:%S", h.at) or tostring(h.at)
+        out[#out + 1] = string.format("  %s %.0f ms: %s (%s)", stamp, h.ms, h.parts, h.doing)
+    end
+    for _, which in ipairs({ "PeakTime", "SessionAverageTime" }) do
+        local top = F.Compat.topAddons(which, 5)
+        if top and #top > 0 then
+            local items = {}
+            for _, a in ipairs(top) do
+                items[#items + 1] = string.format("%s %.1f", a[1], a[2])
+            end
+            out[#out + 1] = string.format(
+                L("Addons by %s (ms): %s"),
+                which == "PeakTime" and L("longest frame") or L("average a frame"),
+                table.concat(items, ", ")
+            )
+        end
+    end
+    return out
+end
+
+-- /ff trace [cpu|stats|slow|load|memory|actions|clear|on|off|<lines>]: the answer, as lines for the chat.
 function Log.traceCommand(arg)
     local L = F.Locale.text
     local db = F.db
@@ -1421,6 +1611,9 @@ function Log.traceCommand(arg)
     if arg == "on" or arg == "off" then
         Log.setTracing(arg == "on")
         return { arg == "off" and L("Trace off.") or L("Trace on.") }
+    end
+    if arg == "cpu" then
+        return Log.cpuLines()
     end
     if arg == "load" then
         return Log.loadLines()
@@ -1436,14 +1629,25 @@ function Log.traceCommand(arg)
         return { db.settings.dev and L("DEV mode on: every action is traced.") or L("DEV mode off.") }
     end
     local out = {}
+    if arg == "" then
+        for _, line in ipairs(Log.cpuLines()) do
+            out[#out + 1] = line
+        end
+    end
     if arg == "stats" or arg == "" then
         out[#out + 1] = L("Times (ms unless the kind says s):")
         for _, line in ipairs(Log.statLines()) do
             out[#out + 1] = "  " .. line
         end
     end
+    if arg == "slow" then
+        for _, line in ipairs(Log.cpuLines()) do
+            out[#out + 1] = line
+        end
+    end
     if arg == "slow" or arg == "" then
-        out[#out + 1] = L("Slowest searches:")
+        out[#out + 1] =
+            L("Slowest searches (their time includes the wait for the server and the throttle, not processor time):")
         for i, s in ipairs(type(db.traceSlow) == "table" and db.traceSlow or {}) do
             if i > 10 then
                 break

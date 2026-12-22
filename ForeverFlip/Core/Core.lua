@@ -1701,13 +1701,15 @@ local function dispatch(event, ...)
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
-    local start = F.db and F.Log.dev() and F.Log.ms()
+    local first = F.Log.ms()
+    local start = F.db and F.Log.dev() and first
     local kb0 = start and F.Log.kb()
     local d0, p0, s0
     if start then
         d0, p0, s0 = F.Log.work()
     end
     local ok, err = dispatch(event, ...)
+    F.Log.cpuNote("event", event, F.Log.ms() - first)
     if start then
         -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
         -- than a rare slow one. The records it read back and the Sure it worked out are counted too.
@@ -1781,6 +1783,7 @@ local function part(dev, name, fn, ...)
         F.Log.jobSlice(phase, t0, finish, kb0, after, workUntil)
     end
     local work = dev and F.Log.workSince(name, d0, p0, s0) or ""
+    F.Log.cpuNote("part", name, spent)
     if spent >= F.Log.SLOW_MS then
         F.Log.stat("slowframe." .. name .. ".ms", spent, kb)
         F.Log.trace(
@@ -2003,10 +2006,12 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     local dev = F.db and F.Log.dev()
     local t0, kb0 = dev and F.Log.ms(), dev and F.Log.kb()
     local frameStarted = debugprofilestop and debugprofilestop()
+    F.Log.frameStart()
     local ok, err = xpcall(runUpdate, trace)
     workUntil = nil
     if frameStarted then
         E.lastUpdateMs = math.max(0, debugprofilestop() - frameStarted)
+        F.Log.frameEnd(E.lastUpdateMs)
     end
     if not ok then
         report(err)
@@ -2327,7 +2332,16 @@ SlashCmdList.FOREVERFLIP = function(msg)
     end
     if msg == "trace" or msg:match("^trace%s") then
         -- The saved timeline and times of searches, checks and slow frames (Log.trace).
-        for _, line in ipairs(F.Log.traceCommand(msg:match("^trace%s+(.-)%s*$"))) do
+        local arg = msg:match("^trace%s+(.-)%s*$")
+        local lines = F.Log.traceCommand(arg)
+        -- The reports are long and get copied into a message: a window with the text selectable.
+        -- The one-line answers (on, off, clear, dev) stay in the chat.
+        local short = arg == "clear" or arg == "on" or arg == "off" or arg == "dev"
+        if not short and F.UI and F.UI.showText then
+            F.UI.showText(F.Locale.text("Trace: press Ctrl+A, then Ctrl+C to copy."), table.concat(lines, "\n"))
+            return
+        end
+        for _, line in ipairs(lines) do
             say(line)
         end
         if F.UI and F.UI.refreshMessages then

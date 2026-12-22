@@ -64,7 +64,7 @@ class JobMemoryTests(unittest.TestCase):
         assert(s.calls==2 and s.ms==7 and s.slowest==4 and s.late==4 and s.peak==2048)
         assert(not F.db.jobs)
         printed={}
-        SlashCmdList.FOREVERFLIP('memory')
+        SlashCmdList.FOREVERFLIP('memory'); printed={F.UI.exportFrame.box:GetText()}
         local text=table.concat(printed,' ')
         assert(text:find('Merging prices: 2 steps, 7.0 ms total',1,true),text)
         assert(text:find('2.0 MiB',1,true),text)

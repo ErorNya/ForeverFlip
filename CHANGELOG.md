@@ -7,6 +7,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`/ff trace` opens a window you can copy from, and says where the processor time went.** `/ff trace`, `/ff trace slow`, `/ff trace load` and the other reports now open a window
+  (Ctrl+A, Ctrl+C) instead of printing into the chat. A new `/ff trace cpu` shows what the game
+  measures for Forever Flip, the busiest parts of its frame update and events, the frames that took
+  33 ms or more with what ran in them (a scan, Check all, the sniper, an import, the open page),
+  and the addons with the longest frames. It counts without DEV mode, so a high CPU figure in the
+  Game Menu can be traced after the fact. The slowest searches list now says its times are waiting
+  for the server, not processor time.
+
 ### Fixed
 
 - **Deal marks on the price tiers of a commodity in the Buy tab.** The green mark showed on item

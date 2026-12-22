@@ -387,6 +387,27 @@ function C.loadedAddons()
     return out
 end
 
+-- The addons that took the most processor time by a profiler metric ("PeakTime", "SessionAverageTime"),
+-- as { name, milliseconds } pairs; nil where the client has no addon profiler. Reading it changes
+-- nothing: it is the game's own measurement, the one behind the Game Menu's CPU lines.
+function C.topAddons(which, count)
+    local P, M = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
+    if not (type(P) == "table" and P.GetTopKAddOnsForMetric and M and M[which]) then
+        return nil
+    end
+    local ok, list = pcall(P.GetTopKAddOnsForMetric, M[which], count)
+    if not ok or type(list) ~= "table" then
+        return nil
+    end
+    local out = {}
+    for _, r in ipairs(list) do
+        if type(r) == "table" and type(r.addOnName) == "string" and U.finite(r.metricValue) then
+            out[#out + 1] = { r.addOnName, r.metricValue }
+        end
+    end
+    return out
+end
+
 -- GetItemInfo moved to C_Item on the WoW Forever client; the global may be missing. The last three
 -- (subclass, bind type, expansion) are Retail's: the expansion decides what an item disenchants into.
 -- On WoW Forever a recipe's or manual's tooltip hands out the link of the item it makes, through
