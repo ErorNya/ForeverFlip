@@ -1804,6 +1804,12 @@ local function part(dev, name, fn, ...)
     end
 end
 
+function E.repackPass(db, budget, at, ms)
+    local packed = F.Data.repackStep(db, budget, at, ms)
+    E.repackGap = (packed or 0) > 0 and 0.25 or 1
+    return packed
+end
+
 -- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
 -- Idle services skip the timers, trace counters and protected call in part().
 local function dispatch(dev, due, name, fn, ...)
@@ -1933,9 +1939,15 @@ function E.update(elapsed)
         or F.Mail.job
         or F.Shopping.importing
         or F.Shopping.lookup
-    if not jobs and now - (E.repackAt or 0) >= 0.25 and (not workUntil or debugprofilestop() < workUntil) then
+    -- A pass that packed nothing means the records are quiet; the next one waits a second, because
+    -- an idle session spent a millisecond a frame sweeping 58,000 records for six packs a minute.
+    if
+        not jobs
+        and now - (E.repackAt or 0) >= (E.repackGap or 0.25)
+        and (not workUntil or debugprofilestop() < workUntil)
+    then
         E.repackAt = now
-        part(dev, "Data.repack", F.Data.repackStep, F.db, 400, nil, E.workSlice(2))
+        part(dev, "Data.repack", E.repackPass, F.db, 400, nil, E.workSlice(2))
     end
     -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
     if not jobs and (not workUntil or debugprofilestop() < workUntil) then
