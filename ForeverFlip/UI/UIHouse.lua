@@ -2608,17 +2608,17 @@ local function mine()
     local count = label(p.frame, 1061 - refreshWidth, 18, 170)
     count:SetJustifyH("RIGHT")
     count:SetFontObject(UI.theme.tracked("ForeverFlipAuctionCount", 9, UI.theme.rgb.dim))
-    local draw = list(
-        p,
-        245,
-        916,
-        { { "Item", 0, 498 }, { "Bid price", 498, 172 }, { "Buyout price", 670, 155 }, { "Time left", 825, 91 } },
-        function(v)
-            clear()
-            chosen = v.auction.auctionID
-            p.refresh()
-        end
-    )
+    local draw = list(p, 245, 916, {
+        { "Item", 0, 380 },
+        { "Quantity", 380, 90 },
+        { "Bid price", 470, 170 },
+        { "Buyout price", 640, 160 },
+        { "Time left", 800, 116 },
+    }, function(v)
+        clear()
+        chosen = v.auction.auctionID
+        p.refresh()
+    end)
     local status = label(p.frame, 247, 692, 717)
     status:SetFontObject(theme.text("ForeverFlipAuctionNotice", 12, colors.muted))
     status:SetWordWrap(false)
@@ -2697,15 +2697,17 @@ local function mine()
                     or L(({ "Short", "Medium", "Long", "Very long" })[a.band] or "-")
                 local price = a.hasBuyout and a.price or a.buyout
                 data[#data + 1] = {
-                    title .. "  " .. UI.C.dim .. "×" .. (a.qty or 1) .. "|r",
-                    money(a.bid or a.minBid),
+                    title,
+                    tostring(a.qty or 1),
+                    -- A commodity has no bid, only a unit price.
+                    a.kind == "commodity" and "-" or money(a.bid or a.minBid),
                     money(price),
                     a.sold and L("Sold") or not bids and not T.canCancel(a) and L("Pending") or left,
                     id = a.id,
                     auction = a,
                     selected = chosen == a.auctionID,
                     title = title,
-                    values = { title, a.bid or a.minBid or 0, price or 0, a.timeLeft or a.band or 0 },
+                    values = { title, a.qty or 1, a.bid or a.minBid or 0, price or 0, a.timeLeft or a.band or 0 },
                 }
                 if chosen == a.auctionID and (bids or T.canCancel(a)) then
                     selected = a

@@ -16,7 +16,8 @@ All notable changes are listed here. The format follows
   and the addons with the longest frames. It counts without DEV mode, so a high CPU figure in the
   Game Menu can be traced after the fact. The slowest searches list now says its times are waiting
   for the server, not processor time.
-- **Sell can post an item with a starting bid, as the game's Sell tab does.** For an item that is not a commodity, a Starting Bid field sits under the price. Leave it empty for a buyout only. A bid above the buyout is refused before anything is sent, and the post still needs your click on Create Auction. The Classic layout's Sell page does not have the field yet.
+- **Sell can post an item with a starting bid, as the game's Sell tab does.** For an item that is not a commodity, a Starting Bid field sits under the price. Leave it empty for a buyout only. A bid above the buyout is refused before anything is sent, and the post still needs your click on Create Auction.
+- **The Auctions tab has a Quantity column, as the game's list does.** The count used to sit after the item name; a commodity shows no bid, only its price.
 
 ### Fixed
 

@@ -427,7 +427,7 @@ class OwnedAuctionTests(unittest.TestCase):
         owned = {{ auctionID=702, itemKey={itemID=30}, quantity=1, bidAmount=130, timeLeftSeconds=3600 }}
         fire('OWNED_AUCTIONS_UPDATED')
         UI.win.show('mine')
-        assert(row().cells[2]:GetText() ~= '-' and row().cells[3]:GetText() == '-')
+        assert(row().cells[3]:GetText() ~= '-' and row().cells[4]:GetText() == '-' and row().cells[2]:GetText() == '1')
         """)
 
     def test_tab_switch_drops_cancel_selection_and_a_new_click_cancels_once(self):
