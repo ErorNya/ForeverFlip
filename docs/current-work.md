@@ -30,9 +30,8 @@ uses the same names as the welcome page and the Windows app.
 
 ## Not released yet
 
-The work chosen from the 23 December research is in all three repositories. In the addon the formulas are on `main` and
-the rest is committed on the branch `feature/merchant-buy-filter`. In Sync and the site only the formulas are committed, and
-nothing is deployed. The addon was installed into the maintainer's WoW Forever on 23 December for the checks below. The
+The work chosen from the 23 December research is in all three repositories. In the addon all of it is on `main`. In Sync and the
+site only the formulas are committed, and nothing is deployed. The addon was installed into the maintainer's WoW Forever on 23 December for the checks below. The
 changelogs list what players get. Before a release:
 
 1. Run T75 to T101 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
@@ -42,11 +41,11 @@ changelogs list what players get. Before a release:
 4. Deploy the site together with its nginx file. Until then items the addon has not scanned keep the site's old, low Sure, and
    the best hours are still the unchecked ones.
 
-Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment, on the same branch:
+Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment:
 auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
 merchant window's new layout, Sell junk, Alt-click to keep, and the game's close buttons in the Warcraft look (T93 to T96).
 
-On the same branch and not installed yet: only Buy buys at a merchant, the filter of what
+On `main` and not installed yet: only Buy buys at a merchant, the filter of what
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the
 scan read while it arrives (T99), charts laid over each other (T100) and the deal's figures as a table (T101).
 
