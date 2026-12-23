@@ -16,7 +16,7 @@ auction cut, estimated demand and sale chance beside the lot so the decision is 
 
 It shows profit after the cut and deposits, estimated sales per day, and the chance of a sale at that
 price. It checks the current auction before the Buy button is enabled. Every purchase, bid, post, and
-cancel still needs your click. Sync is optional and there is no desktop app.
+cancel still needs your click. No desktop app is required. Sync, a small Windows app, is optional.
 
 If you prefer the old auction-house layout, choose Settings -> Interface -> Classic 3.5. Simple mode
 is on the same page.
@@ -77,7 +77,7 @@ and the guide does not claim an unverified result.
 Hi. I make Forever Flip, a free and open-source auction-house addon for WoW Forever. It shows profit
 after the cut and deposits, estimated sales per day, and sale chance before a player buys. It checks
 the live price before the Buy button works, and every purchase, bid, post, and cancel still needs the
-player's click. Sync is optional and there is no desktop app.
+player's click. No desktop app is required. Sync, a small Windows app, is optional.
 
 I am looking for a creator who covers WoW Forever or auction-house flipping and wants to test the
 workflow. I can explain how the estimates are calculated and provide a clean build for recording. No
