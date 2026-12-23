@@ -134,6 +134,12 @@ copy, and its first section lists what was done and what was not. The offline te
 
 - Release none of it without T58–T60 of the [checklist](testing.md). They cover the login import, the frame rate and
   the logout, which writes the player's whole history.
+- After the audit the import of a new hour went from 7.8 to 4.4 seconds of work, takes a tenth of the frame away from the
+  auction house, and compresses every record when it ends (`Engine.restPass`). Old and new code gave the same 66,188 records
+  from two real packs in a row and the same saved file. The estimate for the import was 2 to 3 seconds.
+- Compressed records cost about 0.8 seconds of extra work over the first 15 seconds at the auction house, and up to a second at
+  logout, both in the simulator. If either shows in the game, let `restPass` wait a few minutes first.
+- The hourly file itself is the next step for the import: the site could send only what changed. That needs a deploy.
 - The background share is a quarter of the frame, and 0.6 while a full scan is read. If a scan feels too slow on a fast screen,
   change `Engine.WAITED_SHARE`.
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from

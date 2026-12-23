@@ -1974,35 +1974,203 @@ local function takePool()
     return {}
 end
 
--- Where each table of h.z lies: names, where each entry starts (its name) and its value, and where
--- it ends. Nil when the text is not "1:{...}" of whole values, or names a table twice.
-local function splitCold(z, out)
-    local prefix = D.Z_VERSION .. ":{"
-    if type(z) ~= "string" or sub(z, 1, #prefix) ~= prefix or z:byte(#z) ~= 125 then
+-- Where the tables of h.z lie: names, where each entry starts (its name) and its value, and where
+-- it ends. The text is walked only as far as the table asked for (coldSpan): a merge writes the
+-- tables it touched first (joinCold), so the next hourly pack stops after them and never walks an
+-- item's sales and flow estimates, most of its text.
+local COLD_PREFIX = D.Z_VERSION .. ":{"
+
+-- The site's own tables in the one form D.mergeCommit gives them, before all others: the price with
+-- its forecast, then the price profile. One match reads them and says where the rest begins; the
+-- walk of coldSpan asks about each of their 28 names and numbers. Nil when the text starts otherwise.
+local SITE_TABLES = { "shared", "hp", "community", shared = true, hp = true, community = true }
+local NUMBER = "n([0-9.e+-]+);"
+local SITE_HEAD = "^"
+    .. COLD_PREFIX
+    .. "s6:shared{s2:at"
+    .. NUMBER
+    .. "s4:froms9:communitys5:hours"
+    .. NUMBER
+    .. "s1:m"
+    .. NUMBER
+    .. "s3:min"
+    .. NUMBER
+    .. "s1:n"
+    .. NUMBER
+    .. "s6:perDay"
+    .. NUMBER
+    .. "s4:sure"
+    .. NUMBER
+    .. "}s2:hp{s2:at"
+    .. NUMBER
+    .. "s1:n"
+    .. NUMBER
+    .. "s1:fs[0-9]+:([0-9A-Za-z.]+)}()"
+local SITE_SALES = "^s9:community{s2:at" .. NUMBER .. "s1:h" .. NUMBER .. "s1:s" .. NUMBER .. "}()"
+
+-- What the head of `text` holds, into `out`: its numbers as text, and where the rest begins.
+local function siteHead(text, out)
+    local at, hours, m, min, n, perDay, sure, seen, days, factors, rest = text:match(SITE_HEAD)
+    out.head = rest ~= nil
+    if not rest then
+        return false
+    end
+    out.siteAt, out.hours, out.m, out.min, out.units, out.perDay, out.sure = at, hours, m, min, n, perDay, sure
+    out.hpAt, out.hpDays, out.hpFactors = seen, days, factors
+    local soldAt, soldHours, sold, after = text:match(SITE_SALES, rest)
+    out.soldAt, out.soldHours, out.sold, out.next = soldAt, soldHours, sold, after or rest
+    return true
+end
+
+-- One table of the head, made anew for each reader. Nil when the head has none.
+local function headField(out, k)
+    if not out.head then
+        return nil
+    elseif k == "shared" then
+        return {
+            at = asNumber(out.siteAt),
+            m = asNumber(out.m),
+            min = asNumber(out.min),
+            n = asNumber(out.units),
+            from = "community",
+            perDay = asNumber(out.perDay),
+            sure = asNumber(out.sure),
+            hours = asNumber(out.hours),
+        }
+    elseif k == "hp" then
+        return { at = asNumber(out.hpAt), n = asNumber(out.hpDays), f = out.hpFactors }
+    elseif k == "community" and out.soldAt then
+        return { at = asNumber(out.soldAt), h = asNumber(out.soldHours), s = asNumber(out.sold) }
+    end
+end
+
+-- A number of the head as text, or nil when the saved copy would round it (D.round4).
+local function headNumber(v)
+    if type(v) ~= "number" or not U.finite(v) then
         return nil
     end
-    local i, n = #prefix + 1, 0
-    while i < #z do
-        local at = skipValue(z, i, 1)
-        local stop = at and skipValue(z, at, 1)
-        if not stop or stop > #z then
+    local text = encodeNumber(v, true, 0)
+    if rounded[0] then
+        rounded[0] = nil
+        return nil
+    end
+    return text
+end
+
+local function fieldCount(t)
+    local n = 0
+    for _ in next, t do
+        n = n + 1
+    end
+    return n
+end
+
+-- The head from its numbers as text (`sold`: the units sold with their hours and time, if any).
+local function headText(at, hours, m, min, n, perDay, sure, seen, days, factors, soldAt, soldHours, sold)
+    return COLD_PREFIX
+        .. "s6:shared{s2:atn"
+        .. at
+        .. ";s4:froms9:communitys5:hoursn"
+        .. hours
+        .. ";s1:mn"
+        .. m
+        .. ";s3:minn"
+        .. min
+        .. ";s1:nn"
+        .. n
+        .. ";s6:perDayn"
+        .. perDay
+        .. ";s4:suren"
+        .. sure
+        .. ";}s2:hp{s2:atn"
+        .. seen
+        .. ";s1:nn"
+        .. days
+        .. ";s1:fs"
+        .. #factors
+        .. ":"
+        .. factors
+        .. "}"
+        .. (sold and "s9:community{s2:atn" .. soldAt .. ";s1:hn" .. soldHours .. ";s1:sn" .. sold .. ";}" or "")
+end
+
+-- The head for these three tables, or nil when one holds anything else.
+local function writeHead(shared, hp, community)
+    if
+        type(shared) ~= "table"
+        or type(hp) ~= "table"
+        or shared.from ~= "community"
+        or fieldCount(shared) ~= 8
+        or fieldCount(hp) ~= 3
+        or type(hp.f) ~= "string"
+        or not find(hp.f, "^[0-9A-Za-z.]+$")
+        or community ~= nil and (type(community) ~= "table" or fieldCount(community) ~= 3)
+    then
+        return nil
+    end
+    local at, hours, m = headNumber(shared.at), headNumber(shared.hours), headNumber(shared.m)
+    local min, n, perDay = headNumber(shared.min), headNumber(shared.n), headNumber(shared.perDay)
+    local sure, seen, days = headNumber(shared.sure), headNumber(hp.at), headNumber(hp.n)
+    if not (at and hours and m and min and n and perDay and sure and seen and days) then
+        return nil
+    end
+    local soldAt, soldHours, sold
+    if community then
+        soldAt, soldHours, sold = headNumber(community.at), headNumber(community.h), headNumber(community.s)
+        if not (soldAt and soldHours and sold) then
             return nil
         end
-        local name = sub(z, i, at - 1)
+    end
+    return headText(at, hours, m, min, n, perDay, sure, seen, days, hp.f, soldAt, soldHours, sold)
+end
+
+local function splitCold(z, out)
+    if type(z) ~= "string" or sub(z, 1, #COLD_PREFIX) ~= COLD_PREFIX or z:byte(#z) ~= 125 then
+        out.text = nil
+        return false
+    end
+    out.n, out.text, out.next = 0, z, #COLD_PREFIX + 1
+    siteHead(z, out)
+    return true
+end
+
+-- The entry of the table `name` (written "s2:hp") after the head, or false when there is none. Nil
+-- when the text walked is not whole values, or names a table twice.
+local function coldSpan(out, name)
+    local z, n = out.text, out.n
+    local size, entry = #z, false
+    -- With its brace: every price of the site says from = "community", the name of a table too.
+    local opening = name .. "{"
+    for i = 1, n do
+        if out.name[i] == name then
+            return i
+        end
+    end
+    -- A name found nowhere in the rest is not there; one found may be inside another table's text.
+    while out.next < size and find(z, opening, out.next, true) do
+        local i = out.next
+        local at = skipValue(z, i, 1)
+        local stop = at and skipValue(z, at, 1)
+        if not stop or stop > size then
+            return nil
+        end
+        local found = sub(z, i, at - 1)
         for j = 1, n do
-            if out.name[j] == name then
+            if out.name[j] == found then
                 return nil
             end
         end
         n = n + 1
-        out.name[n], out.first[n], out.at[n], out.last[n] = name, i, at, stop - 1
-        i = stop
+        out.name[n], out.first[n], out.at[n], out.last[n] = found, i, at, stop - 1
+        out.n, out.next = n, stop
+        if found == name then
+            entry = n
+        end
     end
-    out.n, out.text = n, z
-    return out
+    return entry
 end
 local function newSpans()
-    return { n = 0, name = {}, first = {}, at = {}, last = {} }
+    return { n = 0, next = 0, name = {}, first = {}, at = {}, last = {} }
 end
 local spans, savedSpans, pieces, savedPieces = newSpans(), newSpans(), {}, {}
 
@@ -2049,8 +2217,13 @@ function D.setCold(h, key, value)
     local z = rawget(h, "z")
     local current = rawget(h, key)
     -- Clearing a field the text does not hold: every item without sales at every hourly import.
-    -- Without its name anywhere in the text, the field is certainly not there.
-    if value == nil and current == nil and type(z) == "string" and not find(z, "s" .. #key .. ":" .. key, 1, true) then
+    -- Without its name and brace anywhere in the text, the table is certainly not there.
+    if
+        value == nil
+        and current == nil
+        and type(z) == "string"
+        and not find(z, "s" .. #key .. ":" .. key .. "{", 1, true)
+    then
         return true
     end
     frostSeen[h] = nil
@@ -2110,44 +2283,68 @@ end
 -- (`back` days), and a new row pushes the oldest out of a full record: D.mergeTrim reads that one
 -- alone and moves its sales into the month's rings.
 local views, viewStarts = setmetatable({}, { __mode = "k" }), {}
-local COLD_NAME = {}
+local COLD_NAME, COLD_KEY = {}, {}
 for name in pairs(D.COLD_FIELDS) do
     COLD_NAME[name] = "s" .. #name .. ":" .. name
+    COLD_KEY[COLD_NAME[name]] = name
 end
 
--- h.z with the tables the merge touched (`cold`) written anew and the text of the others kept, and
+-- False when a table in `cold` cannot be told apart in the text.
+local function locateCold(out, cold)
+    for k in pairs(cold) do
+        if coldSpan(out, COLD_NAME[k]) == nil then
+            return false
+        end
+    end
+    return true
+end
+
+-- The text of the tables not in `cold`: the ones walked past, then the rest as one piece.
+local function keepCold(from, cold, out, count)
+    local text = from.text
+    for i = 1, from.n do
+        if not cold[COLD_KEY[from.name[i]]] then
+            count = count + 1
+            out[count] = sub(text, from.first[i], from.last[i])
+        end
+    end
+    if from.next < #text then
+        count = count + 1
+        out[count] = sub(text, from.next, -2)
+    end
+    return count
+end
+
+-- h.z with the tables the merge touched (`cold`) written anew, before the text of the others, and
 -- the same for its rounded copy. False when no table is left, nil when it cannot be written so.
 local function joinCold(h, v, cold)
     local z, previous = rawget(h, "z"), saveCold[h]
-    if hasCold(h) or z ~= nil and spans.text ~= z and not splitCold(z, spans) then
+    if
+        hasCold(h)
+        or z ~= nil and spans.text ~= z and not splitCold(z, spans)
+        or previous and savedSpans.text ~= previous and not splitCold(previous, savedSpans)
+    then
         return nil
     end
-    if previous and not splitCold(previous, savedSpans) then
+    -- The head is written whole: what the merge left alone in it goes in again.
+    if z ~= nil and spans.head then
+        for _, k in ipairs(SITE_TABLES) do
+            local value = not cold[k] and headField(spans, k)
+            if value then
+                cold[k] = true
+                rawset(v, k, value)
+            end
+        end
+    end
+    if z ~= nil and not locateCold(spans, cold) or previous and not locateCold(savedSpans, cold) then
         return nil
     end
     local n, m, differs = 1, 1, previous ~= nil
-    pieces[1], savedPieces[1] = D.Z_VERSION .. ":{", D.Z_VERSION .. ":{"
-    local function keep(from, text, out, count)
-        for i = 1, from.n do
-            local name = from.name[i]
-            local touched
-            for k in pairs(cold) do
-                touched = touched or COLD_NAME[k] == name
-            end
-            if not touched then
-                count = count + 1
-                out[count] = sub(text, from.first[i], from.last[i])
-            end
-        end
-        return count
-    end
-    if z ~= nil then
-        n = keep(spans, z, pieces, n)
-        m = keep(previous and savedSpans or spans, previous or z, savedPieces, m)
-    end
+    local head = cold.shared and cold.hp and writeHead(rawget(v, "shared"), rawget(v, "hp"), rawget(v, "community"))
+    pieces[1], savedPieces[1] = head or COLD_PREFIX, head or COLD_PREFIX
     local written = true
     for k in pairs(cold) do
-        local value = rawget(v, k)
+        local value = not (head and SITE_TABLES[k]) and rawget(v, k)
         if type(value) == "table" then
             local body, saved = D.encodeValue(value, true, 1)
             if not body then
@@ -2159,8 +2356,12 @@ local function joinCold(h, v, cold)
             savedPieces[m - 1], savedPieces[m] = COLD_NAME[k], saved or body
         end
     end
+    if z ~= nil then
+        n = keepCold(spans, cold, pieces, n)
+        m = keepCold(previous and savedSpans or spans, cold, savedPieces, m)
+    end
     local text, saved
-    if written and n > 1 then
+    if written and (head or n > 1) then
         text = table.concat(pieces, "", 1, n) .. "}"
         saved = differs and table.concat(savedPieces, "", 1, m) .. "}" or nil
     end
@@ -2178,16 +2379,21 @@ local viewMeta = {
         local s = views[v]
         if D.COLD_FIELDS[k] then
             local z, value = rawget(s.h, "z"), nil
-            if z ~= nil and (spans.text == z or splitCold(z, spans)) then
-                local name = COLD_NAME[k]
-                for i = 1, spans.n do
-                    if spans.name[i] == name then
-                        value = decodeValue(z, spans.at[i])
-                        break
-                    end
+            if z ~= nil then
+                local entry
+                if spans.text == z or splitCold(z, spans) then
+                    value = headField(spans, k)
+                    entry = value ~= nil or coldSpan(spans, COLD_NAME[k])
                 end
-            elseif z ~= nil then
-                value = D.decodeField(z, D.Z_VERSION, k)
+                if entry == true then
+                    s.cold[k] = true
+                    rawset(v, k, value)
+                    return value
+                elseif entry then
+                    value = decodeValue(z, spans.at[entry])
+                elseif entry == nil then
+                    value = D.decodeField(z, D.Z_VERSION, k)
+                end
             end
             s.cold[k] = true
             rawset(v, k, value)
@@ -2222,6 +2428,24 @@ function D.mergeView(h, day, back)
     then
         return nil
     end
+    -- Most packs come within the day of the one before: then only the newest row can change.
+    local newest = (back or 0) == 0 and text:match("^.*();")
+    local last = newest and tonumber(text:match("^([0-9]+)", newest + 1))
+    if newest and not last or last and last > day then
+        return nil
+    elseif last then
+        local v, s = { days = {} }, { h = h, text = text, cold = {}, dropped = 0 }
+        if last == day then
+            s.tail = D.DZ_VERSION .. ":" .. sub(text, newest + 1)
+            v.days = D.decodeDays(s.tail)
+            if not v.days or #v.days ~= 1 then
+                return nil
+            end
+        end
+        s.prefix = last == day and sub(text, 1, newest - 1) or text
+        views[v] = s
+        return setmetatable(v, viewMeta)
+    end
     -- Where each row starts; the rows from `keep` on are the ones the pack can change.
     local starts, rows = viewStarts, 0
     if #text >= head then
@@ -2245,7 +2469,8 @@ function D.mergeView(h, day, back)
     local v, s = {}, { h = h, text = text, cold = {}, rows = keep - 1, dropped = 0 }
     v.days = {}
     if keep <= rows then
-        v.days = D.decodeDays(D.DZ_VERSION .. ":" .. sub(text, starts[keep]))
+        s.tail = D.DZ_VERSION .. ":" .. sub(text, starts[keep])
+        v.days = D.decodeDays(s.tail)
         if not v.days or #v.days ~= rows - keep + 1 then
             return nil
         end
@@ -2257,9 +2482,165 @@ function D.mergeView(h, day, back)
     return setmetatable(v, viewMeta)
 end
 
+-- The usual row of a site pack, without the stand-in: the pack before left the item's text in the
+-- form above. Then only the rows of the days since (`back`), the head and the timing table change.
+-- Gives the head's numbers as text, `days` with those rows (reused, for S.mergeDay) and `t`. Nil for
+-- any other record: it goes through D.mergeView.
+local hourly, hourRows, dayMarks = newSpans(), {}, {}
+local function dayMark(day)
+    local mark = dayMarks[day]
+    if not mark then
+        mark = ";" .. day .. ","
+        dayMarks[day] = mark
+    end
+    return mark
+end
+
+-- Where the rest of a packed text begins, after the timing table when it follows the head.
+local function afterTiming(text, out)
+    if find(text, "s1:t{", out.next, true) ~= out.next then
+        return nil
+    end
+    return skipValue(text, out.next + 4, 1)
+end
+
+function D.hourOpen(h, day, back)
+    if type(h) ~= "table" or getmetatable(h) ~= D.HISTORY_MT or scratch or D.held(h) or not thaw(h) then
+        return nil
+    end
+    local text, z, previous = rawget(h, "dz"), rawget(h, "z"), saveCold[h]
+    if
+        type(text) ~= "string"
+        or rawget(h, "days") ~= nil
+        or saveDays[h]
+        or not splitCold(z, hourly)
+        or not hourly.head
+        or hasCold(h)
+    then
+        return nil
+    end
+    local first, before = #D.DZ_VERSION + 2, nil
+    if sub(text, first, first + #dayMark(day - back) - 2) ~= sub(dayMark(day - back), 2) then
+        for d = day - back, day do
+            before = find(text, dayMark(d), first, true)
+            if before then
+                break
+            end
+        end
+        before = before or #text + 1
+    end
+    local tail = before and D.DZ_VERSION .. ":" .. sub(text, before + 1) or text
+    local days = D.decodeDays(tail, hourRows)
+    -- A later day than the pack's, or a last row this cannot place, is for the plain merge.
+    local newest = days and (days[#days] or D.decodeDays(D.DZ_VERSION .. ":" .. text:match("[^:;]*$")))
+    newest = newest and (newest.d or newest[1] and newest[1].d)
+    if not newest or newest > day or #days == 0 and newest >= day - back then
+        return nil
+    end
+    hourly.t, hourly.saved = nil, nil
+    if find(z, "s1:t{", hourly.next, true) then
+        local stop = afterTiming(z, hourly)
+        if not stop then
+            return nil
+        end
+        hourly.t = decodeValue(z, hourly.next + 4)
+        hourly.next = stop
+    end
+    if previous then
+        local rest = splitCold(previous, savedSpans) and savedSpans.head and savedSpans.next
+        rest = rest and hourly.t and afterTiming(previous, savedSpans) or rest
+        if not rest then
+            return nil
+        end
+        hourly.saved = sub(previous, rest)
+        savedSpans.text = nil
+    end
+    hourly.record, hourly.days = h, days
+    hourly.dayText, hourly.before, hourly.tail = text, before, tail
+    return hourly
+end
+
+-- The price of `open` (D.hourOpen) at `at` with the pack's forecast and profile, and its days and
+-- timing as the caller merged them. `sale`: the item's units sold and their hours, false for none,
+-- nil to keep those it has. False when a number does not fit: nothing is written then.
+function D.hourWrite(open, at, m, min, n, forecast, profile, sale, limit)
+    local h, days = open.record, open.days
+    local seen, price, low, units = headNumber(at), headNumber(m), headNumber(min), headNumber(n)
+    local perDay, sure, hours = headNumber(forecast.perDay), headNumber(forecast.sure), headNumber(forecast.hours)
+    local counted = headNumber(profile.n)
+    if not (seen and price and low and units and perDay and sure and hours and counted) then
+        return false
+    end
+    local soldAt, soldHours, sold = open.soldAt, open.soldHours, open.sold
+    if sale then
+        soldAt, soldHours, sold = seen, headNumber(sale.h), headNumber(sale.s)
+        if not (soldHours and sold) then
+            return false
+        end
+    elseif sale == false then
+        sold = nil
+    end
+    for _, d in ipairs(days) do
+        U.dayPack(d)
+    end
+    local rows, savedRows = D.encodeDays(days, true)
+    if not rows or savedRows then
+        return false
+    end
+    local rest, savedRest = sub(open.text, open.next), open.saved
+    if open.t then
+        local body, savedBody = D.encodeValue(open.t, true, 1)
+        if not body then
+            return false
+        end
+        if savedBody or savedRest then
+            savedRest = "s1:t" .. (savedBody or body) .. (savedRest or rest)
+        end
+        rest = "s1:t" .. body .. rest
+    end
+    if rows ~= open.tail then
+        local older = open.before and sub(open.dayText, 1, open.before - 1)
+        if older and #days > 0 then
+            -- A new day pushes the oldest out of a full record (D.mergeTrim).
+            local count, at = 1, find(older, ";", 1, true)
+            while at do
+                count, at = count + 1, find(older, ";", at + 1, true)
+            end
+            while older and count + #days > limit do
+                local stop = find(older, ";", 1, true)
+                local old = D.decodeDays(stop and sub(older, 1, stop - 1) or older)
+                older = stop and D.DZ_VERSION .. ":" .. sub(older, stop + 1) or nil
+                count = count - 1
+                if old and old[1] then
+                    F.Market.retireDay(h, old[1], days[#days])
+                end
+            end
+            rows = older and older .. ";" .. sub(rows, #D.DZ_VERSION + 2) or rows
+        end
+        rawset(h, "dz", rows)
+    end
+    local head =
+        headText(seen, hours, price, low, units, perDay, sure, seen, counted, profile.f, soldAt, soldHours, sold)
+    local text, saved = head .. rest, savedRest and head .. savedRest
+    rawset(h, "z", text)
+    saveCold[h] = saved ~= text and saved or nil
+    frostSeen[h] = nil
+    return true
+end
+
 -- Market.trimDays for a record or its stand-in, whose older rows are still text.
 function D.mergeTrim(h, limit)
     local s, days = views[h], h.days
+    if s and not s.rows then
+        -- Counted only here: a view of the newest row alone rarely gets another one.
+        local at = 1
+        s.rows = 0
+        repeat
+            s.rows = s.rows + 1
+            at = find(s.prefix, ";", at, true)
+            at = at and at + 1
+        until not at
+    end
     while s and s.rows > 0 and s.rows + #days > limit do
         local head = #D.DZ_VERSION + 2
         local stop = find(s.prefix, ";", head, true)
@@ -2290,7 +2671,10 @@ function D.mergeCommit(v)
             end
         end
         local packed, saved = D.encodeDays(days, true)
-        if packed then
+        if packed and packed == s.tail and not saved and s.dropped == 0 then
+            -- The price, the cheapest and the units sold are what the row already said.
+            saveDays[h] = nil
+        elseif packed then
             local head = #D.DZ_VERSION + 2
             rawset(h, "dz", s.prefix and s.prefix .. ";" .. sub(packed, head) or packed)
             saveDays[h] = saved and (s.prefix and s.prefix .. ";" .. sub(saved, head) or saved) or nil
@@ -3239,8 +3623,17 @@ end
 -- In play: up to `budget` records a call and at most `ms` milliseconds of packing (one record takes
 -- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
 -- D.REPACK_AFTER seconds. Only the plain records marked at login bypass that first wait.
--- Newly created or reopened records still get the full grace period.
+-- Newly created or reopened records still get the full grace period. `resting`: nobody reads the
+-- records (E.restPass), so each packed one is compressed at once instead of after D.FREEZE_AFTER.
 local cursor = {}
+function D.repackRestart()
+    cursor = {}
+end
+
+-- The last call reached the end of the last house.
+function D.repackDone()
+    return cursor.order == nil or cursor.market == nil and cursor.i >= #cursor.order
+end
 local function nextMarket(markets)
     -- Snapshot only the scope names. A house added or removed between frames
     -- cannot invalidate next(), and the visible house goes last on every pass.
@@ -3262,7 +3655,7 @@ local function nextMarket(markets)
     return markets[cursor.market]
 end
 
-local function repackSlice(db, budget, at, ms)
+local function repackSlice(db, budget, at, ms, resting)
     local markets = type(db) == "table" and type(db.markets) == "table" and db.markets
     if not markets then
         return 0
@@ -3297,13 +3690,17 @@ local function repackSlice(db, budget, at, ms)
             local since = opened[h]
             if since == nil then
                 opened[h] = at
-            elseif since == false or at - since >= D.REPACK_AFTER then
+            end
+            if since == false or since and at - since >= D.REPACK_AFTER or resting and not open then
                 local done = open and D.packHistory(h, true)
                 if loose and packWarm(h) then
                     done = true
                 end
                 if done then
                     packed = packed + 1
+                    if resting and readingDepth == 0 then
+                        freeze(h)
+                    end
                     h = compactRecord(history, key, h)
                 else
                     -- An unknown field stays as a table. Do not retry it on every idle pass.
@@ -3313,9 +3710,9 @@ local function repackSlice(db, budget, at, ms)
         elseif type(h) == "table" and D.FREEZE and rawget(h, "cz") == nil and getmetatable(h) == D.HISTORY_MT then
             -- Packed and unread: compressed once it has waited D.FREEZE_AFTER seconds more.
             local since = frostSeen[h]
-            if since == nil then
+            if since == nil and not resting then
                 frostSeen[h] = at
-            elseif at - since >= D.FREEZE_AFTER and readingDepth == 0 and not D.held(history) then
+            elseif (resting or at - since >= D.FREEZE_AFTER) and readingDepth == 0 and not D.held(history) then
                 if freeze(h) then
                     packed = packed + 1
                     h = compactRecord(history, key, h)
@@ -3336,7 +3733,7 @@ end
 -- A held or already packed row still advances the cursor. Only repeated
 -- attempts at the same position count as a stall. A failed encoder leaves
 -- its own key in the cursor, so the next slice can continue past it.
-function D.repackStep(db, budget, at, ms)
+function D.repackStep(db, budget, at, ms, resting)
     if not db or not db.markets or budget <= 0 then
         return 0
     end
@@ -3345,7 +3742,7 @@ function D.repackStep(db, budget, at, ms)
         return 0
     end
     local previous, market, key = cursor, cursor.market, cursor.key
-    local ok, packed = pcall(repackSlice, db, budget, at, ms)
+    local ok, packed = pcall(repackSlice, db, budget, at, ms, resting)
     if not ok then
         cursor.retryAt = at + 5
         F.Engine.watchdogTouch(cursor, "repack", at)

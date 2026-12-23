@@ -826,12 +826,35 @@ end
 -- profile (h.hp: price by UTC hour as a factor of the item's average). Six-hour blocks such as
 -- "6 PM - 12 AM" were too wide to act on. Nil without a profile, or when it is older than 3 days.
 M.HOUR_WINDOW = 2
+
+-- The factors by UTC hour, 0 to 23: read from the site's own text (24 numbers x1000 in base 36), or
+-- the table an earlier release saved.
+function M.hourFactors(hp)
+    local f = type(hp) == "table" and hp.f
+    if type(f) == "table" then
+        return f
+    elseif type(f) ~= "string" then
+        return nil
+    end
+    local out, hour = {}, 0
+    for field in f:gmatch("[^%.]+") do
+        local v = tonumber(field, 36)
+        out[hour] = U.finite(v) and v > 0 and v <= 1e4 and v / 1000 or nil
+        hour = hour + 1
+    end
+    return hour == 24 and out or nil
+end
+
 function M.hourWindow(h, now)
     local hp = type(h) == "table" and h.hp
-    if type(hp) ~= "table" or type(hp.f) ~= "table" or not U.finite(hp.n) or hp.n < 5 then
+    if type(hp) ~= "table" or not U.finite(hp.n) or hp.n < 5 then
         return nil
     end
     if U.finite(hp.at) and U.finite(now) and now - hp.at > 3 * 86400 then
+        return nil
+    end
+    local factors = M.hourFactors(hp)
+    if not factors then
         return nil
     end
     local day = math.floor((now or 0) / 86400) * 86400
@@ -839,7 +862,7 @@ function M.hourWindow(h, now)
     for start = 0, 23 do
         local sum, n = 0, 0
         for i = 0, M.HOUR_WINDOW - 1 do
-            local f = hp.f[(start + i) % 24]
+            local f = factors[(start + i) % 24]
             if U.finite(f) and f > 0 then
                 sum, n = sum + f, n + 1
             end
@@ -865,7 +888,7 @@ function M.hourWindow(h, now)
         slot.p = part
         return slot
     end
-    local current = hp.f[math.floor((now or 0) / 3600) % 24]
+    local current = factors[math.floor((now or 0) / 3600) % 24]
     return { low = clock(best), high = clock(worst), days = hp.n, now = U.finite(current) and current or 1 }
 end
 
@@ -3538,55 +3561,130 @@ end
 
 -- Merge many website observations at once. Offsets count backwards from the
 -- pack's timestamp. A missing observation preserves any price already held.
--- Reused: an hourly import merges two rings into every item record. Slots after the ring's last one
--- are not read from the reused list, which still holds the values of the ring read before it.
+-- A site pack merges up to four rings into every item record, so the usual ones are cut out of the
+-- text by one match whose shape counts the slots; the kept slots stay text.
 local mergeValues, mergeParts = {}, {}
--- The usual hourly update: a whole ring moved on by an hour or two, with its last few slots given
--- again. Only those are cut out of the text; nil when the ring or the offsets are of another kind.
-local TAILS = {}
-for n = 1, 6 do
-    TAILS[n] = "^([0-9,]*)" .. (",([0-9]*)"):rep(n) .. "$"
-end
-local function ringTail(text, slot, offsets, size)
-    local deepest = 0
-    for o in pairs(offsets) do
-        if o < 0 or o >= 6 or o % 1 ~= 0 then
-            return nil
-        end
-        deepest = math.max(deepest, o)
+local SHAPES = {}
+-- A ring of `size` whole numbers, `drop` slots left out at its start and `again` at its end.
+local function ringKept(text, drop, again, size)
+    local id = (size * 64 + drop) * 64 + again
+    local shape = SHAPES[id]
+    if not shape then
+        shape = "^[0-9]+:"
+            .. ("[0-9]*,"):rep(drop)
+            .. "("
+            .. ("[0-9]*,"):rep(size - drop - again)
+            .. ")"
+            .. ("[0-9]*,"):rep(again - 1)
+            .. "[0-9]*$"
+        SHAPES[id] = shape
     end
-    local last, body = wholeRing(tostring(text or ""), size)
-    local shift = last and slot - tonumber(last)
-    if not shift or shift < 0 or shift >= size then
+    return text:match(shape)
+end
+
+-- Every slot of a ring of `size` whole numbers (at most 32), one capture each.
+local SLOTS = {}
+local function ringSlots(text, size)
+    local shape = SLOTS[size]
+    if not shape then
+        shape = "^[0-9]+:" .. ("([0-9]*),"):rep(size - 1) .. "([0-9]*)$"
+        SLOTS[size] = shape
+    end
+    return text:match(shape)
+end
+
+-- The ring moved on by `shift` slots with `value` in the slot `offset` before its last.
+local PLACES = {}
+local function ringPlace(text, slot, shift, offset, value, size)
+    if offset == size - 1 then
         return nil
     end
-    if shift > 0 then
-        local first = 1
-        for _ = 1, shift do
-            first = body:find(",", first, true) + 1
-        end
-        body = body:sub(first) .. string.rep(",", shift)
+    local id = (size * 64 + shift) * 64 + offset
+    local shape = PLACES[id]
+    if not shape then
+        shape = "^[0-9]+:"
+            .. ("[0-9]*,"):rep(shift)
+            .. "("
+            .. ("[0-9]*,"):rep(size - offset - 1)
+            .. ")[0-9]*"
+            -- An empty capture would give its position instead of an empty text.
+            .. (offset > shift and "(" .. (",[0-9]*"):rep(offset - shift) .. ")" or "")
+            .. "$"
+        PLACES[id] = shape
     end
-    local head, a, b, c, d, e, f = body:match(TAILS[deepest + 1])
-    if not head then
+    local older, newer = text:match(shape)
+    return older and slot .. ":" .. older .. tostring(value) .. (newer or "") .. (","):rep(shift)
+end
+
+local function joinOffsets(offsets, deepest)
+    local parts = mergeParts
+    for o = 0, deepest do
+        local v = offsets[o]
+        parts[deepest + 1 - o] = v and tostring(v) or ""
+    end
+    return table.concat(parts, ",", 1, deepest + 1)
+end
+
+-- A whole ring not ahead of `slot`, with offsets inside it; nil for any other.
+local function ringQuick(text, slot, offsets, size)
+    local deepest, given = 0, 0
+    for o in pairs(offsets) do
+        if o < 0 or o >= size or o % 1 ~= 0 then
+            return nil
+        end
+        given = given + 1
+        if o > deepest then
+            deepest = o
+        end
+    end
+    local colon = given > 0 and size <= 32 and text:find(":", 1, true)
+    local last = colon and tonumber(text:sub(1, colon - 1))
+    if not last or last > slot then
+        return nil
+    end
+    local shift = slot - last
+    if given == deepest + 1 then
+        -- Every slot since the last pack, and the last few of the ring again.
+        if given == size then
+            return ringKept(text, 0, 1, size) and slot .. ":" .. joinOffsets(offsets, deepest)
+        elseif shift <= deepest then
+            local kept = ringKept(text, shift, given - shift, size)
+            return kept and slot .. ":" .. kept .. joinOffsets(offsets, deepest)
+        end
+    end
+    if given == 1 and shift <= deepest and offsets[deepest] then
+        return ringPlace(text, slot, shift, deepest, offsets[deepest], size)
+    end
+    local held = mergeValues
+    if shift < size then
+        held = { ringSlots(text, size) }
+        if not held[1] then
+            return nil
+        end
+    elseif not ringKept(text, 0, 1, size) then
         return nil
     end
     local parts = mergeParts
-    parts[1], parts[2], parts[3], parts[4], parts[5], parts[6] = a, b, c, d, e, f
-    for o, v in pairs(offsets) do
-        parts[deepest + 1 - o] = v and tostring(v) or ""
+    for i = 1, size do
+        local v = offsets[size - i]
+        if v == nil then
+            parts[i] = i + shift <= size and held[i + shift] or ""
+        else
+            parts[i] = v and tostring(v) or ""
+        end
     end
-    return slot .. ":" .. head .. "," .. table.concat(parts, ",", 1, deepest + 1)
+    return slot .. ":" .. table.concat(parts, ",", 1, size)
 end
 
 function M.ringMerge(text, slot, offsets, size)
-    local quick = ringTail(text, slot, offsets, size)
+    text = tostring(text or "")
+    local quick = ringQuick(text, slot, offsets, size)
     if quick then
         return quick
     end
     -- A ring of whole numbers keeps their text: reading and writing each one again took most of this.
     local values, n, last = mergeValues, 0, nil
-    local at, body = tostring(text or ""):match("^([0-9]+):([0-9,]*)$")
+    local at, body = text:match("^([0-9]+):([0-9,]*)$")
     if at then
         last = tonumber(at)
         for piece in (body .. ","):gmatch("([^,]*),") do

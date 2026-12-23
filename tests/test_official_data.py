@@ -188,6 +188,34 @@ class OfficialDataTests(unittest.TestCase):
         assert(R.importCommunity()==0 and h.community==nil)
         ''')
 
+    def test_a_named_pack_needs_no_checksum_and_an_older_save_is_not_merged_again(self):
+        run(BASE + '''F.db.markets = {}
+        F.db.settings.shareReceive=false
+        local at, hex = now-60, function(c) return c:rep(24) end
+        local function pack(price, revision, sold)
+            local text="FF3|"..home.."|"..F.Share.enc(at).."|c:10,"..price..",9,2,"
+            ForeverFlipShared={scans={text}, official={[home]=at}, revisions={[home]=revision},
+                sales={[home]="c:10,"..sold..",6o"}}
+            return text
+        end
+        local text=pack("a", hex("a").."."..hex("b"), "8")
+        assert(R.importCommunity()==1)
+        local market=F.db.markets[home]
+        local h=market.history["c:10"]
+        assert(market.siteBody==#text.."."..hex("a"), tostring(market.siteBody))
+        -- The checksum an earlier release saved names the same text.
+        market.siteBody="77.12345"
+        local begin=F.Share.decodeBegin
+        F.Share.decodeBegin=function() error("the same pack parsed twice") end
+        pack("a", hex("a").."."..hex("b"), "8")
+        assert(R.importCommunity()==0)
+        pack("a", hex("a").."."..hex("c"), "a")
+        assert(R.importCommunity()==0 and h.community.s==10, "only the sales are new")
+        F.Share.decodeBegin=begin
+        pack("b", hex("d").."."..hex("c"), "a")
+        assert(R.importCommunity()==1 and h.shared.m==11, "a correction of the same hour")
+        ''')
+
     def test_restoring_an_older_file_keeps_newer_prices_and_sales_in_each_house(self):
         run(BASE + '''F.db.markets = {}
         F.db.settings.shareReceive=false

@@ -10,11 +10,21 @@ from test_addon import SETUP, run
 class KeptScanTests(unittest.TestCase):
     def test_scans_over_the_limit_go_at_login_unless_a_rebuild_needs_them(self):
         run(SETUP + '''local F=ForeverFlip
+        F.db.settings.rawScans=true
         local function fill() ForeverFlipRaw={scans={}};for i=1,8 do ForeverFlipRaw.scans[i]={scope='x',at=100-i} end end
         F.db.markets={x={history={},statsVersion=0}}
         fill();assert(F.Raw.prune()==0 and #ForeverFlipRaw.scans==8)
         F.db.markets.x.statsVersion=F.Data.STATS_VERSION
         assert(F.Raw.prune()==5 and #ForeverFlipRaw.scans==3 and ForeverFlipRaw.scans[1].at==99)''')
+
+    def test_with_keep_scans_off_none_is_kept_unless_a_rebuild_needs_it(self):
+        run(SETUP + '''local F=ForeverFlip
+        F.db.settings.rawScans=false
+        ForeverFlipRaw={format='FFR1',scans={{scope='x',at=99,rows='1'},{scope='x',at=98,rows='1'}}}
+        F.db.markets={x={history={},statsVersion=0}}
+        assert(F.Raw.prune()==0 and #ForeverFlipRaw.scans==2, 'the sales are counted from them first')
+        F.db.markets.x.statsVersion=F.Data.STATS_VERSION
+        assert(F.Raw.prune()==2 and #ForeverFlipRaw.scans==0 and ForeverFlipRaw.format=='FFR1')''')
 
 
 BASE = SETUP + '''local F, R, UI = ForeverFlip, ForeverFlip.Raw, ForeverFlip.UI

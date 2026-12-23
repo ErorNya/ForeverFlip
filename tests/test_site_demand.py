@@ -348,7 +348,7 @@ class SiteHourProfile(unittest.TestCase):
         ForeverFlipShared.scans[1]=text.."//fc.2s.k.k/hp.7."..table.concat(f, ".").."/0.2s"
         ForeverFlipShared.revisions[scope]='af.01'
         assert(F.Raw.importCommunity()==1)
-        assert(h.hp and h.hp.n == 7 and h.hp.f[3] == 0.8, 'the profile is kept')
+        assert(h.hp and h.hp.n == 7 and M.hourFactors(h.hp)[3] == 0.8, 'the profile is kept')
         local w = M.hourWindow(h, now)
         local day = math.floor(now / 86400) * 86400
         assert(w.low.utc == 3 and w.low.from == date('*t', day + 3 * 3600).hour)
@@ -359,6 +359,11 @@ class SiteHourProfile(unittest.TestCase):
         assert(name:find(' - ', 1, true) and (name:find('AM', 1, true) or name:find('PM', 1, true)), name)
         h.hp.at = now - 4 * 86400
         assert(not M.hourWindow(h, now), 'an old profile is not used')
+        -- Files saved by earlier releases hold the factors as a table.
+        local text = h.hp.f
+        h.hp = { at = now, n = 7, f = M.hourFactors(h.hp) }
+        assert(type(text) == 'string' and h.hp.f[15] == 1.2)
+        assert(M.hourWindow(h, now).low.utc == 3)
         return name
         ''')
         self.assertRegex(out, r"^\d{1,2} [AP]M - \d{1,2} [AP]M$")

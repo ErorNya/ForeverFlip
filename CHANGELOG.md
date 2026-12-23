@@ -289,6 +289,17 @@ All notable changes are listed here. The format follows
   gets a larger share.
 - **Reading the prices from Sync and the site at login takes about half the work,** also when the new prices start
   another day. An item whose prices did not change is left alone.
+- **A new hour of prices takes less work again, and is read more gently away from the auction house.** On a real save with
+  66,000 items it takes 4.4 seconds of work instead of 7.8, measured in the simulator, not in the game. While the
+  auction house and the Forever Flip window are closed, the import takes a tenth of a frame instead of a quarter. It
+  lasts longer then, and speeds up when you open either.
+- **Memory falls as soon as the prices are read.** Item records used to be compressed after 15 minutes unread. Away from
+  the auction house they are now compressed right after the import, so the same save holds about 90 MB two minutes after
+  login instead of 190 MB. A logout or `/reload` takes up to a second longer after that, because the saved file is
+  written uncompressed.
+- **A full scan kept for Sync goes when Keep scans is off.** It stayed in memory and in the saved file, 11 MB for one large
+  house, because only a newer kept scan replaced it. It is dropped at the next login. Sync can still upload it until the
+  game writes the file again at your next logout or `/reload`.
 - **Settings, Sell and the other pages redraw several times faster with a long list of deals.** Every redraw filtered all
   deals again, on Settings too, for the one number beside Deals in the side menu. The answers are now kept until the deal,
   a setting or the scan changes.
@@ -321,6 +332,14 @@ All notable changes are listed here. The format follows
   only the tables that changed. `Market.ringMerge` leaves an unchanged ring's text alone. Hourly sales
   are written in the same pass. `tests/test_text_updates.py` and `test_hourly_site_merge.py` compare the result with a full
   merge.
+- `Share.mergeSome` gives the usual row of a site pack to `mergeHour`, which rewrites the packed text through
+  `Data.hourOpen` and `Data.hourWrite`; any other row goes to `mergeItem`. The site's tables stand first in `h.z` in one
+  fixed form, so one match reads them. `h.hp.f` keeps the site's text of 24 factors (`Market.hourFactors` reads it and
+  the table of earlier releases), and the forecast is rounded to four digits when it is read, so few records need a second
+  copy for the save. A pack with SHA-256 revisions gets no checksum of its own.
+  `tests/test_hourly_quick_merge.py` compares both paths over packs in a row and in the saved file.
+- `Engine.AWAY_SHARE` is the import's share away from the auction house, and `Engine.restPass` compresses every record once it
+  ends. Opening the auction house ends the pass. `tests/test_away_from_house.py` covers both.
 - `Data.chunkHistories` splices the `wz` and `sz` text of a packed record into the save. The idle preparation of records for
   the logout is gone, because its result was thrown away every 15 minutes and it cost more than it saved.
 - `Deals.limitsNow()` asks the limits once for a whole list, `Transfer.candidatesOf` keeps the sorted trips, and the Deals page

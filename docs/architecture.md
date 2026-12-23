@@ -213,7 +213,7 @@ between work units and use count limits when the profiler is unavailable.
 `Engine.paceFrame` sets the shared background budget from the recent frame time: a quarter of
 the frame (`Engine.BACKGROUND_SHARE`), so 1.6 ms at 160 FPS and 4.2 ms at 60. While a full scan is
 read at the auction house the share is 0.6 (`Engine.WAITED_SHARE`), and in combat the budget is at most
-2 ms. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
+2 ms. An import of prices gets a tenth (`Engine.AWAY_SHARE`) while the auction house and the window are closed. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
 under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. `AH.pump` scales its item
 requests by that limit (`Engine.pace`). Once the budget is spent, other jobs wait for the next
 frame, except the one that has waited longest.
@@ -396,13 +396,17 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    pass over a house because changes to its temporary tables disappear when the pass ends.
    A packed record left unused for `Data.FREEZE_AFTER` seconds keeps those strings compressed
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
-   and every logout step bring them back first. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
+   and every logout step bring them back first. After a login or an import, away from the auction house,
+   `Engine.restPass` compresses all of them at once instead. Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
    A site pack merges into a packed record through `Data.mergeView(h, day, back)`, which holds
    only the daily rows of the last `back` days and decodes the other tables when they are asked
    for, and `Data.mergeCommit(view)`, which writes back what changed. `Data.mergeTrim(h, limit)`
    drops the days past the limit. A record whose tables are already read back is merged as
    before. `tests/test_hourly_site_merge.py` compares both paths.
+   `mergeCommit` writes the site's tables (`shared`, `hp`, `community`) first in `h.z`, in one fixed form. The next
+   pack reads and writes such a record as text (`Data.hourOpen`, `Data.hourWrite`), without the view, unless
+   a price is out of line. `tests/test_hourly_quick_merge.py` compares the results, in play and in the saved file.
    At logout `Data.chunkHistories` puts the text of a packed record's `wz` and `sz` into the save as it is.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records

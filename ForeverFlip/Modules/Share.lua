@@ -201,24 +201,27 @@ function S.encode(snap)
     return header(snap.history, snap.scope, snap.at) .. U.concat(parts, ";")
 end
 
+-- Base 36 digits as a price: a number above 0, or nil.
+local fromBase, huge = tonumber, math.huge
 local function price(x)
-    local value = x and S.dec(x)
-    return U.finite(value) and value > 0 and value or nil
+    local value = x and fromBase(x, 36)
+    return value and value > 0 and value < huge and value or nil
 end
 
--- One hour's factor of a price profile from its text (x1000), false when it is none. The same few
--- hundred come back in every item of a pack, 24 to an item.
-local factors, factorCount = {}, 0
-local function factor(text)
-    local v = factors[text]
-    if v == nil then
-        v = S.dec(text)
-        v = U.finite(v) and v > 0 and v <= 1e4 and v / 1000 or false
-        if factorCount < 4096 then
-            factors[text], factorCount = v, factorCount + 1
-        end
+-- The site's price by UTC hour of day over two weeks: days, then 24 factors x1000. The item keeps
+-- the factors as this text and Market.hourWindow reads them for the item a player looks at: as 24
+-- numbers an item they were a third of the import and half of an item's packed text.
+local HOUR_PROFILE = "^hp%.([0-9A-Za-z]+)%.(" .. ("[0-9A-Za-z]+%."):rep(23) .. "[0-9A-Za-z]+)()"
+
+-- How a day row `o` days back begins inside a pack's text.
+local rowStarts = {}
+local function rowStart(o)
+    local start = rowStarts[o]
+    if not start then
+        start = "/" .. S.enc(o) .. "."
+        rowStarts[o] = start
     end
-    return v
+    return start
 end
 
 -- Only website packs carry a full month and the optional "//age.price/..."
@@ -262,27 +265,18 @@ local function dayRecords(text, noSales, site, since, pool)
                         and tenths > 0
                         and tenths <= 1e7
                     then
-                        forecast = { perDay = rate / 1e4, sure = chance / 1e6, hours = tenths / 10 }
+                        -- Four digits, as the saved file keeps them (Data.round4): with more, most
+                        -- items held their packed text twice, once for the save.
+                        local round = F.Data.round4
+                        forecast =
+                            { perDay = round(rate / 1e4), sure = round(chance / 1e6), hours = round(tenths / 10) }
                     end
                 end
             elseif o == "hp" then
-                -- The site's price by UTC hour of day over two weeks: days, then 24 factors x1000.
-                local fields = pool and pool.profile or {}
-                if pool then
-                    pool.profile = fields
-                    for i = #fields, 1, -1 do
-                        fields[i] = nil
-                    end
-                end
-                for field in text:sub(pos + 3, after - 1):gmatch("[^%.]+") do
-                    local n = #fields + 1
-                    fields[n] = n == 1 and (S.dec(field) or 0) or n > 1 and factor(field)
-                end
-                if #fields == 25 and U.finite(fields[1]) and fields[1] > 0 then
-                    profile = { n = fields[1], f = {} }
-                    for hour = 0, 23 do
-                        profile.f[hour] = fields[hour + 2] or nil
-                    end
+                local counted, factors, finish = text:match(HOUR_PROFILE, pos)
+                counted = finish == after and S.dec(counted)
+                if U.finite(counted) and counted > 0 then
+                    profile = { n = counted, f = factors }
                 end
             elseif o == "sh" and not noSales then
                 local age, qty, finish = text:match("^sh%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
@@ -294,13 +288,27 @@ local function dayRecords(text, noSales, site, since, pool)
                     end
                 end
             elseif to == after then
-                local offset, value = S.dec(o), price(m)
-                if newHours and U.finite(offset) and offset > newHours then
-                    break
+                -- The hours follow one another to the end, up to 24 of them: read in one go.
+                local past = false
+                while o do
+                    local offset, value = fromBase(o, 36), price(m)
+                    if newHours and offset > newHours then
+                        past = true
+                        break
+                    end
+                    if offset < F.Market.HOURS_KEPT and value then
+                        hours = hours or {}
+                        hours[offset] = value
+                    end
+                    o, m, to = text:match("^/([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", after)
+                    local ends = o and (to > last or text:byte(to) == 47) -- "/"
+                    if not ends or o == "fc" or o == "hp" or o == "sh" then
+                        break
+                    end
+                    after = to
                 end
-                if U.finite(offset) and offset >= 0 and offset < F.Market.HOURS_KEPT and value then
-                    hours = hours or {}
-                    hours[offset] = value
+                if past then
+                    break
                 end
             end
             pos = after + 1
@@ -313,15 +321,30 @@ local function dayRecords(text, noSales, site, since, pool)
         if not after or after > stop then
             after = stop + 1
         end
-        -- Rows between the new days and the chart's are already in the history: only their day is
-        -- read (a row the full pattern would reject is left out either way).
-        local o, min, m, n, s, to
+        -- Rows between the new days and the chart's are already in the history, about 13 of an
+        -- item's 30: the reading goes on at the first chart row that left the records since, if any.
         local first = newDays and text:match("^([0-9A-Za-z]+)%.", pos)
         local skipped = first and S.dec(first)
-        if not (U.finite(skipped) and skipped > newDays and skipped < F.Scan.DAYS) then
-            o, min, m, n, s, to =
-                text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
+        if U.finite(skipped) and skipped > newDays and skipped < F.Scan.DAYS then
+            local chartRow
+            for o = F.Scan.DAYS, F.Scan.DAYS + newDays - 1 do
+                chartRow = text:find(rowStart(o), after, true)
+                if chartRow and chartRow <= stop then
+                    break
+                end
+                chartRow = nil
+            end
+            if not chartRow then
+                break
+            end
+            pos = chartRow + 1
+            after = text:find("/", pos, true)
+            if not after or after > stop then
+                after = stop + 1
+            end
         end
+        local o, min, m, n, s, to =
+            text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
         local offset = to == after and S.dec(o)
         if newDays and U.finite(offset) and offset >= F.Scan.DAYS + newDays then
             break
@@ -763,169 +786,267 @@ function S.decodeItem(block, key, h)
     end
 end
 
-S.MERGE_VIEW = true
-function S.mergeSome(ctx, done)
+-- A stranger's listed count held to what the player's own scans saw (`most`); any other as it is.
+local function listedUnits(n, strange, most)
+    if strange then
+        return checkedUnits(n, most)
+    end
+    return n
+end
+
+-- Most rows of a site pack: the hours since the last pack, of an item that one brought too. The
+-- price, the rows of those days, the hours and the forecast go into the item's packed text
+-- (Data.hourWrite) with the result the merge below gives, for half of its work. False when the row or
+-- the record is of another kind: the merge below then takes it, and nothing was changed.
+local function mergeHour(ctx, it, real, back)
+    local open, day = F.Data.hourOpen(real, ctx.day, back), ctx.day
+    local at, key = ctx.snap.at, it.key
+    local lastAt, last = open and tonumber(open.siteAt), open and tonumber(open.m)
+    if not open or at <= lastAt or not U.finite(it.n) then
+        return false
+    end
+    -- The usual price as Market.usual picks it: the player's own scan unless the site's is newer.
+    local known, own = last, real.scan
+    if
+        type(own) == "table"
+        and U.finite(own.market)
+        and own.market > 0
+        and not (known > 0 and lastAt > (own.at or 0))
+    then
+        known = own.market
+    end
+    if not trustedPrice(it.m, known) or not trustedPrice(it.min, known) then
+        return false
+    end
+    ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
+    local days, chart, hours, forecast, soldHours, soldDays, profile =
+        dayRecords(it.siteHistory, ctx.snap.oldSales, true, ctx.siteSince, ctx.dayScratch)
+    if
+        not (hours and forecast and profile)
+        or key:byte(1) == 103 and not U.numbered(key) and U.otherLanguage(key) -- "g": gear
+    then
+        return false
+    end
+    for _, d in ipairs(days) do
+        -- A spike goes on the chart instead (mergeItem).
+        if not trustedPrice(d.m, known) then
+            return false
+        end
+    end
+    local soldBefore = not soldHours and siteSoldOn(open, day)
+    S.mergeDay(open, day, it, false, true)
+    for _, d in ipairs(days) do
+        d.min, d.s = trustedPrice(d.min, known) and d.min or nil, sold(d.s, d.n)
+        S.mergeDay(open, day - d.o, d, false, d.o > 0)
+    end
+    -- A site without hourly sale records: the day's growth is this hour's (mergeItem).
+    if soldBefore and siteSoldOn(open, day) ~= soldBefore then
+        return false
+    end
+    if it.n >= 10 or open.t then
+        F.Market.recordTiming(open, it.m, at)
+    end
+    local sale = ctx.sales and ctx.sales[key]
+    if ctx.sales and sale ~= true then
+        sale = sale and F.Raw.saleOf(sale, at) or false
+    else
+        sale = nil
+    end
+    if not F.Data.hourWrite(open, at, it.m, it.min, it.n, forecast, profile, sale, F.Scan.DAYS) then
+        return false
+    end
+    if sale ~= nil then
+        ctx.sales[key] = true
+    end
+    local M, hour, before = F.Market, math.floor(at / 3600), ctx.previousSiteHour
+    if before and not hours[hour - before] and lastAt == ctx.previousSiteAt then
+        real.siteHours = M.ringPut(real.siteHours, before, last, M.HOURS_KEPT)
+    end
+    if soldDays then
+        real.siteSoldDays = M.ringMerge(real.siteSoldDays, day, soldDays, M.MONTH_KEPT)
+    end
+    if soldHours then
+        real.siteSoldHours = M.ringMerge(real.siteSoldHours, hour, soldHours, M.HOURS_KEPT)
+    end
+    if chart then
+        real.sharedDays = M.ringMerge(real.sharedDays, day, chart, M.MONTH_KEPT)
+    end
+    real.siteHours = M.ringMerge(real.siteHours, hour, hours, M.HOURS_KEPT)
+    F.Sniper.invalidateHistory(real)
+    ctx.merged = ctx.merged + 1
+    return true
+end
+
+-- One item of a scan or a pack, any kind of row into any kind of record.
+local function mergeItem(ctx, it, real, view)
     local snap, history, day, from = ctx.snap, ctx.history, ctx.day, ctx.from
+    local packAfter = ctx.repack and not F.Data.isOpen(real)
+    local rec = view and it.siteHistory and real and F.Data.mergeView(real, day, view) or nil
+    local record = rec or real
+    local known = record and F.Market.usual(record)
+    if stranger(ctx) and not (U.finite(known) and known > 0) then
+        -- nil leaves every price of the item out (see S.vouched); a vouched price checks them.
+        known = S.vouched(ctx, it.key, it.m) or -1
+    end
+    -- The cheapest price is checked on its own and the units sold are bounded: a trusted usual
+    -- price carried 1c as the cheapest and 10^12 units sold, and the day records keep the lower
+    -- price and the higher count, which own scans never undo. A stranger's listed counts are
+    -- checked against the player's own (checkedUnits), so they cannot lift that bound.
+    local strange = stranger(ctx)
+    local most = strange and knownUnits(record, ctx.from, ctx.now)
+    local current = trustedPrice(it.m, known)
+        and {
+            m = it.m,
+            min = trustedPrice(it.min, known) and it.min or nil,
+            n = listedUnits(it.n, strange, most),
+        }
+    local records = it.days
+    local chart, hours, forecast, soldHours, soldDays, profile
+    if it.historyText then
+        ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
+        records = dayRecords(it.historyText, snap.oldSales, false, nil, ctx.dayScratch)
+    elseif it.siteHistory then
+        -- An item the history lacks gets the whole month, not just the new days.
+        local since = type(history[it.key]) == "table" and ctx.siteSince or nil
+        ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
+        records, chart, hours, forecast, soldHours, soldDays, profile =
+            dayRecords(it.siteHistory, snap.oldSales, true, since, ctx.dayScratch)
+    end
+    local days = it.siteHistory and records or {}
+    local dayCount = 0
+    for _, d in ipairs(records or {}) do
+        local min = trustedPrice(d.min, known) and d.min or nil
+        if (d.m and trustedPrice(d.m, known)) or (not d.m and min) then
+            local n = listedUnits(d.n, strange, most)
+            dayCount = dayCount + 1
+            if it.siteHistory then
+                d.min, d.n, d.s = min, n, sold(d.s, n)
+                days[dayCount] = d
+            else
+                days[dayCount] = { o = d.o, m = d.m, min = min, n = n, s = sold(d.s, n) }
+            end
+        elseif snap.site and d.m then
+            -- A spike outside the trading guard may still be shown on the chart.
+            chart = chart or {}
+            chart[d.o] = d.m
+        end
+    end
+    if it.siteHistory then
+        for i = #days, dayCount + 1, -1 do
+            days[i] = nil
+        end
+    end
+    if snap.site and not current and U.finite(it.m) and it.m > 0 then
+        chart, hours = chart or {}, hours or {}
+        chart[0], hours[0] = it.m, it.m
+    end
+    -- Gear named in another language matches no lot here (U.otherLanguage): shared scans from
+    -- such clients filled the saved data with entries nothing reads.
+    if (current or #days > 0 or chart or hours) and (U.numbered(it.key) or not U.otherLanguage(it.key)) then
+        local h = record
+        if type(h) ~= "table" then
+            h = {}
+            history[it.key] = h
+            F.Scan.historyAdded(history)
+            S.historyChanged(history)
+        end
+        if profile then
+            profile.at = snap.at
+            h.hp = profile
+        end
+        local soldBefore = snap.site and not soldHours and not ctx.refresh and siteSoldOn(h, day)
+        if current then
+            if
+                not ctx.own
+                and (
+                    type(h.shared) ~= "table"
+                    or snap.at > (h.shared.at or 0)
+                    or ctx.refresh and snap.at == h.shared.at
+                )
+            then
+                local q = h.shared
+                -- Not when the pack gives that hour again, as every hourly one does.
+                if
+                    ctx.previousSiteHour
+                    and not (hours and hours[math.floor(snap.at / 3600) - ctx.previousSiteHour])
+                    and type(q) == "table"
+                    and q.at == ctx.previousSiteAt
+                    and q.from == "community"
+                then
+                    h.siteHours = F.Market.ringPut(h.siteHours, ctx.previousSiteHour, q.m, F.Market.HOURS_KEPT)
+                end
+                h.shared = { at = snap.at, m = current.m, min = current.min, n = current.n, from = from }
+                if forecast then
+                    h.shared.perDay, h.shared.sure, h.shared.hours = forecast.perDay, forecast.sure, forecast.hours
+                end
+            end
+            S.mergeDay(h, day, current, ctx.own, snap.site)
+            if not ctx.refresh and ((current.n or 0) >= 10 or h.t) then
+                F.Market.recordTiming(h, current.m, snap.at)
+            end
+        end
+        -- Earlier days of the sender's history: every full scan of theirs is in them.
+        for _, d in ipairs(days) do
+            S.mergeDay(h, day - d.o, d, ctx.own, snap.site and (d.o > 0 or not current))
+        end
+        if soldDays then
+            h.siteSoldDays = F.Market.ringMerge(h.siteSoldDays, day, soldDays, F.Market.MONTH_KEPT)
+        end
+        if soldHours then
+            -- Website packs can be incremental.  Keep the hours already
+            -- imported and merge the new offsets into that ring.
+            h.siteSoldHours =
+                F.Market.ringMerge(h.siteSoldHours, math.floor(snap.at / 3600), soldHours, F.Market.HOURS_KEPT)
+        elseif soldBefore then
+            -- A site without hourly sale records still sends today's units sold with every hourly
+            -- update: the growth since the last update are the sales of this hour.
+            local soldNow = siteSoldOn(h, day)
+            if soldNow and soldNow > soldBefore then
+                h.siteSoldHours = F.Market.ringAdd(
+                    h.siteSoldHours,
+                    math.floor(snap.at / 3600),
+                    soldNow - soldBefore,
+                    F.Market.HOURS_KEPT
+                )
+            end
+        end
+        if chart then
+            h.sharedDays = F.Market.ringMerge(h.sharedDays, day, chart, F.Market.MONTH_KEPT)
+        end
+        if hours then
+            h.siteHours = F.Market.ringMerge(h.siteHours, math.floor(snap.at / 3600), hours, F.Market.HOURS_KEPT)
+        end
+        F.Sniper.invalidateHistory(real or h)
+        ctx.merged = ctx.merged + 1
+    end
+    if rec then
+        local sale = ctx.sales and ctx.sales[it.key]
+        if ctx.sales and sale ~= true then
+            rec.community = sale and F.Raw.saleOf(sale, snap.at) or nil
+            ctx.sales[it.key] = true
+        end
+        F.Data.mergeCommit(rec)
+    end
+    -- Even a rejected quote can open an item while checking the usual price.
+    -- Check ownership here because a page can open a record between slices.
+    if packAfter and F.Data.isOpen(history[it.key]) then
+        F.Data.packHistory(history[it.key], true)
+    end
+end
+
+S.MERGE_VIEW, S.MERGE_HOUR = true, true
+function S.mergeSome(ctx, done)
+    local items, history = ctx.snap.items, ctx.history
     -- Only the hours since the last pack: a packed record is merged through a stand-in that keeps it
     -- packed (Data.mergeView). The first pack after midnight changes yesterday's row and adds today's.
-    local view = S.MERGE_VIEW and snap.site and ctx.siteSince and ctx.siteSince.days
-    while ctx.i <= #snap.items do
-        local it = snap.items[ctx.i]
+    local view = S.MERGE_VIEW and ctx.snap.site and ctx.siteSince and ctx.siteSince.days
+    local hourly = S.MERGE_HOUR and view and not ctx.refresh
+    while ctx.i <= #items do
+        local it = items[ctx.i]
         ctx.i = ctx.i + 1
         local real = history[it.key]
-        local packAfter = ctx.repack and not F.Data.isOpen(real)
-        local rec = view and it.siteHistory and real and F.Data.mergeView(real, day, view) or nil
-        local record = rec or real
-        local known = record and F.Market.usual(record)
-        if stranger(ctx) and not (U.finite(known) and known > 0) then
-            -- nil leaves every price of the item out (see S.vouched); a vouched price checks them.
-            known = S.vouched(ctx, it.key, it.m) or -1
-        end
-        local function trusted(candidate)
-            return trustedPrice(candidate, known)
-        end
-        -- The cheapest price is checked on its own and the units sold are bounded: a trusted usual
-        -- price carried 1c as the cheapest and 10^12 units sold, and the day records keep the lower
-        -- price and the higher count, which own scans never undo. A stranger's listed counts are
-        -- checked against the player's own (checkedUnits), so they cannot lift that bound.
-        local strange = stranger(ctx)
-        local most = strange and knownUnits(record, ctx.from, ctx.now)
-        local function units(n)
-            if strange then
-                return checkedUnits(n, most)
-            end
-            return n
-        end
-        local current = trusted(it.m) and { m = it.m, min = trusted(it.min) and it.min or nil, n = units(it.n) }
-        local records = it.days
-        local chart, hours, forecast, soldHours, soldDays, profile
-        if it.historyText then
-            ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
-            records = dayRecords(it.historyText, snap.oldSales, false, nil, ctx.dayScratch)
-        elseif it.siteHistory then
-            -- An item the history lacks gets the whole month, not just the new days.
-            local since = type(history[it.key]) == "table" and ctx.siteSince or nil
-            ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
-            records, chart, hours, forecast, soldHours, soldDays, profile =
-                dayRecords(it.siteHistory, snap.oldSales, true, since, ctx.dayScratch)
-        end
-        local days = it.siteHistory and records or {}
-        local dayCount = 0
-        for _, d in ipairs(records or {}) do
-            local min = trusted(d.min) and d.min or nil
-            if (d.m and trusted(d.m)) or (not d.m and min) then
-                local n = units(d.n)
-                dayCount = dayCount + 1
-                if it.siteHistory then
-                    d.min, d.n, d.s = min, n, sold(d.s, n)
-                    days[dayCount] = d
-                else
-                    days[dayCount] = { o = d.o, m = d.m, min = min, n = n, s = sold(d.s, n) }
-                end
-            elseif snap.site and d.m then
-                -- A spike outside the trading guard may still be shown on the chart.
-                chart = chart or {}
-                chart[d.o] = d.m
-            end
-        end
-        if it.siteHistory then
-            for i = #days, dayCount + 1, -1 do
-                days[i] = nil
-            end
-        end
-        if snap.site and not current and U.finite(it.m) and it.m > 0 then
-            chart, hours = chart or {}, hours or {}
-            chart[0], hours[0] = it.m, it.m
-        end
-        -- Gear named in another language matches no lot here (U.otherLanguage): shared scans from
-        -- such clients filled the saved data with entries nothing reads.
-        if (current or #days > 0 or chart or hours) and (U.numbered(it.key) or not U.otherLanguage(it.key)) then
-            local h = record
-            if type(h) ~= "table" then
-                h = {}
-                history[it.key] = h
-                F.Scan.historyAdded(history)
-                S.historyChanged(history)
-            end
-            if profile then
-                profile.at = snap.at
-                h.hp = profile
-            end
-            local soldBefore = snap.site and not soldHours and not ctx.refresh and siteSoldOn(h, day)
-            if current then
-                if
-                    not ctx.own
-                    and (
-                        type(h.shared) ~= "table"
-                        or snap.at > (h.shared.at or 0)
-                        or ctx.refresh and snap.at == h.shared.at
-                    )
-                then
-                    local q = h.shared
-                    if
-                        ctx.previousSiteHour
-                        and type(q) == "table"
-                        and q.at == ctx.previousSiteAt
-                        and q.from == "community"
-                    then
-                        h.siteHours = F.Market.ringPut(h.siteHours, ctx.previousSiteHour, q.m, F.Market.HOURS_KEPT)
-                    end
-                    h.shared = { at = snap.at, m = current.m, min = current.min, n = current.n, from = from }
-                    if forecast then
-                        h.shared.perDay, h.shared.sure, h.shared.hours = forecast.perDay, forecast.sure, forecast.hours
-                    end
-                end
-                S.mergeDay(h, day, current, ctx.own, snap.site)
-                if not ctx.refresh and ((current.n or 0) >= 10 or h.t) then
-                    F.Market.recordTiming(h, current.m, snap.at)
-                end
-            end
-            -- Earlier days of the sender's history: every full scan of theirs is in them.
-            for _, d in ipairs(days) do
-                S.mergeDay(h, day - d.o, d, ctx.own, snap.site and (d.o > 0 or not current))
-            end
-            if soldDays then
-                h.siteSoldDays = F.Market.ringMerge(h.siteSoldDays, day, soldDays, F.Market.MONTH_KEPT)
-            end
-            if soldHours then
-                -- Website packs can be incremental.  Keep the hours already
-                -- imported and merge the new offsets into that ring.
-                h.siteSoldHours =
-                    F.Market.ringMerge(h.siteSoldHours, math.floor(snap.at / 3600), soldHours, F.Market.HOURS_KEPT)
-            elseif soldBefore then
-                -- A site without hourly sale records still sends today's units sold with every hourly
-                -- update: the growth since the last update are the sales of this hour.
-                local soldNow = siteSoldOn(h, day)
-                if soldNow and soldNow > soldBefore then
-                    h.siteSoldHours = F.Market.ringAdd(
-                        h.siteSoldHours,
-                        math.floor(snap.at / 3600),
-                        soldNow - soldBefore,
-                        F.Market.HOURS_KEPT
-                    )
-                end
-            end
-            if chart then
-                h.sharedDays = F.Market.ringMerge(h.sharedDays, day, chart, F.Market.MONTH_KEPT)
-            end
-            if hours then
-                h.siteHours = F.Market.ringMerge(h.siteHours, math.floor(snap.at / 3600), hours, F.Market.HOURS_KEPT)
-            end
-            F.Sniper.invalidateHistory(real or h)
-            ctx.merged = ctx.merged + 1
-        end
-        if rec then
-            local sale = ctx.sales and ctx.sales[it.key]
-            if ctx.sales and sale ~= true then
-                rec.community = sale and F.Raw.saleOf(sale, snap.at) or nil
-                ctx.sales[it.key] = true
-            end
-            F.Data.mergeCommit(rec)
-        end
-        -- Even a rejected quote can open an item while checking the usual price.
-        -- Check ownership here because a page can open a record between slices.
-        if packAfter and F.Data.isOpen(history[it.key]) then
-            F.Data.packHistory(history[it.key], true)
+        if not (hourly and real and it.siteHistory and mergeHour(ctx, it, real, view)) then
+            mergeItem(ctx, it, real, view)
         end
         if done and done() then
             return false

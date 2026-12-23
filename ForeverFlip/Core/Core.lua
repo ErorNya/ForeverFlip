@@ -677,6 +677,9 @@ E.BACKGROUND_MS = 12
 -- the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
 E.BACKGROUND_SHARE = 0.25
 E.WAITED_SHARE = 0.6
+-- Away from the auction house with the window closed nobody waits for the new prices: their import and
+-- the packing after it (E.restPass) take a tenth of the frame, for longer.
+E.AWAY_SHARE = 0.1
 E.BACKGROUND_MIN = 3
 E.BACKGROUND_FLOOR = 1 -- milliseconds, on a very fast screen
 E.paceMs = E.BACKGROUND_MS
@@ -736,6 +739,7 @@ end
 -- E.GC_MS) until a cycle ends. The same work, done sooner, spread over frames. The client counts the
 -- memory of all addons together, so only a job of this addon asks for it (gc.asked): one cycle after
 -- each scan, import or comparison of the houses, and none for what another addon leaves behind.
+-- E.restPass gives up tens of megabytes at once and asks for its cycle whatever the growth ("rest").
 E.GC_GROWTH = 150 * 1024 -- KB
 E.GC_MS = 1.5
 E.GC_STEP = 64
@@ -756,7 +760,7 @@ function E.collectStep(now, ms)
         gc.checked = now
         local asked = gc.asked
         gc.asked = nil
-        if not asked or count - gc.low < E.GC_GROWTH then
+        if not asked or asked ~= "rest" and count - gc.low < E.GC_GROWTH then
             return false
         end
         gc.on, gc.from, gc.steps = now, count, 0
@@ -1911,6 +1915,24 @@ function E.repackPass(db, budget, at, ms)
     return packed
 end
 
+-- After a login or an import of new prices, away from the auction house: every record is compressed
+-- now, not after its quarter of an hour unread (Data.FREEZE_AFTER), which left 67 MB in memory until
+-- then. Opening the auction house ends the pass, because its pages read the records.
+local rest = { due = true }
+E.rest = rest
+function E.restPass(db, ms)
+    if not rest.on then
+        rest.on = true
+        F.Data.repackRestart()
+    end
+    local packed = F.Data.repackStep(db, 400, nil, ms, true)
+    if F.Data.repackDone() then
+        rest.due, rest.on = false, false
+        gc.asked = "rest"
+    end
+    return packed
+end
+
 -- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
 -- Idle services skip the timers, trace counters and protected call in part().
 local function dispatch(dev, due, name, fn, ...)
@@ -1996,11 +2018,20 @@ function E.update(elapsed)
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
     local navigating = E.transitioning or F.UI and F.UI.pendingMenu
     local fighting = InCombatLockdown and InCombatLockdown() and true or false
+    if F.Raw.job then
+        rest.due, rest.on = true, false
+    elseif open then
+        rest.due, rest.on = false, false
+    end
     local budget = E.backgroundMs
-    if navigating or fighting then
-        budget = math.min(budget, 2)
+    local away = rest.due and not open and not onScreen()
+    if away then
+        budget = frameShare(E.AWAY_SHARE)
     elseif open and F.Scan.reading() then
         budget = frameShare(E.WAITED_SHARE)
+    end
+    if navigating or fighting then
+        budget = math.min(E.backgroundMs, budget, 2)
     end
     workUntil = debugprofilestop and debugprofilestop() + budget
     pickLate()
@@ -2055,7 +2086,11 @@ function E.update(elapsed)
     if F.Raw.job or F.Scan.busy() or F.Scan.rebuilding() or F.Scan.repricing or F.Advisor.housesJob then
         gc.asked = true
     end
-    if
+    if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
+        if not workUntil or debugprofilestop() < workUntil then
+            part(dev, "Data.repack", E.restPass, F.db, E.workSlice(2))
+        end
+    elseif
         not jobs
         and not fighting
         and now - (E.repackAt or 0) >= (E.repackGap or 0.25)

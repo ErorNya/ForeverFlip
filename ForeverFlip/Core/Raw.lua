@@ -390,7 +390,9 @@ end
 
 -- Scans the helper reports shared are dropped at login, not only after the next full scan: each
 -- holds several megabytes, and the Sharing page counted them as still waiting for the helper. Those
--- over R.KEEP (saved by an earlier version) go too, once no rebuild is waiting to read them.
+-- over R.KEEP (saved by an earlier version) go too, once no rebuild is waiting to read them. With
+-- Keep scans off none is kept: one house's scan was 11 MB, in memory and in the saved file, that no
+-- later scan replaced. The helper reads the file the last logout wrote, so it still had its turn.
 function R.prune()
     R.clearParsedCache()
     local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
@@ -405,7 +407,8 @@ function R.prune()
             dropped = dropped + 1
         end
     end
-    while #scans > R.KEEP and not rebuildWaits() do
+    local keep = R.active() and R.KEEP or 0
+    while #scans > keep and not rebuildWaits() do
         table.remove(scans) -- the newest are first
         dropped = dropped + 1
     end
@@ -528,6 +531,17 @@ local function blockStamp(text, block, over, rest, preview)
     return #text .. "." .. sum, preview
 end
 
+-- The writer of a site pack names its text and its sales by their SHA-256 (ffscan.price_file), so
+-- 25 MB need no second checksum here: adding it up took a second of every login, also of one whose
+-- pack was merged already. Nil for a pack without such names, whose text is added up as before.
+local function revisionStamp(text, revision, part)
+    if type(text) ~= "string" or type(revision) ~= "string" then
+        return nil
+    end
+    local digest = part == "sales" and revision:match("^%x+%.(%x+)$") or part ~= "sales" and revision:match("^%x+")
+    return digest and #digest == 24 and #text .. "." .. digest or nil
+end
+
 local function import(over, rest, job)
     local data = ForeverFlipShared
     if type(data) ~= "table" or type(data.scans) ~= "table" or not F.db then
@@ -628,7 +642,10 @@ local function import(over, rest, job)
                                 starts = {},
                             }
                         end
-                        bodies[i], preview = blockStamp(text, block, over, rest, preview)
+                        bodies[i] = not block and revisionStamp(text, revision) or nil
+                        if not bodies[i] then
+                            bodies[i], preview = blockStamp(text, block, over, rest, preview)
+                        end
                         if preview then
                             job.previews = job.previews or {}
                             if job.previews[own] == nil then
@@ -650,7 +667,8 @@ local function import(over, rest, job)
                         and not saleInputs[raw]
                     then
                         saleInputs[raw] = sales[raw]
-                        saleStamps[raw] = blockStamp(saleInputs[raw], nil, over, rest)
+                        saleStamps[raw] = site and revisionStamp(saleInputs[raw], revisions[raw], "sales")
+                            or blockStamp(saleInputs[raw], nil, over, rest)
                     end
                 end
             end
@@ -724,7 +742,10 @@ local function import(over, rest, job)
         -- Re-read a pack once if the previous decoder skipped the older daily sale counts.
         local revision = scanRevision and "30s:" .. scanRevision
         local previous = site and market.siteAt == at and market.siteBody or not site and prior[raw .. "@" .. at]
-        local corrected = previous and previous ~= body
+        -- The same revision is the same text, also when an earlier release kept its checksum instead.
+        local corrected = previous
+            and previous ~= body
+            and not (revision and market.siteRevision == revision and body == revisionStamp(text, full))
         local cached = revision
             and not corrected
             and market.siteRevision == revision
@@ -1094,7 +1115,7 @@ function R.startImport()
     local function over()
         count = count + 1
         if debugprofilestop then
-            return count % 4 == 0 and debugprofilestop() - start >= ms
+            return count % 2 == 0 and debugprofilestop() - start >= ms
         end
         return count >= R.RECORDS
     end
