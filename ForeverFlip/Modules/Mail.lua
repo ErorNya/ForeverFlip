@@ -245,7 +245,7 @@ book = function(snap)
     end
     name = subjectItem(snap.subject, { "AUCTION_OUTBID_MAIL_SUBJECT" })
     if name then
-        F.Bids.outbid(name)
+        F.Bids.outbid(name, snap.money)
     end
     snap.recorded = true
 end

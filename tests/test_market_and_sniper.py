@@ -307,6 +307,22 @@ class SniperThresholdTests(unittest.TestCase):
         F.Shopping.add('c:40',45000,1,'Gem')
         assert(Sn.threshold('c:40',40,hist)==45000,'the shopping list counts at once')''')
 
+    def test_orders_and_trips_raise_the_threshold_and_are_read_between_rounds(self):
+        lua = runtime()
+        lua.execute(self.GEM + '''
+        local usual=Sn.threshold('c:40',40,hist)
+        F.Shopping.order('c:40',usual+500,2,'Gem')
+        assert(Sn.threshold('c:40',40,hist)==usual+500,'a buy-out order')
+        F.Shopping.orders['c:40']=nil
+        assert(Sn.threshold('c:40',40,hist)==usual)
+        F.db.trip={from=F.Engine.scope(),to='x',items={['c:40']={name='Gem',qty=3,bought=0,max=usual+900,sell=usual*2}}}
+        assert(Sn.threshold('c:40',40,hist)==usual+900,'a trip between houses')
+        F.db.trip.items['c:40'].bought=3
+        assert(Sn.threshold('c:40',40,hist)==usual,'nothing left to buy on the trip')
+        F.db.trip=nil
+        F.Plans.order=function(key) return key=='c:40' and {max=usual+700} or nil end
+        assert(Sn.threshold('c:40',40,hist)==usual+700,'a plan of the site')''')
+
     def test_auto_duration_keeps_packed_history_packed(self):
         lua = runtime()
         lua.execute(self.GEM + '''

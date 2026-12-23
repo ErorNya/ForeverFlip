@@ -483,6 +483,12 @@ local function sendBid(key, o, listing)
     if F.Trade.overLimit(o.bid) or o.bid > F.Deals.budget() then
         return false, "spend_limit"
     end
+    local bids = char()
+    bids.bids = bids.bids or {}
+    local previous = bids.bids[o.auctionID]
+    if previous and previous.cap and o.bid > previous.cap then
+        return false, "over_cap"
+    end
     if not F.Trade.wayFree() then
         return false, "buy_busy"
     end
@@ -502,15 +508,14 @@ local function sendBid(key, o, listing)
     if not pcall(F.AH.bid, o.auctionID, o.bid) then
         return false, "error"
     end
-    local name = U.linkName(o.link) or (item and item.name) or (id and U.itemInfo(id)) or key
-    local bids = char()
-    bids.bids = bids.bids or {}
+    local linked = U.linkName(o.link) -- empty before the item is loaded
+    local name = linked ~= "" and linked or (item and item.name) or (id and U.itemInfo(id)) or key
     local seller = B.sellerFor(o.auctionID, o)
-    local previous = bids.bids[o.auctionID]
+    local planExtra = previous and previous.plan and math.max(0, o.bid - (previous.counted or 0))
     if previous then
         release(previous)
     end
-    bids.bids[o.auctionID] = {
+    local bid = {
         key = key,
         scope = F.Engine.scope(),
         owner = seller.owner,
@@ -521,10 +526,15 @@ local function sendBid(key, o, listing)
         value = c and c.value / math.max(1, c.count or 1) * o.qty or nil,
         at = F.Engine.clock(),
         ends = c and c.ends or nil,
+        -- What the player set for this auction on My bids holds for a bid sent from another page too.
+        cap = previous and previous.cap,
+        plan = previous and previous.plan,
     }
+    bids.bids[o.auctionID] = bid
+    commitPlan(bid, planExtra) -- counted as sent, like the gold below: nothing here waits in b.pending
     -- The money leaves at once (it comes back only when someone bids more): a bid counts toward the
     -- spending limit of the visit like a purchase, while it holds the money.
-    hold(bids.bids[o.auctionID], o.bid)
+    hold(bid, o.bid)
     B.liveDue = F.Engine.clock() + 2
     B.offers[key] = nil
     F.Engine.notify("bid_placed")
@@ -554,6 +564,9 @@ function B.canBid(key, lot, amount)
     local mine = (char().bids or {})[lot.auctionID]
     if mine and not mine.outbid and not gone(mine) then
         return false, "verify_first"
+    end
+    if mine and mine.cap and amount > mine.cap then
+        return false, "over_cap"
     end
     if F.Shopping.blocked(key) or F.Sellers.status(B.sellerFor(lot.auctionID, lot)) == "blocked" then
         return false, "ignored"
@@ -596,23 +609,6 @@ function B.placeListing(key, lot, amount)
     return false, "verify_first"
 end
 
--- The open bid of an item by name; a bid still running before one the player was outbid on.
-local function openBid(name, outbidFirst)
-    local c = char()
-    local found, foundBid
-    for id, b in pairs(c.bids or {}) do
-        if string.lower(b.name or "") == string.lower(name or "") then
-            local better = not found
-                or (outbidFirst and not foundBid.outbid and b.outbid)
-                or (not outbidFirst and foundBid.outbid and not b.outbid)
-            if better then
-                found, foundBid = id, b
-            end
-        end
-    end
-    return found, foundBid
-end
-
 -- Finished bids, newest last: { auctionID, key, name, qty, amount, value, outcome = won | lost, at, ended }.
 B.LOG = 40
 local function finishBid(id, b, outcome)
@@ -640,6 +636,24 @@ end
 -- list (b.pending) is the newer amount.
 local function wonAmount(b)
     return b.pending and b.pending.amount or b.amount
+end
+
+-- The bid an outbid line or mail is about. The line names only the item: a bid still running is taken
+-- before one already outbid. The mail returns the gold of one bid (`paid`) and can lie in the mailbox
+-- while a newer bid on the item leads, so it is only about a bid of that amount, and of two such bids
+-- about the one already outbid.
+local function openBid(name, paid)
+    local c = char()
+    local lower = string.lower(name or "")
+    local found, foundBid
+    for id, b in pairs(c.bids or {}) do
+        if string.lower(b.name or "") == lower and (paid == nil or paid == wonAmount(b)) then
+            if not found or (b.outbid ~= nil) == (paid ~= nil) and (foundBid.outbid ~= nil) ~= (paid ~= nil) then
+                found, foundBid = id, b
+            end
+        end
+    end
+    return found, foundBid
 end
 
 -- The bid a won line or a buyer invoice belongs to. The game says "You won an auction for X" for a
@@ -712,8 +726,9 @@ end
 
 -- "You have been outbid on X" or its mail: the money comes back at once, while the auction still
 -- runs and can be bid on again. The bid stays listed as outbid until the auction ends (then lost).
-function B.outbid(name)
-    local id, b = openBid(name, false)
+-- `paid`: the gold in the mail.
+function B.outbid(name, paid)
+    local id, b = openBid(name, paid)
     if id then
         b.outbid = b.outbid or F.Engine.clock()
         release(b) -- the money came back
@@ -795,7 +810,7 @@ function B.onLive()
             if not b.key and r.id then
                 b.key, b.id, b.link = F.AH.keyFor(r.id, r.link), r.id, r.link
             end
-            if not b.name or b.name == "" then
+            if not U.realName(b.name, b.key) then
                 b.name = rowName(r) or b.key
             end
             -- A rebid sent from My bids counts once the list shows it: the highest bid reached its
@@ -815,6 +830,9 @@ function B.onLive()
                 end
             end
             local leading = r.leading
+            if leading and not b.pending and U.finite(r.bid) and U.finite(b.amount) and r.bid > b.amount then
+                b.amount = r.bid -- raised in the game's own window: its mail returns this amount
+            end
             if leading == nil then
                 -- The highest bidder is not named: the player leads while the highest bid is still
                 -- the amount the player bid and the house took (never advise bidding against yourself).

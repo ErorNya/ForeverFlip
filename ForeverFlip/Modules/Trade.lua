@@ -210,22 +210,22 @@ end
 --
 -- The server takes about two messages a second, a purchase among them, and the game lets an addon
 -- buy, bid or post only inside a real click: a click that came too early cannot be sent later by
--- itself. So it is remembered (T.waiting), and the moment the way is free the page says to press
+-- itself. So it is remembered (T.early), and the moment the way is free the page says to press
 -- again and Buy reads "Buy now" (T.watchWay), instead of leaving the player to guess when.
 T.WAY_WAIT = 8
 function T.wayFree(key)
     if T.wayReady(false) then
-        T.waiting = nil
+        T.early = nil
         return true
     end
     F.Deals.holdUntil = clock() + 5
-    T.waiting = { key = key, untilAt = clock() + T.WAY_WAIT }
+    T.early = { key = key, untilAt = clock() + T.WAY_WAIT }
     return false
 end
 
 -- "wait" while an early click on Buy of this deal waits for its turn, "now" once the way is free.
 function T.buyTurn(key)
-    local w = T.waiting
+    local w = T.early
     if not w or w.key ~= key then
         return nil
     end
@@ -234,11 +234,11 @@ end
 
 local BUSY_MESSAGE = { buy_busy = true, post_busy = true }
 function T.watchWay()
-    local w = T.waiting
+    local w = T.early
     if not w then
         return
     elseif clock() > w.untilAt then
-        T.waiting = nil
+        T.early = nil
         F.Engine.changed()
     elseif not w.free and T.wayReady(true) then
         w.free = true
@@ -1083,7 +1083,7 @@ end
 T.IDLE_EVERY = 0.1
 local steppedAt
 function T.stepDue(now)
-    if T.op or T.run or T.waiting or T.vendorJob or T.lastPost or T.posting or T.checkQueue and #T.checkQueue > 0 then
+    if T.op or T.run or T.early or T.vendorJob or T.lastPost or T.posting or T.checkQueue and #T.checkQueue > 0 then
         return true
     end
     -- A clock that stands still or went back tells nothing: the step runs.
@@ -4108,8 +4108,9 @@ function T.ownedStatus(a)
     return "cheapest", cheapest
 end
 
--- Own auctions whose last check got no reply.
-function T.unanswered()
+-- Own auctions whose last check got no reply. T.unanswered counts something else: the undercuts
+-- whose advice waits for the player.
+function T.silentChecks()
     local n = 0
     for _, a in ipairs(T.owned or {}) do
         local status, _, _, silent = T.ownedStatus(a)
@@ -4633,6 +4634,9 @@ function T.fightPlans()
     end)
     return out
 end
+
+-- T.waiting: the undercut auctions left as they are (Wait, or a buy-out that ended), by auction ID,
+-- with the cheapest price they were left at. Another price asks for an answer again.
 
 -- A pending direct buyout stays in this tab until all requested units are purchased.
 function T.fightOrderActive()

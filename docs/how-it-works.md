@@ -702,18 +702,20 @@ in one request.
 
 1. **Round.** A browse round reads every page (`RequestMoreBrowseResults`) and then waits 2.5 seconds
    (`S.PAUSE`).
-2. **Pause.** During the pause, the hot items of the last scan (below) and the shopping list are read
-   with key queries, 100 per request, one request per second.
+2. **Pause.** During the pause, the hot items of the last scan (below), the shopping list, buy-out
+   orders and what is left to buy on a trip are read with key queries, 100 per request, one request
+   per second.
 3. **Candidates.** Each lowest price is compared with a **threshold**: the highest lowest-price at
    which the item can still hold a deal (`S.threshold`). The threshold is the highest of:
    - the vendor price − the minimum vendor profit;
    - for an item selling 0.5+ units a day at its exit price (usual price, sale cap):
      `(net(exit) − deposit) / (1 + minimum return)`;
-   - the shopping list price;
+   - the price you buy it up to: a buy-out order, a trip between houses, the shopping list or a plan
+     from the site (`Shopping.entry`; an entry outside its plan's hours or budget has none);
    - for gear, when disenchant deals are on: the disenchant value − the minimum profit.
 
-   With **Sniper ignores equipment** on, weapons and armor are not candidates unless the shopping list
-   names them.
+   With **Sniper ignores equipment** on, weapons and armor are not candidates unless an order,
+   a trip, the shopping list or a plan from the site names them.
 
    A price at or below the threshold is a candidate, scored by how far below it is. An unchanged
    price is not judged again for 2 minutes (`S.REJUDGE`). A deal verified within 5 minutes

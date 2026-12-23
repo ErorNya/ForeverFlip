@@ -75,6 +75,35 @@ class MyBidsTests(unittest.TestCase):
         assert(F.Engine.spent == 0, 'outbid: the money came back ' .. F.Engine.spent)
         assert(B.answer(77, 'rebid') and F.Engine.spent == 800, 'the rebid counts only itself')''')
 
+    def test_the_refund_of_an_older_bid_leaves_the_newer_one_leading(self):
+        run(BIDS + '''AUCTION_OUTBID_MAIL_SUBJECT = 'Outbid on %s'
+        F.Engine.spent = 0
+        live(700, 650, 'Player-2')
+        assert(B.answer(77, 'rebid'))
+        live(750, 700, 'Player-1')
+        inbox = { { subject = 'Outbid on Linen Bag', money = 500 } }
+        fire('MAIL_SHOW'); F.Mail.record(1)
+        assert(row().status == 'leading' and F.Engine.spent == 700, row().status .. ' ' .. F.Engine.spent)
+        inbox = {}; fire('MAIL_INBOX_UPDATE') -- taken, the letter goes
+        inbox = { { subject = 'Outbid on Linen Bag', money = 700 } }
+        fire('MAIL_INBOX_UPDATE'); F.Mail.record(1)
+        assert(row().status == 'outbid' and F.Engine.spent == 0, row().status .. ' ' .. F.Engine.spent)''')
+
+    def test_a_refund_belongs_to_the_bid_of_its_amount(self):
+        run(BIDS + '''c.bids[78] = { key = 'i:30', name = 'Linen Bag', qty = 1, amount = 900, at = now - 30 }
+        assert(B.outbid('Linen Bag', 900) and c.bids[78].outbid and not c.bids[77].outbid)
+        -- Two bids of one amount: the one already outbid is the one the gold came back for.
+        c.bids[79] = { key = 'i:30', name = 'Linen Bag', qty = 1, amount = 900, at = now }
+        assert(B.outbid('Linen Bag', 900) and not c.bids[79].outbid)
+        assert(not B.outbid('Linen Bag', 333), 'gold of a bid not kept here')''')
+
+    def test_a_bid_raised_in_the_games_window_is_matched_by_its_new_amount(self):
+        run(BIDS + '''live(800, 750, 'Player-1')
+        assert(c.bids[77].amount == 750)
+        live(600, 500, 'Player-1') -- an older answer of the server
+        assert(c.bids[77].amount == 750)
+        assert(B.outbid('Linen Bag', 750) and c.bids[77].outbid)''')
+
     def test_an_outbid_past_its_worth_is_let_go(self):
         run(BIDS + '''live(max + 1, max, 'Player-2')
         assert(row().advice == 'let_go', tostring(row().advice))''')

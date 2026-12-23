@@ -1290,27 +1290,39 @@ local function paintPicker()
     paintEntry()
 end
 
--- Fills the limits for an item: those of its rule when it is on the list, else its usual price. What
--- the player typed stays; what an earlier choice filled in does not.
+-- Fills the limits for an item: those of its rule when it is on the list, else its usual price, none for
+-- a name without a price here (`e` is nil). What the player typed stays; what was filled in for another
+-- item does not. Limits that came with the item from another page stay while the field names it.
 local function fillLimits(e)
-    if UI.shopHidden or not e then
+    if UI.shopHidden then
         return
     end
-    local rule, usual = S.saved(e.key), usualOf(e.key)
+    local given = e ~= nil and e.name == picker.given
+    if not given then
+        picker.given = nil
+    end
+    local rule, usual = e and S.saved(e.key), e and usualOf(e.key)
     local max = rule and (rule.percent and rule.percent .. "%" or rule.max and U.plainMoney(rule.max))
         or usual and U.plainMoney(usual)
         or ""
     local shown = UI.shopMax:GetText()
-    if shown == "" or shown == picker.filledMax then
+    if shown == "" or shown == picker.filledMax and not given then
         UI.shopMax:SetText(max)
         picker.filledMax = max
     end
     local qty = tostring(rule and rule.qty or 1)
     shown = UI.shopQty:GetText()
-    if shown == "" or shown == "1" or shown == picker.filledQty then
+    if shown == "" or shown == "1" or shown == picker.filledQty and not given then
         UI.shopQty:SetText(qty)
         picker.filledQty = qty
     end
+end
+
+-- The limits another page opens the window with, for its item `name`. They count as filled in.
+function UI.common.giveLimits(name, max, qty)
+    UI.shopMax:SetText(max)
+    UI.shopQty:SetText(qty)
+    picker.filledMax, picker.filledQty, picker.given = max, qty, name
 end
 
 -- Reads the list again for what the field holds.
@@ -1319,7 +1331,7 @@ function UI.shopSuggest()
         return
     end
     picker.items, picker.offset, picker.cursor, picker.taken = found(), 0, nil, false
-    if (pickerEntry():GetText() or "") ~= "" and picker:IsShown() then
+    if picker:IsShown() then
         fillLimits(named())
     end
     paintPicker()
@@ -1553,8 +1565,8 @@ function UI.common.editShopping(key)
         return
     end
     local name = U.linkName(UI.shared.nameOf(key, nil, e.name)) or e.name
-    UI.shopMax:SetText(e.percent and e.percent .. "%" or e.max and U.plainMoney(e.max) or "")
-    UI.shopQty:SetText(tostring(e.qty or 1))
+    local max = e.percent and e.percent .. "%" or e.max and U.plainMoney(e.max) or ""
+    UI.common.giveLimits(name, max, tostring(e.qty or 1))
     UI.shopDraft = { key = key, name = name }
     UI.common.put(UI.shopItem, name)
     UI.openItemPicker()

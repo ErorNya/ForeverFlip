@@ -419,14 +419,14 @@ function UI.shopLink(key, link, qty)
     local name = U.linkName(link) or item.name or U.itemInfo(item.id) or ("item:" .. item.id)
     UI.shopItem:SetText(name)
     UI.shopDraft = { key = key, name = name }
-    UI.shopQty:SetText(tostring(math.max(1, qty or 1)))
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local price = F.Shopping.cheapest(key, history, F.Engine.clock()) or F.Market.usual(history[key])
     local merchant = F.Crafting.merchantPrice(item.id)
     if merchant and (not price or merchant < price) then
         price = merchant
     end
-    UI.shopMax:SetText(price and U.plainMoney(math.ceil(price)) or "")
+    local max = price and U.plainMoney(math.ceil(price)) or ""
+    UI.common.giveLimits(name, max, tostring(math.max(1, qty or 1)))
     UI.openItemPicker()
     F.Trade.checkPrice(key)
 end

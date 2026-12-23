@@ -130,6 +130,32 @@ class PlaceTests(unittest.TestCase):
         local o = B.offer('i:30')
         assert(o and o.auctionID == a.id and o.bid == 700)''')
 
+    def test_bidding_again_from_the_bids_page_keeps_the_limit_and_the_plan(self):
+        run(BIDS + '''B.check('i:30'); run(0.1); answer()
+        assert(B.place('i:30'))
+        assert(B.setCap(a.id, 800) and B.setPlan(a.id, { budget = 5000, perDay = 3 }))
+        assert(B.outbid('Linen Bag'))
+        a.minBid = 700
+        B.check('i:30'); run(0.5); answer()
+        assert(B.place('i:30'))
+        local b = c.bids[a.id]
+        assert(b.amount == 700 and b.cap == 800 and b.plan.budget == 5000, 'the limits stay')
+        assert(b.plan.spent == 700 and b.plan.today == 1, 'and the bid counts toward the plan')''')
+
+    def test_a_bid_from_another_page_stops_at_the_limit_set_on_my_bids(self):
+        run(BIDS + '''B.check('i:30'); run(0.1); answer()
+        assert(B.place('i:30'))
+        assert(B.setCap(a.id, 600) and B.outbid('Linen Bag'))
+        a.minBid = 700
+        B.check('i:30'); run(0.5); answer()
+        calls = {}
+        local ok, why = B.place('i:30')
+        assert(not ok and why == 'over_cap' and not sent('PlaceBid'), tostring(why))
+        local lot = { auctionID = a.id, bid = 700, qty = 1, at = now, scope = F.Engine.scope() }
+        ok, why = B.canBid('i:30', lot, 700)
+        assert(not ok and why == 'over_cap', 'the listing says it too: ' .. tostring(why))
+        assert(B.setCap(a.id, 700) and B.place('i:30'), 'at the limit it still bids')''')
+
     def test_a_bid_keeps_to_the_spending_limit_of_the_visit(self):
         run(BIDS + '''F.db.settings.spendLimit = 1 -- one gold a visit
         F.Engine.spent = 9600 -- 96s spent: 4s left
@@ -185,6 +211,19 @@ class MyBidsTests(unittest.TestCase):
         run(native('nil') + '''items[40].cached = true; myBids[1].itemLink = link(40)
         fire('BIDS_UPDATED')
         assert(c.bids[88].key == 'i:40' and c.bids[88].name == 'Silk Bag')''')
+
+    def test_a_bid_first_read_before_its_item_loaded_gets_its_name_later(self):
+        run(BIDS + '''addItem(40, 'Silk Bag', 500, 'item')
+        F.AH.kindOf(40)
+        items[40].cached = false
+        myBids = { { auctionID = 88, itemKey = { itemID = 40 }, itemLink = '|cff|Hitem:40|h[]|h|r', minBid = 600,
+            bidAmount = 500, buyoutAmount = 0, timeLeft = 1, bidder = 'Player-1' } }
+        fire('BIDS_UPDATED')
+        assert(c.bids[88].key == 'i:40' and c.bids[88].name == 'i:40', 'nothing better yet: ' .. c.bids[88].name)
+        items[40].cached = true
+        fire('BIDS_UPDATED')
+        assert(c.bids[88].name == 'Silk Bag', c.bids[88].name)
+        assert(B.outbid('Silk Bag', 500), 'its mail finds it')''')
 
     def test_a_won_bid_from_the_game_window_is_booked_once_its_key_is_known(self):
         run(native('link(40)') + '''assert(c.bids[88].name == 'Silk Bag')

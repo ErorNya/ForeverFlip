@@ -176,7 +176,7 @@ function UI.common.noUndercuts()
     local text = L(
         "None of your checked auctions is undercut. Check prices on My auctions, or wait for the next full scan: it checks them by itself."
     )
-    local n = F.Trade.unanswered()
+    local n = F.Trade.silentChecks()
     if n > 0 then
         text = text
             .. " "

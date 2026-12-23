@@ -398,9 +398,10 @@ function S.threshold(key, id, history, ctx, price)
         local buy = F.Data.reading(auctionLimit, h, id, kind, key, s, price)
         limit = math.max(limit, buy or 0)
     end
-    local wanted = F.Shopping and F.Shopping.maxPrice(key)
+    -- What the player buys the item up to: the shopping list, a buy-out order, a trip or a site plan.
+    local wanted = F.Shopping and F.Shopping.entry(key)
     if wanted then
-        limit = math.max(limit, wanted)
+        limit = math.max(limit, wanted.max or 0)
     end
     if limit > 0 then
         return limit
@@ -557,13 +558,11 @@ local function listed(keys, key)
     return false
 end
 
--- Gear keys of the shopping list and of buy-out orders by item ID, those the history does not list
--- (gearFor): an ending no full scan has seen yet is in no history, and its lots, read by every
--- key query of the shopping list, were never judged (a plain item on the list is).
-local function shoppingGear(ctx)
-    local out = {}
+-- Keys the player looks for at a price of their own: the shopping list's, those of buy-out orders and
+-- what is left to buy on a trip.
+local function wantedKeys()
     if not F.Shopping then
-        return out
+        return {}
     end
     local keys = F.Shopping.keys()
     for key in pairs(F.Shopping.orders or {}) do
@@ -572,7 +571,15 @@ local function shoppingGear(ctx)
     for _, key in ipairs(F.Transfer.wanted()) do
         keys[#keys + 1] = key
     end
-    for _, key in ipairs(keys) do
+    return keys
+end
+
+-- Gear keys of the shopping list and of buy-out orders by item ID, those the history does not list
+-- (gearFor): an ending no full scan has seen yet is in no history, and its lots, read by every
+-- key query of the shopping list, were never judged (a plain item on the list is).
+local function shoppingGear(ctx)
+    local out = {}
+    for _, key in ipairs(wantedKeys()) do
         local item = U.parseKey(key)
         if item and item.kind == "gear" then
             local known = S.gearFor(item.id, ctx)
@@ -786,7 +793,7 @@ local function idle()
         and not (F.AH.nativeShown and F.AH.nativeShown())
 end
 
--- Item IDs re-read between rounds: the sniper list of the last scan and the shopping list.
+-- Item IDs re-read between rounds: the sniper list of the last scan and what the player looks for.
 local function watchIDs()
     local ids, seen = {}, {}
     local function add(key)
@@ -799,10 +806,8 @@ local function watchIDs()
     for _, key in ipairs(F.Scan.hot or {}) do
         add(key)
     end
-    if F.Shopping then
-        for _, key in ipairs(F.Shopping.keys()) do
-            add(key)
-        end
+    for _, key in ipairs(wantedKeys()) do
+        add(key)
     end
     return ids
 end

@@ -136,7 +136,7 @@ class BuyBusyTests(unittest.TestCase):
         assert(T.buyTurn('c:10') == 'now' and F.Engine.message == 'way_free' and not T.op, 'told, and still not bought')
         local caption, on = UI.buyState(d)
         assert(caption == 'Buy now' and on, caption)
-        assert(T.buy('c:10') and T.op and not T.waiting, 'the click buys')''')
+        assert(T.buy('c:10') and T.op and not T.early, 'the click buys')''')
 
     def test_a_buy_click_on_a_busy_way_rests_the_background_and_the_next_one_buys(self):
         run(QUIET_SETUP + '''fullScan(); D.verify('c:10'); answer()

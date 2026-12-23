@@ -347,6 +347,29 @@ class ItemPickerTests(unittest.TestCase):
         assert(UI.shopMax:GetText()=='7s')
         """)
 
+    def test_a_name_without_a_price_here_drops_the_price_filled_in(self):
+        run(self.OPEN + """
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        assert(UI.shopMax:GetText()==F.Util.plainMoney(250))
+        UI.shopItem:SetText('Black Lotus')
+        assert(UI.shopMax:GetText()=='' and not UI.shopAdd:IsEnabled(), UI.shopMax:GetText())
+        UI.shopMax:SetText('7s')
+        UI.shopItem:SetText('Black Lotus Seed')
+        assert(UI.shopMax:GetText()=='7s', 'a typed price stays')
+        """)
+
+    def test_the_price_and_quantity_of_a_deal_do_not_pass_to_another_item(self):
+        run(self.OPEN + """
+        w:Hide()
+        Sh.cheapest=function(key) return key=='c:10' and 400000 or nil end
+        UI.shopLink('c:10', link(10), 5)
+        assert(UI.shopMax:GetText()==F.Util.plainMoney(400000) and UI.shopQty:GetText()=='5', UI.shopMax:GetText())
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        assert(UI.shopMax:GetText()==F.Util.plainMoney(400000) and UI.shopQty:GetText()=='5', 'the same item keeps them')
+        UI.shopSuggestChoose({ key='c:30', id=30, name='Linen Bag' })
+        assert(UI.shopMax:GetText()=='' and UI.shopQty:GetText()=='1', UI.shopMax:GetText()..' x'..UI.shopQty:GetText())
+        """)
+
     def test_an_item_on_the_list_opens_with_its_own_limits(self):
         run(self.OPEN + """
         Sh.add('c:10',nil,7,'Linen Cloth',nil,82)

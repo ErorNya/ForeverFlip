@@ -125,6 +125,16 @@ All notable changes are listed here. The format follows
 - **Quick scan and the sniper no longer take away the row you chose.** While its check was on the way, a price from the
   list could replace or remove it. Quick scan also listed a price that could be your own lot, and the row went as soon as
   it was checked. Such an item is now listed after its check. Gear stays chosen with **Only deals ready to buy** on.
+- **Taking the gold of an old bid no longer marks your newer bid as outbid.** When you had bid again on the same item and
+  were winning, the first refund in the mailbox still showed that bid as Outbid on My bids and took it off the visit's
+  spending. The mail now counts only for a bid of the amount it returns.
+- **Bidding again from the Bids page keeps your limit.** A bid sent from there, or from an item's listings, dropped the
+  **Bid up to** and the plan you had set on My bids and could go past them. A bid above **Bid up to** is now refused with
+  the reason, and the bids you send count toward the plan.
+- **My bids shows the item's name once the game knows it.** A bid read right after logging in could keep a code like
+  "i:40" for good, so the auction you won was booked as bought elsewhere and the bid stayed open.
+- **The sniper and the quick scan look up to the price of an order, a trip or a plan from the site.** They only knew the
+  prices of the shopping list, so a lot within the price of a buy-out order or a trip between houses could be passed over.
 - **A click on an item whose known versions are sold out gets its answer at once.** It used to end without one, and the
   row disappeared a while later.
 - **Changing the language in Settings offers the reload it needs.** The status line only asked you to type /reload. The

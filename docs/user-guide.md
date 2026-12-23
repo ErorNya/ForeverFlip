@@ -225,8 +225,8 @@ Between full scans, the sniper watches the whole auction house:
 2. **During the pause,** the items most often near a deal and the items of your shopping list are
    read again, 100 items per request.
 3. **A candidate** is an item whose lowest price is low enough to hold a deal: below the vendor
-   price, far below the usual price of an item that sells, below the price on your shopping list, or
-   below the disenchant value. Each candidate is read with an exact search and evaluated with the
+   price, far below the usual price of an item that sells, below the price on your shopping list,
+   of a buy-out order, a trip between houses or a plan from the site, or below the disenchant value. Each candidate is read with an exact search and evaluated with the
    full deal rules. A deal that holds is listed as **ready** and raises an [alert](#alerts).
 
 The sniper pauses during purchases, posts and manual checks. It skips an unchanged lowest
@@ -460,7 +460,8 @@ next bid is within that, and **Let it go** past it. When the auction has hours l
 time to come back, and the buyout ends the auction now.
 
 Select a row to see the numbers, then click **Bid again**. **Buy out**, **Refresh** and **Plan** are behind the
-**…** button. **Plan** limits one item: the most you bid, the hours and how many bids a day. Won and lost bids stay
+**…** button. **Plan** limits one item: the most you bid, the hours and how many bids a day. **Bid up to** also holds for a bid you
+send from the Bids page or an item's listings. Won and lost bids stay
 listed for two days. Bids without news for two days are closed.
 
 ## Sell my items

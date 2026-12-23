@@ -664,6 +664,27 @@ class UndercutCountTests(unittest.TestCase):
         assert(T.unanswered() == 7, 'kept between redraws')
         assert(T.unanswered(T.fightPlans()) == 1, 'the page refreshes it')''')
 
+    def test_wait_on_an_undercut_auction_lasts_and_leaves_the_loop_running(self):
+        # An early Buy click and the answers Wait were kept in one field.
+        run(test_selling_flow.AntiUndercutTests.PLAN + '''local plans = T.fightPlans()
+        assert(T.fight(plans[1], 'wait') and T.fightCount(plans) == 0)
+        T.step()
+        assert(T.wayFree() and T.fightCount(plans) == 0, 'a click elsewhere keeps the answer')
+        T.wayReady = function() return false end
+        assert(not T.wayFree('i:30') and T.early and T.fightCount(plans) == 0, 'a click too early keeps it too')
+        now = now + T.WAY_WAIT + 1
+        T.step()
+        assert(not T.early and T.fightCount(plans) == 0)''')
+
+    def test_an_empty_undercuts_page_names_the_checks_without_an_answer(self):
+        run(test_selling_flow.AntiUndercutTests.PLAN + '''local UI = F.UI
+        T.prices['i:30'] = nil
+        T.ownedStatus = function() return 'alone', nil, nil, true end
+        assert(#T.fightPlans() == 0 and T.silentChecks() == #T.owned and #T.owned == 1)
+        T.answerCount = nil
+        assert(T.unanswered() == 0, 'no undercut waits for an answer')
+        assert(UI.common.noUndercuts():find('Checks without an answer: 1', 1, true), UI.common.noUndercuts())''')
+
 
 class BuyRunBucketTests(unittest.TestCase):
     """The buy run waits for the check of a bucket's other auctions after buying one of them."""
