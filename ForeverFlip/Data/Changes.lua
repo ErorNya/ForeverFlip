@@ -6,6 +6,18 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.8.0-beta.1",
+        lines = {
+            "Deals appear sooner after a full scan, because the auctions are read while they arrive.",
+            "Sure is no longer far too low, so more resales pass your Minimum Sure.",
+            "Filter Deals by a name or by a rule such as >5g, cost<20g or sure>80.",
+            "Sell junk in the merchant window sells grey items, and Alt-click in your bags keeps an item.",
+            "Item tooltips say which of your characters hold the item and what a Waylaid Crate costs to fill.",
+            "Right-click an item in Analytics, By item when you no longer have it, and it leaves your stock.",
+            "Sync 0xAFb tries a new version before it replaces yours and can copy your saved game data daily.",
+        },
+    },
+    {
         version = "3.7.0",
         lines = {
             "Every window has a new look, and the deal you choose shows its prices, a chart and its best hours.",

@@ -5,7 +5,10 @@ Updated 23 December 2026.
 ## Releases
 
 The latest stable release is [Forever Flip 0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
-The TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`.
+In it the TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`.
+
+The current beta is **Forever Flip 0x38b + Sync 0xAFb** (`v3.8.0-beta.1`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.8.0-beta.1.md) names what players should try.
 
 **Forever Flip 0x37 + Sync 0xAE** is the stable pair for `v3.7.0`. The two downloads are
 `ForeverFlip-3.7.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
@@ -28,16 +31,17 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x37 record](release-3.7.0.md) says what was checked before and after publication.
 
-## Not released yet
+## In the 0x38 beta, not in a stable release
 
 The work chosen from the 23 December research is on `main` of all three repositories. The site's `main` is only on the
-maintainer's PC, because that repository has no remote. No new Sync is released and the site is not deployed. The community data job
+maintainer's PC, because that repository has no remote. The addon's and Sync's
+part is in `v3.8.0-beta.1`. The site is not deployed. The community data job
 runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
-Before a release:
+The maintainer published the beta on 23 December with T75 to T92 and T97 to T102 still open. Before the stable release:
 
-1. Run T75 to T102 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
-   the letter button cannot be proved outside the game.
+1. Run those of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
+   the letter button cannot be proved outside the game. T75 comes first: it is about the saved file.
 2. Run `/dump C_AuctionHouse.CalculateCommodityDeposit(ID, 1, 1)`, then with 2 and 3, on an item with a known vendor price.
 3. Run `/dump select(4, GetBuildInfo())` in Retail and compare it with the TOC.
 4. Deploy the site together with its nginx file. Until then items the addon has not scanned keep the site's old, low Sure, and
@@ -47,7 +51,7 @@ Done on 23 December after the install, from the maintainer's report and a player
 auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
 merchant window's new layout, Sell junk, Alt-click to keep, and the game's close buttons in the Warcraft look (T93 to T96).
 
-On `main` and not installed yet: only Buy buys at a merchant, the filter of what
+Installed the same day and not checked in the game yet: only Buy buys at a merchant, the filter of what
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the
 scan read while it arrives (T99), charts laid over each other (T100), the deal's figures as a table (T101)
 and clearing stock you no longer have from By item (T102).
