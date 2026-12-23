@@ -2,6 +2,15 @@
 
 [Українською](first-scan-uk.md) · [Install Forever Flip](../README.md#installation) · [Discord](https://discord.gg/4GCQkCXE2S)
 
+Watch either 25-second example on your phone. Both clips have captions and use sample data.
+
+- [Which lot fits a 50 silver budget?](https://raw.githubusercontent.com/ErorNya/ForeverFlip/main/.github/assets/tutorials/compare-two-flips-en.mp4)
+- [How to check a stack before you confirm](https://raw.githubusercontent.com/ErorNya/ForeverFlip/main/.github/assets/tutorials/check-price-en.mp4)
+
+If you use WowUp, the [repository link](https://github.com/ErorNya/ForeverFlip) is the address
+to use for a GitHub install. The [release metadata](https://github.com/ErorNya/ForeverFlip/releases/download/v3.7.0/release.json)
+points both WoW Forever and Retail to the same addon ZIP. You can skip the Windows app.
+
 Open the auction house, choose **Expert mode** and click **Full scan**. Open **Deals**.
 You can check every number here without clicking **Buy**. The examples below use sample data
 from the Forever Flip 0x37 simulator.

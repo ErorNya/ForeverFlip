@@ -2,6 +2,9 @@
 
 [English](first-scan.md) · [Завантажити Forever Flip](https://www.curseforge.com/wow/addons/foreverflip) · [Discord](https://discord.gg/4GCQkCXE2S)
 
+[Відео українською. Що купити за 50 срібних?](https://raw.githubusercontent.com/ErorNya/ForeverFlip/main/.github/assets/tutorials/compare-two-flips-uk.mp4)
+За 25 секунд побачите, як порівняти два лоти. Приклад із симулятора містить тестові дані.
+
 Щоб увімкнути українську мову, введіть у чаті `/ff lang uk`, а потім `/reload`.
 Відкрийте аукціон, виберіть режим експерта, натисніть **Повний скан** і перейдіть до
 **Угоди → Перепродаж**. Для перевірки ціни нічого купувати не треба.
