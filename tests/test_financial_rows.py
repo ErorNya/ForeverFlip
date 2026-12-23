@@ -208,7 +208,8 @@ class FinancialRows(unittest.TestCase):
         if UI.bidKpis then
             local tiles=UI.bidKpis.tiles
             assert(tiles[1].value:GetText()=='1 item' and tiles[2].value:GetText()==U.tableMoney(401))
-            assert(tiles[3].value:GetText()==U.tableMoney(16399) and tiles[4].value:GetText()==U.tableMoney(8100))
+            assert(tiles[3].value:GetText()==U.tableMoney(16399) and tiles[4].value:GetText()==U.tableMoney(12249),tiles[4].value:GetText())
+            -- 17000 x 50% + (8500 left - 200 deposits) x 50% - 401
         end
         r:Click()
         assert(plain(UI.bidText):find('Total 4s 1c',1,true))

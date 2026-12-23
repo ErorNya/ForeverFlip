@@ -154,7 +154,8 @@ class SureTests(unittest.TestCase):
 
     def test_sales_below_the_price_do_not_count(self):
         run(SURE + '''local h = history(40, 24)
-        assert(M.confidence(h, 1200, 1, now) < 0.2, 'nobody paid 1200: ' .. M.confidence(h, 1200, 1, now))''')
+        local sure = M.confidence(h, 1200, 1, now)
+        assert(sure <= M.UNSEEN_SURE_MAX and sure < M.confidence(h, 1000, 1, now) / 2, 'nobody paid 1200: ' .. sure)''')
 
     def test_whole_lots_count_half(self):
         run(SURE + '''local buyers = M.confidence(history(6, 24, 6, 0), 1000, 3, now)
@@ -162,11 +163,12 @@ class SureTests(unittest.TestCase):
         local _, parts = M.confidence(history(6, 24, 0, 6), 1000, 3, now)
         assert(lots < buyers and parts.real == 0.5)''')
 
-    def test_sweeps_rivals_and_old_data_lower_it(self):
+    def test_old_data_lowers_it_slowly_and_rivals_and_sweeps_do_not(self):
         run(SURE + '''local base = M.confidence(history(20, 24), 1000, 5, now)
-        assert(M.confidence(history(20, 24, nil, nil, { sweeps = 4 }), 1000, 5, now) < base, 'sweeps')
-        assert(M.confidence(history(20, 24, nil, nil, { cuts = 24 }), 1000, 5, now) < base, 'a rival')
-        assert(M.confidence(history(20, 24), 1000, 5, now + 4 * 86400) < base, 'old data')''')
+        assert(M.confidence(history(20, 24, nil, nil, { sweeps = 4 }), 1000, 5, now) == base, 'sweeps')
+        assert(M.confidence(history(20, 24, nil, nil, { cuts = 24 }), 1000, 5, now) == base, 'a rival')
+        local old = M.confidence(history(20, 24), 1000, 5, now + 4 * 86400)
+        assert(old < base and old > 0.85 * base, 'four days old: ' .. old .. ' of ' .. base)''')
 
     def test_a_cheaper_price_is_surer_and_a_dearer_one_less(self):
         # Sales at 950-1100, and 12 units listed at 960-1040: under them a lot is first in line.
@@ -177,12 +179,12 @@ class SureTests(unittest.TestCase):
         local low, lowParts = M.confidence(h, 955, 5, now)
         local mid, midParts = M.confidence(h, 1010, 5, now)
         local high = M.confidence(h, 1060, 5, now)
-        assert(lowParts.listed == 0 and midParts.listed == 8, midParts.listed)
+        assert(lowParts.ahead == 0 and midParts.ahead == 8, midParts.ahead)
         assert(low > mid and mid > high, low .. ' / ' .. mid .. ' / ' .. high)
         -- Lots from a scan a day and more old are no queue.
         h.lotsAt = now - 2 * 86400
         local _, old = M.confidence(h, 1010, 5, now)
-        assert(old.listed == 0)''')
+        assert(old.ahead == 0)''')
 
     def test_vendor_deals_are_sure_and_the_page_shows_it(self):
         run(SETUP + '''local F, UI = ForeverFlip, ForeverFlip.UI

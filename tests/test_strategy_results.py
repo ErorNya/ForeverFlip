@@ -45,11 +45,18 @@ class StrategyResultTests(unittest.TestCase):
 
 
 class ExpectedProfitTests(unittest.TestCase):
-    def test_the_expected_profit_weighs_the_profit_by_sure(self):
+    def test_the_expected_money_counts_what_unsold_stock_is_still_worth(self):
         run(SETUP + '''local M = ForeverFlip.Market
-        assert(M.expectedProfit(1000, 100, 0.5) == 450, M.expectedProfit(1000, 100, 0.5))
-        assert(M.expectedProfit(1000, 100, nil) == 1000, 'no Sure: the profit')
-        assert(M.expectedProfit(100, 1000, 0.1) < 0, 'rarely sold, dear deposits: a loss on average')
+        -- Sells for 1000 after the cut, cost 600, deposit 40: half 1000, half (500 left - 40), - 600.
+        assert(M.expectedProfit(1000, 600, 40, 0.5) == 130, M.expectedProfit(1000, 600, 40, 0.5))
+        assert(M.expectedProfit(1000, 600, 40, 1) == 400, 'sold: the deposit comes back')
+        assert(M.expectedProfit(1000, 600, 40, 0) == -140 and M.expectedProfit(1000, 600, 40, 0, 900) == 260,
+            'a vendor pays more than half')
+        assert(M.expectedProfit(1000, 600, 40, 0, 0, 300) == -490, 'asked at over three times its usual price')
+        assert(M.expectedProfit(1000, 600, 40, nil) == 360, 'no Sure: the profit less the deposit')
+        assert(M.expectedProfit(1000, 950, 40, 0.1) < 0, 'rarely sold and dear: a loss on average')
+        local d = { profit = 360, cost = 600, risk = 40, qty = 2, vendor = 450 }
+        assert(M.dealExpected(d, 0) == 260 and M.dealExpected(d, 0, 0) == -140, 'the vendor price is for one unit')
         local r, days = M.dayReturn(100, 1000, 10, 5)
         assert(days == 2 and math.abs(r - 0.05) < 1e-9, 'ten units at five a day: two days')
         assert(M.dayReturn(100, 1000, 1, 0) == nil)''')
@@ -100,7 +107,7 @@ class ThinEstimateTests(unittest.TestCase):
         local own = F.Market.saleability(h, 10000, now)
         local s = D.saleability('g:1', h, 10000, now)
         assert(own.known and s.prior == 6 and s.perDay > own.perDay, tostring(s.perDay))
-        for _ = 1, 20 do F.Market.recordSales(h, { [10000] = 1 }, 900, now) end
+        for _ = 1, 32 do F.Market.recordSales(h, { [10000] = 1 }, 900, now) end
         local reliable = D.saleability('g:1', h, 10000, now)
         assert(not reliable.prior, 'its own sample is enough')''')
 

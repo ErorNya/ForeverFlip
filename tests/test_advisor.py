@@ -97,7 +97,11 @@ class LongPriceTests(unittest.TestCase):
         h.lp, h.lpAt = 3000, now - 8 * 86400
         local d = assert(M.evaluate(rows, ctx))
         assert(d.peak == 7800 / 3000 and d.long == 3000, 'marked as a peak')
-        assert(d.exit == plain.exit and d.expected < plain.expected, 'the same exit, less money expected')
+        assert(d.exit == plain.exit and d.ev < plain.ev, 'the same exit, less money expected')
+        assert(math.abs(d.evSure - plain.evSure * M.PEAK_SURE) < 1e-9, 'a price 2.6 times the long one')
+        h.lp = 7800 / 1.4
+        assert(M.evaluate(rows, ctx).evSure == plain.evSure, 'nothing off under 1.6 times')
+        h.lp = 3000
         local sure = M.PEAK_SURE
         M.PEAK_SURE = 0.1
         d = assert(M.evaluate(rows, ctx))
@@ -507,7 +511,7 @@ class UnifiedTests(unittest.TestCase):
         run(ADVISOR + '''
         F.Engine.wallet = function() return 1000 end
         local function deal(key, cost, expected)
-            return { key = key, mode = 'flip', profit = expected * 2, expected = expected, cost = cost, qty = 1, perDay = 24 }
+            return { key = key, mode = 'flip', profit = expected * 2, ev = expected, cost = cost, qty = 1, perDay = 24 }
         end
         D.list = { deal('c:1', 600, 300), deal('c:2', 600, 200), deal('c:3', 400, 100), deal('c:4', 100, 900) }
         c.stats['c:4'] = { profit = -500, sold = 1, bought = 3 }

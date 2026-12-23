@@ -56,38 +56,37 @@ class PriceWar(unittest.TestCase):
         assert(not M.priceWar({},t,2) and M.priceWar({},t,3)>0)
         """)
 
-    def test_penalty_is_bounded_and_does_not_change_direct_vendor_income(self):
+    def test_a_price_war_is_said_beside_the_deal_and_leaves_sure_alone(self):
         run(WAR + """
         observe(t-900,7)
         observe(t,6)
         local d=deal(10,"flip")
         local sure,parts=D.sure(d,t)
-        assert(parts.war and parts.beforeWar>sure and parts.warRisk>0 and parts.warRisk<=0.5)
-        assert(UI.sureSentence(d,t):find("Price war") and UI.warNote(sure,parts):find("Sure"))
+        assert(parts.war)
+        assert(UI.sureSentence(d,t):find("Price war") and UI.warNote(parts)=="Price war")
         local _,lo,hi=D.sureRange(key,d.exit,t)
         assert(lo<=sure and hi>=sure and lo>=0 and hi<=1)
         local v=deal(10,"vendor")
-        assert(D.sure(v,t)==1 and not UI.warNote(D.sure(v,t)))
+        assert(D.sure(v,t)==1 and not UI.warNote(select(2,D.sure(v,t))))
         assert(D.sureAt(key,d.exit,t)==sure)
         local _,_,_,war=UI.purchaseSummary(d)
-        assert(war:find("Price war"))
-        local before=parts.beforeWar
+        assert(war=="Price war")
         h.sales.priorCutAt=0
         local calm,still=D.sure(d,t)
-        assert(not still.war and math.abs(calm-before)<0.000001)
+        assert(not still.war and calm==sure)
         """)
 
-    def test_fight_history_immediately_invalidates_cached_sure_and_expires(self):
+    def test_fight_history_marks_and_clears_the_war_at_once(self):
         run(WAR + """
         observe(t-900,0)
         observe(t,0)
         local before=D.sureAt(key,100,t)
         F.db.fights={[key]={t-86401,t-86400,t-1800,t-900,t+600}}
         assert(F.Trade.rounds(key,t)==3)
-        local lower,parts=D.sureAt(key,100,t)
-        assert(lower<before and parts.war)
-        local calm,clear=D.sureAt(key,100,t+1)
-        assert(not clear.war and calm>lower)
+        local sure,parts=D.sureAt(key,100,t)
+        assert(sure==before and parts.war)
+        local _,clear=D.sureAt(key,100,t+1)
+        assert(not clear.war)
         """)
 
     def test_no_alert_leaks_from_chat_only_and_no_alert_repeats(self):

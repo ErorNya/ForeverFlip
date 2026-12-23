@@ -102,7 +102,7 @@ function scenarios.deals(sizes)
         local key, qty, price, risk = "c:" .. (500000 + i), 1 + i % 4, 400 + i % 211, i % 9
         local cost = (i % 5 == 0 and 900 or 100 + i % 37) * qty
         local gross = price * qty
-        local profit = gross - math.floor(gross * 0.05 + 0.5) - cost - risk
+        local profit = gross - math.floor(gross * 5 / 100) - cost - risk
         total, spend = total + profit, spend + cost
         list[i] = { key = key, mode = "flip", qty = qty, cost = cost, exit = price, risk = risk, profit = profit }
     end
@@ -282,7 +282,7 @@ function scenarios.sync()
             current = new.shared.m,
             sold = new.days[1].s,
             perDay = rate.perDay,
-            sure = Deals.sureOf("c:10", 100, 1, now),
+            sure = math.floor(Deals.sureOf("c:10", 100, 1, now) * 1000 + 0.5) / 1000, -- the scan is a minute old
         }
     end
 end

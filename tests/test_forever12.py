@@ -233,7 +233,7 @@ class DisenchantTests(unittest.TestCase):
         h['c:10938'].scan.market = 200
         assert(DE.materialPrice(h, 10939) == 600, 'a greater splits into three lesser')''')
 
-    def test_own_disenchants_replace_the_table(self):
+    def test_own_disenchants_are_mixed_with_the_table(self):
         run('''local F = ForeverFlip
         local DE = F.Disenchant
         local info = F.Util.itemInfo
@@ -256,7 +256,9 @@ class DisenchantTests(unittest.TestCase):
         loot = { { 10940, 2 } }
         assert(DE.onLoot(), 'the running cast still counts, also with the loot before SUCCEEDED')
         F.db.deSeen = {}
-        for i = 1, DE.LEARN do
+        local known = {}
+        for _, o in ipairs(DE.outcomes(2, 25, 2)) do known[o[1]] = o[2] end
+        for i = 1, 15 do
             DE.onCast('UNIT_SPELLCAST_START', 'player', nil, DE.SPELL)
             DE.onCast('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, DE.SPELL)
             loot = { i % 3 == 0 and { 10939, 1 } or { 10940, 3 } }
@@ -264,10 +266,29 @@ class DisenchantTests(unittest.TestCase):
         end
         local out, how = DE.outcomes(2, 25, 2)
         assert(how == 'yours')
-        local dust
-        for _, o in ipairs(out) do if o[1] == 10940 then dust = o[2] end end
-        assert(dust and math.abs(dust - 30 / 15) < 1e-9, dust)
+        local units = {}
+        for _, o in ipairs(out) do units[o[1]] = o[2] end
+        assert(math.abs(units[10940] - (30 + 20 * known[10940]) / 35) < 1e-9, units[10940])
+        assert(math.abs(units[10939] - (5 + 20 * known[10939]) / 35) < 1e-9, units[10939])
+        assert(math.abs(units[10978] - 20 * 0.1 / 35) < 1e-9, 'a shard not seen yet keeps a share')
         assert(not DE.onLoot(), 'loot without a disenchant is not counted')''')
+
+
+class DisenchantTableTests(unittest.TestCase):
+    def test_weapons_of_item_level_51_to_60_give_a_shard_in_three_of_a_hundred(self):
+        run('''local DE = ForeverFlip.Disenchant
+        local function share(level, class)
+            local out = DE.outcomes(2, level, class)
+            return out[1][2] / (level <= 55 and 3.5 or level <= 60 and 1.5 or 3.5), out[3][2]
+        end
+        for _, level in ipairs({ 51, 55, 60 }) do
+            local dust, shard = share(level, 2)
+            assert(math.abs(dust - 0.22) < 1e-9 and shard == 0.03, level .. ': ' .. dust)
+            dust, shard = share(level, 4)
+            assert(dust == 0.75 and shard == 0.05, level .. ': ' .. dust)
+        end
+        local dust, shard = share(61, 2)
+        assert(math.abs(dust - 0.2) < 1e-9 and shard == 0.05)''')
 
 
 class ShareChannelTests(unittest.TestCase):

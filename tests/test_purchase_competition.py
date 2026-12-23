@@ -19,14 +19,15 @@ local function check(evaluate, remaining)
     assert(original == h.lots)
     local after = { sales = h.sales, flow = h.flow, lots = M.packLots(remaining), lotsAt = now }
     local chance = M.confidence(after, d.exit, d.qty + (ctx.held or 0), now)
-    local ev = M.expectedProfit(d.profit, d.risk, chance)
+    local normal = math.min(ctx.usual, ctx.saleCap or ctx.usual)
+    local ev = M.expectedProfit(M.net(d.exit, d.qty), d.cost, d.risk, chance, 0, M.net(normal, d.qty))
     assert(math.abs(d.ev - ev) < 1e-8, d.ev .. ' vs ' .. ev)
     if d.strategy == 'median' then
-        local sure, low, high = M.sureLimits(h, d.exit, 1, now)
+        local sure, parts = M.confidence(h, d.exit, 1, now)
+        local low, high = M.sureLimits(sure, parts)
         assert(d.sure == sure and d.sureLow == low and d.sureHigh == high)
-    else
-        assert(math.abs(d.expected - (chance * M.net(d.exit, d.qty) - d.cost - d.risk)) < 1e-8)
     end
+    assert(d.evSure == chance)
     return d
 end
 """
@@ -41,8 +42,7 @@ class PurchaseCompetitionTests(unittest.TestCase):
                 local d = check(evaluate, { 10000, 1, 3 })
                 assert(d.qty == 3 and rows[1].qty == 3)
                 local before, p = M.confidence(h, d.exit, d.qty + held, now)
-                assert(p.listed == 3 and p.ahead == 3)
-                assert(d.ev > M.expectedProfit(d.profit, d.risk, before))
+                assert(p.ahead == 3 and d.evSure >= before)
             end
         end
         """)
@@ -82,7 +82,7 @@ class PurchaseCompetitionTests(unittest.TestCase):
         h.flow = { at = now, sold = { 3, 3, 3, 3 }, hours = 20, market = 10000, pairs = 2 }
         local d = check(M.evaluate, { 10000, 1, 3 })
         local before, p = M.confidence(h, d.exit, d.qty, now)
-        assert(p.flow and p.listed == 3 and d.ev > M.expectedProfit(d.profit, d.risk, before))
+        assert(p.flow and p.ahead == 3 and d.evSure >= before)
         """)
 
     def test_expired_lots_do_not_influence_a_new_candidate(self):

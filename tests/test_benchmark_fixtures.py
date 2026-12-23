@@ -32,7 +32,7 @@ class BenchmarkFixtures(unittest.TestCase):
                 self.assertEqual(result["semantic_before"], result["semantic_after"])
         actual = {name: result["semantic_after"] for name, result in rows.items()}
         self.assertEqual(actual["histories"], {"home": 20653, "neutral": 20653, "packed": 41306, "sales": 330448})
-        self.assertEqual(actual["deals"], {"rows": 2500, "profit": 1267100, "cost": 1714611})
+        self.assertEqual(actual["deals"], {"rows": 2500, "profit": 1268270, "cost": 1714611})
         self.assertEqual(actual["scan"], {"rows": 5000, "cost": 1014690, "units": 17500})
         self.assertEqual(actual["quick"], {"rows": 500, "cost": 100954, "units": 1750})
         self.assertEqual(actual["check_all"], actual["quick"])

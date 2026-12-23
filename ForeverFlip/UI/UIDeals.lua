@@ -85,7 +85,8 @@ function UI.purchaseSummary(d, op)
         and string.format(L("was %s"), U.tradeMoney(op.estimate))
     local war
     if d.mode == "flip" then
-        war = UI.warNote(F.Deals.sure(d, F.Engine.clock()))
+        local _, parts = F.Deals.sure(d, F.Engine.clock())
+        war = UI.warNote(parts)
     end
     return each, total, previous, war
 end
@@ -1753,8 +1754,8 @@ end
 
 local function costAndProfit(tiles, cost, profit, vendor)
     local purse = GetMoney and GetMoney() or 0
-    local share = cost > 0 and purse > 0 and string.format(L("%d%% of your gold"), math.floor(cost / purse * 100 + 0.5))
-    local roi = cost > 0 and string.format(L("return %d%%"), math.floor(profit / cost * 100 + 0.5))
+    local share = cost > 0 and purse > 0 and string.format(L("%d%% of your gold"), UI.pct(cost / purse))
+    local roi = cost > 0 and string.format(L("return %d%%"), UI.pct(profit / cost))
     tiles[2]:set(U.tableMoney(cost), nil, share or L("purchase cost"))
     tiles[3]:set(
         U.tableMoney(profit),
@@ -1899,7 +1900,7 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[7],
         "Sure",
-        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nFrom the sales seen at 95% of the price or more. Few sales give a low number even when they came fast (four sales in one hour are no promise). A whole lot that vanished counts half (often another reseller, not a buyer); shelves cleared in one go, a rival who undercuts often, stock of the item that did not sell and old sales data lower it. A price war can lower Sure further when repeated undercuts outpace buying.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once)."
+        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once)."
     )
     -- The vendor page has its own headers (Cost in place of Est./day and Sure).
     headerTip(
@@ -2412,14 +2413,9 @@ function UI.dealSureText(d, now, score)
     return formatDealSure((score or UI.dealSure)(d, now))
 end
 
-function UI.warNote(sure, parts)
-    if not parts or not parts.war then
-        return nil
-    end
-    if U.finite(sure) and U.finite(parts.beforeWar) and UI.pct(sure) < UI.pct(parts.beforeWar) then
-        return string.format(L("Price war  ·  Sure %d%% (was %d%%)"), UI.pct(sure), UI.pct(parts.beforeWar))
-    end
-    return L("Price war")
+-- Rivals who cut the price again and again: said beside the deal, Sure already counts their lots.
+function UI.warNote(parts)
+    return type(parts) == "table" and parts.war and L("Price war") or nil
 end
 
 function UI.dealExpected(d, now, score)
@@ -2439,7 +2435,7 @@ function UI.dealExpected(d, now, score)
     if not approx and U.finite(d.ev) and U.finite(d.sure) then
         return d.ev, sure, false
     end
-    return F.Market.expectedProfit(d.profit, d.risk, sure), sure, approx
+    return F.Market.dealExpected(d, sure), sure, approx
 end
 
 local function addExpected(t, amount, approx)
@@ -2579,7 +2575,9 @@ end
 function UI.expectedNote(t)
     local lines = { string.format(L("Forecast for %d of %d current deals."), t.known, t.qualified) }
     if t.resale then
-        lines[#lines + 1] = L("Resale = profit × chance of selling – deposit × chance of no sale.")
+        lines[#lines + 1] = L(
+            "Resale = the sale × Sure + what unsold stock is still worth × (1 - Sure) - the purchase. Unsold stock counts as the vendor price or half of the sale, less the deposit."
+        )
     end
     if t.vendor then
         lines[#lines + 1] = L("Vendor profit is the vendor price less the purchase cost. No auction deposit.")
@@ -2595,7 +2593,7 @@ function UI.expectedNote(t)
         )
         lines[#lines + 1] = L("Losing deals are left out of Expected; skip them.")
         if t.resale then
-            lines[#lines + 1] = L("When sales are unlikely, lost deposits can outweigh the likely profit.")
+            lines[#lines + 1] = L("When a sale is unlikely, half of the price does not cover the purchase.")
         end
     end
     if t.approximate > 0 then
@@ -2899,7 +2897,7 @@ function UI.sureSentence(d, now)
     end
     local line = string.format(
         L(
-            "|cffffd100Sure|r %s chance of selling one lot at this price in %d h. Buyers took %d units at 95%% of this price or more in %.1f h. Estimated real buyers %d%%."
+            "|cffffd100Sure|r %s chance of selling one lot at this price in %d h. Buyers took %d units at 85%% of this price or more in %.1f h. Estimated real buyers %d%%."
         ),
         UI.sureText(sure),
         math.floor(parts.selling + 0.5),
@@ -2909,16 +2907,12 @@ function UI.sureSentence(d, now)
     )
     local extra = {}
     if parts.war then
-        extra[#extra + 1] = UI.warNote(sure, parts)
+        extra[#extra + 1] = UI.warNote(parts)
     end
-    if parts.rival > 0 and parts.selling < F.Market.SURE_HOURS - 0.5 then
-        extra[#extra + 1] =
-            string.format(L("a rival undercuts about every %d h"), math.max(1, math.floor(1 / parts.rival + 0.5)))
+    if parts.units <= 0 then
+        extra[#extra + 1] = string.format(L("at most %d%% until a purchase is seen at this price"), UI.pct(parts.top))
     end
-    if parts.sweep < 1 then
-        extra[#extra + 1] = L("shelves cleared in one go lower it")
-    end
-    if parts.fresh < 0.95 then
+    if parts.age >= F.Market.SHOW_AGE then
         extra[#extra + 1] = string.format(L("sales data %d h old"), math.floor(parts.age / 3600))
     end
     if extra[1] then
@@ -3066,8 +3060,8 @@ local function gold(s)
     return UI.C.gold .. L(s) .. "|r"
 end
 
--- What a resale is worth on average (Market.expectedProfit: its profit times Sure, less the
--- deposits lost when it does not sell) and the return a day on the money it ties up until its
+-- What a resale is worth on average (Market.expectedProfit: the sale and what unsold stock is
+-- still worth, each by its chance) and the return a day on the money it ties up until its
 -- units sell at `perDay` (Market.dayReturn). nil without a Sure.
 function UI.expectedLine(d, perDay, expected, approx)
     if d.strategy ~= "median" then
@@ -3077,7 +3071,7 @@ function UI.expectedLine(d, perDay, expected, approx)
         return nil
     end
     local line = string.format(
-        L("%s %s on average (profit times Sure, less lost deposits)"),
+        L("%s %s on average, counting the chance it does not sell"),
         gold("Expected"),
         (approx and "~" or "") .. UI.signed(math.floor(expected + 0.5))
     )
@@ -3495,8 +3489,9 @@ function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
         -- "Any time" beside a Buy time chart with a clear low and high. The chart's own hours win.
         local low = not timing.low.p and observed and observed.low or timing.low
         local high = not timing.high.p and observed and observed.high or timing.high
-        setMetric(1, UI.slotName(low), gap(low.f))
-        setMetric(2, UI.slotName(high), gap(high.f))
+        -- Only a price really seen has its distance shown: what a pattern promised did not come.
+        setMetric(1, UI.slotName(low), low.observed and gap(low.f) or nil)
+        setMetric(2, UI.slotName(high), high.observed and gap(high.f) or nil)
     elseif timing and timing.flat then
         setMetric(1, L("No clear pattern"))
         setMetric(2, L("No clear pattern"))
@@ -3521,7 +3516,7 @@ function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
     local stats = F.Market.priceStats(points)
     if (stats.n or 0) >= 2 and (stats.median or 0) > 0 then
         local swing = (stats.high - stats.low) / 2 / stats.median
-        setMetric(4, string.format("±%d%%", math.floor(swing * 100 + 0.5)), L("14 days"))
+        setMetric(4, string.format("±%d%%", UI.pct(swing)), L("14 days"))
     else
         setMetric(4, "—")
     end
@@ -4479,7 +4474,7 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
         elseif field == 4 then
             return not d.info and unitExit(d) or d.exit
         elseif field == 5 then
-            -- The profit the column shows: sorting by the expected value (profit times Sure) put a
+            -- The profit the column shows: sorting by the expected value (which counts the Sure) put a
             -- 271g row above a 580g one, and the column looked unsorted. Sure has its own column.
             return vendor and offer.cost or d.profit
         elseif field == 6 then
@@ -4955,8 +4950,8 @@ function UI.refreshDeals(scrolled)
         end
         if falling then
             local _, before, current = F.Market.dayChange(history[d.key], now)
-            local drop = L("The price is falling: %s a day ago, %s now.")
-            table.insert(lines, 1, UI.C.bad .. string.format(drop, U.money(before), U.money(current)) .. "|r")
+            local drop = L("The price fell in a day: from %s to %s.")
+            table.insert(lines, 1, UI.C.dim .. string.format(drop, U.money(before), U.money(current)) .. "|r")
         end
         UI.ignoreSeller:SetShown(#sellers > 0)
         UI.dealBox.set(lines, d.key)
@@ -5805,7 +5800,8 @@ function UI.common.bidRows(now)
         cost = cost + row.cost
         profit = profit + row.profit
         if U.finite(row.sure) then
-            expected = expected + math.max(0, F.Market.expectedProfit(row.profit, row.risk, row.sure))
+            local amount = F.Market.dealExpected(row, row.sure, F.AH.vendorPrice(c.id) or 0)
+            expected = expected + math.max(0, amount or 0)
             known = known + 1
         end
         checked = checked + (F.Bids.offers[c.key] and 1 or 0)

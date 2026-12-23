@@ -93,7 +93,7 @@ class RebuildTests(unittest.TestCase):
         assert(F.db.markets['Other Realm-Horde'] == nil, 'no house is made for raw scans alone')''')
 
     def test_an_item_no_raw_scan_covers_keeps_its_sales_marked_legacy(self):
-        run(BASE + '''market.history['i:30'] = { sales = { pairs = 12, hours = 6, b = {}, at = now }, days = { { d = math.floor(now / 86400), s = 3 } } }
+        run(BASE + '''market.history['i:30'] = { sales = { pairs = 12, hours = 9, b = {}, at = now }, days = { { d = math.floor(now / 86400), s = 3 } } }
         M.bucketAdd(market.history['i:30'].sales.b, 2000, 3)
         ForeverFlipRaw = { format = R.FORMAT, scans = standard() }
         rebuild()
@@ -176,7 +176,9 @@ class QualityTests(unittest.TestCase):
 
     def test_enough_pairs_and_hours_are_reliable_even_with_no_sale(self):
         run(BASE + '''local h = {}
-        for i = 1, 8 do M.recordSales(h, {}, 900, now) end
+        for i = 1, 31 do M.recordSales(h, {}, 900, now) end
+        assert(M.quality(h, 100, now).reason == 'few_hours', '7.75 hours')
+        M.recordSales(h, {}, 900, now)
         local q = M.quality(h, 100, now)
         assert(q.reliable and q.level == 'ok' and q.perDay == 0 and q.perDayLow == 0 and q.perDayHigh > 0, dump(q))''')
 
@@ -193,7 +195,8 @@ class QualityTests(unittest.TestCase):
     def test_sure_limits_bracket_sure(self):
         run(BASE + '''local h = {}
         for i = 1, 8 do M.recordSales(h, {[100] = 2}, 900, now) end
-        local sure, low, high = M.sureLimits(h, 100, 1, now)
+        local sure, parts = M.confidence(h, 100, 1, now)
+        local low, high = M.sureLimits(sure, parts)
         assert(sure and low <= sure and sure <= high and low >= 0 and high <= 1, tostring(sure) .. ' ' .. tostring(low) .. ' ' .. tostring(high))''')
 
     def test_calibration(self):

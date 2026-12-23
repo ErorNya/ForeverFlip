@@ -986,7 +986,7 @@ ForeverFlip.classicWindow(function()
         end)
         local sizes = {}
         for i, scale in ipairs(UI.SCALES) do
-            sizes[i] = { string.format("%d%%", math.floor(scale * 100 + 0.5)), scale, 52 }
+            sizes[i] = { string.format("%d%%", UI.pct(scale)), scale, 52 }
         end
         UI.scaleButtons = choose(left, "Window size", UI.windowScale, sizes, function(scale)
             F.db.settings.windowScale = scale

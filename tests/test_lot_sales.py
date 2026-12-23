@@ -180,7 +180,7 @@ class HardenedSalesTests(unittest.TestCase):
         M.recordSales(h,{[100]=400},900,now+5*900)
         assert(h.sales.sweeps==1,'the sweep was noticed')
         local d=M.lotDemand(h,100)
-        assert(d.sold<4*4+13,'counted at three times the usual pair: '..d.sold)''')
+        assert(d.sold>4*4+39 and d.sold<=4*4+40,'counted at ten times the usual pair: '..d.sold)''')
 
     def test_the_evidence_names_kinds_prices_and_units(self):
         run(LOTS + '''local h={}

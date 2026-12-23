@@ -244,7 +244,8 @@ end
 function E.cutFor(scope)
     local learned = F.db and F.db.cuts and F.db.cuts[scope]
     if U.finite(learned) and learned > 0 and learned < 0.5 then
-        return learned
+        -- Older saves hold an average of the invoices, a hair off the whole percent.
+        return U.percent(learned) / 100
     end
     return scope:match("%-Neutral$") and 0.15 or 0.05
 end

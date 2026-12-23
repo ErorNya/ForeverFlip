@@ -303,7 +303,10 @@ function D.evaluateMedian(g, history, now, ctx, slice)
     if not ctx and F.Shopping.blocked(g.key) then
         return nil, "blocked"
     end
-    ctx = ctx or evaluation(g, history, now, slice)
+    if not ctx then
+        ctx = evaluation(g, history, now, slice)
+        ctx.vendor = F.AH.vendorPrice(g.id)
+    end
     if ctx.noResale then
         return nil, "not_selling"
     end
@@ -613,10 +616,7 @@ local function priceDeposit(d, clientPrice, vendor, slice)
     d.risk, d.profit, d.verified = risk, d.profit - extraRisk, nil
     d.roi = d.profit / d.cost
     if d.ev then
-        d.ev = d.ev - extraRisk
-    end
-    if d.expected then
-        d.expected = d.expected - extraRisk
+        d.ev = market.dealExpected(d, d.evSure, vendor)
     end
     local limits = market.thresholds(settings())
     if
@@ -990,22 +990,14 @@ function D.sureAt(key, price, now)
     return sure, parts
 end
 
--- Sure with its 80% limits (Market.sureLimits), kept in the same entry as the Sure of that
--- price. Returns sure, low, high; nil when there is no Sure.
+-- Sure with its 80% limits (Market.sureLimits), from the parts kept with the Sure of that price.
+-- Returns sure, low, high; nil when there is no Sure.
 function D.sureRange(key, price, now)
-    now = now or clock()
-    local sure = D.sureAt(key, price, now)
+    local sure, parts = D.sureAt(key, price, now)
     if not U.finite(sure) then
         return nil
     end
-    local scope = F.Engine.scope()
-    local h = F.Data.market(F.db, scope).history[key]
-    local c = D.sureCache[key].prices[price]
-    if c.low == nil then
-        local _, low, high = F.Market.sureLimits(h, price, 1, now, D.trust(key, now), F.Trade.rounds(key, now))
-        c.low, c.high = low or sure, high or sure
-    end
-    return sure, c.low, c.high
+    return sure, F.Market.sureLimits(sure, parts)
 end
 
 -- Est./day and Sure of a gear ending from the item's other endings, each at its own usual price:
@@ -1155,10 +1147,9 @@ local function readPeersSome(job)
     end
     if not job.ahead then
         for i, group in pairs(job.bands) do
-            table.sort(group)
             job.bands[i] = {
                 perDay = group.perDay / group.n,
-                sure = group[math.ceil(#group / 2)],
+                sure = group[1] and F.Market.median(group),
                 n = group.n,
                 peers = true,
             }
@@ -1282,8 +1273,7 @@ function D.siblingEstimate(key, now)
     end
     local value
     if n > 0 then
-        table.sort(sures)
-        value = { perDay = perDay / n, sure = sures[math.ceil(#sures / 2)], n = n }
+        value = { perDay = perDay / n, sure = sures[1] and F.Market.median(sures), n = n }
     else
         local price = F.Market.usual(data.history[key])
         value = U.finite(price) and price > 0 and data.bands[math.floor(math.log(price) / LOG_TWO + 0.5)] or false
@@ -1540,7 +1530,7 @@ function D.saleability(key, h, price, now, history, job, over)
     if peer then
         -- Never past the upper 80% limit of the item's own sales: a commodity in a busy cell read
         -- 9 a day after 7 hours with none sold.
-        local _, high = F.Market.rateRange(own.sold, own.hours)
+        local _, high = F.Market.rateRange(own.sold, own.hours, F.Market.purchaseSize(h, price))
         peer = math.min(peer * math.min(1, F.Market.usual(h) / price), high or peer)
         sale.perDay = F.Market.withPeers(own.sold, own.hours, peer)
         sale.prior, sale.priorPeers = peer, true
@@ -1559,7 +1549,7 @@ function D.saleability(key, h, price, now, history, job, over)
                 -- Vanished listings also include cancellations. Use them only
                 -- as a prior, bounded by the local sample's upper 80% limit.
                 local observed = own or F.Market.demandAt(h, price)
-                local _, high = F.Market.rateRange(observed.sold, observed.hours)
+                local _, high = F.Market.rateRange(observed.sold, observed.hours, F.Market.purchaseSize(h, price))
                 community = math.min(community, high)
                 sale.perDay = math.min(high, F.Market.withPrior(sale.perDay, sale.hours, community))
                 sale.prior, sale.priorCommunity = community, true

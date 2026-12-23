@@ -7,6 +7,43 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Sure is no longer far too low.** On 37 days of auction house data it averaged 25% where 72% of the lots sold within two
+  days, and now it says 70%. Most figures go up, so more resales pass the Minimum Sure of your profile. The limits stay as
+  they are: before, nearly every lot above 60% sold, and now 9 of 10 do. Rivals who undercut and data a few days
+  old no longer pull it down, because the sales were counted while the rivals were there. The age of the data and a
+  price war are named beside it. Until your scans see someone pay the price, Sure stays at 50% or less.
+- **Est./day counts busy hours in full.** One buyer taking a lot at once was cut off too early, so the figures added up to about two
+  thirds of what sold.
+- **Expected counts what unsold stock is still worth**, on every page the same way: what a merchant pays, or half of its usual
+  price after the cut if that is more. Before, one page counted it at full cost and another at the merchant's price.
+  The tooltip counted it as nothing, so it could recommend a merchant where My items chose the auction house.
+  A market reset takes half of today's usual price too, not of the price it relists at, so a reset that would lose money on
+  average is no longer offered.
+- **Sales data is called reliable after 8 hours of scans instead of 2**, because after 2 hours Est./day was typically off by six times.
+- **The best time to buy or sell is named without a percentage**, because the promised gaps were several times those that came.
+  Single hours from the site no longer say Sell now. Only your item's own pattern does.
+- **A price that fell since the last scan is news in grey, not a warning.** After such a fall most prices rose a little again.
+- **Your own disenchants count from the first one.** They are mixed with the known table and outweigh it as they add up.
+  Before, they replaced it after 15, when a shard or two still decided the value.
+- **Lost deposits include rivals.** The number of posts an item needs before it sells now counts how often it is undercut, as the
+  choice of the duration already did.
+
+### Fixed
+
+- **The auction house cut is rounded down, as the game does it.** 43 of 43 sales in saved mail match. The old rounding was a copper
+  off in more than half of them, which matters for cheap items.
+- **Green weapons of item level 51 to 60 give a shard 3% of the time, not 5%**, so their disenchant value was too high.
+
+### Development
+
+- `Market.confidence` no longer repeats itself for every lower price somebody paid. Sure and its limits share one core (`sureOf`),
+  and `Market.sureLimits(sure, parts)` takes the parts instead of counting them again. The formulas are in `docs/how-it-works.md`.
+- One function each for the expected money (`Market.expectedProfit`), the chance a post sells (`Market.postChance`), the cut
+  (`Market.net`), the median (`Market.median`), the parts of an amount (`Util.splitMoney`, `Util.joinMoney`) and a whole
+  percent (`Util.percent`), which were written out in several places.
+
 ## [3.7.0] - 2026-12-23
 
 **Forever Flip 0x37 + Sync 0xAE** brings the changes since 0x36 to the stable channel.

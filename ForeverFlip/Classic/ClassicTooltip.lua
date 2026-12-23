@@ -366,8 +366,12 @@ ForeverFlip.classicWindow(function()
             line("Median AH price", U.money(advice.post), L("other versions"))
         end
         if prefs.tooltipWarnings ~= false then
-            for _, warning in ipairs(UI.warningLines(h, now)) do
+            local warnings, news = UI.warningLines(h, now)
+            for _, warning in ipairs(warnings) do
                 writeTip(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
+            end
+            if news then
+                writeTip(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
             end
         end
         local crafts = UI.craftRoutes(id, 3, now)
@@ -394,10 +398,10 @@ ForeverFlip.classicWindow(function()
             end
         end
         local timing = h and F.Market.timing(h, now)
-        if prefs.tooltipTimes ~= false and timing and timing.ready and timing.spread >= 0.05 then
+        if prefs.tooltipTimes ~= false and F.Market.showTimes(timing) then
             tooltip:AddLine(" ")
             write("Best time for buy", slotName(timing.low))
-            write("Worst time for buy", slotName(timing.high) .. string.format(" (+%d%%)", UI.pct(timing.spread)))
+            write("Worst time for buy", slotName(timing.high))
         end
         -- The deal list is the last open house's (as ForeverFlipAPI.GetDeal): once a neutral house
         -- closes, its deals are not on sale at the faction house the prices above come from.

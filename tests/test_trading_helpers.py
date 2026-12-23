@@ -265,7 +265,8 @@ class WarningTests(unittest.TestCase):
             {d=day-3,n=10,o=2},{d=day-2,n=12,o=3},{d=day-1,n=11,o=2},{d=day,n=50,o=9}}}
         local w=M.warnings(h,now)
         assert(w.flood.usual==11 and w.crowd.usual==2 and w.drop.was==100)
-        assert(#F.UI.warningLines(h,now)==3)
+        local risks,news=F.UI.warningLines(h,now)
+        assert(#risks==2 and news:find('fell 20%',1,true), 'a fall is news, not a risk')
         assert(next(M.warnings(h,now+2*86400))==nil, 'an old scan warns of nothing')''')
 
     def test_a_scan_keeps_the_price_before_and_the_sellers(self):

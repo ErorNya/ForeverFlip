@@ -439,7 +439,8 @@ function UI.refreshCrafting()
             profit = (profit or 0) + e.profit
             local sure = craftSure(e)
             if U.finite(sure) then
-                local gain = F.Market.expectedProfit(e.profit, e.risk, sure)
+                local vendor = (F.AH.vendorPrice(e.out) or 0) * (e.n or 1)
+                local gain = F.Market.dealExpected(e, sure, vendor)
                 expected = (expected or 0) + gain
             end
         end
@@ -578,8 +579,12 @@ function UI.craftTooltip(owner, e)
             line("  " .. L("Sells for"), e.neverSold and L("no sales seen: not counted") or L("no price yet"))
         end
         if e.route ~= "vendor" then
-            for _, warning in ipairs(UI.warningLines(e.key and history[e.key], F.Engine.clock())) do
+            local warnings, news = UI.warningLines(e.key and history[e.key], F.Engine.clock())
+            for _, warning in ipairs(warnings) do
                 tip:AddLine("  " .. warning, 1, 0.6, 0.25, true)
+            end
+            if news then
+                tip:AddLine("  " .. news, 0.8, 0.8, 0.8, true)
             end
             line("  " .. L("Bought a day"), e.perDay and string.format("~%.1f", e.perDay) or L("not measured yet"))
         end

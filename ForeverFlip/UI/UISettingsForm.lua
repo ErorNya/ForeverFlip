@@ -706,10 +706,10 @@ function Form.presetLimits(name)
     end
     return string.format(
         L("%d%% ROI · %d%% wallet · Buy %d%% · Sell +%d%%"),
-        math.floor(p.minROI * 100 + 0.5),
-        math.floor(p.spendShare * 100 + 0.5),
-        math.floor(p.allMinSure * 100 + 0.5),
-        math.floor(p.sellMinReturn * 100 + 0.5)
+        UI.pct(p.minROI),
+        UI.pct(p.spendShare),
+        UI.pct(p.allMinSure),
+        UI.pct(p.sellMinReturn)
     )
 end
 

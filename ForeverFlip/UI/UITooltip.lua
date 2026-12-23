@@ -1280,8 +1280,12 @@ function UI.tooltipLines(tooltip, data)
         end
     end
     if prefs.tooltipWarnings ~= false then
-        for _, warning in ipairs(UI.warningLines(h, now)) do
+        local warnings, news = UI.warningLines(h, now)
+        for _, warning in ipairs(warnings) do
             tipLine(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
+        end
+        if news then
+            tipLine(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
         end
     end
     local crafts = UI.craftRoutes(id, 3, now)
@@ -1308,10 +1312,10 @@ function UI.tooltipLines(tooltip, data)
         end
     end
     local timing = h and F.Market.timing(h, now)
-    if prefs.tooltipTimes ~= false and timing and timing.ready and timing.spread >= 0.05 then
+    if prefs.tooltipTimes ~= false and F.Market.showTimes(timing) then
         tooltip:AddLine(" ")
         line("Best time for buy", slotName(timing.low))
-        line("Worst time for buy", slotName(timing.high) .. string.format(" (+%d%%)", UI.pct(timing.spread)))
+        line("Worst time for buy", slotName(timing.high))
     end
     -- The deal list is the last open house's (as ForeverFlipAPI.GetDeal): once a neutral house
     -- closes, its deals are not on sale at the faction house the prices above come from.
@@ -1360,8 +1364,8 @@ function UI.tooltipLines(tooltip, data)
         if not view.review and (view.mode == "vendor" or view.mode == "flip") then
             line("Sure", view.approx and view.sure and UI.sureEstimateText(view.sure) or UI.sureText(view.sure))
             if view.mode == "flip" then
-                local sure, parts = F.Deals.sureAt(key, view.exit, now)
-                local war = UI.warNote(sure, parts)
+                local _, parts = F.Deals.sureAt(key, view.exit, now)
+                local war = UI.warNote(parts)
                 if war then
                     tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
                 end
@@ -1441,7 +1445,7 @@ function UI.tooltipLines(tooltip, data)
             end
             line("Sure", string.format(L("Sells at %s - %s"), U.money(at), text))
             local _, parts = F.Deals.sureAt(key, at, now)
-            local war = UI.warNote(sure, parts)
+            local war = UI.warNote(parts)
             if war then
                 tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
             end
@@ -1520,6 +1524,8 @@ function UI.tooltipLines(tooltip, data)
 end
 
 -- The market warnings of an item (F.Market.warnings) as lines of a tooltip.
+-- What to be careful of, and as a second value what only happened: a price that fell 15% since the
+-- last scan went on falling no more often than any other (34% and 35% of items), so it is news.
 function UI.warningLines(h, now)
     local w, lines = F.Market.warnings(h, now), {}
     if w.flood then
@@ -1528,11 +1534,9 @@ function UI.warningLines(h, now)
     if w.crowd then
         lines[#lines + 1] = string.format(L("%d sellers, usually %d: expect undercuts"), w.crowd.sellers, w.crowd.usual)
     end
-    if w.drop then
-        lines[#lines + 1] =
-            string.format(L("Price fell %d%% since the scan before"), UI.pct(1 - w.drop.now / w.drop.was))
-    end
-    return lines
+    local news = w.drop
+        and string.format(L("Price fell %d%% since the scan before"), UI.pct(1 - w.drop.now / w.drop.was))
+    return lines, news or nil
 end
 
 function UI.tooltips()

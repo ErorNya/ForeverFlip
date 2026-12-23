@@ -425,7 +425,7 @@ local HOUSES = {
 function UI.houseShort()
     local side = F.Engine.side()
     local name = HOUSES[side] and side or "Alliance"
-    return L(name .. " AH"), math.floor((F.Market.CUT or 0.05) * 100 + 0.5)
+    return L(name .. " AH"), UI.pct(F.Market.CUT)
 end
 function UI.houseName()
     local h = HOUSES[F.Engine.side()] or HOUSES.Alliance
@@ -909,30 +909,22 @@ function UI.referenceText(key, h, now)
 end
 local TIME_PARTS = { "12 AM - 6 AM", "6 AM - 12 PM", "12 PM - 6 PM", "6 PM - 12 AM" }
 
+-- The part of the day to post at. It names no gain: the parts it picked stood 2% over the others.
 function UI.postTimeText(h, now)
     local best, flat = F.Market.postTime(h, now)
+    local label = L("Best time to post") .. ": "
     if not best then
-        return L("Best time to post")
-            .. ": "
-            .. (flat and L("No clear pattern") or L("not enough scans at different times yet"))
+        return label .. (flat and L("No clear pattern") or L("not enough scans at different times yet"))
     end
-    local function percent(factor)
-        return string.format("%+d%%", math.floor((factor - 1) * 100 + 0.5))
-    end
+    local line = label .. (best.part and L(TIME_PARTS[best.part]) or L("Any time"))
     if best.preliminary then
-        local time = best.part and L(TIME_PARTS[best.part]) or L("Any time")
-        local change = percent((best.price or 1) * (best.dayPrice or 1))
-        return L("Best time to post") .. ": " .. time .. " (" .. change .. ") · " .. L("Site estimate")
+        return line .. " · " .. L("Site estimate")
     end
-    local line = L("Best time to post")
-        .. ": "
-        .. L(TIME_PARTS[best.part])
-        .. ", "
-        .. string.format(L("price %s"), percent(best.price))
     if best.listed then
-        line = line .. ", " .. string.format(L("listed %s"), percent(best.listed))
+        local change = string.format("%+d%%", UI.pct(best.listed - 1))
+        line = line .. ", " .. string.format(L("listed %s"), change)
     end
-    return line .. "; " .. string.format(L("dearest time: %s (%s)"), L(TIME_PARTS[best.part]), percent(best.dayPrice))
+    return line
 end
 
 -- Price, units at that price and cumulative units share the same columns across all levels.
@@ -1281,7 +1273,7 @@ local function fillFigures(w, key, h, now, imported)
         -- Against the usual price of the line below, not the 14-day median: the card read -75% beside
         -- two equal prices.
         local change = usual and usual > 0 and current.price / usual - 1
-        local share = change and math.floor(math.abs(change) * 100 + 0.5) or 0
+        local share = change and UI.pct(math.abs(change)) or 0
         if share > 0 then
             local signed = (change < 0 and theme.minus() or "+") .. share .. "%"
             cheapest = cheapest .. " · " .. string.format(L("%s vs. usual"), signed)

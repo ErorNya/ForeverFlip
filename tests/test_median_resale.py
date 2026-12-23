@@ -49,7 +49,7 @@ class MedianTargetTests(unittest.TestCase):
 
 class EvaluateTests(unittest.TestCase):
     def test_lots_below_the_median_are_bought_to_relist_at_it(self):
-        run(BASE + '''local d = assert(judge(history(8)))
+        run(BASE + '''local d = assert(judge(history(32)))
         assert(d.mode == 'flip' and d.strategy == 'median', 'a resale of its own strategy')
         assert(d.exit <= 10000 and d.median == 10000 and d.days == 5)
         assert(d.qty == 8 and d.cost == 3 * 7000 + 5 * 9000, 'the 1g20s lots are above the median: ' .. d.qty)
@@ -60,6 +60,24 @@ class EvaluateTests(unittest.TestCase):
     def test_the_deposit_is_counted_as_a_cost(self):
         run(BASE + '''local d = assert(judge(history(8), { deposit = function(q) return 100 * q end }))
         assert(d.risk == 800 and d.profit == M.net(d.exit, 8) - d.cost - 800, d.profit)''')
+
+    def test_unsold_stock_of_a_reset_is_worth_half_of_its_normal_price(self):
+        # The median stands above today's usual price: half of the reset price was more than such stock brings.
+        run(BASE + '''local h = history(8)
+        h.scan = { at = now, market = 6000 }
+        local d = assert(judge(h, { trust = 0.2 }))
+        local net, normal = M.net(d.exit, d.qty), M.net(6000, d.qty)
+        assert(d.exit > 9000 and d.evSure > 0.5 and d.evSure < 0.95, d.exit .. ' ' .. d.evSure)
+        local expected = d.evSure * net + (1 - d.evSure) * (normal / 2 - d.risk) - d.cost
+        assert(math.abs(d.ev - expected) < 1e-6, d.ev .. ' instead of ' .. expected)
+        d.id, d.key, d.kind = 10, 'c:10', 'commodity'
+        assert(math.abs(M.dealExpected(d, d.evSure, 0) - expected) < 1e-6, 'the page counts the same')
+        -- Buyers paid less than the usual price: that is the normal price then, as for a resale.
+        d = assert(judge(h, { trust = 0.2, saleCap = 5000 }))
+        assert(d.worth == M.net(5000, d.qty), tostring(d.worth))
+        -- Sold in 8 of 10 cases it still loses money on average, so it is no deal.
+        local none, why = judge(h, { trust = 0.15 })
+        assert(none == nil and why == 'not_selling', tostring(why))''')
 
     def test_weak_data_resets_a_day_of_sales_at_most(self):
         run(BASE + '''rows = { { unit = 7000, qty = 1000 } }
@@ -79,7 +97,7 @@ class EvaluateTests(unittest.TestCase):
         for _ = 1, 8 do M.recordSales(h, {}, 900, now) end
         market.history['c:10'] = h; D.sureCache = {}
         local q = M.quality(h, 9999, now)
-        assert(q.reliable and (q.perDay or 0) == 0, 'a reliable zero: ' .. tostring(q.reason))
+        assert(q.watched == M.RESET_TRUST_HOURS and q.perDay == 0, 'two hours without a sale: ' .. tostring(q.reason))
         local d, why = judge(h)
         assert(d == nil and why == 'not_selling', tostring(why))''')
 

@@ -89,7 +89,7 @@ class CraftingTests(unittest.TestCase):
         local tiles = totals.tiles
         assert(tiles[2].value:GetText()==money(1000))
         assert(tiles[3].value:GetText()==money(150))
-        assert(tiles[4].value:GetText()==money(55)) -- 250 x 25% less 10 x 75%
+        assert(tiles[4].value:GetText()==money(118)) -- 360 x 25% + (180 left - 10 deposit) x 75% - 100
         assert(tiles[1].value:GetText()=='2 items',tiles[1].value:GetText())
         assert(tiles[2].sub:GetText()=='Materials of one craft')
         assert(tiles[3].sub:GetText()=='after fees')
@@ -97,7 +97,7 @@ class CraftingTests(unittest.TestCase):
         assert(UI.craftTable.rows[1].cols[4]:GetText():find('-'..F.Util.money(100),1,true))
         gain.sure = 0
         UI.refreshCrafting()
-        assert(tiles[4].value:GetText()==money(-10))
+        assert(tiles[4].value:GetText()==money(70)) -- 180 left - 10 deposit - 100
         gain.route, gain.risk = 'vendor', 0
         UI.refreshCrafting()
         assert(tiles[4].value:GetText()==money(250))
@@ -345,14 +345,14 @@ addAuction(60,400,1,'Seller','Rough Boots');addAuction(60,9000,1,'Seller','Rough
 class DisenchantTests(unittest.TestCase):
     def test_fractional_yields_keep_exact_copper_and_floor_only_real_fractions(self):
         run('''local F=ForeverFlip
-        local prices={[10940]=6847,[10938]=7738,[10939]=5618}
+        local prices={[10940]=6847,[10938]=7738,[10939]=5617}
         F.Util.itemInfo=function() return "Sword",nil,2,12,nil,nil,nil,nil,nil,nil,nil,2 end
         F.Deals.sellPriceOf=function(key) return prices[tonumber(key:sub(3))] end
         F.Market.CUT=0.15
-        -- 5820 * 0.3 + (4775 / 3) * 1.2 = 3656, including the convertible essence cap.
+        -- 5820 * 0.3 + (4777 / 3) * 1.2 = 3656.8, including the convertible essence cap.
         assert(F.Disenchant.value(60)==3656)
-        prices[10940]=6846
-        assert(F.Disenchant.value(60)==3655) -- 3655.7 remains a conservative estimate
+        prices[10940]=6843
+        assert(F.Disenchant.value(60)==3655) -- 3655.9 remains a conservative estimate
         ''')
 
     def test_outcome_table(self):

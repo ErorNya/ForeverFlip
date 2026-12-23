@@ -22,13 +22,13 @@ end
 
 class SampleTests(unittest.TestCase):
     def test_a_reliable_sample_shows_one_rate_and_the_sample(self):
-        text = clean(run(BASE + '''sales(8)
+        text = clean(run(BASE + '''sales(32)
         local q = D.qualityAt('c:10', 100, now)
         assert(q.reliable, q.reason)
         return UI.estimateLimits(q) .. ' ## ' .. UI.sampleLine(q)'''))
         self.assertRegex(text, r'Est\./day [\d.]+')
         self.assertNotIn('80%', text)
-        self.assertIn('8 scan pairs, 2.0 hours: reliable', text)
+        self.assertIn('32 scan pairs, 8.0 hours: reliable', text)
 
     def test_one_pair_says_no_reliable_data_and_why(self):
         text = clean(run(BASE + '''sales(1)
@@ -36,7 +36,7 @@ class SampleTests(unittest.TestCase):
         self.assertIn('No reliable data: too few scan pairs compared yet', text)
 
     def test_legacy_sales_say_an_older_version_measured_them(self):
-        text = clean(run(BASE + '''local h = sales(8); h.sales.legacy = true
+        text = clean(run(BASE + '''local h = sales(32); h.sales.legacy = true
         return UI.noReliable(D.qualityAt('c:10', 100, now))'''))
         self.assertIn('measured by an older version; new scans will update it', text)
 

@@ -414,12 +414,13 @@ class SureCacheTests(unittest.TestCase):
         local held = D.sureAt(key, 100, now+2)
         assert(held < clear and held == M.confidence(h, 100, 1, now+2, 0.5))
         c.stats[key] = {lastSale=now+2}
-        assert(D.sureAt(key, 100, now+2) == clear)''')
+        assert(math.abs(D.sureAt(key, 100, now+2) - clear) < 1e-6)''')
 
     def test_the_site_rate_and_the_quantity_of_similar_items_can_change_between_draws(self):
         run(BASE + '''local M, key, h = F.Market, 'c:10', {}
         local m = F.Data.market(F.db, F.Engine.scope())
         m.history[key], m.siteAt = h, now - 7*3600
+        h.lots, h.lotsAt = '80:3:1', now
         h.community = {at=m.siteAt, s=2, h=24}
         local old = D.siteSure(key, 100, 1, now)
         local current = D.siteSure(key, 100, 1, now+1)

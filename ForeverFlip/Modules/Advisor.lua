@@ -210,10 +210,10 @@ function A.mode(total)
 end
 
 -- What a deal is expected to bring: a resale's profit weighed by its chance to sell
--- (Market.evaluate's `expected`); a merchant always pays.
+-- and what is left when it does not (Market.expectedProfit); a merchant always pays.
 function A.gain(d)
-    if d.mode ~= "vendor" and U.finite(d.expected) then
-        return d.expected
+    if d.mode ~= "vendor" and U.finite(d.ev) then
+        return d.ev
     end
     return d.profit
 end
@@ -757,9 +757,8 @@ end
 -- the trip with the actual stack after applying the wallet and bag limits.
 function A.tripNet(row, qty)
     local item = U.parseKey(row.key)
-    local gross = row.sell * qty
-    local cut = math.floor(gross * F.Engine.cutFor(row.to) + 0.5)
-    return gross - cut - math.ceil(depositAt(row.to, item, row.key, row.sell, qty))
+    local net = F.Market.net(row.sell, qty, F.Engine.cutFor(row.to))
+    return net - math.ceil(depositAt(row.to, item, row.key, row.sell, qty))
 end
 
 -- One item of `from` against house `to` (job: the comparison, see A.compareHouses): a row in
@@ -1581,7 +1580,7 @@ function A.plan()
         local h = history[b.key]
         local t = h and F.Market.timing(h, clock())
         if t and t.ready and t.now >= A.GOOD_DAY and t.spread >= 0.08 then
-            good[#good + 1] = { name = nameOf(b.key, b.id), note = "+" .. math.floor((t.now - 1) * 100 + 0.5) .. "%" }
+            good[#good + 1] = { name = nameOf(b.key, b.id), note = "+" .. U.percent(t.now - 1) .. "%" }
         end
     end
     add("goodday", nil, #good * 0.15, #good, good)

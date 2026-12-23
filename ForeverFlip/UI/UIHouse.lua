@@ -804,7 +804,7 @@ local function sell()
         if g < 0 or s < 0 or c < 0 or s >= 100 or c >= 100 or g % 1 + s % 1 + c % 1 ~= 0 then
             return 0, 0
         end
-        return tonumber(qty:GetText()) or 0, g * 10000 + s * 100 + c
+        return tonumber(qty:GetText()) or 0, U.joinMoney(g, s, c)
     end
     UI.autoDurationTip(durations[4], function()
         local n, price = values()
@@ -814,9 +814,10 @@ local function sell()
     end)
     function setPrice(n)
         n = U.stepDown(n)
-        UI.common.put(gold, math.floor(n / 10000))
-        UI.common.put(silver, math.floor(n / 100) % 100)
-        UI.common.put(copper, n % 100)
+        local g, s, c = U.splitMoney(n)
+        UI.common.put(gold, g)
+        UI.common.put(silver, s)
+        UI.common.put(copper, c)
     end
     -- Keep the exact request until the server either creates the auction or asks
     -- for a second click. Editing or leaving the form abandons its confirmation.
@@ -1080,7 +1081,7 @@ local function sell()
             selected and (totalHeld > 1 and string.format("%s ×%d", name(selected), totalHeld) or name(selected))
                 or L(#items > 0 and "Choose an item" or "No sellable items in your bags.")
         )
-        cut:SetText(string.format("%d%%", math.floor(F.Market.CUT * 100 + 0.5)))
+        cut:SetText(string.format("%d%%", UI.pct(F.Market.CUT)))
         if item and n > 0 and n % 1 == 0 then
             deposit:SetText(money(A.bagDeposit(item, period(n, price), n)))
         else

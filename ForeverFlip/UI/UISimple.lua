@@ -345,7 +345,7 @@ local function typed(w)
         g[i] = tonumber(box:GetText())
         any = any or g[i] ~= nil
     end
-    local price = any and ((g[1] or 0) * 10000 + (g[2] or 0) * 100 + (g[3] or 0)) or nil
+    local price = any and U.joinMoney(g[1], g[2], g[3]) or nil
     return price and price > 0 and price or nil, tonumber(post.qty:GetText())
 end
 
@@ -786,7 +786,7 @@ local function refreshPostBar(w, list, kept)
     end
     local price = item and F.Trade.clickPrice(item, true)
     local copper = U.finite(price) and price > 0 and price or 0
-    local parts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
+    local parts = { U.splitMoney(copper) }
     for i, box in ipairs(bar.coins) do
         box.ghost:SetText(copper > 0 and (i == 1 and tostring(parts[1]) or string.format("%02d", parts[i])) or "0")
         box.ghost:SetShown((box:GetText() or "") == "")

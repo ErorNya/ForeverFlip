@@ -366,7 +366,7 @@ end
 local MARKET_VIEWS = {
     { "gaps", "Bargains", "Selling today far below their usual price: click one to check it and buy." },
     { "liquid", "Popular", "Bought the most every day: the easiest to resell." },
-    { "falling", "Cheaper", "Their price is dropping: wait before buying, sell yours soon." },
+    { "falling", "Cheaper", "Their price fell lately. After a fall most prices rose a little again." },
     { "rising", "Dearer", "Their price is rising: a good time to sell what you hold." },
     { "cheapNow", "Buy now", "Usually cheapest at this time of the week: buy now, sell at the time shown." },
     { "sellNow", "Sell now", "Usually dearest at this time of the week: sell now, buy at the time shown." },
@@ -1295,7 +1295,7 @@ function UI.compactMoney(copper, level)
     if level <= 1 or abs < 10000 then
         return U.money(copper)
     end
-    local gold = math.floor(abs / 10000)
+    local gold = U.splitMoney(abs)
     if level == 2 or gold < 1000 then
         return sign .. goldOnly(tostring(gold))
     end
@@ -1432,7 +1432,7 @@ function UI.analyticsTiles(r, portfolio)
     local listed, under = portfolio.listed, portfolio.undercut
     local totals = UI.dealTotals(F.Deals.list or {}, F.Engine.clock(), false, nil, paintOverviewForecast)
     local tile = tiles[1]
-    local cut = math.floor((F.Market.CUT or 0.05) * 100 + 0.5)
+    local cut = UI.pct(F.Market.CUT)
     local spent = r.spent or 0
     tile.note = UI.characterScope and string.format(L("Spent %s across houses"), U.noteMoney(spent))
         or string.format(L("after the %d%% cut, on %s spent"), cut, U.noteMoney(spent))

@@ -145,6 +145,48 @@ copy, and its first section lists what was done and what was not. The offline te
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
   that player. Ask for `/ff trace cpu` after the update.
 
+## Formulas, not released
+
+The thirteen changes of `docs/research/formulas-clean-2026-12-23.md` and the merged calculations are on `main` of the addon
+and the site. `formulas-evidence-2026-12-23.md` beside it says how each was measured and what came out. All
+offline tests pass. Nothing of it has run in the game.
+
+- Sure rises for most items: 25% to 70% on average for the commodities of one house, where 72% sold. The limits that read it (Minimum
+  Sure 45 to 90% by profile, doubt under 50%, market reset from 10%) were left alone on purpose, because the
+  number now means what it says. More resales will pass them.
+- Gear is the least certain part. Blizzard's data shows no partial sales for it, only lots that left early. T90 compares it with own posts.
+- Sure is at most 50% while no purchase was seen at the price. Rarely listed items sold in 41 to 48% of such cases.
+- `site/forecasts.py`, `site/destroy.py` and `site/engine.py` hold copies of the same formulas. Change both sides together:
+  `test_forecasts.py` compares them with the addon's Lua.
+
+## From the research findings, not released
+
+The Decision section of `docs/research/all-findings-2026-12-23.md` in the workspace lists what was taken and why. Done in
+the working copy, tested offline only:
+
+- A failing `Engine.listen` listener is reported and the others still hear the event.
+- Setting `matchPrice`, off by default. T80 checks which of two equal prices sells first.
+- `release.json`, project IDs in the TOC, the packager at a fixed commit, `/ff bug` in the bug form.
+- Sync: `sync_log.py`, flushed settings with a copy, recovery of an interrupted addon update, a start check of a new Sync
+  before it replaces the running one. CI also tries Sync on Python 3.14, without failing the run.
+
+These wait for a number or an answer from the game:
+
+- `/dump select(4, GetBuildInfo())` in Retail, which is not installed here. The TOC names 120105 and 120107.
+
+Answered on 23 December 2026 from data on this PC, so nobody has to look again:
+
+- The deposit of WoW Forever, from the maintainer's own posts: 5%, 20% and 60% of the vendor price, at least 1 copper.
+- A full scan is not short. Five scans of 8 and 9 December held 95 to 101% of the commodity units that Blizzard's hourly
+  data gives for the same house and hour, so no browse pass is needed. About 1,200 items with 20 units or more were
+  compared; 30 to 54 of them were missing from a scan.
+- A purchase reported as failed is watched like one without an answer (`Trade.onCommodityFailed`). If the money is
+  already gone it is kept as unknown, and its mail settles it, so it cannot be booked twice.
+- A Mining Pick gets into Sell to vendor when it trades for about its vendor price (simulated client). One of each tool in
+  `AH.TOOLS` now stays (`Trade.keepsTool`).
+- What an item cost stays with the character who bought it when it is mailed to another one. Moving it needs a new kind
+  of journal entry that the recount and the site read too, and a letter that comes back would have to undo it.
+
 ## Fixes from the full QA, released in 0x37
 
 The QA of 23 December 2026 left two findings that only the game can confirm: T62 (a check without an answer next to a

@@ -103,9 +103,9 @@ class ExpectedProfitTests(unittest.TestCase):
         d.profit,d.risk,d.ev=1000,100,1000
         D.otherEstimate=function() return {sure=.03,perDay=.05,n=4,peers=true} end
         local ev,sure,approx=UI.dealExpected(d,now)
-        assert(approx and sure==.03 and ev==-67,tostring(ev))
+        assert(approx and sure==.03 and ev==F.Market.dealExpected(d,.03) and ev<0,tostring(ev))
         local lines=table.concat(UI.dealDetail(d,{known=true,perDay=.05},nil,now),' ')
-        assert(lines:find('about Sure 3%',1,true) and lines:find('~'..UI.signed(-67),1,true),lines)
+        assert(lines:find('about Sure 3%',1,true) and lines:find('~'..UI.signed(math.floor(ev+.5)),1,true),lines)
         local v
         UI.show('deals:median')
         UI.kpis.tiles[4].set=function(_,text) v=text end
@@ -125,10 +125,10 @@ class ExpectedProfitTests(unittest.TestCase):
             tooltipLines={}
             target.scripts.OnEnter(target)
             local note=table.concat(tooltipLines," ")
-            assert(note:find("deposit × chance of no sale",1,true),note)
-            assert(note:find("lost deposits can outweigh",1,true),note)
+            assert(note:find("what unsold stock is still worth",1,true),note)
+            assert(note:find("half of the price does not cover the purchase",1,true),note)
             assert(note:find("similar items • 1",1,true),note)
-            assert(note:find(UI.signed(-67),1,true),note)
+            assert(note:find(UI.signed(math.floor(F.Market.dealExpected(d,.03)+.5)),1,true),note)
             target.scripts.OnLeave(target)
         end
         UI.show('deals:median')
@@ -144,7 +144,7 @@ class ExpectedProfitTests(unittest.TestCase):
         tooltipLines={}
         tile.scripts.OnEnter(tile)
         local note=table.concat(tooltipLines," ")
-        assert(note:find("втрати застав",1,true) and note:find("схожими предметами",1,true),note)
+        assert(note:find("половина ціни не покриває купівлю",1,true) and note:find("схожими предметами",1,true),note)
         """)
 
     def test_expected_breakdown_excludes_reviews_and_distinguishes_vendor_offers(self):
@@ -190,7 +190,7 @@ class GearEstimateTests(unittest.TestCase):
         assert(not D.peerEstimate(20,now))
         for _=1,4 do D.step() end
         local e=assert(D.siblingEstimate('g:500:new',now))
-        assert(count==40 and e.n==40 and e.perDay==20.5 and e.sure==.2)
+        assert(count==40 and e.n==40 and e.perDay==20.5 and math.abs(e.sure-.205)<1e-9,e.sure)
         local p=assert(D.peerEstimate(16,now))
         assert(p.n==25 and p.perDay==20 and p.sure==.2 and count==40)
         F.Scan.last={at=now+1}

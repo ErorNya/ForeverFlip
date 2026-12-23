@@ -5,7 +5,7 @@
 -- The outcome table is the Classic Era one (item level band, quality, armor or weapon), with what
 -- ForeverForge Auction found from logged disenchants: green weapons of item level 21-30 give
 -- Greater Magic Essence, never an astral one. Your own disenchants are learned (LOOT_OPENED after
--- the spell) and replace the table for a band once DE.LEARN of them were seen.
+-- the spell) and mixed with the table from the first one: the table weighs as DE.TABLE_WEIGHT of them.
 --
 -- Retail (12.x) is another game: its item levels were squished and an item disenchants into the
 -- materials of its own expansion, whatever its level. There an item's band is its expansion and
@@ -17,7 +17,10 @@ local DE = {}
 F.Disenchant = DE
 
 DE.SPELL = 13262 -- Disenchant
-DE.LEARN = 15 -- own disenchants of a band before their results replace the table
+-- What the table weighs beside your own disenchants. Your own alone, from 15 on, were off by 16% in a
+-- simulation, mixed by 7%: in 46 of 100 cases 15 disenchants show no shard that drops at 5%.
+DE.TABLE_WEIGHT = 20
+DE.LEARN = 15 -- own disenchants before they count for a band that has no table
 
 local STRANGE, SOUL, VISION, DREAM, ILLUSION = 10940, 11083, 11137, 11176, 16204
 local LESSER_MAGIC, GREATER_MAGIC = 10938, 10939
@@ -39,7 +42,7 @@ local CRYSTAL_1, CRYSTAL_2 = 243605, 243606
 DE.MIDNIGHT_EXPANSION = 11 -- LE_EXPANSION_MIDNIGHT, GetItemInfo's 15th answer
 -- Expected units of each by quality, from Wowhead's disenchant logs of Midnight gear (item level 197
 -- and up, November 2026): a green gives about two dust (a quarter of them rank 2), a blue a shard, an
--- epic a crystal, about a third and a half of them rank 2. Your own disenchants replace it (DE.LEARN).
+-- epic a crystal, about a third and a half of them rank 2.
 DE.MIDNIGHT = {
     [2] = { { DUST_1, 1.35 }, { DUST_2, 0.45 } },
     [3] = { { SHARD_1, 0.7 }, { SHARD_2, 0.3 } },
@@ -47,7 +50,8 @@ DE.MIDNIGHT = {
 }
 
 -- Uncommon items: { up to item level, dust, dust qty, essence, essence qty, shard, shard chance }.
--- Armor gives dust 75% (80% below level 16) and essence 20%; weapons swap the two.
+-- Armor gives dust 75% (80% below level 16) and essence 20%; weapons swap the two. Weapons of item
+-- level 51 to 60 give a shard in 3% (Warcraft Wiki and the WoW Professions guide): WEAPON_SHARD.
 local UNCOMMON = {
     { 15, STRANGE, 1.5, LESSER_MAGIC, 1.5, nil, 0 },
     { 20, STRANGE, 2.5, GREATER_MAGIC, 1.5, SMALL_GLIMMERING, 0.05 },
@@ -63,6 +67,8 @@ local UNCOMMON = {
     -- Above 65 the game's groups give the same; a band of its own, so what was learned stays.
     { 99, ILLUSION, 3.5, GREATER_ETERNAL, 2.5, LARGE_BRILLIANT, 0.05 },
 }
+
+local WEAPON_SHARD = { from = 51, to = 60, share = 0.03 }
 
 -- Rare items: one shard by item level band.
 local RARE = {
@@ -122,17 +128,28 @@ function DE.band(quality, level, classID, expansion)
     return nil
 end
 
--- Own results of a band once enough were seen: { { itemID, units per disenchant } }.
-local function learned(band)
-    local seen = band and F.db and F.db.deSeen and F.db.deSeen[band]
-    if type(seen) ~= "table" or (seen.n or 0) < DE.LEARN then
+-- Expected units with your own results of a band in them: { { itemID, units per disenchant } }, or nil
+-- without any. `known`: the table's outcomes, which weigh as DE.TABLE_WEIGHT disenchants. Without a
+-- table your own count alone, once DE.LEARN of them were seen.
+local function learned(band, known)
+    local seen = F.db and F.db.deSeen and F.db.deSeen[band]
+    local n = type(seen) == "table" and U.finite(seen.n) and seen.n or 0
+    if n < (known and 1 or DE.LEARN) then
         return nil
     end
-    local out = {}
-    for id, units in pairs(seen) do
-        if type(id) == "number" and U.finite(units) and units > 0 then
-            out[#out + 1] = { id, units / seen.n }
+    local weight = known and DE.TABLE_WEIGHT or 0
+    local units = {}
+    for _, o in ipairs(known or {}) do
+        units[o[1]] = o[2] * weight
+    end
+    for id, got in pairs(seen) do
+        if type(id) == "number" and U.finite(got) and got > 0 then
+            units[id] = (units[id] or 0) + got
         end
+    end
+    local out = {}
+    for id, sum in pairs(units) do
+        out[#out + 1] = { id, sum / (n + weight) }
     end
     table.sort(out, function(a, b)
         return a[1] < b[1]
@@ -177,24 +194,16 @@ function DE.refuses(id)
         or (not DE.retail() and DE.never(id))
 end
 
--- Outcomes { { itemID, expected units } } of an item of `quality` (2 to 4), `level` and class
--- (2 = weapon, 4 = armor); nil when it cannot be disenchanted. Second value: "yours" when your own
--- disenchants set them, else "table".
-function DE.outcomes(quality, level, classID, expansion)
-    local band, row = DE.band(quality, level, classID, expansion)
-    if not band then
-        return nil
-    end
-    local own = learned(band)
-    if own then
-        return own, "yours"
-    end
+-- What the table says of an item: { { itemID, expected units } }; nil for older gear on Retail.
+local function tableOutcomes(quality, level, classID, expansion, row)
     if DE.retail() then
-        local yields = expansion == DE.MIDNIGHT_EXPANSION and DE.MIDNIGHT[quality]
-        return yields or nil, yields and "table" or nil
+        return expansion == DE.MIDNIGHT_EXPANSION and DE.MIDNIGHT[quality] or nil
     end
     if quality == 2 then
         local shard = row[7]
+        if classID == 2 and level >= WEAPON_SHARD.from and level <= WEAPON_SHARD.to then
+            shard = WEAPON_SHARD.share
+        end
         local dustShare = level <= 15 and 0.8 or 0.75
         local essenceShare = 1 - dustShare - shard
         local essence = row[4]
@@ -208,14 +217,30 @@ function DE.outcomes(quality, level, classID, expansion)
         if row[6] then
             out[#out + 1] = { row[6], shard }
         end
-        return out, "table"
+        return out
     elseif quality == 3 then
         if row[2] == LARGE_BRILLIANT then
-            return { { LARGE_BRILLIANT, 0.995 }, { NEXUS, 0.005 } }, "table"
+            return { { LARGE_BRILLIANT, 0.995 }, { NEXUS, 0.005 } }
         end
-        return { { row[2], 1 } }, "table"
+        return { { row[2], 1 } }
     end
-    return { { row[2], row[3] } }, "table"
+    return { { row[2], row[3] } }
+end
+
+-- Outcomes { { itemID, expected units } } of an item of `quality` (2 to 4), `level` and class
+-- (2 = weapon, 4 = armor); nil when it cannot be disenchanted. Second value: "yours" when your own
+-- disenchants are in them, else "table".
+function DE.outcomes(quality, level, classID, expansion)
+    local band, row = DE.band(quality, level, classID, expansion)
+    if not band then
+        return nil
+    end
+    local known = tableOutcomes(quality, level, classID, expansion, row)
+    local own = learned(band, known)
+    if own then
+        return own, "yours"
+    end
+    return known, known and "table" or nil
 end
 
 function DE.canDisenchant()

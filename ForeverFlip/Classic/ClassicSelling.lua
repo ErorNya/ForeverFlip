@@ -417,8 +417,9 @@ ForeverFlip.classicWindow(function()
     --   AH      n x post - cut - deposits expected lost - cost = profit
     --   Vendor  n x vendor price - cost = profit, at once
     --   S       Sure of selling the n units at post within 48 h (Deals.sureAt)
-    --   E       S x AH revenue after the cut + (1 - S) x vendor revenue - lost deposits - cost: what
-    --           the auction house brings when an unsold lot still goes to a vendor afterwards
+    --   E       Market.expectedProfit: S x AH revenue after the cut + (1 - S) x (what is left - deposit)
+    --           - cost. Left is the vendor price or half of the AH revenue after the cut, whichever is
+    --           more: stock that did not sell in 48 hours brought that and a little over later
     -- E above the vendor profit says the auction house pays for the wait; below it, the vendor.
     function UI.choiceLines(item, w)
         local r = w.routes
@@ -464,17 +465,20 @@ ForeverFlip.classicWindow(function()
             )
         local sure = post > 0 and F.Deals.sureAt(item.key, post) or nil
         if U.finite(sure) then
-            local expected = sure * (a.revenue - a.cut) + (1 - sure) * v.revenue - a.lost - a.cost
+            local deposit = a.deposit or a.lost
+            local net = a.revenue - a.cut
+            local left = math.max(v.revenue, net * F.Market.UNSOLD_SHARE)
+            local expected = F.Market.expectedProfit(net, a.cost, deposit, sure, v.revenue)
             local pace = a.perDay and a.perDay > 0 and string.format(L("about %.1f days to sell %d"), n / a.perDay, n)
                 or L("sales not measured")
             lines[#lines + 1] = gold("Expected")
                 .. " "
                 .. string.format(
-                    L("Sure %s x %s + (1 - Sure) x %s at a vendor - %s - %s = %s%s (%s)"),
+                    L("Sure %s x %s + (1 - Sure) x (%s left - %s deposit) - %s = %s%s (%s)"),
                     UI.sureText(sure),
-                    m(a.revenue - a.cut),
-                    m(v.revenue),
-                    m(a.lost),
+                    m(net),
+                    m(left),
+                    m(deposit),
                     m(a.cost),
                     expected < 0 and "-" or "",
                     m(expected),
@@ -847,17 +851,9 @@ ForeverFlip.classicWindow(function()
         end
         local timing = h and F.Market.timing(h, F.Engine.clock())
         if timing and timing.ready and timing.now <= 0.95 and timing.spread >= 0.08 then
-            lines[#lines + 1] = timing.preliminary
-                    and string.format(
-                        L("Site estimate for %s: up to %d%% more than now."),
-                        UI.slotName(timing.high),
-                        UI.pct(timing.high.f / timing.now - 1)
-                    )
-                or string.format(
-                    L("Prices for it are usually %d%% higher on %s: posting then may pay more."),
-                    UI.pct(timing.high.f / timing.now - 1),
-                    UI.slotName(timing.high)
-                )
+            local better = timing.preliminary and L("Site estimate: the price is usually higher at this time: %s.")
+                or L("The price is usually higher at this time: %s. Posting then may pay more.")
+            lines[#lines + 1] = string.format(better, UI.slotName(timing.high))
         end
         if floor then
             lines[#lines + 1] = string.format(

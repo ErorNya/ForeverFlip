@@ -201,7 +201,7 @@ local function returnText(ratio)
     if ratio >= 9 then
         return "x" .. math.floor(ratio + 1.5)
     end
-    return "+" .. math.floor(ratio * 100 + 0.5) .. "%"
+    return "+" .. UI.pct(ratio) .. "%"
 end
 
 local function houseName(scope)

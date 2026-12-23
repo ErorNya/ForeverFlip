@@ -38,27 +38,28 @@ used for vanished items.
 (hours + 4) · 24`. Fallback `demandAt` on `h.flow` (disappearances at levels 0.6/0.75/0.9/1.05 ×
 market) while no lot pair exists.
 
-**Sure** (`M.confidence`): chance the lot sells within `M.SURE_HOURS` = 48 h. Units sold at ≥ 95%
-of price, share of them real (`real`: part sales count 1, whole lots `M.LOT_WEIGHT`), units per
+**Sure** (`M.confidence`): chance the lot sells within `M.SURE_HOURS` = 48 h. Units sold at ≥ 85%
+of price (`M.SOLD_FLOOR`, as in Est./day), share of them real (part sales count 1, whole lots `M.LOT_WEIGHT`), units per
 purchase `m`, the queue ahead (units listed below the price at the last scan, `M.listedBelow`, when
-that scan is under 24 h old); rivals' later undercuts take a share of the buyers,
-`share = min(M.RIVAL_SHARE = 1/2, undercuts an hour × median lot / units bought an hour)`, so the
-rate is × (1 − share); a negative binomial tail on the purchase rate (prior 0.1 over 24 h), × sweep
-factor × freshness `0.5^((age − 6 h)/48 h)`. One Sure for an item and a price, whatever the
+that scan is under 24 h old); a negative binomial tail on the purchase rate (prior 0.5 purchases over 4 h, × own trust),
+× freshness `0.5^(age/30 days)`, at most `M.UNSEEN_SURE_MAX` = 0.5 while no unit was seen sold at the price. One Sure for an
+item and a price, whatever the
 quantity: the chance a lot listed at that price sells (`Deals.sureAt` asks for one unit), the same
 on the tooltip, Deals and Selling; the quantity is Est./day's to say. Deals still weigh all their
-units when judging the money (expected profit, "not selling"). The 80% limits are not shown any more.
-Earlier the undercuts were queued as whole lots for 48 hours: Silver Ore, selling about 290 a day
-with 7.8 undercuts an hour, got about 1,000 units ahead and Sure 0% at every price.
+units when judging the money (`M.expectedProfit`, "not selling"). The 80% limits are not shown.
 Fallback on `h.flow`, capped at 0.5, with the same listed-below queue.
 
-Why Sure falls as the price rises: with `n(p)` the units bought at ≥ 0.95·p and `L(p)` the units
-listed below p, `n` never grows and `L` never shrinks as p rises, so the purchases needed,
-`ceil((qty + L(p) + c·H·lot) / m)`, never fall while the rate behind them never rises, and the
-tail `P(B ≥ k)` is monotone in both. Before the queue counted `L(p)`, a price above the cheapest
-lots kept the same queue, and Sure barely moved between prices with the same sales above 95%. The purchase size
-`m` is read from the purchases near p and could break this, so `M.confidence` also takes the lowest
-Sure among the prices below p where that set of purchases changes.
+What is not in it any more, and why: a share of the buyers for rivals who undercut, a factor for shelves cleared in one go, a
+limit in a price war, a half-life of 2 days, and a prior of 0.1 purchases over 24 h. Together they said 25% where 72% of
+48,000 posts sold. The purchases were counted while rivals undercut, so the discount took the same thing off twice.
+
+Est./day limits a scan pair to `M.SWEEP` = 10 × the median rate of the last 12 pairs, at least 5 units. At 3 × it cut off
+normal busy hours, and Est./day added up to 71% of what sold.
+
+How Sure moves with the price: with `n(p)` the units bought at ≥ 0.85·p and `L(p)` the units
+listed below p, `n` never grows and `L` never shrinks as p rises. The purchase size `m` is read from the purchases near p
+and can break this a little: a dearer price read surer by more than 0.02 in 0.3 to 1.1% of the steps. The pass over all lower
+prices that used to prevent it did not change the error and took most of the time on items with a long log.
 
 ## 3. Biases found
 
@@ -75,7 +76,7 @@ Proven by tests (old behaviour on the left):
 3. **Disappearance fallback** (`h.flow`) counts expired and cancelled units. Kept, but marked:
    `M.quality` reports `flow_only`, so a page can say the number is inferred.
 4. **One pair, full confidence.** One 15-minute pair with a sale gave a full Est./day (prior only
-   4 h). `M.quality` now reports `few_pairs` below 4 pairs and `few_hours` below 2 h watched.
+   4 h). `M.quality` now reports `few_pairs` below 4 pairs and `few_hours` below 8 h watched.
 5. **Stale data shown as current.** Est./day had no age limit; `M.quality` reports `stale` past
    3 days since the last pair.
 
@@ -93,14 +94,15 @@ seller, so a rebuild sees reposts less well than a live scan with owners (a sell
 `M.quality(h, price, now, own)` → `level` none/low/ok, `reliable`, `reason` (`no_data`,
 `flow_only`, `few_pairs`, `few_hours`, `stale`), the sample (pairs, hours watched, part and
 whole-lot units, own sold/failed), `perDay` with 80% limits (`M.rateRange`, Jeffreys prior,
-Wilson-Hilferty quantile). Zero sales over enough hours is reliable: 0 with an upper limit.
-`M.sureLimits` gives Sure at the lower and upper rate limits (kept for the calibration; pages show
-only the figure itself). `M.calibration` (Brier score, five
+Wilson-Hilferty quantile), counted in purchases of `m` units: twenty units bought at once are one event. Zero sales over enough hours is reliable: 0 with an upper limit.
+`M.sureLimits(sure, parts)` gives Sure at the lower and upper rate limits from the parts `M.confidence` returned (kept for
+the calibration; pages show only the figure itself). `M.calibration` (Brier score, five
 bins) and `M.rateCheck` (predicted vs invoiced units) compare predictions with what happened, once
 posts record the Sure/Est./day they were made with.
 
-Thresholds: `M.RELIABLE_PAIRS` = 4, `M.RELIABLE_HOURS` = 2, `M.RELIABLE_AGE` = 3 days,
-`M.LIMIT_Z` = 1.2816.
+Thresholds: `M.RELIABLE_PAIRS` = 4, `M.RELIABLE_HOURS` = 8 (after 2 hours the typical Est./day was off × 6.5,
+after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,
+`M.LIMIT_Z` = 1.2816. A market reset stops trusting an item without a sale already after `M.RESET_TRUST_HOURS` = 2.
 
 ## 5. Rebuild, migration and rollback
 

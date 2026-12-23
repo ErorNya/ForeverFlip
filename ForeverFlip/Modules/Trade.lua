@@ -1620,8 +1620,7 @@ local function similarPrice(key, id)
     if #prices == 0 then
         return nil
     end
-    table.sort(prices)
-    return prices[math.floor((#prices + 1) / 2)]
+    return U.stepDown(M.median(prices))
 end
 
 function T.fallbackPrice(item)
@@ -1901,6 +1900,7 @@ function T.quote(key, id, slice)
     q.post = price
     if advice then
         q.net, q.tries, q.lost, q.perDay = advice.auction, advice.tries, advice.lost, advice.perDay
+        q.deposit = advice.deposit
         q.post = advice.post or q.post
         q.vendor, q.vendorHow, q.disenchant = advice.vendor, advice.vendorHow, advice.disenchant
         q.best, q.value = advice.best, advice.value
@@ -1912,6 +1912,7 @@ function T.quote(key, id, slice)
         if market then
             q.marketPost, q.marketNet = market.post, market.auction
             q.marketLost, q.marketTries, q.marketPerDay = market.lost, market.tries, market.perDay
+            q.marketDeposit = market.deposit
             q.best, q.value = market.best, market.value
         end
     end
@@ -2079,7 +2080,7 @@ local function fillCosts(costs, key, qty, price, slice)
     local best = nil
     for d = 1, 3 do
         local deposit = T.depositFor(key, qty or 1, d) or 0
-        local p = a / (a + b) * (1 - math.exp(-(a + b) * T.DURATION_HOURS[d]))
+        local p = M.postChance(a, b, T.DURATION_HOURS[d])
         costs[d] = p <= 0.001 and math.huge or deposit * (1 - p) / p
         if not best or costs[d] < costs[best] then
             best = d
@@ -2805,17 +2806,19 @@ local function rateOf(name)
     return c.rates[k]
 end
 
--- The cut of each house is learned from invoices: about 5% on a faction house, 15% on a neutral one.
+-- The cut of each house is learned from invoices: 5% on a faction house, 15% on a neutral one. The
+-- game takes a whole percent and rounds it down to the copper, so one invoice says it exactly.
 local function learnCut(inv)
     if inv.bid < 1000 or inv.cut <= 0 then
         return
     end
-    local ratio = inv.cut / inv.bid
-    local realm = F.Engine.realm()
-    local scope = realm .. "-" .. (ratio > 0.1 and "Neutral" or F.Engine.homeSide())
+    local percent = U.percent(inv.cut / inv.bid)
+    if percent < 1 then
+        return
+    end
+    local scope = F.Engine.realm() .. "-" .. (percent > 10 and "Neutral" or F.Engine.homeSide())
     F.db.cuts = F.db.cuts or {}
-    local old = F.db.cuts[scope]
-    F.db.cuts[scope] = U.finite(old) and old + (ratio - old) * 0.2 or ratio
+    F.db.cuts[scope] = percent / 100
     F.Engine.applyCut()
 end
 

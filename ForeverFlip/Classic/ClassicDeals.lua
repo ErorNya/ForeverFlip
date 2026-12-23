@@ -146,7 +146,7 @@ ForeverFlip.classicWindow(function()
         headerTip(
             UI.dealTable.headers[7],
             "Sure",
-            "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nFrom the sales seen at 95% of the price or more. Few sales give a low number even when they came fast (four sales in one hour are no promise). A whole lot that vanished counts half (often another reseller, not a buyer); shelves cleared in one go, a rival who undercuts often, stock of the item that did not sell and old sales data lower it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once)."
+            "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once)."
         )
         -- The vendor page has its own headers (Cost in place of Est./day and Sure).
         headerTip(
@@ -568,7 +568,7 @@ ForeverFlip.classicWindow(function()
         end
         local line = string.format(
             L(
-                "|cffffd100Sure|r %s: chance real buyers take %d at this price in %d h (%d bought at 95%% of it or more in %.1f h watched; %d%% real buyers)."
+                "|cffffd100Sure|r %s: chance real buyers take %d at this price in %d h (%d bought at 85%% of it or more in %.1f h watched; %d%% real buyers)."
             ),
             UI.sureText(sure),
             d.qty,
@@ -578,14 +578,11 @@ ForeverFlip.classicWindow(function()
             UI.pct(parts.real)
         )
         local extra = {}
-        if parts.rival > 0 and parts.selling < F.Market.SURE_HOURS - 0.5 then
+        if parts.units <= 0 then
             extra[#extra + 1] =
-                string.format(L("a rival undercuts about every %d h"), math.max(1, math.floor(1 / parts.rival + 0.5)))
+                string.format(L("at most %d%% until a purchase is seen at this price"), UI.pct(parts.top))
         end
-        if parts.sweep < 1 then
-            extra[#extra + 1] = L("shelves cleared in one go lower it")
-        end
-        if parts.fresh < 0.95 then
+        if parts.age >= F.Market.SHOW_AGE then
             extra[#extra + 1] = string.format(L("sales data %d h old"), math.floor(parts.age / 3600))
         end
         if extra[1] then
@@ -680,15 +677,15 @@ ForeverFlip.classicWindow(function()
     --   Demand                buyers a day at the price, how long the units take, how old the data is
     --   Seen                  the purchases the demand rests on
     --   Sure                  how sure the resale is to pay back (UI.sureSentence)
-    -- What a resale is worth on average (Market.expectedProfit: its profit times Sure, less the
-    -- deposits lost when it does not sell) and the return a day on the money it ties up until its
+    -- What a resale is worth on average (Market.expectedProfit: the sale and what unsold stock is
+    -- still worth, each by its chance) and the return a day on the money it ties up until its
     -- units sell at `perDay` (Market.dayReturn). nil without a Sure.
     function UI.expectedLine(d, perDay)
         if not U.finite(d.ev) or not U.finite(d.profit) then
             return nil
         end
         local line = string.format(
-            L("%s %s on average (profit times Sure, less lost deposits)"),
+            L("%s %s on average, counting the chance it does not sell"),
             gold("Expected"),
             UI.signed(math.floor(d.ev + 0.5))
         )

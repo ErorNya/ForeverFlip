@@ -296,7 +296,7 @@ the strategy page explains common exclusions.
 | Sells at | The price to sell one unit at: list it at this price (a vendor deal: what a merchant pays for one). For a resale it is worked out from the market: just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units are bought as sell in a day at that price, and your own unsold stock of the item lowers the estimate. `*` when no sales were seen yet (the price is then only the asking price), or for a vendor deal when the safety margin is set. |
 | Profit | The whole deal's profit: what selling all the units brings after the 5% cut and the deposits, minus what buying them costs. For a shopping deal: the saving against your price. For a disenchant deal: the material value minus the cost. |
 | Est./day | For a resale: units per day that disappear near the Sells at price (how popular it is at that price). For other deals: the kind of deal. Hover the header for what it counts. |
-| Sure | How sure its Sells at price is: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you hold or buy (see Est./day for that), and a higher price is never surer than a lower one. Few sales give a low number even when they came fast; lots that vanished whole (often other resellers), shelves cleared in one go, a rival who undercuts often and old data lower it. Green from 70%, yellow from 40%, red below; vendor deals 100%. Select a deal to see what the number is made of. |
+| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you hold or buy (see Est./day for that). It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. Select a deal to see what the number is made of. |
 | Status | See below. |
 
 Click a column header to sort by it, and click it again to reverse the order. Use **<** and **>** to
@@ -672,10 +672,11 @@ the realm. Four figures stand on top: **Earned** (completed sales of the period)
 figure comes from. Hover over **Deals expected** here or **Profit** under the Deals table to see which
 estimates count and how much the profitable and losing deals contribute. 
 
-For example, a resale with a 10s profit, a 1s deposit and a 3% chance of selling has an expected
-return of **−67c**. The sale contributes 30c on average, while expired auctions cost 97c in
-deposits on average. A low chance of selling can make the forecast negative even when a sale
-would be profitable. Review rows and deals without an estimate are excluded.
+The forecast weighs both ends with Sure: the sale after the cut, and what the stock is still worth when it does not sell. That is
+what a merchant pays, or half of its usual price after the cut if that is more, less the lost deposit.
+For example, you buy for 20s, a sale brings 31s after the cut and the deposit is 1s. With a Sure of 60% the forecast is
+**+4s 40c**: 18s 60c from the sale and 5s 80c from unsold stock, less the 20s. With a Sure of 10% it is **−3s 85c**. A low
+chance of selling can make the forecast negative even when a sale would be profitable. Review rows and deals without an estimate are excluded.
 
 Under the figures:
 
@@ -722,8 +723,8 @@ estimated and marked so. Transmutes and Mooncloth are never
 counted as a way to get a material: their cooldown cannot supply a run of crafts.
 
 Item and recipe tooltips warn when the market is flooded (twice the usual units listed), has more
-sellers than usual, or fell 15% since the scan before. The warnings come from your own full scans of
-the last day.
+sellers than usual. A price that fell 15% since the scan before is told in grey as news: after a fall most prices rose a
+little again. The warnings come from your own full scans of the last day.
 
 If a material has no price yet, the row shows `?`: it needs a full scan or a merchant that sells it.
 If auxForever is installed, its prices fill in materials Forever Flip has not seen.
@@ -1073,7 +1074,7 @@ To change profit or return thresholds, use [Profile](#trading-presets).
 | Leave for others | 0 | The priciest of the cheap units stay listed, so you do not empty the market. |
 
 The **Data** tab lists the vendor prices learned at merchants that differ from the game's data, how many
-of your own disenchants were recorded, what you spent this visit, and how often the auction house
+of your own disenchants were recorded (they count from the first one, mixed with the known table), what you spent this visit, and how often the auction house
 throttle got stuck.
 
 ## Sharing scans
@@ -1174,12 +1175,12 @@ stay.
 | **Usual price** (age, shared by) | The typical asking price of the last scan (yours, or a newer shared one) and how old it is. |
 | **Cheapest today** (N listed) | The lowest price seen today, and how many units the last scan listed. |
 | **Sold per day** … at … | Units measured sold per day between scans, and the median price of the sales seen. Until two scans measured it: *Sales: not measured yet*. |
-| **cheapest / dearest time** | When the time-of-week pattern is known. |
+| **cheapest / dearest time** | When the time-of-week pattern is known. It names the time without a percentage. Single hours come from the site and only for the few items where they differ by more than chance. |
 | **You hold** | Stock you bought (through Forever Flip, a bid, or elsewhere) and what it cost each. |
 | **On sale by you** | Your auctions of the item now, and the lowest price among them. |
 | **Deal lots, price each** | What one unit of the lots in the item's current deal costs (the average, and the dearest when it differs). The count and the profit are on the deal's row. |
 | **Vendor pays** | What a merchant pays: the game's Sell Price, marked `*` only when the safety margin is set. |
-| **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first: (1 − s) / s, s = the chance one post sells (your own share of posts that sold, else from the units sold a day over the post's duration; at most 20). Commodities pay the deposit of a stack of 20, per unit. The deposit is for the duration the item's post would go for (the Duration setting, or Auto's choice for the item). |
+| **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first: (1 − s) / s, s = the chance one post sells (your own share of posts that sold, else from the units sold a day and how often rivals undercut over the post's duration; at most 20). Commodities pay the deposit of a stack of 20, per unit. The deposit is for the duration the item's post would go for (the Duration setting, or Auto's choice for the item). |
 | **Disenchant** | The materials' value after the cut, for a character who can disenchant. |
 | **Best: …** | Which of these pays the most. |
 | **30-day price** | The item's long price (its usual price averaged over about a month) and how far today's usual price is from it, once a week of scans kept it. 30% or more above it, the tooltip warns of a **peak** (buying to resell is riskier, and resales count that); 25% or more below it, a **dip** (cheap to buy, sell without hurry). |

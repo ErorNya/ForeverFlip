@@ -71,7 +71,7 @@ class MarketCacheScopeTests(unittest.TestCase):
         assert(price==2400 and source=="similar")
         history["g:81:#2"]={scan={at=now,market=1500}}
         F.Share.historyChanged(history)
-        assert(F.Trade.fallbackPrice(item)==1500)
+        assert(F.Trade.fallbackPrice(item)==1950, 'the middle of 1500 and 2400')
         history["g:81:#2"]=nil
         F.Share.historyChanged(history)
         assert(F.Trade.fallbackPrice(item)==2400)

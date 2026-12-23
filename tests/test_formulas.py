@@ -92,6 +92,45 @@ class SweepRateTests(unittest.TestCase):
         assert(h.sales.sweeps / h.sales.pairsSeen < 0.5, 'old sweeps weigh less: ' .. h.sales.sweeps / h.sales.pairsSeen)''')
 
 
+class CutTests(unittest.TestCase):
+    def test_the_cut_is_a_whole_percent_rounded_down_on_the_whole_sale(self):
+        run(SETUP + '''local M = ForeverFlip.Market
+        assert(M.net(30, 1) == 29 and M.net(19, 1) == 19 and M.net(21, 1) == 20, 'a copper is lost only when whole')
+        assert(M.net(30, 7) == 210 - 10, 'one cut on the lot, not seven')
+        assert(M.net(30, 1, 0.15) == 26 and M.net(10000, 1, 0.0499) == 9500, 'a measured 4.99% is 5%')''')
+
+    def test_break_even_and_the_cut_agree(self):
+        run(SETUP + '''local M = ForeverFlip.Market
+        for qty = 1, 7 do for cost = 1, 400 do
+            local price = M.breakEven(cost, qty, 'commodity')
+            assert(M.net(price, qty) >= cost, cost .. ' x ' .. qty)
+            assert(price == 1 or M.net(price - 1, qty) < cost, 'a cheaper price does: ' .. cost .. ' x ' .. qty)
+        end end''')
+
+
+class PurchaseSizeTests(unittest.TestCase):
+    def test_a_purchase_of_twenty_is_one_buyer_for_the_range(self):
+        run(SETUP + '''local M = ForeverFlip.Market
+        local low, high = M.rateRange(40, 20)
+        local wideLow, wideHigh = M.rateRange(40, 20, 20)
+        assert(low < 40 and high > 40 and wideLow < low and wideHigh > high, wideLow .. ' .. ' .. wideHigh)
+        assert(math.abs(select(2, M.rateRange(40, 20, 1)) - high) < 1e-9 and M.rateRange(0, 20, 20) == 0)
+        local h = {}
+        M.recordSales(h, { [100] = 20 }, 3600, now)
+        M.recordSales(h, { [100] = 10 }, 3600, now)
+        assert(M.purchaseSize(h, 100) == 15 and M.purchaseSize(h, 500) == 1 and M.purchaseSize(nil, 100) == 1)''')
+
+    def test_a_post_sells_when_the_buyer_comes_before_the_undercut(self):
+        run(SETUP + '''local M = ForeverFlip.Market
+        assert(M.postChance(0, 1, 48) == 0 and M.postChance(0, 0, 48) == 0)
+        assert(math.abs(M.postChance(0.1, 0, 24) - (1 - math.exp(-2.4))) < 1e-9, 'nobody undercuts')
+        assert(math.abs(M.postChance(1, 3, 1000) - 0.25) < 1e-9, 'one buyer to three undercuts')''')
+
+    def test_the_median_of_an_even_count_is_the_mean_of_the_middle_two(self):
+        run(SETUP + '''local M = ForeverFlip.Market
+        assert(M.median({ 9, 1, 5 }) == 5 and M.median({ 40, 10, 30, 20 }) == 25)''')
+
+
 class LostDepositTests(unittest.TestCase):
     def test_a_rarely_sold_item_loses_many_deposits(self):
         run(SETUP + '''local F, M = ForeverFlip, ForeverFlip.Market

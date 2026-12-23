@@ -59,11 +59,16 @@ local function resale(rows, d, o)
     if U.finite(sure) then
         -- The whole deal has the figure of its row; a part of it is worked out here.
         local row = cost == d.cost and qty == d.qty and UI.dealExpected(d, now)
-        local expected = row or M.expectedProfit(net - cost - risk, risk, sure)
+        local vendor = F.AH.vendorPrice(d.id, true)
+        local worth = d.worth and d.worth * qty / d.qty
+        local expected = row or M.expectedProfit(net, cost, risk, sure, (vendor or 0) * qty, worth)
         add(rows, L("Expected"), (approx and "~" or "") .. UI.signed(math.floor(expected + 0.5)))
     end
     gap(rows)
-    add(rows, L("Sure"), U.finite(sure) and UI.dealSureText(d, now) or UI.common.none())
+    local _, parts = F.Deals.sure(d, now)
+    local age = not approx and type(parts) == "table" and U.finite(parts.age) and parts.age or 0
+    local old = age >= M.SHOW_AGE and "  ·  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
+    add(rows, L("Sure"), U.finite(sure) and UI.dealSureText(d, now) .. old or UI.common.none())
     local quality = M.quality(o.history, d.exit, now)
     add(rows, L("Est./day"), perDay and UI.perDayText(perDay, quality, estimate) or UI.common.none())
     if perDay and perDay > 0 then
@@ -71,19 +76,18 @@ local function resale(rows, d, o)
     end
     local change, before, current = M.dayChange(o.history, now)
     if change then
-        local color = change <= M.WARN_DROP - 1 and UI.C.bad or UI.C.white
-        add(rows, L("Market in 24 h"), color .. string.format("%+.1f%%|r", change * 100))
+        add(rows, L("Market in 24 h"), UI.C.white .. string.format("%+.1f%%|r", change * 100))
     end
     elsewhere(rows, d)
     gap(rows)
     if change and change <= M.WARN_DROP - 1 then
         note(
             rows,
-            string.format(L("The price is falling: %s a day ago, %s now."), U.money(before), U.money(current)),
-            "bad"
+            string.format(L("The price fell in a day: from %s to %s."), U.money(before), U.money(current)),
+            "dim"
         )
     end
-    note(rows, UI.warNote(F.Deals.sure(d, now)), "warn")
+    note(rows, UI.warNote(parts), "warn")
     if d.weak and (not perDay or perDay <= 0) then
         note(rows, L("No sales seen near this price, so this resale is a gamble."), "warn")
     end
@@ -95,7 +99,9 @@ local function resale(rows, d, o)
     if U.finite(sure) then
         note(
             rows,
-            L("Profit counts the cut and one lost deposit. Expected also counts the chance it does not sell."),
+            L(
+                "Profit counts the cut and one lost deposit. Expected also counts the chance it does not sell: the stock is then worth the vendor price or half of the sale."
+            ),
             "dim"
         )
     end

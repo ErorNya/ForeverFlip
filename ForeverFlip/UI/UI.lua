@@ -305,7 +305,7 @@ end
 
 -- A share as a whole percent, rounded half up: one rule for every ROI, Sure and return shown.
 function UI.pct(x)
-    return math.floor((x or 0) * 100 + 0.5)
+    return F.Util.percent(x)
 end
 local percentages = {}
 function UI.pctText(x)

@@ -441,31 +441,22 @@ ForeverFlip.classicWindow(function()
     end
     local TIME_PARTS = { "12 AM - 6 AM", "6 AM - 12 PM", "12 PM - 6 PM", "6 PM - 12 AM" }
 
+    -- The part of the day to post at. It names no gain: the parts it picked stood 2% over the others.
     function UI.postTimeText(h, now)
         local best, flat = F.Market.postTime(h, now)
+        local label = L("Best time to post") .. ": "
         if not best then
-            local reason = flat and L("No clear pattern") or L("not enough scans at different times yet")
-            return L("Best time to post") .. ": " .. reason
+            return label .. (flat and L("No clear pattern") or L("not enough scans at different times yet"))
         end
-        local function percent(factor)
-            return string.format("%+d%%", math.floor((factor - 1) * 100 + 0.5))
-        end
+        local line = label .. (best.part and L(TIME_PARTS[best.part]) or L("Any time"))
         if best.preliminary then
-            local time = best.part and L(TIME_PARTS[best.part]) or L("Any time")
-            local change = percent((best.price or 1) * (best.dayPrice or 1))
-            return L("Best time to post") .. ": " .. time .. " (" .. change .. ") · " .. L("Site estimate")
+            return line .. " · " .. L("Site estimate")
         end
-        local line = L("Best time to post")
-            .. ": "
-            .. L(TIME_PARTS[best.part])
-            .. ", "
-            .. string.format(L("price %s"), percent(best.price))
         if best.listed then
-            line = line .. ", " .. string.format(L("listed %s"), percent(best.listed))
+            local change = string.format("%+d%%", UI.pct(best.listed - 1))
+            line = line .. ", " .. string.format(L("listed %s"), change)
         end
         return line
-            .. "; "
-            .. string.format(L("dearest time: %s (%s)"), L(TIME_PARTS[best.part]), percent(best.dayPrice))
     end
 
     -- The order book beside the chart: what is listed, by price, from a check of the last five minutes

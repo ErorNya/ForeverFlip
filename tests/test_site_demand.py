@@ -151,13 +151,15 @@ class SiteDemand(unittest.TestCase):
         assert(D.rateOf(key,h,100,now).perDay==3.25 and D.rateOf(key,h,200,now).perDay==1.625)
         local demand=D.siteDemand(key,h,100,now)
         assert(demand and demand.perDay==3.25 and demand.hours==2 and demand.pairs==1)
-        assert(D.sureOf(key,100,15,now)==0.825 and D.sureOf(key,200,1,now)==0.4125)
-        assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find(UI.C.good.."~83%",1,true))
+        -- A minute old: the age takes less than a thousandth off.
+        local function near(got,want) return got and got<=want and want-got<0.001 end
+        assert(near(D.sureOf(key,100,15,now),0.825) and near(D.sureOf(key,200,1,now),0.4125))
+        assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find(UI.C.good.."~82%",1,true))
         assert(not D.rateOf('c:11',h,100,now).known)
         assert(not D.rateOf(key,h,100,at-601).known and not D.siteSure(key,100,1,at+S.MAX_AGE+1))
         assert(not D.houseSales('Elsewhere-Neutral',key,100,now))
         local rate,chance,site=D.houseSales(scope,key,100,now)
-        assert(rate==3.25 and chance==0.825 and site)
+        assert(rate==3.25 and near(chance,0.825) and site)
         market.siteAt=at+1
         assert(not D.rateOf(key,h,100,now).known and not D.siteSure(key,100,1,now))
         market.siteAt=at
@@ -165,7 +167,7 @@ class SiteDemand(unittest.TestCase):
         assert(D.rateOf(key,h,100,now).perDay==0 and D.sureOf(key,100,2,now)==0)
         assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find("~0%",1,true))
         replace(999990000,990000,'ae.01')
-        for i=1,8 do M.recordSales(h,{},900,now) end
+        for i=1,32 do M.recordSales(h,{},900,now) end
         assert(M.quality(h,100,now).reliable)
         assert(D.rateOf(key,h,100,now).perDay==0)
         ''')
@@ -287,7 +289,7 @@ class SiteDemand(unittest.TestCase):
     def test_imported_volume_cannot_overwhelm_lot_evidence_or_raise_a_reliable_zero(self):
         run(SITE + '''
         h.community.s=1000000
-        for i=1,8 do
+        for i=1,32 do
             M.recordSales(h,{},900,now)
             local q=M.quality(h,100,now)
             local e=D.rateOf(key,h,100,now)
@@ -354,7 +356,8 @@ class SiteHourProfile(unittest.TestCase):
         assert(w.low.utc == 3 and w.low.from == date('*t', day + 3 * 3600).hour)
         assert(w.high.utc == 15 and w.high.to == (w.high.from + 2) % 24)
         local timing = M.timing(h, now)
-        assert(timing.ready and timing.low.utc == 3 and timing.high.utc == 15 and timing.spread > 0.4)
+        assert(timing.ready and timing.low.utc == 3 and timing.high.utc == 15 and timing.hours)
+        assert(timing.now == 1 and timing.spread == 0 and M.showTimes(timing), 'the profile never says sell now')
         local name = UI.slotName(timing.low)
         assert(name:find(' - ', 1, true) and (name:find('AM', 1, true) or name:find('PM', 1, true)), name)
         h.hp.at = now - 4 * 86400

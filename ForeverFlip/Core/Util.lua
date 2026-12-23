@@ -566,6 +566,20 @@ local function moneyStyle()
     return F.db and F.db.settings and F.db.settings.moneyStyle
 end
 
+-- An amount in copper as gold, silver and copper, and back.
+function U.splitMoney(copper)
+    return math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+end
+
+function U.joinMoney(gold, silver, copper)
+    return (gold or 0) * 10000 + (silver or 0) * 100 + (copper or 0)
+end
+
+-- A share as a whole percent: 0.055 is 6.
+function U.percent(share)
+    return math.floor((share or 0) * 100 + 0.5)
+end
+
 function U.shortMoney(copper)
     local whole = math.floor(math.abs(copper) + 0.5)
     local sign = copper < 0 and "-" or ""
@@ -613,7 +627,7 @@ local function formatMoney(copper, icons, exact)
     then
         return entry.text
     end
-    local g, s, c = math.floor(whole / 10000), math.floor(whole / 100) % 100, whole % 100
+    local g, s, c = U.splitMoney(whole)
     if g >= (U.closeCoins and 1 or 1000) and not exact then
         c = 0
     end

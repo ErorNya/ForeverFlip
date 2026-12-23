@@ -452,7 +452,6 @@ function B.figures(c)
         cost = bid,
         exit = exit,
         route = route,
-        worth = worth,
         profit = worth - bid,
         risk = (risk or 0) * qty,
     }

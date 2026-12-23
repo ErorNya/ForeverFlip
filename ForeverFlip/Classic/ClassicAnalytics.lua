@@ -121,7 +121,7 @@ ForeverFlip.classicWindow(function()
     local MARKET_VIEWS = {
         { "gaps", "Bargains", "Selling today far below their usual price: click one to check it and buy." },
         { "liquid", "Popular", "Bought the most every day: the easiest to resell." },
-        { "falling", "Cheaper", "Their price is dropping: wait before buying, sell yours soon." },
+        { "falling", "Cheaper", "Their price fell lately. After a fall most prices rose a little again." },
         { "rising", "Dearer", "Their price is rising: a good time to sell what you hold." },
         { "cheapNow", "Buy now", "Usually cheapest at this time of the week: buy now, sell at the time shown." },
         { "sellNow", "Sell now", "Usually dearest at this time of the week: sell now, buy at the time shown." },

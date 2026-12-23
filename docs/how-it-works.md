@@ -330,7 +330,8 @@ new listings hide as much as went. Gear is left out. The earlier search is kept 
 
 `Market.warnings`, from your own scans of the last 24 hours: **flooded** (units listed at least twice
 the median of 3 or more earlier days, and 5 more), **crowded** (sellers at least half as many again,
-and 3 more) and **fell** (the usual price at most 85% of the scan before).
+and 3 more) and **fell** (the usual price at most 85% of the scan before). A fall is told as news in grey,
+because after a fall most prices rose a little again.
 
 ## Deal evaluation
 
@@ -391,7 +392,8 @@ Try every prefix of the cheapest listings, up to 40 auctions. For a prefix that 
 5. **Peak.** Every item with daily records keeps a long price (`h.lp`): its usual price averaged
    with a 30-day half-life. Once that is a week old (`h.lpAt`), `Market.longTrend` compares: the
    usual price 30% or more above it is a **peak**, 25% or more below it a **dip**. On a peak an exit
-   above 1.3 × the long price counts as only 60% as sure (`M.PEAK_SURE`), and 1.3 × the long price is
+   from 1.6 × the long price (`M.PEAK_HIGH`) counts as 90% as sure (`M.PEAK_SURE`), because such posts sold in
+   9 of 10 cases Sure gave them. 1.3 × the long price is
    tried as an exit of its own (`exitWhy = "long"`); the exit expected to bring the most still
    wins. A peak passes, and the long price is where the market comes back to. A dip changes no
    deal: the tooltip only says so.
@@ -436,34 +438,47 @@ dedicated **Market reset** list keeps the full set.
 ### Sure: how sure a resale is to pay back
 
 `Market.confidence`, shown as **Sure** on the Deals page (`Deals.sure`, live: it ages with the
-data). A number from 0 to 100%: the chance that real buyers take a lot listed at its Sells at price
-within 2 days (`M.SURE_HOURS`), discounted for speculation and old data.
+data). A number from 0 to 100%: the chance that buyers take a lot listed at its Sells at price
+within 2 days (`M.SURE_HOURS`).
 
 | Part | What it is |
 | --- | --- |
-| n | Units seen bought at 95% of the price or more, in h hours of lot-tracked scans (decayed). |
-| real | Real-buyer share: `(sure + lots / 2) / (sure + lots)`, from the sales at the price only (like n). A lot bought in part is a sure purchase; a lot that vanished whole may be another reseller (or a repost) and counts half. |
+| n | Units seen bought at 85% of the price or more (`M.SOLD_FLOOR`), in h hours of lot-tracked scans (decayed). Est./day counts the same sales. |
+| real | `(part + whole / 2) / (part + whole)` of those units. A lot bought in part is a purchase; a lot that vanished whole may have been cancelled or moved and counts half. |
 | trust | Own results of the item: stock that did not sell lowers it (`Deals.trust`). |
-| m | Units per purchase at the price (sale log: units / buys, at least 1). Four units bought at once are one buyer. |
+| m | Units per purchase near the price (`M.purchaseSize`, at least 1). Four units bought at once are one buyer. |
 | ahead | Units listed below the price at the last scan (`M.listedBelow`): buyers take them first. |
-| share | Buyers rivals take by undercutting later: c undercuts an hour (`M.undercutRate`) × the item's median lot (`M.medianLot`) against the units bought an hour, at most half (`M.RIVAL_SHARE`). Many undercuts are the same sellers reposting lower, not new stock. |
-| P | `P(B >= ceil((1 + ahead) / m))`, B the purchases in 48 hours: negative binomial of a `Gamma(n·real·trust·(1 − share)/m + 0.1, (h + 24) / 24 days)` rate. A quiet day is assumed until the scans show sales. |
-| sweep | `1 - min(1, sweeps / pairs) / 2`: shelves cleared in one go are speculation. Both counts decay with the sales (3-day half-life), so old sweeps fade. A pair is a sweep when its units an hour pass 3 × the median rate of the last 12 pairs (rates, not counts: pairs differ in length). |
-| fresh | `0.5 ^ (max(0, age - 6 h) / 48 h)`: sales data loses half its weight every 2 days after 6 hours. |
+| P | `P(B >= ceil((1 + ahead) / m))`, B the purchases in 48 hours: negative binomial of a `Gamma((n·real/m + 0.5)·trust, (h + 4) / 24 days)` rate. Before any scan the item counts as half a purchase in 4 hours (`M.SURE_PRIOR`, `M.SURE_PRIOR_HOURS`). |
+| fresh | `0.5 ^ (age / 30 days)` (`M.AGE_HALF_LIFE`). Sure from data 1 to 7 days old was right to within a tenth, so its age is shown beside it from 6 hours on (`M.SHOW_AGE`). |
 
-`Sure = P × sweep × fresh`. A vendor deal is 100% (a merchant pays at once). An item has one Sure
-for a price, whatever the quantity (`Deals.sureAt`), on the tooltip, Deals and Selling alike; a
-higher price never reads surer than a lower one. A deal's expected money is still weighed on all its
-units. The tooltip's
-Recommendation ranks the auction house by net × Sure and never recommends it under 10%
+`Sure = P × fresh`, and at most 50% while nobody was seen paying the price (`M.UNSEEN_SURE_MAX`), or 60% when the
+site counted sales (`M.RATE_SURE_MAX`). Rivals who undercut, a price war and a shelf cleared in one go take
+nothing off: the sales were counted while all that went on, and the cheaper lots are already the queue. A price war is
+said beside the number. In 47,825 forecasts of one house the earlier formula, with those discounts, said 25% on average
+and 72% sold. This one says 70% (the note `docs/research/formulas-evidence-2026-12-23.md` in the workspace has the
+measurements).
+
+A vendor deal is 100% (a merchant pays at once). An item has one Sure for a price, whatever the quantity
+(`Deals.sureAt`), on the tooltip, Deals and Selling alike. A dearer price can read a percent or two surer than a cheaper
+one, because the usual purchase is read near each price. The tooltip's Recommendation weighs the auction house by the same expected
+money as My items and takes a vendor when the gain is under 10%. It never picks the auction house at a Sure under 10%
 (`M.SURE_UNLIKELY`): with no other route it says to hold. Before two full
 scans have tracked the item's lots, only the older measure is there: units that disappeared near
 the price (`h.flow`), which also counts expired, cancelled and reposted lots. Sure is then reckoned
 from those with every unit counted as a whole lot (real = 1/2) and capped at 50%
-(`M.FLOW_SURE_MAX`): a disappearance is no purchase seen. Examples (one unit
-unless said): no sale seen at the price, 7%; one whole lot vanished in 1.5 hours, about 47%; one lot
-bought in part, about 69%; ten sales in a day, about 91% or more. Green from 70%, yellow from 40%,
-red below.
+(`M.FLOW_SURE_MAX`): a disappearance is no purchase seen. Green from 70%, yellow from 40%,
+red below. `site/forecasts.py` is the same formula for the site, and its test compares the two.
+
+### Expected: what a deal brings on average
+
+`Market.expectedProfit`, one function for All, resales, resets, bids, crafting and My items:
+
+`expected = Sure × net + (1 − Sure) × (left − deposit) − cost`
+
+`net` is the sale after the cut. `left` is what unsold stock is still worth: what a vendor pays for it, or half of
+its net price if that is more (`M.UNSOLD_SHARE`), because lots that did not sell in 48 hours and were posted again brought 55
+to 61% of it. Half of a price nobody pays is no money, so `left` counts at most the usual price, the price buyers paid
+or the top of the long price's band. All units of the deal are weighed.
 
 ### Shopping deal
 
@@ -517,12 +532,14 @@ the latest available lots for that piece while the scan is fresh.
    armor) select a row of the **Classic Era disenchanting table**.
    - Green armor gives dust 75% of the time (80% below level 16). Other outcomes
      include essence or a shard. Weapons give essence more often. Green weapons
-     of item level 21–30 give Greater Magic Essence when they yield essence.
+     of item level 21–30 give Greater Magic Essence when they yield essence. Those of
+     item level 51–60 give a shard 3% of the time, armor 5%.
    - Blue items give one shard, with a 0.5% chance of a Nexus Crystal instead from level 56.
    - Epic items from level 40 yield shards or Nexus Crystals.
 2. **Your own disenchants.** When a Disenchant cast starts, the addon records the target item
-   and adds the loot to the item's band. After 15 disenchants of a band, their
-   results replace the table for it (Settings → Data shows how many bands are learned).
+   and adds the loot to the item's band. From the first one they are mixed with the table, which
+   counts as 20 disenchants (`DE.TABLE_WEIGHT`): `(own units + 20 × table) / (own disenchants + 20)`. A band
+   without a table is learned from 15 of your own (Settings → Data shows how many bands are learned).
 3. **Value.** Each material is priced at its usual auction price after the cut. An essence is worth
    at most what its other form allows. Three lesser make one greater, and a greater splits into
    three lesser. Each material with an expected yield of at least 0.1 units needs a known price.
@@ -890,7 +907,12 @@ clamped to 0.2–5, is averaged in two independent sets:
 Each factor is a running mean over its last 20 observations. The expected price at a time is
 `baseline × day factor × part factor`, so a few weeks of scans are enough. The pattern is reported
 once 4 weekdays and 3 parts of the day have data. It gives the current factor, the cheapest and
-dearest slot, and the spread between them.
+dearest slot, and the spread between them. The pages name the time and leave out a percentage, because the
+gaps they promised were several times those that came.
+
+The site's profile of the 24 hours names the cheapest and dearest two hours (`Market.hourWindow`). The site sends it only for
+items whose dearest hour stands 3 standard errors above the cheapest, about 1 to 3 items in 100. It never
+says "sell now": that comes from the item's own pattern.
 
 ## Market analytics
 
@@ -1087,6 +1109,8 @@ Facts other Forever addons recorded on the live server, used since 1.2 (sources 
   (TSM).
 - The client may not read an addon's saved data at login (ForeverSell, Forever Auction Master).
 - The minimum deposit is 1 silver.
+- The auction house keeps 5% of the whole sale, rounded down to a copper: 43 of 43 sales in saved mail. The cut
+  learned from an invoice is therefore kept as a whole percent (`learnCut`).
 - A full scan on a busy realm returns more than 200 000 auctions.
 - A browse of the whole house takes about 8.5 seconds over 16 requests.
 - A purchase on a stale commodity quote ends with "Internal auction error".
@@ -1098,4 +1122,4 @@ not depend on them strictly:
 - the 15% cut of a neutral house; the actual cut is learned from invoices;
 - a neutral house's deposit, five times a faction's (Advisor, Houses);
 - the auction order of a full scan being creation order; lot matching has a second pass by price;
-- the Classic disenchanting table; your own disenchants replace it band by band once 15 were seen.
+- the Classic disenchanting table; your own disenchants are mixed in from the first one.

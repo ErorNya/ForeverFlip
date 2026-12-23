@@ -118,7 +118,7 @@ def addon_estimates(lua, scope: str | None, gear=False) -> tuple[str, list[dict]
         low = high = hours = None
         if lots:
             hours = float(lots.hours)
-            low, high = M.rateRange(lots.sold, lots.hours)
+            low, high = M.rateRange(lots.sold, lots.hours, M.purchaseSize(h, usual))
         rows.append({
             "key": key,
             "at": int(at), "scope": scope, "floor": 0.85 * usual, "sureOne": sure,
