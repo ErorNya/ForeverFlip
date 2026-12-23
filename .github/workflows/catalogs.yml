@@ -87,5 +87,7 @@ jobs:
           # The packager skips a tagged commit when GITHUB_REF is a branch, as a release still to come,
           # and a manual run's GITHUB_REF is the branch it was started from. The runner does not let an
           # action's env change GITHUB_REF, so release.sh runs here with the tag being uploaded.
+          # ARGS holds several arguments, so it stays without quotes.
+          # shellcheck disable=SC2086
           GITHUB_REF="refs/tags/v$VERSION" GITHUB_REF_NAME="v$VERSION" GITHUB_REF_TYPE=tag \
             bash .packager/release.sh $ARGS

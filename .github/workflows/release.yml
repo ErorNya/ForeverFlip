@@ -311,6 +311,8 @@ jobs:
             printf 'See the [addon source and notices](https://github.com/%s/tree/%s) ' "$GITHUB_REPOSITORY" "$GITHUB_SHA"
             printf 'and the [Sync source](https://github.com/%s/tree/%s) ' "$SYNC_REPOSITORY" "$SYNC_COMMIT"
             printf '([tar.gz](https://github.com/%s/archive/%s.tar.gz)) the executable was built from. ' "$SYNC_REPOSITORY" "$SYNC_COMMIT"
+            # The backticks are Markdown for the release notes, not a command.
+            # shellcheck disable=SC2016
             printf 'Use `ForeverFlipSync.exe --export-licenses Sync-Licenses` to read bundled notices. '
             printf 'See the [pystray source](https://github.com/moses-palmer/pystray/tree/1907f8681d6d421517c63d94f425f9cdd74d0034) for the tray library.\n'
           } >> release-notes.md
