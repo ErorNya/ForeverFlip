@@ -70,6 +70,11 @@ def get(t, key, default=None):
     return default if v is None else v
 
 
+def truetype(path, size):
+    """Plain layout everywhere: Windows has no Raqm, and Pillow 13 on Linux fails in it."""
+    return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC)
+
+
 class Layout:
     def __init__(self, lua):
         self.lua = lua
@@ -109,7 +114,7 @@ class Layout:
             k = (str(own_file), size)
             if k not in self.fonts:
                 # The client scales its fonts without whole-pixel steps: 10.5 is drawn as 10.5.
-                self.fonts[k] = ImageFont.truetype(str(own_file), max(size, 6))
+                self.fonts[k] = truetype(str(own_file), max(size, 6))
             return self.fonts[k]
         own = "CARLITO" in str(file).upper()
         narrow = "ARIALN" in str(file).upper()
@@ -118,9 +123,9 @@ class Layout:
         if k not in self.fonts:
             if own:
                 path = HERE / "fonts" / ("Carlito-%s.ttf" % weight)
-                self.fonts[k] = ImageFont.truetype(str(path), max(int(round(size)), 6))
+                self.fonts[k] = truetype(str(path), max(int(round(size)), 6))
             else:
-                self.fonts[k] = ImageFont.truetype(FONT_FILE, max(int(round(size * (0.9 if narrow else 1.0))), 6))
+                self.fonts[k] = truetype(FONT_FILE, max(int(round(size * (0.9 if narrow else 1.0))), 6))
         return self.fonts[k]
 
     def measure(self, file, size, txt):
