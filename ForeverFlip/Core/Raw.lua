@@ -568,7 +568,7 @@ local function import(over, rest, job)
     local sales = type(data.sales) == "table" and data.sales or {}
     local revisions = type(data.revisions) == "table" and data.revisions or {}
     local accepted, unchanged, now = {}, {}, F.Engine.clock()
-    local saleInputs, saleStamps = {}, {}
+    local saleInputs, saleStamps, salesOf = {}, {}, {}
     -- The same scans as at the last import that ran to its end, every one of them merged since: the
     -- history already holds them and the community's sales made of them. Each login decoded all
     -- twelve again (720 MB of tables, thousands of frames) to merge nothing.
@@ -836,6 +836,12 @@ local function import(over, rest, job)
                 if count == 0 then
                     ctx, why = beginMerge(snap, from, revision, site and market.siteAt, since)
                     if ctx then
+                        -- The sales are written with the item's prices: a pass of their own went
+                        -- through the text of every record a second time.
+                        if site and since and type(saleInputs[raw]) == "string" then
+                            salesOf[scope] = R.readSales(saleInputs[raw], over, rest)
+                            ctx.sales = salesOf[scope]
+                        end
                         ctx.resumeKey = resumeKey
                         if resume then
                             ctx.merged, ctx.resumed = resume.merged, resume.merged
@@ -971,7 +977,7 @@ local function import(over, rest, job)
             local market = F.db.markets[scope]
             market.siteSalesRevision = nil
             local revision = revisions[raw]
-            if R.officialSales(market.history, text, over, rest, official[raw]) then
+            if R.officialSales(market.history, text, over, rest, official[raw], salesOf[scope]) then
                 applied[raw] = text
                 if official[raw] and type(revision) == "string" and revision:match("^%x+%.%x+$") then
                     market.siteSalesRevision = revision
@@ -1088,7 +1094,7 @@ function R.startImport()
     local function over()
         count = count + 1
         if debugprofilestop then
-            return count % 16 == 0 and debugprofilestop() - start >= ms
+            return count % 4 == 0 and debugprofilestop() - start >= ms
         end
         return count >= R.RECORDS
     end
@@ -1287,25 +1293,14 @@ end
 -- Sales counted outside the game from Blizzard's hourly snapshots: "key,units gone,tenths of an
 -- hour watched;..." in base 36, the keys escaped as in a shared scan. Items not listed there were
 -- not seen selling.
-function R.officialSales(history, text, over, rest, at)
-    local sales, complete = {}, true
-    for record in text:gmatch("[^;]+") do
-        local key, sold, tenths = record:match("^([^,]+),(%w+),(%w+)$")
-        sold, tenths = sold and tonumber(sold, 36), tenths and tonumber(tenths, 36)
-        if U.finite(sold) and U.finite(tenths) and sold > 0 and tenths > 0 then
-            key = key:gsub("%%(%x%x)", function(h)
-                return string.char(tonumber(h, 16))
-            end)
-            if sold <= 1e9 and tenths <= 260 then
-                key = U.currentKey(key)
-                local entry = history[key]
-                if type(entry) == "table" then
-                    sales[key] = true
-                    if not setCommunity(entry, { s = sold, h = tenths / 10, at = at }) then
-                        complete = false
-                    end
-                end
-            end
+-- `sales`: the same read by R.readSales, with the items the merge has already given theirs.
+function R.officialSales(history, text, over, rest, at, sales)
+    local complete = true
+    sales = sales or R.readSales(text, over, rest)
+    for key, packed in pairs(sales) do
+        local entry = packed ~= true and history[key]
+        if type(entry) == "table" and not setCommunity(entry, R.saleOf(packed, at)) then
+            complete = false
         end
         if over and over() then
             rest()
@@ -1322,6 +1317,32 @@ function R.officialSales(history, text, over, rest, at)
         end
     end
     return complete
+end
+
+-- An item's units gone and tenths of an hour as one number: a table for each of 30,000 items would
+-- only live until the item is written.
+function R.saleOf(packed, at)
+    return { s = math.floor(packed / 1000), h = packed % 1000 / 10, at = at }
+end
+
+function R.readSales(text, over, rest)
+    local sales = {}
+    for record in text:gmatch("[^;]+") do
+        local key, sold, tenths = record:match("^([^,]+),([0-9A-Za-z]+),([0-9A-Za-z]+)$")
+        sold, tenths = sold and tonumber(sold, 36), tenths and tonumber(tenths, 36)
+        if U.finite(sold) and U.finite(tenths) and sold > 0 and tenths > 0 then
+            key = key:gsub("%%(%x%x)", function(h)
+                return string.char(tonumber(h, 16))
+            end)
+            if sold <= 1e9 and tenths <= 260 then
+                sales[U.currentKey(key)] = sold * 1000 + tenths
+            end
+        end
+        if over and over() then
+            rest()
+        end
+    end
+    return sales
 end
 
 -- When Blizzard's data of a house is in the shared data: its time, or nil.

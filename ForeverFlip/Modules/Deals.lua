@@ -1084,6 +1084,62 @@ local function collectPeer(job, key, h)
     end
 end
 
+-- The endings of the gear on the Deals page, read before the page asks for them: the first redraw
+-- after a build read about 400 records at once, most of a frame that took 70 ms.
+D.PEER_AHEAD = 4000 -- records at most
+local function pageGear()
+    local ids, seen = {}, {}
+    local function add(key)
+        local id = type(key) == "string" and tonumber(key:match("^g:(%d+):"))
+        if id and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    for _, d in ipairs(D.list) do
+        add(d.key)
+    end
+    local limits = D.limitsNow()
+    for _, mode in ipairs(D.REVIEW_MODES) do
+        for key, d in pairs(D.reviewRows(mode) or {}) do
+            if D.profileAllows(d, limits) then
+                add(key)
+            end
+        end
+    end
+    return ids
+end
+-- The endings of one item, some with 200 of them, until `over()` says the frame's share is spent:
+-- false then, and the next call goes on from the records already read.
+local function readGear(job, id, over)
+    for _, key in ipairs(job.ids[id] or {}) do
+        if job.values[key] == nil then
+            job.values[key] = peerOf(key, job.history[key], job.at)
+            if over and over() then
+                return false
+            end
+        end
+    end
+    return true
+end
+local function readAhead(job, limit)
+    local read = 0
+    local function over()
+        read, job.aheadLeft = read + 1, job.aheadLeft - 1
+        if limit then
+            return read % 4 == 0 and debugprofilestop() >= limit
+        end
+        return read >= 100
+    end
+    while job.ahead <= #job.gear and job.aheadLeft > 0 do
+        if not readGear(job, job.gear[job.ahead], over) then
+            return false
+        end
+        job.ahead = job.ahead + 1
+    end
+    return true
+end
+
 local peers
 local function readPeersSome(job)
     local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(2)
@@ -1097,16 +1153,23 @@ local function readPeersSome(job)
             return
         end
     end
-    for i, group in pairs(job.bands) do
-        table.sort(group)
-        job.bands[i] = {
-            perDay = group.perDay / group.n,
-            sure = group[math.ceil(#group / 2)],
-            n = group.n,
-            peers = true,
-        }
+    if not job.ahead then
+        for i, group in pairs(job.bands) do
+            table.sort(group)
+            job.bands[i] = {
+                perDay = group.perDay / group.n,
+                sure = group[math.ceil(#group / 2)],
+                n = group.n,
+                peers = true,
+            }
+        end
+        job.gear = pageGear()
+        job.ahead, job.aheadLeft = 1, D.PEER_AHEAD
     end
-    job.keys = nil
+    if not readAhead(job, limit) then
+        return
+    end
+    job.keys, job.gear = nil, nil
     D.siblingCache = {}
 end
 
@@ -1182,6 +1245,13 @@ local function gearEstimates(now)
     if not peers.keys then
         return peers
     end
+end
+
+-- For a job that spans frames: whether the endings D.siblingEstimate would read are still being read.
+local function siblingsPending(key, now, over)
+    local id = over and key:sub(1, 2) == "g:" and tonumber(key:match("^g:(%d+):"))
+    local data = id and gearEstimates(now)
+    return data and not data.items[id] and not readGear(data, id, over)
 end
 
 function D.siblingEstimate(key, now)
@@ -1435,6 +1505,9 @@ function D.saleability(key, h, price, now, history, job, over)
     elseif sale.known and U.finite(sale.perDay) then
         local q = F.Market.quality(h, price, now)
         if not q.reliable then
+            if siblingsPending(key, now, over) then
+                return nil
+            end
             local other = D.siblingEstimate(key, now)
             local community, siteAt = importedRate(key, h, price, now, history)
             if other and U.finite(other.perDay) and other.perDay > 0 then
@@ -2257,16 +2330,25 @@ local function reviewRows(mode)
     end
     return last.reviews[mode]
 end
+D.reviewRows = reviewRows
 
 -- Setting profileLimits: rows the limits of now would not list are left out (a deal of an older scan,
 -- a review, a bid). The limits are worked out first: a share compared as the number it is saved as
 -- (0.2) let every profit of a copper through, and the limits of every deal were not asked at all.
 local rowLimits = {}
-function D.profileAllows(d)
-    if not settings().profileLimits or not d then
+-- For a caller that asks for a whole list: the limits once, false when the setting is off. A profit
+-- per unit set as a share needs the item's vendor price, which D.meetsLimits asks for itself.
+function D.limitsNow()
+    return settings().profileLimits and F.Market.thresholds(settings()) or false
+end
+function D.profileAllows(d, limits)
+    if limits == nil then
+        limits = settings().profileLimits and F.Market.thresholds(settings(), d and d.vendor, rowLimits)
+    end
+    if not limits or not d then
         return true
     end
-    return D.meetsLimits(d, F.Market.thresholds(settings(), d.vendor, rowLimits))
+    return D.meetsLimits(d, limits)
 end
 
 local function reviewAllowed(d)
@@ -2422,6 +2504,7 @@ local function appendAllReviews(out, enabled, counts, current, page, allow)
     for _, d in ipairs(D.list) do
         listed[d.key] = d
     end
+    local limits = D.limitsNow()
     for _, mode in ipairs(D.REVIEW_MODES) do
         local show = not enabled or enabled(mode)
         local rows = (counts or show) and reviewRows(mode)
@@ -2429,7 +2512,7 @@ local function appendAllReviews(out, enabled, counts, current, page, allow)
         for k, d in pairs(rows or {}) do
             local existing = listed[k]
             -- A deal by the same strategy stands for its review.
-            if not (existing and D.route(existing, mode)) and reviewAllowed(d) and D.profileAllows(d) then
+            if not (existing and D.route(existing, mode)) and D.profileAllows(d, limits) and reviewAllowed(d) then
                 if counts then
                     total = total + 1
                     if mode == current and page then
@@ -2471,8 +2554,9 @@ function D.appendReviews(mode, out, enabled, counts, allow)
             busy[d.key] = true
         end
     end
+    local limits = D.limitsNow()
     for k, d in pairs(rows) do
-        if not busy[k] and reviewAllowed(d) and D.profileAllows(d) then
+        if not busy[k] and D.profileAllows(d, limits) and reviewAllowed(d) then
             n = n + 1
             if out then
                 out[#out + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
@@ -2485,12 +2569,12 @@ function D.appendReviews(mode, out, enabled, counts, allow)
 end
 
 function D.visible(filter)
-    local out = {}
+    local out, limits = {}, D.limitsNow()
     for _, d in ipairs(D.list) do
         -- Deals of the last scan stay listed until the next one; buying checks them first. A lot
         -- that pays both ways is listed on the Resale and the To vendor page, each with its route.
         local shown = filter == "all" and d or D.route(d, filter)
-        if shown and (filter == "all" or D.profileAllows(shown)) then
+        if shown and (filter == "all" or D.profileAllows(shown, limits)) then
             out[#out + 1] = shown
         end
     end

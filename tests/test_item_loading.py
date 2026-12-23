@@ -15,11 +15,11 @@ class ItemPumpTests(unittest.TestCase):
         A.requestItem(19091, true)
         A.beginVisible()
         A.endVisible()
-        A.pump(now)
+        A.pump(GetTime())
         A.requestItem(19091)
         now = now + 6
         A.requestItem(19091)
-        A.pump(now)
+        A.pump(GetTime())
         assert(A.itemArrived(19091))
         local t = A.queueStats()
         assert(t.queued==0 and t.inFlight==0)
@@ -41,10 +41,10 @@ class ItemPumpTests(unittest.TestCase):
         fire('ITEM_DATA_LOAD_RESULT',12,true)
         fire('ITEM_DATA_LOAD_RESULT',13,false)
         loaded[12] = false
-        A.pump(now)
+        A.pump(GetTime())
         assert(#asked==2 and asked[1]==12 and asked[2]==13)
         assert(A.itemArrived(12) and not A.itemArrived(11))
-        A.pump(now+0.2)
+        A.pump(GetTime()+0.2)
         assert(#asked==3 and asked[3]==14)
         """)
 
@@ -55,15 +55,15 @@ class ItemPumpTests(unittest.TestCase):
         C_Item.RequestLoadItemDataByID = function() asked=asked+1 end
         A.ITEM_IN_FLIGHT = 2
         for id=21,25 do A.requestItem(id) end
-        A.pump(now)
+        A.pump(GetTime())
         function pairs(t) checks=checks+1; return iterate(t) end
-        for i=1,24 do A.pump(now+i*0.2) end
+        for i=1,24 do A.pump(GetTime()+i*0.2) end
         assert(checks==0 and asked==2)
-        A.pump(now+5)
+        A.pump(GetTime()+5)
         assert(checks==1 and asked==4)
-        A.pump(now+5.25)
+        A.pump(GetTime()+5.25)
         assert(checks==1 and asked==4)
-        A.pump(now+10)
+        A.pump(GetTime()+10)
         assert(checks==2 and asked==5)
         """)
 
@@ -90,7 +90,7 @@ class ItemPumpTests(unittest.TestCase):
         local t = GetTime()
         GetTime = function() return t end
         A.requestItem(135, true); A.requestItem(136, true)
-        A.pump(now)
+        A.pump(GetTime())
         assert(asked[1]==135 and asked[2]==136 and asked[3]==101, table.concat(asked, ','))
         -- A new screen replaces the old priority; the earlier row waits at the back.
         GetTime = function() return t + 1 end
@@ -111,29 +111,36 @@ class ItemPumpTests(unittest.TestCase):
 
     def test_slow_frames_shrink_background_work_and_recover(self):
         run("""local E, A = ForeverFlip.Engine, ForeverFlip.AH
-        E.frameMs, E.backgroundMs = nil, E.BACKGROUND_MS
+        E.frameMs, E.paceMs = nil, E.BACKGROUND_MS
         for _=1,20 do E.paceFrame(1/100) end
-        assert(E.backgroundMs == E.BACKGROUND_MS and E.pace() == 1)
+        assert(E.paceMs == E.BACKGROUND_MS and E.pace() == 1)
         E.paceFrame(1/10)
-        assert(E.backgroundMs < E.BACKGROUND_MS)
+        assert(E.paceMs < E.BACKGROUND_MS)
         for _=1,20 do E.paceFrame(1/10) end
         assert(E.backgroundMs < E.BACKGROUND_MIN + 0.1, E.backgroundMs)
         local slow = E.backgroundMs
         E.paceFrame(5)
         assert(E.backgroundMs == slow, 'a loading screen is ignored')
         for _=1,30 do E.paceFrame(1/30) end
-        assert(E.backgroundMs > 8.5 and E.backgroundMs < 9.5, E.backgroundMs)
+        assert(E.backgroundMs > 8 and E.backgroundMs < 9, E.backgroundMs)
         for _=1,40 do E.paceFrame(1/100) end
-        assert(E.backgroundMs == E.BACKGROUND_MS)
+        assert(E.paceMs == E.BACKGROUND_MS)
+        -- A share of the frame on a fast screen: 12 ms at any frame rate made 55 FPS of 160.
+        for _, fps in ipairs({ 60, 100, 160 }) do
+            for _=1,60 do E.paceFrame(1/fps) end
+            local share = 1000 / fps * E.BACKGROUND_SHARE
+            assert(math.abs(E.backgroundMs - share) < 0.05, fps .. ': ' .. E.backgroundMs)
+            assert(E.pace() == 1, 'the game is asked for as many items as before')
+        end
         -- Item requests follow the same share, but never fewer than ten.
         local asked = 0
         C_Item.IsItemDataCachedByID = function() return false end
         C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
         for id=500001,500200 do A.requestItem(id) end
-        E.backgroundMs = E.BACKGROUND_MIN
+        E.paceMs = E.BACKGROUND_MIN
         A.pump(1e9)
         assert(asked == 25, asked)
-        E.backgroundMs = E.BACKGROUND_MS
+        E.paceMs = E.BACKGROUND_MS
         A.pump(1e9 + 1)
         assert(asked == 125, asked)
         """)
@@ -144,7 +151,7 @@ class ItemPumpTests(unittest.TestCase):
         C_Item.IsItemDataCachedByID = function() return false end
         C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end
         A.ITEM_BATCH, A.ITEM_IN_FLIGHT = 100, 1000
-        E.backgroundMs = 0.01
+        E.paceMs = 0.01
         for id=700001,700100 do A.requestItem(id) end
         A.pump(1e9)
         assert(asked == 1, asked)
@@ -196,10 +203,10 @@ class ItemPumpTests(unittest.TestCase):
         A.requestItem(903,true); A.requestItem(904,true)
         assert(A.requestItem(905,true)==false)
         assert(A.queueStats().queued==4 and A.queueStats().visible==2)
-        for i=1,4 do A.pump(now+i) end
+        for i=1,4 do A.pump(GetTime()+i) end
         assert(table.concat(asked,',')=='903,904,902,901',table.concat(asked,','))
         assert(A.queueStats().queued==0)
-        A.requestItem(905,true); A.pump(now+5)
+        A.requestItem(905,true); A.pump(GetTime()+5)
         assert(asked[5]==905 and A.queueStats().queued==0)
         """)
 
@@ -211,7 +218,7 @@ class ItemPumpTests(unittest.TestCase):
         C_Item.RequestLoadItemDataByID = function(id) asked[#asked+1]=id end
         A.requestItem(700)
         A.requestItem(701,true); A.requestItem(702,true)
-        A.pump(now)
+        A.pump(GetTime())
         assert(table.concat(asked,',')=='701,702,700')
         """)
 

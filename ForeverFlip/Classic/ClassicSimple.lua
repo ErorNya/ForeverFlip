@@ -204,16 +204,21 @@ ForeverFlip.classicWindow(function()
         local ask = text(page, "GameFontNormal")
         ask:SetPoint("BOTTOM", page, "BOTTOM", 0, 14)
         ask:SetText(L("How do you want to work? You can switch at any time."))
-        w.simpleChoice = action(w, "Simple mode", 180, function()
+        -- A new profile starts in Simple, so the choice made here is also where the next visit starts.
+        local function choose(mode)
             w:Hide()
-            UI.setMode("simple")
+            if F.db.settings.openSimple ~= nil then
+                F.db.settings.openSimple = mode == "simple"
+            end
+            UI.setMode(mode)
             welcomeClosed()
+        end
+        w.simpleChoice = action(w, "Simple mode", 180, function()
+            choose("simple")
         end)
         w.simpleChoice:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 8, 9)
         w.expertChoice = action(w, "Expert mode", 180, function()
-            w:Hide()
-            UI.setMode("expert")
-            welcomeClosed()
+            choose("expert")
         end)
         w.expertChoice:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -8, 9)
         w.languageButtons = {}

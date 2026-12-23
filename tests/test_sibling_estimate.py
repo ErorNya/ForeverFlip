@@ -36,6 +36,47 @@ class SiblingEstimateTests(unittest.TestCase):
         F.Raw.job = job
         assert(D.siblingEstimate('g:500:sword of the eagle', now + 1) == e, 'the last one kept meanwhile')''')
 
+    def test_the_endings_of_the_gear_on_the_page_are_read_before_it_asks(self):
+        run(BASE + r'''local reads, usual = 0, F.Market.saleability
+        F.Market.saleability = function(...) reads = reads + 1 return usual(...) end
+        for i = 1, 150 do history['g:600:ending ' .. i] = { scan = { at = now, market = 10000 } } end
+        D.PEER_SAMPLE = 0 -- no price band reads them first
+        D.list = { { key = 'c:10' }, { key = 'g:600:ending 1' }, { key = 'g:601:nothing alike' } }
+        local steps = 0
+        F.Scan.last = { at = now }
+        while not D.siblingEstimate('g:600:ending 1', now) do
+            steps = steps + 1
+            assert(steps < 20, 'the averages are never ready')
+            D.step()
+        end
+        reads = 0
+        assert(D.siblingEstimate('g:600:ending 2', now).n == 149 and reads == 0, 'read by the page')''')
+
+    def test_a_job_that_spans_frames_reads_many_endings_in_parts(self):
+        run(BASE + r'''for i = 1, 150 do history['g:600:ending ' .. i] = { scan = { at = now, market = 10000 } } end
+        F.Market.quality = function() return { reliable = false } end
+        F.Market.lotDemand = function() return nil end
+        D.peerRate = function() end
+        F.Scan.last = { at = now }
+        D.PEER_SAMPLE = 0
+        local key = 'g:600:ending 1'
+        while not D.siblingEstimate(key, now) do D.step() end
+        local whole = D.saleability(key, history[key], 10000, now).perDay
+        F.Scan.last = { at = now + 1 }
+        while not D.siblingEstimate('g:500:sword of the owl', now) do D.step() end
+        D.siblingCache = {}
+        local parts, sale = 0, nil
+        repeat
+            local left = 40
+            parts = parts + 1
+            sale = D.saleability(key, history[key], 10000, now, history, {}, function()
+                left = left - 1
+                return left <= 0
+            end)
+        until sale or parts > 10
+        assert(sale and parts == 4, parts)
+        assert(sale.perDay == whole, tostring(sale.perDay) .. ' ' .. tostring(whole))''')
+
     def test_a_new_ending_takes_the_average_demand_and_median_sure_of_the_others(self):
         run(BASE + r'''local e = D.siblingEstimate('g:500:sword of the eagle', now)
         assert(e and e.n == 3 and math.abs(e.perDay - 2) < 1e-9 and e.sure == 0.6, e and e.perDay)

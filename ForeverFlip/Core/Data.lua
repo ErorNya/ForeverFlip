@@ -21,7 +21,6 @@ D.DEFAULTS = {
     spendShare = 0.8, -- share of the money on hand one deal may use
     -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
     duration = 0,
-    -- New installs enable the sniper separately in NEW_INSTALL.
     autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans; fall back to hot item searches
@@ -48,9 +47,9 @@ D.DEFAULTS = {
     merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
 
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)
-    shareReceive = true, -- merge full scans shared by guild and group members
+    shareReceive = false, -- merge full scans shared by guild and group members
     shareAuto = false, -- send each own full scan to the guild
-    rawScans = true, -- keep full scans for the Forever Flip Sync helper (community data)
+    rawScans = false, -- keep full scans for the Forever Flip Sync helper (community data)
     shareChannel = true, -- share full scans with every Forever Flip user of the realm (hidden channel)
     -- Percent off the client's vendor price until a merchant's real price is seen. 0: in game every
     -- merchant price checked so far matched the client's, and 20% removed nearly all vendor deals
@@ -120,10 +119,124 @@ D.DEFAULTS = {
     settingsUnits = F.Rules.nativeUnits(),
 }
 
--- A brand-new profile (no saved file) also starts with the sniper on: the cheap lots of a full scan
--- were gone within the hour in game (71% of their profit after 25 minutes), and the sniper reads
--- the whole house every ten seconds or so. An existing profile keeps its own choice.
-D.NEW_INSTALL = { sniper = true }
+-- What a player starts with on the Scanning, Alerts, Opening, Tooltips and Diagnostics cards of
+-- Settings, in the order they stand there. A new profile has it from the start. An older one gets it
+-- only from Apply settings in the setup window, which first lists what it changes (UIWelcome), so it
+-- is not in DEFAULTS where a missing value already means something else to an older file: no trace is
+-- a trace that runs, no openSimple is a player who never chose.
+D.START = {
+    { "autoScan", false },
+    { "sniper", false },
+    { "sniperNoGear", false },
+    { "learnBrowsing", true },
+    { "backgroundSearch", true },
+    { "autoVerify", false },
+    { "rawScans", false },
+    { "shareReceive", false },
+    { "shareAuto", false },
+    { "shareChannel", true },
+    { "tellAuctions", true },
+    { "alerts", true },
+    { "alertSound", true },
+    { "alertFlash", true },
+    { "alertPosition", "BOTTOM" },
+    { "alertDuration", 4 },
+    { "alertRepeatMinutes", 10 },
+    { "echo.error", true },
+    { "echo.deal", false },
+    { "echo.trade", false },
+    { "echo.scan", false },
+    { "soundSold", true },
+    { "soundOutbid", true },
+    { "logSound", true },
+    { "openSimple", true },
+    { "startTab", "codex" },
+    { "openPage", "last" },
+    { "tooltipMode", "always" },
+    { "tooltipSelling", true },
+    { "tooltipRecommendation", true },
+    { "tooltipDemand", true },
+    { "tooltipChart", true },
+    { "tooltipHeading", true },
+    { "tooltipTimes", true },
+    { "tooltipReferences", true },
+    { "tooltipWarnings", true },
+    { "tooltipStock", true },
+    { "trace", false },
+    { "dev", false },
+}
+-- db.startSet: the set the player last applied or declined. A later change of START that everyone
+-- should be asked about raises this number; without that a player is asked once.
+D.START_SET = 1
+
+-- The value of one START entry in the settings `s`, a missing one read as the addon reads it.
+function D.startValue(s, key)
+    local category = key:match("^echo%.(.+)$")
+    if category then
+        if type(s.logEcho) ~= "table" then
+            return category == "error"
+        end
+        return s.logEcho[category] == true
+    elseif key == "tooltipMode" then
+        return s.tooltipPrices == false and "off" or s.tooltipShift and "shift" or "always"
+    elseif key == "openPage" then
+        return s.openPage or "last"
+    elseif key == "openSimple" or key == "dev" then
+        return s[key] == true
+    end
+    local value = s[key]
+    if value == nil then
+        value = D.DEFAULTS[key]
+    end
+    return value == nil or value
+end
+
+function D.setStart(s, key, value)
+    local category = key:match("^echo%.(.+)$")
+    if category then
+        s.logEcho = type(s.logEcho) == "table" and s.logEcho or { error = true }
+        s.logEcho[category] = value
+    elseif key == "tooltipMode" then
+        s.tooltipPrices = value ~= "off"
+        s.tooltipShift = value == "shift"
+    elseif key == "openPage" then
+        s.openPage = value ~= "last" and value or nil
+    elseif key == "trace" then
+        if value then
+            s.trace = nil
+        else
+            s.trace = false
+        end
+    elseif key == "dev" then
+        s.dev = value or nil
+    elseif F.Rules.FIELDS[key] then
+        F.Rules.apply(s, { [key] = value })
+    else
+        s[key] = value
+    end
+end
+
+-- Brings the settings `s` to START. What already has the value stays untouched, its unit too.
+function D.start(s)
+    for _, entry in ipairs(D.START) do
+        if D.startValue(s, entry[1]) ~= entry[2] then
+            D.setStart(s, entry[1], entry[2])
+        end
+    end
+end
+
+-- What going from the settings `s` to `draft` changes to a START value: { key, now, after }, in the
+-- order of START. A change the player made to something else is theirs and is not told.
+function D.startChanges(s, draft)
+    local out = {}
+    for _, entry in ipairs(D.START) do
+        local now = D.startValue(s, entry[1])
+        if now ~= entry[2] and D.startValue(draft, entry[1]) == entry[2] then
+            out[#out + 1] = { entry[1], now, entry[2] }
+        end
+    end
+    return out
+end
 
 -- Trading profiles: the limits, the Buying and Selling numbers and the switches each one sets. The
 -- keys are stable (saved data, macros, packages); the names shown are in UISettings.PRESET_LABELS:
@@ -441,16 +554,15 @@ function D.open(saved)
     if fresh and D.NEW_PRESET then
         F.Rules.apply(db.settings, D.PRESETS[D.NEW_PRESET], D.PRESET_UNITS[D.NEW_PRESET])
     end
-    if fresh then
-        for k, v in pairs(D.NEW_INSTALL) do
-            db.settings[k] = v
-        end
-    end
     for k, v in pairs(D.DEFAULTS) do
         if db.settings[k] == nil then
             -- A table default is copied: a profile changing it must not change the default.
             db.settings[k] = type(v) == "table" and U.copy(v) or v
         end
+    end
+    if fresh then
+        D.start(db.settings)
+        db.startSet = D.START_SET
     end
     db.vendor = type(db.vendor) == "table" and db.vendor or {}
     db.vendorSeen = type(db.vendorSeen) == "table" and db.vendorSeen or {}
@@ -477,8 +589,9 @@ function D.open(saved)
 end
 
 -- The settings of a new profile (Settings > Data > Reset settings): the defaults and the starting
--- profile. The language and whether the chat tab was made stay; My profile goes with the rest.
-D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true, look = true }
+-- profile. The language, the mode of this visit and whether the chat tab was made stay; My profile goes
+-- with the rest.
+D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true, look = true, mode = true }
 function D.resetSettings(db)
     local fresh = D.open(nil).settings
     for k in pairs(db.settings) do
@@ -491,6 +604,7 @@ function D.resetSettings(db)
             db.settings[k] = v
         end
     end
+    db.startSet = D.START_SET
     return db
 end
 
@@ -499,7 +613,7 @@ end
 function D.reset(db)
     local fresh = D.open(nil)
     if type(db) == "table" and type(db.settings) == "table" then
-        fresh.settings = U.copy(db.settings)
+        fresh.settings, fresh.startSet = U.copy(db.settings), db.startSet
     end
     return fresh
 end
@@ -915,7 +1029,7 @@ end
 D.DZ_VERSION = "1"
 -- A list read back is packed again once unused for this long (D.repackStep).
 D.REPACK_AFTER = 300
-D.historyStats = { decoded = 0, packed = 0, prepared = 0, preparedBytes = 0, reused = 0 }
+D.historyStats = { decoded = 0, packed = 0 }
 local opened = setmetatable({}, { __mode = "k" })
 -- Jobs can outlive a page or a frame. Keep the holds off the saved tables and
 -- make each release specific to its acquisition, even for two readers of one item.
@@ -962,14 +1076,28 @@ end
 -- significant digits the logout always kept for an item's estimates (D.round4).
 local saveDays, saveCold = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local rounded = {}
+-- Numbers the text holds exactly, as already written: the site's price profile has 24 fractions an
+-- item, thousandths near 1 under the hours 0-23, so the same few hundred come back for every item.
+local exact, exactCount = {}, 0
+for v = 0, 99 do
+    exact[v] = tostring(v)
+end
 local function encodeNumber(v, precise, index)
+    local saved = exact[v]
+    if saved then
+        return saved
+    end
     if v == math.floor(v) and v > -1e14 and v < 1e14 then
         return tostring(v)
     end
-    local saved = tostring(D.round4(v))
-    if precise and tonumber(saved) ~= v then
-        rounded[index] = saved
-        return string.format("%.17g", v)
+    saved = tostring(D.round4(v))
+    if tonumber(saved) ~= v then
+        if precise then
+            rounded[index] = saved
+            return string.format("%.17g", v)
+        end
+    elseif exactCount < 4096 then
+        exact[v], exactCount = saved, exactCount + 1
     end
     return saved
 end
@@ -1215,17 +1343,31 @@ local function encodeValue(v, seen, depth, n, precise, book)
         seen[v] = true
         n = n + 1
         out[n] = "{"
+        local codes = book and book.codes
         for k, x in pairs(v) do
-            local code = book and type(k) == "string" and #k <= 32 and shortName(book, k)
+            local code = codes and (codes[k] or type(k) == "string" and #k <= 32 and shortName(book, k))
             if code then
                 n = n + 1
                 out[n] = code
             else
                 n = encodeValue(k, seen, depth + 1, n, precise, book)
             end
-            n = n and encodeValue(x, seen, depth + 1, n, precise, book)
             if not n then
                 return nil
+            end
+            -- Most values are whole numbers: written here, without a call for each.
+            local number = type(x) == "number" and U.finite(x)
+            if number and codes and codes[x] then
+                n = n + 1
+                out[n] = codes[x]
+            elseif number and x > 9 and x < 1e9 and x % 1 == 0 then
+                out[n + 1], out[n + 2], out[n + 3] = "n", exact[x] or tostring(x), ";"
+                n = n + 3
+            else
+                n = encodeValue(x, seen, depth + 1, n, precise, book)
+                if not n then
+                    return nil
+                end
             end
         end
         n = n + 1
@@ -1357,10 +1499,25 @@ function D.decodeTagged(s, version)
     return v
 end
 
+-- Plain numbers as this file writes them: one, and four fractions under whole keys in a row (the
+-- hours of a price profile). The strict walk below checks every number of an item's text for each
+-- hourly pack, and reading each one as a number was a quarter of it. The row matches in one way only:
+-- with "%.?[0-9]*" for its numbers the client would try every split of their digits before giving up.
+local ONE_NUMBER = "^n%-?[0-9]+%.?[0-9]*;"
+local FOUR_HOURS = "^" .. ("n[0-9]+;n[0-9]+%.[0-9]+;"):rep(4)
+-- A longer run of digits may be past what a number holds, so it is read as one.
+local PLAIN_DIGITS = 300
+
 -- The index just past the value that starts at i, without building it; nil when malformed.
 local function skipValue(s, i, depth)
     local c = s:byte(i)
     if c == 110 then -- "n": a number up to ";"
+        if depth then
+            local _, last = find(s, ONE_NUMBER, i)
+            if last and last - i < PLAIN_DIGITS then
+                return last + 1
+            end
+        end
         local stop = s:find(";", i + 1, true)
         if depth and (not stop or not U.finite(tonumber(sub(s, i + 1, stop - 1)))) then
             return nil
@@ -1381,14 +1538,31 @@ local function skipValue(s, i, depth)
                 return nil
             end
             i = i + 1
-            while s:byte(i) ~= 125 do
-                i = skipValue(s, i, depth + 1)
-                i = i and skipValue(s, i, depth + 1)
+            local size, value = #s, false -- whether the next is a value, not a key
+            local _, last = find(s, FOUR_HOURS, i)
+            while last and last - i < PLAIN_DIGITS do
+                i = last + 1
+                _, last = find(s, FOUR_HOURS, i)
+            end
+            while true do
+                local b, first, second = byte(s, i, i + 2)
+                local after
+                if b == 110 then
+                    _, last = find(s, ONE_NUMBER, i)
+                    after = last and last - i < PLAIN_DIGITS and last + 1
+                elseif b == 115 then
+                    if second == 58 and first >= 48 and first <= 57 and i + first - 46 <= size then
+                        after = i + first - 45
+                    end
+                elseif b == 125 then
+                    return not value and i + 1 or nil
+                end
+                i = after or skipValue(s, i, depth + 1)
                 if not i then
                     return nil
                 end
+                value = not value
             end
-            return i + 1
         end
         -- Numbers ("n" digits . e + - ";") and "T"/"F" hold no "s" or brace, so one search jumps to
         -- the next string or brace; a string's text is jumped over by its length.
@@ -1630,7 +1804,8 @@ do
         names[#names + 1] = k
     end
     table.sort(names)
-    for _, k in ipairs({ "at", "market", "above", "was", "wasAt", "low", "recovered" }) do
+    -- The two packed strings share the letters in a saved chunk (D.chunkHistories).
+    for _, k in ipairs({ "dz", "z", "at", "market", "above", "was", "wasAt", "low", "recovered" }) do
         names[#names + 1] = k
     end
     for _, k in ipairs(names) do
@@ -1799,6 +1974,38 @@ local function takePool()
     return {}
 end
 
+-- Where each table of h.z lies: names, where each entry starts (its name) and its value, and where
+-- it ends. Nil when the text is not "1:{...}" of whole values, or names a table twice.
+local function splitCold(z, out)
+    local prefix = D.Z_VERSION .. ":{"
+    if type(z) ~= "string" or sub(z, 1, #prefix) ~= prefix or z:byte(#z) ~= 125 then
+        return nil
+    end
+    local i, n = #prefix + 1, 0
+    while i < #z do
+        local at = skipValue(z, i, 1)
+        local stop = at and skipValue(z, at, 1)
+        if not stop or stop > #z then
+            return nil
+        end
+        local name = sub(z, i, at - 1)
+        for j = 1, n do
+            if out.name[j] == name then
+                return nil
+            end
+        end
+        n = n + 1
+        out.name[n], out.first[n], out.at[n], out.last[n] = name, i, at, stop - 1
+        i = stop
+    end
+    out.n, out.text = n, z
+    return out
+end
+local function newSpans()
+    return { n = 0, name = {}, first = {}, at = {}, last = {} }
+end
+local spans, savedSpans, pieces, savedPieces = newSpans(), newSpans(), {}, {}
+
 local function replaceCold(z, name, value)
     local prefix = D.Z_VERSION .. ":{"
     if sub(z, 1, #prefix) ~= prefix or z:byte(#z) ~= 125 then
@@ -1897,25 +2104,90 @@ end
 -- for the record: `days` holds the newest row alone (or none, for a new day), the other tables are
 -- decoded one by one when read, and every other field reads and writes the record itself.
 -- D.mergeCommit writes the row and the tables back into the packed text. Nil when the record is
--- not packed as this expects, or the day's row is not the newest, or a new row would push the
--- oldest one out (Market.trimDays moves its sales into the month's rings): the caller then merges
--- into the record as before.
-local views = setmetatable({}, { __mode = "k" })
+-- not packed as this expects, or holds a row newer than the pack's day: the caller then merges into
+-- the record as before.
+-- The first pack after midnight UTC changes the rows of the days since the last one as well
+-- (`back` days), and a new row pushes the oldest out of a full record: D.mergeTrim reads that one
+-- alone and moves its sales into the month's rings.
+local views, viewStarts = setmetatable({}, { __mode = "k" }), {}
+local COLD_NAME = {}
+for name in pairs(D.COLD_FIELDS) do
+    COLD_NAME[name] = "s" .. #name .. ":" .. name
+end
+
+-- h.z with the tables the merge touched (`cold`) written anew and the text of the others kept, and
+-- the same for its rounded copy. False when no table is left, nil when it cannot be written so.
+local function joinCold(h, v, cold)
+    local z, previous = rawget(h, "z"), saveCold[h]
+    if hasCold(h) or z ~= nil and spans.text ~= z and not splitCold(z, spans) then
+        return nil
+    end
+    if previous and not splitCold(previous, savedSpans) then
+        return nil
+    end
+    local n, m, differs = 1, 1, previous ~= nil
+    pieces[1], savedPieces[1] = D.Z_VERSION .. ":{", D.Z_VERSION .. ":{"
+    local function keep(from, text, out, count)
+        for i = 1, from.n do
+            local name = from.name[i]
+            local touched
+            for k in pairs(cold) do
+                touched = touched or COLD_NAME[k] == name
+            end
+            if not touched then
+                count = count + 1
+                out[count] = sub(text, from.first[i], from.last[i])
+            end
+        end
+        return count
+    end
+    if z ~= nil then
+        n = keep(spans, z, pieces, n)
+        m = keep(previous and savedSpans or spans, previous or z, savedPieces, m)
+    end
+    local written = true
+    for k in pairs(cold) do
+        local value = rawget(v, k)
+        if type(value) == "table" then
+            local body, saved = D.encodeValue(value, true, 1)
+            if not body then
+                written = false
+                break
+            end
+            n, m, differs = n + 2, m + 2, differs or saved ~= nil
+            pieces[n - 1], pieces[n] = COLD_NAME[k], body
+            savedPieces[m - 1], savedPieces[m] = COLD_NAME[k], saved or body
+        end
+    end
+    local text, saved
+    if written and n > 1 then
+        text = table.concat(pieces, "", 1, n) .. "}"
+        saved = differs and table.concat(savedPieces, "", 1, m) .. "}" or nil
+    end
+    for i = 1, math.max(#pieces, #savedPieces) do
+        pieces[i], savedPieces[i] = nil, nil
+    end
+    if not written then
+        return nil
+    end
+    return text or false, saved ~= text and saved or nil
+end
+
 local viewMeta = {
     __index = function(v, k)
         local s = views[v]
         if D.COLD_FIELDS[k] then
-            -- All of them at the first read: the commit writes them back as one string.
-            if not s.fields then
-                local z = rawget(s.h, "z")
-                s.fields = z ~= nil and D.decodeTagged(z, D.Z_VERSION) or {}
-                if type(s.fields) ~= "table" then
-                    s.fields = false
+            local z, value = rawget(s.h, "z"), nil
+            if z ~= nil and (spans.text == z or splitCold(z, spans)) then
+                local name = COLD_NAME[k]
+                for i = 1, spans.n do
+                    if spans.name[i] == name then
+                        value = decodeValue(z, spans.at[i])
+                        break
+                    end
                 end
-            end
-            local value = s.fields and s.fields[k]
-            if s.fields == false then
-                value = D.decodeField(rawget(s.h, "z"), D.Z_VERSION, k)
+            elseif z ~= nil then
+                value = D.decodeField(z, D.Z_VERSION, k)
             end
             s.cold[k] = true
             rawset(v, k, value)
@@ -1934,7 +2206,7 @@ local viewMeta = {
     end,
 }
 
-function D.mergeView(h, day, limit)
+function D.mergeView(h, day, back)
     if type(h) ~= "table" or getmetatable(h) ~= D.HISTORY_MT or D.held(h) or not thaw(h) then
         return nil
     end
@@ -1950,33 +2222,55 @@ function D.mergeView(h, day, limit)
     then
         return nil
     end
-    local rows, cut = 0, nil
+    -- Where each row starts; the rows from `keep` on are the ones the pack can change.
+    local starts, rows = viewStarts, 0
     if #text >= head then
-        rows = 1
-        local at = find(text, ";", head, true)
+        local at = head - 1
         while at do
-            rows, cut = rows + 1, at
+            rows = rows + 1
+            starts[rows] = at + 1
             at = find(text, ";", at + 1, true)
         end
     end
-    local last
-    if rows > 0 then
-        local one = D.decodeDays(D.DZ_VERSION .. ":" .. sub(text, cut and cut + 1 or head))
-        last = one and #one == 1 and one[1]
-        if not last or not U.finite(last.d) or last.d > day then
+    local keep = rows + 1
+    while keep > 1 do
+        local d = tonumber(text:match("^([0-9]+)", starts[keep - 1]))
+        if not d or keep == rows + 1 and d > day then
+            return nil
+        elseif d < day - (back or 0) then
+            break
+        end
+        keep = keep - 1
+    end
+    local v, s = {}, { h = h, text = text, cold = {}, rows = keep - 1, dropped = 0 }
+    v.days = {}
+    if keep <= rows then
+        v.days = D.decodeDays(D.DZ_VERSION .. ":" .. sub(text, starts[keep]))
+        if not v.days or #v.days ~= rows - keep + 1 then
             return nil
         end
     end
-    local v, s = {}, { h = h, text = text, cold = {} }
-    if last and last.d == day then
-        v.days, s.prefix = { last }, cut and sub(text, 1, cut - 1) or nil
-    elseif rows + 1 > limit then
-        return nil
-    else
-        v.days, s.prefix = {}, rows > 0 and text or nil
+    if keep > 1 then
+        s.prefix = keep <= rows and sub(text, 1, starts[keep] - 2) or text
     end
     views[v] = s
     return setmetatable(v, viewMeta)
+end
+
+-- Market.trimDays for a record or its stand-in, whose older rows are still text.
+function D.mergeTrim(h, limit)
+    local s, days = views[h], h.days
+    while s and s.rows > 0 and s.rows + #days > limit do
+        local head = #D.DZ_VERSION + 2
+        local stop = find(s.prefix, ";", head, true)
+        local old = D.decodeDays(stop and sub(s.prefix, 1, stop - 1) or s.prefix)
+        s.prefix = stop and sub(s.prefix, 1, head - 1) .. sub(s.prefix, stop + 1) or nil
+        s.rows, s.dropped = s.rows - 1, s.dropped + 1
+        if old and old[1] then
+            F.Market.retireDay(h, old[1], days[#days])
+        end
+    end
+    F.Market.trimDays(h, limit)
 end
 
 -- False when something could not be written back: the record is then read back and the view's
@@ -1988,11 +2282,12 @@ function D.mergeCommit(v)
     end
     views[v] = nil
     local h, days = s.h, rawget(v, "days")
-    local ok = rawget(h, "dz") == s.text and rawget(h, "days") == nil and type(days) == "table" and #days <= 1
-    if ok and #days == 1 then
-        local d = days[1]
-        if type(d) == "table" and d[1] == nil then
-            U.dayPack(d)
+    local ok = rawget(h, "dz") == s.text and rawget(h, "days") == nil and type(days) == "table"
+    if ok and #days > 0 then
+        for _, d in ipairs(days) do
+            if type(d) == "table" and d[1] == nil then
+                U.dayPack(d)
+            end
         end
         local packed, saved = D.encodeDays(days, true)
         if packed then
@@ -2007,6 +2302,9 @@ function D.mergeCommit(v)
         -- Joined by day as a load joins two lists (D.openHistories).
         local own = D.ownDays(h)
         if own then
+            for _ = 1, s.dropped do
+                table.remove(own, 1)
+            end
             for _, d in ipairs(type(days) == "table" and days or {}) do
                 local found
                 for i, row in ipairs(own) do
@@ -2024,26 +2322,11 @@ function D.mergeCommit(v)
         end
     end
     if next(s.cold) then
-        local fields, z = s.fields, rawget(h, "z")
-        if not fields and z ~= nil then
-            fields = D.decodeTagged(z, D.Z_VERSION)
-        end
-        local body, saved
-        if type(fields) == "table" and rawget(h, "z") == z and not hasCold(h) then
-            for k in pairs(s.cold) do
-                local value = rawget(v, k)
-                fields[k] = type(value) == "table" and value or nil
-            end
-            if next(fields) == nil then
-                body = false
-            else
-                body, saved = D.encodeValue(fields, true)
-            end
-        end
-        if body then
-            rawset(h, "z", D.Z_VERSION .. ":" .. body)
-            saveCold[h] = saved and D.Z_VERSION .. ":" .. saved or nil
-        elseif body == false then
+        local text, saved = joinCold(h, v, s.cold)
+        if text then
+            rawset(h, "z", text)
+            saveCold[h] = saved
+        elseif text == false then
             rawset(h, "z", nil)
             saveCold[h] = nil
         else
@@ -2550,184 +2833,132 @@ D.CHUNK_ITEMS = 2000
 D.CHUNK_BYTES = 1024 * 1024
 D.HZ_VERSION = "2"
 
--- A logout must finish in the event that starts it. Prepare a bounded part of the next save
--- while repacking, without removing a single live record or rounding a price in play.
-D.PREPARE_ITEMS = 16384
-D.PREPARE_BYTES = 16 * 1024 * 1024
-D.PREPARE_AGE = 900
-local prepared, expires, full
-local function clearPrepared()
-    prepared, expires, full = nil, nil, nil
-    D.historyStats.prepared, D.historyStats.preparedBytes = 0, 0
+-- The names a chunk writes as one letter. With `packed`, the letters h.wz and h.sz use in memory.
+local function newBook(packed)
+    local book = { codes = {}, names = {}, next = 1 }
+    if packed then
+        for code, v in pairs(warmBook.names) do
+            book.codes[v], book.names[code] = code, v
+        end
+        book.next = warmBook.next
+    end
+    return book
 end
 
-local function newBook()
-    return { codes = {}, names = {}, next = 1 }
+-- What stands before a string of this length: a record has a dozen of them.
+local lengths = {}
+for n = 0, 999 do
+    lengths[n] = "s" .. n .. ":"
+end
+-- Whether the text holds a fraction kept exact in memory (encodeNumber): it shows more digits than
+-- the file's four. The dots are looked for alone, because a pattern is tried at every character.
+local function hasExact(s)
+    local at = find(s, ".", 1, true)
+    while at do
+        if find(s, "^[0-9][0-9][0-9][0-9][0-9][0-9]", at + 1) then
+            return true
+        end
+        at = find(s, ".", at + 1, true)
+    end
+    return false
 end
 
--- A scan or a caller can edit even a nested field (scan.above) without replacing the item.
--- Compare every key and value again at logout. Reordered or unusual records take the normal path.
-local beginTable, endTable = {}, {}
-local function preparedFields(t, row, n, depth, checking)
-    if depth > 0 and getmetatable(t) then
-        return
+-- A record's text in a chunk: what D.encodeValue(h, false, 0, book) gives. The fields packed in
+-- memory are already text in the letters of a `packed` book and go in as they are, because reading
+-- them back only to write them again was half of a logout. Nil when the record cannot be kept.
+local function encodeRecord(h, book, packed)
+    local mt = getmetatable(h)
+    if mt ~= nil and mt ~= D.HISTORY_MT then
+        return nil
     end
-    for k, v in pairs(t) do
-        if n > 64 or type(k) ~= "number" and (type(k) ~= "string" or #k > 64) then
-            return
-        end
-        local nested = type(v) == "table"
-        if nested and not (depth == 0 and k == "scan" or depth == 1 and k == "above") then
-            return
-        end
-        local value = nested and beginTable or v
-        if checking then
-            if row[n + 1] ~= k or row[n + 2] ~= value then
-                return
-            end
-        else
-            if type(v) == "string" and #v > 16384 then
-                return
-            end
-            row[n + 1], row[n + 2] = k, value
-        end
-        n = n + 2
-        if nested then
-            n = preparedFields(v, row, n, depth + 1, checking)
-            if not n then
-                return
-            end
-        end
-    end
-    if checking then
-        if row[n + 1] ~= endTable then
-            return
-        end
-    else
-        row[n + 1] = endTable
-    end
-    return n + 1
-end
-
-local function scanAt(m)
-    return type(m.last) == "table" and m.last.at
-end
-
-local function prepare(m, key, h, at)
-    local stats = D.historyStats
-    if
-        full
-        or stats.prepared >= D.PREPARE_ITEMS
-        or stats.preparedBytes >= D.PREPARE_BYTES
-        or type(key) ~= "string"
-        or #key > 256
-        or getmetatable(h) ~= D.HISTORY_MT
-        or rawget(h, "days")
-        or rawget(h, "cz") ~= nil
-    then
-        return
-    end
-    if not prepared then
-        prepared, expires = setmetatable({}, { __mode = "k" }), at + D.PREPARE_AGE
-    end
-    local cache = prepared[m.history]
-    if cache and cache.rows[key] then
-        return
-    end
-    local row = {}
-    if not preparedFields(h, row, 0, 0, false) then
-        return
-    end
-    if not cache then
-        cache = { book = newBook(), rows = {}, scan = scanAt(m), site = m.siteAt, revision = m.siteRevision }
-    end
-    row.dz, row.z = saveDays[h], saveCold[h]
-    -- The save keeps the packed fields as fields (D.WARM_FIELDS).
     local wz, sz = rawget(h, "wz"), rawget(h, "sz")
-    local warm = wz and decodeWarm(wz) or wz == nil and sz ~= nil and {} or nil
-    if wz and type(warm) ~= "table" then
-        return
-    end
-    if sz ~= nil then
-        local scan = decodeScan(sz)
-        if scan == nil then
-            return
+    local splice = wz ~= nil or sz ~= nil
+    if splice then
+        splice = packed
+            and (wz == nil or type(wz) == "string" and #wz > 3 and not hasExact(wz))
+            and (sz == nil or type(sz) == "string" and not hasExact(sz))
+            and not hasWarm(h)
+        if not splice then
+            openWarm(h)
         end
-        warm.scan = scan
     end
-    local saved = h
-    if row.dz or row.z or warm then
-        saved = {}
-        for field, value in pairs(h) do
-            if field ~= "wz" and field ~= "sz" then
-                saved[field] = value
-            end
-        end
-        for field, value in pairs(warm or saved) do
-            if saved[field] == nil then
-                saved[field] = value
-            end
-        end
-        saved.dz, saved.z = row.dz or saved.dz, row.z or saved.z
-    end
-    row.key, row.text = D.encodeValue(key), D.encodeValue(saved, false, 0, cache.book)
-    if row.text then
-        local bytes = stats.preparedBytes + #row.key + #row.text
-        if bytes <= D.PREPARE_BYTES then
-            prepared[m.history] = cache
-            cache.rows[key] = row
-            stats.prepared, stats.preparedBytes = stats.prepared + 1, bytes
+    local out, codes, n, seen = buffer, book.codes, 1, nil
+    out[1] = "{"
+    for k, v in next, h do
+        if splice and k == "wz" then
+            n = n + 1
+            out[n] = sub(v, #D.WZ_VERSION + 3, -2)
+        elseif splice and k == "sz" then
+            n = n + 2
+            out[n - 1], out[n] = codes.scan, v
         else
-            full = true
+            local code = codes[k] or type(k) == "string" and #k <= 32 and shortName(book, k)
+            if code then
+                n = n + 1
+                out[n] = code
+            else
+                seen = seen or { [h] = true }
+                n = encodeValue(k, seen, 1, n, false, book)
+            end
+            local kind = type(v)
+            local number = kind == "number" and U.finite(v)
+            if n and kind == "string" then
+                out[n + 1], out[n + 2] = lengths[#v] or "s" .. #v .. ":", v
+                n = n + 2
+            elseif n and number and codes[v] then
+                n = n + 1
+                out[n] = codes[v]
+            elseif n and number and v > 9 and v < 1e9 and v % 1 == 0 then
+                out[n + 1], out[n + 2], out[n + 3] = "n", exact[v] or tostring(v), ";"
+                n = n + 3
+            elseif n then
+                seen = seen or { [h] = true }
+                n = encodeValue(v, seen, 1, n, false, book)
+            end
+            if not n then
+                return nil
+            end
         end
     end
+    out[n + 1] = "}"
+    return table.concat(out, "", 1, n + 1)
 end
 
 function D.chunkHistories(db)
-    local ready = prepared and now() < expires and prepared
-    clearPrepared()
     local n = 0
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then
             local chunks = type(m.hz2) == "table" and m.hz2 or {}
-            local cache = ready and ready[m.history]
-            local parts, book, bytes = { "" }, cache and cache.book or newBook(), 0
+            local total, warm = 0, 0
+            for _, h in pairs(m.history) do
+                total = total + 1
+                if type(h) == "table" and (rawget(h, "wz") or rawget(h, "sz")) then
+                    warm = warm + 1
+                end
+            end
+            -- The letters of the packed fields leave few for the times a house of loose ones repeats.
+            local packed = warm * 4 >= total and warm > 0
+            local parts, book, bytes = { "" }, newBook(packed), 0
             local function flush()
                 parts[1] = D.HZ_VERSION .. ":" .. D.encodeValue(book.names)
-                chunks[#chunks + 1] = table.concat(parts)
-                -- Prepared rows in the next chunk use the same short names.
-                parts, book, bytes = { "" }, cache and cache.book or newBook(), 0
+                -- table.concat copies pieces this long again each time its result doubles: a chunk of
+                -- 2,000 records went over ten times, most of a logout.
+                chunks[#chunks + 1] = U.concat(parts)
+                parts, book, bytes = { "" }, newBook(packed), 0
             end
             local moved = {}
             for key, h in pairs(m.history) do
                 if type(h) == "table" then
                     thaw(h)
-                    local row = cache and cache.rows[key]
-                    local reuse = row
-                        and getmetatable(h) == D.HISTORY_MT
-                        and saveDays[h] == row.dz
-                        and saveCold[h] == row.z
-                        and preparedFields(h, row, 0, 0, true)
-                    if D.packHistory(h) then
-                        reuse = nil
-                    end
-                    if not reuse then
-                        -- Saved as fields, as every Forever Flip reads them.
-                        openWarm(h)
-                    end
-                    local body = reuse and row.key or D.encodeValue(key)
-                    local rec = reuse and row.text or body and D.encodeValue(h, false, 0, book)
-                    if reuse then
-                        D.historyStats.reused = D.historyStats.reused + 1
-                    end
+                    D.packHistory(h)
+                    local body = type(key) == "string" and "s" .. #key .. ":" .. key or D.encodeValue(key)
+                    local rec = body and encodeRecord(h, book, packed)
                     if rec then
                         -- Each letter and its name need at most 40 bytes. A record too large
                         -- for a chunk of its own stays whole.
                         if bytes > 0 and bytes + #body + #rec + 4 + 40 * #letters > D.CHUNK_BYTES then
                             flush()
-                            if not cache then
-                                rec = D.encodeValue(h, false, 0, book)
-                            end
+                            rec = encodeRecord(h, book, packed)
                         end
                         -- Two pieces: joining them first copied every record's text once more.
                         parts[#parts + 1] = body
@@ -2743,6 +2974,7 @@ function D.chunkHistories(db)
             if #parts > 1 then
                 flush()
             end
+            buffer = {}
             for _, key in ipairs(moved) do
                 m.history[key] = nil
             end
@@ -3036,9 +3268,6 @@ local function repackSlice(db, budget, at, ms)
         return 0
     end
     at = at or now()
-    if expires and at >= expires then
-        clearPrepared()
-    end
     local m = cursor.markets == markets and cursor.market and markets[cursor.market]
     if type(m) ~= "table" or type(m.history) ~= "table" then
         m = nextMarket(markets)
@@ -3048,11 +3277,6 @@ local function repackSlice(db, budget, at, ms)
         end
     end
     local history, packed, seen = m.history, 0, 0
-    local cache = prepared and prepared[history]
-    if cache and (cache.scan ~= scanAt(m) or cache.site ~= m.siteAt or cache.revision ~= m.siteRevision) then
-        -- Make room for this scan right away. Edits between passes are checked again at logout.
-        clearPrepared()
-    end
     local started = ms and F.Log and F.Log.ms()
     local key = cursor.key
     if key ~= nil and history[key] == nil then
@@ -3100,9 +3324,6 @@ local function repackSlice(db, budget, at, ms)
                     frostSeen[h] = at
                 end
             end
-        end
-        if type(h) == "table" then
-            prepare(m, key, h, at)
         end
         if started and F.Log.ms() - started >= ms then
             break

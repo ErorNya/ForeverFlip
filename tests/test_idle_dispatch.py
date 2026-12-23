@@ -105,7 +105,7 @@ class IdleDispatchTests(unittest.TestCase):
         browseAnswer()
         E.update(.01)
         F.db.settings.sniper=true
-        F.Sniper.nextRound, F.Sniper.lastKeys=now+.25, now
+        F.Sniper.nextRound, F.Sniper.lastKeys=GetTime()+.25, GetTime()
         E.update(.01)
         assert(not F.Sniper.query)
         now=now+.25

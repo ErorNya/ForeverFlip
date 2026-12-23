@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 22 December 2026.
+Updated 23 December 2026.
 
 ## Releases
 
@@ -122,6 +122,28 @@ Still to do:
   English and Ukrainian, at 70%, 100% and 130%.
 - Check the bundled fonts in German, French, Spanish, Portuguese, Italian, Korean and Chinese clients.
 - Compare the profile values with confirmed sales before calling any of them measured.
+
+## Performance work, not released
+
+The audit of 23 December 2026 (`docs/audits/performance-audit-2026-12-23.md` in the workspace) is implemented in the working
+copy, and its first section lists what was done and what was not. The offline tests pass. Nothing was checked in the client.
+
+- Release none of it without T58–T60 of the [checklist](testing.md). They cover the login import, the frame rate and
+  the logout, which writes the player's whole history.
+- The background share is a quarter of the frame, and 0.6 while a full scan is read. If a scan feels too slow on a fast screen,
+  change `Engine.WAITED_SHARE`.
+- A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
+  that player. Ask for `/ff trace cpu` after the update.
+
+## New default settings, not released
+
+`Data.START` holds the settings a new install starts with. An older profile gets them from Apply settings in the
+setup after the update, which lists every change first. Classic 3.5 has no setup after an update and keeps its settings.
+
+- Check T61 in the client before a release.
+- **Keep scans for Forever Flip Sync** is off in this set, so fewer players will upload community scans. Watch the number of
+  uploads after the release.
+- Raise `Data.START_SET` when `Data.START` changes and everyone should be asked again.
 
 ## Checks for 0x36
 

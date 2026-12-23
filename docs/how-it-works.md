@@ -72,8 +72,8 @@ A successful read or a confirmed empty list resets the extra delay.
    complete scan within 3 hours. Without a recent scan the cutoff is half the largest complete
    list in the last 24 hours. The usual 10-minute wait extends to 15 minutes while the list
    keeps changing. An incomplete list leaves the last complete scan's deals and sales intact.
-2. **Reading and recovery.** Reading gets 12 ms per frame, 6 ms during input or an individual
-   check, and 2 ms during a trade. Without a profiler it reads up to 800 rows per frame. Buyout
+2. **Reading and recovery.** Reading gets up to 0.6 of a frame and at most 12 ms, 6 ms during input or
+   an individual check, and 2 ms during a trade. Without a profiler it reads up to 800 rows per frame. Buyout
    groups exclude your auctions and bid-only lots. When an item needs data, its remaining rows
    wait together in scan order. Recovery resumes from the saved item and row positions in 4 ms
    slices. A failed load for an ID that `C_Item.DoesItemExistByID` also rejects counts as unread
@@ -111,8 +111,8 @@ Items that have not appeared in a full scan for 14 days are removed from the sav
 rest of the scan, this pass over the history (and the sweep of vanished items) runs a slice per
 frame, so the end of a scan does not stall the game on a large history.
 
-Other large passes work the same way: a scan another player shares is decoded and merged about
-4 ms a frame (`Share.work`), and the Analytics market lists of a history of more than 2 000 items are
+Other large passes work the same way, in at most a quarter of a frame together: a scan another player
+shares is decoded and merged up to 4 ms a frame (`Share.work`), and the Analytics market lists of a history of more than 2 000 items are
 worked out a slice per frame (`Analytics.step`), showing the previous lists until the new ones are
 ready.
 

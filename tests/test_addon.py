@@ -85,6 +85,9 @@ def runtime(open_ah=True):
     # prices has its own tests (test_forever12.py).
     lua.execute("ForeverFlip.db.settings.vendorMargin=0")
     lua.execute(EXISTING)
+    # Such a player also has Expert, the trace, scans for Sync and scans from the guild until they apply the
+    # new defaults in the setup (test_new_defaults.py).
+    lua.execute("local s=ForeverFlip.db.settings;s.openSimple=nil;s.trace=nil;s.rawScans=true;s.shareReceive=true")
     # The tests were written before the whole-deal vendor minimum and with the sniper off on a new
     # profile; both have their own tests (test_advisor.py).
     lua.execute("local s=ForeverFlip.db.settings;s.vendorMinDeal=0;s.vendorMinROI=0;s.sniper=false;s.mode='expert'")

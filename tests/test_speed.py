@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import SETUP, run, runtime
+from test_new_profile_preset import load
 
 
 class GearKeyCacheTests(unittest.TestCase):
@@ -95,11 +96,10 @@ class CheckAllGivesWayTests(unittest.TestCase):
 
 
 class NewPlayerDefaultsTests(unittest.TestCase):
-    def test_nothing_runs_by_itself_and_scans_are_kept_for_sync(self):
-        lua = runtime()
-        lua.execute('''local s = ForeverFlip.db.settings
+    def test_nothing_runs_by_itself_and_no_scans_are_kept(self):
+        load('ForeverFlipData=nil').execute('''local s = ForeverFlip.db.settings
         assert(not s.autoScan and not s.sniper and not s.autoVerify and not s.shareAuto)
-        assert(s.rawScans, 'full scans are kept for the Sync helper')''')
+        assert(not s.rawScans, 'scans are kept once the player wants them for Sync')''')
 
     def test_a_player_choice_is_kept(self):
         lua = runtime()

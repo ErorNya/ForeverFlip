@@ -45,7 +45,15 @@ m.history['c:5'] = rec({})                      -- no daily rows
 m.history['c:6'] = {days = rows(2, today)}      -- read back, not packed
 m.history['i:7'] = rec(rows(2, today), {sales = false, t = false, community = false})
 m.history['c:8'] = rec(rows(4, today), {shared = false, hp = false})
-m.siteAt, m.siteRevision = now - 3 * 3600, '30s:aa'
+m.history['c:10'] = rec(rows(14, today))        -- a full record that already has today
+-- A full record with a gap: yesterday and today are both new, and the oldest rows are the player's own.
+local gap = rows(14, today - 2)
+for i = 1, 2 do
+    local d = gap[i]
+    d.cm, d.cmin, d.lm, d.lmin, d.ls, d.cs = i == 2 and d.m or nil, i == 2 and d.min or nil, d.m, d.min, 4, i
+end
+m.history['c:11'] = rec(gap)
+m.siteAt, m.siteRevision = now - (HOURS or 3) * 3600, '30s:aa'
 F.db.sharedSeen = {}
 
 local enc = S.enc
@@ -56,7 +64,9 @@ local function item(key, price)
     end
     return key .. ',' .. enc(price) .. ',' .. enc(price - 5) .. ',' .. enc(70) .. ','
         .. '0.' .. enc(price - 5) .. '.' .. enc(price) .. '.' .. enc(7) .. '.' .. enc(2)
+        .. '/1.' .. enc(price - 9) .. '.' .. enc(price - 2) .. '.' .. enc(6) .. '.' .. enc(4)
         .. '/3.' .. enc(80) .. '.' .. enc(85) .. '.3.1'
+        .. '/e.' .. enc(71) .. '.' .. enc(76) .. '.2.3'
         .. '/k.' .. enc(70) .. '.' .. enc(75) .. '.2.1'
         .. '//fc.' .. enc(12345) .. '.' .. enc(500000) .. '.' .. enc(25)
         .. '/' .. table.concat(hp, '.')
@@ -64,7 +74,7 @@ local function item(key, price)
         .. '/0.' .. enc(price) .. '/1.' .. enc(price + 1) .. '/5.' .. enc(price + 9)
 end
 local items = {}
-for i, key in ipairs({'c:1', 'c:2', 'c:3', 'c:4', 'c:5', 'c:6', 'i:7', 'c:8', 'c:9'}) do
+for i, key in ipairs({'c:1', 'c:2', 'c:3', 'c:4', 'c:5', 'c:6', 'i:7', 'c:8', 'c:9', 'c:10', 'c:11'}) do
     items[i] = item(key, 100 + i * 7)
 end
 ForeverFlipShared = {
@@ -113,7 +123,7 @@ D.mergeView = function(...)
 end
 """
 
-ONCE = FIXTURE + r"""
+ONCE = "HOURS = @HOURS@\n" + FIXTURE + r"""
 S.MERGE_VIEW = @VIEW@
 assert(R.importCommunity() == 1)
 return dump(), views
@@ -141,16 +151,20 @@ return dump(), stopped
 
 class HourlySiteMergeTests(unittest.TestCase):
     def test_packed_records_merge_without_reading_back_and_end_the_same(self):
-        old, old_views = run(ONCE.replace("@VIEW@", "false"))
-        new, new_views = run(ONCE.replace("@VIEW@", "true"))
-        self.assertEqual(old_views, 0)
-        # c:1, c:2, c:5, i:7 and c:8; c:3 and c:4 fall back, c:6 is open and c:9 is new.
-        self.assertEqual(new_views, 5)
-        self.assertEqual(new, old)
-        self.assertIn("30s:ab", new)
+        # Every packed record but c:4, which has a later day; c:6 is open and c:9 is new.
+        # The pack before is from the same day, from yesterday (12 h is midnight), and from days ago.
+        for hours in (3, 12, 13, 36, 24 * 5, 24 * 13):
+            with self.subTest(hours=hours):
+                script = ONCE.replace("@HOURS@", str(hours))
+                old, old_views = run(script.replace("@VIEW@", "false"))
+                new, new_views = run(script.replace("@VIEW@", "true"))
+                self.assertEqual(old_views, 0)
+                self.assertEqual(new_views, 8)
+                self.assertEqual(new, old)
+                self.assertIn("30s:ab", new)
 
     def test_a_login_import_cut_short_continues_at_the_item_it_stopped_at(self):
-        whole, _ = run(ONCE.replace("@VIEW@", "true"))
+        whole, _ = run(ONCE.replace("@HOURS@", "3").replace("@VIEW@", "true"))
         for stop in (1, 4, 7):
             with self.subTest(stop=stop):
                 again, stopped = run(STOPPED.replace("@STOP@", str(stop)))

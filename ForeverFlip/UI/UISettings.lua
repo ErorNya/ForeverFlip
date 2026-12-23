@@ -1900,6 +1900,9 @@ function UI.refreshGeneralSettings()
     end
     UI.refreshStrategySwitches()
     UI.refreshMessages()
+    if UI.refreshTooltipSettings then
+        UI.refreshTooltipSettings()
+    end
     Form.refresh()
 end
 
@@ -2282,7 +2285,7 @@ function UI.createTooltipSettings(p)
             box.row.pause(off)
         end
     end
-    UI.tooltipSwitches = switches
+    UI.tooltipSwitches, UI.refreshTooltipSettings = switches, refreshOptions
     p:SetScript("OnShow", refreshOptions)
     refreshOptions()
 end

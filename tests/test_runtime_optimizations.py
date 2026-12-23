@@ -2,7 +2,9 @@
 
 import unittest
 
-from test_addon import SETUP, run
+from lupa import lua51 as lupa
+
+from test_addon import HERE, SETUP, load_lua, run, toc_files
 
 
 class RuntimeOptimizationTests(unittest.TestCase):
@@ -70,15 +72,40 @@ class RuntimeOptimizationTests(unittest.TestCase):
         local F = ForeverFlip
         local E = F.Engine
         local calls = 0
-        E.clock = function() return 100 end
         E.deferLogin('test', function()
             calls = calls + 1
-            return true
-        end, 0)
-        for i = 1, 200 do
-            E.loginHousekeeping(200 + i)
+            return calls == 2
+        end, 1)
+        E.update(.01)
+        assert(calls == 0, 'not due yet')
+        for _ = 1, 200 do
+            now = now + 1
+            E.update(1)
         end
-        assert(calls == 1, tostring(calls))
+        assert(calls == 2, tostring(calls))
+        ''')
+
+    def test_login_tasks_run_on_the_clock_the_frame_update_passes(self):
+        # The due time came from time() and the check from GetTime(): the price import, the update
+        # notice and both cleanups never ran in the game.
+        lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+        load_lua(lua, HERE / 'mock.lua')
+        for path in toc_files():
+            load_lua(lua, path)
+        lua.execute(r'''
+        local F = ForeverFlip
+        local ran = {}
+        F.Raw.startImport = function() ran.import = true end
+        F.Raw.announceUpdate = function() ran.announce = true return true end
+        F.Raw.prune = function() ran.raw = true return 0 end
+        F.Bids.prune = function() ran.bids = true end
+        assert(GetTime() ~= time(), 'the simulated clocks differ, as in the game')
+        fire('ADDON_LOADED', 'ForeverFlip')
+        for _ = 1, 10 do
+            now = now + 1
+            F.Engine.update(1)
+        end
+        assert(ran.import and ran.announce and ran.raw and ran.bids)
         ''')
 
 

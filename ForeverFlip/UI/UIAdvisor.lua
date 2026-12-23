@@ -1067,7 +1067,6 @@ function UI.refreshAdvisor()
         local sources = {
             plan = A.shownPlan,
             positions = A.positions,
-            houses = A.houses,
             rivals = A.rivals,
             gather = function()
                 return A.gathering(UI.advisorGather)
@@ -1081,7 +1080,16 @@ function UI.refreshAdvisor()
             end
         end
     end
+    -- Compared in the background: at once it stopped the game for two to three seconds on the first
+    -- visit. The count joins the menu once the rows are there (Advisor.housesStep redraws the page).
+    if view ~= "houses" and not UI.advisorCounts.houses then
+        local rows = F.Advisor.houses("count")
+        UI.advisorCounts.houses = rows and #rows
+    end
     UI.advisorCounts[view] = view == "plan" and UI.advisorPlanCount or t.count
+    if view == "houses" and F.Advisor.housesJob and t.count == 0 then
+        UI.advisorCounts.houses = nil -- still comparing: no count yet, not a count of none
+    end
     if UI.theme and UI.theme.chipCount then
         for v, n in pairs(UI.advisorCounts) do
             local row = UI.menuKids and UI.menuKids["advisor:" .. v]

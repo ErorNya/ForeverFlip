@@ -1027,9 +1027,22 @@ function T.onChat(msg)
     end
 end
 
+-- Between purchases, posts and sales nothing here changes from one frame to the next: the timers of
+-- the own-auction and bid lists are looked at ten times a second, not 160.
+T.IDLE_EVERY = 0.1
+local steppedAt
+function T.stepDue(now)
+    if T.op or T.run or T.vendorJob or T.lastPost or T.posting or T.checkQueue and #T.checkQueue > 0 then
+        return true
+    end
+    -- A clock that stands still or went back tells nothing: the step runs.
+    return not steppedAt or now <= steppedAt or now - steppedAt >= T.IDLE_EVERY
+end
+
 -- A purchase without any answer for 30 seconds is kept as unknown; the player settles it in the
 -- journal (the chat line "You won an auction" tells), else its won line or its mail settles it.
 function T.step()
+    steppedAt = GetTime and GetTime() or clock()
     T.recount()
     T.stepVendor()
     T.runStep()

@@ -669,11 +669,22 @@ end
 -- sixth, and reading 200 000 auctions is what the player waits for.
 local workUntil
 E.BACKGROUND_MS = 12
--- Background work takes a share of the frame. At 40 FPS or more it gets the full 12 ms, at 20
--- FPS half, and never less than 3 ms so scans and item loads still finish. The share drops
--- in the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
+-- Background work takes a share of the frame, whatever the frame rate. The limit was 12 ms at 40
+-- FPS and above, and at 160 FPS, where a frame is 6 ms, that made 55 of it. A quarter of the frame
+-- leaves 160 FPS at about 128 and 60 FPS at 48. Reading a full scan at the auction house, which
+-- the player waits for, gets E.WAITED_SHARE. Below 40 FPS the limit shrinks with the frame rate
+-- (half of 12 ms at 20 FPS), never under 3 ms so scans and item loads still finish. It drops in
+-- the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
+E.BACKGROUND_SHARE = 0.25
+E.WAITED_SHARE = 0.6
 E.BACKGROUND_MIN = 3
+E.BACKGROUND_FLOOR = 1 -- milliseconds, on a very fast screen
+E.paceMs = E.BACKGROUND_MS
 E.backgroundMs = E.BACKGROUND_MS
+local function frameShare(share)
+    local ms = E.frameMs and math.max(E.BACKGROUND_FLOOR, E.frameMs * share) or E.BACKGROUND_MS
+    return math.min(E.paceMs, ms)
+end
 function E.paceFrame(elapsed, addonMs)
     local ms = (tonumber(elapsed) or 0) * 1000
     -- A loading screen or a breakpoint says nothing about the usual frame rate.
@@ -690,17 +701,19 @@ function E.paceFrame(elapsed, addonMs)
     if E.frameMs > 25 then
         target = math.max(E.BACKGROUND_MIN, E.BACKGROUND_MS * 25 / E.frameMs)
     end
-    if target < E.backgroundMs then
-        E.backgroundMs = target
+    if target < E.paceMs then
+        E.paceMs = target
     else
-        E.backgroundMs = math.min(target, E.backgroundMs + 1)
+        E.paceMs = math.min(target, E.paceMs + 1)
     end
+    E.backgroundMs = frameShare(E.BACKGROUND_SHARE)
     return E.backgroundMs
 end
 
--- The share of the full background budget this frame may use, from 0.25 to 1.
+-- How far slow frames cut the work down, from 0.25 to 1. Item requests to the game follow it: they
+-- cost next to nothing here, so a fast screen does not ask for fewer.
 function E.pace()
-    return E.backgroundMs / E.BACKGROUND_MS
+    return E.paceMs / E.BACKGROUND_MS
 end
 function E.workSlice(ms, soft)
     if E.transitioning then
@@ -720,7 +733,9 @@ end
 -- packs it again, about 1.4 GB of short-lived tables on a house of 46,000 items, and the
 -- collector's own pace left the Escape menu at 600 to 770 MB for minutes after it. Once the Lua
 -- memory grew E.GC_GROWTH past its low point, a few collection steps go into each frame (at most
--- E.GC_MS) until a cycle ends. The same work, done sooner, spread over frames.
+-- E.GC_MS) until a cycle ends. The same work, done sooner, spread over frames. The client counts the
+-- memory of all addons together, so only a job of this addon asks for it (gc.asked): one cycle after
+-- each scan, import or comparison of the houses, and none for what another addon leaves behind.
 E.GC_GROWTH = 150 * 1024 -- KB
 E.GC_MS = 1.5
 E.GC_STEP = 64
@@ -739,7 +754,9 @@ function E.collectStep(now, ms)
             return false
         end
         gc.checked = now
-        if count - gc.low < E.GC_GROWTH then
+        local asked = gc.asked
+        gc.asked = nil
+        if not asked or count - gc.low < E.GC_GROWTH then
             return false
         end
         gc.on, gc.from, gc.steps = now, count, 0
@@ -1212,6 +1229,12 @@ function E.wakeAt(t)
     end
 end
 
+-- Seconds on the clock E.update passes to its parts. E.clock() is the date (time()): a due time set
+-- on one and compared with the other is never reached, or always passed.
+function E.uptime()
+    return GetTime and GetTime() or E.clock()
+end
+
 -- Optional login maintenance is scheduled after the current character is usable. Tasks run one at
 -- a time and may return false to retry later, so a large import never competes with receipt cleanup,
 -- stale names or tooltip setup in the first visible frame.
@@ -1224,12 +1247,12 @@ function E.deferLogin(name, fn, delay)
     loginTasks[loginTaskTail] = {
         name = name or "login",
         fn = fn,
-        due = E.clock() + math.max(0, tonumber(delay) or 0),
+        due = E.uptime() + math.max(0, tonumber(delay) or 0),
     }
 end
 
 function E.loginHousekeeping(now)
-    now = tonumber(now) or E.clock()
+    now = tonumber(now) or E.uptime()
     local taskIndex, task
     for i = loginTaskHead, loginTaskTail do
         local candidate = loginTasks[i]
@@ -1791,20 +1814,39 @@ end
 -- A part slower than F.Log.SLOW_MS is traced (a frame the game waited for): its name and time.
 -- In DEV mode each part also counts the item records it read back or packed and the Sure it worked
 -- out (Log.workSince): a slow refresh then says whether it reopened saved records.
+-- `waited`: the jobs (".step") the shared deadline turned away, and for how many frames in a row.
+-- `lateTurn`: the one that waited longest, which has its turn this frame even if the time is up.
+local waited, lateTurn = {}, nil
+local function pickLate()
+    local most = 0
+    lateTurn = nil
+    for name, frames in pairs(waited) do
+        if frames > most or frames == most and lateTurn and name < lateTurn then
+            lateTurn, most = name, frames
+        end
+    end
+    if lateTurn then
+        waited[lateTurn] = nil
+    end
+end
 local function part(dev, name, fn, ...)
-    -- Every deferred service shares one deadline. This covers services added after the original
-    -- scan path as well, while urgent clicks and an active protected trade keep their turn.
-    -- Job functions have their own bounded workSlice. Let them receive a turn after the shared
-    -- deadline so a scan, transfer, or trade can record progress instead of stalling behind a
-    -- heavier job earlier in this frame. UI-only work may still be deferred here.
+    -- Every deferred service shares one deadline. Urgent clicks, trades and a price check the player
+    -- waits for keep their turn. One late job a frame, the one that waited longest, still gets its
+    -- turn, so a heavier job earlier in the frame cannot stall it. Every late job used to run, and
+    -- four of them each added their own slice to the same frame.
     if
         workUntil
         and debugprofilestop
         and debugprofilestop() >= workUntil
         and not E.urgent
         and not F.Trade.busy()
-        and not name:match("%.step$")
+        and name ~= "Trade.step"
+        and name ~= lateTurn
+        and not (name == "Deals.step" and F.Deals.foreground())
     then
+        if name:match("%.step$") then
+            waited[name] = (waited[name] or 0) + 1
+        end
         if dev then
             F.Log.stat("deferred." .. name, 1, 0)
         end
@@ -1846,11 +1888,8 @@ local function part(dev, name, fn, ...)
 end
 
 function E.repackPass(db, budget, at, ms)
-    local stats = F.Data.historyStats
-    local prepared = stats and stats.prepared or 0
     local packed = F.Data.repackStep(db, budget, at, ms)
-    -- Preparing records for the next save is work too: backing off then left the cache half full at logout.
-    E.repackGap = ((packed or 0) > 0 or stats and stats.prepared ~= prepared) and 0.25 or 1
+    E.repackGap = (packed or 0) > 0 and 0.25 or 1
     return packed
 end
 
@@ -1938,7 +1977,15 @@ function E.update(elapsed)
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
     local navigating = E.transitioning or F.UI and F.UI.pendingMenu
-    workUntil = debugprofilestop and debugprofilestop() + (navigating and 2 or E.backgroundMs)
+    local fighting = InCombatLockdown and InCombatLockdown() and true or false
+    local budget = E.backgroundMs
+    if navigating or fighting then
+        budget = math.min(budget, 2)
+    elseif open and F.Scan.reading() then
+        budget = frameShare(E.WAITED_SHARE)
+    end
+    workUntil = debugprofilestop and debugprofilestop() + budget
+    pickLate()
     dispatch(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
@@ -1956,7 +2003,7 @@ function E.update(elapsed)
         or #s.backlog > 0
         or open and F.db.settings.sniper and (now >= (s.nextRound or 0) or now - (s.lastKeys or 0) >= 1)
     dispatch(dev, browse, "Sniper.step", s.step, readBrowse)
-    part(dev, "Trade.step", F.Trade.step)
+    dispatch(dev, F.Trade.stepDue(now), "Trade.step", F.Trade.step)
     if F.Mail.job then
         part(dev, "Mail.step", F.Mail.step, now)
     end
@@ -1985,8 +2032,13 @@ function E.update(elapsed)
         or F.Shopping.lookup
     -- A pass that packed nothing means the records are quiet; the next one waits a second, because
     -- an idle session spent a millisecond a frame sweeping 58,000 records for six packs a minute.
+    -- Neither it nor the collector's help runs in combat: both can wait, and a fight cannot.
+    if F.Raw.job or F.Scan.busy() or F.Scan.rebuilding() or F.Scan.repricing or F.Advisor.housesJob then
+        gc.asked = true
+    end
     if
         not jobs
+        and not fighting
         and now - (E.repackAt or 0) >= (E.repackGap or 0.25)
         and (not workUntil or debugprofilestop() < workUntil)
     then
@@ -1994,7 +2046,12 @@ function E.update(elapsed)
         part(dev, "Data.repack", E.repackPass, F.db, 400, nil, E.workSlice(2))
     end
     -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
-    if not jobs and (not workUntil or debugprofilestop() < workUntil) then
+    if
+        not jobs
+        and not fighting
+        and (gc.on or now - (gc.checked or 0) >= 1)
+        and (not workUntil or debugprofilestop() < workUntil)
+    then
         part(dev, "gc.assist", E.collectStep, now, E.workSlice(E.GC_MS))
     end
     if F.UI and F.UI.forecastJob and not F.UI.pendingMenu and not F.Trade.busy() and not F.Trade.postingNow() then

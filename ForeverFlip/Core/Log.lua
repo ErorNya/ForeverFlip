@@ -332,7 +332,7 @@ end
 --   traceStats  { [kind] = { n, total, max, maxAt } }: running times in milliseconds or seconds
 --               (the kind says which), e.g. search.ms, wait.throttle.ms, part.Scan.step.ms
 --   traceSlow   the Log.SLOW_KEEP slowest searches: { ms, key, name, why, at }
--- settings.trace = false turns it off (/ff trace off). Kinds are a fixed set; keys go only into
+-- settings.trace = false turns it off (/ff trace off), and a new profile starts so (Data.START). Kinds are a fixed set; keys go only into
 -- lines and traceSlow, so the saved file stays small.
 Log.TRACE_KEEP = 2000
 -- DEV mode writes every event and action: a test of every page and button needs the longer reach.
@@ -1255,13 +1255,7 @@ function Log.memoryLines(deep)
     if job and job.total and job.total > 0 and importPhases[job.phase] then
         out[#out + 1] = string.format(L("%s. Scan %d of %d."), L(importPhases[job.phase]), job.current, job.total)
     end
-    local stats = F.Data.historyStats
-    out[#out + 1] = string.format(
-        L("Packed history: %d bytes. Ready to save: %d items (%d bytes)."),
-        bytes,
-        stats.prepared or 0,
-        stats.preparedBytes or 0
-    )
+    out[#out + 1] = string.format(L("Packed history: %d bytes."), bytes)
     out[#out + 1] = string.format(
         L("Deals listed: %d. Sure kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."),
         F.Deals and #F.Deals.list or 0,
@@ -1629,6 +1623,9 @@ function Log.traceCommand(arg)
         return { db.settings.dev and L("DEV mode on: every action is traced.") or L("DEV mode off.") }
     end
     local out = {}
+    if not Log.tracing() then
+        out[1] = L("The trace is off, so nothing new is recorded. Type /ff trace on, then repeat what was slow.")
+    end
     if arg == "" then
         for _, line in ipairs(Log.cpuLines()) do
             out[#out + 1] = line

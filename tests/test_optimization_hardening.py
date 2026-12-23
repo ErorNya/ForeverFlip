@@ -8,14 +8,14 @@ class OptimizationHardeningTests(unittest.TestCase):
     def test_pacing_uses_game_time_after_subtracting_addon_time(self):
         run(SETUP + r'''
         local E = ForeverFlip.Engine
-        E.backgroundMs, E.frameMs = E.BACKGROUND_MS, nil
+        E.paceMs, E.frameMs = E.BACKGROUND_MS, nil
         E.paceFrame(0.05, 45) -- 5 ms belonged to the game, not the addon
         assert(E.frameMs == 5, E.frameMs)
-        assert(E.backgroundMs == E.BACKGROUND_MS, E.backgroundMs)
+        assert(E.paceMs == E.BACKGROUND_MS and E.backgroundMs == 1.25, E.backgroundMs)
         E.paceFrame(0.1, 0)
-        assert(E.backgroundMs < E.BACKGROUND_MS, E.backgroundMs)
+        assert(E.paceMs < E.BACKGROUND_MS, E.paceMs)
         E.paceFrame(0.016, 0)
-        assert(E.backgroundMs <= E.BACKGROUND_MS, E.backgroundMs)
+        assert(E.paceMs <= E.BACKGROUND_MS, E.paceMs)
         ''')
 
     def test_recipe_book_is_loaded_only_when_a_recipe_consumer_asks(self):

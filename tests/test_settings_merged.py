@@ -401,7 +401,7 @@ class MergedSettingsTests(unittest.TestCase):
         run(BASE + r'''local s = F.db.settings
         s.myProfile = F.Rules.capture(s)
         s.language = 'uk'; s.minROI = 0.9; s.autoScan = true; s.belowMin = 'hold'; s.medianDayGold = 1
-        F.Deals.setSniper(false)
+        F.Deals.setSniper(true)
         F.db.markets.keep = { marker = true }
         UI.show('settings:data')
         UI.resetSettings()
@@ -411,7 +411,8 @@ class MergedSettingsTests(unittest.TestCase):
         assert(s.minROI == balanced.minROI and s.autoScan == false and s.belowMin == 'min')
         assert(UI.currentPreset() == 'balanced' and s.myProfile == nil, 'the saved profile of the player is cleared')
         assert(s.medianDayGold == .6 and s.settingsUnits.medianDayGold == 'percent')
-        assert(s.sniper == F.Data.NEW_INSTALL.sniper, 'a new profile starts with the sniper on')
+        assert(s.sniper == false and s.openSimple and s.rawScans == false, 'as a new profile starts')
+        assert(s.mode == 'expert' and not UI.simpleMode(), 'the visit goes on in the window that is open')
         assert(F.db.markets.keep and F.db.markets.keep.marker, 'the data stays')
         local box = boxes()
         assert(box.minROI:GetText() == '20%' and box.medianDayGold:GetText() == '60%', 'the boxes show it')''')

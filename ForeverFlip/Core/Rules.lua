@@ -810,6 +810,9 @@ function R.export(s, profile, label)
         local value = s[key]
         if key == "openPage" and value == nil then
             value = "last"
+        elseif key == "openSimple" and value == nil then
+            -- Never chosen: where it starts now, because a new install that reads this starts in Simple.
+            value = s.mode == "simple"
         end
         if value ~= nil and select(2, option(key, word(value))) then
             out[#out + 1] = "set " .. key .. " " .. word(value)

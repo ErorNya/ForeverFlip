@@ -120,9 +120,13 @@ class CollectorAssistTests(unittest.TestCase):
         for i = 1, 60000 do junk[i] = { i, tostring(i) } end
         junk = nil
         local before = collectgarbage('count')
+        E.gc.asked = true
         assert(not E.collectStep(100.5), 'checked at most once a second')
+        E.gc.asked = nil
+        assert(not E.collectStep(102) and not E.gc.on, 'what another addon leaves behind is not ours to collect')
+        E.gc.asked = true
         local done, frames = false, 0
-        local t = 102
+        local t = 104
         while not done and frames < 10000 do
             frames = frames + 1
             done = E.collectStep(t, 1)
@@ -131,6 +135,34 @@ class CollectorAssistTests(unittest.TestCase):
         assert(done and frames > 1, 'a cycle ends over several frames: ' .. frames)
         assert(collectgarbage('count') < before - 1024, 'the garbage went')
         assert(not E.gc.on and not E.collectStep(t + 2), 'rests until it grows again')
+        """)
+
+    def test_idle_work_waits_for_the_end_of_a_fight(self):
+        run("""
+        local E, D = ForeverFlip.Engine, ForeverFlip.Data
+        local packs, helped = 0, 0
+        D.repackStep = function() packs = packs + 1 return 0 end
+        E.collectStep = function() helped = helped + 1 end
+        local fighting = true
+        InCombatLockdown = function() return fighting end
+        for _ = 1, 100 do now = now + 0.1 E.update(0.1) end
+        assert(packs == 0 and helped == 0, packs .. ' ' .. helped)
+        fighting = false
+        for _ = 1, 100 do now = now + 0.1 E.update(0.1) end
+        assert(packs >= 8 and packs <= 12 and helped >= 8, packs .. ' ' .. helped)
+        """)
+
+    def test_the_trade_step_rests_between_purchases_and_runs_every_frame_during_one(self):
+        run("""
+        local E, T = ForeverFlip.Engine, ForeverFlip.Trade
+        local steps, step = 0, T.step
+        T.step = function() steps = steps + 1 step() end
+        for _ = 1, 160 do now = now + 1 / 160 E.update(1 / 160) end
+        assert(steps >= 9 and steps <= 12, steps)
+        steps = 0
+        T.op = { state = 'awaiting', at = now, key = 'c:1', id = 1, qty = 1, cost = 1 }
+        for _ = 1, 160 do now = now + 1 / 160 E.update(1 / 160) end
+        assert(steps == 160, steps)
         """)
 
 class PooledDayTests(unittest.TestCase):

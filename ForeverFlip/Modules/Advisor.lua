@@ -695,8 +695,11 @@ end
 -- Between houses reads every item of every house of the realm: 2 seconds and 290 MB on two houses
 -- of 31,000 and 7,000 items. Asked by the Deals page's chip count at each redraw, it was built again
 -- every 30 seconds. Now it is built when a house's data changes (its scan, the site's prices, a
--- shared scan, the house the player stands at) and otherwise every A.HOUSES_SECONDS for the age
--- of its prices, and it reads the records in place (Data.reading).
+-- shared scan, the house the player stands at), and for a page that lists the rows also every
+-- A.HOUSES_SECONDS, for the age of its prices. The count on the chip ("count") does without that: it
+-- cost 2.5 to 6.6 seconds of work every ten minutes in game and changed nothing but which prices
+-- are a day old, and that is asked of the rows kept (judgeAge). The records are read in place
+-- (Data.reading).
 A.HOUSES_SECONDS = 600
 local function housesStamp()
     local parts = { tostring(F.Engine.house), tostring(F.Locale.current), tostring(U.itemRevision) }
@@ -840,28 +843,49 @@ local function housesJob(stamp)
     return { scopes = scopes, legs = legs, leg = 1, out = {}, here = F.Engine.scope(), now = clock(), stamp = stamp }
 end
 
+-- The items both houses know, listed before they are compared: a scan may add items between two
+-- frames. The smaller house is walked. False while the frame's share is spent; an item added
+-- meanwhile starts the list again, because it can move the others in the table.
+local function sharedKeys(job, leg, fromHistory, toHistory, over)
+    local list = job.listing
+    local revision = tostring(F.Share.historyRevision[fromHistory]) .. tostring(F.Share.historyRevision[toHistory])
+    if not list or list.revision ~= revision or list.key ~= nil and rawget(list.a, list.key) == nil then
+        local function size(scope)
+            local last = F.db.markets[scope].last
+            local stats = type(last) == "table" and last.stats
+            return type(stats) == "table" and U.finite(stats.items) and stats.items or math.huge
+        end
+        local a, b = fromHistory, toHistory
+        if size(leg.to) < size(leg.from) then
+            a, b = b, a
+        end
+        list = { a = a, b = b, keys = {}, revision = revision }
+        job.listing = list
+    end
+    local a, b, keys, seen = list.a, list.b, list.keys, 0
+    local key = next(a, list.key)
+    while key ~= nil do
+        if b[key] then
+            keys[#keys + 1] = key
+        end
+        seen = seen + 1
+        if over and seen % 64 == 0 and over() then
+            list.key = key
+            return false
+        end
+        key = next(a, key)
+    end
+    job.keys, job.cursor, job.listing = keys, 1, nil
+    return true
+end
+
 -- Works through the comparison until `over()` says the frame's share is spent (nil: to the end).
--- The items of each house are listed first: a scan may add items between two frames.
 local function housesSome(job, over)
     while job.leg <= #job.legs do
         local leg = job.legs[job.leg]
         local fromHistory, toHistory = historyOf(leg.from), historyOf(leg.to)
-        if not job.keys then
-            job.keys, job.cursor = {}, 1
-            local function size(scope)
-                local last = F.db.markets[scope].last
-                local stats = type(last) == "table" and last.stats
-                return type(stats) == "table" and U.finite(stats.items) and stats.items or math.huge
-            end
-            local a, b = fromHistory, toHistory
-            if size(leg.to) < size(leg.from) then
-                a, b = b, a
-            end
-            for key in pairs(a) do
-                if b[key] then
-                    job.keys[#job.keys + 1] = key
-                end
-            end
+        if not job.keys and not sharedKeys(job, leg, fromHistory, toHistory, over) then
+            return false
         end
         local cut, reverseCut = F.Engine.cutFor(leg.to), F.Engine.cutFor(leg.from)
         local keys = job.keys
@@ -913,6 +937,20 @@ function A.pauseHouses()
     return false
 end
 
+-- A price seen over a day ago may be gone (A.HOUSE_FRESH): asked again of rows kept for longer.
+local function judgeAge(c, now)
+    if now - (c.judged or c.at) < A.HOUSES_SECONDS then
+        return
+    end
+    c.judged = now
+    c.result[1].judged = now
+    for _, row in ipairs(c.result[1]) do
+        row.fresh = U.finite(row.at) and now - row.at <= A.HOUSE_FRESH or false
+    end
+end
+
+-- The rows and the number of houses. `defer`: nil rows while the first comparison runs in the
+-- background, instead of the whole of it in this frame. "count": rows of any age will do.
 function A.houses(defer)
     local scope, now = F.Engine.scope(), clock()
     local c = cache.houses
@@ -927,7 +965,8 @@ function A.houses(defer)
         return {}, #houseScopes()
     end
     local stamp = housesStamp()
-    if ready and c.stamp == stamp and now >= c.at and now - c.at < A.HOUSES_SECONDS then
+    if ready and c.stamp == stamp and now >= c.at and (defer == "count" or now - c.at < A.HOUSES_SECONDS) then
+        judgeAge(c, now)
         return unpack(c.result)
     end
     if ready or defer then
@@ -957,7 +996,7 @@ local function housesSlice(job)
     return housesSome(job, function()
         count = count + 1
         if limit then
-            return count % 8 == 0 and debugprofilestop() >= limit
+            return debugprofilestop() >= limit
         end
         return count >= 150
     end)

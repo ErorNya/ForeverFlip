@@ -103,11 +103,15 @@ All notable changes are listed here. The format follows
   for the server, not processor time.
 - **Sell can post an item with a starting bid, as the game's Sell tab does.** For an item that is not a commodity, a Starting Bid field sits under the price. Leave it empty for a buyout only. A bid above the buyout is refused before anything is sent, and the post still needs your click on Create Auction.
 - **The Auctions tab has a Quantity column, as the game's list does.** The count used to sit after the item name; a commodity shows no bid, only its price.
-- **An idle session uses less processor time.** Packing item records back ran four times a second for ever, about a millisecond a frame and 70 KB of garbage a frame, even with nothing to pack (a trace showed six packs a minute). A pass that packs nothing now waits a second before the next one; right after a scan, passes still run four times a second.
-- **Logging out takes less time with a large price history.** A trace showed 3.1 s of a logout going to re-encoding 59,000 item records, of which idle time had prepared only 1,024. Idle time now prepares up to 16,384 (at most 16 MB, kept for 15 minutes), so the logout re-encodes only the rest. It uses up to 14 MB more memory while idle.
+- **An idle session uses less processor time.** Packing item records back ran four times a second for ever, about a millisecond a frame and 70 KB of garbage a frame, even with nothing to pack (a trace showed six packs a minute). A pass that packs nothing now waits a second before the next one; right after a scan, passes still run four times a second. In combat the packing and the memory cleanup wait until the fight is over.
+- **Logging out takes less time with a large price history.** A trace showed 3.1 s of a logout going to writing 59,000 item records anew. Most of each record's text is now taken over as it is. In a test with a real save of 62,000 records that part took a third less time right after login and two thirds less after a quiet session. The saved file has the same format, so 3.7.0-beta.3 reads it too.
 
 ### Fixed
 
+- **The update notice comes at login again, and old raw scans and old bids are cleared.** Since 3.7.0-beta.2 these
+  three waited for a time that never came, because their start was set on one clock and checked on another.
+- **The game no longer stops for a moment on the first visit to Advisor.** The page worked out Between houses for every
+  item in one go. It now does so in the background and shows the rows when they are ready.
 - **One deal limits bids too, and every purchase when you click.** Place bid, Bid again and Buy out could spend more
   than **Spending limits → One deal** allows. The limit is now checked at the click with the gold you carry at that
   moment, so gold spent since the check counts, for bids and purchases alike. My bids says Limit on a bid that would
@@ -199,6 +203,15 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **New default settings, and the setup window shows which of yours they change.** A new install now opens in
+  Simple mode, with the sniper, **Keep scans for Forever Flip Sync**, **Accept scans from guild and group** and the
+  trace off. The update alone changes nothing you have set. The setup window that opens after it says how many of your
+  settings on the Scanning, Alerts, Interface, Tooltips and Data pages differ, and lists each with what you have and
+  what it becomes before **Apply settings** changes it. **Keep settings** leaves them all, and you are
+  not asked again. If you send scans with Forever Flip Sync, turn **Keep scans for Forever Flip Sync** back on in the
+  Scanning step, because Sync has nothing to upload without it. Classic 3.5 has no setup after an update, so its
+  players keep their settings.
+- **`/ff trace` says when the trace is off** and how to turn it on, because it no longer runs from the start.
 - **The line under All names its groups,** such as "11 deals · 9 on other pages", so it adds up to the number on the
   tab. Cost and profit are still of the deals only.
 - **Buy materials asks for less.** The price limit and the order of buying are gone from the Modern window,
@@ -231,6 +244,17 @@ All notable changes are listed here. The format follows
   the Shared pack's TOC at its next run and the collector writes the Official one, so update Sync
   together with the addon.
 
+- **Background work takes at most a quarter of a frame, whatever your frame rate.** Reading prices, comparing the houses
+  and similar work could take 12 ms of every frame. That is little at 40 frames a second, but at 160 it left about 55.
+  A quarter leaves about 128. The work takes longer to finish, so a full scan you wait for at the auction house
+  gets a larger share.
+- **Reading the prices from Sync and the site at login takes about half the work,** also when the new prices start
+  another day. An item whose prices did not change is left alone.
+- **Settings, Sell and the other pages redraw several times faster with a long list of deals.** Every redraw filtered all
+  deals again, on Settings too, for the one number beside Deals in the side menu. The answers are now kept until the deal,
+  a setting or the scan changes.
+- **The Deals page no longer holds the game when the averages of similar gear are ready.** They were worked out for the
+  whole list in one redraw. They are now ready before the page asks for them.
 - **Pages redraw with less work and less memory.** A redraw that has nothing new to show,
   after a click or an item's name arriving, keeps the strategy chips, the chart panel and the To
   vendor table's order as they were instead of building them again. With 400 deals the Deals page
@@ -239,6 +263,23 @@ All notable changes are listed here. The format follows
 
 ### Development
 
+- `Data.START` lists the settings a new install starts with, and `Data.START_SET` is the number of that set. The setup puts
+  them in its draft until `startSet` in the saved file matches, so a later set can ask everyone again.
+- `Engine.uptime()` is the clock `Engine.update` passes to its parts, and `Engine.deferLogin` sets its due times on it.
+  The mock's `GetTime()` no longer equals `time()`, so a test fails when the two are mixed.
+- `Engine.paceFrame` gives background jobs `Engine.BACKGROUND_SHARE` of the frame and a full scan being read
+  `Engine.WAITED_SHARE`. Of the jobs the deadline turned away, one a frame gets its turn: the one that waited longest.
+- `Data.mergeView(h, day, back)` takes packs that cross midnight and records with 14 days, and `Data.mergeCommit` writes back
+  only the tables that changed. `Market.ringMerge` leaves an unchanged ring's text alone. Hourly sales
+  are written in the same pass. `tests/test_text_updates.py` and `test_hourly_site_merge.py` compare the result with a full
+  merge.
+- `Data.chunkHistories` splices the `wz` and `sz` text of a packed record into the save. The idle preparation of records for
+  the logout is gone, because its result was thrown away every 15 minutes and it cost more than it saved.
+- `Deals.limitsNow()` asks the limits once for a whole list, `Transfer.candidatesOf` keeps the sorted trips, and the Deals page
+  keeps each deal's verdict for at most 10 seconds (`saleVerdict` in `UIDeals.lua`).
+- `Trade.step` runs ten times a second unless a purchase, a post, a sale or a price check is under way
+  (`Trade.stepDue`). `Engine.collectStep` helps the collector only after a job of this addon, because the game counts
+  the memory of all addons together. A tooltip keeps its lines for half a second while Check all or an import runs.
 - `Trade.cancelClick` is the one way a click cancels an auction: it asks when there is a fee. `Trade.cancelAuction` sends
   the cancel. `UI.common.marketFigures` gives the market lists of both windows the value each column shows and sorts by.
 - `tests/test_spending_limits.py`, `test_own_plans.py`, `test_offscreen_selection.py`, `test_deal_counts.py`,

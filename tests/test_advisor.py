@@ -320,7 +320,7 @@ class HolidayTests(unittest.TestCase):
 
 
 class PresetTests(unittest.TestCase):
-    def test_a_hardcore_preset_and_a_new_profile_with_the_sniper(self):
+    def test_a_hardcore_preset_and_a_new_profile_without_the_sniper(self):
         run(SETUP + '''local D, A = ForeverFlip.Data, ForeverFlip.Advisor
         assert(D.PRESETS.hardcore.spendShare < D.PRESETS.careful.spendShare)
         assert(A.hardcore() == false)''')
@@ -329,8 +329,9 @@ class PresetTests(unittest.TestCase):
         for path in toc_files():
             load_lua(lua, path)
         lua.execute("ForeverFlipData=nil;fire('ADDON_LOADED','ForeverFlip')")
+        self.assertFalse(lua.eval('ForeverFlip.db.settings.sniper'))
+        lua.execute("ForeverFlipData={settings={sniper=true}};fire('ADDON_LOADED','ForeverFlip')")
         self.assertTrue(lua.eval('ForeverFlip.db.settings.sniper'))
-        lua.execute("ForeverFlipData={settings={sniper=false}};fire('ADDON_LOADED','ForeverFlip')")
 
 
 class PageTests(unittest.TestCase):
@@ -653,13 +654,19 @@ class AuditTests(unittest.TestCase):
         assert(A.houses() == first and A.housesJob, 'new prices: the last list is shown while the next is built')
         assert(calls == 1, 'in frame slices, not at once')
         local steps = 0
-        while A.housesJob and steps < 100 do A.housesStep(); steps = steps + 1 end
+        while A.housesJob and steps < 400 do A.housesStep(); steps = steps + 1 end
         local second = A.houses()
         assert(second ~= first and not A.housesJob, 'the new list once it is done')
         now = now + A.HOUSES_SECONDS + 1
         assert(A.houses() == second and A.housesJob, 'and again once it is old, for the age of its prices')
         while A.housesJob do A.housesStep() end
-        assert(A.houses() ~= second)
+        local third = A.houses()
+        assert(third ~= second)
+        -- The chip's count keeps the rows: comparing every item again changed only their age.
+        for _, row in ipairs(third) do row.at, row.fresh = now, true end
+        now = now + A.HOUSE_FRESH + 1
+        assert(A.houses('count') == third and not A.housesJob)
+        for _, row in ipairs(third) do assert(row.fresh == false, 'a day old by now') end
         A.compareHouses = real
         putBag(0, 1, 10, 3)
         A.snapshot(false)

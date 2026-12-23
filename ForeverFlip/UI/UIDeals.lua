@@ -4082,6 +4082,86 @@ local function buyReady(d)
     return inUse(d)
 end
 
+-- Whether a resale has the sales and the Sure All asks for, kept for each deal up to
+-- VERDICT_KEEP seconds (up to half less, by its price, so they do not all run out in one redraw).
+-- Every redraw of any page asks for every deal, for the count in the side menu, and checking that
+-- the kept Sure still held took most of it. A deal checked again, another record of the item, a
+-- new scan, the site's prices, stock bought or sold and the two settings all ask again at once.
+local VERDICT_KEEP = 10
+local verdicts = setmetatable({}, { __mode = "k" })
+local verdictRecord = setmetatable({}, { __mode = "kv" })
+local basis, basisRound = {}, nil
+local function verdictBasis()
+    -- Read once a redraw: the same for every deal of it.
+    local round = (UI.countRound or 0) .. "|" .. F.Engine.version
+    local s, last = F.db.settings, F.Scan.last
+    if basisRound ~= round or basis.settings ~= s then
+        local market = F.Data.market(F.db, F.Engine.scope())
+        local char = F.Engine.char()
+        basisRound = round
+        basis.settings, basis.history, basis.char = s, market.history, char
+        basis.data = table.concat({
+            tostring(F.Engine.scope()),
+            tostring(market.siteAt),
+            tostring(market.siteRevision),
+            tostring(market.siteSalesRevision),
+            tostring(F.Share.historyRevision[market.history]),
+            tostring(char),
+        }, "|")
+    end
+    if
+        basis.used ~= basis.data
+        or basis.minimum ~= s.allMinSure
+        or basis.weak ~= s.allHideWeak
+        or basis.scan ~= (last and last.at)
+    then
+        basis.used, basis.minimum, basis.weak, basis.scan = basis.data, s.allMinSure, s.allHideWeak, last and last.at
+        verdicts = setmetatable({}, { __mode = "k" })
+    end
+    return basis
+end
+local function saleVerdict(d, now, score)
+    local from = verdictBasis()
+    local record = rawget(from.history, d.key)
+    local p, stats = from.char.positions[d.key], from.char.stats[d.key]
+    local held, since, sold = p and p.qty, p and p.since, stats and stats.lastSale
+    local v = verdicts[d]
+    if
+        v
+        and now >= v.at
+        and now < v.till
+        and v.exit == d.exit
+        and v.qty == d.qty
+        and v.verified == d.verified
+        and v.checked == d.checkedAt
+        and v.held == held
+        and v.since == since
+        and v.sold == sold
+        and verdictRecord[d] == record
+    then
+        return v.shown, v.why
+    end
+    local shown, why = true, nil
+    if thinData(d.key, d.exit, now) then
+        shown, why = false, "weak"
+    else
+        local minimum = tonumber(F.db.settings.allMinSure) or 0
+        if minimum > 0 then
+            local sure = (score or UI.dealSure)(d, now)
+            if not (U.finite(sure) and sure >= minimum) then
+                shown, why = false, "sure"
+            end
+        end
+    end
+    v = v or {}
+    v.at, v.till = now, now + VERDICT_KEEP * (1 - (U.finite(d.exit) and d.exit or 0) % 97 / 194)
+    v.exit, v.qty, v.verified, v.checked = d.exit, d.qty, d.verified, d.checkedAt
+    v.held, v.since, v.sold = held, since, sold
+    v.shown, v.why = shown, why
+    verdicts[d], verdictRecord[d] = v, record
+    return shown, why
+end
+
 -- Whether All shows this route, and else the filter that hides it (HIDDEN). A market reset is a
 -- resale too: it has a Sure, and Minimum Sure is about every row that has to sell.
 local function matchesRoute(d, now, score, held)
@@ -4102,18 +4182,7 @@ local function matchesRoute(d, now, score, held)
     if d.mode ~= "flip" then
         return true
     end
-    if thinData(d.key, d.exit, now) then
-        return false, "weak"
-    end
-    local minimum = tonumber(F.db.settings.allMinSure) or 0
-    if minimum <= 0 then
-        return true
-    end
-    local sure = (score or UI.dealSure)(d, now)
-    if U.finite(sure) and sure >= minimum then
-        return true
-    end
-    return false, "sure"
+    return saleVerdict(d, now, score)
 end
 
 -- The deal All shows for `d`: its first route that passes every filter. A lot bought for a trip is
@@ -4299,12 +4368,13 @@ local function countRoutes(skip)
         seen[k] = nil
     end
     local D = F.Deals
+    local limits = D.limitsNow()
     for i, d in ipairs(D.list) do
         for route in D.eachRoute(d) do
             local mode = D.routeOf(route)
             if mode and mode ~= skip and seen[mode] ~= i and (route == d or D.route(d, mode) == route) then
                 seen[mode] = i
-                if D.profileAllows(route) then
+                if D.profileAllows(route, limits) then
                     totals[mode] = (totals[mode] or 0) + 1
                 end
             end

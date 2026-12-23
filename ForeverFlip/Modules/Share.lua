@@ -206,12 +206,28 @@ local function price(x)
     return U.finite(value) and value > 0 and value or nil
 end
 
+-- One hour's factor of a price profile from its text (x1000), false when it is none. The same few
+-- hundred come back in every item of a pack, 24 to an item.
+local factors, factorCount = {}, 0
+local function factor(text)
+    local v = factors[text]
+    if v == nil then
+        v = S.dec(text)
+        v = U.finite(v) and v > 0 and v <= 1e4 and v / 1000 or false
+        if factorCount < 4096 then
+            factors[text], factorCount = v, factorCount + 1
+        end
+    end
+    return v
+end
+
 -- Only website packs carry a full month and the optional "//age.price/..."
 -- hourly tail. Keep older prices and hours compact and out of trading records.
 -- `since` = { days, hours }: only what a website pack added since the one merged before (days and
 -- hours 0..since, and the chart days that left the records since); the rest is already in the history.
 -- The pack lists both newest first, so the reading stops at the first older one. The text is read in
--- place: cutting it into records made about 5 KB of garbage an item, 200 MB at a login.
+-- place: cutting it into records made about 5 KB of garbage an item, 200 MB at a login. The patterns
+-- name the characters: %w and %d ask the C library about each one, up to twenty times slower.
 local function dayRecords(text, noSales, site, since, pool)
     local days = pool and pool.days or {}
     if pool then
@@ -231,9 +247,10 @@ local function dayRecords(text, noSales, site, since, pool)
         local pos, last = split + 2, #text
         while pos <= last do
             local after = text:find("/", pos, true) or last + 1
-            local o, m, to = text:match("^(%w+)%.(%w+)()", pos)
+            local o, m, to = text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
             if o == "fc" and pos == split + 2 and not noSales then
-                local rate, chance, tenths, finish = text:match("^fc%.(%w+)%.(%w+)%.(%w+)()", pos)
+                local rate, chance, tenths, finish =
+                    text:match("^fc%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
                 if finish == after and #rate <= 9 and #chance <= 4 and #tenths <= 5 then
                     rate, chance, tenths = S.dec(rate), S.dec(chance), S.dec(tenths)
                     if
@@ -258,17 +275,17 @@ local function dayRecords(text, noSales, site, since, pool)
                     end
                 end
                 for field in text:sub(pos + 3, after - 1):gmatch("[^%.]+") do
-                    fields[#fields + 1] = S.dec(field)
+                    local n = #fields + 1
+                    fields[n] = n == 1 and (S.dec(field) or 0) or n > 1 and factor(field)
                 end
                 if #fields == 25 and U.finite(fields[1]) and fields[1] > 0 then
                     profile = { n = fields[1], f = {} }
                     for hour = 0, 23 do
-                        local v = fields[hour + 2]
-                        profile.f[hour] = U.finite(v) and v > 0 and v <= 1e4 and v / 1000 or nil
+                        profile.f[hour] = fields[hour + 2] or nil
                     end
                 end
             elseif o == "sh" and not noSales then
-                local age, qty, finish = text:match("^sh%.(%w+)%.(%w+)()", pos)
+                local age, qty, finish = text:match("^sh%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
                 if finish == after and #age <= 2 and #qty <= 6 then
                     age, qty = S.dec(age), S.dec(qty)
                     if U.finite(age) and age < F.Market.HOURS_KEPT and U.finite(qty) and qty > 0 and qty <= 1e9 then
@@ -299,10 +316,11 @@ local function dayRecords(text, noSales, site, since, pool)
         -- Rows between the new days and the chart's are already in the history: only their day is
         -- read (a row the full pattern would reject is left out either way).
         local o, min, m, n, s, to
-        local first = newDays and text:match("^(%w+)%.", pos)
+        local first = newDays and text:match("^([0-9A-Za-z]+)%.", pos)
         local skipped = first and S.dec(first)
         if not (U.finite(skipped) and skipped > newDays and skipped < F.Scan.DAYS) then
-            o, min, m, n, s, to = text:match("^(%w+)%.(%w+)%.(%w+)%.(%w+)%.(%w+)()", pos)
+            o, min, m, n, s, to =
+                text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
         end
         local offset = to == after and S.dec(o)
         if newDays and U.finite(offset) and offset >= F.Scan.DAYS + newDays then
@@ -342,7 +360,7 @@ end
 -- A frame budget: true once `ms` milliseconds (or `count` steps without a timer) are used.
 local function budget(ms, count, interval)
     ms = F.Engine.workSlice(ms)
-    interval = interval or 50
+    interval = interval or 8
     local t0 = debugprofilestop and debugprofilestop()
     local n = 0
     return function()
@@ -406,6 +424,8 @@ local scanRow = {
     end,
 }
 
+local ITEM = "^([^,]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+)()"
+local ITEM_DAYS = "^([^,]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z./]*)()"
 function S.decodeSome(ctx, done, limit)
     local body = ctx.body
     while ctx.pos <= #body do
@@ -414,9 +434,9 @@ function S.decodeSome(ctx, done, limit)
         ctx.pos = stop + 1
         local key, m, min, n, days, finish
         if ctx.snap.history then
-            key, m, min, n, days, finish = body:match("^([^,]+),(%w+),(%w+),(%w+),([%w%./]*)()", start)
+            key, m, min, n, days, finish = body:match(ITEM_DAYS, start)
         else
-            key, m, min, n, finish = body:match("^([^,]+),(%w+),(%w+),(%w+)()", start)
+            key, m, min, n, finish = body:match(ITEM, start)
         end
         if finish ~= stop then
             key, m, min, n, days = nil
@@ -746,15 +766,15 @@ end
 S.MERGE_VIEW = true
 function S.mergeSome(ctx, done)
     local snap, history, day, from = ctx.snap, ctx.history, ctx.day, ctx.from
-    -- Only the hours since the last pack, all of them on the pack's own day: a packed record is
-    -- merged through a stand-in that keeps it packed (Data.mergeView).
-    local view = S.MERGE_VIEW and snap.site and ctx.siteSince and ctx.siteSince.days == 0
+    -- Only the hours since the last pack: a packed record is merged through a stand-in that keeps it
+    -- packed (Data.mergeView). The first pack after midnight changes yesterday's row and adds today's.
+    local view = S.MERGE_VIEW and snap.site and ctx.siteSince and ctx.siteSince.days
     while ctx.i <= #snap.items do
         local it = snap.items[ctx.i]
         ctx.i = ctx.i + 1
         local real = history[it.key]
         local packAfter = ctx.repack and not F.Data.isOpen(real)
-        local rec = view and it.siteHistory and real and F.Data.mergeView(real, day, F.Scan.DAYS) or nil
+        local rec = view and it.siteHistory and real and F.Data.mergeView(real, day, view) or nil
         local record = rec or real
         local known = record and F.Market.usual(record)
         if stranger(ctx) and not (U.finite(known) and known > 0) then
@@ -895,6 +915,11 @@ function S.mergeSome(ctx, done)
             ctx.merged = ctx.merged + 1
         end
         if rec then
+            local sale = ctx.sales and ctx.sales[it.key]
+            if ctx.sales and sale ~= true then
+                rec.community = sale and F.Raw.saleOf(sale, snap.at) or nil
+                ctx.sales[it.key] = true
+            end
             F.Data.mergeCommit(rec)
         end
         -- Even a rejected quote can open an item while checking the usual price.
@@ -1001,7 +1026,7 @@ function S.mergeDay(h, day, it, own, site)
     }
     rec[fm], rec[fmin] = it.m, it.min
     table.insert(h.days, pos, rec)
-    F.Market.trimDays(h, F.Scan.DAYS)
+    F.Data.mergeTrim(h, F.Scan.DAYS)
 end
 
 -- Sending

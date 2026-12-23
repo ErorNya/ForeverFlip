@@ -153,7 +153,7 @@ A folder that is a developer's checkout (a link or a `.git` folder inside) is ne
 
 ### Contributing your scans
 
-1. In game: **Settings → Scanning → Keep scans for Forever Flip Sync**. Up to
+1. In game, turn on **Settings → Scanning → Keep scans for Forever Flip Sync**. It is off by default. Up to
    three full scans are retained until the helper acknowledges them, so `/reload` within 45 minutes
    of scanning. They occupy several megabytes each and are written when the game saves, including
    `/reload` and logout.

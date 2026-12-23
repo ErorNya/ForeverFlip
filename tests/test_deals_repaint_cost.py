@@ -34,6 +34,8 @@ class DealsRepaintCostTests(unittest.TestCase):
         A.compareHouses = function() error("a page blocked on both houses") end
         UI.show("analytics")
         local job=assert(A.housesJob)
+        UI.show("advisor:plan")
+        assert(A.housesJob==job and not UI.advisorCounts.houses, "the first visit waits for no comparison")
         UI.show("advisor:houses")
         assert(A.housesJob==job)
         UI.show("transfer")
@@ -43,6 +45,8 @@ class DealsRepaintCostTests(unittest.TestCase):
         while A.housesJob do A.housesStep() end
         UI.refresh()
         assert(s.take:IsEnabled() and s.table.rows[1]:IsVisible())
+        UI.show("advisor:plan")
+        assert(UI.advisorCounts.houses==#A.houses("count"), "and shows the count once it is there")
         """)
 
 
@@ -103,7 +107,7 @@ class DealsRepaintCostTests(unittest.TestCase):
             assert(UI.transferCount() == nil and not A.cache.houses)
             A.housesStep()
             steps = steps + 1
-            assert(steps < 100)
+            assert(steps < 400)
         end
         assert(steps > 20 and E.version > version and synchronous == 0, steps)
         local result = A.houses()

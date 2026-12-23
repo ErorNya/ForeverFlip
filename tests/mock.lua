@@ -3,8 +3,12 @@ now = 1800000000
 function time()
     return math.floor(now)
 end
+-- Seconds since the computer started, as in the game: never the same number as time(). While both
+-- gave one number, a due time set on one clock and read on the other passed every test, and the
+-- login tasks never ran in the game.
+uptimeFrom = 1700000000
 function GetTime()
-    return now
+    return now - uptimeFrom
 end
 function date(fmt, t)
     return os.date(fmt, t)

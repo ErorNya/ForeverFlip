@@ -944,6 +944,13 @@ local function offerLines(view, section, line)
 end
 
 UI.TIP_KEEP = 2
+-- While Check all or a price import works, every answer about any item marks the data as changed. The
+-- lines of an item whose own check and deal are the same are then written again twice a second.
+UI.TIP_BUSY = 0.5
+function UI.tipHolds(kept, moment)
+    local batch = F.Deals.batch
+    return (batch and batch.active or F.Raw.job ~= nil) and moment - kept.at < UI.TIP_BUSY
+end
 function UI.common.tooltipWriters(tooltip, heading)
     local function section(title)
         tooltip:AddLine(heading .. L(title) .. "|r")
@@ -1152,7 +1159,7 @@ function UI.tooltipLines(tooltip, data)
         and kept.worn == worn
         and kept.scope == scope
         and kept.owner == owner
-        and kept.version == version
+        and (kept.version == version or UI.tipHolds(kept, moment))
         and kept.view == view
         and kept.deal == deal
         and kept.moneyStyle == prefs.moneyStyle

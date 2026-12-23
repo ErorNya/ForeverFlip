@@ -511,6 +511,8 @@ class PackageTests(unittest.TestCase):
         for key in pairs(R.FIELDS) do
             assert(s[key] == want[key] and s.settingsUnits[key] == want.settingsUnits[key], key)
         end
+        assert(want.openSimple == nil and s.openSimple == false, 'Expert, never chosen, is sent as Expert')
+        want.openSimple = false
         for key in pairs(R.OPTIONS) do assert(s[key] == want[key], key) end
         assert(s.myProfile.minROI == .4 and s.myProfile.units.spendShare == 'percent')
         assert(box.spendShare:GetText() == '12g 34s 56c', box.spendShare:GetText())

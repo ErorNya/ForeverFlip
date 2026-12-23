@@ -1029,7 +1029,7 @@ function UI.resetSettings()
 end
 
 Form.RESET_SETTINGS_TIP =
-    "Restores Balanced, clears My profiles and turns on the sniper. Prices, sales, journals, language and key bindings stay."
+    "Restores Balanced and the other settings of a new install, and clears My profiles. Prices, sales, journals, language and key bindings stay."
 function UI.confirmResetSettings()
     UI.common.ask("FOREVERFLIP_RESET_SETTINGS", {
         title = L("Reset settings?"),

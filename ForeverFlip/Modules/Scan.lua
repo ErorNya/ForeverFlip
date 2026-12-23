@@ -22,8 +22,8 @@ S.RECOVER_MAX = 300 -- the longest the deferred rows are waited for, however slo
 S.RECOVER_FEW = 100
 S.RECOVER_FEW_IDLE = 5
 S.PREFETCH = 400 -- item ids queued for loading per frame while the answer of a full scan is awaited
--- Milliseconds a frame for reading the full scan's list: 6 read 200 000 auctions in about a
--- minute at 60 frames a second; 12 halves that, the frame rate dropping only while the list is read.
+-- The most milliseconds a frame for reading the full scan's list, within the share of the frame it
+-- may use (E.WAITED_SHARE): 6 read 200 000 auctions in about a minute at 60 frames a second.
 -- While the player clicks or a price check is waited for, READ_SOFT_MS (a purchase: 2).
 S.READ_MS = 12
 S.READ_SOFT_MS = 6
@@ -84,6 +84,11 @@ end
 -- (auxForever holds its sniper back for the same reason). Reading the answer is local work.
 function S.blocking()
     return S.job ~= nil and S.job.state == "waiting"
+end
+
+-- The answer is here and its rows are being read: the player waits for this (E.WAITED_SHARE).
+function S.reading()
+    return S.job ~= nil and S.job.state ~= "waiting"
 end
 
 -- The scan log: the last 20 requests and how each ended (shown by /ff diag).

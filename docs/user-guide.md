@@ -113,7 +113,10 @@ interface then asks for a reload. **Skip setup** leaves the settings as they wer
 offers the reload that changes the rest.
 
 After an update the window opens once with a line about what changed; click it for the full notes.
-**Keep settings** closes it without changes. Tick **Don't show setup after updates** to skip it from then
+When the version has new default settings, a second line says how many of yours they change. **See what changes**
+lists each one with what you have now and what it becomes, and **Apply settings** shows that list first if you have
+not opened it. Turn a scanning switch back on its step to keep it. **Keep settings** closes the window
+without changes and is not asked again; closing it with the cross asks the next time the setup opens. Tick **Don't show setup after updates** to skip it from then
 on, or turn **Show setup after updates** off under **Settings → Interface**. **Open setup** on the same
 page and **Welcome window** in the [launcher](#launcher-options-and-bug-reports) open it at any time.
 
@@ -1080,12 +1083,12 @@ On the **Settings → Scanning** page:
 
 | Control | What it does |
 |---|---|
-| Accept scans from guild and group | On by default. Scans from other Forever Flip users of your realm are added to your history. |
+| Accept scans from guild and group | Off by default. Scans from other Forever Flip users of your realm are added to your history. |
 | Send my scans to the guild | Off by default. Each of your full scans is sent to the guild in the background. |
 | Send my price history: Guild / Group | Sends your price history once: per item the daily records of the last 7 days (cheapest and usual price, units listed, units seen sold), which hold every full scan of those days, and the prices of your last scan. Sending each scan would not fit: an addon message holds 255 characters and one scan already takes minutes. |
 | Player + Send | Sends it to one player (whisper channel; they need Forever Flip and must accept shared scans). |
 | Export as text / Import text | The price history as a text you can send anywhere, for example in Discord, and import on another account or by a friend. |
-| Keep scans for Forever Flip Sync | On by default. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
+| Keep scans for Forever Flip Sync | Off by default; turn it on if you upload scans with Sync. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
 | Share with the whole realm | On by default. A hidden chat channel (`ForeverFlipPrices`, never shown in chat): after logging in Forever Flip asks who has a newer scan, one player answers and sends it, and everyone who is behind keeps it. Your new scans are offered the same way. |
 
 **Sync status** on the page shows the community data the Sync helper wrote, the newest scan of this
@@ -1344,7 +1347,8 @@ lowers its trust when your own stock does not sell. Raise **Resale return** or u
 
 **Crafting page is empty.** Open your own profession windows, wait for the recipe lists to load and check **?** for the saved count.
 
-**Reporting a bug.** Type `/ff trace` for timing diagnostics and `/ff diag` for scan results.
+**Reporting a bug.** The trace is off on a new install: type `/ff trace on` and repeat what went wrong. Then type
+`/ff trace` for timing diagnostics and `/ff diag` for scan results.
 If you need an extended trace, reproduce the problem with `/ff dev` enabled, then turn it off
 again. Diagnostic entries are saved in `ForeverFlipData` and may include item keys, search names
 and timestamps; review them before sharing publicly. Type `/reload`, then open

@@ -64,6 +64,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `trip` | table, while a trip is under way | `{ direction = "out" \| "back", from, to, at, items = { [key] = { name, qty, bought, max, sell, net } } }` (Between houses). |
 | `carried` | table | `carried[key]` = the auction house scope stock of a trip was bought for; cleared when the trip ends. |
 | `characterIdentity`, `identityCollisions` | tables | Character GUID and full name for older owner keys, plus records of names shared by different characters. |
+| `startSet` | number, absent until answered | The set of starting settings (`Data.START_SET`) the player applied or declined in the setup. While it differs, the Modern setup puts `Data.START` in its draft and lists what that changes. |
 | `introSeen` | boolean | The welcome page of the first opening was shown. |
 | `seenVersion` | string | The version whose notes the Modern welcome window last showed. |
 | `hideWelcomeAfterUpdate` | optional boolean | When true, Modern skips automatic update notices. First setup and manual opening still work. |
@@ -79,8 +80,9 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 ## `settings`
 
 These are the fallback values for missing fields in an existing profile. With no saved file,
-`Data.open` first applies the [Balanced profile](user-guide.md#trading-presets) and enables
-the sniper. Upgrading preserves existing limits. Each of the five profiles writes 24 numbers with
+`Data.open` first applies the [Balanced profile](user-guide.md#trading-presets) and then `Data.START`, the
+starting values of the Scanning, Alerts, Interface, Tooltips and Data pages. Upgrading preserves existing limits and
+settings; `Data.START` reaches an older profile only through Apply settings in the setup. Each of the five profiles writes 24 numbers with
 their units and the switches of `Rules.SWITCHES`. The earlier Safe start (`careful`) stays readable
 with its eight numbers. All Deals turns `profileLimits` off, every other profile turns it on. The two
 **Every deal** limits stay independent.
@@ -108,7 +110,7 @@ spend nothing.
 | `itemShare` | `0.3` | Share of the gold one item may hold (stock plus the new resale). |
 | `duration` | `0` | On Forever, `1` = 2 h, `2` = 8 h, `3` = 24 h, `0` = automatic. |
 | `autoScan` | `false` | Automatic full scan every 15 minutes; enabled in Settings. |
-| `sniper` | `false` | Watch for deals between scans. A fresh install sets this to `true`. |
+| `sniper` | `false` | Watch for deals between scans. |
 | `autoVerify` | `false` | Check discovered deals in the background; enabled in Settings. |
 | `backgroundSearch` | `true` | `false`: the auction house is searched only on the player's click; the quick check, the sniper, automatic checks and scans wait. They also wait while another addon's auction page is open. |
 | `reviewLeads` | `true` | Show review rows on Resale and To vendor. |
@@ -153,9 +155,9 @@ spend nothing.
 | `highlight` | `true` | Marks in the game's Buy tab. |
 | `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
-| `shareReceive` | `true` | Merge full scans shared by guild and group members. |
+| `shareReceive` | `false` | Merge full scans shared by guild and group members. |
 | `shareAuto` | `false` | Send each own full scan to the guild. |
-| `rawScans` | `true` | Keep full scans for the Forever Flip Sync helper. |
+| `rawScans` | `false` | Keep full scans for the Forever Flip Sync helper. |
 | `sniperNoGear` | `false` | The sniper and the quick scan leave equipment out, except the shopping list's. |
 | `shareChannel` | `true` | Share full scans with every Forever Flip user of the realm over a hidden channel. |
 | `vendorMargin` | `0` | Percent off the client's vendor price while a merchant has not confirmed it (the old default of 20 is reset once, `vendorMarginReset`). |
@@ -180,7 +182,7 @@ spend nothing.
 | `materialOrder` | `"list"` | Buy materials in plan order, cheapest first (`"cheap"`) or dearest first (`"dear"`). |
 | `minimapButton` | `nil` | Minimap button on or off; `nil` shows it only where the client has no add-on compartment. |
 | `mode` | `"expert"` | The current mode, expert or simple. |
-| `openSimple` | `nil` | Open the small window alongside Forever Flip Buy. |
+| `openSimple` | `nil` | Open the small window alongside Forever Flip Buy. A fresh install sets this to `true`. |
 | `startTab` | `"codex"` | In expert mode, open Forever Flip or its Buy page. |
 | `simpleAt` | `nil` | `{ x, y }` where the simple window was dragged to. |
 | `minimapAngle` | `200` | Where on the minimap's edge the button sits, in degrees. |
@@ -190,7 +192,7 @@ spend nothing.
 | `dealMinProfit` | `0` | Settings → Profile → Every deal sets the least any deal must bring (copper); raises each kind's lower limit. `0` = off. |
 | `dealMinROI` | `0` | The least return any deal must bring; raises each kind's lower limit. `0` = off. |
 | `adaptivePrice` | `false` | Posts of an item that nearly always sells go up to 10% above the cheapest seller (Advisor -> Plan). |
-| `trace` | enabled unless `false` | Collect bounded trace records. `/ff trace on` enables; `/ff trace off` disables. |
+| `trace` | enabled unless `false` | Collect bounded trace records. A fresh install sets this to `false`. `/ff trace on` enables; `/ff trace off` disables. |
 | `dev` | off unless `true` | Include detailed actions, events, pages and frame timings in the trace. `/ff dev` toggles this mode. |
 
 The [tooltip controls](user-guide.md#item-tooltips) also save optional switches for individual

@@ -108,7 +108,7 @@ namespace, here written as `F`.
 | `UITransfer.lua` | `F.UI` | The Between houses page. |
 | `UIButtonTips.lua` | `F.UI` | The hovers of the buttons that buy and bid. `UI.common.showCard` in `UIPageFoot.lua` draws them. |
 | `UISimple.lua` | `F.UI` | Simple mode's window; `Engine.screen` reports it (`simple`) while it is the window in use. |
-| `UIWelcome.lua` | `F.UI` | The setup window: a copy of the settings in five steps, written by Apply settings. After an update it shows the notes of `Data/Changes.lua`. |
+| `UIWelcome.lua` | `F.UI` | The setup window: a copy of the settings in five steps, written by Apply settings. After an update it shows the notes of `Data/Changes.lua` and, until the player answers, lists what the starting settings (`Data.START`) change. |
 
 `Core.lua` and the UI files load last, because they wire the other modules together. The UI page
 files load after `UI.lua` in the order above: each starts with `local S = UI.shared` and takes the
@@ -156,13 +156,14 @@ OnUpdate (every frame, Engine.update)
   Shopping.step      imports and item lookups
   Deals.step         batch prechecks, timeouts, queued requests, retries and background checks
   Sniper.step        process browse rows, advance Quick Scan, browse rounds and key batches
-  Trade.step         purchase timeouts and own-auction price checks (Trade.stepChecks)
+  Trade.step         purchase timeouts and own-auction price checks (Trade.stepChecks); ten times a second when none runs
   Mail.step          paced mail looting
   Share.step         delayed realm-channel answers, one shared-scan message a second, the scan text built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
   Advisor.houses     the next Between houses comparison, in slices, while the last one shows
-  Data.repack        pack again item records unused for 5 minutes
+  Data.repack        pack again item records unused for 5 minutes, not in combat
+  gc.assist          help the collector after a scan, import or house comparison, not in combat
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
   UI.highlightBrowse marks in the game's Buy tab, twice a second
@@ -205,12 +206,19 @@ end of the list; never edit or reorder the existing ones.
 `Engine.input()` marks a hardware callback for feedback on the next frame and holds new automatic
 queries for half a second. It never replays the protected action later. `Engine.workSlice(ms, soft)`
 caps local jobs at 2 ms during trades. Input and foreground checks use the job's soft limit
-(2 ms by default). Full Scan reads for 12 ms normally or 6 ms during input and foreground checks.
+(2 ms by default). Full Scan reads for up to 12 ms, or 6 ms during input and foreground checks.
 Recovery gets 4 ms and evaluation gets 6 ms. Browse processing gets 3 ms. Jobs check their time
 between work units and use count limits when the profiler is unavailable.
-`Engine.paceFrame` sets the shared background budget from the recent frame time: 12 ms at
-40 FPS or more, half at 20 FPS, and never under 3 ms. It drops in the first slow frame and climbs
-back 1 ms a frame. `AH.pump` scales its item requests by the same share (`Engine.pace`).
+`Engine.paceFrame` sets the shared background budget from the recent frame time: a quarter of
+the frame (`Engine.BACKGROUND_SHARE`), so 1.6 ms at 160 FPS and 4.2 ms at 60. While a full scan is
+read at the auction house the share is 0.6 (`Engine.WAITED_SHARE`), and in combat the budget is at most
+2 ms. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
+under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. `AH.pump` scales its item
+requests by that limit (`Engine.pace`). Once the budget is spent, other jobs wait for the next
+frame, except the one that has waited longest.
+
+The game has two clocks. `Engine.clock()` is the date (`time()`), `Engine.uptime()` is `GetTime()`, which
+`Engine.update` passes to its parts as `now`. A due time must be set and compared on the same one.
 
 Tables ask for the items of the rows on screen first (`AH.requestItem(id, true)` from
 `UI.common.visibleRows`). Only the newest screen keeps that priority. Items scrolled away go
@@ -389,11 +397,12 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
    and every logout step bring them back first. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
-   An hourly site pack merges into a packed record through `Data.mergeView(h, day, limit)`,
-   which holds only the newest daily row and decodes the other tables once, and
-   `Data.mergeCommit(view)`, which writes both back into the packed text. A record that does
-   not fit (a later day, a row that would push the oldest out, tables already read back) is
-   merged as before. `tests/test_hourly_site_merge.py` compares both paths.
+   A site pack merges into a packed record through `Data.mergeView(h, day, back)`, which holds
+   only the daily rows of the last `back` days and decodes the other tables when they are asked
+   for, and `Data.mergeCommit(view)`, which writes back what changed. `Data.mergeTrim(h, limit)`
+   drops the days past the limit. A record whose tables are already read back is merged as
+   before. `tests/test_hourly_site_merge.py` compares both paths.
+   At logout `Data.chunkHistories` puts the text of a packed record's `wz` and `sz` into the save as it is.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records
    and compares deals, Sure, Est./day, prices and shared scans.

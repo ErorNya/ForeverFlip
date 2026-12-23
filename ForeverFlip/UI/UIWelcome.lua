@@ -1,11 +1,12 @@
 -- The setup window: five steps on the first opening, after an update and from Settings. Everything
 -- chosen here is a draft, a copy of the settings, until Apply settings on the last step. Skip setup,
 -- Keep settings, Cancel and the close button leave the settings as they were. Nothing here buys or
--- posts.
+-- posts. A player who has not answered the starting settings of Data.START yet has them in the draft,
+-- and the window lists what of theirs that changes before Apply settings changes it.
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L, text, button, editbox = S.F, S.U, S.L, S.text, S.button, S.editbox
-local R = F.Rules
+local R, D = F.Rules, F.Data
 local T = UI.theme
 local C = T.rgb
 local Form = UI.common.form
@@ -45,6 +46,73 @@ local LIMIT = {}
 for _, limit in ipairs(LIMITS) do
     LIMIT[limit[1]] = limit
 end
+
+-- The settings of Data.START by the page of Settings that has them, called what the page calls them.
+-- The ones without a name here have it in Form.SWITCHES or in their number field.
+local START_PAGES = {
+    {
+        "Scanning",
+        { "autoScan" },
+        { "sniper" },
+        { "sniperNoGear" },
+        { "learnBrowsing" },
+        { "backgroundSearch" },
+        { "autoVerify" },
+        { "rawScans" },
+        { "shareReceive" },
+        { "shareAuto" },
+        { "shareChannel" },
+    },
+    {
+        "Alerts",
+        { "tellAuctions", "Chat lines about my auctions" },
+        { "alerts", "Deal notifications" },
+        { "alertSound", "Deal sound" },
+        { "alertFlash", "Flash the taskbar" },
+        { "alertPosition", "Position" },
+        { "alertDuration" },
+        { "alertRepeatMinutes" },
+        { "echo.error", "Errors", "Chat channels" },
+        { "echo.deal", "Deals", "Chat channels" },
+        { "echo.trade", "Trade", "Chat channels" },
+        { "echo.scan", "Scan", "Chat channels" },
+        { "soundSold", "Sound for a sale" },
+        { "soundOutbid", "Sound when outbid" },
+        { "logSound", "Sound for errors" },
+    },
+    {
+        "Interface",
+        { "openSimple", "Start in" },
+        { "startTab", "Expert starting tab" },
+        { "openPage", "Start page" },
+    },
+    {
+        "Tooltips",
+        { "tooltipMode", "Forever Flip lines" },
+        { "tooltipSelling", "Selling" },
+        { "tooltipRecommendation", "Recommendation" },
+        { "tooltipDemand", "Demand" },
+        { "tooltipChart", "Price history line" },
+        { "tooltipHeading", "Faction heading" },
+        { "tooltipTimes", "Best and worst time" },
+        { "tooltipReferences", "References" },
+        { "tooltipWarnings", "Warnings" },
+        { "tooltipStock", "Your stock" },
+    },
+    {
+        "Data",
+        { "trace", "Trace searches, checks and slow moments" },
+        { "dev", "DEV mode" },
+    },
+}
+local START_VALUES = {
+    -- "Left" is already the word for what is left of something in the translations.
+    alertPosition = { LEFT = "Left side", TOP = "Top", BOTTOM = "Bottom", RIGHT = "Right" },
+    openSimple = { [true] = "Simple", [false] = "Expert" },
+    startTab = { buy = "Buy", codex = "Forever Flip" },
+    openPage = { last = "Last", ["deals:all"] = "Deals", shop = "Shopping list", ["sell:sale"] = "Selling" },
+    tooltipMode = { off = "Off", shift = "Only with Shift", always = "Always" },
+}
 
 local TINT = { 0.137, 0.136, 0.21 }
 local DONE = { fill = { 0.137, 0.188, 0.145 }, line = { 0.263, 0.337, 0.271 } }
@@ -197,6 +265,19 @@ local function restoreLimits()
     R.apply(w.draft, own, units)
     w.loadBoxes()
     w.refreshPage()
+end
+
+-- What of the player's own settings Apply would bring to the new defaults, as the draft stands now.
+local function startChanges()
+    return w.choice.offered and D.startChanges(F.db.settings, w.draft) or {}
+end
+
+local function startWord(key, value)
+    if R.FIELDS[key] then
+        return R.show(key, "exact", value)
+    end
+    local list = START_VALUES[key]
+    return L(list and list[value] or type(value) == "string" and value or value and "On" or "Off")
 end
 
 -- Panels and rows ---------------------------------------------------------------------------
@@ -619,31 +700,47 @@ local function profileStep(page)
         w.presetCards[i] = profileCard(page, name)
     end
     w.summary = summaryPanel(page)
-    -- What is new, in one line; a click opens all of it.
-    local news = CreateFrame("Button", nil, page)
-    news:SetPoint("TOPLEFT", w, "TOPLEFT", LEFT, -TOP)
-    news:SetSize(SPAN, 33)
-    local ground = T.rect(news, "BACKGROUND", 0, T.warcraft and C.panel2 or TINT)
-    ground:SetAllPoints()
-    local bar = T.rect(news, "BORDER", 0, C.blue)
-    bar:SetPoint("TOPLEFT")
-    bar:SetPoint("BOTTOMLEFT")
-    bar:SetWidth(1.8)
-    icon(news, "sparkles", 14.9, C.word):SetPoint("LEFT", 12.3, 0)
-    local more = link(news, "What's new", false, function()
+    -- One line across the page; a click opens all of it.
+    local function headline(symbol, caption, open)
+        local b = CreateFrame("Button", nil, page)
+        b:SetSize(SPAN, 33)
+        local ground = T.rect(b, "BACKGROUND", 0, T.warcraft and C.panel2 or TINT)
+        ground:SetAllPoints()
+        local bar = T.rect(b, "BORDER", 0, C.blue)
+        bar:SetPoint("TOPLEFT")
+        bar:SetPoint("BOTTOMLEFT")
+        bar:SetWidth(1.8)
+        icon(b, symbol, 14.9, C.word):SetPoint("LEFT", 12.3, 0)
+        b.more = link(b, caption, false, open)
+        b.more:SetPoint("RIGHT", -11, 0)
+        b.line = words(b, T.text("ForeverFlipSetupNews", 11.4, C.white))
+        b.line:SetPoint("LEFT", 36, LIFT)
+        b.line:SetPoint("RIGHT", b.more, "LEFT", -14, LIFT)
+        b:SetScript("OnClick", function()
+            F.Engine.input()
+            open()
+        end)
+        return b
+    end
+    local news = headline("sparkles", "What's new", function()
         w.showNotes(true)
     end)
-    more:SetPoint("RIGHT", -11, 0)
-    news.line = words(news, T.text("ForeverFlipSetupNews", 11.4, C.white))
-    news.line:SetPoint("LEFT", 36, LIFT)
-    news.line:SetPoint("RIGHT", more, "LEFT", -14, LIFT)
-    news:SetScript("OnClick", function()
-        F.Engine.input()
-        w.showNotes(true)
+    local change = headline("settings", "See what changes", function()
+        w.showChanges(true)
     end)
-    w.news, w.newsButton = news, more
+    w.news, w.newsButton, w.changeNote, w.changeButton = news, news.more, change, change.more
     function page.layout()
-        local top = news:IsShown() and TOP + 45.2 or TOP
+        local count = #startChanges()
+        change:SetShown(count > 0)
+        change.line:SetText(string.format(L("New default settings: %d of yours will change"), count))
+        local top = TOP
+        for _, b in ipairs({ news, change }) do
+            if b:IsShown() then
+                b:SetPoint("TOPLEFT", w, "TOPLEFT", LEFT, -top)
+                top = top + 40
+            end
+        end
+        top = top > TOP and top + 5.2 or top
         local height = TOP + DEEP - top
         local tall = (height - 4 * 7) / 5
         for i, card in ipairs(w.presetCards) do
@@ -653,6 +750,7 @@ local function profileStep(page)
         w.summary.layout(height)
     end
     function page.refresh()
+        page.layout()
         for _, card in ipairs(w.presetCards) do
             card.select(card.preset == w.choice.plan)
         end
@@ -909,25 +1007,144 @@ local function reviewStep(page)
     end
 end
 
--- The release notes, over the step that opened them.
-local function notesPage()
+-- A page over the step that opened it, with a link back to the step.
+local function overPage(symbol, caption)
     local p = CreateFrame("Frame", nil, w)
     p:SetPoint("TOPLEFT", LEFT, -TOP)
     p:SetSize(SPAN, DEEP)
     p:Hide()
     T.panel(p, C.panel, C.line)
-    icon(p, "sparkles", 14, C.word):SetPoint("LEFT", p, "TOPLEFT", INSET, -18)
-    local title = words(p, headFont(), T.caps(L("What's new")))
+    icon(p, symbol, 14, C.word):SetPoint("LEFT", p, "TOPLEFT", INSET, -18)
+    local title = words(p, headFont(), T.caps(L(caption)))
     title:SetPoint("LEFT", p, "TOPLEFT", 36.8, -18 + LIFT)
-    local back = link(p, "Back to setup", false, function()
-        w.showNotes(false)
+    p.back = link(p, "Back to setup", false, function()
+        w.showOver()
     end)
-    back:SetPoint("RIGHT", p, "TOPRIGHT", -INSET, -18)
+    p.back:SetPoint("RIGHT", p, "TOPRIGHT", -INSET, -18)
     local rule = T.rect(p, "ARTWORK", 0, C.rule)
     rule:SetHeight(1)
     rule:SetPoint("TOPLEFT", INSET, -35)
     rule:SetPoint("TOPRIGHT", -INSET, -35)
-    w.notes, w.notesBack, w.noteLines = p, back, {}
+    return p
+end
+
+-- The settings Apply brings to the new defaults: the page of Settings, the name, what the player has
+-- and what it becomes. A dozen lines take the whole width, more of them two columns.
+local function changesPage()
+    local p = overPage("settings", "Your settings that will change")
+    local about = words(p, T.text("ForeverFlipSetupNews", 11.4, C.white))
+    about:SetWordWrap(true)
+    about:SetJustifyV("TOP")
+    about:SetSpacing(3)
+    about:SetWidth(SPAN - 2 * INSET)
+    about:SetPoint("TOPLEFT", INSET, -45)
+    local FIRST, ROOM = 84, DEEP - 84 - 8
+    local names = {}
+    for _, page in ipairs(START_PAGES) do
+        for i = 2, #page do
+            local key, name, card = unpack(page[i])
+            name = name or Form.SWITCHES[key] and Form.SWITCHES[key][1] or R.field(key).label
+            names[key] = card and L(card) .. " · " .. L(name) or L(name)
+        end
+    end
+    w.changes, w.changeLines = p, {}
+    local function lineAt(i)
+        local line = w.changeLines[i]
+        if not line then
+            line = { rule = T.rect(p, "ARTWORK", 0, C.rule), mark = icon(p, "chevron-right", 11.4, C.muted) }
+            line.name = words(p, lineFont())
+            line.now = words(p, noteFont(), "", "RIGHT")
+            line.after = words(p, T.strong("ForeverFlipSetupValue", 11.4, C.white), "", "RIGHT")
+            line.rule:SetHeight(1)
+            line.mark:SetPoint("RIGHT", line.after, "LEFT", -4, -LIFT)
+            line.now:SetPoint("RIGHT", line.mark, "LEFT", -4, LIFT)
+            w.changeLines[i] = line
+        end
+        return line
+    end
+    local function fill()
+        local found, total = {}, 0
+        for _, change in ipairs(startChanges()) do
+            found[change[1]], total = change, total + 1
+        end
+        local rows, pages = {}, 0
+        for _, page in ipairs(START_PAGES) do
+            local head = false
+            for i = 2, #page do
+                local change = found[page[i][1]]
+                if change then
+                    pages = pages + (head and 0 or 1)
+                    head = true
+                    rows[#rows + 1] = { page = page[1], change = change }
+                end
+            end
+        end
+        -- The lines of each column, a page's name before its first one and again after the break.
+        local wide = total + pages <= 12
+        local most = wide and 12 or math.ceil((total + pages + 1) / 2)
+        local columns, at, last = { {}, {} }, 1, nil
+        for _, row in ipairs(rows) do
+            local need = row.page == last and 1 or 2
+            if at == 1 and #columns[1] + need > most then
+                at, last = 2, nil
+            end
+            local column = columns[at]
+            if row.page ~= last then
+                column[#column + 1], last = { head = row.page }, row.page
+            end
+            column[#column + 1] = row
+        end
+        local tall = math.min(24, ROOM / math.max(1, #columns[1], #columns[2]))
+        local index = 0
+        for c, column in ipairs(columns) do
+            local from, to = c == 1 and INSET or 328.3, (wide or c == 2) and SPAN - INSET or 298.5
+            for i, row in ipairs(column) do
+                index = index + 1
+                local line, mid = lineAt(index), -(FIRST + (i - 0.5) * tall)
+                line.name:SetFontObject(row.head and headFont() or lineFont())
+                line.name:SetText(row.head and T.caps(L(row.head)) or names[row.change[1]])
+                line.now:SetText(row.change and startWord(row.change[1], row.change[2]) or "")
+                line.after:SetText(row.change and startWord(row.change[1], row.change[3]) or "")
+                line.after:ClearAllPoints()
+                line.after:SetPoint("RIGHT", p, "TOPLEFT", to, mid + LIFT)
+                line.name:ClearAllPoints()
+                line.name:SetPoint("LEFT", p, "TOPLEFT", from, mid + LIFT)
+                line.name:SetPoint("RIGHT", line.now, "LEFT", -8, 0)
+                line.rule:ClearAllPoints()
+                line.rule:SetPoint("TOPLEFT", from, mid - tall / 2)
+                line.rule:SetPoint("TOPRIGHT", to - SPAN, mid - tall / 2)
+                for name, piece in pairs(line) do
+                    piece:SetShown(name == "name" or name == "rule" or row.change ~= nil)
+                end
+            end
+        end
+        for i = index + 1, #w.changeLines do
+            for _, piece in pairs(w.changeLines[i]) do
+                piece:Hide()
+            end
+        end
+        about:SetText(
+            string.format(
+                L(
+                    "This version has new default settings. Apply settings changes the ones below, %s leaves them as they are. You can change each one back in Settings."
+                ),
+                L(MODES[w.mode][2])
+            )
+        )
+    end
+    function w.showChanges(on)
+        if on then
+            w.choice.told = true
+            fill()
+        end
+        w.showOver(on and p)
+    end
+end
+
+-- The release notes, over the step that opened them.
+local function notesPage()
+    local p = overPage("sparkles", "What's new")
+    w.notes, w.notesBack, w.noteLines = p, p.back, {}
     function w.fillNotes(entries)
         for _, line in ipairs(w.noteLines) do
             line:Hide()
@@ -963,8 +1180,7 @@ local function notesPage()
         end
     end
     function w.showNotes(on)
-        p:SetShown(on)
-        w.pages[w.step]:SetShown(not on)
+        w.showOver(on and p)
     end
 end
 
@@ -1166,7 +1382,12 @@ local function buildFoot()
         if w.step < #STEPS then
             w.go(w.step + 1)
         elseif not w.stopAtWrong() then
-            w.finish()
+            -- Nobody's settings change without the list of them on the screen first.
+            if not w.choice.told and startChanges()[1] then
+                w.showChanges(true)
+            else
+                w.finish()
+            end
         end
     end)
     go.labelHeight, go.labelPad, go.minWidth = 31.6, 57, 107.1
@@ -1190,7 +1411,11 @@ local function buildFoot()
         end
     end
     local back = button(foot, "Back", 75.5, function()
-        w.go(w.step - 1)
+        if w.changes:IsShown() then
+            w.showChanges(false)
+        else
+            w.go(w.step - 1)
+        end
     end)
     back.labelHeight, back.labelPad, back.minWidth = 31.6, 24, 75.5
     T.variant(back, "plain", true)
@@ -1215,6 +1440,9 @@ local function buildFoot()
     end)
     skip:SetScript("OnClick", function()
         F.Engine.input()
+        if w.mode ~= "manual" then
+            F.db.startSet = D.START_SET -- the answer to the new defaults: they are not offered again
+        end
         w.leave()
     end)
     w.nextButton, w.back, w.skip = go, back, skip
@@ -1271,6 +1499,27 @@ local function applyScale()
     end
 end
 
+-- The rest of the new defaults: the ones no step of the setup has a control for.
+local function applyStart()
+    local changes = startChanges()
+    for _, change in ipairs(changes) do
+        local key, value = change[1], change[3]
+        if key == "trace" then
+            F.Log.setTracing(value)
+        elseif key == "dev" then
+            F.Log.setDev(value)
+        elseif type(value) == "boolean" and not key:find("^echo%.") then
+            UI.optionSet(key, value)
+        else
+            D.setStart(F.db.settings, key, value)
+        end
+    end
+    F.db.startSet = D.START_SET
+    if changes[1] then
+        UI.tipCache = nil
+    end
+end
+
 local SWITCHES = { "backgroundSearch", "autoVerify", "autoScan", "sniper", "learnBrowsing", "rawScans", "alerts" }
 local function applyDraft()
     local s, d = F.db.settings, w.draft
@@ -1281,6 +1530,7 @@ local function applyDraft()
             UI.optionSet(key, on)
         end
     end
+    applyStart()
     s.compactRows, s.reduceMotion = d.compactRows, d.reduceMotion
     if s.reduceMotion and UI.win and UI.win.stopTransition then
         UI.win.stopTransition()
@@ -1313,6 +1563,12 @@ local function navigation()
             e.reload()
         end
     end
+    -- `over`: the page shown in place of the open step, or nil for the step.
+    function w.showOver(over)
+        w.notes:SetShown(over == w.notes)
+        w.changes:SetShown(over == w.changes)
+        w.pages[w.step]:SetShown(not over)
+    end
     -- The first box of the open step whose number cannot be read, or nil.
     function w.wrongBox()
         for _, e in ipairs(w.boxes) do
@@ -1338,6 +1594,7 @@ local function navigation()
             page:SetShown(i == w.step)
         end
         w.notes:Hide()
+        w.changes:Hide()
         for _, sync in ipairs(w.syncs) do
             sync()
         end
@@ -1441,6 +1698,7 @@ local function build()
         make(page)
     end
     notesPage()
+    changesPage()
 end
 
 -- The window in the language of the moment, in place of the other one.
@@ -1479,7 +1737,7 @@ function speak(language)
     if language == F.Locale.current then
         return
     end
-    local old, notes = w, w.notes:IsShown()
+    local old, notes, changes = w, w.notes:IsShown(), w.changes:IsShown()
     local at = { old:GetPoint(1) }
     UI.common.previewLanguage(language)
     pick()
@@ -1494,6 +1752,8 @@ function speak(language)
     w.go(old.step)
     if notes then
         w.showNotes(true)
+    elseif changes then
+        w.showChanges(true)
     end
     w.ffOpened = true -- it was open already: no opening animation
     w:Show()
@@ -1507,6 +1767,10 @@ function UI.showWelcome(mode)
     mode = mode == "update" and "update" or not F.db.introSeen and "first" or "manual"
     w.draft, w.choice = U.copy(F.db.settings), { opened = opened }
     w.draft.settingsUnits = type(w.draft.settingsUnits) == "table" and w.draft.settingsUnits or R.nativeUnits()
+    if F.db.startSet ~= D.START_SET then
+        w.choice.offered = true
+        D.start(w.draft)
+    end
     w.choice.plan = UI.currentPreset()
     if w.choice.plan and not Form.PRESETS[w.choice.plan] then
         -- One of My profiles, or the profile of old installs: no card of its own.

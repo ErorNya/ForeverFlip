@@ -163,18 +163,48 @@ local function vendorUnit(s, vendor)
     return value
 end
 
+-- The settings the thresholds come from, as they were when `base` was worked out. A page asks for
+-- every row, and working them out again each time was a quarter of a redraw.
+local FROM = {
+    "dealMinProfit",
+    "dealMinROI",
+    "minProfit",
+    "minROI",
+    "vendorMinDeal",
+    "vendorMinROI",
+}
+local base, fromValue, fromUnit = nil, {}, {}
+local function baseThresholds(s)
+    local units = type(s.settingsUnits) == "table" and s.settingsUnits or nil
+    local same = base ~= nil
+    for i = 1, #FROM do
+        local key = FROM[i]
+        local value, unit = s[key], units and units[key]
+        if fromValue[i] ~= value or fromUnit[i] ~= unit then
+            fromValue[i], fromUnit[i], same = value, unit, false
+        end
+    end
+    if not same then
+        local d = M.THRESHOLDS
+        local profit, roi = M.floors(s)
+        local deal, dealROI = profitFloor(s, "vendorMinDeal", d.vendorMinDeal)
+        base = {}
+        base.minProfit, base.minROI = M.resaleFloors(s)
+        base.vendorMinDeal = math.max(deal, profit)
+        base.vendorMinROI = math.max(s.vendorMinROI or d.vendorMinROI, roi, dealROI)
+    end
+    return base
+end
+
 -- `vendor`: the vendor price of one unit, for a profit per unit set as a share of it. `out` is
 -- filled instead of a new table, for a caller that asks for every row of a list.
 function M.thresholds(s, vendor, out)
     s = s or {}
-    local d = M.THRESHOLDS
-    local profit, roi = M.floors(s)
-    local deal, dealROI = profitFloor(s, "vendorMinDeal", d.vendorMinDeal)
+    local from = baseThresholds(s)
     out = out or {}
-    out.minProfit, out.minROI = M.resaleFloors(s)
+    out.minProfit, out.minROI = from.minProfit, from.minROI
     out.vendorMinProfit = vendorUnit(s, vendor)
-    out.vendorMinDeal = math.max(deal, profit)
-    out.vendorMinROI = math.max(s.vendorMinROI or d.vendorMinROI, roi, dealROI)
+    out.vendorMinDeal, out.vendorMinROI = from.vendorMinDeal, from.vendorMinROI
     return out
 end
 
@@ -3385,7 +3415,7 @@ M.HOURS_KEPT, M.MONTH_KEPT = 24, 30
 -- below that only read the values before their next call make no new table per read.
 local ringScratch = {}
 local function ringRead(text, into)
-    local last, body = tostring(text or ""):match("^(%d+):(.*)$")
+    local last, body = tostring(text or ""):match("^([0-9]+):(.*)$")
     last = tonumber(last)
     local values = into or {}
     if not last then
@@ -3399,6 +3429,17 @@ local function ringRead(text, into)
     return last, values, i
 end
 
+-- A whole ring of `size` slots: its last slot and its values. Digits by name: %d is far slower.
+local WHOLE = {}
+local function wholeRing(text, size)
+    local shape = WHOLE[size]
+    if not shape then
+        shape = "^([0-9]+):(" .. ("[0-9]*,"):rep(size - 1) .. "[0-9]*)$"
+        WHOLE[size] = shape
+    end
+    return text:match(shape)
+end
+
 -- The string with `value` set for `slot` (later slots than the last shift the older ones out).
 function M.ringPut(text, slot, value, size)
     if not (U.finite(slot) and U.finite(value) and value > 0) then
@@ -3408,13 +3449,15 @@ function M.ringPut(text, slot, value, size)
     if not text then
         return slot .. ":" .. string.rep(",", size - 1) .. value
     end
-    local last, body = tostring(text):match("^(%d+):([%d,]*)$")
+    text = tostring(text)
+    local last = tonumber(text:match("^([0-9]+):[0-9,]*$"))
     if last then
-        local shift = slot - tonumber(last)
+        local shift = slot - last
         if shift >= size then
             return slot .. ":" .. string.rep(",", size - 1) .. value
         end
-        if shift >= 0 and select(2, body:gsub(",", "")) == size - 1 then
+        local _, body = wholeRing(text, size)
+        if shift >= 0 and body then
             if shift == 0 then
                 return slot .. ":" .. (body:match("^(.*,)") or "") .. value
             end
@@ -3433,8 +3476,61 @@ end
 -- Reused: an hourly import merges two rings into every item record. Slots after the ring's last one
 -- are not read from the reused list, which still holds the values of the ring read before it.
 local mergeValues, mergeParts = {}, {}
+-- The usual hourly update: a whole ring moved on by an hour or two, with its last few slots given
+-- again. Only those are cut out of the text; nil when the ring or the offsets are of another kind.
+local TAILS = {}
+for n = 1, 6 do
+    TAILS[n] = "^([0-9,]*)" .. (",([0-9]*)"):rep(n) .. "$"
+end
+local function ringTail(text, slot, offsets, size)
+    local deepest = 0
+    for o in pairs(offsets) do
+        if o < 0 or o >= 6 or o % 1 ~= 0 then
+            return nil
+        end
+        deepest = math.max(deepest, o)
+    end
+    local last, body = wholeRing(tostring(text or ""), size)
+    local shift = last and slot - tonumber(last)
+    if not shift or shift < 0 or shift >= size then
+        return nil
+    end
+    if shift > 0 then
+        local first = 1
+        for _ = 1, shift do
+            first = body:find(",", first, true) + 1
+        end
+        body = body:sub(first) .. string.rep(",", shift)
+    end
+    local head, a, b, c, d, e, f = body:match(TAILS[deepest + 1])
+    if not head then
+        return nil
+    end
+    local parts = mergeParts
+    parts[1], parts[2], parts[3], parts[4], parts[5], parts[6] = a, b, c, d, e, f
+    for o, v in pairs(offsets) do
+        parts[deepest + 1 - o] = v and tostring(v) or ""
+    end
+    return slot .. ":" .. head .. "," .. table.concat(parts, ",", 1, deepest + 1)
+end
+
 function M.ringMerge(text, slot, offsets, size)
-    local last, values, n = ringRead(text, mergeValues)
+    local quick = ringTail(text, slot, offsets, size)
+    if quick then
+        return quick
+    end
+    -- A ring of whole numbers keeps their text: reading and writing each one again took most of this.
+    local values, n, last = mergeValues, 0, nil
+    local at, body = tostring(text or ""):match("^([0-9]+):([0-9,]*)$")
+    if at then
+        last = tonumber(at)
+        for piece in (body .. ","):gmatch("([^,]*),") do
+            n = n + 1
+            values[n] = piece
+        end
+    else
+        last, values, n = ringRead(text, mergeValues)
+    end
     local top, parts, count = math.max(last or slot, slot), mergeParts, 0
     for s = top - size + 1, top do
         local v = offsets[slot - s]
@@ -3528,22 +3624,27 @@ function M.dayChange(h, now)
     end
 end
 
+-- What the month's rings keep of a daily row that leaves the records. `newest`: the last row left.
+function M.retireDay(h, old, newest)
+    local shared = U.dayShared(old)
+    local mine = old.ls or not shared and old.s
+    local site = shared and (old.ls and (old.cs or 0) or old.s)
+    if U.finite(mine) and mine > 0 then
+        h.localSoldDays = M.ringPut(h.localSoldDays, old.d, mine, M.MONTH_KEPT)
+    end
+    if U.finite(site) and site > 0 then
+        h.siteSoldDays = M.ringPut(h.siteSoldDays, old.d, site, M.MONTH_KEPT)
+    end
+    if U.dayCm(old) and not U.dayLm(old) and newest and old.d > newest.d - M.MONTH_KEPT then
+        h.sharedDays = M.ringPut(h.sharedDays, old.d, old.m, M.MONTH_KEPT)
+    end
+end
+
 function M.trimDays(h, limit)
     local days = h.days
     while #days > limit do
         local old = table.remove(days, 1)
-        local shared = U.dayShared(old)
-        local mine = old.ls or not shared and old.s
-        local site = shared and (old.ls and (old.cs or 0) or old.s)
-        if U.finite(mine) and mine > 0 then
-            h.localSoldDays = M.ringPut(h.localSoldDays, old.d, mine, M.MONTH_KEPT)
-        end
-        if U.finite(site) and site > 0 then
-            h.siteSoldDays = M.ringPut(h.siteSoldDays, old.d, site, M.MONTH_KEPT)
-        end
-        if U.dayCm(old) and not U.dayLm(old) and days[#days] and old.d > days[#days].d - M.MONTH_KEPT then
-            h.sharedDays = M.ringPut(h.sharedDays, old.d, old.m, M.MONTH_KEPT)
-        end
+        M.retireDay(h, old, days[#days])
     end
 end
 

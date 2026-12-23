@@ -501,22 +501,50 @@ class ScanMemoryTests(unittest.TestCase):
         assert(not weak[1] and count==2 and #F.db.errors==1)
         """)
 
-    def test_work_budget_leaves_each_job_progress_and_resets_after_a_frame(self):
+    def test_late_jobs_take_turns_and_the_budget_resets_after_a_frame(self):
         run(BASE + """
         local t=0
         debugprofilestop=function() return t end
-        local slices={}
+        local slices, ran={}, {}
         S.rebuildChecked=false
         D.pre={quick=true}
         F.Share.later(0,function() end)
         S.step=function() slices[1]=E.workSlice(12) t=t+11 end
-        D.step=function() slices[2]=E.workSlice(4) t=t+3 end
-        F.Share.step=function() slices[3]=E.workSlice(4) end
+        D.step=function() slices[2]=E.workSlice(4) ran[#ran+1]='deals' t=t+3 end
+        F.Share.stepDue=function() return true end
+        F.Share.step=function() slices[3]=E.workSlice(4) ran[#ran+1]='share' end
         E.update(.02)
-        assert(slices[1]==12 and slices[2]==1 and slices[3]==1 and E.workSlice(4)==4)
+        -- A quarter of 20 ms. The scan used it up, so the other jobs wait for the next frame.
+        assert(slices[1]==5 and #ran==0 and E.workSlice(4)==4)
+        local before=0
+        for i=1,12 do
+            E.update(.02)
+            assert(#ran-before<=1, 'one late job a frame')
+            before=#ran
+        end
+        assert(#ran>=6, tostring(#ran))
+        for i=2,#ran do assert(ran[i]~=ran[i-1], 'and they take turns') end
+        assert(slices[2]==1 and slices[3]==1)
         E.input()
         E.update(.02)
         assert(slices[1]==2 and E.workSlice(4)==2)
+        assert(#ran>before, 'a click keeps the jobs moving')
+    """)
+
+    def test_reading_a_scan_at_the_auction_house_gets_a_larger_share(self):
+        run(BASE + """
+        local t, slice=0
+        debugprofilestop=function() return t end
+        S.step=function() slice=E.workSlice(12) end
+        S.job={state='waiting'}
+        for i=1,20 do E.update(1/50) end
+        assert(slice==5, 'waiting for the server reads nothing')
+        S.job={state='reading'}
+        E.update(1/50)
+        assert(slice==12, tostring(slice))
+        F.AH.isOpen=function() return false end
+        E.update(1/50)
+        assert(slice==5, 'finished in the world: play comes first')
         """)
 
     def test_duplicate_events_do_not_invalidate_prices_or_block_selected_trades(self):
