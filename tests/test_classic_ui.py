@@ -906,6 +906,13 @@ class ClassicUnderElvUITests(unittest.TestCase):
             stripped = 0
             ElvUI = { { private = { skins = { blizzard = { enable = true } } },
                 GetModule = function(_, name) return name == 'Skins' and skins or nil end } }
+            -- ElvUI puts these two on every frame.
+            local create = CreateFrame
+            CreateFrame = function(...)
+                local frame = create(...)
+                frame.StripTextures, frame.CreateBackdrop = function() end, function() end
+                return frame
+            end
         """)
         for path in toc_files():
             load_lua(lua, path)

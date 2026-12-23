@@ -60,7 +60,8 @@ the page buttons under it. Shift-click an item to put its link in chat.
 A click on a row chooses it. The panel on the right then shows the item's prices, its chart and the best
 hours to buy and sell, and the bar at the bottom holds the buttons for that row. Actions you need less
 often, such as **Ignore item** and **Ignore seller**, are behind the **…** button of the bar. Rest the
-pointer on the text in the bar to read the full explanation.
+pointer on the middle of the bar for the deal's figures: cost, profit, the average outcome, how soon it sells, the
+sellers and what to know before buying.
 
 | Entry | Tabs |
 |---|---|
@@ -153,7 +154,7 @@ unless shared data newer than your scans covers them.
 |---|---|
 | **Full scan** | Requests all auctions as soon as the house is ready. The button shows the remaining cooldown between requests. |
 | **Sniper: ON / OFF** | Turns the [sniper](#sniper) on or off. |
-| **Check all** | Checks prices across the list and verifies leading offers. **Shift-click** for exact checks of every offer. |
+| **Check all** | Checks prices across the list and reads the listings of the first 100 offers. **Shift-click** for exact checks of every offer. |
 | Auction house (bottom bar, beside the money display) | Which auction house is open: **Alliance AH** (blue), **Horde AH** (red) or **Neutral AH, 15% cut** (gold, at Booty Bay, Gadgetzan or Everlook). Each house keeps its own scans, prices and deals; the window title says it too. |
 | Status line | Active purchases/posts and single-item checks take precedence over bulk progress. Otherwise it shows the scan (`Reading auctions 12000 / 231000`), batch, last message or deal counts. The sniper's figures are in the summary on the left. |
 
@@ -187,8 +188,8 @@ On Levelling, **Route** checks products and ingredients for the plan. **Material
 materials. A material that appears several times gets one price check.
 
 With **40 or more distinct offers** on a Deals list, supported clients check prices in groups
-of up to 100 auction keys. The addon then checks the actual listings for up to 10 leading
-offers and for items whose price it could not establish. A failed group can trigger one broader
+of up to 100 auction keys. The addon then checks the actual listings of the first 100 offers
+and of items whose price it could not establish. A failed group can trigger one broader
 browse to recover missing prices.
 
 **Verified** means the live listings still support an offer. **Price only** means the quantity
@@ -789,6 +790,11 @@ a day for its lowest and usual price, the units listed and the source, such as A
 up to 14 days that Forever Flip has not seen. **Buy time** and **Sell time** show the best hours, and
 **Sales** the units sold.
 
+Left-click another of these names to lay its chart over the one shown, and right-click a name to remove it. The
+last chart stays. Green marks the cheapest price, yellow the dearest and teal the units sold. The units have no scale
+of their own beside prices, so rest the pointer on a day to read them. The charts stay together until you
+choose another item. The charts under the tables work the same way.
+
 Classic draws bars instead: yellow for the usual price, blue for the lowest, green for units sold and
 purple for Auctionator lows.
 
@@ -1044,6 +1050,7 @@ next bought** and **Post all** do. A price or a quantity you type yourself is po
 | Gain to relist | An undercut auction is offered for cancelling only if a new post is expected to bring at least this much more per unit than waiting. Without measured sales it is left alone. |
 | Flag auctions below the floor | Marks your auctions that ask less than the item may be posted at now. Nothing is cancelled for you. |
 | Undercut by, Match at the floor | How far below the cheapest seller to post. When that would go below your floor, **Match at the floor** posts at the seller's own price if your floor allows it. |
+| Match instead of undercutting | Posts at the cheapest seller's own price instead of under it. Players report that at an equal price the newest auction sells first. Off by default; while it is on, **Undercut by** is not used. |
 | Skip my own auctions | On: only other sellers count. Off: a new post joins your own cheapest auction at its price and never undercuts it. |
 | Ignore prices above | Sellers asking more than this are ignored. |
 | Hide items without price history, Hide items below the floor | Leaves such items out of **For sale**, **Post next** and **Post all**. Stock you bought for a merchant stays in the list. |
@@ -1206,8 +1213,10 @@ the mailbox.
 
 - It takes one mail every 0.4 seconds, because faster looting causes errors.
 - It skips player mail and any mail with cash on delivery.
-- It stops when the mailbox closes, your bags are full or no auction mail is left, and prints a
-  summary in chat.
+- A letter the game refuses, such as a second copy of an item you can carry only one of, stays in the mailbox
+  and the rest is taken. With full bags the gold still comes out.
+- It stops when the mailbox closes or nothing more can be taken, and prints a summary in chat with the number
+  of letters left.
 
 Every auction mail is read for the books as it appears in the mailbox, whether you take it with this
 button, with the game's own mailbox or with another mail addon:
@@ -1220,17 +1229,27 @@ button, with the game's own mailbox or with another mail addon:
 
 ### Merchant
 
-In Modern, the merchant opens in a window with **Merchant**, **Buyback** and **Forever Flip** tabs. The
-buttons under the list repair your gear, sell to the merchant and show the profit of what is chosen.
-Use **Game window** to see the game's own merchant window. Click **Forever Flip** to return.
+In Modern, the merchant opens in a window with **Merchant**, **Buyback** and **Forever Flip** tabs and the
+merchant's name in the header. The buttons under the list repair your gear and sell to the merchant.
+**Game window** on the Forever Flip tab shows the game's own merchant window. Click **Forever Flip** to return.
 
-- **Always open** in the header is the setting **Forever Flip merchant window**.
+- Only the **Buy** button buys, and only **Buy back** on the Buyback tab. **A click buys** above the goods sets how many one
+  click takes. Shift-click **Buy** for a full stack.
+- **Only what I can buy** hides goods that are sold out or that you cannot pay for. Goods with a red icon stay: you can buy
+  them, but this character cannot use them. The choice is kept for the next merchant.
+- **Ctrl-click an item** to see it in the dressing room, and Shift-click it to link it in the chat.
+- **Always open** on the Forever Flip tab is the setting **Forever Flip merchant window**.
+- **Sell junk (N)** sells every grey item in your bags. Hover it for the list and the money. Items you keep, send to the
+  auction house or bought to resell stay.
+- **Alt-click an item in your bags** to keep it, anywhere but at the auction house and a mailbox. Sell to vendor, Sell junk and
+  posting then leave it alone. Alt-click it again to undo. The last lines of its tooltip say **Selling and posting: ALLOWED**
+  or **FORBIDDEN**, and what the click changes.
 - **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
   pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
   stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
   **Hidden** items, items without an auction price yet, stock bought
   for resale (it goes to the auction house), and items a merchant has been seen to refuse (a
-  rogue's poisons) — the tab says how many were left out for that reason.
+  rogue's poisons). The Forever Flip tab says how many of your items no merchant buys and names them on hover.
 - **Gear I can't use (N): total** (below it) sells the equipment in your bags your class can never
   wear or wield (a druid's axes, a mage's mail): bound pieces, which never go on the list above, and
   unbound ones the auction house would not pay more for. Cloaks, rings, necks, trinkets and off-hand
@@ -1290,10 +1309,11 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff export` | Opens the journal as CSV. |
 | `/ff log` | Opens Forever Flip's own message window. |
 | `/ff trace` | Opens a window with the text to copy (Ctrl+A, Ctrl+C): where the processor time went, timing statistics, the slowest searches and the last 20 trace lines. |
-| `/ff trace cpu` | The processor report alone: what the game measures for the addon, the busiest parts of its frame update and events, the heaviest frames with what ran in them, and the addons with the longest frames. |
+| `/ff trace cpu` | The game's current FPS, Forever Flip's memory and processor time, the busiest events and the heaviest frames. FPS covers the whole game. It cannot tell you which addon caused a slowdown. |
 | `/ff trace stats` · `/ff trace slow` · `/ff trace N` | Timing totals, the processor report with the slowest searches (their time is waiting for the server, not processor time), or the last `N` trace entries. |
 | `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. These three answer in the chat; every other `/ff trace` report opens the copy window. |
-| `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Prints the addon's memory and time per frame with its processes, your last clicks and page changes with their times, or the item records each house holds open in memory. |
+| `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Shows the game's current FPS with the addon's memory and time per frame, your last clicks and page changes with their times, or the item records each house holds open in memory. |
+| `/ff client` | Tries the newer game calls the addon uses once and lists which work, with the time to compress saved history. |
 | `/ff dev` | Toggles detailed developer traces for actions and events; the basic trace remains separate. |
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |
 | `/ff reset` | Opens a confirmation to clear saved addon data while preserving settings. |

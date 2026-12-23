@@ -342,7 +342,7 @@ end
 -- In UI.common: the Classic window keeps it.
 UI.common.LINKS = {
     discord = "https://discord.gg/4GCQkCXE2S",
-    github = "https://github.com/ErorNya/ForeverFlipSync/releases/latest",
+    github = "https://github.com/ErorNya/ForeverFlip/releases/latest",
 }
 UI.common.COMMUNITY_TEXT = "Get help on Discord or download Forever Flip Sync from GitHub."
 -- The community line, translated, with the name Forever Flip Sync in its own colour: a player

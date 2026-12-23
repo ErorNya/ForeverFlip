@@ -79,6 +79,27 @@ class ReadyFigureTests(unittest.TestCase):
                 assert(UI.scanCard.figures[4]:GetText()==shown, 'the same after a repaint')''')
 
 
+    def test_the_checked_figure_is_the_same_on_every_page(self):
+        run(BASE + '''s.allReadyOnly,s.allBids,stale.verified=false,true,now
+        UI.common.infoRows=function(_,out)
+            out=out or {}
+            out[#out+1]={info='bids',key='bid:1',itemKey='i:30',target='i:30',name='Ring',id=30,cost=900,profit=900}
+            return out,1
+        end
+        F.Scan.last={at=now,scope=F.Engine.scope(),reviews={vendor={},disenchant={},flip={['i:34']={key='i:34',id=34,
+            mode='flip',review=true,qty=1,cost=100,profit=80,exit=300,kind='item',checkedAt=now}}}}
+        UI.leftPanel.GetHeight=function() return 700 end
+        local function told(page)
+            UI.show(page);UI.refresh()
+            return UI.scanCard.figures[3]:GetText()
+        end
+        local elsewhere=told('stats')
+        local n,all=elsewhere:match('(%d+)%D+(%d+)')
+        assert(n and n==all and tonumber(n)==3,elsewhere)
+        assert(told('deals:all')==elsewhere,told('deals:all')..' / '..elsewhere)
+        assert(UI.dealCount('all')==4)''')
+
+
 class CheckAllTests(unittest.TestCase):
     def test_the_hover_says_what_the_button_does_now(self):
         run(SETUP + '''fullScan()

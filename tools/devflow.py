@@ -64,6 +64,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -130,11 +131,24 @@ def stylua() -> str | None:
 
 # The modules the suite is split into. `unittest discover` would find them too, but one process per
 # module is what makes the run parallel and its failures readable.
+TIMES = ROOT / "tests" / "__pycache__" / "times.json"
+TOOK: dict[str, float] = {}
 def test_modules(word: str = "") -> list[str]:
-    """The modules whose name contains `word` (all of them for none), largest first: started last,
-    a long module kept the others' processors idle while it ran alone."""
+    """The modules whose name contains `word` (all of them for none), slowest first: started last,
+    a long module kept the others' processors idle while it ran alone. A module never timed on this
+    computer goes first, the largest of them before the rest."""
     paths = [p for p in (ROOT / "tests").glob("test_*.py") if not word or word in p.stem]
-    return [p.stem for p in sorted(paths, key=lambda p: (-p.stat().st_size, p.stem))]
+    took = durations()
+    return [p.stem for p in sorted(paths, key=lambda p: (-took.get(p.stem, 1e9), -p.stat().st_size, p.stem))]
+
+
+def durations() -> dict[str, float]:
+    """Seconds each test module took the last time it ran here."""
+    try:
+        found = json.loads(TIMES.read_text(encoding="utf-8"))
+        return {str(name): float(value) for name, value in found.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def jobs() -> int:
@@ -146,7 +160,10 @@ def jobs() -> int:
 
 def one_module(name: str) -> subprocess.CompletedProcess[str]:
     cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f"{name}.py", "-q"]
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True, **TEXT, timeout=600)
+    began = time.monotonic()
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, **TEXT, timeout=600)
+    TOOK[name] = round(time.monotonic() - began, 2)
+    return result
 
 
 def run_tests(word: str = "", verbose: bool = False) -> int:
@@ -164,6 +181,11 @@ def run_tests(word: str = "", verbose: bool = False) -> int:
         return 2
     with ThreadPoolExecutor(max_workers=jobs()) as pool:
         results = list(pool.map(one_module, modules))
+    try:
+        TIMES.parent.mkdir(parents=True, exist_ok=True)
+        TIMES.write_text(json.dumps({**durations(), **TOOK}), encoding="utf-8")
+    except OSError:
+        pass  # only the order of the next run is lost
     failures = [(m, r) for m, r in zip(modules, results) if r.returncode != 0]
     total = 0
     for result in results:

@@ -295,7 +295,9 @@ layers make a changed scan useless instead.
    - at most 48 uploads a day per account, and not two scans of one house less than 10 minutes apart;
    - the same file once;
    - the maintainer can ban an account or mark it trusted; scans of trusted accounts are published
-     without waiting for confirmation (and the history check).
+     without waiting for confirmation, unless more than a tenth of their prices are ten times off the known ones;
+   - a scan that others confirm is published once one of the players behind it is trusted or shared a scan at least three
+     days earlier.
 6. **Checks of the contents:** the format, an auction house name ending in Alliance, Horde or
    Neutral, a time at most 7 days old and not in the future, 50 to 3,000,000 auctions, plausible
    stack sizes and prices, and at most half of the auctions unreadable.

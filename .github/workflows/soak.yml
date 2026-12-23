@@ -1,0 +1,73 @@
+name: Soak
+
+# Every test run plays the same sessions. Once a week the simulated auction house plays new random
+# ones, and the job checks whether the game has moved past the version the addon declares.
+on:
+  schedule:
+    - cron: "23 4 * * 3"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to play
+        default: "20"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    name: Play random sessions
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - run: python -m pip install -r requirements-dev.txt
+
+      - name: Random sessions
+        env:
+          MINUTES: ${{ inputs.minutes || '20' }}
+        run: python tools/soak.py --minutes "$MINUTES"
+
+      - name: Random orders of actions
+        env:
+          FF_ORDERS: "3000"
+        run: python -m unittest discover -s tests -p test_action_order.py
+
+  interface:
+    name: Compare the interface version with the live clients
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Open an issue when the TOC is behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/live_interface.py > behind.txt
+          if [ -s behind.txt ]; then
+            title="$(head -n 1 behind.txt)"
+            sed -i 1,2d behind.txt
+            open="$(gh issue list --state open --search "in:title \"$title\"" --json title --jq '.[].title')"
+            if ! grep -Fxq "$title" <<< "$open"; then
+              gh issue create --title "$title" --body-file behind.txt
+            fi
+          fi

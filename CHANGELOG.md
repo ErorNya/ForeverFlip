@@ -4,11 +4,85 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+Report a problem on [Discord](https://discord.gg/4GCQkCXE2S) or [GitHub](https://github.com/ErorNya/ForeverFlip/issues/new/choose).
+Include the addon version and the step that went wrong. Use `/ff bug` to copy a report.
 
 ## [Unreleased]
 
+### Added
+
+- **`/ff trace cpu` and `/ff trace load` show the game's current frame rate.** Run either command while the game feels
+  slow so the report includes the frame rate alongside Forever Flip's memory and processor time.
+- **`/ff client` shows what your game client supports.** It tries the newer game calls the addon uses once and opens the
+  answers in a window ready to copy, so a report can say why the history is or is not compressed for you.
+- **Match instead of undercutting** in the Selling settings, off by default. Your posts then ask the cheapest seller's own
+  price instead of going under it. Players report that at an equal price the newest auction sells first, so you keep your
+  place without pushing the price down.
+- **Restart the game once after this update**, a `/reload` is not enough, because the addon has new files.
+- **What a Waylaid Crate or a Craftsman's Writ costs to fill** is in its tooltip in WoW Forever. A crate lists every bundle
+  it takes with the cheapest first, and each line says how much of it is already in your bags and what the rest costs.
+  A writ also says how much reputation it gives and what one point of it costs you.
+- **A filter on Deals.** Type part of a name, or a rule such as `>5g` for profit, `cost<20g`, `roi>30` or `sure>80`. The
+  totals count only the deals that pass.
+- **My auctions says who stands in front of you.** After a price check a row reads "Same price" when somebody asks what you
+  ask, and the line below says how many cheaper units have to sell first.
+- **A warning when an item keeps coming back.** After three posts in a row that expired or were cancelled, Sell shows it
+  before you pay another deposit.
+- **Your other characters are in the item tooltip**, with how many of the item each of them holds in bags, bank and mail.
+  A selected item on the shopping list says it too, so you can mail it instead of buying it.
+- **Attach items to sell** is a button beside the letter you write at a mailbox. It fills the letter with stacks that sell best
+  on the auction house, for players who sell on another character. Your reserve and hidden items stay, and you write the
+  name and press Send yourself. What you paid stays in the journal of the character who bought the item.
+- **Blue and orange instead of green and red** in the Interface settings, for players who do not tell green from red.
+- **A button that saves a full scan for Sync.** The game writes the scan to disk only at a reload or logout. With scans kept
+  for Sync, an arrow on the Last scan card reloads the interface, so Sync can send the scan while it is fresh. The Classic
+  window has the button on the Scanning page.
+- **`/ff bug` says how often an error came and since when**, and includes errors about Forever Flip that BugGrabber caught.
+- **Sell junk in the merchant window.** Our window covered the game's own button for it. This one sells every grey item in
+  your bags. Hover it to see what goes and for how much. Items you keep, send to the auction house or bought to resell stay.
+- **Alt-click an item in your bags to keep it.** Forever Flip then leaves it out of Sell to vendor, Sell junk and posting.
+  Alt-click it again to undo. At the auction house and a mailbox the click does nothing, because other addons use it there.
+  The last two lines of a bag item's tooltip say in green or red whether selling and posting it is allowed, and what the
+  click changes.
+- **Only what I can buy** in the merchant window hides goods that are sold out or that you cannot pay for. Goods with a red
+  icon stay, because you can still buy them to resell.
+- **Ctrl-click an item in the merchant window to preview it**, as in the game's own. The dressing room opens beside the
+  window.
+
 ### Changed
 
+- **The merchant window is laid out like the game's.** The merchant's name stands in the header instead of the Forever Flip
+  logo, "A click buys" moved above the goods, and your gold has the bottom right corner to itself. Sell junk stands between
+  the repair button and Sell to vendor. The **Always open** switch moved to the window's Forever Flip tab.
+- **Only the Buy button buys at a merchant.** A click on the item itself, left or right, no longer does. Shift-click on Buy
+  takes a full stack. Before, the game read that click as a chat link and nothing was bought.
+- **Close buttons in the Warcraft look are the game's own**, red with the gold cross, in every window of that look.
+
+- **Deals appear about twice as soon after a full scan.** The addon now reads the auctions while the server is still sending
+  them instead of waiting for the last one, and it works out the deals in less time. In a test outside the game with a real
+  scan of 338,862 auctions the deals came after 62 seconds instead of 123. The first 35 seconds are the server's own time and
+  no addon can shorten them. If the list changes its order while it arrives, the addon notices and reads it again from the
+  start. The deals and the price history come out the same. The frame rate drops further than before while the scan is read
+  and worked out, for a shorter time. The arrow that saves the scan for Sync can appear up to a minute after the
+  deals, because the records are packed first and a reload before that would freeze for longer.
+- **Lay charts over each other.** Under a table and in the price history window, a left click on History, Buy time, Sell time or
+  Sales adds that chart to the ones shown, and a right click removes it. Prices share one scale, the units sold stand low
+  behind them, and the note under the pointer reads all of them at once. Another item starts with one chart again.
+- **The text of the selected deal is a table now.** Rest the pointer on the bar under Deals: what the deal costs, what it
+  brings and how soon it sells stand one to a line, with the warnings below. Before, it was a block of a dozen sentences
+  with every seller's full name. If a deal loses money on average, it says so in words.
+- **Price history of a large auction house can be sent to other players.** With about 27,000 items it was too long to send at
+  all. It now goes compressed, in about 1,600 messages, which takes 27 minutes. The other player needs this version too.
+  A history that fitted before is sent as before, and older versions read it.
+- **Scans use less memory and shorter work in the background.** Counting your bags, searching names and writing money made
+  a lot of text that was thrown away at once.
+- **Logging in no longer reads the whole price history.** An item's history is read the first time something asks for
+  it, because a session looks at a small part of what is saved. In a test outside the game the addon's part of the login
+  went from 742 to 66 ms with a 108 MB save. The first login after the update still reads everything once.
+- **The saved file is about half the size** if your game client can compress it: in the same test 108.3 MB became 55.3, and
+  53.7 became 24.8. Each compressed piece is read back and compared before it is saved. The first logout after the update
+  rewrites the whole history and can take a second longer. If you go back to 0x37 or older, the price history looks empty
+  there, but it stays in the file and returns with this version.
 - **Sure is no longer far too low.** On 37 days of auction house data it averaged 25% where 72% of the lots sold within two
   days, and now it says 70%. Most figures go up, so more resales pass the Minimum Sure of your profile. The limits stay as
   they are: before, nearly every lot above 60% sold, and now 9 of 10 do. Rivals who undercut and data a few days
@@ -29,20 +103,92 @@ All notable changes are listed here. The format follows
   Before, they replaced it after 15, when a shard or two still decided the value.
 - **Lost deposits include rivals.** The number of posts an item needs before it sells now counts how often it is undercut, as the
   choice of the duration already did.
+- **Search ignores accents.** "epee" finds "Épée", "oeuvre" finds "Œuvre" and "еж" finds "Ёж" when you add an item to the
+  shopping list, import a list, filter the Buy page or search My bids and sellers. An exact name still wins over one that
+  differs by an accent.
+- **The Ukrainian interface now names things the way ClassicUA does in WoW Forever.** Disenchant is «Руйнування
+  чарів», Enchanting «Накладання чарів», Skinning «Шкуродерство», Cooking «Куховарство», and bag, weapon and slot
+  names follow the same translation, so a word in Forever Flip means what it means on your tooltip.
+- **One Ukrainian word for one thing.** Sure is «Шанс» everywhere, Return is «Дохідність», an auction you posted is a
+  «лот», an outbid is «ставку перебито» and an undercut is «ціну збито». Before, the same thing had up to three names,
+  and a hint could quote a button by a name the button did not have.
 
 ### Fixed
 
+- **The chart no longer keeps bars of the item you looked at before.** If an item had hours without a price, the bars after the
+  first gap stayed on the chart when you chose another item or another view.
+- **The GitHub button opens the release that contains Sync.** Look for the EXE beside the addon ZIP.
+  The old button opened the helper's empty releases page.
+- **Deposits in WoW Forever are counted at what the game takes**: 5%, 20% and 60% of the vendor price for 2, 8 and 24 hours,
+  and at least 1 copper. The estimate for items you never posted still used at least 1 silver, which the game stopped
+  taking between 21 November and 8 December, so cheap items looked like a loss. Auto can now pick another duration for them.
 - **The auction house cut is rounded down, as the game does it.** 43 of 43 sales in saved mail match. The old rounding was a copper
   off in more than half of them, which matters for cheap items.
 - **Green weapons of item level 51 to 60 give a shard 3% of the time, not 5%**, so their disenchant value was too high.
+- **Sell all no longer takes your only Mining Pick.** Profession tools trade for about what a merchant pays, so they could
+  land in Sell to vendor. One of each tool now stays in your bags, there and when a letter is filled. Spare ones still
+  go, and so does a tool you bought to resell or sent to a merchant yourself.
+- **A material the server reported as not bought is booked if its money leaves your bags after all.** If the money was
+  already gone, a message tells you to check your mail before you buy it again, and the purchase waits in the Journal.
+- **Labels left in English inside Ukrainian hints are translated**, such as Check all, Answer next, Sell all, Sure and
+  Est./day. Counts no longer break the grammar ("жодної продажі", "1 предметів").
+- **One damaged number in the price history no longer stops the addon at login.** The piece it sits in stays in the file
+  unread, and the rest loads.
+- **A damaged settings package or shopping list is refused with a message.** A broken letter where a number belongs could
+  raise a Lua error instead.
+
+- **One letter the game refuses no longer stops Take auction mail.** A second copy of an item you can carry only one of, for
+  example, stays in the mailbox and the rest is taken. With full bags the gold still comes out. The chat says how many
+  letters were left.
+- **Check all checks up to 100 deals again, not 10.** On a list of 40 or more it read the listings of the first ten and left the
+  others at "Price only". Bids and trips from other pages no longer count as deals still to check.
+- **Check all is faster on gear.** It searched every known ending of a weapon or armour piece one by one. Now it searches the
+  ending on the list. In a test outside the game 52 gear deals took 37 seconds instead of 284.
+- **Your own gear with a random ending is checked too.** The game sends such an auction without its full name, so Check all
+  passed over it.
+- **Item names on the Buy and Auctions tabs have the colour of their quality**, so a green is green there as well.
+- **The merchant window says whose items no merchant buys**: yours, which stay in your bags. It names them when you hover the
+  line.
+- **Total on sale under My auctions is level with the buttons** when no second line stands below it.
+- **Cancelling one of two equal auctions no longer leaves the other on sale forever.** When the older one had already
+  expired, My auctions kept showing the younger one after it was gone.
+- **A setting damaged in the saved file goes back to its default.** Text in place of a number could stop a page from opening.
+- **One failing part of the window no longer keeps an event from the rest.** After an error in one place, a click or a
+  finished check could be lost everywhere else. The error is still recorded for `/ff bug`.
 
 ### Development
 
+- The TOC also names interface 120107, the Retail build of Blizzard's UI source that `tests/client_api.json` is made from. Nobody
+  has tried the addon in that client yet.
+- Releases carry `release.json`, which WowUp reads to offer a GitHub release to WoW Forever players, and the TOC names the
+  CurseForge, Wago and WoWInterface projects. The packager that uploads there runs from a fixed commit.
 - `Market.confidence` no longer repeats itself for every lower price somebody paid. Sure and its limits share one core (`sureOf`),
   and `Market.sureLimits(sure, parts)` takes the parts instead of counting them again. The formulas are in `docs/how-it-works.md`.
 - One function each for the expected money (`Market.expectedProfit`), the chance a post sells (`Market.postChance`), the cut
   (`Market.net`), the median (`Market.median`), the parts of an amount (`Util.splitMoney`, `Util.joinMoney`) and a whole
   percent (`Util.percent`), which were written out in several places.
+- `test_locale.py` checks that a translation takes the same `%s` and `%d` in the same order as the English text.
+- Migration 15 marks files that can hold `hz3`, the history as strings with an index. `Data.openChunks` turns each record
+  into a number that points at its text, and `Data.thaw`, a read by name or a write loads it. Inside `Data.reading` it
+  stays unread. `Data.chunkHistories` writes untouched strings back as they came. `rawget` and `pairs` on a record need
+  `Data.thaw` or `Data.plainRecord` first.
+- `Data.sampleKeys` lists a house one saved string after another, so a sample that stops early unpacks few of them.
+- DEV mode measures what each long job allocates through `C_AddOnProfiler.MeasureCall`, shown by `/ff memory`, and freezes
+  the constant tables with `table.freeze`, so a write into them fails on its own line. Clients without these calls work as
+  before.
+- `tests/test_broken_text.py` gives randomly damaged texts to every reader of outside text, with a fixed seed.
+- `tests/client_api.json` lists the calls, events and widget methods of both clients. `test_client_api.py` fails for a call
+  neither has. `tools/client_api.py` writes the list from Blizzard's UI source.
+- `tests/saves` holds a saved file from each earlier release, made by `tools/release_saves.py`, and today's code opens them all.
+- `tools/soak.py` plays random sessions with a new seed, once a week on GitHub. A broken one prints the seed that repeats it.
+- `tests/benchmark_counts.json` limits how much work common jobs may do, counted instead of timed.
+- `tools/backtest.py` gives a low and a high figure for what sold, takes a deposit loss, and holds out the last third of the
+  scans. `tools/calibrate.py` scores the Sure forecast with the Brier score and the deviance.
+- `tools/make_orders.py` writes `Data/Orders.lua` from Blizzard's item and quest pages.
+- FF4 is an FF3 text packed with the client's Deflate. It is sent only when the FF3 text passes `S.MAX_PARTS`.
+- The release installs its Python packages by hash, and GitHub attests which workflow built the zip and the exe.
+- `tools/check_savedata.py` and `tools/calibrate.py` read a compressed history. `calibrate.py` also opens the saved
+  strings now: it had found no items in any save whose history a logout had packed.
 
 ## [3.7.0] - 2026-12-23
 

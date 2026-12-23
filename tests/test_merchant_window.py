@@ -269,9 +269,11 @@ class MerchantWindowTests(unittest.TestCase):
         assert(row.info:GetText():find('you have 7', 1, true), row.info:GetText())
         MW.amount:SetText('5')
         row:Click()
+        assert(not bought, 'a click on the item itself never buys')
+        row.buy:Click()
         assert(bought and bought[1] == 1 and bought[2] == 5, 'five bought with one click')
         merchantItems[1].available=2
-        row:Click()
+        row.buy:Click()
         assert(bought[2]==2,'use current stock when a merchant sells out')''')
 
     def test_long_totals_share_the_footer_with_the_wallet_and_repair_cost(self):
@@ -331,6 +333,162 @@ class MerchantWindowTests(unittest.TestCase):
         assert(not MW.frame:IsShown() and MW.back:IsShown())
         MW.back:Click()
         assert(MW.frame:IsShown() and not MW.always:GetChecked(), 'and can be turned on again there')''')
+
+
+FILTER = SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
+for i = 1, 4 do addItem(80 + i, 'Ware ' .. i, 5, 'commodity') end
+local purse = 100
+GetMoney = function() return purse end
+merchantItems = { { id = 81, price = 40 }, { id = 82, price = 500 }, { id = 83, price = 60, available = 0 }, { id = 84, price = 90 } }
+MerchantFrame:Show(); fire('MERCHANT_SHOW')
+local MW = UI.merchantWin
+local pointed
+for _, r in ipairs(MW.goods) do r.IsMouseOver = function() return r == pointed end end
+local function listed()
+    local out = {}
+    for _, r in ipairs(MW.goods) do if r:IsShown() then out[#out + 1] = r.goods end end
+    return table.concat(out, ',')
+end
+local function filter(on) MW.buyable:SetChecked(on); MW.buyable:GetScript('OnClick')(MW.buyable) end
+'''
+
+
+class BuyableFilterTests(unittest.TestCase):
+    def test_only_goods_in_stock_that_the_player_can_pay_for(self):
+        run(FILTER + r'''assert(listed() == '1,2,3,4' and not MW.buyable:GetChecked(), 'off by default')
+        filter(true)
+        assert(listed() == '1,4', listed())
+        assert(F.db.settings.merchantBuyable == true)
+        MW.goods[2].buy:Click()
+        assert(#merchantBought == 1 and merchantBought[1][1] == 4, 'the merchant\'s own number of the item')
+        purse = 1000; UI.merchant(true)
+        assert(listed() == '1,2,4', listed())
+        filter(false)
+        assert(listed() == '1,2,3,4' and F.db.settings.merchantBuyable == false)''')
+
+    def test_tokens_the_player_lacks_count_as_well(self):
+        run(FILTER + r'''CanAffordMerchantItem = function(i) return i ~= 1 end
+        filter(true)
+        assert(listed() == '4', listed())
+        CanAffordMerchantItem = nil
+        UI.merchant(true)
+        assert(listed() == '1,4', listed())''')
+
+    def test_nothing_to_buy_is_said_and_the_choice_is_remembered(self):
+        run(FILTER + r'''purse = 0
+        filter(true)
+        assert(listed() == '' and MW.goodsEmpty:IsShown())
+        fire('MERCHANT_CLOSED'); MerchantFrame:Hide()
+        purse = 100
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        assert(MW.buyable:GetChecked() and listed() == '1,4' and not MW.goodsEmpty:IsShown(), listed())''')
+
+    def test_rows_do_not_move_under_the_pointer_after_a_purchase(self):
+        # The next item would slide under the pointer and a second click would buy it.
+        run(FILTER + r'''filter(true)
+        local row = MW.goods[1]
+        pointed = row
+        purse = 30; UI.merchant(true)
+        assert(listed() == '1,4' and row.goods == 1, 'held: ' .. listed())
+        pointed = nil
+        row:GetScript('OnLeave')(row)
+        assert(listed() == '', 'filtered once the pointer is gone: ' .. listed())''')
+
+
+class ItemClickTests(unittest.TestCase):
+    CLICKS = FILTER + r'''
+    local held, asked = {}, {}
+    IsModifiedClick = function(action) return held[action] or false end
+    HandleModifiedItemClick = function(item, place)
+        asked[#asked + 1] = { item, place }
+        return held.DRESSUP or false
+    end
+    '''
+
+    def test_ctrl_click_opens_the_dressing_room_beside_our_window(self):
+        run(self.CLICKS + r'''
+        held.DRESSUP = true
+        local points
+        DressUpFrame = CreateFrame('Frame', 'DressUpFrame', UIParent)
+        DressUpFrame:Show()
+        local function box(f, left, right) f.GetLeft = function() return left end; f.GetRight = function() return right end
+            f.GetEffectiveScale = function() return 1 end; f.GetWidth = function() return right - left end end
+        box(UIParent, 0, 1400); box(MW.frame, 40, 540); box(DressUpFrame, 370, 820)
+        DressUpFrame.SetPoint = function(_, ...) points = { ... } end
+        MW.goods[3]:GetScript('OnClick')(MW.goods[3], 'LeftButton')
+        assert(#asked == 1 and asked[1][1] == link(83), 'a sold-out item can be looked at too')
+        assert(points[1] == 'TOPLEFT' and points[2] == MW.frame and points[3] == 'TOPRIGHT', 'at the right')
+        box(MW.frame, 880, 1380)
+        MW.goods[1]:GetScript('OnClick')(MW.goods[1], 'LeftButton')
+        assert(points[1] == 'TOPRIGHT' and points[3] == 'TOPLEFT', 'at the left where the screen ends')
+        assert(#merchantBought == 0)''')
+
+    def test_no_click_on_an_item_buys(self):
+        run(self.CLICKS + r'''
+        local row, bought = MW.goods[1], 0
+        F.Compat.buyback = function() bought = bought + 1 end
+        for _, mouse in ipairs({ 'LeftButton', 'RightButton' }) do
+            row:GetScript('OnClick')(row, mouse)
+            MW.buyback[1]:GetScript('OnClick')(MW.buyback[1], mouse)
+        end
+        assert(#merchantBought == 0 and bought == 0)''')
+
+    def test_shift_click_on_buy_takes_a_stack_but_links_while_chat_is_typed(self):
+        run(self.CLICKS + r'''
+        local typing, linked = true, 0
+        held.CHATLINK = true
+        IsShiftKeyDown = function() return true end
+        F.Compat.typingChat = function() return typing end
+        F.Compat.insertLink = function() linked = linked + 1 return true end
+        MW.goods[1].buy:Click()
+        assert(linked == 1 and #merchantBought == 0)
+        typing = false
+        MW.goods[1].buy:Click()
+        assert(linked == 1 and #merchantBought == 1 and merchantBought[1][2] == 200, merchantBought[1][2])''')
+
+
+class MerchantPlaceTests(unittest.TestCase):
+    def test_sell_junk_stands_between_repair_and_sell_to_vendor(self):
+        run(FILTER + r'''F.Compat.repairCost = function() return 0 end
+        local rightOf = {}
+        for _, b in ipairs({ MW.repair, MW.junk }) do
+            b.SetPoint = function(self, _, rel) rightOf[self] = rel end
+        end
+        UI.merchant(true)
+        assert(MW.junk:IsShown() and MW.repair:IsShown())
+        assert(rightOf[MW.junk] == UI.merchantButton and rightOf[MW.repair] == MW.junk)
+        MW.page('buyback')
+        assert(not MW.junk:IsShown())''')
+
+    def test_the_three_buttons_stay_inside_the_window_in_both_languages(self):
+        for language, short in (('en', 'Repair: '), ('uk', 'Ремонт: ')):
+            with self.subTest(language=language):
+                run(FILTER + r'''measureText = true
+                F.Locale.apply('LANG')
+                local many = {}
+                for i = 1, 14 do many[i] = { bag = 0, slot = i, id = 81, key = 'c:81', price = 100, count = 1 } end
+                F.Trade.vendorSellList = function() return many end
+                F.Trade.junkList = function() return many end
+                F.Compat.repairCost = function() return 12345678 end
+                for _, b in ipairs({ MW.repair, MW.junk, UI.merchantButton }) do
+                    local label = {}
+                    function label:GetUnboundedStringWidth()
+                        local plain = b:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', ''):gsub('|T.-|t', '  ')
+                        return select(2, plain:gsub('[^\128-\191]', '')) * CHAR_WIDTH
+                    end
+                    b.GetFontString = function() return label end
+                end
+                UI.merchant(true)
+                local taken = 8.8 + 7 + 7
+                for _, b in ipairs({ MW.repair, MW.junk, UI.merchantButton }) do taken = taken + (b:GetSize()) end
+                assert(taken <= 496.9 - 2 * 14.9, taken)
+                assert((MW.repair:GetText():find('SHORT', 1, true) ~= nil) == ('LANG' == 'uk'), MW.repair:GetText())
+                assert(MW.status:GetText() == '', 'no half word in front of them')
+                F.Compat.repairCost = function() return 0 end
+                F.Trade.junkList = function() return {} end
+                F.Trade.vendorSellList = function() return {} end
+                UI.merchant(true)
+                assert(not MW.repair:GetText():find('SHORT', 1, true))'''.replace('LANG', language).replace('SHORT', short))
 
 
 if __name__ == "__main__":

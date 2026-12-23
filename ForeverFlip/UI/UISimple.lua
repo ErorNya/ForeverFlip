@@ -9,7 +9,6 @@ local L = S.L
 local icon = S.icon
 local nameOf = S.nameOf
 local button = S.button
-local editbox = S.editbox
 local text = S.text
 
 -- The window is as tall as its rows: the header, the tabs, the tools with the progress line, the
@@ -179,6 +178,9 @@ function UI.common.ownedWord(a)
     local status, _, _, silent = F.Trade.ownedStatus(a)
     if silent then
         return "only yours?", false
+    end
+    if status == "cheapest" and UI.common.samePrice(a) then
+        return "same price", false
     end
     return STATUS[status] or "not checked", status ~= "undercut" and status ~= "no_answer"
 end

@@ -8,6 +8,7 @@ local slotName = S.slotName
 
 local QUOTE_WHY = {
     undercut = "one step below the cheapest seller %s",
+    same = "the same price as the cheapest seller %s",
     normal = "normal price: the cheapest seller %s asks too much",
     estimate = "usual price; the AH check gives the exact one",
     sales = "what buyers really paid lately; asking prices above it rarely sell",
@@ -31,7 +32,9 @@ function UI.priceWhy(price, how, cheapest, h)
     end
     local usual, cap = F.Market.usual(h), F.Market.saleCap(h)
     local text
-    if how == "undercut" and U.finite(cheapest) then
+    if (how == "undercut" or how == "same") and U.finite(cheapest) and price >= U.stepDown(cheapest) then
+        text = string.format(L("Why %s: the same price as the next lot still on sale."), U.money(price))
+    elseif how == "undercut" and U.finite(cheapest) then
         text =
             string.format(L("Why %s: just under the next lot still on sale (%s)."), U.money(price), U.money(cheapest))
     elseif how == "sales" and cap and U.finite(usual) and cap < usual then
@@ -406,7 +409,29 @@ local function sameLines(previous, calls)
     return true
 end
 
+-- The lines of the block with the ones about keeping the item under them, over the X line. The joined
+-- list is used again while both parts are the same: the game redraws a tooltip four times a second.
+local function withKeepLines(tooltip, calls)
+    local keep = UI.tipKeep
+    if not keep or keep.tooltip ~= tooltip or not keep.lines then
+        return calls
+    end
+    keep.written = true
+    local joined = UI.tipJoined
+    if not joined or joined.calls ~= calls or joined.keep ~= keep.lines then
+        joined = { calls = calls, keep = keep.lines, all = {} }
+        for _, part in ipairs({ calls, keep.lines }) do
+            for _, c in ipairs(part) do
+                joined.all[#joined.all + 1] = c
+            end
+        end
+        UI.tipJoined = joined
+    end
+    return joined.all
+end
+
 function UI.tipBlock(tooltip, calls, house, colour)
+    calls = withKeepLines(tooltip, calls)
     -- A restricted tooltip raises on NumLines and GetName: the block then keeps the last font.
     pcall(useFontOf, tooltip)
     local heading = not (F.db and F.db.settings.tooltipHeading == false)
@@ -969,6 +994,43 @@ function UI.common.tooltipWriters(tooltip, heading)
     return section, grey, line
 end
 
+-- A crate's bundles or a writ's item (F.Orders), the cheapest first.
+function UI.common.tipOrder(tooltip, id, section, grey)
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local rows = F.Orders.priced(id, function(item)
+        return (F.Crafting.buyCost(history, item))
+    end, F.Compat.itemCount)
+    if not rows then
+        return
+    end
+    section(#rows > 1 and "Fill it with one of these" or "Asks for")
+    for _, r in ipairs(rows) do
+        local key = F.AH.keyFor(r.id)
+        local shown = key and UI.common.nameOf(key)
+        local name = U.linkName(shown) or U.itemInfo(r.id) or shown or "#" .. r.id
+        local note = r.have >= r.count and L("in your bags")
+            or r.have > 0 and r.cost and string.format(L("have %d, the rest %s"), r.have, U.money(r.cost))
+            or r.have > 0 and string.format(L("have %d"), r.have)
+            or nil
+        local price = r.value and U.money(r.value) or L("no price")
+        tipLine(
+            tooltip,
+            "  " .. r.count .. " x " .. name,
+            (note and grey("(" .. note .. ")") .. "  " or "") .. price,
+            0.85,
+            0.85,
+            0.85
+        )
+    end
+    local points = F.Orders.reputation(id)
+    if points then
+        -- What a point costs tells which writ is the cheap way to the next standing.
+        local each = rows[1].value and rows[1].value / points
+        local price = each and "  " .. grey("(" .. string.format(L("%s a point"), U.money(each)) .. ")") or ""
+        tipLine(tooltip, "  " .. L("Reputation"), "+" .. points .. price, 0.85, 0.85, 0.85)
+    end
+end
+
 function UI.common.tipTrend(tooltip, h, now, ref, grey, line)
     -- The usual price against the long 30-day one (Market.longTrend), once it is a week old.
     local trend, ratio, long = F.Market.longTrend(h, now)
@@ -1056,8 +1118,21 @@ function UI.common.tipGearDemand(key, now, market, at, section, line)
     end
 end
 
-function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePrice)
-    if (position and position.qty > 0) or onSale > 0 or sale then
+-- "Mira 24, Lasqa 16" of F.Advisor.others: three names, then how many more.
+function UI.common.holders(others)
+    local names = {}
+    for i = 1, math.min(3, #others) do
+        names[i] = others[i][1] .. " " .. others[i][2]
+    end
+    if #others > 3 then
+        names[4] = "+" .. (#others - 3)
+    end
+    return table.concat(names, ", ")
+end
+
+function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePrice, id)
+    local others = id and F.Advisor.others(id) or {}
+    if (position and position.qty > 0) or onSale > 0 or sale or others[1] then
         section("Yours")
         if sale then
             tipLine(
@@ -1099,6 +1174,9 @@ function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePric
                 0.8,
                 1
             )
+        end
+        if others[1] then
+            tipLine(tooltip, "  " .. L("Your other characters"), UI.common.holders(others), 0.5, 0.8, 1)
         end
     end
 end
@@ -1190,7 +1268,17 @@ function UI.tooltipLines(tooltip, data)
     local now = F.Engine.clock()
     local stale, expires = UI.staleData(now)
     local imported = prefs.tooltipSelling ~= false and (not usual or stale ~= nil) and UI.localHistory(key, h, now)
-    if not view and not imported and not usual and not position and onSale == 0 and not advice and not lastSold then
+    local order = prefs.tooltipSelling ~= false and F.Orders.of(id)
+    if
+        not view
+        and not imported
+        and not usual
+        and not position
+        and onSale == 0
+        and not advice
+        and not lastSold
+        and not order
+    then
         return
     end
     if
@@ -1287,6 +1375,9 @@ function UI.tooltipLines(tooltip, data)
         if news then
             tipLine(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
         end
+    end
+    if order then
+        UI.common.tipOrder(tooltip, id, section, grey)
     end
     local crafts = UI.craftRoutes(id, 3, now)
     if #crafts > 0 then
@@ -1498,7 +1589,7 @@ function UI.tooltipLines(tooltip, data)
         )
     end
     if prefs.tooltipStock ~= false then
-        UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice)
+        UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice, (U.parseKey(key) or {}).id)
     end
     UI.tipCache = {
         key = key,
@@ -1539,6 +1630,81 @@ function UI.warningLines(h, now)
     return lines, news or nil
 end
 
+-- Whether Forever Flip may sell and post the item, and the click that changes it, as the last two lines
+-- of an item's tooltip. The words say it, and the colours say it again: green for what is allowed, red
+-- for what is forbidden, gold for the keys to press, as everywhere in the game. The second line has the
+-- colour of what the click does. `state`: "allowed", "forbidden", or "elsewhere" for a forbidden item
+-- whose tooltip is not over a bag slot the click works on.
+local keepLines = {}
+function UI.keepLines(state)
+    local C, language = UI.C, F.Locale.current
+    local kept = keepLines[state]
+    if kept and kept.language == language and kept.good == C.good and kept.bad == C.bad then
+        return kept.lines
+    end
+    local allowed = state == "allowed"
+    local now, after = allowed and C.good or C.bad, allowed and C.bad or C.good
+    local text = state == "elsewhere"
+            and "To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed"
+        or allowed and "Press %s to FORBID selling and posting this item"
+        or "Press %s to ALLOW selling and posting this item"
+    local keys = "|r" .. TIP_GOLD .. L("Alt + Left-click") .. "|r" .. after
+    local status = L("Selling and posting:") .. " " .. now .. L(allowed and "ALLOWED" or "FORBIDDEN") .. "|r"
+    local tip = UI.tipRecorder()
+    tip:AddLine(status, 1, 1, 1)
+    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, state == "elsewhere")
+    keepLines[state] = { language = language, good = C.good, bad = C.bad, lines = tip.calls }
+    return tip.calls
+end
+
+-- Which of these lines a tooltip gets, or nil. Alt-click works on a bag slot (Core, E.keepClick). An
+-- item that can be neither sold nor posted has nothing to forbid.
+function UI.keepState(tooltip, data)
+    if not F.db or not tooltip.GetItem then
+        return nil
+    end
+    local link = F.Compat.tooltipLink(tooltip, data)
+    local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+    local key = id and F.AH.keyFor(id, link)
+    if not key then
+        return nil
+    end
+    local bag, slot = nil, nil
+    if F.Engine.canKeep() then
+        bag, slot = F.Compat.tooltipSlot(tooltip)
+    end
+    if F.Trade.hidden(key) then
+        return bag and "forbidden" or "elsewhere"
+    end
+    local info = bag and F.Compat.bagItem(bag, slot)
+    if not info or info.itemID ~= id then
+        return nil
+    end
+    local posted = not info.isBound and not UI.neverAuctioned(data, id)
+    return (posted or not info.hasNoValue) and "allowed" or nil
+end
+
+-- Before the block: what UI.tipBlock writes over its X line. After it: a forbidden item says so without
+-- the block too (prices switched off, held back for Shift, out of date or unknown).
+function UI.readKeep(tooltip, data)
+    UI.tipKeep = nil
+    local state = UI.keepState(tooltip, data)
+    if state then
+        UI.tipKeep = { tooltip = tooltip, state = state, lines = UI.keepLines(state) }
+    end
+end
+function UI.writeKeep(tooltip)
+    local keep = UI.tipKeep
+    UI.tipKeep = nil
+    if not keep or keep.written or keep.state == "allowed" then
+        return
+    end
+    for _, c in ipairs(keep.lines) do
+        writeLine(tooltip, c, true)
+    end
+    UI.tipShow(tooltip, true)
+end
+
 function UI.tooltips()
     if UI.tooltipHooked then
         return
@@ -1547,10 +1713,15 @@ function UI.tooltips()
     -- The item's saved record is read in place (Data.reading): hovering bags and the auction house
     -- opened every record shown, 6 KB each, until the repack minutes later.
     local function safe(tooltip, data)
-        local ok, err = pcall(F.Data.reading, UI.tooltipLines, tooltip, data)
-        if not ok and F.Engine.report then
-            F.Engine.report("tooltip: " .. tostring(err))
+        local function try(...)
+            local ok, err = pcall(...)
+            if not ok and F.Engine.report then
+                F.Engine.report("tooltip: " .. tostring(err))
+            end
         end
+        try(UI.readKeep, tooltip, data)
+        try(F.Data.reading, UI.tooltipLines, tooltip, data)
+        try(UI.writeKeep, tooltip)
     end
     if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)

@@ -182,31 +182,34 @@ class RouteCoverageTests(unittest.TestCase):
 
 
 class CheckAllControls(unittest.TestCase):
-    def test_check_all_screens_prices_and_verifies_the_leading_rows_by_default(self):
-        run(BULK + """
-        list(48)
-        local UI=F.UI
-        for _,d in ipairs(D.list) do d.cost,d.qty,d.found=300,5,now end
-        UI.show('deals:all')
-        UI.bulkButton:Click()
-        assert(D.batch.bulk)
-        finishLive()
-        assert(D.lastBatch.exact==D.BULK_LIVE and D.lastBatch.provisional==48-D.BULK_LIVE)
-        """)
-
-    def test_check_all_verifies_every_survivor_with_the_listings_setting(self):
+    def test_check_all_reads_the_listings_of_every_offer_and_fast_check_of_the_leading_ten(self):
         run(BULK + """
         local keys=list(48)
         local UI=F.UI
-        F.db.settings.checkAllListings=true
+        for _,d in ipairs(D.list) do d.cost,d.qty,d.found=300,5,now end
+        UI.show('deals:all')
+        UI.fastCheck:Click()
+        assert(D.batch.bulk)
+        finishLive()
+        assert(D.lastBatch.exact==D.BULK_LIVE and D.lastBatch.provisional==48-D.BULK_LIVE)
+        UI.bulkButton:Click()
+        finishLive()
+        UI.refresh()
+        assert(D.lastBatch.exact==48 and D.lastBatch.provisional==0, D.lastBatch.exact)
+        for _, k in ipairs(keys) do assert(F.Trade.canBuy(D.get(k))) end
+        """)
+
+    def test_check_all_stops_at_the_listings_limit_and_prices_the_rest(self):
+        run(BULK + """
+        list(48)
+        local UI=F.UI
+        D.BULK_ALL=30
         for _,d in ipairs(D.list) do d.cost,d.qty,d.found=300,5,now end
         UI.show('deals:all')
         UI.bulkButton:Click()
         assert(D.batch.bulk)
         finishLive()
-        UI.refresh()
-        assert(D.lastBatch.exact==48 and D.lastBatch.provisional==0)
-        for _, k in ipairs(keys) do assert(F.Trade.canBuy(D.get(k))) end
+        assert(D.lastBatch.exact==30 and D.lastBatch.provisional==18)
         """)
 
     def test_control_click_price_screens_then_selection_verifies(self):

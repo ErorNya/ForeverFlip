@@ -4,7 +4,6 @@
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F = S.F
-local U = S.U
 local L = S.L
 local text = S.text
 local button = S.button
@@ -1194,7 +1193,7 @@ function UI.createSellingSettings(p)
     choices(p, listings, "flagStale")
     local undercuts = block(p, "Undercuts", 2, place(3, "Undercuts"))
     fields(undercuts, "undercuts", route)
-    choices(p, undercuts, "matchLowest", "skipOwn")
+    choices(p, undercuts, "matchPrice", "matchLowest", "skipOwn")
     level(p)
     local market = block(p, "Market limits", 1, place(3, "Undercuts"))
     fields(market, "market", route)
@@ -2079,6 +2078,17 @@ function UI.createDisplaySettings(p)
             UI.refreshStatus()
         end
     )
+    UI.safeColorsBox = cardCheck(
+        scale,
+        "Colour-blind colours",
+        "Shows good in blue and bad in orange, because green and red can look the same.",
+        F.db.settings.safeColors,
+        function(box)
+            F.db.settings.safeColors = box:GetChecked() == true
+            T.applyPreferences()
+            changed()
+        end
+    )
     function UI.syncUIScale()
         local percent, mode, ratio = UI.displayScalePercent()
         UI.scaleMode.sync()
@@ -2171,6 +2181,7 @@ function UI.createDisplaySettings(p)
         UI.startTabChoice.sync(simple)
         UI.startPage.sync(simple or F.db.settings.startTab == "buy")
         UI.reduceMotionBox:SetChecked(F.db.settings.reduceMotion)
+        UI.safeColorsBox:SetChecked(F.db.settings.safeColors)
         standard:SetEnabled(UI.canShowStandardAuction())
     end
 

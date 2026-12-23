@@ -809,6 +809,43 @@ function UI.refreshPostNext(slice)
     return queue
 end
 
+-- Beside the letter the player writes: puts in the stacks that sell best on the auction house, for a
+-- character that does the selling. Its own frame, and the game's name field and Send are not touched.
+function UI.common.attachButton()
+    if not SendMailFrame or not F.Compat.canAttach() then
+        return
+    end
+    local b
+    local function paint()
+        local n = #F.Mail.toSell()
+        b:SetText(L("Attach items to sell") .. " (" .. n .. ")")
+        if b.fitWidth then
+            b.fitWidth()
+        end
+        b:SetEnabled(n > 0)
+    end
+    b = button(SendMailFrame, "Attach items to sell", 190, function()
+        if F.Mail.attach() == 0 then
+            F.Engine.notify("mail_full")
+        end
+        paint()
+    end)
+    b:SetPoint("BOTTOMLEFT", MailFrame, "BOTTOMRIGHT", 6, 4)
+    UI.tip(
+        b,
+        "Attach items to sell",
+        "Fills this letter with stacks from your bags that sell best on the auction house. Your reserve and hidden items stay. Write who gets it and press Send, then attach the next ones. What you paid stays in this character's journal."
+    )
+    b:HookScript("OnShow", paint)
+    F.Engine.listen("inventoryChanged", function()
+        if b:IsVisible() then
+            paint()
+        end
+    end)
+    UI.attachItems = b
+    paint()
+end
+
 -- Mailbox: one button takes all auction house mail (paced). The Modern window has it under a list of
 -- the letters (UIMail.lua); the button on the mailbox stands in for that window once it is closed.
 function UI.mail(open)
@@ -826,6 +863,7 @@ function UI.mail(open)
         -- tells of the end of a visit without a hook on the game's frame.
         UI.mailWatch = CreateFrame("Frame", nil, MailFrame)
         UI.mailWatch:SetScript("OnHide", F.Engine.mailClosed)
+        UI.common.attachButton()
     end
     local n = open and F.Mail.count() or 0
     if UI.showMail and UI.showMail(open) then

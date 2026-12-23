@@ -109,6 +109,15 @@ function C.combatLockdown()
     end
 end
 
+function C.frameRate()
+    if type(GetFramerate) == "function" then
+        local ok, fps = pcall(GetFramerate)
+        if ok and not C.secret(fps) and type(fps) == "number" and fps > 0 and fps < math.huge then
+            return fps
+        end
+    end
+end
+
 -- The checkbox also works on clients without an accessibility CVar.
 function C.reducedMotion()
     if F.db and F.db.settings and F.db.settings.reduceMotion then
@@ -435,6 +444,59 @@ function C.topAddons(which, count)
     return out
 end
 
+-- fn(...) as pcall runs it, measured by the game's profiler: the kilobytes it allocated, then pcall's
+-- answer. The profiler counts what was allocated, so a collection in the middle of a long job does not
+-- hide it, as it does from the difference in memory (Log.kb). Kilobytes are nil without the call.
+-- Each measurement makes a table, so only DEV mode's long jobs ask for it.
+local ran, refused = false, false
+local function guarded(fn, ...)
+    ran = true
+    return pcall(fn, ...)
+end
+
+local function measured(done, results, ...)
+    if done then
+        local bytes = type(results) == "table" and results.allocatedBytes
+        return U.finite(bytes) and bytes / 1024 or nil, ...
+    end
+    -- `guarded` raises nothing, so this error is the profiler's own: it is not asked again.
+    refused = true
+    return nil, false, results
+end
+
+function C.measure(fn, ...)
+    local call = type(C_AddOnProfiler) == "table" and C_AddOnProfiler.MeasureCall
+    if type(call) ~= "function" or refused then
+        return nil, pcall(fn, ...)
+    end
+    ran = false
+    local kb, ok, a, b = measured(pcall(call, guarded, fn, ...))
+    if refused and not ran then
+        return nil, pcall(fn, ...)
+    end
+    return kb, ok, a, b
+end
+
+-- `t` and the tables in it made read-only by the game, so a line that writes into a constant table
+-- raises an error where it is, not a wrong number later. False where the client has no such call.
+function C.freeze(t, seen)
+    local freeze = table.freeze
+    if type(freeze) ~= "function" then
+        return false
+    end
+    seen = seen or {}
+    if seen[t] then
+        return true
+    end
+    seen[t] = true
+    for _, v in pairs(t) do
+        if type(v) == "table" then
+            C.freeze(v, seen)
+        end
+    end
+    return (pcall(freeze, t))
+end
+
 -- GetItemInfo moved to C_Item on the WoW Forever client; the global may be missing. The last three
 -- (subclass, bind type, expansion) are Retail's: the expansion decides what an item disenchants into.
 -- On WoW Forever a recipe's or manual's tooltip hands out the link of the item it makes, through
@@ -705,6 +767,116 @@ function C.useBagItem(bag, slot)
     C_Container.UseContainerItem(bag, slot)
 end
 
+-- The letter being written: whether this client lets an addon attach to it, its free places, and one
+-- stack put into a place. Who gets it and the sending stay with the player and the game's window.
+function C.canAttach()
+    return C_Container ~= nil
+        and C_Container.PickupContainerItem ~= nil
+        and ClickSendMailItemButton ~= nil
+        and HasSendMailItem ~= nil
+        and CursorHasItem ~= nil
+end
+
+function C.letterPlaces()
+    local free = {}
+    for i = 1, C.canAttach() and (ATTACHMENTS_MAX_SEND or 12) or 0 do
+        if not HasSendMailItem(i) then
+            free[#free + 1] = i
+        end
+    end
+    return free
+end
+
+function C.attachBagItem(bag, slot, place)
+    if CursorHasItem() then
+        return false -- the player holds something: it would be dropped into the letter
+    end
+    C_Container.PickupContainerItem(bag, slot)
+    ClickSendMailItemButton(place)
+    if CursorHasItem() then
+        ClearCursor() -- refused: back into its slot
+        return false
+    end
+    return true
+end
+
+-- fn(bag, slot) after an Alt-click with the left button on an item in the bags. The game's bag buttons,
+-- and those bag addons make from them, end every modified click in this function, which does nothing
+-- for Alt alone. Only the item's place is read.
+function C.onBagAltClick(fn)
+    if not hooksecurefunc or type(HandleModifiedItemClick) ~= "function" then
+        return false
+    end
+    hooksecurefunc("HandleModifiedItemClick", function(_, place)
+        if type(place) ~= "table" or not (IsAltKeyDown and IsAltKeyDown()) then
+            return
+        end
+        if IsShiftKeyDown and IsShiftKeyDown() or IsControlKeyDown and IsControlKeyDown() then
+            return
+        end
+        if GetMouseButtonClicked and GetMouseButtonClicked() ~= "LeftButton" then
+            return
+        end
+        local bag, slot = place.bagID, place.slotIndex
+        if bag and slot then
+            fn(bag, slot)
+        end
+    end)
+    return true
+end
+
+-- A click with a modifier on an item in a list of ours does what it does on the game's own items:
+-- Ctrl opens the dressing room, Shift links the item in the chat. With a bag slot, Alt keeps it
+-- (C.onBagAltClick). True when the game took the click.
+function C.itemClick(link, bag, slot)
+    if not link or type(HandleModifiedItemClick) ~= "function" then
+        return false
+    end
+    local place = bag and slot and ItemLocation and ItemLocation:CreateFromBagAndSlot(bag, slot) or nil
+    return HandleModifiedItemClick(link, place) and true or false
+end
+
+-- Whether the client's dressing room can show the item; nil when it cannot say.
+function C.dressable(link)
+    if not link or not C_Item or not C_Item.IsDressableItemByID then
+        return nil
+    end
+    local ok, can = pcall(C_Item.IsDressableItemByID, link)
+    if ok then
+        return can and true or false
+    end
+end
+
+-- The bag and slot of the item under a tooltip, when its owner is one of the game's bag buttons (bag
+-- addons build on the same button) or a row of ours that takes the same click (`altKeeps`): the places
+-- where Alt-click keeps an item.
+function C.tooltipSlot(tooltip)
+    local owner = tooltip.GetOwner and tooltip:GetOwner()
+    if type(owner) ~= "table" then
+        return nil
+    end
+    local bag, slot
+    if rawget(owner, "altKeeps") then
+        bag, slot = rawget(owner, "bag"), rawget(owner, "slot")
+    else
+        if not owner.GetBagID or not owner.GetID then
+            return nil
+        end
+        local ok, b, s = pcall(function()
+            return owner:GetBagID(), owner:GetID()
+        end)
+        bag, slot = ok and b or nil, ok and s or nil
+    end
+    if not (U.finite(bag) and U.finite(slot)) then
+        return nil
+    end
+    for _, carried in ipairs(C.bagIndexes()) do
+        if carried == bag then
+            return bag, slot
+        end
+    end
+end
+
 -- fn(bag, slot) after every use of a bag item, the player's right-click too. A post-hook: the call
 -- itself is the game's own.
 function C.onUseBagItem(fn)
@@ -831,6 +1003,19 @@ function C.merchantBuy(i, qty)
     return false
 end
 
+-- Whether the player can pay for one of the merchant's item `i` now: its money, and the tokens or
+-- items it costs, which only the game counts.
+function C.merchantAffords(i, price)
+    if (price or 0) > (GetMoney and GetMoney() or 0) then
+        return false
+    end
+    if not CanAffordMerchantItem then
+        return true
+    end
+    local ok, affords = pcall(CanAffordMerchantItem, i)
+    return not ok or affords ~= false
+end
+
 function C.buybackCount()
     return GetNumBuybackItems and GetNumBuybackItems() or 0
 end
@@ -905,8 +1090,8 @@ function C.merchantItem(i)
     end
 end
 
--- Lossless Deflate of a string kept in memory (C_EncodingUtil). Nil when the client has no such
--- call or it fails: the caller then keeps the text as it is. Nothing compressed is ever saved.
+-- Lossless Deflate of a string (C_EncodingUtil). Nil when the client has no such call or it fails:
+-- the caller then keeps the text as it is.
 local function encoding(name)
     local ns = C_EncodingUtil
     return type(ns) == "table" and type(ns[name]) == "function" and ns[name] or nil
@@ -914,6 +1099,15 @@ end
 
 function C.canCompress()
     return encoding("CompressString") ~= nil and encoding("DecompressString") ~= nil
+end
+
+function C.canPack()
+    return C.canCompress() and encoding("EncodeBase64") ~= nil and encoding("DecodeBase64") ~= nil
+end
+
+-- Whether a text C.packText wrote can be read in this client.
+function C.canUnpack()
+    return encoding("DecodeBase64") ~= nil and encoding("DecompressString") ~= nil
 end
 
 function C.deflate(text)
@@ -932,4 +1126,83 @@ function C.inflate(data)
     end
     local ok, out = pcall(fn, data)
     return ok and type(out) == "string" and out or nil
+end
+
+-- A long text as the saved file can hold it compressed: Deflate, the fast level because the player
+-- waits for a logout, then Base64, since the file cannot keep every byte as it is. Read back and
+-- compared before it is trusted. Nil when any step is missing or fails. `small`: the ordinary level,
+-- for a text that takes longer to send than to pack.
+function C.packText(text, small)
+    local shrink, encode = encoding("CompressString"), encoding("EncodeBase64")
+    if not shrink or not encode or type(text) ~= "string" then
+        return nil
+    end
+    local method = Enum and Enum.CompressionMethod and Enum.CompressionMethod.Deflate
+    local level = not small and Enum and Enum.CompressionLevel and Enum.CompressionLevel.OptimizeForSpeed
+    local ok, out = pcall(function()
+        return encode(method and level and shrink(text, method, level) or shrink(text))
+    end)
+    if ok and type(out) == "string" and C.unpackText(out) == text then
+        return out
+    end
+end
+
+-- What this client does with the newer calls, for /ff client: which exist, and whether those the
+-- addon relies on work. The tests have none of them, so only a run in the game can tell.
+function C.checkClient(text, icon)
+    local out, missing = { have = {}, missing = {} }, nil
+    local texture = CreateFrame and CreateFrame("Frame"):CreateTexture()
+    for _, call in ipairs({
+        { "table.create", table.create },
+        { "table.freeze", table.freeze },
+        { "C_AddOnProfiler.MeasureCall", type(C_AddOnProfiler) == "table" and C_AddOnProfiler.MeasureCall },
+        { "C_EncodingUtil.CompressString", encoding("CompressString") },
+        { "C_EncodingUtil.DecompressString", encoding("DecompressString") },
+        { "C_EncodingUtil.EncodeBase64", encoding("EncodeBase64") },
+        { "C_EncodingUtil.DecodeBase64", encoding("DecodeBase64") },
+        { "C_Intl.CompareStrings", type(C_Intl) == "table" and C_Intl.CompareStrings },
+        {
+            "C_DurationUtil.CreateDurationTextBinding",
+            type(C_DurationUtil) == "table" and C_DurationUtil.CreateDurationTextBinding,
+        },
+        { "Texture:SetSVG", texture and texture.SetSVG },
+    }) do
+        missing = type(call[2]) ~= "function"
+        local list = missing and out.missing or out.have
+        list[#list + 1] = call[1]
+    end
+    -- Bytes above 127 that count as digits make the readers of pasted texts take them for numbers.
+    out.digits = ("\185"):find("%d") ~= nil
+    local frozen = { 1 }
+    out.frozen = C.freeze(frozen) and not pcall(function()
+        frozen[2] = 2
+    end)
+    out.kb = C.measure(function()
+        return string.rep("x", 100000)
+    end)
+    local clock = debugprofilestop or function()
+        return 0
+    end
+    local t0 = clock()
+    local packed = C.packText(text)
+    local t1 = clock()
+    out.size, out.packed, out.packMs = #text, packed and #packed, t1 - t0
+    if packed then
+        out.same = C.unpackText(packed) == text
+        out.unpackMs = clock() - t1
+    end
+    if texture and texture.SetSVG then
+        local ok, loaded = pcall(texture.SetSVG, texture, icon)
+        out.svg = ok and loaded and true or false
+    end
+    return out
+end
+
+function C.unpackText(data)
+    local decode = encoding("DecodeBase64")
+    if not decode or type(data) ~= "string" then
+        return nil
+    end
+    local ok, out = pcall(decode, data)
+    return ok and C.inflate(out) or nil
 end

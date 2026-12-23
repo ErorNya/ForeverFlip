@@ -320,7 +320,7 @@ class WindowParityTests(unittest.TestCase):
         assert(#view.sellRows == 6 and #view.rows == 3)
         """)
 
-    def test_a_long_merchant_name_is_in_the_hover_of_the_heading(self):
+    def test_the_heading_is_the_merchants_name_and_a_long_one_keeps_the_height(self):
         run(BASE + """
         local npc = "Tom"
         function UnitName(unit) return unit == "npc" and npc or "Player" end
@@ -328,11 +328,11 @@ class WindowParityTests(unittest.TestCase):
         MerchantFrame:Show()
         fire('MERCHANT_SHOW')
         local win = UI.merchantWin
-        local heading, height = win.name:GetText(), win.height
-        assert(win.npcName == npc)
+        local height = win.height
+        assert(win.name:GetText() == npc)
         npc = "Harlan Bagley the Tailor"
         UI.merchant(true)
-        assert(win.npcName == npc and win.name:GetText() == heading and win.height == height)
+        assert(win.name:GetText() == npc and win.height == height)
         """)
 
     def test_the_sale_list_is_as_tall_as_its_rows(self):
@@ -372,22 +372,22 @@ class WindowParityTests(unittest.TestCase):
         win.tabs.buyback:Click()
         local row = win.buyback[1]
         item.link = "item:72"
-        row:Click()
+        row.buy:Click()
         assert(#bought==0 and row.link=="item:72", "a sale replaced the slot before MERCHANT_UPDATE")
         item.price = 130
-        row:Click()
+        row.buy:Click()
         item.stack = 4
-        row:Click()
+        row.buy:Click()
         assert(#bought==0 and row.count:GetText()=="4")
-        row:Click()
+        row.buy:Click()
         assert(#bought==1 and bought[1]==1, "an unchanged slot still buys back")
         item.link=nil
         UI.merchant(true)
         item.name="Another item"
-        row:Click()
+        row.buy:Click()
         assert(#bought==1 and row.name:GetText()==item.name)
         item=nil
-        row:Click()
+        row.buy:Click()
         assert(#bought==1 and not row:IsShown())
         """)
 
@@ -495,14 +495,14 @@ class WindowParityTests(unittest.TestCase):
         fire('MERCHANT_SHOW')
         local win = UI.merchantWin
         local row = win.goods[1]
-        assert(row:IsShown() and not row:IsEnabled() and row.info:GetText():find('0 left'))
-        row:Click()
+        assert(row:IsShown() and not row.buy:IsEnabled() and row.info:GetText():find('0 left'))
+        row.buy:Click()
         assert(#merchantBought == 0)
         assert(win.foot.events.MERCHANT_UPDATE)
         merchantItems[1].available = 3
         win.foot:GetScript('OnEvent')(win.foot, 'MERCHANT_UPDATE')
-        assert(row:IsEnabled() and row.info:GetText():find('3 left'))
-        row:Click()
+        assert(row.buy:IsEnabled() and row.info:GetText():find('3 left'))
+        row.buy:Click()
         assert(#merchantBought == 1 and merchantBought[1][2] == 1)
         win.page('buyback')
         assert(win.buybackEmpty:IsShown())
@@ -517,17 +517,17 @@ class WindowParityTests(unittest.TestCase):
         fire('MERCHANT_SHOW')
         local row = UI.merchantWin.goods[1]
         merchantItems[1].available = 0
-        row:Click()
+        row.buy:Click()
         IsShiftKeyDown = function() return true end
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought == 0, 'sold out before the stock event reached the window')
         merchantItems[1].available = 3
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought == 1 and merchantBought[1][2] == 3)
         merchantItems[1].available = -1
         UI.merchant(true)
-        assert(row:IsEnabled() and not row.price:GetText():find('left'))
-        row:Click()
+        assert(row.buy:IsEnabled() and not row.price:GetText():find('left'))
+        row.buy:Click()
         assert(#merchantBought == 2 and merchantBought[2][2] == 200)
         """)
 
@@ -542,14 +542,14 @@ class WindowParityTests(unittest.TestCase):
         local row = UI.merchantWin.goods[1]
         for _, change in ipairs({{'price',12}, {'quantity',5}, {'extended',true}, {'id',71}}) do
             merchantItems[1][change[1]] = change[2]
-            row:Click()
+            row.buy:Click()
             assert(#merchantBought == 0, change[1])
         end
         assert(row.name:GetText()=='Dye')
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought==1)
         merchantItems = {}
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought==1 and not row:IsShown())
         """)
 
@@ -562,7 +562,7 @@ class WindowParityTests(unittest.TestCase):
         fire('MERCHANT_SHOW')
         local row = UI.merchantWin.goods[1]
         merchantItems[1].id = 71
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought == 0, 'the slot now holds a different item')
         merchantItems[1].id = 70
         local info = C_MerchantFrame.GetItemInfo
@@ -571,8 +571,8 @@ class WindowParityTests(unittest.TestCase):
             if g then g.isPurchasable = false end
             return g
         end
-        row:Click()
+        row.buy:Click()
         assert(#merchantBought == 0)
         UI.merchant(true)
-        assert(not row:IsEnabled())
+        assert(not row.buy:IsEnabled())
         """)

@@ -111,7 +111,7 @@ class FrozenHistoryTests(unittest.TestCase):
         assert(frozen == 40, frozen)
         assert(D.thawAll(db) == 40)
         assert(D.chunkHistories(db) == 40 and D.chunkHistories(control) == 40)
-        for _, chunk in ipairs(db.markets.home.hz2) do assert(not chunk:find('cz', 1, true)) end
+        for _, chunk in ipairs(db.markets.home.hz3) do assert(not chunk:find('cz', 1, true)) end
         local function back(d)
             assert(D.openChunks(d) == 40)
             D.openHistories(d)

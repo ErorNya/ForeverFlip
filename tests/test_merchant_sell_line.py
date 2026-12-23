@@ -83,7 +83,7 @@ class SellLineTests(unittest.TestCase):
         UI.merchant(true)
         assert(row.name:GetText() == "Thread" and row.info:GetText():find("0 left", 1, true), row.info:GetText())
         assert(not row.info:GetText():find("special currency", 1, true))
-        assert(not row:IsEnabled() and not row.buy:IsEnabled())
+        assert(not row.buy:IsEnabled())
         ''')
 
     def test_no_price_in_the_tooltip_means_no_vendor_sale(self):

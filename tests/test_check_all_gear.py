@@ -136,6 +136,25 @@ class CheckAllGearTests(unittest.TestCase):
         assert(every and #keys==2)
         ''')
 
+    def test_the_games_names_leave_out_other_endings_before_any_was_learned(self):
+        run(GEAR + '''
+        F.db.gearEndings = {}; F.Util.endingsChanged()
+        local base = F.Util.keyName(F.Util.itemInfo(20))
+        cached({l=17,s=102,n=base..' of two'}, {l=17,s=101,n=base..' of one'}, {l=18,s=101}, {l=18,s=103,n=base})
+        local info = C.GetItemKeyInfo
+        C.GetItemKeyInfo = function(k)
+            local i = info(k)
+            if i and k.itemSuffix == 101 then i.itemName = i.itemName .. ' of one' end
+            return i
+        end
+        local item = F.Util.parseKey('g:20:' .. base .. ' of one')
+        local keys, every = A.cachedKeys(item)
+        assert(not every and #keys == 3, 'the version named otherwise is left out: ' .. #keys)
+        assert(keys[1].itemSuffix == 101 and keys[2].itemSuffix == 101 and keys[3].itemSuffix == 103)
+        local ask = A.dealKey(item)
+        assert(ask.itemSuffix == 101 and ask.itemLevel == 17, 'the price query asks for that ending')
+        ''')
+
     def test_mixed_versions_and_conflicting_links_stay_in_the_search(self):
         run(GEAR + '''
         cached({l=18,s=101}, {l=18,s=102}, {l=19,s=102,e=nature})

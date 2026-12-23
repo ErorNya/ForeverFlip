@@ -1380,6 +1380,33 @@ function A.warehouse()
     return cached("warehouse", A.countWarehouse)
 end
 
+local PLACES = { "bags", "bank", "mail" }
+
+-- What the player's other characters of this realm hold of an item, as last seen: { name, units }
+-- each, the largest first.
+function A.others(id)
+    local mine, realm, out = F.Engine.owner(), F.Engine.realmName(), {}
+    for owner, c in pairs(F.db.chars or {}) do
+        if type(owner) == "string" and owner ~= mine and owner:sub(1, #realm + 1) == realm .. "-" then
+            local units = 0
+            local stock = type(c.stock) == "table" and c.stock or nil
+            for _, place in ipairs(PLACES) do
+                units = units + math.max(0, tonumber(stock and stock[place] and stock[place][id]) or 0)
+            end
+            if units > 0 then
+                out[#out + 1] = { F.Engine.characterName(owner), units }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a[2] ~= b[2] then
+            return a[2] > b[2]
+        end
+        return a[1] < b[1]
+    end)
+    return out
+end
+
 function A.countWarehouse()
     local realm = F.Engine.realmName() -- owners carry no " (HC)", unlike auction houses
     local history = historyOf()
@@ -1387,7 +1414,7 @@ function A.countWarehouse()
     for owner, c in pairs(F.db.chars or {}) do
         if type(owner) == "string" and owner:sub(1, #realm + 1) == realm .. "-" and type(c.stock) == "table" then
             local who = owner:sub(#realm + 2)
-            for _, place in ipairs({ "bags", "bank", "mail" }) do
+            for _, place in ipairs(PLACES) do
                 for id, n in pairs(c.stock[place] or {}) do
                     n = math.max(0, tonumber(n) or 0)
                     if n > 0 then
@@ -1489,7 +1516,7 @@ function A.plan()
     end
     local post, postGold, posts = 0, nil, {}
     local counts = {} -- the bags read once, not once per item
-    for _, b in ipairs(F.AH.bagItems()) do
+    for _, b in ipairs(F.AH.bagRows()) do
         counts[b.key] = (counts[b.key] or 0) + b.count
     end
     -- What loses value has its own line: not counted under posting too.
@@ -1617,7 +1644,7 @@ end
 -- prices read for one pass.
 function A.forSale()
     local seen, slice, count = {}, {}, 0
-    for _, b in ipairs(F.AH.bagItems()) do
+    for _, b in ipairs(F.AH.bagRows()) do
         if not seen[b.key] and not F.Trade.hidden(b.key) then
             seen[b.key] = true
             count = count + (F.Trade.concealed(b.key, b.id, slice) and 0 or 1)

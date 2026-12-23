@@ -98,7 +98,18 @@ lua = runtime()
 lua.execute("assert(ForeverFlip.Util.money(12345) ~= nil)")
 ```
 
-If you add a game API call, add a fake for it to `mock.lua`, based on behaviour you have seen in game.
+If you add a game API call, add a fake for it to `mock.lua`, based on behaviour you have seen in game. Then write the
+list of client calls again, because `test_client_api.py` fails for a call it does not know. The two folders are copies of
+[wow-ui-source](https://github.com/Gethe/wow-ui-source), branches `forever` and `live`:
+
+```bash
+python tools/client_api.py --forever <folder> --retail <folder>
+```
+
+`python tools/soak.py --minutes 5` plays random sessions and prints the seed of one that breaks. After a release,
+`python tools/release_saves.py vX.Y.Z` adds the saved file of that version to `tests/saves`.
+`python tools/backtest.py` and `python tools/calibrate.py` measure the buying rules and the forecasts on copies of real
+saved files. Run them before and after a change to the sales maths.
 
 ## Pull requests
 
@@ -181,6 +192,17 @@ The `Release` workflow checks that the tag matches the TOC version, runs the tes
 `ForeverFlip-x.y.z.zip` and `ForeverFlipSync.exe` and publishes a GitHub release (GitHub shows the
 SHA-256 of each file). The release notes
 come from that version's section of the changelog.
+
+GitHub also attests which workflow built the files. To check a downloaded one:
+
+```bash
+gh attestation verify ForeverFlipSync.exe --repo ErorNya/ForeverFlip
+```
+
+An antivirus may report a new `ForeverFlipSync.exe`, because few people have run it yet. After publishing, upload the
+published file to [VirusTotal](https://www.virustotal.com/) and note the result. If Microsoft Defender is among those that
+report it, send the file through [Microsoft's form](https://www.microsoft.com/en-us/wdsi/filesubmission) as a software
+developer. Do the same with the form of any other vendor that reports it, and never ask players to switch protection off.
 
 To build an archive locally:
 

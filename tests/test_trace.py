@@ -225,6 +225,42 @@ class TraceTests(unittest.TestCase):
         Log.sampleLoad(1031)
         assert(has('load memory 21480 KB %(%+1000%)'))''')
 
+    def test_game_fps_is_sampled_before_memory_and_shown_in_both_reports(self):
+        run(TRACE + """local calls, refreshed = 0, false
+        GetFramerate=function() calls=calls+1; return refreshed and 20 or 122.375 end
+        UpdateAddOnMemoryUsage=function() refreshed=true end
+        GetAddOnMemoryUsage=function() return 4096 end
+        for _,cmd in ipairs({'trace cpu','trace load'}) do
+            refreshed=false
+            SlashCmdList.FOREVERFLIP(cmd)
+            local text=F.UI.exportFrame.box:GetText()
+            assert(text:find('Game frame rate now: 122.4 FPS.',1,true),text)
+            assert(text:find('Forever Flip memory: 4.0 MB',1,true),text)
+        end
+        refreshed=false
+        F.Locale.apply('uk')
+        assert(table.concat(Log.cpuLines()):find('122.4 кадр/с',1,true))
+        Log.setDev(true)
+        refreshed=false
+        local before=calls
+        Log.sampleLoad(1000)
+        Log.sampleLoad(1010)
+        assert(calls==before+1 and has('game 122%.4 FPS'), 'one sample per interval')
+        """)
+
+    def test_an_unavailable_game_frame_rate_leaves_the_report_usable(self):
+        run(TRACE + """GetFramerate=nil
+        assert(Log.load().fps==nil)
+        GetFramerate=function() error('unavailable') end
+        assert(Log.load().fps==nil)
+        issecretvalue=function(x) return x==99 end
+        for _,v in ipairs({0,-1,'bad',0/0,math.huge,99}) do
+            GetFramerate=function() return v end
+            assert(Log.load().fps==nil)
+        end
+        assert(not table.concat(Log.cpuLines()):find('Game frame rate',1,true))
+        """)
+
     def test_background_load_sampling_defers_the_expensive_refresh_while_busy(self):
         run(TRACE + """Log.setDev(true)
         local updated=false

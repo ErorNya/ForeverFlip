@@ -119,6 +119,40 @@ class LatePurchaseTests(unittest.TestCase):
         assert(not c.positions[nature] and not T.late)''')
 
 
+# Linen Cloth asked for, confirmed at 900 and still waiting for the server's answer.
+PAYING = BASE + '''fullScan(); D.verify('c:10'); answer()
+assert(T.buy('c:10')); fire('COMMODITY_PRICE_UPDATED', 60, 900); assert(T.confirm())
+local qty = T.op.qty
+local function mail(name)
+    T.onBuyerInvoice({ kind = 'buyer', item = name, bid = 900, buyout = 900, count = qty }, link(10))
+end
+'''
+
+
+class FailedCommodityTests(unittest.TestCase):
+    def test_money_leaving_after_a_reported_failure_books_the_purchase(self):
+        run(PAYING + '''fire('COMMODITY_PURCHASE_FAILED')
+        assert(not T.op and T.late and not c.positions['c:10'])
+        money = money - 900; fire('PLAYER_MONEY')
+        assert(c.positions['c:10'].qty == qty and F.Engine.message == 'bought_late')
+        mail('Linen Cloth')
+        assert(c.positions['c:10'].qty == qty, 'its mail does not book it again')''')
+
+    def test_money_gone_before_the_failure_waits_in_the_journal_for_the_mail(self):
+        run(PAYING + '''money = money - 900; fire('PLAYER_MONEY'); fire('COMMODITY_PURCHASE_FAILED')
+        assert(not T.op and not T.late and not c.positions['c:10'])
+        assert(#c.unknown == 1 and c.unknown[1].cost == 900 and F.Engine.message == 'buy_failed_paid')
+        mail('Linen Cloth')
+        assert(c.positions['c:10'].qty == qty and #c.unknown == 0, 'its mail settles it')''')
+
+    def test_a_failure_that_took_nothing_books_nothing(self):
+        run(PAYING + '''fire('COMMODITY_PURCHASE_FAILED')
+        money = money - 250; fire('PLAYER_MONEY') -- a repair
+        run(T.LATE_WATCH + 1)
+        money = money - 900; fire('PLAYER_MONEY') -- the same sum, too late to be the purchase
+        assert(not c.positions['c:10'] and not T.late and #(c.unknown or {}) == 0)''')
+
+
 class WonLineTests(unittest.TestCase):
     def test_a_buyouts_own_won_line_does_not_close_a_bid(self):
         for confirm in ("money = money - 1000; fire('PLAYER_MONEY')",

@@ -31,6 +31,12 @@ local function compute(name, realmName)
     return fold(who) .. "-" .. F.Compat.realmKey(fold(realm)), who .. "-" .. realm
 end
 
+-- A seller's name as a player reads it: without the realm, unless it is another one than ours.
+function S.shortName(name)
+    local who, realm = name:match("^([^%-]+)%-(.+)$")
+    return who and F.Compat.realmKey(realm) == F.Compat.realmKey(F.Engine.realmName()) and who or name
+end
+
 -- Every row of a full scan asks for its seller (a dozen string copies each): the answers are kept
 -- for the realm they were made on. A few thousand sellers; started over past IDENTITY_KEEP.
 local IDENTITY_KEEP = 20000

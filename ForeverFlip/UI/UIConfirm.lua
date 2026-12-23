@@ -2,7 +2,7 @@
 -- place of the game's popup in the Modern window; UI.common.ask (UI.lua) sends the question here.
 local UI = ForeverFlip.UI
 local S = UI.shared
-local F, L = S.F, S.L
+local L = S.L
 local button, text = S.button, S.text
 
 local WIDTH = 474.1

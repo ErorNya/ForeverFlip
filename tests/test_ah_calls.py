@@ -47,6 +47,33 @@ class KeyTests(unittest.TestCase):
         fire('OWNED_AUCTIONS_UPDATED')
         assert(T.owned[1].key == 'g:20:northern shortsword of healing', tostring(T.owned[1].key))''')
 
+    def test_an_own_auction_whose_link_has_no_name_is_named_by_its_ending_and_checked(self):
+        run(BASE + '''fullScan() -- the shortsword is listed only with endings
+        local info = C_AuctionHouse.GetItemKeyInfo
+        C_AuctionHouse.GetItemKeyInfo = function(k)
+            local i = info(k)
+            if i and k.itemID == 20 and k.itemSuffix == 14315 then i.itemName = i.itemName .. ' of Healing' end
+            return i
+        end
+        owned = { { auctionID = 5, itemKey = { itemID = 20, itemLevel = 18, itemSuffix = 14315 }, itemLink = EMPTY,
+            quantity = 1, buyoutAmount = 700, status = 0, timeLeftSeconds = 14400 } }
+        fire('OWNED_AUCTIONS_UPDATED')
+        assert(T.owned[1].key == 'g:20:northern shortsword of healing', tostring(T.owned[1].key))
+        F.db.gearEndings = { [20] = { [14315] = 'northern shortsword of healing' } }
+        F.Util.endingsChanged()
+        fire('OWNED_AUCTIONS_UPDATED')
+        assert(T.owned[1].key == 'g:20:#14315', tostring(T.owned[1].key))''')
+
+    def test_check_all_counts_an_own_auction_the_game_has_not_named(self):
+        run(BASE + '''fullScan()
+        owned = { { auctionID = 5, itemKey = { itemID = 20, itemLevel = 18, itemSuffix = 0 }, itemLink = EMPTY,
+            quantity = 1, buyoutAmount = 700, status = 0, timeLeftSeconds = 14400 } }
+        fire('OWNED_AUCTIONS_UPDATED')
+        F.UI.show('auctions'); F.UI.refresh()
+        F.UI.checkStatuses()
+        local done, total, _, failed = F.Deals.batchProgress('auctions')
+        assert(done == 1 and total == 1 and failed == 1, done .. '/' .. total .. ' ' .. failed)''')
+
     def test_endings_searched_before_count_and_gear_without_endings_keeps_its_name(self):
         run(BASE + '''F.db.itemKeys = { [20] = { at = now, list = { { l = 18, s = 0, n = 'northern shortsword',
             e = 'northern shortsword of healing' } } } }
@@ -116,10 +143,10 @@ class DepositTests(unittest.TestCase):
     def test_deposits_are_kept_per_house(self):
         run(BASE + '''local A = F.AH
         A.resetDeposits()
-        local per = 100
+        local per = 120
         C_AuctionHouse.CalculateCommodityDeposit = function(_, _, q) return per * q end
         C_AuctionHouse.CalculateItemDeposit = function() return per end
-        assert(A.depositFn(10, 'commodity', 3)(1) == 100)
+        assert(A.depositFn(10, 'commodity', 3)(1) == 120)
         A.learnDeposit({ id = 30, kind = 'item', loc = {} }, 3)
         F.Engine.house, per = 'Neutral', 500
         assert(A.depositFn(10, 'commodity', 3)(1) == 500, 'the neutral house tells its own')
@@ -127,7 +154,7 @@ class DepositTests(unittest.TestCase):
         A.learnDeposit({ id = 30, kind = 'item', loc = {} }, 3)
         assert(A.depositFn(30, 'item', 3)(2) == 1000)
         F.Engine.house = nil
-        assert(A.depositFn(10, 'commodity', 3)(1) == 100 and A.depositFn(30, 'item', 3)(2) == 200)''')
+        assert(A.depositFn(10, 'commodity', 3)(1) == 120 and A.depositFn(30, 'item', 3)(2) == 240)''')
 
 
 class BrowseKeyTests(unittest.TestCase):
@@ -222,6 +249,100 @@ class MailTests(unittest.TestCase):
         refuse = false
         AutoLootMailItem(1) -- taken by hand
         assert(#inbox == 0 and failed() == 1, 'booked once, when taken: ' .. failed())''')
+
+    def test_a_letter_the_game_refuses_does_not_keep_the_others(self):
+        run(MAIL + '''mailEvents = true
+        inbox = { { sender = 'Auction House', subject = 'Auction expired: Linen Bag', items = 1 },
+            { sender = 'Auction House', subject = 'Auction successful: Wool', money = 1900,
+              invoice = { kind = 'seller', item = 'Wool', bid = 2000, cut = 100, count = 1 } },
+            { sender = 'Auction House', subject = 'Auction expired: Silk', items = 1 } }
+        local loot = AutoLootMailItem
+        AutoLootMailItem = function(i) if inbox[i].subject:find('Silk') then return loot(i) end end
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start(); run(6)
+        assert(#inbox == 1 and inbox[1].subject:find('Linen Bag'), #inbox .. ' left')
+        assert(F.Engine.message == 'mail_stuck' and failed() == 0, tostring(F.Engine.message))
+        assert(said(summary(1900, 1)), tostring(F.Log.last()))''')
+
+    def test_items_the_player_can_carry_no_more_of_are_passed_over_at_the_first_refusal(self):
+        run(MAIL + '''mailEvents = true
+        ERR_ITEM_MAX_COUNT = "You can't carry any more of those items."
+        inbox = {}
+        for i = 1, 3 do
+            inbox[i] = { sender = 'Auction House', subject = 'Auction won: Access Card', items = 1 }
+        end
+        inbox[4] = { sender = 'Auction House', subject = 'Auction won: Silk', items = 1 }
+        inbox[5] = { sender = 'Auction House', subject = 'Auction expired: Linen Bag', items = 1 }
+        local loot, asked, refused = AutoLootMailItem, 0, 0
+        AutoLootMailItem = function(i)
+            if inbox[i].subject:find('Card') then asked = asked + 1 else loot(i) end
+        end
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start()
+        for _ = 1, 40 do
+            run(0.1)
+            -- the refusal comes after the letter was asked for a second time: two answers on the way
+            if asked == 2 and refused < 2 then
+                refused = refused + 1
+                fire('UI_ERROR_MESSAGE', 1, ERR_ITEM_MAX_COUNT)
+            end
+        end
+        assert(asked == 2 and #inbox == 3, asked .. ' asked, ' .. #inbox .. ' left')
+        assert(F.Engine.message == 'mail_unique' and failed() == 1, tostring(F.Engine.message))
+        assert(said(summary(0, 2)) and said('3 auction letters stay in the mailbox.'), tostring(F.Log.last()))''')
+
+    def test_with_full_bags_the_gold_is_still_taken(self):
+        run(MAIL + '''mailEvents = true
+        C_Container.GetContainerNumFreeSlots = function() return 0, 0 end
+        inbox = { { sender = 'Auction House', subject = 'Auction expired: Linen Bag', items = 1 },
+            { sender = 'Auction House', subject = 'Auction successful: Wool', money = 1900,
+              invoice = { kind = 'seller', item = 'Wool', bid = 2000, cut = 100, count = 1 } } }
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start(); run(3)
+        assert(F.Engine.message == 'bags_full' and #inbox == 1 and failed() == 0, tostring(F.Engine.message))
+        assert(said(summary(1900, 0)), tostring(F.Log.last()))''')
+
+    # The inbox tells that a letter left half a second after it was asked for, as over a slow connection.
+    LATE = MAIL + '''mailEvents = true
+        local late
+        AutoLootMailItem = function(i)
+            local m = inbox[i]
+            mailTaken[#mailTaken + 1] = { 'item', m.subject }
+            if late then return end
+            freeBagSlots, late = freeBagSlots - 1, m
+        end
+        local function arrives()
+            for i, m in ipairs(inbox) do if m == late then table.remove(inbox, i) end end
+            late = nil
+            fire('MAIL_INBOX_UPDATE')
+        end
+        local gold = { sender = 'Auction House', subject = 'Auction successful: Wool', money = 1900,
+            invoice = { kind = 'seller', item = 'Wool', bid = 2000, cut = 100, count = 1 } }
+        local expired = { sender = 'Auction House', subject = 'Auction expired: Linen Bag', items = 1 }
+    '''
+
+    def test_the_letter_that_filled_the_bags_is_booked_when_the_inbox_says_so(self):
+        run(self.LATE + '''freeBagSlots = 1
+        inbox = { expired, gold }
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start(); run(1)
+        assert(freeBagSlots == 0 and failed() == 0 and #inbox == 2, 'the item is in the bags, the letter still there')
+        arrives()
+        assert(failed() == 1, 'the post that came back is booked: ' .. failed())
+        run(2)
+        assert(#inbox == 0 and said(summary(1900, 1)), tostring(F.Log.last()))''')
+
+    def test_new_mail_on_top_does_not_lose_the_letter_in_flight(self):
+        run(self.LATE + '''inbox = { expired }
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start(); run(0.1)
+        assert(late == expired)
+        table.insert(inbox, 1, gold); fire('MAIL_INBOX_UPDATE')
+        run(0.5)
+        arrives(); run(2)
+        assert(failed() == 1 and #inbox == 0 and said(summary(1900, 1)), failed() .. ' ' .. tostring(F.Log.last()))''')
+
+    def test_a_letter_that_never_leaves_does_not_hold_the_others_for_long(self):
+        run(self.LATE + '''freeBagSlots = 1
+        inbox = { expired, gold }
+        MailFrame:Show(); fire('MAIL_SHOW'); F.Mail.start(); run(8)
+        assert(not F.Mail.job and #inbox == 1 and inbox[1] == expired, #inbox .. ' left')
+        assert(failed() == 0 and F.Engine.message == 'bags_full', tostring(F.Engine.message))''')
 
     def test_a_quiver_is_no_room_for_auction_mail(self):
         run(MAIL + '''-- general bags full, a quiver (bag family 1) with room

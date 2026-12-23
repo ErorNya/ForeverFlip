@@ -285,7 +285,8 @@ ForeverFlip.classicWindow(function()
         local quote = F.Trade.quote(key, id)
         local advice = quote and quote.best and quote or nil
         local lastSold = lastSale(key)
-        if not usual and not position and onSale == 0 and not advice and not lastSold then
+        local order = prefs.tooltipSelling ~= false and F.Orders.of(id)
+        if not usual and not position and onSale == 0 and not advice and not lastSold and not order then
             return
         end
         local now = F.Engine.clock()
@@ -373,6 +374,9 @@ ForeverFlip.classicWindow(function()
             if news then
                 writeTip(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
             end
+        end
+        if order then
+            UI.common.tipOrder(tooltip, id, section, grey)
         end
         local crafts = UI.craftRoutes(id, 3, now)
         if #crafts > 0 then
@@ -547,7 +551,7 @@ ForeverFlip.classicWindow(function()
             )
         end
         if prefs.tooltipStock ~= false then
-            UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice)
+            UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice, (U.parseKey(key) or {}).id)
         end
         UI.tipCache = {
             classic = true,

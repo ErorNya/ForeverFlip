@@ -15,6 +15,7 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).with_suffix(".lua")
+COUNTS = SOURCE.parents[1] / "tests" / "benchmark_counts.json"
 sys.path.insert(0, str(SOURCE.parents[1] / "tests"))
 
 from test_addon import runtime
@@ -68,6 +69,43 @@ def _run_scenario(name, sizes):
     }
 
 
+# Counts the interpreter's steps by the hundred, in the workload's coroutines too, with the garbage
+# collector stopped, so the memory is everything the workload asked for.
+COUNTER = """
+    local steps = 0
+    local function tick() steps = steps + 1 end
+    local create = coroutine.create
+    coroutine.create = function(fn)
+        local co = create(fn)
+        debug.sethook(co, tick, "", 100)
+        return co
+    end
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local kb = collectgarbage("count")
+    debug.sethook(tick, "", 100)
+    return function()
+        debug.sethook()
+        return steps, collectgarbage("count") - kb
+    end
+"""
+
+
+def count_work(scale=.05, selected=None):
+    """Steps (hundreds of Lua instructions) and kilobytes each workload takes: the same on every run
+    and computer, unlike its time."""
+    sizes, counts = scaled_sizes(scale), {}
+    for name in selected or SCENARIOS:
+        lua = runtime(open_ah=name in ("deals", "scan", "quick", "check_all"))
+        prepare = lua.execute(SOURCE.read_text(encoding="utf-8"))
+        run = prepare(name, lua.table_from(sizes))[1]
+        read = lua.execute(COUNTER)
+        run()
+        steps, kb = read()
+        counts[name] = {"steps": steps, "kb": round(kb)}
+    return counts
+
+
 def run_benchmark(scale=1.0, selected=None):
     sizes = scaled_sizes(scale)
     scenarios = selected or SCENARIOS
@@ -91,8 +129,13 @@ def main(argv=None):
     parser.add_argument("--scale", type=float, default=1.0, help="use a fraction of the full workload")
     parser.add_argument("--scenario", action="append", choices=SCENARIOS)
     parser.add_argument("--output", type=Path, help="write the JSON report to this file")
+    parser.add_argument("--counts", action="store_true",
+                        help="write tests/benchmark_counts.json, after a change that is meant to cost more")
     args = parser.parse_args(argv)
     try:
+        if args.counts:
+            COUNTS.write_text(json.dumps(count_work(), indent=1) + "\n", encoding="utf-8", newline="\n")
+            return
         report = run_benchmark(args.scale, args.scenario)
         encoded = json.dumps(report, indent=2, sort_keys=True)
         if args.output:

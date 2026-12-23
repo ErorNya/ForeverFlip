@@ -77,7 +77,7 @@ end
 
 -- The browse answer to a lookup: the item of that name, or the only one containing it.
 local function read(p)
-    local wanted = U.fold(p.text)
+    local wanted, part = U.fold(p.text), U.searchText(p.text)
     local rows, unnamed = F.AH.browseNames()
     if p.importChoices then
         if unnamed then
@@ -99,7 +99,7 @@ local function read(p)
         if name == wanted then
             return finish(U.key(r.kind, r.id, r.name), r.name)
         end
-        if name:find(wanted, 1, true) and not names[name] then
+        if U.searchText(name):find(part, 1, true) and not names[name] then
             names[name], count = true, count + 1
             first = first or r
             if count <= 4 then
@@ -197,8 +197,9 @@ S.PERCENT_MAX = 1000
 function S.parseMax(text)
     local percent = tostring(text or ""):match("^%s*(%d+)%s*%%%s*$")
     if percent then
+        -- "%d" also takes bytes of Cyrillic letters, which are no number.
         percent = tonumber(percent)
-        if percent >= 1 and percent <= S.PERCENT_MAX then
+        if percent and percent >= 1 and percent <= S.PERCENT_MAX then
             return nil, percent
         end
         return nil

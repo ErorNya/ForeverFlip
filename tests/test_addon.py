@@ -45,6 +45,8 @@ def load_lua(lua, path):
     each file is compiled once per process and its bytecode is loaded in every later runtime."""
     global _COMPILER
     path = pathlib.Path(path)
+    if path.name == 'mock.lua':
+        load_lua(lua, HERE / 'widget_methods.lua')
     chunk = _CHUNKS.get(path)
     if chunk is None:
         if _COMPILER is None:

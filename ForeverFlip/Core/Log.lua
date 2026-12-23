@@ -418,12 +418,14 @@ function Log.jobPhase(name)
 end
 
 -- Keep numbers for this session only. Lua memory includes every addon, even during a scan.
-function Log.jobSlice(phase, start, finish, before, after, deadline)
+-- `kb`: what the slice allocated.
+function Log.jobSlice(phase, start, finish, before, after, deadline, kb)
     local s = Log.jobs[phase]
     if not s then
-        s = { calls = 0, ms = 0, slowest = 0, peak = 0, late = 0 }
+        s = { calls = 0, ms = 0, slowest = 0, peak = 0, late = 0, kb = 0 }
         Log.jobs[phase] = s
     end
+    s.kb = s.kb + math.max(0, kb or 0)
     local ms = finish - start
     s.calls, s.ms = s.calls + 1, s.ms + ms
     s.slowest, s.peak = math.max(s.slowest, ms), math.max(s.peak, before, after)
@@ -462,6 +464,7 @@ function Log.setDev(on)
     s.dev = on and true or nil
     if on then
         s.trace = nil
+        F.Engine.freezeConstants()
     else
         Log.waiting, Log.loadAt = nil, nil
     end
@@ -844,7 +847,8 @@ end
 
 function Log.load(passive)
     local name = F.addonName or "ForeverFlip"
-    local r = {}
+    -- Read the game's frame rate before the memory refresh, which can stall a frame.
+    local r = { fps = F.Compat.frameRate() }
     if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
         local ok, kb = pcall(function()
             if not passive then
@@ -871,6 +875,9 @@ end
 local function loadSummary(r)
     local L = F.Locale.text
     local out = {}
+    if r.fps then
+        out[#out + 1] = string.format(L("Game frame rate now: %.1f FPS."), r.fps)
+    end
     if r.kb then
         out[#out + 1] =
             string.format(L("Forever Flip memory: %.1f MB (all addons' Lua: %.1f MB)."), r.kb / 1024, r.lua / 1024)
@@ -1024,12 +1031,13 @@ function Log.sampleLoad(now, background)
     local packed = F.Data and F.Data.historyStats
     Log.trace(
         "load",
-        "memory %s KB (%s), lua %.0f KB, %s ms a frame, peak %s ms%s%s",
+        "memory %s KB (%s), lua %.0f KB, %s ms a frame, peak %s ms%s%s%s",
         r.kb and string.format("%.0f", r.kb) or "?",
         grew and string.format("%+.0f", grew) or "first",
         r.lua,
         r.recent and string.format("%.2f", r.recent) or "?",
         r.peak and string.format("%.0f", r.peak) or "?",
+        r.fps and string.format(", game %.1f FPS", r.fps) or "",
         packed
                 and string.format(
                     ", records %d read back, %d packed, %d read in place",
@@ -1154,12 +1162,15 @@ local function sessionLines(out, L)
     for _, phase in ipairs(phases) do
         local s = Log.jobs[phase]
         out[#out + 1] = string.format(
-            L("%s: %d steps, %.1f ms total, %.1f ms longest, %.1f ms over budget. All addons' Lua peaked at %.1f MiB."),
+            L(
+                "%s: %d steps, %.1f ms total, %.1f ms longest, %.1f ms over budget, %.1f MiB allocated. All addons' Lua peaked at %.1f MiB."
+            ),
             L(phase),
             s.calls,
             s.ms,
             s.slowest,
             s.late,
+            s.kb / 1024,
             s.peak / 1024
         )
     end
@@ -1233,6 +1244,9 @@ function Log.memoryLines(deep)
                 c.cold,
                 c.chunks
             )
+        if (c.unread or 0) > 0 then
+            out[#out + 1] = "  " .. string.format(L("Not read yet: %d items."), c.unread)
+        end
         if (c.frozen or 0) > 0 then
             out[#out + 1] = "  "
                 .. string.format(L("Compressed while unused: %d items, %d bytes."), c.frozen, c.frozenBytes)
@@ -1330,10 +1344,11 @@ function Log.traceCensus(when)
     for _, c in ipairs(F.Data.census(F.db)) do
         Log.trace(
             "census",
-            "%s %s: %d items, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks, %d packed bytes",
+            "%s %s: %d items, %d not read, %d open (%d day rows), %d packed, %d with other tables open, %d unread blocks, %d packed bytes",
             when,
             c.scope,
             c.items,
+            c.unread,
             c.open,
             c.dayRows,
             c.packedDays,

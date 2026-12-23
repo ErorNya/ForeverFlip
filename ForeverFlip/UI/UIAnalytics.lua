@@ -3,7 +3,6 @@ local S = UI.shared
 local F = S.F
 local U = S.U
 local L = S.L
-local text = S.text
 local button = S.button
 local icon = S.icon
 local nameOf = S.nameOf
@@ -977,7 +976,7 @@ local function bagValue()
     local positions = F.Engine.char().positions
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local vendor, sum = F.db.toVendor or {}, 0
-    for _, item in ipairs(F.AH.bagItems()) do
+    for _, item in ipairs(F.AH.bagRows()) do
         local key = item.key
         if not F.Trade.hidden(key) then
             local pos, h = positions[key], history[key]

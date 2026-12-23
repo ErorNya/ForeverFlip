@@ -43,19 +43,33 @@ local function elsewhere(rows, d)
     end
 end
 
+-- Two names and how many more: a commodity deal can have a dozen sellers. The realm is said only when
+-- it is another one than the player's.
+local function sellerNames(names)
+    local shown = {}
+    for i = 1, math.min(2, #names) do
+        shown[i] = F.Sellers.shortName(names[i])
+    end
+    local text = table.concat(shown, ", ")
+    return #names > 2 and text .. " " .. string.format(L("and %d more"), #names - 2) or text
+end
+
 local function resale(rows, d, o)
     local qty, cost, now = o.qty, o.cost, o.now
     local net = M.net(d.exit, qty)
     local risk = U.finite(d.risk) and math.floor(d.risk * qty / d.qty + 0.5) or M.postDeposit(d.id, d.kind, qty)
     add(rows, L("Sells at"), U.money(d.exit) .. (qty > 1 and " " .. L("each") or ""))
-    add(rows, string.format(L("Cut %d%%"), UI.pct(M.CUT)), UI.common.minus() .. U.money(qty * d.exit - net))
-    add(rows, L("Deposit at risk"), U.money(risk))
-    add(rows, L("Break-even"), U.money(M.breakEven(cost, qty)) .. (qty > 1 and " " .. L("each") or ""))
+    if not o.brief then
+        add(rows, string.format(L("Cut %d%%"), UI.pct(M.CUT)), UI.common.minus() .. U.money(qty * d.exit - net))
+        add(rows, L("Deposit at risk"), U.money(risk))
+        add(rows, L("Break-even"), U.money(M.breakEven(cost, qty)) .. (qty > 1 and " " .. L("each") or ""))
+    end
     gap(rows)
     add(rows, L("Profit"), withShare(net - cost - risk, cost))
     local sure, approx = UI.dealSure(d, now)
     local estimate = o.estimate
     local perDay = estimate and estimate.known and estimate.perDay or nil
+    local loses = false
     if U.finite(sure) then
         -- The whole deal has the figure of its row; a part of it is worked out here.
         local row = cost == d.cost and qty == d.qty and UI.dealExpected(d, now)
@@ -63,6 +77,15 @@ local function resale(rows, d, o)
         local worth = d.worth and d.worth * qty / d.qty
         local expected = row or M.expectedProfit(net, cost, risk, sure, (vendor or 0) * qty, worth)
         add(rows, L("Expected"), (approx and "~" or "") .. UI.signed(math.floor(expected + 0.5)))
+        loses = expected < 0 and net - cost - risk > 0
+        local daily = o.brief and M.dayReturn(expected, cost, qty, perDay)
+        if daily then
+            local tone, sign = UI.C.good, "+"
+            if daily < 0 then
+                tone, sign = UI.C.bad, UI.common.minus()
+            end
+            add(rows, L("Return a day"), string.format("%s%s%.1f%%|r", tone, sign, math.abs(daily) * 100))
+        end
     end
     gap(rows)
     local _, parts = F.Deals.sure(d, now)
@@ -70,16 +93,36 @@ local function resale(rows, d, o)
     local old = age >= M.SHOW_AGE and "  ·  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
     add(rows, L("Sure"), U.finite(sure) and UI.dealSureText(d, now) .. old or UI.common.none())
     local quality = M.quality(o.history, d.exit, now)
-    add(rows, L("Est./day"), perDay and UI.perDayText(perDay, quality, estimate) or UI.common.none())
+    local from = o.brief and perDay and UI.rateSource(estimate, true)
+    add(
+        rows,
+        L("Est./day"),
+        perDay and UI.perDayText(perDay, quality, estimate) .. (from and "  ·  " .. from or "") or UI.common.none()
+    )
     if perDay and perDay > 0 then
         add(rows, L("Time to sell"), UI.duration(qty / perDay * 86400))
     end
+    local seen = o.brief and M.saleEvidence(o.history, math.floor(0.85 * d.exit))
+    add(rows, L("Purchases seen"), seen and string.format(L("%d, median %s"), seen.buys, U.money(seen.median)) or nil)
     local change, before, current = M.dayChange(o.history, now)
     if change then
         add(rows, L("Market in 24 h"), UI.C.white .. string.format("%+.1f%%|r", change * 100))
     end
+    if o.brief then
+        gap(rows)
+    end
     elsewhere(rows, d)
+    if o.brief then
+        add(rows, #o.sellers > 1 and L("Sellers") or L("Seller"), o.sellers[1] and sellerNames(o.sellers) or nil)
+    end
     gap(rows)
+    if loses then
+        note(
+            rows,
+            L("On average this loses money: it may not sell, and then the stock is worth less than you paid."),
+            "warn"
+        )
+    end
     if change and change <= M.WARN_DROP - 1 then
         note(
             rows,
@@ -91,12 +134,29 @@ local function resale(rows, d, o)
     if d.weak and (not perDay or perDay <= 0) then
         note(rows, L("No sales seen near this price, so this resale is a gamble."), "warn")
     end
+    if o.brief then
+        note(rows, UI.exitWhy(d, o.history), "dim")
+        if d.strategy == "median" then
+            note(
+                rows,
+                string.format(
+                    L(
+                        "Market reset buys every lot below the target price (%d lots, up to %s per unit, limit %d lots). Other sellers can undercut you before you sell."
+                    ),
+                    d.lots and #d.lots or 0,
+                    U.money(d.maxUnit or d.exit or 0),
+                    M.RESET_MAX_LOTS
+                ),
+                "dim"
+            )
+        end
+    end
     if quality and not quality.reliable then
         note(rows, UI.noReliable(quality), "dim")
     elseif estimate and estimate.siteAt then
         note(rows, UI.siteDemandNote(), "dim")
     end
-    if U.finite(sure) then
+    if U.finite(sure) and not o.brief then
         note(
             rows,
             L(
@@ -152,6 +212,7 @@ local function ownUse(rows, d, o)
 end
 
 -- `o`: qty, cost and quoted of the purchase (UI.common.purchaseLot), op, estimate, history, now.
+-- `brief` (UI.common.detailTip): the deal as its row has it, without the arithmetic of the purchase.
 function UI.common.dealTip(title, d, o)
     if not d then
         return nil
@@ -196,15 +257,21 @@ function UI.common.dealTip(title, d, o)
         gap(rows)
     end
     local offered = offer.qty or 0
-    if offered > o.qty then
+    local sellers, uncertain = F.Sellers.details(d)
+    o.sellers = sellers
+    if o.brief and offered <= o.qty then
+        if o.qty > 1 then
+            add(rows, L("Buy"), o.qty .. " × " .. UI.averageCost(o, U.money))
+        end
+    elseif offered > o.qty then
         add(rows, L("Quantity"), string.format(L("%d of %d"), o.qty, offered))
     elseif o.qty > 1 then
         add(rows, L("Quantity"), tostring(o.qty))
     end
-    if o.qty > 1 then
+    if o.qty > 1 and not (o.brief and offered <= o.qty) then
         add(rows, L("Avg each"), UI.averageCost(o))
     end
-    local total = U.tradeMoney(o.cost)
+    local total = (o.brief and U.money or U.tradeMoney)(o.cost)
     if o.quoted and o.op and o.op.estimate and o.op.estimate ~= o.cost then
         total = total .. "  (" .. string.format(L("was %s"), U.tradeMoney(o.op.estimate)) .. ")"
     end
@@ -229,12 +296,21 @@ function UI.common.dealTip(title, d, o)
             "bad"
         )
     end
-    local sellers, uncertain = F.Sellers.details(d)
     if uncertain then
         note(rows, L("Seller uncertain. The auction house may choose the supplier."), "warn")
     end
-    add(rows, L("Seller"), sellers[1] and sellers[1] .. (#sellers > 1 and " +" .. #sellers - 1 or "") or nil)
+    if not o.brief or d.mode ~= "flip" then
+        add(rows, #sellers > 1 and L("Sellers") or L("Seller"), sellers[1] and sellerNames(sellers) or nil)
+    end
     return card
+end
+
+-- The selected deal under the pointer: its figures in the order a player asks for them (what it costs,
+-- what it brings, how soon and how surely it sells), then what to know before buying. It was one text
+-- of a dozen sentences, with every seller of a commodity by the full name.
+function UI.common.detailTip(d, estimate, h, now)
+    local name = UI.common.nameOf(d.key, d.link, d.name)
+    return UI.common.dealTip(U.linkName(name) or name, d, { brief = true, estimate = estimate, history = h, now = now })
 end
 
 -- The hover of Check price: what it reads. An offer that cannot be bought yet has no Buy button to

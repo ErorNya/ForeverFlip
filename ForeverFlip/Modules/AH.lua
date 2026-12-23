@@ -705,6 +705,17 @@ function A.vendorJunk(id)
     return A.VENDOR_JUNK[id] == true
 end
 
+-- What a profession on WoW Forever is worked with, and does not bind: Mining Pick, Blacksmith Hammer,
+-- Arclight Spanner, Skinning Knife, the fishing poles, Flint and Tinder, Gyromatic Micro-Adjustor and
+-- Salt Shaker. Some sell for a few copper on the auction house, so they looked like things to sell.
+A.TOOLS = {}
+for _, id in ipairs({ 2901, 5956, 6219, 7005, 6256, 6365, 6367, 4471, 10498, 15846 }) do
+    A.TOOLS[id] = true
+end
+function A.isTool(id)
+    return A.TOOLS[id] == true and not A.isRetail()
+end
+
 -- WoW Forever's item data prices some items no merchant buys, while the game's own tooltip gives
 -- them no sell price (Blinding Powder: GetItemInfo 125, no price in the tooltip; Linen Cloth: 13 in
 -- both; seen in game 8 December). So a missing line means no merchant takes it. Believed only once
@@ -1001,6 +1012,16 @@ function A.replicateMark(n)
     parts[3] = replicateMarkPart(math.floor(n / 2))
     parts[4] = replicateMarkPart(n - 1)
     return table.concat(parts, ":")
+end
+-- The same mark of one auction, and its seller once the game has the item: what the scan compares to
+-- know that rows read while the list was still arriving stayed where they were (S.rowsMoved).
+function A.replicateAnchor(i)
+    local ok, _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id, complete =
+        pcall(AH.GetReplicateItemInfo, i)
+    if not ok then
+        return "?"
+    end
+    return tostring(id) .. "x" .. tostring(count) .. "@" .. tostring(buyout), complete and (owner or "") or nil
 end
 -- One auction of the full scan: buyout is for the whole stack. With `raw`, also every field as the
 -- server sent it (second result), read before the game has loaded the item too.
@@ -1346,6 +1367,32 @@ function A.rememberKey(key, link, owned)
     F.Data.rememberVersion(F.db, id, F.Engine.clock(), key.itemLevel or 0, key.itemSuffix or 0, name, A.KEYS_MAX)
 end
 
+-- The full name of one numbered version of a piece of gear, lower case: "grizzly pants of the whale".
+-- From the endings learned before, else from the name the game gives the item key; that one agreed with
+-- the lots' own links on all 14,794 versions of a saved cache. nil while the game has not loaded it, or
+-- when it names the item alone.
+local function versionTitle(id, level, suffix, name)
+    if not U.finite(suffix) or suffix == 0 then
+        return nil
+    end
+    local known = U.endingName(id, suffix)
+    if known then
+        return known
+    end
+    local base = U.itemInfo(id)
+    if not base then
+        return nil
+    end
+    base = U.keyName(base)
+    if not otherName(name, base) then
+        local key = { itemID = id, itemLevel = level or 0, itemSuffix = suffix, battlePetSpeciesID = 0 }
+        local ok, info = pcall(AH.GetItemKeyInfo, key)
+        name = ok and type(info) == "table" and info.itemName or nil
+        name = type(name) == "string" and not U.secret(name) and U.keyName(name) or nil
+    end
+    return otherName(name, base) and name or nil
+end
+
 local function knownVersion(id, v)
     if v.mixed then
         return nil
@@ -1354,7 +1401,14 @@ local function knownVersion(id, v)
     if v.e and ending and v.e ~= ending then
         return nil
     end
-    return v.e or ending
+    if v.e or ending then
+        return v.e or ending
+    end
+    -- Without it a profile that has learned no endings yet searched every version of an item, up to
+    -- 30 of them, to check one lot.
+    local title = versionTitle(id, v.l, v.s, v.n)
+    v.n = title or v.n
+    return title
 end
 
 -- The versions to search for `item` (gear: those named like its ending when the names are known,
@@ -2209,10 +2263,18 @@ function A.searchKeys(ids)
     ownBrowse(AH.SearchForItemKeys, keys, sorts())
 end
 function A.dealKey(item)
+    local cached = type(F.db.itemKeys) == "table" and F.db.itemKeys[item.id]
+    if item.kind == "gear" and not item.suffix and not item.level and (item.name or "") ~= "" then
+        -- A key by name: its ending's number is not in use before the next login.
+        for _, v in ipairs(type(cached) == "table" and type(cached.list) == "table" and cached.list or {}) do
+            if (v.s or 0) > 0 and (v.l or 0) > 0 and knownVersion(item.id, v) == item.name then
+                return { itemID = item.id, itemLevel = v.l, itemSuffix = v.s, battlePetSpeciesID = 0 }
+            end
+        end
+    end
     if item.kind ~= "gear" or not item.suffix or item.suffix <= 0 then
         return plainKey(item.id)
     end
-    local cached = type(F.db.itemKeys) == "table" and F.db.itemKeys[item.id]
     local level
     if type(cached) == "table" and type(cached.list) == "table" then
         for _, v in ipairs(cached.list) do
@@ -2695,13 +2757,18 @@ function A.invalidateBags()
     bagCache, bagFrame = nil, nil
 end
 
-function A.bagItems()
+-- The rows themselves, for a caller that only counts or compares: never change or keep one.
+function A.bagRows()
     local t = GetTime and GetTime()
     if not t or t ~= bagFrame or not bagCache then
         bagCache, bagFrame = A.readBags(), t
     end
+    return bagCache
+end
+
+function A.bagItems()
     local out = {}
-    for i, b in ipairs(bagCache) do
+    for i, b in ipairs(A.bagRows()) do
         local copy = {}
         for k, v in pairs(b) do
             copy[k] = v
@@ -2765,6 +2832,7 @@ function A.readBags(merchant)
                         bound = info.isBound,
                         -- The game's own flag: the item has no value (a merchant would not buy it).
                         hasNoValue = info.hasNoValue,
+                        quality = info.quality,
                     }
                 end
             end
@@ -2776,7 +2844,7 @@ end
 -- its own slot; the client decides how many units its location can post together.
 function A.postCount(item, items)
     local matching, total = 0, 0
-    for _, b in ipairs(items or A.bagItems()) do
+    for _, b in ipairs(items or A.bagRows()) do
         if b.key == item.key and not b.bound and (item.kind ~= "gear" or b.link == item.link) then
             total = total + b.count
             if not b.locked then
@@ -2913,6 +2981,7 @@ local depositRates = {}
 -- or once the item's data has loaded. It is asked again when the auction house has opened since,
 -- else after A.DEPOSIT_RETRY seconds.
 A.DEPOSIT_RETRY = 60
+A.OLD_LEAST_DEPOSIT = 100
 -- Forgets the deposits asked for this session (tests, or a patch that changed them).
 function A.resetDeposits()
     depositRates = {}
@@ -2975,7 +3044,9 @@ function A.depositFn(id, kind, duration)
     end
     local learned = learnedDeposits(id)
     local unit = learned and learned[duration]
-    if U.finite(unit) and unit > 0 then
+    -- Exactly 1 silver was the least WoW Forever took until November 2026; now it is 1 copper. One
+    -- learned back then says nothing of the item, so the estimate answers until the next post.
+    if U.finite(unit) and unit > 0 and (unit ~= A.OLD_LEAST_DEPOSIT or A.isRetail()) then
         return function(qty)
             return unit * qty
         end
@@ -3039,6 +3110,16 @@ function A.cancelCost(auctionID)
         end
     end
 end
+-- The name an own auction's link leaves out. The game hands out links with an empty name, and gear with
+-- endings then had no key: My auctions showed it as Not checked and Check all passed over it.
+function A.ownedTitle(key, link)
+    if (U.linkName(link) or "") ~= "" then
+        return nil
+    end
+    local suffix = (key.itemSuffix or 0) ~= 0 and key.itemSuffix or U.endingFromLink(key.itemID, link)
+    return versionTitle(key.itemID, key.itemLevel, suffix)
+end
+
 function A.owned()
     local count = AH.GetNumOwnedAuctions and AH.GetNumOwnedAuctions()
     local out, complete = {}, type(count) == "number"
@@ -3056,6 +3137,7 @@ function A.owned()
                 auctionID = a.auctionID,
                 id = a.itemKey.itemID,
                 itemKey = U.copy(a.itemKey),
+                title = A.ownedTitle(a.itemKey, a.itemLink),
                 link = a.itemLink,
                 qty = qty,
                 price = buyout and (sold and math.floor(buyout / math.max(qty, 1) + 0.5) or buyout),

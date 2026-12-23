@@ -744,6 +744,10 @@ ForeverFlip.classicWindow(function()
         elseif price and F.Trade.noAnswer[item.key] and not F.Trade.prices[item.key] then
             lines[#lines + 1] = L("The auction house did not answer the check: nobody seems to sell it.")
         end
+        local fails = UI.common.failsNote(item.key)
+        if fails then
+            lines[#lines + 1] = UI.C.gold .. fails .. "|r"
+        end
         if price then
             local suggested = U.plainMoney(math.max(price, floor or 0))
             local typing = UI.sellPrice.HasFocus and UI.sellPrice:HasFocus()
@@ -949,11 +953,11 @@ ForeverFlip.classicWindow(function()
     -- Selling, Undercuts (anti-undercut): every undercut auction, the advice, and every option priced
     -- (T.fightPlan); the player picks one with its button.
     local OPTION = {
-        wait = { UI.C.gold, "wait" },
-        undercut = { UI.C.good, "undercut" },
-        buyout = { UI.C.info, "buy out" },
-        raise = { UI.C.purple, "raise" },
-        vendor = { UI.C.warn, "to a vendor" },
+        wait = { "gold", "wait" },
+        undercut = { "good", "undercut" },
+        buyout = { "info", "buy out" },
+        raise = { "purple", "raise" },
+        vendor = { "warn", "to a vendor" },
     }
 
     function UI.createUndercuts(p)
@@ -1027,7 +1031,7 @@ ForeverFlip.classicWindow(function()
         local a = plan.auction
         local v = OPTION[o.id]
         local best = plan.best == o
-        local head = UI.optionHead(best, v[1], v[2])
+        local head = UI.optionHead(best, UI.C[v[1]], v[2])
         local detail = UI.optionDetail
         if o.blocked == "floor" then
             return {
@@ -1277,7 +1281,7 @@ ForeverFlip.classicWindow(function()
                     plan.ordering and (UI.C.info .. L("buy out running") .. "|r")
                         or bought and (UI.C.dim .. L("bought") .. "|r")
                         or left and (UI.C.dim .. L(OPTION.wait[2]) .. "|r")
-                        or (v[1] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
+                        or (UI.C[v[1]] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
                 )
                 if plan == selected then
                     r.selected:Show()
@@ -1420,6 +1424,8 @@ ForeverFlip.classicWindow(function()
                     r.cols[4]:SetText(UI.C.bad .. L("undercut") .. "|r")
                 elseif F.Trade.stale(a) then
                     r.cols[4]:SetText(UI.C.gold .. L("below floor") .. "|r")
+                elseif status == "cheapest" and UI.common.samePrice(a) then
+                    r.cols[4]:SetText(UI.C.gold .. L("same price") .. "|r")
                 elseif status == "cheapest" then
                     r.cols[4]:SetText(UI.C.good .. L("cheapest") .. "|r")
                 elseif status == "alone" then
@@ -1483,6 +1489,7 @@ ForeverFlip.classicWindow(function()
         local searchable = selected ~= nil and not selected.sold and selected.key ~= nil
         if searchable then
             lines[#lines + 1] = UI.common.unsureNote(selected)
+            lines[#lines + 1] = UI.common.aheadNote(selected)
             local cost = F.AH.cancelCost(selected.auctionID)
             lines[#lines + 1] = string.format(L("Cancel cost besides the deposit: %s."), U.money(cost or 0))
         end

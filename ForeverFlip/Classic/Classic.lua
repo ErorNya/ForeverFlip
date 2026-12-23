@@ -196,6 +196,11 @@ function F.selectInterface()
         showMaterialPopup = true,
         refreshMaterialPopup = true,
         closeControl = true,
+        -- The shared tooltip hook writes them at the end of either interface's own lines.
+        keepLines = true,
+        keepState = true,
+        readKeep = true,
+        writeKeep = true,
         -- Keep the shared item action so Classic detail panes can open the
         -- same shopping rule without sending the player through another tab.
         shopLink = true,
@@ -258,6 +263,7 @@ function F.selectInterface()
         sureText = true,
         qualityReason = true,
         noReliable = true,
+        warNote = true,
         dailyCell = true,
         siteDemandNote = true,
         estimateLimits = true,

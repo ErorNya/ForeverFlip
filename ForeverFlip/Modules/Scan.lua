@@ -25,8 +25,10 @@ S.PREFETCH = 400 -- item ids queued for loading per frame while the answer of a 
 -- The most milliseconds a frame for reading the full scan's list, within the share of the frame it
 -- may use (E.WAITED_SHARE): 6 read 200 000 auctions in about a minute at 60 frames a second.
 -- While the player clicks or a price check is waited for, READ_SOFT_MS (a purchase: 2).
+-- The evaluation after it has the same limits, because the player waits for the deals just as much.
 S.READ_MS = 12
 S.READ_SOFT_MS = 6
+S.PACK_MS = 6 -- milliseconds a frame for packing the item records after the deals are shown
 S.MISSING_AGE = 900 -- seconds a failed item data load is believed (the item does not exist)
 S.DAYS = 14 -- daily records kept per item (price, cheapest, units listed and sold)
 -- Seconds to wait for the server's answer to a full scan. Since WoW Forever launched the answer
@@ -86,9 +88,10 @@ function S.blocking()
     return S.job ~= nil and S.job.state == "waiting"
 end
 
--- The answer is here and its rows are being read: the player waits for this (E.WAITED_SHARE).
+-- Rows are being read or worked out: the player waits for this (E.WAITED_SHARE). They are read from the
+-- moment the first of them arrive (readArriving), while the scan still counts as waiting.
 function S.reading()
-    return S.job ~= nil and S.job.state ~= "waiting"
+    return S.job ~= nil and (S.job.state ~= "waiting" or S.job.index ~= nil)
 end
 
 -- The scan log: the last 20 requests and how each ended (shown by /ff diag).
@@ -311,6 +314,9 @@ end
 -- for S.SETTLE seconds; a list far smaller than the house's last full scan waits longer (S.SHORT
 -- quiet seconds, or the end of the wait).
 S.SETTLE = 5
+-- WoW Forever sends 1024 auctions at a time, so a list of any other size already holds the last of
+-- them (S.isPart): it is only watched this long. The count is compared once more after the reading.
+S.SETTLE_LAST = 2
 S.SHORT = 60
 -- An answer of 0 auctions is taken as a refusal only after it stays empty this long (S.onReplicate).
 S.EMPTY_WAIT = 60
@@ -394,6 +400,8 @@ local function polled(j, now)
     if mark ~= j.lastMark then
         j.quietSince = now
     end
+    -- Rows the client has held for a second or more, of the new list: they can be read (readArriving).
+    j.arrived = (j.seen or 0) > 0 and math.min(j.last, n) or 0
     j.last, j.lastMark = n, mark
     if n <= 0 or mark == j.baseMark then
         return false
@@ -403,7 +411,8 @@ local function polled(j, now)
     -- counted, so the wait before the next call never grew).
     j.seen = math.max(j.seen or 0, n)
     local quiet = now - (j.quietSince or now)
-    if quiet < S.SETTLE then
+    local whole = not (F.AH.isRetail and F.AH.isRetail()) and not S.isPart(n)
+    if quiet < (whole and S.SETTLE_LAST or S.SETTLE) then
         return false
     end
     -- A part is never read, however long it stays the same: the rest is waited for (S.step ends
@@ -430,6 +439,49 @@ local function releaseGroups(j)
     end
 end
 
+-- Nothing of the list is read yet: whatever was read of an earlier one is dropped.
+local function openRows(j)
+    j.index = 0
+    j.groups, j.order, j.deferred, j.materials = {}, {}, {}, 0
+    j.row, j.keys, j.ownerTags, j.links = {}, {}, {}, {}
+    j.read, j.skipped, j.own, j.retainedRows = 0, 0, 0, 0
+    j.named, j.unreadable, j.missing, j.bids = nil, nil, nil, nil
+    j.waitBy, j.waitHead, j.waitTail, j.waitLeft = nil, nil, nil, nil
+    -- Units of the player's own lots per item key; items with a row waiting for item data (ingest).
+    j.ownUnits, j.held = {}, {}
+    j.anchors, j.anchorOwners = {}, {}
+    F.AH.refreshPlayer()
+    j.lots = F.AH.canTrackLots()
+    F.Raw.open(j)
+    releaseGroups(j)
+    j.groupHold = F.Data.acquire(j.groups, "scan")
+end
+
+-- The list ended or was replaced before it was whole: the rows read so far belong to nothing.
+local function dropRows(j)
+    releaseGroups(j)
+    j.index, j.arrived = nil, 0
+    j.groups, j.order, j.deferred, j.anchors, j.anchorOwners = nil, nil, nil, nil, nil
+    j.waitBy, j.waitHead, j.waitTail, j.waitLeft, j.bids = nil, nil, nil, nil, nil
+    F.Raw.open(j)
+end
+
+-- Were the rows read while the list arrived still in their places when it was whole? One row in
+-- S.ANCHOR was marked as it was read. The game does not say that a growing list keeps its order, or
+-- that a row has its seller from the start (without one the player's own lots pass for another
+-- seller's), so both are looked at and never taken for granted.
+S.ANCHOR = 512
+local function rowsMoved(j)
+    for n, mark in ipairs(j.anchors) do
+        local owner = j.anchorOwners[n]
+        local now, ownerNow = F.AH.replicateAnchor((n - 1) * S.ANCHOR)
+        if now ~= mark or owner and ownerNow and owner ~= ownerNow then
+            return true
+        end
+    end
+    return false
+end
+
 local function beginReading(j, total)
     F.AH.releaseQuery(j)
     j.readAt = j.readAt or clock()
@@ -437,21 +489,29 @@ local function beginReading(j, total)
         F.db.scanPending.answered = true
         F.db.scanPending.readAt = j.readAt
     end
-    j.state, j.total, j.index = "reading", total, 0
+    j.state, j.total = "reading", total
     F.Engine.dirty = true
-    F.Log.trace("scan.read", "%d auctions after %d s", total, j.readAt - (j.at or j.readAt))
-    j.groups, j.order, j.deferred, j.materials = {}, {}, {}, 0
-    j.row, j.keys, j.ownerTags, j.links = {}, {}, {}, {}
     j.prefetchSeen, j.prefetchKey = nil, nil
-    j.read, j.skipped, j.own = 0, 0, 0
-    -- Units of the player's own lots per item key; items with a row waiting for item data (ingest).
-    j.ownUnits, j.held = {}, {}
-    F.AH.refreshPlayer()
     -- Every caller holds a part back (S.isShort): what is read here is the whole list.
-    j.lots = F.AH.canTrackLots()
-    j.raw = F.Raw.active() and {} or nil
-    releaseGroups(j)
-    j.groupHold = F.Data.acquire(j.groups, "scan")
+    local early = j.index or 0
+    if early > total or early > 0 and rowsMoved(j) then
+        -- The list was rearranged under the reader: all of it is read again, and no later scan of
+        -- this session starts early.
+        S.moves = true
+        F.Log.trace("scan.moved", "%d rows read early are read again", early)
+        early = 0
+    end
+    if early == 0 then
+        openRows(j)
+    end
+    j.anchors, j.anchorOwners = nil, nil
+    F.Log.trace(
+        "scan.read",
+        "%d auctions after %d s, %d of them read while they arrived",
+        total,
+        j.readAt - (j.at or j.readAt),
+        early
+    )
 end
 
 -- Automatic full scan: as soon as the 15-minute cooldown ends while the auction house is open
@@ -1154,14 +1214,22 @@ local function finish(j, done)
             F.Sniper.invalidateHistory(h)
         end
         if j.compact then
-            if h and F.Data.packHistory(h, true, prefix) then
+            -- The daily rows are packed at once: an item has up to 14 tables of them, and the next
+            -- item reuses those. The sales tables wait for packLoose, because writing them as text
+            -- was half of the time between the last auction read and the deals on screen.
+            if h and F.Data.packHistory(h, true, prefix, true) then
                 j.packedItems = j.packedItems + 1
+            end
+            if h and F.Data.isOpen(h) then
+                j.loose[#j.loose + 1] = key
             end
             if h and dayPool.days and rawget(h, "days") == dayPool.days then
                 dayPool = {}
             end
         end
-        if j.denseRows or j.compact and vendorKnown then
+        if j.compact and vendorKnown then
+            j.wide[#j.wide + 1] = g -- its lots are packed with the sales tables (packLoose)
+        elseif j.denseRows then
             j.packedRows = j.packedRows + (compactGroup(g) or 0)
         end
         if done() then
@@ -1558,6 +1626,7 @@ end
 local function beginFinish(j, now)
     j.state, j.cursor, j.finishAt = "finishing", 1, now
     j.compact, j.packedItems, j.packedRows = #j.order >= S.COMPACT_AT, 0, 0
+    j.loose, j.wide = {}, {}
     j.denseRows = (j.retainedRows or 0) * ESTIMATED_ROW_BYTES >= S.ROW_SOFT_BYTES
     F.Log.devTrace("scan.evaluate", "%d items, %d auctions, %.0f KB Lua", #j.order, j.read, F.Log.kb())
     j.row, j.keys, j.ownerTags, j.held, j.links = nil, nil, nil, nil, nil
@@ -2410,9 +2479,77 @@ local function expired(last)
     return last and clock() - (last.at or 0) > 300
 end
 
+-- Reads the list up to row `total` within the frame's budget. True once it got there. `arriving`:
+-- the rest of the list is still on its way. A row that cannot be read yet is then tried again in a
+-- later frame, and one row in S.ANCHOR is marked (rowsMoved).
+local function readRows(j, total, arriving)
+    local done = budget(S.READ_MS, 800, nil, S.READ_SOFT_MS)
+    while j.index < total do
+        local i = j.index
+        local r, mine, name
+        if j.raw then
+            -- The raw line and the row from one read of the auction (F.AH.replicateRaw).
+            local ok, fields, row = pcall(F.AH.replicateRaw, i, j.row, j.links)
+            if ok and fields then
+                F.Raw.capture(j, fields, true)
+                r, mine, name = row, fields.own, fields.name
+            elseif arriving then
+                return false
+            else
+                F.Raw.capture(j, nil)
+            end
+        else
+            r = readRow(i, j.row, j.links)
+            if not r and arriving then
+                return false
+            end
+        end
+        if arriving and i % S.ANCHOR == 0 then
+            local n = i / S.ANCHOR + 1
+            local mark, owner = F.AH.replicateAnchor(i)
+            j.anchors[n], j.anchorOwners[n] = mark, owner or false
+        end
+        j.index = i + 1
+        if not ingest(j, r, j.held, mine, name) then
+            defer(j, i, r and r.id)
+        end
+        if done() then
+            return j.index >= total
+        end
+    end
+    return true
+end
+
+-- The server takes about 25 seconds to send a full house, 1024 auctions at a time, and reading
+-- them took as long again once the last had come. The rows that have been here for a second are read
+-- meanwhile. Searches stay held back until the list is whole (S.blocking).
+local function readArriving(j)
+    local ready = j.arrived or 0
+    if S.moves or j.index and ready < j.index and F.AH.replicateCount() < j.index then
+        if j.index then
+            dropRows(j) -- cleared by the server, or another list
+        end
+        return
+    end
+    if ready <= 0 then
+        return
+    end
+    if not j.index then
+        openRows(j)
+    end
+    readRows(j, ready, true)
+end
+
+-- The wait is over without a list to read.
+local function endWait(j)
+    F.AH.releaseQuery(j)
+    releaseGroups(j)
+    S.job = nil
+end
+
 -- A closed house may still have a list to finish or pack, or a saved review to restore.
 function S.stepDue()
-    if S.job or S.wanted or S.repricing or S.rebuild or not S.rebuildChecked then
+    if S.job or S.loose or S.wanted or S.repricing or S.rebuild or not S.rebuildChecked then
         return true
     end
     if S.pruneLooksAt and clock() > S.pruneLooksAt then
@@ -2429,6 +2566,40 @@ function S.stepDue()
         return expired(last)
     end
     return false
+end
+
+-- Sales tables of the last scan's items still to be packed.
+function S.packing()
+    return S.loose ~= nil
+end
+
+-- Packs the tables a scan left open (finish), a slice a frame once its deals are shown. An item
+-- another job holds, or one opened again later, is left to the idle pass (Data.repackStep).
+local function packLoose()
+    local p = S.loose
+    local done = budget(S.PACK_MS, 50, 1)
+    while p.keys[p.at] do
+        local h = p.history[p.keys[p.at]]
+        p.at = p.at + 1
+        if F.Data.isOpen(h) and F.Data.packHistory(h, true) then
+            p.items = p.items + 1
+        end
+        if done() then
+            return
+        end
+    end
+    -- The cheapest lots of each item, kept for price checks. Packing them while the deals were worked
+    -- out was a twelfth of that time.
+    while p.groups[p.group] do
+        p.rows = p.rows + (compactGroup(p.groups[p.group]) or 0)
+        p.group = p.group + 1
+        if done() then
+            return
+        end
+    end
+    S.loose = nil
+    F.Engine.changed() -- the scan can be saved for Sync now (UI.common.scanWaits)
+    F.Log.devTrace("scan.packed", "%d histories, %d rows, %.0f KB Lua", p.items, p.rows, F.Log.kb())
 end
 
 local function stepScan()
@@ -2467,6 +2638,9 @@ local function stepScan()
             restoreReviews(last)
         end
         reprice()
+        if S.loose and not S.repricing then
+            packLoose()
+        end
         return
     end
     stopReprice()
@@ -2499,22 +2673,21 @@ local function stepScan()
     end
     if j.state == "waiting" then
         prefetch(j)
+        readArriving(j)
         local growing = j.quietSince and now - j.quietSince < S.SHORT and (j.seen or 0) > 0
         local waited = now - (j.waitFrom or j.at)
         if polled(j, now) then
             beginReading(j, j.last)
         elseif j.emptyAt and (j.seen or 0) == 0 and F.AH.replicateCount() <= 0 and now - j.emptyAt > S.EMPTY_WAIT then
             -- The list stayed empty: the server really refused the call.
-            F.AH.releaseQuery(j)
-            S.job = nil
+            endWait(j)
             settle("empty list", 0)
             F.Engine.notify("scan_empty")
         elseif waited > S.ANSWER_WAIT and growing and waited <= S.GROW_WAIT then
             return -- the list still grows: the rest is on its way
         elseif waited > S.ANSWER_WAIT and (j.seen or 0) > 0 and S.isShort(j.scope, j.last or j.seen) then
             -- Only a part came: not used. The deals and sales of the last complete scan stay.
-            F.AH.releaseQuery(j)
-            S.job = nil
+            endWait(j)
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             settle("partial, not used", j.last or j.seen)
             F.Engine.notify("scan_partial")
@@ -2523,8 +2696,7 @@ local function stepScan()
             -- call of another addon, S.onOtherScan). Trying sooner starts the server's 15 minutes
             -- again and keeps the answer away. Whether the server sent nothing or a list that kept
             -- changing tells the two cases apart.
-            F.AH.releaseQuery(j)
-            S.job = nil
+            endWait(j)
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             local seen = j.seen or 0
             settle(seen > 0 and "list kept changing" or "no answer", seen)
@@ -2533,29 +2705,13 @@ local function stepScan()
         return
     end
     if j.state == "reading" then
-        local done = budget(S.READ_MS, 800, nil, S.READ_SOFT_MS)
-        while j.index < j.total do
-            local i = j.index
-            j.index = i + 1
-            local r, mine, name
-            if j.raw then
-                -- The raw line and the row from one read of the auction (F.AH.replicateRaw).
-                local ok, fields, row = pcall(F.AH.replicateRaw, i, j.row, j.links)
-                if ok and fields then
-                    F.Raw.capture(j, fields, true)
-                    r, mine, name = row, fields.own, fields.name
-                else
-                    F.Raw.capture(j, nil)
-                end
-            else
-                r = readRow(i, j.row, j.links)
-            end
-            if not ingest(j, r, j.held, mine, name) then
-                defer(j, i, r and r.id)
-            end
-            if done() then
-                return
-            end
+        if not readRows(j, j.total) then
+            return
+        end
+        local count = F.AH.replicateCount()
+        if U.finite(count) and count > j.total then
+            j.total = count -- more came after all: the rest is read too
+            return
         end
         j.state, j.recoverUntil, j.recoverCap = "recovering", now + S.RECOVER, now + S.RECOVER_MAX
         j.recoverNews = now
@@ -2608,7 +2764,10 @@ local function stepScan()
         return
     end
     if j.state == "finishing" then
-        if not finish(j, budget(j.compact and 10 or 6, 300, 1)) then
+        F.Engine.hold(true)
+        local finished = finish(j, budget(j.compact and S.READ_MS or 6, 300, 1, S.READ_SOFT_MS))
+        F.Engine.hold(false)
+        if not finished then
             return
         end
         -- The largest complete list of the last day: a smaller one never lowers it (each part
@@ -2666,6 +2825,17 @@ local function stepScan()
         }
         releaseGroups(j)
         S.job, S.finishedAt = nil, clock()
+        S.loose = (j.loose[1] or j.wide[1])
+                and {
+                    history = market.history,
+                    keys = j.loose,
+                    at = 1,
+                    items = 0,
+                    groups = j.wide,
+                    group = 1,
+                    rows = 0,
+                }
+            or nil
         -- Each end step is timed: one that stalls the game is named in the trace (slowaction).
         F.Log.action("scan.end.raw", F.Raw.finish, j)
         S.setHot(j.hot)
@@ -2699,6 +2869,7 @@ end
 function S.step()
     local ok, err = pcall(stepScan)
     if not ok then
+        F.Engine.hold(false)
         -- Do not publish a partially evaluated list after a failed slice.
         local job = S.job
         S.releaseReads()
@@ -3061,7 +3232,9 @@ function S.progress()
         return nil
     end
     if j.state == "waiting" then
-        return "scan_waiting", math.floor(clock() - (j.waitFrom or j.at)), S.ANSWER_WAIT
+        -- Fourth: how much of the list is read already, against the size of a whole one.
+        local share = (j.index or 0) / math.max(1, j.seen or 0, S.reference(j.scope))
+        return "scan_waiting", math.floor(clock() - (j.waitFrom or j.at)), S.ANSWER_WAIT, share
     elseif j.state == "reading" then
         return "scan_reading", j.index, j.total
     elseif j.state == "recovering" or j.state == "unread" then

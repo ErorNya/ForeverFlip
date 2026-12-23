@@ -224,13 +224,15 @@ end
 -- A secret number (a value the game keeps from addons, as some tooltip values in an instance on
 -- WoW Forever) cannot even be compared: it is no number the addon can use.
 -- The scan calls this for every field of every item (a fifth of a full scan's time went into the
--- call to U.secret): the secret check runs only on a client that has secret values.
+-- call to U.secret): the secret check runs only on a client that has secret values, and asks it
+-- without the protected call, because a number is something it always answers about.
 local huge = math.huge
 function U.finite(n)
     if type(n) ~= "number" then
         return false
     end
-    if issecretvalue ~= nil and U.secret(n) then
+    local hidden = issecretvalue
+    if hidden ~= nil and hidden(n) then
         return false
     end
     return n == n and n ~= huge and n ~= -huge
@@ -268,19 +270,60 @@ function U.keyName(text)
 end
 
 -- Lower case for comparing names, including accented and Cyrillic capitals.
+local SMALL = { ["\210\144"] = "\210\145" }
+for b = 128, 158 do
+    if b ~= 151 then -- the multiplication sign sits between the capitals
+        SMALL["\195" .. string.char(b)] = "\195" .. string.char(b + 32)
+    end
+end
+for b = 128, 175 do
+    local small = b < 144 and "\209" .. string.char(b + 16)
+        or b < 160 and "\208" .. string.char(b + 32)
+        or "\209" .. string.char(b - 32)
+    SMALL["\208" .. string.char(b)] = small
+end
 function U.fold(text)
     text = U.keyName(text or "")
-    text = text:gsub("\195([\128-\150\152-\158])", function(c)
-        return "\195" .. string.char(c:byte() + 32)
-    end)
-    text = text:gsub("\208([\128-\143])", function(c)
-        return "\209" .. string.char(c:byte() + 16)
-    end)
-    text = text:gsub("\210\144", "\210\145")
-    text = text:gsub("\208([\144-\175])", function(c)
-        local b = c:byte()
-        return b < 160 and "\208" .. string.char(b + 32) or "\209" .. string.char(b - 32)
-    end)
+    if not text:find("[\195\208\210]") then
+        return text
+    end
+    return (text:gsub("[\195\208\210][\128-\175]", SMALL))
+end
+
+-- Lower case without accents, for the search boxes only: "epee" finds "Épée" and "еж" finds "Ёж".
+-- Never for a key or to tell two names apart: names that differ by an accent alone become the same.
+local PLAIN = {}
+for plain, letters in pairs({
+    a = "àáâãäåāăąĀĂĄ",
+    ae = "æ",
+    c = "çćčĆČ",
+    d = "ďđĎĐ",
+    e = "èéêëēęěĒĘĚ",
+    g = "ğĞ",
+    i = "ìíîïīıĪİ",
+    l = "łŁ",
+    n = "ñńňŃŇ",
+    o = "òóôõöøōőŌŐ",
+    oe = "œŒ",
+    r = "řŘ",
+    s = "śşšŚŞŠ",
+    ss = "ß",
+    t = "ťŤ",
+    u = "ùúûüūůűŪŮŰ",
+    y = "ýÿŸ",
+    z = "źżžŹŻŽ",
+    ["е"] = "ё",
+}) do
+    for letter in letters:gmatch("[\195-\209][\128-\191]") do
+        PLAIN[letter] = plain
+    end
+end
+
+function U.searchText(text)
+    text = U.fold(text)
+    if text:find("[\195-\209]") then
+        text = text:gsub("[\195-\197\209][\128-\191]", PLAIN)
+    end
     return text
 end
 
@@ -548,20 +591,6 @@ local COIN = {
 }
 local LETTER = { g = "|cffffd100%sg|r", s = "|cffc7c7cf%ss|r", c = "|cffeda55f%sc|r" }
 
-local function parts(copper)
-    copper = math.floor(math.abs(copper) + 0.5)
-    local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-    local out = {}
-    if g > 0 then
-        out[#out + 1] = { "g", g }
-    end
-    if s > 0 or g > 0 then
-        out[#out + 1] = { "s", s }
-    end
-    out[#out + 1] = { "c", c }
-    return out
-end
-
 local function moneyStyle()
     return F.db and F.db.settings and F.db.settings.moneyStyle
 end
@@ -697,27 +726,21 @@ function U.plainMoney(copper)
     if moneyStyle() == "short" then
         return U.shortMoney(copper)
     end
-    local shown, rows = {}, parts(copper)
-    for i, p in ipairs(rows) do
-        if p[2] ~= 0 or i == #rows and #shown == 0 then
-            shown[#shown + 1] = p[2] .. p[1]
-        end
+    local whole = math.floor(math.abs(copper) + 0.5)
+    local g, s, c = U.splitMoney(whole)
+    local text, gap = copper < 0 and "-" or "", ""
+    if g > 0 then
+        text, gap = text .. g .. "g", " "
     end
-    return (copper < 0 and "-" or "") .. table.concat(shown, " ")
+    if s > 0 then
+        text, gap = text .. gap .. s .. "s", " "
+    end
+    if c > 0 or gap == "" then
+        text = text .. gap .. c .. "c"
+    end
+    return text
 end
-
-function U.tradeMoney(copper)
-    if not U.finite(copper) or moneyStyle() == "short" then
-        return U.plainMoney(copper)
-    end
-    local shown = {}
-    for _, part in ipairs(parts(copper)) do
-        if part[2] ~= 0 or copper == 0 then
-            shown[#shown + 1] = part[2] .. part[1]
-        end
-    end
-    return (copper < 0 and "-" or "") .. table.concat(shown, " ")
-end
+U.tradeMoney = U.plainMoney
 
 local COPPER = { g = 10000, s = 100, c = 1 }
 local SMALLER = { g = "s", s = "c" }

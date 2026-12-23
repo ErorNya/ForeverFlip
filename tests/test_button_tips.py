@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import SETUP, run
+from test_classic_ui import classic
 from test_status_ui import SETUP as DEALS
 
 READ = r"""
@@ -62,6 +63,78 @@ class ButtonTipTests(unittest.TestCase):
         has(said, 'Quantity = 19', 'Avg each = ~20s 11c', 'Estimated total = 3g 82s', 'Merchant pays = 21s 10c each',
             'Profit = +18s 90c (5%)')
         assert(not said:find('Deposit', 1, true), said)
+        """)
+
+    RESALE = """
+        local d = deal(10)
+        d.mode, d.qty, d.cost, d.exit, d.risk, d.profit = 'flip', 178, 43418, 296, 1, 2364
+        d.exitWhy, d.exitNext = 'undercut', 297
+        d.sellerLots = { { owners = { 'Allunitay Bank', 'Cooxi Mage', 'Duda', 'Freya', 'Other-Elsewhere' } }, {} }
+        D.list = { d }
+        UI.show('deals:all')
+        UI.selected = d.key
+        UI.refreshDeals()
+        local function hover()
+            local owner
+            tooltipLines = {}
+            local title
+            GameTooltip.SetOwner = function(_, o) owner = o end
+            GameTooltip.SetText = function(_, text) title = text end
+            local hint = UI.dealHint or UI.dealBar
+            hint.scripts.OnEnter(hint)
+            local said = (title or '') .. '\\n' .. table.concat(tooltipLines, '\\n')
+            return (said:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', ''))
+        end
+    """
+
+    def test_the_selected_deal_is_a_card_of_figures_not_a_text(self):
+        run(DEALS + READ + self.RESALE + """
+        local said = hover()
+        once(said)
+        has(said, 'Buy = 178 × ~2s 44c', 'Estimated total = 4g 34s 18c', 'Sells at = 2s 96c each', 'Profit = +',
+            'Sure = ', 'Est./day = ', 'Merchant pays = ', 'Why 2s 96c', 'Seller uncertain.')
+        assert(not said:find('Break-even', 1, true) and not said:find('Quantity', 1, true),
+            'the arithmetic of the purchase stands on Buy: ' .. said)
+        assert(not said:find('•', 1, true), 'one figure to a line: ' .. said)
+        assert(not UI.dealBox.full():find('Break-even', 1, true) and UI.dealBox.full():find('Profit', 1, true))
+        """)
+
+    def test_a_dozen_sellers_are_two_names_and_a_number(self):
+        run(DEALS + READ + self.RESALE + """
+        local said = hover()
+        has(said, 'Sellers = Allunitay Bank, Cooxi Mage and 3 more')
+        assert(not said:find('Freya', 1, true), said)
+        local short = F.Sellers.shortName
+        assert(short('Duda-' .. F.Engine.realmName()) == 'Duda')
+        assert(short('Duda-Elsewhere') == 'Duda-Elsewhere', 'another realm is said')
+        assert(short('Duda') == 'Duda')
+        """)
+
+    def test_a_deal_that_loses_on_average_says_so_in_words(self):
+        run(DEALS + READ + self.RESALE + """
+        UI.dealSure = function() return 0.41 end
+        UI.dealExpected = function() return -10618 end
+        local note = 'On average this loses money'
+        local said = hover()
+        has(said, 'Expected = ' .. UI.common.minus() .. '1g 6s 18c', note)
+        UI.dealExpected = function() return 1000 end
+        assert(not hover():find(note, 1, true))
+        """)
+
+    def test_without_a_deal_the_hover_stays_a_text(self):
+        run(DEALS + READ + self.RESALE + """
+        assert(UI.dealBox.card)
+        UI.selected = nil
+        D.list = {}
+        UI.refreshDeals()
+        assert(not UI.dealBox.card)
+        """)
+
+    def test_classic_shows_the_same_card(self):
+        lua = classic()
+        lua.execute(DEALS + READ + self.RESALE + """
+        assert(UI.classic)
+        has(hover(), 'Buy = 178 × ~2', 'Sells at = 2', 'Sellers = Allunitay Bank, Cooxi Mage and 3 more')
         """)
 
     def test_post_says_what_the_post_brings_and_the_limits_it_passes(self):

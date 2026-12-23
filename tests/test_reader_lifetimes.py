@@ -44,7 +44,7 @@ class ReaderLifetimeTests(unittest.TestCase):
                 error('cancel')
             end)
             weak[2]=E.listeners.interrupt[1]
-            assert(not pcall(E.emit,'interrupt',payload))
+            E.emit('interrupt',payload)
             E.listeners.interrupt=nil
         end
         fail()

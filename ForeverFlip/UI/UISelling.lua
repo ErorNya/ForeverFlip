@@ -149,6 +149,41 @@ function UI.common.quantityNote(item)
     end
 end
 
+-- That the item's last posts all came back, and what that cost; nil below T.FAILS_WARN of them.
+function UI.common.failsNote(key)
+    local n, lost = F.Trade.failsInARow(key)
+    if n < F.Trade.FAILS_WARN then
+        return nil
+    end
+    return string.format(
+        L("Your last %d posts of this item expired or were cancelled. They cost %s in deposits and fees."),
+        n,
+        U.money(lost)
+    )
+end
+
+-- How many units of other sellers can go before an own auction; nil when none can or nobody looked.
+function UI.common.aheadNote(a)
+    local low, high = F.Trade.ahead(a)
+    if not low or high == 0 then
+        return nil
+    elseif low == high then
+        return string.format(L("Units that sell before yours: %d."), low)
+    end
+    return string.format(
+        L("Units that sell before yours: %d to %d, because others ask the same price for %d."),
+        low,
+        high,
+        high - low
+    )
+end
+
+-- The lowest price, but shared with another seller.
+function UI.common.samePrice(a)
+    local low, high = F.Trade.ahead(a)
+    return low ~= nil and high > low
+end
+
 -- Why the status of an own auction is not certain; nil when a search told it.
 function UI.common.unsureNote(a)
     local status, _, asOf, silent = F.Trade.ownedStatus(a)
@@ -991,7 +1026,8 @@ function UI.statusTargets(firstOnly)
         elseif section == "auctions" or section == "undercuts" then
             local auction = row.auction or row
             if not auction.sold then
-                add(auction.key)
+                -- One the game has not named yet is counted and told by its ID, not passed over.
+                add(auction.key or auction.id)
             end
         elseif not row.info then
             -- A bid or a trip in All is checked on its own page.
@@ -1009,7 +1045,8 @@ function UI.hasStatusTargets()
     return keys[1] ~= nil
 end
 
-UI.checkAllHint = "Checks the filtered table from top to bottom. On Deals, Shift-click checks every listing."
+UI.checkAllHint =
+    "Checks the filtered table from top to bottom. On Deals it reads the listings of the first 100 offers, on a longer list the rest by price only."
 UI.stopHint = "Ends the checks, a Buy next run, a sale to a merchant and a running scan. Prices already read stay."
 
 -- The button reads Stop while it has work to end, and its tip says which of the two it is.
@@ -1044,14 +1081,13 @@ function UI.checkBatch(scope, keys, verifyDeals, pricesOnly)
     if pricesOnly and not bulk then
         return false
     end
-    -- On a large list the quick check is the default: one price query for every item, then the
-    -- exact listings of the D.BULK_LIVE leading offers. Checking each listing one by one took
-    -- minutes (110 listings at the throttle's pace); Shift-click still checks every listing, and a
-    -- purchase always checks its own lots first. The `checkAllListings` setting checks every listing.
-    local quick = not F.db.settings.checkAllListings or IsControlKeyDown and IsControlKeyDown()
-    local fast = bulk and (pricesOnly or quick)
-    local started =
-        F.Deals.startBatch(scope, keys, verifyDeals, bulk, bulk and (fast and F.Deals.BULK_LIVE or #keys) or nil)
+    -- A large list asks for every price in one query first, which removes the offers that are gone.
+    -- Then come the exact listings from the top: of the leading ten for Fast check (or Ctrl), of the
+    -- first D.BULK_ALL for Check all. With ten there too, 42 of 52 offers stayed unchecked and read
+    -- as skipped. Shift-click checks every listing one by one.
+    local fast = pricesOnly or IsControlKeyDown and IsControlKeyDown()
+    local live = bulk and (fast and F.Deals.BULK_LIVE or F.Deals.BULK_ALL) or nil
+    local started = F.Deals.startBatch(scope, keys, verifyDeals, bulk, live)
     if started and started > 0 then
         F.Engine.message = nil
         UI.captureOrder(F.Deals.batch)
@@ -1496,6 +1532,10 @@ local function refreshSell(slice)
         lines[#lines + 1] = L("The auction house did not answer the check: nobody seems to sell it.")
     end
     lines[#lines + 1] = UI.common.quantityNote(item)
+    local fails = UI.common.failsNote(item.key)
+    if fails then
+        lines[#lines + 1] = UI.C.warn .. fails .. "|r"
+    end
     if price then
         -- Patient (the post bar's Sale switch): the price sales of the item usually reach.
         local patient = UI.patientFor(item, way(item)) and UI.patientPrice(item, way(item))
@@ -1727,6 +1767,7 @@ function UI.common.postTip(b)
         note(L("A merchant is the better way to sell this item now."), "warn")
     end
     note(F.Trade.decoy(item), "warn")
+    note(UI.common.failsNote(item.key), "warn")
     note(UI.rivalLine(item.key))
     if F.Trade.GUESSES[why] then
         note(L("The price is a guess, because nobody sells the item now. Check it before you post."), "warn")
@@ -1888,18 +1929,24 @@ function UI.createAuctions(p)
         b.fitWidth()
     end
     UI.auctionMore = UI.barMenu(bar, { UI.relistOwned })
-    local function line(font, y)
+    local function line(font)
         local fs = text(bar.middle, "GameFontHighlightSmall")
         fs:SetFontObject(font)
-        fs:SetPoint("LEFT", bar.middle, "LEFT", 0, y + T.TEXT_LIFT)
-        fs:SetPoint("RIGHT", bar.middle, "RIGHT", 0, y + T.TEXT_LIFT)
         fs:SetJustifyH("RIGHT")
         fs:SetWordWrap(false)
         return fs
     end
-    UI.auctionTotal = line(T.strong("ForeverFlipBarTotal", 12.3, T.rgb.bone), 9.5)
-    UI.auctionText = line(T.text("ForeverFlipBarNote", 11.4, T.rgb.muted), -9.1)
+    local function place(fs, y)
+        fs:SetPoint("LEFT", bar.middle, "LEFT", 0, y + T.TEXT_LIFT)
+        fs:SetPoint("RIGHT", bar.middle, "RIGHT", 0, y + T.TEXT_LIFT)
+    end
+    UI.auctionTotal = line(T.strong("ForeverFlipBarTotal", 12.3, T.rgb.bone))
+    UI.auctionText = line(T.text("ForeverFlipBarNote", 11.4, T.rgb.muted))
     function UI.layoutAuctions()
+        -- Two lines share the bar's height; a line on its own stands level with the buttons.
+        local both = (UI.auctionTotal:GetText() or "") ~= "" and (UI.auctionText:GetText() or "") ~= ""
+        place(UI.auctionTotal, both and 9.5 or 0)
+        place(UI.auctionText, both and -9.1 or 0)
         UI.barButtons(bar, { UI.refreshOwned, UI.checkOwned, UI.searchOwned }, { UI.auctionMore, UI.cancelAuction })
     end
     UI.layoutAuctions()
@@ -1910,11 +1957,11 @@ end
 -- The Advice column as the model writes it (advice()): the answer's own name, coloured by what it
 -- does: waiting grey, buying green, undercutting soft, a merchant amber.
 local ADVICE = {
-    wait = { UI.C.dim, "Wait" },
-    undercut = { UI.C.soft, "Undercut" },
-    buyout = { UI.C.good, "Buy out" },
-    raise = { UI.C.good, "Raise" },
-    vendor = { UI.C.warn, "To a vendor" },
+    wait = { "dim", "Wait" },
+    undercut = { "soft", "Undercut" },
+    buyout = { "good", "Buy out" },
+    raise = { "good", "Raise" },
+    vendor = { "warn", "To a vendor" },
 }
 local BANNER, OPTIONS, OPTION = 42.1, 5, 21.95
 UI.FIGHT_PAUSE = 0.7
@@ -2485,7 +2532,7 @@ function UI.refreshUndercuts()
                 plan.ordering and (UI.C.info .. L("buy out running") .. "|r")
                     or bought and (UI.C.dim .. L("bought") .. "|r")
                     or left and (UI.C.dim .. L(ADVICE.wait[2]) .. "|r")
-                    or (v[1] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
+                    or (UI.C[v[1]] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
             )
             if plan == selected then
                 r.selected:Show()
@@ -2634,6 +2681,8 @@ local function refreshAuctions()
                 r.cols[4]:SetText(UI.C.bad .. L("Undercut") .. "|r")
             elseif F.Trade.stale(a) then
                 r.cols[4]:SetText(UI.C.gold .. L("Below floor") .. "|r")
+            elseif status == "cheapest" and UI.common.samePrice(a) then
+                r.cols[4]:SetText(UI.C.gold .. L("Same price") .. "|r")
             elseif status == "cheapest" then
                 r.cols[4]:SetText(UI.C.good .. L("Lowest") .. "|r")
             elseif status == "alone" then
@@ -2707,6 +2756,7 @@ local function refreshAuctions()
     local searchable = selected ~= nil and not selected.sold and selected.key ~= nil
     if searchable then
         lines[#lines + 1] = UI.common.unsureNote(selected)
+        lines[#lines + 1] = UI.common.aheadNote(selected)
         local cost = F.AH.cancelCost(selected.auctionID)
         lines[#lines + 1] = string.format(L("Cancel cost besides the deposit: %s."), U.money(cost or 0))
     end

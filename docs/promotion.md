@@ -15,6 +15,25 @@ Use the permanent invitation https://discord.gg/4GCQkCXE2S on GitHub, CurseForge
 
 [Приєднуйся до Discord Forever Flip](https://discord.gg/4GCQkCXE2S), щоб отримати допомогу, обговорити стратегії аукціону, спільні скани й бета-тестування.
 
+## Where to send a new player
+
+The [first scan guide](first-scan.md) and [Ukrainian guide](first-scan-uk.md) work without
+Sync or a purchase. Each links to a 25-second portrait video. Both use a 50 silver budget
+and sample prices. Use these for questions about the numbers in Deals.
+
+The [CurseForge gallery](https://www.curseforge.com/wow/addons/foreverflip/gallery) and
+[Wago gallery](https://addons.wago.io/addons/foreverflip/gallery) each show seven examples.
+[WoWInterface](https://www.wowinterface.com/downloads/info27314-ForeverFlip.html) has ten
+images. Keep a copy of the old six if a future update needs space. Each description shows
+Deals, the price check and Classic 3.5.
+
+WowUp can identify the existing ZIP from [release.json](https://github.com/ErorNya/ForeverFlip/releases/download/v3.7.0/release.json).
+For each release check the file name against the actual ZIP name and the game versions against
+the TOC **inside that ZIP**. For 0x37 the interfaces are 16001 and 120105. The
+[WowUp provider](https://github.com/WowUp/WowUp/blob/v2.26.0/wowup-electron/app/services/addon-providers/github-addon-provider.ts#L363-L415)
+matches the flavor, the file name and the ZIP content type. Use the repository address in
+WowUp. A full client install still needs a test.
+
 ## Addon sites (one-time setup, by the maintainer)
 
 Every tagged release uploads to CurseForge, Wago and WoWInterface once the site is set up
@@ -22,8 +41,9 @@ Every tagged release uploads to CurseForge, Wago and WoWInterface once the site 
 push). For each site:
 
 1. Create the project by hand with the description in `.github/catalog/` (`description.md` for
-   CurseForge and Wago, `description.bbcode` for WoWInterface; keep both in step with the README), the logo
-   (`.github/assets/logo.svg`, `social-preview.png` as the banner) and the screenshots of the shot list below.
+   CurseForge and Wago, `description.bbcode` for WoWInterface; both include the same questions and AI
+   disclosure as the README), the logo (`.github/assets/logo.svg`, `social-preview.png` as the banner)
+   and the screenshots of the shot list below.
 2. GitHub → **Settings → Secrets and variables → Actions**:
 
    | Site        | Secret (token)    | Variable (project ID) | Where to get them                                  |
@@ -32,13 +52,12 @@ push). For each site:
    | Wago        | `WAGO_API_TOKEN`  | `WAGO_PROJECT_ID`     | addons.wago.io → account → API keys; the project URL |
    | WoWInterface| `WOWI_API_TOKEN`  | `WOWI_PROJECT_ID`     | wowinterface.com → Author Portal → API tokens; the addon ID |
 
-Where it stands (23 December 2026): all three projects exist and accepted the stable 3.7.0 upload:
-CurseForge [1814511](https://authors.curseforge.com/#/projects/1814511) (`CF_PROJECT_ID`),
-WoWInterface 27314 (`WOWI_PROJECT_ID`) and Wago `qGYBxzNg` (`WAGO_PROJECT_ID`). The 3.7.0
-workflow uploaded the `Forever Flip 0x37` package to CurseForge, Wago and WoWInterface. WoWInterface
-has no Forever game type, so its successful upload is listed under Retail 12.1.5. A refused token shows as `Error fetching game version info`
-(CurseForge), `Incorrect api key` (WoWInterface) or `401` (Wago); one refused site stops the
-others, so upload them one at a time through the workflow below.
+Where it stands (23 December 2026): CurseForge project [1814511](https://authors.curseforge.com/#/projects/1814511),
+WoWInterface addon 27314 and Wago project `qGYBxzNg` exist. CurseForge and WoWInterface descriptions were
+saved and verified publicly for the current promotion pass. Wago project `qGYBxzNg` was also updated and verified publicly after GitHub sign-in. Its logo, Auction & Economy category, Discord link and GPLv3 description now match. WoWInterface accepts the Forever 1.60.1 game
+version, which is selected together with Retail 12.1.5. A refused token shows as `Error fetching game version info`
+(CurseForge), `Incorrect api key` (WoWInterface) or `401` (Wago). Upload sites one at a time through the
+workflow below.
 
 A release reads the project IDs when its tag is pushed. A site set up later gets a future released version
 through **Actions → Upload to the addon sites → Run workflow** (`.github/workflows/catalogs.yml`),
@@ -48,9 +67,9 @@ which sends the zip from the GitHub release:
 gh workflow run catalogs.yml -f version=X.Y.Z -f sites="wago"
 ```
 
-A site without its token or ID is skipped, not failed. The packager maps `## Interface: 16001` to
-the *Forever* game version and `120105` to Retail; WoWInterface has no Forever version and gets
-the Retail one only.
+A site without its token or ID is skipped, not failed. The TOC names the three IDs too, so addon managers
+recognize an install from GitHub. The packager maps `## Interface: 16001` to
+the *Forever* game version and `120105` and `120107` to Retail. WoWInterface shows both selected versions on the addon page.
 
 ## With every release
 
@@ -70,36 +89,47 @@ Telegram draft frames them in Ukrainian, the headlines stay English until transl
 
 | Channel | When | Note |
 |---------|------|------|
-| WoW Forever Discord (addons channel) | every stable release | the Discord draft; one post, no repeats |
-| r/woweconomy | major releases only (x.y.0 with a new feature) | the Reddit draft; answer comments the same day |
-| Ukrainian WoW Telegram/Discord groups | every stable release | the Telegram draft; the translation is the hook |
+| WoW Forever Discord | when channel rules allow | check the rules before publishing a single post |
+| r/wowaddons | major updates | include screenshots, flair and AI disclosure after client checks |
+| r/wowforever | at most once in seven days | author-written text and original gameplay only, with the required disclosure |
+| r/woweconomy | when a guide answers a real question | give the full method in the post and disclose authorship |
+| Ukrainian WoW Telegram/Discord groups | with each owner's permission | send the Ukrainian guide and an example in Ukrainian |
 | GitHub Discussions → Announcements | every release | the full release notes |
 | YouTube/Twitch gold-making creators | once, then on big features | the letter below |
 
 ## Letter to creators
 
-> Subject: A free flipping addon for WoW Forever, if it fits a video
+> Would you spend 50 silver on a flip?
 >
-> Hi! I make Forever Flip, a free and open-source auction-house addon for WoW Forever. Before you
-> buy it shows what a flip should earn after the cut, how many sell a day and how likely it sells
-> at that price, and it checks the live price before every purchase. Players who run its helper
-> share their scans, so prices are there even on a quiet server.
->
-> If it suits a gold-making video, I'm glad to answer questions or set up a test with you.
-> [Download Forever Flip](https://github.com/ErorNya/ForeverFlip/releases/latest)
+> I make Forever Flip for WoW Forever. Here’s a [two-lot example](https://github.com/ErorNya/ForeverFlip/blob/main/docs/first-scan.md)
+> with sample prices. The hides show more profit, but only the wool fits a 50 silver budget.
+> You can try the same comparison on your realm and check the price without buying anything.
+> Would that be useful for a beginner video?
 
 Send it personally, one creator at a time, and only to those who cover WoW Forever or flipping.
 
-## Shot list (recorded in game)
+## Catalog copy in this checkout
 
-Short, without other addons' frames, UI scale 1. In `.github/assets/screenshots/` and the README,
-drawn from the 0x36 simulator (`tools/render/render.py`) on 17 December 2026:
+Use the Markdown and BBCode files as templates. CurseForge and Wago host the examples on their own
+CDNs. Keep those links when updating copy. WoWInterface uses the public GitHub images.
+
+The new `deals-check-buy.gif` is an illustrated sequence made from the Deals simulator screenshot.
+It helps explain the two protected buttons, but it is not an in-game recording. `classic-3.5.png`
+is the current Classic 3.5 simulator render. Record real in-game versions before presenting them as
+gameplay footage.
+
+## Shot list
+
+Short, without other addons' frames, UI scale 1. The repository keeps the simulator references in
+`.github/assets/screenshots/` and the README:
 
 - [x] Deals (`deals.png`), Crafting (`professions.png`), Selling → For sale (`selling.png`),
       Settings → Deals (`settings.png`), the Shopping list and the Journal in English and Ukrainian,
       the item tooltip and the Sync helper window.
+- [x] Classic 3.5 (`classic-3.5.png`) and the illustrated live-check sequence
+      (`deals-check-buy.gif`).
 
-Still to record (GIFs under 5 MB so GitHub shows them):
+Still to record in the game (GIFs under 5 MB so GitHub shows them):
 
 1. GIF, 10 s: a scan finishing and the Deals tab filling, sorted by Profit.
 2. GIF, 8 s: **Check all** striking out a stale deal, then a buy with the live check.
@@ -109,15 +139,17 @@ Still to record (GIFs under 5 MB so GitHub shows them):
 5. Screenshot: Professions with a profitable recipe on top, and Selling with a Sure above 0%: the
    current ones show mostly losses and 0%, honest but not the best first impression.
 
-GIF 1 goes to the top of the README in place of `deals.png`. The addon sites take the PNGs as
-they are.
+The README opens with `scan-deals.gif`, a ten-second simulation. Replace it with a real scan
+when the client version, layout, timing and result have been checked. Update its caption too.
 
 ## Measuring
 
 ```powershell
 python tools\promo.py metrics
+python tools\promo.py metrics --record "..\tmp\promo-0x37\metrics.jsonl" --step "After the next post"
 ```
 
-Downloads per release (GitHub) and, per auction house, how many players' scans the community
-prices rest on. Note them in a line after each post: a post that moved neither number is not
-worth repeating. The addon sites show their own download counts once uploads run.
+Record each catalog's total and Discord membership at the time of a post and again after 24 and
+72 hours. Count ZIPs separately because EXEs, metadata requests and verification downloads can
+inflate release totals. Log overlapping releases or other promotions. A change in the count alone
+cannot tell you which post led to an install.

@@ -1,12 +1,14 @@
 -- Auction house mail in one click: bought items, sale gold, expired and cancelled items. The
--- click starts a paced run (one mail action every 0.4 s, as fast mail looting errors out); it
--- stops when the mailbox closes, the bags are full or no auction mail is left.
+-- click starts a paced run (one mail action every 0.4 s, as fast mail looting errors out). A letter
+-- the game refuses stays and the others are taken; with full bags only the gold is.
 local F = ForeverFlip
 local U = F.Util
 local Mail = {}
 F.Mail = Mail
 
 Mail.PACE = 0.4
+Mail.TRIES = 5 -- times one letter is asked for before the run goes on without it
+Mail.WAITS = 3 -- paces the inbox has to say that a letter left before the run takes another one
 
 local SUBJECTS = {
     "AUCTION_EXPIRED_MAIL_SUBJECT",
@@ -313,6 +315,46 @@ function Mail.stock()
     return out
 end
 
+-- The stacks in the bags that sell best on the auction house, for the character who sells: what For
+-- sale leaves out stays, and so do the reserve (Settings, Selling) and one of each profession tool. A stack already in a letter is
+-- locked by the game.
+function Mail.toSell()
+    local T, out, spare, tools = F.Trade, {}, {}, {}
+    for _, b in ipairs(F.AH.bagRows()) do
+        local left = spare[b.key]
+        if left == nil then
+            left = 0
+            if not T.hidden(b.key) and not T.concealed(b.key, b.id) and T.sellWay(b.key, b.id) == "auction" then
+                local held = T.bagCount(b.key)
+                left = held - F.Market.reserveUnits(F.db.settings, held + T.onSale(b.key))
+            end
+        end
+        if not b.bound and b.count <= left and not T.keepsTool(b.key, b.id, tools) then
+            left = left - b.count
+            if not b.locked then
+                out[#out + 1] = b
+            end
+        end
+        spare[b.key] = left
+    end
+    return out
+end
+
+-- Fills the free places of the letter in the game's window; returns how many stacks went in.
+function Mail.attach()
+    local places, n = F.Compat.letterPlaces(), 0
+    for _, b in ipairs(Mail.toSell()) do
+        if not places[n + 1] or not F.Compat.attachBagItem(b.bag, b.slot, places[n + 1]) then
+            break
+        end
+        n = n + 1
+    end
+    if n > 0 then
+        F.AH.invalidateBags()
+    end
+    return n
+end
+
 function Mail.count()
     local n = 0
     for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
@@ -384,7 +426,8 @@ function Mail.start()
     if Mail.job or not Mail.open then
         return false
     end
-    Mail.job = { next = 0, gold = 0, items = 0 }
+    -- skipped: signatures of the letters that stay in this run, because the game refused them.
+    Mail.job = { next = 0, gold = 0, items = 0, tries = {}, skipped = {}, echoes = 0 }
     F.Engine.changed()
     return true
 end
@@ -412,6 +455,55 @@ function Mail.stop(reason)
     F.Engine.changed()
 end
 
+-- Leaves the letter in flight, and every one like it, in the mailbox for this run: the next letter
+-- can often still be taken. Nothing is booked for it.
+local function skip(job, why)
+    local sig = job.taking.sig
+    job.skipped[sig], job[why], job.taking = true, true, nil
+end
+
+-- The game's red error line. A second card of a kind the player may carry one of never fits, so its
+-- letter is left at the first refusal. The same letter may have been asked for again before that
+-- answer came: those answers are still on their way and say nothing of the next letter (echoes).
+function Mail.onError(message)
+    local job = Mail.job
+    if not job or not message or message ~= ERR_ITEM_MAX_COUNT and message ~= ERR_INV_FULL then
+        return
+    end
+    if job.echoes > 0 then
+        job.echoes = job.echoes - 1
+        return
+    end
+    if job.taking and job.taking.items then
+        job.echoes = (job.tries[job.taking.sig] or 1) - 1
+        skip(job, message == ERR_INV_FULL and "full" or "unique")
+    end
+end
+
+-- The next letter to take, the first in the mailbox's order that was not refused; with full bags the
+-- first with gold. Also whether the letter in flight is still in the mailbox, and how many stay.
+local function nextLetter(job)
+    local room = not job.full and F.AH.freeBagSlots() > 0
+    local pick, waiting, left = nil, false, 0
+    for i = 1, GetInboxNumItems() or 0 do
+        if Mail.isAuction(i) then
+            local _, _, _, subject, money = GetInboxHeaderInfo(i)
+            local snap = snapAt(i)
+            local sig = signature(snap or { subject = subject, money = money })
+            local gold = (money or 0) > 0 and money or nil
+            waiting = waiting or job.taking ~= nil and job.taking.sig == sig
+            if job.skipped[sig] then
+                left = left + 1
+            elseif not gold and not room then
+                left, job.full = left + 1, true
+            elseif not pick then
+                pick = { index = i, sig = sig, gold = gold, snap = snap }
+            end
+        end
+    end
+    return pick, waiting, left
+end
+
 function Mail.step(now)
     local job = Mail.job
     if not job or now < job.next then
@@ -421,46 +513,42 @@ function Mail.step(now)
         Mail.stop("mail_closed")
         return
     end
-    local n = GetInboxNumItems() or 0
-    for i = 1, n do
-        if Mail.isAuction(i) then
-            local _, _, _, subject, money = GetInboxHeaderInfo(i)
-            job.next = now + Mail.PACE
-            -- The same mail asked for again and again without a change: the game refuses it. The
-            -- inbox size tells a look-alike mail that moved up into the place of a taken one apart
-            -- (eight identical sale mails stopped the run after five as refused).
-            local snap = snapAt(i)
-            local sig = signature(snap or { subject = subject, money = money })
-            settle(job, sig)
-            job.tries = job.tries or {}
-            job.tries[sig] = (job.tries[sig] or 0) + 1
-            if job.tries[sig] > 5 then
-                Mail.stop("mail_stuck")
-                return
-            end
-            local take, taking
-            if (money or 0) > 0 then
-                -- Reconcile the invoice after the inbox confirms the money changed.
-                take, taking = TakeInboxMoney, { sig = sig, gold = money, snap = snap }
-            elseif F.AH.freeBagSlots() == 0 then
-                -- Not booked yet: the mail stays, and is booked when its item is taken.
-                Mail.stop("bags_full")
-                return
-            else
-                take, taking = AutoLootMailItem, { sig = sig, items = 1, snap = snap }
-            end
-            F.Log.devTrace("mail.take", "mail %s, %s", tostring(i), tostring((money or 0) > 0 and money or "item"))
-            job.taking = taking
-            ownTake = true
-            local ok, err = pcall(take, i)
-            ownTake = false
-            if not ok then
-                error(err, 0)
-            end
-            F.Engine.changed()
-            return
-        end
+    local letter, waiting, left = nextLetter(job)
+    if job.taking and not waiting then
+        settle(job, nil)
+    elseif job.taking and (not letter or letter.sig ~= job.taking.sig) and (job.waits or 0) < Mail.WAITS then
+        -- The letter in flight is no longer the one to take: its item filled the last slot of the bags, or
+        -- new mail came in above it. The inbox has not said yet that it left, and a letter forgotten here
+        -- is never booked: it gets a few paces for that answer.
+        job.waits, job.next = (job.waits or 0) + 1, now + Mail.PACE
+        return
     end
-    settle(job, nil)
-    Mail.stop("mail_done")
+    -- The same mail asked for again and again without a change: the game refuses it. The inbox count
+    -- tells a look-alike mail that moved up into the place of a taken one apart (eight identical sale
+    -- mails stopped the run after five as refused).
+    local _
+    while letter and (job.tries[letter.sig] or 0) >= Mail.TRIES do
+        job.taking = { sig = letter.sig }
+        skip(job, "stuck")
+        letter, _, left = nextLetter(job)
+    end
+    if not letter then
+        if left > 0 then
+            F.Log.add("trade", string.format(F.Locale.text("%d auction letters stay in the mailbox."), left))
+        end
+        Mail.stop(job.full and "bags_full" or job.unique and "mail_unique" or job.stuck and "mail_stuck" or "mail_done")
+        return
+    end
+    job.next = now + Mail.PACE
+    job.tries[letter.sig], job.waits = (job.tries[letter.sig] or 0) + 1, nil
+    F.Log.devTrace("mail.take", "mail %d, %s", letter.index, tostring(letter.gold or "item"))
+    -- Reconcile the invoice after the inbox confirms the money or the item left.
+    job.taking = { sig = letter.sig, gold = letter.gold, items = not letter.gold and 1 or nil, snap = letter.snap }
+    ownTake = true
+    local ok, err = pcall(letter.gold and TakeInboxMoney or AutoLootMailItem, letter.index)
+    ownTake = false
+    if not ok then
+        error(err, 0)
+    end
+    F.Engine.changed()
 end

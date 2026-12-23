@@ -1,0 +1,30 @@
+{
+ "histories": {
+  "steps": 64667,
+  "kb": 3603
+ },
+ "deals": {
+  "steps": 437,
+  "kb": 14
+ },
+ "scan": {
+  "steps": 12667,
+  "kb": 1436
+ },
+ "quick": {
+  "steps": 467,
+  "kb": 64
+ },
+ "check_all": {
+  "steps": 16599,
+  "kb": 1097
+ },
+ "sync": {
+  "steps": 215,
+  "kb": 51
+ },
+ "crafting": {
+  "steps": 296,
+  "kb": 42
+ }
+}

@@ -149,6 +149,7 @@ class PrefetchTests(unittest.TestCase):
         for id = 1000, 1999 do history['i:' .. id] = {} end
         S.PREFETCH, F.AH.ITEM_IN_FLIGHT = 300, 5000 -- the mock never answers: no cap on unanswered requests
         for k in pairs(requestedItems) do requestedItems[k] = nil end
+        replicateIgnored = true -- the answer is still on its way
         assert(S.start())
         -- The simulator draws 20 frames a second, so item requests run at half their pace.
         run(3)

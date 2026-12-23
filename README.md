@@ -237,7 +237,7 @@ The two files share version `3.7.0`. The Windows app is optional.
 
 | Requirement | |
 |---|---|
-| Game | WoW Forever 1.60.1 (Interface `16001`). Retail 12.0.5 (`120105`) still needs in-game verification. |
+| Game | WoW Forever 1.60.1 (Interface `16001`). Retail (`120105`, `120107`) still needs in-game verification. |
 | Dependencies | LibStub, [LibAHTab](https://www.curseforge.com/wow/addons/libahtab), CallbackHandler and LibDataBroker are bundled. The optional Windows helper shares the addon's version number. |
 | Optional | [auxForever](https://github.com/TylerHampton/aux-forever) prices fill in materials Forever Flip has not seen yet |
 | Works next to | Auctionator, TradeSkillMaster and other auction addons |
@@ -266,6 +266,7 @@ below your limits. Review rows stay out of purchases, Check all and profit total
 | `/ff rescan` | Allow a full scan right away after the server did not answer |
 | `/ff export` | The journal as CSV, ready to copy |
 | `/ff trace` | Show the recent trace and slow-operation diagnostics |
+| `/ff client` | Try the newer game calls the addon uses once, and list which work, for a report to the developer |
 | `/ff dev` | Toggle DEV mode (off by default). Open **Settings → Data → Diagnostics** for scan timings, deal diagnostics and trace controls. |
 | `/ff lang en` · `/ff lang uk` | Switch the language (after `/reload`) |
 

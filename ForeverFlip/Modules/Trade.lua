@@ -461,6 +461,7 @@ function T.confirm()
         F.Engine.changed()
         return false, quoteStatus
     end
+    op.walletBefore = F.Engine.wallet()
     if not pcall(F.AH.confirm, op.id, op.qty) then
         F.Engine.notify("error")
         return false, "error"
@@ -532,12 +533,14 @@ local function runPurchase(d)
     return { qty = qty, cost = cost, profit = qty * d.exit - cost, lots = used }
 end
 
--- The deals a run can buy, each as (deal, profit) to fn, in F.Deals.list order.
+-- The deals a run can buy, each as (deal, profit) to fn, in F.Deals.list order. One the page's quick
+-- filter hides is never bought.
 local function eachRunDeal(fn)
+    local only = F.Engine.screen().onlyDeals
     for _, entry in ipairs(F.Deals.list) do
         -- A lot that pays both ways is bought here as its vendor deal (Deals.route).
         local d = F.Deals.route(entry, "vendor")
-        if d and not (T.run and T.run.skipped[d.key]) then
+        if d and not (T.run and T.run.skipped[d.key]) and (not only or only[d.key]) then
             local qty, cost = runFigures(d)
             if qty >= 1 then
                 fn(d, qty * d.exit - cost)
@@ -894,6 +897,9 @@ local function ownLine(name, count)
     return false
 end
 
+-- Seconds the wallet is watched after a purchase was reported as not gone through.
+T.LATE_WATCH = 180
+
 local function failed(op, why)
     T.op = nil
     op.result = why or "buy_failed"
@@ -910,10 +916,47 @@ function T.onCommodityBought()
     end
 end
 
+-- A purchase that may have gone through or not: the player settles it in the journal, else its won
+-- line or its mail does.
+local function keepUnknown(op, why)
+    local c = char()
+    c.unknown = c.unknown or {}
+    c.unknown[#c.unknown + 1] = {
+        at = op.at,
+        key = op.key,
+        name = displayName(op.key, op.link),
+        qty = op.qty,
+        cost = op.cost,
+        mode = op.mode,
+        exit = op.exit,
+        strategy = op.strategy,
+        route = op.route,
+        plan = op.plan,
+        planned = op.planned,
+        order = op.order,
+        shopMax = op.shopMax,
+        resell = op.resell,
+    }
+    T.op = nil
+    F.Engine.notify(why or "buy_unknown")
+    F.Engine.changed()
+end
+
+-- The server can report a purchase as failed and deliver it all the same (players report it after
+-- "Internal auction error", and then buy twice). Money already gone: the purchase is kept as unknown,
+-- and its mail books it. Money still there: the wallet is watched like after no answer (T.onMoney).
 function T.onCommodityFailed()
-    if T.op and T.op.kind == "commodity" and T.op.state == "awaiting" then
-        failed(T.op)
+    local op = T.op
+    if not op or op.kind ~= "commodity" or op.state ~= "awaiting" then
+        return
     end
+    local wallet = F.Engine.wallet()
+    if op.walletBefore and op.walletBefore - wallet == op.cost then
+        keepUnknown(op, "buy_failed_paid")
+        return
+    end
+    T.late = { op = op, at = clock(), untilAt = clock() + T.LATE_WATCH, wallet = wallet }
+    failed(op)
 end
 
 -- A bid placed or raised since `at` (Bids.place, Bids.answer): it took money from the wallet too.
@@ -1104,30 +1147,10 @@ function T.step()
         -- No money spent in 30 seconds: reported, and the deal is checked again. The server can
         -- still take it later (seen in game: the money left after the report), so the wallet is
         -- watched 3 more minutes and a late purchase is booked then (T.onMoney).
-        T.late = { op = op, at = clock(), untilAt = clock() + 180, wallet = F.Engine.wallet() }
+        T.late = { op = op, at = clock(), untilAt = clock() + T.LATE_WATCH, wallet = F.Engine.wallet() }
         failed(op, "buy_no_answer")
     elseif op and op.state == "awaiting" and clock() - op.at > 30 then
-        local c = char()
-        c.unknown = c.unknown or {}
-        c.unknown[#c.unknown + 1] = {
-            at = op.at,
-            key = op.key,
-            name = displayName(op.key, op.link),
-            qty = op.qty,
-            cost = op.cost,
-            mode = op.mode,
-            exit = op.exit,
-            strategy = op.strategy,
-            route = op.route,
-            plan = op.plan,
-            planned = op.planned,
-            order = op.order,
-            shopMax = op.shopMax,
-            resell = op.resell,
-        }
-        T.op = nil
-        F.Engine.notify("buy_unknown")
-        F.Engine.changed()
+        keepUnknown(op)
     elseif op and op.state == "quote" and clock() - op.at > 15 then
         T.op = nil
         F.Engine.notify("price_changed")
@@ -1469,7 +1492,12 @@ function T.checkPrice(key, callback, fast, ahead)
     end, callback or rememberPrice, fast, ahead)
 end
 
+-- The price that goes ahead of a seller asking `price`: under it, or the same price with the setting
+-- matchPrice (players report that at an equal price the newest auction sells first).
 function T.undercut(price)
+    if F.db.settings.matchPrice then
+        return U.stepDown(price)
+    end
     local step = U.below(price)
     local off = M.priceLimit(F.db.settings, "undercutPercent", price)
     if off then
@@ -1487,6 +1515,14 @@ function T.answerPrice(cheapest, floor)
         return U.stepDown(cheapest), true
     end
     return price, false
+end
+
+-- The reason "undercut" of a price that only equals the cheapest seller's (matchPrice) is "same".
+local function reasonOf(why, price, cheapest)
+    if why == "undercut" and F.db.settings.matchPrice and price == U.stepDown(cheapest) then
+        return "same"
+    end
+    return why
 end
 
 -- A cheapest seller above this is ignored when pricing (setting maxPricePercent of the usual price,
@@ -1731,7 +1767,7 @@ T.warned = {} -- key -> the decoy sentence already shown by Post next
 
 -- Suggested price: below the cheapest other seller (by the undercut setting); the normal price when
 -- nobody else sells or the cheapest asks more than the maximum; else a fallback price.
--- Returns price, floor, cheapest, why ("undercut", "match", "own", "normal", "sales", "last", "aux",
+-- Returns price, floor, cheapest, why ("undercut", "same", "match", "own", "normal", "sales", "last", "aux",
 -- "cost", "vendor").
 function T.suggest(item)
     local check = T.prices[item.key]
@@ -1798,7 +1834,7 @@ function T.suggest(item)
     end
     -- passed: units cheaper than `cheapest` that sell before they matter; the fifth and sixth
     -- results say so on the Sell page.
-    return price, floor, cheapest, why, passed, check.rows[1] and check.rows[1].unit
+    return price, floor, cheapest, reasonOf(why, price, cheapest), passed, check.rows[1] and check.rows[1].unit
 end
 
 -- One price for an item, the same on every page (the tooltip, the Sell page, its Best column):
@@ -1867,6 +1903,7 @@ function T.quote(key, id, slice)
                     price, why = answer, "match"
                 end
             end
+            why = reasonOf(why, price, cheapest)
         else
             local fallback, source = T.fallbackPrice(item)
             if fallback then
@@ -1934,7 +1971,7 @@ end
 -- scans measured on the item (M.undercutRate): an undercut lot stops selling, so on a contested
 -- item a long post mostly buys a longer wait behind a cheaper one, and a shorter, cheaper post wins.
 -- The cheapest duration wins; when a longer one costs at most T.DURATION_SLACK of the sale more (or
--- the deposits are equal, as with the 1 silver minimum on WoW Forever), the longer one wins: fewer
+-- the deposits are equal, as for items a merchant pays next to nothing for), the longer one wins: fewer
 -- reposts, fewer chances to be undercut while relisting. T comes from, first found:
 --   * your own posts of the item that came back resolved (T.ownOutcomes): units sold against units
 --     that expired, over the hours they were posted for, once T.OUTCOMES_MIN units resolved;
@@ -1944,10 +1981,10 @@ end
 --     measured bought per day near that price.
 -- 24 hours when none is known: market sales not measured, measured from fewer than two pairs of
 -- scans, or older than 3 hours. Deposits come from the game (commodities), from the last post of the
--- item at that duration, else from the vendor price at the Classic multiples 1, 2 and 4 (at least 1
--- silver). The Sell page's duration tooltip shows the costs, T and the undercut rate.
+-- item at that duration, else from the vendor price (M.deposit). The Sell page's duration tooltip
+-- shows the costs, T and the undercut rate.
 -- Retail lists for 12, 24 and 48 hours instead of WoW Forever's 2, 8 and 24 (the same three
--- choices, the same deposit multiples). Read again on entering the world; the table is changed in
+-- choices, other deposits). Read again on entering the world; the table is changed in
 -- place, so whoever holds it sees the client's hours.
 T.DURATION_HOURS = { 2, 8, 24 }
 T.RETAIL_DURATION_HOURS = { 12, 24, 48 }
@@ -2010,6 +2047,28 @@ end
 function T.ownOutcomes(key, slice)
     local sold, expired, hours, lot = outcomeFigures(key, slice)
     return { sold = sold, expired = expired, hours = hours, lot = lot }
+end
+
+-- Posts of an item that came back since it last sold, and what they lost in deposits and fees. An
+-- expired mail for units a cancel already booked (lossQty 0) is the same post twice.
+T.FAILS_WARN = 3
+function T.failsInARow(key)
+    local journal = char().journal
+    local since = clock() - T.OUTCOMES_DAYS * 86400
+    local n, lost = 0, 0
+    for i = #journal, 1, -1 do
+        local e = journal[i]
+        if (e.at or 0) < since then
+            break
+        elseif e.key == key then
+            if e.kind == "sell" then
+                break
+            elseif e.kind == "cancel" or e.kind == "expired" and e.lossQty ~= 0 then
+                n, lost = n + 1, lost + (tonumber(e.amount) or 0)
+            end
+        end
+    end
+    return n, lost
 end
 
 function T.expectedHours(key, qty, price, slice)
@@ -2602,7 +2661,7 @@ function T.onOwned()
     end
     local incomplete = complete == false
     for _, a in ipairs(owned) do
-        a.key = F.AH.keyFor(a.id, a.link)
+        a.key = F.AH.keyFor(a.id, a.link, nil, a.title)
         if
             not a.key
             or (not a.sold and a.hasBuyout and (not a.timeLeft or a.timeLeft <= 0 or not a.price or a.price <= 0))
@@ -3664,6 +3723,23 @@ function T.hidden(key)
     return F.db ~= nil and key ~= nil and hiddenList()[key] ~= nil
 end
 
+-- Alt-click on an item in the bags: kept, or back for sale. The key is the one the sale lists use.
+-- Returns the item's name and whether it is kept now, or nil when the slot has nothing to sell.
+function T.toggleKept(bag, slot)
+    for _, b in ipairs(F.AH.merchantItems()) do
+        if b.bag == bag and b.slot == slot then
+            local name = U.realName(U.linkName(b.link), b.key) or U.itemInfo(b.id) or b.key
+            local keep = not T.hidden(b.key)
+            if keep then
+                T.hide(b.key, name)
+            else
+                T.unhide(b.key)
+            end
+            return name, keep
+        end
+    end
+end
+
 -- { key, name } of every hidden item, by name.
 function T.hiddenItems()
     local out = {}
@@ -3678,9 +3754,10 @@ end
 
 -- The hidden items now in the bags, one row per item with every stack counted, for the merchant
 -- window's Kept view: { key, id, count, price (what a merchant pays for them all), link, bag, slot }.
-function T.keptInBags()
+-- `items` here and in the two lists below: a bag read the caller has already (AH.merchantItems).
+function T.keptInBags(items)
     local out, byKey = {}, {}
-    for _, b in ipairs(F.AH.merchantItems()) do
+    for _, b in ipairs(items or F.AH.merchantItems()) do
         if T.hidden(b.key) then
             local row = byKey[b.key]
             local price = (F.AH.vendorPrice(b.id, true) or 0) * b.count
@@ -3908,12 +3985,12 @@ end
 
 -- Units of every item in the bags, by key: one read of the bags for a whole list.
 function T.bagCounts()
-    return bagCounts(F.AH.bagItems())
+    return bagCounts(F.AH.bagRows())
 end
 
 function T.bagCount(key)
     local n = 0
-    for _, b in ipairs(F.AH.bagItems()) do
+    for _, b in ipairs(F.AH.bagRows()) do
         if b.key == key then
             n = n + b.count
         end
@@ -4111,6 +4188,27 @@ function T.ownedStatus(a)
     return "cheapest", cheapest
 end
 
+-- Units of other sellers that can sell before an own auction, from a check of the last 10 minutes:
+-- the cheaper ones, and the most it can be, with those at the same price. The game sells one price
+-- in an order it does not tell, so between the two nobody can say. nil without a check.
+function T.ahead(a)
+    local check = not a.sold and a.price and a.key and T.prices[a.key]
+    if not check or clock() - check.at > 600 or not check.rows then
+        return nil
+    end
+    local cheaper, same = 0, 0
+    for _, r in ipairs(check.rows) do
+        if r.unit > a.price then
+            break -- sorted by price
+        elseif r.unit < a.price then
+            cheaper = cheaper + (r.qty or 1)
+        else
+            same = same + (r.qty or 1)
+        end
+    end
+    return cheaper, cheaper + same
+end
+
 -- Own auctions whose last check got no reply. T.unanswered counts something else: the undercuts
 -- whose advice waits for the player.
 function T.silentChecks()
@@ -4236,6 +4334,15 @@ function T.cancelAuction(a, acceptedFee)
     local qty = a.qty or 1
     local rec = { at = clock(), scope = F.Engine.scope(), key = a.key, name = a.name, qty = qty, listed = 0 }
     for _, l in ipairs(listingsOf(c, a.auctionID)) do
+        -- This auction is still in the house, so units its post no longer counts were taken off for an
+        -- equal lot: the letter of an expired one names only the item (T.onFailedPost).
+        for _, twin in ipairs(c.listings) do
+            local short = qty - rec.listed - l.open
+            if short > 0 and twin ~= l and twin.key == l.key and (twin.open or 0) > 0 then
+                local n = math.min(short, twin.open)
+                twin.open, l.open = twin.open - n, l.open + n
+            end
+        end
         local n = math.min(l.open, qty - rec.listed)
         l.open = l.open - n
         -- The "Auction cancelled" mail comes later: it must not take units off again.
@@ -4974,12 +5081,48 @@ end
 -- T.vendorRefusedCount is how many stacks the last call left out because a merchant was seen to
 -- refuse them (the item data prices them all the same), counted from that call's own bag read: the
 -- Merchant tab tells them apart from the ones left out for another reason (hidden, a
--- bound piece), and asking for the count costs no second read of every bag.
-T.vendorRefusedCount = 0
+-- bound piece), and asking for the count costs no second read of every bag. T.vendorRefusedNames has
+-- each such item once.
+T.vendorRefusedCount, T.vendorRefusedNames = 0, {}
 
-function T.vendorSellList()
-    local c = char()
-    local items = F.AH.merchantItems()
+-- Whether this stack is the profession tool to keep: the first one met of each tool, unless it was
+-- bought to resell or the player chose a route for it. `kept` is one walk's own table.
+function T.keepsTool(key, id, kept)
+    if kept[key] or not F.AH.isTool(id) or T.routeChoice(key) then
+        return false
+    end
+    local p = char().positions[key]
+    if p and (p.qty or 0) > 0 then
+        return false
+    end
+    kept[key] = true
+    return true
+end
+
+local function saleRow(b, price)
+    return {
+        bag = b.bag,
+        slot = b.slot,
+        loc = b.loc,
+        key = b.key,
+        id = b.id,
+        count = b.count,
+        link = b.link,
+        guid = b.guid,
+        price = price * b.count,
+    }
+end
+
+local function dearestFirst(a, b)
+    if a.price ~= b.price then
+        return a.price > b.price
+    end
+    return a.key < b.key
+end
+
+function T.vendorSellList(items)
+    local c, tools = char(), {}
+    items = items or F.AH.merchantItems()
     -- Vendor-deal stock is the units bought: the smallest stacks of the item that hold them (bought
     -- units merged into a stack of looted ones cannot be told apart). The item's other stacks are
     -- judged like any bag item: else farmed units worth more at the auction house went too.
@@ -5002,7 +5145,7 @@ function T.vendorSellList()
             held[b.key], stock[b] = (held[b.key] or 0) + b.count, true
         end
     end
-    local out, refused = {}, 0
+    local out, refused, names, told = {}, 0, {}, {}
     local counts, ways, looseWays, slice = bagCounts(items), {}, {}, {}
     local function toVendor(b, loose)
         local cache = loose and looseWays or ways
@@ -5035,34 +5178,53 @@ function T.vendorSellList()
                 -- An item both routes pay for waits for the player's choice (T.sellWay). A bound
                 -- item stays, unless a merchant is all it is good for (AH.vendorJunk: read cards).
                 eligible = F.AH.vendorJunk(b.id)
-                    or not b.bound and (toVendor(b, p and p.mode == "vendor") or vendorMarked(b.key))
+                    or not b.bound
+                        and (vendorMarked(b.key) or not T.keepsTool(b.key, b.id, tools) and toVendor(
+                            b,
+                            p and p.mode == "vendor"
+                        ))
             end
             if eligible then
-                out[#out + 1] = {
-                    bag = b.bag,
-                    slot = b.slot,
-                    loc = b.loc,
-                    key = b.key,
-                    id = b.id,
-                    count = b.count,
-                    link = b.link,
-                    guid = b.guid,
-                    price = price * b.count,
-                }
+                out[#out + 1] = saleRow(b, price)
             end
         elseif not F.AH.accepts(b) and (F.AH.clientVendorPrice(b.id) or 0) > 0 then
             -- Priced by the item data, but a merchant was seen to refuse it: the one case the page
             -- explains (a hidden item needs no line).
             refused = refused + 1
+            local name = U.linkName(b.link) or U.itemInfo(b.id)
+            if name and not told[name] then
+                told[name], names[#names + 1] = true, name
+            end
         end
     end
-    table.sort(out, function(a, b)
-        if a.price ~= b.price then
-            return a.price > b.price
+    table.sort(out, dearestFirst)
+    T.vendorRefusedCount, T.vendorRefusedNames = refused, names
+    return out
+end
+
+-- Every grey item in the bags, as the Sell All Junk button of the game's merchant window takes them:
+-- that button went out of sight with the game's window. Left in the bags: what the player keeps or
+-- sends to the auction house, and stock bought for another use than a merchant.
+function T.junkList(items)
+    local c, out = char(), {}
+    for _, b in ipairs(items or F.AH.merchantItems()) do
+        if (b.quality or select(3, U.itemInfo(b.link or b.id))) == 0 and not b.locked and not b.hasNoValue then
+            local price = F.AH.vendorPrice(b.id, true)
+            local p = c.positions[b.key]
+            if
+                price
+                and price > 0
+                and F.AH.accepts(b)
+                and not T.hidden(b.key)
+                and not F.Transfer.carrying(b.key)
+                and T.routeChoice(b.key) ~= "auction"
+                and not (p and p.qty > 0 and p.mode ~= "vendor")
+            then
+                out[#out + 1] = saleRow(b, price)
+            end
         end
-        return a.key < b.key
-    end)
-    T.vendorRefusedCount = refused
+    end
+    table.sort(out, dearestFirst)
     return out
 end
 
@@ -5117,8 +5279,8 @@ function T.unusableGearList()
     return out
 end
 
--- Sells a whole list (Sell all: T.vendorSellList; gear the class cannot use: T.unusableGearList)
--- to the open merchant, in paced batches. Selling every stack in one frame lost part of them: the
+-- Sells a whole list (Sell all: T.vendorSellList; gear the class cannot use: T.unusableGearList; grey
+-- items: T.junkList) to the open merchant, in paced batches. Selling every stack in one frame lost part of them: the
 -- server took 17 of 24 (seen in game), the rest stayed in the bags and was booked as sold anyway.
 -- Now T.VENDOR_BATCH stacks go every T.VENDOR_GAP seconds (T.stepVendor). Each sent stack is a
 -- merchant transaction (Merchant.track): sold once it left its bag slot, and still there after
@@ -5175,12 +5337,15 @@ local function bookVendorSale(job, v)
     end
 end
 
+local SOLD = {
+    all = "sold %d stacks to the vendor for %s",
+    gear = "sold %d pieces of gear you cannot use for %s",
+    junk = "sold %d stacks of junk for %s",
+}
 local function finishVendorJob(job)
     T.vendorJob = nil
     if job.sold > 0 then
-        local text = job.gear and "sold %d pieces of gear you cannot use for %s"
-            or "sold %d stacks to the vendor for %s"
-        F.Log.add("trade", string.format(F.Locale.text(text), job.sold, U.money(job.money)))
+        F.Log.add("trade", string.format(F.Locale.text(SOLD[job.what]), job.sold, U.money(job.money)))
     end
     if job.failed > 0 then
         local text = "%d stacks did not sell: the merchant did not take them"
@@ -5288,7 +5453,7 @@ function T.stepVendor()
 end
 
 -- `listOf` makes the list, only once the merchant is open and no other sale is under way.
-local function startVendorJob(listOf, gear)
+local function startVendorJob(listOf, what)
     if not MerchantFrame or not MerchantFrame:IsShown() or T.vendorJob then
         return 0, 0
     end
@@ -5300,20 +5465,24 @@ local function startVendorJob(listOf, gear)
     for _, v in ipairs(list) do
         money = money + v.price
     end
-    T.vendorJob = { queue = list, out = 0, sold = 0, money = 0, failed = 0, gear = gear }
+    T.vendorJob = { queue = list, out = 0, sold = 0, money = 0, failed = 0, what = what }
     T.stepVendor() -- the first batch goes with the click
     F.Engine.changed()
     return stacks, money
 end
 
 function T.sellAllToVendor()
-    return startVendorJob(T.vendorSellList, false)
+    return startVendorJob(T.vendorSellList, "all")
 end
 
 -- Gear I can't use goes the same paced way: sold in one frame, it ran the loop that lost part of
 -- Sell all, and the chat said all of it sold.
 function T.sellUnusableGear()
-    return startVendorJob(T.unusableGearList, true)
+    return startVendorJob(T.unusableGearList, "gear")
+end
+
+function T.sellJunk()
+    return startVendorJob(T.junkList, "junk")
 end
 
 -- Stop (Deals.stopAll): nothing more is sent; the stacks already sent are booked by the next steps.
@@ -5328,7 +5497,7 @@ function T.stopVendor()
     end
 end
 
--- True while a vendor sale is under way (Sell all and Gear I can't use wait).
+-- True while a vendor sale is under way (Sell all, Sell junk and Gear I can't use wait).
 function T.sellingToVendor()
     return T.vendorJob ~= nil
 end

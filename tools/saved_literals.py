@@ -4,8 +4,10 @@ Like Sync's ffscan reader, this accepts literal tables. Keep strings as bytes be
 history stores byte lengths and Lua's decimal escapes can represent individual UTF-8 bytes.
 """
 
+import base64
 import math
 import re
+import zlib
 
 
 _SPACE = re.compile(rb"(?:\s+|--[^\n]*)*")
@@ -20,6 +22,23 @@ def _unescape(match):
     if token.isdigit():
         return bytes([int(token)])
     return bytes([_ESCAPES.get(token[0], token[0])])
+
+
+def add_encoding(lua):
+    """Gives a simulator the game's C_EncodingUtil: the game saves the history compressed, and a tool
+    without these calls would find no history in the file.
+
+    Lua strings reach Python as UTF-8 here, which compressed bytes are not. So CompressString already
+    answers in Base64 and the two Base64 calls hand the text through: what is saved is the same."""
+    calls = {
+        "CompressString": lambda text, *_: base64.b64encode(zlib.compress(text.encode(), 1, -15)),
+        "DecompressString": lambda data, *_: zlib.decompress(base64.b64decode(data), -15),
+        "EncodeBase64": lambda data, *_: data,
+        "DecodeBase64": lambda text, *_: text,
+    }
+    # The addon asks for functions; a Python callable is userdata to Lua.
+    wrap = lua.execute("return function(call) return function(...) return call(...) end end")
+    lua.globals().C_EncodingUtil = lua.table_from({name: wrap(call) for name, call in calls.items()})
 
 
 class Reader:

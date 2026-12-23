@@ -17,7 +17,6 @@ local button = S.button
 local text = S.text
 local icon = S.icon
 local table_ = S.table_
-local footer = S.footer
 local gold = S.gold
 
 local setRowText = UI.common.setRowText

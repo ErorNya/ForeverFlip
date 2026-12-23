@@ -106,7 +106,7 @@ local VERDICT = {
     hold = "Hold",
 }
 
-local VERDICT_TONE = { sell_now = UI.C.good, vendor = UI.C.white }
+local VERDICT_TONE = { sell_now = "good", vendor = "white" }
 
 local ACTION = {
     buy = "Buy the deals found (%d)",
@@ -406,6 +406,7 @@ function UI.createAdvisor(p)
                 UI.refresh()
             elseif row.fastKey then
                 local key = row.fastKey
+                UI.common.clearDealFilter()
                 UI.show("deals:all")
                 UI.revealDeal = key -- the list scrolls to it
                 UI.selectDeal(key, true)
@@ -804,7 +805,7 @@ function refresh.positions(t)
         r.cols[3]:SetText(e.floored and UI.C.warn .. money(e.exit) .. "|r" or money(e.exit))
         r.cols[4]:SetText(signed(e.result))
         r.cols[5]:SetText(e.days and (UI.perDay(e.days):gsub("%.0$", "")) or "—")
-        r.cols[6]:SetText((VERDICT_TONE[e.verdict] or UI.C.warn) .. L(VERDICT[e.verdict]) .. "|r")
+        r.cols[6]:SetText(UI.C[VERDICT_TONE[e.verdict] or "warn"] .. L(VERDICT[e.verdict]) .. "|r")
     end, summary .. "\n" .. advice)
     if #all == 0 then
         t.explain(

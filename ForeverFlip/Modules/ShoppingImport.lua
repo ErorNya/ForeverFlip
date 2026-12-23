@@ -147,11 +147,14 @@ local function indexNames()
             add(key, U.linkName(g.link))
         end
     end
-    for key, h in pairs(F.Data.market(F.db, scope).history) do
-        if type(h) == "table" then
-            add(key, h.name or U.linkName(h.link))
+    -- Read in place: a list of names must not leave the whole house unpacked.
+    F.Data.reading(function()
+        for key, h in pairs(F.Data.market(F.db, scope).history) do
+            if type(h) == "table" then
+                add(key, h.name or U.linkName(h.link))
+            end
         end
-    end
+    end)
     for key, rule in pairs(F.db.shopping or {}) do
         add(key, rule.name)
     end
@@ -164,13 +167,12 @@ local function indexNames()
 end
 
 local function choices(e, names, results)
-    local wanted, matches = U.fold(e.name), {}
+    local wanted, part, matches = U.fold(e.name), U.searchText(e.name), {}
     local function add(key, name)
         if not key or not name then
             return
         end
-        local value = U.fold(name)
-        if value == wanted or not e.exact and value:find(wanted, 1, true) then
+        if U.fold(name) == wanted or not e.exact and U.searchText(name):find(part, 1, true) then
             matches[U.currentKey(key)] = name
         end
     end

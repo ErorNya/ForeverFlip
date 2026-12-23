@@ -9,9 +9,10 @@
 --
 -- The realm channel (like AuctionHouse Forever's) works by asking:
 --   !Q|<scope>|<time>          "my newest scan of this house is from <time>" (after joining)
---   !H|<scope>|<time>          "I have a scan from <time>" (after a full scan, or to answer a Q)
+--   !H|<scope>|<time>          "I have a scan from <time>" (after a full scan, or to answer a Q);
+--                              "|4" after it: too large for FF3, so it goes packed (FF4)
 --   !R|<holder>|<scope>|<time> "<holder>, please send it"; the holder sends it once on the channel
---                              and everyone who is behind keeps it
+--                              and everyone who is behind keeps it. "|4": the asker reads FF4
 -- A random short wait before answering lets one player answer for everyone. A scan is offered and
 -- sent only when a receiver can take all its parts (S.MAX_PARTS).
 --
@@ -33,12 +34,22 @@ S.PREFIX = "ForeverFlip"
 -- sales were counted before that protection: its prices are read, its sales are not. FF1 (a
 -- single scan) is still read.
 S.VERSION = 3
+-- FF4: an FF3 text packed in blocks, "FF4|<its length>|<block>|<block>...". Versions up to 3.7 cannot
+-- read it, so it is sent only for a history too large to go as FF3, which nobody received before: a
+-- house of 27,000 items takes 4,300 parts as FF3 and 1,600 packed.
+S.PACKED = 4
+S.BLOCK = 32768 -- characters of the text in a block
+-- The client unpacks a block whole, however large it comes out, and Deflate can make 1 byte into 1,032.
+-- A block longer than this is refused: a real one is about 11,000, and no block unpacks past 17 MB.
+S.BLOCK_PACKED = 22000
+S.PACKED_TEXT = 4800000 -- the most characters a packed text may hold
 S.HISTORY_DAYS = 7
 S.CHUNK = 240 -- payload characters per addon message (a message holds 255)
 -- Seconds between two messages sent. The client gives each prefix 10 messages, then one a second,
 -- and refuses the rest (Enum.SendAddonMessageResult.AddonMessageThrottle): at 0.3 s two parts of a
 -- scan in three would be refused.
 S.PACE = 1
+S.BURST = 8 -- of those 10, sent at once after a pause; two stay for a clock that runs apart from ours
 S.MAX_AGE = 7 * 86400 -- older scans are not merged
 S.FUTURE = 600 -- a scan time further ahead of the clock is not believed
 S.TIMEOUT = 300 -- seconds a scan being received waits for its next part
@@ -52,19 +63,30 @@ local outHead, outTail = 1, 0
 S.inbox = {}
 S.received = {} -- the latest merged scans: { from, at, items, how }
 
+-- Two digits at a time, from tables made at the first use: a text to share holds about 40 numbers an
+-- item, and a string for every digit was most of what writing it cost.
 local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+local short, padded
+local function pairsOfDigits()
+    short, padded = {}, {}
+    for n = 0, 1295 do
+        local high, low = math.floor(n / 36), n % 36
+        padded[n] = DIGITS:sub(high + 1, high + 1) .. DIGITS:sub(low + 1, low + 1)
+        short[n] = high > 0 and padded[n] or DIGITS:sub(low + 1, low + 1)
+    end
+end
 function S.enc(n)
     n = math.floor(n or 0)
     if n <= 0 then
         return "0"
     end
-    local out = ""
-    while n > 0 do
-        local d = n % 36
-        out = DIGITS:sub(d + 1, d + 1) .. out
-        n = math.floor(n / 36)
+    if not short then
+        pairsOfDigits()
     end
-    return out
+    if n < 1296 then
+        return short[n]
+    end
+    return S.enc(math.floor(n / 1296)) .. padded[n % 1296]
 end
 
 function S.dec(s)
@@ -110,6 +132,10 @@ local function snapItem(key, h, last, day, scratch)
         return nil
     end
     local seen = type(h.scan) == "table" and not h.scan.recovered and h.scan.at == last.at and U.finite(h.scan.market)
+    h = F.Data.plainRecord(h)
+    if not h then
+        return nil
+    end
     local source = rawget(h, "days")
     if source == nil and getmetatable(h) == F.Data.HISTORY_MT then
         F.Data.thaw(h)
@@ -506,6 +532,10 @@ function S.decodeSome(ctx, done, limit)
 end
 
 function S.decode(text)
+    local packed = type(text) == "string" and S.unpackBegin(text)
+    if packed then
+        text = S.unpackSome(packed)
+    end
     local ctx = S.decodeBegin(text)
     if not ctx then
         return nil
@@ -1209,7 +1239,7 @@ local function buildSome(b, last, done)
             local line = record(it, true, n, b.scratch.encoded)
             b.count = b.count + 1
             b.bytes = b.bytes + #line + (b.count > 1 and 1 or 0)
-            if b.bytes > S.CHUNK * S.MAX_PARTS then
+            if b.bytes > b.most then
                 return true
             end
             local prefix = key:sub(1, 4)
@@ -1265,6 +1295,55 @@ local function orderedText(b, done)
     return b.header .. U.concat(b.keys, ";")
 end
 
+-- The FF4 text of b.text, a block a call or more while the frame has time. "" when a block does not pack.
+local function packSome(b, done)
+    b.blocks = b.blocks or { "FF" .. S.PACKED .. "|" .. S.enc(#b.text) }
+    local n = #b.blocks
+    while (n - 1) * S.BLOCK < #b.text do
+        local packed = F.Compat.packText(b.text:sub((n - 1) * S.BLOCK + 1, n * S.BLOCK), true)
+        if not packed or #packed > S.BLOCK_PACKED then
+            return ""
+        end
+        n = n + 1
+        b.blocks[n] = packed
+        if done and done() and (n - 1) * S.BLOCK < #b.text then
+            return nil
+        end
+    end
+    return table.concat(b.blocks, "|")
+end
+
+-- Unpacks an FF4 text the same way: { text, pos, bytes, out }. Returns the FF3 text once whole, false
+-- when it is not one, nil while there is more.
+function S.unpackBegin(text)
+    local bytes, pos = text:match("^%s*FF" .. S.PACKED .. "|([0-9A-Za-z]+)|()")
+    bytes = bytes and #bytes <= 6 and S.dec(bytes)
+    if not U.finite(bytes) or bytes < 1 or bytes > S.PACKED_TEXT then
+        return nil
+    end
+    return { text = text, pos = pos, bytes = bytes, out = {} }
+end
+function S.unpackSome(u, done)
+    local blocks = math.ceil(u.bytes / S.BLOCK)
+    while #u.out < blocks do
+        local stop = u.text:find("|", u.pos, true) or #u.text + 1
+        if stop - u.pos > S.BLOCK_PACKED or stop == u.pos then
+            return false
+        end
+        local plain = F.Compat.unpackText((u.text:sub(u.pos, stop - 1):gsub("%s", "")))
+        local n = #u.out + 1
+        if not plain or #plain ~= math.min(S.BLOCK, u.bytes - (n - 1) * S.BLOCK) then
+            return false
+        end
+        u.out[n], u.pos = plain, stop + 1
+        if done and done() and n < blocks then
+            return nil
+        end
+    end
+    local text = u.pos > #u.text and table.concat(u.out) or ""
+    return text:find("^FF[123]|") and text or false
+end
+
 -- Returns the built text of the last scan, or nil: no scan, or still being built (`atOnce` finishes
 -- it in this frame, for a click).
 function S.build(atOnce)
@@ -1298,6 +1377,7 @@ function S.build(atOnce)
             scratch = { pool = {}, item = { days = {} }, encoded = {} },
             history = history,
             day = math.floor(last.at / 86400),
+            most = F.Compat.canPack() and math.max(S.PACKED_TEXT, S.CHUNK * S.MAX_PARTS) or S.CHUNK * S.MAX_PARTS,
             keys = {},
             records = {},
             after = b and b.id == id and b.after or {},
@@ -1317,16 +1397,30 @@ function S.build(atOnce)
         end
     end
     local built = { id = id, scope = last.scope, at = last.at, items = b.count, total = math.ceil(b.bytes / S.CHUNK) }
-    if built.items > 0 and built.total <= S.MAX_PARTS then
-        local ok, text = pcall(orderedText, b, not atOnce and budget(4, 32, 1) or nil)
+    local plain = built.total <= S.MAX_PARTS
+    if built.items > 0 and (plain or b.bytes <= b.most and b.most > S.CHUNK * S.MAX_PARTS) then
+        local more = not atOnce and budget(4, 32, 1) or nil
+        local ok, text = true, b.text
+        if not text then
+            ok, text = pcall(orderedText, b, more)
+        end
+        if ok and text and not plain then
+            b.text = text
+            ok, text = pcall(packSome, b, more)
+        end
         if not ok then
             releaseBuild(b)
             S.building = nil
             error(text, 0)
         end
-        built.text = text
-        if not built.text then
+        if not text then
             return nil
+        end
+        if plain then
+            built.text = text
+        elseif text ~= "" then
+            built.packed, built.total = true, math.ceil(#text / S.CHUNK)
+            built.text = built.total <= S.MAX_PARTS and text or nil
         end
     end
     releaseBuild(b)
@@ -1468,13 +1562,23 @@ local function outcome(ok, result)
     return "failed"
 end
 
--- One message per S.PACE seconds (S.step, every frame).
+-- The messages that may go now: one more every S.PACE seconds, up to S.BURST after a pause. A client
+-- that does not say whether it refused a message gets one at a time: a lost part ends a scan.
+local function spend(now)
+    local most = Enum and Enum.SendAddonMessageResult and S.BURST or 1
+    local passed = S.sentAt and math.max(0, now - S.sentAt) / S.PACE or most
+    local left = math.min(most, (S.allowance or most) + passed) - 1
+    S.allowance, S.sentAt = left, now
+    S.nextSend = left >= 1 and now or now + (1 - left) * S.PACE
+end
+
+-- One message a call (S.step, every frame) while the allowance lasts, then one per S.PACE seconds.
 local function stepOutbox(now)
     if outboxCount() == 0 or now < (S.nextSend or 0) then
         return
     end
     local m = S.outbox[outHead]
-    S.nextSend = now + S.PACE
+    spend(now)
     -- A channel's number can change while a message waits (S.toBack): the old one may be General's now.
     local target, how = m.target, "failed"
     if m.channel == "CHANNEL" then
@@ -1490,6 +1594,7 @@ local function stepOutbox(now)
         how = outcome(pcall(C_ChatInfo.SendAddonMessage, S.PREFIX, text, m.channel, target))
     end
     if how == "wait" then
+        S.allowance, S.nextSend = 0, now + S.PACE
         return
     end
     if m.total and how == "sent" then
@@ -1523,7 +1628,7 @@ end
 local function offer()
     whenBuilt(function(built)
         if built.text and (S.heard[built.scope] or 0) < built.at then
-            S.control("H", built.scope, built.at)
+            S.control("H", built.scope, built.at, built.packed and S.PACKED or nil)
         end
     end)
 end
@@ -1656,12 +1761,24 @@ function S.work()
         elseif pendingCount() <= 1 then
             compactPending()
         end
-        local ctx = S.decodeBegin(next.text)
+        local packed = S.unpackBegin(next.text)
+        local ctx = packed or S.decodeBegin(next.text)
         if not ctx then
             return
         end
-        w = { stage = "decode", ctx = ctx, from = next.from, how = next.how }
+        w = { stage = packed and "unpack" or "decode", ctx = ctx, from = next.from, how = next.how }
         S.working = w
+    end
+    if w.stage == "unpack" then
+        local text = S.unpackSome(w.ctx, budget(4, 1, 1))
+        if text == nil then
+            return
+        end
+        w.stage, w.ctx = "decode", text and S.decodeBegin(text)
+        if not w.ctx then
+            S.working = nil
+        end
+        return
     end
     local done = budget(4, 400)
     if w.stage == "decode" then
@@ -1699,6 +1816,7 @@ S.waits = {} -- delayed answers: { at, run, id }
 local firstWait
 S.heard = {} -- scope -> newest scan time announced on the channel (by anyone)
 S.asked = {} -- "<holder>@<time>" -> when a request for it was seen or sent
+S.packedOffers = {} -- "<holder>@<time>" -> when it was announced as packed (FF4)
 S.served = {} -- "<scope>@<time>" -> when this player last sent it on the channel
 
 function S.channelID()
@@ -1944,10 +2062,11 @@ function S.onControl(text, sender)
             return
         end
         local ask = name .. "@" .. at
+        S.packedOffers[ask] = S.dec(fields[4] or "") == S.PACKED and now or nil
         S.later(math.random() * 2, function()
             if not S.asked[ask] or now - S.asked[ask] > 120 then
                 S.asked[ask] = now
-                S.control("R", name, scope, at)
+                S.control("R", name, scope, at, S.PACKED)
             end
         end, "R" .. ask)
     elseif kind == "!R" then
@@ -1961,7 +2080,17 @@ function S.onControl(text, sender)
                 S.asked[k] = nil
             end
         end
-        S.asked[holder .. "@" .. at] = now
+        for k, t in pairs(S.packedOffers) do
+            if now - t > 120 then
+                S.packedOffers[k] = nil
+            end
+        end
+        -- A packed scan goes only to those who say they can read it: a request without the mark, from
+        -- a version before 3.8, is not answered, so it must not keep the others from asking.
+        local reads = (S.dec(fields[5] or "") or 0) >= S.PACKED
+        if reads or not S.packedOffers[holder .. "@" .. at] then
+            S.asked[holder .. "@" .. at] = now
+        end
         local last = F.Scan.last
         if not F.AH.isPlayer(holder) or not last or last.scope ~= scope or last.at ~= at then
             return
@@ -1972,7 +2101,12 @@ function S.onControl(text, sender)
             return
         end
         whenBuilt(function(built)
-            if built.id == served and not S.serving and S.send("CHANNEL", S.channelID()) then
+            if
+                built.id == served
+                and (reads or not built.packed)
+                and not S.serving
+                and S.send("CHANNEL", S.channelID())
+            then
                 S.served[served] = F.Engine.clock()
             end
         end)

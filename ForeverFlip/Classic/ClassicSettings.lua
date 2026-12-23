@@ -491,6 +491,7 @@ ForeverFlip.classicWindow(function()
         right.switch("protectStock")
         right.heading("Undercuts")
         right.fields("undercuts", route)
+        right.switch("matchPrice")
         right.switch("matchLowest")
         right.switch("skipOwn")
         right.heading("Visibility")
@@ -585,6 +586,8 @@ ForeverFlip.classicWindow(function()
             },
         })
         UI.shareExport, UI.shareImport = textButtons[1], textButtons[2]
+        UI.shareSave = right.buttons(nil, { { "Save the scan for Sync", 286, UI.common.saveScan } })[1]
+        UI.tip(UI.shareSave, "Save the scan for Sync", UI.common.saveScanHint, "ANCHOR_TOP")
         local below = math.min(left.y, right.y) - 6
         heading(p, "Sync status", 12, below)
         UI.shareStatusPage, UI.shareTop = p, below - HEAD
@@ -645,6 +648,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.shareStatus = table.concat(plain, "\n")
         local ready = #F.Share.outbox == 0 and F.Scan.last ~= nil
+        UI.shareSave:SetEnabled(UI.common.scanWaits())
         UI.shareGuild:SetEnabled(ready)
         UI.shareGroup:SetEnabled(ready)
         UI.shareWhisper:SetEnabled(ready)
@@ -1015,6 +1019,11 @@ ForeverFlip.classicWindow(function()
         UI.warcraftButton:SetPoint("RIGHT", UI.classicButton, "LEFT", -3, 0)
         UI.modernButton:SetPoint("RIGHT", UI.warcraftButton, "LEFT", -3, 0)
         left.switch("reduceMotion", "Reduce motion", "Open the auction house and switch pages without animation.")
+        left.switch(
+            "safeColors",
+            "Colour-blind colours",
+            "Shows good in blue and bad in orange, because green and red can look the same."
+        )
 
         right.heading("In the game")
         right.switch("highlight", "Mark deals in the Buy tab", "Mark deals in the game's Buy tab")

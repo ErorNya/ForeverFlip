@@ -6,7 +6,6 @@ local F = S.F
 local U = S.U
 local L = S.L
 local button = S.button
-local text = S.text
 local table_ = S.table_
 local icon = S.icon
 

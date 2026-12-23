@@ -1,4 +1,4 @@
-## Interface: 16001, 120105
+## Interface: 16001, 120105, 120107
 ## Title: Forever Flip
 ## Notes: Auction house trading assistant: finds lots below vendor price or far below the next seller, verifies them live and helps buy, post and track profit.
 ## Author: Forever Flip contributors
@@ -16,6 +16,9 @@
 ## Category-zhTW: 拍賣
 ## IconTexture: Interface\AddOns\ForeverFlip\Media\Logo
 ## Version: 3.7.0
+## X-Curse-Project-ID: 1814511
+## X-Wago-ID: qGYBxzNg
+## X-WoWI-ID: 27314
 ## AddonCompartmentFunc: ForeverFlip_OnCompartmentClick
 ## AddonCompartmentFuncOnEnter: ForeverFlip_OnCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ForeverFlip_OnCompartmentLeave
@@ -27,6 +30,7 @@ Core\Util.lua
 Data\Suffixes.lua
 Data\NoDisenchant.lua
 Data\Supplies.lua
+Data\Orders.lua
 Data\RecipeBook.lua
 Data\Changes.lua
 Core\Compat.lua
@@ -54,6 +58,8 @@ Modules\Bids.lua
 Modules\Share.lua
 Modules\Advisor.lua
 Modules\Transfer.lua
+Modules\DealFilter.lua
+Modules\Orders.lua
 Core\Raw.lua
 Core\Report.lua
 Core\Core.lua

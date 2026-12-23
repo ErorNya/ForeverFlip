@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`14`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal and 14 adds the unit of every numeric setting and a switch per strategy of All. |
+| `schemaVersion` | number | Number of completed migrations (`15`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, and 15 marks saves that can hold history in `hz3`. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -139,6 +139,7 @@ spend nothing.
 | `tooltipCompact` | `nil` | Older profiles may still have this unused preference. |
 | `undercutPercent` | `0` | Undercut below the cheapest other seller; `0` = one legal price step. |
 | `matchLowest` | `false` | Post at the cheapest seller's own price when an undercut would go below the floor. |
+| `matchPrice` | `false` | Post at the cheapest seller's own price instead of under it; `undercutPercent` is then unused. |
 | `skipOwn` | `true` | Compare with other sellers only. `false`: a new post joins the player's own cheapest auction. |
 | `minPricePercent` | `0` | Floor as a share of the usual price; `0` = off. |
 | `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored. |
@@ -154,6 +155,7 @@ spend nothing.
 | `learnBrowsing` | `true` | The player's own searches update prices and deals. |
 | `highlight` | `true` | Marks in the game's Buy tab. |
 | `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
+| `merchantBuyable` | `false` | Forever Flip's merchant window lists only goods in stock that the player can pay for. |
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
 | `shareReceive` | `false` | Merge full scans shared by guild and group members. |
 | `shareAuto` | `false` | Send each own full scan to the guild. |
@@ -175,6 +177,7 @@ spend nothing.
 | `uiScalePercent` | `100` | Manual zoom relative to the fitted window, set under Settings → Interface. |
 | `pixelPerfect` | `false` | Match physical pixels when the window fits. Retains the saved manual scale. |
 | `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
+| `safeColors` | `false` | Paint good in blue and bad in orange instead of green and red. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
 | `classicUI` | `false` | Keeps the old Classic window for a player who had it. Choosing Modern or Warcraft clears it; nothing in the addon sets it any more. |
 | `look` | `nil` | `"warcraft"`: the Modern window in the game's stone, bronze and gold with its fonts, after the next UI reload. Kept by a settings reset. |
@@ -204,10 +207,26 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | Field | Meaning |
 |---|---|
 | `history[key]` | Per-item history, see below. Items not seen in a full scan for 14 days are removed. |
-| `hz2` | On logout `Data.chunkHistories` groups up to 2,000 records per string to stay within the client's limit on distinct constants. It starts another string before 1 MiB unless a single record is larger. Each string starts with `"2:"` and a `Data.encodeValue` table mapping single characters to repeated field names, small integers and timestamps. Each item key uses the ordinary encoding. Its record can use the short names too. |
-| `hz` | Earlier builds wrote `"1:"` and pairs of item keys and records using `Data.encodeValue`. `Data.openChunks` reads both formats before the migrations. It keeps an unreadable string for recovery. |
+| `hz3` | The history between sessions, as a list of strings. On logout `Data.chunkHistories` puts up to 2,000 records in each, to stay within the client's limit on distinct constants, and starts another before 256 KiB unless a single record is larger. The format is [below](#hz3). |
+| `hz2` | Written by 0x37 and its betas and still read, all at once, at login. Up to 2,000 records and 1 MiB a string. Each string starts with `"2:"` and a `Data.encodeValue` table mapping single characters to repeated field names, small integers and timestamps. Each item key uses the ordinary encoding. Its record can use the short names too. |
+| `hz` | Earlier builds wrote `"1:"` and pairs of item keys and records using `Data.encodeValue`. `Data.openChunks` reads all three formats before the migrations. It keeps an unreadable string for recovery. |
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
 | `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows, `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
+
+### `hz3`
+
+One string is `3:n<records>;<names>n<bytes>;s<length>:<index><T or Z><text>`.
+
+| Part | Meaning |
+|---|---|
+| `names` | A `Data.encodeValue` table mapping single characters to the field names, small integers and timestamps the records repeat. |
+| `index` | `<item key>\n<bytes>\n` for each record, in the order of the text. |
+| `text` | The records one after another, `<bytes>` long in total. `T`: as they are. `Z`: Deflate, then Base64 (`C_EncodingUtil`), when that is at most 80% of the size and reads back the same. |
+
+At login only the index is read. Each item in `history` is then a table with one number, its place in the text, until
+something asks for a field. A string leaves the list when its last record has been read. A string that cannot be read,
+or that this client cannot unpack, stays as it is. The numbers mean nothing outside the session: when the game saves
+them because the logout steps failed, the next login drops them and takes the records from the strings.
 
 ### `history[key]`
 
@@ -308,9 +327,9 @@ It contains `{ generated = <time>, scans = { "FF3|...", ... }, uploaded = {...},
 
 ## Compatibility
 
-Going back to 0x36 can leave the price history looking empty because it cannot read the
-compact strings. It keeps those strings in the file. On returning to this build, the addon
-keeps any fields the older build wrote in `history` or `hz` and fills the gaps from `hz2`.
+Going back to 0x37 can leave the price history looking empty because it cannot read `hz3`, and
+0x36 reads neither `hz3` nor `hz2`. Both keep those strings in the file. On returning to this build, the
+addon keeps any fields the older build wrote in `history`, `hz` or `hz2` and fills the gaps from `hz3`.
 The full scans in `ForeverFlipRaw` keep their original rows so Sync can still read them.
 
 Data from the pre-release builds that already used `ForeverFlipData` is kept and used as is. The

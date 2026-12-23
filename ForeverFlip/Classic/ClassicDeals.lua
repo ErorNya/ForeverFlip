@@ -252,6 +252,8 @@ ForeverFlip.classicWindow(function()
             end
         end)
         UI.ignoreButton:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
+        UI.dealSearch = UI.common.dealSearchBox(bar, 130)
+        UI.dealSearch:SetPoint("LEFT", UI.ignoreButton, "RIGHT", 14, 0)
         -- To vendor: every deal bought click after click (F.Trade.runClick). Each click buys one lot
         -- (a commodity: one click asks the price, the next confirms); the next is checked meanwhile.
         UI.runButton = button(bar, "Buy first", 170, function()
@@ -986,7 +988,9 @@ ForeverFlip.classicWindow(function()
         local empty = view.empty
         local why = #list == 0 and UI.filter == "all" and UI.common.allEmptyText(now, counts.hidden)
         if #list == 0 then
-            if why then
+            if UI.common.dealFilter() then
+                empty:SetText(L("No deal on this page passes your filter."))
+            elseif why then
                 empty:SetText(why)
             elseif UI.filter == "disenchant" and (not F.Scan.busy() or F.Disenchant.status(true)) then
                 empty:SetText(UI.noDisenchantText())
@@ -1038,8 +1042,12 @@ ForeverFlip.classicWindow(function()
                 )
                 table.insert(lines, 1, UI.C.bad .. warning .. "|r")
             end
+            UI.dealBox.card = function()
+                return UI.common.detailTip(d, estimate(d), history[d.key], now)
+            end
             UI.dealBox.set(lines, d.key)
         else
+            UI.dealBox.card = nil
             UI.dealBox.set({
                 L("Select a deal. Its price is checked on the auction house before you can buy."),
                 UI.filter == "all" and UI.common.hiddenNote(counts.hidden) or nil,

@@ -26,7 +26,7 @@ class LayerTests(unittest.TestCase):
         for k in pairs(M.env) do M.env[k]=function() end end
         M.env.clock=function() return 0 end
         assert(M.duration('c:10',1,100)==3,'no Auto: the longest duration')
-        assert(M.postDeposit(10,'commodity',1,1)==100,'no vendor price: the 1 silver minimum')
+        assert(M.postDeposit(10,'commodity',1,1)==1,'no vendor price: the least there is, 1 copper')
         M.use(saved)
         assert(M.env.kindOf(10)=='commodity','wired by Core again')''')
 

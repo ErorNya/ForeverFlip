@@ -246,7 +246,9 @@ class ChartRanges(unittest.TestCase):
             tab.scripts.OnLeave(tab)
             assert(UI.chartChoice.detail.mode == "buy" and red == c.word[1])
             UI.dealInsight.tabs[1]:Click()
-            assert(UI.chartChoice.detail.mode == "history" and red == c.muted[1])
+            assert(UI.chartChoice.detail.mode == "history" and red == c.word[1], "both stay on")
+            tab.scripts.OnClick(tab, "RightButton")
+            assert(red == c.muted[1], "and the right button takes one off")
         """)
 
     def test_curve_reuses_the_active_palette_and_a_white_gradient_base(self):

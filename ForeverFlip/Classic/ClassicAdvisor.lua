@@ -199,6 +199,7 @@ ForeverFlip.classicWindow(function()
                     UI.sellStock(row.stockKey)
                 elseif row.fastKey then
                     local key = row.fastKey
+                    UI.common.clearDealFilter()
                     UI.show("deals:all")
                     UI.revealDeal = key -- the list scrolls to it
                     UI.selectDeal(key) -- as a click on its row: selected and checked

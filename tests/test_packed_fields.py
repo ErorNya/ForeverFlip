@@ -73,7 +73,7 @@ class PackedFieldTests(unittest.TestCase):
         local db = { markets = { home = { history = { a = packed, b = plain } } } }
         local n = D.chunkHistories(db)
         assert(n == 2)
-        for _, chunk in ipairs(db.markets.home.hz2) do assert(not chunk:find('s2:wz', 1, true) and not chunk:find('s2:sz', 1, true)) end
+        for _, chunk in ipairs(db.markets.home.hz3) do assert(not chunk:find('s2:wz', 1, true) and not chunk:find('s2:sz', 1, true)) end
         assert(D.openChunks(db) == 2)
         D.openHistories(db)
         local back = db.markets.home.history

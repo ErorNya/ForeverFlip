@@ -527,10 +527,17 @@ function UI.common.shoppingButtons(bar)
     )
 end
 
-local function overview(source)
+-- The ways to get the item besides the auction house, the free one first: what the player's other
+-- characters hold only has to be mailed.
+local function overview(source, key)
     local parts = {}
+    local id = (U.parseKey(key) or {}).id
+    local others = id and F.Advisor.others(id) or parts
+    if others[1] then
+        parts[1] = L("Your other characters") .. ": " .. UI.common.holders(others)
+    end
     if source.merchant then
-        parts[1] = L("Vendor") .. " " .. (source.estimated and "~" or "") .. U.noteMoney(source.merchant)
+        parts[#parts + 1] = L("Vendor") .. " " .. (source.estimated and "~" or "") .. U.noteMoney(source.merchant)
     end
     if source.recipe then
         local terms = {}
@@ -601,7 +608,7 @@ function UI.refreshShoppingActions(key, history, ctx)
         or waits and UI.shopWaitText(waits, opens)
         or first and first .. "  ·  " .. total
         or L("No current offer within your limits.")
-    local detail = overview(source)
+    local detail = overview(source, key)
     local name = UI.shared.nameOf(key, nil, e.name)
     if not UI.classic and name then
         detail = detail == "" and name or name .. "  ·  " .. detail
@@ -619,7 +626,7 @@ function UI.refreshShoppingActions(key, history, ctx)
                     })
                     if detail ~= name then
                         card.rows[#card.rows + 1] = { gap = true }
-                        card.rows[#card.rows + 1] = { overview(source), tone = "dim" }
+                        card.rows[#card.rows + 1] = { overview(source, key), tone = "dim" }
                     end
                     return card
                 end
@@ -780,10 +787,11 @@ function UI.showSellers(names)
     end
     function show(offset)
         local rows, ignored = {}, 0
+        local part = U.searchText(wanted)
         local all = names or F.Sellers.names()
         for _, name in ipairs(all) do
             ignored = ignored + (F.Sellers.ignored(name) and 1 or 0)
-            if wanted == "" or U.fold(name):find(U.fold(wanted), 1, true) then
+            if part == "" or U.searchText(name):find(part, 1, true) then
                 rows[#rows + 1] = name
             end
         end
@@ -1099,7 +1107,7 @@ local function suggestNames()
         local name = U.itemInfo(item.id)
         if type(name) == "string" and name ~= "" then
             seen[item.id] = true
-            list[#list + 1] = { key = key, id = item.id, name = name, folded = U.fold(name) }
+            list[#list + 1] = { key = key, id = item.id, name = name, folded = U.searchText(name) }
         end
     end
     for _, key in ipairs(S.keys()) do
@@ -1115,12 +1123,12 @@ end
 -- What the bags hold and the auction house takes, one entry an item.
 local function bagNames()
     local list, seen = {}, {}
-    for _, b in ipairs(F.AH.bagItems()) do
+    for _, b in ipairs(F.AH.bagRows()) do
         local item = b.key and U.parseKey(b.key)
         local name = item and not seen[item.id] and U.itemInfo(item.id)
         if type(name) == "string" then
             seen[item.id] = true
-            list[#list + 1] = { key = b.key, id = item.id, name = name, folded = U.fold(name) }
+            list[#list + 1] = { key = b.key, id = item.id, name = name, folded = U.searchText(name) }
         end
     end
     table.sort(list, function(a, b)
@@ -1136,7 +1144,7 @@ end
 -- The items for the field's text, names that start with it first.
 local function found()
     local typed = pickerEntry():GetText() or ""
-    local wanted = U.fold(typed:match("^%s*(.-)%s*$") or "")
+    local wanted = U.searchText(typed:match("^%s*(.-)%s*$") or "")
     if typed:find("|H", 1, true) or wanted:match("^%d+$") then
         return {}
     end

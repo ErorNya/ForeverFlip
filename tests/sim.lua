@@ -1,7 +1,7 @@
 -- A living auction house for simulations (tests/test_simulation.py). Loaded after mock.lua and the
 -- addon. Other players list, buy and let lots expire every tick; the player's own purchases, posts,
 -- sales and mail go through the same fake client calls the addon makes.
-sim = { processed = 0, nextAuction = 100000, errors = {}, bought = 0, posted = 0, sold = 0, expired = 0 }
+sim = { processed = 0, nextAuction = 100000, errors = {}, bought = 0, posted = 0, sold = 0, expired = 0, cancelled = 0 }
 
 -- Deterministic random numbers (the same run for the same seed).
 local seed = 1
@@ -43,6 +43,20 @@ function sim.setup(nCommodities, nItems, nGear)
     for bag = 0, 4 do
         bags[bag] = bags[bag] or {}
     end
+end
+
+-- Every link of the mock carries bonus 12743. In the game each ending has its own: with one number for
+-- all three, the addon learned a new name for it at every login.
+local BONUS = { 12743, 12744, 12745 }
+local plainLink = link
+function link(id, name)
+    local text = plainLink(id, name)
+    for i, ending in ipairs(ENDINGS) do
+        if name and name:find(ending, 1, true) then
+            return (text:gsub(":12743:", ":" .. BONUS[i] .. ":"))
+        end
+    end
+    return text
 end
 
 local function nameOf(g)
@@ -134,7 +148,7 @@ function sim.expire()
                 addToBags(a.item, a.count, items[a.item].commodity and nil or a.name)
                 local subject =
                     AUCTION_EXPIRED_MAIL_SUBJECT:format(a.name .. (a.count > 1 and (" (" .. a.count .. ")") or ""))
-                inbox[#inbox + 1] = { sender = "Auction House", subject = subject, money = 0, items = 1 }
+                inbox[#inbox + 1] = { sender = "Auction House", subject = subject, money = 0, items = 1, back = a.name, units = a.count }
                 sim.expired = sim.expired + a.count
             end
         end
@@ -277,6 +291,29 @@ function sim.serve()
                 sim.posted = sim.posted + qty
                 fire("AUCTION_HOUSE_AUCTION_CREATED", auctionID)
             end
+        elseif c[1] == "CancelAuction" then
+            for i, a in ipairs(auctions) do
+                if a.id == c[2] and a.owner == "Me" then
+                    table.remove(auctions, i)
+                    for k = #owned, 1, -1 do
+                        if owned[k].auctionID == a.id then
+                            table.remove(owned, k)
+                        end
+                    end
+                    addToBags(a.item, a.count, items[a.item].commodity and nil or a.name)
+                    inbox[#inbox + 1] = {
+                        sender = "Auction House",
+                        subject = AUCTION_REMOVED_MAIL_SUBJECT:format(
+                            a.name .. (a.count > 1 and (" (" .. a.count .. ")") or "")
+                        ),
+                        money = 0,
+                        items = 1,
+                    }
+                    sim.cancelled = sim.cancelled + a.count
+                    fire("AUCTION_CANCELED", a.id)
+                    break
+                end
+            end
         end
     end
 end
@@ -359,6 +396,36 @@ function sim.mail()
     -- Mail the addon could not take (not auction mail) stays; the rest is gone.
     inbox = {}
     freeBagSlots = 20
+end
+
+-- Each auction house keeps its own auctions; the player's bags, mail and money are shared.
+sim.house, sim.houses = "Alliance", {}
+function sim.switchHouse(name)
+    if name == sim.house then
+        return
+    end
+    fire("AUCTION_HOUSE_CLOSED")
+    sim.houses[sim.house] = { auctions = auctions, owned = owned }
+    local there = sim.houses[name] or { auctions = {}, owned = {} }
+    sim.houses[name], sim.house = nil, name
+    auctions, owned = there.auctions, there.owned
+    ForeverFlip.Engine.detectHouse = function()
+        return name
+    end
+    fire("AUCTION_HOUSE_SHOW")
+end
+
+function sim.everyAuction()
+    local all = {}
+    for _, a in ipairs(auctions) do
+        all[#all + 1] = a
+    end
+    for _, house in pairs(sim.houses) do
+        for _, a in ipairs(house.auctions) do
+            all[#all + 1] = a
+        end
+    end
+    return all
 end
 
 -- What must always hold. Returns a list of problems (empty when all is well).
@@ -445,7 +512,7 @@ function sim.check()
     for _, b in ipairs(F.AH.bagItems()) do
         have[b.key] = (have[b.key] or 0) + b.count
     end
-    for _, a in ipairs(auctions) do
+    for _, a in ipairs(sim.everyAuction()) do
         if a.owner == "Me" then
             local key = F.AH.keyFor(a.item, link(a.item, a.name))
             if key then
@@ -462,15 +529,22 @@ function sim.check()
     local expired = 0
     for _, e in ipairs(c.journal) do
         if e.kind == "expired" then
-            expired = expired + (e.qty or 0)
+            expired = expired + (e.lossQty or e.qty or 0) -- a cancelled lot's letter is booked without a loss
         end
     end
-    if expired ~= sim.expired then
-        bad("journal has " .. expired .. " units expired, the house returned " .. sim.expired)
+    -- A letter still in the mailbox is not booked yet.
+    local waiting, unread = {}, 0
+    for _, m in ipairs(inbox) do
+        if m.back then
+            waiting[m.back], unread = (waiting[m.back] or 0) + m.units, unread + m.units
+        end
+    end
+    if expired ~= sim.expired - unread then
+        bad("journal has " .. expired .. " units expired, the house returned " .. sim.expired - unread)
     end
     -- What the books count as on sale is on sale (else Post next bought skips stock that came back).
     local onSale, open = {}, {}
-    for _, a in ipairs(auctions) do
+    for _, a in ipairs(sim.everyAuction()) do
         if a.owner == "Me" then
             onSale[a.name] = (onSale[a.name] or 0) + a.count
         end
@@ -479,7 +553,7 @@ function sim.check()
         open[l.name] = (open[l.name] or 0) + l.open
     end
     for name, n in pairs(open) do
-        if n > (onSale[name] or 0) then
+        if n > (onSale[name] or 0) + (waiting[name] or 0) then
             bad("listings count " .. n .. " " .. name .. " on sale, the house has " .. (onSale[name] or 0))
         end
     end
@@ -507,9 +581,10 @@ end
 -- Things the player and other addons do meanwhile: a search in the game's Buy tab (another browse
 -- the addon did not send), closing and opening the auction house again.
 sim.chaosRate = 0
+sim.kinds = { browse = true, reopen = true, otherScan = true } -- a soak run takes some of them away
 sim.events = { browses = 0, reopened = 0, otherScans = 0 }
 function sim.chaos()
-    if sim.rand() < sim.chaosRate then
+    if sim.kinds.browse and sim.rand() < sim.chaosRate then
         local g = sim.goods[sim.rand(1, #sim.goods)]
         C_AuctionHouse.SendBrowseQuery({ searchString = items[g.id].name, sorts = {}, filters = {} })
         sim.events.browses = sim.events.browses + 1
@@ -517,7 +592,7 @@ function sim.chaos()
             browseAnswer()
         end
     end
-    if sim.rand() < sim.chaosRate / 20 then
+    if sim.kinds.reopen and sim.rand() < sim.chaosRate / 20 then
         fire("AUCTION_HOUSE_CLOSED")
         run(0.5)
         fire("AUCTION_HOUSE_SHOW")
@@ -527,7 +602,7 @@ end
 
 -- A full scan another addon starts (Forever Flip reads it as its own, Scan.onOtherScan).
 function sim.otherScan()
-    if ForeverFlip.Scan.cooldown() > 0 or ForeverFlip.Scan.busy() then
+    if not sim.kinds.otherScan or ForeverFlip.Scan.cooldown() > 0 or ForeverFlip.Scan.busy() then
         return false
     end
     C_AuctionHouse.ReplicateItems()

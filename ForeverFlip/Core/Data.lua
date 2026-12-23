@@ -45,6 +45,7 @@ D.DEFAULTS = {
     learnBrowsing = true, -- the player's own searches update prices and deals
     highlight = true, -- mark deals in the game's Buy tab
     merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
+    merchantBuyable = false, -- that window lists only what the player can buy now
 
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)
     shareReceive = false, -- merge full scans shared by guild and group members
@@ -81,6 +82,7 @@ D.DEFAULTS = {
     uiScalePercent = 100, -- relative to the original, automatically fitted windows
     pixelPerfect = false, -- keep the last manual percentage while matching the display
     reduceMotion = false,
+    safeColors = false, -- good and bad in blue and orange instead of green and red
     windowEdgeDock = true, -- allow the main window to tuck behind a screen edge like TSM
     startTab = "codex",
     logTabMade = false, -- the tab was made once; a closed tab is not made again by itself
@@ -104,6 +106,7 @@ D.DEFAULTS = {
     relistGain = 0, -- the least a new post must bring over the old one, share of the price after the cut
     flagStale = false, -- My auctions marks lots priced below the item's floor now
     matchLowest = false, -- match the cheapest seller when an undercut would go below the floor
+    matchPrice = false, -- post at the cheapest seller's price instead of undercutting it
     skipOwn = true, -- false: a new post joins the player's own cheapest auction at its price
     sellHideNoHistory = false, -- For sale leaves out items without a usual price
     sellHideBelowFloor = false, -- For sale leaves out items the market pays less for than the floor
@@ -554,7 +557,15 @@ function D.open(saved)
     if fresh and D.NEW_PRESET then
         F.Rules.apply(db.settings, D.PRESETS[D.NEW_PRESET], D.PRESET_UNITS[D.NEW_PRESET])
     end
+    -- A setting of another type than its default (an edited or damaged file) raised an error on every
+    -- redraw that compared it. A newer version may have changed the type on purpose: its file stays.
+    local ours = (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION
     for k, v in pairs(D.DEFAULTS) do
+        local saved = db.settings[k]
+        if ours and saved ~= nil and (type(saved) ~= type(v) or type(v) == "number" and not U.finite(saved)) then
+            local number = type(v) == "number" and type(saved) == "string" and tonumber(saved)
+            db.settings[k] = U.finite(number) and number or nil
+        end
         if db.settings[k] == nil then
             -- A table default is copied: a profile changing it must not change the default.
             db.settings[k] = type(v) == "table" and U.copy(v) or v
@@ -757,6 +768,8 @@ D.MIGRATIONS = {
             end
         end
     end,
+    -- 15: files that can hold hz3, so an addon older than it warns about the history it cannot read.
+    function() end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
 
@@ -1228,7 +1241,7 @@ function D.decodeDays(s, pool)
         i = i + 1
         if stop > pos then
             local n, key = tonumber(sub(s, pos, stop - 1)), keys[i]
-            if not n or key == nil then
+            if not n or key == nil or n - n ~= 0 then
                 return nil
             end
             d[key] = n
@@ -1406,7 +1419,9 @@ local function decodeValue(s, i, names)
         end
         local stop = find(s, ";", i + 1, true)
         local n = stop and asNumber(sub(s, i + 1, stop - 1))
-        if not n then
+        -- The encoder never writes "nan" or an infinity. A damaged text can, and as a table key "nan"
+        -- raised an error that kept the whole saved file from opening.
+        if not n or n - n ~= 0 then
             return nil
         end
         return n, stop + 1
@@ -1470,6 +1485,8 @@ local function decodeValue(s, i, names)
     end
     return nil
 end
+
+D.decodeNamed = decodeValue
 
 function D.decodeValue(s)
     if type(s) ~= "string" then
@@ -1665,9 +1682,166 @@ local function unfreeze(cz)
     return i == #plain + 1 and t or nil
 end
 
--- The record's four strings back on the record. False only when h.cz cannot be read; the record
--- then keeps h.cz, and the next load tries again.
+-- Not read yet
+-- Reading every record of a large house at login took half a second of the loading screen and
+-- 140 MB, though a session looks at a few hundred of its 50,000. A record of an hz3 chunk
+-- (D.chunkHistories) is only a number until its first use: which chunk holds its text, and where.
+-- Then its fields are read into that same table, so whoever holds the record keeps it. Inside
+-- D.reading they are read into a scratch copy and the record stays unread. Walks over a house see
+-- every key and a table, as before; only rawget and pairs on a record need D.thaw first.
+-- The strings stay in m.hz3 until their last record is read: a session that ends without the logout
+-- steps saves the numbers, which mean nothing to the next one, beside the text they stand for.
+local UNREAD, CHUNK_ROOM = {}, 2 ^ 27
+D.UNREAD_MT = UNREAD
+local chunks, chunkCount = {}, 0
+D.historyStats.read, D.historyStats.peeked = 0, 0
+
+function D.unread(h)
+    return type(h) == "table" and getmetatable(h) == UNREAD
+end
+
+local function chunkOf(h)
+    return chunks[math.floor(rawget(h, 1) / CHUNK_ROOM)]
+end
+
+-- The text the records of a chunk lie in, unpacked when first asked for (D.restChunks lets it go).
+local function chunkText(c)
+    c.used = true
+    if not c.text and not c.bad then
+        local text = F.Compat.unpackText(sub(c.saved, c.body))
+        if text and #text == c.size then
+            c.text = text
+        else
+            c.bad = true
+        end
+    end
+    return c.text
+end
+
+-- An unread record's fields as a table of their own; nil when its text cannot be read. The record
+-- then stays unread, and its chunk goes back into the save as it came.
+local function savedRecord(h)
+    local c = chunkOf(h)
+    local text = c and chunkText(c)
+    local rec = text and D.decodeRecord(text, rawget(h, 1) % CHUNK_ROOM, c.names)
+    return rec, c
+end
+
+-- Every record of the chunk is read: the save no longer needs its string.
+local function closeChunk(c)
+    chunks[c.id] = nil
+    local list = c.market.hz3
+    for i, text in ipairs(type(list) == "table" and list or {}) do
+        if text == c.saved then
+            table.remove(list, i)
+            break
+        end
+    end
+    if list and not list[1] then
+        c.market.hz3 = nil
+    end
+end
+
+local function readRecord(h)
+    local rec, c = savedRecord(h)
+    if not rec then
+        D.historyStats.thawFailed = D.historyStats.thawFailed + 1
+        return false
+    end
+    setmetatable(h, nil)
+    h[1] = nil
+    for k, v in pairs(rec) do
+        -- Something is there already only when an earlier reading failed.
+        if h[k] == nil then
+            h[k] = v
+        end
+    end
+    setmetatable(h, getmetatable(rec))
+    -- Its loose fields are packed by the first idle pass, like those of a record loaded whole.
+    opened[h] = opened[rec]
+    c.left = c.left - 1
+    if c.left == 0 then
+        closeChunk(c)
+    end
+    D.historyStats.read = D.historyStats.read + 1
+    return true
+end
+
+-- The field names of a chunk that have a letter; once every letter is taken, others are written out.
+local function lettered(c)
+    local has = c.has
+    if not has then
+        has = {}
+        for _, v in pairs(c.names) do
+            has[v] = true
+        end
+        c.has = has
+    end
+    return has
+end
+
+-- Whether the names of the record's chunk already say it has no field `k`, so a search for a field
+-- few records carry does not read a whole house.
+local function lacks(h, k)
+    local c = chunkOf(h)
+    if not c or c.spelled or type(k) ~= "string" or #k > 32 then
+        return false
+    end
+    local has = lettered(c)
+    return not (
+        has[k]
+        or k == "days" and has.dz
+        or D.COLD_FIELDS[k] and has.z
+        or D.WARM_FIELDS[k] and (has.wz or has.sz)
+    )
+end
+
+-- Whether an unread record can hold the table `key`. Every import clears the sales of the items
+-- the pack does not list, most of a house: one search of a chunk's text tells for all its records
+-- which of them have any, and the others need not be read to clear nothing.
+local function mayHold(h, key)
+    local c = chunkOf(h)
+    local text = c and not lacks(h, key) and chunkText(c)
+    if not text or lettered(c)[key] then
+        return text and true or false
+    end
+    local found = c.marks and c.marks[key]
+    if not found then
+        found = {}
+        local mark = "s" .. #key .. ":" .. key .. "{"
+        local at, hit = c.first, find(text, mark, c.first, true)
+        for bytes in string.gmatch((D.decodeNamed(c.saved, c.index)), "\n([0-9]+)\n") do
+            local after = at + tonumber(bytes)
+            if hit and hit < after then
+                found[at] = true
+                hit = find(text, mark, after, true)
+            end
+            at = after
+        end
+        c.marks = c.marks or {}
+        c.marks[key] = found
+    end
+    return found[rawget(h, 1) % CHUNK_ROOM] or false
+end
+
+-- Unpacked texts nobody read a record from since the last call go. The saved string stays.
+function D.restChunks()
+    for _, c in pairs(chunks) do
+        if c.used then
+            c.used = false
+        elseif c.text ~= c.saved then
+            c.text = nil
+        end
+    end
+end
+
+-- The record's four strings back on the record, or all its fields when it was not read yet. False
+-- only when h.cz or its text cannot be read; the record then stays as it is, and the next load tries
+-- again.
 local function thaw(h)
+    if getmetatable(h) == UNREAD then
+        return readRecord(h)
+    end
     local cz = rawget(h, "cz")
     if cz == nil then
         return true
@@ -1951,6 +2125,86 @@ D.SCRATCH_KEEP = 16
 local scratchRing, scratchAt, readingDepth = nil, 0, 0
 D.historyStats.inPlace = 0
 
+-- The scratch copies of unread records, whole: the last D.SCRATCH_KEEP of them.
+local peeks, peekRing, peekAt = {}, {}, 0
+local function peek(h)
+    local rec = peeks[h]
+    if rec == nil then
+        rec = savedRecord(h) or false
+        peekAt = peekAt % D.SCRATCH_KEEP + 1
+        local old = peekRing[peekAt]
+        if old then
+            peeks[old] = nil
+        end
+        peeks[h], peekRing[peekAt] = rec, h
+        D.historyStats.peeked = D.historyStats.peeked + 1
+    end
+    return rec or nil
+end
+
+function UNREAD.__index(h, k)
+    if lacks(h, k) then
+        return nil
+    elseif readingDepth > 0 then
+        local rec = peek(h)
+        return rec and rec[k]
+    elseif readRecord(h) then
+        return h[k]
+    end
+end
+
+function UNREAD.__newindex(h, k, v)
+    if v == nil and lacks(h, k) then
+        return
+    elseif readRecord(h) then
+        h[k] = v
+    else
+        rawset(h, k, v)
+    end
+end
+
+-- The keys of a house that begin with `prefix`, in the order a walk that stops early reads least:
+-- unread records one saved string after another, since each string is unpacked whole. The larger
+-- group, read or unread, comes first, so a sample is not only what the player looked at.
+function D.sampleKeys(history, prefix)
+    local ready, byChunk, waiting = {}, {}, 0
+    for key, h in pairs(history) do
+        if type(key) == "string" and sub(key, 1, #prefix) == prefix then
+            local c = getmetatable(h) == UNREAD and chunkOf(h)
+            if c then
+                local list = byChunk[c] or {}
+                byChunk[c], waiting = list, waiting + 1
+                list[#list + 1] = key
+            else
+                ready[#ready + 1] = key
+            end
+        end
+    end
+    local out = waiting > #ready and {} or ready
+    for _, list in pairs(byChunk) do
+        for _, key in ipairs(list) do
+            out[#out + 1] = key
+        end
+    end
+    if out ~= ready then
+        for _, key in ipairs(ready) do
+            out[#out + 1] = key
+        end
+    end
+    return out
+end
+
+-- What rawget may be asked of: the record, or inside D.reading the scratch copy of an unread one.
+-- Nil when it cannot be read.
+function D.plainRecord(h)
+    if getmetatable(h) ~= UNREAD then
+        return h
+    elseif readingDepth > 0 then
+        return peek(h)
+    end
+    return readRecord(h) and h or nil
+end
+
 -- Only D.borrowDays may recycle day rows. A caller of D.reading can keep even the first row
 -- it saw, through the rest of the sweep and after it returns.
 local borrowing = false
@@ -2211,6 +2465,9 @@ function D.setCold(h, key, value)
     if type(h) ~= "table" or not D.COLD_FIELDS[key] or value ~= nil and type(value) ~= "table" then
         return false
     end
+    if value == nil and getmetatable(h) == UNREAD and not mayHold(h, key) then
+        return true
+    end
     if not thaw(h) then
         return false
     end
@@ -2413,7 +2670,7 @@ local viewMeta = {
 }
 
 function D.mergeView(h, day, back)
-    if type(h) ~= "table" or getmetatable(h) ~= D.HISTORY_MT or D.held(h) or not thaw(h) then
+    if type(h) ~= "table" or D.held(h) or not thaw(h) or getmetatable(h) ~= D.HISTORY_MT then
         return nil
     end
     local text, z = rawget(h, "dz"), rawget(h, "z")
@@ -2505,7 +2762,7 @@ local function afterTiming(text, out)
 end
 
 function D.hourOpen(h, day, back)
-    if type(h) ~= "table" or getmetatable(h) ~= D.HISTORY_MT or scratch or D.held(h) or not thaw(h) then
+    if type(h) ~= "table" or scratch or D.held(h) or not thaw(h) or getmetatable(h) ~= D.HISTORY_MT then
         return nil
     end
     local text, z, previous = rawget(h, "dz"), rawget(h, "z"), saveCold[h]
@@ -2871,6 +3128,9 @@ local function reading(ok, ...)
             end
         end
         scratch, scratchRing, borrowing = nil, nil, false
+        if peekAt > 0 then
+            peeks, peekRing, peekAt = {}, {}, 0
+        end
     end
     if not ok then
         error((...), 0)
@@ -2955,6 +3215,7 @@ function D.ownDays(h)
     if type(h) ~= "table" then
         return nil
     end
+    thaw(h)
     if rawget(h, "days") == nil and getmetatable(h) == D.HISTORY_MT then
         openDays(h)
     end
@@ -2964,7 +3225,7 @@ end
 -- Every packed part of `h` back as tables (before a walk over all of its fields), also inside
 -- D.reading: whoever asks for this means to change the record.
 function D.openHistory(h)
-    if type(h) == "table" and getmetatable(h) == D.HISTORY_MT then
+    if type(h) == "table" and thaw(h) and getmetatable(h) == D.HISTORY_MT then
         openDays(h)
         openCold(h)
         openWarm(h)
@@ -3000,8 +3261,9 @@ function D.scanDayPrefix(h, day, limit, pool)
 end
 
 -- Packs the daily records of `h` into h.dz and its other tables into h.z. False when nothing was
--- packed (none, or a field this format does not know: that part stays as it is).
-function D.packHistory(h, precise, prefix)
+-- packed (none, or a field this format does not know: that part stays as it is). `daysOnly`: the
+-- other tables stay open for a later call (Scan.packLoose).
+function D.packHistory(h, precise, prefix, daysOnly)
     if type(h) ~= "table" or precise and D.held(h) then
         return false
     end
@@ -3043,7 +3305,7 @@ function D.packHistory(h, precise, prefix)
         -- there must never leave dz without a reader on a plain history.
         packedDays, savedDays = D.encodeDays(days, precise, prefix)
     end
-    if rawget(h, "z") == nil then
+    if not daysOnly and rawget(h, "z") == nil then
         local cold, any = {}, false
         for k in pairs(D.COLD_FIELDS) do
             local v = rawget(h, k)
@@ -3154,68 +3416,91 @@ end
 -- At load: packed records read their tables back when asked. A record an older Forever Flip saved
 -- with tables of its own besides the strings keeps both: days joined by day, and for the other
 -- fields the older version's, which it measured last.
+local function openRecord(h, legacy)
+    if getmetatable(h) ~= nil then
+        return
+    end
+    -- Check for overrides before installing the lazy reader. An absent key is a
+    -- plain table lookup here, so opening a house never decodes every packed field.
+    if h.scan then
+        h.scan = U.namedScan(h.scan)
+    end
+    local cold = type(h.z) == "string"
+    if cold then
+        -- A field an older Forever Flip wrote while the string waited wins over the string.
+        for k in pairs(D.COLD_FIELDS) do
+            local v = h[k]
+            if v ~= nil and not D.setCold(h, k, v) then
+                openCold(h)
+                break
+            end
+        end
+    end
+    local dz, have = h.dz, h.days
+    local packed = type(dz) == "string" and type(have) == "table" and D.decodeDays(dz)
+    if packed then
+        local seen = {}
+        for _, d in ipairs(have) do
+            if type(d) == "table" and d.d then
+                seen[d.d] = true
+            end
+        end
+        for _, d in ipairs(packed) do
+            if not seen[d.d] then
+                have[#have + 1] = d
+            end
+        end
+        table.sort(have, function(a, b)
+            return (tonumber(a.d) or 0) < (tonumber(b.d) or 0)
+        end)
+        rawset(h, "dz", nil)
+    end
+    if cold or type(dz) == "string" then
+        setmetatable(h, D.HISTORY_MT)
+    end
+    if not warmPacked(h) and hasWarm(h) and opened[h] == nil then
+        -- Saved as fields: packed by the first idle pass, without the wait of a record in use.
+        opened[h] = false
+    elseif not (cold or type(dz) == "string") and legacy and (type(have) == "table" or hasCold(h)) then
+        -- A table loaded from a pre-hz2 save can use the first idle slice. Mark it in the
+        -- weak working set, without adding anything to the player's saved record.
+        opened[h] = false
+    end
+end
+
 function D.openHistories(db)
     local legacy = type(db) == "table" and (tonumber(db.schemaVersion) or 0) < 12
     eachHistory(db, function(h)
-        if getmetatable(h) ~= nil then
-            return
-        end
-        -- Check for overrides before installing the lazy reader. An absent key is a
-        -- plain table lookup here, so opening a house never decodes every packed field.
-        if h.scan then
-            h.scan = U.namedScan(h.scan)
-        end
-        local cold = type(h.z) == "string"
-        if cold then
-            -- A field an older Forever Flip wrote while the string waited wins over the string.
-            for k in pairs(D.COLD_FIELDS) do
-                local v = h[k]
-                if v ~= nil and not D.setCold(h, k, v) then
-                    openCold(h)
-                    break
-                end
-            end
-        end
-        local dz, have = h.dz, h.days
-        local packed = type(dz) == "string" and type(have) == "table" and D.decodeDays(dz)
-        if packed then
-            local seen = {}
-            for _, d in ipairs(have) do
-                if type(d) == "table" and d.d then
-                    seen[d.d] = true
-                end
-            end
-            for _, d in ipairs(packed) do
-                if not seen[d.d] then
-                    have[#have + 1] = d
-                end
-            end
-            table.sort(have, function(a, b)
-                return (tonumber(a.d) or 0) < (tonumber(b.d) or 0)
-            end)
-            rawset(h, "dz", nil)
-        end
-        if cold or type(dz) == "string" then
-            setmetatable(h, D.HISTORY_MT)
-        end
-        if not warmPacked(h) and hasWarm(h) and opened[h] == nil then
-            -- Saved as fields: packed by the first idle pass, without the wait of a record in use.
-            opened[h] = false
-        elseif not (cold or type(dz) == "string") and legacy and (type(have) == "table" or hasCold(h)) then
-            -- A table loaded from a pre-hz2 save can use the first idle slice. Mark it in the
-            -- weak working set, without adding anything to the player's saved record.
-            opened[h] = false
-        end
+        openRecord(h, legacy)
     end)
+end
+
+-- The record written at `at` in a chunk's text, as a load leaves it. Nil when that is no record.
+function D.decodeRecord(text, at, names)
+    local rec, stop = D.decodeNamed(text, at, names)
+    -- After it comes the next record or nothing.
+    if type(rec) ~= "table" or stop ~= #text + 1 and byte(text, stop) ~= 123 then
+        return nil
+    end
+    openRecord(rec)
+    return rec
 end
 
 -- One string per item put large houses over the client's limit of 262 143 constants. Group
 -- records instead, starting another string after a large record even in a small house.
--- Older builds clear hz after reading it, including versions they do not know. Keep the new
--- strings in hz2 so a login with one of those builds leaves them alone.
+-- m.hz3 is a list of such strings (docs/saved-data.md):
+--   3:n<records>;<names>n<bytes>;s<length>:<index><T or Z><text>
+-- names: the letters the records are written with; index: "<key>\n<bytes>\n" for each record, so a
+-- login finds them without reading any; text: the records in that order, as they are (T) or
+-- compressed (Z). Older builds wrote hz and hz2, whose records can only be read all at once. They
+-- are still read; a build that knows only those leaves hz3 alone.
+-- A quarter of a megabyte: the first record used unpacks its whole chunk, about a millisecond.
 D.CHUNK_ITEMS = 2000
-D.CHUNK_BYTES = 1024 * 1024
-D.HZ_VERSION = "2"
+D.CHUNK_BYTES = 256 * 1024
+D.HZ_VERSION = "3"
+-- The history is saved compressed where the client can, at most this share of its text.
+D.PACK_SAVE = true
+D.PACK_RATIO = 0.8
 
 -- The names a chunk writes as one letter. With `packed`, the letters h.wz and h.sz use in memory.
 local function newBook(packed)
@@ -3308,91 +3593,219 @@ local function encodeRecord(h, book, packed)
     return table.concat(out, "", 1, n + 1)
 end
 
+-- One string of m.hz3 from its parts: `text` is a list of pieces, `size` bytes together.
+local function sealChunk(names, count, index, text, size)
+    index = table.concat(index)
+    local head = D.HZ_VERSION .. ":n" .. count .. ";" .. names .. "n" .. size .. ";s" .. #index .. ":" .. index
+    if D.PACK_SAVE and F.Compat.canCompress() then
+        text = { U.concat(text) }
+        local packed = F.Compat.packText(text[1])
+        if packed and #packed <= size * D.PACK_RATIO then
+            return head .. "Z" .. packed
+        end
+    end
+    -- table.concat copies pieces this long again each time its result doubles: a chunk of
+    -- 2,000 records went over ten times, most of a logout.
+    table.insert(text, 1, head .. "T")
+    return U.concat(text)
+end
+
+-- The records of `c` that were never read, back into the save. A chunk nobody touched goes in as
+-- the string it came from, one that lost records is written again from the text of the others, and
+-- few left are read, to join the new chunks. `moved`: the keys the returned string holds.
+local function carryChunk(c, history, moved)
+    local keys, starts, sizes, size = {}, {}, {}, 0
+    local at, whole = c.first, true
+    for key, bytes in string.gmatch((D.decodeNamed(c.saved, c.index)), "([^\n]*)\n([0-9]+)\n") do
+        local h = history[key]
+        bytes = tonumber(bytes)
+        if D.unread(h) and rawget(h, 1) == c.id * CHUNK_ROOM + at and next(h, 1) == nil then
+            local n = #keys + 1
+            keys[n], starts[n], sizes[n], size = key, at, bytes, size + bytes
+        else
+            whole = false
+        end
+        at = at + bytes
+    end
+    local text = not whole and chunkText(c)
+    local few = text and #keys < D.CHUNK_ITEMS / 4 and size < D.CHUNK_BYTES / 4
+    local index, parts, bytes = {}, {}, 0
+    for i, key in ipairs(keys) do
+        if not few or not readRecord(history[key]) then
+            local n = #index
+            index[n + 1], index[n + 2], index[n + 3], index[n + 4] = key, "\n", sizes[i], "\n"
+            parts[#parts + 1] = text and sub(text, starts[i], starts[i] + sizes[i] - 1)
+            bytes = bytes + sizes[i]
+            moved[#moved + 1] = key
+        end
+    end
+    if not text then
+        return c.saved
+    elseif parts[1] then
+        return sealChunk(sub(c.saved, c.names1, c.names2), #parts, index, parts, bytes)
+    end
+end
+
+local function chunkMarket(m, done)
+    local history = m.history
+    local waiting, known = {}, {}
+    local total, warm = 0, 0
+    for _, h in pairs(history) do
+        total = total + 1
+        if D.unread(h) then
+            local c = chunkOf(h)
+            if c then
+                waiting[c] = true
+            end
+        elseif type(h) == "table" and (rawget(h, "wz") or rawget(h, "sz")) then
+            warm = warm + 1
+        end
+    end
+    for _, c in pairs(chunks) do
+        if c.market == m then
+            known[c.saved], done[c] = not c.bad or waiting[c], true
+        end
+    end
+    local out, moved, last = {}, {}, {}
+    for c in pairs(waiting) do
+        done[c] = true
+        local list = c.bad and last or out
+        list[#list + 1] = carryChunk(c, history, moved)
+    end
+    -- A string no record stands for could not be read. It stays for a build that can, behind the
+    -- others: of an item met twice the first record wins, and these are the older ones.
+    for _, text in ipairs(type(m.hz3) == "table" and m.hz3 or {}) do
+        if not known[text] then
+            last[#last + 1] = text
+        end
+    end
+    local carried = {}
+    for _, key in ipairs(moved) do
+        carried[key] = true
+    end
+    -- The letters of the packed fields leave few for the times a house of loose ones repeats.
+    local packed = warm * 4 >= total and warm > 0
+    local index, parts, book, bytes = {}, {}, newBook(packed), 0
+    local function flush()
+        out[#out + 1] = sealChunk(D.encodeValue(book.names), #parts, index, parts, bytes)
+        index, parts, book, bytes = {}, {}, newBook(packed), 0
+    end
+    -- Commodities first, then plain items, then gear: the estimates ask about all of one kind, and
+    -- then only its strings are unpacked.
+    local kinds = { {}, {}, {} }
+    for key, h in pairs(history) do
+        -- A key the index cannot hold leaves its record in the file as a table.
+        if type(h) == "table" and not carried[key] and type(key) == "string" and not find(key, "\n", 1, true) then
+            local kind = sub(key, 1, 2)
+            local list = kinds[kind == "c:" and 1 or kind == "i:" and 2 or 3]
+            list[#list + 1] = key
+        end
+    end
+    for _, keys in ipairs(kinds) do
+        for _, key in ipairs(keys) do
+            local h = history[key]
+            if not thaw(h) and D.unread(h) then
+                -- Its text cannot be read and goes back as it was. What was written since is saved.
+                setmetatable(h, nil)
+                h[1] = nil
+            end
+            D.packHistory(h)
+            local rec = encodeRecord(h, book, packed)
+            if rec then
+                -- Each letter and its name need at most 40 bytes. A record too large
+                -- for a chunk of its own stays whole.
+                if bytes > 0 and bytes + #key + #rec + 4 + 40 * #letters > D.CHUNK_BYTES then
+                    flush()
+                    rec = encodeRecord(h, book, packed)
+                end
+                local n = #index
+                index[n + 1], index[n + 2], index[n + 3], index[n + 4] = key, "\n", #rec, "\n"
+                parts[#parts + 1] = rec
+                moved[#moved + 1] = key
+                bytes = bytes + #rec
+                if #parts >= D.CHUNK_ITEMS then
+                    flush()
+                end
+            end
+        end
+    end
+    if #parts > 0 then
+        flush()
+    end
+    for _, text in ipairs(last) do
+        out[#out + 1] = text
+    end
+    -- Only now: an error above leaves the records and the old strings as they were.
+    for _, key in ipairs(moved) do
+        history[key] = nil
+    end
+    m.hz3 = out[1] and out or nil
+    return #moved
+end
+
+-- At logout: every record into the strings of m.hz3. Returns how many.
 function D.chunkHistories(db)
-    local n = 0
+    local n, done = 0, {}
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then
-            local chunks = type(m.hz2) == "table" and m.hz2 or {}
-            local total, warm = 0, 0
-            for _, h in pairs(m.history) do
-                total = total + 1
-                if type(h) == "table" and (rawget(h, "wz") or rawget(h, "sz")) then
-                    warm = warm + 1
-                end
-            end
-            -- The letters of the packed fields leave few for the times a house of loose ones repeats.
-            local packed = warm * 4 >= total and warm > 0
-            local parts, book, bytes = { "" }, newBook(packed), 0
-            local function flush()
-                parts[1] = D.HZ_VERSION .. ":" .. D.encodeValue(book.names)
-                -- table.concat copies pieces this long again each time its result doubles: a chunk of
-                -- 2,000 records went over ten times, most of a logout.
-                chunks[#chunks + 1] = U.concat(parts)
-                parts, book, bytes = { "" }, newBook(packed), 0
-            end
-            local moved = {}
-            for key, h in pairs(m.history) do
-                if type(h) == "table" then
-                    thaw(h)
-                    D.packHistory(h)
-                    local body = type(key) == "string" and "s" .. #key .. ":" .. key or D.encodeValue(key)
-                    local rec = body and encodeRecord(h, book, packed)
-                    if rec then
-                        -- Each letter and its name need at most 40 bytes. A record too large
-                        -- for a chunk of its own stays whole.
-                        if bytes > 0 and bytes + #body + #rec + 4 + 40 * #letters > D.CHUNK_BYTES then
-                            flush()
-                            rec = encodeRecord(h, book, packed)
-                        end
-                        -- Two pieces: joining them first copied every record's text once more.
-                        parts[#parts + 1] = body
-                        parts[#parts + 1] = rec
-                        moved[#moved + 1] = key
-                        bytes = bytes + #body + #rec
-                        if #parts >= 2 * D.CHUNK_ITEMS + 1 then
-                            flush()
-                        end
-                    end
-                end
-            end
-            if #parts > 1 then
-                flush()
-            end
-            buffer = {}
-            for _, key in ipairs(moved) do
-                m.history[key] = nil
-            end
-            m.hz2 = chunks[1] and chunks or nil
-            n = n + #moved
+            n = n + chunkMarket(m, done)
         end
+    end
+    buffer = {}
+    for c in pairs(done) do
+        chunks[c.id] = nil
     end
     return n
 end
 
+-- The letters of a chunk by their byte, and where its text goes on. Nil when they are not letters.
+local function chunkNames(chunk, i)
+    local names, stop = decodeValue(chunk, i)
+    if type(names) ~= "table" then
+        return nil
+    end
+    local codes = {}
+    for code, v in pairs(names) do
+        if
+            type(code) ~= "string"
+            or #code ~= 1
+            or not find(letters, code, 1, true)
+            or type(v) ~= "string" and not U.finite(v)
+        then
+            return nil
+        end
+        codes[byte(code)] = v
+    end
+    return codes, stop
+end
+
+-- A record met twice: what the one in the history lacks comes from the other.
+local function joinRecord(have, rec)
+    thaw(have)
+    openWarm(have)
+    for k, v in pairs(rec) do
+        if rawget(have, k) == nil then
+            rawset(have, k, v)
+        end
+    end
+    if getmetatable(have) == D.HISTORY_MT and rawget(have, "days") ~= nil and rawget(have, "dz") ~= nil then
+        -- D.openHistories, which follows, joins the two lists by day.
+        setmetatable(have, nil)
+    end
+end
+
+-- A string of hz or hz2, whose records are read at once.
 local function openChunk(history, chunk)
     if type(chunk) ~= "string" then
         return nil
     end
     local names, i, n = nil, 3, 0
     local tag = sub(chunk, 1, 2)
-    if tag == D.HZ_VERSION .. ":" then
-        names, i = decodeValue(chunk, i)
-        if type(names) ~= "table" then
+    if tag == "2:" then
+        names, i = chunkNames(chunk, i)
+        if not names then
             return nil
         end
-        local codes = {}
-        for code, v in pairs(names) do
-            if
-                type(code) ~= "string"
-                or #code ~= 1
-                or not find(letters, code, 1, true)
-                or type(v) ~= "string" and not U.finite(v)
-            then
-                return nil
-            end
-            codes[byte(code)] = v
-        end
-        names = codes
     elseif tag ~= "1:" then
         return nil
     end
@@ -3416,13 +3829,7 @@ local function openChunk(history, chunk)
         local key, rec = records[pos], records[pos + 1]
         local have = history[key]
         if type(have) == "table" then
-            thaw(have)
-            openWarm(have)
-            for k, v in pairs(rec) do
-                if rawget(have, k) == nil then
-                    rawset(have, k, v)
-                end
-            end
+            joinRecord(have, rec)
         else
             history[key] = rec
         end
@@ -3430,8 +3837,92 @@ local function openChunk(history, chunk)
     return n / 2
 end
 
+-- A string of hz3: its keys go into the history, its records stay unread. The number of records, or
+-- nil with nothing changed when the string is not whole.
+local function listChunk(m, saved)
+    if type(saved) ~= "string" or sub(saved, 1, 3) ~= D.HZ_VERSION .. ":n" then
+        return nil
+    end
+    local c = { market = m, saved = saved, left = 0 }
+    local count, size, index, i
+    count, i = decodeValue(saved, 3)
+    if not count then
+        return nil
+    end
+    c.names1 = i
+    c.names, i = chunkNames(saved, i)
+    if not c.names then
+        return nil
+    end
+    c.names2 = i - 1
+    size, i = decodeValue(saved, i)
+    if type(size) ~= "number" or not i then
+        return nil
+    end
+    c.size, c.index = size, i
+    index, i = decodeValue(saved, i)
+    local how = type(index) == "string" and byte(saved, i)
+    c.body = i and i + 1
+    if how == 84 and #saved - i == size then -- T
+        c.text, c.first = saved, c.body
+    elseif how == 90 and F.Compat.canUnpack() then -- Z
+        c.first = 1
+    else
+        return nil
+    end
+    local letterCount = 0
+    for _ in pairs(c.names) do
+        letterCount = letterCount + 1
+    end
+    c.spelled = letterCount >= #letters
+    chunkCount = chunkCount + 1
+    c.id = chunkCount
+    chunks[c.id] = c
+    local history = m.history
+    local at, n, length, twice = c.id * CHUNK_ROOM + c.first, 0, 0, nil
+    for key, bytes in string.gmatch(index, "([^\n]*)\n([0-9]+)\n") do
+        if history[key] == nil then
+            history[key] = setmetatable({ at }, UNREAD)
+            c.left = c.left + 1
+        else
+            twice = twice or {}
+            twice[key] = setmetatable({ at }, UNREAD)
+        end
+        n, at, length = n + 1, at + tonumber(bytes), length + #key + #bytes + 2
+    end
+    local whole = n == count and length == #index and at == c.id * CHUNK_ROOM + c.first + size
+    -- A record this house already has: from an older build, whose hz2 was read first. The two are
+    -- joined now, and only when all of them can be read.
+    if whole and twice then
+        for key, h in pairs(twice) do
+            twice[key] = savedRecord(h)
+            whole = whole and twice[key] ~= nil
+        end
+    end
+    if not whole then
+        for key, h in pairs(history) do
+            if D.unread(h) and chunkOf(h) == c then
+                history[key] = nil
+            end
+        end
+        chunks[c.id] = nil
+        return nil
+    end
+    for key, rec in pairs(twice or {}) do
+        if type(history[key]) == "table" then
+            joinRecord(history[key], rec)
+        else
+            history[key] = rec
+        end
+    end
+    if c.left == 0 then
+        chunks[c.id] = nil
+    end
+    return n
+end
+
 -- A build that wrote hz while hz2 waited has the newer measurements. As with ordinary
--- history tables, keep those and fill in the fields it did not write.
+-- history tables, keep those and fill in the fields it did not write. The same for hz3 last.
 function D.openChunks(db)
     local n = 0
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
@@ -3451,6 +3942,59 @@ function D.openChunks(db)
                     m[field] = unread[1] and unread or nil
                 end
             end
+            if type(m.hz3) == "table" then
+                local known = {}
+                for _, c in pairs(chunks) do
+                    if c.market == m then
+                        known[c.saved] = true
+                    end
+                end
+                local history = type(m.history) == "table" and m.history or {}
+                -- Numbers a session without its logout steps saved in place of its unread records.
+                for key, h in pairs(history) do
+                    if type(h) == "table" and getmetatable(h) == nil and type(h[1]) == "number" then
+                        h[1] = nil
+                        if next(h) == nil then
+                            history[key] = nil
+                        end
+                    end
+                end
+                m.history = history
+                local list, stays = m.hz3, {}
+                m.hz3 = nil
+                for _, chunk in ipairs(list) do
+                    local count = not known[chunk] and listChunk(m, chunk)
+                    stays[chunk] = count == nil or nil
+                    n = n + (count or 0)
+                end
+                -- A chunk read whole into records the house already had has nothing waiting in it.
+                for _, c in pairs(chunks) do
+                    if c.market == m then
+                        stays[c.saved] = true
+                    end
+                end
+                local held = {}
+                for _, chunk in ipairs(list) do
+                    if stays[chunk] then
+                        held[#held + 1], stays[chunk] = chunk, nil
+                    end
+                end
+                m.hz3 = held[1] and held or nil
+            end
+        end
+    end
+    return n
+end
+
+-- How many strings of a house could not be read, and stay in the save as they are.
+function D.unreadChunks(m)
+    local n = 0
+    for _, field in ipairs({ "hz", "hz2", "hz3" }) do
+        n = n + (type(m[field]) == "table" and #m[field] or 0)
+    end
+    for _, c in pairs(chunks) do
+        if c.market == m then
+            n = n - 1
         end
     end
     return n
@@ -3610,6 +4154,10 @@ end
 function D.packHistories(db)
     local n = 0
     eachHistory(db, function(h)
+        if getmetatable(h) == UNREAD then
+            -- Left by a D.chunkHistories that failed: its text is still in m.hz3.
+            return
+        end
         thaw(h)
         if D.packHistory(h) then
             n = n + 1
@@ -3730,6 +4278,10 @@ local function repackSlice(db, budget, at, ms, resting)
     return packed
 end
 
+-- Unpacked chunk texts are let go after one to two of these without a reader (D.restChunks).
+D.CHUNK_REST = 120
+local chunksRestAt
+
 -- A held or already packed row still advances the cursor. Only repeated
 -- attempts at the same position count as a stall. A failed encoder leaves
 -- its own key in the cursor, so the next slice can continue past it.
@@ -3738,6 +4290,10 @@ function D.repackStep(db, budget, at, ms, resting)
         return 0
     end
     at = at or now()
+    if not chunksRestAt or at >= chunksRestAt or at < chunksRestAt - D.CHUNK_REST then
+        chunksRestAt = at + D.CHUNK_REST
+        D.restChunks()
+    end
     if cursor.markets == db.markets and cursor.retryAt and at < cursor.retryAt then
         return 0
     end
@@ -3765,7 +4321,7 @@ end
 
 -- For the DEV reports (Log.memoryLines): per house, its item records, how many are open as tables
 -- (their daily rows read back, with the number of rows) or hold other open tables, and the saved
--- strings still waiting to be read (m.hz and m.hz2). Counting opens nothing.
+-- strings still waiting to be read (m.hz, m.hz2, m.hz3 and their unpacked texts). Counting opens nothing.
 function D.census(db)
     local out = {}
     for scope, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
@@ -3786,9 +4342,12 @@ function D.census(db)
                 largest = 0,
                 frozen = 0,
                 frozenBytes = 0,
+                unread = 0,
             }
             for _, h in pairs(type(m.history) == "table" and m.history or {}) do
-                if type(h) == "table" then
+                if D.unread(h) then
+                    c.items, c.unread = c.items + 1, c.unread + 1
+                elseif type(h) == "table" then
                     c.items = c.items + 1
                     local days = rawget(h, "days")
                     if type(days) == "table" then
@@ -3812,7 +4371,7 @@ function D.census(db)
                     end
                 end
             end
-            for _, field in ipairs({ "hz", "hz2" }) do
+            for _, field in ipairs({ "hz", "hz2", "hz3" }) do
                 if type(m[field]) == "table" then
                     c.chunks = c.chunks + #m[field]
                     for _, chunk in ipairs(m[field]) do
@@ -3821,6 +4380,11 @@ function D.census(db)
                             c.largest = math.max(c.largest, #chunk)
                         end
                     end
+                end
+            end
+            for _, open in pairs(chunks) do
+                if open.market == m and open.text and open.text ~= open.saved then
+                    c.chunkBytes = c.chunkBytes + #open.text
                 end
             end
             c.packedBytes = c.dayBytes + c.coldBytes + c.warmBytes + c.scanBytes + c.chunkBytes + c.frozenBytes
@@ -3987,6 +4551,24 @@ function D.fitSave(db, raw, limit, target)
         else
             uses[v] = c
         end
+    end
+    -- Records a D.chunkHistories that failed left unread. Each was counted as its number, and its text is
+    -- still in m.hz3: the entries go first, and nothing is lost with them.
+    for _, m in pairs(db.markets) do
+        for key, h in pairs(type(m) == "table" and type(m.history) == "table" and m.history or {}) do
+            if D.unread(h) then
+                setmetatable(h, nil)
+                drop(h[1])
+                h[1] = nil
+                if next(h) == nil then
+                    drop(key)
+                    m.history[key] = nil
+                end
+            end
+        end
+    end
+    if n <= limit then
+        return n, 0
     end
     local function dropChart(h, field)
         if type(rawget(h, field)) == "string" then
@@ -4185,7 +4767,12 @@ local function fill(have, old)
         if mine == nil then
             have[k] = v
         elseif type(mine) == "table" and type(v) == "table" then
-            if k == "purchaseLedger" then
+            if k == "hz" or k == "hz2" or k == "hz3" then
+                -- Two houses' saved strings, by number in each.
+                for _, text in ipairs(v) do
+                    mine[#mine + 1] = text
+                end
+            elseif k == "purchaseLedger" then
                 have[k] = mergePurchases(mine, v)
             elseif LISTS[k] then
                 for _, entry in ipairs(v) do
@@ -4246,6 +4833,11 @@ function D.rehome(db, from, to)
                                 t[new] = value
                             elseif type(t[new]) == "table" and type(value) == "table" then
                                 fill(t[new], value)
+                                for _, c in pairs(chunks) do
+                                    if c.market == value then
+                                        c.market = t[new]
+                                    end
+                                end
                             end
                         end
                     end
@@ -4279,6 +4871,10 @@ end
 local function combine(have, old)
     D.openHistory(have)
     D.openHistory(old)
+    if D.unread(have) or D.unread(old) then
+        -- One of them cannot be read: its text stays in the save as it is.
+        return
+    end
 
     if type(have.qty) == "number" and type(old.qty) == "number" and type(have.cost) == "number" then
         have.qty, have.cost = have.qty + old.qty, have.cost + (tonumber(old.cost) or 0)

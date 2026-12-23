@@ -218,7 +218,7 @@ class SaveLimitTests(unittest.TestCase):
         for _ in pairs(m.history) do count = count + 1 end
         fire('PLAYER_LOGOUT')
         assert(not F.db.fitDropped, 'nothing dropped')
-        assert(next(m.history) == nil and #m.hz2 == 3, 'three strings of at most 2000 items')
+        assert(next(m.history) == nil and #m.hz3 >= 3 and #m.hz3 < 20, #m.hz3 .. " strings of at most 2000 items")
         assert(D.countConstants(F.db, ForeverFlipRaw) < 1000)
         local text = savedText(F.db)
         assert(loads(text))

@@ -3,27 +3,19 @@
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L = S.F, S.U, S.L
-local A, D, T = F.AH, F.Deals, F.Trade
+local A, T = F.AH, F.Trade
 local pages = {}
 local theme, colors = UI.theme, UI.theme.rgb
 
 -- The three tabs stand in one area under the window's header: a row of controls, a table, the chart
 -- with its facts and, on Buy and Auctions, the action bar.
 local WIDTH, HEIGHT = 1146.6, 658.5
-local CONTROL, TABLE_HEIGHT, DETAIL, FACTS = 28.1, 392.5, 165.9, 393
+local CONTROL, DETAIL, FACTS = 28.1, 165.9, 393
 local TABLE = { head = 30.3, row = 36.9, compact = 31.9 }
 
 local function at(w, x, y)
     w:SetPoint("TOPLEFT", x, -y)
     return w
-end
-local function label(p, x, y, w, s, font)
-    local f = at(S.text(p, "GameFontHighlight"), x, y)
-    f:SetSize(w, 22)
-    f:SetFontObject(font or theme.tableFont())
-    f:SetWordWrap(false)
-    f:SetText(s or "")
-    return f
 end
 -- A line of text whose middle is `y` under the top of `p`.
 local function line(p, x, y, font, words)
@@ -65,12 +57,6 @@ local function glyphButton(p, icon, side, fn)
     b.paint(false)
     return b
 end
-local function field(p, w, value)
-    local e = UI.fieldBox(p, w, 40)
-    e:SetNumeric(false)
-    e:SetText(value or "")
-    return e
-end
 local function page()
     local p = CreateFrame("Frame", nil, UI.win.body)
     p:SetAllPoints()
@@ -78,24 +64,13 @@ local function page()
     area:SetSize(WIDTH, HEIGHT)
     return { frame = p, area = area, offset = 0 }
 end
-local function qualityColor(id, link)
-    local quality = select(3, U.itemInfo(link or id))
-    if not U.finite(quality) then
-        quality = select(3, U.itemInfo(id))
-    end
-    local color = U.finite(quality) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-    if color then
-        return color.r, color.g, color.b
-    end
-    return colors.white[1], colors.white[2], colors.white[3]
-end
 local function timeLeft(row)
     return row.timeLeft and string.format(L("%d h"), math.ceil(row.timeLeft / 3600))
         or L(({ "Short", "Medium", "Long", "Very long" })[row.band] or "—")
 end
 -- The row helpers of the Buy tab.
 local house = UI.common.house
-local name, money, actionMessage = house.name, house.money, house.message
+local name, money, actionMessage, qualityColor = house.name, house.money, house.message, house.quality
 local showListing, hideListing, bindListing = house.show, house.hide, house.bind
 
 -- A table of a house page in the card `card`. `cols`: caption, width, side, and `item` for the column
@@ -281,12 +256,8 @@ local function list(p, card, cols, size, click)
                 r.bar:SetShown(selected)
                 for j, cell in ipairs(r.cells) do
                     cell:SetText(v[j])
-                end
-                if v.color then
-                    for j, c in ipairs(cols) do
-                        if c.item then
-                            r.cells[j]:SetTextColor(v.color[1], v.color[2], v.color[3])
-                        end
+                    if cols[j].item then
+                        cell:SetTextColor(qualityColor(v.id, v.link))
                     end
                 end
             end

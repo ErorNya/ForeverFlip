@@ -5,15 +5,22 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Testing a beta? The [in-game checks](https://github.com/ErorNya/ForeverFlip/blob/main/docs/testing.md#in-game-checklist) list what to try.
+        For a beta, start with the [in-game checks](https://github.com/ErorNya/ForeverFlip/blob/main/docs/testing.md#in-game-checklist).
+        Remove names, account paths and private chat from screenshots and logs.
   - type: input
     id: version
     attributes:
       label: Forever Flip version
       description: Type `/ff` in game.
-      placeholder: 0x35b (3.5.0-beta.1)
+      placeholder: 0x37 (3.7.0)
     validations:
       required: true
+  - type: input
+    id: client
+    attributes:
+      label: Game, build and layout
+      description: Include the language and whether you used Simple mode.
+      placeholder: WoW Forever 1.60.1, English, Modern, Expert
   - type: dropdown
     id: area
     attributes:
@@ -27,7 +34,9 @@ body:
         - Analytics, statistics or journal
         - Sharing scans (in game or Sync helper)
         - Settings, key bindings or the menu
+        - Frame drops, freezes or memory use
         - Tooltips, mailbox or merchant
+        - The Forever Flip site
         - Something else
     validations:
       required: true
@@ -54,8 +63,17 @@ body:
   - type: textarea
     id: errors
     attributes:
-      label: Error log and /ff diag
-      description: Type `/reload`, then copy the `errors` section of `WTF/Account/<ACCOUNT>/SavedVariables/ForeverFlip.lua`, and the output of `/ff diag`.
+      label: Report from /ff bug
+      description: Type `/ff bug` in game, copy the whole block and paste it here. It leaves out your character and account names. If the addon does not load, paste the error the game or BugSack shows.
+      render: text
+  - type: textarea
+    id: performance
+    attributes:
+      label: For slowdowns or high memory use
+      description: |
+        Which page was open and was a scan running? Compare FPS in the same spot before and during the slowdown.
+        Include the summary from `/ff trace cpu` or `/ff trace load` and any other active addons.
+        On 0x37, read FPS from the game's counter. Check the report for personal details before pasting.
       render: text
   - type: input
     id: addons

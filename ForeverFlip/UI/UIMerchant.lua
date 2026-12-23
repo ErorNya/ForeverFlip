@@ -11,15 +11,17 @@ local button = S.button
 local icon = S.icon
 
 -- Merchant window
--- Three tabs: the merchant's goods, the buyback list, and the Forever Flip page with what to sell to
--- this merchant (one button sells it all) and what to buy here for the auction house. The window is
--- as tall as the rows of its tab.
+-- The merchant's name in the header, as in the game's window, and three tabs: the goods, the buyback
+-- list, and the Forever Flip page with what to sell to this merchant (one button sells it all) and what
+-- to buy here for the auction house. The window is as tall as the rows of its tab.
 local WIDTH, TALL = 496.9, 740
 local PAD = UI.DIALOG_PAD
 local INNER = WIDTH - 2 * PAD
 -- Where a tab's body starts, and what stands under it: the gap, the foot's panel, the edge.
 local BODY, UNDER = 98.3, UI.DIALOG_FOOT + PAD
 local STOCK_ROW, STOCK_GAP = 43.9, 15.8
+-- The line over the goods: the filter, and how many a click on Buy takes.
+local CLICK_ROW = 35.1
 local SELL_ROW, OFFER_ROW, OFFER_GAP = 36.9, 54.4, 12
 local GOODS_PER_PAGE, BUYBACK_ROWS = 10, 12
 local MERCHANT_SELL_ROWS, MERCHANT_BUY_ROWS = 6, 3
@@ -27,10 +29,13 @@ local MW = {}
 
 -- Sets one line of a buy row: `full` when it fits beside the Buy button, else `short` (a large
 -- price ran onto a second line, over the next row).
+local function lineWidth(fs)
+    return fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+end
 local function fitLine(fs, full, short)
     fs:SetText(full)
     local room = fs:GetWidth() or 0
-    local need = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+    local need = lineWidth(fs)
     if room > 0 and need > room then
         fs:SetText(short)
     end
@@ -110,12 +115,15 @@ local function itemTip(row)
     if rawget(row, "goods") and GameTooltip.SetMerchantItem then
         GameTooltip:SetMerchantItem(row.goods)
         GameTooltip:AddLine(
-            L("Click to buy the quantity below. Shift-click buys a stack. Right-click a bag item to sell it."),
+            L("Only the Buy button buys. Shift-click it for a full stack. Right-click a bag item to sell it."),
             1,
             1,
             1,
             true
         )
+        if F.Compat.dressable(rawget(row, "link")) ~= false then
+            GameTooltip:AddLine(L("Ctrl-click the item to preview it."), 1, 1, 1, true)
+        end
     elseif rawget(row, "buyback") and GameTooltip.SetBuybackItem then
         GameTooltip:SetBuybackItem(row.buyback)
     elseif rawget(row, "bag") and GameTooltip.SetBagItem then
@@ -131,6 +139,45 @@ end
 local function leaveItem(row)
     if GameTooltip and GameTooltip:IsOwned(row) then
         GameTooltip:Hide()
+    end
+end
+
+-- The game stands the dressing room beside its own merchant frame. That one waits off screen, so the
+-- room opened under our window. It goes beside ours: at the right, or at the left where the screen ends.
+local ROOM_GAP = 8
+local function dressingRoomBeside()
+    local room, win = DressUpFrame, MW.frame
+    if not room or not room.IsShown or not room:IsShown() or not UIParent then
+        return
+    end
+    local ours, its, screen = win:GetEffectiveScale(), room:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    local left, right, width, edge = win:GetLeft(), win:GetRight(), room:GetWidth(), UIParent:GetRight()
+    for _, n in ipairs({ ours or false, its or false, screen or false, left or false, right or false }) do
+        if not U.finite(n) then
+            return
+        end
+    end
+    if not U.finite(width) or not U.finite(edge) then
+        return
+    end
+    local rightRoom, leftRoom = edge * screen - right * ours, left * ours
+    local atRight = rightRoom >= width * its or rightRoom >= leftRoom
+    pcall(room.ClearAllPoints, room)
+    if atRight then
+        pcall(room.SetPoint, room, "TOPLEFT", win, "TOPRIGHT", ROOM_GAP, 0)
+    else
+        pcall(room.SetPoint, room, "TOPRIGHT", win, "TOPLEFT", -ROOM_GAP, 0)
+    end
+end
+
+-- A click on an item never buys: that is the button's alone. With a modifier it does what it does in
+-- the game's merchant window: Ctrl shows the item in the dressing room, Shift links it in the chat.
+local function itemClick(row, mouse)
+    if mouse and mouse ~= "LeftButton" then
+        return
+    end
+    if F.Compat.itemClick(rawget(row, "link"), rawget(row, "bag"), rawget(row, "slot")) then
+        dressingRoomBeside()
     end
 end
 
@@ -158,18 +205,35 @@ local function sellGear()
     UI.merchant(true)
 end
 
--- The hover of the button that sells the list (`button.sale`): what goes to the merchant and for how
--- much, the dearest first. One line an item, however many slots it lies in.
+local function sellJunk()
+    F.Trade.sellJunk()
+    UI.merchant(true)
+end
+
+-- The hover of a button that sells a list (`button.sale`): what goes to the merchant and for how
+-- much, the dearest first. One line an item, however many slots it lies in. `button.saleWords`: the
+-- title, the line without a sale and the note under it, for another list than Sell to vendor's.
 local SALE_LINES = 12
+local SALE_WORDS = {
+    title = "Sell to this merchant",
+    empty = "No item in your bags is worth more to a merchant.",
+    note = "Only what a merchant pays more for than the auction house. Alt-click an item in your bags to keep it. The last 12 sold can be bought back here.",
+}
+local JUNK_WORDS = {
+    title = "Sell junk",
+    empty = "No grey items in your bags.",
+    note = "Every grey item in your bags. Alt-click one there to keep it. The last 12 sold can be bought back here.",
+}
 function UI.common.merchantSaleTip(owner)
     local tip, sale = GameTooltip, rawget(owner, "sale")
     if not tip then
         return
     end
+    local words = rawget(owner, "saleWords") or SALE_WORDS
     tip:SetOwner(owner, "ANCHOR_TOP")
-    tip:SetText(L("Sell to this merchant"), 1, 1, 1, 1, true)
+    tip:SetText(L(words.title), 1, 1, 1, 1, true)
     if not sale or #sale == 0 then
-        tip:AddLine(L("No item in your bags is worth more to a merchant."), 0.8, 0.8, 0.8, true)
+        tip:AddLine(L(words.empty), 0.8, 0.8, 0.8, true)
         UI.tipShow(tip)
         return
     end
@@ -205,15 +269,7 @@ function UI.common.merchantSaleTip(owner)
     tip:AddDoubleLine(L("Bag slots emptied"), tostring(#sale), 0.8, 0.8, 0.8, 1, 1, 1)
     tip:AddDoubleLine(L("You receive"), U.money(total), 0.8, 0.8, 0.8, 1, 1, 1)
     tip:AddLine(" ")
-    tip:AddLine(
-        L(
-            "Only what a merchant pays more for than the auction house. Items you keep stay in the bags, and the last 12 sold can be bought back here."
-        ),
-        0.8,
-        0.8,
-        0.8,
-        true
-    )
+    tip:AddLine(L(words.note), 0.8, 0.8, 0.8, true)
     UI.tipShow(tip)
 end
 function UI.common.leaveSaleTip(owner)
@@ -472,32 +528,33 @@ local function pricedRow(r, right, gap)
 end
 
 -- A row of goods or buyback: icon, name in its quality's colour, a line under it with what is held
--- and left, the count and the price, and the button. A click anywhere on it buys.
-local function stockRow(list, index, caption, onClick)
+-- and left, the count and the price, and the button, which alone buys.
+local function stockRow(list, index, caption, onBuy, onLeave)
     local T, C = UI.theme, UI.theme.rgb
     local r = panelRow("Button", list, index, STOCK_ROW, 10.5, 22.8)
-    if r.RegisterForClicks then
-        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local function leave()
+        leaveItem(r)
+        if onLeave then
+            onLeave()
+        end
     end
     T.rect(r, "HIGHLIGHT", 0, C.white, 0.03):SetAllPoints()
     r.count = text(r, "NumberFontNormal")
     r.count:SetPoint("BOTTOMRIGHT", r.icon, "BOTTOMRIGHT", -1, 1)
     r.buy = rowButton(r, caption, 26.3, 80.8, function()
-        onClick(r)
+        onBuy(r)
     end)
     r.buy:SetPoint("RIGHT", -10.5, 0)
     pricedRow(r, r.buy, 14)
     r.name = line(r, T.strong("ForeverFlipGoodsName", 12.3, C.white))
     r.info = line(r, T.text("ForeverFlipGoodsInfo", 10.5, C.muted))
     r:SetScript("OnEnter", itemTip)
-    r:SetScript("OnLeave", leaveItem)
+    r:SetScript("OnLeave", leave)
     r.buy:HookScript("OnEnter", function()
         itemTip(r)
     end)
-    r.buy:HookScript("OnLeave", function()
-        leaveItem(r)
-    end)
-    r:SetScript("OnClick", onClick)
+    r.buy:HookScript("OnLeave", leave)
+    r:SetScript("OnClick", itemClick)
     r:Hide()
     return r
 end
@@ -570,10 +627,18 @@ local function sameGoods(row, index, item)
         and row.extended == item.extended
 end
 
--- A click on goods buys one; with Shift a full stack. A chat-link click puts the link in the chat.
-local function goodsClick(self)
-    if IsModifiedClick and IsModifiedClick("CHATLINK") and rawget(self, "link") then
+-- A Shift-click while a chat line is typed links the item there, as everywhere in the game: it must
+-- not buy a stack by mistake.
+local function linkedInChat(self)
+    if IsModifiedClick and IsModifiedClick("CHATLINK") and rawget(self, "link") and F.Compat.typingChat() then
         F.Compat.insertLink(self.link)
+        return true
+    end
+end
+
+-- Buy takes the amount set over the goods; with Shift a full stack.
+local function buyGoods(self)
+    if linkedInChat(self) then
         return
     end
     local i = rawget(self, "goods")
@@ -607,9 +672,8 @@ local function sameBuyback(row, item)
         and row.buybackPrice == item.price
 end
 
-local function buybackClick(self)
-    if IsModifiedClick and IsModifiedClick("CHATLINK") and rawget(self, "link") then
-        F.Compat.insertLink(self.link)
+local function buyBack(self)
+    if linkedInChat(self) then
         return
     end
     -- Selling another item shifts the buyback slots even before MERCHANT_UPDATE.
@@ -639,13 +703,48 @@ local function stockHeight(list, count)
     return rows + STOCK_GAP
 end
 
+-- What the shown buttons of the foot take, with the gaps between them and at both ends
+-- (UI.dialogFoot: 8.8 at the right end, 7 between two).
+local function footTaken(list)
+    local taken, shown = 8.8, 0
+    for _, b in ipairs(list) do
+        if b:IsShown() then
+            taken, shown = taken + (tonumber((b:GetSize())) or 0), shown + 1
+        end
+    end
+    return taken + 7 * math.max(0, shown - 1)
+end
+
+-- The repair button's caption: `short` where the three buttons would not fit side by side.
+local function repairCaption(short)
+    local cost = MW.repairCost or 0
+    MW.repair:SetText(
+        cost > 0 and L(short and "Repair" or "Repair all") .. ": " .. U.money(cost) or L("Nothing to repair")
+    )
+end
+
 -- The foot's panel: its line and the buttons of the shown tab.
 local function footLine(message)
     MW.status:SetText(message)
     MW.game:SetShown(MW.view == "codex")
     MW.repair:SetShown(MW.view == "goods" and F.Compat.repairCost() ~= nil)
+    MW.junk:SetShown(MW.view == "goods")
     UI.merchantButton:SetShown(MW.view ~= "codex")
-    MW.foot.buttons({ MW.game, MW.repair, UI.merchantButton })
+    local list = { MW.game, MW.repair, MW.junk, UI.merchantButton }
+    MW.foot.buttons(list)
+    if MW.repair:IsShown() and footTaken(list) > INNER - 8.8 then
+        repairCaption(true)
+        MW.foot.buttons(list)
+    end
+    -- Where the buttons leave room for half a word, the line stays empty: its hover says it all.
+    if MW.view ~= "codex" and lineWidth(MW.status) > INNER - 22.3 - footTaken(list) then
+        MW.status:SetText("")
+    end
+    MW.always:SetShown(MW.view == "codex")
+    MW.alwaysLabel:SetShown(MW.view == "codex")
+    if MW.view == "codex" then
+        MW.status:SetPoint("RIGHT", MW.alwaysLabel, "LEFT", -10, 0)
+    end
 end
 
 function MW.page(key)
@@ -679,12 +778,13 @@ local function saleHover(b)
     b:SetScript("OnLeave", UI.common.leaveSaleTip)
 end
 
--- Settings > Interface > Forever Flip merchant window, on the window it is about.
-local function openSwitch(win)
+-- Settings > Interface > Forever Flip merchant window, on the window it is about: at the foot of the
+-- Forever Flip tab, beside the button that opens the game's window.
+local function openSwitch(foot)
     local T = UI.theme
-    local box = UI.common.switch(win.head, true)
-    box:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
-    local label = line(win.head, T.text("ForeverFlipFootLabel", 11.4, T.rgb.soft), "RIGHT")
+    local box = UI.common.switch(foot, true)
+    box:SetPoint("RIGHT", MW.game, "LEFT", -10, 0)
+    local label = line(foot, T.text("ForeverFlipFootLabel", 11.4, T.rgb.soft), "RIGHT")
     label:SetText(L("Always open"))
     label:SetPoint("RIGHT", box, "LEFT", -8, T.TEXT_LIFT)
     box:SetScript("OnClick", function(self)
@@ -701,12 +801,58 @@ local function openSwitch(win)
     MW.always, MW.alwaysLabel = box, label
 end
 
+-- The filter over the goods: only what the player can buy now. Its words turn it on and off as well.
+local function buyableSwitch(goods)
+    local T = UI.theme
+    local box = UI.common.switch(goods, false)
+    box:SetPoint("LEFT", goods, "TOPLEFT", PAD, -13.2)
+    local label = line(goods, T.text("ForeverFlipFootLabel", 11.4, T.rgb.soft))
+    label:SetText(L("Only what I can buy"))
+    label:SetPoint("LEFT", box, "RIGHT", 8, T.TEXT_LIFT)
+    if box.SetHitRectInsets then
+        box:SetHitRectInsets(-4, -12 - (tonumber((label:GetStringWidth())) or 0), -4, -4)
+    end
+    box:SetScript("OnClick", function(self)
+        F.Engine.input()
+        F.db.settings.merchantBuyable = self:GetChecked() and true or false
+        MW.goodsPage, MW.listed = 1, nil
+        F.Engine.changed()
+        MW.refreshGoods()
+    end)
+    UI.tip(
+        box,
+        "Only what I can buy",
+        "Hides goods that are sold out or that you cannot pay for. Goods with a red icon stay: you can buy them, but this character cannot use them.",
+        "ANCHOR_TOP"
+    )
+    MW.buyable, MW.buyableLabel = box, label
+end
+
+-- The table's foot: the number of goods at the left, the pages in the middle and the gold at the right
+-- end, where the game's window has it. A purse too wide for its half moves the pages over.
+local function placeFoot()
+    local foot = MW.goodsFoot
+    local function width(region, fallback)
+        return tonumber((region:GetWidth())) or fallback
+    end
+    local half = width(foot, INNER - 2) / 2
+    local pager = (tonumber((foot.pages:GetStringWidth())) or 30) / 2 + 8.8 + width(foot.next, 26.3)
+    local over = width(foot.tiles[2], 150) + 12.3 + 8.8 + pager - half
+    foot.pages:SetPoint("CENTER", foot, "CENTER", -math.max(0, over), UI.theme.TEXT_LIFT)
+end
+
 local function buildWindow()
     local T, C = UI.theme, UI.theme.rgb
     -- Above the native merchant frame. The native frame is faded and parked while this one is open,
     -- but some clients still draw its chrome on the medium strata for one frame after MERCHANT_SHOW.
     local win = UI.dialog("ForeverFlipMerchant", WIDTH, TALL, "Merchant")
     MW.frame, MW.head, MW.name = win, win.head, win.nameText
+    -- Whose goods these are, in place of the emblem and the wordmark: the Forever Flip tab has the name.
+    win.emblem:Hide()
+    win.brand:Hide()
+    MW.name:ClearAllPoints()
+    MW.name:SetPoint("LEFT", 16.7, T.TEXT_LIFT)
+    MW.name:SetPoint("RIGHT", win.close, "LEFT", -10, T.TEXT_LIFT)
     win:ClearAllPoints()
     local at = F.db and F.db.settings and F.db.settings.merchantPos
     if type(at) == "table" and type(at[3]) == "number" and type(at[4]) == "number" then
@@ -734,16 +880,6 @@ local function buildWindow()
             F.db.settings.merchantPos = { "TOPLEFT", "BOTTOMLEFT", math.floor(x + 0.5), math.floor(y + 0.5) }
         end
     end
-    -- The merchant's own name is in the hover of the window's.
-    local who = CreateFrame("Frame", nil, win.head)
-    who:SetPoint("TOPLEFT", win.nameText, "TOPLEFT", 0, 4)
-    who:SetPoint("BOTTOMRIGHT", win.nameText, "BOTTOMRIGHT", -100, -4)
-    UI.barHover(who, function()
-        return MW.npcName
-    end)
-
-    openSwitch(win)
-
     MW.tabs, MW.pages = {}, {}
     local third = (INNER - 7) / 3
     for index, t in ipairs({
@@ -812,14 +948,20 @@ local function buildWindow()
         MW.back:Show()
     end))
     UI.tip(MW.game, nil, "Game window: the merchant's own window", "ANCHOR_TOP")
+    openSwitch(foot)
     MW.repair = UI.dialogButton(button(foot, "Repair all", 79, function()
         F.Compat.repairAll()
         UI.merchant(true)
     end))
+    -- The game's Sell All Junk button went out of sight with its window.
+    MW.junk = UI.dialogButton(button(foot, "Sell junk", 79, sellJunk))
+    MW.junk.saleWords = JUNK_WORDS
+    saleHover(MW.junk)
     UI.merchantButton = UI.dialogButton(button(foot, "Sell to vendor", 112, sellAll), true)
     saleHover(UI.merchantButton)
     local function money()
         MW.goodsFoot.tiles[2]:set(U.wallet(GetMoney and GetMoney() or 0))
+        placeFoot()
     end
     foot:SetScript("OnShow", money)
     foot:SetScript("OnEvent", function()
@@ -836,11 +978,16 @@ local function buildWindow()
 
     -- The goods, ten to a page as in the game's window.
     local goods = MW.pages.goods
-    local list = rowPanel(goods)
+    local list = rowPanel(goods, -CLICK_ROW)
     MW.goodsList, MW.goods, MW.goodsPage = list, {}, 1
     for i = 1, GOODS_PER_PAGE do
-        MW.goods[i] = stockRow(list, i, "Buy", goodsClick)
+        MW.goods[i] = stockRow(list, i, "Buy", buyGoods, MW.releaseGoods)
     end
+    MW.goodsEmpty = line(list, T.text("ForeverFlipGoodsEmpty", 11.4, C.muted))
+    MW.goodsEmpty:SetPoint("LEFT", list, "TOPLEFT", 11.4, -STOCK_ROW / 2 + T.TEXT_LIFT)
+    MW.goodsEmpty:SetPoint("RIGHT", list, "TOPRIGHT", -11.4, -STOCK_ROW / 2 + T.TEXT_LIFT)
+    MW.goodsEmpty:SetText(L("You cannot buy anything here now. Turn the filter off to see all the goods."))
+    MW.goodsEmpty:Hide()
     local pages = { size = GOODS_PER_PAGE }
     function pages.turn(step)
         MW.goodsPage = math.max(1, MW.goodsPage + step)
@@ -850,23 +997,33 @@ local function buildWindow()
     MW.goodsFoot = UI.tableFoot(list, { pages }, { {}, { L("Wallet"), "white" } }, 2)
     MW.prev, MW.next, MW.pageText = MW.goodsFoot.prev, MW.goodsFoot.next, MW.goodsFoot.pages
     MW.money = MW.goodsFoot.tiles[2].value
-    -- How many a click buys (the game asks in a picker after a Shift-click); Shift still buys a stack.
-    MW.amount = UI.fieldBox(MW.goodsFoot, 44, 3)
-    MW.amount:SetHeight(24.6)
+    MW.pageText:ClearAllPoints()
+    MW.prev:ClearAllPoints()
+    MW.prev:SetPoint("RIGHT", MW.pageText, "LEFT", -8.8, -T.TEXT_LIFT)
+    MW.next:ClearAllPoints()
+    MW.next:SetPoint("LEFT", MW.pageText, "RIGHT", 8.8, -T.TEXT_LIFT)
+    MW.goodsFoot.tiles[2]:ClearAllPoints()
+    MW.goodsFoot.tiles[2]:SetPoint("RIGHT", MW.goodsFoot, "RIGHT", -12.3, 0)
+    MW.goodsFoot.note:Hide()
+    placeFoot()
+    buyableSwitch(goods)
+    -- How many a click on Buy takes (the game asks in a picker after a Shift-click); Shift takes a stack.
+    MW.amount = UI.fieldBox(goods, 44, 3)
+    MW.amount:SetHeight(26.3)
     MW.amount:SetText("1")
-    MW.amount:SetPoint("RIGHT", MW.prev, "LEFT", -8, 0)
+    MW.amount:SetPoint("RIGHT", goods, "TOPRIGHT", -PAD, -13.2)
+    MW.amountLabel = line(goods, T.text("ForeverFlipFootLabel", 11.4, C.soft), "RIGHT")
+    MW.amountLabel:SetText(L("A click buys"))
+    MW.amountLabel:SetPoint("RIGHT", MW.amount, "LEFT", -8, T.TEXT_LIFT)
     MW.amount:HookScript("OnTextChanged", function(_, typed)
         if typed then
             MW.refreshGoods()
         end
     end)
-    MW.amountLabel = line(MW.goodsFoot, T.text("ForeverFlipFootLabel", 11.4, C.soft), "RIGHT")
-    MW.amountLabel:SetText(L("A click buys"))
-    MW.amountLabel:SetPoint("RIGHT", MW.amount, "LEFT", -8, T.TEXT_LIFT)
     UI.tip(
         MW.amount,
         "A click buys",
-        "How many a click on the goods buys. Shift-click buys a full stack.",
+        "How many one click on Buy takes. Shift-click Buy for a full stack.",
         "ANCHOR_TOP"
     )
     goods:EnableMouseWheel(true)
@@ -877,7 +1034,7 @@ local function buildWindow()
     local back = rowPanel(MW.pages.buyback)
     MW.buybackList, MW.buyback = back, {}
     for i = 1, BUYBACK_ROWS do
-        MW.buyback[i] = stockRow(back, i, "Buy back", buybackClick)
+        MW.buyback[i] = stockRow(back, i, "Buy back", buyBack)
     end
     MW.buybackEmpty = line(back, T.text("ForeverFlipGoodsEmpty", 11.4, C.muted))
     MW.buybackEmpty:SetPoint("LEFT", 11.4, T.TEXT_LIFT)
@@ -914,9 +1071,11 @@ end
 local function sellRow(view, i)
     local T = UI.theme
     local r = panelRow("Frame", view.sellList, i, SELL_ROW, 9.7, 21.1)
+    r.altKeeps = true -- Alt-click keeps the item, as in the bags (Compat.tooltipSlot)
     r:EnableMouse(true)
     r:SetScript("OnEnter", itemTip)
     r:SetScript("OnLeave", leaveItem)
+    r:SetScript("OnMouseUp", itemClick)
     if r.EnableMouseWheel then
         r:EnableMouseWheel(true)
         r:SetScript("OnMouseWheel", view.sellWheel)
@@ -952,6 +1111,7 @@ local function offerRow(view, i)
     r:EnableMouse(true)
     r:SetScript("OnEnter", itemTip)
     r:SetScript("OnLeave", leaveItem)
+    r:SetScript("OnMouseUp", itemClick)
     if r.EnableMouseWheel then
         r:EnableMouseWheel(true)
         r:SetScript("OnMouseWheel", view.buyWheel)
@@ -996,6 +1156,15 @@ local function createMerchantTab()
         UI.merchant(true)
     end)
     view.keptToggle:SetPoint("TOPRIGHT", -PAD, 0)
+    -- Items in the bags no merchant buys: they are not on the list, so the page says how many there are.
+    view.refused = line(view, T.text("ForeverFlipDialogStatus", 10.5, C.muted), "RIGHT")
+    view.refused:SetPoint("RIGHT", view.keptToggle, "LEFT", -10, T.TEXT_LIFT)
+    local reason = CreateFrame("Frame", nil, view)
+    reason:SetPoint("TOPLEFT", view.refused, "TOPLEFT", 0, 6)
+    reason:SetPoint("BOTTOMRIGHT", view.refused, "BOTTOMRIGHT", 0, -6)
+    UI.barHover(reason, function()
+        return MW.refusedNote
+    end)
     -- The list; the wheel scrolls it. Its last line has the total and the two sales.
     view.sellList = rowPanel(view, -35.2)
     view.sellOffset = 0
@@ -1065,14 +1234,46 @@ local function createMerchantTab()
     view.pager[1]:SetPoint("RIGHT", view.pages, "LEFT", -4, -T.TEXT_LIFT)
 end
 
-local function refreshGoods()
+-- The pointer is on a row of goods, its Buy button included.
+local function goodsPointed()
+    for _, r in ipairs(MW.goods) do
+        if r:IsShown() and r:IsMouseOver() == true then
+            return true
+        end
+    end
+    return false
+end
+
+-- The merchant's own numbers of the goods to list, and how many goods there are. A purchase leaves less
+-- money, so filtered goods drop out: with the pointer on a row the list stays as it is, because the next
+-- item would move under it and a second click on Buy would buy that one.
+local function listGoods()
     local n = F.Compat.merchantCount()
+    local only = F.db.settings.merchantBuyable == true
+    if only and MW.listed and MW.listedOf == n and goodsPointed() then
+        MW.goodsHeld = true
+        return MW.listed, n
+    end
+    local list = {}
+    for i = 1, n do
+        local g = only and F.Compat.merchantGoods(i)
+        if not only or canBuyGoods(g) and F.Compat.merchantAffords(i, g.price) then
+            list[#list + 1] = i
+        end
+    end
+    MW.listed, MW.listedOf, MW.goodsHeld = list, n, nil
+    return list, n
+end
+
+local function refreshGoods()
+    local list, all = listGoods()
+    local n = #list
     local pages = math.max(1, math.ceil(n / GOODS_PER_PAGE))
     MW.goodsPage = math.max(1, math.min(MW.goodsPage or 1, pages))
     local first = (MW.goodsPage - 1) * GOODS_PER_PAGE
     for i, r in ipairs(MW.goods) do
-        local index = first + i
-        local g = index <= n and F.Compat.merchantGoods(index)
+        local index = list[first + i]
+        local g = index and F.Compat.merchantGoods(index)
         local changed = not sameGoods(r, index, g)
         if g then
             r.goods, r.link = index, g.link
@@ -1093,7 +1294,6 @@ local function refreshGoods()
             r.buy:SetText(L("Buy") .. ((g.stack == 1 or qty > 1) and " " .. qty or ""))
             r.buy.fitWidth()
             r.buy:SetEnabled(canBuyGoods(g))
-            r:SetEnabled(canBuyGoods(g))
         else
             r.goods, r.link = nil, nil
             r.goodsStack, r.goodsPrice, r.extended = nil, nil, nil
@@ -1103,12 +1303,22 @@ local function refreshGoods()
     MW.goodsTable.total, MW.goodsTable.offset = n, first
     MW.goodsFoot.tiles[1]:set(n)
     MW.goodsFoot.update(MW.goodsTable)
+    MW.goodsEmpty:SetShown(n == 0 and all > 0)
     local height = stockHeight(MW.goodsList, math.min(GOODS_PER_PAGE, n - first))
     if MW.view == "goods" then
-        fitWindow(height)
+        fitWindow(CLICK_ROW + height)
     end
+    placeFoot()
 end
 MW.refreshGoods = refreshGoods
+
+-- The pointer left the rows: goods that were held for it are filtered again.
+function MW.releaseGoods()
+    if rawget(MW, "goodsHeld") and MW.frame:IsShown() and merchantOpen() and not goodsPointed() then
+        MW.goodsHeld = nil
+        refreshGoods()
+    end
+end
 
 local function refreshBuyback()
     local n = math.min(BUYBACK_ROWS, F.Compat.buybackCount())
@@ -1334,7 +1544,7 @@ function UI.merchant(open)
     -- Each visit opens on our window, on the goods.
     if not MW.opened then
         MW.opened = true
-        MW.goodsPage = 1
+        MW.goodsPage, MW.listed = 1, nil
         UI.merchantView.buyOffset, UI.merchantView.sellOffset = 0, 0
         hideNative(true)
         MW.view = "goods"
@@ -1348,12 +1558,14 @@ function UI.merchant(open)
         end
     end
     local npc = UnitName and UnitName("npc")
-    MW.npcName = not F.Compat.secret(npc) and npc or nil
+    MW.name:SetText(not F.Compat.secret(npc) and npc or L("Merchant"))
     MW.updateMoney()
     MW.always:SetChecked(F.db.settings.merchantWindow ~= false)
+    MW.buyable:SetChecked(F.db.settings.merchantBuyable == true)
     local cost = F.Compat.repairCost()
     if cost then
-        MW.repair:SetText(cost > 0 and (L("Repair all") .. ": " .. U.money(cost)) or L("Nothing to repair"))
+        MW.repairCost = cost
+        repairCaption()
         MW.repair:SetEnabled(cost > 0 and (not GetMoney or GetMoney() >= cost))
     end
     refreshGoods()
@@ -1361,19 +1573,42 @@ function UI.merchant(open)
     local view = UI.merchantView
     local selling = F.Trade.sellingToVendor and F.Trade.sellingToVendor()
     local sale = {}
-    for i, stack in ipairs(F.Trade.vendorSellList()) do
+    local bags = F.AH.merchantItems()
+    for i, stack in ipairs(F.Trade.vendorSellList(bags)) do
         sale[i] = stack
     end
-    local kept = F.Trade.keptInBags()
+    local kept = F.Trade.keptInBags(bags)
+    local junk = F.Trade.junkList(bags)
+    MW.junk.sale = junk
+    MW.junk:SetText(L("Sell junk") .. (#junk > 0 and " (" .. #junk .. ")" or ""))
+    MW.junk.fitWidth()
+    MW.junk:SetEnabled(#junk > 0 and not selling)
+    if GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(MW.junk) then
+        UI.common.merchantSaleTip(MW.junk)
+    end
     local sales, totals = refreshSales(view, sale, kept, selling)
     arrangeView(view, sales, totals, refreshOffers(view, F.Merchant.offers()))
     -- Items a merchant does not buy, though the item data prices them: said on the page, since
     -- they drop out of the list without a word otherwise. Counted by the list's own bag read
     -- (T.vendorRefusedCount), so the merchant page scans the bags once.
-    local refused = view.keptMode and 0 or F.Trade.vendorRefusedCount or 0
-    MW.note = refused > 0 and string.format(L("%d item(s) here are not bought by merchants and are left out."), refused)
-        or nil
-    footLine(MW.view == "codex" and (MW.note or L("Profit per unit after the auction cut.")) or L("Prices per unit"))
+    local refused, names = F.Trade.vendorRefusedCount or 0, F.Trade.vendorRefusedNames or {}
+    MW.refusedNote = nil
+    if refused > 0 then
+        MW.refusedNote = string.format(L("No merchant buys %d of your items, so they stay in your bags."), refused)
+        if #names > 0 then
+            local more = #names > 6 and ", …" or ""
+            MW.refusedNote = MW.refusedNote .. "\n" .. table.concat(names, ", ", 1, math.min(6, #names)) .. more
+        end
+    end
+    view.refused:SetText(refused > 0 and not view.keptMode and string.format(L("%d not sellable"), refused) or "")
+    if MW.view == "codex" then
+        MW.note = L("Profit per unit after the auction cut.")
+        footLine(MW.note)
+    else
+        MW.note = L("Each price is for one item. A bundle has one price for all of it.")
+            .. (MW.refusedNote and "\n\n" .. MW.refusedNote or "")
+        footLine(L("Prices per unit"))
+    end
 end
 
 -- Shared with the Classic window (Classic.lua keeps UI.common).

@@ -465,7 +465,7 @@ ForeverFlip.classicWindow(function()
             view.sellNote:SetText("")
         end
         if refused > 0 then
-            local note = string.format(L("%d item(s) here are not bought by merchants and are left out."), refused)
+            local note = string.format(L("No merchant buys %d of your items, so they stay in your bags."), refused)
             -- Retail's GetText gives nil for an empty string.
             local prev = view.sellNote:GetText() or ""
             view.sellNote:SetText(prev ~= "" and (prev .. " " .. note) or note)

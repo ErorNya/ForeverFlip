@@ -8,7 +8,6 @@ local U = S.U
 local L = S.L
 local button = S.button
 local table_ = S.table_
-local footer = S.footer
 local text = S.text
 local icon = S.icon
 

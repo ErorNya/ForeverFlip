@@ -27,6 +27,7 @@ M.env = {
     vendorPrice = unknown, -- AH.vendorPrice(id, true)
     clientVendorPrice = unknown, -- AH.clientVendorPrice(id)
     depositFn = unknown, -- AH.depositFn(id, kind, d)
+    isRetail = unknown, -- AH.isRetail(): its deposits differ
     saleRate = unknown, -- Trade.rate(name)
     durationFor = unknown, -- Trade.durationFor(key, qty, price, slice)
     durationHours = unknown, -- Trade.DURATION_HOURS[d]
@@ -69,23 +70,29 @@ end
 
 -- Typical asking price: the price at 30% of the listed volume. Skips the few cheapest units
 -- (bargains) and never reaches the expensive tail.
+local bucketKeys = {} -- one list for every item: a full scan asks for tens of thousands
 function M.bucketValue(buckets)
-    local keys, total = {}, 0
+    local keys, count, total = bucketKeys, 0, 0
     for b, q in pairs(buckets) do
         if b % 2 == 0 then
-            keys[#keys + 1] = b
+            count = count + 1
+            keys[count] = b
             total = total + q
         end
     end
     if total == 0 then
         return nil, 0
     end
-    if #keys == 1 then
+    if count == 1 then
         return math.floor(buckets[keys[1] + 1]), total
+    end
+    for i = #keys, count + 1, -1 do
+        keys[i] = nil
     end
     table.sort(keys)
     local seen = 0
-    for _, b in ipairs(keys) do
+    for i = 1, count do
+        local b = keys[i]
         seen = seen + buckets[b]
         if seen >= total * 0.3 then
             return math.floor(buckets[b + 1]), total
@@ -2452,8 +2459,7 @@ function M.learnLow(history, r, now, kind, key)
     end
 end
 
--- Deposit of one auction: the game charges at least 1 silver (seen on WoW Forever); it is returned
--- on a sale and lost when the auction expires. Estimated from the vendor price (Classic rule).
+-- A deposit is returned on a sale and lost when the auction expires (M.deposit estimates it).
 M.POSTINGS = 2
 M.MAX_FAILED = 20
 M.STACK = 20
@@ -2720,10 +2726,13 @@ end
 
 -- Every deposit Forever Flip counts comes from here, so advice, deals, the sniper, merchant offers,
 -- crafting, bids, posts, cancels and the anti-undercut plan agree. The game's own deposit is used
--- when known (F.AH.depositFn); else it is estimated from the vendor price: 15% of it per unit for
--- the shortest duration, twice that for the middle one and four times for the longest, and at
--- least 1 silver per auction. A commodity stack is one auction and pays one deposit; other items
--- are one auction each.
+-- when known (F.AH.depositFn); else it is estimated from the vendor price. A commodity stack is one
+-- auction and pays one deposit; other items are one auction each.
+-- WoW Forever takes 5%, 20% and 60% of the vendor price for 2, 8 and 24 hours, and at least 1 copper
+-- (what posts really cost there, 21 November to 9 December 2026; before that the least was 1 silver).
+M.FOREVER_DEPOSIT = { 0.05, 0.2, 0.6 }
+-- Retail: 15% for the shortest duration, twice that for the middle one and four times for the
+-- longest, and at least 1 silver.
 M.DEPOSIT_TIMES = { 1, 2, 4 }
 
 -- The duration a post of `qty` units of `key` at `price` goes for (1 to 3): the setting, or Auto's
@@ -2737,8 +2746,12 @@ end
 -- Estimated deposit of one auction of `units` units of an item the vendor buys at `vendor`, posted
 -- for duration `d` (default: the shortest).
 function M.deposit(vendor, units, d)
-    local times = M.DEPOSIT_TIMES[d or 1] or 1
-    return math.max(100, math.floor((vendor or 0) * 0.15 * (units or 1)) * times)
+    local worth = (vendor or 0) * (units or 1)
+    if M.env.isRetail() then
+        return math.max(100, math.floor(worth * 0.15) * (M.DEPOSIT_TIMES[d or 1] or 1))
+    end
+    -- The hundredth part keeps 0.6 x 5 at 3: in binary it falls a hair short of it.
+    return math.max(1, math.floor(worth * (M.FOREVER_DEPOSIT[d or 1] or M.FOREVER_DEPOSIT[1]) + 0.01))
 end
 
 -- Deposits a resale of `qty` units puts at risk: one auction for a commodity stack, one per item.

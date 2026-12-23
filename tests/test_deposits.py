@@ -13,9 +13,9 @@ local M, T = F.Market, F.Trade
 
 class DepositModelTests(unittest.TestCase):
     def test_posts_and_estimates_agree_and_count_the_duration(self):
-        # Linen Bag, vendor 20s: the game takes 3s / 6s / 12s for the three durations.
+        # Linen Bag, vendor 20s: WoW Forever takes 5%, 20% and 60% of it for the three durations.
         run(BASE + '''addItem(40, 'Linen Bag', 2000, 'item')
-        for d, want in ipairs({ 300, 600, 1200 }) do
+        for d, want in ipairs({ 100, 400, 1200 }) do
             assert(T.depositFor('i:40', 1, d) == want, d .. ': ' .. T.depositFor('i:40', 1, d))
             assert(M.postDeposit(40, 'item', 1, d) == want and M.unitDeposit(40, 'item', d) == want)
         end
@@ -23,10 +23,33 @@ class DepositModelTests(unittest.TestCase):
         assert(M.depositRisk('item', 2000, 1) == 1200, 'the risk counts the duration posts go for')''')
 
     def test_items_pay_the_minimum_per_auction_and_a_commodity_stack_once(self):
-        run(BASE + '''addItem(41, 'Cheap Ring', 3, 'gear'); addItem(42, 'Cheap Dust', 3, 'commodity')
-        assert(T.depositFor('g:41', 5, 3) == 500, 'five auctions, 1 silver each: ' .. T.depositFor('g:41', 5, 3))
-        assert(T.depositFor('c:42', 5, 3) == 100, 'one stack, one deposit')
-        assert(M.unitDeposit(42, 'commodity', 3) == 5, 'a stack of 20 shares 1 silver: ' .. M.unitDeposit(42, 'commodity', 3))''')
+        run(BASE + '''addItem(41, 'Cheap Ring', 1, 'gear'); addItem(42, 'Cheap Dust', 1, 'commodity')
+        C_AuctionHouse.CalculateCommodityDeposit = nil -- the game does not say
+        assert(T.depositFor('g:41', 5, 3) == 5, 'five auctions, 1 copper each: ' .. T.depositFor('g:41', 5, 3))
+        assert(T.depositFor('c:42', 5, 3) == 3, 'one stack, one deposit: ' .. T.depositFor('c:42', 5, 3))
+        assert(M.unitDeposit(42, 'commodity', 3) == 0.6, 'a stack of 20 shares 12 copper')''')
+
+    def test_what_posts_really_cost_on_wow_forever(self):
+        # Vendor price, units, duration -> the deposit the game took (November and December 2026).
+        run(BASE + '''for _, p in ipairs({ { 57, 11, 3, 376 }, { 250, 1, 2, 50 }, { 115, 8, 1, 46 }, { 2, 1, 3, 1 },
+            { 5, 1, 3, 3 }, { 0, 1, 1, 1 } }) do
+            local got = M.deposit(p[1], p[2], p[3])
+            assert(got == p[4], p[1] .. ' x' .. p[2] .. ' for ' .. p[3] .. ': ' .. got)
+        end''')
+
+    def test_retail_keeps_its_own_deposits(self):
+        run(BASE + '''F.AH.isRetail = function() return true, 120107 end
+        assert(M.deposit(2000, 1, 1) == 300 and M.deposit(2000, 1, 2) == 600 and M.deposit(2000, 1, 3) == 1200)
+        assert(M.deposit(3, 1, 3) == 100, 'at least 1 silver')''')
+
+    def test_a_deposit_learned_at_the_old_minimum_is_not_believed(self):
+        run(BASE + '''addItem(40, 'Linen Bag', 20, 'item')
+        F.db.deposits = { [40] = { [3] = 100, [2] = 7 } }
+        assert(M.postDeposit(40, 'item', 1, 3) == 12, 'the estimate: ' .. M.postDeposit(40, 'item', 1, 3))
+        assert(M.postDeposit(40, 'item', 1, 2) == 7, 'one the game named since')
+        assert(F.db.deposits[40][3] == 100, 'the saved figure stays')
+        F.AH.isRetail = function() return true, 120107 end
+        assert(M.postDeposit(40, 'item', 1, 3) == 100, 'Retail still takes 1 silver')''')
 
     def test_the_games_own_deposit_wins(self):
         run(BASE + '''addItem(43, 'Copper Bar', 50, 'commodity')
@@ -68,10 +91,10 @@ class AutoDurationTests(unittest.TestCase):
 
     def test_the_items_own_choice_is_the_estimate(self):
         # The game's deposits grow far faster than the hours: two hours lose the least per sale.
-        run(self.BASE + '''F.db.deposits = { [40] = { [1] = 100, [2] = 5000, [3] = 50000 } }
+        run(self.BASE + '''F.db.deposits = { [40] = { [1] = 101, [2] = 5000, [3] = 50000 } }
         c.stats['i:40'] = { sold = 12, days = 5 } -- about 10 hours a sale
         assert(T.durationFor('i:40', 1, 5000) == 1, T.durationFor('i:40', 1, 5000))
-        assert(M.unitDeposit(40, 'item', nil, 'i:40', 5000) == 100)
+        assert(M.unitDeposit(40, 'item', nil, 'i:40', 5000) == 101)
         assert(M.duration('i:40', 1, 5000) == 1)''')
 
 

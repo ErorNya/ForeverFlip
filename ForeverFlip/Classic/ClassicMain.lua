@@ -69,7 +69,7 @@ ForeverFlip.classicWindow(function()
         screen.shown = f and f.IsShown and f:IsShown() and true or false
         -- `covers`: our tab stands over the game's pages; the simple window beside them does not.
         screen.covers, screen.simple = screen.shown, false
-        screen.allRoute, screen.dealPointer = nil, nil
+        screen.allRoute, screen.dealPointer, screen.onlyDeals = nil, nil, nil
         -- LibAHTab is here only with an addon that makes auction tabs (Auctionator, TSM): with our
         -- tab hidden, the game's frame may show that addon's page (AH.playerUse checks its pages).
         screen.otherPage = not screen.covers and UI.tabLib and true or nil
@@ -79,6 +79,7 @@ ForeverFlip.classicWindow(function()
         screen.allRoute = UI.allRoute
         screen.section, screen.filter, screen.selected = UI.section, UI.filter, UI.selected
         screen.selectedAt, screen.buyHoverKey, screen.vendorOrder = UI.selectedAt, UI.buyHoverKey, UI.vendorOrder
+        screen.onlyDeals = screen.shown and UI.section == "deals" and UI.common.shownDeals() or nil
         if UI.section == "shop" then
             screen.selected = not UI.shopHidden and UI.shopSelected or nil
             screen.selectedAt, screen.buyHoverKey = UI.shopSelectedAt, nil
@@ -131,6 +132,8 @@ ForeverFlip.classicWindow(function()
         checking = "Reading the current prices of the items to post (one per second); press again to post the next one.",
         mail_done = "Auction mail taken.",
         mail_closed = "The mailbox was closed.",
+        reload_busy = "A scan, a purchase or the mail is still running. Try again when it is done.",
+        mail_full = "Nothing was attached: the letter is full, or you hold an item.",
         bags_full = "The bags are full.",
         scan_done = "Full scan processed.",
         scan_empty = "The server answered the full scan with an empty list: it sends one list per 15 minutes, counted from the last call (by this or another addon, or another character of the account), and refuses calls in between. The Full scan button counts down to the next one; Quick scan reads the lowest prices meanwhile.",
@@ -151,12 +154,14 @@ ForeverFlip.classicWindow(function()
         quote_ready = "Price confirmed. Press Confirm purchase.",
         price_changed = "The price changed. The deal is checked again.",
         quote_expired = "The price offer expired. Press Buy again.",
-        mail_stuck = "The game kept refusing an auction mail: taking mail stopped. Take it by hand.",
+        mail_stuck = "The game kept refusing an auction mail, so it stays in the mailbox. The rest is taken.",
+        mail_unique = "Auction mail taken, except for items you can't carry any more of.",
         requote = "The price offer was about to expire; a new one was asked. Press Confirm when it arrives.",
         nothing_to_fight = "No undercut auction is worth answering now.",
         bought = "Purchase recorded.",
         bought_more = "Bought one lot. The resale price counts on the other cheap lots too: press Buy again.",
         buy_failed = "The auction house reported a purchase failure. The deal is checked again.",
+        buy_failed_paid = "The auction house reported a failure, but the money is gone. Check your mail before buying again; the purchase waits in the Journal.",
         buy_unknown = "No answer from the auction house. Settle the purchase in the Journal.",
         buy_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press Buy again.",
         buy_recheck = "Another item was searched since this lot was read, and the auction house would not sell it: reading it again. Press Buy once more.",
@@ -925,7 +930,11 @@ ForeverFlip.classicWindow(function()
             parent:EnableMouse(true)
         end
         parent:SetScript("OnEnter", function(self)
-            if GameTooltip and #box.wrapped > rows then
+            -- `box.card`: the same subject as a tooltip of figures, one to a line.
+            local card = GameTooltip and box.card and box.card()
+            if card then
+                UI.common.showCard(self, card)
+            elseif GameTooltip and #box.wrapped > rows then
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:SetText(table.concat(box.lines, "\n"), 1, 1, 1, 1, true)
                 GameTooltip:Show()
@@ -1710,7 +1719,6 @@ ForeverFlip.classicWindow(function()
 
     function UI.noResaleText(stats)
         stats = stats or {}
-        local s = F.db.settings
         local lines = { L("No resale right now. Why, for the items of the last scan:") }
         if not UI.common.rejectionReasons(lines, stats.reasons, NO_RESALE, false) then
             lines[#lines + 1] = "- " .. L("no item has a price gap to resell into")

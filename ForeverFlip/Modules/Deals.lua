@@ -71,7 +71,10 @@ D.PRE_IDS = 100
 D.PRE_WAIT = 4
 D.PRE_PAGES = 5
 D.BULK_MIN = 40
+-- How many offers left by that query get their exact listings: Fast check the leading few, Check all
+-- as many as stay checked for D.FRESH seconds at the server's pace, with time left to buy.
 D.BULK_LIVE = 10
+D.BULK_ALL = 100
 D.BULK_RECOVERY = 40
 -- The quick check: the deals listed are D.QUICK_AGE seconds old or more (a scan of an hour ago, the
 -- auction house opened again) and nothing else is going on: the same one query for the lowest price
@@ -1650,8 +1653,9 @@ D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED, D.CHURN_KEEP = 0.5, 400, 50, 3600
 -- Read in place (Data.reading): the commodities of the house, none kept unpacked.
 local function churnSample(history, now)
     local sold, falls, n = 0, 0, 0
-    for key, h in pairs(history) do
-        if type(key) == "string" and key:sub(1, 2) == "c:" and type(h) == "table" then
+    for _, key in ipairs(F.Data.sampleKeys(history, "c:")) do
+        local h = history[key]
+        if type(h) == "table" then
             local scan = type(h.scan) == "table" and h.scan
             local listed = scan and type(scan.above) == "table" and scan.above[1]
             if U.finite(listed) and listed <= D.CHURN_LISTED then
@@ -2780,13 +2784,15 @@ function D.fitWallet(d)
     return d
 end
 
--- The best deal the player can buy now (Buy next key): checked deals first, then by profit.
+-- The best deal the player can buy now (Buy next key): checked deals first, then by profit. Never one
+-- the quick filter of the page on screen hides.
 function D.best(mode)
     local wallet = F.Engine.wallet()
     local filter = viewFilter(mode)
+    local only = F.Engine.screen().onlyDeals
     for _, entry in ipairs(D.list) do
         local d = viewed(entry, mode, filter)
-        if d then
+        if d and (not only or only[d.key]) then
             D.fitWallet(d)
             if d.cost <= wallet and not d.short and not F.Trade.overLimit(d.cost) then
                 return d
@@ -5343,7 +5349,10 @@ function D.startLive(batch)
     if not live or not next(live) then
         return
     end
-    if not batch.wide and (batch.unresolved or 0) >= D.BULK_RECOVERY then
+    -- Offers the first query told nothing of: one browse of the whole house instead of a search each,
+    -- unless every one of them gets its search anyway.
+    local unresolved = batch.unresolved or 0
+    if not batch.wide and unresolved >= D.BULK_RECOVERY and unresolved > (batch.liveLimit or 0) then
         batch.retryOnly, batch.wide, batch.nextFirst = true, true, 1
         batch.unresolved = 0
         F.Engine.changed()

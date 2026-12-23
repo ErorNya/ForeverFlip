@@ -47,7 +47,7 @@ namespace, here written as `F`.
 | File | Namespace | Responsibility |
 |---|---|---|
 | `Util.lua` | `F.Util` | Creates `ForeverFlip`, `F.version`, item keys, legal price steps, money formatting and parsing, safe `itemInfo`. |
-| `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items. |
+| `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items, and what Waylaid Crates and Craftsman's Writs ask for (`Orders.lua`, by `tools/make_orders.py`). |
 | `Compat.lua` | `F.Compat` | **Client capabilities:** `caps` (fullScan, commodities, replicateCooldown, spellBook, item, container, tradeSkill, merchantFrame, addonMessages; read live) and the wrappers whose calls differ between clients (spells, item info, item count and icon, bags and the bag and bank numbers of the client, merchant items, calendar holidays). The documented `C_*` function first, the bare deprecated global only when its namespace is missing. Never calls `C_AuctionHouse`, only asks whether its functions exist. |
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
@@ -60,7 +60,7 @@ namespace, here written as `F`.
 | `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification, automatic checks, learning from the player's searches, trust factor, alerts, batch checks. |
 | `Sniper.lua` | `F.Sniper` | Fast sniper: browse rounds, key batches, candidate thresholds and queue. |
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), posting rules and queues, durations, own auctions, undercut checks and cancelling, invoices and sale rate, vendor selling, journal summary. |
-| `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books. |
+| `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Merchant.lua` | `F.Merchant` | Merchant → auction house offers, buying from a merchant, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. |
@@ -72,6 +72,8 @@ namespace, here written as `F`.
 | `Raw.lua` | `F.Raw` | Full scans auction by auction for the Sync helper; import of community data, a slice a frame at login. |
 | `Report.lua` | `F.Report` | The bug report text: versions, house, changed settings, errors, last requests and messages; no character or account name. |
 | `Transfer.lua` | `F.Transfer` | Between houses: the trip from the faction's auction house to the neutral one and back (plan within money and bag slots, shopping entries at the buying house, stock held out of the posting queues until the selling house). |
+| `DealFilter.lua` | `F.DealFilter` | The words and rules typed into the Deals filter (`parse`, `matches`). Calls no game API. |
+| `Orders.lua` | `F.Orders` | What a crate's bundles or a writ's item cost, the cheapest first. WoW Forever's item numbers only. |
 | `Core.lua` | `F.Engine` | Wiring (`wireMarket`), events between services and UI (`emit`/`listen`, the `screen()` reader), event frame, event dispatch, the per-frame update loop, scope and cut, error reporting, key binding actions, `ForeverFlipAPI`, slash commands. |
 | `UI.lua` | `F.UI` | The window: widgets (`text`, `button`, `table_`, ...), main frame, menu, page switching, status messages; `UI.shared` holds the locals the page files use. |
 | `UITheme.lua` | `F.UI.theme` | The Forever Flip look: palette, fonts, flat buttons, boxes, windows and the side menu, and the recolouring of the game's auction house (textures and fonts only). `UI.skin` falls back to it. |
@@ -185,6 +187,7 @@ C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon star
 `F.Engine.changed()` marks the UI dirty. `F.Engine.notify(key)` sets the status message, which the
 UI translates through `MESSAGES` and `F.Locale`. `F.Engine.emit(event, ...)` takes a snapshot of
 the listeners registered with `F.Engine.listen(event, fn)`. They run in registration order.
+One that fails is reported and does not keep the event from the others.
 Events emitted by a listener wait until that snapshot finishes. The dispatcher clears its
 argument and listener buffers on success and on error.
 
@@ -207,12 +210,14 @@ end of the list; never edit or reorder the existing ones.
 `Engine.input()` marks a hardware callback for feedback on the next frame and holds new automatic
 queries for half a second. It never replays the protected action later. `Engine.workSlice(ms, soft)`
 caps local jobs at 2 ms during trades. Input and foreground checks use the job's soft limit
-(2 ms by default). Full Scan reads for up to 12 ms, or 6 ms during input and foreground checks.
-Recovery gets 4 ms and evaluation gets 6 ms. Browse processing gets 3 ms. Jobs check their time
+(2 ms by default). Full Scan reads and evaluates for up to 12 ms, or 6 ms during input and foreground checks.
+Recovery gets 4 ms and browse processing gets 3 ms. The evaluation packs only the daily rows of each record. Its
+sales tables stay open until the deals are shown, then `Scan.step` packs them for up to 6 ms a frame
+(`Scan.packing()`). A logout before that packs the rest. Jobs check their time
 between work units and use count limits when the profiler is unavailable.
 `Engine.paceFrame` sets the shared background budget from the recent frame time: a quarter of
 the frame (`Engine.BACKGROUND_SHARE`), so 1.6 ms at 160 FPS and 4.2 ms at 60. While a full scan is
-read at the auction house the share is 0.6 (`Engine.WAITED_SHARE`), and in combat the budget is at most
+read at the auction house the share is 1.5 (`Engine.WAITED_SHARE`), and in combat the budget is at most
 2 ms. An import of prices gets a tenth (`Engine.AWAY_SHARE`) while the auction house and the window are closed. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
 under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. `AH.pump` scales its item
 requests by that limit (`Engine.pace`). Once the budget is spent, other jobs wait for the next
@@ -394,7 +399,13 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    the packed fields without reporting an error. Use `Data.ownDays(h)` to change daily rows
    and `Data.openHistory(h)` before walking the whole record. Use `Data.reading` for a read-only
    pass over a house because changes to its temporary tables disappear when the pass ends.
-   A packed record left unused for `Data.FREEZE_AFTER` seconds keeps those strings compressed
+   After a login a record is unread (`Data.unread(h)`): a table with one number, the place of its text in
+   a string of `m.hz3`. A read or a write by field name loads it into the same table. Inside `Data.reading`
+   the fields come from a scratch copy and the record stays unread. `Data.setCold(h, key, nil)` does not load a
+   record that has no such field. Call `Data.thaw(h)` before `rawget` or `pairs`, or `Data.plainRecord(h)`
+   where nothing is changed. A walk that needs only part of a house takes its keys from `Data.sampleKeys`,
+   because each string is unpacked whole. `Data.restChunks` drops unpacked texts that were not read for a few minutes.
+   A packed record left unused for `Data.FREEZE_AFTER` seconds keeps its strings compressed
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
    and every logout step bring them back first. After a login or an import, away from the auction house,
    `Engine.restPass` compresses all of them at once instead. Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
@@ -407,7 +418,10 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    `mergeCommit` writes the site's tables (`shared`, `hp`, `community`) first in `h.z`, in one fixed form. The next
    pack reads and writes such a record as text (`Data.hourOpen`, `Data.hourWrite`), without the view, unless
    a price is out of line. `tests/test_hourly_quick_merge.py` compares the results, in play and in the saved file.
-   At logout `Data.chunkHistories` puts the text of a packed record's `wz` and `sz` into the save as it is.
+   At logout `Data.chunkHistories` puts the text of a packed record's `wz` and `sz` into the save as it is, and
+   a string whose records were never read goes back whole. New strings are compressed through `Compat.packText`
+   where the client can ([format](saved-data.md#hz3)). `tests/test_unread_records.py` covers the round trips,
+   damaged strings and a logout that fails.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records
    and compares deals, Sure, Est./day, prices and shared scans.

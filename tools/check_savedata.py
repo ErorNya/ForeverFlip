@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "tests"))
 import devflow  # noqa: E402
 import savedata  # noqa: E402
-from saved_literals import Reader, price_pack  # noqa: E402
+from saved_literals import Reader, add_encoding, price_pack  # noqa: E402
 
 # Milliseconds. Logging in and out may take a moment; one frame of the shared import may not.
 BUDGET = {"login": 700, "import frame": 100, "logout": 2500}
@@ -77,6 +77,7 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
 
     lua = lua51.LuaRuntime(unpack_returned_tuples=True, register_eval=False, register_builtins=False)
     lua.execute((HERE.parent / "tests" / "mock.lua").read_text(encoding="utf-8"))
+    add_encoding(lua)
     if shared is not None:
         lua.globals().ForeverFlipShared = lua.table_from(shared, recursive=True)
     for path in toc_files():
@@ -215,7 +216,7 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
             local n = 0
             for _ in pairs(market.history or {}) do n = n + 1 end
             after[scope] = n
-            unread = unread + #(market.hz or {}) + #(market.hz2 or {})
+            unread = unread + D.unreadChunks(market)
         end
         return opened, after, unread
     """)

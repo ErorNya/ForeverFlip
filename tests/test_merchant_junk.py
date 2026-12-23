@@ -1,0 +1,248 @@
+"""Sell junk on the merchant window and Alt-click in the bags, both asked for by a player: our window
+hid the game's own Sell All Junk button, and there was no quick way to mark an item to keep."""
+
+import unittest
+
+from test_addon import SETUP, run
+from test_classic_ui import classic
+from test_merchant_sell_line import BASE
+
+BAGS = BASE + r'''
+local UI=F.UI
+C_TooltipInfo=nil
+local function item(slot,id,quality,more)
+    local b={bag=0,slot=slot,key=tostring(id),id=id,count=2,link=link(id),loc={},quality=quality}
+    for k,v in pairs(more or {}) do b[k]=v end
+    return b
+end
+for i=1,8 do addItem(7000+i,'Thing '..i,10*i,'commodity') end
+bags={
+    item(1,7001,0), item(2,7002,0), item(3,7003,1), item(4,7004,0,{locked=true}),
+    item(5,7005,0,{bound=true}), item(6,7006,0,{hasNoValue=true}), item(7,7007,2),
+}
+AH.merchantItems=function() return bags end
+AH.accepts=function(b) return not b.refused end
+local function ids(list)
+    local out={}
+    for _,s in ipairs(list) do out[#out+1]=s.id end
+    return table.concat(out,',')
+end
+'''
+
+CLICK = r'''
+local alt,shift,ctrl,mouse=true,false,false,'LeftButton'
+IsAltKeyDown=function() return alt end
+IsShiftKeyDown=function() return shift end
+IsControlKeyDown=function() return ctrl end
+GetMouseButtonClicked=function() return mouse end
+HandleModifiedItemClick=function() return false end
+AuctionHouseFrame:Hide(); MailFrame:Hide()
+enableHooks()
+F.Compat.onBagAltClick(F.Engine.keepClick)
+local said={}
+print=function(text) said[#said+1]=text end
+local function click(slot) HandleModifiedItemClick(link(7001),{bagID=0,slotIndex=slot}) end
+'''
+
+
+class JunkTests(unittest.TestCase):
+    def test_the_list_is_the_grey_items_a_merchant_buys(self):
+        run(BAGS + r'''
+        assert(ids(T.junkList())=='7005,7002,7001',ids(T.junkList()))
+        assert(T.junkList()[1].price==100,'the price of the whole stack')
+        T.hide('7002','Thing 2')
+        assert(ids(T.junkList())=='7005,7001','a kept grey stays')
+        T.unhide('7002')
+        T.routeChoice=function(key) return key=='7001' and 'auction' or nil end
+        assert(ids(T.junkList())=='7005,7002','the player sends it to the auction house')''')
+
+    def test_grey_stock_bought_for_resale_is_not_junk(self):
+        run(BAGS + r'''
+        local c=F.Engine.char()
+        c.positions['7001']={qty=2,cost=10,mode='flip'}
+        c.positions['7002']={qty=2,cost=10,mode='vendor'}
+        assert(ids(T.junkList())=='7005,7002',ids(T.junkList()))''')
+
+    def test_the_button_counts_and_sells_only_the_junk(self):
+        run(BAGS + r'''
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local b=UI.merchantWin.junk
+        assert(b:IsShown() and b:IsEnabled() and b:GetText()=='Sell junk (3)',b:GetText())
+        local sold={}
+        T.sellJunk=function() for _,s in ipairs(T.junkList()) do sold[#sold+1]=s.id end end
+        b:Click()
+        assert(table.concat(sold,',')=='7005,7002,7001')
+        bags={bags[3]}
+        UI.merchant(true)
+        assert(not b:IsEnabled() and b:GetText()=='Sell junk')''')
+
+    def test_a_sale_of_junk_goes_through_the_vendor_queue_and_says_so(self):
+        run(SETUP + r'''
+        local F=ForeverFlip; local T=F.Trade
+        putBag(0,1,30,1,'Linen Bag'); putBag(0,2,31,1,'Torn Rag')
+        bags[0][1].quality=0; bags[0][2].quality=1
+        addItem(31,'Torn Rag',5,'commodity')
+        MerchantFrame:Show()
+        C_Container.UseContainerItem=function(bag,slot) bags[bag][slot]=nil end
+        assert(#T.junkList()==1 and T.junkList()[1].id==30)
+        local said={}
+        print=function(text) said[#said+1]=text end
+        F.Log.add=function(_,text) said[#said+1]=text end
+        T.sellJunk(); now=now+1; T.stepVendor()
+        assert(not T.vendorJob and not bags[0][1] and bags[0][2],'only the grey item goes')
+        assert(table.concat(said,' '):find('sold 1 stacks of junk',1,true),table.concat(said,' '))''')
+
+
+class KeepClickTests(unittest.TestCase):
+    def test_alt_click_keeps_an_item_and_a_second_one_returns_it(self):
+        run(BAGS + CLICK + r'''
+        click(3)
+        assert(T.hidden('7003') and said[1]:find('Kept: Thing 3',1,true),said[1])
+        click(3)
+        assert(not T.hidden('7003') and said[2]:find('No longer kept: Thing 3',1,true),said[2])
+        click(20)
+        assert(#said==2,'an empty slot')''')
+
+    def test_other_clicks_leave_the_item_alone(self):
+        run(BAGS + CLICK + r'''
+        shift=true; click(3); shift=false
+        ctrl=true; click(3); ctrl=false
+        mouse='RightButton'; click(3); mouse='LeftButton'
+        alt=false; click(3); alt=true
+        HandleModifiedItemClick(link(7001))
+        AuctionHouseFrame:Show(); click(3); AuctionHouseFrame:Hide()
+        MailFrame:Show(); click(3); MailFrame:Hide()
+        assert(not T.hidden('7003') and #said==0)
+        click(3)
+        assert(T.hidden('7003'),'a plain Alt-click in the field')''')
+
+    def test_a_kept_item_leaves_the_open_merchant_window(self):
+        run(BAGS + CLICK + r'''
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local b=UI.merchantWin.junk
+        assert(b:GetText()=='Sell junk (3)')
+        click(1)
+        assert(b:GetText()=='Sell junk (2)',b:GetText())''')
+
+    def test_alt_click_works_on_the_list_of_what_to_sell_here(self):
+        run(BAGS + CLICK + r'''
+        MerchantFrame:Show(); fire('MERCHANT_SHOW'); UI.merchantTab:Click()
+        ItemLocation.CreateFromBagAndSlot=function(_,b,s) return {bagID=b,slotIndex=s} end
+        local row=UI.merchantView.sellRows[1]
+        row.bag,row.slot,row.link=0,3,link(7003)
+        row:GetScript('OnMouseUp')(row,'LeftButton')
+        assert(T.hidden('7003'))''')
+
+
+TIP = r'''
+UI.tooltips()
+AuctionHouseFrame:Hide(); MailFrame:Hide()
+local id=7003
+local cell={GetBagID=function() return 0 end,GetID=function() return 3 end}
+local owner=cell
+local info={itemID=7003}
+F.Compat.bagItem=function() return info end
+local function draw()
+    local tip={lines={},GetItem=function() return 'Thing',link(id) end,GetOwner=function() return owner end}
+    function tip:AddLine(text) self.lines[#self.lines+1]=text end
+    function tip:AddDoubleLine(left,right) self.lines[#self.lines+1]=left..' = '..right end
+    function tip:Show() end
+    ItemRefTooltip=tip
+    for _,render in ipairs(tooltipCalls) do render(tip) end
+    return tip.lines
+end
+local function plain(text) return (text:gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')) end
+'''
+
+
+class KeepTooltipTests(unittest.TestCase):
+    BLOCK = BAGS + TIP + r'''
+    UI.tooltipLines=function(tip) UI.tipBlock(tip,{{'AddLine',n=1,'price'}},'Alliance AH') end
+    '''
+
+    def test_the_state_and_the_click_stand_last_over_the_x_line(self):
+        run(self.BLOCK + r'''
+        local lines=draw()
+        assert(plain(lines[#lines]):find(' X ',1,true),lines[#lines])
+        assert(plain(lines[#lines-2])=='Selling and posting: ALLOWED',lines[#lines-2])
+        assert(plain(lines[#lines-1])=='Press Alt + Left-click to FORBID selling and posting this item',lines[#lines-1])
+        assert(lines[#lines-2]:find(UI.C.good..'ALLOWED',1,true) and lines[#lines-1]:find(UI.C.bad,1,true)==1)
+        T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
+        lines=draw()
+        assert(plain(lines[#lines]):find(' X ',1,true),lines[#lines])
+        assert(plain(lines[#lines-2])=='Selling and posting: FORBIDDEN',lines[#lines-2])
+        assert(plain(lines[#lines-1])=='Press Alt + Left-click to ALLOW selling and posting this item',lines[#lines-1])
+        assert(lines[#lines-2]:find(UI.C.bad..'FORBIDDEN',1,true) and lines[#lines-1]:find(UI.C.good,1,true)==1)
+        T.unhide(AH.keyFor(7003,link(7003)))
+        assert(plain(draw()[3])=='Selling and posting: ALLOWED')''')
+
+    def test_the_click_is_offered_only_where_it_works(self):
+        run(self.BLOCK + r'''
+        local n=#draw()
+        owner=UIParent
+        assert(#draw()==n-2,'not a bag slot')
+        T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
+        local lines=draw()
+        assert(plain(lines[#lines-1]):find('in your bags while the auction house',1,true),lines[#lines-1])
+        owner=cell; MailFrame:Show()
+        assert(plain(draw()[n-1]):find('in your bags while the auction house',1,true))
+        MailFrame:Hide()
+        assert(plain(draw()[n-1]):find('to ALLOW selling',1,true))
+        T.unhide(AH.keyFor(7003,link(7003)))
+        info={itemID=7003,isBound=true,hasNoValue=true}
+        assert(#draw()==n-2,'nothing to forbid on an item nobody buys')
+        info={itemID=7003,isBound=true}
+        assert(#draw()==n,'a merchant buys it')''')
+
+    def test_a_forbidden_item_says_so_without_the_block(self):
+        run(BAGS + TIP + r'''
+        F.db.settings.tooltipPrices=false
+        assert(#draw()==0,'an allowed item adds nothing to a tooltip switched off')
+        T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
+        local lines=draw()
+        assert(#lines==2 and plain(lines[1])=='Selling and posting: FORBIDDEN',lines[1])''')
+
+    def test_the_classic_tooltip_says_so_too(self):
+        classic(BASE + r'''
+        local UI=ForeverFlip.UI
+        assert(UI.classic)
+        T.hide(AH.keyFor(2589,link(2589)),'Linen Cloth')
+        local tip={lines={},GetItem=function() return 'Linen Cloth',link(2589) end}
+        function tip:AddLine(text) self.lines[#self.lines+1]=text end
+        function tip:Show() end
+        UI.readKeep(tip); UI.writeKeep(tip)
+        assert(#tip.lines==2 and tip.lines[1]:find('FORBIDDEN',1,true),tip.lines[1])
+        UI.readKeep(tip); UI.tipBlock(tip,{{'AddLine',n=1,'price'}},'Alliance AH'); UI.writeKeep(tip)
+        assert(#tip.lines==7 and tip.lines[5]:find('FORBIDDEN',1,true),#tip.lines)''')
+
+
+class WindowTests(unittest.TestCase):
+    def test_the_header_is_the_merchants_own_name(self):
+        run(BAGS + r'''
+        UnitName=function() return 'Marda Weller' end
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local win=UI.merchantWin
+        assert(win.name:GetText()=='Marda Weller')
+        assert(not win.frame.emblem:IsShown() and not win.frame.brand:IsShown())
+        win.page('goods')
+        assert(not win.always:IsShown() and not win.alwaysLabel:IsShown())
+        win.page('codex')
+        assert(win.always:IsShown() and win.alwaysLabel:IsShown())''')
+
+    def test_items_no_merchant_buys_are_named_as_the_players_own(self):
+        run(BASE + r'''
+        local UI=F.UI
+        for _,id in ipairs({2930,2589}) do
+            F.Engine.char().positions['i:'..id]=nil
+        end
+        T.vendorSellList=function() T.vendorRefusedCount,T.vendorRefusedNames=1,{'Instant Poison'} return {} end
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local win=UI.merchantWin
+        win.page('codex')
+        assert(UI.merchantView.refused:GetText()=='1 not sellable')
+        assert(win.refusedNote=='No merchant buys 1 of your items, so they stay in your bags.\nInstant Poison',
+            win.refusedNote)''')
+
+
+if __name__ == '__main__':
+    unittest.main()

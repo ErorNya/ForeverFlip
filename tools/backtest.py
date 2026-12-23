@@ -1,6 +1,6 @@
 """Development only: replay Forever Flip's buying strategies on saved full scans.
 
-    python tools/backtest.py [--save FILE ...] [--scope SCOPE] [--cut 0.05] [--hours 24]
+    python tools/backtest.py [--save FILE ...] [--scope SCOPE] [--cut 0.05] [--hours 24] [--deposit 0]
 
 Reads the raw full scans (ForeverFlipRaw) of one or more saved files, oldest first, and for each
 scan asks: what would a strategy have bought here, and did the market take it back afterwards?
@@ -10,9 +10,18 @@ scan asks: what would a strategy have bought here, and did the market take it ba
            units gone at or under that price
   reset    buy every lot under the usual price to relist at it (Market reset); sold the same way
 
+"Sold" is a range. The high figure counts every unit gone, purchases and cancels alike. The low one
+counts only units gone from a price that still has others left: an auction is cancelled whole, so a
+price that emptied may have been a cancel. --deposit is the share of the sale price lost on units
+left unsold.
+
+With enough scans the last third is held out: the minimum return that did best on the first scans is
+shown on the ones it was not chosen on, with the number of settings tried. The best of several
+settings looks better than it is on the scans that chose it.
+
 The usual price of an item in a scan is the 30th percentile of its units by price, as the addon's
-own. Units gone between scans count purchases and cancels alike, so "sold" is an upper bound; the
-ranking of the settings is what to read. Nothing is written; run it with the game closed or on a copy.
+own. The ranking of the settings is what to read, not the gold. Nothing is written; run it with
+the game closed or on a copy.
 """
 
 from __future__ import annotations
@@ -27,6 +36,7 @@ import devflow  # noqa: E402
 import savedata  # noqa: E402
 
 ROIS = (0.1, 0.2, 0.35, 0.5)
+HELD_OUT = 6  # scans before the last third says anything
 
 
 def parse_rows(text: str) -> dict[str, list[tuple[float, int]]]:
@@ -99,10 +109,23 @@ def gone_at(before: list[tuple[float, int]], after: list[tuple[float, int]], pri
     return max(0, a - b)
 
 
-def replay(scans: list[tuple[int, dict]], strategy, roi: float, cut: float, hours: float) -> dict:
-    """Totals of one strategy and minimum return over the scans: deals, cost, profit if all sold,
-    profit of the units the following scans saw go, and the cost of the units left."""
-    out = {"deals": 0, "cost": 0.0, "planned": 0.0, "sold": 0.0, "left": 0.0}
+def surely_gone(before: list[tuple[float, int]], after: list[tuple[float, int]], price: float) -> int:
+    """The part of gone_at that cannot be a cancel: units gone from a price others are still listed at."""
+    above = [p for p, _ in before if p >= price]
+    limit = max(price, min(above)) if above else price
+    old, new = collections.Counter(), collections.Counter()
+    for side, rows in ((old, before), (new, after)):
+        for p, n in rows:
+            if p <= limit:
+                side[p] += n
+    return sum(n - new[p] for p, n in old.items() if 0 < new[p] < n)
+
+
+def replay(scans: list[tuple[int, dict]], strategy, roi: float, cut: float, hours: float,
+           deposit: float = 0.0) -> dict:
+    """Totals of one strategy and minimum return over the scans: deals, cost, profit if all sold, the
+    least and the most profit of the units the following scans saw go, and the cost of the units left."""
+    out = {"deals": 0, "cost": 0.0, "planned": 0.0, "low": 0.0, "sold": 0.0, "left": 0.0}
     for i, (at, lots) in enumerate(scans):
         for key, rows in lots.items():
             buy = strategy(rows, roi, cut)
@@ -114,19 +137,23 @@ def replay(scans: list[tuple[int, dict]], strategy, roi: float, cut: float, hour
             out["cost"] += cost
             out["planned"] += (sell * (1 - cut) - each) * units
             # The lots bought are gone from the market: later scans are compared without them.
-            taken, left = units, units
+            taken, left, unsure = units, units, units
             for j in range(i + 1, len(scans)):
                 if scans[j][0] - at > hours * 3600:
                     break
                 prev = scans[j - 1][1].get(key, [])
                 if j - 1 == i:
                     prev = remove_units(prev, taken)
-                gone = gone_at(prev, scans[j][1].get(key, []), sell)
-                left -= min(left, gone)
-                if left == 0:
+                now = scans[j][1].get(key, [])
+                sure = surely_gone(prev, now, sell)
+                # New units at one price hide those gone at another, in the net count only.
+                left -= min(left, max(sure, gone_at(prev, now, sell)))
+                unsure -= min(unsure, sure)
+                if unsure == 0:
                     break
-            sold = units - left
-            out["sold"] += (sell * (1 - cut) - each) * sold
+            gain, lost = sell * (1 - cut) - each, sell * deposit
+            out["sold"] += gain * (units - left) - lost * left
+            out["low"] += gain * (units - unsure) - lost * unsure
             out["left"] += each * left
     return out
 
@@ -165,14 +192,34 @@ def read_scans(saves: list[pathlib.Path], scope: str | None) -> tuple[str, list[
     return scope, sorted(found[scope].items())
 
 
-def report(scope: str, scans, cut: float, hours: float) -> None:
+def held_out(scans, strategy, cut: float, hours: float, deposit: float = 0.0):
+    """(best minimum return on the first two thirds, its totals there, its totals on the rest), or
+    None with too few scans. The parts share no scan, so no sale counts in both."""
+    if len(scans) < HELD_OUT:
+        return None
+    split = len(scans) - len(scans) // 3
+    first = {roi: replay(scans[:split], strategy, roi, cut, hours, deposit) for roi in ROIS}
+    best = max(ROIS, key=lambda roi: first[roi]["low"] + first[roi]["sold"])
+    return best, first[best], replay(scans[split:], strategy, best, cut, hours, deposit)
+
+
+def report(scope: str, scans, cut: float, hours: float, deposit: float = 0.0) -> None:
     print("house %s: %d scans, %s" % (scope, len(scans), ", ".join(str(at) for at, _ in scans[:12])))
     for name, strategy in (("resale", resale), ("reset", reset)):
         print("%s (sold = units gone at or under the price within %g hours):" % (name, hours))
         for roi in ROIS:
-            r = replay(scans, strategy, roi, cut, hours)
-            print("  min return %3d%%: %5d deals, cost %9.1fg, if all sold %8.1fg, sold %8.1fg, unsold %8.1fg"
-                  % (roi * 100, r["deals"], r["cost"] / 1e4, r["planned"] / 1e4, r["sold"] / 1e4, r["left"] / 1e4))
+            r = replay(scans, strategy, roi, cut, hours, deposit)
+            print("  min return %3d%%: %5d deals, cost %9.1fg, if all sold %8.1fg, sold %8.1fg to %8.1fg, unsold %8.1fg"
+                  % (roi * 100, r["deals"], r["cost"] / 1e4, r["planned"] / 1e4, r["low"] / 1e4, r["sold"] / 1e4,
+                     r["left"] / 1e4))
+        kept = held_out(scans, strategy, cut, hours, deposit)
+        if kept:
+            best, first, last = kept
+            print("  best of %d on the first %d scans: %d%%, %.1fg to %.1fg there, %.1fg to %.1fg on the last %d"
+                  % (len(ROIS), len(scans) - len(scans) // 3, best * 100, first["low"] / 1e4, first["sold"] / 1e4,
+                     last["low"] / 1e4, last["sold"] / 1e4, len(scans) // 3))
+        else:
+            print("  %d scans are too few to hold some out: the best setting here may be luck" % len(scans))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--scope")
     p.add_argument("--cut", type=float, default=0.05)
     p.add_argument("--hours", type=float, default=24)
+    p.add_argument("--deposit", type=float, default=0, help="share of the sale price lost on units left unsold")
     args = p.parse_args(argv)
     saves = args.save
     if not saves:
@@ -189,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     if not saves:
         raise SystemExit("no saved file: give --save")
     scope, scans = read_scans(saves, args.scope)
-    report(scope, scans, args.cut, args.hours)
+    report(scope, scans, args.cut, args.hours, args.deposit)
     return 0
 
 

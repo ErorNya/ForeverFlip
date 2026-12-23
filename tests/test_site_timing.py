@@ -144,6 +144,7 @@ class SiteTiming(unittest.TestCase):
             end
         end
         main.tabs[1]:Click()
+        for tab=2,3 do main.tabs[tab].scripts.OnClick(main.tabs[tab],'RightButton') end
         assert(not main.slots and not main.extreme and #main.drawn==30 and main.dot:IsShown())
         """)
 

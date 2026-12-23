@@ -28,6 +28,28 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x37 record](release-3.7.0.md) says what was checked before and after publication.
 
+## Not released yet
+
+The work chosen from the 23 December research is in all three repositories. In the addon the formulas are on `main` and
+the rest is committed on the branch `feature/merchant-buy-filter`. In Sync and the site only the formulas are committed, and
+nothing is deployed. The addon was installed into the maintainer's WoW Forever on 23 December for the checks below. The
+changelogs list what players get. Before a release:
+
+1. Run T75 to T101 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
+   the letter button cannot be proved outside the game.
+2. Run `/dump C_AuctionHouse.CalculateCommodityDeposit(ID, 1, 1)`, then with 2 and 3, on an item with a known vendor price.
+3. Run `/dump select(4, GetBuildInfo())` in Retail and compare it with the TOC.
+4. Deploy the site together with its nginx file. Until then items the addon has not scanned keep the site's old, low Sure, and
+   the best hours are still the unchecked ones.
+
+Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment, on the same branch:
+auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
+merchant window's new layout, Sell junk, Alt-click to keep, and the game's close buttons in the Warcraft look (T93 to T96).
+
+On the same branch and not installed yet: only Buy buys at a merchant, the filter of what
+the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the
+scan read while it arrives (T99), charts laid over each other (T100) and the deal's figures as a table (T101).
+
 ## The 0x36 release record
 
 The [release workflow](https://github.com/ErorNya/ForeverFlip/actions/runs/50532536185) completed
@@ -140,10 +162,61 @@ copy, and its first section lists what was done and what was not. The offline te
 - Compressed records cost about 0.8 seconds of extra work over the first 15 seconds at the auction house, and up to a second at
   logout, both in the simulator. If either shows in the game, let `restPass` wait a few minutes first.
 - The hourly file itself is the next step for the import: the site could send only what changed. That needs a deploy.
-- The background share is a quarter of the frame, and 0.6 while a full scan is read. If a scan feels too slow on a fast screen,
-  change `Engine.WAITED_SHARE`.
+- The background share is a quarter of the frame, and 1.5 of the game's own frame while a full scan is read (0.6 before
+  23 December). If the frame rate drops too far during a scan, lower `Engine.WAITED_SHARE`.
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
   that player. Ask for `/ff trace cpu` after the update.
+
+## Lua techniques, not released
+
+The note `docs/research/lua-techniques-2026-12-23.md` in the workspace is implemented in the working copy, and its first
+section lists what was done and what was not. The offline tests pass. Nothing of it has run in the game.
+
+- Item history is read on first use and saved in `hz3`, compressed where the client can. Old and new code gave the same
+  42,180 and 66,657 records and the same deals from two real saves. Going back to 0x37 and forward again lost nothing.
+
+  | Outside the game | 53.7 MB save, 0x37 | now | 108.3 MB save, 0x37 | now |
+  |---|---|---|---|---|
+  | Login | 511 ms | 36 ms | 742 ms | 66 ms |
+  | First logout, which rewrites everything | 642 ms | 1,345 ms | 984 ms | 1,980 ms |
+  | Later logouts | the same | 644 ms | the same | 1,158 ms |
+  | File after it | about as before | 24.8 MB | about as before | 55.3 MB |
+
+- The compression times are Python's zlib. `/ff client` measures the game's own. If a logout is too slow there, set
+  `Data.PACK_SAVE` to false: the history is then saved as text and compressed strings are still read.
+- Walks over a whole house cost more while its records are unread: the scans and sales of 49,596 items took 1.2 to 1.5
+  seconds instead of 0.5. The pages do this in slices. The first Est./day of a session is worked out in one frame and
+  took 150 to 180 ms instead of 100 with the same save.
+- T75 to T79 of the [checklist](testing.md) cover this in the game. Run T75 before a release, because it is about the
+  player's history.
+- `C_Intl` is not used. The addon's own letter table does the same for search on every client.
+
+## Scan speed, not released
+
+Searched on 23 December 2026 for newer ways to scan and check: the game's API documentation (Forever 1.60.1 and 1.60.2,
+Retail 12.1.7) and the code of about ten other auction addons. The offline tests pass. Nothing of it has run in the game.
+
+- The item records are packed after the deals are shown (`packLoose` in `Scan.lua`), and the evaluation gets the same time
+  a frame as the reading. Replaying two real scans of 338,000 auctions at 60 frames a second, the evaluation took 5.6 seconds
+  instead of 10.8. The deals, the reviews and all 33,147 item records were identical, also after a logout halfway.
+- A reload right after the scan, before the packing ends, takes longer: 1.8 seconds instead of 0.5 in the same test. The arrow
+  that saves the scan waits for it, a typed `/reload` does not.
+- The rows are read while they arrive, a list that holds its last part is watched for 2 seconds instead of 5, and the scan
+  gets 60% of the frame instead of 38%. Replaying the same two scans at about the speed of the game (8 ms a frame), the deals
+  came after 62 seconds instead of 123, counted from the call. With one clock the old and the new code gave the same 704 deals,
+  counts, raw rows and history.
+- Nobody has proved that the client keeps the order of a growing list. The addon marks one row in 512 and reads everything
+  again if one moved. `/ff trace` then says `scan.moved`. If that line comes with every scan, the early reading is of no use.
+- T97 and T99 of the [checklist](testing.md) cover it in the game.
+
+What was looked at and does not help, so nobody has to look again:
+
+- No client has a new call for scanning. `ReplicateItems` stays at one answer per 15 minutes for an account.
+- Exact searches: the game is ready again about 0.63 seconds after each one (trace of 22 December, 36 items in 25.5 seconds),
+  and the addon sends the next in the first frame after that. Only fewer searches make Check all shorter.
+- Browsing while the full scan waits for its answer keeps the answer away. TradePost 0.2.24 moved its own browse pass back for
+  the same reason.
+- The checksum for Sync takes about 6% of the reading time, so moving it out was not worth the code.
 
 ## Formulas, not released
 
@@ -206,8 +279,8 @@ cheaper auction) and T63 (the Auto button on the game's Sell form) in the [check
   shows no price history until the addon is updated again.
 - The account reported with 29,738 gear entries in another language is sound. It was last played in Russian while the game
   is set to English, and `check_savedata.py` judged it in English.
-- Login reads the whole price history: about 0.6 seconds of the 0.7 allowed for a 108 MB save, and over it on a busy PC.
-  Faster reading of a chunk gained 5%. More needs the history read after the login, a change to test on its own.
+- Login in 0x37 reads the whole price history: about 0.6 seconds of the 0.7 allowed for a 108 MB save, and over it on a
+  busy PC. The working copy reads it on first use (above).
 
 ## New default settings, released in 0x37
 

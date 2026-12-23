@@ -73,9 +73,11 @@ summary = string.format('deals seen %%d, bought %%d units in %%d buys, posted %%
 '''
 
 
-def session(seed, ticks=10, commodities=15, items=8, gear=6, start=500, per_tick=80, buyers=60, chaos=0):
+def session(seed, ticks=10, commodities=15, items=8, gear=6, start=500, per_tick=80, buyers=60, chaos=0,
+            kinds=('browse', 'reopen', 'otherScan')):
     lua = runtime()
     load_lua(lua, HERE / 'sim.lua')
+    lua.execute('sim.kinds = { %s }' % ', '.join(f'{kind} = true' for kind in kinds))
     began = time.perf_counter()
     lua.execute(SESSION % dict(seed=seed, ticks=ticks, commodities=commodities, items=items, gear=gear,
                                start=start, perTick=per_tick, buyers=buyers, chaos=chaos))

@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
+from test_unread_records import compressed
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 APPDATA = '''select(2, ...).LoadData("AUCTIONDB_REGION_SALE","Forever-EU",[[return {downloadTime=1794703501,\
@@ -67,6 +69,17 @@ class CalibrateToolTests(unittest.TestCase):
         self.assertEqual([j['key'] for j in result['cold']], ['c:2589'])
         self.assertIn(400 / 1024, result['sale'])
         self.assertIn(400 / 392, result['market'])
+
+    def test_the_history_a_logout_leaves_gives_the_same_estimates(self):
+        rows = ''.join('["c:%d"] = { scan = { at = 1000, market = 400, above = { 0, 0, 0, 0 } } }, ' % i
+                       for i in range(3000, 3100))
+        plain = SAVE.replace('history = {', 'history = { ' + rows)
+        self.save.write_text(plain, encoding='utf-8')
+        _, want = self.cal.addon_estimates(self.cal.load_addon(self.save), None)
+        self.save.write_bytes(compressed(plain.encode()))
+        scope, rows = self.cal.addon_estimates(self.cal.load_addon(self.save), None)
+        self.assertEqual((scope, len(rows)), ('Realm-Alliance', 102))
+        self.assertEqual(sorted(rows, key=lambda r: r['key']), sorted(want, key=lambda r: r['key']))
 
     def test_sales_are_compared_with_their_limits_and_by_the_regions_volume(self):
         _, rows = self.cal.addon_estimates(self.cal.load_addon(self.save), None)

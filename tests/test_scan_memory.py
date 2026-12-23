@@ -15,7 +15,7 @@ local function scan()
     fire('REPLICATE_ITEM_LIST_UPDATE')
     for i=1,1000 do
         S.step()
-        if not S.job then return end
+        if not S.job and not S.packing() then return end
     end
     error('scan still active')
 end
@@ -100,6 +100,84 @@ class ScanMemoryTests(unittest.TestCase):
         for i=1,600 do
             local h=history['c:'..(1000+i)]
             assert(h.dz==plain[i] and h.z and not rawget(h,'days'))
+        end
+        """)
+
+    WITH_SALES = BASE + """
+        for i=1,300 do
+            local id=1000+i
+            local key='c:'..id
+            addItem(id,'Cloth '..i,0,'commodity')
+            addAuction(id,200+i,12)
+            history[key]={days={{d=day-1,m=i,min=i,n=i}},shared={m=i/7,at=now-1200},
+                          sales={hours=i/3,pairs=2,at=now-1200,b={}}}
+            Data.packHistory(history[key],true)
+        end
+        local function toDeals()
+            assert(S.start())
+            fire('REPLICATE_ITEM_LIST_UPDATE')
+            for i=1,1000 do
+                S.step()
+                if not S.job then return end
+            end
+            error('scan still active')
+        end
+        local function open()
+            local n=0
+            for i=1,300 do
+                local h=history['c:'..(1000+i)]
+                assert(h.dz and not rawget(h,'days'),'the daily rows are packed during the scan')
+                if not rawget(h,'z') then n=n+1 end
+            end
+            return n
+        end
+        """
+
+    def test_sales_tables_are_packed_after_the_deals_are_shown(self):
+        run(self.WITH_SALES + """
+        F.db.settings.rawScans=true
+        toDeals()
+        assert(S.last and S.last.stats.items>=300 and open()==300)
+        assert(S.packing() and S.stepDue() and not S.busy() and not S.reading())
+        assert(F.Raw.unsaved and not F.UI.common.scanWaits(),'no reload is offered before the records are packed')
+        S.step()
+        local left=open()
+        assert(left>0 and left<300,'a slice a frame: '..left)
+        for i=1,20 do if S.packing() then S.step() end end
+        assert(not S.packing() and open()==0 and F.UI.common.scanWaits())
+        for i=1,300 do
+            local h=history['c:'..(1000+i)]
+            assert(h.shared.m==i/7 and h.sales.hours==i/3)
+        end
+        """)
+
+    def test_a_logout_before_the_packing_keeps_every_table(self):
+        run(self.WITH_SALES + """
+        toDeals()
+        S.step()
+        assert(open()>0)
+        fire('PLAYER_LOGOUT')
+        Data.openChunks(F.db)
+        Data.openHistories(F.db)
+        local kept=Data.market(F.db,scope).history
+        for i=1,300 do
+            local h=kept['c:'..(1000+i)]
+            assert(math.abs(h.shared.m-i/7)<0.01 and math.abs(h.sales.hours-i/3)<0.01)
+            assert(#h.days==2 and h.days[2].m==200+i)
+        end
+        """)
+
+    def test_the_evaluation_gets_the_same_time_as_the_reading(self):
+        run(self.WITH_SALES + """
+        local asked={}
+        local slice=E.workSlice
+        E.workSlice=function(ms,soft)
+            if S.job then asked[S.job.state]={ms,soft} end
+            return slice(ms,soft)
+        end
+        toDeals()
+        for _, state in ipairs({'reading','finishing'}) do
+            assert(asked[state][1]==S.READ_MS and asked[state][2]==S.READ_SOFT_MS,state)
         end
         """)
 

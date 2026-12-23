@@ -705,6 +705,7 @@ R.OPTIONS = {
     allHideWeak = BOOLEAN,
     protectStock = BOOLEAN,
     matchLowest = BOOLEAN,
+    matchPrice = BOOLEAN,
     skipOwn = BOOLEAN,
     flagStale = BOOLEAN,
     adaptivePrice = BOOLEAN,
@@ -735,11 +736,13 @@ R.OPTIONS = {
     pixelPerfect = BOOLEAN,
     uiScalePercent = { min = 70, max = 130 },
     reduceMotion = BOOLEAN,
+    safeColors = BOOLEAN,
     openSimple = BOOLEAN,
     startTab = { "codex", "buy" },
     openPage = { "last", "deals:all", "shop", "sell:sale" },
     highlight = BOOLEAN,
     merchantWindow = BOOLEAN,
+    merchantBuyable = BOOLEAN,
     minimapButton = BOOLEAN,
     windowEdgeDock = BOOLEAN,
     tooltipPrices = BOOLEAN,
@@ -848,7 +851,8 @@ function R.import(input)
         return nil, "format"
     end
     version = tonumber(version)
-    if version < 1 then
+    -- "%d" also takes bytes of Cyrillic letters, which are no number.
+    if not version or version < 1 then
         return nil, "format"
     elseif version > R.PACKAGE_VERSION then
         return nil, "version"

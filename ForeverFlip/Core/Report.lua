@@ -112,6 +112,57 @@ function R.postRestriction(L)
     )
 end
 
+-- "x12 in 3 sessions since 21 Dec 14:05": how often a kept error came, once it came more than once.
+local function howOften(e)
+    local n, sessions = tonumber(e.n) or 1, tonumber(e.sessions) or 1
+    if n < 2 then
+        return ""
+    end
+    return string.format(" x%d%s since %s", n, sessions > 1 and " in " .. sessions .. " sessions" or "", U.stamp(e.at))
+end
+
+-- An error raised in a click of the addon's own buttons goes to the game, not to Engine.report. With
+-- BugGrabber installed it keeps those: the latest that name this addon and are not listed yet. Its
+-- list of local variables can hold names of characters, so only the message and the stack's place.
+function R.grabbed(limit)
+    local out = {}
+    local grabber = BugGrabber
+    if type(grabber) ~= "table" or type(grabber.GetDB) ~= "function" then
+        return out
+    end
+    local ok, list = pcall(grabber.GetDB, grabber)
+    if not ok or type(list) ~= "table" then
+        return out
+    end
+    local own = {}
+    for _, e in ipairs(type(F.db.errors) == "table" and F.db.errors or {}) do
+        own[#own + 1] = tostring(e.message)
+    end
+    for i = #list, 1, -1 do
+        local e = list[i]
+        local message = type(e) == "table" and type(e.message) == "string" and not U.secret(e.message) and e.message
+        local stack = message and type(e.stack) == "string" and not U.secret(e.stack) and e.stack or ""
+        local place = stack:match("(ForeverFlip/[%w_/]+%.lua[^\n]*)")
+        if message and (message:find("ForeverFlip/", 1, true) or place) then
+            local known = false
+            for _, text in ipairs(own) do
+                known = known or text:find(message, 1, true) ~= nil
+            end
+            if not known then
+                out[#out + 1] = {
+                    at = U.finite(e.time) and e.time or nil,
+                    n = tonumber(e.counter) or 1,
+                    message = message .. (place and " | " .. place or ""),
+                }
+                if #out >= limit then
+                    break
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- The sections in the order they matter: what does not fit is cut from the end.
 function R.text()
     local lines = {}
@@ -149,7 +200,21 @@ function R.text()
     add(#errors == 0 and "Errors: none" or "Errors:")
     for i = 1, math.min(3, #errors) do
         local e = errors[i]
-        add(string.format("  %s %s %s", U.stamp(e.at), tostring(e.version), clip(e.message, 200)))
+        add(
+            string.format(
+                "  %s %s%s %s",
+                U.stamp(e.last or e.at),
+                tostring(e.version),
+                howOften(e),
+                clip(e.message, 200)
+            )
+        )
+    end
+    if F.Engine.errorsSkipped then
+        add(string.format("  and %d more, too many in one minute to keep", F.Engine.errorsSkipped))
+    end
+    for _, e in ipairs(R.grabbed(2)) do
+        add(string.format("  BugGrabber %s x%d %s", e.at and U.stamp(e.at) or "?", e.n, clip(e.message, 200)))
     end
     for i, b in ipairs(type(F.db.blockedActions) == "table" and F.db.blockedActions or {}) do
         if i > 2 then

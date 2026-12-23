@@ -103,6 +103,12 @@ function R.active()
     return F.db and F.db.settings.rawScans or false
 end
 
+-- The lines of a scan start empty (with Keep scans off there are none).
+function R.open(j)
+    j.raw = R.active() and {} or nil
+    j.rawParts, j.rawLines, j.rawSeal, j.rawWait, j.rawOpen, j.rawPrevious = nil, nil, nil, nil, nil, nil
+end
+
 -- Lines are joined a slice at a time while the scan is read: joining all lines of a large scan
 -- (290 000 auctions, 8 MB) at its end made one long frame of its own.
 R.SLICE = 4096
@@ -376,6 +382,8 @@ function R.finish(j)
         table.remove(ForeverFlipRaw.scans)
     end
     j.rawText, j.rawSeal, j.rawLines = nil, nil, nil
+    -- In memory only until the next /reload or logout writes the file Sync reads.
+    R.unsaved = true
 end
 
 -- True while a house's sales statistics wait to be rebuilt from the kept scans (Scan.planRebuild).
@@ -1151,15 +1159,22 @@ function R.startImport()
         end
         count, start, ms = 0, debugprofilestop and debugprofilestop(), F.Engine.workSlice(R.BUDGET, 3)
         local t0, kb0 = F.Log.ms(), F.Log.dev() and F.Log.kb()
-        local ok, err = coroutine.resume(job)
+        local made, _, ok, err
+        if kb0 then
+            made, _, ok, err = F.Compat.measure(coroutine.resume, job)
+        else
+            ok, err = coroutine.resume(job)
+        end
         cost.frames, cost.ms = cost.frames + 1, cost.ms + F.Log.ms() - t0
         if kb0 then
-            cost.kb = cost.kb + math.max(0, F.Log.kb() - kb0)
+            cost.kb = cost.kb + math.max(0, made or F.Log.kb() - kb0)
         end
         if not ok then
+            -- Where it stopped is in the job's own stack, which is gone once the job is dropped.
+            local told, stack = pcall(debugstack or tostring, job, 1, 6, 0)
             R.stopImport()
             F.Engine.changed()
-            error(err, 0)
+            error(tostring(err) .. (debugstack and told and " | " .. tostring(stack) or ""), 0)
         elseif coroutine.status(job) == "dead" then
             if progress.input then
                 F.Data.release(progress.input, "Sync")

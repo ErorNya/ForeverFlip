@@ -258,7 +258,10 @@ class MotionTests(unittest.TestCase):
             local chart = UI.dealInsight
             chart.tabs[2]:Click()
             assert(active(chart.spark)==f and groups[#groups].Scale.origin=="LEFT")
+            finish(f)
             chart.tabs[1]:Click()
+            assert(not f.playing, "the price line is on the chart already")
+            chart.tabs[2].scripts.OnClick(chart.tabs[2], "RightButton")
             assert(active(chart.spark)==f and groups[#groups].Scale.origin=="RIGHT")
             chart.ranges[3]:Click()
             assert(active(chart.spark)==f)

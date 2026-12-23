@@ -29,7 +29,7 @@ class CraftingTests(unittest.TestCase):
         local cloth=F.Data.market(F.db,F.Engine.scope()).history['c:10'].scan.market
         local bolt=F.Data.market(F.db,F.Engine.scope()).history['c:50'].scan.market
         assert(p.cost==2*cloth,p.cost)
-        assert(p.value==F.Market.net(bolt,1)-F.Market.deposit(100,1) and p.route=='auction')
+        assert(p.value==F.Market.net(bolt,1)-F.Market.postDeposit(50,'commodity',1) and p.route=='auction')
         assert(p.profit==p.value-p.cost)''')
 
     def test_material_routes_keep_only_the_current_rows(self):
@@ -113,7 +113,7 @@ class CraftingTests(unittest.TestCase):
         fire('TRADE_SKILL_SHOW')
         local row = F.Crafting.profits()[1]
         assert(row.route == 'auction' and row.n == 3)
-        assert(row.exit == 900 and row.risk == F.Market.deposit(100, 3))
+        assert(row.exit == 900 and row.risk == F.Market.postDeposit(50, 'commodity', 3) and row.risk > 0)
         assert(row.value == F.Market.net(900, 3) - row.risk)
         assert(row.profit == row.value - row.cost)
         F.Deals.sellPriceOf = function() return nil end

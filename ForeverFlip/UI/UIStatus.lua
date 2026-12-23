@@ -7,9 +7,6 @@ local F = S.F
 local U = S.U
 local L = S.L
 local MESSAGES = S.MESSAGES
-local text = S.text
-local button = S.button
-local nameOf = S.nameOf
 
 -- Status
 local PROGRESS = {
@@ -50,7 +47,7 @@ end
 -- of price checks, the checks of the player's own auctions. Nil when nothing runs. The tab's status
 -- line and the simple window's progress bar both read these.
 local function scanWork()
-    local key, done, total = F.Scan.progress()
+    local key, done, total, early = F.Scan.progress()
     if not key then
         if F.Scan.wanted then
             return L("Full scan queued · waiting for the current request"), 0
@@ -58,8 +55,10 @@ local function scanWork()
         return nil
     end
     if key == "scan_waiting" then
-        local seen = F.Scan.job.seen or 0
-        if seen > 0 then
+        local seen, read = F.Scan.job.seen or 0, F.Scan.job.index
+        if read then
+            return string.format(L("Receiving auctions · %d received · %d read"), seen, read), early
+        elseif seen > 0 then
             return string.format(L("Receiving auctions · %d received · %d s elapsed"), seen, done), 0
         end
         return string.format(L("Full scan requested · waiting for server · %d s elapsed"), done), 0
@@ -317,14 +316,14 @@ function UI.refreshStatus()
     end
     -- Nothing runs: the line says where the player is. The state of the scan and the checks is in its
     -- tip and on the scan card.
-    local all, _, checked = UI.dealCount("all")
+    local all, _, checked, _, info = UI.dealCount("all")
     checked = checked or 0
     local hot = F.Scan.hot and #F.Scan.hot or 0
     if UI.selected and F.Deals.pending(UI.selected) then
         UI.status:SetText(L(F.Deals.search and F.Deals.search.key == UI.selected and "checking..." or "queued"))
         return
     elseif F.Deals.search and not F.Sniper.active() then
-        UI.status:SetText(string.format(L("Checking deals on the auction house: %d / %d"), checked, all))
+        UI.status:SetText(string.format(L("Checking deals on the auction house: %d / %d"), checked, all - (info or 0)))
         return
     end
     if F.Sniper.paused() then

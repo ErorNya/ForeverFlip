@@ -2,7 +2,7 @@
 ForeverFlip.classicWindow(function()
     local UI = ForeverFlip.UI
     local S = UI.shared
-    local F, U, L = S.F, S.U, S.L
+    local U, L = S.U, S.L
     local button, text, edit = S.button, S.text, S.editbox
 
     local ROW_H, WIDTH = 36, 680

@@ -56,6 +56,7 @@ class SharedHistoryTests(unittest.TestCase):
             assert(v.summary:GetText():find(r[2]..' units',1,true),v.summary:GetText())
         end
         for _,b in ipairs(v.tabs) do if b.view=='history' then b:Click() end end
+        for _,b in ipairs(v.tabs) do if b.view=='sales' then b.scripts.OnClick(b,'RightButton') end end
         for i=1,3 do
             v.ranges[i]:Click()
             assert(#v.drawn==0 and v.empty:IsShown() and not v.dot:IsShown(),'sales are no prices')

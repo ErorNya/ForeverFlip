@@ -58,6 +58,19 @@ end
 local function name(v)
     return U.linkName(v.link) or v.name or U.itemInfo(v.id) or tostring(v.id)
 end
+-- An item's name in the colour of its quality, as the game's own auction house writes it. White while
+-- the game has not loaded the item.
+local function qualityColor(id, link)
+    local quality = select(3, U.itemInfo(link or id))
+    if not U.finite(quality) then
+        quality = select(3, U.itemInfo(id))
+    end
+    local color = U.finite(quality) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    if color then
+        return color.r, color.g, color.b
+    end
+    return colors.white[1], colors.white[2], colors.white[3]
+end
 local function money(v)
     return v and U.exactMoney(v, true) or "—"
 end
@@ -105,6 +118,7 @@ end
 -- The Sell and Auctions tabs (UIHouse.lua) write their rows the same way.
 UI.common.house = {
     name = name,
+    quality = qualityColor,
     money = money,
     message = actionMessage,
     show = showListing,
@@ -304,6 +318,9 @@ local function list(p, x, w, cols, click)
                 r.selectedMark:SetAlpha(strength or 1)
                 for j, cell in ipairs(r.cells) do
                     cell:SetText(v[j])
+                    if cols[j].item then
+                        cell:SetTextColor(qualityColor(v.id, v.link))
+                    end
                 end
             end
         end
@@ -1134,16 +1151,7 @@ local function buyListings(p, fav, close)
         bidInput:SetText("")
         icon:SetTexture(S.icon(item.id))
         title:SetText(item.title)
-        local quality = select(3, U.itemInfo(item.link or item.id))
-        if not U.finite(quality) then
-            quality = select(3, U.itemInfo(item.id))
-        end
-        local color = U.finite(quality) and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-        if color then
-            title:SetTextColor(color.r, color.g, color.b)
-        else
-            title:SetTextColor(unpack(colors.white))
-        end
+        title:SetTextColor(qualityColor(item.id, item.link))
         local ticket = {}
         view.pending = ticket
         local function receive(key, answer, complete)
@@ -1584,7 +1592,7 @@ function UI.houseBuyPage()
         else
             p.live = nil
         end
-        local query = U.fold(q:GetText())
+        local query = U.searchText(q:GetText())
         local unknown, kept = false, false
         -- Gear saved by name can acquire a numbered key at the next login.
         -- Only expose an unresolved group for inspection, never for purchase.
@@ -1625,7 +1633,7 @@ function UI.houseBuyPage()
             if g.version then
                 title = title .. " · " .. L("View variants")
             end
-            if not p.live and query ~= "" and not string.find(U.fold(title), query, 1, true) then
+            if not p.live and query ~= "" and not string.find(U.searchText(title), query, 1, true) then
                 return
             end
             data[#data + 1] = {

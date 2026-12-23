@@ -1,5 +1,6 @@
 """Verify equal workloads in the simulated client and reject wrong results."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +11,17 @@ from test_addon import runtime
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import benchmark_fixtures as bench
+
+
+class WorkCounts(unittest.TestCase):
+    def test_no_workload_takes_more_steps_or_memory_than_recorded(self):
+        recorded = json.loads(bench.COUNTS.read_text(encoding="utf-8"))
+        self.assertEqual(set(recorded), set(bench.SCENARIOS))
+        for name, now in bench.count_work().items():
+            for what, value in now.items():
+                with self.subTest(workload=name, what=what):
+                    self.assertLessEqual(value, recorded[name][what] * 1.15 + 20,
+                        "slower than recorded; if it has to be, run tools/benchmark_fixtures.py --counts")
 
 
 class BenchmarkFixtures(unittest.TestCase):
@@ -36,7 +48,7 @@ class BenchmarkFixtures(unittest.TestCase):
         self.assertEqual(actual["scan"], {"rows": 5000, "cost": 1014690, "units": 17500})
         self.assertEqual(actual["quick"], {"rows": 500, "cost": 100954, "units": 1750})
         self.assertEqual(actual["check_all"], actual["quick"])
-        self.assertEqual((rows["check_all"]["verified"], rows["check_all"]["provisional"]), (10, 490))
+        self.assertEqual((rows["check_all"]["verified"], rows["check_all"]["provisional"]), (100, 400))
         self.assertEqual(actual["sync"], {"legacy": 10, "current": 100, "sold": 4, "perDay": 3.25, "sure": .825})
         self.assertEqual(actual["crafting"], {"recipes": 3, "cost": 30, "output": 2, "spend": 60, "ore": 6})
 

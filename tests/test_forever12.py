@@ -557,6 +557,22 @@ class WholeCodeReviewTests(unittest.TestCase):
         assert(c.listings[1].open == 2, 'the other auction is still on sale: ' .. c.listings[1].open)
         assert(c.listings[2].open == 0)''')
 
+    def test_a_cancel_after_a_twin_lot_expired_leaves_nothing_on_sale(self):
+        # A letter names the item, not the auction: the older of two equal posts gave up its units
+        # when the younger one expired. Found by test_action_order.py.
+        run(SETUP + '''local F, T = ForeverFlip, ForeverFlip.Trade
+        local c = F.Data.char(F.db, F.Engine.owner())
+        F.Data.addPosition(c, 'i:30', 'Linen Bag', 4, 4000, 'flip', 5000, now)
+        c.listings = {
+            { key = 'i:30', name = 'Linen Bag', ids = { 77 }, qty = 2, open = 2, price = 5000, at = now },
+            { key = 'i:30', name = 'Linen Bag', ids = { 78 }, qty = 2, open = 2, price = 5000, at = now },
+        }
+        T.onFailedPost('Linen Bag', 2)
+        assert(T.cancelAuction({ auctionID = 77, qty = 2, key = 'i:30' }))
+        assert(c.listings[1].open + c.listings[2].open == 0, 'both lots are gone from the auction house')
+        T.onFailedPost('Linen Bag', 2)
+        for _, l in ipairs(c.listings) do assert(l.open == 0 and (l.cancelled or 0) == 0) end''')
+
     def test_opening_another_house_shows_its_own_scan(self):
         run(SETUP + '''local F = ForeverFlip
         fullScan(); assert(#F.Deals.list > 0)

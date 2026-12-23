@@ -65,14 +65,22 @@ A successful read or a confirmed empty list resets the extra delay.
    per frame. The item queue sends up to 100 requests every 0.1 seconds with a 4 ms budget and
    400 outstanding slots. These requests use the item cache, leaving the auction channel free.
 
-   **Completeness.** A complete `REPLICATE_ITEM_LIST_UPDATE` starts reading immediately. WoW
+   **Completeness.** A complete `REPLICATE_ITEM_LIST_UPDATE` ends the wait immediately. WoW
    Forever sometimes omits the event, so the addon also polls once a second. Polling requires
-   a changed list that has stayed stable for 5 seconds. An empty event gets 60 seconds for rows
+   a changed list that has stayed stable for 5 seconds, or for 2 on Forever when its size is no
+   multiple of 1,024, because the server sends 1,024 auctions at a time and such a list holds
+   the last of them. An empty event gets 60 seconds for rows
    to arrive. Both paths reject multiples of 1,024 auctions and lists below 75% of the last
    complete scan within 3 hours. Without a recent scan the cutoff is half the largest complete
    list in the last 24 hours. The usual 10-minute wait extends to 15 minutes while the list
    keeps changing. An incomplete list leaves the last complete scan's deals and sales intact.
-2. **Reading and recovery.** Reading gets up to 0.6 of a frame and at most 12 ms, 6 ms during input or
+2. **Reading and recovery.** Rows that have been in the client for a second are read while the rest
+   still arrive (`readArriving`). Searches stay held back until the list is whole. One row in 512 is
+   marked as it is read, and once the list is whole the marks are compared (`rowsMoved`). If a row
+   moved or has got another seller, everything is read again and later scans of the session wait for the
+   whole list. If the count grew after the last row, the new rows are read too.
+
+   Reading gets up to one and a half times the game's own frame, which is 60% of the whole, and at most 12 ms, 6 ms during input or
    an individual check, and 2 ms during a trade. Without a profiler it reads up to 800 rows per frame. Buyout
    groups exclude your auctions and bid-only lots. When an item needs data, its remaining rows
    wait together in scan order. Recovery resumes from the saved item and row positions in 4 ms
@@ -91,7 +99,7 @@ A successful read or a confirmed empty list resets the extra delay.
      sequence** in scan order (up to 300 lots, `M.LOTS`) for [lot-by-lot sales](#sales-tracked-lot-by-lot).
 
    Auctions with a bid that end within 2 hours become [bid candidates](#bids).
-4. **Evaluation.** The finishing pass uses 6 ms slices to calculate usual prices, sales between
+4. **Evaluation.** The finishing pass uses up to 12 ms of a frame to calculate usual prices, sales between
    scans, daily records and time-of-week patterns. It then [evaluates deals](#deal-evaluation)
    for vendor sales, resale, shopping lists and disenchanting. Items with an unknown vendor price are kept aside
    (up to 6000) and evaluated again when their data loads. Items that vanished from the house since
@@ -374,8 +382,10 @@ Try every prefix of the cheapest listings, up to 40 auctions. For a prefix that 
        is open, else after a minute);
      - items: the deposit per unit learned from their last post (`CalculateItemDeposit`), kept apart
        for neutral houses;
-     - otherwise: the estimate `max(1 silver, 15% of the vendor price × units × 1, 2 or 4)` per
-       auction, for the shortest, middle or longest duration.
+     - otherwise: an estimate per auction from the vendor price × units. WoW Forever takes 5%, 20% or
+       60% of it for 2, 8 or 24 hours and at least 1 copper; Retail is taken at 15%, 30% or 60% and at
+       least 1 silver. A deposit of exactly 1 silver learned in WoW Forever is not used, because it can
+       date from November 2026, when that was the minimum.
    - Every deposit (deal advice, the sniper, merchant offers, crafting, bids, posts, cancels and the
      anti-undercut plan) comes from one function, `Market.postDeposit`, for the duration the item's
      post would go for: the Duration setting, or under Auto the item's own choice (the deposits
@@ -612,6 +622,8 @@ with them, using the same rules.
   is reported and the deal is checked again; the wallet is still watched 3 minutes (`T.late`), and
   a purchase the server takes that late is booked then: only when one change of the money equals the
   lot's price exactly and no other purchase is under way. A new purchase, bid or post ends the watch.
+- A commodity purchase the server reports as failed is watched the same way. When exactly its price has
+  already left the wallet, it goes to the Journal's unknown purchases instead, and its mail settles it.
 - An item purchase is confirmed by the first of: the purchase event, the chat line "You won an
   auction" (hidden from addons on newer clients) or its price leaving the wallet (`PLAYER_MONEY`). A
   purchase the server throws away (`AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED` right after it) is
@@ -673,8 +685,9 @@ qualify. If a group returns no usable prices with 40 or more offers remaining, o
 40 offers still need prices at the end, one auction-house browse can recover prices in bulk.
 Missing entries in that browse never prove that an item is unavailable.
 
-The button then requests exact listings for unresolved offers and up to 10 leading
-survivors. Offers with a positive expected return take priority over unknown or negative
+The button then requests exact listings for unresolved offers and the first 100 survivors
+(`Deals.BULK_ALL`), as many as stay fresh until the last answer. **Fast check** and Ctrl-click stop at the
+first 10 (`Deals.BULK_LIVE`). A gear offer is searched by its own ending, not by every known one. Offers with a positive expected return take priority over unknown or negative
 estimates. The summary distinguishes verified offers, price-only results, removals and
 unanswered searches. **Price only** retains the earlier quantity and profit estimates.
 Selecting one requests exact listings. A price screen alone can never authorize a purchase.
@@ -780,6 +793,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     values the item; "cheapest" below means this price;
   - **undercut:** one legal step below the cheapest listing of another seller, or `undercutPercent`
     below it (never less than one step);
+  - **same** (`matchPrice`, off by default): the seller's own price instead of an undercut. Players
+    report that at an equal price the newest auction sells first; Forever Flip has not measured it;
   - **match** (`matchLowest`): the seller's own price, when the undercut would go below the floor and
     that price does not;
   - **own** (`skipOwn` off): the price of the player's own cheapest auction, when it is the lowest;
@@ -863,6 +878,15 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   it changes; a new entry of an item in stock is booked as a vendor sale at the price paid. Sales of
   the Sell to vendor button are booked by it and only matched. Purchases from a merchant are booked
   as their units reach the bags ([Merchant offers](#merchant-offers)).
+- **Sell junk** (`Trade.junkList`): grey items (quality 0) a merchant pays for, sold through the same paced queue as Sell to
+  vendor. Kept items, items the player sends to the auction house and stock of another route stay.
+- **Alt-click in the bags** (`Compat.onBagAltClick`, `Trade.toggleKept`): a post-hook of `HandleModifiedItemClick` that reads
+  the slot of the clicked item and adds its key to the kept items, or takes it off. `UI.keepState` decides what the tooltip
+  says about it: the click is named only over a bag slot where it works (`Compat.tooltipSlot`, `Engine.canKeep`), and
+  `UI.tipBlock` writes the two lines over its X line.
+- **Only what I can buy** (`merchantBuyable`): goods in stock that `Compat.merchantAffords` says the player can pay for, tokens
+  included. While the pointer is on a row the list keeps its order, so that a second click on Buy cannot buy the item that
+  would slide under it.
 - **Journal:** buy, post, sell, vendor, expired, cancel and return entries, the latest 500. Daily totals of it
   (`Data.daily`, 60 days) feed Analytics, so a busy week is not cut short by the 500-entry limit.
 - **Invoices** (`Mail.record`, `Trade.onInvoice`). Seller invoices are read and booked as soon as the
@@ -1020,12 +1044,14 @@ player's own realm on import; prices from unrelated realms are rejected.
 - **Text form.** `FF1|<scope>|<time>|key,usual,cheapest,units;...`, with numbers in base 36 and the
   separators `%`, `,`, `;`, `|` in item keys escaped as `%XX`. The same text is used for export and
   import. `FF3` adds the daily records `o.cheapest.usual.units.sold`; `FF2` has the same form, but
-  its sales were counted before the repost protection, so only its prices are read.
+  its sales were counted before the repost protection, so only its prices are read. `FF4|<length>|<block>|...` is an FF3 text
+  packed in blocks with the client's Deflate. It is sent only when the FF3 text needs more than `S.MAX_PARTS` parts, because
+  0x37 and older cannot read it.
 - **Transport.**
   - Addon messages with the prefix `ForeverFlip` (shared by all compatible versions) (`C_ChatInfo.SendAddonMessage`) to GUILD, PARTY,
     RAID or WHISPER.
   - The text is cut into pieces of 240 characters, each sent as `id:part:total:payload`, one every
-    second (`S.PACE`, the client's allowance per prefix). A part the client refuses for its throttle is
+    second (`S.PACE`, the client's allowance per prefix), after up to eight at once (`S.BURST`). A part the client refuses for its throttle is
     sent again; any other refusal ends the transfer. The text of a scan is built once, in slices.
   - At most 5000 parts (`S.MAX_PARTS`): a larger scan is neither announced nor sent. On the realm
     channel one copy is sent at a time.
@@ -1108,7 +1134,8 @@ Facts other Forever addons recorded on the live server, used since 1.2 (sources 
 - Hardcore realms are told apart with `C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset)`
   (TSM).
 - The client may not read an addon's saved data at login (ForeverSell, Forever Auction Master).
-- The minimum deposit is 1 silver.
+- A post costs 5%, 20% or 60% of the vendor price for 2, 8 or 24 hours, rounded down, and at least 1 copper
+  (posts of 8 December). On 21 November the minimum was still 1 silver.
 - The auction house keeps 5% of the whole sale, rounded down to a copper: 43 of 43 sales in saved mail. The cut
   learned from an invoice is therefore kept as a whole percent (`learnCut`).
 - A full scan on a busy realm returns more than 200 000 auctions.

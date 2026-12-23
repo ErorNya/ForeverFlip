@@ -76,7 +76,8 @@ class LauncherAndReportTests(unittest.TestCase):
         assert(shown.name == 'FOREVERFLIP_LINK' and shown.data == 'https://discord.gg/4GCQkCXE2S', tostring(shown.data))
         assert(shown.text:find('help', 1, true))
         p.githubButton:Click(); asked()
-        assert(shown.data:find('github.com/ErorNya/ForeverFlipSync', 1, true) and shown.text:find('Sync', 1, true))
+        local release = 'https://github.com/ErorNya/ForeverFlip/releases/latest'
+        assert(shown.data == release and shown.text:find('Sync', 1, true), shown.data)
         -- What is typed over the link by mistake does not stay.
         UI.confirmFrame.link:SetText('x')
         UI.confirmFrame.link.scripts.OnTextChanged(UI.confirmFrame.link, true)
@@ -87,7 +88,7 @@ class LauncherAndReportTests(unittest.TestCase):
         assert(UI.common.communityText():find(UI.common.SYNC_COLOR .. 'Forever Flip Sync|r', 1, true), 'Sync in its own colour')
 
         UI.githubButton:Click(); asked()
-        assert(shown.data:find('ForeverFlipSync', 1, true))""")
+        assert(shown.data == release, shown.data)""")
 
 
 

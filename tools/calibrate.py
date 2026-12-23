@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import devflow  # noqa: E402
 import savedata  # noqa: E402
+from saved_literals import add_encoding  # noqa: E402
 
 ADDON = devflow.ROOT / "ForeverFlip"
 MOCK = devflow.ROOT / "tests" / "mock.lua"
@@ -74,14 +75,21 @@ def toc_files() -> list[pathlib.Path]:
 
 def load_addon(save: pathlib.Path):
     """The addon's own code over the saved data, in the test client (no ADDON_LOADED: nothing is
-    migrated or trimmed, the saved tables are read as they are)."""
+    migrated or trimmed; the history is opened from the strings a logout leaves)."""
     import lupa.lua51 as lupa
 
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(MOCK.read_text(encoding="utf-8"))
-    lua.execute(save.read_text(encoding="utf-8-sig", errors="replace"))
+    add_encoding(lua)
+    # As bytes: the strings of the history hold lengths in bytes.
+    lua.execute(save.read_bytes().removeprefix(b"\xef\xbb\xbf"))
     for path in toc_files():
         lua.execute(path.read_text(encoding="utf-8"))
+    lua.execute("""
+        local D = ForeverFlip.Data
+        D.openChunks(ForeverFlipData)
+        D.openHistories(ForeverFlipData)
+    """)
     return lua
 
 
@@ -440,11 +448,50 @@ def errors(rows, reference, prediction="perDay"):
                    ratio=median([r[prediction] / r[reference] for r in known if r[reference] > 0]))
 
 
+FLOOR = 0.05  # units a day: a forecast of exactly none would make one sale an infinite error
+
+
+def deviance(predicted, seen):
+    """Poisson deviance of a daily rate: lowest on average for the true mean, also where most items
+    sell nothing. The median absolute error is lowest there for a forecast of zero."""
+    predicted = max(predicted, FLOOR)
+    return 2 * ((seen * math.log(seen / predicted) if seen > 0 else 0) - (seen - predicted))
+
+
+def scores(rows, reference, prediction="perDay"):
+    """By predicted rate, so items are not sorted into bands by the outcome. `skill` compares with
+    forecasting the band's own mean for all its items: 0 is no better, 1 is perfect."""
+    known = [(r[prediction], r[reference]) for r in rows if r.get(reference) is not None
+             and r.get(prediction) is not None and not r.get("stale")]
+    for lo, hi in BANDS:
+        band = [(p, s) for p, s in known if lo <= p < hi]
+        if not band:
+            continue
+        predicted, seen = (statistics.mean(column) for column in zip(*band))
+        score = statistics.mean(deviance(p, s) for p, s in band)
+        plain = statistics.mean(deviance(seen, s) for _, s in band)
+        yield dict(predicted=f"{lo:g}-{hi:g}", n=len(band), mean=predicted, seen=seen, deviance=score,
+                   skill=1 - score / plain if plain > 0 else None)
+
+
+def brier(outcomes):
+    """Brier score of the Sure posts carried, and its skill against saying the share sold for each."""
+    if not outcomes:
+        return None
+    rate = statistics.mean(bool(o["hit"]) for o in outcomes)
+    score = statistics.mean((o["sure"] - bool(o["hit"])) ** 2 for o in outcomes)
+    plain = rate * (1 - rate)
+    return dict(n=len(outcomes), sold=rate, brier=score, skill=1 - score / plain if plain > 0 else None)
+
+
 def show_errors(rows, ref):
     print(f"{ref}: {sum(r.get(ref) is None for r in rows)} without a comparable reference of {len(rows)}")
     for band in errors(rows, ref):
         if band["n"] or band["missing"]:
             print("  " + " ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in band.items()))
+    if ref != "own":  # personal sales are a lower bound: no score is fair to them
+        for band in scores(rows, ref):
+            print("  score " + " ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in band.items()))
     stale = [dict(r, stale=False) for r in rows if r.get(ref) is not None and r.get("stale")]
     if stale:
         print("  Stale estimates, descriptive only")
@@ -471,8 +518,10 @@ def posted_forecasts(data, scope, prices=None):
     """Keep the original forecast, even when the most recent scan has overwritten the day's history."""
     days = {p.at // DAY for ch in (data.chars or {}).values() for p in (ch.journal or {}).values()
             if p.at and p.kind == "post" and p.scope == scope}
+    resolved = []
     for day in sorted(days):
         actual, outcomes, counts = own_sales(data, scope, day)
+        resolved += outcomes
         print("Posted forecasts", dt.datetime.fromtimestamp(day * DAY, dt.timezone.utc).date(), counts)
         for target, duration in sorted({(o["target"], o["hours"]) for o in outcomes}):
             sample = [o for o in outcomes if o["target"] == target and o["hours"] == duration]
@@ -492,6 +541,8 @@ def posted_forecasts(data, scope, prices=None):
                 for band in errors(unique, ref):
                     if band["n"]:
                         print("  Same-day post with seller invoice vs", ref, band)
+    if resolved:
+        print("Sure of all resolved posts", brier(resolved))
 
 
 def main(argv: list[str] | None = None) -> int:

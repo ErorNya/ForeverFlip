@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from test_addon import run, toc_files
+from test_unread_records import compressed
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / 'tools'))
 import check_savedata  # noqa: E402
@@ -48,6 +49,16 @@ class SavedDataCheckTests(unittest.TestCase):
             self.assertTrue(any('dropped 0 items' in n for n in notes), notes)
             self.assertIn('reopened 2 price entries from chunks, 0 unread chunks', notes)
             self.assertEqual(original, saved.read_bytes())
+
+    def test_a_history_the_game_compressed_is_read(self):
+        folder, game, saved = account('c:5')
+        with folder:
+            rows = ''.join('["c:%d"] = { scan = { at = 1000, market = 500 }, units = 3 }, ' % i for i in range(100, 200))
+            saved.write_bytes(compressed(saved.read_bytes().replace(b'history = { ', b'history = { ' + rows.encode())))
+            notes, errors = check_savedata.check(game, saved)
+            self.assertEqual(errors, [], notes)
+            self.assertTrue(any('EU-Alliance: 101 price entries' in n for n in notes), notes)
+            self.assertIn('reopened 101 price entries from chunks, 0 unread chunks', notes)
 
     def test_an_account_is_read_in_the_language_it_was_played_in(self):
         # The game's language is one setting for all accounts. A save last played in Russian was
@@ -136,7 +147,7 @@ shared.scans = kept
             module.read_text.return_value = '''
                 local D = ForeverFlip.Data
                 D.fitSave = function(db)
-                    db.markets["EU-Alliance"].hz2 = {"broken"}
+                    db.markets["EU-Alliance"].hz3 = {"broken"}
                     return 20, 1
                 end
             '''

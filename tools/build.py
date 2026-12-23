@@ -10,6 +10,8 @@ be unpacked straight into Interface/AddOns. Before packaging the script checks t
 * the TOC version matches F.version in Util.lua and the Sync helper's VERSION;
 * the automated tests pass (unless --skip-tests is given).
 
+Beside the archive it writes release.json, which tells addon managers the game versions of a GitHub release.
+
 It prints the archive path and its SHA-256 checksum (GitHub shows the same one on the release page).
 """
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import pathlib
 import re
 import subprocess
@@ -119,6 +122,7 @@ def package(version: str, files: list[str], output: pathlib.Path) -> pathlib.Pat
 
     entries = [TOC] + [ADDON / name for name in files] + ordered(ADDON.glob("*.xml")) + package_documents()
     # Pictures, the AddOns list icon, and the fonts with their Inter and Cascadia licences.
+    entries += ordered((ADDON / "Media").glob("*.svg"))
     entries += ordered((ADDON / "Media").glob("*.tga")) + ordered((ADDON / "Media").glob("Inter-*"))
     entries += ordered((ADDON / "Media").glob("Codex-*.ttf"))
     entries += ordered((ADDON / "Media").glob("Cascadia*"))
@@ -128,6 +132,32 @@ def package(version: str, files: list[str], output: pathlib.Path) -> pathlib.Pat
             inner = path.relative_to(ADDON).as_posix() if ADDON in path.parents else path.name
             zf.writestr(archive_entry(f"ForeverFlip/{inner}"), path.read_bytes())
     return archive
+
+
+def interfaces() -> list[int]:
+    """The game versions the TOC declares."""
+    line = re.search(r"^## Interface:\s*(.+?)\s*$", TOC.read_text(encoding="utf-8"), re.M)
+    if not line:
+        fail("the TOC has no '## Interface:' line")
+    return [int(number) for number in line[1].split(",")]
+
+
+def release_metadata(version: str, numbers: list[int], output: pathlib.Path) -> pathlib.Path:
+    """release.json in the BigWigs packager's format, which WowUp reads from a GitHub release. Without it
+    WowUp takes a zip for WoW Forever only when its name ends in -forever.zip, and ours keeps the name
+    every installed Sync looks for."""
+    flavors = {16: "forever", 120: "mainline"}
+    metadata = []
+    for number in numbers:
+        flavor = flavors.get(number // 1000)
+        if not flavor:
+            fail(f"interface {number} has no flavor name for release.json")
+        metadata.append({"flavor": flavor, "interface": number})
+    path = output / "release.json"
+    path.write_text(json.dumps({"releases": [
+        {"filename": f"ForeverFlip-{version}.zip", "nolib": False, "metadata": metadata}]}) + "\n",
+        encoding="utf-8", newline="\n")
+    return path
 
 
 def main() -> None:
@@ -141,6 +171,7 @@ def main() -> None:
     if not args.skip_tests:
         run_tests()
     archive = package(version, files, ROOT / args.output)
+    release_metadata(version, interfaces(), ROOT / args.output)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     shown = archive.relative_to(ROOT) if archive.is_relative_to(ROOT) else archive
     print(f"{shown}  sha256 {digest}")

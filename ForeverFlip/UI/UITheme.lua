@@ -47,6 +47,8 @@ local C = {
     blue = hex("#827FFF"),
     word = hex("#B4B1FF"),
     chart = hex("#6D6BCF"), -- the bars of a chart
+    sales = hex("#1F9E96"), -- the units sold on a chart, and the best of them
+    salesTop = hex("#5CD6CC"),
     subA = hex("#252525"),
     subB = hex("#1E1E1E"),
     blueA = hex("#574ED1"),
@@ -60,6 +62,18 @@ local C = {
     info = hex("#9BC0FA"),
 }
 T.rgb = C
+-- The greens and reds that mean good and bad, as they are without the setting of safe colours.
+local APART = {
+    good = { green = hex("#90D87B"), onEdge = hex("#638D55") },
+    bad = {
+        red = hex("#FF9486"),
+        redA = hex("#FF9486"),
+        danger = hex("#FF9C99"),
+        alert = hex("#FF5946"),
+        alertLine = hex("#EF6453"),
+        undercutPart = hex("#FF7166"),
+    },
+}
 -- The Warcraft look of the Modern window (Settings -> Interface): the same pages in the warm stone,
 -- bronze and gold of the game's own frames, with the game's fonts. Its neutrals replace the
 -- greys above in place (T.applyPreferences), so every table that holds a colour follows.
@@ -2318,10 +2332,13 @@ local function stripChrome(frame)
     hideRegions(frame)
 end
 
--- The close button, a thin cross.
--- The standard close button retains Blizzard's texture and interaction states.
+-- The close button, a thin cross. The Warcraft look keeps the game's own: red with the gold cross.
 function T.closeButton(b)
     if rawget(b, "ffBg") then
+        return b
+    end
+    if T.warcraft then
+        b.ffBg = true
         return b
     end
     -- Use the standard button hit area and a visible close glyph on the branded shell.
@@ -3395,6 +3412,15 @@ function T.applyPreferences()
             C[name][j] = c[j]
         end
     end
+    for name, group in pairs(APART) do
+        for shade, plain in pairs(group) do
+            local c = s.safeColors and hex("#" .. UI.common.APART[name]) or plain
+            for j = 1, 3 do
+                C[shade][j] = c[j]
+            end
+        end
+    end
+    UI.common.paintMeanings()
     for name in pairs(T.code) do
         if C[name] then
             T.code[name] = code(C[name])

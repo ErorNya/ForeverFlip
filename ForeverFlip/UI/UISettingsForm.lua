@@ -103,6 +103,11 @@ Form.SWITCHES = {
         "Match the lowest price if going lower breaks your floor",
         "Off: when the undercut would go below your floor, the item is handled as one below its floor.",
     },
+    matchPrice = {
+        "Match instead of undercutting",
+        "Post at the lowest price, not under it",
+        "Players report that at an equal price the newest auction sells first. Your post then still goes ahead of the others without pushing the price down. Undercut by is not used while this is on.",
+    },
     skipOwn = {
         "Skip my own auctions",
         "Compare prices with other sellers only",
@@ -211,6 +216,9 @@ function UI.optionSet(setting, on)
         end
         if setting == "minimapButton" and UI.updateMinimap then
             UI.updateMinimap()
+        end
+        if setting == "safeColors" then
+            (UI.theme and UI.theme.applyPreferences or UI.common.paintMeanings)()
         end
         if setting == "sniperNoGear" and on then
             F.Sniper.dropSkipped()
@@ -946,6 +954,8 @@ function Form.applied()
     UI.tipCache = nil
     if UI.theme and UI.theme.applyPreferences then
         UI.theme.applyPreferences()
+    else
+        UI.common.paintMeanings()
     end
     if UI.applyUIScale then
         UI.applyUIScale()

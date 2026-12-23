@@ -3,8 +3,10 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 import zipfile
@@ -371,6 +373,41 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith(('tests/', 'tools/')) for name in names))
                 self.assertIn(('## Version: ' + version).encode(), package.read('ForeverFlip/ForeverFlip.toc'))
                 self.assertIn('ForeverFlip/Media/Logo.tga', names, 'the AddOns list icon is packaged')
+
+    def test_the_release_names_its_game_versions_for_addon_managers(self):
+        build = tool('build')
+        # WowUp offers a GitHub release to WoW Forever players only through this file.
+        with tempfile.TemporaryDirectory() as folder:
+            path = build.release_metadata('9.8.7', [16001, 120105], pathlib.Path(folder))
+            self.assertEqual(path.name, 'release.json')
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'releases': [{
+                'filename': 'ForeverFlip-9.8.7.zip', 'nolib': False,
+                'metadata': [{'flavor': 'forever', 'interface': 16001},
+                             {'flavor': 'mainline', 'interface': 120105}]}]})
+            with self.assertRaises(SystemExit):
+                build.release_metadata('9.8.7', [50504], pathlib.Path(folder))
+
+    def test_the_game_versions_come_from_the_toc(self):
+        build = tool('build')
+        toc = (build.ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')
+        self.assertIn('## Interface: ' + ', '.join(map(str, build.interfaces())), toc)
+
+    def test_the_release_workflow_attaches_it_and_runs_a_fixed_packager(self):
+        build = tool('build')
+        workflows = build.ROOT / '.github' / 'workflows'
+        self.assertIn('dist/release.json', (workflows / 'release.yml').read_text(encoding='utf-8'))
+        for name in ('release.yml', 'catalogs.yml', 'ci.yml'):
+            text = (workflows / name).read_text(encoding='utf-8')
+            used = re.findall(r'BigWigsMods/packager(?:@|\n\s+ref: )(\S+)', text)
+            self.assertTrue(used, name)
+            for ref in used:
+                self.assertRegex(ref, r'^[0-9a-f]{40}$', name)
+
+    def test_the_toc_names_the_addon_on_its_sites(self):
+        build = tool('build')
+        toc = (build.ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')
+        for line in ('X-Curse-Project-ID: 1814511', 'X-Wago-ID: qGYBxzNg', 'X-WoWI-ID: 27314'):
+            self.assertIn('## ' + line + '\n', toc)
 
     def test_addons_list_shows_it_under_auctions_with_its_icon(self):
         toc = (ROOT / 'ForeverFlip' / 'ForeverFlip.toc').read_text(encoding='utf-8')

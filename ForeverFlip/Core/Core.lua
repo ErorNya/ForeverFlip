@@ -9,8 +9,41 @@ function E.clock()
     return time()
 end
 
+-- While the scan works out one slice of its items nothing else runs, so the gold, the house and the
+-- character cannot change under it: they are asked for once a slice, where each item asked for them
+-- about ten times (E.hold(true) ... E.hold(false), Scan.lua).
+local held
+function E.hold(on)
+    held = on and {} or nil
+end
 function E.wallet()
+    if held then
+        held.wallet = held.wallet or GetMoney() or 0
+        return held.wallet
+    end
     return GetMoney() or 0
+end
+
+-- Alt-click on an item in the bags keeps it, or puts it back for sale. A player asked for a way to
+-- mark things while questing, without a merchant. Not at the auction house or a mailbox: other addons
+-- search, sell and send with the same click there.
+function E.canKeep()
+    return F.db ~= nil and not F.AH.isOpen() and not (MailFrame and MailFrame:IsShown())
+end
+function E.keepClick(bag, slot)
+    if not E.canKeep() then
+        return
+    end
+    local name, kept = F.Trade.toggleKept(bag, slot)
+    if not name then
+        return
+    end
+    local text = kept and "Kept: %s. Forever Flip does not sell or post it. Alt-click it again to undo."
+        or "No longer kept: %s."
+    F.Log.add("trade", string.format(F.Locale.text(text), name), { chat = true })
+    if MerchantFrame and MerchantFrame:IsShown() then
+        F.UI.merchant(true)
+    end
 end
 
 -- Neutral auction houses (goblin towns) have their own listings and a 15% cut. Each of the three
@@ -227,16 +260,21 @@ end
 
 local memo = {}
 function E.scope()
+    if held and held.scope then
+        return held.scope
+    end
     E.counts.scope = E.counts.scope + 1
     local realm = E.realmName()
     local hc = E.hardcore()
     local side = E.side()
-    if memo.scope and memo.realm == realm and memo.hc == hc and memo.side == side then
-        return memo.scope
+    if not (memo.scope and memo.realm == realm and memo.hc == hc and memo.side == side) then
+        E.counts.scopeBuilt = E.counts.scopeBuilt + 1
+        memo.realm, memo.hc, memo.side = realm, hc, side
+        memo.scope = tostring(realm) .. (hc and " (HC)" or "") .. "-" .. tostring(side)
     end
-    E.counts.scopeBuilt = E.counts.scopeBuilt + 1
-    memo.realm, memo.hc, memo.side = realm, hc, side
-    memo.scope = tostring(realm) .. (hc and " (HC)" or "") .. "-" .. tostring(side)
+    if held then
+        held.scope = memo.scope
+    end
     return memo.scope
 end
 
@@ -275,6 +313,9 @@ function E.wireMarket()
         end,
         depositFn = function(id, kind, d)
             return F.AH.depositFn(id, kind, d)
+        end,
+        isRetail = function()
+            return (F.AH.isRetail())
         end,
         saleRate = function(name)
             return F.Trade.rate(name)
@@ -508,6 +549,10 @@ end
 
 -- The records of the character playing.
 function E.char()
+    if held then
+        held.char = held.char or F.Data.char(F.db, E.owner())
+        return held.char
+    end
     return F.Data.char(F.db, E.owner())
 end
 
@@ -537,8 +582,8 @@ function E.changed()
 end
 
 -- Services tell the screen what happened (E.emit) instead of calling F.UI; the UI subscribes
--- (E.listen). E.notify stays the status message. Listeners run in the caller's frame, under its
--- error handler, in the order they subscribed.
+-- (E.listen). E.notify stays the status message. Listeners run in the caller's frame, in the order
+-- they subscribed. One that fails is reported with its stack and the others still hear the event.
 E.listeners = {}
 local emitHead, emitTail = 1, 0
 local emitQueue, emitPool, snapshot = {}, {}, {}
@@ -569,6 +614,17 @@ local function clearEmission()
     end
 end
 
+local function trace(err)
+    return tostring(err) .. (debugstack and (" | " .. debugstack(2, 6, 0)) or "")
+end
+
+-- xpcall takes no arguments in Lua 5.1. An event sent by a listener waits in the queue, so one
+-- listener runs at a time and these two never hold another's values.
+local listener, heard
+local function callListener()
+    listener(unpack(heard, 1, heard.n))
+end
+
 local function emitAll()
     while emitHead <= emitTail do
         local entry = emitQueue[emitHead]
@@ -578,8 +634,13 @@ local function emitAll()
                 snapshot[i] = list[i]
             end
             for i = 1, #snapshot do
-                snapshot[i](unpack(entry, 1, entry.n))
+                listener, heard = snapshot[i], entry
+                local ok, err = xpcall(callListener, trace)
+                if not ok then
+                    E.report("listener." .. entry.event .. ": " .. tostring(err))
+                end
             end
+            listener, heard = nil, nil
         end
         clearEmission()
     end
@@ -612,7 +673,8 @@ function E.emit(event, ...)
 end
 
 -- What the screen shows, for services that pace their work by it, read when asked: { frame (the
--- window exists), shown, section, filter, selected, selectedAt, buyHoverKey, vendorOrder }. The
+-- window exists), shown, section, filter, selected, selectedAt, buyHoverKey, vendorOrder, onlyDeals:
+-- the keys the quick filter of the Deals page leaves, nil when it is empty or not on screen }. The
 -- UI registers the reader (E.screenReader); without one nothing is shown. Read it, never keep it.
 local noScreen = { frame = false, shown = false }
 function E.screen()
@@ -686,12 +748,14 @@ local workUntil
 E.BACKGROUND_MS = 12
 -- Background work takes a share of the frame, whatever the frame rate. The limit was 12 ms at 40
 -- FPS and above, and at 160 FPS, where a frame is 6 ms, that made 55 of it. A quarter of the frame
--- leaves 160 FPS at about 128 and 60 FPS at 48. Reading a full scan at the auction house, which
--- the player waits for, gets E.WAITED_SHARE. Below 40 FPS the limit shrinks with the frame rate
+-- leaves 160 FPS at about 128 and 60 FPS at 48. The share is counted against the game's own part of
+-- the frame. Reading a full scan at the auction house, which the player waits for, gets
+-- E.WAITED_SHARE: 1.5 is 60% of the whole frame, and 160 FPS becomes about 65 while it runs. With
+-- 0.6 (38%) a house of 338,000 auctions took over two minutes. Below 40 FPS the limit shrinks with the frame rate
 -- (half of 12 ms at 20 FPS), never under 3 ms so scans and item loads still finish. It drops in
 -- the first slow frame and climbs back 1 ms a frame as the frame rate recovers.
 E.BACKGROUND_SHARE = 0.25
-E.WAITED_SHARE = 0.6
+E.WAITED_SHARE = 1.5
 -- Away from the auction house with the window closed nobody waits for the new prices: their import and
 -- the packing after it (E.restPass) take a tenth of the frame, for longer.
 E.AWAY_SHARE = 0.1
@@ -903,6 +967,61 @@ E.GUILD_DISCORD = {
     UpdateGuildLobby = true,
     UpdateDiscordServers = true,
 }
+-- Values of the game the addon's windows, tabs and merchant view work beside. A blocked action names
+-- only the function; which of these had taken on the addon's taint by then says where it came from.
+E.TAINT_WATCH = {
+    { "AuctionHouseFrame" },
+    { "AuctionHouseFrame", "Tabs" },
+    { "AuctionHouseFrame", "displayMode" },
+    { "AuctionHouseFrame", "selectedTab" },
+    { "MerchantFrame" },
+    { "MerchantFrame", "page" },
+    { "MerchantFrame", "selectedTab" },
+    { "MailFrame" },
+    { "OpenMailFrame" },
+    { "InboxFrame", "pageNum" },
+    { "UIPanelWindows", "AuctionHouseFrame" },
+    { "UIPanelWindows", "MerchantFrame" },
+    { "UISpecialFrames" },
+    { "StaticPopupDialogs" },
+}
+function E.tainted()
+    local out = {}
+    if not issecurevariable then
+        return out
+    end
+    for _, watch in ipairs(E.TAINT_WATCH) do
+        local name, key = watch[1], watch[2]
+        local owner = _G[name]
+        local ok, secure, by
+        if not key then
+            ok, secure, by = pcall(issecurevariable, name)
+        elseif type(owner) == "table" then
+            ok, secure, by = pcall(issecurevariable, owner, key)
+        end
+        if ok and not secure and by == "ForeverFlip" then
+            out[#out + 1] = key and name .. "." .. key or name
+        end
+    end
+    return out
+end
+
+-- DEV mode, once a second: a value that takes on the addon's taint is written into the trace once,
+-- right after the actions that did it.
+local taintSeen, taintAt = {}, nil
+function E.watchTaint(now)
+    if taintAt and now - taintAt < 1 and now >= taintAt then
+        return
+    end
+    taintAt = now
+    for _, name in ipairs(E.tainted()) do
+        if not taintSeen[name] then
+            taintSeen[name] = true
+            F.Log.trace("taint", "%s", name)
+        end
+    end
+end
+
 function E.onBlocked(event, addon, func)
     if addon ~= "ForeverFlip" or not F.db then
         return
@@ -937,6 +1056,10 @@ function E.onBlocked(event, addon, func)
     end
     if InCombatLockdown and InCombatLockdown() then
         doing[#doing + 1] = "in combat"
+    end
+    local tainted = E.tainted()
+    if tainted[1] then
+        doing[#doing + 1] = "tainted " .. table.concat(tainted, " ")
     end
     F.db.blockedActions = type(F.db.blockedActions) == "table" and F.db.blockedActions or {}
     local kept = F.db.blockedActions
@@ -1186,11 +1309,16 @@ local function addonLoaded(addon)
         -- the accent and the text size are theirs too.
         if F.UI and F.UI.theme and F.UI.theme.applyPreferences then
             F.UI.theme.applyPreferences()
+        elseif F.UI and F.UI.common.paintMeanings then
+            F.UI.common.paintMeanings()
         end
         if E.noSavedData and F.UI and F.UI.noSavedData then
             F.UI.noSavedData()
         end
         F.Log.init()
+        if F.Log.dev() then
+            E.freezeConstants()
+        end
         local fit = F.db.fitDropped
         if type(fit) == "table" then
             F.db.fitDropped = nil
@@ -1204,6 +1332,7 @@ local function addonLoaded(addon)
         E.applyCut()
         F.Mail.hook()
         F.Merchant.hook()
+        F.Compat.onBagAltClick(E.keepClick)
         F.Share.register()
         -- The price packs are addons of their own that need this one (so they stay off when it is
         -- disabled): they load after it, and the import starts once every addon has loaded.
@@ -1644,6 +1773,7 @@ function E.handle(event, ...)
     elseif event == "UI_ERROR_MESSAGE" then
         F.Merchant.onError(select(2, ...))
         F.Disenchant.onError(select(2, ...))
+        F.Mail.onError(select(2, ...))
         return -- every "not enough energy" arrives here: nothing to redraw
     elseif event == "PLAYER_REGEN_ENABLED" then
         if F.Log.awaitingTab then
@@ -1729,22 +1859,47 @@ function E.handle(event, ...)
     E.changed()
 end
 
--- Errors are reported once per message (chat and saved data), never once per frame.
-local reported = {}
+-- Errors are told once per message in a session, never once per frame; the saved entry counts the rest:
+-- `at` the first time, `last` the latest, `n` times in `sessions` sessions. A text with a changing
+-- number in it is a new message each time, so no more than ERROR_BURST new ones a minute are told.
+E.ERRORS_KEEP = 20
+E.ERROR_BURST = 10
+local reported, burst = {}, { at = 0, n = 0 }
 local function report(err)
     err = tostring(err)
-    if reported[err] then
+    local now = E.clock()
+    local entry = reported[err]
+    if entry then
+        entry.n, entry.last = (entry.n or 1) + 1, now
         return
     end
-    reported[err] = true
-    F.Log.add("error", err)
+    if now - burst.at >= 60 or now < burst.at then
+        burst.at, burst.n = now, 0
+    end
+    burst.n = burst.n + 1
+    if burst.n > E.ERROR_BURST then
+        E.errorsSkipped = (E.errorsSkipped or 0) + 1
+        return
+    end
     if F.db then
-        F.db.errors = F.db.errors or {}
-        table.insert(F.db.errors, 1, { at = E.clock(), version = F.version, message = err })
-        while #F.db.errors > 20 do
-            table.remove(F.db.errors)
+        local kept = type(F.db.errors) == "table" and F.db.errors or {}
+        F.db.errors = kept
+        for i, e in ipairs(kept) do
+            if type(e) == "table" and e.message == err then
+                entry = table.remove(kept, i)
+                entry.n, entry.sessions = (tonumber(entry.n) or 1) + 1, (tonumber(entry.sessions) or 1) + 1
+                entry.last, entry.version = now, F.version
+                break
+            end
+        end
+        entry = entry or { at = now, version = F.version, message = err }
+        table.insert(kept, 1, entry)
+        while #kept > E.ERRORS_KEEP do
+            table.remove(kept)
         end
     end
+    reported[err] = entry or {}
+    F.Log.add("error", err)
 end
 E.report = report
 
@@ -1756,9 +1911,6 @@ function E.try(name, fn, ...)
         E.report(name .. ": " .. tostring(err))
     end
     return ok
-end
-local function trace(err)
-    return tostring(err) .. (debugstack and (" | " .. debugstack(2, 6, 0)) or "")
 end
 
 local eventStack, eventDepth = {}, 0
@@ -1793,8 +1945,7 @@ end
 -- frame does not listen while one is read and evaluated.
 local deaf = false
 local function hearReplicate()
-    local job = F.Scan.job
-    local quiet = job ~= nil and job.state ~= "waiting"
+    local quiet = F.Scan.reading()
     if quiet ~= deaf then
         deaf = quiet
         local call = quiet and frame.UnregisterEvent or frame.RegisterEvent
@@ -1854,6 +2005,28 @@ end
 -- `waited`: the jobs (".step") the shared deadline turned away, and for how many frames in a row.
 -- `lateTurn`: the one that waited longest, which has its turn this frame even if the time is up.
 local waited, lateTurn = {}, nil
+-- DEV mode: the tables of defaults, profiles and formats, which nothing may change after loading.
+function E.freezeConstants()
+    local D, R = F.Data, F.Rules
+    for _, t in ipairs({
+        D.DEFAULTS,
+        D.START,
+        D.PRESETS,
+        D.PRESET_UNITS,
+        D.DAY_KEYS,
+        D.COLD_FIELDS,
+        D.WARM_FIELDS,
+        R.FIELDS,
+        R.OPTIONS,
+        R.CORE,
+        R.PROFILE,
+        R.SWITCHES,
+        R.STRATEGIES,
+    }) do
+        F.Compat.freeze(t)
+    end
+end
+
 local function pickLate()
     local most = 0
     lateTurn = nil
@@ -1896,16 +2069,21 @@ local function part(dev, name, fn, ...)
     if dev then
         d0, p0, s0 = F.Log.work()
     end
-    local ok, err = pcall(fn, ...)
+    local made, ok, err
+    if phase then
+        made, ok, err = F.Compat.measure(fn, ...)
+    else
+        ok, err = pcall(fn, ...)
+    end
     if not ok then
         report(name .. ": " .. tostring(err))
     end
     local finish = F.Log.ms()
     local spent = finish - t0
     local after = kb0 and F.Log.kb()
-    local kb = kb0 and after - kb0
+    local kb = made or kb0 and after - kb0
     if phase then
-        F.Log.jobSlice(phase, t0, finish, kb0, after, workUntil)
+        F.Log.jobSlice(phase, t0, finish, kb0, after, workUntil, kb)
     end
     local work = dev and F.Log.workSince(name, d0, p0, s0) or ""
     F.Log.cpuNote("part", name, spent)
@@ -1994,6 +2172,9 @@ function E.update(elapsed)
     local now = GetTime and GetTime() or E.clock()
     local dev = F.Log.dev()
     E.paceFrame(elapsed, E.lastUpdateMs)
+    if dev then
+        E.watchTaint(now)
+    end
     if dev and (elapsed or 0) >= 0.08 and F.AH.isOpen() then
         F.Log.stat("frame.gap.ms", elapsed * 1000)
         if not E.gapTrace or now - E.gapTrace >= 1 then
@@ -2089,6 +2270,7 @@ function E.update(elapsed)
         or F.Scan.busy()
         or F.Scan.rebuilding()
         or F.Scan.repricing
+        or F.Scan.packing()
         or F.Raw.job
         or F.Trade.busy()
         or F.Trade.postingNow()
@@ -2098,7 +2280,14 @@ function E.update(elapsed)
     -- A pass that packed nothing means the records are quiet; the next one waits a second, because
     -- an idle session spent a millisecond a frame sweeping 58,000 records for six packs a minute.
     -- Neither it nor the collector's help runs in combat: both can wait, and a fight cannot.
-    if F.Raw.job or F.Scan.busy() or F.Scan.rebuilding() or F.Scan.repricing or F.Advisor.housesJob then
+    if
+        F.Raw.job
+        or F.Scan.busy()
+        or F.Scan.rebuilding()
+        or F.Scan.repricing
+        or F.Scan.packing()
+        or F.Advisor.housesJob
+    then
         gc.asked = true
     end
     if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
@@ -2169,7 +2358,7 @@ function E.update(elapsed)
     -- once after the player's own click or check (E.urgent).
     local batch = F.Deals.batch
     local background = batch and batch.active
-        or F.Scan.job ~= nil and F.Scan.job.state ~= "waiting"
+        or F.Scan.reading()
         or F.Sniper.inFlight()
         or F.Sniper.active() and F.AH.isOpen()
     local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
@@ -2537,6 +2726,45 @@ SlashCmdList.FOREVERFLIP = function(msg)
         if F.UI and F.UI.refreshMessages then
             F.UI.refreshMessages()
         end
+        return
+    end
+    if msg == "client" then
+        -- The newer game calls the addon uses or could use, tried once (Compat.checkClient). The
+        -- text is a chunk of saved history as long as those a logout writes.
+        local rows = {}
+        for i = 1, 6000 do
+            rows[i] = string.format("%d,%d,%d,%d;", 20000 + i % 30, 1000 + i * 7919 % 9000, i * 31 % 977, i % 13)
+        end
+        local r = F.Compat.checkClient(U.concat(rows), "Interface\\AddOns\\ForeverFlip\\Media\\Codex-check.svg")
+        local function answer(value)
+            return value and L("yes") or L("no")
+        end
+        local version, build = "?", "?"
+        if GetBuildInfo then
+            version, build = GetBuildInfo()
+        end
+        local lines = {
+            string.format("Forever Flip %s, %s %s", F.version, version, build),
+            string.format(L("The game has: %s"), table.concat(r.have, ", ")),
+            string.format(L("Missing: %s"), r.missing[1] and table.concat(r.missing, ", ") or "-"),
+            r.packed
+                    and string.format(
+                        L(
+                            "Saved history: %d bytes became %d in %.2f ms and were read back in %.2f ms. The same text: %s"
+                        ),
+                        r.size,
+                        r.packed,
+                        r.packMs,
+                        r.unpackMs,
+                        answer(r.same)
+                    )
+                or L("Saved history stays uncompressed in this client."),
+            string.format(L("Broken letters count as digits: %s"), answer(r.digits)),
+            string.format(L("A frozen table refuses a write: %s"), answer(r.frozen)),
+            string.format(L("Memory of one call: %s"), r.kb and string.format("%.1f KiB", r.kb) or "-"),
+            string.format(L("An SVG icon of the addon loads: %s"), answer(r.svg)),
+        }
+        F.UI.showText(L("Game check: press Ctrl+A, then Ctrl+C to copy."), table.concat(lines, "\n"))
         return
     end
     if msg == "probe" then

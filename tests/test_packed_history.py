@@ -13,6 +13,11 @@ local function same(a, b)
     for k in pairs(b) do if a[k] == nil then return false end end
     return true
 end
+-- Records of hz3 are read on first use; a comparison of every field asks for all of them.
+local function readAll(history)
+    for key, h in pairs(history) do assert(D.thaw(h), key) end
+    return history
+end
 -- Files below are opened at the current schema, so the migrations (which drop older sales
 -- models) do not run.
 local function record()
@@ -65,7 +70,8 @@ class PackedHistoryTests(unittest.TestCase):
         m.hz={valid,unpack(broken)}
         assert(D.openChunks(F.db)==1 and same(m.history.a,raw))
         assert(same(m.hz,broken) and not m.history.b)
-        assert(D.chunkHistories(F.db)==1 and D.openChunks(F.db)==1 and same(m.history.a,raw))
+        assert(D.chunkHistories(F.db)==1 and D.openChunks(F.db)==1 and same(readAll(m.history).a,raw))
+        assert(same(m.hz,broken) and not m.hz3)
         ''')
 
     def test_short_names_save_space_and_keep_every_field_and_byte(self):
@@ -84,14 +90,15 @@ class PackedHistoryTests(unittest.TestCase):
         D.CHUNK_BYTES = 32768
         assert(D.chunkHistories(F.db) == 200 and not next(m.history))
         local size = 0
-        assert(#m.hz2 > 1)
-        for _, s in ipairs(m.hz2) do
+        assert(#m.hz3 > 1 and not m.hz2)
+        for _, s in ipairs(m.hz3) do
             assert(#s <= D.CHUNK_BYTES)
             size = size + #s
         end
         assert(size < old * 0.94, size .. ' vs ' .. old)
-        assert(D.openChunks(F.db) == 200 and not m.hz2)
-        assert(same(m.history, expected))
+        assert(D.openChunks(F.db) == 200)
+        assert(same(readAll(m.history), expected))
+        assert(not m.hz3, 'a string whose records were all read is not kept twice')
         D.openHistories(F.db)
         for _, h in pairs(m.history) do
             assert(not D.isOpen(h) and h.sales.hours == 4.25 and #h.days == 3)
@@ -113,7 +120,7 @@ class PackedHistoryTests(unittest.TestCase):
         local h = m.history.a
         assert(h.scan.market == 20 and h.lots == '1:2:3' and h.units == 7)
         assert(m.history.b.shared.m == 22376 and m.history.c.hits == 2)
-        assert(not m.hz and not m.hz2)
+        assert(not m.hz and not m.hz2 and not m.hz3)
         ''')
 
     def test_an_unknown_or_short_chunk_stays_intact_and_cannot_shadow_the_next_one(self):
@@ -136,7 +143,7 @@ class PackedHistoryTests(unittest.TestCase):
         m.history.a, m.history.b = h, {tooNew=function() end}
         D.CHUNK_BYTES = 4096
         assert(D.chunkHistories(F.db) == 1 and m.history.b.tooNew)
-        assert(D.openChunks(F.db) == 1 and same(m.history.a, h))
+        assert(D.openChunks(F.db) == 1 and same(readAll(m.history).a, h))
         ''')
 
     def test_a_packed_record_reads_back_as_the_record_it_was(self):

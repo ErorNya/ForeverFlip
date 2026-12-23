@@ -530,6 +530,30 @@ class LookupTests(unittest.TestCase):
         assert(U.fold('\195\137toffe')==U.fold('\195\169toffe'))
         assert(U.fold('\208\160\208\163')=='\209\128\209\131')''')
 
+    def test_a_search_ignores_accents_but_names_stay_apart(self):
+        run(SETUP + r'''local U=ForeverFlip.Util
+        for typed, name in pairs({epee='Épée', oeuvre='Œuvre', lodz='ŁÓDŹ', strasse='Straße', nino='NIÑO', ['ежик']='Ёжик'}) do
+            assert(U.searchText(name)==U.searchText(typed), name)
+            assert(U.fold(name)~=U.fold(typed), name)
+        end
+        assert(U.searchText('Їжак Й')=='їжак й' and U.searchText('龙 Copper')=='龙 copper')
+        assert(U.searchText(nil)=='')''')
+
+    def test_a_lookup_finds_a_name_typed_without_its_accents(self):
+        # The game answers with whatever its own search finds: here, everything.
+        run(LOOKUP + '''local send=C_AuctionHouse.SendBrowseQuery
+        C_AuctionHouse.SendBrowseQuery=function() send({searchString=''}) end
+        addItem(8172,'Épée courte',0,'commodity');addAuction(8172,900,5)
+        lookup('epee') assert(got.key=='c:8172' and got.name=='Épée courte', tostring(got.message))''')
+
+    def test_the_exact_name_wins_over_one_that_differs_by_an_accent(self):
+        run(LOOKUP + '''local send=C_AuctionHouse.SendBrowseQuery
+        C_AuctionHouse.SendBrowseQuery=function() send({searchString=''}) end
+        addItem(8172,'Epee',0,'commodity');addAuction(8172,900,5)
+        addItem(8173,'Épee',0,'commodity');addAuction(8173,900,5)
+        lookup('épee') assert(got.key=='c:8173', tostring(got.message))
+        lookup('epee') assert(got.key=='c:8172', tostring(got.message))''')
+
 
 class SniperGearTests(unittest.TestCase):
     def test_equipment_is_left_out_unless_on_the_shopping_list(self):

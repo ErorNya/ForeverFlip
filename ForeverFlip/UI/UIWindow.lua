@@ -697,9 +697,18 @@ local function buildHeader(win)
     W.more = more
 
     -- The right side, from the edge in: close, mode, the gold, the house.
-    local close = squareButton(head, "control-close", nil, function()
-        F.AH.close()
-    end, true)
+    local close
+    if th.warcraft then
+        close = UI.closeControl(head) -- the game's red button with the gold cross
+        close:ClearAllPoints()
+        close:SetScript("OnClick", function()
+            F.AH.close()
+        end)
+    else
+        close = squareButton(head, "control-close", nil, function()
+            F.AH.close()
+        end, true)
+    end
     close:SetSize(24.6, 24.6)
     close:SetPoint("RIGHT", head, "RIGHT", -12.3, 0)
     -- The split-pane glyph opens Simple mode; while that is open the button leads back to Expert mode.
@@ -792,10 +801,13 @@ local function buildHeader(win)
         end
         W.placeTabs()
         mode.icon:SetSize(14.05, 14.05)
-        close.icon:SetSize(14.9, 14.9)
+        local cross = rawget(close, "icon")
         th.asset(mode.icon, "icon-split")
-        th.asset(close.icon, "control-close")
-        for _, b in ipairs({ mode, close }) do
+        if cross then
+            cross:SetSize(14.9, 14.9)
+            th.asset(cross, "control-close")
+        end
+        for _, b in ipairs({ mode, cross and close }) do
             b.icon:SetVertexColor(C.soft[1], C.soft[2], C.soft[3])
             b.icon:ClearAllPoints()
             b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)

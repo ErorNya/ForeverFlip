@@ -57,9 +57,21 @@ UIErrorsFrame = {
 
 -- Widgets
 local methods = {}
+-- A name the game's widgets do not have is nil here too, so a misspelt method fails in a test and not
+-- first in the game. widgetMethods is tests/widget_methods.lua, from the documentation of both clients.
+-- Names in lower case are the addon's own fields: many tests still expect a function there.
+local function missing(w, k)
+    local known = widgetMethods and widgetMethods[rawget(w, "kind")]
+    return known and type(k) == "string" and k:find("^%u") and not known:find(" " .. k .. " ", 1, true)
+end
 local meta = {
-    __index = function(_, k)
-        return methods[k] or function() end
+    __index = function(w, k)
+        if methods[k] then
+            return methods[k] -- on every widget: tests look a text up over all of them
+        end
+        if not missing(w, k) then
+            return function() end
+        end
     end,
 }
 widgets = {}
@@ -304,6 +316,7 @@ end
 UIParent = CreateFrame("Frame")
 AuctionHouseFrame = CreateFrame("Frame")
 AuctionHouseFrame.Tabs = { CreateFrame("Button") }
+AuctionHouseFrame.SetTitle = function() end -- from PortraitFrameTemplate
 MerchantFrame = CreateFrame("Frame")
 function hooksecurefunc() end
 -- enableHooks() makes hooksecurefunc a real post-hook (after the hooked function, same arguments).

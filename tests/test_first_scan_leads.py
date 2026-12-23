@@ -464,7 +464,7 @@ class FirstScanLeadTests(unittest.TestCase):
                 F.AH.clientVendorPrice=info
                 F.AH.vendorKnown=known
                 """)+"""
-                assert(D.forPurchase(k,'median').risk==100 and D.review(k,'flip'))
+                assert(D.forPurchase(k,'median').risk==1 and D.review(k,'flip'))
                 """+("""
                 S.save()
                 S.last,D.list=nil,{}
@@ -551,11 +551,11 @@ class FirstScanLeadTests(unittest.TestCase):
         local d=D.forPurchase(k,'median')
         d.risk,d.profit,d.vendor,d.ev,d.verified=100,2000,nil,900,now
         D.priceDeposits(k,1050,1050,S.last,{})
-        assert(d.risk==628 and d.profit==1472 and not d.verified)
+        assert(d.risk==630 and d.profit==1470 and not d.verified)
         assert(d.ev==F.Market.dealExpected(d,d.evSure,1050) and d.ev~=900)
         assert(d.roi==d.profit/d.cost and D.forPurchase(k,'median')==d and D.review(k,'vendor'))
         D.priceDeposits(k,1050,1050,S.last,{})
-        assert(d.profit==1472)
+        assert(d.profit==1470)
         """)
 
     def test_watched_unsold_and_zero_prices_do_not_create_review_leads(self):
