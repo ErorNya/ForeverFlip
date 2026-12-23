@@ -30,9 +30,11 @@ uses the same names as the welcome page and the Windows app.
 
 ## Not released yet
 
-The work chosen from the 23 December research is in all three repositories. In the addon all of it is on `main`. In Sync and the
-site only the formulas are committed, and nothing is deployed. The addon was installed into the maintainer's WoW Forever on 23 December for the checks below. The
-changelogs list what players get. Before a release:
+The work chosen from the 23 December research is in all three repositories. In the addon and in Sync all of it is on `main`,
+in the site only the formulas are committed. No new Sync is released and the site is not deployed. The community data job
+runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
+was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
+Before a release:
 
 1. Run T75 to T101 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
    the letter button cannot be proved outside the game.
@@ -233,14 +235,15 @@ offline tests pass. Nothing of it has run in the game.
 
 ## From the research findings, not released
 
-The Decision section of `docs/research/all-findings-2026-12-23.md` in the workspace lists what was taken and why. Done in
-the working copy, tested offline only:
+The Decision section of `docs/research/all-findings-2026-12-23.md` in the workspace lists what was taken and why. On
+`main`, tested offline only:
 
 - A failing `Engine.listen` listener is reported and the others still hear the event.
 - Setting `matchPrice`, off by default. T80 checks which of two equal prices sells first.
 - `release.json`, project IDs in the TOC, the packager at a fixed commit, `/ff bug` in the bug form.
 - Sync: `sync_log.py`, flushed settings with a copy, recovery of an interrupted addon update, a start check of a new Sync
-  before it replaces the running one. CI also tries Sync on Python 3.14, without failing the run.
+  before it replaces the running one. CI also tries Sync on Python 3.14, without failing the run. There it stops at
+  `Missing terms for the installed Tcl version.`, so that licence text has to come before the build moves to 3.14.
 
 These wait for a number or an answer from the game:
 
