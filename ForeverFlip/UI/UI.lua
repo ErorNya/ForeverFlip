@@ -247,6 +247,13 @@ end
 function UI.common.minus()
     return UI.theme and UI.theme.minus() or "-"
 end
+-- A font of a string measured or fitted here. The Classic window has no theme to choose one.
+function UI.common.setFont(fs, file, size, flags)
+    if UI.theme then
+        return UI.theme.useFont(fs, file, size, flags)
+    end
+    return fs:SetFont(file, size, flags or "")
+end
 -- What stands for a figure nobody has.
 function UI.common.none()
     return UI.classic and "-" or "—"
@@ -364,6 +371,8 @@ function UI.scanClick()
         F.Engine.notify(why)
     end
 end
+
+UI.common.scanClick = UI.scanClick
 
 -- The scan as the next step of an empty page: its label and its click. Nothing while one runs or
 -- cannot start: the scan button above says why. `full`: only a full scan would fill the page.
@@ -605,14 +614,15 @@ local MESSAGES = {
     bought_more = "Bought one lot. The resale price counts on the other cheap lots too: press Buy again.",
     buy_failed = "The auction house reported a purchase failure. The deal is checked again.",
     buy_unknown = "No answer from the auction house. Settle the purchase in the Journal.",
-    buy_busy = "The auction house is still answering a search: press Buy again in a moment.",
+    buy_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press Buy again.",
     buy_recheck = "Another item was searched since this lot was read, and the auction house would not sell it: reading it again. Press Buy once more.",
     buy_no_answer = "No answer to the purchase in 30 seconds (no money spent yet). If the money leaves later it is booked then; check before buying the same lot again.",
     bought_late = "The purchase went through after all: booked now.",
     posted = "Auction created.",
     post_sent = "Posting... waiting for the auction house to confirm.",
     buy_dropped = "The auction house threw the purchase away (too many messages): press Buy again.",
-    post_busy = "The auction house is busy: press again in a moment.",
+    post_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press again.",
+    way_free = "The auction house is free: press again now.",
     post_dropped = "The auction house threw the post away (too many messages): press again.",
     post_unconfirmed = "The auction house did not confirm the post: check My auctions, then press again.",
     post_partial_unconfirmed = "Only part of the post was confirmed: check My auctions before retrying.",
@@ -2338,8 +2348,10 @@ end
 -- The lists of the pages. `columns` = { {label, width, align, tip, money = true}, ... }: the first is
 -- the item (icon and name) and takes the width the others leave, money cells are set a size smaller.
 -- `size`: the height of a row and of the headings, the icon's side, and `small` for the lists inside
--- a card. Up to four rows stand taller, so that a short list does not look like a broken long one.
-local SPARSE_ROWS, SPARSE_HEIGHT = 5, 41.25
+-- a card. Every list has rows of one height, however few it holds.
+-- STRETCH: how far a row may stray from its height, so that whole rows fill the list: what was left
+-- under the last one looked like a missing row.
+local STRETCH = 0.075
 local NAME_ROOM = 170 -- what a widened column leaves the name, its icon included
 
 local function table_(parent, columns, rows, onClick, onSort, size)
@@ -2406,12 +2418,19 @@ local function table_(parent, columns, rows, onClick, onSort, size)
         end
         bar.resize(t.size * height)
     end
-    local function wantedRow(count)
+    local function wantedRow()
         local compact = F.db and F.db.settings.compactRows and normalHeight >= 28
-        if not (size.small or size.even or compact) and normalHeight >= 28 and count > 0 and count < SPARSE_ROWS then
-            return SPARSE_HEIGHT
-        end
         return compact and normalHeight - 5 or normalHeight
+    end
+    -- How many rows fill `room` and how high each is then.
+    local function fillRows(room)
+        local wanted = wantedRow()
+        local count = math.max(1, math.min(rows, math.floor(room / wanted + 0.5)))
+        local height = room / count
+        if math.abs(height - wanted) <= wanted * STRETCH then
+            return count, height
+        end
+        return math.max(1, math.min(rows, math.floor(room / wanted + 0.01))), wanted
     end
     local function layoutRules(count)
         local win = UI.win and UI.win.frame
@@ -2451,7 +2470,7 @@ local function table_(parent, columns, rows, onClick, onSort, size)
     -- How high the card is with `count` rows and nothing under them. With none it holds the
     -- explanation and its button.
     function t.cardHeight(count)
-        local body = count > 0 and count * wantedRow(count) or 62 + 20 * emptyLines + stepRoom
+        local body = count > 0 and count * wantedRow() or 62 + 20 * emptyLines + stepRoom
         return HEAD + 2 + body + 0.5 -- a hair over, so rounding never costs a row
     end
     -- A second, smaller line under the name of a row: why the row is there.
@@ -2476,7 +2495,6 @@ local function table_(parent, columns, rows, onClick, onSort, size)
     -- The part of a sorted list the rows show, from the scroll offset; the first header counts.
     function t.window(list)
         local total = #list
-        setHeight(wantedRow(total))
         -- No more rows than the card has room for: the By item page's lists ran past its card and
         -- out of the window. The rows past it stay empty (and hidden by the page's fill).
         local footerHeight = rawget(parent, "footerHeight") or 0
@@ -2492,14 +2510,21 @@ local function table_(parent, columns, rows, onClick, onSort, size)
                 room = top - bottom
             end
         end
+        local fit, height = t.size, wantedRow()
         if room and room > 0 then
             local available = room - HEAD - 2 - footerHeight
-            local fit = math.max(1, math.min(rows, math.floor(available / ROW + 0.01)))
-            if fit ~= t.size then
-                t.size = fit
-                bar.resize(fit * ROW)
+            if planned then -- the card was made for its rows
+                fit = math.max(1, math.min(rows, math.floor(available / height + 0.01)))
+            else
+                fit, height = fillRows(available)
             end
         end
+        local resized = fit ~= t.size
+        t.size = fit
+        if ROW == height and resized then
+            bar.resize(fit * ROW)
+        end
+        setHeight(height)
         t.total = total
         if total > 0 and t.nextStep then
             t.explain(nil)
@@ -3529,7 +3554,7 @@ function UI.show(id, reveal)
         -- The view of My items comes with the id; the page itself opens its first view, For sale.
         local view = filter == "hidden" and "hidden" or "sale"
         if view ~= UI.sellView then
-            UI.sellView, UI.sellSureCheck = view, nil
+            UI.sellView = view
             UI.clearSellSelection()
         end
     end
@@ -3950,6 +3975,7 @@ UI.shared.editbox = editbox
 UI.shared.hint = UI.tip
 UI.shared.icon = icon
 UI.shared.nameOf = nameOf
+UI.common.nameOf = nameOf
 UI.shared.atlas = atlas
 UI.shared.table_ = table_
 UI.shared.dropSelection = dropSelection

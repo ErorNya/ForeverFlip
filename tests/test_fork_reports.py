@@ -147,14 +147,53 @@ class QueuedScanTests(unittest.TestCase):
         S.step()
         assert(S.job and not S.wanted,'sent once the way is free')""")
 
-    def test_a_click_during_the_players_own_check_is_not_queued(self):
+    def test_a_click_waits_for_any_search_but_never_for_a_purchase(self):
         run("""local F=ForeverFlip
         local S,D=F.Scan,F.Deals
         F.AH.isOpen=function() return true end
+        F.AH.available=function() return true end
+        F.AH.ready=function() return true end
         S.cooldown=function() return 0 end
+        F.db.settings.sniper=false
         D.search={source='manual',key='c:10'}
         local ok,why=S.request()
+        assert(not ok and why=='scan_queued' and S.wanted,tostring(why))
+        D.search,S.wanted=nil,nil
+        F.Trade.busy=function() return true end
+        ok,why=S.request()
         assert(not ok and why=='busy' and not S.wanted,tostring(why))""")
+
+    def test_a_click_while_the_auction_house_opens_waits_with_the_sniper_off(self):
+        # The own auctions and their prices are asked for on opening, and the server answers one
+        # message at a time: Full scan was greyed out for the first two seconds.
+        run(SETUP + """local F=ForeverFlip
+        local S,D=F.Scan,F.Deals
+        F.db.settings.sniper,F.db.lastScan=false,nil
+        throttleReady=false
+        F.UI.frame:Show();F.UI.refresh()
+        assert(F.UI.scanButton:IsEnabled(),'pressable')
+        F.UI.scanButton:Click()
+        assert(S.wanted and not S.job,'waits for its turn')
+        throttleReady=true
+        S.step()
+        assert(S.job and not S.wanted,'sent as soon as the way is free')""")
+
+    def test_check_all_gives_way_to_a_clicked_full_scan(self):
+        run(SETUP + """local F=ForeverFlip
+        local S,D=F.Scan,F.Deals
+        F.db.settings.sniper,F.db.lastScan=false,nil
+        throttleReady=false
+        D.enqueue('i:30',function() end,nil,true)
+        assert(#D.requests==1 and not D.search,'a check of Check all waits in line')
+        throttleReady=true
+        local ready=F.AH.ready
+        S.wanted=now+20
+        F.AH.ready=function(peek) return not S.wanted and ready(peek) end
+        D.step()
+        assert(not D.search and #D.requests==1,'and starts nothing before the scan')
+        S.wanted=nil
+        D.step()
+        assert(D.search,'then goes on')""")
 
 
 class SellingPageTests(unittest.TestCase):
@@ -172,11 +211,11 @@ class SellingPageTests(unittest.TestCase):
         assert(sent==0 and D.search.waitKey,'held on the selling page')
         F.Scan.wanted=now+20
         D.step()
-        assert(sent==1,'a queued full scan lets it end')
+        assert(sent==0 and F.Scan.canStart(),'its next version does not go before a clicked full scan')
         F.Scan.wanted,shown=nil,false
         D.search.waitKey,D.search.readyAt=true,0
         D.step()
-        assert(sent==2,'goes on elsewhere')""")
+        assert(sent==1,'goes on elsewhere')""")
 
 
 class SellingPauseTests(unittest.TestCase):

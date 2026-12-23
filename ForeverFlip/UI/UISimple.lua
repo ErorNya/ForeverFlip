@@ -450,6 +450,22 @@ local function lookUp(key, link)
     end
 end
 
+-- The name takes what the figures at the right leave: they are as long as the price, and a fixed
+-- width ran the name under a price in gold.
+local NAME_LEFT = 39.5
+local function drawnWidth(fs)
+    local wide = fs.GetUnboundedStringWidth and tonumber((fs:GetUnboundedStringWidth()))
+    return wide and wide > 0 and wide or tonumber((fs:GetStringWidth())) or 0
+end
+local function fitName(r)
+    local figures = math.max(drawnWidth(r.value), drawnWidth(r.detail))
+    local count = drawnWidth(r.qty)
+    local room = INNER - 2 - NAME_LEFT - 8.8 - figures - 10 - (count > 0 and count + 6 or 0)
+    room = math.max(40, room)
+    r.name:SetWidth(room)
+    r.qty:SetPoint("LEFT", NAME_LEFT + math.min(room, math.ceil(drawnWidth(r.name))) + 6, UI.theme.TEXT_LIFT)
+end
+
 local function createRow(page, i)
     local th = UI.theme
     local C = th.rgb
@@ -503,10 +519,14 @@ local function createRow(page, i)
     r.detail:SetWordWrap(false)
     r.name = text(r, "GameFontHighlight")
     r.name:SetFontObject(th.strong("ForeverFlipSimpleName", 11.4, C.white))
-    r.name:SetPoint("LEFT", 39.5, th.TEXT_LIFT)
-    r.name:SetWidth(218)
+    r.name:SetPoint("LEFT", NAME_LEFT, th.TEXT_LIFT)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
+    -- Its own text, so that a long name is cut before it and not together with it.
+    r.qty = text(r, "GameFontHighlight")
+    r.qty:SetFontObject(th.strong("ForeverFlipSimpleName", 11.4, C.white))
+    r.qty:SetPoint("LEFT", NAME_LEFT, th.TEXT_LIFT)
+    r.qty:SetWordWrap(false)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r:SetScript("OnClick", function(self, mouse)
         F.Engine.input()
@@ -787,7 +807,7 @@ local function createSimple()
     local function tool(caption, glyph, onClick)
         local b = action(w, caption, 60, onClick)
         th.buttonIcon(b, glyph)
-        b.labelHeight, b.labelPad, b.minWidth = 28.1, 38.6, 60
+        b.labelHeight, b.labelPad, b.minWidth = 28.1, 38.6, (INNER - 7) / 2
         b:SetHeight(28.1)
         b.fitWidth()
         return b
@@ -800,12 +820,13 @@ local function createSimple()
     w.second = tool("Check all", "check", secondary)
     UI.checkAllTip(w.second, "ANCHOR_TOP")
     w.second:SetPoint("LEFT", w.scan, "RIGHT", 7, 0)
-    -- How much the tab lists, and how old the scan behind it is.
-    w.age = text(w, "GameFontHighlightSmall")
+    -- How much the tab lists, and how old the scan behind it is: in the header, where no caption of
+    -- the buttons reaches it.
+    w.age = text(w.head, "GameFontHighlightSmall")
     w.age:SetFontObject(th.text("ForeverFlipSimpleAge", 10.5, C.muted))
-    w.age:SetPoint("RIGHT", w, "TOPRIGHT", -PAD, -112.4 + th.TEXT_LIFT)
+    w.age:SetPoint("RIGHT", w.close, "LEFT", -12, th.TEXT_LIFT)
     w.age:SetWordWrap(false)
-    w.amount = text(w, "GameFontHighlightSmall")
+    w.amount = text(w.head, "GameFontHighlightSmall")
     w.amount:SetFontObject(th.strong("ForeverFlipSimpleCount", 10.5, C.white))
     w.amount:SetPoint("RIGHT", w.age, "LEFT", 0, 0)
     w.amount:SetWordWrap(false)
@@ -1054,6 +1075,12 @@ function UI.refreshSimple()
         end
     end
     name(w.scan, UI.scanCaption and UI.scanCaption() or L("Full scan"))
+    -- A long caption widens the scan button; Check all gives up the room for it.
+    local share = INNER - 7 - math.max((INNER - 7) / 2, tonumber((w.scan:GetWidth())) or 0)
+    if w.second.minWidth ~= share then
+        w.second.minWidth = share
+        w.second.fitWidth()
+    end
     w.scan:SetEnabled(UI.scanReady())
     for _, t in ipairs(TABS) do
         w.tabs[t.id].choose(t.id == state.tab)
@@ -1075,7 +1102,7 @@ function UI.refreshSimple()
             local key = e.key or ("i:" .. e.id)
             local item = U.parseKey(key)
             if state.tab == "buy" then
-                UI.bindDeal(r, e, nil, nil, UI.dealSure(e, F.Engine.clock()))
+                UI.bindDeal(r, e, nil, UI.dealSure(e, F.Engine.clock()))
             else
                 UI.bindRowItem(r, key, e.link)
             end
@@ -1087,11 +1114,13 @@ function UI.refreshSimple()
             else
                 qty, detail, value, good = tab.format(e)
             end
-            r.name:SetText(UI.listName(title) .. (qty and "  " .. UI.C.good .. "×" .. qty .. "|r" or ""))
+            r.name:SetText(UI.listName(title))
+            r.qty:SetText(qty and UI.C.good .. "×" .. qty .. "|r" or "")
             r.detail:SetText(UI.sentence(detail))
             local color = UI.theme.rgb[good and "green" or "white"]
             r.value:SetTextColor(color[1], color[2], color[3])
             r.value:SetText(value)
+            fitName(r)
             r.mark:SetShown(key == state.selected)
             r.nextMark:SetShown(next_ ~= nil and key == next_)
             r:Show()

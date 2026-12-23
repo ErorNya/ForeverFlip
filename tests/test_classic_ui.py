@@ -213,7 +213,7 @@ class ClassicUI(unittest.TestCase):
             assert(#UI.myBidTable.rows == 15 and UI.myBidText)
             assert(#UI.undercutTable.rows == 10 and UI.fightBox)
             UI.show('bids')
-            assert(UI.bidButton:IsShown() and UI.bidCheckButton:IsShown())
+            assert(UI.bidButton:IsShown() and UI.bidCheck:IsShown())
             UI.show('mybids')
             assert(UI.myBidBuyout:IsShown() and UI.myBidAgain:IsShown())
         ''')
@@ -254,6 +254,43 @@ class ClassicUI(unittest.TestCase):
         ''')
         clean(lua)
 
+    def test_the_shopping_list_works_as_the_modern_one(self):
+        for language in ("en", "uk"):
+            with self.subTest(language=language):
+                lua = classic(language)
+                lua.execute(r'''
+                    fullScan(); UI.show('shop')
+                    assert(not UI.shopRemove:IsEnabled() and not UI.shopRemoveAll:IsEnabled())
+                    -- Add item: a name typed in the window lists what the house knows, a click fills the limits.
+                    UI.shopAddItem:Click()
+                    local w=UI.itemPicker
+                    assert(w:IsShown() and not UI.shopAdd:IsEnabled())
+                    UI.shopItem:SetText('Linen Cl'); UI.shopItem:GetScript('OnTextChanged')(UI.shopItem)
+                    assert(w.list.rows[1]:IsShown(), 'items of that name are listed')
+                    w.list.rows[1]:Click()
+                    assert(UI.shopItem:GetText():find('Linen'), UI.shopItem:GetText())
+                    UI.shopMax:SetText('3s'); UI.shopQty:SetText('4')
+                    assert(UI.shopAdd:IsEnabled()); UI.shopAdd:Click(); UI.refresh()
+                    local key=UI.shopSelected
+                    assert(key and F.Shopping.saved(key).max==300 and not w:IsShown(), tostring(key))
+                    -- Edit opens the same window with the limits of the item.
+                    UI.shopEdit:Click()
+                    assert(w:IsShown() and UI.shopMax:GetText()==F.Util.plainMoney(300) and UI.shopQty:GetText()=='4')
+                    UI.shopQty:SetText('9'); UI.shopAdd:Click()
+                    assert(F.Shopping.saved(key).qty==9)
+                    -- Hide item moves it to the page of its own, Show again brings it back.
+                    UI.shopIgnore:Click()
+                    assert(not F.Shopping.saved(key) and F.Shopping.blocked(key) and #UI.shopTable.sorted==0)
+                    UI.show('shop:hidden'); UI.refresh()
+                    assert(UI.shopTable==UI.hiddenTable and UI.hiddenTable.rows[1].key==key)
+                    assert(not UI.shopBuy:IsShown() and not UI.shopRemove:IsShown() and not UI.shopShow:IsEnabled())
+                    UI.hiddenTable.rows[1]:Click(); assert(UI.shopShow:IsEnabled()); UI.shopShow:Click()
+                    assert(not F.Shopping.blocked(key))
+                    UI.show('shop'); UI.refresh()
+                    assert(UI.shopTable==UI.watchTable and F.Shopping.saved(key))
+                ''')
+                clean(lua)
+
     def test_classic_draft_uses_exact_key_and_edits_survive_refresh(self):
         lua = classic()
         lua.execute(r'''
@@ -266,11 +303,15 @@ class ClassicUI(unittest.TestCase):
             UI.shopQty:SetText('7')
             UI.shopAdd:Click()
             assert(F.Shopping.saved('c:10').qty==7)
-            UI.shopBudget:SetText('1g')
+            local plan=UI.shopPlanner
+            assert(UI.shopSelected=='c:10' and not UI.itemPicker:IsShown() and not plan:IsShown())
+            UI.shopPlanButton:Click()
+            assert(plan:IsShown() and not UI.shopBar.text:IsShown(), 'the plan takes the place of the lines')
+            plan.budget:SetText('1g')
             UI.refresh()
-            assert(UI.shopBudget:GetText()=='1g')
-            UI.shopPlan:Click()
-            assert(F.Shopping.saved('c:10').plan.budget==10000)
+            assert(plan.budget:GetText()=='1g')
+            plan.save:Click()
+            assert(F.Shopping.saved('c:10').plan.budget==10000 and not plan:IsShown())
         ''')
         clean(lua)
 
@@ -768,11 +809,51 @@ class ClassicUI(unittest.TestCase):
             local msg=UI.sellBox.full()
             assert(msg:find(UI.siteDemandNote(),1,true),msg)
             assert(msg:find(UI.C.warn..'~2.0|r',1,true),msg)
-            local check=table.concat(UI.checkLines(D.checkAt(key,100,2,nil,nil,at+4*3600)),' | ')
+            local old=D.rateOf(key,h,100,at+4*3600,2)
+            local check=UI.perDayText(old.perDay,D.qualityAt(key,100,at+4*3600),old)..' | '..UI.rateSource(old)
             assert(check:find(UI.C.dim..'~4.0|r',1,true) and check:find('Site (old data)',1,true),check)
             M.recordSales(h,{},900,now)
             UI.showHistory(key,link(10))
             assert(w.summary:GetText():find('(FF + Site)',1,true),w.summary:GetText())
+        """)
+        clean(lua)
+
+    def test_the_overview_and_the_item_list_draw_with_the_games_fonts_and_names(self):
+        # In game every text has a font, and the overview fitted its lines through the Modern theme,
+        # which Classic does not have: the page stayed empty and the status line froze with it.
+        lua = classic()
+        lua.execute("""
+            local at=F.Engine.clock()
+            F.Engine.char().stats={['c:10']={bought=5,sold=2,profit=300,days=1}}
+            F.Engine.char().journal={{at=at,kind='sale',key='c:10',qty=2,amount=500,profit=300}}
+            for _,days in ipairs({1,7,30}) do
+                UI.analyticsDays=days
+                UI.show('analytics'); UI.refresh()
+            end
+            assert(UI.resultsText:GetText() and UI.resultsText:GetText()~='')
+            UI.show('stats'); UI.refresh()
+            local name=UI.statsTable.rows[1].name:GetText()
+            assert(name:find('Linen Cloth',1,true),name)
+            items[10].cached=false
+            UI.shownNames={}
+            UI.refresh()
+            name=UI.statsTable.rows[1].name:GetText()
+            assert(not name:find('c:10',1,true),name)
+        """)
+        clean(lua)
+
+    def test_classic_scan_button_queues_and_cancels_like_the_modern_one(self):
+        lua = classic()
+        lua.execute("""
+            F.db.lastScan=nil
+            throttleReady=false
+            UI.refresh()
+            assert(UI.scanButton:IsEnabled())
+            UI.scanButton:Click(); UI.refresh()
+            assert(F.Scan.wanted and UI.scanButton:GetText()=='Cancel queued scan', UI.scanButton:GetText())
+            assert(UI.status:GetText():find('Full scan queued',1,true), UI.status:GetText())
+            UI.scanButton:Click(); UI.refresh()
+            assert(not F.Scan.wanted and UI.scanButton:GetText()=='Full scan')
         """)
         clean(lua)
 

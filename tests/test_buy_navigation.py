@@ -698,6 +698,28 @@ class BuyNavigationTests(unittest.TestCase):
         assert(buyRow(71))
         """)
 
+    def test_a_second_click_leaves_the_category_as_in_the_game(self):
+        run(BUY + """
+        local armor = label('Armor').parent
+        armor:Click()
+        label('Cloth').parent:Click()
+        label('Chest').parent:Click()
+        assert(#query().itemClassFilters==2)
+        label('Chest').parent:Click() -- the slot is left, its armor type stays
+        assert(#query().itemClassFilters>2 and visible('Chest'))
+        label('Cloth').parent:Click() -- then the type, and Armor stays
+        local all=query().itemClassFilters
+        assert(not visible('Chest') and visible('Plate') and #all>20)
+        armor:Click() -- and the category itself: All
+        assert(not visible('Plate') and #query().itemClassFilters==0)
+        -- A click on the open category leaves it from any depth.
+        armor:Click()
+        label('Cloth').parent:Click()
+        label('Chest').parent:Click()
+        armor:Click()
+        assert(not visible('Plate') and #query().itemClassFilters==0)
+        """)
+
     def test_category_expansion_sends_only_the_selected_branch(self):
         run(BUY + """
         input:SetText('Cloth')
@@ -710,11 +732,10 @@ class BuyNavigationTests(unittest.TestCase):
         for i, sub in ipairs({1,5,6,7,8,9,12,10,11}) do
             assert(group[i].classID==7 and group[i].subClassID==sub)
         end
-        local serial=A.browseSerial
         goods:Click()
-        assert(not cloth:IsVisible())
+        assert(not cloth:IsVisible() and #query().itemClassFilters==0)
         goods:Click()
-        assert(cloth:IsVisible() and A.browseSerial==serial, 'expanding alone does not search')
+        assert(cloth:IsVisible() and #query().itemClassFilters==9)
         cloth:Click()
         local q=query()
         assert(q.searchString=='Cloth' and #q.itemClassFilters==1 and #q.filters==0)
@@ -742,7 +763,7 @@ class BuyNavigationTests(unittest.TestCase):
         end
         """)
 
-    def test_chest_limits_cloth_to_chests_and_robes_until_parent_selected(self):
+    def test_chest_limits_cloth_to_chests_and_robes_until_it_is_left(self):
         run(BUY + """
         label('Armor').parent:Click()
         local cloth=label('Cloth').parent
@@ -755,18 +776,12 @@ class BuyNavigationTests(unittest.TestCase):
         for i,slot in ipairs({5,20}) do
             assert(slots[i].classID==4 and slots[i].subClassID==1 and slots[i].inventoryType==slot)
         end
-        cloth:Click()
+        label('Chest').parent:Click()
         local restored=query().itemClassFilters
         assert(#restored==#broader)
         for i,entry in ipairs(restored) do
             assert(entry.classID==4 and entry.subClassID==1 and entry.inventoryType==broader[i].inventoryType)
         end
-        local serial=A.browseSerial
-        local expanded=visible('Chest')~=nil
-        cloth:Click()
-        assert((visible('Chest')~=nil)~=expanded and A.browseSerial==serial)
-        cloth:Click()
-        assert((visible('Chest')~=nil)==expanded and A.browseSerial==serial)
         """)
 
     def test_level_range_quality_shortcut_and_independent_checkboxes(self):

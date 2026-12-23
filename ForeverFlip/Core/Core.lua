@@ -1769,9 +1769,27 @@ local function dispatch(event, ...)
     return ok, err
 end
 
+-- The game sends REPLICATE_ITEM_LIST_UPDATE for nearly every auction a full scan reads: 42,000 in
+-- five seconds on a list of 357,000. Only a scan that waits for its list needs the event, so the
+-- frame does not listen while one is read and evaluated.
+local deaf = false
+local function hearReplicate()
+    local job = F.Scan.job
+    local quiet = job ~= nil and job.state ~= "waiting"
+    if quiet ~= deaf then
+        deaf = quiet
+        local call = quiet and frame.UnregisterEvent or frame.RegisterEvent
+        if call then
+            pcall(call, frame, "REPLICATE_ITEM_LIST_UPDATE")
+        end
+    end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
     local first = F.Log.ms()
-    local start = F.db and F.Log.dev() and first
+    -- The events that come by the thousand are counted by traceEvent; measured one by one, the
+    -- measuring cost more than the event.
+    local start = F.db and not E.COUNTED_EVENTS[event] and F.Log.dev() and first
     local kb0 = start and F.Log.kb()
     local d0, p0, s0
     if start then
@@ -1987,6 +2005,7 @@ function E.update(elapsed)
     workUntil = debugprofilestop and debugprofilestop() + budget
     pickLate()
     dispatch(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
+    hearReplicate()
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
     end
@@ -2094,12 +2113,15 @@ function E.update(elapsed)
         part(dev, "UI.highlightBrowse", F.UI.highlightBrowse)
     end
     paint = paint + (elapsed or 0)
-    -- While Check all or the sniper works in the background, every search sent, answered or let
-    -- through by the throttle marked the page for a repaint: the Deals page redrew three times a
-    -- second (19 ms and 660 KB each time). It repaints every E.BACKGROUND_GAP seconds then, and at
+    -- While Check all, a full scan or the sniper works in the background, every search sent, answered
+    -- or let through by the throttle marked the page for a repaint: the Deals page redrew three times
+    -- a second (19 ms and 660 KB each time). It repaints every E.BACKGROUND_GAP seconds then, and at
     -- once after the player's own click or check (E.urgent).
     local batch = F.Deals.batch
-    local background = batch and batch.active or F.Sniper.inFlight() or F.Sniper.active() and F.AH.isOpen()
+    local background = batch and batch.active
+        or F.Scan.job ~= nil and F.Scan.job.state ~= "waiting"
+        or F.Sniper.inFlight()
+        or F.Sniper.active() and F.AH.isOpen()
     local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
     if E.dirty and paint >= gap and F.UI and F.UI.refresh then
         local draw = not E.controlsDue and F.UI.refreshDeferred or F.UI.refresh

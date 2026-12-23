@@ -1,7 +1,8 @@
 """The Between houses strategy: the trip between the faction's auction house and the neutral one."""
 import unittest
 
-from test_addon import SETUP, run
+from test_addon import SETUP, run, runtime
+from test_classic_ui import classic as classic_client
 
 TWO_HOUSES = """local F, UI = ForeverFlip, ForeverFlip.UI
 local home, neutral = F.Transfer.houses('out')
@@ -54,6 +55,34 @@ class TransferTests(unittest.TestCase):
         assert(F.Transfer.plan('out', 1000, 16).lines[1].qty == 3) -- one item takes 30% of it
         assert(#F.Transfer.plan('out', 100000, 0).lines == 0)
         assert(#F.Transfer.plan('back', 100000, 16).lines == 0) -- that price is a day old""")
+
+    def test_all_shows_the_sales_of_the_house_the_goods_go_to(self):
+        for classic in (False, True):
+            with self.subTest(classic=classic):
+                lua = classic_client() if classic else runtime()
+                lua.execute(("" if classic else SETUP) + TWO_HOUSES + """
+                F.db.settings.allTransfer, F.db.settings.allReadyOnly = true, false
+                F.Data.market(F.db, home).history['c:100'] = {} -- both houses were scanned
+                F.Data.market(F.db, neutral).history['c:100'] = {}
+                F.Engine.changed(); now = now + 2
+                local asked
+                F.Deals.houseSales = function(scope, key, price)
+                    asked = scope .. key .. price
+                    return 12.4, 0.73, false
+                end
+                UI.show('deals:all'); UI.refresh()
+                local row
+                for _, r in ipairs(UI.dealTable.rows) do
+                    if type(rawget(r,'ffInfo'))=='table' and rawget(r,'ffInfo').info == 'transfer' then row = r end
+                end
+                assert(row, 'the trip is listed in All')
+                assert(asked == neutral .. 'c:100260', asked)
+                assert(row.cols[5]:GetText():find('^12'), row.cols[5]:GetText())
+                assert(row.cols[6]:GetText():find('73%', 1, true), row.cols[6]:GetText())
+                -- No sales of its own there: the rate the comparison of the houses found.
+                F.Deals.houseSales = function() end
+                F.Engine.changed(); now = now + 2; UI.refresh()
+                assert(row.cols[5]:GetText():find('20'), row.cols[5]:GetText())""")
 
     def test_a_trip_is_bought_at_one_house_and_posted_at_the_other(self):
         run(SETUP + TWO_HOUSES + """assert(F.Transfer.start('out'))

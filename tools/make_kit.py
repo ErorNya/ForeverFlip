@@ -9,8 +9,6 @@ Terminal cut: the top left and bottom right corners cut off at 45 degrees, the o
     Codex-frame.tga       the same square for windows, with 15 px cut corners
     Codex-frame-ring.tga  its 1 px outline
     Codex-square.tga      a square without cuts (chips, fields, tick boxes), and Codex-square-ring.tga
-    Codex-keycap.tga      a square with small round corners (keys, pagers), and Codex-keycap-ring.tga
-    Codex-glow.tga        a soft horizontal line with a bright core
     Codex-fade.tga        a horizontal fade
     Codex-stroke.tga      the line of a chart
 
@@ -83,16 +81,6 @@ def clip_ring(side=SIDE, corner=CUT):
     return Image.composite(shape(side, corner), Image.new("L", border.size), border)
 
 
-def glow():
-    w, h = 64, 16
-    big = Image.new("L", (w, h * S), 0)
-    d = ImageDraw.Draw(big)
-    d.rectangle([0, h * S // 2 - 3 * S, w, h * S // 2 + 3 * S], fill=110)
-    halo = big.filter(ImageFilter.GaussianBlur(2.5 * S))
-    ImageDraw.Draw(halo).rectangle([0, h * S // 2 - S // 2, w, h * S // 2 + S // 2], fill=255)
-    return halo.resize((w, h), Image.LANCZOS)
-
-
 def rgba(hexcode, alpha=1.0):
     h = hexcode.lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), int(round(alpha * 255)))
@@ -147,16 +135,6 @@ def square(edge=False):
     return white(mask)
 
 
-def keycap(edge=False):
-    """The small rounded rectangle used by shortcuts, chart tabs and pagers."""
-    mask = Image.new("L", (SIDE * S, SIDE * S))
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, SIDE * S - 1, SIDE * S - 1), radius=4 * S,
-        fill=None if edge else 255, outline=255, width=S,
-    )
-    return white(mask.resize((SIDE, SIDE), Image.LANCZOS))
-
-
 def hatch():
     """22 cycles in 256 units gives the scaled 135-degree, 10 CSS pixel repeat."""
     y, x = np.indices((256*S, 256*S))
@@ -170,8 +148,6 @@ def details():
     tga(square(), MEDIA / "Codex-square.tga")
     tga(square(True), MEDIA / "Codex-square-ring.tga")
     tga(white(Image.linear_gradient("L").rotate(-90).resize((128, 2))), MEDIA / "Codex-fade.tga")
-    tga(keycap(), MEDIA / "Codex-keycap.tga")
-    tga(keycap(True), MEDIA / "Codex-keycap-ring.tga")
     tga(hatch(), MEDIA / "Codex-hatch.tga")
 
 
@@ -225,7 +201,6 @@ def main():
     tga(white(shape(SIDE, CUT, width=1)), MEDIA / "Codex-ring.tga")
     tga(white(shape(FRAME, FRAME_CUT)), MEDIA / "Codex-frame.tga")
     tga(white(clip_ring(FRAME, FRAME_CUT)), MEDIA / "Codex-frame-ring.tga")
-    tga(white(glow()), MEDIA / "Codex-glow.tga")
     tga(chart_stroke(), MEDIA / "Codex-stroke.tga")
     tga(switch(), MEDIA / "Codex-switch.tga")
     tga(window_light(), MEDIA / "Codex-window-light.tga")

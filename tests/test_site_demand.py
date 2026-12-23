@@ -239,8 +239,8 @@ class SiteDemand(unittest.TestCase):
     def test_stale_site_demand_is_muted_and_never_blends_into_a_fresh_local_sample(self):
         run(SITE + '''
         local later=at+4*3600
-        local c=D.checkAt(key,100,2,nil,nil,later)
-        local text=table.concat(UI.checkLines(c),' | ')
+        local old=D.rateOf(key,h,100,later,2)
+        local text=UI.perDayText(old.perDay,D.qualityAt(key,100,later),old)..' | '..UI.rateSource(old)
         assert(text:find(UI.C.dim..'~4.0|r',1,true) and text:find('Site (old data)',1,true),text)
         local v=UI.insights[1]
         UI.fillInsight(v,{key=key,qty=2},h,later)
@@ -304,11 +304,11 @@ class SiteDemand(unittest.TestCase):
 
     def test_check_history_and_cards_share_the_same_estimate_without_inventing_sales(self):
         run(SITE + '''
-        local c=D.checkAt(key,100,2,nil,nil,now)
+        local sale=D.rateOf(key,h,100,now,2)
+        local sure,approx=D.sureOf(key,100,2,now)
         local expected=M.rateConfidence(h,4,24,100,1,now,at,1)
-        assert(c.sale.perDay==4 and c.thin and c.approx and c.sure==expected and not c.quality.reliable)
-        local lines=table.concat(UI.checkLines(c),' ')
-        assert(lines:find('Site',1,true) and lines:find(UI.sureEstimateText(expected),1,true),lines)
+        assert(sale.perDay==4 and approx and sure==expected and not D.qualityAt(key,100,now).reliable)
+        assert(UI.rateSource(sale):find('Site',1,true),UI.rateSource(sale))
         UI.showHistory(key)
         local figures=UI.historyFrame.figures
         assert(figures[3].value:GetText():find('4.0',1,true),figures[3].value:GetText())

@@ -80,7 +80,7 @@ ForeverFlip.classicWindow(function()
         screen.section, screen.filter, screen.selected = UI.section, UI.filter, UI.selected
         screen.selectedAt, screen.buyHoverKey, screen.vendorOrder = UI.selectedAt, UI.buyHoverKey, UI.vendorOrder
         if UI.section == "shop" then
-            screen.selected = UI.shopSelected
+            screen.selected = not UI.shopHidden and UI.shopSelected or nil
             screen.selectedAt, screen.buyHoverKey = UI.shopSelectedAt, nil
         end
         screen.order = UI.order
@@ -92,28 +92,7 @@ ForeverFlip.classicWindow(function()
         return screen
     end
 
-    -- The scan button of both windows. It stops a scan it started: it reads Stop scan while one runs.
-    -- Scan.stop says what became of the request (the answer may still come and be read on reopening).
-    function UI.scanClick()
-        if F.Scan.busy() then
-            F.Scan.stop()
-            UI.refresh()
-            return
-        end
-        if F.Sniper.stopQuick() then
-            UI.refresh()
-            return
-        end
-        -- During the full scan's 15-minute wait the button offers a quick scan (UIStatus says so).
-        if (F.Scan.cooldown() > 0 or not F.Compat.caps.fullScan) and F.Sniper.startQuick() then
-            UI.refresh()
-            return
-        end
-        local ok, why = F.Scan.request()
-        if not ok then
-            F.Engine.notify(why)
-        end
-    end
+    UI.scanClick = UI.common.scanClick
 
     F.Engine.listen("select", function(key)
         UI.selected = key
@@ -179,14 +158,15 @@ ForeverFlip.classicWindow(function()
         bought_more = "Bought one lot. The resale price counts on the other cheap lots too: press Buy again.",
         buy_failed = "The auction house reported a purchase failure. The deal is checked again.",
         buy_unknown = "No answer from the auction house. Settle the purchase in the Journal.",
-        buy_busy = "The auction house is still answering a search: press Buy again in a moment.",
+        buy_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press Buy again.",
         buy_recheck = "Another item was searched since this lot was read, and the auction house would not sell it: reading it again. Press Buy once more.",
         buy_no_answer = "No answer to the purchase in 30 seconds (no money spent yet). If the money leaves later it is booked then; check before buying the same lot again.",
         bought_late = "The purchase went through after all: booked now.",
         posted = "Auction created.",
         post_sent = "Posting... waiting for the auction house to confirm.",
         buy_dropped = "The auction house threw the purchase away (too many messages): press Buy again.",
-        post_busy = "The auction house is busy: press again in a moment.",
+        post_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press again.",
+        way_free = "The auction house is free: press again now.",
         post_dropped = "The auction house threw the post away (too many messages): press again.",
         post_unconfirmed = "The auction house did not confirm the post: check My auctions, then press again.",
         restricted = "The game does not let addons post, buy or cancel right now (combat, a boss, a keystone or a PvP match). Try again once it ends.",
@@ -660,25 +640,7 @@ ForeverFlip.classicWindow(function()
     end
 
     UI.shownNames = {}
-    local rememberName = UI.common.rememberName
-
-    local function nameOf(key, link)
-        -- A link with an empty name (the item not loaded yet) would show as "|...".
-        local shown = U.linkName(link)
-        if shown and shown ~= "" then
-            return rememberName(key, link)
-        end
-        local item = U.parseKey(key)
-        if item then
-            local name, itemLink = U.itemInfo(item.id)
-            local found = itemLink or name
-            if found and U.linkName(found) ~= "" then
-                return rememberName(key, found)
-            end
-            return UI.common.cachedName(key) or ("item:" .. item.id)
-        end
-        return key
-    end
+    local nameOf = UI.common.nameOf
 
     -- count: the units a row holds (My items), so its tooltip counts the stack as the bag's does.
     local function showTooltip(owner, key, link, count)
@@ -1377,7 +1339,7 @@ ForeverFlip.classicWindow(function()
             label = "Shopping list",
             -- Saved intent and the live deals it produces share one view. Keep the old
             -- deals:shop id as a compatibility alias in UI.show, but hide duplicate navigation.
-            pages = { { "shop", "My list" }, { "mybids", "My bids" } },
+            pages = { { "shop", "My list" }, { "mybids", "My bids" }, { "shop:hidden", "Hidden" } },
         },
         -- Crafting and disenchanting: both turn bought items into something else with a profession, so
         -- the group is named for both. The Disenchant page is the deals page shown with the disenchant
@@ -1590,8 +1552,15 @@ ForeverFlip.classicWindow(function()
         if page ~= UI.section and UI.materialRun then
             UI.common.clearMaterialRun()
         end
-        if F.Trade.op and (page == "shop") ~= (UI.section == "shop") then
+        if F.Trade.op and ((page == "shop") ~= (UI.section == "shop") or page == "shop" and filter == "hidden") then
             F.Trade.cancel()
+        end
+        if page == "shop" then
+            local hidden = filter == "hidden"
+            if UI.shopHidden ~= hidden then
+                UI.shopSelected = nil
+            end
+            UI.shopHidden = hidden
         end
         if UI.selected and (page ~= "deals" or filter ~= UI.filter) and F.Deals.review(UI.selected, UI.filter) then
             dropSelection()
@@ -1620,7 +1589,7 @@ ForeverFlip.classicWindow(function()
             -- The view of My items comes with the id; the page itself opens its first view, For sale.
             local view = filter == "hidden" and "hidden" or "sale"
             if view ~= UI.sellView then
-                UI.sellView, UI.sellSelected, UI.sellSureCheck = view, nil, nil
+                UI.sellView, UI.sellSelected = view, nil
                 if UI.sellPrice then
                     UI.sellPrice:SetText("")
                 end

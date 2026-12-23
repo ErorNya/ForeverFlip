@@ -679,9 +679,6 @@ local STYLE = {
     field = { C.ink, 1, C.hair, 1 },
     ["field-off"] = { C.ink, T.fieldDisabledAlpha, C.hair, T.fieldDisabledAlpha },
     keycap = { C.ink, 1, C.hair, 1 },
-    pager = { C.panel2, 1, C.hair, 1 },
-    ["pager-off"] = { C.panel2, 0.35, C.hair, 0.35 },
-    ["chart-on"] = { C.blue, 0.12, C.blue, 0.4 },
     ["field-focus"] = { C.ink, 1, C.word, 1 },
     money = { C.ink, 1, C.line, 1 },
     ["btn-gray"] = { C.grayA, 1, C.hair, 1 },
@@ -713,6 +710,8 @@ local STYLE = {
     ["tab-flat"] = { C.white, 0.03, nil },
     chip = { C.panel, 1, C.line, 1 },
     ["chip-on"] = { C.accentSoft, 1, C.blue, 1 },
+    -- The chosen one of a set of cards (a profile, a step of Setup): as tall as what it says.
+    ["card-on"] = { C.accentSoft, 1, C.blue, 1 },
     ["badge"] = { C.panel2, 1, nil },
     ["tile-icon"] = { C.accentSoft, 1, nil },
     ["badge-on"] = { C.blue, 1, nil },
@@ -1016,7 +1015,7 @@ function T.refreshIcons()
     end
 end
 
--- Paints one texture as a named piece of the look: an icon, a rounded fill, a glow, a bar.
+-- Paints one texture as a named piece of the look: an icon, a rounded fill, a bar.
 function T.asset(texture, name, side, pixels)
     local sizes = side and { side, pixels or side }
     iconSizes[texture] = sizes
@@ -1034,11 +1033,6 @@ function T.asset(texture, name, side, pixels)
     T.releaseIcon(texture)
     if name == "chart-bar" or name == "progress" then
         texture:SetColorTexture(1, 1, 1, 1)
-        return
-    end
-    if type(name) == "string" and name:find("^fracture") then
-        texture:SetTexture(PATH .. "glow")
-        texture:SetTexCoord(0, 1, 0, 1)
         return
     end
     local s = STYLE[name]
@@ -1131,6 +1125,7 @@ local WC_KIND = {
     ["tab-active"] = "chosen",
     chip = "sub",
     ["chip-on"] = "subOn",
+    ["card-on"] = "card",
 }
 T.WC_KIND = WC_KIND
 local ROCK = "Interface\\FrameGeneral\\UI-Background-Rock"
@@ -1304,6 +1299,36 @@ local function insetDress(owner, layer, sub, target)
     return d
 end
 
+-- The chosen card: the same panel in the accent's colour. The category art of a chip has one height,
+-- and over a card with two lines it was a bar across the words.
+local function cardDress(owner, layer, sub, target)
+    local d = insetDress(owner, layer, sub, target)
+    local wash = dressPiece(d, owner, layer, sub + 2)
+    wash:SetPoint("TOPLEFT", target, "TOPLEFT", 3, -3)
+    wash:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", -3, 3)
+    local edges = {}
+    for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local t = dressPiece(d, owner, layer, sub + 3)
+        local across = i < 3
+        t:SetPoint(across and side .. "LEFT" or "TOP" .. side, wash, across and side .. "LEFT" or "TOP" .. side)
+        t:SetPoint(across and side .. "RIGHT" or "BOTTOM" .. side, wash, across and side .. "RIGHT" or "BOTTOM" .. side)
+        if across then
+            t:SetHeight(1)
+        else
+            t:SetWidth(1)
+        end
+        edges[i] = t
+    end
+    function d.tone(fill, line)
+        fill, line = fill or C.accentSoft, line or C.blue
+        wash:SetColorTexture(fill[1], fill[2], fill[3], 0.72)
+        for _, t in ipairs(edges) do
+            t:SetColorTexture(line[1], line[2], line[3], 0.9)
+        end
+    end
+    return d
+end
+
 -- The auction house lights its open category with a glow meant for a 136 pixel list; over the
 -- wider menu and the chips at full strength it read as a yellow lamp.
 local SELECT_GLOW = 0.4
@@ -1366,6 +1391,8 @@ local function warcraftDress(s, owner, layer, sub, target, style)
             s.wc[group] = frameDress(owner, target)
         elseif group == "inset" then
             s.wc[group] = insetDress(owner, layer, sub, target)
+        elseif group == "card" then
+            s.wc[group] = cardDress(owner, layer, sub, target)
         elseif group == "sub" then
             s.wc[group] = subDress(owner, layer, sub, target)
         else
@@ -1373,6 +1400,9 @@ local function warcraftDress(s, owner, layer, sub, target, style)
         end
     end
     local dress = s.wc[group]
+    if dress and dress.tone then
+        dress.tone()
+    end
     if dress and dress.paint then
         if kind == "red" then
             dress.paint("Up")
@@ -1459,6 +1489,7 @@ function T.box(owner, layer, sub, name, target, h, outset)
             style == "tile"
             or style == "panel"
             or style == "chip-on"
+            or style == "card-on"
             or style == "key"
             or (style and style:match("^btn%-"))
         then
@@ -1554,9 +1585,6 @@ function T.box(owner, layer, sub, name, target, h, outset)
             or style == "keycap"
             or style == "tick-on"
         local tab = square and "square"
-        if style == "pager" or style == "pager-off" or style == "chart-on" then
-            tab = "keycap"
-        end
         local file = fill or tab or (shape and "frame" or "round")
         local outline = tab and tab .. "-ring" or outlineFile(style)
         if self.outlineFile ~= outline then
@@ -1593,6 +1621,15 @@ function T.box(owner, layer, sub, name, target, h, outset)
             self.ring:SetVertexColor(color[1], color[2], color[3], alpha or 1)
         end
         self:show(self.on)
+    end
+    -- A card in a colour of its own (the profile with the most risk), until the next :set.
+    function s:tone(fill, line)
+        self.m:SetVertexColor(fill[1], fill[2], fill[3])
+        self:outline(line)
+        local dress = self.wc and self.wc[self.wcGroup]
+        if dress and dress.tone then
+            dress.tone(fill, line)
+        end
     end
     function s:show(on)
         self.on = on
@@ -1890,9 +1927,7 @@ local function look(b)
     local enabled = not b.IsEnabled or b:IsEnabled()
     local variant = rawget(b, "ffVariant")
     local name = "btn-gray"
-    if variant == "pager" then
-        name = enabled and "pager" or "pager-off"
-    elseif variant == "seg" or variant == "seg-on" then
+    if variant == "seg" or variant == "seg-on" then
         name = variant
     elseif variant == "select" then
         name = enabled and "field" or "field-off"

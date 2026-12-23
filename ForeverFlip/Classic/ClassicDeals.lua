@@ -270,36 +270,19 @@ ForeverFlip.classicWindow(function()
             UI.refresh()
         end)
         UI.runStop:SetPoint("RIGHT", UI.runButton, "LEFT", -4, 0)
-        -- A sell price of the player's own for the selected resale, on the same line (the To vendor
-        -- page has the Buy first buttons there instead): Check Sure recomputes Sells at, Profit, Est./day
-        -- and Sure at that price (F.Deals.checkDeal), Reset brings the deal's own figures back.
-        UI.dealCheckReset = button(bar, "Reset", 70, function()
-            UI.dealCheck, UI.dealCheckFor = nil, nil
-            UI.refresh()
-        end)
-        UI.dealCheckReset:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", -6, 3)
-        UI.dealCheckButton = button(bar, "Check Sure", 110, function()
-            UI.checkDeal(UI.dealCheckPrice:GetText())
-        end)
-        UI.dealCheckButton:SetPoint("RIGHT", UI.dealCheckReset, "LEFT", -4, 0)
-        UI.dealCheckPrice = editbox(bar, 90)
-        UI.dealCheckPrice:SetPoint("RIGHT", UI.dealCheckButton, "LEFT", -8, 0)
-        UI.dealCheckLabel = text(bar, "GameFontNormalSmall")
-        UI.dealCheckLabel:SetPoint("RIGHT", UI.dealCheckPrice, "LEFT", -8, 0)
-        UI.dealCheckLabel:SetText(L("Sell at"))
         UI.createMedianControls(bar)
     end
 
-    -- The count and totals under the table share their line with Sell at, its box and buttons (or Buy
-    -- first and Stop): a long total ("..., expected 33s") ran under them. The line now ends before the
-    -- leftmost of them that is shown; what does not fit is cut with "..." and shown whole on hover.
-    -- Without positions (before the first layout) the line keeps its own width.
+    -- The count and totals under the table share their line with Buy first and Stop on To vendor: a
+    -- long total ("..., expected 33s") ran under them. The line ends before the leftmost one shown;
+    -- what does not fit is cut with "..." and shown whole on hover. Without positions (before the
+    -- first layout) the line keeps its own width.
     UI.PAGE_TEXT_GAP = 12
     function UI.fitPageText()
         local fs = UI.pageText
         local left = fs.GetLeft and fs:GetLeft()
         local stop
-        for _, w in ipairs({ UI.dealCheckLabel, UI.runStop, UI.runButton }) do
+        for _, w in ipairs({ UI.runStop, UI.runButton }) do
             local x = w and w:IsShown() and w.GetLeft and w:GetLeft()
             if x and (not stop or x < stop) then
                 stop = x
@@ -392,19 +375,6 @@ ForeverFlip.classicWindow(function()
                 showMedianField(e)
             end
         end
-    end
-
-    -- Check Sure on the selected resale at the price typed (`price`, as the price boxes read it).
-    function UI.checkDeal(price)
-        local d = UI.selected and F.Deals.get(UI.selected)
-        local value = U.parseMoney(price or "")
-        if not d or d.mode ~= "flip" or not value or value <= 0 then
-            return false
-        end
-        UI.dealCheck = { key = d.key, price = value }
-        F.Engine.changed()
-        UI.refresh()
-        return true
     end
 
     -- The Buy first button: what the next click does, and how many deals are left.
@@ -951,22 +921,10 @@ ForeverFlip.classicWindow(function()
         local view = UI.dealView()
         local vendor = view == UI.vendorTable
         list = UI.common.orderDeals(list, view, vendor, now, estimate, score)
-        -- Check Sure: the selected resale at a price of the player's own. The check is kept by key, so
-        -- it stays through a sort and a refresh; it goes with the selection, or when the deal is gone.
-        local check
         local selectedDeal = UI.selected
             and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
         if UI.selected and not selectedDeal then
             dropSelection()
-        end
-        if UI.dealCheck and (not selectedDeal or selectedDeal.key ~= UI.dealCheck.key) then
-            UI.dealCheck = nil
-        end
-        if UI.dealCheck and not vendor and not selectedDeal.review and selectedDeal.mode == "flip" then
-            local result = F.Deals.checkDeal(selectedDeal, UI.dealCheck.price, now)
-            if result then
-                check = { key = selectedDeal.key, price = UI.dealCheck.price, result = result }
-            end
         end
         local shown = view.window(list)
         for i, r in ipairs(view.rows) do
@@ -974,7 +932,7 @@ ForeverFlip.classicWindow(function()
             local info = d and d.info and d or nil
             r.ffInfo = info
             if info then
-                UI.common.paintInfo(r, d, now)
+                UI.common.paintInfo(r, d, now, estimate)
             elseif d then
                 r.key, r.link = d.key, d.link
                 setRowIcon(r, icon(d.id))
@@ -997,18 +955,6 @@ ForeverFlip.classicWindow(function()
                     -- up the whole offers.
                     setRowText(r.cols[5], U.money(unitExit(d) - unitCost(o)))
                     setRowText(r.cols[6], dealStatus(d))
-                elseif check and check.key == d.key then
-                    -- The selected resale at the price checked (blue), its figures from F.Deals.checkDeal.
-                    setRowText(r.cols[1], d.qty)
-                    averageCell(r.cols[2], d)
-                    setRowText(r.cols[3], UI.C.info .. U.money(check.price) .. "|r")
-                    setRowText(r.cols[4], U.money(math.floor(check.result.profit + 0.5)))
-                    setRowText(r.cols[5], estimateText(d, check.result.sale, history[d.key], check.price, now))
-                    setRowText(
-                        r.cols[6],
-                        UI.sureText(check.result.sure) .. (check.result.thin and UI.C.warn .. "?|r" or "")
-                    )
-                    setRowText(r.cols[7], dealStatus(d))
                 else
                     setRowText(r.cols[1], d.qty)
                     averageCell(r.cols[2], d)
@@ -1092,13 +1038,6 @@ ForeverFlip.classicWindow(function()
                 )
                 table.insert(lines, 1, UI.C.bad .. warning .. "|r")
             end
-            if check and check.key == d.key then
-                local first = UI.checkLines(check.result)
-                for _, line in ipairs(lines) do
-                    first[#first + 1] = line
-                end
-                lines = first
-            end
             UI.dealBox.set(lines, d.key)
         else
             UI.dealBox.set({
@@ -1110,26 +1049,7 @@ ForeverFlip.classicWindow(function()
             d ~= nil and not F.Deals.pending(d.key) and not F.Trade.busy() and not F.Scan.blocking()
         )
         UI.ignoreButton:SetEnabled(d ~= nil)
-        -- The price box starts at the deal's own Sells at; Reset puts it back.
-        local canCheck = not vendor and d ~= nil and not d.review and d.mode == "flip"
-        local disenchant = UI.filter == "disenchant"
-        -- Market reset checks Sure as Resale does; its money limits are on Settings -> General.
-        for _, w in ipairs({ UI.dealCheckLabel, UI.dealCheckPrice, UI.dealCheckButton, UI.dealCheckReset }) do
-            w:SetShown(not vendor and not disenchant)
-        end
         UI.refreshMedianControls(false)
-        local typing = UI.dealCheckPrice.HasFocus and UI.dealCheckPrice:HasFocus()
-        if not canCheck then
-            if not typing then
-                UI.dealCheckPrice:SetText("")
-            end
-            UI.dealCheckFor = nil
-        elseif not check and UI.dealCheckFor ~= d.key and not typing then
-            UI.dealCheckPrice:SetText(U.plainMoney(unitExit(d)))
-            UI.dealCheckFor = d.key
-        end
-        UI.dealCheckButton:SetEnabled(canCheck)
-        UI.dealCheckReset:SetEnabled(check ~= nil)
         UI.refreshRun()
         UI.fitPageText()
         UI.confirmButton:SetEnabled(op ~= nil and op.state == "quoted" and F.Trade.matchesQuote(UI.selected))
@@ -1140,94 +1060,118 @@ ForeverFlip.classicWindow(function()
     end
 
     -- Shopping list page -------------------------------------------------------------------------------
-    local SHOP_ROWS = 13 -- Leave two rows for the selected item's purchase and recipe.
+    -- Laid out as the Modern page: what concerns the whole list stands over it (Add item, Import,
+    -- Export, Remove all), what concerns the selected item under it. Between the two, one panel tells
+    -- about the item or holds its plan. Hidden items have a page of their own with its own columns.
+    local SHOP_ROWS, SHOP_TOP, SHOP_BOTTOM = 13, 28, 118
+
+    -- The plan of the selected item, in the panel's place while it is open.
+    local function createPlanner(p)
+        local f = CreateFrame("Frame", nil, p)
+        f:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 30)
+        f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 30)
+        f:SetHeight(SHOP_BOTTOM - 34)
+        f:Hide()
+        UI.shopPlanner = f
+        f.title = text(f, "GameFontNormal")
+        f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -4)
+        f.title:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+        f.title:SetJustifyH("LEFT")
+        f.title:SetWordWrap(false)
+        local function label(caption, anchor, gap)
+            local fs = text(f, "GameFontHighlightSmall")
+            fs:SetText(L(caption))
+            fs:SetPoint("LEFT", anchor, "RIGHT", gap or 6, 0)
+            return fs
+        end
+        local function box(anchor, width, digits)
+            local e = editbox(f, width)
+            e:SetPoint("LEFT", anchor, "RIGHT", 10, 0)
+            if digits then
+                e:SetNumeric(true)
+                e:SetMaxLetters(digits)
+            end
+            return e
+        end
+        local function start(caption, y)
+            local fs = text(f, "GameFontHighlightSmall")
+            fs:SetText(L(caption))
+            fs:SetPoint("TOPLEFT", f, "TOPLEFT", 8, y)
+            return fs
+        end
+        f.from = box(start("Buy between", -28), 30, 2)
+        f.to = box(label("and", f.from), 30, 2)
+        f.budget = box(label("Budget for the item", label("h, your computer's time", f.to), 16), 80)
+        f.perDay = box(start("Buys a day", -54), 34, 3)
+        f.best = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+        f.best:SetSize(22, 22)
+        f.best:SetPoint("LEFT", f.perDay, "RIGHT", 14, 0)
+        UI.skin("check", f.best)
+        label("Only at its cheapest time of day", f.best, 2)
+        function f.setBest(on)
+            f.bestOn = on
+            f.best:SetChecked(on)
+        end
+        f.best:SetScript("OnClick", function(self)
+            f.bestOn = self:GetChecked() and true or false
+        end)
+        f.save = button(f, "Save plan", 92, function()
+            UI.common.savePlan(f)
+        end)
+        f.save:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 6)
+        f.clear = button(f, "No plan", 84, function()
+            UI.common.dropPlan(f)
+        end)
+        f.clear:SetPoint("RIGHT", f.save, "LEFT", -6, 0)
+        f.state = text(f, "GameFontHighlightSmall")
+        f.state:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 0)
+        f.state:SetPoint("RIGHT", f.clear, "LEFT", -8, 0)
+        f.state:SetJustifyH("LEFT")
+        f.state:SetWordWrap(false)
+    end
+
     function UI.createShop(p)
-        local list = CreateFrame("Frame", nil, p)
-        list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-        -- Four rows of controls under the table: the item, its price and amount, the plan, and the
-        -- list's own buttons. The 13 rows still fit above them (20 px a row and the heading).
-        list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 150)
-        UI.createShoppingActions(p, list)
-        UI.shopTable = table_(
+        UI.createItemPicker()
+        local function area(top, bottom)
+            local list = CreateFrame("Frame", nil, p)
+            list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -top)
+            list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, bottom)
+            return list
+        end
+        local list, hiddenList = area(SHOP_TOP, SHOP_BOTTOM), area(SHOP_TOP, SHOP_BOTTOM)
+        UI.watchTable = table_(
             list,
             {
                 { "Name" },
-                { "Up to", 85 },
-                { "Qty", 48 },
+                { "Price range", 100 },
+                { "Qty", 44 },
                 { "Cheapest", 90, nil, "The cheapest lot seen today; - when the item was not scanned today." },
                 { "Status", 106, "LEFT" },
-                { "Vendor buy", 97, nil, "What a merchant charges per unit. A tilde marks an estimate." },
+                { "Vendor buy", 86, nil, "What a merchant charges per unit. A tilde marks an estimate." },
                 { "Craft", 76, nil, "Estimated material cost per unit. Select the item to see its ingredients." },
             },
             SHOP_ROWS,
             function(row)
-                if F.Shopping.saved(row.key) then
-                    UI.selectShopping(row.key)
-                else
-                    UI.shopSelected = row.key
-                    UI.refresh()
-                end
+                UI.selectShopping(row.key)
             end
         )
-        UI.common.poolRows(UI.shopTable)
-        -- The two-line note on top, then a row each: the item with Ignore item on the right edge, its
-        -- price and amount with Add, the plan, and Import, Export, Remove all and Remove. Each row's
-        -- buttons stand 22 px high on its baseline (4, 30, 56, 82); a label sits on its middle.
-        -- One row held Add, Import and Export, which ran into each other in the 640 px page.
-        local bar = footer(p, 146)
-        UI.shopText = bar.text
-        local itemLabel = text(bar, "GameFontNormal")
-        itemLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 87)
-        itemLabel:SetText(L("Item (Shift-click a link or type a name)"))
-        UI.shopItem = editbox(bar, 300)
-        UI.shopItem:SetPoint("LEFT", itemLabel, "RIGHT", 8, 0)
-        local maxLabel = text(bar, "GameFontNormal")
-        maxLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 61)
-        maxLabel:SetText(L("Up to, each (or 80%)"))
-        UI.shopMax = editbox(bar, 90)
-        UI.shopMax:SetPoint("LEFT", maxLabel, "RIGHT", 8, 0)
-        local qtyLabel = text(bar, "GameFontNormal")
-        qtyLabel:SetPoint("LEFT", UI.shopMax, "RIGHT", 12, 0)
-        qtyLabel:SetText(L("Quantity (empty: any)"))
-        UI.shopQty = editbox(bar, 50)
-        UI.shopQty:SetPoint("LEFT", qtyLabel, "RIGHT", 8, 0)
-        UI.shopItem:HookScript("OnTextChanged", function()
-            UI.shopDraft = nil
-        end)
-        UI.shopAdd = button(bar, "Add", 90, UI.common.addShoppingRule)
-        UI.shopAdd:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 82)
-        UI.shopItem:SetScript("OnEnterPressed", function(self)
-            self:ClearFocus()
-            UI.shopAdd:Click()
-        end)
-        -- The item of the box on the ignore list, without waiting for a deal of it (no price needed).
-        UI.shopIgnore = button(bar, "Ignore item", 100, function()
-            F.Engine.notify("looking")
-            F.Shopping.find(UI.shopItem:GetText(), function(key, name, message)
-                if not key then
-                    F.Engine.notify(message)
-                    return
-                end
-                F.Shopping.block(key, name)
-                UI.shopItem:SetText("")
-                F.Engine.notify("saved")
-            end)
-        end)
-        -- The box takes the width the label leaves (a translation may be longer).
-        UI.shopIgnore:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 56)
-        UI.shopItem:SetPoint("RIGHT", UI.shopAdd, "LEFT", -10, 0)
-        UI.shopRemove = button(bar, "Remove", 100, function()
-            if UI.shopSelected then
-                if F.Shopping.saved(UI.shopSelected) then
-                    F.Shopping.remove(UI.shopSelected)
-                else
-                    F.Shopping.unblock(UI.shopSelected)
-                end
-                UI.shopSelected = nil
+        UI.hiddenTable = table_(
+            hiddenList,
+            { { "Name" }, { "From", 150, "LEFT" }, { "Cheapest", 100 }, { "Usual", 100 } },
+            SHOP_ROWS,
+            function(row)
+                UI.shopSelected = UI.shopSelected ~= row.key and row.key or nil
+                UI.refresh()
             end
-        end)
-        UI.shopRemove:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
-        UI.shopRemoveAll = button(bar, "Remove all", 100, function()
+        )
+        UI.common.poolRows(UI.watchTable)
+        UI.common.poolRows(UI.hiddenTable)
+        UI.shopTable = UI.watchTable
+
+        -- Over the list.
+        UI.shopAddItem = button(p, "Add item", 120, UI.openItemPicker)
+        UI.shopAddItem:SetPoint("TOPLEFT", p, "TOPLEFT", 4, -3)
+        UI.shopRemoveAll = button(p, "Remove all", 100, function()
             local count = #F.Shopping.keys()
             if count == 0 or not StaticPopupDialogs or not StaticPopup_Show then
                 return
@@ -1248,111 +1192,342 @@ ForeverFlip.classicWindow(function()
             }
             StaticPopup_Show("FOREVERFLIP_SHOP_CLEAR")
         end)
-        UI.shopRemoveAll:SetPoint("RIGHT", UI.shopRemove, "LEFT", -6, 0)
-        UI.shopExport = button(bar, "Export", 80, function()
+        UI.shopRemoveAll:SetPoint("TOPRIGHT", p, "TOPRIGHT", -4, -3)
+        UI.shopExport = button(p, "Export", 80, function()
             UI.showText(L("Shopping list as text: press Ctrl+C to copy."), F.Shopping.export())
         end)
-        UI.shopExport:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 92, 4)
-        UI.shopImport = button(bar, "Import", 80, function()
+        UI.shopExport:SetPoint("RIGHT", UI.shopRemoveAll, "LEFT", -6, 0)
+        UI.shopImport = button(p, "Import", 80, function()
             UI.showText(L("Paste a shopping list (Ctrl+V), then press Import."), "", function(value)
                 local taken, skipped = F.Shopping.import(value)
                 F.Engine.notify(string.format(L("%d items added, %d left out (no item ID or price)."), taken, skipped))
                 return taken > 0
             end)
         end)
-        UI.shopImport:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
+        UI.shopImport:SetPoint("RIGHT", UI.shopExport, "LEFT", -6, 0)
 
-        -- Purchase planner. These are optional bounds for the selected saved
-        -- rule. A blank field removes that bound, while From/To describe an
-        -- hour window and Budget/Day limit spend and purchases respectively.
-        local planLabel = text(bar, "GameFontNormal")
-        planLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 35)
-        planLabel:SetText(L("Plan"))
-        UI.shopFrom = editbox(bar, 34)
-        UI.shopFrom:SetNumeric(true)
-        UI.shopFrom:SetMaxLetters(2)
-        UI.shopFrom:SetPoint("LEFT", planLabel, "RIGHT", 8, 0)
-        UI.shopFromLabel = text(bar, "GameFontNormalSmall")
-        UI.shopFromLabel:SetText(L("from"))
-        UI.shopFromLabel:SetPoint("LEFT", UI.shopFrom, "RIGHT", 3, 0)
-        UI.shopTo = editbox(bar, 34)
-        UI.shopTo:SetNumeric(true)
-        UI.shopTo:SetMaxLetters(2)
-        UI.shopTo:SetPoint("LEFT", UI.shopFromLabel, "RIGHT", 3, 0)
-        UI.shopToLabel = text(bar, "GameFontNormalSmall")
-        UI.shopToLabel:SetText(L("to"))
-        UI.shopToLabel:SetPoint("LEFT", UI.shopTo, "RIGHT", 3, 0)
-        UI.shopBudget = editbox(bar, 72)
-        UI.shopBudget:SetPoint("LEFT", UI.shopToLabel, "RIGHT", 3, 0)
-        UI.shopBudgetLabel = text(bar, "GameFontNormalSmall")
-        UI.shopBudgetLabel:SetText(L("budget"))
-        UI.shopBudgetLabel:SetPoint("LEFT", UI.shopBudget, "RIGHT", 3, 0)
-        UI.shopPerDay = editbox(bar, 42)
-        UI.shopPerDay:SetNumeric(true)
-        UI.shopPerDay:SetMaxLetters(4)
-        UI.shopPerDay:SetPoint("LEFT", UI.shopBudgetLabel, "RIGHT", 3, 0)
-        UI.shopPerDayLabel = text(bar, "GameFontNormalSmall")
-        UI.shopPerDayLabel:SetText(L("/day"))
-        UI.shopPerDayLabel:SetPoint("LEFT", UI.shopPerDay, "RIGHT", 3, 0)
-        UI.shopPlan = button(bar, "Save plan", 94, function()
+        -- Under it: the panel of the selected item, then its buttons.
+        local bar = footer(p, SHOP_BOTTOM - 4)
+        UI.shopBar = bar
+        bar.text:SetFontObject("GameFontNormal")
+        bar.text:SetWordWrap(false)
+        bar.text:SetJustifyH("LEFT")
+        local function line(anchor, words)
+            local fs = text(bar, "GameFontHighlightSmall")
+            fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -5)
+            fs:SetPoint("RIGHT", bar, "RIGHT", -8, 0)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(words or false)
+            return fs
+        end
+        bar.summary = line(bar.text)
+        bar.detail = line(bar.summary, true)
+        if bar.detail.SetMaxLines then
+            bar.detail:SetMaxLines(2)
+        end
+        createPlanner(p)
+        UI.common.shoppingButtons(bar)
+        UI.shopIgnore = button(bar, "Hide item", 108, function()
             local key = UI.shopSelected
-            if not key or not F.Shopping.saved(key) then
-                F.Engine.notify("select_item")
-                return
+            local e = key and F.Shopping.saved(key)
+            if e then
+                F.Shopping.remove(key)
+                F.Shopping.block(key, e.name or nameOf(key), e)
+                UI.shopSelected = nil
+                F.Engine.notify("saved")
+                UI.refresh()
             end
-            local plan = UI.common.readPlan(UI.shopFrom, UI.shopTo, UI.shopBudget, UI.shopPerDay)
-            if not plan then
-                return
-            end
-            plan.best = F.Shopping.saved(key).plan and F.Shopping.saved(key).plan.best
-            F.Shopping.setPlan(key, plan)
-            F.Engine.notify("saved")
+        end)
+        UI.shopEdit = button(bar, "Edit", 70, function()
+            UI.common.editShopping(UI.shopSelected)
+        end)
+        UI.shopPlanButton = button(bar, "Plan", 70, function()
+            UI.shopPlanOpen = not UI.shopPlanOpen and UI.shopSelected ~= nil or nil
             UI.refresh()
         end)
-        UI.shopPlan:SetPoint("LEFT", UI.shopPerDayLabel, "RIGHT", 8, 0)
-        F.Compat.onInsertLink(function(link)
-            if UI.shopItem and UI.shopItem.HasFocus and UI.shopItem:HasFocus() then
-                UI.shopItem:SetText(link)
+        UI.shopRemove = button(bar, "Remove", 84, function()
+            if UI.shopSelected and F.Shopping.saved(UI.shopSelected) then
+                F.Shopping.remove(UI.shopSelected)
+                UI.shopSelected = nil
+                UI.refresh()
             end
         end)
+        UI.shopShow = button(bar, "Show again", 130, function()
+            if UI.shopSelected and F.Shopping.blocked(UI.shopSelected) then
+                local key = UI.shopSelected
+                F.Shopping.unblock(key, true)
+                F.Deals.verify(key)
+                UI.shopSelected = nil
+                UI.refresh()
+            end
+        end)
+        UI.shopEdit:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 4, 4)
+        UI.shopPlanButton:SetPoint("LEFT", UI.shopEdit, "RIGHT", 6, 0)
+        UI.shopIgnore:SetPoint("LEFT", UI.shopPlanButton, "RIGHT", 6, 0)
+        UI.shopRemove:SetPoint("LEFT", UI.shopIgnore, "RIGHT", 6, 0)
+        UI.shopShow:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 4)
+        UI.shopBuy:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -4, 4)
+        UI.shopCheck:SetPoint("RIGHT", UI.shopBuy, "LEFT", -6, 0)
+        UI.shopCancel:SetPoint("RIGHT", UI.shopBuy, "LEFT", -6, 0)
+        -- Beside the recipe it buys the parts of.
+        UI.shopIngredients:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -4, -4)
+        UI.tip(UI.shopEdit, "Edit", "Change the highest price and the quantity of this item.", "ANCHOR_TOP")
+        UI.tip(
+            UI.shopPlanButton,
+            "Plan",
+            "Limits when this item is bought: certain hours, its cheapest time of day, a budget or a number of buys a day. Outside the plan it is not offered.",
+            "ANCHOR_TOP"
+        )
+        function bar.say(title, summary, detail)
+            bar.text:SetText(title or "")
+            bar.text:SetPoint("TOPRIGHT", bar, "TOPRIGHT", UI.shopIngredients:IsShown() and -144 or -8, -6)
+            bar.summary:SetText(summary or "")
+            bar.detail:SetText(detail or "")
+        end
+        F.Compat.onInsertLink(function(link)
+            for _, box in ipairs({ UI.shopItem, UI.hiddenItem }) do
+                if box.HasFocus and box:HasFocus() then
+                    box:SetText(link)
+                    return
+                end
+            end
+        end)
+        UI.shopLists = { [UI.watchTable] = list, [UI.hiddenTable] = hiddenList }
+    end
+
+    -- What the panel says of the selected item: its limits and its plan, over the offer and the sources
+    -- UI.refreshShoppingActions gives.
+    function UI.common.shoppingTitle(key, e)
+        local max = F.Shopping.maxOf(e, key)
+        local parts = { nameOf(key, nil, e.name) }
+        parts[2] = string.format(L("%s up to %s"), e.qty or L("any"), max and max > 0 and U.money(max) or "-")
+        parts[3] = UI.common.planNote(key)
+        return table.concat(parts, "  ·  ")
     end
 
     function UI.refreshShop()
+        local hidden = UI.shopHidden and true or false
+        local active = hidden and UI.hiddenTable or UI.watchTable
+        if UI.shopTable ~= active then
+            UI.shopTable, active.offset = active, 0
+        end
+        for t, frame in pairs(UI.shopLists) do
+            frame:SetShown(t == active)
+        end
         local history = F.Data.market(F.db, F.Engine.scope()).history
-        if UI.shopSelected and not (F.Shopping.saved(UI.shopSelected) or F.Shopping.blocked(UI.shopSelected)) then
+        if not hidden and UI.shopSelected and not F.Shopping.saved(UI.shopSelected) then
             UI.shopSelected = nil
         end
         local rows = UI.common.shoppingRows(history)
-        local selectedRule = UI.shopSelected and F.Shopping.saved(UI.shopSelected)
-        local plan = selectedRule and selectedRule.plan
-        UI.shopPlan:SetEnabled(selectedRule ~= nil)
-        if UI.shopFrom and UI.shopPlanFor ~= selectedRule then
-            UI.shopPlanFor = selectedRule
-            UI.shopFrom:SetText(plan and plan.from and tostring(plan.from) or "")
-            UI.shopTo:SetText(plan and plan.to and tostring(plan.to) or "")
-            UI.shopBudget:SetText(plan and plan.budget and U.plainMoney(plan.budget) or "")
-            UI.shopPerDay:SetText(plan and plan.perDay and tostring(plan.perDay) or "")
-        end
+        local selected = UI.shopSelected ~= nil
         local empty = UI.shopTable.empty
+        empty:SetShown(#rows == 0)
         if #rows == 0 then
             empty:SetText(
                 L(
-                    "Add items you want to buy and the most you pay for one. The scan, the sniper and your own searches find lots at or below that price; they appear under Shopping deals."
+                    hidden and "Nothing is hidden. Ignore item, here or on a deal, keeps an item out of every list."
+                        or "Add an item and your maximum price per unit. Select its row to check auction prices, compare sources and buy."
                 )
             )
-            empty:Show()
-        else
-            empty:Hide()
         end
-        UI.shopText:SetText(
-            L(
-                "Ignored items (Ignore item here or on a deal) are listed here too: they never become deals. Select one and press Remove to stop ignoring it."
+        UI.shopAddItem:SetText(L(hidden and "Hide item" or "Add item"))
+        for _, b in ipairs({ UI.shopImport, UI.shopExport, UI.shopRemoveAll }) do
+            b:SetShown(not hidden)
+        end
+        UI.shopExport:SetEnabled(#rows > 0)
+        UI.shopRemoveAll:SetEnabled(#rows > 0)
+        for _, b in ipairs({ UI.shopEdit, UI.shopPlanButton, UI.shopIgnore, UI.shopRemove }) do
+            b:SetShown(not hidden)
+            b:SetEnabled(selected)
+        end
+        UI.shopShow:SetShown(hidden)
+        UI.shopShow:SetEnabled(selected)
+        UI.common.fillPlan(UI.shopPlanner)
+        local planning = UI.shopPlanner:IsShown()
+        for _, fs in ipairs({ UI.shopBar.text, UI.shopBar.summary, UI.shopBar.detail }) do
+            fs:SetShown(not planning)
+        end
+        if planning then
+            UI.shopIngredients:Hide()
+        elseif not selected then
+            UI.shopBar.say(
+                nil,
+                hidden
+                        and L("Hidden items never become deals.") .. " " .. L(
+                            "Select one and press Show again to get it back."
+                        )
+                    or #rows > 0 and L("Select an item to check its price, change its limits or plan when to buy it.")
+                    or ""
             )
-        )
-        UI.shopRemove:SetEnabled(UI.shopSelected ~= nil)
-        if UI.shopRemoveAll then
-            UI.shopRemoveAll:SetEnabled(#rows > 0)
         end
+    end
+
+    -- The window of Add item and Hide item. What it does is in UI/UIShopping.lua.
+    function UI.createItemPicker()
+        local WIDTH, ROWS, STEP = 460, 6, 30
+        local w = CreateFrame("Frame", "ForeverFlipItemPicker", UIParent)
+        w:SetSize(WIDTH, 390)
+        w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+        w:SetFrameStrata("DIALOG")
+        w:EnableMouse(true)
+        w:SetMovable(true)
+        w:SetClampedToScreen(true)
+        w:RegisterForDrag("LeftButton")
+        w:SetScript("OnDragStart", w.StartMoving)
+        w:SetScript("OnDragStop", w.StopMovingOrSizing)
+        local bg = w:CreateTexture(nil, "BACKGROUND")
+        bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
+        bg:SetAllPoints()
+        UI.skin("window", w, bg)
+        UI.padWindow(w)
+        if UISpecialFrames then
+            table.insert(UISpecialFrames, "ForeverFlipItemPicker")
+        end
+        w:Hide()
+        w.title = text(w, "GameFontNormal")
+        w.title:SetPoint("TOPLEFT", w, "TOPLEFT", 14, -12)
+        function w.setName(name)
+            w.title:SetText(L(name))
+        end
+        w.close = button(w, "X", 24, function()
+            w:Hide()
+        end)
+        w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, -6)
+
+        local label = text(w, "GameFontHighlightSmall")
+        label:SetPoint("TOPLEFT", w, "TOPLEFT", 14, -42)
+        label:SetText(L("Item (Shift-click a link or type a name)"))
+        local function field()
+            local e = editbox(w, 100)
+            e:SetPoint("TOPLEFT", w, "TOPLEFT", 20, -58)
+            e:SetPoint("RIGHT", w, "RIGHT", -14, 0)
+            e:SetScript("OnTextChanged", function(self)
+                if self.onEntryChanged then
+                    self:onEntryChanged()
+                end
+            end)
+            return e
+        end
+        UI.shopItem, UI.hiddenItem = field(), field()
+
+        local list = CreateFrame("Frame", nil, w, "InsetFrameTemplate")
+        list:SetPoint("TOPLEFT", w, "TOPLEFT", 12, -86)
+        list:SetPoint("TOPRIGHT", w, "TOPRIGHT", -12, -86)
+        list:SetHeight(ROWS * STEP + 8)
+        w.list, list.rows = list, {}
+        for i = 1, ROWS do
+            local r = CreateFrame("Button", nil, list)
+            r:SetHeight(STEP)
+            r:SetPoint("TOPLEFT", list, "TOPLEFT", 4, -4 - (i - 1) * STEP)
+            r:SetPoint("RIGHT", list, "RIGHT", -4, 0)
+            r.selected = r:CreateTexture(nil, "BACKGROUND")
+            r.selected:SetAtlas("auctionhouse-ui-row-select")
+            r.selected:SetBlendMode("ADD")
+            r.selected:SetAllPoints(r)
+            local hover = r:CreateTexture(nil, "HIGHLIGHT")
+            hover:SetAtlas("auctionhouse-ui-row-highlight")
+            hover:SetBlendMode("ADD")
+            hover:SetAllPoints(r)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(22, 22)
+            r.icon:SetPoint("LEFT", r, "LEFT", 6, 0)
+            r.info = text(r, "GameFontHighlightSmall")
+            r.info:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+            r.info:SetJustifyH("RIGHT")
+            r.info:SetWordWrap(false)
+            r.name = text(r, "GameFontHighlight")
+            r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+            r.name:SetPoint("RIGHT", r.info, "LEFT", -8, 0)
+            r.name:SetJustifyH("LEFT")
+            r.name:SetWordWrap(false)
+            r:SetScript("OnClick", function(self)
+                if self.pick then
+                    self.pick()
+                end
+            end)
+            r.pick = false
+            list.rows[i] = r
+        end
+        function list.fill(rows)
+            for i, r in ipairs(list.rows) do
+                local e = rows[i]
+                r:SetShown(e ~= nil)
+                r.pick = e and e.pick or false
+                if e then
+                    r.icon:SetTexture(e.icon)
+                    r.name:SetText(e.name)
+                    r.info:SetText(e.info)
+                    r.selected:SetShown(e.picked and true or false)
+                end
+            end
+        end
+        w.empty = text(list, "GameFontHighlightSmall")
+        w.empty:SetPoint("CENTER")
+        w.empty:SetWidth(WIDTH - 60)
+
+        -- Under the list: the chosen item with its prices, and the two limits asked for.
+        local panel = CreateFrame("Frame", nil, w)
+        panel:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -6)
+        panel:SetPoint("TOPRIGHT", list, "BOTTOMRIGHT", 0, -6)
+        panel:SetHeight(48)
+        w.entry = panel
+        panel.icon = panel:CreateTexture(nil, "ARTWORK")
+        panel.icon:SetSize(32, 32)
+        panel.icon:SetPoint("LEFT", panel, "LEFT", 6, 0)
+        panel.rim = CreateFrame("Frame", nil, panel)
+        local function limit(caption, width, right)
+            local e = editbox(panel, width)
+            e:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -right, 4)
+            e.label = text(panel, "GameFontNormalSmall")
+            e.label:SetPoint("BOTTOMLEFT", e, "TOPLEFT", -4, 3)
+            e.label:SetText(L(caption))
+            return e
+        end
+        UI.shopQty, UI.shopMax = limit("Quantity", 56, 124), limit("Most per unit", 104, 4)
+        UI.shopQty:SetText("1")
+        UI.tip(
+            UI.shopMax,
+            "Most per unit",
+            "The most you pay for one: a price (12g 50s) or a share of the usual price (80%)."
+        )
+        for name, y in pairs({ name = 8, info = -9 }) do
+            local fs = text(panel, name == "name" and "GameFontHighlight" or "GameFontHighlightSmall")
+            fs:SetPoint("LEFT", panel, "LEFT", 46, y)
+            fs:SetPoint("RIGHT", panel, "RIGHT", -204, y)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+            UI.hoverOnly(fs)
+            panel[name] = fs
+        end
+        panel.hint = text(panel, "GameFontHighlightSmall")
+        panel.hint:SetPoint("CENTER")
+        panel.hint:SetText(L("Choose an item to set its price and quantity."))
+
+        w.status = text(w, "GameFontHighlightSmall")
+        w.status:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 16, 40)
+        w.status:SetPoint("RIGHT", w, "RIGHT", -16, 0)
+        w.status:SetJustifyH("LEFT")
+        w.status:SetWordWrap(false)
+        w.foot = { buttons = function() end }
+        w.prev = button(w, "<", 28, function()
+            w.turn(-1)
+        end)
+        w.prev:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 12, 10)
+        w.next = button(w, ">", 28, function()
+            w.turn(1)
+        end)
+        w.next:SetPoint("LEFT", w.prev, "RIGHT", 4, 0)
+        UI.shopAdd = button(w, "Add to list", 140, UI.common.pickerAdd)
+        UI.shopAdd:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -12, 10)
+        w.cancel = button(w, "Cancel", 100, function()
+            w:Hide()
+        end)
+        w.cancel:SetPoint("RIGHT", UI.shopAdd, "LEFT", -6, 0)
+        function w.resize(hidden)
+            w:SetHeight(hidden and 336 or 390)
+        end
+        UI.common.pickerView(w)
+        return w
     end
 
     -- Bids page ----------------------------------------------------------------------------------------
@@ -1402,30 +1577,9 @@ ForeverFlip.classicWindow(function()
             end
         end)
         UI.bidCheck:SetPoint("RIGHT", UI.bidButton, "LEFT", -4, 0)
-        -- Check Sure for the selected bid at a sell price of the player's own, as on Resale: the price
-        -- box starts at the item's usual price, Reset brings the bid's own figures back.
-        UI.bidCheckLabel = text(bar, "GameFontNormalSmall")
-        UI.bidCheckLabel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 9)
-        UI.bidCheckLabel:SetText(L("Sell at"))
-        UI.bidCheckPrice = editbox(bar, 90)
-        UI.bidCheckPrice:SetPoint("LEFT", UI.bidCheckLabel, "RIGHT", 8, 0)
-        UI.bidCheckButton = button(bar, "Check Sure", 110, function()
-            UI.checkBid(UI.bidCheckPrice:GetText())
-        end)
-        UI.bidCheckButton:SetPoint("LEFT", UI.bidCheckPrice, "RIGHT", 6, 0)
-        UI.bidCheckPrice:SetScript("OnEnterPressed", function(self)
-            UI.checkBid(self:GetText())
-            self:ClearFocus()
-        end)
-        UI.bidCheckReset = button(bar, "Reset", 70, function()
-            UI.bidChecked, UI.bidCheckFor = nil, nil
-            UI.refresh()
-        end)
-        UI.bidCheckReset:SetPoint("LEFT", UI.bidCheckButton, "RIGHT", 4, 0)
     end
 
     local bidOf = UI.common.bidOf
-    local bidUnitPrice = UI.common.bidUnitPrice
 
     function UI.refreshBids()
         local now = F.Engine.clock()
@@ -1467,35 +1621,11 @@ ForeverFlip.classicWindow(function()
             lines[#lines + 1] =
                 string.format(L("Your open bids: %d (latest: %s, %s)."), #open, latest, U.money(open[1].amount))
         end
-        -- Check Sure: the selected bid at the player's price, above the explanation it replaces.
         local selectedBid = UI.bidSelected and bidOf(UI.bidSelected)
         if selectedBid and figures[selectedBid] then
             lines[1] = UI.quoteText(figures[selectedBid])
         end
-        if UI.bidChecked and (not selectedBid or UI.bidChecked.key ~= selectedBid.key) then
-            UI.bidChecked = nil
-        end
-        local result = UI.bidCheckResult(selectedBid, now)
-        if result then
-            local checked = UI.checkLines(result)
-            for i = 2, #lines do
-                checked[#checked + 1] = lines[i]
-            end
-            lines = checked
-        end
         UI.bidText:SetText(table.concat(lines, "\n"))
-        local typing = UI.bidCheckPrice.HasFocus and UI.bidCheckPrice:HasFocus()
-        if not selectedBid then
-            if not typing then
-                UI.bidCheckPrice:SetText("")
-            end
-            UI.bidCheckFor = nil
-        elseif not result and UI.bidCheckFor ~= selectedBid.key and not typing then
-            UI.bidCheckPrice:SetText(U.plainMoney(bidUnitPrice(selectedBid)))
-            UI.bidCheckFor = selectedBid.key
-        end
-        UI.bidCheckButton:SetEnabled(selectedBid ~= nil)
-        UI.bidCheckReset:SetEnabled(result ~= nil)
         local selected = UI.bidSelected
         UI.bidButton:SetEnabled(selected ~= nil and F.Bids.offer(selected) ~= nil)
         UI.bidCheck:SetEnabled(selected ~= nil and not F.Deals.pending(selected))

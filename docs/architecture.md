@@ -14,7 +14,8 @@ ForeverFlip/            the addon, exactly as it is installed in Interface/AddOn
   Locale/               Locale.lua, the Ukrainian translation
   Modules/              the maths and the services: Market, AH, Scan, Deals, Trade, ...
   UI/                   the window, its pages and the tooltip
-  Media/                pictures and fonts (tools/make_kit.py and tools/icons/render.mjs write them)
+  Media/                pictures and fonts (tools/make_kit.py and tools/icons/render.mjs write them);
+                        a white picture carries its shape in the alpha channel, the addon tints it
 tests/                  automated tests (Python + lupa running Lua 5.1)
   mock.lua              simulated WoW client and WoW Forever auction house
   test_*.py             test suites

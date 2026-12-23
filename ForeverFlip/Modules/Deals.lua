@@ -1327,6 +1327,54 @@ end
 -- One per house: Between houses asks for both, and with one kept they were built in turn, the
 -- 31,000 items of a house read again each time.
 local peerCellsBy = setmetatable({}, { __mode = "k" })
+local function peerPass(history, stamp, revision)
+    local keys = {}
+    for k in pairs(history) do
+        if type(k) == "string" and (k:sub(1, 2) == "c:" or k:sub(1, 2) == "i:") then
+            keys[#keys + 1] = k
+        end
+    end
+    return {
+        history = history,
+        keys = keys,
+        cursor = 1,
+        built = { stamp = stamp, revision = revision, cells = {}, own = {} },
+    }
+end
+local function samePass(pass, history, stamp, revision)
+    return pass and pass.history == history and pass.built.stamp == stamp and pass.built.revision == revision
+end
+
+-- The page's own cells after a new scan or price import: the earlier ones stand while D.step reads
+-- the new ones a slice a frame. Read in one go, the first redraw after a full scan froze the game
+-- for almost half a second.
+local cellPass
+local function readCellsSome(pass, limit)
+    local first = pass.cursor
+    while pass.cursor <= #pass.keys do
+        local k = pass.keys[pass.cursor]
+        pass.cursor = pass.cursor + 1
+        addPeerCell(pass.built, k, pass.history[k])
+        if
+            limit and pass.cursor % 8 == 0 and debugprofilestop() >= limit
+            or not limit and pass.cursor - first >= 300
+        then
+            return false
+        end
+    end
+    return true
+end
+local estimates
+local function readCells()
+    local pass = cellPass
+    local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(2)
+    if F.Data.reading(readCellsSome, pass, limit) then
+        cellPass = nil
+        peerCellsBy[pass.history] = pass.built
+        estimates = nil -- what was worked out from the earlier cells (itemPeerEstimate)
+        return true
+    end
+end
 local function itemPeerCells(history, job, over)
     local last = F.Scan.last
     local stamp = last and last.at or 0
@@ -1337,19 +1385,8 @@ local function itemPeerCells(history, job, over)
     end
     if over and job then
         local pass = job.peerPass
-        if not pass or pass.history ~= history or pass.built.stamp ~= stamp or pass.built.revision ~= revision then
-            local keys = {}
-            for k in pairs(history) do
-                if type(k) == "string" and (k:sub(1, 2) == "c:" or k:sub(1, 2) == "i:") then
-                    keys[#keys + 1] = k
-                end
-            end
-            pass = {
-                history = history,
-                keys = keys,
-                cursor = 1,
-                built = { stamp = stamp, revision = revision, cells = {}, own = {} },
-            }
+        if not samePass(pass, history, stamp, revision) then
+            pass = peerPass(history, stamp, revision)
             job.peerPass = pass
         end
         built = pass.built
@@ -1362,6 +1399,11 @@ local function itemPeerCells(history, job, over)
             end
         end
         job.peerPass = nil
+    elseif built and history == F.Data.market(F.db, F.Engine.scope()).history then
+        if not samePass(cellPass, history, stamp, revision) then
+            cellPass = peerPass(history, stamp, revision)
+        end
+        return built.cells, built.own
     else
         built = { stamp = stamp, revision = revision, cells = {}, own = {} }
         F.Data.reading(buildPeerCells, history, built)
@@ -1475,7 +1517,7 @@ function D.siteDemand(key, h, price, now)
 end
 
 -- Est./day of an item at `price` (Market.saleability), the one figure the Deals column, the deal
--- detail, Check Sure and the tooltip show. A plain item or commodity with lots watched leans on
+-- detail and the tooltip show. A plain item or commodity with lots watched leans on
 -- similar items (D.peerRate, Market.withPeers) always: their weight fades as its own hours add up.
 -- Above its usual price their rate counts less, in proportion, and it never goes past what the
 -- item's own sales allow (their upper 80% limit). While the item's own sample is thin
@@ -1561,7 +1603,6 @@ end
 -- deals showed "-" under Est./day and Sure; this fills them, greyed with "~" as an approximation.
 D.PEER_HOURS = 24
 D.itemPeerCache, D.churnCache = {}, {}
-local estimates
 local function estimateState(history)
     local stamp = F.Scan.last and F.Scan.last.at or 0
     local revision = F.Share.historyRevision[history]
@@ -1613,8 +1654,9 @@ end
 -- The last resort when no sale of the item or of similar items was measured: the falls of its
 -- listed count (Market.listingFalls), the part of them that were sales taken from the commodities
 -- of few listings whose units sold are known. Falls count expiries too, so the share stays at most
--- 1; with too few such commodities it is D.CHURN_SHARE. Built once a scan.
-D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED = 0.5, 400, 50
+-- 1; with too few such commodities it is D.CHURN_SHARE. Two weeks of falls
+-- hardly move in an hour, so it is worked out once in D.CHURN_KEEP seconds.
+D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED, D.CHURN_KEEP = 0.5, 400, 50, 3600
 -- Read in place (Data.reading): the commodities of the house, none kept unpacked.
 local function churnSample(history, now)
     local sold, falls, n = 0, 0, 0
@@ -1636,11 +1678,14 @@ local function churnSample(history, now)
     return sold, falls, n
 end
 
+local churnBy = setmetatable({}, { __mode = "k" })
 function D.churnShare(history, now)
-    local state = estimateState(history)
-    if not state.value then
+    now = now or clock()
+    local state = churnBy[history]
+    if not state or now - state.at >= D.CHURN_KEEP or now < state.at then
         local sold, falls, n = F.Data.reading(churnSample, history, now)
-        state.value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE
+        state = { at = now, value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE }
+        churnBy[history] = state
     end
     return state.value
 end
@@ -1917,53 +1962,6 @@ end
 function D.qualityAt(key, price, now)
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     return F.Market.quality(h, price, now or clock())
-end
-
--- A sell price of the player's own, checked ("Check Sure" on Deals -> Resale and Selling -> My
--- items): Sure, the units sold a day and the money at that price. Nothing is stored and the market
--- data stays as it is. `cost` is what the units cost (nil: unknown, no profit), `risk` the
--- deposits expected to be lost. `thin`: the sales seen are too few to judge the price, and the page says so.
-function D.checkAt(key, price, qty, cost, risk, now)
-    if not key or not U.finite(price) or price <= 0 then
-        return nil
-    end
-    now = now or clock()
-    qty = U.finite(qty) and math.max(1, math.floor(qty)) or 1
-    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
-    local sure, parts = D.sureAt(key, price, now)
-    local sale = D.rateOf(key, h, price, now, qty)
-    local approx
-    if not U.finite(sure) then
-        sure, approx = D.sureOf(key, price, qty, now)
-    end
-    local out = { key = key, price = price, qty = qty, sure = sure, approx = approx, parts = parts, sale = sale }
-    out.net = F.Market.net(price, qty)
-    if U.finite(cost) and cost >= 0 and (risk == nil or U.finite(risk) and risk >= 0) then
-        out.cost = cost
-        out.profit = out.net - cost - (risk or 0)
-        out.roi = cost > 0 and out.profit / cost or nil
-    end
-    out.thin = not U.finite(sure) or not sale.known or (sale.pairs or 0) < 2
-    -- The sample behind the figures and their 80% limits.
-    out.quality = D.qualityAt(key, price, now)
-    if U.finite(sure) then
-        local _, low, high = D.sureRange(key, price, now)
-        out.sureLow, out.sureHigh = low, high
-    end
-    return out
-end
-
--- The same check for a resale deal: its units, its cost and the deposits it already counts.
-function D.checkDeal(d, price, now)
-    if not d or d.mode ~= "flip" then
-        return nil
-    end
-    local qty = d.qty or 1
-    local risk = d.risk
-    if risk == nil and U.finite(d.exit) and U.finite(qty) and U.finite(d.cost) and U.finite(d.profit) then
-        risk = math.max(0, F.Market.net(d.exit, qty) - d.cost - d.profit)
-    end
-    return D.checkAt(d.key, price, qty, d.cost, risk, now)
 end
 
 local function order(a, b)
@@ -6416,7 +6414,7 @@ function D.stepDue(open)
             D.clearReview()
         end
     end
-    if peers and peers.keys or D.pre or D.search or D.batch and D.batch.active or #D.requests > 0 then
+    if peers and peers.keys or cellPass or D.pre or D.search or D.batch and D.batch.active or #D.requests > 0 then
         return true
     end
     if not open then
@@ -6435,6 +6433,8 @@ function D.step()
         if not peers.keys then
             F.Engine.changed()
         end
+    elseif cellPass and readCells() then
+        F.Engine.changed()
     end
     D.batchRetry()
     watchBatch()
@@ -6460,8 +6460,11 @@ function D.step()
     -- A full scan waits for its answer: only the player's clicks go meanwhile. A gear search held
     -- between its versions by it gives way to a click.
     local blocking = F.Scan.blocking()
-    local first = s and s.waitKey and nextRequest(blocking)
-    if s and s.waitKey and first and (before(first, s) or batchHeld(s) or blocking and not isClick(s)) then
+    -- One that waits for its turn (Scan.request) lets the search in flight end; no other begins, Check
+    -- all's included, or the click would wait behind a whole list.
+    local scanNext = blocking or F.Scan.wanted ~= nil
+    local first = s and s.waitKey and nextRequest(scanNext)
+    if s and s.waitKey and first and (before(first, s) or batchHeld(s) or scanNext and not isClick(s)) then
         parkSearch()
         s = nil
     end
@@ -6469,7 +6472,7 @@ function D.step()
     -- step then held back by another test wasted it (the Buy button never got one).
     if s and s.waitKey then
         local why
-        if not (isClick(s) or not blocking) then
+        if scanNext and not isClick(s) then
             why = "full_scan"
         elseif priority(s) ~= 0 and F.AH.nativeShown and F.AH.nativeShown() then
             why = "native_page"
@@ -6481,11 +6484,7 @@ function D.step()
             why = "posting"
         elseif priority(s) ~= 0 and D.buyHolding(s.key) then
             why = "buy_hold"
-        elseif
-            (s.source == "sniper" or s.source == "auto")
-            and not F.Scan.wanted -- a clicked full scan waits for this check: it must end
-            and (D.sellHolding() or D.dealHolding())
-        then
+        elseif (s.source == "sniper" or s.source == "auto") and (D.sellHolding() or D.dealHolding()) then
             -- A gear check begun before the player opened a Selling page sends no more versions:
             -- each one closed the way to a Post or Cancel click for a moment, for ten seconds.
             why = "selling_page"
@@ -6578,8 +6577,8 @@ function D.step()
     if D.search or F.Trade.busy() or not F.AH.isOpen() then
         return
     end
-    local r, index = nextRequest(blocking)
-    if blocking and not r then
+    local r, index = nextRequest(scanNext)
+    if scanNext and not r then
         return
     end
     if r then

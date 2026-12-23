@@ -91,6 +91,10 @@ The maintainer tried the build in the client on 22 December 2026 and chose again
 - Classic 3.5 is offered again, with the new settings pages.
 - The menu and the tabs show their counts.
 
+After a second round in the client on 23 December 2026 the maintainer took out Check Sure and asked for a shopping list in
+Classic like the Modern one, a freely placed notice (**Manual**), the vanilla category clicks on Buy and a new order of
+the bar on Selling. Sellers, Review list, From Auctionator and Drafts stay Modern only.
+
 A post beyond the selling limits is no longer refused: the button reads **Approve once** and names the limit.
 
 Still to do in the client, after a full restart: buy, post, cancel, relist and bid once each on Forever and
@@ -195,6 +199,9 @@ Check in game after a full restart (new files, pictures and fonts):
   icons' sharpness, that both fonts load;
 - the pages at 1080p in English and Ukrainian: the scan button's fill during a full scan, the chart's hover
   and periods, Simple mode's three tabs, To vendor's Buy first and Stop, Levelling's input row;
+- a full scan and Quick scan in Classic, and the frame rate while a full scan is read;
+- several purchases in a row: an early click on Buy, **One moment...** and **Buy now**;
+- the notice after dragging it with **Manual**, also after `/reload`;
 - the pop-up windows: setup from the first step to Apply settings and the reload it asks for, the mail window
   while letters are taken, the materials window through a whole purchase, a deal banner during a fight;
 - once seen, not reproduced: a gold bar across the screen on the Auctions page.

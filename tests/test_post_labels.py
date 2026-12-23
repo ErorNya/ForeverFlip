@@ -78,12 +78,12 @@ class PostLabelTests(unittest.TestCase):
         assert(UI.durations[4]:GetText()=='Auto')
         UI.saleModes[2]:Click()
         UI.durations[2]:Click()
-        assert(UI.saleModes[2].ffSlice.name=='chip-on' and UI.saleModes[1].ffSlice.name=='btn-gray')
-        assert(UI.durations[2].ffSlice.name=='chip-on' and UI.durations[4].ffSlice.name=='btn-gray')
+        assert(UI.saleModes[2].ffSlice.name=='seg-on' and UI.saleModes[1].ffSlice.name=='seg')
+        assert(UI.durations[2].ffSlice.name=='seg-on' and UI.durations[4].ffSlice.name=='seg')
         saleTab:Click()
         assert(F.db.settings.duration==2 and UI.saleMode()=='patient')
         UI.saleModes[3]:Click()
-        assert(UI.saleMode()=='auto' and UI.saleModes[3].ffSlice.name=='chip-on')
+        assert(UI.saleMode()=='auto' and UI.saleModes[3].ffSlice.name=='seg-on')
         assert(not lastCall('PostCommodity') and not lastCall('PostItem'))""")
 
     def test_post_labels_follow_money_style_without_changing_the_price(self):

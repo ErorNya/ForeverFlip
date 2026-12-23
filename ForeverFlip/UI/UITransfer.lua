@@ -169,6 +169,7 @@ local function lines(direction)
             cost = e.cost,
             max = e.max,
             sell = e.sell,
+            perDay = e.perDay,
             profit = e.profit or math.floor((e.net - e.max) * e.qty),
         }
     end
@@ -265,7 +266,7 @@ function UI.refreshTransfer()
     local now, sells = F.Engine.clock(), {}
     for _, e in ipairs(list) do
         local perDay, sure, site = F.Deals.houseSales(plan and plan.to, e.key, e.sell, now)
-        sells[e] = { perDay = perDay, sure = sure, site = site }
+        sells[e] = { perDay = perDay or e.perDay, sure = sure, site = site }
     end
     local shown = t.sort(list, function(e, column)
         local item = U.parseKey(e.key)

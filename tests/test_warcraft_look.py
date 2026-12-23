@@ -80,6 +80,22 @@ class WarcraftLookTests(unittest.TestCase):
         UI.modernButton:Click()
         assert(F.db.settings.classicUI == nil and asked == 2)''')
 
+    def test_a_chosen_card_of_the_setup_window_is_filled_whole(self):
+        # The category art of the chips has one height: over a card it was a bar across the words.
+        run(SETUP + r'''
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        F.db.settings.look = 'warcraft'
+        local T = UI.theme
+        T.applyPreferences()
+        local owner = CreateFrame('Frame', nil, UIParent)
+        local card, chip = T.box(owner, 'BACKGROUND', 0, 'card-on'), T.box(owner, 'BACKGROUND', 0, 'chip-on')
+        assert(card.wcGroup == 'card' and chip.wcGroup == 'sub')
+        local dress = card.wc.card
+        assert(#dress > 5 and dress[1]:IsShown())
+        dress.tone({ 1, 0, 0 }, { 0, 1, 0 })
+        card:set('panel')
+        assert(card.wcGroup == 'inset' and not dress[1]:IsShown())''')
+
     def test_the_setup_window_offers_the_same_three_looks(self):
         run(SETUP + r'''
         local F, UI = ForeverFlip, ForeverFlip.UI

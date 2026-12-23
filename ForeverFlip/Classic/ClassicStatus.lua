@@ -14,13 +14,6 @@ ForeverFlip.classicWindow(function()
     local nameOf = S.nameOf
 
     -- Status -------------------------------------------------------------------------------------------
-    local PROGRESS = {
-        scan_waiting = "Waiting for the full scan: %d / %d s",
-        scan_reading = "Reading auctions %d / %d",
-        scan_recovering = "Loading item data for the remaining auctions %d / %d",
-        scan_finishing = "Evaluating items %d / %d",
-    }
-
     local BATCH_SCOPES = {
         ["deals:all"] = "All deals",
         ["deals:vendor"] = "Vendor deals",
@@ -51,19 +44,7 @@ ForeverFlip.classicWindow(function()
     -- The long work running now, as a line and how far it is (0..1): the scan, the quick scan, a batch
     -- of price checks, the checks of the player's own auctions. Nil when nothing runs. The tab's status
     -- line and the simple window's progress bar both read these.
-    local function scanWork()
-        local key, done, total = F.Scan.progress()
-        if not key then
-            return nil
-        end
-        local line = string.format(L(PROGRESS[key]), done, total)
-        if key == "scan_waiting" then
-            -- What the server has sent so far: 0 means no answer yet.
-            line = line .. " (" .. string.format(L("server list: %d"), F.AH.replicateCount()) .. ")"
-        end
-        return line, total > 0 and done / total or 0
-    end
-
+    local scanWork = UI.common.scanWork
     local quickWork = UI.common.quickWork
 
     local function batchWork()
@@ -86,32 +67,7 @@ ForeverFlip.classicWindow(function()
 
     UI.runningWork = UI.common.workProgress(scanWork, batchWork)
 
-    local function quickOffered(cooldown)
-        return (cooldown > 0 or not F.Compat.caps.fullScan) and F.Sniper.canQuick()
-    end
-
-    -- Whether a press of the scan button does something now.
-    function UI.scanReady()
-        local op = F.Trade.op
-        if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") or F.Trade.postingNow() then
-            return false
-        end
-        if F.Deals.foreground() and not F.Scan.blocking() then
-            return false
-        end
-        if scanWork() then
-            return true -- Stop scan
-        end
-        local cooldown = math.floor(F.Scan.cooldown())
-        -- Pressable only when the scan would be sent (S.canStart runs Scan.start's checks).
-        return (
-            quickOffered(cooldown)
-            or F.Sniper.quick ~= nil
-            or cooldown == 0 and not F.Scan.wanted and (F.Scan.canStart() or F.Scan.behindBackground())
-        )
-                and true
-            or false
-    end
+    UI.scanReady = UI.common.scanReady
 
     local function refreshActiveWork(batchTotal, batchActive)
         local op = F.Trade.op
@@ -139,30 +95,15 @@ ForeverFlip.classicWindow(function()
         if scanLine then
             UI.status:SetText(scanLine)
             UI.progress:SetValue(scanShare)
-            -- The scan's own Stop: the button beside the progress offers it while a scan runs (Check
-            -- all no longer does, since it means "check the page" during one). Its tooltip says so.
-            UI.scanButton:SetText(L("Stop scan"))
+            -- Its Stop (or Cancel, while it waits for its turn) is on the button beside the progress:
+            -- Check all means "check the page" during a scan too.
+            UI.scanButton:SetText(UI.common.scanCaption())
             return true
         end
         UI.progress:SetValue(0)
-        local cooldown = math.floor(F.Scan.cooldown())
-        local Sn = F.Sniper
         -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
         -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
-        local quickOffer = quickOffered(cooldown)
-        UI.scanButton:SetText(
-            F.Scan.rebuilding() and L("Rebuilding sales statistics…")
-                or Sn.quick and L("Stop quick scan")
-                or quickOffer and cooldown > 0 and string.format(
-                    L("Quick scan (full %d:%02d)"),
-                    math.floor(cooldown / 60),
-                    cooldown % 60
-                )
-                or quickOffer and L("Quick scan")
-                or not F.Compat.caps.fullScan and L("No full scan")
-                or cooldown > 0 and string.format(L("Full scan in %d:%02d"), math.floor(cooldown / 60), cooldown % 60)
-                or L("Full scan")
-        )
+        UI.scanButton:SetText(UI.common.scanCaption())
         local quickLine = quickWork()
         if quickLine then
             UI.status:SetText(quickLine)

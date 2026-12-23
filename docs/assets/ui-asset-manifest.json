@@ -232,24 +232,6 @@
       "loadedByRuntime": true
     },
     {
-      "file": "addon/ForeverFlip/Media/Codex-glow.tga",
-      "role": "small glow",
-      "bytes": 98,
-      "sha256": "2984f474af31563fe2e92f652c4040461a82dbd2ba4296de252cc6fd8ac61f8a",
-      "format": "TGA",
-      "width": 64,
-      "height": 16,
-      "mode": "RGBA",
-      "compression": "tga_rle",
-      "runtime": true,
-      "type": 10,
-      "origin": "top-left",
-      "alphaBits": 8,
-      "generator": "addon/tools/make_kit.py",
-      "packaged": true,
-      "loadedByRuntime": true
-    },
-    {
       "file": "addon/ForeverFlip/Media/Codex-goods-bar.tga",
       "role": "goods icon material",
       "bytes": 11283,
@@ -562,42 +544,6 @@
       "loadedByRuntime": true
     },
     {
-      "file": "addon/ForeverFlip/Media/Codex-keycap-ring.tga",
-      "role": "keycap ring",
-      "bytes": 1286,
-      "sha256": "bb49e0ff413fc86c44c816ed47f20ef057a8a2c9c763ef00a06bce880622f266",
-      "format": "TGA",
-      "width": 32,
-      "height": 32,
-      "mode": "RGBA",
-      "compression": "tga_rle",
-      "runtime": true,
-      "type": 10,
-      "origin": "top-left",
-      "alphaBits": 8,
-      "generator": "addon/tools/make_kit.py",
-      "packaged": true,
-      "loadedByRuntime": true
-    },
-    {
-      "file": "addon/ForeverFlip/Media/Codex-keycap.tga",
-      "role": "keycap surface",
-      "bytes": 386,
-      "sha256": "40a6e6ee457456885c5cba588aac8e2dbe8f5afb03a55feda0c10ceed8f20f02",
-      "format": "TGA",
-      "width": 32,
-      "height": 32,
-      "mode": "RGBA",
-      "compression": "tga_rle",
-      "runtime": true,
-      "type": 10,
-      "origin": "top-left",
-      "alphaBits": 8,
-      "generator": "addon/tools/make_kit.py",
-      "packaged": true,
-      "loadedByRuntime": true
-    },
-    {
       "file": "addon/ForeverFlip/Media/Codex-marks.tga",
       "role": "the preview shapes and the wordmark",
       "format": "TGA",
@@ -833,10 +779,10 @@
     ]
   },
   "counts": {
-    "runtimeTga": 38,
+    "runtimeTga": 35,
     "runtimeTtf": 8,
     "licenses": 2,
-    "totalBytes": 2080194
+    "totalBytes": 2078424
   },
   "generators": {
     "surface_tga": "addon/tools/make_kit.py",

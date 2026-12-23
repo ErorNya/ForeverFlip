@@ -125,3 +125,34 @@ class PriceWar(unittest.TestCase):
         frame:GetScript("OnUpdate")(frame,0.01)
         assert(not frame:IsShown())
         """)
+
+    def test_a_notice_can_be_dragged_to_a_place_of_the_players_own(self):
+        run(SETUP + """
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        local s = F.db.settings
+        s.alerts, s.alertPosition = true, 'MANUAL'
+        UI.common.placeDealNotice()
+        local w = UI.dealNotice
+        assert(w:IsShown() and w.placing and w.hide:GetText() == 'Done' and not w.open:IsShown())
+        w:GetScript('OnUpdate')(w, 100)
+        assert(w:IsShown(), 'it waits for Done')
+        UI.showDealNotice('Copper Ore', 500, 'c:71')
+        assert(w.placing and w.key == false, 'a deal does not take the strip out of the hand')
+        function w:GetCenter() return 700, 200 end
+        local at
+        function w:SetPoint(point, _, _, x, y) at = { point, x, y } end
+        function UIParent:GetCenter() return 960, 540 end
+        w:GetScript('OnMouseDown')(w)
+        w:GetScript('OnDragStart')(w); w:GetScript('OnDragStop')(w)
+        assert(s.alertPlace[1] == -260 and s.alertPlace[2] == -340, s.alertPlace[1])
+        w.hide:Click()
+        assert(not w:IsShown())
+        UI.showDealNotice('Copper Ore', 500, 'c:71')
+        assert(w:IsShown() and not w.placing and w.open:IsShown())
+        assert(at[1] == 'CENTER' and at[2] == -260 and at[3] == -340, 'the notices stand there')
+        -- Its own places are for the other choices.
+        s.alertPosition = 'TOP'; UI.showDealNotice('Copper Ore', 500, 'c:71')
+        local before = s.alertPlace[1]
+        w:GetScript('OnMouseDown')(w); w:GetScript('OnDragStart')(w)
+        assert(not w.dragged and s.alertPlace[1] == before)
+        """)

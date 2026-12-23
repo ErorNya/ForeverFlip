@@ -2,7 +2,7 @@
 
 import unittest
 
-from test_addon import AXE, QUIET_SETUP, SETUP, run
+from test_addon import AXE, QUIET_SETUP, SETUP, run, runtime
 from test_classic_ui import classic
 
 
@@ -35,7 +35,7 @@ class MerchantTests(unittest.TestCase):
         addItem(71, 'Murloc Fin', 28, 'commodity'); putBag(0, 1, 71, 4)
         F.Data.market(F.db, F.Engine.scope()).history['c:71'] = { scan = { at = now, market = 20 } }
         MerchantFrame:Show(); fire('MERCHANT_SHOW')
-        assert(UI.merchantButton:IsShown() and UI.merchantButton:GetText() == 'Sell to vendor' and UI.merchantButton.fullSale:find('^Sell %(1%)'))
+        assert(UI.merchantButton:IsShown() and UI.merchantButton:GetText() == 'Sell to vendor (1)', UI.merchantButton:GetText())
         UI.merchantTab:Click()
         assert(UI.merchantView:IsShown() and UI.merchantView.sellRows[1]:IsShown())
         UI.merchantView.sellAll:Click()
@@ -95,21 +95,21 @@ class MerchantScrollTests(unittest.TestCase):
         assert(row.cost:GetText():find('/day', 1, true), row.cost:GetText())''')
 
 
-    def test_the_deals_total_ends_before_sell_at_and_shows_whole_on_hover(self):
-        # "Deals: 5 • all: cost ..., profit ..., expected 33s" ran under Sell at and its box.
+    def test_the_deals_total_ends_before_buy_first_and_shows_whole_on_hover(self):
+        # "Deals: 5 • all: cost ..., profit ..., expected 33s" ran under Buy first and Stop.
         classic().execute('''local UI=ForeverFlip.UI UI.show('deals:all') measureText = true
         local fs = UI.pageText
         fs:SetText('Deals: 5  •  all: cost 6g 18s, profit 1g 83s, expected 33s')
         fs.GetLeft = function() return 100 end
-        UI.dealCheckLabel:Show(); UI.runStop:Hide(); UI.runButton:Hide()
-        UI.dealCheckLabel.GetLeft = function() return 400 end
+        UI.runButton:Show(); UI.runStop:Hide()
+        UI.runButton.GetLeft = function() return 400 end
         UI.fitPageText()
         assert(fs.width == 400 - 100 - UI.PAGE_TEXT_GAP, tostring(fs.width))
         assert(UI.pageCut == fs:GetText(), 'the whole line on hover')
-        UI.dealCheckLabel.GetLeft = function() return 900 end
+        UI.runButton.GetLeft = function() return 900 end
         UI.fitPageText()
         assert(fs.width == 0 and UI.pageCut == nil, 'room enough: nothing cut')
-        UI.dealCheckLabel:Hide(); UI.runButton:Show(); UI.runStop:Show()
+        UI.runStop:Show()
         UI.runStop.GetLeft = function() return 300 end
         UI.runButton.GetLeft = function() return 380 end
         UI.fitPageText()
@@ -285,14 +285,52 @@ class MerchantWindowTests(unittest.TestCase):
         local win, sell=UI.merchantWin, UI.merchantButton
         win.money.GetStringWidth=function() return 140 end
         UI.merchant(true)
-        assert(sell:IsShown() and sell:GetText()=='Sell to vendor', sell:GetText())
-        local function room() return win.repair:GetSize()+sell:GetSize()+140+52 end
+        assert(sell:IsShown() and sell:GetText()=='Sell to vendor (1)', sell:GetText())
+        -- The line in front of the buttons is the short one of the page.
+        local line=#win.status:GetText()*7
+        local function room() return win.repair:GetSize()+sell:GetSize()+line+52 end
         local shown=win.repair:GetText():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')
-        assert(win.repair:GetSize()-(#win.repair:GetText()-#shown)*7+sell:GetSize()+140+52<=win.frame:GetSize(),room())
+        assert(win.repair:GetSize()-(#win.repair:GetText()-#shown)*7+sell:GetSize()+line+52<=win.frame:GetSize(),room())
         tooltipLines={}
         sell.scripts.OnEnter(sell)
-        assert(GameTooltip:GetText()==sell.fullSale and sell.fullSale:find('1,234',1,true))
+        assert(GameTooltip:GetText()=='Sell to this merchant' and table.concat(tooltipLines,'\n'):find('1,234',1,true))
         ''')
+
+    def test_the_hover_lists_what_goes_and_for_how_much(self):
+        for in_classic in (False, True):
+            with self.subTest(classic=in_classic):
+                lua = classic() if in_classic else runtime()
+                lua.execute(('' if in_classic else SETUP) + r'''
+                local F, UI=ForeverFlip, ForeverFlip.UI
+                addItem(71,'Murloc Fin',28,'commodity'); addItem(72,'Linen Cloth',10,'commodity')
+                F.Trade.vendorSellList=function()
+                    return {{bag=0,slot=1,id=71,key='c:71',link='|Hitem:71|h[Murloc Fin]|h',price=100,count=5},
+                        {bag=0,slot=2,id=71,key='c:71',link='|Hitem:71|h[Murloc Fin]|h',price=60,count=3},
+                        {bag=0,slot=3,id=72,key='c:72',link='|Hitem:72|h[Linen Cloth]|h',price=900,count=9}}
+                end
+                MerchantFrame:Show(); fire('MERCHANT_SHOW')
+                local sell=UI.merchantButton
+                assert(sell:GetText():find('(3)',1,true), sell:GetText()) -- three slots, two items
+                tooltipLines={}
+                sell.scripts.OnEnter(sell)
+                local said=table.concat(tooltipLines,'\n')
+                local cloth, fin=said:find('Linen Cloth x9',1,true), said:find('Murloc Fin x8',1,true)
+                assert(cloth and fin and cloth<fin, said)
+                assert(said:find('Bag slots emptied = 3',1,true), said)
+                assert(said:find('You receive = '..F.Util.money(1060),1,true), said)''')
+
+    def test_the_window_has_its_own_switch(self):
+        run(SETUP + r'''local F, UI=ForeverFlip, ForeverFlip.UI
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local MW=UI.merchantWin
+        assert(MW.always:GetChecked())
+        MW.always:SetChecked(false); MW.always:Click()
+        assert(F.db.settings.merchantWindow==MW.always:GetChecked() and MW.frame:IsShown(), 'this visit goes on')
+        F.db.settings.merchantWindow=false
+        MerchantFrame:Hide(); fire('MERCHANT_CLOSED'); MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        assert(not MW.frame:IsShown() and MW.back:IsShown())
+        MW.back:Click()
+        assert(MW.frame:IsShown() and not MW.always:GetChecked(), 'and can be turned on again there')''')
 
 
 if __name__ == "__main__":

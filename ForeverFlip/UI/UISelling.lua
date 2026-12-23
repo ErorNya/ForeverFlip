@@ -29,22 +29,16 @@ UI.FALLBACK_TEXT = {
 }
 local SELL_ROWS = 11
 
--- The button row in three groups, all on one line with Hide at the left;
--- the Check Sure box, its button and Reset at the right (Reset undoes the check and the chosen
--- route); Choose AH and Choose vendor, shown only for a disputed item, centred in the space between.
--- The right group is chained from the right edge. The box's template draws its border outside the
--- frame, so it keeps a wider gap. When the full Choose labels do not fit (a narrow window, a long
--- translation), the buttons read just "AH" and "Vendor" (their hover says what they do).
 local function widthOf(f, default)
     local w = f and f.GetWidth and f:GetWidth() or 0
     return (w and w > 0) and w or default
 end
--- Choose AH, Choose vendor and Reset, shown only for an item both routes pay for, stand in the
--- table's foot before the pages.
+-- What is done with the item itself stands in the table's foot before the pages: Hide, and Choose AH,
+-- Choose vendor and Reset for an item both routes pay for.
 function UI.layoutSellButtons()
     local near
-    for _, b in ipairs({ UI.chooseVendor, UI.chooseAH, UI.sellSureReset }) do
-        if b:IsShown() then
+    for _, b in ipairs({ UI.sellHide, UI.chooseVendor, UI.chooseAH, UI.routeReset }) do
+        if b:IsShown() and (b ~= UI.sellHide or UI.sellView ~= "hidden") then
             b:ClearAllPoints()
             b:SetPoint("RIGHT", near or UI.sellFoot.prev, "LEFT", near and -6 or -12, 0)
             near = b
@@ -82,6 +76,25 @@ end
 function UI.common.suggestQuantity(item)
     local qty = F.Trade.approvedQuantity(item, item.count or 0, item.count)
     return qty >= 1 and tostring(qty) or ""
+end
+
+-- Writes the suggestion into the quantity box, and follows it while more of the item arrives. Mail
+-- is taken stack by stack: with 180 of 200 arrows in the bags at the click, 180 were posted. A
+-- number the player typed stays.
+function UI.common.putSuggested(box, item)
+    local text = UI.common.suggestQuantity(item)
+    box:SetText(text)
+    box.suggested = { key = item.key, text = text }
+end
+function UI.common.followSuggested(box, item)
+    local last = item and rawget(box, "suggested")
+    if last and last.key == item.key and last.text ~= "" and box:GetText() == last.text then
+        local text = UI.common.suggestQuantity(item)
+        if text ~= last.text then
+            box:SetText(text)
+            last.text = text
+        end
+    end
 end
 
 -- The hover of "Approve once" on a posting button: every selling limit (F.Trade.overLimits) the post
@@ -293,7 +306,7 @@ function UI.createSell(p)
             end)
             cell:SetScript("OnLeave", hide)
         end
-        local note = row.cols[5]
+        local note = row.cols[6]
         UI.hoverOnly(note)
         note:SetScript("OnEnter", function(self)
             if GameTooltip and row.bestWay and row.bestWay.name == "undecided" then
@@ -343,36 +356,15 @@ function UI.createSell(p)
         UI.clearSellSelection()
         UI.refresh()
     end)
-    -- Check Sure, as on Deals -> Resale: a sell price of the player's own in its own box (not the
-    -- posting price below), checked with F.Deals.checkAt; the row's Sure shows the price checked and
-    -- the footer the figures. Enter in the box checks too. The check is kept with the item's key
-    -- until Reset or another item. The box has no label beside it: the Choose buttons share the
-    -- line, so its name is on hover.
-    UI.sellCheckPrice = editbox(p, 60)
-    UI.sellCheckPrice:SetScript("OnEnterPressed", function(self)
-        self:ClearFocus()
-        UI.checkSell(self:GetText())
-    end)
-    UI.sellCheckPrice:SetScript("OnTextChanged", function()
-        F.Engine.changed()
-    end)
-    hint(UI.sellCheckPrice, "Sell at", "A price of your own to check: Check Sure shows how sure it sells at it")
-    UI.sellCheckPrice:Hide() -- not in the model: the box and its two buttons stay hidden
-    UI.sellSureButton = button(p, "Check Sure", 90, function()
-        UI.checkSell(UI.sellCheckPrice:GetText())
-    end)
-    -- Reset drops the check, and the route the player chose (AH / V): Best decides again.
-    UI.sellSureReset = button(UI.sellFoot, "Reset", 64, function()
-        UI.sellSureCheck = nil
-        UI.sellCheckPrice:SetText("")
-        if UI.sellSelected and F.Trade.routeChoice(UI.sellSelected.key) then
+    -- Reset forgets the route the player chose (AH / V): Best decides again.
+    UI.routeReset = button(UI.sellFoot, "Reset", 64, function()
+        if UI.sellSelected then
             F.Trade.setRouteChoice(UI.sellSelected.key, nil)
             F.Engine.changed()
         end
         UI.refresh()
     end)
-    UI.sellSureButton:Hide()
-    UI.sellSureReset:Hide()
+    hint(UI.routeReset, "Reset", "Forgets the route you chose for this item: Best decides again.")
     -- When both routes pay (Best "AH / V"), the player decides; the footer gives the sums. The
     -- choice is kept per item (Trade.setRouteChoice) and decides Post AH-worthy and the merchant.
     UI.chooseVendor = button(UI.sellFoot, "Choose vendor", 104, function()
@@ -392,15 +384,15 @@ function UI.createSell(p)
     end)
     hint(UI.chooseAH, "Choose AH", "Sell this item at the auction house. Kept until Reset.")
     hint(UI.chooseVendor, "Choose vendor", "Sell this item to a merchant. Kept until Reset.")
-    for _, b in ipairs({ UI.sellSureReset, UI.chooseVendor, UI.chooseAH }) do
+    for _, b in ipairs({ UI.routeReset, UI.chooseVendor, UI.chooseAH }) do
         b.labelHeight, b.labelPad, b.minWidth = 24, 20, 50
         b.fitWidth()
         b:Hide()
     end
 
-    -- The post bar: Sale, Price per unit, Quantity and Duration under their captions, then Hide and
-    -- Post. The selected item's figures are in the hover of Post. On Hidden the bar is a plain
-    -- action bar with one button.
+    -- The post bar reads as the game's own Sell window: how many, at what price, for how long, what
+    -- comes in, and Post. The Sale switch stands with the price, as it sets it. The other figures of
+    -- the lot are in the hover of Post. On Hidden the bar is a plain action bar with one button.
     local bar = UI.actionBar(p)
     bar.text:SetTextColor(UI.theme.rgb.bone[1], UI.theme.rgb.bone[2], UI.theme.rgb.bone[3])
     UI.sellBar = bar
@@ -430,16 +422,25 @@ function UI.createSell(p)
         end
         F.Engine.changed()
     end)
-    local function option(caption, onClick)
-        local b = button(fields, caption, 52, onClick)
-        b.fitWidth, b.labelHeight, b.labelPad = nil, UI.PAGE_ROW, 8
-        b:SetHeight(UI.PAGE_ROW)
+    -- Auto, Quick and Patient, and the hours, are one field each with the choices inside it.
+    local SEG_EDGE, SEG_GAP = 3, 1.5
+    local function group()
+        local g = CreateFrame("Frame", nil, fields)
+        g:SetHeight(UI.PAGE_ROW)
+        UI.theme.box(g, "BACKGROUND", 0, "seg-group")
+        return g
+    end
+    local modes, hours = group(), group()
+    local function option(parent, caption, onClick)
+        local b = button(parent, caption, 52, onClick)
+        b.fitWidth, b.labelHeight, b.labelPad = nil, UI.PAGE_ROW - 2 * SEG_EDGE, 6
+        b:SetHeight(UI.PAGE_ROW - 2 * SEG_EDGE)
         return b
     end
     -- The Sale switch: Auto stands first; Quick and Patient keep the first two places of the list.
     UI.saleModes = {}
     for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Auto" } }) do
-        local b = option(mode[2], function()
+        local b = option(modes, mode[2], function()
             F.db.settings.saleMode = mode[1]
             UI.sellPriceAuto = UI.sellPrice:GetText() -- the suggestion follows the mode
             F.Engine.changed()
@@ -531,12 +532,13 @@ function UI.createSell(p)
     UI.sellQty:SetScript("OnTextChanged", function(self, userInput)
         UI.sellQtyGhost:SetShown((self:GetText() or "") == "")
         if userInput then
+            self.suggested = false -- the player's own number stays, the same one too
             F.Engine.changed() -- the button follows the limits of the quantity typed
         end
     end)
     UI.durations = {}
     for i, value in ipairs({ 1, 2, 3, 0 }) do
-        local b = option(UI.durationLabel(value), function()
+        local b = option(hours, UI.durationLabel(value), function()
             UI.setDuration(value)
             UI.refresh()
         end)
@@ -576,7 +578,7 @@ function UI.createSell(p)
     end)
     UI.postAuction:Hide()
     -- Check price: reads the selected item's listings again (selecting it already does once). It
-    -- stands at the right end of the price's caption.
+    -- stands beside the price's caption.
     UI.sellCheck = CreateFrame("Button", nil, fields)
     UI.sellCheck:SetSize(21.1, 19.3)
     UI.theme.glyph(UI.sellCheck, "control-refresh", 12.3)
@@ -596,25 +598,40 @@ function UI.createSell(p)
             return UI.common.postTip(b)
         end)
     end
-    UI.barButton(UI.sellHide)
+    -- What Post brings in for the lot in the fields, the auction house's cut taken off.
+    local receive = CreateFrame("Frame", nil, fields)
+    receive:SetHeight(UI.PAGE_ROW)
+    UI.sellReceive = text(receive, "GameFontHighlight")
+    UI.sellReceive:SetFontObject(UI.theme.strong("ForeverFlipPostReceive", 13.2, UI.theme.rgb.white))
+    UI.sellReceive:SetPoint("LEFT", receive, "LEFT", 0, UI.theme.TEXT_LIFT)
+    UI.sellReceive:SetPoint("RIGHT", receive, "RIGHT", 0, UI.theme.TEXT_LIFT)
+    UI.sellReceive:SetWordWrap(false)
+    UI.barHover(receive, function()
+        return UI.common.postTip(UI.sellSelected and UI.postButton or UI.postNext)
+    end)
 
-    local captions = {}
-    for i, caption in ipairs({ "Sale", "Price per unit", "Quantity", "Duration" }) do
+    local captions, rules = {}, {}
+    for i, caption in ipairs({ "Quantity", "Price per unit", "Duration", "You receive" }) do
         captions[i] = text(fields, "GameFontDisableSmall")
         captions[i]:SetFontObject(UI.theme.tracked("ForeverFlipPostCaption", 9.7, UI.theme.rgb.muted))
         captions[i]:SetText(UI.theme.caps(L(caption)))
     end
-    -- The fields share what the two buttons leave: Sale 1, Price 1.22 and Duration 1.13 parts, and
-    -- 63 for the quantity.
-    local FIELD_TOP, LINE, EDGE, GAP, NEAR = 5.7, 27.2, 12.3, 13.2, 4.4
+    for i = 1, 3 do
+        rules[i] = UI.theme.rect(fields, "ARTWORK", 0, UI.theme.rgb.line)
+        rules[i]:SetSize(1, 43)
+    end
+    -- Quantity and what comes in have a width of their own; the switch, the coins and the hours share
+    -- what the button leaves.
+    local FIELD_TOP, LINE, EDGE, GAP, NEAR = 5.7, 27.2, 12.3, 17, 4.4
+    local QTY, RECEIVE, BESIDE = 63.2, 104, 8.8
     local widest
     local function layoutFields()
         local post = UI.sellSelected and UI.postButton or UI.postNext
-        for _, b in ipairs({ UI.sellHide, UI.postButton, UI.postNext }) do
-            b.minWidth = b == UI.sellHide and 59.7 or 87.8
+        for _, b in ipairs({ UI.postButton, UI.postNext }) do
+            b.minWidth = 100
             b.fitWidth()
         end
-        local right = widthOf(UI.sellHide, 59.7) + widthOf(post, 87.8) + 6.1 + 9.7
+        local right = widthOf(post, 100) + 9.7
         if right == widest then
             return
         end
@@ -623,43 +640,60 @@ function UI.createSell(p)
             b:ClearAllPoints()
             b:SetPoint("TOPRIGHT", fields, "TOPRIGHT", -9.7, -LINE)
         end
-        UI.sellHide:ClearAllPoints()
-        UI.sellHide:SetPoint("RIGHT", post, "LEFT", -6.1, 0)
-        local part = (UI.PAGE_WIDTH - EDGE - right - 12.2 - 63.2 - 3 * GAP) / 3.35
+        local shared = UI.PAGE_WIDTH - EDGE - right - 4 * GAP - QTY - RECEIVE - BESIDE
         local x = EDGE
-        local function stand(caption, width, controls, first)
-            captions[caption]:ClearAllPoints()
-            captions[caption]:SetPoint("LEFT", fields, "TOPLEFT", x, -FIELD_TOP - 9.7 + UI.theme.TEXT_LIFT)
-            local n = #controls
-            local each = (width - (n - 1) * NEAR) / (first and first + n - 1 or n)
-            local at = x
-            for i, control in ipairs(controls) do
-                local wide = i == 1 and first and each * first or each
-                control:ClearAllPoints()
-                control:SetPoint("TOPLEFT", fields, "TOPLEFT", at, -LINE)
-                control:SetWidth(wide)
-                if control.fitLabel then
-                    control:fitLabel()
-                end
-                at = at + wide + NEAR
-            end
-            x = x + width + GAP
+        local function at(f, left, width)
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", fields, "TOPLEFT", left, -LINE)
+            f:SetWidth(width)
         end
-        stand(1, part, { UI.saleModes[3], UI.saleModes[1], UI.saleModes[2] })
-        stand(2, part * 1.22, UI.sellCoins, 1.28)
+        local function segments(g, left, width, buttons)
+            at(g, left, width)
+            local each = (width - 2 * SEG_EDGE - (#buttons - 1) * SEG_GAP) / #buttons
+            for i, b in ipairs(buttons) do
+                b:ClearAllPoints()
+                b:SetPoint("LEFT", g, "LEFT", SEG_EDGE + (i - 1) * (each + SEG_GAP), 0)
+                b:SetWidth(each)
+                if b.fitLabel then
+                    b:fitLabel()
+                end
+            end
+        end
+        local function stand(i, width)
+            captions[i]:ClearAllPoints()
+            captions[i]:SetPoint("LEFT", fields, "TOPLEFT", x, -FIELD_TOP - 9.7 + UI.theme.TEXT_LIFT)
+            x = x + width + GAP
+            if rules[i] then
+                rules[i]:ClearAllPoints()
+                rules[i]:SetPoint("LEFT", fields, "LEFT", x - GAP / 2, 0)
+            end
+        end
+        at(UI.sellQty, x, QTY)
+        stand(1, QTY)
+        local wide, coins = shared * 0.305, shared * 0.373
+        segments(modes, x, wide, { UI.saleModes[3], UI.saleModes[1], UI.saleModes[2] })
+        local coin, left = (coins - 2 * NEAR) / 3.28, x + wide + BESIDE
+        for i, box in ipairs(UI.sellCoins) do
+            local width = i == 1 and coin * 1.28 or coin
+            at(box, left, width)
+            left = left + width + NEAR
+        end
+        stand(2, wide + BESIDE + coins)
         UI.sellCheck:ClearAllPoints()
-        UI.sellCheck:SetPoint("TOPRIGHT", UI.sellCoins[3], "TOPRIGHT", 0, LINE - FIELD_TOP)
+        UI.sellCheck:SetPoint("LEFT", captions[2], "RIGHT", 5, -UI.theme.TEXT_LIFT)
         UI.sellPrice:ClearAllPoints()
         UI.sellPrice:SetPoint("LEFT", UI.sellCoins[1], "LEFT")
-        stand(3, 63.2, { UI.sellQty })
-        stand(4, part * 1.13, UI.durations)
+        segments(hours, x, shared * 0.322, UI.durations)
+        stand(3, shared * 0.322)
+        at(receive, x, RECEIVE)
+        stand(4, RECEIVE)
     end
     -- The bar is taller on For sale, so the list and the chart over it stand higher there.
     local tall
     function UI.layoutSell(hidden)
         local height = hidden and UI.PAGE_FOOT or 66.7
         fields:SetShown(not hidden)
-        UI.sellHide:SetParent(hidden and bar or fields)
+        UI.sellHide:SetParent(hidden and bar or UI.sellFoot)
         if height ~= tall then
             tall, widest = height, nil
             bar:SetHeight(height)
@@ -672,11 +706,15 @@ function UI.createSell(p)
         UI.theme.variant(UI.sellHide, hidden and "primary" or nil, true)
         if hidden then
             bar.say(L("Hidden from For sale"))
-            UI.sellHide.minWidth = 117.6
+            UI.barButton(UI.sellHide, true)
             UI.barButtons(bar, {}, { UI.sellHide })
         else
             bar.say("")
+            local b = UI.sellHide
+            b.labelHeight, b.labelPad, b.minWidth = 24, 20, 50
+            b.fitWidth()
             layoutFields()
+            UI.layoutSellButtons()
         end
     end
     UI.layoutSell(UI.sellView == "hidden")
@@ -694,35 +732,10 @@ function UI.selectSell(item)
         if not F.Scan.notListed(item.key) then
             F.Trade.checkPrice(item.key)
         end
-        UI.sellQty:SetText(UI.common.suggestQuantity(item))
+        UI.common.putSuggested(UI.sellQty, item)
     end
     F.Engine.changed()
     UI.refresh()
-end
-
--- Check Sure on the selected item of My items at `price` (as the price box reads it), for the
--- quantity in the box (else every unit held). What the units cost is known for bought stock.
-function UI.checkSell(price)
-    local item = UI.sellSelected
-    local value = U.parseMoney(price or "")
-    if not item or UI.sellView == "hidden" or not value or value <= 0 then
-        return false
-    end
-    UI.sellSureCheck = { key = item.key, price = value }
-    F.Engine.changed()
-    UI.refresh()
-    return true
-end
-
-function UI.sellCheckResult(item)
-    local c = UI.sellSureCheck
-    if not c or not item or c.key ~= item.key then
-        return nil
-    end
-    local qty = tonumber(UI.sellQty:GetText()) or item.count or 1
-    local p = item.position
-    local cost = p and p.qty and p.qty > 0 and p.cost / p.qty * qty or nil
-    return F.Deals.checkAt(item.key, c.price, qty, cost, nil, F.Engine.clock())
 end
 
 -- Why an item is "AH / V": both routes for the `n` units held, as sums of the analytics, and what
@@ -759,7 +772,7 @@ function UI.choiceLines(item, w)
             m(a.lost),
             L("cost"),
             m(a.cost),
-            a.profit < 0 and UI.theme.minus() or "",
+            a.profit < 0 and UI.common.minus() or "",
             m(a.profit)
         )
     lines[#lines + 1] = gold("Vendor")
@@ -771,7 +784,7 @@ function UI.choiceLines(item, w)
             m(v.revenue),
             L("cost"),
             m(v.cost),
-            v.profit < 0 and UI.theme.minus() or "",
+            v.profit < 0 and UI.common.minus() or "",
             m(v.profit),
             L("at once")
         )
@@ -802,7 +815,7 @@ function UI.choiceLines(item, w)
                 m(v.revenue),
                 m(a.lost),
                 m(a.cost),
-                expected < 0 and UI.theme.minus() or "",
+                expected < 0 and UI.common.minus() or "",
                 m(expected),
                 pace
             )
@@ -1021,6 +1034,17 @@ function UI.routeLabel(way)
     return r and r[1] .. L(r[2]) .. "|r" or nil
 end
 
+-- The auction house has a price for the item, but the cut and the deposits of lots that expire leave
+-- nothing of it (an arrow at 1 copper), and no other route pays either.
+function UI.common.lowValue(w)
+    local q = w.name == "unknown" and w.quote
+    return q and not q.guess and U.finite(q.post) and q.post > 0 or false
+end
+-- The routes whose Sure is the auction house's.
+function UI.common.sellsOnAH(w)
+    return w.name == "auction" or w.name == "undecided" or UI.common.lowValue(w)
+end
+
 -- My items' Best column: the route alone (its price is in Sells at).
 local function routeText(w)
     local route = w.name ~= "undecided" and UI.ROUTE[w.name]
@@ -1029,7 +1053,10 @@ local function routeText(w)
         -- No auction price yet but a guess or a merchant's price: the likely route, greyed with a
         -- "?" so the row is never empty (the merchant's list and Post AH-worthy do not act on it).
         local q = w.quote
-        if q and U.finite(q.net) and q.net > 0 and not (U.finite(q.vendor) and q.vendor >= q.net) then
+        if
+            UI.common.lowValue(w)
+            or q and U.finite(q.net) and q.net > 0 and not (U.finite(q.vendor) and q.vendor >= q.net)
+        then
             return UI.C.dim .. L("AH") .. "?|r"
         elseif q and U.finite(q.vendor) and q.vendor > 0 then
             return UI.C.dim .. L("Vendor") .. "?|r"
@@ -1136,7 +1163,7 @@ end
 -- quick price. Nil for an item a merchant takes or without prices.
 function UI.patientPrice(item, w)
     w = w or {}
-    if w.name ~= "auction" and w.name ~= "undecided" then
+    if not UI.common.sellsOnAH(w) then
         return nil
     end
     return F.Trade.patientPrice(item.key, routePrice(w, "auction"))
@@ -1223,7 +1250,7 @@ local function refreshSell(slice)
         elseif column == 5 then
             return UI.patientPrice(item, w)
         elseif column == 6 then
-            return (w.name == "auction" or w.name == "undecided") and sureOf(item) or nil
+            return UI.common.sellsOnAH(w) and sureOf(item) or nil
         end
         return ({
             item.name or U.linkName(item.link) or nameOf(item.key),
@@ -1245,21 +1272,18 @@ local function refreshSell(slice)
         end
         if found then
             UI.sellSelected = found
+            if not hiddenView then
+                UI.common.followSuggested(UI.sellQty, found)
+            end
         else
             UI.clearSellSelection()
         end
     end
     saleChips(not hiddenView and #shown)
     UI.sellHide:SetText(L(hiddenView and "Show again" or "Hide"))
-    -- The model has no Check Sure bar: the box and its buttons stay hidden on both views.
-    UI.sellCheckPrice:Hide()
-    UI.sellSureButton:Hide()
-    UI.sellSureReset:Hide()
+    UI.routeReset:Hide()
     UI.sellHide:SetEnabled(UI.sellSelected ~= nil)
 
-    -- Check Sure of the selected item (UI.checkSell): its row shows Sure at the price checked and
-    -- the price in Note, in blue, as Deals -> Resale shows a checked resale.
-    local checked = not hiddenView and UI.sellSelected and UI.sellCheckResult(UI.sellSelected)
     for i, r in ipairs(UI.sellTable.rows) do
         local item = items[i]
         if item then
@@ -1287,23 +1311,17 @@ local function refreshSell(slice)
             r.cols[3]:SetText(quickMode and UI.C.good .. quickText .. "|r" or quickText)
             local patientText = patient and U.money(patient) or "—"
             r.cols[4]:SetText(patient and patientMode and UI.C.good .. patientText .. "|r" or patientText)
-            local ah = w.name == "auction" or w.name == "undecided"
+            local ah = UI.common.sellsOnAH(w)
             local sure, approx = sureOf(item)
             local ready = w.name == "vendor" and "Sell to vendor"
                 or w.name == "craft" and "Craft"
                 or routePrice(w, w.name) and "Ready"
+                or UI.common.lowValue(w) and "Low value"
                 or "No price"
             -- A merchant pays at once: the model's 100%, as Deals shows for a vendor deal.
             local merchant = not item.away and not ah and w.name == "vendor"
-            local overridden = checked and UI.sellSelected.key == item.key
-            if overridden then
-                UI.showSure(r, 5, checked.sure, false, checked.thin)
-            else
-                UI.showSure(r, 5, merchant and 1 or (not item.away and ah) and sure or nil, not merchant and approx)
-            end
-            if overridden then
-                r.cols[6]:SetText(UI.C.info .. U.money(checked.price) .. "|r")
-            elseif hiddenView then
+            UI.showSure(r, 5, merchant and 1 or (not item.away and ah) and sure or nil, not merchant and approx)
+            if hiddenView then
                 r.cols[6]:SetText(item.away and L("Not in the bags") or L("Hidden"))
             elseif w.name == "undecided" then
                 r.cols[6]:SetText(UI.C.bad .. L("Choose") .. "|r")
@@ -1352,10 +1370,10 @@ local function refreshSell(slice)
     -- there too, and clear the previous item's automatic duration.
     for _, b in ipairs(UI.durations) do
         b:SetText(L(UI.durationLabel(b.value)))
-        UI.theme.variant(b, F.db.settings.duration == b.value and "option-on" or nil, true)
+        UI.theme.variant(b, F.db.settings.duration == b.value and "seg-on" or "seg", true)
     end
     for _, b in ipairs(UI.saleModes) do
-        UI.theme.variant(b, UI.saleMode() == b.mode and "option-on" or nil, true)
+        UI.theme.variant(b, UI.saleMode() == b.mode and "seg-on" or "seg", true)
     end
     local measured = UI.measure(UI.sellTable, UI.sellView, "Estimated gross", function(entry)
         if entry.away then
@@ -1378,8 +1396,6 @@ local function refreshSell(slice)
         }, "hidden")
         UI.postButton:Disable()
         UI.sellCheck:Disable()
-        UI.sellSureButton:Disable()
-        UI.sellSureReset:Disable()
         UI.chooseAH:Hide()
         UI.chooseVendor:Hide()
         UI.refreshPostAll(slice)
@@ -1394,17 +1410,10 @@ local function refreshSell(slice)
         }, "empty")
         UI.postButton:Disable()
         UI.sellCheck:Disable()
-        UI.sellSureButton:Disable()
-        UI.sellSureReset:Disable()
         UI.chooseAH:Hide()
         UI.chooseVendor:Hide()
         return
     end
-    if UI.sellSureCheck and UI.sellSureCheck.key ~= item.key then
-        UI.sellSureCheck = nil -- a check belongs to its item
-    end
-    -- The player's route (AH / V) is reset with the check.
-    UI.sellSureReset:SetEnabled(UI.sellSureCheck ~= nil or F.Trade.routeChoice(item.key) ~= nil)
     UI.sellCheck:SetEnabled(not F.Deals.pending(item.key) and not F.Trade.busy() and not F.Scan.blocking())
     -- One sum for the page, the tooltip and the Best column (F.Trade.quote, through way()); read
     -- first, it also takes the prices of a full scan up to 5 minutes old.
@@ -1421,14 +1430,8 @@ local function refreshSell(slice)
     UI.chooseVendor:SetShown(open and true or false)
     UI.chooseAH:SetEnabled(not (w.chosen and w.name == "auction"))
     UI.chooseVendor:SetEnabled(not (w.chosen and w.name == "vendor"))
-    UI.sellSureReset:SetShown(F.Trade.routeChoice(item.key) ~= nil)
+    UI.routeReset:SetShown(F.Trade.routeChoice(item.key) ~= nil)
     local lines = {}
-    local checked = UI.sellCheckResult(item)
-    if checked then
-        for _, line in ipairs(UI.checkLines(checked)) do
-            lines[#lines + 1] = line
-        end
-    end
     lines[#lines + 1] = UI.rivalLine(item.key)
     for _, line in ipairs(verdict) do
         lines[#lines + 1] = line
@@ -1586,7 +1589,6 @@ local function refreshSell(slice)
         table.insert(lines, 1, measured)
     end
     UI.sellBox.set(lines, measured or item.key)
-    UI.sellSureButton:SetEnabled(U.parseMoney(UI.sellCheckPrice:GetText() or "") ~= nil)
     UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
     local wanted = U.parseMoney(UI.sellPrice:GetText())
     local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
@@ -1728,6 +1730,10 @@ function UI.refreshSell()
         UI.sellQtyGhost:SetText(stack > 0 and tostring(stack) or "")
         UI.sellQtyGhost:SetShown((UI.sellQty:GetText() or "") == "")
     end
+    local lot = tonumber(UI.sellQty:GetText()) or item and item.count or nextQty
+    local each = item and U.parseMoney(UI.sellPrice:GetText()) or not item and nextPrice or nil
+    local priced = U.finite(lot) and lot >= 1 and U.finite(each) and each > 0
+    UI.sellReceive:SetText(priced and U.tableMoney(math.floor(F.Market.net(each, lot))) or "—")
     if shown and shown.key then
         local count = shown.count or 0
         local source = string.format(L(nextItem and "Next to post · %d in bags" or "In your bags · %d"), count)

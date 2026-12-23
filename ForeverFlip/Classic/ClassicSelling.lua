@@ -31,18 +31,14 @@ ForeverFlip.classicWindow(function()
     }
     local SELL_ROWS = 11
 
-    -- The button row in three groups, all on one line with the same gaps: Hide at the left;
-    -- the Check Sure box, its button and Reset at the right (Reset undoes the check and the chosen
-    -- route); Choose AH and Choose vendor, shown only for a disputed item, centred in the space between.
-    -- The right group is chained from the right edge. The box's template draws its border outside the
-    -- frame, so it keeps a wider gap. When the full Choose labels do not fit (a narrow window, a long
-    -- translation), the buttons read just "AH" and "Vendor" (their hover says what they do).
+    -- The button row under the list: Hide at the left; Choose AH, Choose vendor and Reset, shown only
+    -- for an item both routes pay for, at the right. When the full Choose labels do not fit (a narrow
+    -- window, a long translation), the buttons read just "AH" and "Vendor" (their hover says what they do).
     local function widthOf(f, default)
         local w = f and f.GetWidth and f:GetWidth() or 0
         return (w and w > 0) and w or default
     end
     UI.SELL_GAP = 4 -- between the buttons of a group
-    UI.SELL_BOX_GAP = 10 -- around the Check Sure box (its border is drawn outside it)
     UI.SELL_MIN_SPACE = 12 -- the least space between two groups
 
     -- SetText fits the label to the button's old width (cut and in the small font when it was the
@@ -60,50 +56,32 @@ ForeverFlip.classicWindow(function()
 
     function UI.layoutSellButtons()
         local list = UI.sellButtonsList
-        if not list or not UI.sellSureReset then
+        if not list or not UI.routeReset then
             return
         end
-        local gap, boxGap = UI.SELL_GAP, UI.SELL_BOX_GAP
-        UI.sellSureReset:ClearAllPoints()
-        UI.sellSureReset:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -6, 6)
-        UI.sellSureButton:ClearAllPoints()
-        UI.sellSureButton:SetPoint("RIGHT", UI.sellSureReset, "LEFT", -gap, 0)
-        UI.sellCheckPrice:ClearAllPoints()
-        UI.sellCheckPrice:SetPoint("RIGHT", UI.sellSureButton, "LEFT", -boxGap, 0)
-        local left = 6 + widthOf(UI.sellHide, 80)
-        local right = 6
-            + widthOf(UI.sellSureReset, 64)
-            + gap
-            + widthOf(UI.sellSureButton, 90)
-            + boxGap
-            + widthOf(UI.sellCheckPrice, 60)
-            + boxGap
-        local total = widthOf(list, 0)
-        local function chooseWidth()
-            return widthOf(UI.chooseAH, 86) + gap + widthOf(UI.chooseVendor, 104)
-        end
-        -- Full labels when they fit with room on both sides, otherwise the short ones.
-        local short = false
-        if total > 0 then
-            if UI.chooseShort then
-                labelButton(UI.chooseAH, "Choose AH")
-                labelButton(UI.chooseVendor, "Choose vendor")
-            end
-            short = total - left - right - chooseWidth() < 2 * UI.SELL_MIN_SPACE
-            if short then
-                labelButton(UI.chooseAH, "AH")
-                labelButton(UI.chooseVendor, "Vendor")
-            end
-        end
-        UI.chooseShort = short
-        local space = UI.SELL_MIN_SPACE
-        if total > 0 then
-            space = math.max(UI.SELL_MIN_SPACE, math.floor((total - left - right - chooseWidth()) / 2))
-        end
-        UI.chooseAH:ClearAllPoints()
-        UI.chooseAH:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", left + space, 6)
+        local gap = UI.SELL_GAP
+        UI.routeReset:ClearAllPoints()
+        UI.routeReset:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -6, 6)
         UI.chooseVendor:ClearAllPoints()
-        UI.chooseVendor:SetPoint("LEFT", UI.chooseAH, "RIGHT", gap, 0)
+        UI.chooseVendor:SetPoint("RIGHT", UI.routeReset, "LEFT", -gap, 0)
+        UI.chooseAH:ClearAllPoints()
+        UI.chooseAH:SetPoint("RIGHT", UI.chooseVendor, "LEFT", -gap, 0)
+        local total = widthOf(list, 0)
+        if total <= 0 then
+            return
+        end
+        -- Full labels when they fit beside Hide, otherwise the short ones.
+        if UI.chooseShort then
+            labelButton(UI.chooseAH, "Choose AH")
+            labelButton(UI.chooseVendor, "Choose vendor")
+        end
+        local taken = 6 + widthOf(UI.sellHide, 80) + widthOf(UI.routeReset, 64) + 2 * gap + 6
+        local wanted = widthOf(UI.chooseAH, 86) + widthOf(UI.chooseVendor, 104)
+        UI.chooseShort = total - taken - wanted < UI.SELL_MIN_SPACE
+        if UI.chooseShort then
+            labelButton(UI.chooseAH, "AH")
+            labelButton(UI.chooseVendor, "Vendor")
+        end
     end
 
     function UI.createSell(p)
@@ -202,33 +180,15 @@ ForeverFlip.classicWindow(function()
             UI.refresh()
         end)
         UI.sellHide:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 6, 6)
-        -- Check Sure, as on Deals -> Resale: a sell price of the player's own in its own box (not the
-        -- posting price below), checked with F.Deals.checkAt; the row's Sure shows the price checked and
-        -- the footer the figures. Enter in the box checks too. The check is kept with the item's key
-        -- until Reset or another item. The box has no label beside it: the Choose buttons share the
-        -- line, so its name is on hover.
-        UI.sellCheckPrice = editbox(p, 60)
-        UI.sellCheckPrice:SetScript("OnEnterPressed", function(self)
-            self:ClearFocus()
-            UI.checkSell(self:GetText())
-        end)
-        UI.sellCheckPrice:SetScript("OnTextChanged", function()
-            F.Engine.changed()
-        end)
-        hint(UI.sellCheckPrice, "Sell at", "A price of your own to check: Check Sure shows how sure it sells at it")
-        UI.sellSureButton = button(p, "Check Sure", 90, function()
-            UI.checkSell(UI.sellCheckPrice:GetText())
-        end)
-        -- Reset drops the check, and the route the player chose (AH / V): Best decides again.
-        UI.sellSureReset = button(p, "Reset", 64, function()
-            UI.sellSureCheck = nil
-            UI.sellCheckPrice:SetText("")
-            if UI.sellSelected and F.Trade.routeChoice(UI.sellSelected.key) then
+        -- Reset forgets the route the player chose (AH / V): Best decides again.
+        UI.routeReset = button(p, "Reset", 64, function()
+            if UI.sellSelected then
                 F.Trade.setRouteChoice(UI.sellSelected.key, nil)
                 F.Engine.changed()
             end
             UI.refresh()
         end)
+        hint(UI.routeReset, "Reset", "Forgets the route you chose for this item: Best decides again.")
         -- When both routes pay (Best "AH / V"), the player decides; the footer gives the sums. The
         -- choice is kept per item (Trade.setRouteChoice) and decides Post AH-worthy and the merchant.
         UI.chooseVendor = button(p, "Choose vendor", 104, function()
@@ -279,6 +239,11 @@ ForeverFlip.classicWindow(function()
         qtyLabel:SetText(L("Quantity"))
         UI.sellQty = editbox(bar, 50)
         UI.sellQty:SetPoint("LEFT", qtyLabel, "RIGHT", 10, 0)
+        UI.sellQty:SetScript("OnTextChanged", function(self, userInput)
+            if userInput then
+                self.suggested = false -- the player's own number stays (UI.common.followSuggested)
+            end
+        end)
         local durationLabel = text(bar, "GameFontNormal")
         durationLabel:SetPoint("LEFT", UI.sellQty, "RIGHT", 14, 0)
         durationLabel:SetText(L("Duration"))
@@ -441,7 +406,7 @@ ForeverFlip.classicWindow(function()
             if not F.Scan.notListed(item.key) then
                 F.Trade.checkPrice(item.key)
             end
-            UI.sellQty:SetText(UI.common.suggestQuantity(item))
+            UI.common.putSuggested(UI.sellQty, item)
         end
         F.Engine.changed()
         UI.refresh()
@@ -599,7 +564,7 @@ ForeverFlip.classicWindow(function()
             elseif column == 4 then
                 return sortPrice(w)
             elseif column == 5 then
-                return (w.name == "auction" or w.name == "undecided") and sureOf(item) or nil
+                return UI.common.sellsOnAH(w) and sureOf(item) or nil
             end
             return ({
                 item.name or U.linkName(item.link) or nameOf(item.key),
@@ -622,6 +587,9 @@ ForeverFlip.classicWindow(function()
                 UI.sellPrice:SetText("")
             end
             UI.sellSelected = found
+            if found and not hiddenView then
+                UI.common.followSuggested(UI.sellQty, found)
+            end
         end
         local hiddenCount = #F.Trade.hiddenItems()
         -- The counts go on the views' entries in the menu.
@@ -634,18 +602,12 @@ ForeverFlip.classicWindow(function()
         if kids["sell:hidden"] then
             kids["sell:hidden"].label:SetText(L("Hidden") .. " (" .. hiddenCount .. ")")
         end
-        -- "Return to sale" needs the width the Check Sure box takes on For sale (hidden there).
         UI.sellHide:SetWidth(hiddenView and 130 or 80)
         UI.layoutSellButtons()
         UI.sellHide:SetText(L(hiddenView and "Return to sale" or "Hide"))
-        UI.sellCheckPrice:SetShown(not hiddenView)
-        UI.sellSureButton:SetShown(not hiddenView)
-        UI.sellSureReset:SetShown(not hiddenView)
+        UI.routeReset:Hide()
         UI.sellHide:SetEnabled(UI.sellSelected ~= nil)
 
-        -- Check Sure of the selected item (UI.checkSell): its row shows Sure at the price checked and
-        -- the price in Note, in blue, as Deals -> Resale shows a checked resale.
-        local checked = not hiddenView and UI.sellSelected and UI.sellCheckResult(UI.sellSelected)
         for i, r in ipairs(UI.sellTable.rows) do
             local item = items[i]
             if item then
@@ -665,15 +627,12 @@ ForeverFlip.classicWindow(function()
                 r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
                 r.cols[2]:SetText(routeText(w))
                 r.cols[3]:SetText(priceText(w))
-                local ah = w.name == "auction" or w.name == "undecided"
+                local ah = UI.common.sellsOnAH(w)
                 local sure, approx = sureOf(item)
                 r.cols[4]:SetText(
                     (item.away or not ah) and "-" or approx and UI.sureEstimateText(sure) or UI.sureText(sure)
                 )
-                if checked and UI.sellSelected.key == item.key then
-                    r.cols[4]:SetText(UI.sureText(checked.sure) .. (checked.thin and UI.C.warn .. "?|r" or ""))
-                    r.cols[5]:SetText(UI.C.info .. U.money(checked.price) .. "|r")
-                elseif hiddenView then
+                if hiddenView then
                     r.cols[5]:SetText(item.away and L("not in the bags") or L("hidden"))
                 elseif w.name == "undecided" then
                     r.cols[5]:SetText(UI.C.bad .. L("Choose") .. "|r")
@@ -683,7 +642,9 @@ ForeverFlip.classicWindow(function()
                     -- The Deals strategy it was bought for (it holds the route, Trade.boughtWay), else
                     -- how it came; the header's tooltip says what each means.
                     local s = w.strategy or p and p.mode
-                    r.cols[5]:SetText(UI.STRATEGY_NOTE[s] and L(UI.STRATEGY_NOTE[s]) or "")
+                    r.cols[5]:SetText(
+                        UI.STRATEGY_NOTE[s] and L(UI.STRATEGY_NOTE[s]) or UI.common.lowValue(w) and L("low value") or ""
+                    )
                 end
                 if UI.sellSelected and UI.sellSelected.key == item.key then
                     r.selected:Show()
@@ -720,8 +681,6 @@ ForeverFlip.classicWindow(function()
             }, "hidden")
             UI.postButton:Disable()
             UI.sellCheck:Disable()
-            UI.sellSureButton:Disable()
-            UI.sellSureReset:Disable()
             UI.chooseAH:Hide()
             UI.chooseVendor:Hide()
             UI.refreshPostNext()
@@ -742,17 +701,10 @@ ForeverFlip.classicWindow(function()
             UI.postButton:Disable()
             UI.refreshPostNext()
             UI.sellCheck:Disable()
-            UI.sellSureButton:Disable()
-            UI.sellSureReset:Disable()
             UI.chooseAH:Hide()
             UI.chooseVendor:Hide()
             return
         end
-        if UI.sellSureCheck and UI.sellSureCheck.key ~= item.key then
-            UI.sellSureCheck = nil -- a check belongs to its item
-        end
-        -- The player's route (AH / V) is reset with the check.
-        UI.sellSureReset:SetEnabled(UI.sellSureCheck ~= nil or F.Trade.routeChoice(item.key) ~= nil)
         UI.sellCheck:SetEnabled(not F.Deals.pending(item.key) and not F.Trade.busy() and not F.Scan.blocking())
         -- One sum for the page, the tooltip and the Best column (F.Trade.quote, through way()); read
         -- first, it also takes the prices of a full scan up to 5 minutes old.
@@ -768,13 +720,8 @@ ForeverFlip.classicWindow(function()
         UI.chooseVendor:SetShown(open and true or false)
         UI.chooseAH:SetEnabled(not (w.chosen and w.name == "auction"))
         UI.chooseVendor:SetEnabled(not (w.chosen and w.name == "vendor"))
+        UI.routeReset:SetShown(F.Trade.routeChoice(item.key) ~= nil)
         local lines = {}
-        local checked = UI.sellCheckResult(item)
-        if checked then
-            for _, line in ipairs(UI.checkLines(checked)) do
-                lines[#lines + 1] = line
-            end
-        end
         lines[#lines + 1] = UI.rivalLine(item.key)
         for _, line in ipairs(verdict) do
             lines[#lines + 1] = line
@@ -925,7 +872,6 @@ ForeverFlip.classicWindow(function()
             end
         end
         UI.sellBox.set(lines, item.key)
-        UI.sellSureButton:SetEnabled(U.parseMoney(UI.sellCheckPrice:GetText() or "") ~= nil)
         UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
         UI.refreshPostNext()
         local wanted = U.parseMoney(UI.sellPrice:GetText())

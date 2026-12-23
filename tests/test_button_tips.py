@@ -77,6 +77,7 @@ class ButtonTipTests(unittest.TestCase):
         UI.selectSell(F.AH.bagItems()[1])
         T.prices['c:10'] = { at = F.Engine.clock(), rows = { { unit = 500, qty = 100 } } }
         UI.sellQty:SetText('20')
+        UI.sellQty:GetScript('OnTextChanged')(UI.sellQty, true) -- typed by the player
         UI.sellPrice:SetText('5s')
         UI.refresh()
         local said = about(UI.postButton)

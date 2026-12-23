@@ -662,6 +662,9 @@ local function choiceRow(c, label, about, items, key, after, read)
     local g
     g = segments(c, items, function(value)
         if g.value == value then
+            if g.again then
+                g.again(value)
+            end
             return
         end
         if key then
@@ -1239,13 +1242,27 @@ function UI.createMessageSettings(p)
             { "Top", "TOP" },
             { "Bottom", "BOTTOM" },
             { "Right", "RIGHT" },
+            {
+                "Manual",
+                "MANUAL",
+                tip = "Drag the notice to any place on the screen, then press Done. Press Manual again to move it.",
+            },
         },
         "alertPosition",
-        function()
+        function(value)
             UI.refreshMessages()
-            UI.showDealNotice(L("New deal"), 10525)
+            if value == "MANUAL" then
+                UI.common.placeDealNotice()
+            else
+                UI.showDealNotice(L("New deal"), 10525)
+            end
         end
     )
+    function UI.noticePosition.again(value)
+        if value == "MANUAL" then
+            UI.common.placeDealNotice()
+        end
+    end
     UI.noticeButtons = UI.noticePosition.buttons
     UI.noticeTime = field(notices, "alertDuration", route)
     UI.noticeRepeat = field(notices, "alertRepeatMinutes", route)

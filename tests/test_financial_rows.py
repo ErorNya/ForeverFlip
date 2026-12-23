@@ -79,8 +79,6 @@ class FinancialRows(unittest.TestCase):
         local r=UI.dealTable.rows[1]
         assert(same(r.cols[2],'~4s 00c') and plain(r.cols[3]):find('10s',1,true))
         assert(same(r.cols[4],'12s 49c'))
-        local check=D.checkDeal(d,1100,now)
-        assert(check.profit==2805-1201-100)
         if UI.classic then
             assert(UI.pageText:GetText():find('expected '..U.money(0),1,true))
         else
@@ -214,7 +212,4 @@ class FinancialRows(unittest.TestCase):
         end
         r:Click()
         assert(plain(UI.bidText):find('Total 4s 1c',1,true))
-        UI.bidChecked={key=key,price=10000}
-        local checked=assert(UI.bidCheckResult(c,now))
-        assert(checked.qty==2 and checked.cost==401 and checked.profit==16399)
         """)

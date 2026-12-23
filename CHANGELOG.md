@@ -9,6 +9,14 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- **Put the deal notice where you want it.** **Settings → Alerts → Position** has **Manual**: a sample notice appears,
+  you drag it to its place and press **Done**. In Classic 3.5 the button is under **Own position**.
+- **Sell to vendor says how many bag slots it sells.** The button reads **Sell to vendor (7)**, and its hover lists
+  each stack with what the merchant pays, the slots it empties and the total you receive.
+- **Turn the merchant window on or off at the merchant.** **Always open** in the header of the Forever Flip merchant
+  window is the same switch as **Forever Flip merchant window** in Settings.
+- **The bar on Selling shows what you receive.** The figure stands beside **Post**: price times quantity, less the
+  auction house's cut.
 - **Every window has a new look.** The auction house, the merchant and Simple mode share one dark design with
   larger text, the same header, the same table rows and one bar at the bottom with the buttons for the row
   you chose. Buttons you need less often are behind **…** in that bar. The foot of the side menu shows the
@@ -108,6 +116,21 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Post takes the whole stock when more of the item arrives.** With 180 of 200 arrows in your bags when you picked
+  them, the last 20 still in the mail, Post put up 180. The suggested quantity now follows your bags until you type
+  one of your own.
+- **Full scan and Quick scan start at once in Classic 3.5, and its Analytics shows its lists.** Both waited for
+  something only the Modern window has.
+- **Items have their names in Classic's Analytics and in the undercut line in chat.** They read c:4278 when the game
+  had not loaded the item yet. The table fills the name in when it comes, and the chat line waits for it.
+- **Cheap items show their Sure on Selling.** An item that brings almost nothing on the auction house had an empty
+  row. It now shows the chance it sells, **AH?** as the likely route and the note **Low value**.
+- **Between houses and bids show Sure and Est./day on their rows under All.** The cells were empty although their own
+  pages had the figures.
+- **The chosen step and profile in the setup window are filled whole in the Warcraft look.** A flat gold bar lay across
+  their words.
+- **Text in Simple mode no longer runs under the buttons or into other text.** The number of deals and their age moved
+  to the header, and a long item name ends before the quantity and the price.
 - **The update notice comes at login again, and old raw scans and old bids are cleared.** Since 3.7.0-beta.2 these
   three waited for a time that never came, because their start was set on one clock and checked on another.
 - **The game no longer stops for a moment on the first visit to Advisor.** The page worked out Between houses for every
@@ -203,6 +226,22 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **A full scan costs the game less.** The first redraw after a scan of 31,000 items took 85 ms and now takes 15, and
+  working out the deals takes a third less time and 43% less memory. Measured on a real save in the simulator, not in
+  the game.
+- **An early click on Buy is remembered.** The auction house answers about two messages a second and sells only on a
+  real click, so a second purchase cannot leave right after the first. Buy now reads **One moment...** and then
+  **Buy now**, background searches rest meanwhile, and the line at the bottom says when to press again.
+- **A second click on a category of the Buy page leaves it, as in the game's own tab.** From a subcategory you go back
+  to its category, and from a category to **All**.
+- **The shopping list in Classic 3.5 works like the Modern one.** One list with the price range, the quantity, today's
+  cheapest price and the status, and one bar under it for the item you choose.
+- **The bar on Selling reads from left to right:** quantity, price, duration, what you receive, **Post**. **Hide**
+  moved under the list.
+- **Selling's rows are as tall as those on Deals, and tables no longer leave an empty strip at the bottom.** Deals
+  shows one more row.
+- **Check Sure is gone.** The Sure column and the details beside the table already show the chance at the price you
+  sell at.
 - **New default settings, and the setup window shows which of yours they change.** A new install now opens in
   Simple mode, with the sniper, **Keep scans for Forever Flip Sync**, **Accept scans from guild and group** and the
   trace off. The update alone changes nothing you have set. The setup window that opens after it says how many of your
@@ -263,6 +302,15 @@ All notable changes are listed here. The format follows
 
 ### Development
 
+- `Deals.step` reads the cells of similar items a slice a frame (`cellPass`), and the earlier cells answer until it is
+  done. `Deals.churnShare` keeps its answer for an hour. The frame does not listen to `REPLICATE_ITEM_LIST_UPDATE`
+  while a full scan is read, because the game sends it for every item it loads.
+- `UI.common.putSuggested` and `followSuggested` keep the quantity box in step with the bags. `table_` stretches its
+  rows by up to 7.5% to fill the list.
+- `UITheme.lua` has the style `card-on` for a chosen card of any height; `chip-on` is for one line of text.
+- `Deals.checkAt` and `Deals.checkDeal` are gone with Check Sure.
+- `Codex-glow.tga`, `Codex-keycap.tga` and `Codex-keycap-ring.tga` are gone, because nothing drew them. The other white
+  pictures in `Media/` are not empty: their shape is in the alpha channel, and the addon gives them their colour.
 - `Data.START` lists the settings a new install starts with, and `Data.START_SET` is the number of that set. The setup puts
   them in its draft until `startSet` in the saved file matches, so a later set can ask everyone again.
 - `Engine.uptime()` is the clock `Engine.update` passes to its parts, and `Engine.deferLogin` sets its due times on it.

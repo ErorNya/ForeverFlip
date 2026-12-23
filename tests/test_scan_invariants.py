@@ -343,17 +343,26 @@ class ScanInvariants(unittest.TestCase):
         assert(D.get(a.key)==a and not D.get(b.key))
         """)
 
-    def test_cost_and_deposit_are_independent_of_profit_sentinels(self):
+    def test_the_answers_to_a_full_scan_are_not_listened_to_while_it_is_read(self):
+        # The game sends the event for every item it loads: thousands of calls a second.
         run(BASE + """
-        for _,cut in ipairs({0.05,0.15}) do
-            M.CUT=cut
-            local d={mode='flip', key='c:10', qty=3, exit=200, cost=500, risk=17}
-            local result=D.checkDeal(d,100,now)
-            assert(result.profit==M.net(100,3)-500-17 and result.profit<0)
-            d.profit=-1
-            assert(D.checkDeal(d,100,now).profit==result.profit)
-            d.cost=-1
-            assert(not D.checkDeal(d,100,now).profit)
-            assert(not D.checkAt(d.key,100,3,200,-1,now).profit)
+        local frame
+        for _, w in ipairs(widgets) do
+            local events = rawget(w, 'events')
+            if events and events.REPLICATE_ITEM_LIST_UPDATE then frame = w end
         end
+        assert(frame)
+        local real = F.Scan.job
+        F.Scan.job = { state = 'waiting', at = now, scope = F.Engine.scope() }
+        local step, due = F.Scan.step, F.Scan.stepDue
+        F.Scan.step, F.Scan.stepDue = function() end, function() return false end
+        F.Engine.update(0.05)
+        assert(frame.events.REPLICATE_ITEM_LIST_UPDATE, 'waiting for the answer')
+        F.Scan.job.state = 'read'
+        F.Engine.update(0.05)
+        assert(not frame.events.REPLICATE_ITEM_LIST_UPDATE, 'reading it')
+        F.Scan.job = real
+        F.Engine.update(0.05)
+        assert(frame.events.REPLICATE_ITEM_LIST_UPDATE, 'heard again for the next one')
+        F.Scan.step, F.Scan.stepDue = step, due
         """)

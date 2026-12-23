@@ -85,6 +85,7 @@ checks and purchase confirmation.
 
 - **Buy.** Pick a category from the list on the left or type a name and press **Search**. Shift-click an
   item in your bags, a chat link or a list to search for it; if you are typing in chat, the link goes there.
+  A category opens its subcategories; a second click on the chosen one leaves it, up to **All**.
   **Filter** sets the level range, the rarity, usable items and the least units available. Click an item to
   open its listings, choose a lot and press **Buyout**, or **Buy** for a commodity after you type the
   quantity. **Back** returns to the results. Right-click an item to keep it among your favorites.
@@ -364,6 +365,9 @@ by itself.
 3. When the purchase goes through, the status line shows *Purchase recorded*. The units are added to
    your stock at their real cost and logged in the journal.
 
+The auction house takes about two messages a second, and the game lets an addon buy only on a real click. If you
+press too early, the button reads **One moment...**; press again when it reads **Buy now**.
+
 If someone was faster, the purchase fails and costs nothing. The deal is checked again.
 
 Units of a vendor deal bought while you hold the item for resale join the resale stock. **Sell
@@ -470,25 +474,26 @@ out.
 | Sells at | The price of a quick sale. |
 | Patient | The price sales usually reach. It takes longer. |
 | Sure | The chance the item sells within 2 days at the chosen price. |
-| Note | Whether the item was bought for resale or as a vendor deal, and other warnings. |
+| Note | Whether the item was bought for resale or as a vendor deal, **Low value** for an item that brings almost nothing on the auction house, and other warnings. |
 
 **For sale** and **Hidden** above the table switch between the items for sale and the items you hid.
-**Hide** takes the selected item off the list; the posting queues skip it from then on. Use it for items
+**Hide** under the list takes the selected item off it; the posting queues skip it from then on. Use it for items
 you want to keep, such as consumables, tools or keepsakes. On **Hidden**, **Show again** puts the item
 back. Hidden items that are no longer in your bags stay listed there.
 
 **Selecting an item** reads its current listings at once. The bar at the bottom then holds:
 
-- **Sale**: **Quick** fills in the Sells at price, **Patient** the price sales usually reach, and **Auto**
-  picks between them for each item.
-- **Price per unit** in gold, silver and copper boxes. The suggested price stands in them in grey until
-  you type your own. The small **refresh** icon at the end of its caption reads the listings again
+- **Quantity**, filled with the suggested number. It follows your bags, for example while you empty the mail,
+  until you type your own.
+- **Price per unit** in gold, silver and copper boxes. **Quick** fills in the Sells at price, **Patient** the
+  price sales usually reach, and **Auto** picks between them for each item. The suggested price stands in the
+  boxes in grey until you type your own. The small **refresh** icon beside the caption reads the listings again
   (**Check price**). A price stays fresh for 5 minutes.
-- **Quantity**, with the suggested stack in grey until you type a number.
 - **Duration**: 2, 8 or 24 hours on WoW Forever, or **Auto**. Hover **Auto** to see how long the selected
   item will be listed. Auto compares expected deposit losses, allowing a slightly longer post when the cost
   difference is small. It chooses 24 hours without a sales estimate. Your choice here is kept for the
   next posts; Settings has no box for it.
+- **You receive**: the price times the quantity, less the auction house's cut.
 - **Post** creates the auction. Hover it for what buyers paid lately, what the units cost you and the
   warnings for this item. With nothing selected the button reads **Post next**.
 
@@ -1133,7 +1138,8 @@ logs it in Forever Flip chat. By default a banner appears at the bottom for four
 the profit it should bring. **Open Buy** opens the deal. **Hide** counts down to the moment the banner goes
 away and puts only the banner away; the deal stays in the list. The count waits while you point at it.
 Under **Settings → Alerts → Auction notices**, choose a side, top or bottom and a duration
-from 1 to 60 seconds. **Deal sound** and **Flash the taskbar** work independently. Turn off
+from 1 to 60 seconds. **Manual** shows a sample notice: drag it where you want the notices and press **Done**
+(**Own position** in Classic). **Deal sound** and **Flash the taskbar** work independently. Turn off
 **Deal banner** for chat only. **Repeat after** sets the interval for the same item, up to a day.
 The default is 10 minutes. A profit increase of more than 20% triggers an earlier notice.
 
@@ -1212,7 +1218,8 @@ In Modern, the merchant opens in a window with **Merchant**, **Buyback** and **F
 buttons under the list repair your gear, sell to the merchant and show the profit of what is chosen.
 Use **Game window** to see the game's own merchant window. Click **Forever Flip** to return.
 
-- **Sell to vendor** sells, in one click, everything a merchant
+- **Always open** in the header is the setting **Forever Flip merchant window**.
+- **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
   pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
   stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
   **Hidden** items, items without an auction price yet, stock bought

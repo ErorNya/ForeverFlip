@@ -128,10 +128,9 @@ function scenarios.deals(sizes)
                 "Profit order changed",
                 d.key
             )
-            local quote = Deals.checkDeal(d, d.exit, now)
-            check(quote.qty == d.qty and quote.price == d.exit and quote.cost == d.cost, "The quote changed", d.key)
-            check(quote.profit == d.profit, "Wrong cut or deposit", d.key)
-            result.profit, result.cost = result.profit + quote.profit, result.cost + quote.cost
+            local profit = F.Market.net(d.exit, d.qty) - d.cost - d.risk
+            check(profit == d.profit, "Wrong cut or deposit", d.key)
+            result.profit, result.cost = result.profit + profit, result.cost + d.cost
             prev = d
             if i % 256 == 0 then
                 sample()

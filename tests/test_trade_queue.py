@@ -120,6 +120,24 @@ class BuyBusyTests(unittest.TestCase):
         assert(not ready and caption:find('queued'), 'a search the player asked for still turns it off')
         D.search = nil''')
 
+    def test_an_early_buy_click_is_told_when_the_auction_house_is_free(self):
+        run(QUIET_SETUP + '''fullScan(); D.verify('c:10'); answer()
+        UI.frame:Show(); UI.show('deals:all'); UI.selected='c:10'
+        local d = D.get('c:10')
+        throttleReady = false
+        F.AH.ready(true)
+        local ok, why = T.buy('c:10'); F.Engine.notify(why)
+        assert(not ok and why == 'buy_busy' and T.buyTurn('c:10') == 'wait')
+        assert(UI.buyState(d) == 'One moment…', UI.buyState(d))
+        T.step()
+        assert(F.Engine.message == 'buy_busy' and not T.op, 'nothing is bought without a click')
+        throttleReady = true
+        T.step()
+        assert(T.buyTurn('c:10') == 'now' and F.Engine.message == 'way_free' and not T.op, 'told, and still not bought')
+        local caption, on = UI.buyState(d)
+        assert(caption == 'Buy now' and on, caption)
+        assert(T.buy('c:10') and T.op and not T.waiting, 'the click buys')''')
+
     def test_a_buy_click_on_a_busy_way_rests_the_background_and_the_next_one_buys(self):
         run(QUIET_SETUP + '''fullScan(); D.verify('c:10'); answer()
         D.search = { key = 'c:999', item = { id = 999, kind = 'commodity' }, source = 'sniper', at = now, callbacks = {} }

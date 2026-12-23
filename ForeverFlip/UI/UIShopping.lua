@@ -89,12 +89,12 @@ function UI.common.shopLookupState()
     end
     local label = errorText and L("Retry")
         or request and L("Checking...")
-        or L(UI.classic and "Add" or UI.shopHidden and "Hide item" or "Add to list")
+        or L(UI.shopHidden and "Hide item" or "Add to list")
     if button:GetText() ~= label then
         button:SetText(label)
     end
     local entry = UI.shopHidden and UI.hiddenItem or UI.shopItem
-    local ready = UI.classic or (entry:GetText() or "") ~= "" and (UI.shopHidden or UI.common.draftLimits() ~= nil)
+    local ready = (entry:GetText() or "") ~= "" and (UI.shopHidden or UI.common.draftLimits() ~= nil)
     button:SetEnabled((not request or errorText ~= nil) and ready or false)
     if UI.shopLookupError ~= errorText then
         UI.shopLookupError = errorText
@@ -117,9 +117,7 @@ function UI.common.addShoppingRule()
         F.Engine.notify("values")
         return
     end
-    if not qty and not UI.classic then
-        qty = 1
-    end
+    qty = qty or 1
     local typed, draft = UI.shopItem:GetText(), UI.shopDraft
     local request = { typed = typed, max = rawMax, qty = rawQty, visit = F.Engine.visit }
     local function addItem(key, name, message)
@@ -148,11 +146,9 @@ function UI.common.addShoppingRule()
         then
             UI.shopItem:SetText("")
             UI.shopDraft = nil
-            if not UI.classic then
-                -- The next item starts with its own price, not with this one's.
-                UI.shopMax:SetText("")
-                UI.shopQty:SetText("1")
-            end
+            -- The next item starts with its own price, not with this one's.
+            UI.shopMax:SetText("")
+            UI.shopQty:SetText("1")
             if UI.section == "shop" and not UI.shopHidden then
                 UI.revealShopping = key
                 UI.selectShopping(key)
@@ -505,43 +501,6 @@ function UI.common.materialButton(owner, button, stop, canStart, reason)
     return it ~= nil
 end
 
--- A separate action row keeps the list controls available on small windows.
--- Classic's strip over its page buttons; the Modern page has these in its bar (UI.createShop).
-function UI.createShoppingActions(p, list)
-    local bar = CreateFrame("Frame", nil, p)
-    bar:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 100)
-    bar:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 100)
-    bar:SetHeight(46)
-    UI.shopBar = bar
-    local function action(b, previous)
-        b:SetHeight(24)
-        b:SetPoint("RIGHT", previous or bar, previous and "LEFT" or "RIGHT", -7, 0)
-    end
-    UI.common.shoppingButtons(bar)
-    action(UI.shopBuy)
-    action(UI.shopCheck, UI.shopBuy)
-    action(UI.shopCancel, UI.shopBuy)
-    action(UI.shopIngredients, UI.shopCheck)
-    local function line(y)
-        local label = UI.shared.text(bar, "GameFontHighlightSmall")
-        label:SetPoint("LEFT", bar, "LEFT", 10, y)
-        label:SetJustifyH("LEFT")
-        label:SetWordWrap(false)
-        UI.hoverOnly(label)
-        return label
-    end
-    bar.summary = line(9)
-    bar.detail = line(-9)
-    function bar.layout(selected)
-        if bar.expanded ~= selected then
-            bar.expanded = selected
-            bar:SetShown(selected)
-            list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 100 + (selected and 54 or 0))
-        end
-    end
-    bar.layout(false)
-end
-
 -- What can be done with the selected rule, in both windows.
 function UI.common.shoppingButtons(bar)
     UI.shopBuy = button(bar, "Buy", 158, UI.buyShopping)
@@ -613,16 +572,11 @@ function UI.refreshShoppingActions(key, history, ctx)
     if T.op and T.op.shoppingRule and T.op.shoppingRule ~= e then
         T.cancel()
     end
-    if UI.classic then
-        bar.layout(e ~= nil)
-    end
     if not e then
-        if not UI.classic then
-            for _, b in ipairs({ UI.shopBuy, UI.shopCheck, UI.shopCancel, UI.shopIngredients }) do
-                b:Hide()
-            end
-            bar.say("")
+        for _, b in ipairs({ UI.shopBuy, UI.shopCheck, UI.shopCancel, UI.shopIngredients }) do
+            b:Hide()
         end
+        bar.say("")
         return
     end
     local source, d, op = S.sources(key, history, ctx), S.savedDeal(key), T.op
@@ -640,7 +594,6 @@ function UI.refreshShoppingActions(key, history, ctx)
     UI.shopCancel:SetShown(quoting)
     UI.shopIngredients:SetShown(source.recipe ~= nil and not quoting)
     UI.shopIngredients:SetEnabled(source.craft ~= nil and not T.busy())
-    local anchor = quoting and UI.shopCancel or source.recipe and UI.shopIngredients or UI.shopCheck
     local first, total = UI.purchaseSummary(d, op)
     local waits, opens = S.waiting(key, nil, e)
     local summary = matching and UI.quoteText(op)
@@ -650,10 +603,8 @@ function UI.refreshShoppingActions(key, history, ctx)
         or L("No current offer within your limits.")
     local detail = overview(source)
     local name = UI.shared.nameOf(key, nil, e.name)
-    if detail == "" then
-        detail = name
-    elseif not UI.classic and name then
-        detail = name .. "  ·  " .. detail
+    if not UI.classic and name then
+        detail = detail == "" and name or name .. "  ·  " .. detail
     end
     if not UI.classic then
         UI.shopAbout = d
@@ -679,14 +630,8 @@ function UI.refreshShoppingActions(key, history, ctx)
         bar.say(summary .. "\n" .. detail, not (quoting or progress or waits))
         return
     end
-    for _, line in ipairs({ bar.summary, bar.detail }) do
-        local value = line == bar.summary and summary or detail
-        line:SetPoint("RIGHT", anchor, "LEFT", -8, line == bar.summary and 9 or -9)
-        if line:GetText() ~= value then
-            line:SetText(value)
-            UI.tip(line, nil, value, "ANCHOR_TOP")
-        end
-    end
+    UI.shopBuy:Show()
+    bar.say(UI.common.shoppingTitle(key, e), summary, detail)
 end
 
 local PAGES = { seller = 6, item = 6, review = 5 }
@@ -1423,7 +1368,7 @@ function UI.openItemPicker()
     UI.hiddenItem:SetShown(hidden)
     picker.setName(hidden and "Hide item" or "Add item")
     picker.entry:SetShown(not hidden)
-    picker:SetHeight(PICKER_TOP + PICKER_LIST + (hidden and 0 or PICKER_ENTRY + 7) + 7 + UI.DIALOG_FOOT + UI.DIALOG_PAD)
+    picker.resize(hidden)
     if UI.shopQty:GetText() == "" then
         UI.shopQty:SetText("1")
     end
@@ -1496,7 +1441,6 @@ local function pickerFields()
         "Most per unit",
         "The most you pay for one: a price (12g 50s) or a share of the usual price (80%)."
     )
-    UI.layoutShopEntry = paintEntry
 end
 
 -- What typing, Enter and Tab do in the fields.
@@ -1574,12 +1518,57 @@ local function hideTyped()
     end)
 end
 
+-- What Add does: the item goes on the list, or on the hidden one from its page.
+function UI.common.pickerAdd()
+    if UI.shopHidden then
+        hideTyped()
+    else
+        UI.common.addShoppingRule()
+    end
+end
+
+-- Takes a window built by either interface: its fields, `list.fill`, `entry`, `status`, `empty`, the
+-- page buttons and `resize`.
+function UI.common.pickerView(w)
+    picker = w
+    UI.itemPicker = w
+    w.items, w.offset, w.taken = {}, 0, false
+    function w.turn(step)
+        w.offset, w.cursor = w.offset + step * PICK_ROWS, nil
+        paintPicker()
+    end
+    UI.layoutShopEntry = paintEntry
+    pickerKeys()
+    w:HookScript("OnHide", function()
+        for _, e in ipairs({ UI.shopItem, UI.hiddenItem, UI.shopMax, UI.shopQty }) do
+            e:ClearFocus()
+        end
+    end)
+end
+
+-- The window for an item already on the list, with its own limits in the fields.
+function UI.common.editShopping(key)
+    local e = key and S.saved(key)
+    if not e then
+        return
+    end
+    local name = U.linkName(UI.shared.nameOf(key, nil, e.name)) or e.name
+    UI.shopMax:SetText(e.percent and e.percent .. "%" or e.max and U.plainMoney(e.max) or "")
+    UI.shopQty:SetText(tostring(e.qty or 1))
+    UI.shopDraft = { key = key, name = name }
+    UI.common.put(UI.shopItem, name)
+    UI.openItemPicker()
+end
+
 function UI.createItemPicker()
     local theme, colors = UI.theme, UI.theme.rgb
     picker = UI.dialog("ForeverFlipItemPicker", WIDTHS.item, PICKER_TOP + PICKER_LIST + 140, "Add item")
-    UI.itemPicker = picker
     picker:Hide()
-    picker.items, picker.offset, picker.taken = {}, 0, false
+    function picker.resize(hidden)
+        picker:SetHeight(
+            PICKER_TOP + PICKER_LIST + (hidden and 0 or PICKER_ENTRY + 7) + 7 + UI.DIALOG_FOOT + UI.DIALOG_PAD
+        )
+    end
     UI.dialogList(picker, "item")
     picker.list:SetPoint("TOP", picker, "TOP", 0, -PICKER_TOP)
     picker.list:SetHeight(PICKER_LIST)
@@ -1588,35 +1577,17 @@ function UI.createItemPicker()
     picker.empty:SetFontObject(theme.text("ForeverFlipSellerEmpty", 12.3, colors.white))
     picker.empty:SetPoint("CENTER")
     pickerFields()
-    local function turn(step)
-        picker.offset, picker.cursor = picker.offset + step * PICK_ROWS, nil
-        paintPicker()
-    end
     picker.prev = UI.dialogArrow(picker.foot, "chevron-left", function()
-        turn(-1)
+        picker.turn(-1)
     end)
     picker.next = UI.dialogArrow(picker.foot, "chevron-right", function()
-        turn(1)
+        picker.turn(1)
     end)
     picker.cancel = UI.dialogButton(button(picker.foot, "Cancel", 79, function()
         picker:Hide()
     end))
-    UI.shopAdd = UI.dialogButton(
-        button(picker.foot, "Add to list", 112, function()
-            if UI.shopHidden then
-                hideTyped()
-            else
-                UI.common.addShoppingRule()
-            end
-        end),
-        true
-    )
-    pickerKeys()
-    picker:HookScript("OnHide", function()
-        for _, e in ipairs({ UI.shopItem, UI.hiddenItem, UI.shopMax, UI.shopQty }) do
-            e:ClearFocus()
-        end
-    end)
+    UI.shopAdd = UI.dialogButton(button(picker.foot, "Add to list", 112, UI.common.pickerAdd), true)
+    UI.common.pickerView(picker)
     return picker
 end
 

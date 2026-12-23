@@ -1,4 +1,4 @@
-"""T32 on the pages: sample quality next to Est./day and Sure (tooltip, Check Sure, deal detail),
+"""T32 on the pages: sample quality next to Est./day and Sure (tooltip, deal detail),
 "No reliable data" and the reason below the thresholds, the prediction kept on a post, the Sure
 check on Analytics, the log defaults, /ff stats rollback and the Scan button during a rebuild."""
 
@@ -20,29 +20,24 @@ end
 '''
 
 
-class CheckLinesTests(unittest.TestCase):
+class SampleTests(unittest.TestCase):
     def test_a_reliable_sample_shows_one_rate_and_the_sample(self):
         text = clean(run(BASE + '''sales(8)
-        local c = D.checkAt('c:10', 100, 1, nil, 0, now)
-        assert(c.quality.reliable, c.quality.reason)
-        return table.concat(UI.checkLines(c), ' ## ')'''))
+        local q = D.qualityAt('c:10', 100, now)
+        assert(q.reliable, q.reason)
+        return UI.estimateLimits(q) .. ' ## ' .. UI.sampleLine(q)'''))
         self.assertRegex(text, r'Est\./day [\d.]+')
         self.assertNotIn('80%', text)
         self.assertIn('8 scan pairs, 2.0 hours: reliable', text)
-        self.assertNotIn('No reliable data', text)
 
-    def test_one_pair_says_no_reliable_data_and_why_instead_of_numbers(self):
+    def test_one_pair_says_no_reliable_data_and_why(self):
         text = clean(run(BASE + '''sales(1)
-        local c = D.checkAt('c:10', 100, 1, nil, 0, now)
-        return table.concat(UI.checkLines(c), ' ## ')'''))
-        # Sure and Est./day are shown with a question mark (a guess from too few pairs): the
-        # same numbers as the Deals columns.
-        self.assertRegex(text, r'Sure \d+%\?, about ~[\d.]+ a day sell')
+        return UI.noReliable(D.qualityAt('c:10', 100, now))'''))
         self.assertIn('No reliable data: too few scan pairs compared yet', text)
 
     def test_legacy_sales_say_an_older_version_measured_them(self):
         text = clean(run(BASE + '''local h = sales(8); h.sales.legacy = true
-        return table.concat(UI.checkLines(D.checkAt('c:10', 100, 1, nil, 0, now)), ' ## ')'''))
+        return UI.noReliable(D.qualityAt('c:10', 100, now))'''))
         self.assertIn('measured by an older version; new scans will update it', text)
 
     def test_sure_limits_text(self):

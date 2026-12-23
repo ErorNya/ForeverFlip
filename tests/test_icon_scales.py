@@ -54,7 +54,7 @@ class IconScaleTests(unittest.TestCase):
                 expect(T.iconCoord(coin,icon))
                 expectSize(18)
             end
-            T.asset(icon,"fracture-run")
+            T.asset(icon,"round")
             T.refreshIcons()
             expect(0,1,0,1)
         """)

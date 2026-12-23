@@ -152,6 +152,10 @@ ForeverFlip.classicWindow(function()
             )
         elseif q.guess then
             verdict = L("not decided: the auction house price is only a guess until the listings are read.")
+        elseif UI.common.lowValue(w) then
+            verdict = L(
+                "the auction house: it sells for so little that the cut and the deposits of unsold lots take all of it."
+            )
         else
             verdict = L("not decided yet: the auction house price is not known.")
         end

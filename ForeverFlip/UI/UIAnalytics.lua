@@ -1291,7 +1291,7 @@ function UI.compactMoney(copper, level)
         return "?"
     end
     level = level or 1
-    local sign, abs = copper < 0 and UI.theme.minus() or "", math.abs(copper)
+    local sign, abs = copper < 0 and UI.common.minus() or "", math.abs(copper)
     if level <= 1 or abs < 10000 then
         return U.money(copper)
     end
@@ -1315,7 +1315,7 @@ function UI.textWidth(fs, line)
     if probe and fs.GetFont and probe.SetFont then
         local font, size, flags = fs:GetFont()
         if font and size then
-            UI.theme.useFont(probe, font, size, flags)
+            UI.common.setFont(probe, font, size, flags)
         end
     end
     if probe and probe.GetUnboundedStringWidth then
@@ -1355,7 +1355,7 @@ function UI.fitText(fs, build, width, rows, levels, sameSize)
     end
     local base = baseFonts[fs]
     if base then
-        UI.theme.useFont(fs, base[1], base[2], base[3])
+        UI.common.setFont(fs, base[1], base[2], base[3])
     end
     local built = {}
     for level = 1, levels do
@@ -1379,7 +1379,7 @@ function UI.fitText(fs, build, width, rows, levels, sameSize)
         local size = base[2]
         while size > 8 do
             size = size - 1
-            UI.theme.useFont(fs, base[1], size, base[3])
+            UI.common.setFont(fs, base[1], size, base[3])
             local fits = true
             for i = 1, #out do
                 fits = fits and UI.textWidth(fs, out[i]) <= width * rows

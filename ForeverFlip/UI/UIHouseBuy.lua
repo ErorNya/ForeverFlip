@@ -315,19 +315,19 @@ local function browseCategories(p)
             opened, expanded, selected = group, child, row
         end
     end
+    -- The clicks of the game's own list: a category opens on its subcategories, and a click on one
+    -- already chosen leaves it for the level above, from the top one for All.
     local function choose(group, child, leaf)
-        local entry = leaf or child or group
-        if entry and entry == selected and not p.stars then
-            if entry.children and #entry.children > 0 then
-                if child then
-                    expanded = expanded ~= child and child or nil
-                else
-                    opened, expanded = opened ~= group and group or nil, nil
-                end
-                p.layoutCategories()
+        if not p.stars then
+            if leaf then
+                leaf = leaf ~= selected and leaf or nil
+            elseif child then
+                child = child ~= expanded and child or nil
+            else
+                group = group ~= opened and group or nil
             end
-            return
         end
+        local entry = leaf or child or group
         opened, expanded, selected = group, child, entry
         p.beforeLookup = nil
         p.stars = false

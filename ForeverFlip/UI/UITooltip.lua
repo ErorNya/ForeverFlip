@@ -1349,7 +1349,7 @@ function UI.tooltipLines(tooltip, data)
     if view and U.finite(view.cost) and (view.qty or 0) > 0 then
         offerLines(view, section, line)
         if view.exit > 0 then
-            line("Sells at", U.exactMoney(view.exit), view.preview and L("Check Sure") or nil)
+            line("Sells at", U.exactMoney(view.exit))
         end
         if view.mode == "flip" and view.perDay then
             line("Estimated sales / day", view.perDay, view.rateSource)

@@ -158,6 +158,70 @@ local function sellGear()
     UI.merchant(true)
 end
 
+-- The hover of the button that sells the list (`button.sale`): what goes to the merchant and for how
+-- much, the dearest first. One line an item, however many slots it lies in.
+local SALE_LINES = 12
+function UI.common.merchantSaleTip(owner)
+    local tip, sale = GameTooltip, rawget(owner, "sale")
+    if not tip then
+        return
+    end
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:SetText(L("Sell to this merchant"), 1, 1, 1, 1, true)
+    if not sale or #sale == 0 then
+        tip:AddLine(L("No item in your bags is worth more to a merchant."), 0.8, 0.8, 0.8, true)
+        UI.tipShow(tip)
+        return
+    end
+    local goods, of, total = {}, {}, 0
+    for _, v in ipairs(sale) do
+        local g = of[v.key]
+        if not g then
+            g = { name = U.linkName(v.link), count = 0, price = 0 }
+            if not g.name or g.name == "" then
+                g.name = UI.common.nameOf(v.key, v.link)
+            end
+            of[v.key], goods[#goods + 1] = g, g
+        end
+        g.count, g.price, total = g.count + (v.count or 1), g.price + v.price, total + v.price
+    end
+    table.sort(goods, function(a, b)
+        if a.price ~= b.price then
+            return a.price > b.price
+        end
+        return a.name < b.name
+    end)
+    local shown = #goods > SALE_LINES and SALE_LINES - 1 or #goods
+    local rest = total
+    for i = 1, shown do
+        local g = goods[i]
+        rest = rest - g.price
+        tip:AddDoubleLine(g.name .. (g.count > 1 and " x" .. g.count or ""), U.money(g.price), 1, 1, 1, 1, 1, 1)
+    end
+    if shown < #goods then
+        tip:AddDoubleLine(string.format(L("and %d more"), #goods - shown), U.money(rest), 0.8, 0.8, 0.8, 1, 1, 1)
+    end
+    tip:AddLine(" ")
+    tip:AddDoubleLine(L("Bag slots emptied"), tostring(#sale), 0.8, 0.8, 0.8, 1, 1, 1)
+    tip:AddDoubleLine(L("You receive"), U.money(total), 0.8, 0.8, 0.8, 1, 1, 1)
+    tip:AddLine(" ")
+    tip:AddLine(
+        L(
+            "Only what a merchant pays more for than the auction house. Items you keep stay in the bags, and the last 12 sold can be bought back here."
+        ),
+        0.8,
+        0.8,
+        0.8,
+        true
+    )
+    UI.tipShow(tip)
+end
+function UI.common.leaveSaleTip(owner)
+    if GameTooltip and GameTooltip:IsOwned(owner) then
+        GameTooltip:Hide()
+    end
+end
+
 -- Forever Flip's own merchant window
 -- A window of ours on UIParent, as the auction house has: the merchant's goods, the buyback list and
 -- the Forever Flip page (what to sell here, what to buy here for the auction house). Nothing is put
@@ -609,6 +673,34 @@ local function pinTop(win)
     return x, y
 end
 
+local function saleHover(b)
+    b:SetMotionScriptsWhileDisabled(true)
+    b:SetScript("OnEnter", UI.common.merchantSaleTip)
+    b:SetScript("OnLeave", UI.common.leaveSaleTip)
+end
+
+-- Settings > Interface > Forever Flip merchant window, on the window it is about.
+local function openSwitch(win)
+    local T = UI.theme
+    local box = UI.common.switch(win.head, true)
+    box:SetPoint("RIGHT", win.close, "LEFT", -10, 0)
+    local label = line(win.head, T.text("ForeverFlipFootLabel", 11.4, T.rgb.soft), "RIGHT")
+    label:SetText(L("Always open"))
+    label:SetPoint("RIGHT", box, "LEFT", -8, T.TEXT_LIFT)
+    box:SetScript("OnClick", function(self)
+        F.Engine.input()
+        F.db.settings.merchantWindow = self:GetChecked() and true or false
+        F.Engine.changed()
+    end)
+    UI.tip(
+        box,
+        "Forever Flip merchant window",
+        "Open merchants on Forever Flip's window. Off: the game's own window, with a Forever Flip button beside it.",
+        "ANCHOR_TOP"
+    )
+    MW.always, MW.alwaysLabel = box, label
+end
+
 local function buildWindow()
     local T, C = UI.theme, UI.theme.rgb
     -- Above the native merchant frame. The native frame is faded and parked while this one is open,
@@ -649,6 +741,8 @@ local function buildWindow()
     UI.barHover(who, function()
         return MW.npcName
     end)
+
+    openSwitch(win)
 
     MW.tabs, MW.pages = {}, {}
     local third = (INNER - 7) / 3
@@ -723,28 +817,7 @@ local function buildWindow()
         UI.merchant(true)
     end))
     UI.merchantButton = UI.dialogButton(button(foot, "Sell to vendor", 112, sellAll), true)
-    UI.merchantButton:SetScript("OnEnter", function(self)
-        if not GameTooltip then
-            return
-        end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(rawget(self, "fullSale") or L("Sell to vendor"), 1, 1, 1, 1, true)
-        GameTooltip:AddLine(
-            L(
-                "Sells to this merchant the items worth more here than on the auction house. The list is on the Forever Flip tab."
-            ),
-            0.8,
-            0.8,
-            0.8,
-            true
-        )
-        UI.tipShow(GameTooltip)
-    end)
-    UI.merchantButton:SetScript("OnLeave", function(self)
-        if GameTooltip and GameTooltip:IsOwned(self) then
-            GameTooltip:Hide()
-        end
-    end)
+    saleHover(UI.merchantButton)
     local function money()
         MW.goodsFoot.tiles[2]:set(U.wallet(GetMoney and GetMoney() or 0))
     end
@@ -774,7 +847,7 @@ local function buildWindow()
         UI.merchant(true)
     end
     MW.goodsTable = pages
-    MW.goodsFoot = UI.tableFoot(list, { pages }, { {}, { "Wallet", "white" } }, 2)
+    MW.goodsFoot = UI.tableFoot(list, { pages }, { {}, { L("Wallet"), "white" } }, 2)
     MW.prev, MW.next, MW.pageText = MW.goodsFoot.prev, MW.goodsFoot.next, MW.goodsFoot.pages
     MW.money = MW.goodsFoot.tiles[2].value
     -- How many a click buys (the game asks in a picker after a Shift-click); Shift still buys a stack.
@@ -952,6 +1025,7 @@ local function createMerchantTab()
     view.sellAll = rowButton(total, "Sell all", 28.1, 40, sellAll)
     T.variant(view.sellAll, "primary", true)
     view.sellAll:SetPoint("RIGHT", -9.7, 0)
+    saleHover(view.sellAll)
     -- Gear the class cannot use: its own button (bound pieces are never on the list above).
     view.sellGear = rowButton(total, "Sell gear I can't use", 28.1, 40, sellGear)
     view.sellGear:SetPoint("RIGHT", view.sellAll, "LEFT", -8.8, 0)
@@ -1155,9 +1229,19 @@ local function refreshSales(view, sale, kept, selling)
     local totals = not view.keptMode and (#sale > 0 or #gear > 0)
     view.sellFoot:SetShown(totals)
     view.sellRule:SetShown(#list > 0)
-    view.sellAll:SetText(busy(L("Sell all")))
-    view.sellAll.fitWidth()
-    view.sellAll:SetEnabled(#sale > 0 and not selling)
+    -- The number is the bag slots the click sells and empties.
+    local function counted(caption)
+        return busy(#sale > 0 and L(caption) .. " (" .. #sale .. ")" or L(caption))
+    end
+    for _, b in ipairs({ view.sellAll, UI.merchantButton }) do
+        b.sale = sale
+        b:SetText(counted(b == view.sellAll and "Sell all" or "Sell to vendor"))
+        b.fitWidth()
+        b:SetEnabled(#sale > 0 and not selling)
+        if GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(b) then
+            UI.common.merchantSaleTip(b)
+        end
+    end
     view.sellGear:SetText(busy(#gear > 0 and string.format(L("Gear I can't use (%d)"), #gear) or L("No unusable gear")))
     view.sellGear.fitWidth()
     view.sellGear:SetShown(#gear > 0)
@@ -1165,8 +1249,6 @@ local function refreshSales(view, sale, kept, selling)
     -- The sum alone where a translation's buttons leave no room for the word before it.
     view.sellTotal:SetPoint("RIGHT", #gear > 0 and view.sellGear or view.sellAll, "LEFT", -8, UI.theme.TEXT_LIFT)
     fitLine(view.sellTotal, L("Total") .. " · " .. U.wallet(total), U.wallet(total))
-    UI.merchantButton.fullSale = #sale > 0 and string.format(L("Sell (%d): %s"), #sale, U.money(total)) or nil
-    UI.merchantButton:SetEnabled(#sale > 0 and not selling)
     return shown, totals
 end
 
@@ -1268,6 +1350,7 @@ function UI.merchant(open)
     local npc = UnitName and UnitName("npc")
     MW.npcName = not F.Compat.secret(npc) and npc or nil
     MW.updateMoney()
+    MW.always:SetChecked(F.db.settings.merchantWindow ~= false)
     local cost = F.Compat.repairCost()
     if cost then
         MW.repair:SetText(cost > 0 and (L("Repair all") .. ": " .. U.money(cost)) or L("Nothing to repair"))

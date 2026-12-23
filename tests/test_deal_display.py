@@ -70,19 +70,11 @@ class DealDisplay(unittest.TestCase):
         assert(read():find("12.854g",1,true),read())
         """)
 
-    def test_resale_price_preview_and_demand_follow_the_row_as_it_changes(self):
+    def test_resale_price_and_demand_follow_the_row(self):
         run(SALEABILITY + TIP + """
         local r=row("c:10")
         local before=hover(r)
         assert(before:find("Estimated sales / day = ~8.0",1,true),before)
-        UI.selected=r.key
-        UI.dealCheck={key=r.key,price=811}
-        UI.refreshDeals()
-        local preview=read()
-        assert(preview:find("Sells at = (Check Sure)  8s 11c",1,true),preview)
-        local rate=r.cols[5]:GetText():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-        assert(preview:find("Estimated sales / day = "..rate,1,true),preview)
-        UI.dealCheck=nil
         UI.refreshDeals()
         assert(read():find("Sells at = 10s",1,true),read())
         """)

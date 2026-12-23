@@ -26,9 +26,9 @@ assert(UI.bidSelected==first and UI.bidButton:IsEnabled())
 
 class BidSelectionTests(unittest.TestCase):
     def test_another_page_drops_the_selected_bid(self):
-        run(SETUP + RINGS + SELECT + '''UI.checkBid('30s')
+        run(SETUP + RINGS + SELECT + '''
         UI.bidKpis.next:Click()
-        assert(UI.bidTable.rows[1].key~=first and UI.bidSelected==nil and UI.bidChecked==nil)
+        assert(UI.bidTable.rows[1].key~=first and UI.bidSelected==nil)
         assert(not UI.bidButton:IsEnabled() and not UI.bidCheck:IsEnabled())
         UI.bidKpis.prev:Click()
         assert(UI.bidSelected==nil and not UI.bidButton:IsEnabled(), 'the way back selects nothing')
@@ -56,6 +56,23 @@ class BidSelectionTests(unittest.TestCase):
         local seen=false
         for _,r in ipairs(UI.bidTable.rows) do seen=seen or r:IsShown() and r.key==target.target end
         assert(seen, 'on the page shown')''')
+
+    def test_a_bid_in_all_has_the_sales_of_its_own_page(self):
+        run(SETUP + RINGS + '''F.db.settings.allBids,F.db.settings.allReadyOnly=true,false
+        F.db.settings.allMinSure,F.db.settings.allHideWeak=0,false
+        local figures=F.Bids.figures
+        local way='auction'
+        F.Bids.figures=function(c) local r=figures(c);r.route,r.exit=way,r.exit or 9000;return r end
+        F.Deals.rateOf=function() return {known=true,perDay=3.2} end
+        local function cell()
+            F.Engine.changed();now=now+2;UI.show('deals:all');UI.refresh()
+            for _,r in ipairs(UI.dealTable.rows) do
+                local i=rawget(r,'ffInfo');if r:IsShown() and type(i)=='table' and i.info=='bids' then return r.cols[5]:GetText() end
+            end
+        end
+        assert(cell()=='3.2', tostring(cell()))
+        way='vendor'
+        assert(cell()=='vendor', tostring(cell()))''')
 
     def test_classic_drops_it_too(self):
         lua = classic()

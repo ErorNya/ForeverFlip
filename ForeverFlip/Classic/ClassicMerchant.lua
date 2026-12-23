@@ -324,28 +324,10 @@ ForeverFlip.classicWindow(function()
         UI.merchantButton = button(MerchantFrame, "Sell to vendor", 90, sellAll)
         UI.merchantButton.smallLabel, UI.merchantButton.labelHeight = true, 20
         UI.merchantButton.fitWidth()
-        UI.merchantButton:SetScript("OnEnter", function(self)
-            if not GameTooltip then
-                return
-            end
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText("Forever Flip", 1, 0.82, 0)
-            GameTooltip:AddLine(
-                L(
-                    "Sells to this merchant the items worth more here than on the auction house. The list is on the ForeverFlip tab."
-                ),
-                1,
-                1,
-                1,
-                true
-            )
-            GameTooltip:Show()
-        end)
-        UI.merchantButton:SetScript("OnLeave", function(self)
-            if GameTooltip and GameTooltip:IsOwned(self) then
-                GameTooltip:Hide()
-            end
-        end)
+        for _, b in ipairs({ UI.merchantButton, view.sellAll }) do
+            b:SetScript("OnEnter", UI.common.merchantSaleTip)
+            b:SetScript("OnLeave", UI.common.leaveSaleTip)
+        end
         UI.placeMerchantButton()
         -- The merchant's filter can change without a bag event. Check only
         -- while our button is on screen and leave the game's scripts alone.
@@ -447,6 +429,7 @@ ForeverFlip.classicWindow(function()
         -- (T.vendorRefusedCount), so the merchant page scans the bags once.
         local refused = F.Trade.vendorRefusedCount or 0
         local view = UI.merchantView
+        UI.merchantButton.sale, view.sellAll.sale = list, list
         if #list > 0 and not view:IsShown() then
             UI.merchantButton:SetText(string.format(L("Sell (%d): %s"), #list, U.money(total)))
             if UI.merchantButton.fitWidth then

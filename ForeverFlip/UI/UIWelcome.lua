@@ -107,7 +107,7 @@ local START_PAGES = {
 }
 local START_VALUES = {
     -- "Left" is already the word for what is left of something in the translations.
-    alertPosition = { LEFT = "Left side", TOP = "Top", BOTTOM = "Bottom", RIGHT = "Right" },
+    alertPosition = { LEFT = "Left side", TOP = "Top", BOTTOM = "Bottom", RIGHT = "Right", MANUAL = "Manual" },
     openSimple = { [true] = "Simple", [false] = "Expert" },
     startTab = { buy = "Buy", codex = "Forever Flip" },
     openPage = { last = "Last", ["deals:all"] = "Deals", shop = "Shopping list", ["sell:sale"] = "Selling" },
@@ -569,14 +569,13 @@ local function profileCard(page, name)
     end
     local mark = roundMark(b)
     function b.select(on)
-        plate:set(on and "chip-on" or "panel")
+        plate:set(on and "card-on" or "panel")
         if shade then
             shade(on and not T.warcraft)
         end
         if danger then
             local fill, line = on and DANGER.onFill or DANGER.fill, on and DANGER.onLine or DANGER.line
-            plate.m:SetVertexColor(fill[1], fill[2], fill[3])
-            plate:outline(line)
+            plate:tone(fill, line)
         end
         tint(symbol, danger and DANGER.ink or on and C.word or C.soft)
         ink(label, danger and DANGER.ink or C.white)
@@ -1189,7 +1188,7 @@ local function stepButton(rail, i)
     local b = CreateFrame("Button", nil, rail)
     b:SetSize(169.4, 50.5)
     b:SetPoint("TOPLEFT", w, "TOPLEFT", 11.4, -(TOP + 55.73 * (i - 1)))
-    local plate = T.box(b, "BACKGROUND", 0, "chip-on")
+    local plate = T.box(b, "BACKGROUND", 0, "card-on")
     local hover = T.rect(b, "HIGHLIGHT", 0, C.white, 0.035)
     hover:SetPoint("TOPLEFT", 6, -1)
     hover:SetPoint("BOTTOMRIGHT", -6, 1)

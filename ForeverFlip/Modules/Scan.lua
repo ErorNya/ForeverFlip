@@ -176,33 +176,29 @@ function S.canStart()
     return true
 end
 
--- Whether only background work stands between a click and the full scan: a check or a round of the
--- sniper, or an automatic check. With the sniper on, something of it is nearly always in flight.
-function S.behindBackground()
+-- Whether a click on Full scan can wait for its turn: a search, a check or the auction house's own
+-- pause between two messages is in the way, never the player's purchase or post. In the first seconds
+-- after opening, the checks of the player's own auctions nearly always are, and a button greyed out
+-- then read as a scan that does not work.
+function S.canQueue()
     local ok, why = S.canStart()
-    if ok or why ~= "busy" and why ~= "throttled" or S.job or F.Trade.busy() or F.Trade.postingNow() then
-        return false
-    end
-    local search = F.Deals.search
-    if search then
-        return search.source == "sniper" or search.source == "auto"
-    end
-    if F.Deals.pre then
-        return F.Deals.pre.quick == true
-    end
-    return F.Sniper.inFlight() or why == "throttled" and F.db.settings.sniper and true or false
+    return not ok
+        and (why == "busy" or why == "throttled")
+        and not S.job
+        and not F.Trade.busy()
+        and not F.Trade.postingNow()
 end
 
-S.WANT = 20 -- seconds a clicked full scan waits for the background work in flight
+S.WANT = 20 -- seconds a clicked full scan waits for its turn
 
--- The Full scan button: sent at once, or as soon as the background work in flight ends. Meanwhile
--- nothing new of it starts (Deals.holding).
+-- The Full scan button: sent at once, or as soon as the search in flight ends. Meanwhile no other
+-- search starts but the player's own clicks (Deals.step, Deals.holding).
 function S.request()
     if S.wanted then
         return false, "scan_queued"
     end
     local ok, why = S.start()
-    if ok or (why ~= "busy" and why ~= "throttled") or not S.behindBackground() then
+    if ok or not S.canQueue() then
         return ok, why
     end
     S.wanted = clock() + S.WANT

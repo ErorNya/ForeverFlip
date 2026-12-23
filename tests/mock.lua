@@ -91,6 +91,19 @@ local function textWidth(self)
 end
 methods.GetUnboundedStringWidth = textWidth
 methods.GetStringWidth = textWidth
+-- The game always answers with a font. Without one here the code that measures and shrinks texts was
+-- skipped, and its crash in Classic was only seen in game.
+function methods:GetFont()
+    local font = rawget(self, "font")
+    if font then
+        return font[1], font[2], font[3]
+    end
+    return "Fonts\\FRIZQT__.TTF", 12, ""
+end
+function methods:SetFont(file, size, flags)
+    self.font = { file, size, flags or "" }
+    return true
+end
 function methods:Show()
     local was = self.shown
     self.shown = true
@@ -236,6 +249,11 @@ end
 function methods:RegisterEvent(e)
     self.events = rawget(self, "events") or {}
     self.events[e] = true
+end
+function methods:UnregisterEvent(e)
+    if rawget(self, "events") then
+        self.events[e] = nil
+    end
 end
 -- As in the game, the button must be passed: b.GetFontString() without self is an error there.
 function methods:GetFontString()

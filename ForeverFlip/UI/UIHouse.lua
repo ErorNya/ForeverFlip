@@ -1023,13 +1023,13 @@ local function sell()
             available, totalHeld = A.postCount(item, items)
             if
                 autoQty
-                and totalHeld == initialStock
+                and totalHeld >= initialStock -- a stack taken from the mail since counts too
                 and not request
                 and not T.postingNow()
                 and n == autoQty
                 and available > autoOf
             then
-                autoOf, autoQty = available, T.approvedQuantity(item, available)
+                autoOf, autoQty, initialStock = available, T.approvedQuantity(item, available), totalHeld
                 n = autoQty
                 UI.common.put(qty, n)
             end

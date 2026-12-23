@@ -1610,6 +1610,7 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
         end
     end
     U.keepNewest(s.log, M.SALE_LOG)
+    M.forgetLog(s.log)
     if dt > 0 then
         s.pairs = math.min(99, (s.pairs or 0) + 1)
     end
@@ -1866,16 +1867,28 @@ function M.saleChances(sold, hours, t, prior, priorHours)
     -- log P(N = n), stepped n by n: kept as a log, a term too small for a number is still exact.
     local logTerm = shape * math.log(p)
     local below, n = 0, 0
+    -- Past the mean the terms only shrink. Once one is too small to change `below`, no later one can,
+    -- and every further tail is the last one: a lot behind thousands of units stepped through them
+    -- all, two fifths of the time a full scan took to evaluate.
+    local settled
     return function(k)
         if k <= 0 then
             return 1
+        end
+        if settled and k > n and k <= M.CHANCE_TERMS then
+            return settled
         end
         if k > M.CHANCE_TERMS then
             local z = (k - 0.5 - mean) / math.max(sd, 1e-9)
             return math.max(0, math.min(1, 1 - 0.5 * (1 + erf(z / math.sqrt(2)))))
         end
         while n < k do
-            below = below + math.exp(logTerm)
+            local sum = below + math.exp(logTerm)
+            if sum == below and n > mean then
+                settled = tails[n]
+                return settled
+            end
+            below = sum
             logTerm = logTerm + math.log((n + shape) / (n + 1)) + log1p
             n = n + 1
             tails[n] = math.max(0, math.min(1, 1 - below))
@@ -2086,6 +2099,59 @@ function M.priceWar(h, now, rounds)
     return own
 end
 
+-- The purchases of a sales log as numbers. M.confidence asks for the same log at every price paid
+-- in it; read from its strings each time, the logs took a fifth of a full scan's evaluation.
+local logRead = { price = {}, qty = {}, lot = {} }
+local function readLog(log)
+    local r, count = logRead, #log
+    if r.log == log and r.count == count and r.first == log[1] and r.last == log[count] then
+        return r
+    end
+    r.log, r.count, r.first, r.last = log, count, log[1], log[count]
+    local n = 0
+    for i = 1, count do
+        local price, qty, kind = log[i]:match("^%d+:([%d%.]+):(%d+):(%a)$")
+        price, qty = tonumber(price), tonumber(qty)
+        if price and qty then
+            n = n + 1
+            r.price[n], r.qty[n], r.lot[n] = price, qty, kind == "l"
+        end
+    end
+    r.n = n
+    return r
+end
+
+function M.forgetLog(log)
+    if logRead.log == log then
+        logRead.log = nil
+    end
+end
+
+-- Purchases at or above `floor` in the sales log: how many, their units, and the units bought out
+-- of a lot in part and in whole lots (as M.saleEvidence counts them); nil without any.
+local function boughtAbove(s, floor)
+    local log = s.log
+    if type(log) ~= "table" or not log[1] then
+        return nil
+    end
+    local r = readLog(log)
+    local buys, sure, lots = 0, 0, 0
+    for i = 1, r.n do
+        if r.price[i] >= floor then
+            buys = buys + 1
+            if r.lot[i] then
+                lots = lots + r.qty[i]
+            else
+                sure = sure + r.qty[i]
+            end
+        end
+    end
+    if buys == 0 then
+        return nil
+    end
+    return buys, sure + lots, sure, lots
+end
+
 local function confidenceAt(h, price, qty, now, trust, queue, war, prior)
     local s = type(h) == "table" and h.sales
     if type(s) ~= "table" or (s.pairs or 0) < 1 then
@@ -2098,9 +2164,9 @@ local function confidenceAt(h, price, qty, now, trust, queue, war, prior)
     local partUnits, lotUnits = soldAbove(s, floor)
     local units = partUnits + lotUnits
     -- Sales at the price only, like n: purchases far below it say nothing of buyers at this price.
-    local seen = M.saleEvidence(h, floor)
-    local sure = seen and seen.sure or math.max(0, s.sure or 0)
-    local lots = seen and seen.lots or math.max(0, s.lots or 0)
+    local seen, seenUnits, seenSure, seenLots = boughtAbove(s, floor)
+    local sure = seen and seenSure or math.max(0, s.sure or 0)
+    local lots = seen and seenLots or math.max(0, s.lots or 0)
     local real = (sure + lots) > 0 and (sure + lots * M.LOT_WEIGHT) / (sure + lots) or 1
     if type(s.bl) == "table" and units > 0 then
         -- The split by price is kept (s.bl): the share at this price exactly, not from the log.
@@ -2119,8 +2185,7 @@ local function confidenceAt(h, price, qty, now, trust, queue, war, prior)
     local ahead = listed
     local bought = units * real / ((s.hours or 0) + M.PRIOR_HOURS)
     local share = bought > 0 and math.min(M.RIVAL_SHARE, c * lot / bought) or (c > 0 and M.RIVAL_SHARE or 0)
-    local e = seen
-    local m = e and e.buys > 0 and math.max(1, e.units / e.buys) or 1
+    local m = seen and math.max(1, seenUnits / seen) or 1
     local buys = units * real * trust / m
     local need = math.max(1, math.ceil(((qty or 1) + ahead) / m))
     -- `prior`: units a day measured elsewhere (the site's scans, Deals.sureAt) stand in for the

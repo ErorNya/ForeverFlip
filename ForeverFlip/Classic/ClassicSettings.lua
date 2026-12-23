@@ -742,6 +742,22 @@ ForeverFlip.classicWindow(function()
         for i, b in ipairs(right.buttons("Position", list)) do
             UI.alertPositionButtons[places[i]] = b
         end
+        UI.alertPositionButtons.MANUAL = right.buttons("Own position", {
+            {
+                "Manual",
+                60,
+                function()
+                    F.db.settings.alertPosition = "MANUAL"
+                    UI.refreshMessages()
+                    UI.common.placeDealNotice()
+                end,
+            },
+        })[1]
+        UI.tip(
+            UI.alertPositionButtons.MANUAL,
+            "Manual",
+            "Drag the notice to any place on the screen, then press Done. Press Manual again to move it."
+        )
         right.field("alertDuration", route)
         right.field("alertRepeatMinutes", route)
         UI.alertPresets = right.buttons("Minimum profit for an alert", {
@@ -852,7 +868,7 @@ ForeverFlip.classicWindow(function()
         UI.soundSoldBox:SetChecked(s.soundSold ~= false)
         UI.soundOutbidBox:SetChecked(s.soundOutbid ~= false)
         for place, b in pairs(UI.alertPositionButtons) do
-            b:SetEnabled(place ~= (s.alertPosition or "BOTTOM"))
+            b:SetEnabled(place == "MANUAL" or place ~= (s.alertPosition or "BOTTOM"))
         end
         UI.traceBox:SetChecked(F.Log.tracing())
         UI.devBox:SetChecked(F.Log.dev())

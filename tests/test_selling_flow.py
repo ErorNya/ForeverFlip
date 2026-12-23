@@ -3,7 +3,8 @@ margins and paced vendor sales."""
 
 import unittest
 
-from test_addon import QUIET_SETUP, run
+from test_addon import QUIET_SETUP, run, runtime
+from test_classic_ui import classic
 
 
 class SellingTests(unittest.TestCase):
@@ -29,6 +30,48 @@ class SellingTests(unittest.TestCase):
         UI.sellPrice:SetText('7g'); UI.sellPriceAuto = nil -- typed by the player
         T.prices['i:30'] = { rows = { { unit = 30000, qty = 1 } }, at = now }; UI.refresh()
         assert(UI.sellPrice:GetText() == '7g', 'a typed price is kept')''')
+
+    def test_the_suggested_quantity_follows_the_bags_and_a_typed_one_is_kept(self):
+        # A stack that came in after the pick was left out: Post put up 180 of 200.
+        for old in (False, True):
+            with self.subTest(classic=old):
+                lua = classic() if old else runtime()
+                lua.execute((self.SELL.replace(QUIET_SETUP, '') if old else self.SELL) + '''pick('c:10')
+                assert(UI.sellQty:GetText() == '20', UI.sellQty:GetText())
+                putBag(0, 3, 10, 180); run(0.1); UI.refresh()
+                assert(UI.sellQty:GetText() == '200', UI.sellQty:GetText())
+                UI.sellQty:SetText('200') -- the same number, typed by the player
+                UI.sellQty:GetScript('OnTextChanged')(UI.sellQty, true)
+                putBag(0, 4, 10, 50); run(0.1); UI.refresh()
+                assert(UI.sellQty:GetText() == '200', UI.sellQty:GetText())''')
+
+    def test_the_bar_says_what_the_lot_brings_and_hide_stands_under_the_list(self):
+        run(self.SELL + '''pick('c:10')
+        UI.sellQty:SetText('10'); UI.sellPrice:SetText('5s'); UI.refresh()
+        assert(UI.sellReceive:GetText() == F.Util.tableMoney(F.Market.net(500, 10)), UI.sellReceive:GetText())
+        UI.sellPrice:SetText('0'); UI.refresh()
+        assert(UI.sellReceive:GetText() == '—', UI.sellReceive:GetText())
+        local holder
+        function UI.sellHide:SetParent(p) holder = p end
+        UI.show('sell:hidden')
+        assert(holder and holder ~= UI.sellFoot and UI.sellHide:GetText() == 'Show again')
+        UI.show('sell:sale')
+        assert(holder == UI.sellFoot and UI.sellHide:GetText() == 'Hide')''')
+
+    def test_an_item_too_cheap_for_the_auction_house_still_has_its_sure(self):
+        run(self.SELL + '''
+        local way = T.sellWay
+        T.sellWay = function(key, ...)
+            if key ~= 'c:10' then return way(key, ...) end
+            return 'unknown', nil, { post = 1, net = 0, guess = false }
+        end
+        F.Deals.sureOf = function() return 0.61, false end
+        F.Engine.changed(); UI.refresh()
+        local row
+        for _, r in ipairs(UI.sellTable.rows) do if r.key == 'c:10' then row = r end end
+        assert(row.cols[2]:GetText():find('AH?', 1, true), row.cols[2]:GetText())
+        assert(row.cols[5]:GetText():find('61%', 1, true), row.cols[5]:GetText())
+        assert(row.cols[6]:GetText() == 'Low value', row.cols[6]:GetText())''')
 
     def test_a_second_post_waits_for_the_first(self):
         run(self.SELL + '''T.lastPost = { ids = {}, auctions = 1, at = now, qty = 1, open = 1 }

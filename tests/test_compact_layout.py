@@ -67,8 +67,9 @@ class CompactListTests(unittest.TestCase):
                 F.db.settings.compactRows = compact
                 local shown = t.window(entries)
                 local free = height - UI.PAGE_SIZE.head - 2 - UI.TABLE_FOOT
-                assert(#shown == t.size and #shown == math.floor(free / t.rowHeight), #shown)
-                assert(t.rowHeight == UI.PAGE_SIZE.row - (compact and 5 or 0), t.rowHeight)
+                assert(#shown == t.size and math.abs(#shown * t.rowHeight - free) < .01, 'the rows fill the list')
+                local wanted = UI.PAGE_SIZE.row - (compact and 5 or 0)
+                assert(math.abs(t.rowHeight - wanted) <= wanted * .075, t.rowHeight)
                 assert(not t.bar:IsShown() and t.foot.next:IsEnabled() and not t.foot.prev:IsEnabled(), 'pages, no scrollbar')
                 t.offset = 99
                 shown = t.window(entries)
@@ -137,8 +138,9 @@ class CompactListTests(unittest.TestCase):
             for _, compact in ipairs({false, true}) do
                 F.db.settings.compactRows = compact
                 local shown = t.window(entries)
-                local used = UI.PAGE_SIZE.head + 2 + UI.TABLE_FOOT + #shown * t.rowHeight
-                assert(used <= room, 'table exceeds its available room')
+                local head = (t == UI.craftTable and UI.CRAFT_SIZE or UI.PAGE_SIZE).head
+                local used = head + 2 + rawget(t.frame.parent, "footerHeight") + #shown * t.rowHeight
+                assert(used <= room + .01, 'table exceeds its available room')
                 assert(room - used < t.rowHeight, 'space for another whole row')
                 assert(#shown == t.size and #shown <= #t.rows)
             end

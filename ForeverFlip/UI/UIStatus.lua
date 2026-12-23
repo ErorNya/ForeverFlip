@@ -172,22 +172,21 @@ function UI.scanReady()
     if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") or F.Trade.postingNow() then
         return false
     end
-    if F.Deals.foreground() and not F.Scan.blocking() then
-        return false
-    end
     if F.Scan.busy() then
         return true -- Stop scan
     end
     local cooldown = math.floor(F.Scan.cooldown())
-    -- Pressable only when the scan would be sent (S.canStart runs Scan.start's checks).
+    -- Pressable when the scan would be sent now (Scan.canStart), or as soon as its turn comes.
     return (
         quickOffered(cooldown)
         or F.Sniper.quick ~= nil
-        or cooldown == 0 and (F.Scan.canStart() or F.Scan.behindBackground())
+        or cooldown == 0 and (F.Scan.canStart() or F.Scan.canQueue())
     )
             and true
         or false
 end
+
+UI.common.scanWork, UI.common.scanCaption, UI.common.scanReady = scanWork, UI.scanCaption, UI.scanReady
 
 -- The scan button fills from the left with a light layer as the scan runs. Between scans its
 -- caption counts down to the next full one.

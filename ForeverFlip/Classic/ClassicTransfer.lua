@@ -133,6 +133,7 @@ ForeverFlip.classicWindow(function()
                 bought = e.bought,
                 max = e.max,
                 sell = e.sell,
+                perDay = e.perDay,
                 profit = e.profit or math.floor((e.net - e.max) * e.qty),
             }
         end
@@ -162,7 +163,7 @@ ForeverFlip.classicWindow(function()
         local t = state.table
         local shown = t.sort(list, function(e, column)
             local perDay, sure = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock())
-            return ({ e.name, e.qty, e.max, e.sell, e.profit, perDay or -1, sure or -1 })[column]
+            return ({ e.name, e.qty, e.max, e.sell, e.profit, perDay or e.perDay or -1, sure or -1 })[column]
         end)
         for i, r in ipairs(t.rows) do
             local e = shown[i]
@@ -176,6 +177,7 @@ ForeverFlip.classicWindow(function()
                 local gainColor = e.profit < 0 and UI.C.bad or UI.C.good
                 r.cols[4]:SetText(gainColor .. U.tableMoney(e.profit) .. "|r")
                 local perDay, sure, site = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock())
+                perDay = perDay or e.perDay
                 r.cols[5]:SetText(
                     site and perDay and UI.C.gold .. "~" .. string.format("%.1f", perDay) .. "|r"
                         or perDay and string.format("%.1f", perDay)

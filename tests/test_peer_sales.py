@@ -52,6 +52,9 @@ class PeerRateTests(unittest.TestCase):
         history['c:99'] = nil
         history['c:106'] = { scan = { at = now + 1, market = 1000, above = { 10, 10, 8, 4 } } }
         F.Scan.last = { at = now + 1 }
+        -- The earlier cells stand while the new ones are read a part a frame.
+        assert(select(2, D.peerRate('c:101', history['c:101'])) == 5 and D.stepDue(true))
+        for _ = 1, 20 do D.step() end
         assert(D.peerRate('c:101', history['c:101']) == nil, 'four others: nothing')
         local own = M.saleability(history['c:101'], 1000, now)
         assert(D.saleability('c:101', history['c:101'], 1000, now).perDay == own.perDay, 'unchanged')''')

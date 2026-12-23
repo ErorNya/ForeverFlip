@@ -117,6 +117,19 @@ class NoticeTests(unittest.TestCase):
         F.db.settings.tellAuctions=false;T.prices['c:10'].rows[1].unit=70;T.noticeUndercuts()
         assert(#printed==n+1)''')
 
+    def test_an_undercut_waits_for_the_name_of_its_item(self):
+        # Right after the auction house opens the line read "Undercut: c:2770".
+        run(BASE + '''local known = false
+        local info = F.Util.itemInfo
+        F.Util.itemInfo = function(id) if id == 10 and not known then return nil end return info(id) end
+        T.owned={{auctionID=7,qty=2,key='c:10',price=100}}
+        T.prices['c:10']={at=F.Engine.clock(),rows={{unit=80,qty=50}}}
+        local n=#printed;T.noticeUndercuts()
+        assert(#printed==n, 'nothing is said without the name')
+        known=true
+        fire('GET_ITEM_INFO_RECEIVED',10,true);fire('ITEM_DATA_LOAD_RESULT',10,true);run(1)
+        assert(#printed==n+1 and printed[#printed]:find('Undercut: Linen Cloth',1,true), tostring(printed[#printed]))''')
+
 
 class PricePackingTests(unittest.TestCase):
     def test_one_pass_limits_inspections_even_when_no_checks_can_be_packed(self):

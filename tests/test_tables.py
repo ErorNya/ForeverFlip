@@ -47,7 +47,7 @@ class TableTests(unittest.TestCase):
         t.window(many)
         assert(t.rowHeight==normal and icon.width==side and icon.height==side)
         t.window(D.list)
-        assert(t.rowHeight>normal and icon.width==side,"a short list stands taller, with the same icon")
+        assert(t.rowHeight==normal and icon.width==side,"a short list has rows of the same height")
         assert(row.key==key and row:GetScript("OnEnter")==enter)
         """)
 

@@ -1,7 +1,6 @@
-"""T06/T08: the Full scan button is pressable only when a press would send the scan.
+"""T06/T08: the Full scan button is pressable when a press sends the scan now or as soon as its turn comes.
 
-It used to be enabled whenever the 15-minute cooldown was over, and a press while the server was
-busy (throttled) or a purchase was in flight only printed an error."""
+A press while a purchase is in flight or during the 15-minute cooldown would do nothing: greyed out."""
 
 import unittest
 
@@ -21,13 +20,13 @@ class ScanButtonStateTests(unittest.TestCase):
         assert(F.Scan.canStart(), 'nothing stands in the way')
         assert(UI.scanButton:IsEnabled(), 'so it is pressable')''')
 
-    def test_a_busy_server_greys_it_out_without_spending_the_stuck_allowance(self):
+    def test_a_busy_server_leaves_it_pressable_without_spending_the_stuck_allowance(self):
         run(BASE + '''throttleReady=false
         local forced=F.AH.forced or 0
         UI.refresh()
         local ok, why=F.Scan.canStart()
         assert(not ok and why=='throttled', tostring(why))
-        assert(not UI.scanButton:IsEnabled(), 'a press would only fail')
+        assert(UI.scanButton:IsEnabled(), 'a press waits for its turn')
         assert((F.AH.forced or 0)==forced, 'painting the button sends nothing')
         throttleReady=true
         UI.refresh()

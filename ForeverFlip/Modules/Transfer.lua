@@ -128,6 +128,7 @@ local function planTrip(direction, budget, slots, countOnly, defer)
                     net = net,
                     cost = spend,
                     profit = profit,
+                    perDay = row.perDay,
                     slots = space,
                 }
             end
@@ -170,6 +171,7 @@ function T.start(direction)
             sell = line.sell,
             net = line.net,
             profit = line.profit,
+            perDay = line.perDay,
             cost = line.cost,
         }
     end

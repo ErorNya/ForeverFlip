@@ -56,7 +56,15 @@ ForeverFlip.classicWindow(function()
     function UI.refreshStats()
         local all = F.Trade.itemStats()
         local stats = UI.statsTable.sort(all, function(s, column)
-            return ({ s.name, s.bought, s.sold, s.stock, s.sold > 0 and s.profit or nil, s.days, s.rate })[column]
+            return ({
+                nameOf(s.key, nil, s.name),
+                s.bought,
+                s.sold,
+                s.stock,
+                s.sold > 0 and s.profit or nil,
+                s.days,
+                s.rate,
+            })[column]
         end)
         local stale = 0
         for i, r in ipairs(UI.statsTable.rows) do
@@ -65,7 +73,7 @@ ForeverFlip.classicWindow(function()
                 local item = U.parseKey(s.key)
                 r.key, r.link = s.key, nil
                 r.icon:SetTexture(item and icon(item.id) or 134400)
-                r.name:SetText(s.name)
+                r.name:SetText(nameOf(s.key, nil, s.name))
                 r.cols[1]:SetText(s.bought > 0 and s.bought or "-")
                 r.cols[2]:SetText(s.sold > 0 and s.sold or "-")
                 -- Stock that has not sold for 3 days or more is red.
@@ -428,7 +436,8 @@ ForeverFlip.classicWindow(function()
         local function names(list, level)
             local out = {}
             for _, item in ipairs(list) do
-                out[#out + 1] = (item.name or item.key) .. " " .. UI.compactMoney(math.abs(item.profit), level)
+                local name = nameOf(item.key, nil, item.name)
+                out[#out + 1] = (U.linkName(name) or name) .. " " .. UI.compactMoney(math.abs(item.profit), level)
             end
             return table.concat(out, ", ")
         end

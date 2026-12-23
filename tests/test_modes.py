@@ -9,6 +9,26 @@ F.db.settings.mode = 'simple'
 
 
 class ModeTests(unittest.TestCase):
+    def test_a_long_name_ends_before_the_quantity_and_the_price(self):
+        run(SIMPLE + """
+        F.Deals.list = { { key = 'c:10', id = 10, mode = 'flip', qty = 46, cost = 900, exit = 40, profit = 1155599 } }
+        UI.setMode('simple'); UI.refresh()
+        local w = UI.simple
+        local r = w.rows[1]
+        assert(r and r:IsShown() and r.qty:GetText():find('×46', 1, true), 'the count has a text of its own')
+        assert(not r.name:GetText():find('×', 1, true))
+        for _, fs in ipairs({ r.name, r.value }) do
+            function fs:SetWidth(v) self.given = v end
+            function fs:GetUnboundedStringWidth() return self == r.name and 400 or 120 end
+        end
+        function r.qty:GetUnboundedStringWidth() return 25 end
+        function r.detail:GetUnboundedStringWidth() return 40 end
+        UI.refresh()
+        assert(rawget(r.name, 'given') and r.name.given < 367 - 39 - 120 - 25, r.name.given)
+        -- How much there is and how old it is stand in the header, over the buttons.
+        assert(w.age.parent == w.head and w.amount.parent == w.head)
+        """)
+
     def test_welcome_simple_choice_survives_reopening(self):
         run(SIMPLE + """F.db.introSeen = nil
         UI.auctionHouseShown()

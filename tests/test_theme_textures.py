@@ -17,8 +17,8 @@ class ThemeTextureTests(unittest.TestCase):
         self.assertIn(f'local PATH = "Interface{bs}AddOns{bs}ForeverFlip{bs}Media{bs}Codex-"', THEME)
 
     def test_the_kit_is_its_pictures_and_the_logo(self):
-        # The whole look is drawn from these: the fills and outlines of cards, windows, fields and key
-        # caps, a glow line, the sheets of icons, marks and switches, the window's light, hatch and
+        # The whole look is drawn from these: the fills and outlines of cards, windows and fields,
+        # the sheets of icons, marks and switches, the window's light, hatch and
         # shadow, the buttons' gradient, the chart's column, stroke and halo, and a dot.
         pictures = sorted(p.name for p in (ADDON / "Media").glob("*.tga"))
         self.assertEqual(
@@ -31,7 +31,6 @@ class ThemeTextureTests(unittest.TestCase):
                 "Codex-fade.tga",
                 "Codex-frame-ring.tga",
                 "Codex-frame.tga",
-                "Codex-glow.tga",
                 *["Codex-goods-" + name + ".tga" for name in (
                     "bar", "belt", "cloth", "dust", "glove", "hearth", "herb", "hide",
                     "oil", "ore", "potion", "stone", "sword", "tooth",
@@ -39,8 +38,6 @@ class ThemeTextureTests(unittest.TestCase):
                 "Codex-halo.tga",
                 "Codex-hatch.tga",
                 "Codex-icons.tga",
-                "Codex-keycap-ring.tga",
-                "Codex-keycap.tga",
                 "Codex-marks.tga",
                 "Codex-ring.tga",
                 "Codex-round.tga",
@@ -89,7 +86,7 @@ class ThemeTextureTests(unittest.TestCase):
         for name in (n for n in names if not n.endswith("-")):
             plain = name[5:] if name.startswith("icon-") else name
             self.assertTrue(
-                plain in known or plain in aliases or plain.startswith("fracture") or plain in ("progress", "round", "ring", "glow"),
+                plain in known or plain in aliases or plain in ("progress", "round", "ring"),
                 name,
             )
 

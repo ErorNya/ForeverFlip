@@ -21,7 +21,17 @@ local function displayName(key, link)
     if name == "" then
         name = nil
     end
-    return name or (item and U.itemInfo(item.id)) or key
+    name = name or (item and U.itemInfo(item.id))
+    if not name and item then
+        F.AH.requestItem(item.id)
+        return "item:" .. item.id, true
+    end
+    return name or key
+end
+
+-- A name written down before the client had loaded the item is its key ("c:4278"): asked again.
+local function savedName(name, key)
+    return name and name ~= "" and name ~= key and name or displayName(key)
 end
 
 function T.busy()
@@ -191,12 +201,47 @@ end
 
 -- The way to the server is free: no search waits for its answer and the throttle is ready. When it
 -- is not, background work rests for a few seconds so the next click goes through.
-function T.wayFree()
+--
+-- The server takes about two messages a second, a purchase among them, and the game lets an addon
+-- buy, bid or post only inside a real click: a click that came too early cannot be sent later by
+-- itself. So it is remembered (T.waiting), and the moment the way is free the page says to press
+-- again and Buy reads "Buy now" (T.watchWay), instead of leaving the player to guess when.
+T.WAY_WAIT = 8
+function T.wayFree(key)
     if T.wayReady(false) then
+        T.waiting = nil
         return true
     end
     F.Deals.holdUntil = clock() + 5
+    T.waiting = { key = key, untilAt = clock() + T.WAY_WAIT }
     return false
+end
+
+-- "wait" while an early click on Buy of this deal waits for its turn, "now" once the way is free.
+function T.buyTurn(key)
+    local w = T.waiting
+    if not w or w.key ~= key then
+        return nil
+    end
+    return w.free and "now" or "wait"
+end
+
+local BUSY_MESSAGE = { buy_busy = true, post_busy = true }
+function T.watchWay()
+    local w = T.waiting
+    if not w then
+        return
+    elseif clock() > w.untilAt then
+        T.waiting = nil
+        F.Engine.changed()
+    elseif not w.free and T.wayReady(true) then
+        w.free = true
+        F.Deals.holdUntil = math.max(F.Deals.holdUntil or 0, clock() + 5)
+        if BUSY_MESSAGE[F.Engine.message] then
+            F.Engine.notify("way_free")
+        end
+        F.Engine.urgent = true
+    end
 end
 
 -- `mode` (optional): the route to buy of a lot that pays both ways (Deals.get); else the page's.
@@ -245,7 +290,7 @@ function T.buy(key, mode)
     if deal.strategy == "median" and cost > F.Deals.medianRoom() then
         return false, "spend_limit"
     end
-    if not T.wayFree() then
+    if not T.wayFree(deal.key) then
         return false, "buy_busy"
     end
     if deal.id and not lotReady(deal) then
@@ -1032,7 +1077,7 @@ end
 T.IDLE_EVERY = 0.1
 local steppedAt
 function T.stepDue(now)
-    if T.op or T.run or T.vendorJob or T.lastPost or T.posting or T.checkQueue and #T.checkQueue > 0 then
+    if T.op or T.run or T.waiting or T.vendorJob or T.lastPost or T.posting or T.checkQueue and #T.checkQueue > 0 then
         return true
     end
     -- A clock that stands still or went back tells nothing: the step runs.
@@ -1044,6 +1089,7 @@ end
 function T.step()
     steppedAt = GetTime and GetTime() or clock()
     T.recount()
+    T.watchWay()
     T.stepVendor()
     T.runStep()
     T.packPrices(clock())
@@ -4055,21 +4101,35 @@ end
 -- A chat line for each own auction a check or a scan shows undercut, once per item and price.
 -- `key` (optional): that item's only.
 T.toldUndercut = {}
+local function noticeNamed()
+    T.noticeUndercuts()
+    return false
+end
 function T.noticeUndercuts(key)
     for a in T.eachOwned(key) do
         if a.key and a.price and (not key or a.key == key) and not cancelSent(a.auctionID) then
             local status, cheapest = T.ownedStatus(a)
             local told = status == "undercut" and (a.key .. ":" .. a.price .. ":" .. cheapest)
             if told and not T.toldUndercut[told] then
-                T.toldUndercut[told] = true
-                tell(
-                    string.format(
-                        F.Locale.text("Undercut: %s. Yours %s, another seller %s."),
-                        a.name or displayName(a.key, a.link),
-                        U.money(a.price),
-                        U.money(cheapest)
+                local name, unknown = a.name, nil
+                if not name or name == a.key then
+                    name, unknown = displayName(a.key, a.link)
+                end
+                if unknown then
+                    -- Right after the auction house opens the client may not have loaded the item: the
+                    -- line waits for its name instead of naming "c:2770".
+                    F.AH.onItemInfo(U.parseKey(a.key).id, noticeNamed)
+                else
+                    T.toldUndercut[told] = true
+                    tell(
+                        string.format(
+                            F.Locale.text("Undercut: %s. Yours %s, another seller %s."),
+                            name,
+                            U.money(a.price),
+                            U.money(cheapest)
+                        )
                     )
-                )
+                end
             end
         end
     end
@@ -4815,7 +4875,7 @@ function T.itemStats(character)
         local unitsBought, sold, days = s.bought or 0, s.sold or 0, s.days or 0
         out[#out + 1] = {
             key = key,
-            name = s.name or key,
+            name = savedName(s.name, key),
             bought = unitsBought,
             sold = sold,
             profit = s.profit or 0,
@@ -4834,7 +4894,7 @@ function T.itemStats(character)
         if not (c.stats and c.stats[key]) then
             out[#out + 1] = {
                 key = key,
-                name = p.name or key,
+                name = savedName(p.name, key),
                 bought = p.qty,
                 sold = 0,
                 profit = 0,
