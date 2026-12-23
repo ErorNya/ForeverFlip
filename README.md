@@ -14,23 +14,31 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GNU GPL version 3 only" /></a>
 </p>
 
+**See what a flip could earn before you buy.** Forever Flip is an auction house addon for WoW Forever
+and Retail. Compare profit after the cut and deposits, estimated sales per day and the chance of a
+sale within two days. The addon checks the live price before you buy. Your own scans work without Sync.
+
+[CurseForge](https://www.curseforge.com/wow/addons/foreverflip) ·
+[Wago](https://addons.wago.io/addons/foreverflip) ·
+[WoWInterface](https://www.wowinterface.com/downloads/info27314-ForeverFlip.html) ·
+[GitHub ZIP](https://github.com/ErorNya/ForeverFlip/releases/latest) ·
+[First scan](docs/first-scan.md) · [Українською](docs/first-scan-uk.md) ·
+[Discord](https://discord.gg/4GCQkCXE2S)
+
+<p align="center">
+  <a href="docs/first-scan.md"><img src=".github/assets/screenshots/scan-deals.gif" width="800" alt="The scan finishes and Deals lists offers below the vendor price" /></a>
+  <br /><sub>Forever Flip 0x37 simulator with sample data. <a href=".github/assets/screenshots/deals.png">View the resale table</a> · <a href="#classic-layout">Find Classic 3.5</a></sub>
+</p>
+
 The current stable release is [Forever Flip 0x37 + Sync 0xAE](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
 See the [release verification record](docs/release-3.7.0.md) for what was checked and the live-client
 checks that remain open.
 
 <p align="center">
-  <a href="https://discord.gg/4GCQkCXE2S"><img src=".github/assets/discord.svg" alt="Join the Forever Flip Discord (EN / UA)" width="900" /></a>
-</p>
-
-<h3 align="center">
-  Scan the whole auction house, find lots worth flipping, check them live and buy, post and track profit, all from one window.
-</h3>
-
-<p align="center">
   <a href="docs/user-guide.md">User guide</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/ErorNya/ForeverFlip/releases/latest">Download</a>
+  <a href="https://github.com/ErorNya/ForeverFlip/issues/new/choose">Report a bug</a>
 </p>
 
 > [!IMPORTANT]
@@ -38,12 +46,16 @@ checks that remain open.
 > or key press. In the background it only reads the auction house, at the pace the server allows.
 
 > [!CAUTION]
-> Download Forever Flip only from the [Releases](https://github.com/ErorNya/ForeverFlip/releases) page
-> of this repository. GitHub shows the SHA-256 of every file on the release page; compare it with
+> For a manual install, get the ZIP from [Releases](https://github.com/ErorNya/ForeverFlip/releases).
+> GitHub shows each file's SHA-256 on the release page. Compare it with
 > `certutil -hashfile ForeverFlip-<version>.zip SHA256` (Windows) or `sha256sum` (Linux, macOS).
 > **Sync 0xAE for 3.7.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
 > compare `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` in PowerShell with the
 > SHA-256 shown beside the EXE on GitHub.
+
+> **AI disclosure**
+> AI coding tools help write the code, tests and documentation. The examples in Deals use the
+> addon simulator. See the release record for in-game checks.
 
 ## Why Forever Flip
 
@@ -66,12 +78,18 @@ checks that remain open.
 
 ## Screenshots
 
-The addon windows below show the 0x36 simulator with sample data.
+The addon windows below show the simulator with sample data.
 
 <p align="center">
   <img src=".github/assets/screenshots/deals.png" width="800"
        alt="Deals → Resale: buy price, sell price, profit, sales a day and the chance to sell for each deal" />
-  <br /><sub><b>Deals.</b> What each lot costs, what it sells for, the profit after the cut, how many sell a day and how sure the sale is.</sub>
+  <br /><sub><b>Deals.</b> Heavy Hide has the highest estimated profit here. Wool Cloth moves faster. <a href="docs/first-scan.md">Compare the two offers</a>.</sub>
+</p>
+
+<p align="center">
+  <img src=".github/assets/screenshots/deals-check-buy.gif" width="800"
+       alt="Illustrated live price check and Buy sequence" />
+  <br /><sub><b>Live check.</b> For a stack, click Buy to request a quote. Check the total before you click Confirm.</sub>
 </p>
 
 <table>
@@ -84,14 +102,25 @@ The addon windows below show the 0x36 simulator with sample data.
   <tr>
     <td><img src=".github/assets/screenshots/selling.png" alt="Selling → For sale: best place to sell each item from the bags" /><br />
       <sub><b>Selling.</b> Auction or vendor for each item in the bags, with price, quantity and duration.</sub></td>
-    <td><img src=".github/assets/screenshots/settings.png" alt="Settings → Deals: scanning, strategies in All, resale limits and filters" /><br />
-      <sub><b>Settings.</b> When to scan, which strategies show in All and how strict the resale limits are.</sub></td>
+    <td><img src=".github/assets/screenshots/settings.png" alt="Settings → Interface, with the layout and Simple mode options" /><br />
+      <sub><b>Settings.</b> Choose Classic 3.5 or turn on Simple mode.</sub></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><img src=".github/assets/screenshots/sync-helper.png" width="380" alt="Forever Flip Sync window: game, sharing, updater and community prices" /><br />
       <sub><b>Forever Flip Sync</b> (optional). Community prices, shared scans and automatic updates.</sub></td>
   </tr>
 </table>
+
+### Classic layout
+
+Choose **Settings → Interface → Classic 3.5** and type `/reload`. For one visit, use
+**Settings → Interface → Opening → Open standard auction**. Simple mode gives you a compact window.
+
+<p align="center">
+  <img src=".github/assets/screenshots/classic-3.5.png" width="800"
+       alt="Classic 3.5 layout with Deals and the Buy action" />
+  <br /><sub><b>Classic 3.5.</b> The old auction-house layout is available under Settings → Interface.</sub>
+</p>
 
 ### Beta preview
 
@@ -112,14 +141,14 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
   house and ambiguous gear. Imported price history stays local and leaves Est./day and Sure unchanged.
 - **Ignore seller:** hide offers in Deals, Sniper and Bids when every owner is ignored.
   Restore sellers in Settings. Their prices still count when listing your own goods.
-- **Full scans:** every auction of the house, often more than 200 000, read in small portions so
-  the game never freezes. One per 15 minutes, optionally automatic while the auction house is open, and scans
-  of other addons are read too.
+- **Full scans:** Forever Flip reads the auction house in small batches. The server allows one full
+  scan every 15 minutes. You can repeat scans automatically while the auction house is open.
+  Forever Flip can also read scans requested by other addons.
 - **Fast sniper:** browse rounds read the lowest price of every item in seconds; hot items and your
   shopping list are re-read 100 at a time; every suspicious price is checked at once. Equipment can
   be left out.
-- **Vendor deals:** lots below what a vendor pays. Buy, sell to any merchant, keep the difference,
-  with no market risk. The real price a merchant pays is learned from the buyback list, because
+- **Vendor deals:** look for lots below what a vendor pays. Check the merchant price before
+  spending gold. The addon learns what a merchant pays from the buyback list because
   WoW Forever's server pays less than the game's item data for some items.
 - **Resale:** lots far below the next seller, for items that really sell at the resale price.
   - Sales are tracked auction by auction.
@@ -259,10 +288,31 @@ The Key Bindings window has five bindings (also set on **Settings → Shortcuts*
 | [Saved data](docs/saved-data.md) | Layout of the `ForeverFlipData` SavedVariables file |
 | [Community scans](docs/community.md) | The Forever Flip Sync helper and the community data repository |
 | [Promotion](docs/promotion.md) | Addon-site uploads, release posts, the shot list and the public numbers |
+| [First scan](docs/first-scan.md) · [Перший скан](docs/first-scan-uk.md) | Compare two offers and check a price without buying anything |
 | [API](docs/api.md) | `ForeverFlipAPI` for other addons |
 | [Testing](docs/testing.md) | The in-game checks and the automated tests (Ukrainian) |
 
 ## Questions and answers
+
+### Is there a free flipping addon for WoW Forever?
+
+Yes. Forever Flip is free software under the GNU GPL version 3. It shows a deal's profit before you
+buy and leaves the final action to you.
+
+### Does it work without Sync?
+
+Yes. Local scans, the journal, price history and live checks work without Sync. The optional
+desktop app adds community prices, shared scans and updates.
+
+### Does it buy by itself?
+
+No. Every purchase, bid, post and cancel needs your click or key press. Background work only reads
+the auction house.
+
+### Does it run beside Auctionator?
+
+Yes. Forever Flip can run beside Auctionator and other auction-house addons. It does not import TSM
+prices. Sync is the optional source for community prices.
 
 ### Why do I see mostly Market reset?
 
