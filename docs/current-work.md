@@ -7,28 +7,28 @@ Updated 23 December 2026.
 The latest stable release is [Forever Flip 0x36](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.6.0).
 The TOC and `Core/Util.lua` both declare `3.6.0`, as does Sync's `VERSION`.
 
-**Forever Flip 0x36 + Sync 0xAD** is the stable pair for `v3.6.0`. The two downloads are
-`ForeverFlip-3.6.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
-covers the changes since 0x34. The [English and Ukrainian announcement](../.github/announcements/3.6.0.md)
+**Forever Flip 0x37 + Sync 0xAE** is the stable pair for `v3.7.0`. The two downloads are
+`ForeverFlip-3.7.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
+covers the changes since 0x36. The [English and Ukrainian announcement](../.github/announcements/3.7.0.md)
 uses the same names as the welcome page and the Windows app.
 
-- [Upgrade from 0x34](saved-data.md#upgrading-from-0x34) with the game closed. Confirm the
-  journal, stock and price history after the first login. The old craft queue and per-item
-  posting rules are removed by migrations 9 and 11.
+- An update from 0x36 keeps the settings, journal, stock and price history. After
+  [an update from 0x34](saved-data.md#upgrading-from-0x34) confirm them at the first login: the old craft
+  queue and per-item posting rules are removed by migrations 9 and 11.
 - Public Sync downloads **seven daily slots** per item from `/api/sync/free`. Its weekly limit
   applies to site downloads. Local scans still populate the 24 H, 7 D and 30 D charts.
   The private account, journal, listings, plans and hourly packs require the maintainer build.
 - The [release procedure](../CONTRIBUTING.md#releasing) keeps the public release links on
   the published version while the local package is being tested. Verify both repositories'
   CI and the Windows signing policy before tagging. The maintainer approved
-  [unsigned Sync 0xAD](../CONTRIBUTING.md#unsigned-sync-0xad) for `v3.6.0` only. Other
-  stable releases require SignPath or Azure. The one-time exception was removed after publication.
-- [In-game checks](testing.md#in-game-checklist) were deliberately left open for this release.
-  The addon was installed and the saved-data backup was verified, but no live auction-house
-  actions were performed. Record the build, language, layout, test IDs and any skipped steps
-  when the client checks are eventually run.
+  [unsigned Sync 0xAE](../CONTRIBUTING.md#unsigned-sync-0xae) for `v3.7.0` only. Other
+  stable releases require SignPath or Azure.
+- [In-game checks](testing.md#in-game-checklist): the maintainer confirmed T58 to T60 in the client on
+  23 December 2026. The others are open. Record the build, language, layout, test IDs and any skipped
+  steps when they are run.
+- The [0x37 record](release-3.7.0.md) says what was checked before and after publication.
 
-## Published release record
+## The 0x36 release record
 
 The [release workflow](https://github.com/ErorNya/ForeverFlip/actions/runs/50532536185) completed
 successfully. It built the public Sync helper, verified its frozen runtime and published the
@@ -66,7 +66,7 @@ lookup costs and Check all. Your own scans, shared scans and the site have separ
 FF3 keeps the daily records and supports optional forecasts (`fc`), hourly sales (`sh`) and
 hour-of-day price profiles (`hp`) in the linked pack. Public packs have no hourly section.
 
-## UI rebuild, not released
+## UI rebuild, released in 0x37
 
 [The specification](ui-full-rebuild-spec.md) and its [preview](assets/Forever-Flip-Preview.html) are implemented
 on `main`: the main window with every page, Simple mode, the merchant window, the setup window,
@@ -100,7 +100,7 @@ A post beyond the selling limits is no longer refused: the button reads **Approv
 Still to do in the client, after a full restart: buy, post, cancel, relist and bid once each on Forever and
 Retail; both looks at 70%, 100% and 130% with and without Pixel Perfect; the fonts of the languages listed below.
 
-## Settings redesign, not released
+## Settings redesign, released in 0x37
 
 [The specification](settings-ui-implementation-spec.md) is implemented in the working copy for Modern and
 Classic. The offline tests pass. The maintainer has the build installed and looked at Buying and All in
@@ -127,13 +127,13 @@ Still to do:
 - Check the bundled fonts in German, French, Spanish, Portuguese, Italian, Korean and Chinese clients.
 - Compare the profile values with confirmed sales before calling any of them measured.
 
-## Performance work, not released
+## Performance work, released in 0x37
 
 The audit of 23 December 2026 (`docs/audits/performance-audit-2026-12-23.md` in the workspace) is implemented in the working
-copy, and its first section lists what was done and what was not. The offline tests pass. Nothing was checked in the client.
+copy, and its first section lists what was done and what was not. The offline tests pass.
 
-- Release none of it without T58–T60 of the [checklist](testing.md). They cover the login import, the frame rate and
-  the logout, which writes the player's whole history.
+- The maintainer confirmed T58 to T60 of the [checklist](testing.md) in the client before the release. They cover the login
+  import, the frame rate and the logout, which writes the player's whole history. No figures were recorded.
 - After the audit the import of a new hour went from 7.8 to 4.4 seconds of work, takes a tenth of the frame away from the
   auction house, and compresses every record when it ends (`Engine.restPass`). Old and new code gave the same 66,188 records
   from two real packs in a row and the same saved file. The estimate for the import was 2 to 3 seconds.
@@ -145,7 +145,7 @@ copy, and its first section lists what was done and what was not. The offline te
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
   that player. Ask for `/ff trace cpu` after the update.
 
-## Fixes from the full QA, not released
+## Fixes from the full QA, released in 0x37
 
 The QA of 23 December 2026 left two findings that only the game can confirm: T62 (a check without an answer next to a
 cheaper auction) and T63 (the Auto button on the game's Sell form) in the [checklist](testing.md).
@@ -167,17 +167,17 @@ cheaper auction) and T63 (the Auto button on the game's Sell form) in the [check
 - Login reads the whole price history: about 0.6 seconds of the 0.7 allowed for a 108 MB save, and over it on a busy PC.
   Faster reading of a chunk gained 5%. More needs the history read after the login, a change to test on its own.
 
-## New default settings, not released
+## New default settings, released in 0x37
 
 `Data.START` holds the settings a new install starts with. An older profile gets them from Apply settings in the
 setup after the update, which lists every change first. Classic 3.5 has no setup after an update and keeps its settings.
 
-- Check T61 in the client before a release.
+- T61 is still to be checked in the client.
 - **Keep scans for Forever Flip Sync** is off in this set, so fewer players will upload community scans. Watch the number of
   uploads after the release.
 - Raise `Data.START_SET` when `Data.START` changes and everyone should be asked again.
 
-## Checks for 0x36
+## Checks carried over from 0x36
 
 - **Tooltips.** Check [individual lines and Shift](user-guide.md#item-tooltips). Legacy compact
   and character mode preferences stay in older saves and have no effect on the tooltip.

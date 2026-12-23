@@ -6,6 +6,18 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.7.0",
+        lines = {
+            "Every window has a new look, and the deal you choose shows its prices, a chart and its best hours.",
+            "Auto on the Selling page picks a quick or a patient sale for each item, and it is the default.",
+            "Settings take a percent or an exact amount, and a profile sets all your buying and selling numbers.",
+            "A window beside the mailbox shows what sold, expired or was outbid, and one button takes it all.",
+            "One deal limits every bid and purchase when you click, and a cancel names its fee first.",
+            "New prices load with about half the work, and saved prices take less than half the memory.",
+            "Sync 0xAE says when a new version is out and tries again after a failed connection.",
+        },
+    },
+    {
         version = "3.7.0-beta.3",
         lines = {
             "Keep in the merchant window leaves an item in your bags at every merchant.",

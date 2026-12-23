@@ -14,9 +14,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GNU GPL version 3 only" /></a>
 </p>
 
-The current stable release is [Forever Flip 0x36 + Sync 0xAD](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.6.0).
-See the [release verification record](docs/release-3.6.0.md) for checksums, CI, public Sync limits,
-catalog uploads and the live-client checks that remain open.
+The current stable release is [Forever Flip 0x37 + Sync 0xAE](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
+See the [release verification record](docs/release-3.7.0.md) for what was checked and the live-client
+checks that remain open.
 
 <p align="center">
   <a href="https://discord.gg/4GCQkCXE2S"><img src=".github/assets/discord.svg" alt="Join the Forever Flip Discord (EN / UA)" width="900" /></a>
@@ -41,7 +41,7 @@ catalog uploads and the live-client checks that remain open.
 > Download Forever Flip only from the [Releases](https://github.com/ErorNya/ForeverFlip/releases) page
 > of this repository. GitHub shows the SHA-256 of every file on the release page; compare it with
 > `certutil -hashfile ForeverFlip-<version>.zip SHA256` (Windows) or `sha256sum` (Linux, macOS).
-> **Sync 0xAD for 3.6.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
+> **Sync 0xAE for 3.7.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
 > compare `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` in PowerShell with the
 > SHA-256 shown beside the EXE on GitHub.
 
@@ -175,9 +175,9 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 **Current stable release: [0x36](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.6.0)**.
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
-### Forever Flip 0x36 + Sync 0xAD
+### Forever Flip 0x37 + Sync 0xAE
 
-The two files share version `3.6.0`. The Windows app is optional.
+The two files share version `3.7.0`. The Windows app is optional.
 
 1. Download the addon ZIP and, if you use it, `ForeverFlipSync.exe` from the same
    [release](https://github.com/ErorNya/ForeverFlip/releases/latest).
@@ -189,9 +189,13 @@ The two files share version `3.6.0`. The Windows app is optional.
    once to load your recipes. Set shortcuts under **Key Bindings → AddOns → Forever Flip**.
 
 > [!IMPORTANT]
-> **Upgrading from 0x34 to 0x36** keeps your journal, stock and price history. Posting limits
-> now apply to all items. The craft queue and per-item posting rules are gone. Keep your
+> **Upgrading from 0x36** keeps your settings, journal, stock and price history. The setup window opens
+> once and lists every setting it would change. 0x36 cannot read the new price history, so keep your backup.
+>
+> **Upgrading from 0x34** keeps your journal, stock and price history too. Posting limits now apply to
+> all items. The craft queue and per-item posting rules are gone. Keep your
 > [backup](docs/saved-data.md#upgrading-from-0x34) because 0x34 cannot read the new history layout.
+>
 > If you installed while playing, exit the game completely. A `/reload` alone misses the new files.
 
 > [!TIP]

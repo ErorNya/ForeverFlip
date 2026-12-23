@@ -31,14 +31,14 @@ class SigningPolicyTests(unittest.TestCase):
                 select("unsigned-beta", tag)
 
     def test_stable_exception_requires_both_the_approved_mode_and_exact_tag(self):
-        self.assertEqual(select("unsigned-v3.6.0", "v3.6.0"), "unsigned-v3.6.0")
-        for tag in ("v3.4.0", "v3.6.0-beta.4", "v3.6.0-rc.1", "v3.6.0\n", "3.6.0", "v3.6.1", "v3.7.0"):
-            for mode in ("unsigned-v3.6.0", f"unsigned-{tag}"):
+        self.assertEqual(select("unsigned-v3.7.0", "v3.7.0"), "unsigned-v3.7.0")
+        for tag in ("v3.4.0", "v3.6.0", "v3.7.0-beta.3", "v3.7.0-rc.1", "v3.7.0\n", "3.7.0", "v3.7.1", "v3.8.0"):
+            for mode in ("unsigned-v3.7.0", f"unsigned-{tag}"):
                 with self.subTest(tag=tag, mode=mode), self.assertRaises(ValueError):
                     select(mode, tag)
-        for mode in ("", "unsigned", "unsigned-beta", "unsigned-stable", "unsigned-v3.6.0\n"):
+        for mode in ("", "unsigned", "unsigned-beta", "unsigned-stable", "unsigned-v3.6.0", "unsigned-v3.7.0\n"):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                select(mode, "v3.6.0")
+                select(mode, "v3.7.0")
 
     def test_action_output_is_appended_only_for_an_allowed_policy(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -46,11 +46,12 @@ class SigningPolicyTests(unittest.TestCase):
             for mode, tag, artifact in (
                 ("", "v3.6.0", None),
                 ("unsigned-beta", "v3.6.0", None),
-                ("unsigned-v3.6.0", "v3.6.1", None),
+                ("unsigned-v3.7.0", "v3.7.1", None),
+                ("unsigned-v3.6.0", "v3.6.0", None),
                 ("signpath", "v3.6.0", "helper-signed"),
                 ("azure", "v3.6.0", "helper-signed"),
                 ("unsigned-beta", "v3.6.0-beta.4", "helper-build"),
-                ("unsigned-v3.6.0", "v3.6.0", "helper-build"),
+                ("unsigned-v3.7.0", "v3.7.0", "helper-build"),
             ):
                 with self.subTest(mode=mode, tag=tag):
                     output.write_text("before=1\n", encoding="utf-8")

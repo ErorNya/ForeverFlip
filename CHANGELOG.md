@@ -7,6 +7,43 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+**Forever Flip 0x37 + Sync 0xAE** brings the changes since 0x36 to the stable channel.
+[Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.6.0...v3.7.0). The betas have their own notes:
+[0x37b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0-beta.1),
+[0x37b2](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0-beta.2) and
+[0x37b3](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0-beta.3).
+
+### Upgrading from 0x36 or a beta
+
+1. Exit WoW and quit Sync from the tray. Back up the addon folder and each account's
+   `WTF/Account/<ACCOUNT>/SavedVariables/` folder.
+2. If you use Sync, update **ForeverFlipSync.exe**. Replace `Interface/AddOns/ForeverFlip` with the folder from
+   **ForeverFlip-3.7.0.zip** or let Sync install it. Either can go first.
+3. Start WoW again. `/reload` does not load the new files. Check `/ff diag` for `3.7.0`.
+
+Your settings, journal, stock and price history stay. The setup window opens once and lists every setting it would
+change; **Keep settings** leaves them all. Keep your backup: 0x36 cannot read the compact price history and shows none
+until you update again.
+
+### New since 0x36, first out in the betas
+
+- **Auto on the Selling page** picks a quick or a patient sale for each item, and is the default.
+- **The Warcraft look** draws the Modern window with the game's own frames, buttons and gold.
+- **Keep in the merchant window** leaves an item in your bags at every merchant.
+- **One minimum profit and return for every kind of deal,** and a switch for searches in the background.
+- **Saved prices take less than half the memory,** and a full scan takes 10 to 30% less time.
+- **`/ff guide`** explains the numbers and the risks in the game.
+
+### Sync 0xAE
+
+- **Sync connects where it said "certificate has expired"** and names the cause when a certificate is refused.
+- **Windows tells you once about each new Forever Flip or Sync,** and Restart starts a downloaded Sync at once.
+- **Get 7 day prices waits while the site prepares them,** and a failed update check is repeated after 5 minutes.
+- **A second Sync no longer runs beside one started as administrator,** and Start in tray with Windows shows when Task
+  Manager turned it off.
+
+The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blob/v3.7.0/CHANGELOG.md).
+
 ### Added
 
 - **Put the deal notice where you want it.** **Settings → Alerts → Position** has **Manual**: a sample notice appears,

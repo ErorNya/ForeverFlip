@@ -4,12 +4,16 @@ import re
 import sys
 
 
+# The one stable tag the maintainer approved for an unsigned Sync (23 December 2026).
+UNSIGNED_STABLE = "v3.7.0"
+
+
 def select(mode: str, tag: str) -> str:
     if mode in ("signpath", "azure"):
         return mode
     if mode == "unsigned-beta" and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+", tag):
         return mode
-    if mode == "unsigned-v3.6.0" and tag == "v3.6.0":
+    if mode == f"unsigned-{UNSIGNED_STABLE}" and tag == UNSIGNED_STABLE:
         return mode
     raise ValueError("Missing or invalid SYNC_SIGNING policy for this tag. See CONTRIBUTING.md.")
 
@@ -19,7 +23,7 @@ if __name__ == "__main__":
         mode = select(os.environ.get("MODE", ""), os.environ["GITHUB_REF_NAME"])
     except ValueError as error:
         sys.exit(str(error))
-    unsigned = mode in ("unsigned-beta", "unsigned-v3.6.0")
+    unsigned = mode in ("unsigned-beta", f"unsigned-{UNSIGNED_STABLE}")
     if unsigned:
         print(f"::warning::Unsigned Sync for {os.environ['GITHUB_REF_NAME']}. Windows cannot verify the publisher.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

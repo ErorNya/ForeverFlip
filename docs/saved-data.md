@@ -9,11 +9,11 @@ Forever Flip stores settings and accounting in `ForeverFlipData`, and raw scans 
 Exit WoW before copying or restoring data. Keep the old addon folder and a copy of each account's
 `SavedVariables` folder together. The addon's own update backup covers its files only.
 
-Start WoW with 0x36 and check your journal, stock and price history on each character. Selling uses
+Start WoW with the new version and check your journal, stock and price history on each character. Selling uses
 global limits. Per-item posting rules, posting groups and the craft queue are removed on migration.
 You can buy materials directly from Crafting and Levelling.
 
-Going back to 0x34 with a newer save can make the history look empty. Return to 0x36 to read it.
+Going back to 0x34 with a newer save can make the history look empty. Return to the newer version to read it.
 If you must restore an older backup, first copy your current files somewhere safe, then restore the
 matching addon and save together with WoW closed. Trades since the backup will be absent from it.
 
@@ -272,7 +272,7 @@ cancellation or sale can remove an ID explicitly via `removed[tostring(auctionID
 Incremental cleanup runs at most once an hour and discards expired rows and removals older than
 48 hours. A new complete reply replaces these removal records.
 
-Public Sync 0xAD has no site account and uploads neither private listings nor journals.
+Public Sync has no site account and uploads neither private listings nor journals.
 After logout or `/reload`, the linked maintainer build uploads active buyouts only when the site's listing alerts
 are enabled. It sends a pseudonymous character number, numeric item and auction identifiers,
 the house, prices, quantities and snapshot metadata. Character and seller names stay local.
