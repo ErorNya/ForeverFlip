@@ -32,10 +32,10 @@ push). For each site:
    | Wago        | `WAGO_API_TOKEN`  | `WAGO_PROJECT_ID`     | addons.wago.io → account → API keys; the project URL |
    | WoWInterface| `WOWI_API_TOKEN`  | `WOWI_PROJECT_ID`     | wowinterface.com → Author Portal → API tokens; the addon ID |
 
-Where it stands (19 December 2026): all three projects exist and accepted the stable 3.6.0 upload:
+Where it stands (23 December 2026): all three projects exist and accepted the stable 3.7.0 upload:
 CurseForge [1814511](https://authors.curseforge.com/#/projects/1814511) (`CF_PROJECT_ID`),
-WoWInterface 27314 (`WOWI_PROJECT_ID`) and Wago `qGYBxzNg` (`WAGO_PROJECT_ID`). The 3.6.0
-workflow uploaded the `Forever Flip 0x36` package to CurseForge, Wago and WoWInterface. WoWInterface
+WoWInterface 27314 (`WOWI_PROJECT_ID`) and Wago `qGYBxzNg` (`WAGO_PROJECT_ID`). The 3.7.0
+workflow uploaded the `Forever Flip 0x37` package to CurseForge, Wago and WoWInterface. WoWInterface
 has no Forever game type, so its successful upload is listed under Retail 12.1.5. A refused token shows as `Error fetching game version info`
 (CurseForge), `Incorrect api key` (WoWInterface) or `401` (Wago); one refused site stops the
 others, so upload them one at a time through the workflow below.
@@ -54,7 +54,7 @@ the Retail one only.
 
 ## With every release
 
-The stable `v3.6.0` release used **Forever Flip 0x36 + Sync 0xAD**. Its GitHub release notes,
+The stable `v3.7.0` release used **Forever Flip 0x37 + Sync 0xAE**. Its GitHub release notes,
 bilingual Discord card and download links are already published. The release workflow sent the
 Discord card once with HTTP 204. For a future release, preview the card before tagging and use the
 commands below only after the new dated changelog section is ready.
