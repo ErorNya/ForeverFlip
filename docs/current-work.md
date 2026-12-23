@@ -30,8 +30,8 @@ uses the same names as the welcome page and the Windows app.
 
 ## Not released yet
 
-The work chosen from the 23 December research is in all three repositories. In the addon and in Sync all of it is on `main`,
-in the site only the formulas are committed. No new Sync is released and the site is not deployed. The community data job
+The work chosen from the 23 December research is on `main` of all three repositories. The site's `main` is only on the
+maintainer's PC, because that repository has no remote. No new Sync is released and the site is not deployed. The community data job
 runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
 Before a release:
