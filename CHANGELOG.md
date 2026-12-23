@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-23
+
 **Forever Flip 0x37 + Sync 0xAE** brings the changes since 0x36 to the stable channel.
 [Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.6.0...v3.7.0). The betas have their own notes:
 [0x37b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0-beta.1),
@@ -3503,7 +3505,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.7.0-beta.3...HEAD
+[Unreleased]: ../../compare/v3.7.0...HEAD
+[3.7.0]: ../../compare/v3.7.0-beta.3...v3.7.0
 [3.7.0-beta.3]: ../../compare/v3.7.0-beta.2...v3.7.0-beta.3
 [3.7.0-beta.2]: ../../compare/v3.7.0-beta.1...v3.7.0-beta.2
 [3.7.0-beta.1]: ../../compare/v3.6.0...v3.7.0-beta.1
