@@ -355,10 +355,11 @@ function UI.addSureBars(t, col)
             local row = r
             function cell.placeInColumn()
                 local edge = cell.ffRight
-                track:SetPoint("RIGHT", row, "RIGHT", edge - UI.SURE_TEXT - (rawget(cell, "full") and 7 or 0), 0)
+                local extra = 7 * (rawget(cell, "marks") or 0)
+                track:SetPoint("RIGHT", row, "RIGHT", edge - UI.SURE_TEXT - extra, 0)
                 cell:ClearAllPoints()
                 cell:SetPoint("RIGHT", row, "RIGHT", edge, UI.theme.TEXT_LIFT)
-                cell:SetWidth(UI.SURE_TEXT + 6)
+                cell:SetWidth(UI.SURE_TEXT + 6 + extra)
             end
             cell.placeInColumn()
         else
@@ -371,23 +372,25 @@ function UI.addSureBars(t, col)
     end
 end
 
-function UI.paintSureBar(r, sure)
+-- `signs`: the marks written round the percent, "~" of an estimate and "?" of thin data.
+function UI.paintSureBar(r, sure, signs)
     local bar = rawget(r, "sureBar")
     if not bar then
         return
     end
     local shown = U.finite(sure)
-    if bar.ready and bar.value == sure and bar.palette == UI.theme.rgb then
+    signs = signs or 0
+    if bar.ready and bar.value == sure and bar.signs == signs and bar.palette == UI.theme.rgb then
         return
     end
-    bar.ready, bar.value, bar.palette = true, sure, UI.theme.rgb
+    bar.ready, bar.value, bar.signs, bar.palette = true, sure, signs, UI.theme.rgb
     bar.track:SetShown(shown)
     bar.fill:SetShown(shown and sure > 0)
     if shown then
-        -- "100%" is a figure longer than the rest.
-        local full = sure >= 0.995 or nil
-        if rawget(bar.cell, "full") ~= full and rawget(bar.cell, "placeInColumn") then
-            bar.cell.full = full
+        -- The meter moves over for each letter past "60%", or the text would run over it.
+        local marks = signs + (sure >= 0.995 and 1 or 0)
+        if (rawget(bar.cell, "marks") or 0) ~= marks and rawget(bar.cell, "placeInColumn") then
+            bar.cell.marks = marks
             bar.cell.placeInColumn()
         end
         local rgb = UI.theme.rgb
@@ -424,8 +427,8 @@ function UI.shopLink(key, link, qty)
     UI.shopMax:SetText(price and U.plainMoney(math.ceil(price)) or "")
     -- Classic lays the three fields in its footer and has no responsive
     -- entry layout helper. The shared action still opens the page there.
-    if UI.layoutShopEntry then
-        UI.layoutShopEntry()
+    if not UI.classic then
+        UI.openItemPicker()
     end
     F.Trade.checkPrice(key)
 end
@@ -1731,6 +1734,22 @@ local function scrollDeals(view)
 end
 
 -- The figures under a deal list (Deals and Bids), filled by the page's refresh.
+-- What the rows of All are, so its foot adds up to the number on the tab: the sums beside it are of
+-- the deals only. nil when every row is a deal.
+function UI.common.allRows(deals, reviews, others)
+    if reviews == 0 and others == 0 then
+        return nil
+    end
+    local parts = { deals == 1 and L("1 deal") or string.format(L("%d deals"), deals) }
+    if reviews > 0 then
+        parts[#parts + 1] = string.format(L("%d to review"), reviews)
+    end
+    if others > 0 then
+        parts[#parts + 1] = string.format(L("%d on other pages"), others)
+    end
+    return table.concat(parts, " · ")
+end
+
 local function dealFigures()
     return { {}, { L("Cost") }, { L("Profit"), "green" }, { L("Expected") } }
 end
@@ -1779,20 +1798,21 @@ function UI.createDeals(p)
     -- Sure, it is paid at once) and with Cost, the money the whole lot asks for.
     local VENDOR_COLUMNS = {
         { "Name" },
-        { "Qty", 63.8 },
-        { "Avg each", 120.4, money = true },
-        { "Sells at", 120.4, money = true },
-        { "Cost", 131.3, money = true },
-        { "Profit/unit", 150.6, money = true },
-        { "Status", 96.4 },
+        { "Qty", 52.1 },
+        { "Avg each", 111, money = true },
+        { "Sells at", 111, money = true },
+        { "Cost", 124, money = true },
+        { "Profit/unit", 108, money = true },
+        { "Profit/all", 118, money = true },
+        { "Status", 88 },
     }
     -- A column click sorts by that column, a second click on the same one reverses it. Names start A
     -- to Z; the figures that mean "the bigger the better" start with the largest (Profit, Est./day
-    -- and Sure on the general page; Cost and Profit on the vendor page). Status starts with the
+    -- and Sure on the general page; Cost and both profits on the vendor page). Status starts with the
     -- actionable deals (its own order, see sortValue). The two layouts number their columns
     -- differently (the vendor page has Cost where the other has Est./day and Sure), so the filter is
     -- remembered with the index.
-    local BIG_FIRST = { all = { 5, 6, 7 }, vendor = { 5, 6 } }
+    local BIG_FIRST = { all = { 5, 6, 7 }, vendor = { 5, 6, 7 } }
     local function onSort(index)
         if UI.dealSort == index and UI.dealSortView == UI.filter then
             UI.dealDescending = not UI.dealDescending
@@ -1894,6 +1914,11 @@ function UI.createDeals(p)
         UI.vendorTable.headers[6],
         "Profit/unit",
         "Vendor payout per unit minus the average cost per unit. There is no auction house fee or deposit."
+    )
+    headerTip(
+        UI.vendorTable.headers[7],
+        "Profit/all",
+        "What the whole offer earns once a merchant has bought every unit of it."
     )
     UI.dealInsight = UI.buildInsight(p)
 
@@ -2234,13 +2259,18 @@ local function freshUntil(at, limit, now)
     return false
 end
 
+-- The one meaning of "ready" for the table, its foot and the scan card.
+local function readyNow(d, now)
+    return not d.limitsChanged and freshUntil(d.verified, F.Deals.FRESH, now)
+end
+
 local function statusText(d, compact)
     if d.pendingDeposit then
         return UI.C.warn .. L("deposit") .. "|r"
     end
     local now = F.Engine.clock()
     local asked = F.Deals.queued[d.key] or F.Deals.search and F.Deals.search.key == d.key and F.Deals.search
-    local fresh = not d.limitsChanged and freshUntil(d.verified, F.Deals.FRESH, now)
+    local fresh = readyNow(d, now)
     if asked and (asked.source == "manual" or asked.source == nil) then
         fresh = false
     end
@@ -2719,7 +2749,7 @@ end
 function UI.showSure(row, column, sure, approx, thin)
     local label = formatDealSure(sure, approx and U.finite(sure))
     setRowText(row.cols[column], label .. (thin and UI.C.warn .. "?|r" or ""))
-    UI.paintSureBar(row, sure)
+    UI.paintSureBar(row, sure, (approx and 1 or 0) + (thin and 1 or 0))
 end
 
 function UI.sureText(sure)
@@ -4035,10 +4065,11 @@ end
 function UI.common.openInfo(row)
     F.Engine.input()
     local target = row.target
+    UI.show(INFO[row.info].page)
+    -- After the page: a table keeps only a row on the screen selected (UI.common.bidRows).
     if row.info == "bids" then
         UI.bidSelected = target
     end
-    UI.show(INFO[row.info].page)
     UI.common.revealRow(INFO[row.info].page, function(e)
         return e == target or e.key == target
     end)
@@ -4087,13 +4118,13 @@ end
 
 -- The deal All shows for `d`: its first route that passes every filter. A lot bought for a trip is
 -- one row of Between houses, so it is nil here while that strategy is on. Second value without a
--- route: the filter that hides the lot.
+-- route: the filter that hides the lot. Third: it is such a trip.
 function UI.allRoute(d, now, score, ignoreSelection)
     local hiddenBy
     for route in F.Deals.eachRoute(d) do
         if route.transfer then
             if UI.allShows("transfer") and not allReadyOnly() and withinCost(route.cost) then
-                return nil
+                return nil, nil, true
             end
         else
             local shown, why = matchesRoute(route, now, score, not ignoreSelection)
@@ -4114,29 +4145,34 @@ function UI.dealsForView(filter, score, actionable, counts)
     local list = F.Deals.visible(filter)
     local offers = #list
     if not actionable then
-        F.Deals.appendReviews(filter, list, UI.allShows, counts)
+        F.Deals.appendReviews(filter, list, UI.allShows, counts, UI.allRoute)
     end
     if filter ~= "all" then
         return list
     end
-    local now, kept, reviews, checked = F.Engine.clock(), 0, 0, 0
+    local now, kept, reviews, checked, ready = F.Engine.clock(), 0, 0, 0, 0
     local hidden = counts and {}
+    -- Items whose hidden deal gave its row to another strategy's review: they are on the list.
+    local replaced = counts and counts.replaced
     for i, d in ipairs(list) do
         local route, why = UI.allRoute(d, now, score)
         if not route then
-            countHidden(hidden, why)
+            if not (replaced and replaced[d.key]) then
+                countHidden(hidden, why)
+            end
         else
             kept = kept + 1
             list[kept] = route
             if i > offers then
                 reviews = reviews + 1
-            elseif d.verified then
+            elseif route.verified then
                 checked = checked + 1
+                ready = ready + (readyNow(route, now) and 1 or 0)
             end
         end
     end
     if counts then
-        counts.reviews, counts.checked, counts.hidden = reviews, checked, hidden
+        counts.reviews, counts.checked, counts.ready, counts.hidden = reviews, checked, ready, hidden
     end
     for i = #list, kept + 1, -1 do
         list[i] = nil
@@ -4214,20 +4250,20 @@ end
 function dealCountOf(filter, score, firstOnly, counts)
     local now, count, checked, ready = F.Engine.clock(), 0, 0, 0
     for _, d in ipairs(F.Deals.list) do
-        local route = filter == "all" and d or F.Deals.route(d, filter)
-        if
-            route
-            and (filter == "all" and UI.allRoute(d, now, score) or filter ~= "all" and F.Deals.profileAllows(route))
-        then
+        local route
+        if filter == "all" then
+            route = UI.allRoute(d, now, score)
+        else
+            route = F.Deals.route(d, filter)
+        end
+        if route and (filter == "all" or F.Deals.profileAllows(route)) then
             if firstOnly then
                 return 1
             end
             count = count + 1
-            if d.verified then
+            if route.verified then
                 checked = checked + 1
-                if not d.limitsChanged and freshUntil(d.verified, F.Deals.FRESH, now) then
-                    ready = ready + 1
-                end
+                ready = ready + (readyNow(route, now) and 1 or 0)
             end
         end
     end
@@ -4239,7 +4275,7 @@ function dealCountOf(filter, score, firstOnly, counts)
         local leads = counts and counts.leads
         if not leads then
             leads = {}
-            F.Deals.appendReviews("all", leads, UI.allShows, counts)
+            F.Deals.appendReviews("all", leads, UI.allShows, counts, UI.allRoute)
         end
         for _, d in ipairs(leads) do
             if UI.allRoute(d, now, score) then
@@ -4356,7 +4392,7 @@ local function sortDeals(view, vendor, now, estimate, score)
     local counts = {}
     local list = UI.dealsForView(UI.filter, score, false, counts)
     if UI.filter == "all" then
-        countMemo.all = { key = countKey("all"), #list, counts.reviews, counts.checked }
+        countMemo.all = { key = countKey("all"), #list, counts.reviews, counts.checked, counts.ready }
     end
     view.hasReviews = UI.dealChipCounts(true, list, score, counts)
     view.hidden = counts.hidden
@@ -4398,8 +4434,8 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
             return vendor and offer.cost or d.profit
         elseif field == 6 then
             return vendor and (unitExit(d) - unitCost(offer)) or estimate(d).perDay
-        elseif field == 7 and not vendor then
-            return score(d)
+        elseif field == 7 then
+            return vendor and offer.profit or score(d)
         end
         if d.info then
             return 5
@@ -4701,13 +4737,15 @@ function UI.refreshDeals(scrolled)
                     averageCell(r.cols[2], o)
                     sellsAtCell(r.cols[3], d, history)
                     priceCell(r.cols[4], o.cost or 0)
-                    -- One unit, the difference of the two price columns; the line under the table adds
-                    -- up the whole offers.
+                    -- One unit is the difference of the two price columns, the next column is the
+                    -- whole offer, as the line under the table adds it up.
                     local gain = unitExit(d) - unitCost(o)
                     local tint = gain < 0 and UI.theme.rgb.red or UI.theme.rgb.green
                     r.cols[5]:SetTextColor(tint[1], tint[2], tint[3])
                     setRowText(r.cols[5], rowMoney(gain, U.money))
-                    setRowText(r.cols[6], dealStatus(d))
+                    r.cols[6]:SetTextColor(tint[1], tint[2], tint[3])
+                    setRowText(r.cols[6], rowMoney(o.profit or 0, U.money))
+                    setRowText(r.cols[7], dealStatus(d))
                     UI.bindDeal(r, d, o, nil, score(d))
                 elseif check and check.key == d.key then
                     -- The selected resale at the price checked (blue), its figures from F.Deals.checkDeal.
@@ -4780,9 +4818,7 @@ function UI.refreshDeals(scrolled)
         for _, d in ipairs(list) do
             if d.verified then
                 checked = checked + 1
-                if freshUntil(d.verified, F.Deals.FRESH, now) then
-                    ready = ready + 1
-                end
+                ready = ready + (readyNow(d, now) and 1 or 0)
             end
         end
         local hiddenRows = 0
@@ -4794,7 +4830,7 @@ function UI.refreshDeals(scrolled)
             tiles[1]:set(reviews, rgb.amber, L("No qualifying deals"))
         else
             tiles[1]:set(
-                qualified,
+                UI.filter == "all" and UI.common.allRows(qualified, reviews, t.infos) or qualified,
                 nil,
                 hiddenRows > 0 and string.format(L("%d ready • %d hidden"), ready, hiddenRows)
                     or reviews > 0 and string.format(L("%d ready • %d to review"), ready, reviews)
@@ -5179,72 +5215,11 @@ function UI.createShop(p)
     top:SetPoint("TOPLEFT")
     top:SetPoint("TOPRIGHT")
     top:SetHeight(28.1)
-    local picker = UI.createItemPicker()
+    UI.createItemPicker()
     UI.shopAddItem = UI.listButton(button(top, "Add item", 90, UI.openItemPicker), "plus")
     UI.shopSellers = UI.listButton(button(top, "Sellers", 60, function()
         UI.showSellers()
     end))
-    UI.shopItem = UI.inputRow(picker, "Find item")
-    UI.hiddenItem = UI.inputRow(picker, "Find item")
-    for _, e in ipairs({ UI.shopItem, UI.hiddenItem }) do
-        e:ClearAllPoints()
-        e:SetPoint("TOPLEFT", picker, "TOPLEFT", UI.DIALOG_PAD, -106.6)
-        e:SetSize(220.4, 29.9)
-        UI.dialogSearch(e)
-    end
-    -- The most to pay and how many, at the end of the heading's line once an item is typed.
-    local function limit(caption, width)
-        local e = editbox(picker, width)
-        e:SetSize(width, 26.3)
-        local field = rawget(e, "ffField")
-        if field then
-            field.m:ClearAllPoints()
-            field.m:SetAllPoints(e)
-        end
-        e:SetTextInsets(6, 6, 0, 0)
-        e:SetFontObject(UI.theme.text("ForeverFlipField", 11.4, UI.theme.rgb.soft))
-        local label = text(picker, "GameFontHighlightSmall")
-        label:SetFontObject(UI.theme.text("ForeverFlipBarLabel", 11.4, UI.theme.rgb.muted))
-        label:SetText(L(caption))
-        label:SetPoint("RIGHT", e, "LEFT", -6.1, UI.theme.TEXT_LIFT)
-        e.label = label
-        return e
-    end
-    UI.shopMax, UI.shopQty = limit("Up to", 88), limit("Qty", 48)
-    UI.shopQty:ClearAllPoints()
-    UI.shopQty:SetPoint("TOPRIGHT", picker, "TOPRIGHT", -UI.DIALOG_PAD, -66)
-    UI.shopMax:ClearAllPoints()
-    UI.shopMax:SetPoint("RIGHT", UI.shopQty.label, "LEFT", -10, 0)
-    local function layoutEntry()
-        local expanded = not UI.shopHidden
-            and (UI.shopItem:GetText() ~= "" or UI.shopQty:GetText() ~= "" or UI.shopMax:GetText() ~= "")
-        for _, e in ipairs({ UI.shopQty, UI.shopMax }) do
-            e:SetShown(expanded)
-            e.label:SetShown(expanded)
-        end
-    end
-    UI.layoutShopEntry = layoutEntry
-    function UI.shopItem:onEntryChanged()
-        UI.shopDraft = nil
-        layoutEntry()
-        if UI.common.shopLookupState then
-            UI.common.shopLookupState()
-        end
-        if UI.common.typed(self) then
-            UI.shopSuggest()
-        end
-    end
-    function UI.hiddenItem:onEntryChanged()
-        UI.common.shopLookupState()
-        if UI.common.typed(self) then
-            UI.shopSuggest()
-        end
-    end
-    UI.tip(
-        UI.shopMax,
-        "Up to",
-        "The most you pay for one: a price (12g 50s) or a share of the usual price (80%). Empty: 1s."
-    )
     local list = UI.pageList(p, 28.1 + UI.PAGE_GAP, true, UI.PAGE_FOOT)
     p.ffFilterList = list
     UI.shopTable = table_(
@@ -5307,63 +5282,6 @@ function UI.createShop(p)
     UI.shopInsight = UI.buildInsight(p, UI.PAGE_FOOT + UI.PAGE_GAP)
     local bar = UI.actionBar(p)
     UI.shopBar = bar
-    UI.shopAdd = button(picker.foot, "Choose item", 112, function()
-        if UI.shopHidden then
-            local typed = UI.hiddenItem:GetText()
-            F.Engine.notify("looking")
-            F.Shopping.find(typed, function(found, name, message)
-                if not found then
-                    return F.Engine.notify(message)
-                end
-                if not F.Shopping.blocked(found) then
-                    local saved = F.Shopping.saved(found)
-                    if saved then
-                        F.Shopping.remove(found)
-                    end
-                    F.Shopping.block(found, name, saved or "here")
-                end
-                if UI.hiddenItem:GetText() == typed then
-                    UI.hiddenItem:SetText("")
-                end
-                picker:Hide()
-                F.Engine.notify("saved")
-            end)
-            return
-        end
-        UI.common.addShoppingRule()
-    end)
-    UI.dialogButton(UI.shopAdd, true)
-    -- Some client skins replace the edit box's OnTextChanged script after
-    -- inputRow installs its callback. Keep lookup state invalidation attached
-    -- directly to the field as well, so changing a failed draft always resets
-    -- the button without waiting for a page refresh.
-    UI.shopItem:HookScript("OnTextChanged", function()
-        UI.common.shopLookupState()
-    end)
-    UI.shopMax:HookScript("OnTextChanged", function()
-        UI.common.shopLookupState()
-    end)
-    UI.shopQty:HookScript("OnTextChanged", function()
-        UI.common.shopLookupState()
-    end)
-    UI.shopItem:SetScript("OnEnterPressed", function(self)
-        if UI.shopSuggestPick and UI.shopSuggestPick() then
-            return
-        end
-        self:ClearFocus()
-        UI.shopAdd:Click()
-    end)
-    if UI.shopSuggestKeys then
-        UI.shopSuggestKeys(UI.shopItem)
-        UI.shopSuggestKeys(UI.hiddenItem)
-    end
-    UI.hiddenItem:SetScript("OnEnterPressed", function(self)
-        if UI.shopSuggestPick() then
-            return
-        end
-        self:ClearFocus()
-        UI.shopAdd:Click()
-    end)
     -- The selected entry goes on the hidden list: it never becomes a deal.
     UI.shopIgnore = button(bar, "Hide", 87, function()
         local key = UI.shopSelected
@@ -5582,6 +5500,11 @@ function UI.common.shoppingRows(history)
         end
     end, not UI.classic and 0 or nil)
     rows = UI.revealShoppingRow(rows)
+    -- Show again acts on the selected hidden item, so it stays selected only while its row is shown.
+    -- An item of the list keeps its selection on every page: its card names it.
+    if F.Shopping.blocked(UI.shopSelected) then
+        UI.shopSelected = UI.common.keptOnPage(UI.shopSelected, UI.shopTable, rows)
+    end
     for i, r in ipairs(UI.shopTable.rows) do
         local e = rows[i]
         if e then
@@ -5900,6 +5823,15 @@ function UI.bidCheckResult(c, now)
     return F.Deals.checkAt(c.key, check.price, row.qty, row.cost, deposit, now)
 end
 
+-- `key` while one of the rows the page shows is about it, else nil.
+function UI.common.keptOnPage(key, t, list)
+    for i = 1, key and math.min(#t.rows, #list) or 0 do
+        if list[i].key == key then
+            return key
+        end
+    end
+end
+
 function UI.common.bidRows(now)
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local candidates, figures, listed = {}, {}, {}
@@ -5952,6 +5884,8 @@ function UI.common.bidRows(now)
         end
         return row.offer and 1 or F.Deals.pending(c.key) and 2 or 3
     end)
+    -- Only a row on the screen stays selected: Place bid never bids on an auction out of sight.
+    UI.bidSelected = UI.common.keptOnPage(UI.bidSelected, UI.bidTable, list)
     for i, r in ipairs(UI.bidTable.rows) do
         local c = list[i]
         if c then
@@ -6109,6 +6043,7 @@ local MY_BID_ADVICE = {
     hold = { "white", "keep", "Wait" },
     let_go = { "dim", "let it go", "Let it go" },
     no_money = { "warn", "not enough money", "No money" },
+    spend_limit = { "warn", "over your limit", "Limit" },
     planned_later = { "warn", "waiting", "Later" },
     ignored = { "dim", "Seller excluded from purchases.", "Excluded" },
 }
@@ -6460,6 +6395,12 @@ function UI.common.myBidRows()
                 local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
                 lines[#lines + 1] = string.format(L("%d of %d buys today"), today, p.perDay)
             end
+        end
+        if selected.overLimit then
+            lines[#lines + 1] = string.format(
+                L("%s is over your spending limits. See Settings > Profile > Spending limits."),
+                U.money(selected.overLimit)
+            )
         end
         if selected.advice == "ignored" then
             lines[#lines + 1] = L("Seller excluded from purchases.")

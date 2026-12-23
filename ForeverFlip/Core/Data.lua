@@ -3992,7 +3992,7 @@ function D.log(char, entry)
         entry.scope = F.Engine.scope()
     end
     -- An item of a site plan: the site counts this entry toward the plan (Sync sends the journal).
-    if entry.plan == false then
+    if entry.plan == false or type(entry.plan) == "table" then
         entry.plan = nil
     elseif entry.plan == nil and entry.key and F.Plans then
         local plan = F.Plans.find(entry.key, entry.scope)

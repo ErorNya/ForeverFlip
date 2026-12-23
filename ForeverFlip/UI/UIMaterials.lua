@@ -1,8 +1,9 @@
 -- The materials window of Crafting and Levelling. The player reviews every material before any
--- auction-house request: which to buy (a tick per row), how many (the Buy field), how far over the
--- planned price a purchase may go, and in what order. The products field of Crafting rebuilds the
--- plan. Nothing is bought until the button, and each purchase still waits for its own Confirm purchase.
--- The rules are shared; the window itself is drawn by a view, Modern's below or Classic's own.
+-- auction-house request: which to buy (a tick per row) and how many (the Buy field). The products
+-- field of Crafting rebuilds the plan. Nothing is bought until the button, and each purchase still
+-- waits for its own confirmation, at the price of that moment.
+-- The rules are shared; the window itself is drawn by a view, Modern's below or Classic's own. Classic
+-- also asks how far over the planned price a purchase may go, and in what order.
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L = S.F, S.U, S.L
@@ -14,6 +15,9 @@ UI.common.MATERIAL_PADS, UI.common.MATERIAL_ORDERS = PADS, ORDERS
 
 -- What is saved --------------------------------------------------------------------------------
 local function popupSettings()
+    if UI.common.materialView.plain then
+        return 0, "list"
+    end
     local s = F.db and F.db.settings or {}
     local pad, order = tonumber(s.materialPricePad) or 0, s.materialOrder
     local okPad, okOrder = false, false
@@ -94,8 +98,20 @@ local function applyChoices(w, list)
 end
 
 -- The window -------------------------------------------------------------------------------------
+-- What the material at hand costs now: the lots just read, or the quote the game gave for them.
+local function priceNow(item)
+    local op = item.op
+    return op and op.state == "quoted" and op.cost or item.deal and item.deal.cost
+end
+
 local function paintPrice(w, r, item)
     local copy = w.runItems and item or adjusted(w, item)
+    local cost = w.view.plain and w.runItems and priceNow(item)
+    if cost then
+        local qty = item.op and item.op.qty or item.deal.qty
+        w.view.price(w, r, math.floor(cost / math.max(1, qty) + 0.5), cost)
+        return
+    end
     w.view.price(w, r, copy and copy.max or item.max or item.unit, copy and copy.total)
 end
 
@@ -134,6 +150,13 @@ local function controls(w)
         local n = math.max(1, (tonumber(w.quantity:GetText()) or 0) + by)
         w.quantity:SetText(tostring(n))
         act.quantity(n)
+    end
+    function act.most()
+        local n = not w.running and w.most and w.most()
+        if n and n > 0 then
+            w.quantity:SetText(tostring(n))
+            act.quantity(n)
+        end
     end
     function act.pad(value)
         w.pad = value
@@ -190,8 +213,9 @@ local function paintTotals(w)
     local chosen = w.runItems or applyChoices(w, w.items)
     local total, planned = 0, 0
     for _, item in ipairs(chosen) do
-        total = total + (item.total or 0)
-        planned = planned + (item.planned or item.total or 0)
+        local cost = w.view.plain and w.runItems and priceNow(item)
+        total = total + (cost or item.total or 0)
+        planned = planned + (cost or item.planned or item.total or 0)
     end
     local gold = GetMoney and GetMoney() or 0
     w.chosen, w.short = #chosen, total > gold
@@ -259,7 +283,8 @@ local function runState(w, run)
     elseif current.request then
         label = L("Checking...")
     elseif current.op then
-        label = current.op.state == "quoted" and L("Confirm purchase")
+        label = current.op.state == "quoted"
+                and (w.view.plain and L("Confirm") .. " " .. U.tradeMoney(current.op.cost) or L("Confirm purchase"))
             or current.op.state == "quote" and L("Asking the price...")
             or L("Buying…")
         enabled = current.op.state == "quoted"
@@ -280,6 +305,9 @@ local function runState(w, run)
             or item.request and L("Checking...")
             or item.op and (item.op.state == "quoted" and L("Confirm purchase") or L("Buying…"))
             or item.failed and UI.C.warn .. L("Check price") .. "|r"
+            or item.deal and w.view.plain and item.budget and item.deal.cost > item.budget and UI.C.warn .. L(
+                "price rose"
+            ) .. "|r"
             or item.deal and L("ready")
             or queuedText()
     end
@@ -323,7 +351,7 @@ local function syncRun(w)
     for _, b in pairs(w.steps) do
         b:SetEnabled(not busy)
     end
-    for _, seg in ipairs({ w.padSeg, w.orderSeg }) do
+    for _, seg in ipairs({ w.padSeg or nil, w.orderSeg or nil }) do
         for _, b in ipairs(seg.buttons) do
             b:SetEnabled(not busy)
         end
@@ -347,6 +375,7 @@ local function ensureMaterialPopup()
     w.skip, w.amount, w.items, w.offset, w.visible = {}, {}, {}, 0, 0
     -- The plan stays in w.items; a run's own list, while it runs and once it completes.
     w.runItems, w.statusOf, w.rows = false, false, {}
+    w.padSeg, w.orderSeg, w.most = false, false, false
     w.pad, w.order = popupSettings()
     function w.rowList()
         return w.runItems or w.items
@@ -381,7 +410,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     end
     if w.owner ~= owner or w.planKey ~= (options.title or "") then
         -- Another plan: its own switches.
-        w.skip = {}
+        w.skip, w.tallest = {}, 0
     end
     w.planKey, w.amount = options.title or "", {}
     local hasQuantity = options.quantity ~= nil
@@ -393,8 +422,11 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     w.product, w.warning = options.product or false, options.warning or false
     w.items, w.visible, w.runItems = rows, math.min(#rows, w.view.rows), false
     w.pad, w.order = popupSettings()
-    w.padSeg.select(w.pad)
-    w.orderSeg.select(w.order)
+    w.most = options.most or false
+    if w.padSeg then
+        w.padSeg.select(w.pad)
+        w.orderSeg.select(w.order)
+    end
     for i = #w.rows + 1, w.visible do
         w.rows[i] = w.view.row(w, i, w.act)
     end
@@ -415,7 +447,9 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
             w:SetPoint(at[1] or "CENTER", UIParent, at[2] or at[1] or "CENTER", at[3], at[4])
             w.positioned = true
         else
-            w:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+            -- Hung by its top, a window that grows with the plan keeps its fields under the pointer.
+            local rise = w.view.rise
+            w:SetPoint(rise and "TOP" or "CENTER", UIParent, "CENTER", 0, rise or 0)
         end
     end
     w.showStatus(UI.materialRun and UI.materialRun.owner == owner or false)
@@ -463,11 +497,17 @@ function UI.refreshMaterialPopup()
 end
 
 -- The Modern window ------------------------------------------------------------------------------
-local WIDTH, HEIGHT, SIDE = 684.8, 481.1, UI.DIALOG_PAD
+local WIDTH, SIDE = 640, UI.DIALOG_PAD
 -- From the panel's left edge: the tick, the icon and the name, the right edges of the two columns
 -- after it, and the panel's own right padding.
-local TICK, PICTURE, NAME, HAVE, BUY, EDGE = 9.7, 34.3, 65.9, 299.1, 397.1, 9.6
-local LIST_TOP, LIST_HEIGHT, HEAD, ROW, STATUS = 133.5, 258.5, 27.2, 36.9, 84.9
+local TICK, PICTURE, NAME, HAVE, BUY, EDGE = 9.7, 34.3, 65.9, 290, 386, 9.6
+local LIST_TOP, HEAD, ROW, STATUS = 104, 27.2, 36.9, 84.9
+-- The rows the list has room for at most and at least, and what stands under it: the sums, the buttons.
+local ROWS, LEAST, UNDER = 6, 2, 36 + UI.DIALOG_FOOT + UI.DIALOG_PAD
+local function listHeight(rows)
+    return HEAD + 2 + math.max(LEAST, rows) * ROW
+end
+local HEIGHT = LIST_TOP + listHeight(ROWS) + UNDER
 
 -- `side`: a sum of money with its coins, set from that side.
 local function numeral(parent, color, side, resized)
@@ -501,34 +541,7 @@ local function words(parent, size, color, name)
     return fs
 end
 
--- A few choices in a row, the chosen one in the accent.
-local function choices(w, list, width, pick)
-    local seg = { buttons = {} }
-    for i, choice in ipairs(list) do
-        local b = UI.viewTab(w, width, choice[2])
-        b:SetWidth(math.max(width, (tonumber((b.label:GetStringWidth())) or 0) + 17.6))
-        b.value = choice[1]
-        b:SetScript("OnClick", function()
-            F.Engine.input()
-            pick(b.value)
-        end)
-        b:SetScript("OnEnable", function(self)
-            self:SetAlpha(1)
-        end)
-        b:SetScript("OnDisable", function(self)
-            self:SetAlpha(0.5)
-        end)
-        seg.buttons[i] = b
-    end
-    function seg.select(value)
-        for _, b in ipairs(seg.buttons) do
-            b.choose(b.value == value)
-        end
-    end
-    return seg
-end
-
-local view = { rows = 6, start = "Buy next" }
+local view = { rows = ROWS, start = "Buy materials", plain = true, rise = HEIGHT / 2 }
 UI.common.materialView = view
 
 function view.shell()
@@ -565,61 +578,43 @@ function view.build(w, act)
         GameTooltip:Hide()
     end)
 
-    -- Products (Crafting): the field between the steps of 1 and 10.
+    -- Products (Crafting): the field between a step down and a step up, and the most that pays.
     w.quantityBox = CreateFrame("Frame", nil, w)
-    w.quantityBox:SetSize(207.2, 28.1)
     w.quantityBox:SetPoint("TOPRIGHT", -SIDE, -UI.DIALOG_TOP)
     w.steps = {}
-    for by, x in pairs({ [-10] = 0, [-1] = 35.1, [1] = 140.5, [10] = 175.6 }) do
-        local b = button(w.quantityBox, by > 0 and "+" .. by or T.minus() .. -by, 31.6, function()
-            act.step(by)
-        end)
+    local function step(caption, width, x, click)
+        local b = button(w.quantityBox, caption, width, click)
         b.fitWidth, b.labelHeight = nil, 28.1
-        b:SetSize(31.6, 28.1)
+        b:SetSize(width, 28.1)
         b:SetPoint("LEFT", x, 0)
-        w.steps[by] = b
+        return b
+    end
+    for by, x in pairs({ [-1] = 0, [1] = 105.3 }) do
+        w.steps[by] = step(by > 0 and "+" or T.minus(), 31.6, x, function()
+            act.step(IsShiftKeyDown and IsShiftKeyDown() and by * 10 or by)
+        end)
+        UI.tip(w.steps[by], nil, "Shift-click changes the number by 10.", "ANCHOR_TOP")
     end
     w.quantity = UI.fieldBox(w.quantityBox, 66.7, 5)
     w.quantity:SetFontObject(T.mono("ForeverFlipMaterialField", 11.4, C.white))
-    w.quantity:SetPoint("LEFT", 70.2, 0)
+    w.quantity:SetPoint("LEFT", 35.1, 0)
     w.quantity:SetScript("OnTextChanged", function(self, user)
         if user then
             act.quantity(self:GetText())
         end
     end)
+    w.steps.most = step("Max", 52, 140.4, act.most)
+    UI.tip(w.steps.most, nil, "The most you can make at a profit from the materials on sale now.", "ANCHOR_TOP")
+    w.quantityBox:SetSize(192.4, 28.1)
     w.quantityLabel = words(w.quantityBox, 12.3, C.white, "ForeverFlipDialogState")
     w.quantityLabel:SetPoint("RIGHT", w.quantityBox, "LEFT", -10.6, T.TEXT_LIFT)
     w.quantityLabel:SetText(L("Products"))
-
-    -- How far over the planned price, and in what order.
-    local mid = -112.8
-    w.padLabel = words(w, 11.4, C.white, "ForeverFlipMaterialOption")
-    w.padLabel:SetPoint("LEFT", w, "TOPLEFT", SIDE, mid + T.TEXT_LIFT)
-    w.padLabel:SetText(L("Price limit"))
-    w.padSeg = choices(w, PADS, 72.9, act.pad)
-    for i, b in ipairs(w.padSeg.buttons) do
-        b:SetPoint(
-            "LEFT",
-            w.padSeg.buttons[i - 1] or w.padLabel,
-            "RIGHT",
-            i > 1 and 3.5 or 8.8,
-            i > 1 and 0 or -T.TEXT_LIFT
-        )
-    end
-    w.orderSeg = choices(w, ORDERS, 89, act.order)
-    local order = w.orderSeg.buttons
-    order[3]:SetPoint("RIGHT", w, "TOPRIGHT", -SIDE, mid)
-    order[2]:SetPoint("RIGHT", order[3], "LEFT", -3.5, 0)
-    order[1]:SetPoint("RIGHT", order[2], "LEFT", -3.5, 0)
-    w.orderLabel = words(w, 11.4, C.white, "ForeverFlipMaterialOption")
-    w.orderLabel:SetPoint("RIGHT", order[1], "LEFT", -8.8, T.TEXT_LIFT)
-    w.orderLabel:SetText(L("Buy order"))
 
     -- The list: a tick for every row at its head, and the rows under it.
     local list = CreateFrame("Frame", nil, w)
     list:SetPoint("TOPLEFT", SIDE, -LIST_TOP)
     list:SetPoint("TOPRIGHT", -SIDE, -LIST_TOP)
-    list:SetHeight(LIST_HEIGHT)
+    list:SetHeight(listHeight(ROWS))
     T.panel(list, C.panel, C.line)
     w.listHead = list
     local band = T.rect(list, "BACKGROUND", 0, C.panel2)
@@ -666,7 +661,7 @@ function view.build(w, act)
     w.listAnchor = CreateFrame("Frame", nil, list)
     w.listAnchor:SetSize(1, 1)
     w.listAnchor:SetPoint("BOTTOMRIGHT", list, "TOPRIGHT", -20, -1 - HEAD)
-    w.bar = UI.scrollBar(list, w.listAnchor, LIST_HEIGHT - HEAD - 6, act.scroll, act.wheel)
+    w.bar = UI.scrollBar(list, w.listAnchor, ROWS * ROW - 4, act.scroll, act.wheel)
     w.bar.autoHide = true
     w.emptyNote = words(list, 11.4, C.muted, "ForeverFlipMaterialEmpty")
     w.emptyNote:SetWordWrap(true)
@@ -674,9 +669,9 @@ function view.build(w, act)
     w.emptyNote:SetPoint("CENTER", 0, -HEAD / 2)
     w.emptyNote:SetWidth(420)
 
-    -- What the plan costs, the most it may cost with the allowance, and the gold in the bags.
+    -- What the ticked materials cost, at the left, and the gold in the bags, at the right.
     w.sums = {}
-    for i, label in ipairs({ "Total", "Maximum", "Available" }) do
+    for i, label in ipairs({ "Total", "You have" }) do
         local sum = {}
         sum.label = words(w, 11.4, C.soft, "ForeverFlipMaterialSum")
         sum.label:SetText(L(label))
@@ -684,6 +679,9 @@ function view.build(w, act)
             sum.wide = wide
         end)
         sum.value:SetPoint("LEFT", sum.label, "RIGHT", 8.8, 0)
+        if i == 1 then
+            sum.label:SetPoint("LEFT", list, "BOTTOMLEFT", EDGE, -18 + T.TEXT_LIFT)
+        end
         w.sums[i] = sum
     end
     local foot = UI.dialogFoot(w)
@@ -754,53 +752,71 @@ function view.price(_, r, unit, total)
 end
 
 function view.arrange(w, hasQuantity)
+    local lift = UI.theme.TEXT_LIFT
     w.quantityBox:SetShown(hasQuantity)
     w.title:ClearAllPoints()
-    w.title:SetPoint("LEFT", w, "TOPLEFT", SIDE, -78.1 + UI.theme.TEXT_LIFT)
+    w.title:SetPoint("LEFT", w, "TOPLEFT", SIDE, -78.1 + lift)
     if hasQuantity then
         w.title:SetPoint("RIGHT", w.quantityLabel, "LEFT", -12, 0)
     else
-        w.title:SetPoint("RIGHT", w, "TOPRIGHT", -SIDE, -78.1 + UI.theme.TEXT_LIFT)
+        w.title:SetPoint("RIGHT", w, "TOPRIGHT", -SIDE, -78.1 + lift)
     end
+    -- As tall as the plan. A plan that gets shorter while its number is changed keeps the height, so
+    -- the buttons stay where they are.
+    w.tallest = math.max(w.tallest or 0, w.visible)
+    local tall = listHeight(w.tallest)
+    w.listHead:SetHeight(tall)
+    w:SetHeight(LIST_TOP + tall + UNDER)
 end
 
 function view.totals(w, sum)
-    local lift = UI.theme.TEXT_LIFT
-    local widths, taken = {}, 0
-    for i, value in ipairs({ sum.planned, sum.total, sum.gold }) do
-        local entry = w.sums[i]
-        entry.value:SetText(U.money(math.floor(value + 0.5)))
-        widths[i] = (tonumber((entry.label:GetStringWidth())) or 0) + 8.8 + (entry.wide or 0)
-        taken = taken + widths[i]
-    end
-    -- The three stand apart by the same room, as the ends of the list's own padding.
-    local x, gap = SIDE + EDGE, math.max(8, (WIDTH - 2 * (SIDE + EDGE) - taken) / 2)
-    for i, entry in ipairs(w.sums) do
-        entry.label:ClearAllPoints()
-        entry.label:SetPoint("LEFT", w, "TOPLEFT", x, -409.4 + lift)
-        x = x + widths[i] + gap
-    end
-    local maximum = w.sums[2].value
-    local ink = w.short and UI.theme.rgb.red or UI.theme.rgb.white
-    maximum:SetTextColor(ink[1], ink[2], ink[3])
-    local first = sum.chosen[1]
-    local current = w.running and UI.materialRun and UI.materialRun.items[UI.materialRun.i] or first
+    local T = UI.theme
+    local paid, gold = w.sums[1], w.sums[2]
+    paid.value:SetText(U.money(math.floor(sum.planned + 0.5)))
+    gold.value:SetText(U.money(sum.gold))
+    local wide = (tonumber((gold.label:GetStringWidth())) or 0) + 8.8 + (gold.wide or 0)
+    gold.label:ClearAllPoints()
+    gold.label:SetPoint("LEFT", w.listHead, "BOTTOMRIGHT", -EDGE - wide, -18 + T.TEXT_LIFT)
+    local ink = w.short and T.rgb.red or T.rgb.white
+    paid.value:SetTextColor(ink[1], ink[2], ink[3])
+    local run = w.running and UI.materialRun
+    local current = run and run.items[run.i]
     local line
     if w.completed then
         line = string.format(L("Bought %d of %d materials"), #sum.chosen, #w.items)
-    elseif w.short and not w.running then
-        line = UI.C.bad .. L("Reduce the quantity to stay within budget.") .. "|r"
     elseif current then
-        line = L("Next purchase") .. " · " .. (current.name or U.itemInfo(current.id) or "?")
-        if w.warning and not w.running then
-            line = line .. " · " .. UI.C.warn .. w.warning .. "|r"
+        local cost = priceNow(current)
+        line = current.name or U.itemInfo(current.id) or "?"
+        if #run.items > 1 then
+            line = string.format("%d / %d · ", run.i, #run.items) .. line
         end
-    else
+        if cost and current.budget and cost > current.budget then
+            line = line
+                .. " · "
+                .. UI.C.warn
+                .. string.format(L("now %s, planned %s"), U.money(cost), U.money(current.budget))
+                .. "|r"
+        end
+    elseif w.short then
+        line = UI.C.bad
+            .. string.format(
+                L("You are %s short. Lower an amount or untick a material."),
+                U.money(sum.total - sum.gold)
+            )
+            .. "|r"
+    elseif #sum.chosen == 0 then
         line = #w.items > 0 and L("Select a material to buy.") or ""
+    elseif w.warning then
+        line = UI.C.warn .. UI.sentence(w.warning) .. "|r"
+    else
+        line = L("You confirm each price before you pay.")
     end
     w.status:SetText(line)
 end
 
 function view.state(w)
+    local busy = w.running or w.completed
+    w.steps.most:SetEnabled(not busy and w.most and (w.most() or 0) > 0 or false)
+    w.cancel:SetText(w.running and L("Stop buying") or L("Close"))
     w.foot.buttons({ w.cancel, w.confirm })
 end

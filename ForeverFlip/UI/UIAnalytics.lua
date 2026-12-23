@@ -404,6 +404,51 @@ local function slotName(s)
 end
 UI.slotName = slotName
 
+-- The hour a slot starts at, the order the Best time column shows. "Any time" has none.
+local function slotStart(s)
+    if s and s.from and s.to then
+        return s.from % 24
+    end
+    return s and s.p and (s.p - 1) * 6 or nil
+end
+
+-- What a market list shows of its row `e`, so each column sorts by its own cell: its best time, its
+-- sales a day and the value of a column. Modern and Classic share it.
+function UI.common.marketFigures(view)
+    local timing = view == "cheapNow" or view == "sellNow"
+    -- A timing list names the item's best part of the day: to sell on Cheap now, to buy on Sell now.
+    local function bestTime(e)
+        return view == "cheapNow" and e.timing.high or e.timing.low
+    end
+    -- The lists are ranked by the item's own sales; the figure shown is every page's.
+    local history, sales = F.Data.market(F.db, F.Engine.scope()).history, {}
+    local function soldADay(e)
+        local sale = sales[e]
+        if sale == nil then
+            local h = history[e.key]
+            sale = h and F.Deals.rateOf(e.key, h, e.market, F.Engine.clock()) or false
+            sales[e] = sale
+        end
+        return sale and sale.known and sale.perDay or e.perDay, sale or nil
+    end
+    local function sortValue(e, column)
+        if column == 1 then
+            return nameOf(e.key)
+        elseif column == 2 then
+            return e.market
+        elseif column == 3 then
+            if timing and e.timing then
+                return slotStart(bestTime(e))
+            end
+            return e.cheap
+        elseif column == 4 then
+            return timing and e.timing and e.timing.now or e.change
+        end
+        return (soldADay(e))
+    end
+    return bestTime, soldADay, sortValue
+end
+
 function UI.createAnalytics(p)
     UI.analyticsDays = UI.analyticsDays or 7
     UI.analyticsKpis = UI.theme.kpis(p, {
@@ -1468,18 +1513,8 @@ refreshMarket = function(days)
     local timingView = UI.marketView == "cheapNow" or UI.marketView == "sellNow"
     -- The third column holds the lowest price today, or the best time on the timing lists.
     UI.marketTable.headers[3]:SetText(L(timingView and "Best time" or "Cheapest"))
-    local list = UI.marketTable.sort(m[UI.marketView] or {}, function(e, column)
-        if column == 1 then
-            return nameOf(e.key)
-        elseif column == 2 then
-            return e.market
-        elseif column == 3 then
-            return timingView and e.timing and e.timing.now or e.cheap
-        elseif column == 4 then
-            return timingView and e.timing and e.timing.now or e.change
-        end
-        return e.perDay
-    end)
+    local bestTime, soldADay, sortValue = UI.common.marketFigures(UI.marketView)
+    local list = UI.marketTable.sort(m[UI.marketView] or {}, sortValue)
     for i, row in ipairs(UI.marketTable.rows) do
         local e = list[i]
         if e then
@@ -1487,17 +1522,14 @@ refreshMarket = function(days)
             setRowText(row.cols[1], S.rowMoney(e.market))
             if timingView and e.timing then
                 -- Timing views: when it is cheapest/dearest and how now compares.
-                local s = UI.marketView == "cheapNow" and e.timing.high or e.timing.low
-                setRowText(row.cols[2], (UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slotName(s))
+                local slot = slotName(bestTime(e))
+                setRowText(row.cols[2], (UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slot)
                 setRowText(row.cols[3], percent(e.timing.now - 1))
             else
                 setRowText(row.cols[2], e.cheap and S.rowMoney(e.cheap) or "—")
                 setRowText(row.cols[3], percent(e.change))
             end
-            -- The list is ranked by the item's own sales; the figure shown is every page's.
-            local h = F.Data.market(F.db, F.Engine.scope()).history[e.key]
-            local sale = h and F.Deals.rateOf(e.key, h, e.market, F.Engine.clock())
-            local perDay = sale and sale.known and sale.perDay or e.perDay
+            local perDay, sale = soldADay(e)
             setRowText(row.cols[4], UI.dailyCell(perDay, sale, true))
             row.selected:Hide()
             row:Show()

@@ -232,6 +232,14 @@ function T.buy(key, mode)
     if T.overLimit(cost) then
         return false, "spend_limit"
     end
+    -- One deal can be a share of the gold: with less of it than at the check the lot is read again,
+    -- to buy what the share allows now. A vendor deal and an approved exception have no such limit.
+    if deal.mode ~= "vendor" and not deal.approvedLead and cost > F.Deals.budget() then
+        if not deal.browseOrder then
+            F.Deals.verify(deal.key)
+        end
+        return false, "spend_limit"
+    end
     -- A resale below the median keeps to its own limits as well (a day's spending, a share
     -- of the money on hand).
     if deal.strategy == "median" and cost > F.Deals.medianRoom() then
@@ -260,6 +268,7 @@ function T.buy(key, mode)
         route = F.Deals.routeOf(deal),
         plan = deal.plan,
         planMode = deal.planMode,
+        planned = F.Shopping.planned(deal),
         order = deal.order,
         browseOrder = deal.browseOrder,
         browseRows = deal.browseOrder and deal.rows,
@@ -306,10 +315,11 @@ function T.buy(key, mode)
     return true
 end
 
--- COMMODITY_PRICE_UPDATED (unit price, total price).
+-- COMMODITY_PRICE_UPDATED (unit price, total price). The game's own dialog also takes a price that
+-- comes after the one shown: a confirmed purchase pays the server's last one, so Confirm must name it.
 function T.onQuote(unit, total)
     local op = T.op
-    if not op or op.state ~= "quote" then
+    if not op or op.state ~= "quote" and op.state ~= "quoted" or op.state == "quoted" and total == op.cost then
         return
     end
     F.Log.trace("buy.quote", "%s x%s: asked %s, deal %s", op.key, tostring(op.qty), tostring(total), tostring(op.cost))
@@ -322,7 +332,7 @@ function T.onQuote(unit, total)
         and op.qty >= 1
         and total >= op.qty
         and total % 1 == 0
-        and total <= op.cost
+        and total <= (op.state == "quoted" and op.estimate or op.cost)
         and F.Shopping.rangeAllows(op, unit, total)
     then
         op.state, op.cost, op.at = "quoted", total, clock()
@@ -342,7 +352,7 @@ end
 
 function T.onQuoteFailed()
     local op = T.op
-    if op and op.state == "quote" then
+    if op and (op.state == "quote" or op.state == "quoted") then
         F.Log.trace("buy.quote", "%s x%s: no price from the server", op.key, tostring(op.qty))
         T.op = nil
         op.result = "price_changed"
@@ -372,7 +382,7 @@ function T.confirm()
         why = "no_money"
     elseif
         T.overLimit(op.cost)
-        or op.browseOrder and op.cost > F.Deals.budget()
+        or op.route ~= "vendor" and op.cost > F.Deals.budget()
         or op.strategy == "median" and op.cost > F.Deals.medianRoom()
     then
         why = "spend_limit"
@@ -783,6 +793,9 @@ local function bookPurchase(c, op, name, source)
         strategy = op.strategy,
         plan = op.plan or false,
     })
+    if op.planned and not op.shoppingRule then
+        F.Shopping.planBought(op.key, op.cost)
+    end
     if op.route == "shop" and (op.mode == "flip" or op.shoppingRule) and not op.plan then
         F.Shopping.bought(op.key, op.qty, op.strategy, op)
     end
@@ -1042,6 +1055,7 @@ function T.step()
             strategy = op.strategy,
             route = op.route,
             plan = op.plan,
+            planned = op.planned,
             order = op.order,
             shopMax = op.shopMax,
             resell = op.resell,
@@ -3909,8 +3923,8 @@ function T.cancelNextUndercut()
     if not a then
         return false, "nothing_undercut"
     end
-    local ok = T.cancelAuction(a)
-    return ok, ok and "cancelled" or "post_busy"
+    local ok, why = T.cancelClick(a)
+    return ok, ok and "cancelled" or why or "post_busy"
 end
 
 -- My auctions: price checks one item after another (one search per second), and cancelling.
@@ -4052,6 +4066,52 @@ end
 -- loss is booked once the cancel is seen done (see Cancels above).
 function T.canCancel(a)
     return a and a.auctionID and not a.sold and not cancelSent(a.auctionID) and F.AH.isOpen() or false
+end
+
+-- What the game takes for cancelling an auction, besides its deposit: a number, or nil while the
+-- game cannot say.
+function T.cancelFee(auctionID)
+    local ok, fee = pcall(F.AH.cancelCost, auctionID)
+    if ok and U.finite(fee) and fee >= 0 then
+        return fee
+    end
+    return ok and not F.AH.hasCancelCost() and 0 or nil
+end
+
+-- A click that cancels. A fee is money the player did not see on the button: the first click names it
+-- and the second one, on the same auction and fee, pays it. Without a fee one click is enough.
+T.CANCEL_ASK = 20
+function T.cancelAsked(auctionID)
+    local asked = T.feeAsked
+    return asked ~= nil
+        and asked.id == auctionID
+        and clock() - asked.at <= T.CANCEL_ASK
+        and asked.fee == T.cancelFee(auctionID)
+end
+
+function T.cancelClick(a)
+    if not T.canCancel(a) then
+        return false
+    end
+    local fee = T.cancelFee(a.auctionID)
+    if not fee then
+        return false, "Auction data unavailable. Try Refresh."
+    end
+    local asked = fee > 0 and T.cancelAsked(a.auctionID)
+    -- The second half of a double click is no answer to a question it could not have read.
+    if fee > 0 and not (asked and GetTime() - T.feeAsked.shown >= T.CONFIRM_DELAY) then
+        if not asked then
+            T.feeAsked = { id = a.auctionID, fee = fee, at = clock(), shown = GetTime() }
+            F.Engine.wakeAt(clock() + T.CANCEL_ASK + 1)
+        end
+        local text = F.Locale.text("Cancelling costs %s, and the deposit is lost. Click again to cancel the auction.")
+        return false, string.format(text, U.money(fee))
+    end
+    local ok, why = T.cancelAuction(a, fee)
+    if why ~= "post_busy" then
+        T.feeAsked = nil
+    end
+    return ok, why
 end
 
 function T.cancelAuction(a, acceptedFee)
@@ -4648,14 +4708,16 @@ function T.fight(plan, id)
         if not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
             return false, "nothing_to_fight"
         end
-        if not T.cancelAuction(plan.auction) then
-            return false, "post_busy"
+        local sent, why = T.cancelClick(plan.auction)
+        if not sent then
+            return false, why or "post_busy"
         end
         remember(plan.key)
         return startFightOrder(plan, o.target, o.units)
     end
-    if not T.cancelAuction(plan.auction) then
-        return false
+    local sent, why = T.cancelClick(plan.auction)
+    if not sent then
+        return false, why
     end
     remember(plan.key)
     if id == "vendor" then

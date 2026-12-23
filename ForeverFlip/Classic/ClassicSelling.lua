@@ -969,7 +969,7 @@ ForeverFlip.classicWindow(function()
             for _, a in ipairs(F.Trade.owned) do
                 if a.auctionID == UI.ownedSelected then
                     -- A busy way was refused without a word; the button stays on (T.wayShown).
-                    local _, why = F.Trade.cancelAuction(a)
+                    local _, why = F.Trade.cancelClick(a)
                     if why then
                         F.Engine.notify(why)
                     end
@@ -1051,7 +1051,10 @@ ForeverFlip.classicWindow(function()
                                 F.Trade.fightOrderClick()
                             end
                         else
-                            F.Trade.fight(plan, id)
+                            local _, why = F.Trade.fight(plan, id)
+                            if why then
+                                F.Engine.notify(why)
+                            end
                         end
                     end
                 end
@@ -1551,7 +1554,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.auctionText:SetText(table.concat(lines, "  •  "))
         UI.searchOwned:SetEnabled(searchable and not F.Deals.pending(selected.key) or false)
-        UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayShown())
+        UI.common.paintCancel(selected)
         UI.checkOwned:SetEnabled(#owned > 0 and queue == 0)
     end
 end)

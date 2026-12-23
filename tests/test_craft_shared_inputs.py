@@ -194,14 +194,24 @@ class SharedInputs(unittest.TestCase):
         run(code)
         classic().execute("F.Util.coins=false\n" + code)
 
-    def test_review_checks_the_actual_wallet_and_the_selected_allowance(self):
+    def test_review_checks_the_actual_wallet(self):
         run(RECIPES + """
+        money = 29
+        local w = review(1)
+        assert(not w.confirm:IsEnabled() and w.sums[2].value:GetText():find('29c'))
+        assert(w.status:GetText():find('short'), w.status:GetText())
+        money = 30
+        w.syncRun()
+        assert(w.confirm:IsEnabled() and w.status:GetText():find('confirm each price'), w.status:GetText())
+        """)
+
+    def test_classic_review_checks_the_selected_allowance(self):
+        classic().execute(RECIPES + """
         money = 32
         local w = review(1)
         assert(w.confirm:IsEnabled())
         w.padSeg.buttons[3]:Click()
-        assert(not w.confirm:IsEnabled() and w.sums[3].value:GetText():find('32c'))
-        assert(w.status:GetText():find('Reduce the quantity'),w.status:GetText())
+        assert(not w.confirm:IsEnabled() and w.wallet:GetText():find('not enough'), w.wallet:GetText())
         w.padSeg.buttons[1]:Click()
         money = 29
         w.confirm:Click()
@@ -209,16 +219,16 @@ class SharedInputs(unittest.TestCase):
         """)
 
     def test_editing_one_row_uses_the_cheapest_lots_before_the_allowance(self):
-        run(RECIPES + """
+        classic().execute("ForeverFlip.Util.coins=false\n" + RECIPES + """
         F.Trade.prices['c:61'].rows={{unit=10,qty=1},{unit=10,qty=1},{unit=20,qty=1}}
         local w=review(1)
         local r=w.rows[1]
         money=25
         r.qty:SetText('2')
         r.qty.scripts.OnTextChanged(r.qty,true)
-        assert(w.sums[1].value:GetText():find('20c') and r.detail:GetText():find('10c'))
+        assert(w.summary:GetText():find('20c') and r.detail:GetText():find('10c'))
         w.padSeg.buttons[3]:Click()
-        assert(w.confirm:IsEnabled() and w.sums[1].value:GetText():find('20c') and w.sums[2].value:GetText():find('25c'))
+        assert(w.confirm:IsEnabled() and w.summary:GetText():find('25c'), w.summary:GetText())
         w.confirm:Click()
         local it=assert(UI.materialRun).items[1]
         assert(it.qty==2 and it.budget==25 and it.max==13 and not F.Trade.op)
@@ -236,7 +246,7 @@ class SharedInputs(unittest.TestCase):
         assert(not UI.materialRun and not F.Trade.op)
         edit:SetText('1')
         edit.scripts.OnTextChanged(edit,true)
-        assert(w.sums[1].value:GetText():find('9c') and w.sums[2].value:GetText():find('9c'))
+        assert(w.sums[1].value:GetText():find('9c'))
         w.confirm:Click()
         local it=assert(UI.materialRun).items[1]
         assert(it.qty==1 and it.budget==9 and it.max==9 and not F.Trade.op)

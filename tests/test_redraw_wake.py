@@ -48,7 +48,7 @@ class RedrawWakeTests(unittest.TestCase):
         redraws = 0
         local function status()
             local view = F.UI.dealView()
-            return view.rows[1].cols[view == F.UI.vendorTable and 6 or 7]:GetText()
+            return view.rows[1].cols[7]:GetText()
         end
         assert(status():find('Priced') and E.redrawAt == t + 2, status())
         now = t + 1; E.update(1)

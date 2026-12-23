@@ -188,7 +188,21 @@ function B.current()
     for i = kept + 1, #B.candidates do
         B.candidates[i] = nil
     end
-    return B.candidates
+    -- An item the player ignores is left out but stays saved: Show again brings it back, to be
+    -- checked before a bid (Shopping.block forgets what was read of it).
+    local shown
+    for i, candidate in ipairs(B.candidates) do
+        local blocked = F.Shopping.blocked(candidate.key)
+        if blocked and not shown then
+            shown = {}
+            for before = 1, i - 1 do
+                shown[before] = B.candidates[before]
+            end
+        elseif shown and not blocked then
+            shown[#shown + 1] = candidate
+        end
+    end
+    return shown or B.candidates
 end
 
 -- The chance a bid holds until the auction ends, by its time band: under 30 minutes few others come
@@ -304,6 +318,9 @@ function B.get(key)
     if B.scope and B.scope ~= F.Engine.scope() then
         B.current()
     end
+    if F.Shopping.blocked(key) then
+        return nil
+    end
     for _, c in ipairs(B.candidates) do
         if c.key == key and F.Sellers.status(c) ~= "blocked" then
             return c
@@ -398,6 +415,7 @@ function B.offer(key)
     local o = B.offers[key]
     if
         o
+        and not F.Shopping.blocked(key)
         and (not o.scope or o.scope == F.Engine.scope())
         and F.Sellers.status(B.sellerFor(o.auctionID, o)) ~= "blocked"
         and F.Engine.clock() - o.at <= B.FRESH
@@ -453,13 +471,16 @@ end
 
 -- A click places the bid read by the last check.
 local function sendBid(key, o, listing)
+    if F.Shopping.blocked(key) then
+        return false, "ignored"
+    end
     if not o then
         return false, "verify_first"
     end
     if o.bid > F.Engine.wallet() then
         return false, "no_money"
     end
-    if F.Trade.overLimit(o.bid) or listing and o.bid > F.Deals.budget() then
+    if F.Trade.overLimit(o.bid) or o.bid > F.Deals.budget() then
         return false, "spend_limit"
     end
     if not F.Trade.wayFree() then
@@ -891,6 +912,10 @@ local function answerAmount(b, how, wallet)
     if amount > wallet then
         return nil, "no_money"
     end
+    -- One deal is about the whole price of the auction, a visit only about the gold still to leave.
+    if amount > F.Deals.budget() or F.Trade.overLimit(extra) then
+        return nil, "spend_limit"
+    end
     return amount
 end
 
@@ -902,6 +927,7 @@ end
 --            hold     leading: nothing to do
 --            let_go   outbid past what the item is worth to you
 --            no_money the next bid is more than you have
+--            spend_limit  the price goes over One deal or what the visit may still spend
 function B.mine()
     local c = char()
     local scope = F.Engine.scope()
@@ -983,8 +1009,17 @@ function B.mine()
             and row.seller ~= "blocked"
             and not (b.pending and F.Engine.clock() - (b.pending.at or 0) <= B.PENDING)
         then
-            row.canBid = row.status == "outbid" and answerAmount(b, "rebid", wallet) ~= nil
-            row.canBuy = answerAmount(b, "buyout", wallet) ~= nil
+            local again, whyBid = answerAmount(b, "rebid", wallet)
+            local whole, whyBuy = answerAmount(b, "buyout", wallet)
+            row.canBid = row.status == "outbid" and again ~= nil
+            row.canBuy = whole ~= nil
+            -- The price a spending limit holds back: the page names the reason beside a dead button.
+            row.overLimit = row.status == "outbid" and whyBid == "spend_limit" and b.next
+                or whyBuy == "spend_limit" and b.buyout
+                or nil
+            if (row.advice == "rebid" and whyBid or row.advice == "buyout" and whyBuy) == "spend_limit" then
+                row.advice = "spend_limit"
+            end
         end
         row.profit = value and row.price and value - row.price or nil
         if row.profit and row.profit < minProfit and row.advice == "hold" then
@@ -1051,10 +1086,6 @@ function B.answer(auctionID, how)
     local amount, reason = answerAmount(b, how, F.Engine.wallet())
     if not amount then
         return false, reason
-    end
-    -- Only the money the bid does not hold yet is new spending (a leading bid bought out).
-    if F.Trade.overLimit(amount - (b.counted or 0)) then
-        return false, "spend_limit"
     end
     if not F.AH.isOpen() or not F.Trade.wayFree() then
         return false, "buy_busy"

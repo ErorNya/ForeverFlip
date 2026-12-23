@@ -384,10 +384,11 @@ local function primary()
     else
         local a = cancelTarget()
         if a then
-            local _, why = F.Trade.cancelAuction(a)
+            local ok, why = F.Trade.cancelClick(a)
             say(why)
-            -- A busy way keeps the auction selected, so the next click cancels it, not the next undercut.
-            if why ~= "post_busy" then
+            -- A busy way or a fee to agree to keeps the auction selected, so the next click cancels
+            -- it, not the next undercut.
+            if ok or not why then
                 select_(nil)
             end
             return
@@ -797,7 +798,7 @@ local function createSimple()
     th.variant(w.scan, "primary", true)
     w.scan:SetPoint("TOPLEFT", PAD, -98.3)
     w.second = tool("Check all", "check", secondary)
-    UI.tip(w.second, "Check all", UI.checkAllHint, "ANCHOR_TOP")
+    UI.checkAllTip(w.second, "ANCHOR_TOP")
     w.second:SetPoint("LEFT", w.scan, "RIGHT", 7, 0)
     -- How much the tab lists, and how old the scan behind it is.
     w.age = text(w, "GameFontHighlightSmall")
@@ -1121,7 +1122,7 @@ function UI.refreshSimple()
     w.empty:SetShown(#rows == 0)
 
     local stop = F.Deals.stoppingWork()
-    name(w.second, L(stop and "Stop" or "Check all"))
+    UI.checkAllCaption(w.second, stop)
     w.second:SetEnabled(
         stop and true or #rows > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true or false
     )
@@ -1167,7 +1168,8 @@ function UI.refreshSimple()
         total = total and total > 0 and total or nil
     else
         local a = cancelTarget()
-        name(w.main, L("Cancel auction"))
+        local asked = a or F.Trade.undercutList()[1]
+        name(w.main, L(asked and F.Trade.cancelAsked(asked.auctionID) and "Confirm" or "Cancel auction"))
         w.main:SetEnabled(a ~= nil or #F.Trade.undercutList() > 0)
         each = a and a.price
         total = each and each * (a.qty or 1)

@@ -173,6 +173,35 @@ class BetweenHousesTests(unittest.TestCase):
         assert(r.cols[5]:GetText():find(tostring(math.floor(perDay + 0.5)), 1, true), r.cols[5]:GetText())
         assert(sure == nil or r.cols[6]:GetText() ~= '-', 'Sure is shown when the selling house has one')''')
 
+    def test_the_status_says_how_old_the_price_is_and_what_the_trip_bought(self):
+        run(SETUP + TWO_HOUSES + '''
+        local at = now - 60
+        F.Transfer.scannedAt = function() return at end
+        UI.show('transfer'); UI.refresh()
+        local t = UI.transferState.table
+        local r = t.rows[1]
+        assert(t.headers[8]:GetText() == 'Status' and r.cols[7]:GetText():find('From scan'), r.cols[7]:GetText())
+        at = now - 7200
+        UI.refresh()
+        assert(r.cols[7]:GetText():find('Old scan'), r.cols[7]:GetText())
+        assert(F.Transfer.start('out'))
+        F.Transfer.trip().items['c:100'].bought = 10
+        UI.refresh()
+        assert(r.cols[7]:GetText():find('Bought'), r.cols[7]:GetText())''')
+
+    def test_the_meter_of_sure_makes_room_for_the_sign_of_an_estimate(self):
+        run(SETUP + TWO_HOUSES + '''
+        UI.show('transfer'); UI.refresh()
+        local r = UI.transferState.table.rows[1]
+        local x
+        r.sureBar.track.SetPoint = function(_, _, _, _, to) x = to end
+        UI.showSure(r, 6, 1, true)
+        local widest = x
+        UI.showSure(r, 6, .6, true)
+        local estimate = x
+        UI.showSure(r, 6, .6, false)
+        assert(widest < estimate and estimate < x, widest .. ' ' .. estimate .. ' ' .. x)''')
+
 
 if __name__ == "__main__":
     unittest.main()

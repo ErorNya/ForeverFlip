@@ -1352,15 +1352,7 @@ local function mine()
         p.refresh()
     end)
     local more = UI.barMenu(bar, { refresh })
-    local function feeFor(id)
-        local ok, fee = pcall(A.cancelCost, id)
-        if ok and U.finite(fee) and fee >= 0 then
-            return fee
-        end
-        if ok and not F.AH.hasCancelCost() then
-            return 0
-        end
-    end
+    local feeFor = T.cancelFee
     local cancel = button(bar, "Cancel auction", UI.PAGE_ROW, function()
         -- A busy way is T.cancelAuction's to answer: it makes the background rest. Returning here
         -- before it left a pressable button doing nothing, and the next click found the way busy too.

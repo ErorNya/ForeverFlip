@@ -47,6 +47,18 @@ function UI.common.saveBidPlan()
     end
 end
 
+-- The limits typed in the picker: the price or the percent, and the quantity (one when left empty).
+-- Nothing while either cannot be read.
+function UI.common.draftLimits()
+    local max, percent = S.parseMax(UI.shopMax:GetText())
+    local typed = UI.shopQty:GetText() or ""
+    local qty = typed == "" and 1 or tonumber(typed)
+    if not max and not percent or not U.finite(qty) or qty < 1 or qty ~= math.floor(qty) then
+        return nil
+    end
+    return { max = max, percent = percent, qty = qty }
+end
+
 -- Keep the result beside the field until the player edits it. The next
 -- draft may already be on screen when the auction house answers.
 function UI.common.shopLookupState()
@@ -75,12 +87,15 @@ function UI.common.shopLookupState()
     if not sameDraft then
         request = nil
     end
-    local label = errorText and L("Retry") or request and L("Checking...") or L(UI.classic and "Add" or "Choose item")
+    local label = errorText and L("Retry")
+        or request and L("Checking...")
+        or L(UI.classic and "Add" or UI.shopHidden and "Hide item" or "Add to list")
     if button:GetText() ~= label then
         button:SetText(label)
     end
     local entry = UI.shopHidden and UI.hiddenItem or UI.shopItem
-    button:SetEnabled((not request or errorText ~= nil) and (UI.classic or (entry:GetText() or "") ~= ""))
+    local ready = UI.classic or (entry:GetText() or "") ~= "" and (UI.shopHidden or UI.common.draftLimits() ~= nil)
+    button:SetEnabled((not request or errorText ~= nil) and ready or false)
     if UI.shopLookupError ~= errorText then
         UI.shopLookupError = errorText
         if errorText then
@@ -96,14 +111,14 @@ end
 
 function UI.common.addShoppingRule()
     local rawMax, rawQty = UI.shopMax:GetText(), UI.shopQty:GetText()
-    local max, percent = S.parseMax(rawMax == "" and not UI.classic and "1s" or rawMax)
+    local max, percent = S.parseMax(rawMax)
     local qty = tonumber(rawQty)
     if not max and not percent or rawQty ~= "" and (not U.finite(qty) or qty < 1 or qty ~= math.floor(qty)) then
         F.Engine.notify("values")
         return
     end
     if not qty and not UI.classic then
-        qty = 20
+        qty = 1
     end
     local typed, draft = UI.shopItem:GetText(), UI.shopDraft
     local request = { typed = typed, max = rawMax, qty = rawQty, visit = F.Engine.visit }
@@ -133,6 +148,11 @@ function UI.common.addShoppingRule()
         then
             UI.shopItem:SetText("")
             UI.shopDraft = nil
+            if not UI.classic then
+                -- The next item starts with its own price, not with this one's.
+                UI.shopMax:SetText("")
+                UI.shopQty:SetText("1")
+            end
             if UI.section == "shop" and not UI.shopHidden then
                 UI.revealShopping = key
                 UI.selectShopping(key)
@@ -1109,11 +1129,13 @@ function UI.auctionatorShopping()
     show()
 end
 
--- The item picker: Add item on the Shopping list. The field finds items by name among the prices this
--- house has; with nothing typed it offers what is in the bags. A click takes the item and puts its
--- usual price in "Up to"; Choose item (or Enter) puts it on the list. A name the addon has no price
--- for is looked up on the auction house.
+-- The window of Add item and Hide item: find the item, then say what to pay and how many. The field
+-- at the top finds items by name among the prices this house has; with nothing typed the list is what
+-- is in the bags. A click takes the item, and the panel under the list shows its prices and asks for the
+-- two limits, filled in already. A name the addon has no price for is looked up on the auction house.
 local PICK_ROWS = 6
+-- Where the list starts, its height, the height of the panel under it and the room its fields take.
+local PICKER_TOP, PICKER_LIST, PICKER_ENTRY, LIMITS_ROOM = 101, 265.6, 62, 218
 local suggestIndex, picker
 
 -- { key, id, name, folded } of every item with a usual price on this house, built once a scope.
@@ -1162,19 +1184,6 @@ local function bagNames()
     return list
 end
 
-local CATEGORIES = {
-    { "All", "layout-grid" },
-    { "Trade Goods", "layers", 7 },
-    { "Herb", "sparkles", 7, 9 },
-}
-local function inCategory(e, category)
-    if not category[3] then
-        return true
-    end
-    local class, sub = F.Compat.itemClass(e.id)
-    return class == category[3] and (not category[4] or sub == category[4])
-end
-
 local function pickerEntry()
     return UI.shopHidden and UI.hiddenItem or UI.shopItem
 end
@@ -1189,7 +1198,7 @@ local function found()
     local first, inside = {}, {}
     for _, e in ipairs(#wanted < 2 and bagNames() or suggestNames()) do
         local at = wanted == "" and 1 or e.folded:find(wanted, 1, true)
-        if at and inCategory(e, picker.category) then
+        if at then
             local into = at == 1 and first or inside
             into[#into + 1] = e
         end
@@ -1205,6 +1214,93 @@ local function found()
     return first
 end
 
+-- The item the field names: the draft another page opened, or the item of that name.
+local function named()
+    local typed = pickerEntry():GetText() or ""
+    local draft = UI.shopDraft
+    if typed == "" then
+        return nil
+    elseif draft and not UI.shopHidden and draft.name == typed then
+        return draft
+    end
+    local taken = picker.taken
+    if taken and taken.name == typed then
+        return taken
+    end
+    for _, e in ipairs(picker.items) do
+        if e.name == typed then
+            return e
+        end
+    end
+end
+
+local function usualOf(key)
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    local usual = h and F.Market.usual(h)
+    return U.finite(usual) and usual > 0 and math.floor(usual + 0.5) or nil
+end
+
+-- What the window still waits for, or what the purchase may come to.
+local function pickerSays(entry)
+    local typed = pickerEntry():GetText() or ""
+    if typed == "" then
+        local pages = math.max(1, math.ceil(#picker.items / PICK_ROWS))
+        return UI.shopHidden and L("Hidden items never become deals.")
+            or pages > 1 and string.format(L("Page %d of %d"), picker.offset / PICK_ROWS + 1, pages)
+            or #picker.items > 0 and L("Items in your bags")
+            or ""
+    elseif UI.shopHidden then
+        return L("Hidden items never become deals.")
+    end
+    local limits = UI.common.draftLimits()
+    if not limits then
+        return UI.C.warn .. L("Enter the most you pay for one and how many.") .. "|r"
+    end
+    local usual = entry and usualOf(entry.key)
+    local each = limits.max or usual and math.floor(usual * limits.percent / 100)
+    return each and string.format(L("At most %s in total"), U.money(each * limits.qty)) or ""
+end
+
+-- The panel under the list, for what is in the fields now.
+local function paintEntry()
+    if not picker then
+        return
+    end
+    local typed, panel = pickerEntry():GetText() or "", picker.entry
+    local open = not UI.shopHidden and (typed ~= "" or UI.shopMax:GetText() ~= "")
+    for _, e in ipairs({ UI.shopMax, UI.shopQty }) do
+        e:SetShown(open)
+        e.label:SetShown(open)
+    end
+    panel.icon:SetShown(open)
+    panel.rim:SetShown(open)
+    panel.name:SetShown(open)
+    panel.info:SetShown(open)
+    panel.hint:SetShown(not open)
+    local e = named()
+    if open then
+        local id = e and (e.id or (U.parseKey(e.key) or {}).id)
+        panel.icon:SetTexture(id and icon(id) or 134400)
+        panel.name:SetText(U.linkName(typed) or typed)
+        local parts = {}
+        if e then
+            local history = F.Data.market(F.db, F.Engine.scope()).history
+            local cheap, usual = S.cheapest(e.key, history, F.Engine.clock()), usualOf(e.key)
+            parts[1] = cheap and string.format(L("cheapest %s"), U.money(cheap))
+            parts[#parts + 1] = usual and string.format(L("%s usual"), U.money(usual))
+            if S.saved(e.key) then
+                parts[#parts + 1] = L("on your list")
+            end
+        end
+        panel.info:SetText(
+            parts[1] and UI.sentence(table.concat(parts, " · "))
+                or not e and L("Looked up on the auction house when you add it.")
+                or L("No price seen yet.")
+        )
+    end
+    picker.status:SetText(pickerSays(e))
+end
+
 local function paintPicker()
     if not picker or not picker:IsShown() then
         return
@@ -1212,21 +1308,17 @@ local function paintPicker()
     local rows, items = {}, picker.items
     local size = PICK_ROWS
     picker.offset = math.max(0, math.min(picker.offset, math.floor((#items - 1) / size) * size))
-    local history = F.Data.market(F.db, F.Engine.scope()).history
     local typed = pickerEntry():GetText()
-    local chosen
     for i = 1, math.min(size, #items - picker.offset) do
         local e = items[picker.offset + i]
-        local usual = history[e.key] and F.Market.usual(history[e.key])
+        local usual, held = usualOf(e.key), F.Crafting.have(e.id, true)
         local parts = {}
-        local held = F.Crafting.have(e.id, true)
         if held > 0 then
             parts[1] = string.format(L("%d in bags"), held)
         end
-        if U.finite(usual) and usual > 0 then
-            parts[#parts + 1] = string.format(L("%s usual"), U.plainMoney(math.floor(usual + 0.5)))
+        if usual then
+            parts[#parts + 1] = string.format(L("%s usual"), U.plainMoney(usual))
         end
-        chosen = chosen or e.name == typed and e
         rows[i] = {
             icon = icon(e.id),
             name = e.name,
@@ -1242,19 +1334,38 @@ local function paintPicker()
     picker.empty:SetShown(#items == 0)
     picker.empty:SetText(
         (typed or "") == "" and L("Type the name of an item.")
-            or L("No match here. Choose item looks for this name on the auction house.")
+            or L("No item of that name has a price here yet. You can still add it.")
     )
-    local pages = math.max(1, math.ceil(#items / size))
-    picker.status:SetText(
-        chosen and string.format(L("Selected %s"), chosen.name)
-            or pages > 1 and string.format(L("Page %d of %d"), picker.offset / size + 1, pages)
-            or L("Select one item")
-    )
-    picker.prev:SetShown(pages > 1)
-    picker.next:SetShown(pages > 1)
+    local paged = #items > size
+    picker.prev:SetShown(paged)
+    picker.next:SetShown(paged)
     picker.prev:SetEnabled(picker.offset > 0)
     picker.next:SetEnabled(picker.offset + size < #items)
     picker.foot.buttons({ picker.prev, picker.next, picker.cancel, UI.shopAdd })
+    paintEntry()
+end
+
+-- Fills the limits for an item: those of its rule when it is on the list, else its usual price. What
+-- the player typed stays; what an earlier choice filled in does not.
+local function fillLimits(e)
+    if UI.shopHidden or not e then
+        return
+    end
+    local rule, usual = S.saved(e.key), usualOf(e.key)
+    local max = rule and (rule.percent and rule.percent .. "%" or rule.max and U.plainMoney(rule.max))
+        or usual and U.plainMoney(usual)
+        or ""
+    local shown = UI.shopMax:GetText()
+    if shown == "" or shown == picker.filledMax then
+        UI.shopMax:SetText(max)
+        picker.filledMax = max
+    end
+    local qty = tostring(rule and rule.qty or 1)
+    shown = UI.shopQty:GetText()
+    if shown == "" or shown == "1" or shown == picker.filledQty then
+        UI.shopQty:SetText(qty)
+        picker.filledQty = qty
+    end
 end
 
 -- Reads the list again for what the field holds.
@@ -1262,7 +1373,10 @@ function UI.shopSuggest()
     if not picker then
         return
     end
-    picker.items, picker.offset, picker.cursor = found(), 0, nil
+    picker.items, picker.offset, picker.cursor, picker.taken = found(), 0, nil, false
+    if (pickerEntry():GetText() or "") ~= "" and picker:IsShown() then
+        fillLimits(named())
+    end
     paintPicker()
 end
 
@@ -1270,27 +1384,36 @@ function UI.shopSuggestChoose(e)
     if not e then
         return
     end
+    picker.taken = e
+    if not UI.shopHidden and e.key:sub(1, 2) == "c:" then
+        -- A commodity is this very item: Add needs no search for its name. Gear of one name comes in
+        -- several kinds, so that still goes through the lookup.
+        UI.shopDraft = { key = e.key, name = e.name }
+    end
     UI.common.put(pickerEntry(), e.name)
-    local h = F.Data.market(F.db, F.Engine.scope()).history[e.key]
-    local usual = h and F.Market.usual(h)
-    if not UI.shopHidden and UI.shopMax:GetText() == "" and U.finite(usual) and usual > 0 then
-        UI.shopMax:SetText(U.plainMoney(math.floor(usual + 0.5)))
-    end
-    if UI.layoutShopEntry then
-        UI.layoutShopEntry()
-    end
+    fillLimits(e)
+    UI.common.shopLookupState()
     paintPicker()
+    if not UI.shopHidden and picker:IsShown() then
+        -- The next thing to fill in: the price while there is none, else the quantity.
+        local next = UI.shopMax:GetText() == "" and UI.shopMax or UI.shopQty
+        next:SetFocus()
+        next:HighlightText()
+    end
 end
 
--- Enter in the field: takes the row under the cursor. False when none is (Enter adds).
+-- Enter in the field takes the row under the cursor, or the first one while the text names no item.
+-- False when there is nothing to take: Enter then adds.
 function UI.shopSuggestPick()
-    if not picker or not picker:IsShown() or not picker.cursor then
+    if not picker or not picker:IsShown() then
         return false
     end
-    local e = picker.items[picker.offset + picker.cursor]
+    local typed = pickerEntry():GetText() or ""
+    local at = picker.cursor or typed ~= "" and not named() and 1
+    local e = at and picker.items[picker.offset + at]
     picker.cursor = nil
-    UI.shopSuggestChoose(e)
-    return e ~= nil
+    UI.shopSuggestChoose(e or nil)
+    return e ~= nil and e ~= false
 end
 
 function UI.openItemPicker()
@@ -1298,68 +1421,201 @@ function UI.openItemPicker()
     local hidden = UI.shopHidden and true or false
     UI.shopItem:SetShown(not hidden)
     UI.hiddenItem:SetShown(hidden)
-    picker.heading:SetText(L(hidden and "Choose an item to hide" or "Choose an item"))
-    picker.note:SetText(
-        L(
-            hidden and "Hidden items never become deals."
-                or "Set the most you pay for one and how many to buy, or leave them empty."
-        )
-    )
+    picker.setName(hidden and "Hide item" or "Add item")
+    picker.entry:SetShown(not hidden)
+    picker:SetHeight(PICKER_TOP + PICKER_LIST + (hidden and 0 or PICKER_ENTRY + 7) + 7 + UI.DIALOG_FOOT + UI.DIALOG_PAD)
+    if UI.shopQty:GetText() == "" then
+        UI.shopQty:SetText("1")
+    end
     UI.common.showWindow(picker)
     UI.shopSuggest()
     UI.common.shopLookupState()
-    UI.layoutShopEntry()
     pickerEntry():SetFocus()
 end
 
--- The window the item fields stand in. The page makes the fields and Choose item (UI.createShop).
+-- The fields of the window: the item at the top, the two limits in the panel under the list.
+local function pickerFields()
+    local theme, colors = UI.theme, UI.theme.rgb
+    UI.shopItem, UI.hiddenItem = UI.inputRow(picker, "Find item"), UI.inputRow(picker, "Find item")
+    for _, e in ipairs({ UI.shopItem, UI.hiddenItem }) do
+        e:ClearAllPoints()
+        e:SetPoint("TOPLEFT", picker, "TOPLEFT", UI.DIALOG_PAD, -UI.DIALOG_TOP)
+        e:SetPoint("TOPRIGHT", picker, "TOPRIGHT", -UI.DIALOG_PAD, -UI.DIALOG_TOP)
+        e:SetHeight(29.9)
+        UI.dialogSearch(e)
+    end
+    local panel = CreateFrame("Frame", nil, picker)
+    panel:SetPoint("TOPLEFT", picker.list, "BOTTOMLEFT", 0, -7)
+    panel:SetPoint("TOPRIGHT", picker.list, "BOTTOMRIGHT", 0, -7)
+    panel:SetHeight(PICKER_ENTRY)
+    theme.panel(panel, colors.panel, colors.line)
+    picker.entry = panel
+    panel.icon = panel:CreateTexture(nil, "ARTWORK")
+    panel.icon:SetSize(30, 30)
+    panel.icon:SetPoint("LEFT", 12.3, 0)
+    panel.rim = theme.itemRim(panel, panel.icon)
+    local function line(font, y)
+        local fs = text(panel, "GameFontHighlight")
+        fs:SetFontObject(font)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        fs:SetPoint("LEFT", 52, y + theme.TEXT_LIFT)
+        fs:SetPoint("RIGHT", -LIMITS_ROOM, y + theme.TEXT_LIFT)
+        UI.hoverOnly(fs)
+        return fs
+    end
+    panel.name = line(theme.strong("ForeverFlipDialogItem", 12.3, colors.white), 8)
+    panel.info = line(theme.text("ForeverFlipDialogInfo", 10.5, colors.muted), -8.3)
+    panel.hint = text(panel, "GameFontHighlightSmall")
+    panel.hint:SetFontObject(theme.text("ForeverFlipSellerHelp", 10.5, colors.muted))
+    panel.hint:SetPoint("CENTER", 0, theme.TEXT_LIFT)
+    panel.hint:SetText(L("Choose an item to set its price and quantity."))
+    -- A caption over its field.
+    local function limit(caption, width, right)
+        local e = UI.shared.editbox(panel, width)
+        e:SetSize(width, 26.3)
+        local field = rawget(e, "ffField")
+        if field then
+            field.m:ClearAllPoints()
+            field.m:SetAllPoints(e)
+        end
+        e:SetTextInsets(6, 6, 0, 0)
+        e:SetFontObject(theme.text("ForeverFlipField", 11.4, colors.soft))
+        e:ClearAllPoints()
+        e:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -right, 8)
+        e.label = text(panel, "GameFontHighlightSmall")
+        e.label:SetFontObject(theme.text("ForeverFlipDialogInfo", 10.5, colors.muted))
+        e.label:SetText(L(caption))
+        e.label:SetPoint("BOTTOMLEFT", e, "TOPLEFT", 1, 5 + theme.TEXT_LIFT)
+        return e
+    end
+    UI.shopQty, UI.shopMax = limit("Quantity", 64, 12.3 + 118 + 10), limit("Most per unit", 118, 12.3)
+    UI.shopQty:SetText("1")
+    UI.tip(
+        UI.shopMax,
+        "Most per unit",
+        "The most you pay for one: a price (12g 50s) or a share of the usual price (80%)."
+    )
+    UI.layoutShopEntry = paintEntry
+end
+
+-- What typing, Enter and Tab do in the fields.
+local function pickerKeys()
+    local function changed(self)
+        local draft = UI.shopDraft
+        if self == UI.shopItem and draft and draft.name ~= self:GetText() then
+            UI.shopDraft = nil
+        end
+        UI.common.shopLookupState()
+        if UI.common.typed(self) then
+            UI.shopSuggest()
+        end
+        paintEntry()
+    end
+    UI.shopItem.onEntryChanged, UI.hiddenItem.onEntryChanged = changed, changed
+    -- Some client skins replace the field's OnTextChanged after inputRow sets it, so the button's state
+    -- hangs on the field as well: an edit of a failed draft always resets it.
+    local function edited()
+        UI.common.shopLookupState()
+        paintEntry()
+    end
+    for _, e in ipairs({ UI.shopItem, UI.shopMax, UI.shopQty }) do
+        if e:GetScript("OnTextChanged") then
+            e:HookScript("OnTextChanged", edited)
+        else
+            e:SetScript("OnTextChanged", edited)
+        end
+    end
+    for _, e in ipairs({ UI.shopItem, UI.hiddenItem }) do
+        UI.shopSuggestKeys(e)
+        e:SetScript("OnEnterPressed", function(self)
+            if UI.shopSuggestPick() then
+                return
+            end
+            self:ClearFocus()
+            UI.shopAdd:Click()
+        end)
+    end
+    for e, after in pairs({ [UI.shopItem] = UI.shopQty, [UI.shopQty] = UI.shopMax, [UI.shopMax] = UI.shopItem }) do
+        e:SetScript("OnTabPressed", function()
+            after:SetFocus()
+        end)
+    end
+    for _, e in ipairs({ UI.shopQty, UI.shopMax }) do
+        e:SetScript("OnEnterPressed", function(self)
+            self:ClearFocus()
+            UI.shopAdd:Click()
+        end)
+        e:HookScript("OnEscapePressed", function()
+            picker:Hide()
+        end)
+    end
+end
+
+local function hideTyped()
+    local typed = UI.hiddenItem:GetText()
+    F.Engine.notify("looking")
+    S.find(typed, function(key, name, message)
+        if not key then
+            return F.Engine.notify(message)
+        end
+        if not S.blocked(key) then
+            local saved = S.saved(key)
+            if saved then
+                S.remove(key)
+            end
+            S.block(key, name, saved or "here")
+        end
+        if UI.hiddenItem:GetText() == typed then
+            UI.hiddenItem:SetText("")
+        end
+        picker:Hide()
+        F.Engine.notify("saved")
+    end)
+end
+
 function UI.createItemPicker()
     local theme, colors = UI.theme, UI.theme.rgb
-    picker = UI.dialog("ForeverFlipItemPicker", WIDTHS.item, 470.6, "Item picker")
+    picker = UI.dialog("ForeverFlipItemPicker", WIDTHS.item, PICKER_TOP + PICKER_LIST + 140, "Add item")
     UI.itemPicker = picker
     picker:Hide()
-    UI.dialogIntro(picker)
-    picker.setIcon("shopping-bag")
+    picker.items, picker.offset, picker.taken = {}, 0, false
     UI.dialogList(picker, "item")
-    picker.list:SetPoint("TOP", picker, "TOP", 0, -143.5)
-    picker.list:SetHeight(265.6)
+    picker.list:SetPoint("TOP", picker, "TOP", 0, -PICKER_TOP)
+    picker.list:SetHeight(PICKER_LIST)
     UI.dialogFoot(picker)
     picker.empty = text(picker.list, "GameFontHighlightSmall")
     picker.empty:SetFontObject(theme.text("ForeverFlipSellerEmpty", 12.3, colors.white))
     picker.empty:SetPoint("CENTER")
-    picker.items, picker.offset, picker.category = {}, 0, CATEGORIES[1]
-    picker.prev = UI.dialogArrow(picker.foot, "chevron-left", function()
-        picker.offset, picker.cursor = picker.offset - PICK_ROWS, nil
+    pickerFields()
+    local function turn(step)
+        picker.offset, picker.cursor = picker.offset + step * PICK_ROWS, nil
         paintPicker()
+    end
+    picker.prev = UI.dialogArrow(picker.foot, "chevron-left", function()
+        turn(-1)
     end)
     picker.next = UI.dialogArrow(picker.foot, "chevron-right", function()
-        picker.offset, picker.cursor = picker.offset + PICK_ROWS, nil
-        paintPicker()
+        turn(1)
     end)
     picker.cancel = UI.dialogButton(button(picker.foot, "Cancel", 79, function()
         picker:Hide()
     end))
-    -- The categories over the list.
-    local chips = {}
-    local x = -UI.DIALOG_PAD
-    for i = #CATEGORIES, 1, -1 do
-        local category = CATEGORIES[i]
-        local b = UI.dialogChip(picker, category[1], category[2], 101.5, function(self)
-            picker.category = category
-            for _, other in ipairs(chips) do
-                other.choose(other == self)
+    UI.shopAdd = UI.dialogButton(
+        button(picker.foot, "Add to list", 112, function()
+            if UI.shopHidden then
+                hideTyped()
+            else
+                UI.common.addShoppingRule()
             end
-            UI.shopSuggest()
-        end)
-        b:SetPoint("TOPRIGHT", picker, "TOPRIGHT", x, -107.9)
-        x = x - 105.1
-        b.choose(i == 1)
-        table.insert(chips, 1, b)
-    end
-    picker.chips = chips
+        end),
+        true
+    )
+    pickerKeys()
     picker:HookScript("OnHide", function()
-        UI.shopItem:ClearFocus()
-        UI.hiddenItem:ClearFocus()
+        for _, e in ipairs({ UI.shopItem, UI.hiddenItem, UI.shopMax, UI.shopQty }) do
+            e:ClearFocus()
+        end
     end)
     return picker
 end

@@ -395,35 +395,3 @@ function UI.dialogSearch(e)
         ghost:SetPoint("LEFT", 29.9, T.TEXT_LIFT)
     end
 end
-
--- One choice of a row of filters: an icon and a word in a cell, violet while it is on.
-function UI.dialogChip(parent, caption, iconName, width, click)
-    local T, C = UI.theme, UI.theme.rgb
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, 27.2)
-    local cell = T.box(b, "BACKGROUND", -2, "chip")
-    local mark = b:CreateTexture(nil, "ARTWORK")
-    T.asset(mark, "icon-" .. iconName, 13.2, 14)
-    local label = text(b, "GameFontHighlightSmall")
-    label:SetPoint("CENTER", 9.6, T.TEXT_LIFT)
-    label:SetText(L(caption))
-    mark:SetPoint("RIGHT", label, "LEFT", -5.3, -T.TEXT_LIFT)
-    local hover = T.rect(b, "HIGHLIGHT", 0, C.white, 0.05)
-    hover:SetAllPoints()
-    function b.choose(on)
-        b.chosen = on
-        cell:set(on and "chip-on" or "chip")
-        label:SetFontObject(
-            on and T.strong("ForeverFlipPageTabOn", 10.54, C.word) or T.text("ForeverFlipPageTab", 10.54, C.soft)
-        )
-        local ink = on and C.word or C.soft
-        mark:SetVertexColor(ink[1], ink[2], ink[3])
-    end
-    b:SetScript("OnClick", function(self)
-        S.F.Engine.input()
-        click(self)
-    end)
-    b.label = label
-    b.choose(false)
-    return b
-end

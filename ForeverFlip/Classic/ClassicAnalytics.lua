@@ -497,18 +497,8 @@ ForeverFlip.classicWindow(function()
         local timingView = UI.marketView == "cheapNow" or UI.marketView == "sellNow"
         -- The third column holds the lowest price today, or the best time on the timing lists.
         UI.marketTable.headers[3]:SetText(L(timingView and "Best time" or "Cheapest"))
-        local list = UI.marketTable.sort(m[UI.marketView] or {}, function(e, column)
-            if column == 1 then
-                return nameOf(e.key)
-            elseif column == 2 then
-                return e.market
-            elseif column == 3 then
-                return timingView and e.timing and e.timing.now or e.cheap
-            elseif column == 4 then
-                return timingView and e.timing and e.timing.now or e.change
-            end
-            return e.perDay
-        end)
+        local bestTime, soldADay, sortValue = UI.common.marketFigures(UI.marketView)
+        local list = UI.marketTable.sort(m[UI.marketView] or {}, sortValue)
         fillMarketRows(list, function(row, e)
             local item = U.parseKey(e.key)
             row.key = e.key
@@ -517,17 +507,14 @@ ForeverFlip.classicWindow(function()
             row.cols[1]:SetText(U.money(e.market))
             if (UI.marketView == "cheapNow" or UI.marketView == "sellNow") and e.timing then
                 -- Timing views: when it is cheapest/dearest and how now compares.
-                local s = UI.marketView == "cheapNow" and e.timing.high or e.timing.low
-                row.cols[2]:SetText((UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slotName(s))
+                local slot = slotName(bestTime(e))
+                row.cols[2]:SetText((UI.marketView == "cheapNow" and L("sell: ") or L("buy: ")) .. slot)
                 row.cols[3]:SetText(percent(e.timing.now - 1))
             else
                 row.cols[2]:SetText(e.cheap and U.money(e.cheap) or "-")
                 row.cols[3]:SetText(percent(e.change))
             end
-            -- The list is ranked by the item's own sales; the figure shown is every page's.
-            local h = F.Data.market(F.db, F.Engine.scope()).history[e.key]
-            local sale = h and F.Deals.rateOf(e.key, h, e.market, F.Engine.clock())
-            local perDay = sale and sale.known and sale.perDay or e.perDay
+            local perDay, sale = soldADay(e)
             row.cols[4]:SetText(UI.dailyCell(perDay, sale, true))
         end)
         local empty = UI.marketTable.empty

@@ -284,6 +284,9 @@ function UI.craftStartRun()
             warning = warning(products, plan),
             quantity = products,
             product = recipeName(s),
+            most = function()
+                return F.Crafting.canMake(s)
+            end,
             onQuantity = function(value)
                 if value and value > 0 then
                     UI.craftCount:SetText(tostring(math.floor(value)))

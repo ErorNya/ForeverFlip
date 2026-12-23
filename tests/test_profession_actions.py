@@ -228,7 +228,7 @@ class ProfessionActions(unittest.TestCase):
         assert(T.op and T.op.qty==6 and T.op.cost==360 and T.op.browseOrder)
         fire('COMMODITY_PRICE_UPDATED',60,360)
         UI.refresh()
-        assert(popup.confirm:GetText()==F.Locale.text('Confirm purchase'))
+        assert(popup.confirm:GetText()==(UI.classic and F.Locale.text('Confirm purchase') or F.Locale.text('Confirm')..' '..F.Util.tradeMoney(360)))
         popup.confirm:Click()
         assert(not lastCall('ConfirmCommoditiesPurchase'))
         now=now+1

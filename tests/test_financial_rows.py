@@ -61,6 +61,7 @@ class FinancialRows(unittest.TestCase):
         assert(plain(r.cols[3]):find('10s 50c',1,true))
         assert(same(r.cols[4],'23s 02c'))
         assert(same(r.cols[5],'2s 83c'))
+        if not UI.classic then assert(same(r.cols[6],'8s 48c'),plain(r.cols[6])) end
         local totals=UI.dealTotals(D.list,now,true)
         assert(totals.cost==2302 and totals.positiveProfit==848 and totals.positiveExpected==848)
         money=0

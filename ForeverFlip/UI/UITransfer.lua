@@ -38,23 +38,24 @@ function UI.createTransfer(p)
         area,
         {
             { "Name" },
-            { "Qty", 57.3, nil, "How many to take; under way, bought of how many." },
+            { "Qty", 60, nil, "How many to take; under way, bought of how many." },
             {
                 "Buy up to",
-                115.7,
+                108,
                 nil,
                 "The most to pay each and still make 25% after the other house's cut and deposit.",
                 money = true,
             },
-            { "Sells there", 135.2, nil, "The usual price at the house you sell in.", money = true },
-            { "Profit", 147.4, money = true },
+            { "Sells there", 115, nil, "The usual price at the house you sell in.", money = true },
+            { "Profit", 122, money = true },
             {
                 "Est./day",
-                106,
+                86,
                 nil,
                 "Units a day sold at the house you sell in, at its price there; from the site while that house has no sales of its own.",
             },
-            { "Sure", 139.7, nil, "The chance a lot sells at that price at the house you sell in." },
+            { "Sure", 118, nil, "The chance a lot sells at that price at the house you sell in." },
+            { "Status", 88, nil, "How old the buying price is. On a trip, what is left to buy." },
         },
         ROWS,
         function(row)
@@ -177,6 +178,32 @@ local function lines(direction)
     return out, trip
 end
 
+-- What stands between a row and its purchase, in the words of the other deal pages: how old the price
+-- at the buying house is before a trip, and what became of the item during one.
+local function statusOf(e, plan, trip, now)
+    local D, word, tone = F.Deals, nil, UI.C.soft
+    if trip and e.bought >= e.qty then
+        word, tone = "bought", UI.C.good
+    elseif D.pending(e.key) then
+        word, tone = D.search and D.search.key == e.key and "checking" or "queued", UI.C.gold
+    elseif trip and F.Engine.scope() == trip.from then
+        local deal = D.forPurchase(e.key, "shop")
+        if deal and F.Trade.buyShown(deal) then
+            word, tone = "ready", UI.C.good
+        end
+    end
+    if not word then
+        local at = plan and F.Transfer.scannedAt(plan.from)
+        if at and now - at <= 1200 then
+            F.Engine.wakeAt(math.floor(at + 1200) + 1)
+            word, tone = "from scan", UI.C.white
+        else
+            word = "old scan"
+        end
+    end
+    return word, tone .. UI.sentence(L(word)) .. "|r"
+end
+
 local function scanned(scope)
     local at = F.Transfer.scannedAt(scope)
     return at and UI.age(at) or L("never scanned")
@@ -244,7 +271,16 @@ function UI.refreshTransfer()
         local item = U.parseKey(e.key)
         local stored = item and e.name ~= "item:" .. item.id and e.name or nil
         local there = sells[e]
-        return ({ S.nameOf(e.key, nil, stored), e.qty, e.max, e.sell, e.profit, there.perDay or -1, there.sure or -1 })[column]
+        return ({
+            S.nameOf(e.key, nil, stored),
+            e.qty,
+            e.max,
+            e.sell,
+            e.profit,
+            there.perDay or -1,
+            there.sure or -1,
+            (statusOf(e, plan, trip, now)),
+        })[column]
     end)
     local preview, cost, profit, sale = shown[1], 0, 0, 0
     for _, e in ipairs(list) do
@@ -282,6 +318,7 @@ function UI.refreshTransfer()
             local day = UI.perDay(there.perDay)
             r.cols[5]:SetText(there.site and there.perDay and UI.C.warn .. "~" .. day .. "|r" or day)
             UI.showSure(r, 6, there.sure, there.site)
+            r.cols[7]:SetText((select(2, statusOf(e, plan, trip, now))))
             r:Show()
         else
             UI.bindRowItem(r)

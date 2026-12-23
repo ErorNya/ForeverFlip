@@ -142,7 +142,7 @@ local d=F.Deals.get('c:11')
         F.UI.refresh()
         local r=F.UI.vendorTable.rows[1]
         assert(r and r:IsShown() and r.cols[1]:GetText()=='15', 'the whole offer is in the row')
-        assert(r.cols[6]:GetText():find('Funds',1,true), r.cols[6]:GetText())
+        assert(r.cols[7]:GetText():find('Funds',1,true), r.cols[7]:GetText())
         assert(F.UI.dealStateText(d):find('afford it yet',1,true))
         assert(r.cols[2]:GetText()==F.Util.tableMoney(9000))
         assert(r.cols[5]:GetText()==F.Util.money(d.exit-9000))

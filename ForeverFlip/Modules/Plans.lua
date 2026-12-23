@@ -185,7 +185,8 @@ function P.bought(planID, itemID)
         for _, c in pairs(chars) do
             local journal = type(c) == "table" and type(c.journal) == "table" and c.journal or {}
             for _, e in ipairs(journal) do
-                local item = e.kind == "buy" and e.plan and U.parseKey(e.key)
+                -- A player's own plan was once written here as its table (3.7.0-beta.3).
+                local item = e.kind == "buy" and e.plan and type(e.plan) ~= "table" and U.parseKey(e.key)
                 if item then
                     local k = e.plan .. ":" .. item.id
                     boughtOf[k] = (boughtOf[k] or 0) + (tonumber(e.qty) or 1)

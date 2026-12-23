@@ -51,6 +51,8 @@ class ShoppingTests(unittest.TestCase):
         local done
         Sh.find = function(text, callback) done = callback end
         UI.shopItem:SetText('Linen Cloth')
+        assert(not UI.shopAdd:IsEnabled(), 'a price is asked for')
+        UI.shopMax:SetText('2s'); UI.shopQty:SetText('20')
         UI.shopAdd:Click()
         UI.shopItem:SetText('Linen Bag')
         done('c:10','Linen Cloth')
@@ -64,6 +66,7 @@ class ShoppingTests(unittest.TestCase):
         local done
         Sh.find = function(text, callback) done = callback end
         UI.shopItem:SetText('Unknown cloth')
+        UI.shopMax:SetText('2s')
         UI.shopAdd:Click()
         assert(UI.shopAdd:GetText() == 'Checking...', UI.shopAdd:GetText())
         assert(not UI.shopAdd:IsEnabled(), 'checking should disable Add')
@@ -71,8 +74,8 @@ class ShoppingTests(unittest.TestCase):
         assert(UI.shopAdd:GetText():find('Retry', 1, true), UI.shopAdd:GetText() .. ':' .. #UI.shopAdd:GetText())
         assert(UI.shopAdd:IsEnabled(), 'retry should enable Add')
         UI.shopItem:SetText('Linen Cloth')
-        assert(UI.shopAdd:GetText() == 'Choose item', 'draft change: '..UI.shopAdd:GetText())
-        assert(UI.shopAdd:IsEnabled(), 'changed draft should enable Choose item')
+        assert(UI.shopAdd:GetText() == 'Add to list', 'draft change: '..UI.shopAdd:GetText())
+        assert(UI.shopAdd:IsEnabled(), 'changed draft should enable Add')
         """)
 
     def test_selected_list_rule_checks_and_buys_its_own_route(self):
@@ -240,8 +243,10 @@ class ShoppingTests(unittest.TestCase):
         assert(UI.itemPicker:IsShown() and item:IsShown() and not UI.hiddenItem:IsShown())
         assert(not UI.shopMax:IsShown() and not UI.shopQty:IsShown() and not UI.shopAdd:IsEnabled())
         item:SetText('Silk Cloth')
-        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown() and UI.shopAdd:IsEnabled())
-        UI.shopMax:SetText('2s')
+        assert(UI.shopMax:IsShown() and UI.shopQty:IsShown() and not UI.shopAdd:IsEnabled())
+        assert(UI.itemPicker.status:GetText():find('Enter the most you pay'), UI.itemPicker.status:GetText())
+        UI.shopMax:SetText('2s'); UI.shopQty:SetText('3')
+        assert(UI.shopAdd:IsEnabled() and UI.itemPicker.status:GetText():find('At most'), UI.itemPicker.status:GetText())
         item:SetText('')
         assert(UI.shopMax:IsShown(), 'a typed limit stays in sight')
         UI.shopMax:SetText('')
@@ -309,6 +314,64 @@ class ShoppingTests(unittest.TestCase):
     def test_ignore_button_on_a_deal(self):
         run(SHOP + '''fullScan();local UI=F.UI;UI.show('deals:all');UI.selectDeal('c:10')
         UI.ignoreButton:Click();assert(Sh.blocked('c:10') and not D.get('c:10'))''')
+
+
+class ItemPickerTests(unittest.TestCase):
+    OPEN = SHOP + """local UI=F.UI
+    local history=F.Data.market(F.db,F.Engine.scope()).history
+    history['c:10']=history['c:10'] or {}
+    F.Market.usual=function(h) return h==history['c:10'] and 250 or nil end
+    UI.show('shop'); UI.shopAddItem:Click()
+    local w=UI.itemPicker
+    """
+
+    def test_a_chosen_item_comes_with_its_price_and_goes_on_the_list_at_once(self):
+        run(self.OPEN + """
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        assert(UI.shopMax:GetText()==F.Util.plainMoney(250) and UI.shopQty:GetText()=='1')
+        assert(w.entry.name:GetText()=='Linen Cloth' and w.entry.info:GetText():lower():find('usual'), w.entry.info:GetText())
+        UI.shopQty:SetText('4')
+        assert(w.status:GetText():find('10',1,true), w.status:GetText())
+        UI.shopAdd:Click()
+        assert(Sh.saved('c:10').max==250 and Sh.saved('c:10').qty==4 and not w:IsShown())
+        assert(UI.shopMax:GetText()=='' and UI.shopQty:GetText()=='1', 'the next item starts afresh')
+        """)
+
+    def test_another_choice_replaces_the_price_filled_in_but_not_a_typed_one(self):
+        run(self.OPEN + """
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        UI.shopSuggestChoose({ key='c:30', id=30, name='Linen Bag' })
+        assert(UI.shopMax:GetText()=='', UI.shopMax:GetText())
+        UI.shopMax:SetText('7s')
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        assert(UI.shopMax:GetText()=='7s')
+        """)
+
+    def test_an_item_on_the_list_opens_with_its_own_limits(self):
+        run(self.OPEN + """
+        Sh.add('c:10',nil,7,'Linen Cloth',nil,82)
+        UI.shopSuggestChoose({ key='c:10', id=10, name='Linen Cloth' })
+        assert(UI.shopMax:GetText()=='82%' and UI.shopQty:GetText()=='7')
+        assert(w.entry.info:GetText():find('on your list',1,true))
+        """)
+
+    def test_shopping_list_on_a_deal_opens_the_window_filled_in(self):
+        run(self.OPEN + """
+        w:Hide()
+        deferText=true
+        UI.shopLink('c:10', link(10), 5)
+        nextFrame()
+        assert(w:IsShown() and UI.shopItem:GetText()=='Linen Cloth' and UI.shopQty:GetText()=='5')
+        assert(UI.shopDraft and UI.shopDraft.key=='c:10', 'the text the page put in keeps the draft')
+        """)
+
+    def test_hidden_items_have_no_limits(self):
+        run(SHOP + """local UI=F.UI; UI.show('shop:hidden'); UI.shopAddItem:Click()
+        local w=UI.itemPicker
+        assert(w.nameText:GetText()=='Hide item' and UI.shopAdd:GetText()=='Hide item' and not w.entry:IsShown())
+        UI.hiddenItem:SetText('Silk')
+        assert(UI.shopAdd:IsEnabled())
+        """)
 
 
 class LearningTests(unittest.TestCase):

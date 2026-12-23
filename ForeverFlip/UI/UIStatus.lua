@@ -233,12 +233,12 @@ function UI.refreshStatus()
     UI.scanButton:SetEnabled(UI.scanReady())
     local batchDone, batchTotal, batchActive, batchFailed = F.Deals.batchProgress()
     if F.Deals.stoppingWork() then
-        UI.bulkButton:SetText(L("Stop"))
+        UI.checkAllCaption(UI.bulkButton, true)
         UI.bulkButton:SetEnabled(true)
     else
         -- During a full scan this reads Check all (pressable: the checks wait for the scan):
         -- Stop would end the scan the player is waiting for.
-        UI.bulkButton:SetText(L("Check all"))
+        UI.checkAllCaption(UI.bulkButton)
         UI.bulkButton:SetEnabled(
             F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and UI.hasStatusTargets()
         )
@@ -1276,10 +1276,13 @@ local function fillFigures(w, key, h, now, imported)
     local current = not stale and ref and ref.current
     if current and U.finite(current.price) then
         cheapest = U.money(current.price)
-        if U.finite(current.vsMedian) then
-            local share = math.floor(math.abs(current.vsMedian) * 100 + 0.5)
-            local change = (current.vsMedian < 0 and theme.minus() or "+") .. share .. "%"
-            cheapest = cheapest .. " · " .. string.format(L("%s vs. usual"), change)
+        -- Against the usual price of the line below, not the 14-day median: the card read -75% beside
+        -- two equal prices.
+        local change = usual and usual > 0 and current.price / usual - 1
+        local share = change and math.floor(math.abs(change) * 100 + 0.5) or 0
+        if share > 0 then
+            local signed = (change < 0 and theme.minus() or "+") .. share .. "%"
+            cheapest = cheapest .. " · " .. string.format(L("%s vs. usual"), signed)
         end
     end
     local sale = usual and F.Deals.rateOf(key, h, usual, now) or {}

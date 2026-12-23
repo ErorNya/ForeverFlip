@@ -356,6 +356,30 @@ function S.add(key, max, qty, name, resell, percent, min)
     return true
 end
 
+-- The money and the buys of the day a purchase takes from the player's own plan.
+local function countPlan(p, cost)
+    p.spent = (p.spent or 0) + (U.finite(cost) and cost or 0)
+    local today = math.floor(F.Engine.clock() / 86400)
+    if p.day ~= today then
+        p.day, p.today = today, 0
+    end
+    p.today = (p.today or 0) + 1
+end
+
+-- Whether the deal is bought under the player's own plan for the item (not a site plan, a trip or
+-- an order of Undercuts). Its budget and buys a day count wherever the button was: All too.
+function S.planned(d)
+    local e = d.mode == "shop" and not (d.order or d.plan or d.transfer) and S.saved(d.key)
+    return e and type(e.plan) == "table" or nil
+end
+
+function S.planBought(key, cost)
+    local e = S.saved(key)
+    if e and type(e.plan) == "table" then
+        countPlan(e.plan, cost)
+    end
+end
+
 -- Units of the item were bought: a buy-out entry counts them down. `strategy`: the purchase's; only
 -- one made for a trip between houses counts toward the trip.
 function S.bought(key, qty, strategy, op)
@@ -365,13 +389,7 @@ function S.bought(key, qty, strategy, op)
         local e = S.saved(key)
         local p = e == op.shoppingRule and e.plan
         if p then
-            -- The plan counts its money and its buys of the day.
-            p.spent = (p.spent or 0) + (U.finite(op.cost) and op.cost or 0)
-            local today = math.floor(F.Engine.clock() / 86400)
-            if p.day ~= today then
-                p.day, p.today = today, 0
-            end
-            p.today = (p.today or 0) + 1
+            countPlan(p, op.cost)
         end
         if e == op.shoppingRule and e.qty then
             e.qty = e.qty - qty
@@ -679,13 +697,17 @@ function S.block(key, name, origin)
     blockedList()[key] = name or key
     S.revision = (S.revision or 0) + 1
     F.Deals.remove(key)
+    F.Bids.offers[key] = nil -- shown again, the item is checked before a bid
     F.Engine.changed()
 end
 
 function S.unblock(key, restore)
     local rule = origins()[key]
     if restore and S.blocked(key) and type(rule) == "table" and not S.saved(key) then
-        S.add(key, rule.max, rule.qty, rule.name, rule.resell, rule.percent, rule.min)
+        -- Its plan comes back with what it has spent: without it the item was free to buy at once.
+        if S.add(key, rule.max, rule.qty, rule.name, rule.resell, rule.percent, rule.min) then
+            list()[key].plan = S.cleanPlan(rule.plan)
+        end
     end
     origins()[key] = nil
     blockedList()[key] = nil
@@ -942,6 +964,12 @@ function S.loginCheck()
     return F.Data.borrowDays(loginCheck)
 end
 
+-- The site plan an entry belongs to. The player's own plan is a table and S.entry has applied it, so
+-- a deal never carries it: a journal entry's `plan` is the ID the site counts it under.
+local function sitePlan(e)
+    return type(e.plan) ~= "table" and e.plan or nil
+end
+
 -- A shopping deal from listings sorted cheapest first: every unit in the wanted price range,
 -- up to the wanted quantity and the budget. "Profit" is the saving against the wanted price.
 function S.evaluate(rows, key, budget, request)
@@ -997,7 +1025,7 @@ function S.evaluate(rows, key, budget, request)
         shopMin = e.min,
         shopMax = e.max,
         order = request ~= nil or S.orders[key] == e or nil,
-        plan = e.plan,
+        plan = sitePlan(e),
         planMode = e.planMode,
         firstRow = first > 1 and first or nil,
         qty = qty,
@@ -1027,7 +1055,7 @@ function S.rangeAllows(d, unit, total)
         not e
         or ((d.browseOrder or S.orders[d.key]) == e) ~= (d.order == true)
         or e.transfer ~= d.transfer
-        or e.plan ~= d.plan
+        or sitePlan(e) ~= d.plan
         or e.planMode ~= d.planMode
         or e.resell ~= d.resell
         or e.min ~= d.shopMin

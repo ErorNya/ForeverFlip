@@ -215,7 +215,7 @@ ForeverFlip.classicWindow(function()
         saved_old_scan = "Saved. Prices of the last scan are no longer in memory: run a Full scan to find deals the old limits left out.",
         confirm = "The game asks for a confirmation: press Post again.",
         cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-        spend_limit = "You reached the spending limit for this visit. See Settings > Buying.",
+        spend_limit = "This is over your spending limits. See Settings > Profile > Spending limits.",
         no_deal = "No deal to buy right now.",
         run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
         run_checking = "Checking the current price first: press again when it is ready.",

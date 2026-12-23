@@ -1,0 +1,118 @@
+"""All lists what a strategy's own page lists, and its figures say what they count."""
+
+import unittest
+
+from test_addon import SETUP, run
+from test_first_scan_leads import COLD
+from test_ready_only import BASE
+
+HIDDEN_RESALE = COLD.replace("fullScan()", "s.medianShare=0; fullScan()") + '''
+s.allFlip,s.allVendor,s.allMinSure=true,true,0.8
+s.allReadyOnly,s.allHideWeak,s.profileLimits=false,false,false
+'''
+VENDOR = SETUP + '''
+local F=ForeverFlip
+local D,UI=F.Deals,F.UI
+for i=10,18 do addItem(i,'Cloth '..i,100,'commodity');addAuction(i,60,15) end
+fullScan();UI.show('deals:vendor');UI.refresh()
+UI.bulkButton:Click()
+for _=1,20 do run(.1);if D.search then break end end
+local key,id=D.search.key,D.search.item.id
+assert(UI.bulkButton:GetText()=='Stop' and not D.get(key).verified)
+'''
+
+
+class AllRowsTests(unittest.TestCase):
+    def test_a_vendor_offer_shows_when_the_resale_of_the_item_is_hidden(self):
+        run(HIDDEN_RESALE + '''local own,counts=UI.dealsForView('vendor'),{}
+        local all=UI.dealsForView('all',nil,nil,counts)
+        assert(#own==1 and #all==1 and all[1].key==k and all[1].mode=='vendor', #all)
+        assert(not next(counts.hidden or {}), 'the item is on the page')
+        assert(UI.dealCount('all')==1)''')
+
+    def test_a_shown_resale_is_not_listed_twice(self):
+        run(HIDDEN_RESALE + '''s.allMinSure=0
+        local all=UI.dealsForView('all');local seen=0
+        for _,d in ipairs(all) do if d.key==k then seen=seen+1 end end
+        assert(seen==1 and all[1].mode=='flip', all[1].mode)''')
+
+    def test_a_vendor_switch_off_keeps_the_offer_out(self):
+        run(HIDDEN_RESALE + '''s.allVendor=false
+        assert(#UI.dealsForView('all')==0 and UI.dealCount('all')==0)''')
+
+    def test_the_foot_names_every_group_of_rows(self):
+        run(SETUP + '''local rows=ForeverFlip.UI.common.allRows
+        assert(rows(11,0,0)==nil)
+        assert(rows(11,0,9)=='11 deals · 9 on other pages', rows(11,0,9))
+        assert(rows(1,2,3)=='1 deal · 2 to review · 3 on other pages')
+        assert(rows(0,2,0)=='0 deals · 2 to review')''')
+
+    def test_the_foot_adds_up_to_the_tab_and_sums_the_deals_only(self):
+        run(BASE + '''s.allReadyOnly,s.allBids=false,true
+        UI.common.infoRows=function(_,out)
+            out=out or {}
+            out[#out+1]={info='bids',key='bid:1',itemKey='i:30',target='i:30',name='Ring',id=30,cost=900,profit=900}
+            return out,1
+        end
+        UI.show('deals:all');UI.refresh()
+        local foot=UI.dealTable.foot.tiles
+        assert(#UI.dealSorted==3, #UI.dealSorted)
+        assert(foot[1].value:GetText()=='2 deals · 1 on other pages', foot[1].value:GetText())
+        assert(foot[2].value:GetText()==F.Util.tableMoney(200), foot[2].value:GetText())''')
+
+
+class ReadyFigureTests(unittest.TestCase):
+    def test_the_scan_card_counts_the_ready_deals_of_all(self):
+        cases = (
+            ("deals:all", "", 1), ("deals:all", "s.allReadyOnly=false", 1),
+            ("deals:all", "stale.verified=now", 2), ("deals:all", "now=now+D.FRESH+1", 0),
+            ("deals:all", "ready.limitsChanged=true", 0), ("deals:vendor", "s.allReadyOnly=false", 1),
+        )
+        for page, change, expected in cases:
+            with self.subTest(page=page, change=change):
+                run(BASE + f'''UI.leftPanel.GetHeight=function() return 700 end
+                {change}
+                UI.show('{page}');UI.refresh()
+                local shown=UI.scanCard.figures[4]:GetText()
+                assert(tonumber(shown)=={expected}, tostring(shown))
+                UI.common.paintScanCard()
+                assert(UI.scanCard.figures[4]:GetText()==shown, 'the same after a repaint')''')
+
+
+class CheckAllTests(unittest.TestCase):
+    def test_the_hover_says_what_the_button_does_now(self):
+        run(SETUP + '''fullScan()
+        local UI=ForeverFlip.UI
+        UI.show('deals:all');UI.refresh()
+        local b=UI.bulkButton
+        local function title()
+            b:GetScript('OnEnter')(b);local t=GameTooltip:GetText();b:GetScript('OnLeave')(b);return t
+        end
+        assert(b:GetText()=='Check all' and title()=='Check all', title())
+        b:Click();UI.refresh()
+        assert(b:GetText()=='Stop' and title()=='Stop', title())
+        b:Click();UI.refresh()
+        assert(b:GetText()=='Check all' and title()=='Check all')''')
+
+    def test_an_answer_after_stop_checks_nothing(self):
+        run(VENDOR + '''UI.bulkButton:Click();UI.refresh()
+        assert(not D.search and not D.batch);run(.4)
+        fire('COMMODITY_SEARCH_RESULTS_UPDATED',id);UI.refresh()
+        assert(not D.get(key).verified and not UI.buyButton:IsEnabled())''')
+
+    def test_a_check_asked_after_stop_takes_its_own_answer(self):
+        run(VENDOR + '''UI.bulkButton:Click();UI.refresh();run(.4)
+        D.verify(key)
+        for _=1,30 do run(.1);if D.search then break end end
+        assert(D.search and D.search.key==key);answer()
+        assert(D.get(key).verified, 'the new search is answered')''')
+
+    def test_a_search_of_the_player_is_still_learned_later(self):
+        run(VENDOR + '''UI.bulkButton:Click();UI.refresh()
+        now=now+120
+        fire('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        assert(D.get(key).verified, 'long after Stop the answer is to another search')''')
+
+
+if __name__ == '__main__':
+    unittest.main()

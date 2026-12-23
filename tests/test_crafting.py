@@ -579,7 +579,7 @@ class CraftingPageTests(unittest.TestCase):
         popup.confirm:Click()
         assert(T.op and T.op.key == 'c:10' and T.op.route == 'shop', 'the second click asks the price')
         fire('COMMODITY_PRICE_UPDATED', 2, T.op.cost); UI.refresh()
-        assert(popup.confirm:GetText() == F.Locale.text('Confirm purchase'), popup.confirm:GetText())
+        assert(popup.confirm:GetText() == F.Locale.text('Confirm') .. ' ' .. F.Util.tradeMoney(T.op.cost), popup.confirm:GetText())
         now = now + 1; popup.confirm:Click()
         assert(lastCall('ConfirmCommoditiesPurchase'), 'the third click confirms')''')
 

@@ -2338,18 +2338,30 @@ function D.forPurchase(key, mode)
     return d
 end
 
+-- Whether the filters of All (`allow`, UI.allRoute) leave a listed deal no route. A lot of a trip is
+-- not hidden by them: Between houses has its row.
+local function hiddenDeal(d, allow, now)
+    local route, _, trip = allow(d, now)
+    return not route and not trip
+end
+
 function D.review(key, mode)
     if mode == "all" then
         -- All has no reviews of its own. Match the first visible strategy,
         -- in the same order used to build the table.
-        if D.forPurchase(key, "all") then
+        local listed, filter = indexedDeal(key), F.Engine.screen().allRoute
+        if listed and not (filter and hiddenDeal(listed, filter, clock())) then
             return nil
         end
-        local filter = F.Engine.screen().allRoute
         for _, route in ipairs(D.REVIEW_MODES) do
             local rows = reviewRows(route)
             local lead = rows and rows[key]
-            if reviewAllowed(lead) and D.profileAllows(lead) and (not filter or filter(lead, clock(), nil, true)) then
+            if
+                not (listed and D.route(listed, route))
+                and reviewAllowed(lead)
+                and D.profileAllows(lead)
+                and (not filter or filter(lead, clock(), nil, true))
+            then
                 return lead
             end
         end
@@ -2365,20 +2377,48 @@ end
 -- The review leads of every strategy page, each item once: All lists what the Resale, To vendor and
 -- Disenchant pages list, so its count is never below one of theirs (All read 6 beside To vendor 69).
 -- `enabled(route)`: whether All shows that strategy (Settings -> Deals -> Strategies in All).
+-- `allow`: the filters of All (UI.allRoute). An item two strategies found is one row, the first that
+-- passes them: a resale under Minimum Sure once took the place of the vendor offer behind it.
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
 -- Sets of keys rebuilt on every redraw of a Deals page (twice on All). Lua keeps a table's room
 -- after its keys are cleared, so one reused set costs nothing after the first redraw, where a new
 -- one for 400 deals was 10 KB of garbage each time. Cleared after use, so no deal is kept alive.
-local listedScratch, busyScratch = {}, {}
+local listedScratch, placedScratch, busyScratch = {}, {}, {}
 local function clearSet(t)
     for k in pairs(t) do
         t[k] = nil
     end
 end
-local function appendAllReviews(out, enabled, counts, current, page)
+local function appendAllReviews(out, enabled, counts, current, page, allow)
     -- Taken out while in use: a nested call (an enabled() that counts) gets a set of its own.
-    local listed, n = listedScratch or {}, 0
-    listedScratch = nil
+    local listed, placed, n, now = listedScratch or {}, placedScratch or {}, 0, clock()
+    listedScratch, placedScratch = nil, nil
+    -- The row of an item: its first review, else the first one the filters of All let through, also in
+    -- place of a deal they hide.
+    local function place(k, d, deal)
+        local at = placed[k]
+        if not at and not deal then
+            n = n + 1
+            if out then
+                out[#out + 1] = d
+            end
+            placed[k] = out and #out or 0
+        elseif out and allow and allow(d, now) then
+            if at then
+                if not allow(out[at], now) then
+                    out[at] = d
+                end
+            elseif hiddenDeal(deal, allow, now) then
+                n = n + 1
+                out[#out + 1] = d
+                placed[k] = #out
+                if counts then
+                    counts.replaced = counts.replaced or {}
+                    counts.replaced[k] = true
+                end
+            end
+        end
+    end
     for _, d in ipairs(D.list) do
         listed[d.key] = d
     end
@@ -2388,21 +2428,16 @@ local function appendAllReviews(out, enabled, counts, current, page)
         local total = 0
         for k, d in pairs(rows or {}) do
             local existing = listed[k]
-            local include = show and not existing
-            local count = counts and (not existing or existing == true or not D.route(existing, mode))
-            if (include or count) and reviewAllowed(d) and D.profileAllows(d) then
-                if count then
+            -- A deal by the same strategy stands for its review.
+            if not (existing and D.route(existing, mode)) and reviewAllowed(d) and D.profileAllows(d) then
+                if counts then
                     total = total + 1
                     if mode == current and page then
                         page[#page + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
                     end
                 end
-                if include then
-                    listed[k] = true
-                    n = n + 1
-                    if out then
-                        out[#out + 1] = d
-                    end
+                if show then
+                    place(k, d, existing)
                 end
             end
         end
@@ -2411,17 +2446,18 @@ local function appendAllReviews(out, enabled, counts, current, page)
         end
     end
     clearSet(listed)
-    listedScratch = listed
+    clearSet(placed)
+    listedScratch, placedScratch = listed, placed
     return n
 end
 
-function D.appendReviews(mode, out, enabled, counts)
+function D.appendReviews(mode, out, enabled, counts, allow)
     if mode == "all" then
-        return appendAllReviews(out, enabled, counts)
+        return appendAllReviews(out, enabled, counts, nil, nil, allow)
     end
     if counts and (mode == "flip" or D.APPROVABLE[mode]) then
         counts.leads = {}
-        appendAllReviews(counts.leads, enabled, counts, mode, out)
+        appendAllReviews(counts.leads, enabled, counts, mode, out, allow)
         return counts[mode]
     end
     local rows = reviewRows(mode)
@@ -4150,6 +4186,21 @@ local function observe(key, kind, rows, searchKey)
     end
 end
 
+-- The search Stop ended with its answer still on the way. That answer is of a check the player called
+-- off: taken for a search of theirs (D.learn), it marked the deal checked and lit Buy.
+local dropped
+local function lateAnswer(itemID)
+    if not dropped then
+        return false
+    elseif clock() - dropped.at > F.AH.FOREIGN_WAIT then
+        dropped = nil
+        return false
+    end
+    local last = F.AH.lastItemSearch
+    -- The item was searched again since, by the player or here: the listings are of that search.
+    return dropped.id == itemID and not (last and last.id == itemID and last ~= dropped.search)
+end
+
 -- Search results arrived (commodity: itemID; item or gear: item key table).
 local function requestPage(s, exact)
     if not F.AH.ready() then
@@ -4274,6 +4325,9 @@ function D.onResults(itemID, searchKey)
         return
     end
     if not s or s.item.id ~= itemID or s.phase then
+        if lateAnswer(itemID) then
+            return
+        end
         return D.learn(itemID, searchKey)
     end
     -- The answer comes under the item's exact key (it may carry an item level): read it there, not
@@ -4455,6 +4509,8 @@ function D.clear()
     D.quickDone = nil
     if active and (active.phase == "browse" or active.phase == "prices") then
         browseLeft(active) -- its answer may still come, as after a timeout
+    elseif active and not active.waitKey then
+        dropped = { id = active.item.id, at = clock(), search = F.AH.lastItemSearch }
     end
     if active or requests[1] or background then
         F.Log.trace(

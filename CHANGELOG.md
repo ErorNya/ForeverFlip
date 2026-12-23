@@ -30,8 +30,10 @@ All notable changes are listed here. The format follows
   GitHub, and the way to Settings and the setup window.
 - **Three places for your own trading profiles.** **Remember** used to keep one set of numbers. Settings now
   has three slots, each with a name you choose. What you saved before is in slot 1.
-- **Add item and Review list on the shopping list.** Add item finds the item as you type and takes the most
-  you pay and a quantity. Review list opens the whole list in one window where you check prices, change
+- **Add item and Review list on the shopping list.** Add item starts with what is in your bags and finds other
+  items as you type. Click one and the panel under the list shows its prices with the most you pay filled in
+  from the usual price, or from your list when the item is on it already. Set the quantity, and the line at the
+  bottom says what the purchase can cost at most. Review list opens the whole list in one window where you check prices, change
   quantities and buy.
 - **A plan for one bid.** **Plan** on My bids sets the most you bid on that item, the hours and how many bids a
   day.
@@ -56,6 +58,12 @@ All notable changes are listed here. The format follows
   button waits a moment so a double click cannot answer that one too.
 - **Relist cheaper on My auctions.** It is behind **…** when the auction you select is undercut and a new
   post would still pay. It cancels that auction; post the item again when the mail brings it back.
+- **To vendor has a Profit/all column** beside Profit/unit: what the whole offer earns once a merchant has bought
+  every unit of it.
+- **Between houses has a Status column.** It says whether the buying price is from the last scan or an old one,
+  and on a trip what is still to buy.
+- **Buy materials has a Max button** that fills in the most you can make at a profit from the materials on
+  sale. Shift-click on − or + changes the number by 10.
 - **An empty page says what to do next.** Instead of an empty table there is a short reason and a button,
   such as **Full scan**, **Open Deals** or **Clear search**.
 - **The shopping list shows a plan's budget.** An item with a saved plan has a line with the gold spent of
@@ -100,6 +108,31 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **One deal limits bids too, and every purchase when you click.** Place bid, Bid again and Buy out could spend more
+  than **Spending limits → One deal** allows. The limit is now checked at the click with the gold you carry at that
+  moment, so gold spent since the check counts, for bids and purchases alike. My bids says Limit on a bid that would
+  go over.
+- **A cancel that costs gold names the fee first.** Cancel auction, the answers on Undercuts, Simple mode and the
+  cancel key sent the cancel on the first click. Now the first click says what the auction house takes and the second
+  one pays it. Without a fee one click is still enough, and when the game cannot tell the fee nothing is cancelled.
+- **Bids and Hidden act only on a row you can see.** After you turned the page, Place bid and Show again still worked on
+  the row chosen on the page before.
+- **An ignored item leaves Bids and All too,** and no bid can be placed on it. A bid you already placed stays in My
+  bids.
+- **Items with a purchase plan can be bought again,** from My list and from All. Buying one from All now counts toward
+  the plan's budget and its purchases a day, and no longer breaks the Advisor's plan page.
+- **Show again brings the purchase plan back** with its budget, hours and what it has spent. Hiding an item used to
+  lose it.
+- **All lists the vendor offer of an item whose resale is hidden.** When the resale was below Minimum Sure, the item was
+  missing from All although To vendor listed it.
+- **Stop on Check all stops the check in progress too.** Its answer could still come a moment later and mark the deal
+  Ready. The button's hover now says what Stop does.
+- **Ready in the side menu counts the deals you can buy now.** It could show a smaller number, or 0, beside deals marked
+  Ready.
+- **"vs. usual" in Price history compares with the usual price beside it.** It used the 14-day median, so it could say
+  -56% next to two nearly equal prices.
+- **Best time and Sells/day in Analytics sort by what they show.** Best time was sorted by the current discount, and
+  Sells/day by another figure than the one in the column. Both windows are fixed.
 - **Cancel auction only cancels an auction you can see.** On the Auctions page a chosen auction stayed chosen after
   you turned the page or scrolled, so a click could cancel one that was off the screen. Now the choice ends when
   its row leaves the page.
@@ -109,6 +142,10 @@ All notable changes are listed here. The format follows
   per item." stayed although the price was filled in.
 - **Buy, Sell, Auctions and Forever Flip at the top of the window are as wide as their names.** The game draws the
   letters wider than the tab allowed for, so the right side of each tab was cut short.
+- **The bar beside Sure no longer covers its own number** on rows with a ~ or a warning sign, most often in Between
+  houses.
+- **Shopping list on a deal or a material opens Add item with the item filled in.** It used to fill in a window
+  you could not see.
 - **Sell fills in the price on the first right-click in your bags.** The game reports a filled box one frame
   later, and Forever Flip took its own quantity for your typing, so it kept the price empty until the second
   click.
@@ -162,6 +199,12 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **The line under All names its groups,** such as "11 deals · 9 on other pages", so it adds up to the number on the
+  tab. Cost and profit are still of the deals only.
+- **Buy materials asks for less.** The price limit and the order of buying are gone from the Modern window,
+  because every price is shown for your confirmation anyway. What is left is the list, the total and your gold.
+  Confirm names the amount you are about to pay, a material whose price rose says so with the price now and the
+  planned one, and when gold is short the line at the bottom says by how much. Classic 3.5 keeps both choices.
 - **The hover of Buy, Check price, Post, Bid and the trip buttons is a short table instead of a wall of text.** Each
   figure has its own line and stands once: what you pay, what it sells at, the cut, the deposit, the profit and
   the chance it sells. Warnings come under the figures. Shorter words explain Quick, Patient, Auto, Fast check
@@ -196,6 +239,10 @@ All notable changes are listed here. The format follows
 
 ### Development
 
+- `Trade.cancelClick` is the one way a click cancels an auction: it asks when there is a fee. `Trade.cancelAuction` sends
+  the cancel. `UI.common.marketFigures` gives the market lists of both windows the value each column shows and sorts by.
+- `tests/test_spending_limits.py`, `test_own_plans.py`, `test_offscreen_selection.py`, `test_deal_counts.py`,
+  `test_cancel_fee.py` and `test_shown_figures.py` cover the findings of the 3.7.0-beta.3 check.
 - The window is drawn from parts: `UIPageFoot.lua` (what stands under a table), `UIDialog.lua` (the shell of
   every pop-up window), `UIScanCard.lua` (foot of the side menu), `UIConfirm.lua`, `UIMaterials.lua`,
   `UIMail.lua`, `UINotice.lua` and `UIWelcome.lua`. `UISimple.lua` holds only Simple mode. Classic draws its

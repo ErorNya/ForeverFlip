@@ -952,6 +952,31 @@ function UI.hasStatusTargets()
 end
 
 UI.checkAllHint = "Checks the filtered table from top to bottom. On Deals, Shift-click checks every listing."
+UI.stopHint = "Ends the checks, a Buy next run, a sale to a merchant and a running scan. Prices already read stay."
+
+-- The button reads Stop while it has work to end, and its tip says which of the two it is.
+function UI.checkAllTip(b, anchor)
+    UI.tip(b, function()
+        return F.Deals.stoppingWork() and "Stop" or "Check all"
+    end, function()
+        return F.Deals.stoppingWork() and UI.stopHint or UI.checkAllHint
+    end, anchor)
+end
+
+-- The click that turns the button leaves the pointer on it: the tip shown is told again.
+function UI.checkAllCaption(b, stop)
+    local caption = L(stop and "Stop" or "Check all")
+    if b:GetText() == caption then
+        return
+    end
+    b:SetText(caption)
+    if b.fitWidth then
+        b.fitWidth()
+    end
+    if GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(b) then
+        b:GetScript("OnEnter")(b)
+    end
+end
 
 function UI.checkBatch(scope, keys, verifyDeals, pricesOnly)
     local bulk = not UI.classic
@@ -1752,6 +1777,7 @@ function UI.createAuctions(p)
         11,
         function(row)
             UI.ownedSelected = row.auction and row.auction.auctionID
+            F.Trade.feeAsked = nil
             F.Engine.changed()
             UI.refresh()
         end,
@@ -1769,10 +1795,12 @@ function UI.createAuctions(p)
         for _, a in ipairs(F.Trade.owned) do
             if a.auctionID == UI.ownedSelected then
                 -- A busy way was refused without a word; the button stays on (T.wayShown).
-                local _, why = F.Trade.cancelAuction(a)
+                local _, why = F.Trade.cancelClick(a)
                 if why then
                     F.Engine.notify(why)
                 end
+                UI.refreshAuctions()
+                break
             end
         end
     end)
@@ -2059,7 +2087,10 @@ function UI.createUndercuts(p)
                             F.Trade.fightOrderClick()
                         end
                     else
-                        F.Trade.fight(plan, id)
+                        local _, why = F.Trade.fight(plan, id)
+                        if why then
+                            F.Engine.notify(why)
+                        end
                     end
                 end
             end
@@ -2522,6 +2553,18 @@ function UI.refreshUndercuts()
     )
 end
 
+-- Cancel auction asks Confirm once it has named a fee (Trade.cancelClick).
+function UI.common.paintCancel(selected)
+    local caption = L(selected and F.Trade.cancelAsked(selected.auctionID) and "Confirm" or "Cancel auction")
+    if UI.cancelAuction:GetText() ~= caption then
+        UI.cancelAuction:SetText(caption)
+        if UI.cancelAuction.fitWidth then
+            UI.cancelAuction.fitWidth()
+        end
+    end
+    UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayShown())
+end
+
 local function refreshAuctions()
     local owned = UI.auctionTable.sort(F.Trade.owned or {}, function(a, column)
         local status, cheapest = F.Trade.ownedStatus(a)
@@ -2635,7 +2678,7 @@ local function refreshAuctions()
     end
     UI.auctionText:SetText(table.concat(lines, "  •  "))
     UI.searchOwned:SetEnabled(searchable and not F.Deals.pending(selected.key) or false)
-    UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayShown())
+    UI.common.paintCancel(selected)
     UI.checkOwned:SetEnabled(#owned > 0 and queue == 0)
     local relist = relistPlan() ~= nil
     UI.relistOwned:SetShown(relist)

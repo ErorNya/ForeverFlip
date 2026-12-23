@@ -646,7 +646,7 @@ local MESSAGES = {
     saved_old_scan = "Saved. Prices of the last scan are no longer in memory: run a Full scan to find deals the old limits left out.",
     confirm = "The game asks for a confirmation: press Post again.",
     cancelled = "Auction cancelled. The item comes back by mail; the deposit is lost.",
-    spend_limit = "You reached the spending limit for this visit. See Settings > Buying.",
+    spend_limit = "This is over your spending limits. See Settings > Profile > Spending limits.",
     no_deal = "No deal to buy right now.",
     review_only = "Review only",
     run_done = "Buy first: nothing left to buy. Sell the items at any merchant (Sell all there).",
@@ -859,15 +859,19 @@ end
 -- The tooltip of a frame: a gold title and a white body (no title: the body alone), to the right
 -- unless `anchor` says otherwise. Every fixed explanation on a button, a box or a column header
 -- goes through here, so they all look alike.
+-- `title` and `body`: the text, or a function that gives it when the pointer comes.
+local function tipText(v)
+    return L(type(v) == "function" and v() or v)
+end
 function UI.tip(frame, title, body, anchor)
     frame:SetScript("OnEnter", function(self)
         if GameTooltip then
             GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
             if title then
-                GameTooltip:SetText(L(title), 1, 0.82, 0, 1, true)
-                GameTooltip:AddLine(L(body), 1, 1, 1, true)
+                GameTooltip:SetText(tipText(title), 1, 0.82, 0, 1, true)
+                GameTooltip:AddLine(tipText(body), 1, 1, 1, true)
             else
-                GameTooltip:SetText(L(body), 1, 1, 1, 1, true)
+                GameTooltip:SetText(tipText(body), 1, 1, 1, 1, true)
             end
             UI.tipShow(GameTooltip)
         end
@@ -2778,7 +2782,7 @@ function UI.create(deferPage)
         end
     end)
     UI.bulkButton:SetPoint("LEFT", UI.sniperButton, "RIGHT", 7.9, 0)
-    UI.tip(UI.bulkButton, "Check all", UI.checkAllHint, "ANCHOR_BOTTOM")
+    UI.checkAllTip(UI.bulkButton, "ANCHOR_BOTTOM")
     for _, b in ipairs({ UI.scanButton, UI.sniperButton, UI.bulkButton }) do
         b.labelHeight, b.ffSize, b.labelPad = layout.toolbar, 12.3, 36
         b:SetHeight(b.labelHeight)

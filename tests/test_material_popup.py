@@ -4,6 +4,7 @@ of running past its bottom edge, and a greyed Buy materials button says why it i
 import unittest
 
 from test_addon import run
+from test_classic_ui import classic
 
 
 ITEMS = """
@@ -45,8 +46,8 @@ class MaterialPopupTests(unittest.TestCase):
             assert(shown == 2)
         """)
 
-    def test_switches_amounts_allowance_and_order_shape_the_run(self):
-        out = run(ITEMS + """
+    def test_switches_amounts_allowance_and_order_shape_the_classic_run(self):
+        out = classic().execute(ITEMS + """
             F.AH.isOpen = function() return true end
             local got
             local w = F.UI.showMaterialPopup('level', { items[1], items[2], items[3] }, {}, function(apply)
@@ -56,7 +57,6 @@ class MaterialPopupTests(unittest.TestCase):
             w.rows[3].qty:SetText('7'); w.rows[3].qty.scripts.OnTextChanged(w.rows[3].qty, true)
             w.padSeg.buttons[3]:Click()
             w.orderSeg.buttons[3]:Click()
-            assert(w.status:GetText() == 'Next purchase · Material 3', w.status:GetText())
             assert(not w.all:GetChecked(), 'one material is switched off')
             w.confirm:Click()
             assert(#got == 2, 'the switched-off material stays out')
@@ -67,13 +67,74 @@ class MaterialPopupTests(unittest.TestCase):
         """)
         self.assertEqual(out, 88)
 
+    def test_the_modern_window_buys_at_the_plan_price_and_asks_nothing_else(self):
+        run(ITEMS + """
+            F.AH.isOpen = function() return true end
+            F.db.settings.materialPricePad, F.db.settings.materialOrder = 0.25, 'dear'
+            local got
+            local w = F.UI.showMaterialPopup('level', { items[1], items[2], items[3] }, {}, function(apply)
+                got = apply({ items[1], items[2], items[3] })
+            end)
+            assert(not w.padSeg and not w.orderSeg, 'no price limit and no order to choose')
+            w.rows[2].pick:SetChecked(false); w.rows[2].pick.scripts.OnClick(w.rows[2].pick)
+            w.rows[3].qty:SetText('7'); w.rows[3].qty.scripts.OnTextChanged(w.rows[3].qty, true)
+            w.confirm:Click()
+            assert(#got == 2 and got[1].id == 101 and got[2].id == 103, 'in the order of the list')
+            assert(got[2].qty == 7 and got[2].max == 10 and got[2].total == 70, 'what Classic saved does not count here')
+        """)
+
+    def test_the_window_is_as_tall_as_its_plan_and_keeps_the_height_while_the_number_changes(self):
+        run(ITEMS + """
+            local options = { title = 'Bag', quantity = 3 }
+            local w = F.UI.showMaterialPopup('craft', { items[1] }, options, function() end)
+            local height
+            w.SetHeight = function(_, h) height = h end
+            w.updateItems({ items[1] }, { quantity = 2 })
+            local small = height
+            w.updateItems({ items[1], items[2], items[3], items[4] }, { quantity = 4 })
+            local tall = height
+            assert(tall > small)
+            w.updateItems({ items[1] }, { quantity = 1 })
+            assert(height == tall, 'the buttons stay under the pointer')
+            w = F.UI.showMaterialPopup('craft', { items[1] }, { title = 'Potion', quantity = 1 }, function() end)
+            assert(height == small, 'another product starts at its own height')
+        """)
+
+    def test_max_fills_in_the_most_that_pays(self):
+        run(ITEMS + """
+            local most, asked = 12, nil
+            local w = F.UI.showMaterialPopup('craft', { items[1] }, { title = 'Bag', quantity = 3,
+                most = function() return most end, onQuantity = function(n) asked = n end }, function() end)
+            assert(w.steps.most:IsEnabled())
+            w.steps.most:Click()
+            assert(asked == 12 and w.quantity:GetText() == '12')
+            IsShiftKeyDown = function() return true end
+            w.steps[1]:Click()
+            assert(asked == 22, tostring(asked))
+            most = nil
+            w.syncRun()
+            assert(not w.steps.most:IsEnabled(), 'nothing pays')
+        """)
+
+    def test_a_price_that_rose_is_shown_before_the_click(self):
+        run(ITEMS + """
+            F.AH.isOpen = function() return true end
+            local w = F.UI.showMaterialPopup('level', { items[2], items[3] }, {}, function() end)
+            local a = { key = 'c:102', id = 102, qty = 2, max = 10, total = 20, budget = 20, name = 'Material 2',
+                deal = { qty = 2, cost = 34 } }
+            local b = { key = 'c:103', id = 103, qty = 3, max = 10, total = 30, budget = 30, name = 'Material 3' }
+            F.UI.materialRun = { owner = 'level', i = 1, items = { a, b } }
+            w.syncRun()
+            assert(w.rows[1].status:GetText():find('price rose'), w.rows[1].status:GetText())
+            assert(w.rows[1].total:GetText() == F.Util.money(34), w.rows[1].total:GetText())
+            assert(w.sums[1].value:GetText() == F.Util.money(64), w.sums[1].value:GetText())
+            assert(w.status:GetText():find('1 / 2', 1, true) and w.status:GetText():find('planned'), w.status:GetText())
+            assert(w.cancel:GetText() == 'Stop buying')
+        """)
+
     def test_the_window_reads_as_the_main_tables(self):
         run(ITEMS + """
             local w = F.UI.showMaterialPopup('level', { items[1], items[2] }, {}, function() end)
-            -- The chosen allowance and order stand out from the other choices.
-            assert(w.padSeg.buttons[1].chosen and not w.padSeg.buttons[2].chosen)
-            w.orderSeg.buttons[2]:Click()
-            assert(w.orderSeg.buttons[2].chosen and not w.orderSeg.buttons[1].chosen, 'order 1 plain')
             -- Rows carry the item rim and the selected wash; Status shows only while a run fills it.
             assert(rawget(w.rows[1], 'rim'), 'rim')
             assert(not w.rows[1].selected:IsShown(), 'not selected')
@@ -81,8 +142,8 @@ class MaterialPopupTests(unittest.TestCase):
             assert(not w.rows[1].status:IsShown(), 'status hidden')
             w.showStatus(true)
             assert(w.statusHead:IsShown() and w.rows[1].status:IsShown())
-            -- What the plan costs, its most with the allowance, and the gold in the bags.
-            for i, label in ipairs({ 'Total', 'Maximum', 'Available' }) do
+            -- What the plan costs and the gold in the bags.
+            for i, label in ipairs({ 'Total', 'You have' }) do
                 assert(w.sums[i].label:GetText() == label and w.sums[i].value:GetText() ~= '', label)
             end
         """)
