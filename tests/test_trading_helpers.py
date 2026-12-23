@@ -54,8 +54,12 @@ class CraftedMaterialTests(unittest.TestCase):
         local totals={};for _, item in ipairs(order) do totals[item.key]=item.total end
         assert(totals['c:10']==360 and totals['c:2320']==10, 'made material totals stayed numeric')
         local UI=F.UI;UI.show('crafting');UI.craftTable.rows[1]:Click();UI.refresh();UI.craftShop:Click()
-        assert(UI.materialPopup and UI.materialPopup:IsShown() and #UI.materialPopup.items==2,
-            'Buy materials opens for a made material')''')
+        local w=UI.materialPopup
+        assert(w and w:IsShown() and #w.items==1 and w.items[1].key=='c:10', 'the cloth at the auction house')
+        local made, sold
+        for _, item in ipairs(w.rest) do made=item.make and item or made; sold=item.merchant and item or sold end
+        assert(made.id==50 and made.need==made.make, 'the bolts are made')
+        assert(sold.id==2320 and sold.merchant==sold.need and sold.merchantTotal==10*sold.need, 'a merchant sells the thread')''')
 
     def test_the_plan_makes_it_instead_of_buying_it(self):
         run(CRAFTS + '''local plan=C.plan(2);assert(plan and plan.crafts>0)

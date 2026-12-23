@@ -86,7 +86,7 @@ function UI.common.buyLevelMaterials()
             needs[row.item] = row.buy
         end
     end
-    local items = F.Crafting.needOrder(needs)
+    local items, rest = F.Crafting.needList(needs)
     if not UI.showMaterialPopup then
         UI.startMaterialRun("level", items)
         UI.refresh()
@@ -95,17 +95,21 @@ function UI.common.buyLevelMaterials()
     local materialCost = 0
     local professionName = L(F.Levelling.NAMES[state.line] or state.line or "Levelling")
     for _, item in ipairs(items) do
-        materialCost = materialCost + (item.total or item.max * item.qty)
+        materialCost = materialCost + item.max * item.qty
+    end
+    for _, item in ipairs(rest) do
+        materialCost = materialCost + item.merchantTotal
     end
     local title = string.format(L("Buy materials for %s"), professionName)
     local subtitle = string.format(
         L("Skill %d–%d  ·  %d materials  ·  total %s"),
         plan.from,
         plan.to,
-        #items,
+        #items + #rest,
         U.money(math.floor(materialCost + 0.5))
     )
-    UI.showMaterialPopup("level", items, { title = title, subtitle = subtitle, product = plan.to }, function(apply)
+    local options = { title = title, subtitle = subtitle, product = plan.to, rest = rest }
+    UI.showMaterialPopup("level", items, options, function(apply)
         UI.startMaterialRun("level", apply(items))
         UI.refresh()
     end)

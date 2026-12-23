@@ -253,6 +253,11 @@ function C.hidden(learnedFlag)
 end
 
 function C.visibleCount()
+    if F.db.settings.craftProfitOnly then
+        -- The rows of the last reckoning: the chip of the page is drawn with every page.
+        local kept = C.kept
+        return #C.profitable(kept and kept.owner == F.Engine.owner() and kept.rows or C.profits())
+    end
     local n = 0
     local learnedMap = F.db.settings.hideUnlearned and C.learnedMap()
     for id in pairs(recipes()) do
@@ -261,6 +266,21 @@ function C.visibleCount()
         end
     end
     return n
+end
+
+-- The rows the page lists: with "Only with a profit" those that bring more than 0, and the recipe
+-- `keep`, so that a price that moves does not take the selected one away.
+function C.profitable(rows, keep)
+    if not F.db.settings.craftProfitOnly then
+        return rows
+    end
+    local out = {}
+    for _, row in ipairs(rows) do
+        if U.finite(row.profit) and row.profit > 0 or keep ~= nil and row.id == keep then
+            out[#out + 1] = row
+        end
+    end
+    return out
 end
 
 -- How many saved recipes the setting hides (the toggle says what it is doing).
@@ -827,6 +847,16 @@ function C.materialRoutes(id, limit)
     return limited(list)
 end
 
+-- Sure of a recipe's product on the route its row takes: 1 at a vendor. Returns sure, approx.
+function C.sureOf(e)
+    if e.route == "vendor" then
+        return 1, false
+    end
+    if e.route then
+        return e.sure or e.approxSure, e.approx or not e.sure and e.approxSure ~= nil
+    end
+end
+
 function C.materialRoute(id)
     return C.materialRoutes(id, 1)[1]
 end
@@ -1057,7 +1087,7 @@ local function lotsOf(key, id, history)
     end
     local merchant, guessed = C.merchantPrice(id)
     if merchant then
-        rows[#rows + 1] = { unit = merchant, qty = math.huge, guessed = guessed }
+        rows[#rows + 1] = { unit = merchant, qty = math.huge, guessed = guessed, merchant = true }
     end
     if #rows == 0 and not source then
         local usualCost = C.buyCost(history, id)
@@ -1067,6 +1097,9 @@ local function lotsOf(key, id, history)
         end
     end
     table.sort(rows, function(a, b)
+        if a.unit == b.unit then
+            return not a.merchant and b.merchant or false
+        end
         return a.unit < b.unit
     end)
     return rows, estimated
@@ -1208,6 +1241,12 @@ local function supplies(history, ctx, product, needs)
             local paid = n * lot.unit
             item.buy, item.spend = item.buy + n, item.spend + paid
             item.maxPrice, item.guessed = lot.unit, item.guessed or lot.guessed
+            if lot.merchant then
+                item.merchantBuy = (item.merchantBuy or 0) + n
+                item.merchantSpend, item.merchantUnit = (item.merchantSpend or 0) + paid, lot.unit
+            else
+                item.auctionMax = lot.unit
+            end
             cost, spend = cost + paid, spend + paid
             qty, item.taken = qty - n, item.taken + n
             if item.taken >= lot.qty then
@@ -1356,14 +1395,18 @@ function C.plan(recipeID, row, requested, opts)
             mat.usedHeld, mat.buy, mat.make = item.usedHeld, item.buy, item.make
             mat.needed = item.usedHeld + item.buy + item.make
             mat.spend, mat.maxPrice, mat.guessed = item.spend, item.maxPrice, item.guessed
+            -- Of `buy` and `spend`: what a merchant sells cheaper than the auction house.
+            mat.merchantBuy, mat.merchantSpend = item.merchantBuy or 0, item.merchantSpend or 0
+            mat.merchantUnit, mat.auctionMax = item.merchantUnit, item.auctionMax
         end
     end
     plan.limit = limit
     plan.profit = plan.crafts * row.value - plan.cost
     plan.output = plan.crafts * made
-    plan.purchases = {}
+    plan.purchases, plan.all = {}, {}
     for _, item in ipairs(all) do
         local mat = item.mat
+        plan.all[#plan.all + 1] = mat
         if mat.buy > 0 then
             -- The player can edit a quantity in the review. Keep the cheaper price tiers
             -- there so buying fewer units never charges a share of the dearest lot.
@@ -1403,6 +1446,38 @@ function C.materialOrder(plan)
         }
     end
     return order
+end
+
+-- Everything the plan takes, for the Buy materials window: what to buy at the auction house, and
+-- the rest, which only has to be known: units a merchant sells for less, units already held and
+-- units the player makes. An entry of the first list can have a part in the second kind too
+-- (`merchant`, `make`). `need` is the whole plan's.
+function C.materialList(plan)
+    local buy, rest = {}, {}
+    for _, mat in ipairs(plan and plan.all or {}) do
+        local need, merchant = mat.needed or 0, mat.merchantBuy or 0
+        if need > 0 then
+            local row = {
+                key = mat.key or ("i:" .. mat.id),
+                id = mat.id,
+                name = mat.name,
+                need = need,
+                make = mat.make > 0 and mat.make or nil,
+                merchant = merchant > 0 and merchant or nil,
+                merchantUnit = mat.merchantUnit,
+                merchantTotal = mat.merchantSpend,
+                guessed = mat.guessed,
+            }
+            if mat.buy > merchant then
+                row.qty, row.max = mat.buy - merchant, mat.auctionMax
+                row.total, row.tiers = mat.spend - mat.merchantSpend, mat.tiers
+                buy[#buy + 1] = row
+            else
+                rest[#rest + 1] = row
+            end
+        end
+    end
+    return buy, rest
 end
 
 -- The dearest the materials of one craft may cost while it still pays (C.PLAN_RETURN of what the
@@ -1487,7 +1562,30 @@ function C.shopNeeds(needs)
     return added, first
 end
 
--- needs[itemID] = units to buy, as { key, id, name, qty, max } in item order, what is cheaper to make
+-- C.needOrder in the two lists of C.materialList: to buy at the auction house, and at a merchant.
+function C.needList(needs)
+    local buy, rest = {}, {}
+    for _, w in ipairs(C.needOrder(needs)) do
+        w.need = w.qty
+        if w.source == "auction" then
+            buy[#buy + 1] = w
+        else
+            rest[#rest + 1] = {
+                key = w.key,
+                id = w.id,
+                name = w.name,
+                need = w.qty,
+                merchant = w.qty,
+                merchantUnit = w.max,
+                merchantTotal = w.qty * w.max,
+                guessed = w.source == "estimate",
+            }
+        end
+    end
+    return buy, rest
+end
+
+-- needs[itemID] = units to buy, as { key, id, name, qty, max, source } in item order, what is cheaper to make
 -- replaced by its materials (C.expand), each at its usual cost; gear and unpriced items left out.
 function C.needOrder(needs)
     local history = F.Data.market(F.db, F.Engine.scope()).history
@@ -1499,9 +1597,16 @@ function C.needOrder(needs)
     table.sort(ids)
     for _, id in ipairs(ids) do
         local kind = F.AH.kindOf(id)
-        local unit = C.buyCost(history, id)
+        local unit, source = C.buyCost(history, id)
         if kind and kind ~= "gear" and unit and needs[id] > 0 then
-            out[#out + 1] = { key = U.key(kind, id), id = id, name = U.itemInfo(id), qty = needs[id], max = unit }
+            out[#out + 1] = {
+                key = U.key(kind, id),
+                id = id,
+                name = U.itemInfo(id),
+                qty = needs[id],
+                max = unit,
+                source = source,
+            }
         end
     end
     return out

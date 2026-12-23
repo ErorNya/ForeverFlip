@@ -68,6 +68,23 @@ ForeverFlip.classicWindow(function()
             UI.refresh()
         end)
         UI.craftHideButton:SetPoint("LEFT", UI.craftProfButton, "RIGHT", 4, 0)
+        local box = CreateFrame("CheckButton", nil, bar, "UICheckButtonTemplate")
+        box:SetSize(22, 22)
+        box:SetPoint("LEFT", UI.craftHideButton, "RIGHT", 6, 0)
+        UI.skin("check", box)
+        local words = text(bar, "GameFontHighlightSmall")
+        words:SetText(L("Only with a profit"))
+        words:SetPoint("LEFT", box, "RIGHT", 2, 0)
+        box:SetScript("OnClick", function(self)
+            UI.common.toggleProfitOnly(self:GetChecked())
+        end)
+        UI.tip(
+            box,
+            "Only with a profit",
+            "Lists only the recipes whose product brings more than its materials cost now.",
+            "ANCHOR_TOP"
+        )
+        UI.craftProfitTick = box
         UI.craftShop = button(bar, "Buy materials", 156, UI.craftStartRun)
         UI.craftShop:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
         UI.craftCount = editbox(bar, 54)
@@ -88,7 +105,7 @@ ForeverFlip.classicWindow(function()
         end)
     end
 
-    local function refreshCraftRows(rows)
+    local function refreshCraftRows(rows, saved)
         for i, r in ipairs(UI.craftTable.rows) do
             local e = rows[i]
             if e then
@@ -129,10 +146,10 @@ ForeverFlip.classicWindow(function()
             -- material price is still a row, and the reason for an empty page must name the real one.
             local hiddenAll = F.Crafting.allUnlearned()
             empty:SetText(
-                hiddenAll
-                        and L(
-                            "Every saved recipe is one this character has not learned. Press All recipes to list them anyway."
-                        )
+                saved > 0 and L("No recipe brings a profit at the prices of now.")
+                    or hiddenAll and L(
+                        "Every saved recipe is one this character has not learned. Press All recipes to list them anyway."
+                    )
                     or L(
                         "Open each of your profession windows once: ForeverFlip reads the recipes and prices them here with the auction prices of the materials and the product."
                     )
@@ -199,10 +216,12 @@ ForeverFlip.classicWindow(function()
         if UI.craftSelected then
             UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
         end
-        local rows = UI.craftTable.sort(recipes, function(e, column)
+        local shown = F.Crafting.profitable(recipes, UI.craftSelected and UI.craftSelected.id)
+        local rows = UI.craftTable.sort(shown, function(e, column)
             return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftSure(e) or -1, e.route })[column]
         end)
-        refreshCraftRows(rows)
+        refreshCraftRows(rows, #recipes)
+        UI.craftProfitTick:SetChecked(F.db.settings.craftProfitOnly == true)
         local unlearned = F.Crafting.unlearnedCount(recipes)
         UI.craftHideButton:SetText(
             (F.db.settings.hideUnlearned and L("Learned recipes only") or L("All recipes"))
@@ -252,6 +271,9 @@ ForeverFlip.classicWindow(function()
                 end
                 if mat.guessed then
                     line = line .. " " .. UI.C.gold .. L("(merchant price estimated)") .. "|r"
+                end
+                if mat.merchantBuy and mat.merchantBuy > 0 then
+                    line = line .. ", " .. string.format(L("%d from a merchant"), mat.merchantBuy)
                 end
                 if mat.buy > 0 and mat.maxPrice then
                     line = line

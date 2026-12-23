@@ -219,6 +219,7 @@ function F.selectInterface()
         averageCost = true,
         saleLine = true,
         TIP_PAIR_GAP = true,
+        TIP_SPACE = true,
         -- The same code serves both windows: these read only shared state and helpers.
         common = true,
         -- The guide is plain text in the shared text window (UI.showText of either interface).

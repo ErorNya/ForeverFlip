@@ -712,6 +712,7 @@ R.OPTIONS = {
     sellHideNoHistory = BOOLEAN,
     sellHideBelowFloor = BOOLEAN,
     hideUnlearned = BOOLEAN,
+    craftProfitOnly = BOOLEAN,
     belowMin = { "min", "hold" },
     saleMode = { "auto", "quick", "patient" },
     duration = { 0, 1, 2, 3 },

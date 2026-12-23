@@ -115,6 +115,68 @@ class MerchantScrollTests(unittest.TestCase):
         UI.fitPageText()
         assert(fs.width == 300 - 100 - UI.PAGE_TEXT_GAP, 'Stop and Buy first stand at the end of this line')''')
 
+class GoodsPurchaseTests(unittest.TestCase):
+    OPEN = SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
+        local said = {}
+        F.Log.say = function(text) said[#said + 1] = text end
+        local wallet = 1000000
+        GetMoney = function() return wallet end
+        addItem(72, 'Copper Rod', 10); addItem(73, 'Simple Wood', 10, 'commodity'); addItem(74, 'Arrows', 1, 'commodity')
+        merchantItems = { { id = 72, price = 124 }, { id = 73, price = 35 }, { id = 74, price = 10, quantity = 80 } }
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        local MW = UI.merchantWin
+        local function buy(row, amount)
+            merchantBought = {}
+            MW.amount:SetText(tostring(amount)); MW.refreshGoods(); MW.goods[row].buy:Click()
+            local out = {}
+            for _, b in ipairs(merchantBought) do out[#out + 1] = b[2] end
+            return table.concat(out, ' ')
+        end
+    '''
+
+    def test_more_than_a_stack_goes_in_calls_of_one_stack(self):
+        run(self.OPEN + r'''
+        assert(buy(1, 3) == '1 1 1', 'items that do not stack go one by one')
+        assert(buy(2, 450) == '200 200 50', 'whole stacks, then the rest')
+        assert(buy(3, 1) == '80' and MW.goods[3].buy:GetText() == 'Buy', 'a bundle is bought whole')
+        assert(buy(3, 170) == '160 80' and MW.goods[3].buy:GetText() == 'Buy 240', MW.goods[3].buy:GetText())
+        assert(#said == 0)''')
+
+    def test_what_the_money_or_the_bags_do_not_allow(self):
+        run(self.OPEN + r'''
+        wallet = 300
+        assert(buy(1, 3) == '' and said[1]:find('Not enough money', 1, true), 'no part of it is bought')
+        wallet, freeBagSlots = 1000000, 2
+        assert(buy(1, 3) == '1 1' and said[2]:find('room for 2 of 3', 1, true), tostring(said[2]))
+        putBag(0, 1, 73, 150); freeBagSlots = 0
+        assert(buy(2, 60) == '50' and said[3]:find('room for 50 of 60', 1, true), 'the open stack takes 50')
+        assert(buy(1, 3) == '1', 'the game itself says that the bags are full')''')
+
+    def test_a_purchase_redraws_once_a_frame_and_the_sale_lists_when_the_bags_rest(self):
+        for start in (run, lambda code: classic().execute(code)):
+            start(self.OPEN + r'''
+            addItem(71, 'Murloc Fin', 28, 'commodity'); putBag(0, 1, 71, 4); putBag(0, 2, 73, 1)
+            F.UI.merchant(true)
+            local lists, ways, goods = 0, {}, 0
+            local list, way, drawn = F.Trade.vendorSellList, F.Trade.sellWay, F.UI.merchantGoods
+            F.Trade.vendorSellList = function(...) lists = lists + 1 return list(...) end
+            F.Trade.sellWay = function(key, ...) ways[#ways + 1] = key return way(key, ...) end
+            if drawn then F.UI.merchantGoods = function() goods = goods + 1 drawn() end end
+            for i = 1, 5 do
+                putBag(0, 2, 73, 1 + i)
+                fire('PLAYER_MONEY'); fire('MERCHANT_UPDATE'); fire('BAG_UPDATE', 0); fire('BAG_UPDATE_DELAYED')
+                F.Engine.merchantMoved()
+                assert(lists == 0)
+                run(0.05)
+            end
+            assert(lists == 0 and (not drawn or goods == 5), lists .. ' ' .. goods)
+            run(0.4)
+            assert(lists == 1, 'once the bags rest: ' .. lists)
+            assert(#ways == 1 and ways[1] == 'c:73', 'only the item bought: ' .. table.concat(ways, ' '))
+            F.Trade.hide('c:71', 'Murloc Fin'); F.UI.merchant(true)
+            assert(lists == 2)''')
+
+
 class MerchantRefreshTests(unittest.TestCase):
     def test_the_sell_list_empties_once_the_bags_settle(self):
         run(QUIET_SETUP + '''F.db.settings.vendorMargin = 0
@@ -122,7 +184,7 @@ class MerchantRefreshTests(unittest.TestCase):
         F.Data.market(F.db, F.Engine.scope()).history['c:71'] = { scan = { at = now, market = 20 } }
         MerchantFrame:Show(); fire('MERCHANT_SHOW'); UI.merchantTab:Click()
         assert(UI.merchantView.sellRows[1]:IsShown(), 'listed before the sale')
-        F.Trade.sellAllToVendor(); run(0.1); fire('BAG_UPDATE_DELAYED')
+        F.Trade.sellAllToVendor(); run(0.1); fire('BAG_UPDATE_DELAYED'); run(0.4)
         assert(not UI.merchantView.sellRows[1]:IsShown(), 'gone without another click')''')
 
 
@@ -259,7 +321,7 @@ class MerchantWindowTests(unittest.TestCase):
 
     def test_a_click_buys_the_amount_set_and_rows_say_what_you_hold(self):
         run(SETUP + r'''local F, UI = ForeverFlip, ForeverFlip.UI
-        addItem(72, 'Linen Cloth', 10); merchantItems[1] = { id = 72, price = 40 }
+        addItem(72, 'Linen Cloth', 10, 'commodity'); merchantItems[1] = { id = 72, price = 40 }
         putBag(0, 1, 72, 7)
         local bought
         F.Compat.merchantBuy = function(i, qty) bought = { i, qty } end
@@ -438,6 +500,7 @@ class ItemClickTests(unittest.TestCase):
         local typing, linked = true, 0
         held.CHATLINK = true
         IsShiftKeyDown = function() return true end
+        GetMoney = function() return 1000000 end
         F.Compat.typingChat = function() return typing end
         F.Compat.insertLink = function() linked = linked + 1 return true end
         MW.goods[1].buy:Click()

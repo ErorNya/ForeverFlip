@@ -110,12 +110,35 @@ function S.log(outcome, count)
     end
 end
 
+-- The client has no call that says whether the server would answer a full scan now: the wait is
+-- counted from the last request. A list in the client that no request known here explains came from
+-- one this addon did not see (it was switched off, or another addon kept the function from before
+-- our hook). When it was sent is unknown, so the whole wait counts from now. After a request that was
+-- not read to the end, a list of another size can be its late answer.
+local function countUnseen()
+    local count = F.AH.replicateCount()
+    local last = type(F.db.scanLog) == "table" and F.db.scanLog[1]
+    local known = S.known or last and last.count
+    if
+        S.cooldown() <= 0
+        and U.finite(count)
+        and count > 0
+        and count ~= known
+        and not (last and last.outcome ~= "read")
+    then
+        F.Log.trace("scan.unseen", "%d auctions in the client, %s known", count, tostring(known))
+        F.db.lastScan = clock()
+    end
+    S.known = count
+end
+
 -- The request is over (read, given up or thrown away): nothing to wait for after a reopen.
 local function settle(outcome, count)
     if F.db.scanPending then
         S.log(outcome, count)
     end
     F.db.scanPending = nil
+    S.known = F.AH.replicateCount()
     -- Calls left unanswered in a row lengthen the wait before the next (S.window).
     if outcome == "no answer" then
         F.db.scanMisses = (tonumber(F.db.scanMisses) or 0) + 1
@@ -149,6 +172,7 @@ local function startBlocker()
     if not F.Compat.caps.fullScan then
         return "unavailable"
     end
+    countUnseen()
     if S.cooldown() > 0 then
         return "cooldown"
     end
@@ -268,12 +292,39 @@ function S.start(queued)
     return true
 end
 
+-- Waits for the answer to a full scan another addon asked for at `at`, over the list of `base`
+-- auctions the client held then.
+local function awaitOther(at, base, baseMark)
+    S.job = {
+        state = "waiting",
+        at = at,
+        scope = F.Engine.scope(),
+        base = base,
+        baseMark = baseMark,
+        last = -1,
+        other = true,
+    }
+    F.AH.claimQuery(S.job, "replicate", "external", 1)
+    remember(S.job)
+    F.Engine.notify("scan_other")
+    return true
+end
+
+-- The call another addon sent while the auction house was opening, before its window was there.
+local function awaitEarly()
+    local early = S.early
+    S.early = nil
+    return early ~= nil and clock() - early.at <= 5 and awaitOther(early.at, early.base, early.mark)
+end
+
 -- The auction house opened again (also after /reload): a request sent before, not answered or not
 -- read yet, is waited for again. An answer that came meanwhile is in the client's list.
 function S.resume(scope)
     local p = F.db.scanPending
-    if S.job or type(p) ~= "table" then
+    if S.job then
         return false
+    elseif type(p) ~= "table" then
+        return awaitEarly()
     end
     local age = clock() - (p.at or 0)
     if p.scope ~= scope or age > S.ANSWER_WAIT + (p.answered and 600 or 0) or age < 0 then
@@ -282,7 +333,7 @@ function S.resume(scope)
             S.foreign = { scope = p.scope, at = p.at }
         end
         settle(p.answered and "closed while reading" or "closed while waiting")
-        return false
+        return awaitEarly()
     end
     S.job = {
         state = "waiting",
@@ -603,11 +654,9 @@ end
 -- Another addon called ReplicateItems (Core: E.hookReplicate). The answer comes later, and the
 -- event may never come: the scan waits for the number of auctions to change and settle.
 function S.onOtherScan()
-    if not F.AH.isOpen() then
-        return
-    end
-    -- Each call starts the server's 15 minutes again, also one made while a scan of ours runs: our
-    -- next call waits for the window counted from this one.
+    -- Each call starts the server's 15 minutes again, also one made while a scan of ours runs or
+    -- before the auction house window shows (addons that scan on their own send it from the opening
+    -- event): our next call waits for the window counted from this one.
     local previous = F.db.lastScan or 0
     F.db.lastScan = math.max(previous, clock())
     -- A call inside the window counted from the call before is not answered: no wait for it, which
@@ -615,18 +664,22 @@ function S.onOtherScan()
     if S.job or clock() - previous < S.COOLDOWN then
         return
     end
-    S.job = {
-        state = "waiting",
-        at = clock(),
-        scope = F.Engine.scope(),
-        base = F.AH.replicateCount(),
-        baseMark = F.AH.replicateMark(),
-        last = -1,
-        other = true,
-    }
-    F.AH.claimQuery(S.job, "replicate", "external", 1)
-    remember(S.job)
-    F.Engine.notify("scan_other")
+    local base, mark = F.AH.replicateCount(), F.AH.replicateMark()
+    if F.AH.isOpen() then
+        awaitOther(clock(), base, mark)
+    else
+        S.early = { at = clock(), base = base, mark = mark } -- S.resume waits for its answer
+    end
+end
+
+-- Seconds until the server gives another full scan, when the last one was surely answered: that wait
+-- is not a guess, so /ff rescan does not lift it. 0 otherwise.
+function S.answeredWait()
+    local last = type(F.db.scanLog) == "table" and F.db.scanLog[1]
+    if last and last.outcome == "read" and U.finite(last.at) then
+        return math.max(0, S.COOLDOWN - math.max(0, clock() - last.at))
+    end
+    return 0
 end
 
 function S.onReplicate()

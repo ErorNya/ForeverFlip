@@ -72,6 +72,7 @@ D.DEFAULTS = {
     backgroundSearch = true,
     reviewLeads = true,
     hideUnlearned = false, -- Crafting: leave out recipes the character has not learned
+    craftProfitOnly = false, -- Crafting: leave out recipes that bring no profit
     -- The messages chat tab (Log.lua), which already reads a missing value as these.
     logEcho = { error = true }, -- categories also printed to the general chat
     logSound = true, -- a sound for an error

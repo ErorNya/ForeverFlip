@@ -104,15 +104,38 @@ local function priceNow(item)
     return op and op.state == "quoted" and op.cost or item.deal and item.deal.cost
 end
 
+-- What the row of a material says of its units that are not for the auction house: those a merchant
+-- sells, those the player makes, and those that lie in the bank or the mail.
+local function noteOf(item, held)
+    local parts = {}
+    if item.merchant then
+        parts[1] = item.qty and string.format(L("%d from a merchant"), item.merchant) or L("sold by a merchant")
+    end
+    if item.make then
+        parts[#parts + 1] = string.format(L("make %d"), item.make)
+    end
+    local bags = F.Crafting.have(item.id, true)
+    if held > bags then
+        parts[#parts + 1] = string.format(L("%d in the bank or mail"), held - bags)
+    elseif #parts == 0 and not item.qty then
+        parts[1] = L("in your bags")
+    end
+    return table.concat(parts, "  ·  ")
+end
+
 local function paintPrice(w, r, item)
+    if not item.qty then
+        w.view.price(w, r, item.merchantUnit or false, item.merchantTotal, r.note)
+        return
+    end
     local copy = w.runItems and item or adjusted(w, item)
     local cost = w.view.plain and w.runItems and priceNow(item)
     if cost then
         local qty = item.op and item.op.qty or item.deal.qty
-        w.view.price(w, r, math.floor(cost / math.max(1, qty) + 0.5), cost)
+        w.view.price(w, r, math.floor(cost / math.max(1, qty) + 0.5), cost, r.note)
         return
     end
-    w.view.price(w, r, copy and copy.max or item.max or item.unit, copy and copy.total)
+    w.view.price(w, r, copy and copy.max or item.max or item.unit, copy and copy.total, r.note)
 end
 
 -- What the window's controls do. The view makes the controls and hands them these.
@@ -239,25 +262,32 @@ local function paintRows(w)
         r.item = item or false
         r:SetShown(item and true or false)
         if item then
-            local on = not w.skip[item.key]
+            -- Without an amount to buy at the auction house the row is there to be read.
+            local plain = not item.qty
+            local on = plain or not w.skip[item.key]
             r.icon:SetTexture(icon(item.id))
             r.icon:SetDesaturated(not on)
             r.name:SetText(item.name or U.itemInfo(item.id) or string.format(L("Item %d"), item.id))
             local alpha = on and 1 or 0.45
-            for _, part in ipairs({ r.name, r.detail, r.have, r.total }) do
+            for _, part in ipairs({ r.name, r.detail, r.need, r.have, r.total }) do
                 part:SetAlpha(alpha)
             end
             r.icon:SetAlpha(on and 1 or 0.6)
             r.selected:SetShown(w.running and UI.materialRun and UI.materialRun.i == index or false)
+            local held = F.Crafting.have(item.id)
+            r.note = noteOf(item, held)
             paintPrice(w, r, item)
-            r.have:SetText(tostring(F.Crafting.have and F.Crafting.have(item.id) or 0))
-            local amount = not run and w.amount[item.key] or item.qty
+            r.need:SetText(item.need and tostring(item.need) or "—")
+            r.have:SetText(tostring(held))
+            local amount = not run and not plain and w.amount[item.key] or item.qty or item.merchant or 0
             if r.qty:GetText() ~= tostring(amount) then
                 r.qty:SetText(tostring(amount))
             end
-            r.qty:SetEnabled(on and not busy)
+            r.qty:SetEnabled(on and not plain and not busy)
+            r.qty:SetShown(not plain or item.merchant ~= nil)
             r.pick:SetChecked(on)
-            r.pick:SetEnabled(not busy)
+            r.pick:SetEnabled(not plain and not busy)
+            r.pick:SetShown(not plain)
             r.status:SetText(w.statusOf and w.statusOf(index, item) or "")
         end
     end
@@ -271,6 +301,9 @@ local function boughtText()
 end
 local function queuedText()
     return "|cff8A8A8A" .. L("queued") .. "|r"
+end
+local function restText(item)
+    return "|cff8A8A8A" .. (item.merchant and L("merchant") or "—") .. "|r"
 end
 
 -- What the button says and may do while a run is under way, and what stands in the Status column.
@@ -300,7 +333,8 @@ local function runState(w, run)
             or false
     )
     w.statusOf = function(index, item)
-        return index < run.i and boughtText()
+        return not item.qty and restText(item)
+            or index < run.i and boughtText()
             or index > run.i and queuedText()
             or item.request and L("Checking...")
             or item.op and (item.op.state == "quoted" and L("Confirm purchase") or L("Buying…"))
@@ -334,7 +368,9 @@ local function syncRun(w)
     elseif w.completed then
         w.confirm:SetText(L("Completed"))
         w.confirm:SetEnabled(false)
-        w.statusOf = boughtText
+        w.statusOf = function(_, item)
+            return item.qty and boughtText() or restText(item)
+        end
         stepping = true
     else
         if w.running then
@@ -372,13 +408,24 @@ local function ensureMaterialPopup()
     UI.materialPopup = w
     w.view = view
     w.running, w.completed, w.positioned = false, false, false
-    w.skip, w.amount, w.items, w.offset, w.visible = {}, {}, {}, 0, 0
+    w.skip, w.amount, w.items, w.rest, w.offset, w.visible = {}, {}, {}, {}, 0, 0
     -- The plan stays in w.items; a run's own list, while it runs and once it completes.
     w.runItems, w.statusOf, w.rows = false, false, {}
     w.padSeg, w.orderSeg, w.most = false, false, false
     w.pad, w.order = popupSettings()
+    -- What to buy at the auction house first, then the rest of the plan (Crafting.materialList).
     function w.rowList()
-        return w.runItems or w.items
+        local list = w.runItems or w.items
+        if not w.rest[1] then
+            return list
+        end
+        local all = {}
+        for _, part in ipairs({ list, w.rest }) do
+            for _, item in ipairs(part) do
+                all[#all + 1] = item
+            end
+        end
+        return all
     end
     function w.paintTotals()
         paintTotals(w)
@@ -420,7 +467,15 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     w.title:SetText(options.title or L("Buy materials"))
     w.subtitle:SetText(options.subtitle or L("Review the materials, limits and total before buying."))
     w.product, w.warning = options.product or false, options.warning or false
-    w.items, w.visible, w.runItems = rows, math.min(#rows, w.view.rows), false
+    w.items, w.rest, w.runItems = rows, options.rest or {}, false
+    w.merchantCost = 0
+    for _, part in ipairs({ rows, w.rest }) do
+        for _, item in ipairs(part) do
+            w.merchantCost = w.merchantCost + (item.merchant and item.merchantTotal or 0)
+        end
+    end
+    local count = #rows + #w.rest
+    w.visible = math.min(count, w.view.rows)
     w.pad, w.order = popupSettings()
     w.most = options.most or false
     if w.padSeg then
@@ -431,14 +486,14 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
         w.rows[i] = w.view.row(w, i, w.act)
     end
     w.emptyNote:SetText(
-        #rows == 0
+        count == 0
                 and string.format(
                     L("Your bags already hold every material for %d products. Raise the number to buy for more."),
                     tonumber(options.quantity) or 0
                 )
             or ""
     )
-    w.emptyNote:SetShown(#rows == 0)
+    w.emptyNote:SetShown(count == 0)
     w.view.arrange(w, hasQuantity)
     if not w.positioned then
         local at = F.db and F.db.settings and F.db.settings.materialPopupPos
@@ -482,7 +537,8 @@ end
 function UI.showMaterialPopup(owner, items, options, onConfirm)
     -- With a products field the review opens even when the bags hold everything: raising the
     -- number is how the player buys for more crafts.
-    if not items or not items[1] and not (options and options.quantity ~= nil) then
+    local more = options and (options.quantity ~= nil or options.rest and options.rest[1])
+    if not items or not items[1] and not more then
         F.Engine.notify("craft_nothing")
         return nil
     end
@@ -496,11 +552,18 @@ function UI.refreshMaterialPopup()
     end
 end
 
+-- The line under a material's name: its price (`unit` false: it is not bought) and its note.
+function UI.common.materialDetail(unit, note)
+    local price = unit ~= false and string.format(L("%s each"), unit and U.money(unit) or "?") or nil
+    note = note ~= "" and note or nil
+    return price and note and price .. "  ·  " .. note or price or note or ""
+end
+
 -- The Modern window ------------------------------------------------------------------------------
-local WIDTH, SIDE = 640, UI.DIALOG_PAD
--- From the panel's left edge: the tick, the icon and the name, the right edges of the two columns
+local WIDTH, SIDE = 690, UI.DIALOG_PAD
+-- From the panel's left edge: the tick, the icon and the name, the right edges of the three columns
 -- after it, and the panel's own right padding.
-local TICK, PICTURE, NAME, HAVE, BUY, EDGE = 9.7, 34.3, 65.9, 290, 386, 9.6
+local TICK, PICTURE, NAME, NEED, HAVE, BUY, EDGE = 9.7, 34.3, 65.9, 296, 346, 436, 9.6
 local LIST_TOP, HEAD, ROW, STATUS = 104, 27.2, 36.9, 84.9
 -- The rows the list has room for at most and at least, and what stands under it: the sums, the buttons.
 local ROWS, LEAST, UNDER = 6, 2, 36 + UI.DIALOG_FOOT + UI.DIALOG_PAD
@@ -639,6 +702,7 @@ function view.build(w, act)
         return fs
     end
     head("Material", "LEFT", PICTURE)
+    head("Need", "RIGHT", NEED)
     head("Have", "RIGHT", HAVE)
     head("Buy", "RIGHT", BUY)
     w.totalHead = head("Total", "RIGHT", -EDGE)
@@ -724,9 +788,12 @@ function view.row(w, i, act)
     r.rim = T.itemRim(r, r.icon)
     r.name = words(r, 11.4, C.white, "ForeverFlipMaterialOption")
     r.name:SetPoint("LEFT", NAME - 1, 6.8 + T.TEXT_LIFT)
-    r.name:SetPoint("RIGHT", r, "LEFT", HAVE - 40, 6.8 + T.TEXT_LIFT)
+    r.name:SetPoint("RIGHT", r, "LEFT", NEED - 40, 6.8 + T.TEXT_LIFT)
     r.detail = words(r, 10.1, C.muted, "ForeverFlipMaterialEach")
     r.detail:SetPoint("LEFT", NAME - 1, -7.8 + T.TEXT_LIFT)
+    r.detail:SetPoint("RIGHT", r, "LEFT", NEED - 40, -7.8 + T.TEXT_LIFT)
+    r.need = numeral(r, C.white)
+    r.need:SetPoint("RIGHT", r, "LEFT", NEED - 1, T.TEXT_LIFT)
     r.have = numeral(r, C.white)
     r.have:SetPoint("RIGHT", r, "LEFT", HAVE - 1, T.TEXT_LIFT)
     r.qty = UI.fieldBox(r, 66.7, 5)
@@ -746,9 +813,9 @@ function view.row(w, i, act)
     return r
 end
 
-function view.price(_, r, unit, total)
-    r.detail:SetText(string.format(L("%s each"), unit and U.money(unit) or "?"))
-    r.total:SetText(total and U.money(total) or "—")
+function view.price(_, r, unit, total, note)
+    r.detail:SetText(UI.common.materialDetail(unit, note))
+    r.total:SetText(total and total > 0 and U.money(total) or "—")
 end
 
 function view.arrange(w, hasQuantity)
@@ -784,6 +851,9 @@ function view.totals(w, sum)
     local line
     if w.completed then
         line = string.format(L("Bought %d of %d materials"), #sum.chosen, #w.items)
+        if w.merchantCost > 0 then
+            line = line .. " · " .. L("a merchant sells the rest")
+        end
     elseif current then
         local cost = priceNow(current)
         line = current.name or U.itemInfo(current.id) or "?"
@@ -804,10 +874,16 @@ function view.totals(w, sum)
                 U.money(sum.total - sum.gold)
             )
             .. "|r"
+    elseif #w.items == 0 and #w.rest > 0 then
+        line = w.merchantCost > 0
+                and string.format(L("Nothing to buy here. A merchant sells the rest for %s."), U.money(w.merchantCost))
+            or L("You already have every material.")
     elseif #sum.chosen == 0 then
         line = #w.items > 0 and L("Select a material to buy.") or ""
     elseif w.warning then
         line = UI.C.warn .. UI.sentence(w.warning) .. "|r"
+    elseif w.merchantCost > 0 then
+        line = string.format(L("Plus %s at a merchant."), U.money(w.merchantCost))
     else
         line = L("You confirm each price before you pay.")
     end

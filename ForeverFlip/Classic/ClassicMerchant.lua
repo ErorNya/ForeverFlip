@@ -397,7 +397,8 @@ ForeverFlip.classicWindow(function()
         end
     end
 
-    function UI.merchant(open)
+    -- `again`: only the bags or the money moved since the last call (Trade.vendorSellList).
+    function UI.merchant(open, again)
         if not MerchantFrame then
             return
         end
@@ -419,7 +420,7 @@ ForeverFlip.classicWindow(function()
             busy(#gear > 0 and string.format(L("Gear I can't use (%d)"), #gear) or L("No unusable gear"))
         )
         UI.merchantView.sellGear:SetEnabled(#gear > 0 and not selling)
-        local list = F.Trade.vendorSellList()
+        local list = F.Trade.vendorSellList(nil, again)
         local total = 0
         for _, v in ipairs(list) do
             total = total + v.price

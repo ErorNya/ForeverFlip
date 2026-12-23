@@ -115,6 +115,9 @@ interface then asks for a reload. **Skip setup** leaves the settings as they wer
 **Українська** at the top change the words of this window at once; when it closes in the other language it
 offers the reload that changes the rest.
 
+The setup opens before the addon's window, on your first visit to the auction house and on the first one after an update. The
+window follows when you finish or close the setup. If the auction house closes first, the setup comes again.
+
 After an update the window opens once with a line about what changed; click it for the full notes.
 When the version has new default settings, a second line says how many of yours they change. **See what changes**
 lists each one with what you have now and what it becomes, and **Apply settings** shows that list first if you have
@@ -174,7 +177,9 @@ to that interval and extends it after unanswered requests. **Repeat full scans w
 in **Settings → Scanning** starts the next eligible scan while the auction house is open. It is off by default.
 
 If another addon (Auctionator, TSM, auxForever, ...) requests a full scan, Forever Flip reads the
-result too and says so in the status line.
+result too and says so in the status line. Its request starts the 15 minutes as well. The game does not tell addons whether
+the server would answer now, so the wait is counted from every request Forever Flip can see. If the game holds a
+scan nobody told it of, the whole wait counts from that moment.
 
 The last scan and its deals are saved. After a `/reload` or a new login they are shown again until
 the next scan, but every deal has to be checked again before you can buy it.
@@ -473,10 +478,10 @@ out.
 | Column | Meaning |
 |---|---|
 | Qty | Units in the bags. |
-| Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. |
-| Sells at | The price of a quick sale. |
+| Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. |
+| Sells at | The price of a quick sale. For **Craft** and **Disenchant**, what one unit is worth that way. |
 | Patient | The price sales usually reach. It takes longer. |
-| Sure | The chance the item sells within 2 days at the chosen price. |
+| Sure | The chance one unit sells within 2 days at the Sells at price. A **Craft** row shows the chance of the product, a **Disenchant** row that of the materials (always an estimate, marked `~`), and **Vendor** is 100%. |
 | Note | Whether the item was bought for resale or as a vendor deal, **Low value** for an item that brings almost nothing on the auction house, and other warnings. |
 
 **For sale** and **Hidden** above the table switch between the items for sale and the items you hid.
@@ -735,10 +740,14 @@ little again. The warnings come from your own full scans of the last day.
 If a material has no price yet, the row shows `?`: it needs a full scan or a merchant that sells it.
 If auxForever is installed, its prices fill in materials Forever Flip has not seen.
 
+**Only with a profit** under the list hides the recipes that bring no more than their materials cost.
+
 Select a learned recipe and enter the number of **Products**. **Buy materials** also opens for
 a recipe that loses gold. Hover over a disabled button to see which requirement is missing.
 
-1. Compare what you have in your bags with the **Buy** amount. Change the quantity or turn off
+1. The window lists every material of the plan: **Need** for all of it, **Have** and what to **Buy**. Rows without a tick are
+   not bought here, because you have the material or a merchant sells it for less.
+   Compare what you have with the **Buy** amount. Change the quantity or turn off
    materials you intend to get elsewhere. Raise **Products** if your bags already cover the plan.
 2. Set **Price limit** to the plan price, **+10%** or **+25%**. Set **Buy order** to plan order,
    cheapest first or dearest first. The window remembers both choices.
@@ -1248,7 +1257,9 @@ merchant's name in the header. The buttons under the list repair your gear and s
   auction house or bought to resell stay.
 - **Alt-click an item in your bags** to keep it, anywhere but at the auction house and a mailbox. Sell to vendor, Sell junk and
   posting then leave it alone. Alt-click it again to undo. The last lines of its tooltip say **Selling and posting: ALLOWED**
-  or **FORBIDDEN**, and what the click changes.
+  or **FORBIDDEN**, and what the click changes. They stay at the auction house and a mailbox, and say to close them first.
+- An amount above one stack is bought stack by stack. When the bags have less room, only what fits is bought and the chat
+  says how much. Nothing is bought when your gold does not cover the whole amount.
 - **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
   pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
   stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
@@ -1308,7 +1319,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff bug` | One block of text to copy into a bug report: the version and game build, the last full scan, changed settings, other addons, recent errors, blocked actions and the newest requests and messages. |
 | `/ff probe` | After a full scan, saves item links for work on language-independent gear prices. |
 | `/ff diag` | Statistics of the last full scan: auctions total, read, skipped and your own; items; items with a known vendor price; items below vendor price; items still collecting sales data; deals; then how the last 5 full scan requests ended (read, no answer, list kept changing, dropped by the server, closed while waiting) and how many auctions the server had sent. |
-| `/ff rescan` | Clears the scan cooldown. Use it when the server did not answer a scan and you do not want to wait 15 minutes. The server may still refuse. |
+| `/ff rescan` | Clears the scan cooldown. Use it when the server did not answer a scan and you do not want to wait 15 minutes. The server may still refuse. After a scan it did answer the wait stays, and the command says how long. |
 | `/ff bags` | Lists bag items that are not on the Sell page, with the reason: `bound`, `not_sellable` (the auction house refuses it) or `unknown_kind` (the game has not told what it is yet). Open the auction house first. |
 | `/ff refused` | Lists the items a merchant refused (saved; left off **Sell to vendor** and **To vendor**). `/ff refused clear` forgets them, for a sale the server was too busy to take. |
 | `/ff export` | Opens the journal as CSV. |

@@ -1477,7 +1477,7 @@ function W.raiseHeader()
     head:Show()
 end
 
--- The first setup (UI.showWelcome) hides the window until it is done: the window is laid out and
+-- The setup (UI.showWelcome) hides the window until it is done: the window is laid out and
 -- the game's frame kept off screen as when it shows, but only the setup is on screen.
 function W.veil()
     stopTransition()

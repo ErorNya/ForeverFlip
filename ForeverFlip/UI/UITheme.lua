@@ -3336,9 +3336,10 @@ function T.editor(frame)
     return T.slice9(frame, "BACKGROUND", -7, "editor")
 end
 
+-- A thin pale-gold line that fades out at both ends, the rule of the 10 December build.
+T.TIP_RULE = PATH .. "tooltip-rule"
 function T.tipRule(width)
-    -- A thin pale-gold line that fades out at both ends, the rule of the 10 December build.
-    return ("|T%stooltip-rule:2:%d|t"):format(PATH, math.max(1, math.floor(width + 0.5)))
+    return ("|T%s:2:%d|t"):format(T.TIP_RULE, math.max(1, math.floor(width + 0.5)))
 end
 
 -- The status line: gold text in a box of its own with a dark border.

@@ -1972,7 +1972,11 @@ M.LISTED_AGE = 24 * 3600
 -- Units other lots offered strictly below `price` at the last scan (h.lots), or 0 when the scan is
 -- older than M.LISTED_AGE. Buyers take the cheapest lot first, so these units sell before a lot
 -- posted at `price` (the queue, below): posting cheaper jumps them, posting dearer adds them.
+-- `queue.ahead`: the units counted by a price check newer than that scan (Trade.unitsBelow).
 function M.listedBelow(h, price, now, queue)
+    if queue and U.finite(queue.ahead) then
+        return queue.ahead
+    end
     if type(h) ~= "table" or not U.finite(price) or price <= 0 then
         return 0
     end
@@ -2059,7 +2063,7 @@ end
 -- the price are the queue, the data loses weight with age), never above M.RATE_SURE_MAX: units
 -- gone from the listings were not all bought, and the price they went at is not known.
 M.RATE_SURE_MAX = 0.6
-function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust)
+function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue)
     if not U.finite(perDay) or perDay <= 0 or not U.finite(hours) or hours <= 0 then
         return nil
     end
@@ -2074,7 +2078,7 @@ function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust)
         hours,
         1,
         qty,
-        M.listedBelow(h, price, now),
+        M.listedBelow(h, price, now, queue),
         ageOf(now, at),
         M.RATE_SURE_MAX,
         { units = sold, real = 1, site = true }

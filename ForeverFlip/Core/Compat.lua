@@ -725,6 +725,29 @@ function C.freeBagSlots()
     return free
 end
 
+-- How many units of an item the bags still take, a stack holding `stack` of them: the free slots, the
+-- reagent bag's for a crafting reagent, and what its stacks in the bags lack.
+function C.roomFor(id, stack)
+    if stack == math.huge then
+        return math.huge
+    end
+    local slots, room = C.freeBagSlots(), 0
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if reagent and reagent > 4 and select(17, U.itemInfo(id)) then
+        local n = C_Container and C_Container.GetContainerNumFreeSlots and C_Container.GetContainerNumFreeSlots(reagent)
+        slots = slots + (U.finite(n) and n or 0)
+    end
+    for _, bag in ipairs(C.bagIndexes()) do
+        for slot = 1, stack > 1 and C.bagSlots(bag) or 0 do
+            local info = C.bagItem(bag, slot)
+            if info and info.itemID == id then
+                room = room + math.max(0, stack - (info.stackCount or 1))
+            end
+        end
+    end
+    return slots * stack + room
+end
+
 -- The bags a character carries: the backpack, bags 1-4 and the reagent bag where the client has one
 -- (Enum.BagIndex.ReagentBag, 5 on WoW Forever).
 function C.bagIndexes()

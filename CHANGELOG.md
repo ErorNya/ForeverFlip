@@ -9,6 +9,37 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Only with a profit** under the Crafting list shows only the recipes that bring more than their materials cost now. The
+  choice is kept.
+- **Selling shows Sure for Craft and Disenchant.** Those rows had a dash. A Craft row now shows the chance of the product and a
+  Disenchant row the chance of the materials. Sells at shows what the materials are worth, where it said "No price" before.
+
+### Changed
+
+- **The setup comes before the addon's window, also after an update.** Only the setup shows when you open the auction house, and
+  the window opens once you finish or close it. If you walk away in the middle, the setup comes again on the next visit.
+- **Buy materials lists everything the plan takes.** Need is a column of its own, and each row says how much lies in the bank or
+  the mail, what you make yourself and what a merchant sells for less. Only what is worth buying at the auction house
+  is bought there. The merchant's part has its own sum.
+
+### Fixed
+
+- **A full scan no longer starts while the server's 15 minutes run**, also with Repeat full scans on. Forever Flip now counts the
+  wait from scans other addons send while the auction house opens and from a scan it finds in the game that nobody told it of.
+  `/ff rescan` does not lift the wait after a scan the server answered.
+- **Buying more than one of an item from a merchant** ended in "Internal Bag Error". Larger amounts now go out one stack at a time.
+  If the bags have less room, only what fits is bought and the chat says how much.
+- **The game no longer stutters on a merchant purchase.** The window counted all your bags again with every change. It now shows the
+  new amounts at once and counts the bags when they rest.
+- **The item tooltip keeps its frame beside other addons.** The gold header and the line at the end now span the whole tooltip.
+  They were drawn before other addons made it wider, so they ended halfway.
+- **The Alt-click lines stay in the tooltip at the auction house and a mailbox.** The click still does nothing there, so the line
+  says to close them first.
+- **Sure no longer reads 0% for a lot below everyone else.** The site's figure is for the usual price, behind all cheaper
+  lots, and was used for any price. After a price check Sure also counts the cheaper lots that check saw, not those of the last scan.
+
 ## [3.8.0-beta.1] - 2026-12-23
 
 ### Added

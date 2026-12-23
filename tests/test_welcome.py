@@ -32,6 +32,28 @@ class WelcomeTests(unittest.TestCase):
         fire('AUCTION_HOUSE_SHOW')
         assert(not w:IsShown(), 'once')""")
 
+    def test_after_an_update_only_the_setup_shows_until_it_is_done(self):
+        for simple, start in ((True, "codex"), (False, "buy"), (False, "codex")):
+            with self.subTest(simple=simple, start=start):
+                run(SETUP + f"""local F, UI = ForeverFlip, ForeverFlip.UI
+                fire('AUCTION_HOUSE_CLOSED')
+                local s = F.db.settings
+                F.db.seenVersion, s.openSimple, s.startTab = '3.4.0', {str(simple).lower()}, '{start}'
+                fire('AUCTION_HOUSE_SHOW')
+                local w = UI.welcomeFrame
+                assert(w:IsShown() and w.mode == 'update')
+                assert(not UI.win.frame:IsShown() and not (UI.simple and UI.simple:IsShown()), 'the setup alone')
+                fire('AUCTION_HOUSE_CLOSED')
+                assert(not w:IsShown() and F.db.seenVersion == '3.4.0', 'cut short: it comes again')
+                fire('AUCTION_HOUSE_SHOW')
+                assert(w:IsShown() and not UI.win.frame:IsShown())
+                w.go(5)
+                w.nextButton:Click()
+                assert(not w:IsShown() and F.db.seenVersion == F.version)
+                assert(UI.win.frame:IsShown(), 'then the window')
+                assert((UI.simple and UI.simple:IsShown() or false) == {str(simple).lower()}, 'as the player starts it')
+                assert(UI.win.view == '{"buy" if simple or start == "buy" else "codex"}', UI.win.view)""")
+
     def test_the_welcome_step_offers_discord_and_github(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         local shown

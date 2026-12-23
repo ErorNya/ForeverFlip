@@ -1639,7 +1639,7 @@ local function navigation()
         F.db.introSeen = true
         local first = UI.win and UI.win.veiled
         w:Hide()
-        w.release() -- the first setup's window opens in the chosen workspace
+        w.release() -- the window the setup kept hidden opens in the chosen workspace
         if not first and simple ~= (s.openSimple and true or false) then
             UI.setMode(s.openSimple and "simple" or "expert")
         end
@@ -1655,15 +1655,17 @@ local function navigation()
         w:Hide()
         w.release()
     end
-    -- The end of the first setup, however the window closed: the auction window it kept hidden opens
-    -- as a later visit would. The auction house closing first (UI.auctionHouseClosed lifts the veil
-    -- before this) leaves the setup to come again.
+    -- The end of the setup, however the window closed: the auction window it kept hidden opens as a
+    -- later visit would. The auction house closing first (UI.auctionHouseClosed, `cutShort`) leaves
+    -- the setup to come again.
     function w.release()
         if switching then
             return
         end
         local spoken = language()
-        F.db.seenVersion = F.version
+        if not rawget(w, "cutShort") then
+            F.db.seenVersion = F.version
+        end
         if UI.win and UI.win.veiled then
             UI.win.veiled = nil
             F.db.introSeen = true

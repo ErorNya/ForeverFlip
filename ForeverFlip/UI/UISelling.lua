@@ -328,6 +328,9 @@ function UI.autoDurationTip(control, preview)
     end)
 end
 
+UI.common.SELL_SURE_TIP =
+    "The chance one unit sells at that price within 2 days. For Craft it is the product's, for Disenchant the materials'. A vendor pays at once, so it is 100%."
+
 function UI.createSell(p)
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     p.ffFilterList = list
@@ -358,6 +361,7 @@ function UI.createSell(p)
         "Patient",
         "The price this item usually sells for, over the last 14 days. It brings more than Sells at and takes longer. Choose Patient in the post bar to use it."
     )
+    UI.tip(UI.sellTable.headers[6], "Sure", UI.common.SELL_SURE_TIP)
     local noteHeader = UI.sellTable.headers[7]
     UI.tip(
         noteHeader,
@@ -1126,6 +1130,16 @@ function UI.common.sellsOnAH(w)
     return w.name == "auction" or w.name == "undecided" or UI.common.lowValue(w)
 end
 
+-- Sure of the route a row shows (Trade.waySure): of the product or the materials when it is crafted
+-- or disenchanted. Nothing for a hidden item that left the bags.
+function UI.common.rowSure(item, w)
+    if item.away then
+        return nil, false
+    end
+    local q = w.quote
+    return F.Trade.waySure(w.name, item.key, item.id, q and not q.guess and q.post, item.count)
+end
+
 -- My items' Best column: the route alone (its price is in Sells at).
 local function routeText(w)
     local route = w.name ~= "undecided" and UI.ROUTE[w.name]
@@ -1160,6 +1174,8 @@ local function routePrice(w, way)
         return not q.guess and U.finite(q.post) and q.post > 0 and q.post or nil
     elseif way == "craft" then
         return U.finite(q.craft) and q.craft > 0 and q.craft or nil
+    elseif way == "disenchant" then
+        return U.finite(q.disenchant) and q.disenchant > 0 and q.disenchant or nil
     end
 end
 -- The Sells at column: one unit's price on the chosen route, both when the player still has to
@@ -1286,14 +1302,12 @@ local function refreshSell(slice)
     local hiddenView = UI.sellView == "hidden"
     local ways, sures = {}, {}
     local way
-    -- Sure of selling the units held at the price the row would be posted at (Deals.sureAt); a
-    -- gear ending with no sales of its own takes the one of the item's other endings (approx).
+    -- Sure of the row's route; a gear ending with no sales of its own takes the one of the item's
+    -- other endings (approx).
     local approxSure = {}
     local function sureOf(item)
         if sures[item.key] == nil then
-            local q = way(item).quote
-            local post = q and not q.guess and q.post
-            local sure, approx = F.Deals.sureOf(item.key, post, math.max(1, item.count or 1))
+            local sure, approx = UI.common.rowSure(item, way(item))
             approxSure[item.key] = approx
             sures[item.key] = U.finite(sure) and sure or false
         end
@@ -1331,7 +1345,7 @@ local function refreshSell(slice)
         elseif column == 5 then
             return UI.patientPrice(item, w)
         elseif column == 6 then
-            return UI.common.sellsOnAH(w) and sureOf(item) or nil
+            return (sureOf(item))
         end
         return ({
             item.name or U.linkName(item.link) or nameOf(item.key),
@@ -1378,7 +1392,7 @@ local function refreshSell(slice)
             r.cols[1]:SetText(item.away and "—" or item.count)
             local p = item.position
             -- Best is the route alone, Sells at one unit's price on it (both routes while the
-            -- player has to choose); both explain themselves on hover. Sure is the auction house's: a vendor
+            -- player has to choose); both explain themselves on hover. Sure is the route's: a vendor
             -- buys at once.
             local w = way(item)
             r.bestWay = w
@@ -1392,16 +1406,13 @@ local function refreshSell(slice)
             r.cols[3]:SetText(quickMode and UI.C.good .. quickText .. "|r" or quickText)
             local patientText = patient and U.money(patient) or "—"
             r.cols[4]:SetText(patient and patientMode and UI.C.good .. patientText .. "|r" or patientText)
-            local ah = UI.common.sellsOnAH(w)
-            local sure, approx = sureOf(item)
             local ready = w.name == "vendor" and "Sell to vendor"
                 or w.name == "craft" and "Craft"
+                or w.name == "disenchant" and "Disenchant"
                 or routePrice(w, w.name) and "Ready"
                 or UI.common.lowValue(w) and "Low value"
                 or "No price"
-            -- A merchant pays at once: the model's 100%, as Deals shows for a vendor deal.
-            local merchant = not item.away and not ah and w.name == "vendor"
-            UI.showSure(r, 5, merchant and 1 or (not item.away and ah) and sure or nil, not merchant and approx)
+            UI.showSure(r, 5, sureOf(item))
             if hiddenView then
                 r.cols[6]:SetText(item.away and L("Not in the bags") or L("Hidden"))
             elseif w.name == "undecided" then

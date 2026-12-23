@@ -132,14 +132,25 @@ ForeverFlip.classicWindow(function()
         return best, measured
     end
 
+    -- The rule as art (UI.tipBlock): the two strokes of the "=" signs, drawn through.
+    function UI.tipRuleArt(tooltip)
+        local red, green, blue = UI.C.gold:match("(%x%x)(%x%x)(%x%x)$")
+        local art = {}
+        for i, y in ipairs({ 2, -1 }) do
+            local rule = tooltip:CreateTexture(nil, "ARTWORK")
+            rule:SetColorTexture(tonumber(red, 16) / 255, tonumber(green, 16) / 255, tonumber(blue, 16) / 255, 0.9)
+            rule:SetHeight(1)
+            art[i] = { rule, y }
+        end
+        return art
+    end
+
     function UI.fitTipRules(layout, width)
-        local head = UI.C.gold
-            .. " FOREVER FLIP:|r |cff"
-            .. (layout.colour or "ffffff")
-            .. layout.house:upper()
-            .. "|r "
+        local name = UI.C.gold .. "FOREVER FLIP:|r |cff" .. (layout.colour or "ffffff") .. layout.house:upper() .. "|r"
+        local head = " " .. name .. " "
         local foot = UI.C.gold .. " X |r"
         local title, ending = UI.tipTextWidth(head), UI.tipTextWidth(foot)
+        layout.name, layout.ending, layout.least = name, UI.C.gold .. "X|r", title and ending and title + 54
         if not title or not ending or title > UI.TIP_WIDTH_MAX or ending > UI.TIP_WIDTH_MAX then
             local side = UI.C.gold .. "===|r"
             layout.head, layout.bottom = side .. head .. side, side .. foot .. side

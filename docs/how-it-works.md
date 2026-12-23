@@ -457,7 +457,7 @@ within 2 days (`M.SURE_HOURS`).
 | real | `(part + whole / 2) / (part + whole)` of those units. A lot bought in part is a purchase; a lot that vanished whole may have been cancelled or moved and counts half. |
 | trust | Own results of the item: stock that did not sell lowers it (`Deals.trust`). |
 | m | Units per purchase near the price (`M.purchaseSize`, at least 1). Four units bought at once are one buyer. |
-| ahead | Units listed below the price at the last scan (`M.listedBelow`): buyers take them first. |
+| ahead | Units listed below the price at the last scan (`M.listedBelow`), or in a price check up to 5 minutes old that is newer than the scan (`Trade.unitsBelow`): buyers take them first. |
 | P | `P(B >= ceil((1 + ahead) / m))`, B the purchases in 48 hours: negative binomial of a `Gamma((n·real/m + 0.5)·trust, (h + 4) / 24 days)` rate. Before any scan the item counts as half a purchase in 4 hours (`M.SURE_PRIOR`, `M.SURE_PRIOR_HOURS`). |
 | fresh | `0.5 ^ (age / 30 days)` (`M.AGE_HALF_LIFE`). Sure from data 1 to 7 days old was right to within a tenth, so its age is shown beside it from 6 hours on (`M.SHOW_AGE`). |
 
@@ -478,6 +478,15 @@ the price (`h.flow`), which also counts expired, cancelled and reposted lots. Su
 from those with every unit counted as a whole lot (real = 1/2) and capped at 50%
 (`M.FLOW_SURE_MAX`): a disappearance is no purchase seen. Green from 70%, yellow from 40%,
 red below. `site/forecasts.py` is the same formula for the site, and its test compares the two.
+
+An item without lots of its own compared over two scans takes the site's Sure (`Deals.siteSure`). The site works it out at the usual
+price, behind every cheaper lot, so a busy commodity can read 0 there while a lot posted under all others would sell
+first. The site's figure is therefore only the least Sure can be once the cheaper lots are known: below the usual price from a check, the
+last scan or the site's cheapest price, and from the usual price up from a check or a scan newer than the site's. The chance is then
+worked out from the site's rate and those lots, at most 60%. In one saved house this took 367 of 1,433 commodities off 0%.
+
+Selling shows the Sure of the row's route (`Trade.waySure`): the product's for **Craft** (`Crafting.sureOf`), and for **Disenchant**
+the materials', each by its share of the money (`Disenchant.sure`).
 
 ### Expected: what a deal brings on average
 

@@ -189,6 +189,14 @@ class KeepTooltipTests(unittest.TestCase):
         MailFrame:Hide()
         assert(plain(draw()[n-1]):find('to ALLOW selling',1,true))
         T.unhide(AH.keyFor(7003,link(7003)))
+        -- The lines used to leave the tooltip while the auction house or a mailbox was open.
+        for _, frame in ipairs({ AuctionHouseFrame, MailFrame }) do
+            frame:Show()
+            local lines=draw()
+            assert(#lines==n and plain(lines[n-2])=='Selling and posting: ALLOWED',lines[n-2])
+            assert(plain(lines[n-1])=='To FORBID it, press Alt + Left-click on it while the auction house and mailbox are closed')
+            frame:Hide()
+        end
         info={itemID=7003,isBound=true,hasNoValue=true}
         assert(#draw()==n-2,'nothing to forbid on an item nobody buys')
         info={itemID=7003,isBound=true}
@@ -198,6 +206,9 @@ class KeepTooltipTests(unittest.TestCase):
         run(BAGS + TIP + r'''
         F.db.settings.tooltipPrices=false
         assert(#draw()==0,'an allowed item adds nothing to a tooltip switched off')
+        MailFrame:Show()
+        assert(#draw()==0,'nor with a mailbox open')
+        MailFrame:Hide()
         T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
         local lines=draw()
         assert(#lines==2 and plain(lines[1])=='Selling and posting: FORBIDDEN',lines[1])''')

@@ -103,6 +103,7 @@ ForeverFlip.classicWindow(function()
                 UI.selectSell(row.item)
             end
         )
+        UI.tip(UI.sellTable.headers[5], "Sure", UI.common.SELL_SURE_TIP)
         local noteHeader = UI.sellTable.headers[6]
         UI.tip(
             noteHeader,
@@ -527,14 +528,12 @@ ForeverFlip.classicWindow(function()
         local hiddenView = UI.sellView == "hidden"
         local ways, sures = {}, {}
         local way
-        -- Sure of selling the units held at the price the row would be posted at (Deals.sureAt); a
-        -- gear ending with no sales of its own takes the one of the item's other endings (approx).
+        -- Sure of the row's route; a gear ending with no sales of its own takes the one of the item's
+        -- other endings (approx).
         local approxSure = {}
         local function sureOf(item)
             if sures[item.key] == nil then
-                local q = way(item).quote
-                local post = q and not q.guess and q.post
-                local sure, approx = F.Deals.sureOf(item.key, post, math.max(1, item.count or 1))
+                local sure, approx = UI.common.rowSure(item, way(item))
                 approxSure[item.key] = approx
                 sures[item.key] = U.finite(sure) and sure or false
             end
@@ -568,7 +567,7 @@ ForeverFlip.classicWindow(function()
             elseif column == 4 then
                 return sortPrice(w)
             elseif column == 5 then
-                return UI.common.sellsOnAH(w) and sureOf(item) or nil
+                return (sureOf(item))
             end
             return ({
                 item.name or U.linkName(item.link) or nameOf(item.key),
@@ -624,18 +623,15 @@ ForeverFlip.classicWindow(function()
                 r.cols[1]:SetText(item.away and "-" or item.count)
                 local p = item.position
                 -- Best is the route alone, Sells at one unit's price on it (both routes while the
-                -- player has to choose); both explain themselves on hover. Sure is the auction house's: a vendor
+                -- player has to choose); both explain themselves on hover. Sure is the route's: a vendor
                 -- buys at once.
                 local w = way(item)
                 r.bestWay = w
                 r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
                 r.cols[2]:SetText(routeText(w))
                 r.cols[3]:SetText(priceText(w))
-                local ah = UI.common.sellsOnAH(w)
                 local sure, approx = sureOf(item)
-                r.cols[4]:SetText(
-                    (item.away or not ah) and "-" or approx and UI.sureEstimateText(sure) or UI.sureText(sure)
-                )
+                r.cols[4]:SetText(not sure and "-" or approx and UI.sureEstimateText(sure) or UI.sureText(sure))
                 if hiddenView then
                     r.cols[5]:SetText(item.away and L("not in the bags") or L("hidden"))
                 elseif w.name == "undecided" then

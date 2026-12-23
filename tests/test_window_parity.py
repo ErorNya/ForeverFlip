@@ -501,6 +501,7 @@ class WindowParityTests(unittest.TestCase):
         assert(win.foot.events.MERCHANT_UPDATE)
         merchantItems[1].available = 3
         win.foot:GetScript('OnEvent')(win.foot, 'MERCHANT_UPDATE')
+        run(0.05)
         assert(row.buy:IsEnabled() and row.info:GetText():find('3 left'))
         row.buy:Click()
         assert(#merchantBought == 1 and merchantBought[1][2] == 1)

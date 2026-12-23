@@ -327,12 +327,15 @@ local ESSENCE_PAIRS = {
 }
 
 -- Materials are commodities, older scans kept some as items: the key the history holds.
-local function usualOf(history, id)
+local function materialKey(history, id)
     local key = U.key("commodity", id)
     if not history[key] and history[U.key("item", id)] then
         key = U.key("item", id)
     end
-    return (F.Deals.sellPriceOf(key, history))
+    return key
+end
+local function usualOf(history, id)
+    return (F.Deals.sellPriceOf(materialKey(history, id), history))
 end
 
 -- The usual price of a disenchanting material, an essence at most what its other form allows.
@@ -347,16 +350,22 @@ function DE.materialPrice(history, id)
     return price
 end
 
--- Expected money from disenchanting one item and selling the materials on the auction house;
--- nil when the item cannot be disenchanted or a material has no usual price yet.
-function DE.value(id)
+-- The outcomes (DE.outcomes) of an item by its ID; nil when it cannot be disenchanted, with "loading"
+-- while the game has not read the item.
+local function outcomesOf(id)
     local name, _, quality, level, _, _, _, _, _, _, _, classID, _, _, expansion = U.itemInfo(id)
     if not name then
         return nil, "loading"
     end
-    local outcomes = not DE.refuses(id) and DE.outcomes(quality, level, classID, expansion)
+    return not DE.refuses(id) and DE.outcomes(quality, level, classID, expansion) or nil
+end
+
+-- Expected money from disenchanting one item and selling the materials on the auction house;
+-- nil when the item cannot be disenchanted or a material has no usual price yet.
+function DE.value(id)
+    local outcomes, missing = outcomesOf(id)
     if not outcomes then
-        return nil
+        return nil, missing
     end
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local total = 0
@@ -373,6 +382,26 @@ function DE.value(id)
     -- Fractional yields and thirds of an essence can leave an exact copper just below
     -- its integer in double precision. Keep the correction far below a real yield step.
     return math.floor(total + math.min(total * 1e-14, 0.00001))
+end
+
+-- Sure of the materials of one disenchanted item at the prices DE.value counts them at: each by its
+-- share of the money, since a shard that drops in 5% says little of the sale. Always an estimate
+-- (second value true); nil when no material has a Sure.
+function DE.sure(id)
+    local outcomes = outcomesOf(id)
+    local history = outcomes and F.Data.market(F.db, F.Engine.scope()).history
+    local sum, money = 0, 0
+    for _, o in ipairs(outcomes or {}) do
+        local price = DE.materialPrice(history, o[1])
+        local sure = U.finite(price) and F.Deals.sureOf(materialKey(history, o[1]), price, 1)
+        if U.finite(sure) then
+            sum, money = sum + sure * price * o[2], money + price * o[2]
+        end
+    end
+    if money <= 0 then
+        return nil, false
+    end
+    return sum / money, true
 end
 
 -- What one unit of the item brings sold as it is, by the route rule of Selling (Market.sellRoutes

@@ -35,7 +35,7 @@ uses the same names as the welcome page and the Windows app.
 
 The work chosen from the 23 December research is on `main` of all three repositories. The site's `main` is only on the
 maintainer's PC, because that repository has no remote. The addon's and Sync's
-part is in `v3.8.0-beta.1`. The site is not deployed. The community data job
+part is in `v3.8.0-beta.1`. The site's part (`c3de506`) and its nginx limits have been live since 23 December. The community data job
 runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
 The maintainer published the beta on 23 December with T75 to T92 and T97 to T102 still open. Before the stable release:
@@ -44,12 +44,19 @@ The maintainer published the beta on 23 December with T75 to T92 and T97 to T102
    the letter button cannot be proved outside the game. T75 comes first: it is about the saved file.
 2. Run `/dump C_AuctionHouse.CalculateCommodityDeposit(ID, 1, 1)`, then with 2 and 3, on an item with a known vendor price.
 3. Run `/dump select(4, GetBuildInfo())` in Retail and compare it with the TOC.
-4. Deploy the site together with its nginx file. Until then items the addon has not scanned keep the site's old, low Sure, and
-   the best hours are still the unchecked ones.
+4. Find out why the collector's pass runs into its 20-minute limit. The server stopped 9 of the 105 passes on 23 December, all
+   before the site's switch. A later pass goes on from there, but the prices and Sync's packs arrive later. After the three
+   fixes of that evening (up to `a406321` in `site/`) three passes ended well, but the one started at 21:21 CET was still stopped after
+   20 minutes with 17 houses stored. Raising the limit to 40 minutes waits for the maintainer's word.
 
 Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment:
 auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
 merchant window's new layout, Sell junk, Alt-click to keep, and the game's close buttons in the Warcraft look (T93 to T96).
+
+Written the same evening from the maintainer's eight points and not checked in the game yet (the changelog's Unreleased section, T103 to T106):
+the setup before the window after an update too, the full scan's wait counted from every request the addon can see, **Only with a profit**
+and the whole plan in Buy materials, merchant purchases by stacks without the stutter, the tooltip's frame beside other addons and at the
+auction house, and Sure on Craft and Disenchant rows and for a lot under all others.
 
 Installed the same day and not checked in the game yet: only Buy buys at a merchant, the filter of what
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the

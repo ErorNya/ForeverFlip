@@ -266,7 +266,7 @@ function UI.attach(opening)
     if not AuctionHouseFrame then
         return
     end
-    -- Shown, or hidden behind the first setup (UI.win.veiled): the game's frame stays out of sight.
+    -- Shown, or hidden behind the setup (UI.win.veiled): the game's frame stays out of sight.
     if UI.win.frame and (UI.win.frame:IsShown() or UI.win.veiled) then
         UI.win.placeHouse()
     end

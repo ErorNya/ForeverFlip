@@ -95,7 +95,7 @@ class HeaderTests(unittest.TestCase):
                 for rule in (first, last):
                     self.assertLessEqual(abs(rule_width(rule, lambda x: 6 * len(x)) - 6 * widest), 18, (rule, widest))
 
-    def test_a_long_wrapping_game_line_does_not_stretch_the_rules(self):
+    def test_a_long_wrapping_game_line_does_not_stretch_the_tooltip(self):
         game = """
         GameTooltip.GetName = function() return 'GameTooltip' end
         GameTooltip.NumLines = function() return 2 end
@@ -106,10 +106,11 @@ class HeaderTests(unittest.TestCase):
         GameTooltipTextLeft1 = line(1800, true)   -- an item's "Use:" text, unwrapped width
         GameTooltipTextLeft2 = line(2000, false)  -- wider than any tooltip
         """
-        plain = tip('measureText = true\nfullScan()').split(' ## ')
-        stretched = tip('measureText = true\nfullScan()\n' + game).split(' ## ')
-        self.assertEqual(stretched[0], plain[0])
-        self.assertEqual(stretched[-1], plain[-1])
+        # The rules are drawn from edge to edge there; the blank lines under them hold only the words.
+        lines = tip('measureText = true\nfullScan()\n' + game).split(' ## ')
+        for line in (lines[0], lines[-1]):
+            least = int(re.fullmatch(r' \|T[^|]*tooltip-rule:1:(\d+):[^|]*\|t', line).group(1))
+            self.assertEqual(least, 6 * len(' FOREVER FLIP: ALLIANCE AH ') + 36)
 
     def test_the_rules_are_never_a_sign_short_of_the_lines(self):
         # In the game font "=" is wider than a letter: counted from one sign and rounded down, the

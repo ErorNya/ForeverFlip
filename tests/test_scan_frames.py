@@ -10,13 +10,14 @@ class ScanPartsTests(unittest.TestCase):
         run(QUIET_SETUP + '''local S = F.Scan
         for i = 1, 60 do addAuction(10, 100 + i, 1) end
         fullScan()
-        local full = S.last.total
+        addAuction(10, 500, 1)
+        local full = S.last.total + 1
         now = now + 901; F.db.lastScan = 0
         -- The server sends a tenth of the list, pauses 12 seconds, then the rest.
         local real = C_AuctionHouse.GetNumReplicateItems
         local started = now
         C_AuctionHouse.GetNumReplicateItems = function()
-            return now - started < 12 and math.floor(full / 10) or real()
+            return S.job and now - started < 12 and math.floor(full / 10) or real()
         end
         assert(S.start())
         run(10)
@@ -35,7 +36,7 @@ class ScanPartsTests(unittest.TestCase):
         local started = now
         -- A part every 30 seconds until 6 minutes, then the whole list.
         C_AuctionHouse.GetNumReplicateItems = function()
-            if now - started >= 360 then return real() end
+            if not S.job or now - started >= 360 then return real() end
             return 10 + math.floor((now - started) / 30)
         end
         assert(S.start())

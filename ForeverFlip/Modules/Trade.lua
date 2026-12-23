@@ -1476,6 +1476,46 @@ function T.freshCheapest(key)
     end
 end
 
+-- Units the others list below `price` by a check up to 5 minutes old that is newer than the last
+-- scan's lots, for the Sure of the price that check suggests: judged against the older lots, a price
+-- under everyone else read 0% while thousands of units sold since still stood in front of it.
+-- nil without such a check. The rows of a check do not change, and a busy commodity has thousands: the
+-- count is kept by price, because the pages ask for it on every sort.
+local belowIn = setmetatable({}, { __mode = "k" })
+function T.unitsBelow(key, price, h, now)
+    local check = key and T.prices[key]
+    if not check or check.scan or check.silent or now < check.at or now - check.at > 300 then
+        return nil
+    end
+    if h and U.finite(h.lotsAt) and h.lotsAt >= check.at then
+        return nil
+    end
+    local rows = check.rows
+    local counts = belowIn[rows]
+    if not counts then
+        counts = {}
+        belowIn[rows] = counts
+    end
+    local ahead = counts[price]
+    if not ahead then
+        local past = false
+        ahead = 0
+        for _, r in ipairs(rows) do
+            if r.unit < price then
+                ahead = ahead + (r.qty or 1)
+            else
+                past = true
+            end
+        end
+        if not past and rows[1] then
+            -- The search is read from the cheapest lot up and may stop below this price.
+            ahead = math.max(ahead, M.listedBelow(h, price, now))
+        end
+        counts[price] = ahead
+    end
+    return ahead
+end
+
 function T.checkPrice(key, callback, fast, ahead)
     if not callback and not fast then
         return F.Deals.enqueue(key, rememberPrice, rememberPrice, fast)
@@ -3829,6 +3869,25 @@ function T.bestWay(key, id, slice)
     return q.best, q.value, q
 end
 
+-- Sure of an item on the way it is sold, for the Selling page: 1 at a vendor (paid at once), of what
+-- it is made into (the product at the recipe's price) or gives when disenchanted (its materials), else
+-- of `count` units at `post` on the auction house. Returns sure, approx; nil when it is not known.
+function T.waySure(way, key, id, post, count)
+    if way == "vendor" then
+        return 1, false
+    elseif way == "craft" then
+        local route = T.craftRoute(id)
+        local row = route and route.row
+        if row then
+            return F.Crafting.sureOf(row)
+        end
+        return nil, false
+    elseif way == "disenchant" then
+        return F.Disenchant.sure(id)
+    end
+    return F.Deals.sureOf(key, post, math.max(1, count or 1))
+end
+
 -- The route the player chose for an item both routes pay for (F.db.routeChoice[key], "auction" or
 -- "vendor"), or nil. Forever Flip does not choose between two good sales: the player does.
 function T.routeChoice(key)
@@ -5130,8 +5189,17 @@ local function dearestFirst(a, b)
     return a.key < b.key
 end
 
-function T.vendorSellList(items)
+-- `again`: only the bags or the money moved since the last list, so the way to sell found for an item
+-- stands while its number does. Worked out anew for every item, 45 stacks took most of the frame at
+-- each unit bought.
+local WAYS_KEPT = 60
+local vendorWays = { at = 0, whole = {}, loose = {} }
+function T.vendorSellList(items, again)
     local c, tools = char(), {}
+    local age = clock() - vendorWays.at
+    if not again or age < 0 or age > WAYS_KEPT then
+        vendorWays = { at = clock(), whole = {}, loose = {} }
+    end
     items = items or F.AH.merchantItems()
     -- Vendor-deal stock is the units bought: the smallest stacks of the item that hold them (bought
     -- units merged into a stack of looted ones cannot be told apart). The item's other stacks are
@@ -5156,13 +5224,15 @@ function T.vendorSellList(items)
         end
     end
     local out, refused, names, told = {}, 0, {}, {}
-    local counts, ways, looseWays, slice = bagCounts(items), {}, {}, {}
+    local counts, slice = bagCounts(items), {}
     local function toVendor(b, loose)
-        local cache = loose and looseWays or ways
-        if cache[b.key] == nil then
-            cache[b.key] = T.sellWay(b.key, b.id, counts[b.key], slice, loose) == "vendor"
+        local cache = loose and vendorWays.loose or vendorWays.whole
+        local kept, count = cache[b.key], counts[b.key]
+        if not kept or kept.count ~= count then
+            kept = { count = count, vendor = T.sellWay(b.key, b.id, count, slice, loose) == "vendor" }
+            cache[b.key] = kept
         end
-        return cache[b.key]
+        return kept.vendor
     end
     for _, b in ipairs(items) do
         local price = F.AH.vendorPrice(b.id, true)

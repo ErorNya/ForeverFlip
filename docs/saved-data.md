@@ -170,6 +170,7 @@ spend nothing.
 | `medianDayGold` | `200` | Daily spending cap for Market reset. |
 | `medianShare` | `0.5` | Share of available gold for Market reset (0 disables it). |
 | `hideUnlearned` | `false` | Hide recipes that the current character has not learned. |
+| `craftProfitOnly` | `false` | Crafting lists only recipes with a profit above 0. |
 | `logEcho` | `{ error = true }` | Message categories echoed to the main chat. |
 | `logSound` | `true` | Play an alert on an error. |
 | `soundSold` | `true` | Play a sound on a confirmed sold auction. |

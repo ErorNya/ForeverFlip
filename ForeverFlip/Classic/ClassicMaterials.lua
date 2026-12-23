@@ -7,7 +7,7 @@ ForeverFlip.classicWindow(function()
 
     local ROW_H, WIDTH = 36, 680
     -- Columns, from the row's left edge to each column's right edge; Status and Total from its right edge.
-    local COL_HAVE, COL_BUY = 380, 452
+    local COL_NEED, COL_HAVE, COL_BUY = 330, 390, 462
     local STATUS_W, STATUS_PAD = 92, 10
     local TOTAL_PAD = 12
 
@@ -200,6 +200,7 @@ ForeverFlip.classicWindow(function()
             return fs
         end
         head("Material", 92, "LEFT")
+        head("Need", COL_NEED, "RIGHT")
         head("Have", COL_HAVE, "RIGHT")
         head("Buy", COL_BUY, "RIGHT")
         w.totalHead = head("Total", 0, "RIGHT")
@@ -267,17 +268,19 @@ ForeverFlip.classicWindow(function()
         r.icon:SetPoint("LEFT", r.pick, "RIGHT", 10, 0)
         r.name = text(r, "GameFontHighlight")
         r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
-        r.name:SetPoint("RIGHT", r, "LEFT", 300, 0)
+        r.name:SetPoint("RIGHT", r, "LEFT", COL_NEED - 44, 0)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
         r.detail = caption(r)
         r.detail:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
-        r.detail:SetPoint("RIGHT", r, "LEFT", 300, 0)
+        r.detail:SetPoint("RIGHT", r, "LEFT", COL_NEED - 44, 0)
+        r.need = text(r, "GameFontHighlight")
         r.have, r.total = text(r, "GameFontHighlight"), text(r, "GameFontHighlight")
-        for _, fs in ipairs({ r.have, r.total }) do
+        for _, fs in ipairs({ r.need, r.have, r.total }) do
             fs:SetWordWrap(false)
             fs:SetJustifyH("RIGHT")
         end
+        r.need:SetPoint("RIGHT", r, "LEFT", COL_NEED, 0)
         r.have:SetPoint("RIGHT", r, "LEFT", COL_HAVE, 0)
         r.qty = edit(r, 60)
         r.qty:SetHeight(26)
@@ -296,12 +299,12 @@ ForeverFlip.classicWindow(function()
         return r
     end
 
-    function view.price(w, r, unit, total)
-        r.detail:SetText(
-            string.format(L("%s each"), unit and U.money(unit) or "?")
-                .. (w.product and ("  ·  " .. string.format(L("for %s"), w.product)) or "")
-        )
-        r.total:SetText(total and U.money(total) or "—")
+    function view.price(w, r, unit, total, note)
+        if note == "" and w.product then
+            note = string.format(L("for %s"), w.product)
+        end
+        r.detail:SetText(UI.common.materialDetail(unit, note))
+        r.total:SetText(total and total > 0 and U.money(total) or "—")
     end
 
     function view.arrange(w, hasQuantity)
@@ -364,6 +367,11 @@ ForeverFlip.classicWindow(function()
                     #w.items,
                     U.money(math.floor(sum.total + 0.5))
                 )
+                    .. (
+                        w.merchantCost > 0
+                            and ("  ·  " .. string.format(L("Plus %s at a merchant."), U.money(w.merchantCost)))
+                        or ""
+                    )
             )
         end
         w.wallet:SetText(

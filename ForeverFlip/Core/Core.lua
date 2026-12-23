@@ -1643,6 +1643,35 @@ function E.mailClosed()
     end
 end
 
+-- One purchase or sale moves the bags, the money and the goods in several events, and buying 31 of
+-- something that does not stack is 31 of them. The goods are redrawn once a frame; what the bags have
+-- to sell once they rest for MERCHANT_REST seconds, or every MERCHANT_WAIT while they do not.
+E.MERCHANT_REST, E.MERCHANT_WAIT = 0.25, 1
+function E.merchantMoved()
+    if not (MerchantFrame and MerchantFrame:IsShown() and F.UI and F.UI.merchant) then
+        return
+    end
+    local t = GetTime and GetTime() or E.clock()
+    E.merchantGoods = true
+    E.merchantSince = E.merchantSince or t
+    E.merchantDue = math.min(t + E.MERCHANT_REST, E.merchantSince + E.MERCHANT_WAIT)
+end
+
+local function drawMerchant(now)
+    local due = now >= (E.merchantDue or now)
+    E.merchantGoods = nil
+    if due then
+        E.merchantDue, E.merchantSince = nil, nil
+    end
+    if not (MerchantFrame and MerchantFrame:IsShown()) then
+        E.merchantDue, E.merchantSince = nil, nil
+    elseif due then
+        F.UI.merchant(true, true)
+    elseif F.UI.merchantGoods then
+        F.UI.merchantGoods()
+    end
+end
+
 local function bagsChanged()
     F.AH.invalidateBags()
     E.emit("inventoryChanged")
@@ -1653,7 +1682,7 @@ local function bagsChanged()
     -- are built again once the bags settled, not on the next click.
     if MerchantFrame and MerchantFrame:IsShown() and F.UI and F.UI.merchant then
         F.Merchant.watchBuyback(false)
-        F.UI.merchant(true)
+        E.merchantMoved()
     end
 end
 
@@ -1852,8 +1881,7 @@ function E.handle(event, ...)
             F.Merchant.settle(true)
         end
         if F.UI and F.UI.merchant then
-            F.UI.merchant(event == "MERCHANT_SHOW")
-            F.UI.merchantOffers(event == "MERCHANT_SHOW")
+            F.UI.merchant(event == "MERCHANT_SHOW") -- the offers are part of it
         end
     end
     E.changed()
@@ -2321,6 +2349,9 @@ function E.update(elapsed)
 
     if open or F.Advisor.bagsDirty then
         part(dev, "Advisor.tick", F.Advisor.tick, elapsed)
+    end
+    if E.merchantGoods or E.merchantDue and now >= E.merchantDue then
+        part(dev, "UI.merchant", drawMerchant, now)
     end
     if E.recipesDue and now >= E.recipesDue then
         E.recipesDue = nil
@@ -2874,6 +2905,18 @@ SlashCmdList.FOREVERFLIP = function(msg)
     end
     if msg == "rescan" then
         -- After a scan the server never answered: allow the next request now.
+        local left = F.Scan.answeredWait()
+        if left > 0 then
+            say(
+                "Forever Flip: "
+                    .. string.format(
+                        L("the server answered the last full scan, so the next one is possible in %d:%02d."),
+                        math.floor(left / 60),
+                        left % 60
+                    )
+            )
+            return
+        end
         F.db.lastScan = 0
         say("Forever Flip: " .. L("the full scan can be requested again."))
         return

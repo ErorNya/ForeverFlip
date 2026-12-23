@@ -28,6 +28,13 @@ local function toggleUnlearned()
     UI.refresh()
 end
 
+function UI.common.toggleProfitOnly(on)
+    F.db.settings.craftProfitOnly = on and true or false
+    UI.craftSelected = nil
+    F.Engine.changed()
+    UI.refresh()
+end
+
 -- Crafting page
 local CRAFT_ROWS = 14
 function UI.createCrafting(p)
@@ -150,6 +157,29 @@ function UI.createCrafting(p)
     -- Recipes the character has not learned cannot be crafted: this leaves them out of the table.
     UI.craftHideButton = button(bar, "Learned recipes only", 130, toggleUnlearned)
     UI.barButton(UI.craftHideButton)
+    local profit = CreateFrame("Frame", nil, bar)
+    local tick = UI.theme.tick(profit, 15.8)
+    tick:SetPoint("LEFT")
+    local words = text(profit, "GameFontHighlightSmall")
+    words:SetFontObject(UI.theme.text("ForeverFlipBarLabel", 11.4, UI.theme.rgb.muted))
+    words:SetText(L("Only with a profit"))
+    words:SetPoint("LEFT", tick, "RIGHT", 7, UI.theme.TEXT_LIFT)
+    local wide = math.ceil(UI.textWidth(words, L("Only with a profit")))
+    profit:SetSize(15.8 + 7 + wide, UI.PAGE_ROW)
+    -- Its words tick it as well.
+    if tick.SetHitRectInsets then
+        tick:SetHitRectInsets(-4, -9 - wide, -6, -6)
+    end
+    tick:SetScript("OnClick", function(self)
+        UI.common.toggleProfitOnly(self:GetChecked())
+    end)
+    UI.tip(
+        tick,
+        "Only with a profit",
+        "Lists only the recipes whose product brings more than its materials cost now.",
+        "ANCHOR_TOP"
+    )
+    UI.craftProfit, UI.craftProfitTick = profit, tick
     UI.craftShop = UI.barButton(button(bar, "Buy materials", 118, UI.craftStartRun), true)
     UI.craftStop = UI.barButton(button(bar, "Stop buying", 87, UI.stopMaterialRun))
     -- How many products to make: the materials over the chart and the purchase are for that many.
@@ -172,7 +202,11 @@ function UI.createCrafting(p)
     end)
     -- What the list shows at the left, what to do with the selected recipe at the right.
     function UI.layoutCraftActions()
-        UI.barButtons(bar, { UI.craftHelp, UI.craftHideButton }, { UI.craftStop, UI.craftProducts, UI.craftShop })
+        UI.barButtons(
+            bar,
+            { UI.craftHelp, UI.craftHideButton, UI.craftProfit },
+            { UI.craftStop, UI.craftProducts, UI.craftShop }
+        )
     end
 end
 
@@ -267,21 +301,25 @@ function UI.craftStartRun()
         local function warning(count, selected)
             return count > selected.profitable and string.format(L("only %d profitable now"), selected.profitable)
         end
-        local reviewed, reviewedProducts = F.Crafting.materialOrder(plan), products
+        local reviewed, rest = F.Crafting.materialList(plan)
+        local reviewedProducts = products
         local reviewedProfit = plan.profitable
         local function update(selected, count)
-            reviewed, reviewedProducts = F.Crafting.materialOrder(selected), count
-            reviewedProfit = selected.profitable
-            UI.materialPopup.updateItems(
-                reviewed,
-                { subtitle = subtitle(count, selected), quantity = count, warning = warning(count, selected) }
-            )
+            reviewed, rest = F.Crafting.materialList(selected)
+            reviewedProducts, reviewedProfit = count, selected.profitable
+            UI.materialPopup.updateItems(reviewed, {
+                subtitle = subtitle(count, selected),
+                quantity = count,
+                warning = warning(count, selected),
+                rest = rest,
+            })
         end
         UI.showMaterialPopup("craft", reviewed, {
             title = title,
             subtitle = subtitle(products, plan),
             warning = warning(products, plan),
             quantity = products,
+            rest = rest,
             product = recipeName(s),
             most = function()
                 return F.Crafting.canMake(s)
@@ -325,7 +363,7 @@ function UI.craftStartRun()
                 return
             end
             -- Two sets of lots can cost the same in full but differ at the player's edited quantity.
-            local order = F.Crafting.materialOrder(current)
+            local order = F.Crafting.materialList(current)
             local chosen = apply(order)
             if
                 reviewedProfit ~= current.profitable
@@ -354,21 +392,14 @@ function UI.craftStartRun()
         return
     end
     if not UI.showMaterialPopup then
-        UI.startMaterialRun("craft", F.Crafting.materialOrder(plan))
+        UI.startMaterialRun("craft", (F.Crafting.materialList(plan)))
         UI.refresh()
         return
     end
     show(plan)
 end
 
-local function craftSure(e)
-    if e.route == "vendor" then
-        return 1, false
-    end
-    if e.route then
-        return e.sure or e.approxSure, e.approx or not e.sure and e.approxSure ~= nil
-    end
-end
+local craftSure = F.Crafting.sureOf
 UI.common.craftSure = craftSure
 
 function UI.refreshCrafting()
@@ -378,6 +409,8 @@ function UI.refreshCrafting()
         UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
     end
     local unlearned = F.Crafting.unlearnedCount(recipes)
+    local saved = #recipes
+    recipes = F.Crafting.profitable(recipes, UI.craftSelected and UI.craftSelected.id)
     UI.craftLayout(#recipes > 0)
     local now = F.Engine.clock()
     local rows = UI.craftTable.sort(recipes, function(e, column)
@@ -452,8 +485,12 @@ function UI.refreshCrafting()
     if #rows == 0 then
         -- Every recipe is unlearned (not merely "some recipes exist"): a learned recipe with no
         -- material price is still a row, and the reason for an empty page must name the real one.
-        local hiddenAll = #recipes == 0 and unlearned > 0
-        if hiddenAll then
+        local hiddenAll = saved == 0 and unlearned > 0
+        if saved > 0 then
+            UI.craftTable.explain(L("No recipe brings a profit at the prices of now."), "All recipes", function()
+                UI.common.toggleProfitOnly(false)
+            end)
+        elseif hiddenAll then
             UI.craftTable.explain(
                 L("This character has not learned any saved recipes. Click Learned recipes only to show all recipes."),
                 "All recipes",
@@ -467,6 +504,8 @@ function UI.refreshCrafting()
     else
         empty:Hide()
     end
+    UI.craftProfit:SetShown(saved > 0)
+    UI.craftProfitTick:SetChecked(F.db.settings.craftProfitOnly == true)
     UI.craftHideButton:SetShown(unlearned > 0)
     local only = F.db.settings.hideUnlearned
     UI.craftHideButton:SetText(L(only and "Learned recipes only" or "All recipes"))
@@ -693,8 +732,12 @@ function UI.craftPlanLines(s, plan)
             if mat.make > 0 then
                 notes[#notes + 1] = string.format(L("make %d"), mat.make)
             end
-            if mat.buy > 0 and mat.maxPrice then
-                notes[#notes + 1] = string.format(L("buy at up to %s each"), U.money(mat.maxPrice))
+            if mat.auctionMax and mat.buy > mat.merchantBuy then
+                notes[#notes + 1] = string.format(L("buy at up to %s each"), U.money(mat.auctionMax))
+            end
+            if mat.merchantBuy and mat.merchantBuy > 0 then
+                notes[#notes + 1] =
+                    string.format(L("%d from a merchant at %s each"), mat.merchantBuy, U.money(mat.merchantUnit))
             end
             if mat.guessed then
                 notes[#notes + 1] = L("merchant price estimated")

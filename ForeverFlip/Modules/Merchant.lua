@@ -103,6 +103,46 @@ local function stackOf(index, id)
     return math.max(1, stack)
 end
 
+-- Sends a purchase in calls of at most one stack each: one call for more ends in "Internal Bag Error".
+-- `bundle`: the units of one lot where the merchant sells several at once; a call takes whole lots.
+local function send(index, qty, stack, bundle)
+    local step = math.max(bundle, math.floor(stack / bundle) * bundle)
+    while qty > 0 do
+        local n = math.min(qty, step)
+        F.Log.devTrace("merchant.buy", "offer %s x%s", tostring(index), tostring(n))
+        F.Compat.merchantBuy(index, n)
+        qty = qty - n
+    end
+end
+
+-- The units a click on the goods really buys for the wanted amount: whole lots of a bundle.
+function V.units(goods, qty)
+    local bundle = math.max(1, goods.stack or 1)
+    return math.max(1, math.ceil(qty / bundle)) * bundle
+end
+
+-- Buys `qty` units of the merchant's item `index` (Compat.merchantGoods) on a click. What the money does
+-- not cover is not started, since half of it would be bought before the merchant refused; of what the
+-- bags cannot hold only the part that fits is bought. Returns the units sent, or nil and a reason.
+function V.purchase(index, goods, qty)
+    local id = tonumber(goods.link and goods.link:match("item:(%d+)"))
+    local bundle = math.max(1, goods.stack or 1)
+    local stack = stackOf(index, id)
+    qty = V.units(goods, qty)
+    if (goods.price or 0) / bundle * qty > F.Engine.wallet() then
+        return nil, "no_money"
+    end
+    local room = id and F.Compat.roomFor(id, stack) or qty
+    -- With no room at all the call goes out all the same: the game says why itself.
+    if room >= bundle and room < qty then
+        qty = math.floor(room / bundle) * bundle
+    elseif room < bundle then
+        qty = bundle
+    end
+    send(index, qty, stack, bundle)
+    return qty
+end
+
 -- Merchant transactions
 -- Sales and purchases sent to a merchant are booked when the bags show them, never at the click:
 -- the merchant may refuse a call (no room, sold out) or its answer may come late. A transaction
@@ -208,13 +248,7 @@ function V.buy(offer)
             bookPurchase(w, n)
         end,
     })
-    local left = qty
-    while left > 0 do
-        local n = math.min(left, stack)
-        F.Log.devTrace("merchant.buy", "offer %s x%s", tostring(offer.index), tostring(n))
-        BuyMerchantItem(offer.index, n)
-        left = left - n
-    end
+    send(offer.index, qty, stack, 1)
     V.settle()
     return true, qty
 end

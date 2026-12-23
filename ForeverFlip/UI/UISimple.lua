@@ -81,30 +81,31 @@ function UI.setMode(mode)
     end
 end
 
--- Opening the window from Options always works, even when update notices are off.
-local function newsAfterUpdate()
-    if F.db.introSeen and not F.db.hideWelcomeAfterUpdate and F.db.seenVersion ~= F.version then
-        UI.showWelcome("update")
+-- The setup comes on the first visit and on the first one after an update (unless update notices are
+-- off; Options opens it either way).
+local function setupMode()
+    if not F.db.introSeen then
+        return "first"
+    elseif not F.db.hideWelcomeAfterUpdate and F.db.seenVersion ~= F.version then
+        return "update"
     end
 end
 
 function UI.auctionHouseShown()
-    local first = not F.db.introSeen
+    local setup = setupMode()
     local s = F.db.settings
-    if not first and (s.openSimple or s.startTab == "buy") then
+    if not setup and (s.openSimple or s.startTab == "buy") then
         -- Buy draws its results in housePage as soon as the window opens.
         F.Engine.urgent, F.Engine.dirty = false, false
     end
-    if not first and s.openSimple then
+    if not setup and s.openSimple then
         UI.setMode("simple")
-        newsAfterUpdate()
         return
     end
     s.mode = "expert"
     hideSimple()
-    if not first and s.startTab == "buy" then
+    if not setup and s.startTab == "buy" then
         UI.win.show("buy")
-        newsAfterUpdate()
         return
     end
     -- Measure the table after both frames are visible. OnShow would otherwise
@@ -118,12 +119,10 @@ function UI.auctionHouseShown()
             UI.win.pageChanged(UI.currentRoute, true)
         end
     end
-    if first then
-        -- Until the first setup is done only the setup shows (UI.win.veil); its end opens the window.
+    if setup then
+        -- Until the setup is done only the setup shows (UI.win.veil); its end opens the window.
         UI.win.veil()
-        UI.showWelcome()
-    else
-        newsAfterUpdate()
+        UI.showWelcome(setup)
     end
 end
 
@@ -132,9 +131,15 @@ function UI.auctionHouseClosed()
     UI.common.releaseDealReaders()
     UI.common.clearMaterialRun()
     UI.awaitingHouse = nil
+    local setup = UI.win.veiled and UI.welcomeFrame
     UI.win.hide()
     hideSimple()
-    if UI.welcomeFrame then
+    if setup then
+        -- Walked away in the middle of the setup: it comes again with the next visit.
+        setup.cutShort = true
+        setup:Hide()
+        setup.cutShort = nil
+    elseif UI.welcomeFrame then
         UI.welcomeFrame:Hide()
     end
 end

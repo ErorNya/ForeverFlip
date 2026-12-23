@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import SETUP, run
+from test_classic_ui import classic
 
 CRAFT = SETUP + '''local F=ForeverFlip
 addItem(50,'Bolt of Linen Cloth',100,'commodity')
@@ -559,6 +560,80 @@ class CraftPlanTests(unittest.TestCase):
         UI.craftStop:Click()
         assert(not UI.materialRun)""")
 
+
+
+class MaterialListTests(unittest.TestCase):
+    LUTE = """local F = ForeverFlip; local C, UI = F.Crafting, F.UI
+        F.db.settings.autoScan = false; F.db.settings.sniper = false; F.db.settings.autoVerify = false
+        addItem(4470, 'Simple Wood', 2, 'commodity'); addItem(10940, 'Strange Dust', 1, 'commodity')
+        addItem(90, 'Enchanted Lute', 9000, 'item'); addAuction(10940, 100, 500); addAuction(90, 20000, 1)
+        fullScan()
+        F.Engine.char().recipes = { [7] = { name = 'Lute', out = 90, n = 1, r = { { 4470, 1 }, { 10940, 1 } } } }
+        C.rememberMerchantPrice(4470, 35)
+        putBag(0, 1, 10940, 31); F.Engine.char().stock = { mail = { [10940] = 140 } }
+        F.Engine.changed()
+    """
+
+    def test_the_window_lists_all_a_craft_takes_and_where_each_comes_from(self):
+        for start in (run, lambda code: classic().execute(code)):
+            start(self.LUTE + """
+            UI.show('crafting'); UI.craftTable.rows[1]:Click()
+            UI.craftCount:SetText('100'); UI.refreshCrafting(); UI.craftShop:Click()
+            local w = UI.materialPopup
+            assert(w and w:IsShown() and #w.items == 0 and not w.confirm:IsEnabled(), 'nothing for the auction house')
+            local wood, dust = w.rows[1], w.rows[2]
+            if wood.name:GetText() ~= 'Simple Wood' then wood, dust = dust, wood end
+            assert(wood.need:GetText() == '100' and wood.have:GetText() == '0' and wood.qty:GetText() == '100')
+            assert(wood.detail:GetText():find('sold by a merchant'), wood.detail:GetText())
+            assert(wood.total:GetText() == F.Util.money(3500), wood.total:GetText())
+            assert(dust.need:GetText() == '100' and dust.have:GetText() == '171' and not dust.qty:IsShown())
+            assert(dust.detail:GetText():find('140 in the bank or mail'), dust.detail:GetText())
+            assert(not wood.pick:IsShown() and not dust.pick:IsShown())""")
+
+    def test_only_what_the_auction_house_sells_cheaper_is_bought_there(self):
+        run(self.LUTE + """
+        addAuction(4470, 20, 30) -- 30 cheaper than the merchant's 35c
+        now = now + 901; F.db.lastScan = 0; fullScan()
+        UI.show('crafting'); UI.craftTable.rows[1]:Click()
+        UI.craftCount:SetText('200'); UI.refreshCrafting(); UI.craftShop:Click()
+        local w = UI.materialPopup
+        local byID = {}
+        for _, item in ipairs(w.items) do byID[item.id] = item end
+        local wood, dust = byID[4470], byID[10940]
+        assert(wood.need == 200 and wood.qty == 30 and wood.max == 20 and wood.total == 600, wood.qty)
+        assert(wood.merchant == 170 and wood.merchantTotal == 170 * 35)
+        assert(dust.need == 200 and dust.qty == 29, 'the bags and the mail hold 171: ' .. dust.qty)
+        w.confirm:Click()
+        local run = assert(UI.materialRun, tostring(F.Engine.message))
+        assert(#run.items == 2, 'the auction house alone')
+        for _, item in ipairs(run.items) do assert(item.qty == (item.id == 4470 and 30 or 29)) end
+        assert(C.shopMaterials(7, 200) == 2, 'the shopping list takes the whole need')""")
+
+
+class ProfitFilterTests(unittest.TestCase):
+    def test_a_tick_leaves_only_recipes_with_a_profit(self):
+        for start in (run, lambda code: classic().execute(code)):
+            start(MaterialListTests.LUTE + """
+            addItem(91, 'Plain Lute', 10, 'item')
+            F.Engine.char().recipes[8] = { name = 'Plain', out = 91, n = 1, r = { { 4470, 1 } } }
+            F.Engine.changed()
+            UI.show('crafting')
+            local function shown()
+                local out = {}
+                for _, r in ipairs(UI.craftTable.rows) do
+                    if r:IsShown() then out[#out + 1] = r.recipe.id end
+                end
+                return table.concat(out, ' ')
+            end
+            assert(shown() == '7 8' and not F.db.settings.craftProfitOnly, shown())
+            local box = UI.craftProfitTick
+            box:SetChecked(true); box.scripts.OnClick(box)
+            assert(F.db.settings.craftProfitOnly and shown() == '7' and C.visibleCount() == 1, shown())
+            F.Engine.char().recipes[7] = nil; F.Engine.changed(); UI.refresh()
+            assert(shown() == '' and UI.craftTable.empty:GetText():find('No recipe brings a profit'),
+                tostring(UI.craftTable.empty:GetText()))
+            box:SetChecked(false); box.scripts.OnClick(box)
+            assert(shown() == '8' and not F.db.settings.craftProfitOnly)""")
 
 
 class CraftingPageTests(unittest.TestCase):

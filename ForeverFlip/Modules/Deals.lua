@@ -862,6 +862,13 @@ local function expiredLots(h, now)
     return h and U.finite(h.lotsAt) and now - h.lotsAt > F.Market.LISTED_AGE
 end
 
+-- The queue in front of a lot at `price` as a price check just read it (Trade.unitsBelow); nil when
+-- the last scan's lots are the newest known.
+local function checkedQueue(key, price, h, now)
+    local ahead = F.Trade.unitsBelow(key, price, h, now)
+    return ahead and { ahead = ahead } or nil
+end
+
 -- One Sure for an item and a price on every page. The sales log can take hundreds of comparisons
 -- per price, so reuse that work while the queue, the player's results and the rates still agree.
 function D.sureAt(key, price, now)
@@ -962,7 +969,9 @@ function D.sureAt(key, price, now)
         end
     end
     local c = slots.prices[price]
-    local hit = kept(c, now, price) and c.prior == prior and c.siteAt == siteAt
+    local queue = checkedQueue(key, price, h, now)
+    local ahead = queue and queue.ahead
+    local hit = kept(c, now, price) and c.prior == prior and c.siteAt == siteAt and c.ahead == ahead
     if F.Log.dev() then
         F.Log.cache("sure", hit, D.sureItems, c and now - c.at)
     end
@@ -970,9 +979,9 @@ function D.sureAt(key, price, now)
         return c.sure, c.parts
     end
     D.sureComputed = D.sureComputed + 1
-    local sure, parts = F.Market.confidence(h, price, 1, now, trust, nil, rounds, prior)
+    local sure, parts = F.Market.confidence(h, price, 1, now, trust, queue, rounds, prior)
     if not U.finite(sure) and daily and daily.perDay > 0 then
-        sure, parts = F.Market.rateConfidence(h, daily.perDay, daily.hours, price, 1, now, daily.at, trust)
+        sure, parts = F.Market.rateConfidence(h, daily.perDay, daily.hours, price, 1, now, daily.at, trust, queue)
         if parts then
             parts.daily = true
             parts.site = U.finite(siteRate) and siteAt or nil
@@ -989,6 +998,7 @@ function D.sureAt(key, price, now)
         parts = parts,
         prior = prior,
         siteAt = siteAt,
+        ahead = ahead,
     }
     return sure, parts
 end
@@ -1606,12 +1616,24 @@ local function estimateState(history)
     return estimates
 end
 
-local function sameQueue(hit, h, qty, trust, now)
-    return hit.qty == qty and hit.trust == trust and hit.lots == (h and h.lots) and hit.expired == expiredLots(h, now)
+local function sameQueue(hit, h, qty, trust, now, queue)
+    return hit.qty == qty
+        and hit.trust == trust
+        and hit.lots == (h and h.lots)
+        and hit.expired == expiredLots(h, now)
+        and hit.ahead == (queue and queue.ahead)
 end
 
-local function queueEntry(h, qty, trust, now, value)
-    return { at = now, qty = qty, trust = trust, lots = h and h.lots, expired = expiredLots(h, now), value = value }
+local function queueEntry(h, qty, trust, now, value, queue)
+    return {
+        at = now,
+        qty = qty,
+        trust = trust,
+        lots = h and h.lots,
+        expired = expiredLots(h, now),
+        ahead = queue and queue.ahead,
+        value = value,
+    }
 end
 
 local function itemPeerEstimate(key, price, qty, now)
@@ -1621,7 +1643,8 @@ local function itemPeerEstimate(key, price, qty, now)
     local hit = slots and slots[price]
     local h = history[key]
     local trust = D.trust(key, now)
-    local reuse = kept(hit, now, price) and sameQueue(hit, h, qty, trust, now)
+    local queue = checkedQueue(key, price, h, now)
+    local reuse = kept(hit, now, price) and sameQueue(hit, h, qty, trust, now, queue)
     if F.Log.dev() then
         F.Log.cache("peer", reuse, nil, hit and now - hit.at)
     end
@@ -1635,11 +1658,11 @@ local function itemPeerEstimate(key, price, qty, now)
         if U.finite(usual) and usual > 0 and price > usual then
             rate = rate * usual / price
         end
-        local sure = F.Market.rateConfidence(h, rate, D.PEER_HOURS, price, qty, now, nil, trust)
+        local sure = F.Market.rateConfidence(h, rate, D.PEER_HOURS, price, qty, now, nil, trust, queue)
         value = { perDay = rate, sure = sure, n = n, peers = true }
     end
     slots = slots or {}
-    slots[price] = queueEntry(h, qty, trust, now, value)
+    slots[price] = queueEntry(h, qty, trust, now, value, queue)
     D.itemPeerCache[key] = slots
     return value or nil
 end
@@ -1694,7 +1717,8 @@ function D.churnEstimate(key, price, qty, now)
     local hit = slots and slots[price]
     local h = history[key]
     local trust = D.trust(key, now)
-    if kept(hit, now, price) and sameQueue(hit, h, qty, trust, now) then
+    local queue = checkedQueue(key, price, h, now)
+    if kept(hit, now, price) and sameQueue(hit, h, qty, trust, now, queue) then
         return hit.value or nil
     end
     local fell, watched = F.Market.listingFalls(h, now, 14)
@@ -1705,11 +1729,11 @@ function D.churnEstimate(key, price, qty, now)
         if U.finite(usual) and usual > 0 and price > usual then
             rate = rate * usual / price
         end
-        local sure = F.Market.rateConfidence(h, rate, watched * 24, price, qty, now, nil, trust)
+        local sure = F.Market.rateConfidence(h, rate, watched * 24, price, qty, now, nil, trust, queue)
         value = { perDay = rate, sure = sure, n = watched, peers = true, churn = true }
     end
     slots = slots or {}
-    slots[price] = queueEntry(h, qty, trust, now, value)
+    slots[price] = queueEntry(h, qty, trust, now, value, queue)
     D.churnCache[key] = slots
     return value or nil
 end
@@ -1755,6 +1779,23 @@ end
 -- hours the community watched it. Nil without a current site rate.
 -- Kept D.SURE_KEEP seconds a key and price, as D.sureAt: the pages ask for it on every refresh.
 D.siteSureCache = setmetatable({}, { __mode = "k" })
+-- The site works its Sure out at an item's usual price, behind every cheaper lot: thousands of units
+-- of a busy commodity make that 0. A lot posted under them waits behind none, so the site's figure
+-- is only the least the Sure can be once the lots cheaper than the price are known: below the usual
+-- price from a check, the last scan, or because the price is not above the site's cheapest; from the
+-- usual price up only from a check or a scan newer than the site's.
+local function siteLeast(q, h, price, now, queue)
+    if not U.finite(q.m) then
+        return false
+    elseif queue then
+        return true
+    end
+    local lots = h ~= nil and h.lots ~= nil and not expiredLots(h, now)
+    if price >= q.m then
+        return lots and U.finite(h.lotsAt) and U.finite(q.at) and h.lotsAt > q.at
+    end
+    return lots or U.finite(q.min) and price <= q.min
+end
 function D.siteSure(key, price, qty, now)
     if not key or not U.finite(price) or price <= 0 then
         return nil
@@ -1766,9 +1807,11 @@ function D.siteSure(key, price, qty, now)
         return nil
     end
     local trust = D.trust(key, now)
+    local queue = checkedQueue(key, price, h, now)
+    local least = forecast and siteLeast(source, h, price, now, queue)
     if forecast then
         forecast = forecast * F.Market.freshness(now - siteAt) * math.min(1, trust or 1)
-        if (qty or 1) <= 1 then
+        if (qty or 1) <= 1 and not least then
             return forecast
         end
     end
@@ -1782,7 +1825,7 @@ function D.siteSure(key, price, qty, now)
     local reuse = kept(hit, now, price)
         and hit.rate == rate
         and hit.hours == hours
-        and sameQueue(hit, h, qty, trust, now)
+        and sameQueue(hit, h, qty, trust, now, queue)
     if F.Log.dev() then
         F.Log.cache("site", reuse, nil, hit and now - hit.at)
     end
@@ -1790,13 +1833,15 @@ function D.siteSure(key, price, qty, now)
         sure = hit.sure
     else
         local parts
-        sure, parts = F.Market.rateConfidence(h, rate, hours, price, qty, now, siteAt, trust)
-        hit = queueEntry(h, qty, trust, now, parts and { p = parts.p, site = true })
+        sure, parts = F.Market.rateConfidence(h, rate, hours, price, qty, now, siteAt, trust, queue)
+        hit = queueEntry(h, qty, trust, now, parts and { p = parts.p, site = true }, queue)
         hit.sure = sure
         hit.rate, hit.hours = rate, hours
         slots[price] = hit
     end
-    if forecast then
+    if least then
+        return (qty or 1) <= 1 and math.max(sure or 0, forecast) or sure or 0
+    elseif forecast then
         sure = math.min(sure or 0, forecast)
     end
     return sure
@@ -1828,6 +1873,15 @@ local function sweepHouseSales(now)
     end
     D.houseSalesItems = count
 end
+-- Sure at that house from its site figures: the forecast, or the rate behind the lots known (siteLeast).
+local function awaySure(q, h, rate, hours, price, now, at, forecast)
+    local least = forecast and forecast * F.Market.freshness(now - at)
+    if least and not siteLeast(q, h, price, now) then
+        return least
+    end
+    local sure = F.Market.rateConfidence(h, rate, hours, price, 1, now, at)
+    return least and math.max(sure or 0, least) or sure
+end
 function D.houseSales(scope, key, price, now)
     if not scope or not key or not U.finite(price) or price <= 0 then
         return nil
@@ -1836,9 +1890,9 @@ function D.houseSales(scope, key, price, now)
     local market = F.db.markets and F.db.markets[scope]
     local h = market and market.history and market.history[key]
     if type(h) ~= "table" then
-        local rate, at, _, forecast = importedRate(key, h, price, now, market and market.history, scope)
+        local rate, at, hours, forecast, source = importedRate(key, h, price, now, market and market.history, scope)
         if forecast then
-            return rate, forecast * F.Market.freshness(now - at), true
+            return rate, awaySure(source, nil, rate, hours, price, now, at, forecast), true
         end
         return nil
     end
@@ -1869,7 +1923,7 @@ function D.houseSales(scope, key, price, now)
         return hit.perDay, hit.sure, hit.site
     end
     local sale = F.Market.saleability(h, price, now)
-    local community, at, hours, forecast = importedRate(key, h, price, now, market.history, scope)
+    local community, at, hours, forecast, source = importedRate(key, h, price, now, market.history, scope)
     local perDay = sale.known and U.finite(sale.perDay) and sale.perDay or nil
     local site = not perDay and community ~= nil
     perDay = perDay or community
@@ -1878,8 +1932,7 @@ function D.houseSales(scope, key, price, now)
         sure = F.Market.rateConfidence(h, perDay, sale.hours, price, 1, now, sale.at)
     end
     if not U.finite(sure) and community then
-        sure = forecast and forecast * F.Market.freshness(now - at)
-            or F.Market.rateConfidence(h, community, hours, price, 1, now, at)
+        sure = awaySure(source, h, community, hours, price, now, at, forecast)
         site = site or U.finite(sure)
     end
     sure = U.finite(sure) and sure or nil

@@ -569,7 +569,7 @@ end
 -- How many units a click buys: the typed amount, or all that is left of a limited item.
 local function clickAmount(g)
     local qty = math.max(1, math.floor(tonumber(MW.amount and MW.amount:GetText()) or 1))
-    return g.available > 0 and math.min(qty, g.available) or qty
+    return F.Merchant.units(g, g.available > 0 and math.min(qty, g.available) or qty)
 end
 
 local function stockText(r, g, buyback)
@@ -660,7 +660,13 @@ local function buyGoods(self)
         qty = math.max(1, tonumber(most) or 1)
         qty = g.available > 0 and math.min(qty, g.available) or qty
     end
-    F.Compat.merchantBuy(i, qty)
+    local wanted = F.Merchant.units(g, qty)
+    local bought, why = F.Merchant.purchase(i, g, qty)
+    if not bought then
+        F.Log.say("Forever Flip: " .. L(S.MESSAGES[why] or why))
+    elseif bought < wanted then
+        F.Log.say("Forever Flip: " .. string.format(L("The bags have room for %d of %d."), bought, wanted))
+    end
 end
 
 local function sameBuyback(row, item)
@@ -964,12 +970,7 @@ local function buildWindow()
         placeFoot()
     end
     foot:SetScript("OnShow", money)
-    foot:SetScript("OnEvent", function()
-        money()
-        if win:IsShown() then
-            UI.merchant(true)
-        end
-    end)
+    foot:SetScript("OnEvent", F.Engine.merchantMoved)
     if foot.RegisterEvent then
         foot:RegisterEvent("PLAYER_MONEY")
         foot:RegisterEvent("MERCHANT_UPDATE")
@@ -1291,7 +1292,7 @@ local function refreshGoods()
             qualityColor(r, g.link)
             r.count:SetText(g.stack > 1 and g.stack or "")
             local qty = clickAmount(g)
-            r.buy:SetText(L("Buy") .. ((g.stack == 1 or qty > 1) and " " .. qty or ""))
+            r.buy:SetText(L("Buy") .. ((g.stack == 1 or qty > g.stack) and " " .. qty or ""))
             r.buy.fitWidth()
             r.buy:SetEnabled(canBuyGoods(g))
         else
@@ -1509,7 +1510,16 @@ local function refreshOffers(view, offers)
     return math.min(MERCHANT_BUY_ROWS, #offers)
 end
 
-function UI.merchant(open)
+-- What a purchase changes at once: the money, the goods left and how many the player has.
+function UI.merchantGoods()
+    if MW.opened and not MW.native and MW.frame:IsShown() then
+        MW.updateMoney()
+        refreshGoods()
+    end
+end
+
+-- `again`: only the bags or the money moved since the last call (Trade.vendorSellList).
+function UI.merchant(open, again)
     if not MerchantFrame then
         return
     end
@@ -1574,7 +1584,7 @@ function UI.merchant(open)
     local selling = F.Trade.sellingToVendor and F.Trade.sellingToVendor()
     local sale = {}
     local bags = F.AH.merchantItems()
-    for i, stack in ipairs(F.Trade.vendorSellList(bags)) do
+    for i, stack in ipairs(F.Trade.vendorSellList(bags, again)) do
         sale[i] = stack
     end
     local kept = F.Trade.keptInBags(bags)

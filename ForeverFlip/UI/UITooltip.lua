@@ -150,6 +150,8 @@ end
 UI.TIP_WIDTH_MAX = 420
 UI.TIP_PAIR_GAP = 40 -- TextRight follows TextLeft in SharedTooltipTemplates.xml
 UI.TIP_END = string.rep("=", 19) .. " X " .. string.rep("=", 18)
+-- A blank line of a given width: the clear end of the rule's image, 1 px high.
+UI.TIP_SPACE = " |TInterface\\AddOns\\ForeverFlip\\Media\\Codex-tooltip-rule:1:%d:0:0:64:2:0:1:0:1:0:0:0|t"
 
 -- A stand-in tooltip that only records AddLine and AddDoubleLine, to be replayed on the real one.
 function UI.tipRecorder()
@@ -236,7 +238,7 @@ local function useFontOf(tooltip)
     end
     local id = font .. ":" .. size .. ":" .. tostring(flags or "")
     if UI.tipFont ~= id and F.UI.theme.useFont(meter(), font, size, flags) ~= false then
-        UI.tipFont, UI.tipFontSize = id, size
+        UI.tipFont, UI.tipFontSize, UI.tipFace = id, size, { font, size, flags }
     end
 end
 
@@ -353,12 +355,14 @@ end
 function UI.fitTipRules(layout, width)
     local house, colour = layout.house, layout.colour
     local caption = UI.theme.caps(house)
-    local heading = TIP_GOLD
-        .. " FOREVER FLIP:|r |cff"
+    local name = TIP_GOLD
+        .. "FOREVER FLIP:|r |cff"
         .. (TIP_HOUSE[colour or ""] or colour or "ffffff")
         .. caption
-        .. "|r "
+        .. "|r"
+    local heading = " " .. name .. " "
     local title, foot = UI.tipTextWidth(heading), UI.tipTextWidth(" X ")
+    layout.name, layout.ending, layout.least = name, TIP_GOLD .. "X|r", title and foot and title + 36
     if not title or not foot then
         local side = UI.C.rule .. string.rep("=", 11) .. "|r"
         layout.head, layout.bottom = side .. heading .. side, UI.C.rule .. UI.TIP_END .. "|r"
@@ -375,6 +379,105 @@ function UI.fitTipRules(layout, width)
         layout.bottom = bottomRule .. TIP_GOLD .. " X |r" .. bottomRule
         layout.fit = { head = headWidth, foot = footWidth, skew = skew }
     end
+end
+
+-- One rule beside the words of the header or the X line: its textures, each with its height off the
+-- middle of the line.
+function UI.tipRuleArt(tooltip)
+    local rule = tooltip:CreateTexture(nil, "ARTWORK")
+    rule:SetTexture(UI.theme.TIP_RULE)
+    rule:SetHeight(2)
+    return { { rule, 0 } }
+end
+
+-- The header and the X line are our own art over two blank lines of the tooltip. A tooltip gets its
+-- width only when every addon has written its lines, so rules as wide as our own lines ended halfway
+-- beside the wider lines of another addon. These hang on both edges and follow any width. The game
+-- puts its money and other frames on blank lines the same way (GameTooltip_InsertFrame).
+local TIP_MARGIN = 10 -- from the lines' text to the tooltip's edge, on both sides
+local TIP_GAP = 6 -- between the words and the rules
+local function newBand(tooltip)
+    local bar = tooltip:CreateTexture(nil, "BACKGROUND") -- without an image: only the place
+    local words = tooltip:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+    words:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    local parts = { words }
+    for _, side in ipairs({ "LEFT", "RIGHT" }) do
+        for _, art in ipairs(UI.tipRuleArt(tooltip)) do
+            local rule, y = art[1], art[2]
+            if side == "LEFT" then
+                rule:SetPoint("LEFT", bar, "LEFT", 0, y)
+                rule:SetPoint("RIGHT", words, "LEFT", -TIP_GAP, y)
+            else
+                rule:SetPoint("LEFT", words, "RIGHT", TIP_GAP, y)
+                rule:SetPoint("RIGHT", bar, "RIGHT", 0, y)
+            end
+            parts[#parts + 1] = rule
+        end
+    end
+    return { bar = bar, words = words, parts = parts }
+end
+
+local function bandOf(tooltip, which)
+    local bands = rawget(tooltip, "ffBands")
+    if not bands then
+        bands = {}
+        local function hide()
+            for _, band in pairs(bands) do
+                for _, part in ipairs(band.parts) do
+                    part:Hide()
+                end
+            end
+        end
+        tooltip:HookScript("OnTooltipCleared", hide)
+        tooltip:HookScript("OnHide", hide)
+        tooltip.ffBands = bands
+    end
+    bands[which] = bands[which] or newBand(tooltip)
+    return bands[which]
+end
+
+local function placeBand(tooltip, band, words, line)
+    band.bar:ClearAllPoints()
+    band.bar:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
+    band.bar:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
+    band.bar:SetPoint("RIGHT", tooltip, "RIGHT", -TIP_MARGIN, 0)
+    local face = UI.tipFace
+    if face and band.font ~= UI.tipFont and UI.theme then
+        UI.theme.useFont(band.words, face[1], face[2], face[3])
+        band.font = UI.tipFont
+    end
+    band.words:SetText(words)
+    for _, part in ipairs(band.parts) do
+        part:Show()
+    end
+end
+
+-- Writes the header ("head") or the X line ("foot") that way. False when the tooltip does not say
+-- which line is which (in an instance the game keeps that secret): the line is then written as text.
+local function drawBand(tooltip, which, words, least)
+    if UI.tipBandsOff or not least or least > UI.TIP_WIDTH_MAX then
+        return false
+    end
+    local readable, n = pcall(function()
+        local count = lineOf(tooltip, 1) and tooltip:NumLines()
+        return U.finite(count) and count or nil
+    end)
+    if not readable or not n then
+        return false
+    end
+    local made, band = pcall(bandOf, tooltip, which)
+    if made then
+        -- The blank line holds the least width: the words and a piece of rule on both sides.
+        tooltip:AddLine(string.format(UI.TIP_SPACE, least), 1, 1, 1, false)
+        made, band = pcall(function()
+            placeBand(tooltip, band, words, lineOf(tooltip, n + 1))
+        end)
+    end
+    if not made then
+        UI.tipBandsOff = true
+        F.Log.trace("tooltip.rules", "written as text: %s", tostring(band))
+    end
+    return made
 end
 
 local function writeLine(tooltip, c, wrap)
@@ -450,7 +553,7 @@ function UI.tipBlock(tooltip, calls, house, colour)
     end
     local fit = fresh and layout.fit
     local drawnHead
-    if layout.head then
+    if layout.head and not drawBand(tooltip, "head", layout.name, layout.least) then
         tooltip:AddLine(layout.head, 1, 1, 1, layout.wrapRules or false)
         if fit then
             local ok, w = pcall(lastWidth, tooltip)
@@ -462,7 +565,7 @@ function UI.tipBlock(tooltip, calls, house, colour)
     for i, c in ipairs(calls) do
         writeLine(tooltip, c, layout.wrap[i])
     end
-    if layout.bottom then
+    if layout.bottom and not drawBand(tooltip, "foot", layout.ending, layout.least) then
         tooltip:AddLine(layout.bottom, 1, 1, 1, layout.wrapRules or false)
     end
     if drawnHead then
@@ -1633,8 +1736,9 @@ end
 -- Whether Forever Flip may sell and post the item, and the click that changes it, as the last two lines
 -- of an item's tooltip. The words say it, and the colours say it again: green for what is allowed, red
 -- for what is forbidden, gold for the keys to press, as everywhere in the game. The second line has the
--- colour of what the click does. `state`: "allowed", "forbidden", or "elsewhere" for a forbidden item
--- whose tooltip is not over a bag slot the click works on.
+-- colour of what the click does. `state`: "allowed" or "forbidden"; at the auction house or a mailbox,
+-- where the click is left to other addons, "later" for an allowed item and "elsewhere" for a forbidden
+-- one, which also says so away from the bags.
 local keepLines = {}
 function UI.keepLines(state)
     local C, language = UI.C, F.Locale.current
@@ -1642,17 +1746,18 @@ function UI.keepLines(state)
     if kept and kept.language == language and kept.good == C.good and kept.bad == C.bad then
         return kept.lines
     end
-    local allowed = state == "allowed"
+    local allowed = state == "allowed" or state == "later"
     local now, after = allowed and C.good or C.bad, allowed and C.bad or C.good
     local text = state == "elsewhere"
             and "To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed"
+        or state == "later" and "To FORBID it, press %s on it while the auction house and mailbox are closed"
         or allowed and "Press %s to FORBID selling and posting this item"
         or "Press %s to ALLOW selling and posting this item"
     local keys = "|r" .. TIP_GOLD .. L("Alt + Left-click") .. "|r" .. after
     local status = L("Selling and posting:") .. " " .. now .. L(allowed and "ALLOWED" or "FORBIDDEN") .. "|r"
     local tip = UI.tipRecorder()
     tip:AddLine(status, 1, 1, 1)
-    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, state == "elsewhere")
+    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, state == "elsewhere" or state == "later")
     keepLines[state] = { language = language, good = C.good, bad = C.bad, lines = tip.calls }
     return tip.calls
 end
@@ -1669,19 +1774,17 @@ function UI.keepState(tooltip, data)
     if not key then
         return nil
     end
-    local bag, slot = nil, nil
-    if F.Engine.canKeep() then
-        bag, slot = F.Compat.tooltipSlot(tooltip)
-    end
+    local bag, slot = F.Compat.tooltipSlot(tooltip)
+    local clicks = F.Engine.canKeep()
     if F.Trade.hidden(key) then
-        return bag and "forbidden" or "elsewhere"
+        return bag and clicks and "forbidden" or "elsewhere"
     end
     local info = bag and F.Compat.bagItem(bag, slot)
     if not info or info.itemID ~= id then
         return nil
     end
     local posted = not info.isBound and not UI.neverAuctioned(data, id)
-    return (posted or not info.hasNoValue) and "allowed" or nil
+    return (posted or not info.hasNoValue) and (clicks and "allowed" or "later") or nil
 end
 
 -- Before the block: what UI.tipBlock writes over its X line. After it: a forbidden item says so without
@@ -1696,7 +1799,7 @@ end
 function UI.writeKeep(tooltip)
     local keep = UI.tipKeep
     UI.tipKeep = nil
-    if not keep or keep.written or keep.state == "allowed" then
+    if not keep or keep.written or keep.state == "allowed" or keep.state == "later" then
         return
     end
     for _, c in ipairs(keep.lines) do

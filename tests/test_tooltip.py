@@ -381,7 +381,14 @@ function hover()
     for _, fn in ipairs(tooltipCalls) do
         fn(GameTooltip, data)
     end
-    return table.concat(tooltipLines, " ## ")
+    -- The words of the header and the X line, when they are drawn over blank lines.
+    local out, bands = { unpack(tooltipLines) }, rawget(GameTooltip, "ffBands") or {}
+    for _, name in ipairs({ "head", "foot" }) do
+        if bands[name] and bands[name].words:IsShown() then
+            out[#out + 1] = bands[name].words:GetText()
+        end
+    end
+    return table.concat(out, " ## ")
 end
 
 function tooltipErrors()
@@ -402,6 +409,88 @@ def instance(hidden=(), measure=False):
     for name in hidden:
         lua.execute("hide.%s = true" % name)
     return lua
+
+
+# A tooltip whose lines can be read, as in the game: its lines are widgets, and its scripts can run.
+READABLE = r'''measureText = true
+local UI = ForeverFlip.UI
+local hooks = {}
+GameTooltip.GetName = function() return 'GameTooltip' end
+GameTooltip.NumLines = function() return #tooltipLines end
+GameTooltip.HookScript = function(_, name, fn)
+    local before = hooks[name]
+    hooks[name] = function() if before then before() end fn() end
+end
+for i = 1, 20 do _G['GameTooltipTextLeft' .. i] = GameTooltip:CreateFontString() end
+local rec = UI.tipRecorder()
+UI.tipPair(rec, 'Vendor price', '4s 35c', 1, 1, 1)
+local function draw(before)
+    tooltipLines = { unpack(before or { 'Linen Cloth' }) }
+    UI.tipBlock(GameTooltip, rec.calls, 'Alliance AH', '9784FF')
+    return tooltipLines
+end
+local function plain(text) return (text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')) end
+local function hangsOn(region, wanted)
+    for _, other in ipairs(rawget(region, 'anchors') or {}) do
+        if other == wanted then return true end
+    end
+    return false
+end
+'''
+
+
+class BesideOtherAddonsTests(unittest.TestCase):
+    """Rules measured from our own lines ended halfway beside the wider lines of another addon."""
+
+    CHECK = READABLE + r'''
+        local lines = draw({ 'Linen Cloth', 'A line of another addon' })
+        assert(#lines == 5 and lines[4]:find('4s 35c', 1, true), #lines)
+        for _, i in ipairs({ 3, 5 }) do
+            local least = tonumber(lines[i]:match('^ |T[^|]*tooltip%-rule:1:(%d+):[^|]*|t$'))
+            assert(least and least >= UI.tipTextWidth('FOREVER FLIP: ALLIANCE AH') + 36, lines[i])
+        end
+        local head, foot = GameTooltip.ffBands.head, GameTooltip.ffBands.foot
+        assert(plain(head.words:GetText()) == 'FOREVER FLIP: ALLIANCE AH', head.words:GetText())
+        assert(plain(foot.words:GetText()) == 'X', foot.words:GetText())
+        for band, line in pairs({ [head] = GameTooltipTextLeft3, [foot] = GameTooltipTextLeft5 }) do
+            assert(hangsOn(band.bar, line) and hangsOn(band.bar, GameTooltip), 'from the line to the edge')
+            assert(hangsOn(band.words, band.bar), 'the words stand in the middle')
+            for i, part in ipairs(band.parts) do
+                assert(part:IsShown())
+                assert(i == 1 or hangsOn(part, band.bar) and hangsOn(part, band.words), 'a rule on each side')
+            end
+        end
+        -- The next item has fewer lines above the block: the same art moves, nothing is left behind.
+        local made = #widgets
+        hooks.OnTooltipCleared()
+        for _, part in ipairs(head.parts) do assert(not part:IsShown(), 'gone with the lines') end
+        draw()
+        assert(#widgets == made and head.words:IsShown())
+        assert(hangsOn(head.bar, GameTooltipTextLeft2) and not hangsOn(head.bar, GameTooltipTextLeft3))
+        hooks.OnHide()
+        assert(not foot.words:IsShown())'''
+
+    def test_the_header_and_the_x_line_reach_both_edges(self):
+        run(SETUP + self.CHECK)
+
+    def test_in_the_classic_look_too(self):
+        from test_classic_ui import classic, clean as lua_clean
+
+        lua = classic()
+        lua.execute(self.CHECK.replace('+ 36', '+ 54'))
+        lua_clean(lua)
+
+    def test_a_tooltip_that_refuses_gets_them_as_text(self):
+        for refusal in ('GameTooltip.HookScript = function() error("no such script") end',
+                        'GameTooltip.NumLines = function() error("secret") end',
+                        'GameTooltipTextLeft1 = nil'):
+            with self.subTest(refusal=refusal):
+                run(SETUP + READABLE + refusal + r'''
+                for _ = 1, 2 do
+                    local lines = draw()
+                    assert(#lines == 4, #lines)
+                    assert(lines[2]:find('FOREVER FLIP', 1, true) and lines[4]:find(' X ', 1, true))
+                end''')
 
 
 class SecretTooltipTests(unittest.TestCase):
