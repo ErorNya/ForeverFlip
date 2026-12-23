@@ -157,6 +157,7 @@ function UI.createStats(p)
             "Of your posts of the item, the share that sold; the rest expired or were cancelled (lost deposit). Shown after 3 posts.",
         },
     }, 16, open, nil, size)
+    UI.statsTable.rightClick = UI.advisorRightClick
     local foot = UI.ledgerFoot(p, STATS_FOOT)
     foot:SetFrameLevel((list:GetFrameLevel() or 1) + 4)
     UI.statsFoot = foot
@@ -286,6 +287,7 @@ local function refreshTrades(all)
     end)
     for i, r in ipairs(UI.statsTable.rows) do
         local s = stats[i]
+        UI.common.bindStatsStock(r, s, UI.characterScope)
         if s then
             local item = U.parseKey(s.key)
             UI.bindRowItem(r, s.key)

@@ -48,6 +48,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   icon stay, because you can still buy them to resell.
 - **Ctrl-click an item in the merchant window to preview it**, as in the game's own. The dressing room opens beside the
   window.
+- **Clear items you no longer have from Analytics, By item.** Right-click a row with stock and confirm. The units stop
+  counting as stock, and a row that never sold anything leaves the list. Sales, profit and the Journal stay. When you buy
+  the item again, only the new units count. **Bring back** in Settings, Data undoes it.
 
 ### Changed
 
@@ -115,6 +118,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Stock removed from Advisor, Stock review is gone from Analytics too.** By item still showed it in red, and the totals
+  under By item, the Journal and the Overview still counted its cost, because only the Stock review row was hidden.
 - **The chart no longer keeps bars of the item you looked at before.** If an item had hours without a price, the bars after the
   first gap stayed on the chart when you chose another item or another view.
 - **The GitHub button opens the release that contains Sync.** Look for the EXE beside the addon ZIP.

@@ -5927,6 +5927,18 @@ function D.recount(char, deposit)
     return true
 end
 
+-- The units of a position the player still has, and their share of its cost. p.hidden counts the units
+-- the player said are gone, sold or used where the addon did not see it (Advisor.hideStock). Their
+-- record stays, so a sale that comes in after all finds its cost.
+function D.stockLeft(p)
+    local qty, cost = p and p.qty or 0, p and p.cost or 0
+    local gone = p and U.finite(p.hidden) and math.min(p.hidden, qty) or 0
+    if gone <= 0 then
+        return qty, cost
+    end
+    return qty - gone, math.floor(cost * (qty - gone) / qty + 0.5)
+end
+
 -- Positions: what was bought and not yet sold, with its cost (average price).
 -- `chain`: the units are the products of a craft or a disenchant (D.convert), not a purchase:
 -- their cost was spent on the materials, so the item's bought/spent totals are left alone.
@@ -5989,6 +6001,12 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
         mode, exit = p.mode, p.exit
     elseif at and not chain then
         p.strategy, p.bought = bid and "bid" or strategy or mode, at
+    end
+    if p.hidden then
+        -- Units sold since then were among those said to be gone. With none left, the wait for a sale
+        -- starts with this purchase.
+        p.hidden = math.min(p.hidden, p.qty)
+        p.since = D.stockLeft(p) <= 0 and at or p.since
     end
     p.qty, p.cost = p.qty + qty, p.cost + cost
     p.mode, p.exit, p.name = mode or p.mode, exit or p.exit, name or p.name

@@ -108,7 +108,7 @@ class SitePlanTests(unittest.TestCase):
         assert(#A.positions()==0 and A.capital().stock==0,'the row and its cost leave Advisor')
         assert(c.positions['c:10'] and c.positions['c:10'].qty==4,'the record stays for the Journal')
         F.Data.addPosition(c,'c:10','Linen Cloth',2,200,'flip',150,now)
-        assert(#A.positions()==1 and A.positions()[1].qty==6,'a new purchase brings it back')''')
+        assert(#A.positions()==1 and A.positions()[1].qty==2,'a new purchase brings back its own units')''')
 
     def test_without_the_file_nothing_changes(self):
         run(SETUP + '''ForeverFlipPlans=nil;local F=ForeverFlip

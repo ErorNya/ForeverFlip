@@ -106,20 +106,23 @@ function A.ownUse(p)
     return p.mode == "shop" or p.mode == "disenchant"
 end
 
--- Stock the player removed from Stock review (it was sold or used outside the addon, which never
--- saw it go): p.hidden holds the units it had then. The record and its cost stay for the Journal;
--- the row comes back if the stock grows past that again (a new purchase).
+-- Stock the player removed from Stock review or By item (it was sold or used outside the addon, which
+-- never saw it go): p.hidden holds the units it had then, and Data.stockLeft leaves them out. The
+-- record and its cost stay for the Journal; the row comes back with the units of a new purchase.
 function A.stockHidden(p)
     return type(p) == "table" and U.finite(p.hidden) and (p.qty or 0) <= p.hidden
 end
 
-function A.hideStock(key)
-    local p = type(key) == "string" and char().positions[key]
-    if type(p) ~= "table" or (p.qty or 0) <= 0 then
-        return false
+-- `scope`: the characters By item shows (Analytics.characters), else this one.
+function A.hideStock(key, scope)
+    local done = false
+    for _, who in ipairs(F.Analytics.characters(scope)) do
+        local p = type(key) == "string" and type(who.data.positions) == "table" and who.data.positions[key]
+        if type(p) == "table" and F.Data.stockLeft(p) > 0 then
+            p.hidden, done = p.qty, true
+        end
     end
-    p.hidden = p.qty
-    return true
+    return done
 end
 
 -- Rows the player removed from the other Advisor tabs (right-click, after a confirmation), by tab
@@ -173,12 +176,21 @@ function A.hideRow(tab, e)
     return true
 end
 
--- How many rows are removed, over every tab; with `restore`, they all come back.
+-- How many rows are removed, over every tab, stock of every character included; with `restore`, they
+-- all come back.
 function A.hiddenRows(restore)
     local n = 0
     for _, rows in pairs(F.db and type(F.db.advisorHidden) == "table" and F.db.advisorHidden or {}) do
         for _ in pairs(type(rows) == "table" and rows or {}) do
             n = n + 1
+        end
+    end
+    for _, c in pairs(F.db and F.db.chars or {}) do
+        for _, p in pairs(type(c) == "table" and type(c.positions) == "table" and c.positions or {}) do
+            if type(p) == "table" and p.hidden then
+                n = n + (F.Data.stockLeft(p) < (p.qty or 0) and 1 or 0)
+                p.hidden = not restore and p.hidden or nil
+            end
         end
     end
     if restore and F.db then
@@ -191,8 +203,9 @@ function A.capital()
     local cash = F.Engine.wallet()
     local stock = 0
     for _, p in pairs(char().positions) do
-        if not A.ownUse(p) and not A.stockHidden(p) then
-            stock = stock + (U.finite(p.cost) and p.cost or 0)
+        if not A.ownUse(p) then
+            local _, cost = F.Data.stockLeft(p)
+            stock = stock + (U.finite(cost) and cost or 0)
         end
     end
     local total = cash + stock
@@ -347,8 +360,12 @@ end
 function A.positions(now)
     local out, seen = {}, {}
     for key, p in pairs(char().positions) do
-        if type(p) == "table" and (p.qty or 0) > 0 and not A.ownUse(p) and not A.stockHidden(p) then
-            out[#out + 1] = A.review(p, key, now)
+        local left, cost = 0, 0
+        if type(p) == "table" and not A.ownUse(p) then
+            left, cost = F.Data.stockLeft(p)
+        end
+        if left > 0 then
+            out[#out + 1] = A.review({ qty = left, cost = cost, since = p.since, name = p.name }, key, now)
 
             local item = U.parseKey(key)
             if item then

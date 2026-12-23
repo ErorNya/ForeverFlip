@@ -1201,7 +1201,7 @@ ForeverFlip.classicWindow(function()
         )
         UI.advisorRestore = hiddenRow(
             "Advisor suggestions",
-            "Shows again every row you removed from Advisor's tabs by right-click.",
+            "Shows again every row you removed from Advisor by right-click, and counts the stock you removed there or on By item.",
             F.Advisor.hiddenRows,
             function()
                 F.Advisor.hiddenRows(true)

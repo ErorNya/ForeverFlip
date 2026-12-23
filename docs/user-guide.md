@@ -655,6 +655,11 @@ switches to every character of the realm.
 | Days to sell | Average days between buying and selling a unit; only for units bought through Forever Flip. |
 | Posts sold | Share of your posts that sold, from auction mail (sold against expired and cancelled). Shown after 3 posts. |
 
+Right-click a row with stock when you no longer have the item, because you used it or sold it where Forever Flip
+could not see it. After a confirmation the units stop counting as stock on this page, in the totals and in Stock
+review. The row leaves the list if none of the item was ever sold. Your sales and the Journal stay, a new purchase
+counts only the new units, and **Settings → Data → Bring back** undoes it.
+
 A dash means "nothing yet". Each ending of a gear item ("of the Bear", "of the Wolf") has its own row;
 hover a row to see its full name.
 

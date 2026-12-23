@@ -4983,7 +4983,7 @@ local function staleStock(p, lastSale, now)
     return p
             and p.mode ~= "shop"
             and p.mode ~= "disenchant"
-            and (p.qty or 0) > 0
+            and F.Data.stockLeft(p) > 0
             and p.since
             and now - p.since > 3 * 86400
             and (not lastSale or now - lastSale > 3 * 86400)
@@ -5002,40 +5002,50 @@ function T.staleCount()
     return n
 end
 
+-- Whether By item has nothing to tell of `key`: none of it sold, and the player removed what was left.
+function T.statCleared(c, key)
+    local s, p = c.stats and c.stats[key], c.positions and c.positions[key]
+    return F.Advisor.stockHidden(p) and (s and s.sold or 0) <= 0
+end
+
 -- Statistics per item: totals, stock and how long it has been held.
 function T.itemStats(character)
     local c = character or char()
     local out, now = {}, clock()
     for key, s in pairs(c.stats or {}) do
-        local p = c.positions and c.positions[key]
-        local unitsBought, sold, days = s.bought or 0, s.sold or 0, s.days or 0
-        out[#out + 1] = {
-            key = key,
-            name = savedName(s.name, key),
-            bought = unitsBought,
-            sold = sold,
-            profit = s.profit or 0,
-            rate = not character and T.rate(s.name) or nil,
-            avgDays = sold > 0 and days / sold or nil,
-            -- Days to sell only for units bought through Forever Flip (their purchase time is known).
-            days = sold > 0 and unitsBought > 0 and days > 0 and days / sold or nil,
-            stock = p and p.qty or 0,
-            stockCost = p and p.cost or 0,
-            held = p and p.since and (now - p.since) / 86400 or nil,
-            lastSale = s.lastSale,
-            stale = staleStock(p, s.lastSale, now),
-        }
+        if not T.statCleared(c, key) then
+            local p = c.positions and c.positions[key]
+            local unitsBought, sold, days = s.bought or 0, s.sold or 0, s.days or 0
+            local left, leftCost = F.Data.stockLeft(p)
+            out[#out + 1] = {
+                key = key,
+                name = savedName(s.name, key),
+                bought = unitsBought,
+                sold = sold,
+                profit = s.profit or 0,
+                rate = not character and T.rate(s.name) or nil,
+                avgDays = sold > 0 and days / sold or nil,
+                -- Days to sell only for units bought through Forever Flip (their purchase time is known).
+                days = sold > 0 and unitsBought > 0 and days > 0 and days / sold or nil,
+                stock = left,
+                stockCost = leftCost,
+                held = p and p.since and (now - p.since) / 86400 or nil,
+                lastSale = s.lastSale,
+                stale = staleStock(p, s.lastSale, now),
+            }
+        end
     end
     for key, p in pairs(c.positions or {}) do
-        if not (c.stats and c.stats[key]) then
+        if not (c.stats and c.stats[key]) and not T.statCleared(c, key) then
+            local left, leftCost = F.Data.stockLeft(p)
             out[#out + 1] = {
                 key = key,
                 name = savedName(p.name, key),
                 bought = p.qty,
                 sold = 0,
                 profit = 0,
-                stock = p.qty,
-                stockCost = p.cost,
+                stock = left,
+                stockCost = leftCost,
                 held = p.since and (now - p.since) / 86400 or nil,
                 stale = staleStock(p, nil, now),
             }
@@ -5519,7 +5529,8 @@ function T.summary(days, character)
     end
     local held = 0
     for _, p in pairs(c.positions or {}) do
-        held = held + (p.cost or 0)
+        local _, cost = F.Data.stockLeft(p)
+        held = held + cost
     end
     s.held = held
     return s

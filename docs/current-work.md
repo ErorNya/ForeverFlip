@@ -36,7 +36,7 @@ runs Sync's `main`, so its new checks of trusted scans and of new accounts are i
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
 Before a release:
 
-1. Run T75 to T101 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
+1. Run T75 to T102 of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
    the letter button cannot be proved outside the game.
 2. Run `/dump C_AuctionHouse.CalculateCommodityDeposit(ID, 1, 1)`, then with 2 and 3, on an item with a known vendor price.
 3. Run `/dump select(4, GetBuildInfo())` in Retail and compare it with the TOC.
@@ -49,7 +49,8 @@ merchant window's new layout, Sell junk, Alt-click to keep, and the game's close
 
 On `main` and not installed yet: only Buy buys at a merchant, the filter of what
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the
-scan read while it arrives (T99), charts laid over each other (T100) and the deal's figures as a table (T101).
+scan read while it arrives (T99), charts laid over each other (T100), the deal's figures as a table (T101)
+and clearing stock you no longer have from By item (T102).
 
 ## The 0x36 release record
 

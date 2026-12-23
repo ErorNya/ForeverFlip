@@ -2356,7 +2356,7 @@ function UI.createDataSettings(p)
     local restore, restoreRow = hiddenRow(
         "Advisor suggestions",
         "Bring back",
-        "Shows again every row you removed from Advisor's tabs by right-click.",
+        "Shows again every row you removed from Advisor by right-click, and counts the stock you removed there or on By item.",
         function()
             F.Advisor.hiddenRows(true)
             F.Engine.notify("saved")

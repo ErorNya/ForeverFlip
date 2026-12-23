@@ -296,10 +296,11 @@ function A.results(days, now, scope, hourFilter)
         local c = who.data
         for key, p in pairs(c.positions or {}) do
             if not OWN_USE[p.mode] then
-                held = held + (p.cost or 0)
+                local _, cost = F.Data.stockLeft(p)
+                held = held + cost
                 local s = c.stats and c.stats[key]
                 if p.since and now - p.since > 3 * DAY and not (s and s.lastSale and s.lastSale >= p.since) then
-                    stale = stale + (p.cost or 0)
+                    stale = stale + cost
                 end
             end
         end
@@ -354,7 +355,16 @@ function A.strategies(days, now, scope)
     end
     local by = {}
     for _, who in ipairs(A.characters(scope)) do
+        -- Units the player said are gone leave the oldest lots first, as a sale would.
+        local gone = {}
+        for key, p in pairs(who.data.positions or {}) do
+            gone[key] = (p.qty or 0) - F.Data.stockLeft(p)
+        end
         for _, lot in ipairs(A.lots(who.data, scope)) do
+            local removed = math.min(math.max(0, lot.left or 0), gone[lot.key] or 0)
+            if removed > 0 then
+                gone[lot.key] = gone[lot.key] - removed
+            end
             local at = lot.at or 0
             if at >= since and at < stop and lot.mode ~= "shop" and (lot.qty or 0) > 0 then
                 local id = A.lotKind(lot)
@@ -375,7 +385,7 @@ function A.strategies(days, now, scope)
                 s.received = s.received + (lot.received or 0) + (lot.convertedCost or 0)
                 s.lost = s.lost + (lot.lost or 0)
                 s.used = s.used + used
-                s.held = s.held + (cost - used)
+                s.held = s.held + (left > 0 and math.floor((cost - used) * (left - removed) / left + 0.5) or 0)
                 if left <= 0 and lot.soldAt and lot.at then
                     s.closedDays, s.closed = s.closedDays + math.max(0, lot.soldAt - lot.at) / DAY, s.closed + 1
                 end
@@ -704,7 +714,7 @@ function A.itemCount(scope)
     for _, who in ipairs(A.characters(scope)) do
         for _, list in ipairs({ who.data.stats or {}, who.data.positions or {} }) do
             for key in pairs(list) do
-                if not seen[key] then
+                if not seen[key] and not F.Trade.statCleared(who.data, key) then
                     seen[key], n = true, n + 1
                 end
             end
@@ -816,7 +826,8 @@ function A.realm(back, now)
             end
             for _, p in pairs(c.positions or {}) do
                 if not OWN_USE[p.mode] then
-                    out.stock = out.stock + (p.cost or 0)
+                    local _, cost = F.Data.stockLeft(p)
+                    out.stock = out.stock + cost
                 end
             end
         end

@@ -173,27 +173,38 @@ UI.common.saveScanHint =
 -- Imported site plans are refreshed from Sync, so Advisor removals are local hides keyed by the
 -- site's stable plan and item IDs. The confirmation keeps a row click from changing the plan by
 -- accident and gives both window styles the same cleanup behavior.
-local ADVISOR_KINDS = { plan = "Plan", item = "Section of a plan", stock = "Stock", row = "Row" }
+local ADVISOR_KINDS = { plan = "Plan", item = "Section of a plan", stock = "Stock", own = "Stock", row = "Row" }
+local ADVISOR_NOTES = {
+    row = "The row is only hidden. Settings > Data brings it back.",
+    own = "These units no longer count as stock in Advisor and Analytics. Sales and the Journal stay. Settings > Data brings them back.",
+}
 function UI.confirmAdvisorDelete(kind, label, onAccept)
     return UI.common.ask("FOREVERFLIP_ADVISOR_DELETE", {
-        title = L("Remove from Advisor?"),
+        title = L(kind == "own" and "Remove from stock?" or "Remove from Advisor?"),
         item = { glyph = "lightbulb", name = tostring(label), detail = L(ADVISOR_KINDS[kind] or "Row") },
-        note = L(
-            kind == "row" and "The row is only hidden. Settings > Data brings it back."
-                or "It is only hidden in Advisor. Your stock and Journal stay as they are."
-        ),
+        note = L(ADVISOR_NOTES[kind] or "It is only hidden in Advisor. Your stock and Journal stay as they are."),
         accept = "Remove",
         danger = true,
         onAccept = onAccept,
     })
 end
 
--- The last tooltip line of a row Advisor can remove (Advisor.hideRow).
+-- The last tooltip line of a row Advisor can remove (Advisor.hideRow), or of an item in stock on By item.
 function UI.advisorHint(row)
-    if GameTooltip and rawget(row, "advisorHideTab") then
-        GameTooltip:AddLine(L("Right-click to remove this row from Advisor."), 0.7, 0.7, 0.7, true)
+    local hint = rawget(row, "advisorHideTab") and "Right-click to remove this row from Advisor."
+        or rawget(row, "statsStock") and "Right-click if you no longer have this item."
+    if GameTooltip and hint then
+        GameTooltip:AddLine(L(hint), 0.7, 0.7, 0.7, true)
         GameTooltip:Show()
     end
+end
+
+-- By item: a right-click takes the stock of the row off the books, on every character the page shows.
+-- A row without stock keeps the price history there.
+function UI.common.bindStatsStock(row, s, scope)
+    local held = s and s.stock > 0
+    row.statsStock, row.advisorOwnStock = held and true or nil, held and s.key or nil
+    row.advisorOwnScope, row.advisorStockName = scope, held and UI.shared.nameOf(s.key, nil, s.name) or nil
 end
 
 function UI.advisorRightClick(row)
@@ -234,11 +245,11 @@ function UI.advisorRightClick(row)
             end
         end)
     elseif rawget(row, "advisorOwnStock") then
-        -- This character's own stock: items sold or used where the addon did not see them.
-        local key = row.advisorOwnStock
+        -- The player's own stock: items sold or used where the addon did not see them.
+        local key, scope = row.advisorOwnStock, rawget(row, "advisorOwnScope")
         local label = rawget(row, "advisorStockName") or key
-        return UI.confirmAdvisorDelete("stock", label, function()
-            if F.Advisor.hideStock(key) then
+        return UI.confirmAdvisorDelete("own", label, function()
+            if F.Advisor.hideStock(key, scope) then
                 F.Engine.notify("saved")
                 UI.refresh()
             end

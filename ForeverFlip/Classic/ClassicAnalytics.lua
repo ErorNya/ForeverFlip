@@ -50,6 +50,7 @@ ForeverFlip.classicWindow(function()
                 "Of your posts of the item, the share that sold; the rest expired or were cancelled (lost deposit). Shown after 3 posts.",
             },
         }, 16, function() end)
+        UI.statsTable.rightClick = UI.advisorRightClick
         UI.statsText = footer(p, 56).text
     end
 
@@ -69,6 +70,7 @@ ForeverFlip.classicWindow(function()
         local stale = 0
         for i, r in ipairs(UI.statsTable.rows) do
             local s = stats[i]
+            UI.common.bindStatsStock(r, s)
             if s then
                 local item = U.parseKey(s.key)
                 r.key, r.link = s.key, nil
