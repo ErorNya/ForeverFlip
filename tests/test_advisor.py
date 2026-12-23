@@ -774,6 +774,41 @@ class AdvisorLayoutTests(unittest.TestCase):
         assert(math.abs(600 - offset - t.cardHeight(shown)) < 0.01, offset)
         assert(t.size == shown, 'every row fits the shorter card')''')
 
+    def test_an_item_on_a_row_that_showed_an_action_has_its_whole_picture(self):
+        # An action's icon is a cell of one sheet. Its cut stayed on the row, so an item that came to
+        # that row showed one corner of its picture: a black square for a mace.
+        run(ADVISOR + '''fullScan()
+        local UI, A = F.UI, F.Advisor
+        UI.show('advisor:plan'); UI.refresh()
+        local t = UI.advisorTables.plan
+        for _, r in ipairs(t.rows) do
+            r.icon.SetTexCoord = function(self, l, right, top, b) self.box = { l, right, top, b } end
+        end
+        local function whole(texture)
+            local box = rawget(texture, 'box')
+            return not box or box[1] == 0 and box[2] == 1 and box[3] == 0 and box[4] == 1
+        end
+        UI.planExpanded = true
+        local plan = A.shownPlan()
+        local buy
+        for _, a in ipairs(plan) do buy = a.id == 'buy' and a or buy end
+        assert(buy, 'something to buy')
+        A.shownPlan = function() return { buy, buy, buy, buy } end
+        UI.refreshAdvisor()
+        assert(t.rows[4].action == 'buy' and not whole(t.rows[4].icon), 'a cell of the sheet')
+        A.shownPlan = function() return { buy } end
+        UI.refreshAdvisor()
+        local items = 0
+        for i, r in ipairs(t.rows) do
+            if r:IsShown() and r.action == 'fast' then
+                items = items + 1
+                assert(whole(r.icon), 'row ' .. i)
+            end
+        end
+        assert(items > 0 and t.rows[3].action == 'fast', 'an item took the row of an action')
+        UI.theme.refreshIcons()
+        assert(whole(t.rows[3].icon), 'also after the window is scaled')''')
+
     def test_an_empty_view_says_why_and_offers_the_next_step(self):
         run(ADVISOR + '''
         local UI, A = F.UI, F.Advisor

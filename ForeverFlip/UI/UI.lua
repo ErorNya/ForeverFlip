@@ -127,6 +127,16 @@ function UI.common.ask(which, q)
     return true
 end
 
+-- Takes a question away unanswered, when what it asks about no longer holds.
+function UI.common.unask(which)
+    local w = UI.confirmFrame
+    if w and w:IsShown() and w.which == which then
+        w.answer(false)
+    elseif not UI.askWindow and StaticPopup_Hide then
+        StaticPopup_Hide(which)
+    end
+end
+
 -- Call it straight from the player's click, before anything is hidden: the game takes a reload from
 -- nowhere else. A refused one raises no error, so a second later the chat says what to type; after
 -- a reload that timer is gone.
@@ -1299,6 +1309,7 @@ local function nameOf(key, link, stored)
     end
     local item = U.parseKey(key)
     if item then
+        stored = U.realName(stored, key)
         -- A gear name saved with its suffix ("of the Eagle") is kept: the item's own name drops it.
         if stored and item.kind == "gear" then
             return stored
@@ -3316,9 +3327,18 @@ local function tabCells(chips, room, height, byCaption)
     local gap = UI.theme.metrics.chip.between
     local free, open = room - gap * (#chips - 1), #chips
     local widths, natural, total = {}, {}, 0
-    for i, chip in ipairs(chips) do
-        natural[i] = UI.theme.chipWidth(chip.row)
-        total = total + natural[i]
+    -- Every count has a place of three digits, so a scan can change the numbers without moving the
+    -- captions. Without the room for that the place is the longest number the tab has shown.
+    for _, tight in ipairs({ false, true }) do
+        total = 0
+        for i, chip in ipairs(chips) do
+            UI.theme.chipPlace(chip.row, tight)
+            natural[i] = UI.theme.chipWidth(chip.row)
+            total = total + natural[i]
+        end
+        if total <= free then
+            break
+        end
     end
     local over = total - free
     local changed = over <= 0 and not byCaption
@@ -3372,8 +3392,9 @@ local function sameChips(chips, room, exact, height, bar)
     local at = 0
     for _, chip in ipairs(chips) do
         local row = chip.row
+        -- A number that fits the place of its count moves nothing.
         local badge = rawget(row, "ffBadge")
-        local count = badge and badge.text:IsShown() and badge.text:GetText() or false
+        local count = badge and badge.text:IsShown() and math.max(badge.digits, badge.place) or false
         local label = row.label and row.label:GetText() or false
         local on, kid = chip.on and true or false, chip.kid and true or false
         if
@@ -3439,6 +3460,7 @@ function UI.layoutChips(chips, force)
                     paint(chip.on and true or false)
                 end
                 if UI.theme then
+                    r.ffChipWidth = width
                     UI.theme.fitChip(r, width)
                 end
                 r:Show()

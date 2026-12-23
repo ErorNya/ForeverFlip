@@ -23,14 +23,20 @@ function UI.common.previewLanguage(language)
     end
 end
 
+-- The language chosen for after the reload, nil when it is the one these windows were built in.
+local function nextLanguage()
+    local saved = F.db.settings.language
+    return (saved == "en" or saved == "uk") and saved ~= F.Locale.current and saved or nil
+end
+
 -- The setup window opens in the language chosen last, also while its reload is still to come.
 function UI.common.savedLanguage()
-    local saved = F.db.settings.language
     if F.Locale.previewing() then
         UI.common.previewLanguage()
     end
-    if (saved == "en" or saved == "uk") and saved ~= F.Locale.current then
-        UI.common.previewLanguage(saved)
+    local chosen = nextLanguage()
+    if chosen then
+        UI.common.previewLanguage(chosen)
     end
     return F.Locale.current
 end
@@ -87,16 +93,29 @@ function UI.common.interfaceStyle()
     return F.db.settings.look == "warcraft" and "warcraft" or "modern"
 end
 
--- Save the choice immediately, but never interrupt a trade or scan by silently reloading: only a
--- choice that differs from what this session loaded asks. `language` as in askReload.
+-- What was chosen and differs from what this session loaded asks for its reload; back at what is
+-- loaded, a question still on screen goes. `language` as in askReload.
+local function offerReload(language)
+    language = language or nextLanguage()
+    if language or UI.common.interfaceStyle() ~= UI.loadedInterface then
+        UI.common.askReload(language)
+    else
+        UI.common.unask("FOREVERFLIP_INTERFACE")
+    end
+end
+
+-- Save the choice immediately, but never interrupt a trade or scan by silently reloading.
+function UI.common.setLanguage(language)
+    F.db.settings.language = language
+    offerReload()
+end
+
 function UI.common.setInterface(style, language)
     F.db.settings.classicUI = style == "classic" or nil
     if style ~= "classic" then
         F.db.settings.look = style == "warcraft" and "warcraft" or nil
     end
-    if style ~= UI.loadedInterface or language then
-        UI.common.askReload(language)
-    end
+    offerReload(language)
 end
 
 UI.common.CLASSIC_TIP =

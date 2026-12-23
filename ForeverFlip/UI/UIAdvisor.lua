@@ -693,6 +693,8 @@ function refresh.plan(t)
     fitPlan(t, #rows)
     local white, word = UI.theme.rgb.white, UI.theme.rgb.word
     fillRows(t, t.window(rows), function(r, a)
+        -- The row may have held an action's icon before the list moved.
+        UI.theme.releaseIcon(r.icon)
         r.icon:SetTexture(nil)
         r.icon:SetVertexColor(white[1], white[2], white[3])
         -- An action's glyph is no item: it stands without the frame of an item's picture.
@@ -831,7 +833,7 @@ function refresh.gather(t)
         )
     end
     showList(t, "gather", all, function(e, column)
-        return ({ e.name, e.usual, e.perDay, e.market, e.have, e.long })[column]
+        return ({ column == 1 and nameOf(e.key), e.usual, e.perDay, e.market, e.have, e.long })[column]
     end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "gather", e
         r.key = e.key
@@ -860,7 +862,17 @@ function refresh.houses(t)
             "A faction house and the neutral one can be used by one character: buy in one, carry it, post in the other. The neutral house takes 15%, a faction house 5%."
         )
     showList(t, "houses", all, function(e, column)
-        return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain * e.buy, e.perDay, e.carryMost, e.at })[column]
+        return ({
+            column == 1 and nameOf(e.key),
+            e.from,
+            e.buy,
+            e.to,
+            e.sell,
+            e.gain * e.buy,
+            e.perDay,
+            e.carryMost,
+            e.at,
+        })[column]
     end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "houses", e
         local item = U.parseKey(e.key)
@@ -976,7 +988,7 @@ local STOCK_NOTE =
 function refresh.chars(t)
     local all = F.Advisor.visible("chars", F.Advisor.warehouse())
     showList(t, "chars", all, function(e, column)
-        return ({ e.name, holdersText(e), e.total, e.value })[column]
+        return ({ column == 1 and nameOf(e.key), holdersText(e), e.total, e.value })[column]
     end, function(r, e)
         r.advisorHideTab, r.advisorHideRow = "chars", e
         r.key = e.key

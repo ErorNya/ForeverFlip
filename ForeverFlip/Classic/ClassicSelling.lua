@@ -1296,11 +1296,7 @@ ForeverFlip.classicWindow(function()
         end
         local empty = UI.undercutTable.empty
         if #plans == 0 then
-            empty:SetText(
-                L(
-                    "None of your checked auctions is undercut. Check prices on My auctions, or wait for the next full scan: it checks them by itself."
-                )
-            )
+            empty:SetText(UI.common.noUndercuts())
             empty:Show()
         else
             empty:Hide()
@@ -1416,11 +1412,11 @@ ForeverFlip.classicWindow(function()
                 r.name:SetText(nameOf(a.key or ("i:" .. a.id), a.link))
                 r.cols[1]:SetText(a.qty)
                 r.cols[2]:SetText(U.money(a.price or 0))
-                local status, cheapest, asOf = F.Trade.ownedStatus(a)
+                local status, cheapest, asOf, silent = F.Trade.ownedStatus(a)
                 r.cols[3]:SetText(cheapest and U.money(cheapest) or "-")
                 if asOf and status == "alone" then
                     -- From the full scan, not a search: marked, and said under the table.
-                    status = "alone_scan"
+                    status = silent and "alone_silent" or "alone_scan"
                 end
                 if status == "sold" then
                     r.cols[4]:SetText(UI.C.good .. L("sold") .. "|r")
@@ -1434,6 +1430,8 @@ ForeverFlip.classicWindow(function()
                     r.cols[4]:SetText(UI.C.good .. L("only yours") .. "|r")
                 elseif status == "alone_scan" then
                     r.cols[4]:SetText(UI.C.good .. L("only yours") .. "|r" .. UI.C.dim .. "*|r")
+                elseif status == "alone_silent" then
+                    r.cols[4]:SetText(UI.C.gold .. L("only yours?") .. "|r")
                 elseif status == "no_answer" then
                     r.cols[4]:SetText(UI.C.gold .. L("no answer") .. "|r")
                 elseif status == "pending" then
@@ -1488,13 +1486,7 @@ ForeverFlip.classicWindow(function()
         end
         local searchable = selected ~= nil and not selected.sold and selected.key ~= nil
         if searchable then
-            local status, _, asOf = F.Trade.ownedStatus(selected)
-            if status == "alone" and asOf then
-                lines[#lines + 1] = string.format(
-                    L("*Only yours as of the scan %s ago: Search checks it now."),
-                    UI.duration(math.max(60, F.Engine.clock() - asOf))
-                )
-            end
+            lines[#lines + 1] = UI.common.unsureNote(selected)
             local cost = F.AH.cancelCost(selected.auctionID)
             lines[#lines + 1] = string.format(L("Cancel cost besides the deposit: %s."), U.money(cost or 0))
         end

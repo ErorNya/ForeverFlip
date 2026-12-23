@@ -262,9 +262,12 @@ function UI.refreshStatus()
         UI.status:SetText(L(active and "checking..." or "queued"))
         return
     end
+    -- What became of the item the player chose goes before the background work: a quick scan writes its
+    -- progress here for minutes.
+    local lost = UI.common.dealNote()
     local scanLine = scanWork()
     if scanLine then
-        UI.status:SetText(scanLine)
+        UI.status:SetText(lost or scanLine)
         -- During a scan the scan button offers Stop. Check all still checks the page.
         nameScanButton()
         return
@@ -272,7 +275,7 @@ function UI.refreshStatus()
     -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
     -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
     nameScanButton()
-    local quickLine = quickWork()
+    local quickLine = lost or quickWork()
     if quickLine then
         UI.status:SetText(quickLine)
         return

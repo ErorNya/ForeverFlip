@@ -186,7 +186,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.lotHistory(lot)
-        local lines = { lot.name or nameOf(lot.key or "") }
+        local lines = { nameOf(lot.key or "", nil, lot.name) }
         if lot.historyIncomplete then
             lines[#lines + 1] = L("History incomplete: older movements were not retained; totals may include them.")
         end
@@ -288,7 +288,7 @@ ForeverFlip.classicWindow(function()
                 r.key = lot.key
                 r.lotID = lot.id
                 r.icon:SetTexture(icon(item and item.id))
-                r.name:SetText(date("%d.%m ", lot.at or 0) .. (lot.name or nameOf(lot.key or "")))
+                r.name:SetText(date("%d.%m ", lot.at or 0) .. nameOf(lot.key or "", nil, lot.name))
                 r.cols[1]:SetText(row.sold)
                 r.cols[2]:SetText(U.money(row.each))
                 r.cols[3]:SetText(U.money(lot.cost))
@@ -397,7 +397,15 @@ ForeverFlip.classicWindow(function()
         end)
         lots = UI.lotTable.sort(lots, function(lot, column)
             local row = UI.lotRow(lot)
-            return ({ lot.name or "", lot.sold, row.each, lot.cost, lot.lost or 0, lot.received, row.profit })[column]
+            return ({
+                column == 1 and nameOf(lot.key or "", nil, lot.name),
+                lot.sold,
+                row.each,
+                lot.cost,
+                lot.lost or 0,
+                lot.received,
+                row.profit,
+            })[column]
         end)
         refreshJournalRows(lots, selected, c, held, pending)
     end

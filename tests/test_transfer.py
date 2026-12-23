@@ -48,6 +48,42 @@ class TransferTests(unittest.TestCase):
         assert(e.cost==1170 and e.profit==540 and e.bought==10)
         """)
 
+    def test_all_names_an_item_the_game_loads_after_the_trip_was_worked_out(self):
+        # After /reload nothing is loaded yet, and the houses are compared once in a while.
+        for classic in (False, True):
+            with self.subTest(classic=classic):
+                lua = classic_client() if classic else runtime()
+                lua.execute(("" if classic else SETUP) + TWO_HOUSES.replace("name = 'Cloth'", "name = 'item:100'") + """
+                F.db.settings.allTransfer, F.db.settings.allReadyOnly = true, false
+                F.Data.market(F.db, home).history['c:100'] = {}
+                F.Data.market(F.db, neutral).history['c:100'] = {}
+                if not items[100] then addItem(100, 'Linen Cloth', 13, 'commodity') end
+                local real = items[100].name
+                items[100].cached = false
+                UI.shownNames = {}
+                F.Engine.changed(); now = now + 2
+                local function shown()
+                    for _, r in ipairs(UI.dealTable.rows) do
+                        local info = rawget(r, 'ffInfo')
+                        if r:IsShown() and info and info.itemKey == 'c:100' then return r.name:GetText() end
+                    end
+                end
+                UI.show('deals:all'); UI.refresh()
+                assert(shown() == 'item:100', tostring(shown()))
+                run(1)
+                local asked
+                for _, id in ipairs(requestedItems) do asked = asked or id == 100 end
+                assert(asked, 'the name is asked for')
+                items[100].cached = true
+                fire('ITEM_DATA_LOAD_RESULT', 100, true)
+                run(2)
+                assert(shown():find(real, 1, true), 'the row names it when the game does: ' .. shown())
+                assert(F.Transfer.start('out'))
+                assert(F.Transfer.trip().items['c:100'].name == nil, 'a number is not saved as a name')
+                UI.refresh()
+                assert(shown():find(real, 1, true), shown())
+                """)
+
     def test_a_trip_fits_the_money_and_keeps_a_return(self):
         run(SETUP + TWO_HOUSES + """local plan = F.Transfer.plan('out', 100000, 16)
         assert(#plan.lines == 1 and plan.lines[1].qty == 10, #plan.lines)

@@ -86,9 +86,10 @@ checks and purchase confirmation.
 - **Buy.** Pick a category from the list on the left or type a name and press **Search**. Shift-click an
   item in your bags, a chat link or a list to search for it; if you are typing in chat, the link goes there.
   A category opens its subcategories; a second click on the chosen one leaves it, up to **All**.
-  **Filter** sets the level range, the rarity, usable items and the least units available. Click an item to
-  open its listings, choose a lot and press **Buyout**, or **Buy** for a commodity after you type the
-  quantity. **Back** returns to the results. Right-click an item to keep it among your favorites.
+  **Filter** sets the level range, the rarity, usable items and the least units available. Each change is kept and
+  searched for by itself, and a click outside the panel closes it. Click an item to open its listings, choose
+  a lot and press **Buyout**, or **Buy** for a commodity after you type the quantity. The prices that quantity
+  buys from are lit, and the last one is dimmer when you buy only a part of it. **Back** returns to the results. Right-click an item to keep it among your favorites.
 - **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
   the quantity, the price and the duration, and press **Post auction**. Past your [selling
   rules](#selling-rules) the button reads **Approve once**; hover it to see which limit. The page shows the total, the
@@ -571,7 +572,7 @@ Your active auctions, with:
 | Qty | Units in the auction. |
 | My price | Your unit price. |
 | Cheapest other | The cheapest listing of another seller, after a check. |
-| Status | **Lowest**, **Undercut**, **Only yours** (nobody else sells the item), **Sold** (the gold is in the mail), **Not checked** or **No answer** (the check got no answer). **Below floor** marks an auction that asks less than the item may be posted at now, with **Flag auctions below the floor** on. |
+| Status | **Lowest**, **Undercut**, **Only yours** (nobody else sells the item; with a * the last full scan says so), **Only yours?** (the check got no answer, and the last full scan saw no other seller), **Sold** (the gold is in the mail), **Not checked** or **No answer** (the check got no answer). **Below floor** marks an auction that asks less than the item may be posted at now, with **Flag auctions below the floor** on. |
 | Time | The game's remaining time band. |
 
 Buttons:
@@ -579,6 +580,8 @@ Buttons:
 - **Check prices** checks your listed items one after another, one search per second. An item a
   full scan of the last 20 minutes saw only as many units of as you have listed is marked **only
   yours** without a search: WoW Forever does not answer a search for an item that nobody else sells.
+  A lost reply looks the same as that silence, so **Only yours?** and **No answer** are not certain:
+  an auction listed after the scan would not show. The next full scan tells.
 - **Refresh** reloads your auctions from the server.
 - **Search** looks the chosen item up on the Buy page.
 - **Cancel auction** cancels the selected auction. The item comes back by mail. **The deposit is
@@ -1135,7 +1138,8 @@ Playing on would replace your history with an empty one at logout.
 
 When a checked deal is available and meets **Settings → Profile → Trade alerts**, the addon
 logs it in Forever Flip chat. By default a banner appears at the bottom for four seconds, with the item and
-the profit it should bring. **Open Buy** opens the deal. **Hide** counts down to the moment the banner goes
+the profit it should bring. **Open Buy** opens the deal with its item chosen. If somebody bought the lot first, the
+status line says so, and the banner goes away with its deal. **Hide** counts down to the moment the banner goes
 away and puts only the banner away; the deal stays in the list. The count waits while you point at it.
 Under **Settings → Alerts → Auction notices**, choose a side, top or bottom and a duration
 from 1 to 60 seconds. **Manual** shows a sample notice: drag it where you want the notices and press **Done**
@@ -1292,7 +1296,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |
 | `/ff reset` | Opens a confirmation to clear saved addon data while preserving settings. |
 | `/ff look` | Prints UI layer/anchor diagnostics for the auction house category button. |
-| `/ff lang en`, `/ff lang uk` | Sets the language. Type `/reload` afterwards. |
+| `/ff lang en`, `/ff lang uk` | Sets the language and offers the reload it needs. |
 
 ## Messages
 

@@ -212,6 +212,7 @@ ForeverFlip.classicWindow(function()
             UI.buyHoverKey = UI.selected
             if UI.selected then
                 F.Trade.prepareBuy(UI.selected)
+                UI.common.awaitCheck(UI.selected)
             end
             F.Engine.changed()
             UI.refresh()
@@ -236,6 +237,7 @@ ForeverFlip.classicWindow(function()
             if UI.selected then
                 F.Engine.message = nil -- the status shows this check, not an older message
                 F.Deals.verify(UI.selected)
+                UI.common.awaitCheck(UI.selected)
                 F.Engine.changed()
                 UI.refresh()
             end
@@ -923,6 +925,7 @@ ForeverFlip.classicWindow(function()
         list = UI.common.orderDeals(list, view, vendor, now, estimate, score)
         local selectedDeal = UI.selected
             and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
+        UI.common.watchCheck(selectedDeal)
         if UI.selected and not selectedDeal then
             dropSelection()
         end

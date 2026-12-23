@@ -269,11 +269,9 @@ function UI.refreshTransfer()
         sells[e] = { perDay = perDay or e.perDay, sure = sure, site = site }
     end
     local shown = t.sort(list, function(e, column)
-        local item = U.parseKey(e.key)
-        local stored = item and e.name ~= "item:" .. item.id and e.name or nil
         local there = sells[e]
         return ({
-            S.nameOf(e.key, nil, stored),
+            S.nameOf(e.key, nil, e.name),
             e.qty,
             e.max,
             e.sell,
@@ -309,7 +307,7 @@ function UI.refreshTransfer()
             UI.bindRowItem(r, e.key)
             r.selected:SetShown(e.key == state.selected)
             r.icon:SetTexture(icon(item.id))
-            r.name:SetText(S.nameOf(e.key, nil, e.name ~= "item:" .. item.id and e.name or nil))
+            r.name:SetText(S.nameOf(e.key, nil, e.name))
             r.cols[1]:SetText(trip and e.bought .. " / " .. e.qty or tostring(e.qty))
             r.cols[2]:SetText(U.tableMoney(e.max))
             r.cols[3]:SetText(U.tableMoney(e.sell))

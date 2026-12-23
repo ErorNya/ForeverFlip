@@ -149,6 +149,47 @@ function UI.common.quantityNote(item)
     end
 end
 
+-- Why the status of an own auction is not certain; nil when a search told it.
+function UI.common.unsureNote(a)
+    local status, _, asOf, silent = F.Trade.ownedStatus(a)
+    if status == "no_answer" then
+        return L(
+            "The auction house did not answer. Either nobody else sells the item or the reply was lost: a full scan tells which."
+        )
+    elseif status ~= "alone" or not asOf then
+        return nil
+    end
+    local ago = UI.duration(math.max(60, F.Engine.clock() - asOf))
+    if silent then
+        return string.format(
+            L(
+                "The auction house did not answer. The scan %s ago saw no other seller; a later auction would not show here."
+            ),
+            ago
+        )
+    end
+    return string.format(L("*Only yours as of the scan %s ago: Search checks it now."), ago)
+end
+
+-- What an empty Undercuts page says.
+function UI.common.noUndercuts()
+    local text = L(
+        "None of your checked auctions is undercut. Check prices on My auctions, or wait for the next full scan: it checks them by itself."
+    )
+    local n = F.Trade.unanswered()
+    if n > 0 then
+        text = text
+            .. " "
+            .. string.format(
+                L(
+                    "Checks without an answer: %d. That is usual when nobody else sells the item, but a lost reply looks the same."
+                ),
+                n
+            )
+    end
+    return text
+end
+
 -- Keep the tooltip, label and hints on the same snapshot between refreshes.
 local nextItem, nextQty, nextPrice
 
@@ -2463,12 +2504,7 @@ function UI.refreshUndercuts()
         end
     end
     if #plans == 0 then
-        UI.undercutTable.explain(
-            L(
-                "None of your checked auctions is undercut. Check prices on My auctions, or wait for the next full scan: it checks them by itself."
-            ),
-            UI.pageStep("My auctions", "auctions")
-        )
+        UI.undercutTable.explain(UI.common.noUndercuts(), UI.pageStep("My auctions", "auctions"))
     else
         UI.undercutTable.empty:Hide()
     end
@@ -2590,11 +2626,11 @@ local function refreshAuctions()
             r.name:SetText(nameOf(a.key or ("i:" .. a.id), a.link))
             r.cols[1]:SetText(a.qty)
             r.cols[2]:SetText(S.rowMoney(a.price or 0))
-            local status, cheapest, asOf = F.Trade.ownedStatus(a)
+            local status, cheapest, asOf, silent = F.Trade.ownedStatus(a)
             r.cols[3]:SetText(cheapest and S.rowMoney(cheapest) or "—")
             if asOf and status == "alone" then
                 -- From the full scan, not a search: marked, and said under the table.
-                status = "alone_scan"
+                status = silent and "alone_silent" or "alone_scan"
             end
             if status == "sold" then
                 r.cols[4]:SetText(UI.C.good .. L("Sold") .. "|r")
@@ -2608,6 +2644,8 @@ local function refreshAuctions()
                 r.cols[4]:SetText(UI.C.good .. L("Only yours") .. "|r")
             elseif status == "alone_scan" then
                 r.cols[4]:SetText(UI.C.good .. L("Only yours") .. "|r" .. UI.C.dim .. "*|r")
+            elseif status == "alone_silent" then
+                r.cols[4]:SetText(UI.C.gold .. L("Only yours?") .. "|r")
             elseif status == "no_answer" then
                 r.cols[4]:SetText(UI.C.gold .. L("No answer") .. "|r")
             elseif status == "pending" then
@@ -2672,13 +2710,7 @@ local function refreshAuctions()
     end
     local searchable = selected ~= nil and not selected.sold and selected.key ~= nil
     if searchable then
-        local status, _, asOf = F.Trade.ownedStatus(selected)
-        if status == "alone" and asOf then
-            lines[#lines + 1] = string.format(
-                L("*Only yours as of the scan %s ago: Search checks it now."),
-                UI.duration(math.max(60, F.Engine.clock() - asOf))
-            )
-        end
+        lines[#lines + 1] = UI.common.unsureNote(selected)
         local cost = F.AH.cancelCost(selected.auctionID)
         lines[#lines + 1] = string.format(L("Cancel cost besides the deposit: %s."), U.money(cost or 0))
     end

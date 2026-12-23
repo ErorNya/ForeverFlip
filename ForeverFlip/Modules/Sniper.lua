@@ -509,8 +509,9 @@ function S.judge(key, id, price, history, isGear, ctx)
         return true
     end
     -- A quick scan lists its find in Deals at once; the finds that already make a deal are
-    -- checked first once the house is read.
-    local listed = S.quick ~= nil and F.Deals.addFound(key, price, t)
+    -- checked first once the house is read. The player's own lot can be the one with this price: such
+    -- a find is listed by its check.
+    local listed = S.quick ~= nil and not (ctx and ctx.own) and F.Deals.addFound(key, price, t)
     enqueue(key, score + (listed and 1 or 0))
     S.found = S.found + 1
     return true
@@ -530,7 +531,7 @@ local function judgeGear(keys, id, price, ctx)
         return
     end
     S.found = S.found + 1
-    if S.quick == nil then
+    if S.quick == nil or ctx.own then
         return
     end
     -- The price is this exact item's only when the one key known is the item without an ending.
@@ -691,7 +692,7 @@ local function readRow(r, ctx, kind)
             S.itemReady(r.id, true)
         end
     end
-    ctx.kind, ctx.at, ctx.limit = kind, t, nil
+    ctx.kind, ctx.at, ctx.limit, ctx.own = kind, t, nil, r.containsOwnerItem
     if kind == "gear" then
         ctx.shopping = ctx.shopping or shoppingGear(ctx)
         local keys = ctx.shopping[r.id] or S.gearFor(r.id, ctx)

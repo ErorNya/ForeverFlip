@@ -667,6 +667,25 @@ class TooltipTests(unittest.TestCase):
         self.assertIn('Vendor price', text)
         self.assertNotIn('= -', text.split('Recommendation')[1].split('##')[0], 'cloth posted as a stack does not lose to deposits')
 
+    def test_the_cost_of_one_unit_is_rounded_as_on_every_page(self):
+        # 101c for 3 read 33c here and 34c in Stock review: the tooltip cut the fraction off.
+        for cost in range(99, 106):
+            text = self.lines("""local F = ForeverFlip
+            local c = F.Data.char(F.db, F.Engine.owner())
+            F.Data.addPosition(c, 'i:30', 'Linen Bag', 3, %d, 'other', nil, now)
+            c.journal = { { at = now, kind = 'sell', key = 'i:30', qty = 3, amount = %d, profit = 0 } }
+            F.Data.market(F.db, F.Engine.scope()).scannedAt = now
+            GameTooltip.itemLink = link(30)
+            STOCK = F.Util.money(F.Advisor.review(c.positions['i:30'], 'i:30', now).unit)
+            local add = GameTooltip.AddLine
+            tooltipCalls[#tooltipCalls + 1] = function() tooltipLines[#tooltipLines + 1] = 'stock ' .. STOCK end"""
+                              % (cost, cost))
+            each = '%dc' % ((2 * cost + 3) // 6)
+            with self.subTest(cost=cost):
+                self.assertIn('stock ' + each, text)
+                self.assertIn('You hold = 3, paid %s each' % each, text)
+                self.assertRegex(text, r'Your last sale = [^#]*%s each' % each)
+
     def test_an_item_without_history_still_shows_stock_and_vendor(self):
         text = self.lines("""local F = ForeverFlip
         local c = F.Data.char(F.db, F.Engine.owner())

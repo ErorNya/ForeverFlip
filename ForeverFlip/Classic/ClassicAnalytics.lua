@@ -556,7 +556,7 @@ ForeverFlip.classicWindow(function()
         end
         local list = UI.marketTable.sort(r.items or {}, function(e, column)
             if column == 1 then
-                return e.name or nameOf(e.key)
+                return nameOf(e.key, nil, e.name)
             elseif column == 2 then
                 return e.profit
             elseif column == 3 then

@@ -992,7 +992,11 @@ end
 -- ownership of the same regions at 1:1, so stop tracking those explicitly.
 T.scaledIcons = setmetatable({}, { __mode = "k" })
 local iconSizes = setmetatable({}, { __mode = "k" })
+-- The cut of the sheet goes with the icon: a picture set next would show only that corner of itself.
 function T.releaseIcon(texture)
+    if T.scaledIcons[texture] then
+        texture:SetTexCoord(0, 1, 0, 1)
+    end
     T.scaledIcons[texture], iconSizes[texture] = nil, nil
 end
 
@@ -2659,15 +2663,23 @@ function T.chipCount(row, value)
     if not b then
         local fs = row:CreateFontString(nil, "OVERLAY")
         fs:SetFontObject(T.mono("ForeverFlipChipCount", 9.7, C.muted) or T.fontObject("GameFontHighlightSmall"))
-        b = { text = fs }
+        b = { text = fs, digits = 0, place = 0, most = 0 }
         row.ffBadge = b
     end
     local n = tonumber(value)
     row.count = n
     local shown = n ~= nil and n >= 0
+    local digits = shown and #tostring(n) or 0
+    -- The counts change every few seconds during a scan. Inside its place a new number moves nothing.
+    local kept = digits > 0 and b.digits > 0 and digits <= b.place
     b.text:SetText(shown and tostring(n) or "")
     b.text:SetShown(shown)
-    T.fitChip(row, tonumber((row:GetWidth())) or 0)
+    b.digits = digits
+    if not kept then
+        -- The width the layout gave: the client's own is rounded, and a tab exactly as wide as its
+        -- text closed its gaps with one redraw and opened them with the next.
+        T.fitChip(row, rawget(row, "ffChipWidth") or tonumber((row:GetWidth())) or 0)
+    end
     local on = row.selected and row.selected.IsShown and row.selected:IsShown()
     chipCountTint(b, on)
 end
@@ -2700,11 +2712,21 @@ local function chipTextWidth(fs, size)
     return actual > 0 and actual or #text * 6
 end
 
--- The width a tab needs for its icon, caption and count.
+-- The width a tab needs for its icon, caption and count. The count has a place of so many digits.
 local function chipParts(row)
     local badge = rawget(row, "ffBadge")
-    local count = badge and badge.text:IsShown() and #(badge.text:GetText() or "") * 5.7 or 0
+    local count = badge and badge.text:IsShown() and math.max(badge.digits, badge.place) * 5.7 or 0
     return chipTextWidth(row.label, 10), count
+end
+
+-- The digits a tab's count has room for: three from the start, more once a longer number was shown.
+-- `tight`: only as many as it has shown.
+function T.chipPlace(row, tight)
+    local b = rawget(row, "ffBadge")
+    if b and b.digits > 0 then
+        b.most = math.max(b.most, b.digits)
+        b.place = tight and b.most or math.max(b.most, 3)
+    end
 end
 -- The strategies of the Journal stand closer to their icon and count than a page's own tabs.
 local function chipGap(row)
@@ -2728,11 +2750,15 @@ function T.fitChip(row, width)
     local function total()
         return (icon and m.icon + gap or 0) + label + (count > 0 and count + gap or 0)
     end
-    if width > 0 and total() > width - 2 * inset then
+    -- Half a pixel is the rounding of a width that was made to fit.
+    local function over()
+        return width > 0 and total() > width - 2 * inset + 0.5
+    end
+    if over() then
         gap, inset = 3, 3
     end
     if icon then
-        local fits = width <= 0 or total() <= width - 2 * inset
+        local fits = not over()
         icon:SetShown(fits)
         if not fits then
             icon = nil

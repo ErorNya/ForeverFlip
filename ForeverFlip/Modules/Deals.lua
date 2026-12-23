@@ -1988,6 +1988,12 @@ function D.priceChanged(key)
     end
 end
 
+-- The row the player chose, while its own check is on the way. That check decides whether the row
+-- stays: a browse price or a scan that ended meanwhile took it from the list, and the selection with it.
+local function awaited(key)
+    return F.Engine.screen().selected == key and D.pending(key)
+end
+
 function D.replace(deals, scope, unread)
     -- Keep deals verified a moment ago; the scan may be older than that check. Only within the
     -- same auction house: another house's lots are not on sale here.
@@ -1997,7 +2003,7 @@ function D.replace(deals, scope, unread)
     for _, d in ipairs(D.list) do
         if
             sameHouse
-            and (d.verified and now - d.verified < D.FRESH or unread and unread[d.id])
+            and (d.verified and now - d.verified < D.FRESH or unread and unread[d.id] or awaited(d.key))
             and not F.Shopping.blocked(d.key)
             and F.Sellers.allRoutesAllowed(d, scope)
         then
@@ -2091,7 +2097,7 @@ end
 -- ago is kept.
 local function foundDeal(key, price, now, anyEnding)
     local old = D.get(key)
-    if old and old.verified and now - old.verified < D.FRESH then
+    if old and (old.verified and now - old.verified < D.FRESH or awaited(key)) then
         return nil
     end
     local item = U.parseKey(key)
@@ -2166,7 +2172,7 @@ function D.addFound(keys, price, now, anyEnding)
     if #keys > 1 or anyEnding then
         for i = #D.list, 1, -1 do
             local d = D.list[i]
-            if d.quick and not d.verified and d.id == best.id and d.key ~= best.key then
+            if d.quick and not d.verified and d.id == best.id and d.key ~= best.key and not awaited(d.key) then
                 table.remove(D.list, i)
             end
         end
@@ -2261,7 +2267,7 @@ end
 function D.withdrawQuick(ids)
     local kept = 0
     for i, d in ipairs(D.list) do
-        local remove = ids[d.id] and d.quick and not d.verified
+        local remove = ids[d.id] and d.quick and not d.verified and not awaited(d.key)
         if remove then
             for route in D.eachRoute(d) do
                 if route.verified or not route.quick then
@@ -3403,7 +3409,7 @@ local function startRequest(r, index)
     elseif r.item.kind ~= "commodity" and F.AH.cachedKeys then
         cached, every = F.AH.cachedKeys(r.item)
     end
-    local plain = not (cached or r.item.kind == "gear" or D.byName[r.item.id])
+    local plain = not (cached or r.item.kind == "gear" or D.byName[r.item.id] or r.browseAgain)
     local byName = not plain and not cached and F.AH.canSearchGear()
     if
         not plain
@@ -3671,10 +3677,11 @@ end
 
 -- WoW Forever never answers a search of an item no other player sells. A search with no answer of
 -- an item the player has listed, that the last full scan (up to D.ALONE_AGE old) saw no other
--- seller of and no check since saw one of, is that case: answered as "nobody else sells it", its
--- item-key versions kept. Before, each such check waited for nothing, forgot the versions (the next
--- check browsed again) and was sent a second time. Without a lot of the player's own the silence
--- proves nothing (a slow answer, a lot listed after the scan): deals were removed for it.
+-- seller of and no check since saw one of, is that case: answered with no lots, its item-key
+-- versions kept. Before, each such check waited for nothing, forgot the versions (the next check
+-- browsed again) and was sent a second time. A lost reply looks the same, so D.silentKey marks the
+-- answer and My auctions says that it rests on the scan. Without a lot of the player's own the
+-- silence proves nothing (a slow answer, a lot listed after the scan): deals were removed for it.
 D.ALONE_AGE = 2 * 3600
 local function onlyYours(key)
     local T = F.Trade
@@ -3764,7 +3771,9 @@ local function timeoutSearch(s)
     -- versions without an answer may hold cheaper lots: not a complete list.
     local found = s.phase == "keys" and #s.found > 0 and s.found
     if not found and not s.waitPage and not s.listings and onlyYours(s.key) then
+        D.silentKey = s.key
         finishSearch({}, true)
+        D.silentKey = nil
         return
     end
     if s.cached then
@@ -3866,6 +3875,15 @@ function nextGearKey(s)
             -- player's own lot proves nothing without another seller's lot found elsewhere.
             if s.cached then
                 F.AH.forgetKeys(s.item.id)
+                if s.selectedAt and not s.ownSkipped and not s.browseAgain and F.AH.canSearchGear() then
+                    -- The player waits for this one: browsed again at once, in the same check. Left to
+                    -- the next automatic check, the row stood without a price and then vanished.
+                    s.browseAgain, s.waitKey, s.waitPage, s.waited = true, nil, nil, 0
+                    s.readyAt = precise()
+                    D.search = nil
+                    queueRequest(s, true)
+                    return
+                end
             end
             finishSearch(nil, false)
             return
@@ -5701,7 +5719,7 @@ function D.quickStep()
         local price = item and low[item.id]
         local fresh = (d.verified or 0) >= pre.at or (d.found or 0) >= pre.at
         local stale = false
-        if item and pre.idSet[item.id] and not fresh and not uncertain(pre, low, item) then
+        if item and pre.idSet[item.id] and not fresh and not uncertain(pre, low, item) and not awaited(d.key) then
             if not price then
                 stale = true
             elseif item.kind ~= "item" then
@@ -6247,7 +6265,10 @@ function D.verifyCallback(k, rows, complete, callback)
                 end
             end
             D.add(live, D.scope)
-            D.alert(live)
+            -- Only what the list took: the notice opens the deal there.
+            if D.get(k, "all") == live then
+                D.alert(live)
+            end
         else
             D.remove(k)
         end

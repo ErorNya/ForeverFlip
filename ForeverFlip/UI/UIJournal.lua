@@ -659,7 +659,7 @@ function UI.refreshJournal()
             UI.bindRowItem(r, lot.key)
             r.lotID = lot.id
             r.lotOwner = lot.owner
-            r.cols[8]:SetText(lot.character or UnitName and UnitName("player") or "")
+            r.cols[8]:SetText(lot.character or F.Engine.characterName())
             r.icon:SetTexture(icon(item and item.id))
             r.name:SetText(nameOf(lot.key or "", nil, lot.name))
             local st = F.STRATEGY[UI.lotKind(lot)]

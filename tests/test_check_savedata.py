@@ -49,6 +49,22 @@ class SavedDataCheckTests(unittest.TestCase):
             self.assertIn('reopened 2 price entries from chunks, 0 unread chunks', notes)
             self.assertEqual(original, saved.read_bytes())
 
+    def test_an_account_is_read_in_the_language_it_was_played_in(self):
+        # The game's language is one setting for all accounts. A save last played in Russian was
+        # read as an English one, and 29,738 good entries were reported.
+        for locale, name, fault in (('ruRU', '\u041a\u043b\u0438\u043d\u043e\u043a', False),
+                                    ('ruRU', 'Blade', True), ('enUS', 'Blade', False)):
+            with self.subTest(locale=locale, name=name):
+                folder, game, saved = account('g:527:' + name.lower())
+                with folder:
+                    text = saved.read_text(encoding='utf-8')
+                    saved.write_text(text.replace('ForeverFlipData = {', 'ForeverFlipData = { gearLocale = "%s",' % locale),
+                                     encoding='utf-8')
+                    notes, errors = check_savedata.check(game, saved)
+                    self.assertEqual(any('not in the client' in e for e in errors), fault, (notes, errors))
+                    self.assertEqual(any('last played in ruRU, the game is set to enUS' in n for n in notes),
+                                     locale == 'ruRU', notes)
+
     def test_literal_reader_keeps_binary_strings_and_numeric_keys(self):
         with tempfile.TemporaryDirectory() as folder:
             path = pathlib.Path(folder) / 'data.lua'

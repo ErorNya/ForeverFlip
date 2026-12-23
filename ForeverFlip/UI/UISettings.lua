@@ -2017,14 +2017,15 @@ function UI.createDisplaySettings(p)
         UI.common.languages(),
         nil,
         function(language)
-            F.db.settings.language = language
+            UI.common.setLanguage(language)
             sync()
-            F.Engine.notify("reload")
         end,
         function()
             return (F.db.settings.language or F.Locale.current) == "uk" and "uk" or "en"
         end
     )
+    -- After Later, a click on the chosen one offers the reload again.
+    UI.languageChoice.again = UI.common.setLanguage
 
     local scale = block(p, "UI scale", 1)
     UI.scaleMode = choiceRow(
@@ -2203,6 +2204,7 @@ function UI.createDisplaySettings(p)
         end,
         UI.common.interfaceStyle
     )
+    look.again = UI.common.setInterface
     UI.modernButton, UI.warcraftButton, UI.classicButton = look.buttons[1], look.buttons[2], look.buttons[3]
     syncs[#syncs + 1] = look.sync
     -- The Warcraft look is always the game's gold: the swatches would change nothing there.

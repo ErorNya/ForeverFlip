@@ -36,6 +36,20 @@ def client_locale(game: pathlib.Path) -> str:
     return "enUS"
 
 
+def played_locale(data: dict, game: pathlib.Path, notes: list[str]) -> str:
+    """The language this account was last played in: Config.wtf holds one for all accounts."""
+    client = client_locale(game)
+    saved = data[b"ForeverFlipData"]
+    played = saved.get(b"gearLocale") if isinstance(saved, dict) else None
+    if not isinstance(played, bytes) or not re.fullmatch(rb"[a-z]{2}[A-Z]{2}", played):
+        return client
+    locale = played.decode()
+    if locale != client:
+        notes.append(f"last played in {locale}, the game is set to {client}: read as {locale}. "
+                     "In another language the addon learns the gear names again from the next scans")
+    return locale
+
+
 def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]]:
     """(what was found, what is wrong) for one account's saved data."""
     from lupa import lua51
@@ -59,6 +73,7 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
         return notes, [f"{name} has an unsupported data format ({type(error).__name__})"]
     if b"ForeverFlipData" not in data:
         return notes, ["the file holds no ForeverFlipData"]
+    locale = played_locale(data, game, notes)
 
     lua = lua51.LuaRuntime(unpack_returned_tuples=True, register_eval=False, register_builtins=False)
     lua.execute((HERE.parent / "tests" / "mock.lua").read_text(encoding="utf-8"))
@@ -78,7 +93,6 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
         if took > BUDGET.get(name, float("inf")):
             broken.append(f"{name} took {took:.0f} ms, over the budget of {BUDGET[name]} ms")
 
-    locale = client_locale(game)
     lua.globals().CLIENT_LOCALE = locale
     lua.globals().debugprofilestop = lambda: time.perf_counter() * 1000
     lua.execute("""

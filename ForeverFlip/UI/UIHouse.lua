@@ -770,7 +770,6 @@ local function sell()
         end
         return hours
     end
-    UI.autoDurationTip(durations[4])
 
     local function figure(y, caption)
         line(form, SIDE, y, theme.tableFont(), L(caption))
@@ -807,6 +806,12 @@ local function sell()
         end
         return tonumber(qty:GetText()) or 0, g * 10000 + s * 100 + c
     end
+    UI.autoDurationTip(durations[4], function()
+        local n, price = values()
+        if selected and n >= 1 and n % 1 == 0 and n <= A.postCount(selected) then
+            return selected, n, price
+        end
+    end)
     function setPrice(n)
         n = U.stepDown(n)
         UI.common.put(gold, math.floor(n / 10000))

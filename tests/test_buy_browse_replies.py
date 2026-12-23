@@ -33,9 +33,10 @@ local function reply(...)
 end
 local function range(low,high)
     button('Filter'):Click()
-    local apply=button('Apply')
-    local a,b=editBoxes(apply.parent)
-    a:SetText(tostring(low)); b:SetText(tostring(high)); apply:Click()
+    local a,b=editBoxes(filterPanel())
+    a:SetText(''); b:SetText(tostring(high)); a:SetText(tostring(low))
+    button('Filter'):Click()
+    settle()
     assert(query().minLevel==low and query().maxLevel==high)
 end
 label('Armor').parent:Click()
@@ -69,7 +70,8 @@ local function only(grade)
     for _,name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do
         if label(name).parent:GetChecked()~=(name==grade) then toggle(name) end
     end
-    button('Apply'):Click()
+    button('Filter'):Click()
+    settle()
     assert(#query().filters==1 and query().filters[1]==Enum.AuctionHouseFilter[grade..'Quality'])
 end
 """

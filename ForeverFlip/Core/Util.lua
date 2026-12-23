@@ -1371,6 +1371,15 @@ function U.copy(t)
     return out
 end
 
+-- The name in a saved or copied text; nil for what stood in for it while the game had not loaded the
+-- item yet: its number ("item:4278") or its key.
+function U.realName(name, key)
+    if type(name) ~= "string" or name == "" or name == key or name:find("^item:%d+$") then
+        return nil
+    end
+    return name
+end
+
 -- GetItemInfo moved to C_Item on the WoW Forever client; the global may be missing.
 -- The call itself is the capability adapter's (Compat.itemInfo).
 function U.itemInfo(id)

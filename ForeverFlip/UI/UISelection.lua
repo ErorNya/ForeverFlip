@@ -152,7 +152,7 @@ end
 
 function UI.scopeLabel()
     local scope = UI.characterScope
-    return not scope and L("This character") or scope == true and L("All characters") or scope:match("[^%-]+$")
+    return not scope and L("This character") or scope == true and L("All characters") or F.Engine.characterName(scope)
 end
 
 function UI.nextCharacter()

@@ -451,7 +451,15 @@ ForeverFlip.classicWindow(function()
     function refresh.positions(t)
         local all = F.Advisor.positions()
         local list = t.sort(all, function(e, column)
-            return ({ e.name, e.qty, e.unit, e.exit, e.result, e.days, VERDICT[e.verdict] })[column]
+            return ({
+                column == 1 and nameOf(e.key, nil, e.name),
+                e.qty,
+                e.unit,
+                e.exit,
+                e.result,
+                e.days,
+                VERDICT[e.verdict],
+            })[column]
         end)
         local loss, now = 0, 0
         for _, e in ipairs(all) do
@@ -466,14 +474,14 @@ ForeverFlip.classicWindow(function()
             r.advisorStockScope, r.advisorStockItem, r.advisorStockName = e.siteScope, e.siteItem, e.name
             r.advisorOwnStock = not e.site and e.key or nil
             r.icon:SetTexture(item and icon(item.id) or 134400)
-            r.name:SetText(e.name)
+            r.name:SetText(nameOf(e.key, nil, e.name))
             if e.site then
                 r.name:SetText(r.name:GetText() .. "  " .. UI.C.dim .. L("site") .. "|r")
             end
             r.cols[1]:SetText(e.qty)
             r.cols[2]:SetText(money(e.unit))
             r.cols[3]:SetText(e.floored and UI.C.warn .. money(e.exit) .. "|r" or money(e.exit))
-            r.cols[4]:SetText(signed(e.result))
+            r.cols[4]:SetText(e.result and signed(e.result) or "-")
             r.cols[5]:SetText(e.days and string.format("%.1f", e.days) or "-")
             local v = L(VERDICT[e.verdict])
             r.cols[6]:SetText(e.verdict == "sell_now" and UI.C.bad .. v .. "|r" or v)
@@ -502,7 +510,7 @@ ForeverFlip.classicWindow(function()
         local g = UI.advisorGather
         local all = F.Advisor.visible("gather", F.Advisor.gathering(g))
         local list = t.sort(all, function(e, column)
-            return ({ e.name, e.usual, e.perDay, e.market, e.have, e.long })[column]
+            return ({ column == 1 and nameOf(e.key), e.usual, e.perDay, e.market, e.have, e.long })[column]
         end)
         fillRows(t, list, function(r, e)
             r.advisorHideTab, r.advisorHideRow = "gather", e
@@ -544,7 +552,7 @@ ForeverFlip.classicWindow(function()
         local comparing = not all and F.Advisor.housesJob
         all = F.Advisor.visible("houses", all or {})
         local list = t.sort(all, function(e, column)
-            return ({ e.name, e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
+            return ({ column == 1 and nameOf(e.key), e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
         end)
         fillRows(t, list, function(r, e)
             r.advisorHideTab, r.advisorHideRow = "houses", e
@@ -640,7 +648,7 @@ ForeverFlip.classicWindow(function()
         local all = F.Advisor.visible("chars", F.Advisor.warehouse())
         local holders = UI.common.holders
         local list = t.sort(all, function(e, column)
-            return ({ e.name, holders(e), e.total, e.value })[column]
+            return ({ column == 1 and nameOf(e.key), holders(e), e.total, e.value })[column]
         end)
         fillRows(t, list, function(r, e)
             r.advisorHideTab, r.advisorHideRow = "chars", e
@@ -662,17 +670,17 @@ ForeverFlip.classicWindow(function()
     function refresh.merchants(t)
         local all = F.Advisor.visible("merchants", F.Advisor.limited())
         local list = t.sort(all, function(e, column)
-            return ({ e.name, e.npc, e.zone, e.price, e.visit })[column]
+            return ({ column == 1 and nameOf(e.key, nil, e.name), e.npc, e.zone, e.price, e.visit })[column]
         end)
         fillRows(t, list, function(r, e)
             r.advisorHideTab, r.advisorHideRow = "merchants", e
             r.key = e.key
             r.icon:SetTexture(icon(e.id))
-            r.name:SetText(e.name)
+            r.name:SetText(nameOf(e.key, nil, e.name))
             r.cols[1]:SetText(e.npc or "-")
             r.cols[2]:SetText(e.zone or "-")
             r.cols[3]:SetText(money(e.price))
-            r.cols[4]:SetText(signed(e.visit))
+            r.cols[4]:SetText(e.visit and signed(e.visit) or "-")
         end)
         t.empty:SetText(L("No merchant with limited stock seen yet: open a merchant's window to record it."))
         t.empty:SetShown(#all == 0)

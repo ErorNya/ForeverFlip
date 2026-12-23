@@ -53,6 +53,17 @@ local input = editBoxes(search.parent)
 local function quantityField()
     return assert(editBoxes(label('QUANTITY').parent))
 end
+-- The filter panel has no button of its own: a change is searched for after a short pause.
+local timers={}
+C_Timer={After=function(_,fn) timers[#timers+1]=fn end}
+local function settle()
+    local due=timers
+    timers={}
+    for _,fn in ipairs(due) do fn() end
+end
+local function filterPanel()
+    return label('Minimum quality').parent
+end
 """
 
 ORE = BUY + """
@@ -181,6 +192,65 @@ class ListingControls(unittest.TestCase):
         run(1)
         answer()
         assert(F.Deals.browseOffer.cost==16 and not T.op)
+        """)
+
+    def test_every_price_the_quantity_buys_from_is_lit(self):
+        run(BUY + """
+        addItem(71,'Copper Ore',8,'commodity')
+        for i=1,20 do addAuction(71,100+i,2) end
+        input:SetText('Ore')
+        search:Click()
+        browseAnswer()
+        label('Copper Ore').parent:Click()
+        answer()
+        for _,w in ipairs(widgets) do
+            local entry=rawget(w,'entry')
+            if entry and entry.through then
+                w.selected.SetAlpha=function(self,alpha) self.strength=alpha end
+            end
+        end
+        -- What the page shows: 1 for a price bought whole, 0.5 for one bought in part, 0 for the rest.
+        local function lit()
+            local out,first={},nil
+            for _,w in ipairs(widgets) do
+                local entry=rawget(w,'entry')
+                if entry and entry.through and w:IsVisible() then
+                    first=math.min(first or 999,entry.through)
+                    local on=w.selected:IsShown()
+                    assert(on==w.selectedMark:IsShown())
+                    out[entry.through/2]=on and w.selected.strength or 0
+                end
+            end
+            local text={}
+            for i=first/2,20 do if out[i] then text[#text+1]=out[i] end end
+            return table.concat(text,' '),first/2
+        end
+        local function starts(expected,from,why)
+            local text,first=lit()
+            assert(text:sub(1,#expected)==expected and first==from,why..': '..text..' from '..first)
+        end
+        quantityField():SetText('6')
+        starts('1 1 1 0 0',1,'three prices')
+        quantityField():SetText('1')
+        starts('0.5 0 0',1,'one unit of two')
+        quantityField():SetText('7')
+        starts('1 1 1 0.5 0',1,'the last one in part')
+        quantityField():SetText('')
+        starts('0 0 0',1,'no quantity')
+        quantityField():SetText('99')
+        starts('0 0 0',1,'more than there is')
+        quantityField():SetText('33')
+        local text,first=lit()
+        assert(first>1 and text:find('1 0.5 0',1,true),'the last price bought from is in view: '..text)
+        for _,w in ipairs(widgets) do
+            local entry=rawget(w,'entry')
+            if entry and entry.through and w:IsVisible() then w.parent.scripts.OnMouseWheel(w.parent,1) break end
+        end
+        local _,above=lit()
+        UI.refreshHousePage()
+        assert(above<first and select(2,lit())==above, 'the player may scroll away from it')
+        quantityField():SetText('4')
+        starts('1 1 0',1,'back at the top')
         """)
 
     def test_same_price_group_buys_and_books_one_auction(self):
@@ -474,7 +544,7 @@ class BuyNavigationTests(unittest.TestCase):
         UI.theme.refreshEdges()
         button('Filter'):Click()
         toggle('Usable Only')
-        button('Apply'):Click()
+        settle()
         assert(query().searchString=='Ore' and input:GetText()=='Ore')
         """)
 
@@ -485,11 +555,11 @@ class BuyNavigationTests(unittest.TestCase):
         label('Cloth').parent:Click()
         label('Chest').parent:Click()
         button('Filter'):Click()
-        local apply=button('Apply')
-        local low,high,quality,minimum=editBoxes(apply.parent)
+        local low,high,quality,minimum=editBoxes(filterPanel())
         low:SetText('25'); quality:SetText('4'); minimum:SetText('3')
         toggle('Usable Only')
-        apply:Click()
+        settle()
+        button('Filter'):Click()
         local indicator=filterIndicator()
         assert(indicator:IsVisible())
         local before=A.browseSerial
@@ -508,7 +578,7 @@ class BuyNavigationTests(unittest.TestCase):
         button('Filter'):Click()
         assert(low:GetText()=='25' and quality:GetText()=='4' and minimum:GetText()=='3')
         assert(label('Usable Only').parent:GetChecked())
-        apply:Click()
+        search:Click()
         assert(#query().itemClassFilters==2 and query().itemClassFilters[1].inventoryType==5)
         """)
 
@@ -523,7 +593,7 @@ class BuyNavigationTests(unittest.TestCase):
         label('Metal & Stone').parent:Click()
         button('Filter'):Click()
         toggle('Uncollected Only')
-        button('Apply'):Click()
+        settle()
         UI.win.show('sell'); UI.win.show('buy')
         assert(input:GetText()=='Ore' and visible('Metal & Stone') and filterIndicator():IsVisible())
         search:Click()
@@ -789,13 +859,9 @@ class BuyNavigationTests(unittest.TestCase):
         label('Trade Goods').parent:Click()
         label('Cloth').parent:Click()
         button('Filter'):Click()
-        local apply=button('Apply')
-        local low,high,quality,minimum=editBoxes(apply.parent)
-        low:SetText('35'); high:SetText('34')
-        local serial=A.browseSerial
-        apply:Click()
-        assert(visible('Minimum level exceeds maximum level') and A.browseSerial==serial)
-        low:SetText('15'); minimum:SetText('12')
+        assert(not visible('Apply') and not visible('Reset'))
+        local low,high,quality,minimum=editBoxes(filterPanel())
+        low:SetText('15'); minimum:SetText('12'); high:SetText('34')
         quality:SetText('9')
         assert(quality:GetText()=='5' and not label('Epic').parent:GetChecked())
         quality:SetText('3')
@@ -805,7 +871,7 @@ class BuyNavigationTests(unittest.TestCase):
         toggle('Usable Only'); toggle('Uncollected Only')
         high.scripts.OnEnterPressed(high)
         local q=query()
-        assert(not apply:IsVisible() and q.minLevel==15 and q.maxLevel==34)
+        assert(not visible('Minimum quality') and q.minLevel==15 and q.maxLevel==34)
         assert(#q.itemClassFilters==1 and q.itemClassFilters[1].subClassID==5)
         table.sort(q.filters)
         assert(table.concat(q.filters,',')=='1,2,9,11')
@@ -814,23 +880,114 @@ class BuyNavigationTests(unittest.TestCase):
         assert(label('Rare').parent:GetChecked() and label('Legendary').parent:GetChecked())
         low:SetText('8')
         low.scripts.OnEscapePressed(low)
+        settle()
+        assert(query().minLevel==8, 'Escape only closes the panel')
         button('Filter'):Click()
-        assert(low:GetText()=='15', 'Escape discards edits')
-        button('Reset'):Click()
+        assert(low:GetText()=='8')
+        low:SetText(''); high:SetText(''); minimum:SetText(''); quality:SetText('0')
+        toggle('Usable Only'); toggle('Uncollected Only')
+        settle()
         q=query()
         assert(not q.minLevel and not q.maxLevel and #q.filters==0)
         assert(#q.itemClassFilters==1 and q.itemClassFilters[1].subClassID==5)
+        """)
+
+    def test_filters_are_searched_once_after_the_last_change_and_the_panel_stays_open(self):
+        run(BUY + """
         button('Filter'):Click()
-        assert(minimum:GetText()=='' and not label('Usable Only').parent:GetChecked())
-        assert(not label('Uncollected Only').parent:GetChecked() and label('Epic').parent:GetChecked())
+        local serial=A.browseSerial
+        settle()
+        assert(A.browseSerial==serial, 'opening the panel changes nothing')
+        toggle('Poor'); toggle('Common')
+        local low=editBoxes(filterPanel())
+        low:SetText('2'); low:SetText('20')
+        assert(A.browseSerial==serial, 'not a query for every click and digit')
+        settle()
+        assert(A.browseSerial==serial+1 and query().minLevel==20 and #query().filters==4)
+        assert(visible('Minimum quality'), 'the panel stays open for the next change')
+        toggle('Common')
+        settle()
+        assert(A.browseSerial==serial+2, 'and the next change is searched for')
+        low:SetText('20')
+        settle()
+        assert(A.browseSerial==serial+2, 'the same filters are not searched for again')
+        toggle('Poor')
+        search:Click()
+        serial=A.browseSerial
+        assert(#query().filters==0 and not visible('Minimum quality'))
+        settle()
+        assert(A.browseSerial==serial, 'Search took the change along')
+        """)
+
+    def test_the_filter_panel_closes_on_a_click_elsewhere_and_keeps_the_change(self):
+        run(BUY + """
+        button('Filter'):Click()
+        toggle('Usable Only')
+        local box=filterPanel()
+        box.IsMouseOver=function() return true end
+        box.scripts.OnEvent(box,'GLOBAL_MOUSE_DOWN')
+        assert(box:IsVisible(), 'a click inside')
+        local over=false
+        box.IsMouseOver=function() return false end
+        button('Filter').IsMouseOver=function() return over end
+        box.scripts.OnEvent(box,'GLOBAL_MOUSE_DOWN')
+        assert(not box:IsVisible())
+        settle()
+        assert(query().filters[1]==Enum.AuctionHouseFilter.UsableOnly)
+        button('Filter'):Click()
+        assert(label('Usable Only').parent:GetChecked())
+        """)
+
+    def test_a_filter_change_does_not_close_the_item_the_player_opened(self):
+        run(BUY + """
+        addItem(71,'Copper Ore',8,'commodity')
+        addAuction(71,100,5)
+        input:SetText('Ore')
+        search:Click()
+        browseAnswer()
+        button('Filter'):Click()
+        toggle('Usable Only')
+        label('Copper Ore').parent:Click()
+        answer()
+        local serial=A.browseSerial
+        settle()
+        assert(visible('Back') and visible('5 available') and A.browseSerial==serial, 'the item stays open')
+        button('Back'):Click()
+        run(1)
+        assert(not visible('Back') and A.browseSerial==serial+1, 'the list is searched on the way back')
+        assert(query().filters[1]==Enum.AuctionHouseFilter.UsableOnly)
+        """)
+
+    def test_an_impossible_level_range_keeps_the_last_good_one_and_says_why(self):
+        run(BUY + """
+        button('Filter'):Click()
+        local low,high=editBoxes(filterPanel())
+        local why='Minimum level exceeds maximum level'
+        low:SetText('15'); high:SetText('30')
+        settle()
+        high:SetText('4')
+        assert(not visible(why), 'the player may still be typing 40')
+        high:SetText('40')
+        settle()
+        assert(query().maxLevel==40 and not visible(why))
+        low:SetText('55')
+        assert(visible(why))
+        toggle('Usable Only')
+        settle()
+        assert(query().minLevel==15 and query().maxLevel==40 and #query().filters==1, 'the other filters are kept')
+        low.scripts.OnEnterPressed(low)
+        assert(visible(why), 'Enter does not hide the reason')
         """)
 
     def test_empty_rarity_selection_never_sends_an_unfiltered_query(self):
         run(BUY + """
         button('Filter'):Click()
-        for _, name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do toggle(name) end
-        button('Apply'):Click()
-        assert(not lastCall('SendBrowseQuery') and visible('Choose at least one rarity'))
+        for _, name in ipairs({'Poor','Common','Uncommon','Rare','Epic','Legendary'}) do toggle(name) settle() end
+        assert(visible('Choose at least one rarity'))
+        for _,call in ipairs(calls) do
+            assert(call[1]~='SendBrowseQuery' or #call[2].filters>0, 'an unfiltered query')
+        end
+        assert(#query().filters==1 and query().filters[1]==Enum.AuctionHouseFilter.LegendaryQuality)
         """)
 
     def test_unavailable_item_class_does_not_break_local_preview_or_match_a_category(self):
@@ -869,10 +1026,9 @@ class BuyNavigationTests(unittest.TestCase):
     def test_minimum_available_is_applied_locally_to_server_rows(self):
         run(ORE + """
         button('Filter'):Click()
-        local apply=button('Apply')
-        local _,_,_,minimum=editBoxes(apply.parent)
+        local _,_,_,minimum=editBoxes(filterPanel())
         minimum:SetText('4')
-        apply:Click()
+        settle()
         browseAnswer()
         assert(not visible('Copper Ore') and visible('Iron Ore'))
         more(); browseAnswer()

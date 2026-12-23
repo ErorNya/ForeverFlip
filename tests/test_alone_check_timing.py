@@ -54,8 +54,10 @@ class AloneCheckAllTiming(unittest.TestCase):
         self.assertGreaterEqual(age, 30 * 60)  # "only yours as of the scan 30 min ago"
 
     def test_undercuts_page_still_searches_every_item(self):
-        seconds, sent, failed, fast, _, _ = measure(30 * 60, 'undercuts')
-        self.assertEqual((sent, failed), (N, 0))
+        seconds, sent, failed, fast, status, age = measure(30 * 60, 'undercuts')
+        self.assertEqual((sent, failed, status), (N, 0, 'alone'))
+        # Silence is not an answer: the status rests on the scan and says how old that is.
+        self.assertGreaterEqual(age, 30 * 60)
         self.assertLessEqual(seconds, N * (fast + 1) + 5)
 
     def test_older_scan_reports_every_item_unanswered_once_without_a_second_try(self):

@@ -91,9 +91,10 @@ ForeverFlip.classicWindow(function()
             UI.status:SetText(L(active and "checking..." or "queued"))
             return true
         end
+        local lost = UI.common.dealNote()
         local scanLine, scanShare = scanWork()
         if scanLine then
-            UI.status:SetText(scanLine)
+            UI.status:SetText(lost or scanLine)
             UI.progress:SetValue(scanShare)
             -- Its Stop (or Cancel, while it waits for its turn) is on the button beside the progress:
             -- Check all means "check the page" during a scan too.
@@ -104,7 +105,7 @@ ForeverFlip.classicWindow(function()
         -- While the full scan waits for the server's 15 minutes, the same button offers a quick scan
         -- (one browse of the whole house's lowest prices) and still shows when the full one is free.
         UI.scanButton:SetText(UI.common.scanCaption())
-        local quickLine = quickWork()
+        local quickLine = lost or quickWork()
         if quickLine then
             UI.status:SetText(quickLine)
             UI.progress:SetValue(0)

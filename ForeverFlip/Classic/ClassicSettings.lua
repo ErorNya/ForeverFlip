@@ -995,10 +995,7 @@ ForeverFlip.classicWindow(function()
         end)
         local languages = choose(left, "Language", function()
             return F.db.settings.language or F.Locale.current
-        end, { { "English", "en", 80 }, { "Українська", "uk", 90 } }, function(language)
-            F.db.settings.language = language
-            F.Engine.notify("reload")
-        end)
+        end, { { "English", "en", 80 }, { "Українська", "uk", 90 } }, UI.common.setLanguage)
         for _, b in ipairs(languages) do
             hint(
                 b,

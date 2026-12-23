@@ -625,6 +625,11 @@ local function ukrainian() return {
     -- Check all on own auctions (T10)
     ["Search"] = "Шукати",
     ["*Only yours as of the scan %s ago: Search checks it now."] = "*Тільки ваш за сканом %s тому: «Шукати» перевірить зараз.",
+    ["The auction house did not answer. The scan %s ago saw no other seller; a later auction would not show here."] = "Аукціон не відповів. Скан %s тому не бачив інших продавців; лот, виставлений пізніше, тут не видно.",
+    ["The auction house did not answer. Either nobody else sells the item or the reply was lost: a full scan tells which."] = "Аукціон не відповів. Або предмет більше ніхто не продає, або відповідь загубилася: це покаже повний скан.",
+    ["Checks without an answer: %d. That is usual when nobody else sells the item, but a lost reply looks the same."] = "Перевірок без відповіді: %d. Так буває, коли предмет більше ніхто не продає, але загублена відповідь виглядає так само.",
+    ["Only yours?"] = "Лише ваші?",
+    ["only yours?"] = "тільки ваш?",
     -- Sample quality of Est./day and Sure (T32)
     ["No reliable data"] = "Немає надійних даних",
     ["no lots compared yet: two full scans are needed"] = "лоти ще не порівнювались: потрібні два повні скани",
@@ -1257,7 +1262,6 @@ local function ukrainian() return {
     ["No answer to the purchase in 30 seconds (no money spent yet). If the money leaves later it is booked then; check before buying the same lot again."] = "Немає відповіді на покупку за 30 секунд (гроші ще не списано). Якщо гроші спишуться пізніше, покупку буде записано; перевірте, перш ніж купувати той самий лот знову.",
     ["The purchase went through after all: booked now."] = "Покупка все ж відбулася: записано зараз.",
     ["Auction house window: press Ctrl+C to copy, then paste it into the message."] = "Вікно аукціону: натисніть Ctrl+C, щоб скопіювати, і вставте в повідомлення.",
-    ["reload"] = "Мову збережено. Введіть /reload.",
     ["The game kept refusing an auction mail: taking mail stopped. Take it by hand."] = "Гра постійно відмовляла в листі аукціону: збір пошти зупинено. Заберіть його вручну.",
     ["Buying: waiting for the auction house..."] = "Покупка: чекаємо на аукціон...",
     ["Asking the auction house for the price of the purchase..."] = "Запит ціни покупки в аукціоні...",
@@ -3191,6 +3195,8 @@ local function ukrainian() return {
     ["Hide %ds"] = "Приховати %d с",
     ["Put this notice away. The deal stays in the list."] = "Прибирає це сповіщення. Угода лишається у списку.",
     ["Open this deal in Forever Flip."] = "Відкриває цю угоду у Forever Flip.",
+    ["Gone at that price: %s"] = "За цією ціною вже немає: %s",
+    ["Hidden by the filters of All: %s"] = "Приховано фільтрами «Усі»: %s",
     ["Of default size · 70–130%"] = "Від типового розміру · 70–130%",
     ["Scale factor · 0.7–1.3×"] = "Множник масштабу · 0.7–1.3×",
     ["Auction mail"] = "Пошта аукціону",
@@ -3293,10 +3299,5 @@ function T.text(s)
     if T.current == "uk" then
         return T.uk[s] or s
     end
-    if s == "saved" then
-        return "Saved."
-    elseif s == "reload" then
-        return "Language saved. Type /reload."
-    end
-    return s
+    return s == "saved" and "Saved." or s
 end

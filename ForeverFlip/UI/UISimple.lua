@@ -166,11 +166,27 @@ local function sellRow(item, counts)
     return count, detail, price and U.largeMoney(price) or guess or L("price not checked")
 end
 
-local STATUS = { sold = "sold", undercut = "undercut", cheapest = "cheapest", alone = "only yours" }
+local STATUS = {
+    sold = "sold",
+    undercut = "undercut",
+    cheapest = "cheapest",
+    alone = "only yours",
+    no_answer = "no answer",
+}
+
+-- The status of an own auction in a word, and whether a scan or a search told it.
+function UI.common.ownedWord(a)
+    local status, _, _, silent = F.Trade.ownedStatus(a)
+    if silent then
+        return "only yours?", false
+    end
+    return STATUS[status] or "not checked", status ~= "undercut" and status ~= "no_answer"
+end
 
 local function auctionRow(a)
-    local status = F.Trade.ownedStatus(a)
-    local detail = (status == "undercut" and UI.C.bad or UI.C.good) .. L(STATUS[status] or "not checked") .. "|r"
+    local word, sure = UI.common.ownedWord(a)
+    local color = sure and UI.C.good or word == "undercut" and UI.C.bad or UI.C.gold
+    local detail = color .. L(word) .. "|r"
     return a.qty, detail, U.largeMoney(a.price or 0)
 end
 

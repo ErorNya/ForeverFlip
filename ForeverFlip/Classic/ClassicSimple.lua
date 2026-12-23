@@ -335,19 +335,17 @@ ForeverFlip.classicWindow(function()
         return out
     end
 
-    local STATUS = { sold = "sold", undercut = "undercut", cheapest = "cheapest", alone = "only yours" }
-
     local function auctionRows()
         local out = {}
         for _, a in ipairs(F.Trade.owned or {}) do
-            local status = F.Trade.ownedStatus(a)
+            local word, sure = UI.common.ownedWord(a)
             out[#out + 1] = {
                 key = a.key or ("i:" .. a.id),
                 sold = a.sold,
                 link = a.link,
                 detail = string.format(L("%d at %s each"), a.qty, U.money(a.price or 0)),
-                value = L(STATUS[status] or "not checked"),
-                good = status ~= "undercut",
+                value = L(word),
+                good = sure,
             }
         end
         return out

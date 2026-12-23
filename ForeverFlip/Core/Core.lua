@@ -491,6 +491,20 @@ function E.owner()
     return owner
 end
 
+-- A character's name as the lists show it, with its surname. The owner key may hold the first name
+-- only (saved before 3.5) or end in a GUID (two characters of one name).
+function E.characterName(owner)
+    owner = owner or E.owner()
+    if owner == E.owner() then
+        local name = playerIdentity()
+        if name ~= "?" then
+            return name
+        end
+    end
+    local known = F.db and type(F.db.characterIdentity) == "table" and F.db.characterIdentity[owner]
+    return type(known) == "table" and safeIdentityPart(known.name) or owner:gsub("~.*$", ""):match("[^%-]+$") or owner
+end
+
 -- The records of the character playing.
 function E.char()
     return F.Data.char(F.db, E.owner())
@@ -2667,8 +2681,8 @@ SlashCmdList.FOREVERFLIP = function(msg)
     end
     local lang = msg:match("^lang%s+(%a+)$")
     if lang == "en" or lang == "uk" then
-        F.db.settings.language = lang
-        say("Forever Flip: /reload")
+        F.UI.common.setLanguage(lang)
+        say("Forever Flip: " .. L("saved"))
         return
     end
     say(

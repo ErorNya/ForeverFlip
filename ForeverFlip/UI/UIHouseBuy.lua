@@ -113,7 +113,9 @@ UI.common.house = {
 }
 
 -- A table in a card at `x` and `p.inset`, `w` wide. `cols`: caption, left edge, width, side, and `item`
--- for the column with the icon and the name. Returns the draw function, which sorts what it shows.
+-- for the column with the icon and the name. Returns the draw function, which sorts what it shows. Its
+-- `lit` gives how strongly a row is marked (nil: not at all); without it only `chosen` is. `reveal`
+-- scrolls to `chosen`.
 local function list(p, x, w, cols, click)
     local rowHeight, top = 30.32, p.top or 32.8
     local height, inset = p.height, p.inset
@@ -188,7 +190,11 @@ local function list(p, x, w, cols, click)
             p.more()
         end
     end)
-    local thumb = theme.rect(t, "OVERLAY", 1, colors.muted, 0.65)
+    -- Above the rows: a marked one would cover it.
+    local bar = CreateFrame("Frame", nil, t)
+    bar:SetAllPoints()
+    bar:SetFrameLevel((t:GetFrameLevel() or 1) + 4)
+    local thumb = theme.rect(bar, "OVERLAY", 1, colors.muted, 0.65)
     local sorted, column, descending, previousHeight, painted
     -- Rules sit on the screen's own pixels, measured from the window, so that they are one pixel each.
     local function layoutRules(count)
@@ -212,7 +218,7 @@ local function list(p, x, w, cols, click)
             end
         end
     end
-    return function(data, chosen, order, final)
+    return function(data, chosen, order, final, lit, reveal)
         rowHeight = F.db.settings.compactRows and 25.32 or 30.32
         capacity = math.floor((height - top) / rowHeight)
         local count = math.min(capacity, #data)
@@ -262,6 +268,11 @@ local function list(p, x, w, cols, click)
             end)
             sorted, column, descending = data, p.sort, p.desc
         end
+        for i, v in ipairs(reveal and data or {}) do
+            if v == chosen and (i <= p.offset or i > p.offset + capacity) then
+                p.offset = i + 6 - capacity -- with a few of the rows after it, as the game does
+            end
+        end
         p.offset = math.max(0, math.min(p.offset, #data - capacity))
         thumb:SetShown(#data > capacity)
         if #data > capacity then
@@ -280,10 +291,17 @@ local function list(p, x, w, cols, click)
                 if rawget(r, "itemIcon") then
                     r.itemIcon:SetTexture(S.icon(v.id))
                 end
-                local selected = v == chosen
+                local strength
+                if lit then
+                    strength = lit(v)
+                else
+                    strength = v == chosen and 1 or nil
+                end
                 r.bg:SetShown(i % 2 == 0)
-                r.selected:SetShown(selected)
-                r.selectedMark:SetShown(selected)
+                r.selected:SetShown(strength ~= nil)
+                r.selected:SetAlpha(strength or 1)
+                r.selectedMark:SetShown(strength ~= nil)
+                r.selectedMark:SetAlpha(strength or 1)
                 for j, cell in ipairs(r.cells) do
                     cell:SetText(v[j])
                 end
@@ -450,10 +468,11 @@ local function browseCategories(p)
         p.layoutCategories()
     end
 end
--- Build once. Edits stay in the flyout until Apply, so closing it cannot
--- leave the visible rows out of sync with the next server query.
+-- Every change is kept at once and searched for by itself. The panel stays open for the next one and
+-- closes on a click anywhere else.
 local function browseFilters(p)
-    local box = panel(p.frame, 815, 53, 346, 441)
+    local HEIGHT, SPOKEN = 383, 415 -- the second one with a line that says what is wrong
+    local box = panel(p.frame, 815, 53, 346, HEIGHT)
     box:SetFrameStrata("DIALOG")
     box:EnableMouse(true)
     box:Hide()
@@ -526,10 +545,14 @@ local function browseFilters(p)
     local minimum = field(box, 238, 338, 92)
     minimum:SetNumeric(true)
     minimum:SetMaxLetters(9)
-    local warning = label(box, 16, 367, 314)
+    local warning = label(box, 16, 373, 314)
     warning:SetTextColor(unpack(colors.red))
     warning:SetHeight(36)
     warning:SetWordWrap(true)
+    local function say(why)
+        warning:SetText(why)
+        box:SetHeight(why == "" and HEIGHT or SPOKEN)
+    end
     -- The original numeric shortcut selects a contiguous range. A custom
     -- selection (e.g. Common and Epic) clears that shortcut, not the checks.
     local function syncQuality()
@@ -543,27 +566,11 @@ local function browseFilters(p)
         end
         UI.common.put(quality, not gap and floor and floor > 0 and floor or "")
     end
-    for _, choice in ipairs(choices) do
-        choice.changed = syncQuality
-    end
-    quality:SetScript("OnTextChanged", function(self)
-        if not UI.common.typed(self) then
-            return
-        end
-        local floor = tonumber(self:GetText()) or 0
-        if floor > 5 then
-            self:SetText("5")
-            return
-        end
-        for i, choice in ipairs(choices) do
-            choice:set(i - 1 >= floor)
-        end
-    end)
     local function showValues()
         local spec = p.spec
-        low:SetText(tostring(spec.minLevel or ""))
-        high:SetText(tostring(spec.maxLevel or ""))
-        minimum:SetText(tostring(p.minimum or ""))
+        UI.common.put(low, spec.minLevel or "")
+        UI.common.put(high, spec.maxLevel or "")
+        UI.common.put(minimum, p.minimum or "")
         uncollected:set(spec.uncollected or false)
         usable:set(spec.usable or false)
         for i, choice in ipairs(choices) do
@@ -576,7 +583,7 @@ local function browseFilters(p)
             box:Hide()
             return
         end
-        warning:SetText("")
+        say("")
         showValues()
         box:Show()
     end)
@@ -593,59 +600,114 @@ local function browseFilters(p)
             not not (spec.minLevel or spec.maxLevel or p.minimum or spec.rarities or spec.usable or spec.uncollected)
         )
     end
-    local function apply(reset)
-        local spec = { class = p.spec.class, sub = p.spec.sub }
-        if not reset then
-            local function bound(edit)
-                local n = tonumber(edit:GetText())
-                if n and n > 0 then
-                    return math.floor(n)
-                end
-            end
-            spec.minLevel, spec.maxLevel = bound(low), bound(high)
-            if spec.minLevel and spec.maxLevel and spec.minLevel > spec.maxLevel then
-                warning:SetText(L("Minimum level exceeds maximum level"))
-                return
-            end
-            spec.usable, spec.uncollected = usable:GetChecked(), uncollected:GetChecked()
-            local selected, count = {}, 0
-            for i, choice in ipairs(choices) do
-                if choice:GetChecked() then
-                    selected[i - 1], count = true, count + 1
-                end
-            end
-            if count == 0 then
-                warning:SetText(L("Choose at least one rarity"))
-                return
-            end
-            if count < #choices then
-                spec.rarities = selected
-            end
-            p.minimum = bound(minimum)
-        else
-            p.minimum = nil
-        end
-        p.spec, p.beforeLookup = spec, nil
-        p.updateFilterIndicator()
-        box:Hide()
-        p.newSearch()
+    local ANY = {}
+    for i = 0, #choices - 1 do
+        ANY[i] = true
     end
-    button(box, 16, 401, 116, "Reset", function()
-        apply(true)
+    local function same(a, b)
+        for i = 0, #choices - 1 do
+            if not (a.rarities or ANY)[i] ~= not (b.rarities or ANY)[i] then
+                return false
+            end
+        end
+        return a.minLevel == b.minLevel
+            and a.maxLevel == b.maxLevel
+            and not a.usable == not b.usable
+            and not a.uncollected == not b.uncollected
+    end
+    local function bound(edit)
+        local n = tonumber(edit:GetText())
+        return n and n > 0 and math.floor(n) or nil
+    end
+    -- Takes the panel's values over and searches with them once the player pauses. A value that cannot
+    -- be used leaves the last good one, and the panel says why. `typing`: 4 may still become 40.
+    local function save(typing)
+        if not box:IsShown() then
+            return false
+        end
+        local old, why = p.spec, ""
+        local spec = { class = old.class, sub = old.sub }
+        spec.minLevel, spec.maxLevel = bound(low), bound(high)
+        if spec.minLevel and spec.maxLevel and spec.minLevel > spec.maxLevel then
+            if not typing or #high:GetText() >= #low:GetText() then
+                why = L("Minimum level exceeds maximum level")
+            end
+            spec.minLevel, spec.maxLevel = old.minLevel, old.maxLevel
+        end
+        spec.usable, spec.uncollected = usable:GetChecked(), uncollected:GetChecked()
+        local ticked, n = {}, 0
+        for i, choice in ipairs(choices) do
+            if choice:GetChecked() then
+                ticked[i - 1], n = true, n + 1
+            end
+        end
+        if n == 0 then
+            spec.rarities = old.rarities
+            why = why ~= "" and why or L("Choose at least one rarity")
+        elseif n < #choices then
+            spec.rarities = ticked
+        end
+        say(why)
+        local available = bound(minimum)
+        if available ~= p.minimum or not same(spec, old) then
+            p.spec, p.minimum, p.beforeLookup = spec, available, nil
+            p.updateFilterIndicator()
+            p.searchSoon()
+        end
+        return why == ""
+    end
+    for _, choice in ipairs(choices) do
+        choice.changed = function()
+            syncQuality()
+            save()
+        end
+    end
+    usable.changed, uncollected.changed = save, save
+    quality:SetScript("OnTextChanged", function(self)
+        if not UI.common.typed(self) then
+            return
+        end
+        local floor = tonumber(self:GetText()) or 0
+        if floor > 5 then
+            self:SetText("5")
+            return
+        end
+        for i, choice in ipairs(choices) do
+            choice:set(i - 1 >= floor)
+        end
+        save(true)
     end)
-    local submit = button(box, 142, 401, 188, "Apply", function()
-        apply(false)
-    end)
-    theme.variant(submit, "primary", true)
+    for _, edit in ipairs({ low, high, minimum }) do
+        edit:SetScript("OnTextChanged", function(self)
+            if UI.common.typed(self) then
+                save(true)
+            end
+        end)
+    end
     for _, edit in ipairs({ low, high, quality, minimum }) do
+        edit:HookScript("OnEditFocusLost", function()
+            save()
+        end)
         edit:SetScript("OnEnterPressed", function()
-            apply(false)
+            if save() then
+                p.newSearch()
+            end
         end)
         edit:SetScript("OnEscapePressed", function()
             box:Hide()
         end)
     end
-    box:SetScript("OnHide", function()
+    box:SetScript("OnShow", function(self)
+        pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN")
+    end)
+    box:SetScript("OnEvent", function(self)
+        if not self:IsMouseOver() and not filter:IsMouseOver() then
+            self:Hide()
+        end
+    end)
+    box:SetScript("OnHide", function(self)
+        self:UnregisterAllEvents()
+        self:Hide()
         for _, edit in ipairs({ low, high, quality, minimum }) do
             edit:ClearFocus()
         end
@@ -860,6 +922,7 @@ local function buyListings(p, fav, close)
             return
         end
         local n = commodity and tonumber(qty:GetText()) or 1
+        view.reveal = commodity
         if commodity then
             picked = nil
             if not n or n < 1 or n % 1 ~= 0 or n > view.available then
@@ -889,6 +952,15 @@ local function buyListings(p, fav, close)
         else
             status = listingMessage(why)
         end
+    end
+    -- As on the game's own Buy tab, every price the quantity buys from is marked, and the last one
+    -- at half strength when only a part of it is bought.
+    local function taken(level)
+        local n = picked and tonumber(qty:GetText())
+        if not n or n <= level.through - level.count then
+            return nil
+        end
+        return n < level.through and 0.5 or 1
     end
     local function selectLot(entry, mouse)
         if not rows or T.op and T.op.state == "awaiting" or mouse == "RightButton" then
@@ -980,7 +1052,9 @@ local function buyListings(p, fav, close)
         local other = op and op ~= sent
         local busy = op and op.state == "awaiting"
         local quoted = valid and sent and op == sent and op.state == "quoted"
-        draw(entries, picked, quoted and op or valid and ready, quoted)
+        local reveal = view.reveal
+        view.reveal = nil
+        draw(entries, picked, quoted and op or valid and ready, quoted, commodity and taken or nil, reveal)
         local captionText, enabled = commodity and L("Buy") or L("Buyout"), false
         local message = status
         if valid and not other then
@@ -1439,6 +1513,10 @@ function UI.houseBuyPage()
         end
     end
     function p.refresh()
+        if p.soon and p.soon.due and not chosen then
+            p.newSearch(true)
+            return
+        end
         updateRequest()
         if
             p.live
@@ -1622,12 +1700,29 @@ function UI.houseBuyPage()
         end
         p.refresh()
     end
-    function p.newSearch()
-        if filters then
+    function p.newSearch(keepFilters)
+        p.soon = nil
+        if filters and not keepFilters then
             filters:Hide()
         end
         p.request, p.live, p.failure = nil, nil, nil
         p.search(true)
+    end
+    -- One query after the last of several clicks and digits: the server takes about one a second. An
+    -- open item stays open, and the list is searched again when the player goes back to it.
+    function p.searchSoon()
+        if not (C_Timer and C_Timer.After) then
+            p.newSearch(true)
+            return
+        end
+        local ticket = {}
+        p.soon = ticket
+        C_Timer.After(0.4, function()
+            ticket.due = true
+            if p.soon == ticket and p.frame:IsVisible() then
+                p.refresh()
+            end
+        end)
     end
     function p.more(automatic)
         local r = p.request
@@ -1725,6 +1820,7 @@ function UI.houseBuyPage()
         p.newSearch()
     end
     function p.reset()
+        p.soon = nil
         clear()
         filters:Hide()
         p.request, p.live, p.failure = nil, nil, nil

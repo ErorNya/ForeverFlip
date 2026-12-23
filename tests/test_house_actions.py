@@ -727,6 +727,45 @@ class AuctionPageTests(unittest.TestCase):
         end
         """)
 
+    def test_auto_duration_explains_itself_for_the_item_on_the_form(self):
+        # It read the item chosen on the Selling page, so here it always asked for one.
+        run(BASE + """
+        F.db.settings.duration = 0
+        local asked
+        T.durationCosts = function(key, qty, price)
+            asked = { key, qty, price }
+            return { 1, 2, 3 }, 2, 5, 'market', 0
+        end
+        local post, fields = sell()
+        local auto
+        for _, w in ipairs(widgets) do
+            if w.kind == 'Button' and w.value == 0 and w.parent == post.parent and w:IsVisible() then auto = w end
+        end
+        local function hover()
+            local lines = {}
+            asked = nil
+            for _, name in ipairs({ 'SetText', 'AddLine' }) do
+                GameTooltip[name] = function(_, line) lines[#lines + 1] = tostring(line) end
+            end
+            auto.scripts.OnEnter(auto)
+            return table.concat(lines, ' ## ')
+        end
+        local text = hover()
+        assert(text:find('Auto will post for 8 hours.', 1, true), text)
+        assert(asked[1] == 'c:10' and asked[2] == 3 and asked[3] == 40506, tostring(asked[2]) .. ' ' .. tostring(asked[3]))
+        fields[1]:SetText('2')
+        hover()
+        assert(asked[2] == 2, 'the quantity typed')
+        fields[1]:SetText('0')
+        text = hover()
+        assert(not asked and text:find('Select an item and quantity', 1, true), 'nothing to post')
+        -- An item chosen on the Selling page is not the one on this form.
+        fields[1]:SetText('3')
+        UI.sellSelected = { key = 'i:30', id = 30, count = 1 }
+        hover()
+        assert(asked[1] == 'c:10', asked[1])
+        """)
+
     def test_choosing_a_price_takes_the_request_for_one_away(self):
         run(BASE + """
         putBag(0,1,10,3)

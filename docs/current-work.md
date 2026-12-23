@@ -145,6 +145,28 @@ copy, and its first section lists what was done and what was not. The offline te
 - A player reported a drop from 160 to 65 frames a second. The old 12 ms limit fits that, but there is no trace from
   that player. Ask for `/ff trace cpu` after the update.
 
+## Fixes from the full QA, not released
+
+The QA of 23 December 2026 left two findings that only the game can confirm: T62 (a check without an answer next to a
+cheaper auction) and T63 (the Auto button on the game's Sell form) in the [checklist](testing.md).
+
+- The Buy page's Filter keeps each change by itself, without Apply and Reset, and the rows a quantity buys from are lit as
+  on the game's own tab. T64 and T65 cover both in the game.
+- Rows of Between houses under All name an item as soon as the game loads it, and the journal shows a character with the
+  surname. T66 and T67 cover them.
+- The Deals tabs keep room for their numbers, a deal notice opens with its item chosen, and a chosen item that is gone is
+  named in the status line. T68 to T70 cover them. Quick scan leaves the chosen row to its own check.
+- A language or an interface that waits for a reload opens the window that offers it, and Advisor's items show their whole
+  picture. T71 and T72 cover them.
+- Updating from 3.4.0, 3.6.0 and 3.7.0-beta.3 was checked offline with saves those versions wrote: settings, journal and
+  price history stay, and the same scan lists the same deals. Sync no longer makes its price packs need Forever Flip while
+  the installed addon lists them itself. T73 and T74 cover the update in the game. A save of this version opened in 3.6.0
+  shows no price history until the addon is updated again.
+- The account reported with 29,738 gear entries in another language is sound. It was last played in Russian while the game
+  is set to English, and `check_savedata.py` judged it in English.
+- Login reads the whole price history: about 0.6 seconds of the 0.7 allowed for a 108 MB save, and over it on a busy PC.
+  Faster reading of a chunk gained 5%. More needs the history read after the login, a change to test on its own.
+
 ## New default settings, not released
 
 `Data.START` holds the settings a new install starts with. An older profile gets them from Apply settings in the

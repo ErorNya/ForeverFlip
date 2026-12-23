@@ -326,7 +326,7 @@ function A.review(p, key, now)
     end
     return {
         key = key,
-        name = p.name or nameOf(key),
+        name = U.realName(p.name, key) or nameOf(key),
         qty = qty,
         cost = p.cost or 0,
         unit = unit,
@@ -1431,7 +1431,7 @@ function A.limited()
         out[#out + 1] = {
             id = id,
             key = key,
-            name = e.name or nameOf(key, id),
+            name = U.realName(e.name, key) or nameOf(key, id),
             npc = e.npc,
             zone = e.zone,
             price = e.price,

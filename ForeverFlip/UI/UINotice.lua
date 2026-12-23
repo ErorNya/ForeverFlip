@@ -61,7 +61,7 @@ local function build()
     w:SetFrameStrata("DIALOG")
     w:SetSize(NARROWEST, HEIGHT)
     w:EnableMouse(true)
-    w.placing, w.dragged = false, false
+    w.placing, w.dragged, w.listed = false, false, false
     w:SetMovable(true)
     w:SetClampedToScreen(true)
     w:RegisterForDrag("LeftButton")
@@ -90,7 +90,7 @@ local function build()
     end
     local function open()
         F.Engine.input()
-        if w.key and UI.openNoticeDeal(w.key) then
+        if w.key and UI.openNoticeDeal(w.key, w.caption:GetText()) then
             leave()
         end
     end
@@ -153,7 +153,9 @@ local function build()
             return
         end
         self.remaining = self.remaining - dt
-        if self.remaining <= 0 or not F.db.settings.alerts then
+        -- Somebody bought the lot, or a newer check found no deal in it.
+        local lost = self.listed and not F.Deals.get(self.key, "all")
+        if self.remaining <= 0 or lost or not F.db.settings.alerts then
             self:Hide()
             return
         end
@@ -187,7 +189,7 @@ function UI.common.placeDealNotice()
     end
     local w = UI.dealNotice or build()
     stand(w)
-    w.placing, w.key = true, false
+    w.placing, w.key, w.listed = true, false, false
     w.caption:SetText(L("Drag this notice where you want it"))
     w.gain:SetText("")
     w.open:Hide()
@@ -209,6 +211,7 @@ function UI.showDealNotice(name, profit, key)
     w.placing = false
     stand(w)
     w.key = key or false
+    w.listed = key ~= nil and F.Deals.get(key, "all") ~= nil
     w.open:Show()
     w.caption:SetText(name)
     w.gain:SetText(UI.C.good .. "+" .. U.exactMoney(profit) .. "|r")

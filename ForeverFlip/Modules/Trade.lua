@@ -29,9 +29,9 @@ local function displayName(key, link)
     return name or key
 end
 
--- A name written down before the client had loaded the item is its key ("c:4278"): asked again.
+-- A name written down before the client had loaded the item is asked for again.
 local function savedName(name, key)
-    return name and name ~= "" and name ~= key and name or displayName(key)
+    return U.realName(name, key) or displayName(key)
 end
 
 function T.busy()
@@ -128,12 +128,18 @@ function T.checkSelection(key)
     return F.Deals.verify(key, nil, "selection")
 end
 
+-- Whether the check `key` already has is one Buy can act on, so there is nothing to ask again.
+function T.checked(key, mode)
+    local deal = F.Deals.forPurchase(key, mode)
+    return deal and T.canBuy(deal) and lotReady(deal) or false
+end
+
 function T.prepareBuy(key, mode)
     local deal = F.Deals.forPurchase(key, mode)
     if not deal or T.busy() or not F.AH.isOpen() then
         return false
     end
-    if T.canBuy(deal) and lotReady(deal) then
+    if T.checked(key, mode) then
         return true
     end
     deal.verified = nil -- a failed preparation cannot leave the earlier ready mark usable
@@ -1186,7 +1192,11 @@ T.prices = {} -- key -> { rows, at }
 T.noAnswer = {}
 local function rememberPrice(k, rows)
     if rows then
-        T.prices[k] = { rows = rows, at = clock() }
+        -- No reply, and the last full scan saw no other seller (Deals.timeoutSearch): asOf is the
+        -- time of that scan, because the silence itself proves nothing.
+        local silent = F.Deals.silentKey == k and #rows == 0 or nil
+        local last = silent and F.Scan.last
+        T.prices[k] = { rows = rows, at = clock(), silent = silent, asOf = last and last.at or nil }
         F.Deals.priceChanged(k)
         T.noAnswer[k] = nil
         F.Crafting.priceChanged(k)
@@ -1194,7 +1204,7 @@ local function rememberPrice(k, rows)
             F.Advisor.noteRival(k, rows)
         end
         T.noticeUndercuts(k)
-    else
+    elseif not F.Deals.clearing then -- Stop or a closed auction house cut the check short
         T.noAnswer[k] = clock()
     end
 end
@@ -4034,12 +4044,12 @@ function T.checkOwned()
 end
 
 local function rememberOwnedPrice(key, rows)
-    -- Silence on a search of an item the player sells is WoW Forever's answer for "nobody else
-    -- sells it": the auction is shown as the only one, never as "no answer".
+    -- Silence that a full scan explains came as an empty list (Deals.timeoutSearch). Any other may be
+    -- a lost reply: taken as "nobody else sells it", it hid a cheaper lot listed since the scan.
     if rows == nil then
-        F.Log.trace("owned.silent", "%s: no answer, taken as nobody else selling", tostring(key))
+        F.Log.trace("owned.silent", "%s: no answer", tostring(key))
     end
-    rememberPrice(key, rows or {})
+    rememberPrice(key, rows)
     if T.checkingOwned then
         T.checkingOwned[key] = nil
     end
@@ -4062,7 +4072,8 @@ function T.stepChecks()
 end
 
 -- Status of one own auction: "sold", "alone" (nobody else sells it), "cheapest", "undercut" (with
--- the cheaper price), "no_answer", "pending", or nil (not checked).
+-- the cheaper price), "no_answer", "pending", or nil (not checked). "alone" comes with the time of
+-- the full scan it rests on when no search told it, and true when one was sent and got no reply.
 function T.ownedStatus(a)
     if a.sold then
         return "sold"
@@ -4089,13 +4100,24 @@ function T.ownedStatus(a)
     end
     local cheapest = T.priceLevel(a.key, check.rows)
     if not cheapest then
-        -- asOf: answered from the full scan of that moment, not a search (Deals.startBatch).
-        return "alone", nil, check.asOf
+        return "alone", nil, check.asOf, check.silent
     end
     if a.price and cheapest < a.price then
         return "undercut", cheapest
     end
     return "cheapest", cheapest
+end
+
+-- Own auctions whose last check got no reply.
+function T.unanswered()
+    local n = 0
+    for _, a in ipairs(T.owned or {}) do
+        local status, _, _, silent = T.ownedStatus(a)
+        if silent or status == "no_answer" then
+            n = n + 1
+        end
+    end
+    return n
 end
 
 -- A chat line for each own auction a check or a scan shows undercut, once per item and price.

@@ -116,6 +116,41 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- **Open Buy on a deal notice opens the deal with its item chosen and Buy ready.** The click threw away the check the deal
+  was found by and asked the auction house again. If the lot was sold by then, the row and your choice vanished and only
+  the page was left. A fresh check now counts, so Buy is the next click. A deal the filters of All hide opens on the page
+  of its strategy.
+- **Forever Flip says so when the item you chose is gone.** The status line names it for 15 seconds as gone at
+  that price, or as hidden by the filters of All at its new price. The notice goes away with its deal.
+- **Quick scan and the sniper no longer take away the row you chose.** While its check was on the way, a price from the
+  list could replace or remove it. Quick scan also listed a price that could be your own lot, and the row went as soon as
+  it was checked. Such an item is now listed after its check. Gear stays chosen with **Only deals ready to buy** on.
+- **A click on an item whose known versions are sold out gets its answer at once.** It used to end without one, and the
+  row disappeared a while later.
+- **Changing the language in Settings offers the reload it needs.** The status line only asked you to type /reload. The
+  window with **Reload now** and **Later** opens now, in the language you chose, as it does for the Modern, Warcraft and
+  Classic 3.5 interface. After **Later** a click on the same choice opens it again, and going back to what is loaded closes
+  it. `/ff lang` opens it too.
+- **Items in Advisor's Plan have their whole picture.** When the list moved, an item could take a row that had shown an
+  action's icon and kept that icon's cut, so a mace was a black square.
+- **The numbers on the Deals tabs stand still while they change.** Each has room for three digits, so 9 turning into 10
+  moves nothing. In a narrow window the room is as wide as the longest number so far.
+- **Items under All get their names after a reload.** Between houses rows there could read item:264111 until the houses
+  were compared again, because the row kept the number it was given before the game had loaded the item. The name now
+  comes in about a second after the game sends it. A trip, a purchase or a merchant's goods saved with the number are
+  named too.
+- **The journal shows your character's full name.** The Character column had only the first name, because the game gives
+  the surname separately. The choice of character names them the same way.
+- **Stock review opens in Classic 3.5 when an item has no price.** Such an item stopped the whole page with an error.
+- **My auctions no longer says Only yours when the auction house did not answer.** A lost reply looks the same as the
+  silence WoW Forever keeps for an item nobody else sells, so a cheaper auction could stay hidden behind it. When the
+  last full scan saw no other seller, the status is now **Only yours?** and the line under the table says how old that
+  scan is. Without such a scan it is **No answer**, and an undercut found before stays on the list. Undercuts says how
+  many checks went without an answer.
+- **The Auto button on the game's Sell form names the duration for the item on it.** Its hover read the item chosen on
+  the Selling page, so it asked for an item and a quantity you had already set.
+- **What one unit cost you reads the same everywhere.** Three recipes bought for 1s 1c showed 33c each in the tooltip
+  and 34c in Stock review, because the tooltip cut the fraction off. Your last sale in the tooltip rounds the same way.
 - **Post takes the whole stock when more of the item arrives.** With 180 of 200 arrows in your bags when you picked
   them, the last 20 still in the mail, Post put up 180. The suggested quantity now follows your bags until you type
   one of your own.
@@ -232,6 +267,12 @@ All notable changes are listed here. The format follows
 - **An early click on Buy is remembered.** The auction house answers about two messages a second and sells only on a
   real click, so a second purchase cannot leave right after the first. Buy now reads **One moment...** and then
   **Buy now**, background searches rest meanwhile, and the line at the bottom says when to press again.
+- **The Buy page's Filter no longer has Apply and Reset.** Each tick and each number is kept as you set it, and the
+  list is searched again a moment after the last change. The panel stays open for the next one and closes on a click
+  outside it. If the minimum level is above the maximum, or no rarity is ticked, it says so and the last working
+  choice stays. An item you have open stays open, and the list is searched when you go back to it.
+- **The Buy page lights up every price your quantity buys from, as the game's own tab does.** Only the last one was
+  lit before. The last one is dimmer when you buy only a part of it, and the list scrolls to it when it is out of view.
 - **A second click on a category of the Buy page leaves it, as in the game's own tab.** From a subcategory you go back
   to its category, and from a category to **All**.
 - **The shopping list in Classic 3.5 works like the Modern one.** One list with the price range, the quantity, today's
@@ -280,8 +321,8 @@ All notable changes are listed here. The format follows
   two price packs now need Forever Flip, so turning it off in the AddOns list also keeps them from
   loading, and their 20 MB or so of data stays out of memory. Forever Flip no longer lists them
   as optional dependencies; the price import starts once every addon has loaded. Sync rewrites
-  the Shared pack's TOC at its next run and the collector writes the Official one, so update Sync
-  together with the addon.
+  the Shared pack's TOC at its next run and the collector writes the Official one. You can update
+  Sync and the addon in either order; the packs stay off with Forever Flip once both are updated.
 
 - **Background work takes at most a quarter of a frame, whatever your frame rate.** Reading prices, comparing the houses
   and similar work could take 12 ms of every frame. That is little at 40 frames a second, but at 160 it left about 55.
@@ -313,6 +354,10 @@ All notable changes are listed here. The format follows
 
 ### Development
 
+- `tools/check_savedata.py` reads each account in the language it was last played in (`gearLocale`). The game keeps one
+  language for all accounts, so a save from a Russian client was held to English names and 29,738 good entries were
+  reported as broken.
+- `Trade.ownedStatus` returns a fourth value, true when the search got no reply and "alone" rests on the scan.
 - `Deals.step` reads the cells of similar items a slice a frame (`cellPass`), and the earlier cells answer until it is
   done. `Deals.churnShare` keeps its answer for an hour. The frame does not listen to `REPLICATE_ITEM_LIST_UPDATE`
   while a full scan is read, because the game sends it for every item it loads.

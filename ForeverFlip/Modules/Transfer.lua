@@ -121,7 +121,7 @@ local function planTrip(direction, budget, slots, countOnly, defer)
                 local net = proceeds / qty
                 lines[count] = {
                     key = row.key,
-                    name = row.name,
+                    name = F.Util.realName(row.name, row.key),
                     qty = qty,
                     max = math.floor(net / (1 + T.MIN_GAIN)),
                     sell = row.sell,

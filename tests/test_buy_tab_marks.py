@@ -17,6 +17,18 @@ fire('OWNED_AUCTIONS_UPDATED')
 fullScan()
 '''
 
+# A check of the player's auctions whose searches get no answer, and what My auctions says then.
+SILENCE = '''
+local function check()
+    T.checkOwned() run(0.1) assert(F.Deals.search, 'a search was sent') run(11)
+end
+local function page()
+    UI.show('auctions') UI.ownedSelected = T.owned[1].auctionID UI.refreshAuctions()
+    local plain = UI.auctionTable.rows[1].cols[4]:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+    return plain, UI.auctionText:GetText()
+end
+'''
+
 
 class OwnAuctionTests(unittest.TestCase):
     def test_item_only_the_player_sells_is_alone_without_a_search(self):
@@ -29,13 +41,61 @@ class OwnAuctionTests(unittest.TestCase):
         owned={{auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=25000,status=0}}
         fire('OWNED_AUCTIONS_UPDATED');assert(T.ownedStatus(T.owned[1])~='alone','another seller lists it')''')
 
-    def test_silence_on_an_own_auction_is_nobody_else_selling(self):
+    def test_silence_after_a_scan_that_saw_only_yours_names_the_scan(self):
         # WoW Forever does not answer a search of an item nobody else sells: the player's auction
-        # is shown as the only one, not as "no answer" (an in-game report).
-        run(SETUP + '''local F=ForeverFlip;local T=F.Trade;fullScan();F.Scan.last.groups=nil -- the search path
+        # is shown as the only one, not as "no answer" (an in-game report). A lost reply looks the
+        # same, so the page says what that rests on.
+        run(OWN + SILENCE + '''F.Scan.last.at=now-1800
+        check()
+        local status,_,asOf,silent=T.ownedStatus(T.owned[1])
+        assert(status=='alone' and silent and asOf==F.Scan.last.at, tostring(status)..' '..tostring(asOf))
+        local column,note=page()
+        assert(column=='Only yours?' and note:find('did not answer. The scan 30 min ago',1,true),column..note)''')
+
+    def test_classic_and_simple_mode_do_not_state_it_as_a_fact_either(self):
+        from test_classic_ui import classic, clean
+        lua = classic()
+        lua.execute(OWN.replace(SETUP, '') + SILENCE + '''F.Scan.last.at=now-1800
+        check()
+        local column,note=page()
+        assert(column=='only yours?' and note:find('did not answer. The scan 30 min ago',1,true),column..note)
+        assert(UI.common.ownedWord(T.owned[1])=='only yours?')
+        T.prices[T.owned[1].key]={at=now,rows={}}
+        local word,sure=UI.common.ownedWord(T.owned[1])
+        assert(word=='only yours' and sure,'a search told it')''')
+        clean(lua)
+
+    def test_silence_alone_never_says_only_yours(self):
+        # The scan saw another seller, or there was none: the reply may be lost.
+        for scan in ('', 'F.Scan.last=nil'):
+            with self.subTest(scan=scan or 'saw another seller'):
+                run(SETUP + 'local F,UI=ForeverFlip,ForeverFlip.UI;local T=F.Trade' + SILENCE + '''
+                fullScan();F.Scan.last.groups=nil -- the search path
+                owned={{auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=25000,status=0}}
+                fire('OWNED_AUCTIONS_UPDATED');%s
+                check()
+                assert(T.ownedStatus(T.owned[1])=='no_answer',tostring(T.ownedStatus(T.owned[1])))
+                local column,note=page()
+                assert(column:find('No answer',1,true) and note:find('a full scan tells which',1,true),column..note)''' % scan)
+
+    def test_silence_keeps_the_undercut_an_earlier_check_found(self):
+        run(SETUP + 'local F,UI=ForeverFlip,ForeverFlip.UI;local T=F.Trade' + SILENCE + '''
+        fullScan();F.Scan.last.groups=nil
         owned={{auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=25000,status=0}}
-        fire('OWNED_AUCTIONS_UPDATED');T.checkOwned();run(0.1);assert(F.Deals.search);run(11)
-        assert(T.ownedStatus(T.owned[1])=='alone', tostring(T.ownedStatus(T.owned[1])))''')
+        fire('OWNED_AUCTIONS_UPDATED')
+        T.prices['i:30']={at=now,rows={{unit=20000,qty=1}}}
+        assert(T.ownedStatus(T.owned[1])=='undercut')
+        check()
+        local status,cheapest=T.ownedStatus(T.owned[1])
+        assert(status=='undercut' and cheapest==20000,tostring(status))''')
+
+    def test_leaving_the_auction_house_answers_no_check(self):
+        run(SETUP + 'local F,UI=ForeverFlip,ForeverFlip.UI;local T=F.Trade' + SILENCE + '''
+        fullScan();F.Scan.last.groups=nil
+        owned={{auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=25000,status=0}}
+        fire('OWNED_AUCTIONS_UPDATED');T.checkOwned();run(0.1);assert(F.Deals.search)
+        fire('AUCTION_HOUSE_CLOSED')
+        assert(not T.prices['i:30'] and not T.noAnswer['i:30'],'a check cut short tells nothing')''')
 
     def test_page_shows_only_yours(self):
         run(OWN + '''UI.show('auctions');UI.refresh()

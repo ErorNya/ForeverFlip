@@ -36,7 +36,10 @@ class RedrawReuseTests(unittest.TestCase):
         F.Engine.changed()
         UI.refresh()
         assert(UI.menuKids['deals:all'].count == before - 1)
-        assert(placed > 0, 'a new count is laid out')
+        assert(placed == 0, 'a new count inside its place moves nothing: ' .. placed)
+        UI.theme.chipCount(UI.menuKids['deals:all'], 1000)
+        UI.layoutChips(UI.chips)
+        assert(placed > 0, 'a longer number is laid out')
         placed = 0
         UI.layoutChips(UI.chips, true)
         assert(placed > 0, 'a change of fonts or scale forces it')

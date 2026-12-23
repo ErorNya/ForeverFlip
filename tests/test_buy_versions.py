@@ -68,12 +68,11 @@ end
 local function expand(low,high,skip)
     input:SetText('Northern Shortsword')
     button('Filter'):Click()
-    local apply=button('Apply')
-    local a,b=editBoxes(apply.parent)
+    local a,b=editBoxes(filterPanel())
     a:SetText(low or '')
     b:SetText(high or '')
     if skip then toggle(skip) end
-    apply:Click()
+    search:Click()
     browseAnswer()
     local entry=label('Northern Shortsword · View variants').parent
     entry.scripts.OnClick(entry,'LeftButton')
@@ -220,10 +219,9 @@ class BuyVersions(unittest.TestCase):
             with self.subTest(fail=fail):
                 run(ORE + STARS + """
                 button('Filter'):Click()
-                local apply=button('Apply')
-                local _,_,_,minimum=editBoxes(apply.parent)
+                local _,_,_,minimum=editBoxes(filterPanel())
                 minimum:SetText('99')
-                apply:Click()
+                settle()
                 browseAnswer()
                 assert(pageCalls()==1 and visible('Search…'))
                 browseAnswer()

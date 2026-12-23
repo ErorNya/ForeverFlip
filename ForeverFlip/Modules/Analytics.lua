@@ -17,20 +17,21 @@ local function char()
 end
 
 -- nil means the player, true every character here, a full owner key one character.
--- Split at the final dash: a different realm may start with this realm's name.
+-- Split at the final dash: a different realm may start with this realm's name. A second character of
+-- one name has a GUID after "~", with dashes of its own.
 local function onRealm(owner, realm)
-    return type(owner) == "string" and owner:match("^(.*)%-[^%-]+$") == realm
+    return type(owner) == "string" and owner:gsub("~.*$", ""):match("^(.*)%-[^%-]+$") == realm
 end
 
 function A.characters(scope)
     if not scope then
         local owner = F.Engine.owner()
-        return { { owner = owner, name = owner:match("[^%-]+$"), data = char() } }
+        return { { owner = owner, name = F.Engine.characterName(owner), data = char() } }
     end
     local realm, out = F.Engine.realmName(), {}
     for owner, c in pairs(F.db.chars or {}) do
         if (scope == true or scope == owner) and onRealm(owner, realm) and type(c) == "table" then
-            out[#out + 1] = { owner = owner, name = owner:match("[^%-]+$"), data = c }
+            out[#out + 1] = { owner = owner, name = F.Engine.characterName(owner), data = c }
         end
     end
     table.sort(out, function(a, b)

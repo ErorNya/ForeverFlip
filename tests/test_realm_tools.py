@@ -134,6 +134,39 @@ class RealmTests(unittest.TestCase):
         assert(old.daily==nil and old.lots==nil and old.stats==nil and old.positions==nil)
         ''')
 
+    def test_a_character_is_shown_with_the_surname(self):
+        run(BASE + '''
+        UnitName = function() return 'Me', 'Surname' end
+        now = now + 1
+        local E = F.Engine
+        assert(E.owner() == 'Realm-Me', 'the key keeps the name it was made with')
+        buy(me,'c:10',now,1,333)
+        local function characters()
+            UI.refresh()
+            local out = {}
+            for _, r in ipairs(UI.lotTable.rows) do
+                if r:IsShown() then out[#out+1] = r.cols[8]:GetText() end
+            end
+            table.sort(out)
+            return table.concat(out, ', ')
+        end
+        UI.show('journal')
+        assert(characters() == 'Me Surname', characters())
+        -- Saved under the first name by an older version: the identity knows the rest.
+        F.db.characterIdentity['Realm-Alt'] = {owner='Realm-Alt', guid='Player-2', name='Alt Other', realm='Realm'}
+        buy(alt,'c:10',now,1,100)
+        -- Another character of the same full name.
+        local twin = 'Realm-Me Surname~Player-3-00AB'
+        F.db.characterIdentity[twin] = {owner=twin, guid='Player-3-00AB', name='Me Surname', realm='Realm'}
+        buy(D.char(F.db,twin),'c:10',now,1,100)
+        UI.characterScope = true
+        assert(characters() == 'Alt Other, Me Surname, Me Surname', characters())
+        UI.characterScope = twin
+        assert(UI.scopeLabel() == 'Me Surname', UI.scopeLabel())
+        UI.characterScope = 'Realm-Alt'
+        assert(UI.scopeLabel() == 'Alt Other', UI.scopeLabel())
+        ''')
+
     def test_duplicate_lot_ids_owner_filter_house_csv_and_safe_reconciliation(self):
         run(BASE + '''
         buy(me,'c:10',now,2,100,'Realm-Alliance')

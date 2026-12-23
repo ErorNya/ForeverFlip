@@ -1958,6 +1958,7 @@ function UI.createDeals(p)
         UI.buyHoverKey = UI.selected
         if UI.selected then
             F.Trade.prepareBuy(UI.selected)
+            UI.common.awaitCheck(UI.selected)
         end
         F.Engine.changed()
         UI.refresh()
@@ -1971,6 +1972,7 @@ function UI.createDeals(p)
     UI.checkButton = button(bar, "Check price", 88, function()
         if UI.selected then
             F.Trade.checkSelection(UI.selected)
+            UI.common.awaitCheck(UI.selected)
             F.Engine.changed()
             UI.refresh()
         end
@@ -2129,10 +2131,55 @@ function UI.refreshRun()
     end
 end
 
--- A click on the deal banner: Forever Flip's Deals page on All with that deal selected, scrolled
--- into view and checked, so Buy is one more click away. Away from the auction house only the
--- page is remembered: nothing can be bought there.
-function UI.openNoticeDeal(key)
+-- A check can end with the chosen item gone from the page: somebody bought the lot, or its new price
+-- is hidden by the filters of All. The selection went without a word, as if the click had done
+-- nothing. `chosen` is the item whose check is on the way, `note` the words about the last one lost.
+local chosen, note
+local NOTE_TIME = 15
+function UI.common.awaitCheck(key, name)
+    chosen = nil
+    if key and F.Deals.pending(key) then
+        local d = F.Deals.get(key, "all")
+        chosen = { key = key, name = d and nameOf(key, d.link, d.name) or name or nameOf(key) }
+    end
+end
+
+local function dealLost(name, text)
+    note = { text = string.format(L(text), name), at = F.Engine.clock() }
+    F.Engine.wakeAt(note.at + NOTE_TIME + 1)
+    F.Log.add("deal", note.text, { private = true })
+    F.Engine.changed()
+end
+
+-- Called with every redraw of the page: `found` is the selected deal, nil when the page has it no more.
+function UI.common.watchCheck(found)
+    local waited = chosen
+    if not waited then
+        return
+    elseif found and waited.key == UI.selected and (F.Deals.pending(waited.key) or not found.verified) then
+        return -- a check without an answer proves nothing: the next one still decides
+    end
+    chosen = nil
+    if found or waited.key ~= UI.selected or F.Shopping.blocked(waited.key) then
+        return
+    end
+    local listed = UI.filter == "all" and F.Deals.get(waited.key, "all")
+    dealLost(waited.name, listed and "Hidden by the filters of All: %s" or "Gone at that price: %s")
+end
+
+-- What became of the item the player chose, for the status line; nil when there is nothing to say.
+function UI.common.dealNote()
+    if note and F.Engine.clock() - note.at > NOTE_TIME then
+        note = nil
+    end
+    return note and note.text
+end
+
+-- A click on the deal banner: Forever Flip's Deals page with that deal selected and scrolled into
+-- view. It opens on All, or on the page of its strategy when the filters of All hide it. The check the
+-- deal was found by still counts, so Buy is the next click. `name`: the item as the banner wrote it.
+-- Away from the auction house nothing opens: nothing can be bought there.
+function UI.openNoticeDeal(key, name)
     if not key or not F.AH.isOpen() then
         return false
     end
@@ -2143,19 +2190,36 @@ function UI.openNoticeDeal(key)
     end
     local deal = F.Deals.get(key, "all")
     if not deal then
-        UI.openShopping(key) -- a shopping-list find
-        return true
-    elseif deal.transfer and not UI.matchesAll(deal, F.Engine.clock()) then
-        UI.show("transfer") -- bought on the page of its trip
+        if F.Shopping.saved(key) then
+            UI.openShopping(key)
+        else
+            UI.show("deals:all")
+            dealLost(name or nameOf(key), "Gone at that price: %s")
+            UI.refresh()
+        end
         return true
     end
-    UI.show("deals:all")
+    local page = "all"
+    if not UI.matchesAll(deal, F.Engine.clock()) then
+        if deal.transfer then
+            UI.show("transfer") -- bought on the page of its trip
+            return true
+        end
+        page = F.Deals.routeOf(deal)
+        if page == "shop" then
+            UI.openShopping(key)
+            return true
+        end
+    end
+    UI.show("deals:" .. page)
     UI.revealDeal = key
-    UI.selectDeal(key, true)
+    UI.selectDeal(key, true, true)
     return true
 end
 
-function UI.selectDeal(key, clicked)
+-- `clicked`: the player's own choice, so its lots are asked again. `keep`: unless the check it has is
+-- one Buy can act on.
+function UI.selectDeal(key, clicked, keep)
     F.Engine.input()
     F.Deals.clearReview()
     local op = F.Trade.op
@@ -2163,8 +2227,11 @@ function UI.selectDeal(key, clicked)
         F.Trade.cancel() -- Confirm must never buy an item other than the selected one
     end
     UI.selected, UI.selectedAt, UI.buyHoverKey = key, F.Engine.clock(), nil
+    note = nil
     if key and clicked then
-        F.Trade.checkSelection(key)
+        if not (keep and F.Trade.checked(key)) then
+            F.Trade.checkSelection(key)
+        end
     elseif key then
         local lead = F.Deals.review(key, UI.filter)
         if not lead then
@@ -2177,6 +2244,7 @@ function UI.selectDeal(key, clicked)
             F.Deals.verify(key)
         end
     end
+    UI.common.awaitCheck(key)
     F.Engine.changed()
     UI.refresh()
 end
@@ -3989,7 +4057,9 @@ local function buyReady(d)
     if not allReadyOnly() or F.Trade.buyShown(d) then
         return true
     end
-    return inUse(d)
+    -- The chosen row stays while its check is fresh: gear is bought from the last search only, and the
+    -- sniper's next one took the row away from the player. Pointing at Buy asks its price again.
+    return inUse(d) or UI.section == "deals" and UI.selected == d.key and F.Trade.canBuy(d)
 end
 
 -- Whether a resale has the sales and the Sure All asks for, kept for each deal up to
@@ -4573,7 +4643,7 @@ local function paintDealForecast(t)
 end
 
 function UI.common.infoName(row)
-    return row.name or UI.shared.nameOf(row.itemKey, row.link)
+    return UI.shared.nameOf(row.itemKey, row.link, row.name)
 end
 
 -- Est./day of a lot by where it goes: one for the vendor or the disenchanter has no sales a day, so
@@ -4651,6 +4721,7 @@ function UI.refreshDeals(scrolled)
     local vendor = view == UI.vendorTable
     local list = scrolled == view and UI.dealSorted or sortDeals(view, vendor, now, estimate, score)
     local selectedDeal = UI.selected and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
+    UI.common.watchCheck(selectedDeal)
     if UI.selected and not selectedDeal then
         dropSelection()
     elseif allReadyOnly() and UI.filter == "all" and UI.selected then

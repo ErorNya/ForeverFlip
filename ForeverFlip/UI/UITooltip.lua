@@ -1069,7 +1069,7 @@ function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePric
                     .. ", "
                     .. L("after the cut")
                     .. ")|r  "
-                    .. string.format(L("%s each"), U.money(math.floor(sale.amount / sale.qty))),
+                    .. string.format(L("%s each"), U.money(sale.amount / sale.qty)),
                 0.5,
                 0.8,
                 1
@@ -1079,7 +1079,7 @@ function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePric
             tipLine(
                 tooltip,
                 "  " .. L("You hold"),
-                string.format(L("%d, paid %s each"), position.qty, U.money(math.floor(position.cost / position.qty)))
+                string.format(L("%d, paid %s each"), position.qty, U.money(position.cost / position.qty))
                     .. (
                         (position.lost or 0) > 0
                             and (" " .. string.format(L("(%s lost on reposts)"), U.money(position.lost)))
