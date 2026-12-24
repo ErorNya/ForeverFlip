@@ -354,6 +354,7 @@ class DisenchantTests(unittest.TestCase):
     def test_epics_and_the_levels_the_old_table_left_out(self):
         run('''local DE=ForeverFlip.Disenchant
         local e=DE.outcomes(4,60,4);assert(#e==1 and e[1][1]==20725 and e[1][2]==1)
+        assert(DE.outcomes(4,63,4)[1][2]==1,'one crystal above item level 60 too')
         assert(DE.outcomes(4,42,2)[1][2]==3 and DE.outcomes(4,39,2)==nil,'epics from item level 40')
         assert(DE.outcomes(3,8,4)[1][1]==10978 and DE.outcomes(3,70,4)[1][1]==14344)
         assert(DE.outcomes(2,70,4)[1][1]==16204)''')

@@ -6,12 +6,14 @@ local U = F.Util
 local P = {}
 F.Levelling = P
 
-P.LINES = { 171, 164, 333, 202, 165, 197, 129 }
+P.LINES = { 171, 164, 333, 202, 165, 197, 129, 185, 186 }
 P.NAMES = {
     [129] = "First Aid",
     [164] = "Blacksmithing",
     [165] = "Leatherworking",
     [171] = "Alchemy",
+    [185] = "Cooking",
+    [186] = "Mining",
     [197] = "Tailoring",
     [202] = "Engineering",
     [333] = "Enchanting",
@@ -25,14 +27,25 @@ P.RANKS = {
     { name = "Expert", cap = 150, skill = 125, level = 20, cost = 5000 },
     { name = "Artisan", cap = 225, skill = 200, level = 35, cost = 50000 },
 }
--- First Aid: Expert comes from a book, Artisan from a quest.
+-- First Aid and Cooking: Expert comes from a book, Artisan from a quest. Mining asks for lower levels.
 P.RANKS_BY_LINE = {
     [129] = {
         { name = "Journeyman", cap = 75, skill = 50, level = 0, cost = 500 },
         { name = "Expert", cap = 150, skill = 125, level = 0, cost = 10000, how = "book", item = 16084 },
         { name = "Artisan", cap = 225, skill = 225, level = 35, cost = 0, how = "quest" },
     },
+    [185] = {
+        { name = "Journeyman", cap = 75, skill = 50, level = 0, cost = 500 },
+        { name = "Expert", cap = 150, skill = 125, level = 0, cost = 10000, how = "book", item = 16072 },
+        { name = "Artisan", cap = 225, skill = 225, level = 35, cost = 0, how = "quest" },
+    },
+    [186] = {
+        { name = "Journeyman", cap = 75, skill = 50, level = 0, cost = 500 },
+        { name = "Expert", cap = 150, skill = 125, level = 10, cost = 5000 },
+        { name = "Artisan", cap = 225, skill = 200, level = 25, cost = 50000 },
+    },
 }
+P.GATHERED = { [186] = true } -- gathering raises the skill too, which the plan cannot count
 
 local MAX_DEPTH = 3 -- how deep intermediates are crafted
 -- Yellow recipes do not give a point every time: counts are planned to be enough 49 times in 50
@@ -296,7 +309,9 @@ local function recipeCosts(o)
     local recipes, makers, material = {}, {}, {}
     for _, spell in ipairs(P.spells(line)) do
         -- One Mooncloth takes four days: a recipe with a cooldown is no way to gain points.
-        if not F.Static.recipeCooldowns[spell] then
+        -- An oven or a foundry has to be built first.
+        local station = F.Static.recipeStations[spell]
+        if not F.Static.recipeCooldowns[spell] and (not station or known[station]) then
             local r = P.recipe(line, spell)
             recipes[#recipes + 1] = r
             if r.item > 0 then
@@ -317,8 +332,9 @@ local function recipeCosts(o)
     end
     local learned, patternPrices, listedCache = {}, {}, {}
     local choosing = true
+    local trained = once(o.trained) -- what a trainer the player visited asks for the recipe
     local function patternCost(r)
-        if r.trainer or not o.patternPrice then
+        if r.trainer or trained(r.spell) or not o.patternPrice then
             return nil
         end
         if patternPrices[r.spell] == nil then
@@ -327,7 +343,10 @@ local function recipeCosts(o)
         return patternPrices[r.spell] or nil
     end
     local function learnCost(r)
-        if r.trainer then
+        local seen = trained(r.spell)
+        if seen then
+            return seen.cost
+        elseif r.trainer then
             return r.cost
         end
         return patternCost(r)
@@ -338,11 +357,13 @@ local function recipeCosts(o)
         if known[r.spell] or learned[r.spell] then
             return true
         end
-        if not r.learn or r.learn > skill then
+        local seen = trained(r.spell)
+        local from = seen and seen.skill or r.learn
+        if not from or from > skill then
             return false
         end
-        if r.trainer then
-            return not r.unknown and (not r.specialization or specs[r.specialization] == true)
+        if seen or r.trainer then
+            return not r.specialization or specs[r.specialization] == true
         end
         return patternCost(r) ~= nil or fallback == true and not r.unknown
     end
@@ -453,6 +474,7 @@ local function recipeCosts(o)
         available = available,
         craftCost = craftCost,
         learnCost = learnCost,
+        trained = trained,
         vendorBack = vendorBack,
         expand = expand,
         use = use,
@@ -518,7 +540,8 @@ end
 -- The plan
 -- o = { line, skill, target, maxSkill, level, route, badLuck (false: average counts),
 --   known = { [spell] = true }, specializations = { [spell] = true },
---   price(item), vendor(item) (what a merchant pays), patternPrice(spell), have(item), listed(item) }
+--   price(item), vendor(item) (what a merchant pays), patternPrice(spell), have(item), listed(item),
+--   trained(spell) ({ cost, skill, name } of a trainer the player visited) }
 -- Returns { from, to, steps, materials = { [item] = count }, training, patternCost, vendorBack,
 --   unknownPrices, unknownTraining, gap (the skill no recipe gets past) }.
 function P.plan(o)
@@ -584,7 +607,12 @@ function P.plan(o)
         plan.vendorBack = plan.vendorBack + costs.vendorBack(r) * step.crafts
         if not costs.known[r.spell] and not taught[r.spell] then
             taught[r.spell] = true
-            step.learn = { cost = costs.learnCost(r), pattern = not r.trainer or nil }
+            local seen = costs.trained(r.spell)
+            step.learn = {
+                cost = costs.learnCost(r),
+                pattern = not (seen or r.trainer) or nil,
+                name = seen and seen.name,
+            }
             if not step.learn.cost then
                 plan.unknownTraining = true
             elseif step.learn.pattern then
@@ -707,6 +735,127 @@ function P.listed(item)
     return h and h.units or nil
 end
 
+local function side()
+    return UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+end
+
+-- The shipped recipe a trainer's service teaches: by what it makes, or by its name for an enchant.
+local ENCHANTING = 333
+local function recipeOf(service)
+    local spells = service.item and F.Static.recipeProducts(service.item)
+    local only
+    for spell in pairs(spells or {}) do
+        if F.Compat.spellName(spell) == service.name then
+            return spell
+        end
+        only = only == nil and spell or false -- two recipes for one product: only the name tells
+    end
+    if service.item then
+        return only or nil
+    end
+    for _, spell in ipairs(P.spells(ENCHANTING)) do
+        if F.Compat.spellName(spell) == service.name then
+            return spell
+        end
+    end
+end
+
+-- Saves what the open trainer asks for each recipe, for every character of the side. The price
+-- already has the discount of the character's standing.
+function P.learnTrainer()
+    local services = not F.AH.isRetail() and F.Compat.trainerServices() or {}
+    for _, service in ipairs(services) do
+        local spell = U.finite(service.cost) and type(service.name) == "string" and recipeOf(service)
+        if spell then
+            F.db.trainers = F.db.trainers or {}
+            local mine = F.db.trainers[side()] or {}
+            F.db.trainers[side()] = mine
+            mine[spell] = {
+                cost = service.cost,
+                skill = U.finite(service.skill) and service.skill or nil,
+                name = UnitName and UnitName("npc") or nil,
+                at = F.Engine.clock(),
+            }
+        end
+    end
+end
+
+-- What the trainer the player visited asks for the recipe: { cost, skill, name }.
+local function trainedAt(spell)
+    local mine = F.db.trainers and F.db.trainers[side()]
+    return mine and mine[spell]
+end
+
+-- The cheapest item that teaches the recipe, at a merchant of the side or on the auction house, and
+-- which item it is.
+local function patternPrice(line, spell)
+    local pattern = P.pattern(line, spell)
+    if not pattern then
+        return nil
+    end
+    local best, from = pattern[side()], pattern.items[1]
+    for _, item in ipairs(pattern.items) do
+        local ah = P.price(item)
+        if ah and (not best or ah < best) then
+            best, from = ah, item
+        end
+    end
+    return best, from
+end
+
+-- The recipes this character can learn now and earn with, the most profit a craft first: { spell,
+-- key, id = what it makes, profit, perDay, cost = learning it, from = the trainer's name or item =
+-- the recipe to buy, crafts = how many pay for it }. Recipes without a known source are left out.
+function P.learnable()
+    if F.AH.isRetail() then
+        return {} -- the recipe book is Forever's
+    end
+    local out, prices = {}, {}
+    for _, line in ipairs(P.LINES) do
+        local skill = P.skillOf(line) or 0
+        for _, spell in ipairs(skill > 0 and P.spells(line) or {}) do
+            local r, seen = P.recipe(line, spell), trainedAt(spell)
+            local need = seen and seen.skill or r.learn
+            local taught = seen or r.trainer
+            if
+                r.item > 0
+                and need
+                and need <= skill
+                and F.Compat.spellKnown(spell) ~= true
+                and (not r.specialization or F.Compat.spellKnown(r.specialization) == true)
+            then
+                local cost, item
+                if taught then
+                    cost = seen and seen.cost or r.cost
+                else
+                    cost, item = patternPrice(line, spell)
+                end
+                local row = cost and F.Crafting.craftRow(spell, { out = r.item, n = r.makes, r = r.reagents }, prices)
+                if row and row.profit and row.profit > 0 then
+                    out[#out + 1] = {
+                        spell = spell,
+                        id = r.item,
+                        key = row.key,
+                        profit = row.profit,
+                        perDay = row.perDay,
+                        cost = cost,
+                        item = item,
+                        from = seen and seen.name,
+                        crafts = math.ceil(cost / row.profit),
+                    }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.profit ~= b.profit then
+            return a.profit > b.profit
+        end
+        return a.spell < b.spell
+    end)
+    return out
+end
+
 function P.now(line, skill, target, route)
     local rank, maxRank = P.skillOf(line)
     local known, specs = {}, {}
@@ -719,7 +868,6 @@ function P.now(line, skill, target, route)
             specs[s] = F.Compat.spellKnown(s) == true
         end
     end
-    local side = UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
     return F.Data.reading(P.plan, {
         line = line,
         skill = skill or rank or 1,
@@ -735,19 +883,9 @@ function P.now(line, skill, target, route)
         end,
         have = P.have,
         listed = P.listed,
+        trained = trainedAt,
         patternPrice = function(spell)
-            local pattern = P.pattern(line, spell)
-            if not pattern then
-                return nil
-            end
-            local best = pattern[side]
-            for _, item in ipairs(pattern.items) do
-                local ah = P.price(item)
-                if ah and (not best or ah < best) then
-                    best = ah
-                end
-            end
-            return best
+            return (patternPrice(line, spell))
         end,
     })
 end

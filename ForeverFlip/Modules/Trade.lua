@@ -2615,6 +2615,59 @@ local function listingSnapshot(c, scope, replace)
     return snap
 end
 
+-- T.owned, then what this character's last visit to each other house saw there and has not ended since,
+-- the first to end on top: { key, qty, price, timeLeft, away = the house's side, seen }. Only shown:
+-- from here nothing can be checked, cancelled or known to have sold.
+function T.ownedEverywhere()
+    local here, now, away = F.Engine.scope(), clock(), {}
+    for scope, snap in pairs(char().ownedSnapshots or {}) do
+        for _, row in pairs(scope ~= here and snap.rows or {}) do
+            if row.expires > now then
+                away[#away + 1] = {
+                    key = row.key,
+                    qty = row.qty,
+                    price = row.price,
+                    timeLeft = row.expires - now,
+                    away = scope:match("%-(%a+)$"),
+                    seen = snap.at,
+                }
+            end
+        end
+    end
+    if #away == 0 then
+        return T.owned or {}
+    end
+    table.sort(away, function(a, b)
+        if a.timeLeft ~= b.timeLeft then
+            return a.timeLeft < b.timeLeft
+        end
+        return a.key < b.key
+    end)
+    local out = {}
+    for _, list in ipairs({ T.owned or {}, away }) do
+        for _, a in ipairs(list) do
+            out[#out + 1] = a
+        end
+    end
+    return out
+end
+
+-- Units on sale of every character of the realm in every house, by item, as last seen there.
+function T.listedUnits()
+    local now, out = clock(), {}
+    for _, who in ipairs(F.Analytics.characters(true)) do
+        for _, snap in pairs(who.data.ownedSnapshots or {}) do
+            for _, row in pairs(snap.rows) do
+                local item = row.expires > now and U.parseKey(row.key)
+                if item then
+                    out[item.id] = (out[item.id] or 0) + row.qty
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- Missing rows in a partial response are unknown. Only an explicit confirmation
 -- can retire their IDs on the site before the next complete refresh.
 local function closeListing(snap, id)
@@ -2711,6 +2764,25 @@ local function cancelDeposit(c, a, qty)
         end
     end
     return T.depositFor(a.key, qty, CANCEL_DURATION) or 0, true
+end
+
+-- What a cancel of the auction gives up: the deposit, true when that is an estimate, and the fee (nil
+-- when the game gives none).
+function T.cancelLoss(a)
+    local deposit, estimated = cancelDeposit(char(), a, a.qty or 1)
+    return deposit, estimated, T.cancelFee(a.auctionID)
+end
+
+-- The deposits the open auctions of this house hold, of the posts whose deposit is known.
+function T.depositsHeld()
+    local sum, c = 0, char()
+    for _, a in ipairs(T.owned or {}) do
+        if not a.sold and a.key then
+            local deposit, estimated = cancelDeposit(c, a, a.qty or 1)
+            sum = sum + (estimated and 0 or deposit)
+        end
+    end
+    return sum
 end
 
 -- Cancelling loses the deposit (and maybe more: GetCancelCost); the item comes back by mail. The loss
@@ -3595,7 +3667,14 @@ local function postingBags(slice)
     return slice.bags, slice.counts
 end
 
+-- `b.forCraft`: the units of it that stay in the bags for a recipe.
 local function postableRoute(b, p, count, auctionOnly, slice)
+    b.forCraft = nil
+    local function leftOver(name, q)
+        local n = T.unitsFor("auction", name, q, count)
+        b.forCraft = n > 0 and count - n or nil
+        return n > 0
+    end
     if p and p.mode == "shop" then
         return false
     end
@@ -3609,10 +3688,10 @@ local function postableRoute(b, p, count, auctionOnly, slice)
     local vendor = p and p.mode == "vendor"
     if not auctionOnly and not vendor and not (p and p.mode == "flip") then
         -- Ordinary bag stock is normally left for Post all without a route lookup. A known craft
-        -- route is the exception: keep a material out when its recipe is the best exit.
+        -- route is the exception: keep out what its recipe takes of a material.
         if T.craftRoute(b.id) then
-            local name = T.sellWay(b.key, b.id, count, slice)
-            return name ~= "craft"
+            local name, _, quote = T.sellWay(b.key, b.id, count, slice)
+            return name ~= "craft" or leftOver(name, quote)
         end
         return true
     end
@@ -3631,7 +3710,7 @@ local function postableRoute(b, p, count, auctionOnly, slice)
         return way == "auction"
     end
     if way == "craft" then
-        return false
+        return leftOver(way, q)
     end
     if way == "undecided" then
         way = q and q.best
@@ -3786,8 +3865,8 @@ function T.toPost(slice)
                 and not T.concealed(b.key, b.id, slice)
                 and postableRoute(b, p, bags[b.key], false, slice)
             then
-                b.position, b.unposted = p, unposted
-                local list = T.postQuantity(b, unposted, bags[b.key]) >= 1 and out or kept
+                b.position, b.unposted = p, math.min(unposted, bags[b.key] - (b.forCraft or 0))
+                local list = T.postQuantity(b, b.unposted, bags[b.key]) >= 1 and out or kept
                 list[#list + 1] = b
             end
         end
@@ -4157,29 +4236,47 @@ end
 -- guessed price does not count). The merchant's list and Post AH-worthy never act on a guess.
 -- Returns way, value, quote
 -- (T.quote): value is what one unit brings that way (for the auction house: after the cut and
--- the deposits), quote.post the price to post at.
+-- the deposits), quote.post the price to post at. For "craft", quote.craftUnits is how many units the
+-- product's sales take (nil: any number) and quote.nextWay where the others go.
+local function plainWay(q)
+    if not q or not q.best then
+        return "unknown", nil
+    end
+    if not q.net or q.guess then
+        return "unknown", q.vendor
+    end
+    if q.vendor and q.vendor >= q.net and q.best ~= "disenchant" then
+        return "vendor", q.vendor
+    end
+    return q.best, q.value
+end
+
 function T.bestWay(key, id, slice)
     local q = T.quote(key, id, slice)
+    local name, value = plainWay(q)
     local craft = T.craftRoute(id)
     if craft and q then
         q.craft, q.craftName = craft.value, craft.name
+        q.craftUnits, q.nextWay = F.Crafting.unitsWanted(craft), name
         local current = q.guess and q.vendor or q.value
         -- A guessed auction price is not a real exit. The vendor price remains a valid comparison,
         -- just as the tooltip's chain leaves the guessed auction route out.
-        if not q.best or not U.finite(current) or craft.value > current then
+        if q.craftUnits ~= 0 and (not q.best or not U.finite(current) or craft.value > current) then
             return "craft", craft.value, q
         end
     end
-    if not q or not q.best then
-        return "unknown", nil, q
+    return name, value, q
+end
+
+-- Of `count` units whose best way is `name` (T.sellWay), those that go `way`: all of them, none, or
+-- what a craft leaves over.
+function T.unitsFor(way, name, q, count)
+    if name == way then
+        return count
+    elseif name == "craft" and q.craftUnits and q.nextWay == way then
+        return math.max(0, count - q.craftUnits)
     end
-    if not q.net or q.guess then
-        return "unknown", q.vendor, q
-    end
-    if q.vendor and q.vendor >= q.net and q.best ~= "disenchant" then
-        return "vendor", q.vendor, q
-    end
-    return q.best, q.value, q
+    return 0
 end
 
 -- Sure of an item on the way it is sold, for the Selling page: 1 at a vendor (paid at once), of what
@@ -4347,7 +4444,8 @@ function T.toPostAll(auctionOnly, slice)
                 and not T.concealed(b.key, b.id, slice)
                 and postableRoute(b, positions[b.key], counts[b.key], auctionOnly, slice)
             then
-                local list = T.postQuantity(b, counts[b.key], counts[b.key]) >= 1 and out or kept
+                local free = counts[b.key] - (b.forCraft or 0)
+                local list = T.postQuantity(b, free, counts[b.key]) >= 1 and out or kept
                 list[#list + 1] = b
             end
         end
@@ -4374,7 +4472,7 @@ function T.postAll(auctionOnly, approved)
     local queue, kept = T.toPostAll(auctionOnly)
     return postQueue(queue, kept, approved, function(item)
         local spare = T.bagCount(item.key)
-        return (T.postQuantity(item, math.min(F.AH.postCount(item), spare), spare))
+        return (T.postQuantity(item, math.min(F.AH.postCount(item), spare - (item.forCraft or 0)), spare))
     end)
 end
 
@@ -4871,11 +4969,15 @@ function T.fightPlan(a)
     local check = T.prices[a.key]
     local rows = check and check.rows or {}
     local ahead, buyCost = 0, 0
+    local endsFirst, endsLast, untimed -- the time-left bands of the cheaper lots
     local wall -- the cheapest other seller above the player's price
     for _, r in ipairs(rows) do
         if r.unit < price then
             ahead = ahead + (r.qty or 1)
             buyCost = buyCost + r.unit * (r.qty or 1)
+            untimed = untimed or r.band == nil
+            endsFirst = math.min(endsFirst or 3, r.band or 3)
+            endsLast = math.max(endsLast or 0, r.band or 0)
         elseif r.unit > price and (not wall or r.unit < wall) then
             wall = r.unit
         end
@@ -4906,7 +5008,7 @@ function T.fightPlan(a)
     local function depositFor(units, at, d)
         return T.depositFor(a.key, units, d or T.durationFor(a.key, units, at)) or 0
     end
-    local deposit = cancelDeposit(char(), a, qty)
+    local deposit, depositGuess = cancelDeposit(char(), a, qty)
     local okCost, extra = pcall(F.AH.cancelCost, a.auctionID)
     local fee = okCost and U.finite(extra) and extra or 0
     local cancel = deposit + fee -- what cancelling gives up, for the page: the deposit and the fee
@@ -4948,7 +5050,9 @@ function T.fightPlan(a)
         cancel = cancel,
         cancelDeposit = deposit,
         cancelFee = fee,
-        estimatedDeposit = estimated,
+        estimatedDeposit = depositGuess,
+        endsFirst = not untimed and endsFirst or nil,
+        endsLast = not untimed and endsLast or nil,
         fallback = fallback,
         rate = known and d.perDay or nil,
         sold = d.sold,
@@ -5537,15 +5641,21 @@ function T.vendorSellList(items, again)
         end
     end
     local out, refused, names, told = {}, 0, {}, {}
-    local counts, slice = bagCounts(items), {}
+    local counts, slice, spare = bagCounts(items), {}, {}
     local function toVendor(b, loose)
         local cache = loose and vendorWays.loose or vendorWays.whole
         local kept, count = cache[b.key], counts[b.key]
         if not kept or kept.count ~= count then
-            kept = { count = count, vendor = T.sellWay(b.key, b.id, count, slice, loose) == "vendor" }
+            local name, _, q = T.sellWay(b.key, b.id, count, slice, loose)
+            kept = { count = count, vendor = T.unitsFor("vendor", name, q, count) }
             cache[b.key] = kept
         end
-        return kept.vendor
+        -- A stack goes whole, so one that would take units a recipe needs stays.
+        local left = (spare[kept] or kept.vendor) - b.count
+        if left >= 0 then
+            spare[kept] = left
+        end
+        return left >= 0
     end
     for _, b in ipairs(items) do
         local price = F.AH.vendorPrice(b.id, true)
@@ -5623,12 +5733,13 @@ end
 
 -- Equipment in the bags the class can never use (AH.unusableGear), to sell to a merchant: bound
 -- pieces, and pieces the auction house would not pay more for. Hidden items and resale stock stay.
--- { bag, slot, key, id, count, price, link }, dearest first.
+-- { bag, slot, key, id, count, price, link }, dearest first. Second, the pieces whose materials bring
+-- more than the merchant (`disenchant`), for a character who can disenchant them.
 function T.unusableGearList()
     local c = char()
-    local out = {}
+    local out, better = {}, {}
     if not F.Compat.caps.container then
-        return out
+        return out, better
     end
     for bag = 0, 4 do
         for slot = 1, F.Compat.bagSlots(bag) do
@@ -5651,9 +5762,12 @@ function T.unusableGearList()
                     and not (p and p.qty > 0 and p.mode ~= "vendor")
                 then
                     local count = info.stackCount or 1
-                    out[#out + 1] = {
+                    local disenchant = F.Disenchant.beats(id, price)
+                    local list = disenchant and better or out
+                    list[#list + 1] = {
                         bag = bag,
                         slot = slot,
+                        disenchant = disenchant,
                         loc = ItemLocation and ItemLocation:CreateFromBagAndSlot(bag, slot),
                         key = key or ("i:" .. id),
                         id = id,
@@ -5669,7 +5783,7 @@ function T.unusableGearList()
     table.sort(out, function(a, b)
         return a.price > b.price
     end)
-    return out
+    return out, better
 end
 
 -- Sells a whole list (Sell all: T.vendorSellList; gear the class cannot use: T.unusableGearList; grey

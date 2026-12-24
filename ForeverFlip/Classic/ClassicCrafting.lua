@@ -208,7 +208,7 @@ ForeverFlip.classicWindow(function()
                 L("Material prices: the cheapest of the auction house, a merchant and your own recipes.")
             )
         end
-        UI.common.materialButton("craft", UI.craftShop, UI.craftStop, canStart, why)
+        UI.common.craftShopButton(canStart, why)
     end
 
     function UI.refreshCrafting()

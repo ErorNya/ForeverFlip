@@ -935,6 +935,7 @@ end
 local function tipText(v)
     return L(type(v) == "function" and v() or v)
 end
+UI.common.tipText = tipText
 function UI.tip(frame, title, body, anchor)
     frame:SetScript("OnEnter", function(self)
         if GameTooltip then
@@ -3088,6 +3089,7 @@ UI.GROUPS = {
             { "advisor:plan", "Plan" },
             { "advisor:positions", "Stock review" },
             { "advisor:gather", "Gathering" },
+            { "advisor:learn", "To learn" },
             { "advisor:houses", "Houses" },
             { "advisor:rivals", "Rivals" },
             { "advisor:stock", "Warehouse" },
@@ -3112,6 +3114,7 @@ UI.GROUPS = {
             { "settings", "Buying" },
             { "settings:safety", "Selling" },
             { "settings:scan", "Scanning" },
+            { "settings:sniper", "Sniper" },
             { "settings:messages", "Alerts" },
             { "settings:display", "Interface" },
             { "settings:tooltips", "Tooltips" },
@@ -3164,8 +3167,10 @@ UI.NAV_ICONS = {
     ["settings:keys"] = "keyboard",
     ["settings:data"] = "database",
     ["settings:scan"] = "search",
+    ["settings:sniper"] = "crosshair",
     ["advisor:positions"] = "shopping-bag",
     ["advisor:gather"] = "sparkles",
+    ["advisor:learn"] = "book-open",
     ["advisor:houses"] = "house",
     ["advisor:rivals"] = "tag",
     ["advisor:stock"] = "layers",
@@ -3376,6 +3381,7 @@ function UI.layoutMenu(group, id, keepOffset, refreshing)
     UI.menuArrows[2]:SetShown(maxOffset > 0)
     UI.menuArrows[1]:SetEnabled(offset > 0)
     UI.menuArrows[2]:SetEnabled(offset < maxOffset)
+    UI.common.placeSettingSearch(group, list[math.min(#list, offset + count)])
     UI.common.fitScanCard()
 end
 

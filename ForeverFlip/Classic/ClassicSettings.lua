@@ -75,6 +75,7 @@ ForeverFlip.classicWindow(function()
         local c = { x = COL[side], y = top or -6 }
         width = width or WIDTH
         function c.heading(label)
+            c.section = label
             c.y = c.y - (c.used and 6 or 0)
             local t = heading(p, label, c.x, c.y, width)
             c.y, c.used = c.y - HEAD, true
@@ -86,7 +87,7 @@ ForeverFlip.classicWindow(function()
             t:SetWordWrap(false)
             t:SetJustifyH("LEFT")
             t:SetText(L(label))
-            return t
+            return t, UI.common.settingRow(p, t, label, nil, c.section)
         end
         -- Moves on to the next row and returns the y of the one it leaves.
         function c.next(step)
@@ -98,6 +99,7 @@ ForeverFlip.classicWindow(function()
             local box = checkRow(p, c.x + 2, c.y, label, body, checked, onClick)
             box.label:SetWidth(width - 30)
             box.label:SetJustifyH("LEFT")
+            UI.common.settingRow(p, box.label, label, nil, c.section).body = body
             c.next(step or CHECK)
             return box
         end
@@ -117,7 +119,8 @@ ForeverFlip.classicWindow(function()
         end
         -- A number: its unit, percent or exact, and the box.
         function c.field(key, route)
-            local name = c.label(R.FIELDS[key].label)
+            local name, found = c.label(R.FIELDS[key].label)
+            found.body = Form.HELP[key]
             local y = c.next()
             local e = editbox(p, 62)
             e:SetPoint("TOPRIGHT", p, "TOPLEFT", c.x + width, y)
@@ -162,6 +165,9 @@ ForeverFlip.classicWindow(function()
                     b:SetPoint("TOPRIGHT", p, "TOPLEFT", c.x + width, y)
                 end
                 made[i], right = b, b
+                if not name then
+                    UI.common.settingRow(p, b, list[i][1], nil, c.section)
+                end
             end
             if name then
                 name:SetPoint("RIGHT", right, "LEFT", -6, 0)
@@ -172,7 +178,8 @@ ForeverFlip.classicWindow(function()
     end
 
     -- The pages in menu order (UI.GROUPS has the same ids as settings:<id>).
-    UI.SETTING_PAGES = { "presets", "general", "safety", "scan", "messages", "display", "tooltips", "keys", "data" }
+    UI.SETTING_PAGES =
+        { "presets", "general", "safety", "scan", "sniper", "messages", "display", "tooltips", "keys", "data" }
 
     -- The window at 110% leaves the pages less room than they are drawn for, so they undo the part
     -- above 100%: nothing leaves the window and the text keeps its size.
@@ -204,6 +211,7 @@ ForeverFlip.classicWindow(function()
         UI.createBuyingSettings(pages.general)
         UI.createSellingSettings(pages.safety)
         UI.createScanSettings(pages.scan)
+        UI.createSniperSettings(pages.sniper)
         UI.createMessageSettings(pages.messages)
         UI.createDisplaySettings(pages.display)
         UI.createTooltipSettings(pages.tooltips)
@@ -283,7 +291,7 @@ ForeverFlip.classicWindow(function()
     end
 
     -- Pages with numbers always show the bar; another page shows it while something typed waits.
-    local EDIT_PAGES = { presets = true, general = true, safety = true, messages = true }
+    local EDIT_PAGES = { presets = true, general = true, safety = true, sniper = true, messages = true }
 
     function UI.updateSave()
         if not UI.settingsBar then
@@ -498,13 +506,23 @@ ForeverFlip.classicWindow(function()
         right.switch("sellHideBelowFloor")
     end
 
+    -- What the sniper and the quick scan look at.
+    function UI.createSniperSettings(p)
+        local left, right = column(p, 1), column(p, 2)
+        left.heading("Prices and units")
+        left.fields("sniper", "settings:sniper")
+        right.heading("Kinds of items")
+        for _, key in ipairs(Form.SNIPER_KINDS) do
+            right.switch(key)
+        end
+    end
+
     -- Scans, what runs between them, and sharing their history with other players.
     function UI.createScanSettings(p)
         local left, right = column(p, 1), column(p, 2)
         left.heading("Scanning")
         left.switch("autoScan")
         UI.sniperBox = left.switch("sniper")
-        left.switch("sniperNoGear")
         left.switch("learnBrowsing")
         left.heading("Background work")
         left.switch("backgroundSearch")
@@ -930,6 +948,7 @@ ForeverFlip.classicWindow(function()
             label:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y - 7)
             label:SetWordWrap(false)
             label:SetText(L(b[2]))
+            UI.common.settingRow(p, label, b[2], nil, "Key bindings")
             local key = button(p, "", 170, function()
                 UI.captureKey(b[1])
             end)
@@ -1101,6 +1120,8 @@ ForeverFlip.classicWindow(function()
         option(right, "tooltipTimes", "Best and worst time", "Hours the item is cheap and dear")
         option(right, "tooltipReferences", "References", "Community price, 14-day median and trend")
         option(right, "tooltipWarnings", "Warnings", "Flooded, many sellers, price fell")
+        right.heading("Professions")
+        right.switch("professionPanel")
         UI.tooltipSwitches = switches
         p:SetScript("OnShow", function()
             UI.refreshGeneralSettings()

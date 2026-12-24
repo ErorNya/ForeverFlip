@@ -40,6 +40,55 @@ class LevellingTests(unittest.TestCase):
                 end
                 """)
 
+    def test_cooking_and_mining_have_their_own_ranks(self):
+        run(SETUP + """local P = ForeverFlip.Levelling
+        local function ranks(line, skill, level)
+            local out = {}
+            local plan = P.plan({ line = line, skill = skill, target = 300, maxSkill = 150, level = level,
+                price = function() return 100 end, patternPrice = function() return 1000 end })
+            for _, s in ipairs(plan.steps) do if s.kind == 'rank' then out[s.rank.name] = s end end
+            return out, plan
+        end
+        local cook = ranks(185, 140, 60)
+        assert(cook.Expert.rank.how == 'book' and cook.Expert.rank.item == 16072 and cook.Expert.cost == 100)
+        assert(cook.Artisan.rank.how == 'quest' and cook.Artisan.cost == 0)
+        local mine = ranks(186, 230, 24)
+        assert(not mine.Expert)
+        local rank
+        for _, r in ipairs(P.RANKS_BY_LINE[186]) do if r.name == 'Artisan' then rank = r end end
+        assert(rank.level == 25 and rank.skill == 200 and rank.cost == 50000)""")
+
+    def test_a_dish_for_the_iron_oven_waits_until_the_character_can_place_one(self):
+        run(SETUP + """local F = ForeverFlip
+        local P = F.Levelling
+        local oven = 1263067
+        local function dishes(known)
+            local n = 0
+            local plan = P.plan({ line = 185, skill = 280, target = 300, known = known,
+                price = function(item) return item == 13888 and 1 or 5000 end,
+                patternPrice = function() return 10 end })
+            for _, s in ipairs(plan.steps) do n = n + (F.Static.recipeStations[s.spell or 0] == oven and 1 or 0) end
+            return n
+        end
+        assert(F.Static.recipeStations[18245] == oven)
+        assert(dishes({ [18245] = true }) == 0, 'no oven yet')
+        assert(dishes({ [18245] = true, [oven] = true }) > 0, 'Lobster Stew is the cheapest')""")
+
+    def test_mining_says_that_ore_raises_the_skill_too(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        addItem(2770, 'Copper Ore', 10, 'commodity')
+        F.Levelling.price = function() return 100 end
+        UI.show('levelling')
+        local function words(line)
+            UI.levelling.line = line
+            UI.levelFrom:SetText('1')
+            UI.levelTo:SetText('60')
+            UI.levelPlan:Click()
+            return UI.levelling.detail.lines.full()
+        end
+        assert(words(186):find('Mining ore raises the skill too', 1, true), words(186))
+        assert(not words(129):find('Mining ore', 1, true))""")
+
     def test_mooncloth_is_bought_for_a_product_not_made(self):
         # Only one product can be made here, out of Mooncloth, and only Felcloth is sold.
         run(SETUP + """local P = ForeverFlip.Levelling

@@ -23,14 +23,15 @@ RUN = 'not in tests/client_api.json: a misspelt name, or run tools/client_api.py
 # In the game, but not in Blizzard's documentation.
 UNDOCUMENTED = {
     'C_TradeSkillUI.GetAllRecipeIDs',  # other addons read recipes with it; GetFilteredRecipeIDs is the fallback
+    'C_TradeSkillUI.GetRecipeCooldown',  # Blizzard_Professions.lua reads a recipe's cooldown with it
     'C_MerchantFrame.GetBuybackItemInfo',  # asked for first; the global GetBuybackItemInfo answers without it
 }
 # Capitals in Modules/AH.lua that are its own constants, not the game's functions.
 OWN = {'C_AuctionHouse.FOREIGN_WAIT', 'C_AuctionHouse.STUCK'}
 # Methods of other addons' objects, of Blizzard's Lua objects and of the bundled libraries.
 OTHER = set('''AddMessage Cancel Clear CreateBackdrop CreateFromBagAndSlot CreateTab FrameHidden FrameShown
-    GetBagAndSlot GetBagID GetButton GetEditBox GetFrames GetItem HandleScrollBar NewDataObject SetBackdrop
-    SetBackdropColor StripTextures'''.split())
+    GetBagAndSlot GetBagID GetButton GetEditBox GetFrames GetItem HandleScrollBar NewDataObject RegisterCallback
+    SetBackdrop SetBackdropColor StripTextures'''.split())
 # The addon writes these globals on purpose: saved data, the API, slash commands, the minimap menu.
 WRITES = re.compile(r'ForeverFlip(Data|Raw|API|_OnCompartment\w+)?|SLASH_FOREVERFLIP\d|BINDING_\w+')
 

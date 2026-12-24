@@ -29,6 +29,17 @@ local function chartTip(zone)
         title = date and date("!%d.%m", d.day * 86400) or tostring(d.day)
     end
     GameTooltip:SetText(title, 1, 0.82, 0)
+    if not d.profit then -- a day of the gold chart
+        if d.gold then
+            GameTooltip:AddDoubleLine(L("Gold"), U.money(d.gold), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine(L("Stock"), d.stock and U.money(d.stock) or L("not recorded"), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine(L("Total"), U.money(d.gold + (d.stock or 0)), 1, 1, 1, 1, 1, 1)
+        else
+            GameTooltip:AddLine(L("not recorded"), 0.7, 0.7, 0.7)
+        end
+        UI.tipShow(GameTooltip)
+        return
+    end
     local sales, buys = d.sales or 0, d.buys or 0
     if d.profit == 0 and d.earned == 0 and d.spent == 0 and sales == 0 and buys == 0 then
         GameTooltip:AddLine(L("Nothing sold or bought."), 0.7, 0.7, 0.7)
@@ -90,6 +101,51 @@ function UI.common.hideChartZones(chart, from)
     for i = from, #zones do
         zones[i]:Hide()
     end
+end
+
+UI.common.GOLD_TIP =
+    "Gold of all characters on this realm at the end of each day, with their stock at cost on top. Units on sale are part of the stock."
+
+-- A week at least: one day alone draws no course.
+function UI.common.goldTitle()
+    return string.format(L("Gold and stock, last %d days"), math.max(7, UI.analyticsDays or 7))
+end
+
+-- Gold of each day with the stock at cost on top, so a purchase moves money from one part of the bar
+-- to the other and is no loss. `chart` holds its bars: { gold = {}, stock = {} }.
+function UI.common.paintGoldDays(chart, goldColour, stockColour)
+    local series = F.Analytics.goldDays(math.max(7, UI.analyticsDays or 7))
+    local most = 1
+    for _, e in ipairs(series) do
+        most = math.max(most, (e.gold or 0) + (e.stock or 0))
+    end
+    local wide, high = tonumber((chart:GetWidth())) or 0, tonumber((chart:GetHeight())) or 0
+    wide, high = wide > 20 and wide or 300, high > 20 and high or 100
+    local slot = wide / #series
+    local function part(bars, i, amount, base, colour)
+        local bar = bars[i]
+        if not bar then
+            bar = chart:CreateTexture(nil, "ARTWORK")
+            bars[i] = bar
+        end
+        local height = amount / most * high
+        bar:ClearAllPoints()
+        bar:SetPoint("BOTTOMLEFT", chart, "BOTTOMLEFT", (i - 1) * slot, base)
+        bar:SetSize(math.max(2, slot - 2), math.max(1, height))
+        bar:SetColorTexture(colour[1], colour[2], colour[3], 1)
+        bar:SetShown(amount > 0)
+        return height
+    end
+    for i, e in ipairs(series) do
+        local base = part(chart.gold, i, e.gold or 0, 0, goldColour)
+        part(chart.stock, i, e.stock or 0, base, stockColour)
+        UI.common.chartZone(chart, i, e, (i - 1) * slot, slot, high)
+    end
+    for i = #series + 1, #chart.gold do
+        chart.gold[i]:Hide()
+        chart.stock[i]:Hide()
+    end
+    UI.common.hideChartZones(chart, #series + 1)
 end
 
 -- The widths of the columns after the name.
@@ -912,23 +968,38 @@ function UI.buildOverview(p)
     bars:SetAllPoints(strat)
     o.zero = T.rect(bars, "ARTWORK", 0, rgb.line)
     o.zero:SetHeight(1)
+    o.strategyBars = bars
+    o.goldChart = CreateFrame("Frame", nil, strat)
+    o.goldChart.gold, o.goldChart.stock = {}, {}
+    o.goldChart:SetPoint("TOPLEFT", strat, "TOPLEFT", HEAD, -52)
+    o.goldChart:SetPoint("BOTTOMRIGHT", strat, "BOTTOMRIGHT", -HEAD, 13)
+    o.goldChart:Hide()
     o.projections = choice(strat, "Current deals", UI.PAGE_ROW, function(b)
-        if o.purchased then
-            o.purchased = false
+        if o.purchased or o.overTime then
+            o.purchased, o.overTime = false, false
             UI.refresh()
             UI.common.transition(UI.frame, "tab", bars, b, true)
         end
     end)
     o.realized = choice(strat, "Purchased lots", UI.PAGE_ROW, function(b)
-        if not o.purchased then
-            o.purchased = true
+        if not o.purchased or o.overTime then
+            o.purchased, o.overTime = true, false
             UI.refresh()
             UI.common.transition(UI.frame, "tab", bars, b)
         end
     end)
+    o.goldTime = choice(strat, "Gold over time", UI.PAGE_ROW, function(b)
+        if not o.overTime then
+            o.overTime = true
+            UI.refresh()
+            UI.common.transition(UI.frame, "tab", o.goldChart, b, true)
+        end
+    end)
     o.realized:SetPoint("TOPRIGHT", strat, "TOPRIGHT", -HEAD, -12.3)
     o.projections:SetPoint("RIGHT", o.realized, "LEFT", -3.5, 0)
-    strat.lbl:SetPoint("RIGHT", o.projections, "LEFT", -8, 0)
+    o.goldTime:SetPoint("RIGHT", o.projections, "LEFT", -3.5, 0)
+    strat.lbl:SetPoint("RIGHT", o.goldTime, "LEFT", -8, 0)
+    UI.tip(o.goldTime, "Gold over time", UI.common.GOLD_TIP)
     UI.tip(
         o.projections,
         "Current deals",
@@ -1209,8 +1280,20 @@ end
 local COLUMN, COLUMN_TOP, BASE = 56.2, 62.3, 33.3
 local function paintStrategies(o, days)
     local rgb = UI.theme.rgb
-    o.realized.choose(o.purchased == true)
-    o.projections.choose(not o.purchased)
+    local overTime = o.overTime == true
+    o.goldTime.choose(overTime)
+    o.realized.choose(not overTime and o.purchased == true)
+    o.projections.choose(not overTime and not o.purchased)
+    o.strategyBars:SetShown(not overTime)
+    o.goldChart:SetShown(overTime)
+    o.strategyCard.lbl:SetText(UI.theme.caps(overTime and UI.common.goldTitle() or L("Profit by strategy")))
+    for _, col in ipairs(o.strategies) do
+        col.target:SetShown(not overTime)
+    end
+    if overTime then
+        UI.common.paintGoldDays(o.goldChart, rgb.goldPart, rgb.blue)
+        return
+    end
     local byId = strategyTotals(days, o.purchased)
     local card = o.strategyCard
     local wide = tonumber((card:GetWidth())) or 0

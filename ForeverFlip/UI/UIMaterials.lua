@@ -545,6 +545,27 @@ function UI.showMaterialPopup(owner, items, options, onConfirm)
     return paintMaterialPopup(owner, items, options, onConfirm)
 end
 
+-- The materials of many crafts (needs[itemID] = units), reviewed and bought as one plan. Their number
+-- and total are added to the subtitle.
+function UI.common.reviewNeeds(owner, needs, options)
+    local items, rest = F.Crafting.needList(needs)
+    local cost = 0
+    for _, item in ipairs(items) do
+        cost = cost + item.max * item.qty
+    end
+    for _, item in ipairs(rest) do
+        cost = cost + item.merchantTotal
+    end
+    options.rest = rest
+    options.subtitle = options.subtitle
+        .. "  ·  "
+        .. string.format(L("%d materials  ·  total %s"), #items + #rest, U.money(math.floor(cost + 0.5)))
+    UI.showMaterialPopup(owner, items, options, function(apply)
+        UI.startMaterialRun(owner, apply(items))
+        UI.refresh()
+    end)
+end
+
 function UI.refreshMaterialPopup()
     local w = UI.materialPopup
     if w and w:IsShown() then

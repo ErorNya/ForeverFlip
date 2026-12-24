@@ -234,6 +234,8 @@ function UI.createJournal(p)
         UI.journalResolve[spec[2]] = b
         left[#left + 1] = b
     end
+    UI.journalRemove = button(lot, "Remove purchase", 130, UI.common.removePurchase)
+    left[#left + 1] = UI.journalRemove
     -- How a purchase ended that the game never told: rarely needed, so behind the three dots.
     UI.journalMore = UI.barMenu(lot, left)
     UI.journalMore:SetSize(UI.LEDGER_ROW, UI.LEDGER_ROW)
@@ -259,6 +261,38 @@ function UI.createJournal(p)
     end)
     foot.buttons(UI.exportButton, UI.journalScope, UI.journalHouseButton)
     UI.placeJournalLines(false)
+end
+
+-- Remove purchase asks first: the stock and the profits of the sales since change with it.
+function UI.common.removePurchase()
+    local pick = UI.journalSelected
+    if not pick or UI.characterScope then
+        return
+    end
+    local name, detail = nameOf(pick.key), nil
+    for _, lot in ipairs(F.Data.lots(F.Engine.char())) do
+        if lot.id == pick.id then
+            detail = string.format(L("Bought %d for %s"), lot.qty, U.money(lot.cost))
+        end
+    end
+    UI.common.ask("FOREVERFLIP_REMOVE_PURCHASE", {
+        title = L("Take this purchase out of the journal?"),
+        item = { glyph = "book-open", name = U.linkName(name) or name, detail = detail },
+        note = L("For a purchase you never made. Its units leave your stock, and later sales get their real cost."),
+        accept = "Remove",
+        danger = true,
+        onAccept = function()
+            if F.Data.removePurchase(F.Engine.char(), pick.id, F.Engine.clock()) then
+                UI.journalSelected = nil
+                F.Engine.changed()
+            else
+                F.Engine.notify(
+                    L("This purchase cannot be taken out: it is older than the journal, or was used in a craft.")
+                )
+            end
+            UI.refresh()
+        end,
+    })
 end
 
 function UI.placeJournalLines(ask)
@@ -595,6 +629,7 @@ function UI.refreshJournal()
         b:SetShown(enabled)
         b:SetEnabled(enabled)
     end
+    UI.journalRemove:SetShown(not scope and selected ~= nil)
     UI.journalMore.sync()
     table.sort(lots, function(a, b)
         if (a.at or 0) ~= (b.at or 0) then

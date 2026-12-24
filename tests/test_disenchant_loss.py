@@ -123,6 +123,33 @@ class OwnResultTests(unittest.TestCase):
         assert(F.db.deSeen['2:a:15'].got['10938:1+10940:1'] == 1)
         near(DE.lossChance(40, 1, 15000), 20 * 0.4 / 21, 'that one paid')''')
 
+    def test_a_material_the_item_is_not_known_to_give_is_shown_and_changes_no_value(self):
+        # An Arcane Salvager nearby adds one, and nothing in the loot tells which piece was the bonus.
+        run(LOSS + LEARN + '''local before = DE.value(40)
+        price(11083, 900000)
+        printed, F.Log.say = {}, function(text) printed[#printed + 1] = text end
+        disenchant({ 10940, 1 }, { 11083, 2 })
+        local seen = F.db.deSeen['2:a:15']
+        assert(DE.value(40) == before and seen.n == 0 and not seen.got, 'nothing learned')
+        assert(seen.odd['10940:1+11083:2'] == 1, 'but kept for later')
+        assert(#printed == 1 and printed[1]:find('Gear 40', 1, true) and printed[1]:find('x2', 1, true), printed[1])
+        disenchant({ 10940, 1 })
+        assert(#printed == 1 and seen.n == 1 and seen.got['10940:1'] == 1)''')
+
+    def test_such_a_material_still_carries_the_cost_of_the_item(self):
+        run(LOSS + LEARN + '''local key, keyFor, booked = 'g:40', F.AH.keyFor, nil
+        F.AH.keyFor = function(id, link) return id == 40 and key or keyFor(id, link) end
+        F.Data.convert = function(_, _, from, to) booked = { from = from, to = to } end
+        F.Engine.char().positions[key] = { qty = 1, cost = 500, mode = 'disenchant' }
+        F.Log.say = function() end
+        disenchant({ 10940, 1 }, { 11083, 2 })
+        assert(booked and booked.from[1].key == key and #booked.to == 2)''')
+
+    def test_retail_learns_every_material(self):
+        run(RetailTests.RETAIL + LEARN + '''gear[40] = { 2, 197, 4, 11 }
+        disenchant({ 243599, 1 }, { 999001, 1 })
+        assert(F.db.deSeen['x11:2:a'].n == 1 and F.db.deSeen['x11:2:a'][999001] == 1)''')
+
     def test_results_saved_before_amounts_were_kept_leave_the_table(self):
         run(LOSS + '''F.db.deSeen['2:a:15'] = { n = 40, [10940] = 80 }
         near(DE.lossChance(40, 1, 15000), 0.4)''')

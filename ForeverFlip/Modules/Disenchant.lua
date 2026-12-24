@@ -89,13 +89,14 @@ local RARE = {
 }
 
 -- Epic items from item level 40: { up to item level, material, units }, the Forever
--- client's disenchant groups (build 1.60.1.70938).
+-- client's disenchant groups (build 1.60.1.70938). Those say one or two crystals above 60, but the
+-- disenchants other players logged gave one, and a value too high makes the player overpay.
 local EPIC = {
     { 45, SMALL_RADIANT, TWO_FOUR },
     { 50, LARGE_RADIANT, TWO_FOUR },
     { 55, SMALL_BRILLIANT, TWO_FOUR },
     { 60, NEXUS, ONE },
-    { 99, NEXUS, ONE_TWO },
+    { 99, NEXUS, ONE },
 }
 
 function DE.retail()
@@ -725,9 +726,29 @@ local function lockedItem()
     return found, foundLink
 end
 
+-- What disenchanting a piece in the bags brings, when that is more than the merchant pays and this
+-- character can do it. DE.tooHard: the items the game said the skill is too low for, this session.
+DE.tooHard = {}
+function DE.beats(id, price)
+    local value = not DE.tooHard[id] and DE.canDisenchant() and DE.value(id)
+    return value and value > price and value or nil
+end
+
 -- A failed cast alone could be a movement, skill or cooldown problem. Only a
 -- specific rejection of the one locked cast target is an item exclusion.
 function DE.onError(message)
+    local aimed = DE.aimed
+    if
+        aimed
+        and message
+        and not U.secret(message)
+        and message == SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL
+        and F.Engine.clock() - aimed.at <= 5
+    then
+        DE.tooHard[aimed.id], DE.aimed = true, nil
+        F.Engine.changed()
+        return
+    end
     local c = DE.casting
     if
         not c
@@ -768,6 +789,40 @@ function DE.onCast(event, unit, castGUID, spellID)
     end
 end
 
+-- The materials of a loot that its item is not known to give, or nil. An Arcane Salvager nearby adds
+-- one, and nothing in the loot tells which piece is the bonus. Retail has no full table to compare.
+local function unexpected(got, outcomes)
+    if DE.retail() then
+        return nil
+    end
+    local odd = {}
+    for id, quantity in pairs(got) do
+        odd[id] = quantity
+    end
+    for _, o in ipairs(outcomes) do
+        odd[o[1]] = nil
+    end
+    return next(odd) and odd or nil
+end
+
+local function tellUnexpected(c, odd)
+    local names = {}
+    for id, quantity in pairs(odd) do
+        names[#names + 1] = (U.itemInfo(id) or "item:" .. id) .. " x" .. quantity
+    end
+    table.sort(names)
+    F.Log.say(
+        "Forever Flip: "
+            .. string.format(
+                F.Locale.text(
+                    "%s gave %s, which it is not known to give. This result is kept apart and changes no value."
+                ),
+                U.itemInfo(c.id) or "item:" .. c.id,
+                table.concat(names, ", ")
+            )
+    )
+end
+
 function DE.onLoot()
     local c = DE.casting
     DE.casting = nil
@@ -775,7 +830,7 @@ function DE.onLoot()
         return false
     end
     local _, _, quality, level, _, _, _, _, _, _, _, classID, _, _, expansion = U.itemInfo(c.id)
-    local band = DE.band(quality, level, classID, expansion)
+    local band, row = DE.band(quality, level, classID, expansion)
     if not band then
         return false
     end
@@ -793,7 +848,6 @@ function DE.onLoot()
     end
     local seen = F.db.deSeen[band] or { n = 0 }
     F.db.deSeen[band] = seen
-    seen.n = (seen.n or 0) + 1
     -- The amounts of each result too: the averages alone cannot tell how often one loses money.
     local ids, parts = {}, {}
     for id in pairs(got) do
@@ -804,6 +858,15 @@ function DE.onLoot()
         parts[i] = id .. ":" .. got[id]
     end
     local result = table.concat(parts, "+")
+    local odd = unexpected(got, tableOutcomes(quality, level, classID, expansion, row) or {})
+    if odd then
+        seen.odd = seen.odd or {}
+        seen.odd[result] = (seen.odd[result] or 0) + 1
+        tellUnexpected(c, odd)
+        DE.chain(c, got)
+        return true
+    end
+    seen.n = seen.n + 1
     seen.got = seen.got or {}
     seen.got[result] = (seen.got[result] or 0) + 1
     local value, priced = 0, true

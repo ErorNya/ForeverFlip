@@ -603,7 +603,17 @@ function UI.bestLines(w)
     if reason then
         head[2] = gold("Why") .. " " .. reason
     end
+    head[#head + 1] = UI.common.craftShareLine(w)
     return head, UI.common.saleRoutes(w, q, vendor)
+end
+
+function UI.common.craftShareLine(w)
+    if UI.common.craftShare(w) == "" then
+        return nil
+    end
+    local rest = UI.routeLabel(w.quote.nextWay) or L("no price yet")
+    local text = "The product sells slowly, so only %d of %d go into it for a day of sales. The rest: %s."
+    return string.format(L(text), w.quote.craftUnits, w.count, rest)
 end
 
 -- Both routes of held stock in the tooltip (Market.sellRoutes): what each brings, what it costs,

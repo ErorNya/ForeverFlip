@@ -358,10 +358,10 @@ ForeverFlip.classicWindow(function()
             if GameTooltip then
                 GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
                 if title then
-                    GameTooltip:SetText(L(title), 1, 0.82, 0, 1, true)
-                    GameTooltip:AddLine(L(body), 1, 1, 1, true)
+                    GameTooltip:SetText(UI.common.tipText(title), 1, 0.82, 0, 1, true)
+                    GameTooltip:AddLine(UI.common.tipText(body), 1, 1, 1, true)
                 else
-                    GameTooltip:SetText(L(body), 1, 1, 1, 1, true)
+                    GameTooltip:SetText(UI.common.tipText(body), 1, 1, 1, 1, true)
                 end
                 GameTooltip:Show()
             end
@@ -1385,6 +1385,7 @@ ForeverFlip.classicWindow(function()
                 { "advisor:plan", "Plan" },
                 { "advisor:positions", "Stock review" },
                 { "advisor:gather", "Gathering" },
+                { "advisor:learn", "To learn" },
                 { "advisor:houses", "Houses" },
                 { "advisor:rivals", "Rivals" },
                 { "advisor:stock", "Warehouse" },
@@ -1397,6 +1398,7 @@ ForeverFlip.classicWindow(function()
                 { "settings", "Buying" },
                 { "settings:safety", "Selling" },
                 { "settings:scan", "Scanning" },
+                { "settings:sniper", "Sniper" },
                 { "settings:messages", "Alerts" },
                 { "settings:display", "Interface" },
                 { "settings:tooltips", "Tooltips" },
@@ -1450,7 +1452,7 @@ ForeverFlip.classicWindow(function()
         UI.menuGroup, UI.menuId = group, id
         local left = UI.leftPanel
         local y = NAV_Y
-        local categoryRow, pageRow
+        local categoryRow, pageRow, last
         for _, c in ipairs(UI.categories) do
             c:ClearAllPoints()
             c:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
@@ -1466,6 +1468,7 @@ ForeverFlip.classicWindow(function()
                     sub:ClearAllPoints()
                     sub:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
                     y = y - NAV_STEP
+                    last = sub
                     -- A view ("journal:flip") opens its page's entry; a page id that only starts the same
                     -- way ("settings:keys" under "settings") is an entry of its own.
                     local open = sub.id == id or #(sub.kids or {}) > 0 and id:sub(1, #sub.id + 1) == sub.id .. ":"
@@ -1501,6 +1504,7 @@ ForeverFlip.classicWindow(function()
                 end
             end
         end
+        y = y - UI.common.placeSettingSearch(group, last)
         UI.summary:ClearAllPoints()
         UI.summary:SetPoint("TOPLEFT", left, "TOPLEFT", 9, y - 8)
         UI.summary:SetPoint("TOPRIGHT", left, "TOPRIGHT", -4, y - 8)

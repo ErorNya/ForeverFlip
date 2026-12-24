@@ -9,6 +9,56 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **A panel beside the profession window** shows what the chosen recipe costs to make, what the product sells at, the profit and how many
+  sell a day. **Add missing** puts the materials you lack on the shopping list and names what a merchant sells. Switch it off under
+  Settings, Tooltips, Professions.
+- **Keep a number of products in stock.** Set it in the same panel. The addon counts the bags, bank, mail and auctions of all your characters
+  on the realm. When you have fewer, Advisor, Plan says so and **Restock** on the Crafting page opens the materials for all the missing crafts.
+- **Advisor, To learn** lists the recipes your skill already allows, by the profit of a craft, with what learning one costs and after
+  how many crafts it has paid for itself. It covers WoW Forever only.
+- **Cooldowns of all your characters** are in Advisor, Plan: which transmute or Mooncloth is ready, on whom, and what it brings. Open each
+  character's profession window once.
+- **The sniper has a page of its own in Settings.** Set the lowest and highest unit price, the least units on sale and the kinds of
+  items to skip, so the checks go to what you trade. Your shopping list is still looked for.
+- **Remove purchase in the Journal** takes out a purchase you never made. Your stock, the later sales and the profits are worked out again
+  without it. The addon asks first and keeps the removed entry in the saved file.
+- **Gold over time** on Analytics shows the gold of all your characters by day with the stock at cost on top, so buying stock does not look like a
+  loss.
+- **My auctions shows your auctions in the other house** on WoW Forever, greyed, with how long ago you saw them. It also says when a
+  sold auction's gold comes and how much your deposits hold.
+- **The hover of Cancel auction names the deposit and the fee** you lose, before the click. Undercuts says when the cheaper lots end.
+- **The merchant window shows what your shopping list wants there**, when the merchant asks no more than your price. Units bought count the
+  list down.
+- **Disenchant at a merchant.** Gear you cannot use gets a Disenchant button when its materials are worth more than the merchant pays and you can
+  disenchant.
+- **Item tooltips show the cost to make** the product of a recipe you know, and the profit or loss.
+- **A word in Settings finds the setting.** Type it under the menu and click the one you meant.
+- **Levelling plans Cooking and Mining.** Open a trainer's window once and the plan uses that trainer's price and name.
+- **The chat warns at login before auction mail is deleted**, when one of your characters has three days or less to take it.
+
+### Changed
+
+- **Craft on Selling takes only what sells in a day.** The advice was the same for one bar and for 200, so a slow product took them all. Craft (12)
+  now means 12 of them, and the rest gets the next best way.
+- **Epics above item level 60 count as one Nexus Crystal.** The addon counted one and a half, but the disenchants players logged gave one, so
+  such deals looked better than they are.
+
+### Fixed
+
+- **A disenchant near an Arcane Salvager no longer changes the averages.** The extra material went into what the item is expected to give.
+  Such a result is now told in the chat and kept apart.
+- **Retail books a craft from better materials.** Only the first quality of each material was looked for, so crafts from the others stayed
+  out of the stock.
+- **A Free Trial account is told why nothing opens.** The game closes the auction house to these accounts and to those without game time, and the
+  addon said nothing.
+
+### Development
+
+- `tools/make_static.py` writes the Cooking and Mining recipes and the station a recipe needs into `RecipeBook.lua`.
+- `tests/saves/3.8.0-beta.2.lua.gz` joins the saves an update is tested with.
+
 ## [3.8.0-beta.2] - 2026-12-24
 
 ### Added

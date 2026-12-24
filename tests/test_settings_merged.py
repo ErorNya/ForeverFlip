@@ -57,7 +57,7 @@ class MergedSettingsTests(unittest.TestCase):
         UI.show('settings:scan')
         assert(F.db.settings.allReadyOnly and not ready:IsVisible())
         local found = options('scan')
-        for _, key in ipairs({'sniper','autoScan','sniperNoGear','learnBrowsing','backgroundSearch','autoVerify',
+        for _, key in ipairs({'sniper','autoScan','learnBrowsing','backgroundSearch','autoVerify',
                 'rawScans','shareReceive','shareAuto','shareChannel'}) do
             assert(found[key]:IsVisible(), key)
         end
@@ -129,7 +129,7 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_all_settings_are_reachable_without_a_scrollbar(self):
         run(BASE + r'''local settings = UI.categories[#UI.categories]
-        local pages = {'presets', 'general', 'safety', 'scan', 'messages', 'display', 'tooltips', 'keys', 'data'}
+        local pages = {'presets', 'general', 'safety', 'scan', 'sniper', 'messages', 'display', 'tooltips', 'keys', 'data'}
         assert(settings.group.label == 'Settings')
         assert(#settings.subs == #pages and not UI.settingScrolls and not UI.advancedSettings)
         UI.show('settings:display')
@@ -148,6 +148,7 @@ class MergedSettingsTests(unittest.TestCase):
             end
             assert(UI.section == 'settings' and not UI.devBox:IsVisible())
             local edit = id == 'general' or id == 'safety' or id == 'presets' or id == 'messages' or id == 'display'
+                or id == 'sniper'
             assert(UI.settingsBar:IsVisible() == edit and UI.saveButton:IsVisible() == edit, id)
         end
         assert(seen.soundSold == 'messages' and seen.belowMin == 'safety')
@@ -281,7 +282,7 @@ class MergedSettingsTests(unittest.TestCase):
         local box = boxes()
         local n = 0
         for _ in pairs(box) do n = n + 1 end
-        assert(n == 30, n .. ' boxes on five pages')
+        assert(n == 33, n .. ' boxes on six pages')
         box.vendorMargin:SetText('90'); box.spendLimit:SetText('2,5'); box.leaveLots:SetText('3')
         box.minROI:SetText('40'); box.undercutPercent:SetText('2')
         UI.saveButton:Click()

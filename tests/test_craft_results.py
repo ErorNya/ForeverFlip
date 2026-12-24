@@ -131,6 +131,47 @@ class CraftResultTests(unittest.TestCase):
         run(1)
         assert(bronze().qty == 2 and copper() == 9)''')
 
+    # Three bars of either quality for one craft, and a flux the player can add.
+    QUALITIES = RETAIL + r'''addItem(2771, 'Fine Copper Bar', 5, 'commodity')
+        addItem(2999, 'Flux', 5, 'commodity')
+        C_TradeSkillUI.GetRecipeSchematic = function() return { name = 'Smelt Bronze', outputItemID = 2841, quantityMin = 2,
+            reagentSlotSchematics = {
+                { required = true, quantityRequired = 3, reagents = { { itemID = 2770 }, { itemID = 2771 } } },
+                { required = false, quantityRequired = 1, reagents = { { itemID = 2999 } } } } } end
+        F.Crafting.learn()
+        D.addPosition(c, 'c:2771', 'Fine Copper Bar', 10, 5000, 'flip', nil, now - 60)
+        D.addPosition(c, 'c:2999', 'Flux', 2, 60, 'flip', nil, now - 60)
+        C_TradeSkillUI.CraftRecipe = function() end
+        enableHooks()
+        F.Crafting.watchCrafts()
+        local function craft(...)
+            local used = {}
+            for i, one in ipairs({ ... }) do
+                used[i] = { reagent = { itemID = one[1] }, dataSlotIndex = i, quantity = one[2] }
+            end
+            C_TradeSkillUI.CraftRecipe(2659, 1, used)
+        end
+        local function left(id) return c.positions['c:' .. id] and c.positions['c:' .. id].qty or 0 end
+    '''
+
+    def test_the_materials_the_player_chose_are_the_ones_spent(self):
+        run(self.QUALITIES + r'''craft({ 2770, 1 }, { 2771, 2 }, { 2999, 1 })
+        cast() result() run(1)
+        assert(left(2770) == 9 and left(2771) == 8 and left(2999) == 1, left(2771))
+        assert(bronze().cost == 100 + 1000 + 30, bronze().cost)''')
+
+    def test_each_craft_of_a_row_spends_the_materials_it_was_started_with(self):
+        run(self.QUALITIES + r'''craft({ 2771, 3 })
+        cast() cast()
+        craft({ 2770, 3 })
+        cast()
+        result() result() result() run(1)
+        assert(left(2771) == 4 and left(2770) == 7, left(2771) .. ' ' .. left(2770))''')
+
+    def test_a_craft_nobody_saw_start_counts_the_first_quality(self):
+        run(self.QUALITIES + r'''cast() result() run(1)
+        assert(left(2770) == 7 and left(2771) == 10 and left(2999) == 2)''')
+
     def test_wow_forever_books_the_cast_and_not_its_result(self):
         run(RETAIL + r'''F.AH.isRetail = function() return false end
         cast()

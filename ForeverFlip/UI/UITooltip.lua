@@ -950,6 +950,16 @@ local function recommendation(chain)
     return table.concat(names, " " .. L("or") .. " "), best.value, best.route, best, #names > 1
 end
 
+-- What the player pays to make one, when they know a recipe for it.
+local function costToMake(line, id)
+    local each, profit = F.Crafting.costToMake(id)
+    if not each then
+        return
+    end
+    local note = profit and string.format(L(profit < 0 and "loss %s" or "profit %s"), U.money(math.abs(profit)))
+    line("Cost to make", U.money(each), note)
+end
+
 -- The newest sale of the item in the character's journal (its last 500 entries).
 local function lastSale(key)
     local journal = F.Engine.char().journal
@@ -1487,6 +1497,9 @@ function UI.tooltipLines(tooltip, data)
     if order then
         UI.common.tipOrder(tooltip, id, section, grey)
     end
+    if prefs.tooltipSelling ~= false then
+        costToMake(line, id)
+    end
     local crafts = UI.craftRoutes(id, 3, now)
     if #crafts > 0 then
         local values, lows, lower = {}, {}, false
@@ -1871,6 +1884,7 @@ end
 -- Shared with the Classic window (Classic.lua keeps UI.common).
 UI.common.joinMoney = joinMoney
 UI.common.lastSale = lastSale
+UI.common.costToMake = costToMake
 UI.common.ownSelling = ownSelling
 UI.common.refPercent = refPercent
 UI.common.stackOf = stackOf

@@ -3,7 +3,7 @@
 --   vendor[itemID]    the client's vendor sell price (0 = cannot be sold to a vendor)
 --   vendorSeen[itemID] what a merchant really paid: { p = copper each, t = when, c = client price }
 --   deSeen[band]      own disenchant results per item band: { n = disenchants, [itemID] = units, got =
---                     { ["itemID:units"] = times } }
+--                     { ["itemID:units"] = times }, odd = the same for results outside the item's table }
 --   lastScan          time of the last full scan request (one per 15 minutes for the account)
 --   markets[scope]    per auction house: history[key] = { scan = {...}, flow = {...} }, stats
 --   chars[owner]      per character: positions, journal, pending purchases, listings
@@ -26,7 +26,15 @@ D.DEFAULTS = {
     autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans
+    professionPanel = true, -- cost, profit and what is missing beside the game's profession window
     sniperNoGear = false, -- the sniper and the quick scan leave equipment out
+    sniperNoMaterials = false, -- the same for the other kinds of items (Sniper.lua, KINDS)
+    sniperNoConsumables = false,
+    sniperNoRecipes = false,
+    sniperNoOther = false,
+    sniperMinPrice = 0, -- copper a unit: what the sniper and the quick scan look at (0 = no limit)
+    sniperMaxPrice = 0,
+    sniperMinUnits = 0, -- units on sale of goods that stack, or a share of a full stack
     alerts = true, -- sound and screen notice when a deal can be bought
     alertSound = true,
     alertPosition = "BOTTOM",
@@ -5950,6 +5958,65 @@ function D.recount(char, deposit)
         end
     end
     pendingEvents[char] = nil
+    return true
+end
+
+-- Takes a purchase the player never made (a lot of D.lots) out of the books, the way a returned post
+-- booked as one leaves them: the sales since get the cost they really had. Its journal entries move to
+-- char.removed, so nothing is lost for good. False, with the books untouched, when part of it can no
+-- longer be worked back: an entry already left the journal, or its units went into a craft or came
+-- from one.
+D.REMOVED = 100
+function D.removePurchase(char, id, at)
+    local lot, first, units, entries = nil, nil, 0, {}
+    for _, l in ipairs(D.lots(char)) do
+        lot = l.id == id and l or lot
+    end
+    if not lot or lot.chain or (lot.converted or 0) > 0 then
+        return false
+    end
+    for i, e in ipairs(char.journal) do
+        for _, ref in ipairs(e.kind == "buy" and e.lots or {}) do
+            if ref.id == id then
+                first, units = first or i, units + e.qty
+                entries[e] = true
+            end
+        end
+    end
+    if units ~= lot.qty then
+        return false
+    end
+    D.daily(char) -- built before the entries leave the journal
+    for e in pairs(entries) do
+        e.kind, e.posted, e.booked = "return", e.amount or 0, true
+    end
+    unbookReturns(char, lot.key, first)
+    -- Its row can still hold sales no other purchase covers (they stay in the journal, as sales of found
+    -- items) and deposits lost on its units, which the item's other lots take over.
+    for i, l in ipairs(char.lots) do
+        if l.id == id then
+            table.remove(char.lots, i)
+            shareLoss(openLots(char, l.key), l.lost or 0)
+            break
+        end
+    end
+    char.removed = char.removed or {}
+    local kept = {}
+    for _, e in ipairs(char.journal) do
+        if entries[e] then
+            e.kind, e.posted, e.removedAt = "buy", nil, at
+            char.removed[#char.removed + 1] = e
+        else
+            kept[#kept + 1] = e
+        end
+    end
+    char.journal = kept
+    while #char.removed > D.REMOVED do
+        table.remove(char.removed, 1)
+    end
+    if F.Plans then
+        F.Plans.changed() -- a site plan counts the purchases of the journal
+    end
     return true
 end
 

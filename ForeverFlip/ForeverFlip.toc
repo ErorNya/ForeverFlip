@@ -80,6 +80,8 @@ UI\UIJournal.lua
 UI\UIAdvisor.lua
 UI\UISettingsForm.lua
 UI\UISettings.lua
+UI\UISettingSearch.lua
+UI\UIProfession.lua
 UI\UIScanCard.lua
 UI\UIPageFoot.lua
 UI\UIDialog.lua

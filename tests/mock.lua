@@ -133,6 +133,12 @@ end
 function methods:IsShown()
     return self.shown
 end
+function methods:GetParent()
+    return rawget(self, "parent")
+end
+function methods:SetParent(parent)
+    self.parent = parent
+end
 -- As in the game: shown by its own flag and every parent's (IsShown is the frame's own flag only).
 -- A parent that is not a widget of this file counts as shown.
 function methods:IsVisible()
@@ -230,6 +236,12 @@ end
 function methods:ClearAllPoints()
     rawset(self, "anchors", nil)
 end
+function methods:SetAlpha(alpha)
+    self.alpha = alpha
+end
+function methods:GetAlpha()
+    return rawget(self, "alpha") or 1
+end
 function methods:SetChecked(v)
     self.checked = v
 end
@@ -257,6 +269,13 @@ function methods:SetAtlas(atlas)
 end
 function methods:GetAtlas()
     return self.atlas
+end
+function methods:HookScript(e, fn)
+    local old = self.scripts[e]
+    self.scripts[e] = old and function(...)
+        old(...)
+        fn(...)
+    end or fn
 end
 function methods:RegisterEvent(e)
     self.events = rawget(self, "events") or {}
@@ -314,6 +333,17 @@ function CreateFrame(kind, name, parent, template)
     return w
 end
 UIParent = CreateFrame("Frame")
+-- The game's own registry of interface events: a callback gets its owner, then what was sent.
+EventRegistry = { callbacks = {} }
+function EventRegistry:RegisterCallback(event, func, owner)
+    self.callbacks[event] = self.callbacks[event] or {}
+    self.callbacks[event][owner] = func
+end
+function EventRegistry:TriggerEvent(event, ...)
+    for owner, func in pairs(self.callbacks[event] or {}) do
+        func(owner, ...)
+    end
+end
 AuctionHouseFrame = CreateFrame("Frame")
 AuctionHouseFrame.Tabs = { CreateFrame("Button") }
 AuctionHouseFrame.SetTitle = function() end -- from PortraitFrameTemplate
@@ -720,7 +750,7 @@ function GetInboxNumItems()
 end
 function GetInboxHeaderInfo(i)
     local m = inbox[i]
-    return nil, nil, m.sender, m.subject, m.money or 0, m.cod or 0, 30, (m.items or 0) > 0 and m.items or nil
+    return nil, nil, m.sender, m.subject, m.money or 0, m.cod or 0, m.days, (m.items or 0) > 0 and m.items or nil
 end
 -- invoice: a type string, or { kind, item, bid, deposit, cut, count } for a full invoice.
 -- m.attach = { { itemID, count }, ... }: the items of a mail by attachment slot.

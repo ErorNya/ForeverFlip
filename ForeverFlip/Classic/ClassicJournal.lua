@@ -137,6 +137,8 @@ ForeverFlip.classicWindow(function()
             UI.journalResolve[spec[2]] = b
             lastResolve = b
         end
+        UI.journalRemove = button(UI.journalHistoryFrame, "Remove purchase", 130, UI.common.removePurchase)
+        UI.journalRemove:SetPoint("LEFT", lastResolve, "RIGHT", 4, 0)
         UI.placeJournalLines(false)
     end
 
@@ -392,6 +394,7 @@ ForeverFlip.classicWindow(function()
         for _, b in pairs(UI.journalResolve or {}) do
             b:SetEnabled(selected ~= nil and not selected.reconciled)
         end
+        UI.journalRemove:SetEnabled(selected ~= nil)
         table.sort(lots, function(a, b)
             return (a.at or 0) > (b.at or 0)
         end)

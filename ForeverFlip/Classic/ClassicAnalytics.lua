@@ -246,11 +246,11 @@ ForeverFlip.classicWindow(function()
         local PERIODS = { { 1, "Today" }, { 7, "7 days" }, { 30, "30 days" } }
         for i, period in ipairs(PERIODS) do
             local n = period[1]
-            local b = button(top, period[2], 64, function()
+            local b = button(top, period[2], 58, function()
                 UI.analyticsDays = n
                 UI.refresh()
             end)
-            b:SetPoint("TOPRIGHT", top, "TOPRIGHT", -8 - (#PERIODS - i) * 68, -6)
+            b:SetPoint("TOPRIGHT", top, "TOPRIGHT", -8 - (#PERIODS - i) * 60, -6)
             UI.periodButtons[n] = b
         end
         -- Profit per day: bars above (profit) or below (loss) a zero line placed so the bars use the
@@ -268,6 +268,19 @@ ForeverFlip.classicWindow(function()
         zero:SetColorTexture(1, 1, 1, 0.25)
         zero:SetHeight(1)
         UI.chart, UI.bars, UI.chartZero = chart, {}, zero
+        UI.goldChart = CreateFrame("Frame", nil, top)
+        UI.goldChart.gold, UI.goldChart.stock = {}, {}
+        UI.goldChart:SetAllPoints(chart)
+        UI.goldChart:Hide()
+        UI.goldTime = button(top, "", 26, function()
+            local on = not UI.goldChart:IsShown()
+            UI.goldChart:SetShown(on)
+            chart:SetShown(not on)
+            UI.refresh()
+        end)
+        UI.goldTime:SetText("|TInterface\\MoneyFrame\\UI-GoldIcon:14|t")
+        UI.goldTime:SetPoint("TOPRIGHT", top, "TOPRIGHT", -8 - #PERIODS * 60, -6)
+        UI.tip(UI.goldTime, "Gold over time", UI.common.GOLD_TIP)
         UI.chartTitle = text(top, "GameFontNormalSmall")
         -- Under the period buttons, the chart's whole width: beside them the room was so narrow that
         -- only ".." was left of the title.
@@ -487,8 +500,12 @@ ForeverFlip.classicWindow(function()
         UI.chartTitle:SetText(
             days == 1 and L("Profit today, by hour") or string.format(L("Profit a day, last %d days"), days)
         )
-        local series = days == 1 and r.hours or r.days
-        refreshProfitChart(series)
+        if UI.goldChart:IsShown() then
+            UI.chartTitle:SetText(UI.common.goldTitle())
+            UI.common.paintGoldDays(UI.goldChart, { 1, 0.82, 0 }, { 0.35, 0.6, 1 })
+        else
+            refreshProfitChart(days == 1 and r.hours or r.days)
+        end
         -- Market lists.
         for id, b in pairs(UI.viewButtons) do
             b:SetEnabled(id ~= UI.marketView)

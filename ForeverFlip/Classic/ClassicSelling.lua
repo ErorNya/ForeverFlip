@@ -503,7 +503,7 @@ ForeverFlip.classicWindow(function()
     local function routeText(w)
         local label = UI.routeLabel(w.name)
         if label and w.name == "craft" and w.quote and w.quote.craftName then
-            label = label .. ": " .. tostring(w.quote.craftName)
+            label = label .. ": " .. tostring(w.quote.craftName) .. UI.common.craftShare(w)
         end
         return label or UI.common.routeText(w)
     end
@@ -918,6 +918,7 @@ ForeverFlip.classicWindow(function()
             end
         end)
         UI.cancelAuction:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
+        UI.tip(UI.cancelAuction, "Cancel auction", UI.common.cancelTip)
         UI.refreshOwned = button(bar, "Refresh", 100, function()
             F.Trade.ownedDue = 0
         end)
@@ -1208,6 +1209,7 @@ ForeverFlip.classicWindow(function()
                 UI.duration(86400 / plan.answers)
             )
         end
+        lines[#lines + 1] = UI.common.cheaperEnds(plan)
         lines[#lines + 1] = UI.rivalLine(plan.key)
         if plan.war then
             lines[#lines + 1] = UI.C.bad
@@ -1390,7 +1392,10 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.refreshAuctions()
-        local owned = UI.auctionTable.sort(F.Trade.owned or {}, function(a, column)
+        local owned = UI.auctionTable.sort(F.Trade.ownedEverywhere(), function(a, column)
+            if a.away then
+                return nil -- after the open house's own, whatever the order
+            end
             local status, cheapest = F.Trade.ownedStatus(a)
             local rank = status == "sold" and 1
                 or status == "undercut" and 2
@@ -1401,8 +1406,12 @@ ForeverFlip.classicWindow(function()
         local selected, undercut = nil, 0
         for i, r in ipairs(UI.auctionTable.rows) do
             local a = owned[i]
-            if a then
+            if a and a.away then
+                r.key, r.link = a.key, nil
+                UI.common.awayRow(r, a, U.money, UI.duration)
+            elseif a then
                 r.auction, r.key, r.link = a, a.key, a.link
+                r:SetAlpha(1)
                 r.icon:SetTexture(icon(a.id))
                 r.name:SetText(nameOf(a.key or ("i:" .. a.id), a.link))
                 r.cols[1]:SetText(a.qty)
@@ -1436,7 +1445,9 @@ ForeverFlip.classicWindow(function()
                 else
                     r.cols[4]:SetText(UI.C.dim .. L("not checked") .. "|r")
                 end
-                r.cols[5]:SetText(a.sold and "" or a.timeLeft and UI.duration(a.timeLeft) or "-")
+                -- Of a sold auction: until the mail with its gold.
+                local left = a.timeLeft and UI.duration(a.timeLeft) or a.sold and "" or "-"
+                r.cols[5]:SetText(a.sold and UI.C.good .. left .. "|r" or left)
                 if a.auctionID == UI.ownedSelected then
                     r.selected:Show()
                     selected = a
@@ -1472,11 +1483,7 @@ ForeverFlip.classicWindow(function()
                 undercut = undercut + 1
             end
         end
-        UI.auctionTotal:SetText(
-            #(F.Trade.owned or {}) > 0
-                    and string.format(L("Total on sale: %s (%s pending)"), U.money(onSale), U.money(pending))
-                or ""
-        )
+        UI.auctionTotal:SetText(UI.common.auctionSum(onSale, pending))
         local lines = {}
         if queue == 0 and undercut > 0 then
             lines[#lines + 1] = string.format(L("Undercut: %d"), undercut)

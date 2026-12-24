@@ -230,7 +230,7 @@ function M.thresholds(s, vendor, out)
     return out
 end
 
--- The gold limits: the unit each always had, "gold" a number of gold and "percent" a share of
+-- The gold limits: the unit each always had, "gold" a number of gold, "copper" and "percent" a share of
 -- `gold` (copper). The other unit is a share, or copper. Returns copper, or nil without a limit.
 M.GOLD_LIMITS = {
     spendShare = "percent",
@@ -240,8 +240,10 @@ M.GOLD_LIMITS = {
     medianDayGold = "gold",
     allMaxGold = "gold",
     spendLimit = "gold",
+    sniperMinPrice = "copper",
+    sniperMaxPrice = "copper",
 }
-M.ZERO_IS_NO_LIMIT = { allMaxGold = true, spendLimit = true }
+M.ZERO_IS_NO_LIMIT = { allMaxGold = true, spendLimit = true, sniperMinPrice = true, sniperMaxPrice = true }
 function M.goldLimit(s, key, gold, default)
     local value = tonumber(s and s[key]) or default or 0
     if not U.finite(value) then
@@ -3027,7 +3029,7 @@ function M.craftValue(row, id, unitCost)
         return nil
     end
     local others = row.cost - used
-    return (row.value - others) / count
+    return (row.value - others) / count, count
 end
 
 -- Money left after selling `qty` units at `price` each on the auction house. The game takes a whole

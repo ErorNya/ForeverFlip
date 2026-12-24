@@ -25,7 +25,41 @@ local function merchantInfo(i)
     return F.Compat.merchantItem(i)
 end
 
--- Profitable merchant items, best profit per day first.
+-- Units of the item bought here that the bags do not show yet.
+local function underWay(key)
+    local n = 0
+    for _, t in ipairs(V.pending) do
+        if t.key == key then
+            n = n + t.qty - t.done
+        end
+    end
+    return n
+end
+
+-- The goods as a row of the shopping list: whole lots of the merchant's, or one lot when the entry
+-- names no quantity. What the wallet does not cover at all still stands: the click says why.
+local function listed(id, link, unit, bundle, available)
+    for _, key in ipairs({ F.AH.keyFor(id, link) or false, U.key("commodity", id), U.key("item", id) }) do
+        local e, max, left
+        if key then
+            e, max, left = F.Shopping.atPrice(key, unit)
+        end
+        if e then
+            local want = (left or bundle) - underWay(key)
+            if want < 1 then
+                return nil
+            end
+            local lots = math.ceil(want / bundle)
+            if available >= 0 then
+                lots = math.min(lots, available)
+            end
+            lots = math.min(lots, math.max(1, math.floor(F.Engine.wallet() / unit / bundle)))
+            return lots > 0 and { key = key, shop = e, max = max, qty = lots * bundle } or nil
+        end
+    end
+end
+
+-- What the shopping list wants from this merchant, then the profitable goods, best profit first.
 local function offers(now)
     now = now or F.Engine.clock()
     local out = {}
@@ -39,7 +73,17 @@ local function offers(now)
         if id and not extended and (available or -1) < 0 and (price or 0) > 0 and (quantity or 0) > 0 then
             F.Crafting.rememberMerchantPrice(id, price / quantity)
         end
-        if id and purchasable ~= false and not extended and (price or 0) > 0 and (quantity or 0) > 0 then
+        local want = id
+            and purchasable ~= false
+            and not extended
+            and (price or 0) > 0
+            and (quantity or 0) > 0
+            and listed(id, link, price / quantity, quantity, available or -1)
+        if want then
+            want.index, want.name, want.link = i, name, link
+            want.unit, want.stack, want.profit = price / quantity, quantity, 0
+            out[#out + 1] = want
+        elseif id and purchasable ~= false and not extended and (price or 0) > 0 and (quantity or 0) > 0 then
             local key, h = historyFor(id, link)
             local market = h and F.Market.usual(h)
             if key and U.finite(market) then
@@ -84,7 +128,9 @@ local function offers(now)
         end
     end
     table.sort(out, function(a, b)
-        if a.profit ~= b.profit then
+        if (a.shop ~= nil) ~= (b.shop ~= nil) then
+            return a.shop ~= nil
+        elseif a.profit ~= b.profit then
             return a.profit > b.profit
         end
         return a.key < b.key
@@ -189,11 +235,12 @@ function V.settle(closing)
     end
 end
 
--- `n` units of a merchant purchase reached the bags: stock for resale, and the journal entry.
+-- `n` units of a merchant purchase reached the bags: stock, the journal entry, and the shopping list.
 local function bookPurchase(w, n)
     local c = F.Engine.char()
     local cost = math.ceil(w.unit * n)
-    F.Data.addPosition(c, w.key, w.name, n, cost, "flip", w.exit, F.Engine.clock())
+    local mode = w.shop and "shop" or "flip"
+    F.Data.addPosition(c, w.key, w.name, n, cost, mode, w.exit, F.Engine.clock())
     F.Data.log(c, {
         at = F.Engine.clock(),
         kind = "buy",
@@ -203,9 +250,12 @@ local function bookPurchase(w, n)
         amount = cost,
         -- Without it a recount took the mode of the item's lot: a lot started by an own-use
         -- purchase up to 15 minutes before turned this resale into own use.
-        mode = "flip",
+        mode = mode,
         merchant = true, -- bought from a merchant: no auction house lot was taken (Scan.ownBought)
     })
+    if w.shop then
+        F.Shopping.bought(w.key, n, nil, { shoppingRule = w.shop, cost = cost })
+    end
     F.Engine.changed()
 end
 
@@ -222,7 +272,8 @@ function V.buy(offer)
         return false
     end
     local stack = stackOf(offer.index, id)
-    local qty = math.min(offer.qty, F.AH.freeBagSlots() * stack)
+    local bundle = offer.shop and offer.stack or 1
+    local qty = math.floor(math.min(offer.qty, F.AH.freeBagSlots() * stack) / bundle) * bundle
     if qty < 1 then
         return false, "bags_full"
     end
@@ -236,10 +287,12 @@ function V.buy(offer)
         name = U.linkName(offer.link) or offer.name or offer.key,
         unit = offer.unit,
         exit = offer.exit,
+        shop = offer.shop,
     }
     local before = F.Crafting.have(id, true)
     V.track({
         kind = "buy",
+        key = offer.key,
         qty = qty,
         wait = V.BUY_WAIT,
         seen = function()
@@ -249,7 +302,7 @@ function V.buy(offer)
             bookPurchase(w, n)
         end,
     })
-    send(offer.index, qty, stack, 1)
+    send(offer.index, qty, stack, bundle)
     V.settle()
     return true, qty
 end

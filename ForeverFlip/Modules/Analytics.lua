@@ -778,7 +778,19 @@ function A.csv(scope, house)
     return table.concat(lines, "\n")
 end
 
--- Gold of each character, one value per day (kept 60 days).
+-- What the units bought to be sold cost, those on sale included.
+local function stockCost(c)
+    local total = 0
+    for _, p in pairs(c.positions or {}) do
+        if not OWN_USE[p.mode] then
+            local _, cost = F.Data.stockLeft(p)
+            total = total + cost
+        end
+    end
+    return total
+end
+
+-- Gold and stock at cost of each character, one value per day (kept 60 days).
 function A.recordGold(now)
     if not F.db then
         return
@@ -790,11 +802,62 @@ function A.recordGold(now)
     F.db.gold[owner] = days
     local day = math.floor(now / DAY)
     days[day] = F.Engine.wallet()
-    for d in pairs(days) do
-        if d < day - 60 then
-            days[d] = nil
+    local c = char()
+    c.stockDays = c.stockDays or {}
+    c.stockDays[day] = stockCost(c)
+    for _, kept in ipairs({ days, c.stockDays }) do
+        for d in pairs(kept) do
+            if d < day - 60 then
+                kept[d] = nil
+            end
         end
     end
+end
+
+-- The value of day `d`, or of the last day before it that has one.
+local function onDay(kept, d)
+    local value, at
+    for day, v in pairs(kept) do
+        if day <= d and (not at or day > at) then
+            value, at = v, day
+        end
+    end
+    return value
+end
+
+-- The last `count` days of all the realm's characters, oldest first: { day, gold, stock }. Without a
+-- visit a day keeps the amounts of the day before. A character first seen on a later day counts with
+-- its first amount from the start, so it does not look like a gain. `gold` is nil before the first day
+-- known, `stock` while no character's stock was written down.
+function A.goldDays(count, now)
+    now = now or F.Engine.clock()
+    local realm, today = F.Engine.realmName(), math.floor(now / DAY)
+    local out, from = {}, math.huge
+    for i = 1, count do
+        out[i] = { day = today - count + i }
+    end
+    local owners = {}
+    for owner, days in pairs(F.db.gold or {}) do
+        if onRealm(owner, realm) and next(days) then
+            local first, last = math.huge, 0
+            for d in pairs(days) do
+                first, last = math.min(first, d), math.max(last, d)
+            end
+            from = math.min(from, first)
+            owners[#owners + 1] = { days = days, first = first, last = last, data = F.db.chars[owner] or {} }
+        end
+    end
+    for _, e in ipairs(out) do
+        for _, o in ipairs(e.day >= from and owners or {}) do
+            e.gold = (e.gold or 0) + onDay(o.days, math.max(e.day, o.first))
+            -- Since its last visit nothing of a character's stock changed.
+            local stock = onDay(o.data.stockDays or {}, e.day) or e.day >= o.last and stockCost(o.data)
+            if stock then
+                e.stock = (e.stock or 0) + stock
+            end
+        end
+    end
+    return out
 end
 
 -- Characters of this realm: gold now and `back` days ago, stock at cost.
@@ -824,12 +887,7 @@ function A.realm(back, now)
             if not (F.db.gold and F.db.gold[owner]) then
                 out.chars = out.chars + 1
             end
-            for _, p in pairs(c.positions or {}) do
-                if not OWN_USE[p.mode] then
-                    local _, cost = F.Data.stockLeft(p)
-                    out.stock = out.stock + cost
-                end
-            end
+            out.stock = out.stock + stockCost(c)
         end
     end
     return out

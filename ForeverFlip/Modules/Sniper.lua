@@ -459,16 +459,61 @@ local function enqueue(key, score)
     table.insert(queue, lo, candidate)
 end
 
--- Equipment the player asked the sniper and the quick scan to leave out (Settings); what the
--- shopping list or a buy-out order names is still looked for.
-local function skipped(key)
-    return F.db.settings.sniperNoGear and key:sub(1, 2) == "g:" and not (F.Shopping and F.Shopping.entry(key)) or false
+-- The switch of each item class (Enum.ItemClass); weapons and armor have theirs, the rest is "other".
+local KINDS = {
+    [0] = "sniperNoConsumables",
+    [3] = "sniperNoMaterials", -- gems
+    [5] = "sniperNoMaterials", -- reagents
+    [6] = "sniperNoConsumables", -- ammunition
+    [7] = "sniperNoMaterials",
+    [8] = "sniperNoConsumables", -- item enhancements
+    [9] = "sniperNoRecipes",
+}
+
+-- The price and unit limits as numbers. Read once for the rows of one search.
+local function limits(s)
+    local wallet = F.Engine.wallet()
+    local units = tonumber(s.sniperMinUnits) or 0
+    return {
+        min = F.Market.goldLimit(s, "sniperMinPrice", wallet),
+        max = F.Market.goldLimit(s, "sniperMaxPrice", wallet),
+        units = units > 0 and units or nil,
+        ofStack = F.Market.unit(s, "sniperMinUnits") == "percent",
+    }
 end
 
--- Equipment already waiting for its check when the switch is turned on.
+-- What the player asked the sniper and the quick scan to leave out (Settings, Sniper): `price` of a
+-- unit and `qty`, the units on sale, are judged when known. What the shopping list or a buy-out order
+-- names is still looked for.
+local function skipped(key, id, price, qty, l)
+    local s = F.db.settings
+    local gear = key:sub(1, 2) == "g:"
+    local out = gear and s.sniperNoGear
+    if not out and price then
+        out = l.min and price < l.min or l.max and price > l.max
+    end
+    if not out and qty and l.units and key:sub(1, 2) == "c:" then
+        out = qty < (l.ofStack and l.units * (tonumber((select(8, U.itemInfo(id)))) or 1) or l.units)
+    end
+    if
+        not out
+        and not gear
+        and (s.sniperNoMaterials or s.sniperNoConsumables or s.sniperNoRecipes or s.sniperNoOther)
+    then
+        local class = F.Compat.itemClass(id)
+        out = class and class ~= 2 and class ~= 4 and s[KINDS[class] or "sniperNoOther"]
+    end
+    return out and not (F.Shopping and F.Shopping.entry(key)) or false
+end
+
+-- What already waits for its check when a limit is set.
 function S.dropSkipped()
+    local l = limits(F.db.settings)
     for i = #S.candidates, 1, -1 do
-        if skipped(S.candidates[i].key) then
+        local key = S.candidates[i].key
+        local item, seen = U.parseKey(key), S.judged[key]
+        local low = item and S.lows[item.id]
+        if item and skipped(key, item.id, seen and seen.price, low and low.qty, l) then
             removeCandidate(i)
         end
     end
@@ -480,7 +525,11 @@ function S.judge(key, id, price, history, isGear, ctx)
     if F.Shopping and F.Shopping.blocked(key) then
         return false
     end
-    if skipped(key) then
+    local l = ctx and ctx.limits or limits(F.db.settings)
+    if ctx then
+        ctx.limits = l
+    end
+    if skipped(key, id, price, ctx and ctx.qty, l) then
         return false
     end
     local seen = S.judged[key]
@@ -699,7 +748,7 @@ local function readRow(r, ctx, kind)
             S.itemReady(r.id, true)
         end
     end
-    ctx.kind, ctx.at, ctx.limit, ctx.own = kind, t, nil, r.containsOwnerItem
+    ctx.kind, ctx.at, ctx.limit, ctx.own, ctx.qty = kind, t, nil, r.containsOwnerItem, r.qty
     if kind == "gear" then
         ctx.shopping = ctx.shopping or shoppingGear(ctx)
         local keys = ctx.shopping[r.id] or S.gearFor(r.id, ctx)

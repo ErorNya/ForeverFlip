@@ -1,7 +1,7 @@
 -- ForeverFlip v3.5.0-beta.1 (UI/UIAdvisor.lua), adapted for the current engine.
 ForeverFlip.classicWindow(function()
-    -- ForeverFlip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, Houses, Rivals
-    -- and Warehouse. One page with six views (advisor:<view>), each its own table and footer; the
+    -- ForeverFlip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, To learn,
+    -- Houses, Rivals and Warehouse. One page with seven views (advisor:<view>), each its own table and footer; the
     -- figures come from F.Advisor, which never touches the window. Locals of the earlier UI files come
     -- through UI.shared.
     local UI = ForeverFlip.UI
@@ -88,6 +88,19 @@ ForeverFlip.classicWindow(function()
             { "Units", 60, nil, "All of them together." },
             { "Value", 100, nil, "At the usual price." },
         },
+        learn = {
+            {
+                "Name",
+                nil,
+                nil,
+                "What a recipe you have not learned makes. Your skill is high enough to learn it now.",
+            },
+            { "Profit", 80, nil, "What one craft leaves at the prices now, after the materials and the cut." },
+            { "Est./day", 64, nil, "Units the market takes a day." },
+            { "To learn", 80, nil, "The trainer's price, or the cheapest recipe on sale." },
+            { "From", 150, "LEFT", "Who teaches it, or the recipe to buy." },
+            { "Pays back", 76, nil, "Crafts until the profit has paid for learning it." },
+        },
         merchants = {
             { "Name", nil, nil, "Items merchants sell only a few of at a time." },
             { "Merchant", 120, "LEFT", "Who sells it." },
@@ -114,6 +127,8 @@ ForeverFlip.classicWindow(function()
         sniper = "Turn on the sniper",
         scan = "Run a full scan",
         goodday = "Good day to sell (%d)",
+        cooldown = "Craft what is off its cooldown (%d)",
+        restock = "Restock what you keep (%d)",
     }
     local GOTO = {
         buy = "deals:all",
@@ -121,6 +136,8 @@ ForeverFlip.classicWindow(function()
         undercut = "undercuts",
         liquidate = "advisor:positions",
         goodday = "sell",
+        cooldown = "crafting",
+        restock = "crafting",
         total = "deals:all",
         siteplan = "deals:shop",
         siteitem = "deals:shop",
@@ -136,6 +153,8 @@ ForeverFlip.classicWindow(function()
         sniper = "Interface\\Icons\\Ability_Marksmanship",
         scan = "Interface\\Icons\\INV_Misc_Spyglass_03",
         goodday = "Interface\\Icons\\INV_Misc_PocketWatch_02",
+        cooldown = "Interface\\Icons\\INV_Alchemy_Elixir_04",
+        restock = "Interface\\Icons\\INV_Crate_01",
     }
 
     local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
@@ -237,7 +256,7 @@ ForeverFlip.classicWindow(function()
             GameTooltip:SetText(row.name:GetText() or "", 1, 1, 1)
             for i = 1, math.min(5, #items) do
                 local e = items[i]
-                local value = e.note or e.gold and money(e.gold) or e.count and ("x" .. e.count) or ""
+                local value = UI.common.planValue(e)
                 UI.tipPair(GameTooltip, e.name, value, 1, 0.82, 0)
             end
             if #items > 5 then
@@ -666,6 +685,34 @@ ForeverFlip.classicWindow(function()
             )
         )
         t.empty:SetShown(#all == 0)
+    end
+
+    function refresh.learn(t)
+        local all = F.Advisor.visible("learn", F.Advisor.learnable())
+        local list = t.sort(all, function(e, column)
+            return ({ column == 1 and nameOf(e.key), e.profit, e.perDay, e.cost, UI.common.learnFrom(e), e.crafts })[column]
+        end)
+        fillRows(t, list, function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "learn", e
+            r.key = e.key
+            r.icon:SetTexture(icon(e.id))
+            r.name:SetText(nameOf(e.key))
+            r.cols[1]:SetText(signed(e.profit))
+            r.cols[2]:SetText(e.perDay and UI.perDay(e.perDay) or "-")
+            r.cols[3]:SetText(money(e.cost))
+            r.cols[4]:SetText(UI.common.learnFrom(e))
+            r.cols[5]:SetText(tostring(e.crafts))
+        end)
+        t.empty:SetText(UI.common.learnEmpty())
+        t.empty:SetShown(#all == 0)
+        UI.advisorText:SetText(
+            UI.C.soft
+                .. L(
+                    "Recipes your skill already allows, with a profit at the prices now. A trainer you visited shows the real price."
+                )
+                .. "|r"
+        )
+        showButtons({})
     end
 
     function refresh.merchants(t)

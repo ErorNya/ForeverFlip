@@ -37,6 +37,7 @@ Form.FIELDS = {
     listings = { "listingCap", "relistGain" },
     undercuts = { "undercutPercent" },
     market = { "maxPricePercent" },
+    sniper = { "sniperMinPrice", "sniperMaxPrice", "sniperMinUnits" },
 }
 
 -- More than the grey line under a number says, shown first in its tooltip.
@@ -57,6 +58,9 @@ Form.HELP = {
     stackShare = "One click posts at most this many units of an item. The next click posts the rest.",
     listingCap = "Post next and Post all skip an item that already has this many auctions.",
     relistGain = "An undercut auction is offered for cancelling only if a new post would bring at least this much more, after the lost deposit.",
+    sniperMinPrice = "The sniper and the quick scan leave out what costs less a unit. The shopping list keeps its own prices.",
+    sniperMaxPrice = "The sniper and the quick scan leave out what costs more a unit. The shopping list keeps its own prices.",
+    sniperMinUnits = "Goods that stack need at least this many units on sale, so a single cheap herb does not take a check. Weapons, armor and other single items are not counted.",
     undercutPercent = "How far below the cheapest other seller your posts go. Used when you post and when Undercuts reposts. 0 = one price step.",
     maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = always follow the cheapest seller.",
     alertRepeatMinutes = "The same deal is told again only after this time.",
@@ -139,6 +143,31 @@ Form.SWITCHES = {
         "The shopping list still includes them",
         "The sniper and the quick scan skip weapons and armor, except those on the shopping list",
     },
+    professionPanel = {
+        "Panel beside the profession window",
+        "Cost, price, profit and what is missing",
+        "Shows what the recipe chosen in the game's profession window costs and leaves, and puts missing materials on the shopping list when you click",
+    },
+    sniperNoMaterials = {
+        "Skip materials",
+        "Cloth, ore, herbs, gems, reagents",
+        "The sniper and the quick scan skip trade goods, gems and reagents, except those on the shopping list",
+    },
+    sniperNoConsumables = {
+        "Skip consumables",
+        "Potions, food, scrolls, ammunition",
+        "The sniper and the quick scan skip consumables and ammunition, except those on the shopping list",
+    },
+    sniperNoRecipes = {
+        "Skip recipes",
+        "Patterns, plans, formulas",
+        "The sniper and the quick scan skip recipes, except those on the shopping list",
+    },
+    sniperNoOther = {
+        "Skip everything else",
+        "Bags, quest items and the rest",
+        "The sniper and the quick scan skip what is in none of the kinds above, except what is on the shopping list",
+    },
     learnBrowsing = {
         "Learn from my searches",
         "Use manual Buy-tab searches to update prices",
@@ -175,6 +204,7 @@ Form.SWITCHES = {
         "Share full scans with every Forever Flip user of the realm",
     },
 }
+Form.SNIPER_KINDS = { "sniperNoGear", "sniperNoMaterials", "sniperNoConsumables", "sniperNoRecipes", "sniperNoOther" }
 Form.STRATEGY_TIP = "Shows or hides these rows in All. The strategy's own page always stays."
 Form.STRATEGY_NOTE = "Turn a strategy off to hide its rows from All. Its dedicated page stays available."
 
@@ -216,7 +246,7 @@ function UI.optionSet(setting, on)
         if setting == "safeColors" then
             (UI.theme and UI.theme.applyPreferences or UI.common.paintMeanings)()
         end
-        if setting == "sniperNoGear" and on then
+        if setting:sub(1, 8) == "sniperNo" and on then
             F.Sniper.dropSkipped()
         end
     end
@@ -554,6 +584,7 @@ function UI.saveSettings()
     -- A switched unit is worth the same today, so the deals found stay as they are.
     R.apply(s, moved, units)
     local priced, vendor = R.apply(s, typed, units)
+    F.Sniper.dropSkipped()
     if priced then
         F.Scan.onSettings(not vendor, true)
     end
@@ -1002,9 +1033,7 @@ function Form.import(input)
     if sniper ~= nil and sniper ~= (F.db.settings.sniper and true or false) then
         F.Deals.setSniper(sniper)
     end
-    if F.db.settings.sniperNoGear then
-        F.Sniper.dropSkipped()
-    end
+    F.Sniper.dropSkipped()
     F.Scan.onSettings(not vendor, true)
     Form.applied()
     if pack.unknown > 0 then

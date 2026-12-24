@@ -274,7 +274,13 @@ ForeverFlip.classicWindow(function()
         sellTitle:SetText(L("Sell to this merchant"))
         view.sellRows = {}
         for i = 1, MERCHANT_SELL_ROWS do
-            view.sellRows[i] = merchantRow(view, -26 - (i - 1) * 18, false)
+            local row = merchantRow(view, -26 - (i - 1) * 18, false)
+            -- Only on a piece whose materials bring more than the merchant (Trade.unusableGearList).
+            row.keep = button(row, "Disenchant", 80, function() end)
+            row.keep:SetHeight(17)
+            row.keep:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+            UI.common.disenchantOnHover(row.keep)
+            view.sellRows[i] = row
         end
         local below = -30 - MERCHANT_SELL_ROWS * 18
         view.sellAll = button(view, "Sell all", 160, sellAll)
@@ -403,7 +409,7 @@ ForeverFlip.classicWindow(function()
             UI.merchantButton:Hide()
             return
         end
-        local gear = F.Trade.unusableGearList()
+        local gear, better = F.Trade.unusableGearList()
         -- One merchant sale at a time: while one goes, the gear button waits for it.
         local selling = F.Trade.sellingToVendor and F.Trade.sellingToVendor()
         local function busy(message)
@@ -434,24 +440,33 @@ ForeverFlip.classicWindow(function()
             UI.merchantButton:Hide()
         end
         view.sellNote:ClearAllPoints()
-        if #list == 0 then
+        if #list + #better == 0 then
             view.sellNote:SetPoint("TOPLEFT", view, "TOPLEFT", 8, -30)
             view.sellNote:SetPoint("TOPRIGHT", view, "TOPRIGHT", -8, -30)
         end
+        -- The pieces to disenchant stand first: the list shows no more than its rows.
         for i, row in ipairs(view.sellRows) do
-            local v = list[i]
+            local v = better[i] or list[i - #better]
+            row.keep.toDisenchant = v and v.disenchant and v or nil
+            row.keep:SetShown(row.keep.toDisenchant ~= nil)
             if v then
+                row.value:ClearAllPoints()
+                if v.disenchant then
+                    row.value:SetPoint("RIGHT", row.keep, "LEFT", -6, 0)
+                else
+                    row.value:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+                end
                 row.icon:SetTexture(icon(v.id))
                 row.bag, row.slot = v.bag, v.slot
                 local name = v.link and v.link:gsub("|h%[(.-)%]|h", "|h%1|h") or (v.id and U.itemInfo(v.id)) or v.key
                 row.text:SetText(name .. (v.count > 1 and (" x" .. v.count) or ""))
-                row.value:SetText(U.money(v.price))
+                row.value:SetText(v.disenchant and "~" .. U.money(v.disenchant) or U.money(v.price))
                 row:Show()
             else
                 row:Hide()
             end
         end
-        if #list == 0 then
+        if #list + #better == 0 then
             view.sellNote:SetText(
                 L("Nothing to sell here: no item in the bags is worth more to a merchant (hidden items are left out).")
             )
@@ -471,7 +486,7 @@ ForeverFlip.classicWindow(function()
         local offers = F.Merchant.offers()
         view.buyOffset = math.max(0, math.min(view.buyOffset or 0, #offers - MERCHANT_BUY_ROWS))
         view.buyTitle:SetText(
-            L("Buy here, sell on the auction house")
+            L(UI.common.offersTitle(offers))
                 .. (
                     #offers > MERCHANT_BUY_ROWS
                         and string.format(
@@ -496,24 +511,35 @@ ForeverFlip.classicWindow(function()
                 else
                     row.text:SetTextColor(1, 1, 1)
                 end
-                local dot = " " .. UI.C.dim .. L("•") .. "|r "
-                fitLine(
-                    row.prices,
-                    UI.C.soft
-                        .. L("Vendor")
-                        .. "|r "
-                        .. U.money(o.unit)
-                        .. dot
-                        .. UI.C.soft
-                        .. L("AH")
-                        .. "|r "
-                        .. U.money(o.exit),
-                    U.money(o.unit) .. " " .. UI.C.dim .. "->|r " .. U.money(o.exit)
-                )
-                local gain = UI.C.good .. "+" .. U.money(math.floor(o.each)) .. "|r"
-                local perDay = string.format("~%.1f/%s", o.perDay, L("day"))
-                fitLine(row.gain, gain .. " " .. UI.C.soft .. L("each") .. "|r" .. dot .. perDay, gain .. dot .. perDay)
-                row.cost:SetText(L("Cost") .. ": " .. U.money(math.ceil(o.unit * o.qty)))
+                if o.shop then
+                    local prices, cost = UI.common.listOffer(o)
+                    fitLine(row.prices, prices, U.money(o.unit))
+                    row.gain:SetText(UI.C.good .. L("Shopping list") .. "|r")
+                    row.cost:SetText(cost)
+                else
+                    local dot = " " .. UI.C.dim .. L("•") .. "|r "
+                    fitLine(
+                        row.prices,
+                        UI.C.soft
+                            .. L("Vendor")
+                            .. "|r "
+                            .. U.money(o.unit)
+                            .. dot
+                            .. UI.C.soft
+                            .. L("AH")
+                            .. "|r "
+                            .. U.money(o.exit),
+                        U.money(o.unit) .. " " .. UI.C.dim .. "->|r " .. U.money(o.exit)
+                    )
+                    local gain = UI.C.good .. "+" .. U.money(math.floor(o.each)) .. "|r"
+                    local perDay = string.format("~%.1f/%s", o.perDay, L("day"))
+                    fitLine(
+                        row.gain,
+                        gain .. " " .. UI.C.soft .. L("each") .. "|r" .. dot .. perDay,
+                        gain .. dot .. perDay
+                    )
+                    row.cost:SetText(L("Cost") .. ": " .. U.money(math.ceil(o.unit * o.qty)))
+                end
                 row.buy.offer = o
                 row.index, row.link = o.index, o.link
                 row.buy:SetText(L("Buy") .. " " .. o.qty)

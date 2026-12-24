@@ -44,7 +44,7 @@ class FieldTests(unittest.TestCase):
             end
             assert(R.valid(key, f.native, F.Data.DEFAULTS[key]), key .. ' has a default the box refuses')
         end
-        assert(n == 29, n)''')
+        assert(n == 32, n)''')
 
     def test_a_number_is_read_with_its_sign_and_never_cut_to_fit(self):
         run(RULES + r'''assert(R.read('minROI', 'percent', '12,5 %') == .125)

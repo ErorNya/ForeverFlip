@@ -256,13 +256,46 @@ local function sameOrder(a, b)
     return true
 end
 
+-- Buys for the selected recipe. With none selected it buys for all the products kept in stock that
+-- fall short (Crafting.restock).
+function UI.common.craftShopButton(canStart, why)
+    local run = UI.materialRun
+    local short = not UI.craftSelected and F.Crafting.restock() or {}
+    if run and run.owner == "restock" or short[1] then
+        local caption = string.format(L("Restock (%d)"), #short)
+        UI.common.materialButton("restock", UI.craftShop, UI.craftStop, true, nil, caption)
+    else
+        UI.common.materialButton("craft", UI.craftShop, UI.craftStop, canStart, why)
+    end
+end
+
+local function startRestock()
+    local list = F.Crafting.restock()
+    local needs = F.Crafting.restockNeeds(list)
+    if not list[1] then
+        return
+    elseif not next(needs) then
+        F.Engine.notify(L("You hold the materials for everything you keep in stock."))
+        return
+    end
+    UI.common.reviewNeeds("restock", needs, {
+        title = L("Restock"),
+        subtitle = string.format(L("%d products"), #list),
+    })
+end
+
 function UI.craftStartRun()
-    if UI.materialRun and UI.materialRun.owner == "craft" then
-        UI.materialRunStep("craft")
+    local run = UI.materialRun
+    if run and (run.owner == "craft" or run.owner == "restock") then
+        UI.materialRunStep(run.owner)
         return
     end
     local s = UI.craftSelected
-    if not s or s.learned == false or s.missing then
+    if not s then
+        startRestock()
+        return
+    end
+    if s.learned == false or s.missing then
         return
     end
     local crafts, products = requestedCrafts(s)
@@ -538,7 +571,7 @@ function UI.refreshCrafting()
             UI.craftMaterials(s, plan)
         )
     end
-    UI.common.materialButton("craft", UI.craftShop, UI.craftStop, canStart, why)
+    UI.common.craftShopButton(canStart, why)
     UI.layoutCraftActions()
 end
 
@@ -837,9 +870,9 @@ function UI.common.watchDisenchant(book)
     end
 end
 
--- Sets the button's cast for the first item of the queue; none when it is empty, a cast or loot window
+-- Sets the button's cast for `item`, or else for the first item of the queue; none when it is empty, a cast or loot window
 -- is still running (that click would be lost on a busy cast) or the materials have no room.
-function UI.aimDisenchant(b)
+function UI.aimDisenchant(b, item)
     if inCombat() then
         return nil
     end
@@ -847,9 +880,10 @@ function UI.aimDisenchant(b)
     local nextItem = not busy
             and F.Disenchant.canDisenchant()
             and F.Compat.freeReagentSlots() > 0
-            and F.Disenchant.queue()[1]
+            and (item or F.Disenchant.queue()[1])
         or nil
     if nextItem then
+        F.Disenchant.aimed = { id = nextItem.id, at = F.Engine.clock() }
         b:SetAttribute("type", "spell")
         b:SetAttribute("spell", F.Disenchant.SPELL)
         b:SetAttribute("target-bag", nextItem.bag)
@@ -860,6 +894,77 @@ function UI.aimDisenchant(b)
         b:SetAttribute("target-slot", nil)
     end
     return nextItem
+end
+
+-- Only a secure button may cast, and one inside a window keeps that window from closing in a fight. So
+-- one waits apart and lies over a Disenchant button while the pointer is on it, never in combat.
+-- `b.toDisenchant`: the piece in the bags, { bag, slot, id, link, disenchant, price }.
+local function dropShield()
+    local s = UI.disenchantShield
+    if s and rawget(s, "over") and not inCombat() then
+        s.over = nil
+        s:Hide()
+        s:ClearAllPoints()
+    end
+end
+
+local function buildShield()
+    local s = CreateFrame("Button", "ForeverFlipDisenchantGear", UIParent, "SecureActionButtonTemplate")
+    s:SetFrameStrata("FULLSCREEN_DIALOG") -- above whichever window the button is in
+    s:RegisterForClicks("AnyUp", "AnyDown") -- both, as the profession book's button (below)
+    s:SetScript("PreClick", function(self)
+        F.Engine.input()
+        local item = rawget(self, "over") and rawget(self.over, "toDisenchant")
+        local info = item and F.Compat.bagItem(item.bag, item.slot)
+        if info and info.hyperlink == item.link then
+            UI.aimDisenchant(self, item)
+        elseif not inCombat() then
+            self:SetAttribute("type", nil)
+        end
+    end)
+    s:SetScript("OnEnter", function(self)
+        local item = rawget(self, "over") and rawget(self.over, "toDisenchant")
+        if not item or not GameTooltip then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L("Disenchant"), 1, 0.82, 0)
+        GameTooltip:AddLine(
+            string.format(
+                L("Materials worth about %s, against %s from this merchant. The piece is destroyed."),
+                U.money(item.disenchant),
+                U.money(item.price)
+            ),
+            1,
+            1,
+            1,
+            true
+        )
+        UI.tipShow(GameTooltip)
+    end)
+    s:SetScript("OnLeave", function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then
+            GameTooltip:Hide()
+        end
+        dropShield()
+    end)
+    s:RegisterEvent("PLAYER_REGEN_DISABLED")
+    s:SetScript("OnEvent", dropShield)
+    UI.disenchantShield = s
+    return s
+end
+
+function UI.common.disenchantOnHover(b)
+    b:HookScript("OnEnter", function(self)
+        if not rawget(self, "toDisenchant") or inCombat() then
+            return
+        end
+        local s = UI.disenchantShield or buildShield()
+        s.over = self
+        s:SetAllPoints(self)
+        s:Show()
+    end)
+    b:HookScript("OnHide", dropShield)
 end
 
 function UI.professionBook()

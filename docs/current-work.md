@@ -69,14 +69,30 @@ with a small loss (`autoVerify`, `vendorMargin`, `shareAuto`), the two merges an
 Written the same day for [issue 18](https://github.com/ErorNya/ForeverFlip/issues/18) and not checked in the game yet (T109): crafted stock
 goes by its item's name, so a sale by mail finds it, and `Trade.repairCrafts` corrects what each character saved before.
 Written the same day and not checked in the Retail client yet (T110): on Retail a craft enters the stock from the table
-`TRADE_SKILL_ITEM_CRAFTED_RESULT` carries, matched to the cast by the item made (`Crafting.settle`). Still open there: a craft counts
-only the first quality of each material (`bookCraft` reads the recipe's `r`), so with materials bought in a higher quality it is not booked.
+`TRADE_SKILL_ITEM_CRAFTED_RESULT` carries, matched to the cast by the item made (`Crafting.settle`). Materials of a higher quality are booked
+since the work after beta 2 (`Crafting.watchCrafts`, T123).
 Written the same day from the workspace's `docs/research/competitors-2026-12-24.md` and not checked in the game yet (T120): deals stop at
 the units of a unique item the player can still carry (`Trade.carryRoom`), and To vendor suggests one unit of a stack no merchant has
-paid for (`Deals.testBuy`, Shift-click on Buy). T116 to T118 are kept for the workspace's improvement plan.
+paid for (`Deals.testBuy`, Shift-click on Buy).
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
+Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T132):
+- Data: Cooking and Mining, trainers' prices, one crystal for epics above 60, results near a Salvager apart, Retail crafts by quality.
+- Help on the pages: cost to make, the money of My auctions, the mail's end, the shopping list and Disenchant at a merchant, craft
+  only what sells, a search in Settings.
+- Features: sniper limits, cooldowns, To learn, the profession panel, keep in stock, gold over time, the other house's auctions, Remove purchase.
+
+Not done of that plan: 2.5 (perks) waits for T118. For 2.6 the sales estimate was measured on EU Normal, Alliance, and no constant was
+changed, because no price copy on this PC holds the whole day after a saved scan. Repeat it with the save of 23 December
+(`before-lua-techniques-20261223/auto-install-20261223-110031`) and a copy of the site's prices with all of 24 December. 2.7 needed no change:
+the site already leaves out lots posted again (`prices.fates`), and a test in `site/` holds it.
+Remove purchase was tried on every purchase of copies of both saved files on the maintainer's PC: stock, lots, days and money add up in all ten.
+
+The published `ForeverFlipSync.exe` of beta 2 was checked on VirusTotal on 24 December: 5 of 70 scanners name it, Microsoft among them
+(`Trojan:Win32/Wacatac.B!ml`), and the download link has none of 93. It is the file CI built, and between the betas Sync's code changed only
+in the version and one part of its window. That points to a false alarm about an unsigned program, but does not prove one. The maintainer can send the file to
+Microsoft as [CONTRIBUTING](../CONTRIBUTING.md) describes.
 The ten fixes of stage 1 of `docs/plans/ff-improvement-plan-2026-12-24.md` are written and not checked in the game yet (T111 to T115,
 T119): the goblin auctioneers' house, thousands commas in prices, the game's auction notices, a deposit over the purse, full
 bags on Disenchant, limited goods at a merchant (migration 17), cooldown recipes and the materials of build 71619 in Levelling,

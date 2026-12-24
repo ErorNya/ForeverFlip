@@ -377,6 +377,27 @@ R.FIELDS = {
         unit("percent", 10, "Of usual price · 0 off"),
         unit("money", HUGE, "Maximum per unit · 0 off")
     ),
+    sniperMinPrice = field(
+        "Lowest unit price",
+        "exact",
+        unit("percent", 1, "Of wallet · 0 off"),
+        unit("money", HUGE, "Per unit · 0 off"),
+        { gold = "wallet", none = 0, view = true }
+    ),
+    sniperMaxPrice = field(
+        "Highest unit price",
+        "exact",
+        unit("percent", 1, "Of wallet · 0 unlimited"),
+        unit("money", HUGE, "Per unit · 0 unlimited"),
+        { gold = "wallet", none = 0, view = true }
+    ),
+    sniperMinUnits = field(
+        "Least units on sale",
+        "exact",
+        unit("percent", 10, "Of a full stack · 0 off"),
+        unit("units", 100000, "Units on sale now · 0 off"),
+        { view = true }
+    ),
     alertDuration = field(
         "Banner duration",
         "exact",
@@ -735,6 +756,11 @@ R.OPTIONS = {
     autoVerify = BOOLEAN,
     sniper = BOOLEAN,
     sniperNoGear = BOOLEAN,
+    professionPanel = BOOLEAN,
+    sniperNoMaterials = BOOLEAN,
+    sniperNoConsumables = BOOLEAN,
+    sniperNoRecipes = BOOLEAN,
+    sniperNoOther = BOOLEAN,
     learnBrowsing = BOOLEAN,
     alerts = BOOLEAN,
     alertSound = BOOLEAN,

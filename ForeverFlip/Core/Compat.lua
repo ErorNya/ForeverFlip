@@ -22,6 +22,11 @@ local function documented(namespace, name, bare)
 end
 C.documented = documented
 
+-- A Free Trial account, or one without game time: the game closes the auction house on it at once.
+function C.limitedAccount()
+    return GameLimitedMode_IsActive ~= nil and GameLimitedMode_IsActive() == true
+end
+
 local function has(ns, ...)
     if type(ns) ~= "table" then
         return false
@@ -403,6 +408,30 @@ function C.spellName(spell)
         return C_Spell.GetSpellName and C_Spell.GetSpellName(spell) or nil
     end
     return GetSpellInfo and GetSpellInfo(spell) or nil
+end
+
+-- What the open profession trainer teaches: { name, cost, skill, item }, for the services its window
+-- lists. nil at a class trainer and without the calls.
+function C.trainerServices()
+    if not (IsTradeskillTrainer and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceCost) then
+        return nil
+    end
+    local ok, trades = pcall(IsTradeskillTrainer)
+    if not ok or not trades then
+        return nil
+    end
+    local out = {}
+    for i = 1, tonumber(GetNumTrainerServices()) or 0 do
+        local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(i)
+        local skill = GetTrainerServiceSkillReq and select(2, GetTrainerServiceSkillReq(i))
+        out[#out + 1] = {
+            name = GetTrainerServiceInfo(i),
+            cost = GetTrainerServiceCost(i),
+            skill = skill,
+            item = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil,
+        }
+    end
+    return out
 end
 
 -- The names of the other add-ons that are loaded, for the bug report.

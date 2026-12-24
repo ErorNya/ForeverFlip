@@ -62,10 +62,10 @@ namespace, here written as `F`.
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), posting rules and queues, durations, own auctions, undercut checks and cancelling, invoices and sale rate, vendor selling, journal summary. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
-| `Merchant.lua` | `F.Merchant` | Merchant → auction house offers, buying from a merchant, what merchants really pay (buyback list). |
+| `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
-| `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. |
+| `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices and the recipes worth learning now. |
 | `Bids.lua` | `F.Bids` | Bid candidates, checks, placing bids, won and outbid bids. |
 | `Share.lua` | `F.Share` | Shared scans: snapshot, text form, addon messages, the realm channel (ask / have / request), receiving and merging. |
 | `Advisor.lua` | `F.Advisor` | What to do next: the plan (gold a minute), turnover of deals, the stock review (sell now / wait / hold), the sniper's catch (`sniperStats`), prices that learn from sell-through, what to gather, other houses of the realm, rivals named by price checks, every character's stock, limited merchants, the craft queue, the login report. Calls no game API but `Compat`'s. |
@@ -88,10 +88,12 @@ namespace, here written as `F`.
 | `UIAnalytics.lua` | `F.UI` | Statistics, Analytics and KPI pages. |
 | `UICrafting.lua` | `F.UI` | Crafting page. |
 | `UILevelling.lua` | `F.UI` | Professions → Levelling page. |
-| `UIJournal.lua` | `F.UI` | Journal page. |
-| `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, Gathering, Houses, Rivals, Warehouse. |
+| `UIJournal.lua` | `F.UI` | Journal page, and the question before a purchase leaves the journal in both windows. |
+| `UIAdvisor.lua` | `F.UI` | Advisor pages: Plan, Stock review, Gathering, To learn, Houses, Rivals, Warehouse. |
 | `UISettingsForm.lua` | `F.UI.common.form` | What both windows' Settings pages share: number boxes with their unit and draft, saving all or nothing, profile cards' texts, the package dialogs, the switches' words. |
 | `UISettings.lua` | `F.UI` | Settings pages of the Modern window; `ClassicSettings.lua` draws the Classic ones. |
+| `UISettingSearch.lua` | `F.UI.common` | The search field of Settings in both windows: it reads the names and explanations off the pages and leads to the row. |
+| `UIProfession.lua` | `F.UI.common` | The panel beside the game's profession window, in every look. The chosen recipe comes from the game's `EventRegistry`, so nothing of that window is called or written. |
 | `UIScanCard.lua` | `F.UI` | The foot of the side menu: the last scan, the sniper's state, Discord and Sync. |
 | `UIPageFoot.lua` | `F.UI` | What stands under a page's table: the foot with totals and pages, and the action bar. |
 | `UIDialog.lua` | `F.UI` | The shell of the pop-up windows: header, list panel and the panel of buttons. |

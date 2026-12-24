@@ -442,9 +442,9 @@ function UI.materialRunStep(owner)
     UI.refresh()
 end
 
-function UI.common.materialButton(owner, button, stop, canStart, reason)
+function UI.common.materialButton(owner, button, stop, canStart, reason, caption)
     local it, run = UI.materialRunCurrent(owner)
-    local label = L("Buy materials")
+    local label = caption or L("Buy materials")
     if it then
         if it.op then
             label = it.op.state == "quoted" and L("Confirm purchase")

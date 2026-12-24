@@ -41,6 +41,9 @@ local sectionIcons = {
     Visibility = "eye",
     Scanning = "search",
     ["Background work"] = "refresh-cw",
+    ["Prices and units"] = "coins",
+    Professions = "book-open",
+    ["Kinds of items"] = "filter",
     ["Automatic sharing"] = "upload",
     ["Send my price history"] = "download",
     ["Sync status"] = "database",
@@ -117,7 +120,15 @@ local PURPOSE = {
     },
     Scanning = {
         "Optional",
-        "Repeat full scans for a broad refresh. Use Sniper for items close to a deal. Skip gear to reduce those searches. Turn off learning if your manual searches should leave price history alone.",
+        "Repeat full scans for a broad refresh. Use Sniper for items close to a deal. Turn off learning if your manual searches should leave price history alone.",
+    },
+    ["Prices and units"] = {
+        "Optional",
+        "What the sniper and the quick scan look at. The full scan and the shopping list are not limited by these.",
+    },
+    ["Kinds of items"] = {
+        "Optional",
+        "Skip the kinds you do not trade. The checks then go to the rest, and what is on the shopping list is still looked for.",
     },
     ["Background work"] = {
         "Optional",
@@ -470,11 +481,15 @@ local function block(p, title, side, note)
         height = height or (dense and DENSE_ROW or ROW)
         c.rule(depth)
         local r = { card = c, mid = -(depth + height / 2 + EDGE / 2) }
-        c.space(height)
+        local top = c.space(height)
         c.count = c.count + 1
         if label then
             local name = words(c, labelFont(), L(label))
             r.name, r.label = name, label
+            r.found = UI.common.settingRow(p, name, label, about, title)
+            if r.found then
+                r.found.card, r.found.top, r.found.height = c, top, height
+            end
             if about then
                 r.note = words(c, noteFont(), L(about))
             end
@@ -596,6 +611,7 @@ UI.common.unitGroup = unitGroup
 -- what the number is taken of, follows the unit and ends in what the number is worth now.
 local function field(c, key, route)
     local r = c.row(R.field(key).label, "")
+    r.found.body = Form.HELP[key]
     local e = editbox(c, 93.1)
     e:SetSize(93.1, 25.5)
     local surface = rawget(e, "ffField")
@@ -651,6 +667,7 @@ local function cardCheck(c, label, body, checked, onClick, about)
     box.label, box.row = r.name, r
     if body then
         hint(box, label, body)
+        r.found.body = body
     end
     return box
 end
@@ -756,6 +773,7 @@ function UI.createSettings(p)
     UI.createProfileSettings(pages.presets)
     UI.createBuyingSettings(pages.general)
     UI.createSellingSettings(pages.safety)
+    UI.createSniperSettings(pages.sniper)
     UI.createMessageSettings(pages.messages)
     UI.createDisplaySettings(pages.display)
     UI.createDeveloperSettings(pages.developer)
@@ -1156,6 +1174,7 @@ function UI.createBuyingSettings(p)
         name:SetPoint("LEFT", strategies, "TOPLEFT", x, mid + T.TEXT_LIFT)
         name:SetPoint("RIGHT", box, "LEFT", -8, T.TEXT_LIFT)
         box.label = name
+        UI.common.settingRow(p, name, strategy[2], nil, "Strategies in All")
         hint(box, strategy[2], Form.STRATEGY_TIP)
         UI.strategySwitches[key] = box
     end
@@ -1467,7 +1486,7 @@ end
 -- The foot -----------------------------------------------------------------------------------
 -- One Save for the numbers of every page. A page with numbers always shows it; another page shows
 -- it while something typed elsewhere waits.
-local EDIT_PAGES = { presets = true, general = true, safety = true, messages = true, display = true }
+local EDIT_PAGES = { presets = true, general = true, safety = true, sniper = true, messages = true, display = true }
 
 function UI.createSettingsBar(parent)
     local bar = CreateFrame("Frame", nil, parent)
@@ -1555,6 +1574,15 @@ function UI.noSavedData()
     })
 end
 
+-- Some pages are drawn when they are first asked for.
+function UI.common.buildSettings(page)
+    local build = rawget(page, "build")
+    if build then
+        build(page)
+        page.build = nil
+    end
+end
+
 -- Which Settings page shows (UI.SETTING_PAGES); UI.show calls it for settings:<page>.
 function UI.setSettingsFrame(id)
     local frames = UI.settingFrames
@@ -1562,11 +1590,7 @@ function UI.setSettingsFrame(id)
         id = "general"
     end
     local active = frames[id]
-    local build = rawget(active, "build")
-    if build then
-        build(active)
-        active.build = nil
-    end
+    UI.common.buildSettings(active)
     UI.settingsTab = id
     for name, frame in pairs(frames) do
         if name ~= id then
@@ -1778,11 +1802,17 @@ function UI.refreshKeys()
     end
 end
 
+-- What the sniper and the quick scan look at.
+function UI.createSniperSettings(p)
+    fields(block(p, "Prices and units", 1), "sniper", "settings:sniper")
+    choices(p, block(p, "Kinds of items", 2), unpack(Form.SNIPER_KINDS))
+end
+
 -- Scanning ----------------------------------------------------------------------------------
 -- Scans, what runs between them, and sharing their history with other players.
 function UI.createScanSettings(p)
     local scanning = block(p, "Scanning", 1)
-    choices(p, scanning, "autoScan", "sniper", "sniperNoGear", "learnBrowsing")
+    choices(p, scanning, "autoScan", "sniper", "learnBrowsing")
     scanning.hint("Turn off learning to keep manual searches out of your history.")
     local background = block(p, "Background work", 1)
     choices(p, background, "backgroundSearch", "autoVerify")
@@ -2300,8 +2330,10 @@ function UI.createTooltipSettings(p)
     card = block(p, "Your data", 2)
     option("tooltipStock", "Your stock", "What you hold, sold and have on sale", "What you hold, sold and have on sale")
     card.hint("References and warnings appear automatically when the data is strong enough.")
+    choices(p, block(p, "Professions", 2), "professionPanel")
     function refreshOptions()
         UI.tooltipMode.sync()
+        syncChecks(p)
         local off = F.db.settings.tooltipPrices == false
         for key, box in pairs(switches) do
             local value = F.db.settings[key]

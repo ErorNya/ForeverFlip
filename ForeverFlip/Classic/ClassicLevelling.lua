@@ -165,7 +165,8 @@ ForeverFlip.classicWindow(function()
         fill(UI.levelTable, plan and plan.steps or {}, function(r, s)
             r.historyID = s.recipe and s.recipe.item
             r.icon:SetTexture(s.recipe and s.recipe.item > 0 and icon(s.recipe.item) or 134400)
-            r.name:SetText(stepName(s))
+            local trainer = s.learn and s.learn.name
+            r.name:SetText(stepName(s) .. (trainer and "  " .. UI.C.dim .. trainer .. "|r" or ""))
             r.cols[1]:SetText(s.kind == "rank" and tostring(s.from) or s.from .. "-" .. s.to)
             r.cols[2]:SetText(
                 s.kind == "rank" and "" or s.safe > s.crafts and s.crafts .. " (" .. s.safe .. ")" or tostring(s.crafts)
@@ -205,6 +206,9 @@ ForeverFlip.classicWindow(function()
             )
             if plan.gap then
                 lines[#lines + 1] = string.format(L("No recipe gives points past %d."), plan.gap)
+            end
+            if F.Levelling.GATHERED[state.line] then
+                lines[#lines + 1] = L("Mining ore raises the skill too, so you may need fewer bars.")
             end
             if next(plan.unknownPrices) or plan.unknownTraining then
                 lines[#lines + 1] = L("Some prices are unknown; the total leaves them out.")

@@ -68,9 +68,9 @@ sellers and what to know before buying.
 | **Deals** | All · Resale · Market reset · Bids · To vendor · Between houses · Disenchant · Crafting · Levelling |
 | **Shopping list** | My list · My bids · Hidden |
 | **Selling** | For sale · Hidden · My auctions · Undercuts |
-| **Advisor** | Plan · Stock review · Gathering · Houses · Rivals · Warehouse |
+| **Advisor** | Plan · Stock review · Gathering · To learn · Houses · Rivals · Warehouse |
 | **Analytics** | Overview · By item · Journal and profit |
-| **Settings** | Profile · Buying · Selling · Scanning · Alerts · Interface · Tooltips · Shortcuts · Data |
+| **Settings** | Profile · Buying · Selling · Scanning · Sniper · Alerts · Interface · Tooltips · Shortcuts · Data |
 
 Forever Flip remembers the last page you opened, and each entry opens the tab you used last.
 
@@ -245,8 +245,14 @@ page while processing the current one. It checks up to 200 leading candidates ag
 A partial scan keeps usable results and reports missing data. With several gear endings, the
 cheapest price may belong to another version. A resale needs the exact version check.
 
-To leave weapons and armor out of the sniper and the quick scan, switch on **The sniper and the quick scan skip weapons and armor**
-under **Settings → Scanning**. Equipment on your shopping list is still watched.
+**Settings → Sniper** says what the sniper and the quick scan look at, so their checks go to what you trade:
+
+- **Lowest unit price** and **Highest unit price** leave out what costs less or more a unit.
+- **Least units on sale** leaves out goods that stack while fewer units than that are listed. Weapons, armor and other single
+  items are not counted.
+- The switches under **Kinds of items** skip weapons and armor, materials, consumables, recipes and everything else.
+
+What is on your shopping list is still looked for, whatever these say. The full scan is not limited by them.
 
 ## Deals pages
 
@@ -482,7 +488,7 @@ out.
 | Column | Meaning |
 |---|---|
 | Qty | Units in the bags. |
-| Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. |
+| Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. **Craft (12)** means the product sells slowly, so only 12 of your units go into it for a day of sales. The hover of the item's price says where the rest goes. |
 | Sells at | The price of a quick sale. For **Craft** and **Disenchant**, what one unit is worth that way. |
 | Patient | The price sales usually reach. It takes longer. |
 | Sure | The chance one unit sells within 2 days at the Sells at price. A **Craft** row shows the chance of the product, a **Disenchant** row that of the materials (always an estimate, marked `~`), and **Vendor** is 100%. |
@@ -584,7 +590,12 @@ Your active auctions, with:
 | My price | Your unit price. |
 | Cheapest other | The cheapest listing of another seller, after a check. |
 | Status | **Lowest**, **Undercut**, **Only yours** (nobody else sells the item; with a * the last full scan says so), **Only yours?** (the check got no answer, and the last full scan saw no other seller), **Sold** (the gold is in the mail), **Not checked** or **No answer** (the check got no answer). **Below floor** marks an auction that asks less than the item may be posted at now, with **Flag auctions below the floor** on. |
-| Time | The game's remaining time band. |
+| Time | The game's remaining time band. For a sold auction, the time until the mail with its gold. |
+
+The foot of the page adds the deposits your open auctions hold. They come back with a sale.
+
+On WoW Forever your auctions in the other house stand greyed under the ones of this house, with the house and how long ago you
+saw them, because the game shows only the house you are at. From here they can be neither checked nor cancelled.
 
 Buttons:
 
@@ -596,7 +607,7 @@ Buttons:
 - **Refresh** reloads your auctions from the server.
 - **Search** looks the chosen item up on the Buy page.
 - **Cancel auction** cancels the selected auction. The item comes back by mail. **The deposit is
-  lost**, and the game may charge more for cancelling. The loss is booked in the journal once the
+  lost**, and the game may charge more for cancelling. Hover the button to see both sums before you click. The loss is booked in the journal once the
   cancel is confirmed (the next list of your auctions, about 2 seconds later, or the "Auction
   cancelled" mail), once per auction; a cancel the server refused costs nothing.
 - **Relist cheaper**, behind the **…** button, is there when the chosen auction is undercut and a new post
@@ -618,7 +629,7 @@ advises the one that brings the most money. You choose.
 
 Each undercut auction is listed with your price, the cheaper price, the units ahead of yours, and
 the advice. The first undercut auction opens by itself; click a row to open another. The card beside the
-list shows your listing, the cheapest competitor, how fast rivals answer and what each way out brings.
+list shows your listing, the cheapest competitor, how fast rivals answer, when the cheaper lots end and what each way out brings.
 The bar under it has a button for every option that is possible now. After you answer one, the next opens, and the button
 waits a moment so a double click cannot answer it too. With no undercut auctions the card is hidden.
 
@@ -698,6 +709,9 @@ Under the figures:
 - **Where your gold is**: gold in the purse, on the auction house, in undercut auctions and in the bags.
 - **Earned by item**: the items that brought the most in the period. **By item** opens the full list.
 - **When things sell**: your sales by hour of the day. Click an hour to filter the items beside it.
+- **Gold over time**, a choice of the strategy card: the gold of all your characters on the realm at the end of each day, with their
+  stock at cost on top, so buying stock does not look like a loss. Units on sale are part of the stock. The stock is written down from
+  this version on, so earlier days show gold alone. In Classic, press the coin beside the period buttons.
 - **Profit by strategy**: **Current deals** shows what the offers of each strategy would bring now,
   **Purchased lots** what the lots you bought in the period turned into. Click a strategy to open it.
 
@@ -760,6 +774,14 @@ a recipe that loses gold. Hover over a disabled button to see which requirement 
    the total and click **Confirm purchase**. **Stop** keeps your quantities and switches. The shopping list
    stays unchanged.
 
+### Keep a product in stock
+
+Choose the recipe in the game's profession window and type a number under **Keep in stock** in the [panel](#profession-window) beside it.
+Forever Flip then counts the product in the bags, bank, mail and auctions of all your characters on the realm. With fewer
+than that, **Advisor → Plan** says how many products are short. On **Deals → Crafting**, with no recipe chosen, the materials button
+reads **Restock (N)** and opens the purchase window for the materials of all the missing crafts. Nothing is bought or crafted without your click.
+Clear the number to stop.
+
 ## Levelling a profession
 
 In **Deals → Levelling**, choose the profession, a route (cheapest, balanced or fastest) and the skill you
@@ -768,6 +790,8 @@ number to plan for a character that is further on. It lists what to craft for ea
 way and what the materials cost at today's prices. **Materials** shows what you need.
 **Buy materials** opens the same [purchase window](#crafting) for the whole plan.
 Crafts are averages. The number in brackets is enough 49 times in 50.
+Cooking and Mining are there too. Mining ore raises the skill as well, so you may need fewer bars than the plan says.
+Open a trainer's window once and the plan uses that trainer's price and name, for all your characters of the faction.
 Transmutes, Mooncloth and other recipes with a cooldown are never steps, because you cannot make them in a row.
 Scan the auction house first.
 
@@ -787,6 +811,10 @@ merged into one purchase lot.
   unsold and failed purchases.
 - **Export CSV** opens the whole journal as CSV text. Press **Copy text**, then Ctrl+C, and paste it into a
   spreadsheet. `/ff export` does the same.
+
+**Remove purchase** takes a purchase you never made out of the books. Choose it in the table; in Modern the button is behind **…**. The addon
+asks first. The units leave your stock, and what you sold since gets its real cost and profit. A purchase older than the
+journal, or one that went into a craft or a disenchant, cannot be taken out. Sync does not remove it from the website's journal.
 
 **Next character** and **All houses** choose whose trades and which auction houses are listed.
 
@@ -836,8 +864,9 @@ The Advisor says what to do next with your money, your stock and your time. It b
 cancels nothing: it shows where to do it.
 
 - **Plan.** What to do now, the most gold a minute first: buy the deals found, post your items, sell
-  junk to a merchant, repost undercut auctions, sell stock that loses value and craft profitable
-  products. **Gold**
+  junk to a merchant, repost undercut auctions, sell stock that loses value, craft profitable
+  products, make what is off its cooldown and restock what you [keep](#keep-a-product-in-stock). Cooldowns count for all your characters
+  of the realm once each has opened its profession window; the hover names the ones still running. **Gold**
   is what doing it gains: the profit of a purchase; for posting and losing stock, what the auction
   house pays above a merchant; for junk, what the merchant pays less what it cost. Hover a line to
   see its largest items. Click it to choose it; the button in the bar goes there. **Good day to sell** names items that usually sell dearer at this time of the week. Under them,
@@ -860,6 +889,8 @@ cancels nothing: it shows where to do it.
   cloth): price, units the market
   takes a day and the gold a day that is, what you have, and the long price. Under it, your recipes
   made of them against selling the materials.
+- **To learn.** WoW Forever only: the recipes your skill already allows, the most profit a craft first. It shows what learning one costs, at a
+  trainer you visited or for the cheapest recipe on sale, who teaches it, and after how many crafts it has paid for itself.
 - **Houses.** Items cheap in one auction house of your realm and selling in another by 20% or more,
   after the cut of the house you sell in. Scan the neutral house of a goblin town too to fill it.
   **Seen** says how old the buy price is; one older than a day is grey and listed last.
@@ -886,7 +917,8 @@ not delete prices, sales or journal history, and they do not change the plan on 
 
 ## Settings
 
-In the Modern interface, open **Forever Flip → Settings** and choose a page.
+In the Modern interface, open **Forever Flip → Settings** and choose a page, or type a word into **Find a setting** and click the
+one you meant. The field searches names and explanations, in Classic too.
 
 - **Profile** holds the five [trading profiles](#trading-presets) and the numbers they set: the least
   profit and return of each kind of deal, how much gold one deal and one item may take, and the
@@ -899,6 +931,7 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
 - **Scanning** controls full scans, the sniper, background checks and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
+- **Sniper** sets the prices, the units on sale and the kinds of items the [sniper and the quick scan](#quick-scan) look at.
 - **Alerts** controls the [deal banner](#alerts), sounds, taskbar flash and chat messages.
 - **Interface** controls appearance, opening behaviour, the setup window and window scale. **Pixel Perfect**
   uses one screen pixel per design pixel when the window fits. It scales down for a smaller
@@ -906,7 +939,7 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
   as 1.1. It applies when you press **Save**. If you tuck the window
   behind a screen edge, right-click its header to bring it back.
 - **Tooltips** sets the [item lines](#item-tooltips) to **Off**, **Only with Shift** or **Always**, and which
-  lines appear.
+  lines appear. **Professions** there switches the [panel](#profession-window) beside the game's profession window.
 - **Shortcuts** lets you assign [shortcuts](#key-bindings).
 - **Data** shows what is saved, ignored items and sellers, the [settings package](#settings-package)
   and reset options. Open **Diagnostics** to see how long each part of a full scan took and why
@@ -915,7 +948,7 @@ In the Modern interface, open **Forever Flip → Settings** and choose a page.
   last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
   and clear the log.
 
-Classic 3.5 has the same nine pages in the same order, with the opening mode, starting tab and start page
+Classic 3.5 has the same ten pages in the same order, with the opening mode, starting tab and start page
 under **Interface → Opening**. It leaves out the options that only the Modern window has.
 
 ### Percent and Exact
@@ -1209,6 +1242,7 @@ stay.
 | **Vendor pays** | What a merchant pays: the game's Sell Price, marked `*` only when the safety margin is set. |
 | **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first: (1 − s) / s, s = the chance one post sells (your own share of posts that sold, else from the units sold a day and how often rivals undercut over the post's duration; at most 20). Commodities pay the deposit of a stack of 20, per unit. The deposit is for the duration the item's post would go for (the Duration setting, or Auto's choice for the item). |
 | **Disenchant** | The materials' value after the cut, for a character who can disenchant. |
+| **Cost to make** | For a product of a recipe this character has learned: what its materials cost now, and the profit or loss of one. |
 | **Best: …** | Which of these pays the most. |
 | **30-day price** | The item's long price (its usual price averaged over about a month) and how far today's usual price is from it, once a week of scans kept it. 30% or more above it, the tooltip warns of a **peak** (buying to resell is riskier, and resales count that); 25% or more below it, a **dip** (cheap to buy, sell without hurry). |
 
@@ -1237,6 +1271,9 @@ the mailbox.
   and the rest is taken. With full bags the gold still comes out.
 - It stops when the mailbox closes or nothing more can be taken, and prints a summary in chat with the number
   of letters left.
+
+The game deletes auction mail with what it holds after 30 days. When that is three days away or less for any of your characters, the chat says so
+at login.
 
 Every auction mail is read for the books as it appears in the mailbox, whether you take it with this
 button, with the game's own mailbox or with another mail addon:
@@ -1277,6 +1314,10 @@ merchant's name in the header. The buttons under the list repair your gear and s
   wear or wield (a druid's axes, a mage's mail): bound pieces, which never go on the list above, and
   unbound ones the auction house would not pay more for. Cloaks, rings, necks, trinkets and off-hand
   items fit every class and are kept; so are hidden items and stock bought for resale.
+- When the materials of such a piece are worth more than this merchant pays and you can disenchant, its row on the Forever Flip tab has a
+  **Disenchant** button. It destroys the piece. The button does not work in combat.
+- What is on your [shopping list](#shopping-list-and-ignored-items) and costs no more here than your price stands above the profitable goods, marked
+  **Buy here**. Units bought this way count the list down.
 - The **Forever Flip** tab lists the same items under **Sell to this merchant**, each with what the
   merchant pays; **Sell all** and **Gear I can't use** sell them. **Keep** on a row takes the item
   off the list for good (a skinning knife, bandages): it is the same as **Hide** on Selling → For
@@ -1299,8 +1340,12 @@ The merchant's prices are remembered for the [Crafting](#crafting) page.
 
 ### Profession window
 
-Opening a profession window saves its recipes for the Crafting page. Nothing is shown in the window
-itself.
+Opening a profession window saves its recipes for the Crafting page.
+
+A panel beside the window shows what the chosen recipe costs to make, what the product sells at, the profit and how many sell a day. Set the number of
+crafts and press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant sells is
+left out and named. **Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
+Close the panel for this visit, or switch it off under **Settings → Tooltips → Professions**.
 
 ## Key bindings
 
@@ -1371,6 +1416,8 @@ saved in the SavedVariables file (see [Troubleshooting](#troubleshooting)).
 
 ## Troubleshooting
 
+- **Nothing opens at the auctioneer on a Free Trial account or without game time:** the game closes the auction house to these accounts. The chat
+  says so once.
 - **The auction house is named "EU Normal" instead of a realm:** the WoW Forever client no longer
   gives a realm name, so the house is named after the region and ruleset. Prices saved before under
   "?" or an empty name move there by themselves.

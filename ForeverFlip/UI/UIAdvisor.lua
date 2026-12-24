@@ -1,5 +1,5 @@
--- Forever Flip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, Houses, Rivals
--- and Warehouse. One page with six views (advisor:<view>), each its own table over one chart and one
+-- Forever Flip window: the Advisor pages (F.Advisor): Plan, Stock review, Gathering, To learn, Houses,
+-- Rivals and Warehouse. One page with seven views (advisor:<view>), each its own table over one chart and one
 -- action bar; the figures come from F.Advisor, which never touches the window. Locals of the earlier
 -- UI files come through UI.shared.
 local UI = ForeverFlip.UI
@@ -89,6 +89,20 @@ local VIEWS = {
         { "Units", 105.8, nil, "All of them together." },
         { "Value", 176.1, nil, "At the usual price.", money = true },
     },
+    learn = {
+        { "Name", nil, nil, "What a recipe you have not learned makes. Your skill is high enough to learn it now." },
+        {
+            "Profit",
+            121,
+            nil,
+            "What one craft leaves at the prices now, after the materials and the cut.",
+            money = true,
+        },
+        { "Est./day", 87.8, nil, "Units the market takes a day." },
+        { "To learn", 121, nil, "The trainer's price, or the cheapest recipe on sale.", money = true },
+        { "From", 220, nil, "Who teaches it, or the recipe to buy." },
+        { "Pays back", 110, nil, "Crafts until the profit has paid for learning it." },
+    },
     merchants = {
         { "Name", nil, nil, "Items merchants sell only a few of at a time." },
         { "Merchant", 200, nil, "Who sells it." },
@@ -117,6 +131,8 @@ local ACTION = {
     sniper = "Turn on the sniper",
     scan = "Run a full scan",
     goodday = "Good day to sell (%d)",
+    cooldown = "Craft what is off its cooldown (%d)",
+    restock = "Restock what you keep (%d)",
 }
 local GOTO = {
     buy = "deals:all",
@@ -124,6 +140,8 @@ local GOTO = {
     undercut = "undercuts",
     liquidate = "advisor:positions",
     goodday = "sell",
+    cooldown = "crafting",
+    restock = "crafting",
     total = "deals:all",
     siteplan = "deals:shop",
     siteitem = "deals:shop",
@@ -139,6 +157,8 @@ local ACTION_ICON = {
     sniper = "crosshair",
     scan = "search",
     goodday = "trending-up",
+    cooldown = "refresh-cw",
+    restock = "layers",
     details = "layers",
 }
 
@@ -151,6 +171,8 @@ local REASON = {
     undercut = { "Acting should bring %s more than waiting.", "Someone sells cheaper, but waiting pays as much." },
     liquidate = { nil, "They sell slowly or below cost: waiting costs more." },
     goodday = { "%s sells dearer than usual now: %s.", nil },
+    cooldown = { "Best: %s, %s profit.", nil },
+    restock = { nil, "You hold fewer than the number you set." },
     sniper = { nil, "It watches for cheap new lots between full scans." },
     scan = { nil, "No prices here yet: the other advice needs them." },
     details = { nil, "The deals that fit your budget, with what they should bring." },
@@ -160,6 +182,26 @@ local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning
 
 local function money(c)
     return U.finite(c) and U.money(math.floor(c + 0.5)) or "—"
+end
+
+-- What the hover of a plan's line says beside one of its items.
+function UI.common.planValue(e)
+    if e.left then
+        return string.format(L("ready in %s"), UI.duration(e.left))
+    end
+    return e.note or e.gold and money(e.gold) or e.count and ("x" .. e.count) or ""
+end
+
+-- Where a recipe of the To learn view comes from.
+function UI.common.learnFrom(e)
+    return e.item and nameOf("i:" .. e.item) or e.from or L("trainer")
+end
+
+function UI.common.learnEmpty()
+    return L(
+        F.AH.isRetail() and "The recipe book covers WoW Forever only."
+            or "No recipe to learn now brings a profit, or the prices are missing: a full scan gives them."
+    )
 end
 
 local function signed(c)
@@ -374,7 +416,7 @@ end
 local PLAN_SIZE = { row = 45.7, head = 30, icon = 14.9, gap = 8.8, even = true }
 local PAD = 8.8
 local RIVAL_SIZE = { row = 34.25, head = 30.25, icon = 1, gap = 0 }
-local GO = { houses = { "Between houses", "transfer" } }
+local GO = { houses = { "Between houses", "transfer" }, learn = { "Levelling", "levelling" } }
 function UI.createAdvisor(p)
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     UI.advisorPage, UI.advisorList = p, list
@@ -471,7 +513,7 @@ function UI.createAdvisor(p)
         end
         for i = 1, math.min(5, #items) do
             local e = items[i]
-            local value = e.note or e.gold and money(e.gold) or e.count and ("x" .. e.count) or ""
+            local value = UI.common.planValue(e)
             UI.tipPair(GameTooltip, e.name, value, 1, 0.82, 0)
         end
         if #items > 5 then
@@ -1010,6 +1052,37 @@ function refresh.chars(t)
     end
 end
 
+function refresh.learn(t)
+    local all = F.Advisor.visible("learn", F.Advisor.learnable())
+    showList(
+        t,
+        "learn",
+        all,
+        function(e, column)
+            return ({ column == 1 and nameOf(e.key), e.profit, e.perDay, e.cost, UI.common.learnFrom(e), e.crafts })[column]
+        end,
+        function(r, e)
+            r.advisorHideTab, r.advisorHideRow = "learn", e
+            r.key = e.key
+            r.icon:SetTexture(icon(e.id))
+            r.name:SetText(nameOf(e.key))
+            r.cols[1]:SetText(signed(e.profit))
+            r.cols[2]:SetText(e.perDay and UI.perDay(e.perDay) or "—")
+            r.cols[3]:SetText(money(e.cost))
+            r.cols[4]:SetText(UI.common.learnFrom(e))
+            r.cols[5]:SetText(tostring(e.crafts))
+        end,
+        L(
+            "Recipes your skill already allows, with a profit at the prices now. A trainer you visited shows the real price."
+        )
+    )
+    if #all == 0 then
+        t.explain(UI.common.learnEmpty(), UI.scanStep(true))
+    else
+        t.empty:Hide()
+    end
+end
+
 function refresh.merchants(t)
     local all = F.Advisor.visible("merchants", F.Advisor.limited())
     showList(t, "merchants", all, function(e, column)
@@ -1081,6 +1154,7 @@ function UI.refreshAdvisor()
             plan = A.shownPlan,
             positions = A.positions,
             rivals = A.rivals,
+            learn = A.learnable,
             gather = function()
                 return A.gathering(UI.advisorGather)
             end,

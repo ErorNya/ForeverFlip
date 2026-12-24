@@ -100,6 +100,7 @@
    "C_Timer.After",
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
+   "C_TradeSkillUI.CraftRecipe",
    "C_TradeSkillUI.GetRecipeInfo",
    "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"
@@ -171,6 +172,8 @@
    "TRADE_SKILL_ITEM_CRAFTED_RESULT",
    "TRADE_SKILL_LIST_UPDATE",
    "TRADE_SKILL_SHOW",
+   "TRAINER_SHOW",
+   "TRAINER_UPDATE",
    "UI_ERROR_MESSAGE",
    "UI_SCALE_CHANGED",
    "UNIT_SPELLCAST_FAILED",
@@ -280,6 +283,7 @@
    "C_Timer.After",
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
+   "C_TradeSkillUI.CraftRecipe",
    "C_TradeSkillUI.GetRecipeInfo",
    "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"
@@ -351,6 +355,8 @@
    "TRADE_SKILL_ITEM_CRAFTED_RESULT",
    "TRADE_SKILL_LIST_UPDATE",
    "TRADE_SKILL_SHOW",
+   "TRAINER_SHOW",
+   "TRAINER_UPDATE",
    "UI_ERROR_MESSAGE",
    "UI_SCALE_CHANGED",
    "UNIT_SPELLCAST_FAILED",

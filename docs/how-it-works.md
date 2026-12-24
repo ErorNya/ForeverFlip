@@ -558,11 +558,14 @@ the latest available lots for that piece while the scan is fresh.
      of item level 21–30 give Greater Magic Essence when they yield essence. Those of
      item level 51–60 give a shard 3% of the time, armor 5%.
    - Blue items give one shard, with a 0.5% chance of a Nexus Crystal instead from level 56.
-   - Epic items from level 40 yield shards or Nexus Crystals.
+   - Epic items from level 40 yield shards or Nexus Crystals. Above level 60 they count as one crystal: the client's data allows two, but
+     the disenchants other players logged gave one, and a value too high makes you overpay.
 2. **Your own disenchants.** When a Disenchant cast starts, the addon records the target item
    and adds the loot to the item's band. From the first one they are mixed with the table, which
    counts as 20 disenchants (`DE.TABLE_WEIGHT`): `(own units + 20 × table) / (own disenchants + 20)`. A band
-   without a table is learned from 15 of your own (Settings → Data shows how many bands are learned).
+   without a table is learned from 15 of your own (Settings → Data shows how many bands are learned). A result with a material the item is
+   not known to give is told in the chat and kept apart (`deSeen[band].odd`), because an Arcane Salvager nearby adds one and
+   nothing in the loot tells which. Retail has no full table to compare with, so there every result counts.
 3. **Value.** Each material is priced at its usual auction price after the cut. An essence is worth
    at most what its other form allows. Three lesser make one greater, and a greater splits into
    three lesser. Each material with an expected yield of at least 0.1 units needs a known price.
@@ -771,8 +774,9 @@ in one request.
      from the site (`Shopping.entry`; an entry outside its plan's hours or budget has none);
    - for gear, when disenchant deals are on: the disenchant value − the minimum profit.
 
-   With **Sniper ignores equipment** on, weapons and armor are not candidates unless an order,
-   a trip, the shopping list or a plan from the site names them.
+   The limits of **Settings → Sniper** (the price of a unit, the units on sale, the kinds of items) take an item out before this, unless an order,
+   a trip, the shopping list or a plan from the site names it (`skipped`). The kind comes from the item's class. The units are judged
+   for commodities only. A limit set while candidates wait takes those out of the queue too.
 
    A price at or below the threshold is a candidate, scored by how far below it is. An unchanged
    price is not judged again for 2 minutes (`S.REJUDGE`). A deal verified within 5 minutes
@@ -924,6 +928,12 @@ with it. The chat line is still read for a client that sends it. A notice told b
   would slide under it.
 - **Journal:** buy, post, sell, vendor, expired, cancel and return entries, the latest 500. Daily totals of it
   (`Data.daily`, 60 days) feed Analytics, so a busy week is not cut short by the 500-entry limit.
+- **Remove purchase** (`Data.removePurchase`): the item's stock before the purchase is worked back from today's, and every movement since is
+  booked again without it, so later sales, the item's totals and the days get their real figures. That is how a returned post booked as a
+  purchase leaves the books (`unbookReturns`). Sales nothing else covers count as sales of found items, with no cost. A
+  purchase is refused when one of its entries left the journal or its units went into a craft or a disenchant.
+- **Gold and stock by day** (`Analytics.goldDays`): a day without a visit keeps the amounts of the day before. A character first seen on a
+  later day counts with its first amount from the start, so it does not look like a gain.
 - **Invoices** (`Mail.record`, `Trade.onInvoice`). Seller invoices are read and booked as soon as the
   mailbox exposes them, before their gold is taken. Buyer, expired and cancelled mails wait for the
   money or items to be taken. Taking them happens through the Take auction mail button, or through
@@ -1012,7 +1022,9 @@ currency) is compared with its auction history:
 - **quantity:** about one day of measured sales times the item's [trust factor](#accounting), less
   the units already held, limited by the merchant's stock and your [budget](#money-limits).
 
-Only items with measured sales and a positive profit are listed, highest total profit first.
+Only items with measured sales and a positive profit are listed, highest total profit first. Above them stand the goods an entry of
+the shopping list wants at this price (`Shopping.atPrice`), in whole lots of the merchant's. They are booked with mode `shop` and count
+the list down as they reach the bags. Orders of Undercuts, trips and plans of the site are not asked here.
 
 A purchase (**Buy N**) and a sale to the merchant (**Sell all**, **Gear I can't use**) are booked only
 once the bags show them (`Merchant.track`, `Merchant.settle`): a purchase books the units that
@@ -1046,7 +1058,15 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
    - Retail books it from `TRADE_SKILL_ITEM_CRAFTED_RESULT`, which tells the item, its quality and the units but not the recipe.
      `Crafting.settle` gives the result to the oldest cast whose recipe makes that item, half a second after it came. Results with
      the same `operationID` are one craft. A cast without a result is forgotten after 10 seconds.
+   - On Retail the materials are the ones the craft was started with, in their qualities (`Crafting.watchCrafts` reads them off the call).
+     A slot nothing is known about counts its first quality.
    - Work for a crafting order, the reward for a first craft and an item enchanted in place are not stock.
+6. **Cooldowns** (`Crafting.cooldowns`). The game gives the seconds left of a recipe whose profession window is open. The time it is ready is
+   saved per character. Recipes that wait for the same moment share one cooldown, as transmutes do, so the plan counts only the best of them.
+7. **Keep in stock** (`Crafting.restock`). What the player has counts the bags, bank and mail of every character of the realm and their
+   auctions in every house. The missing units give the crafts, and `Crafting.restockNeeds` the materials for all of them.
+8. **Material into a craft.** The Craft way of Selling takes only as many units as the product's sales use up in `Crafting.PLAN_DAYS`
+   (one day), and the rest gets its next best way. There is no limit while the product goes to a merchant or its sales are not measured.
 
 **Buy materials** on Crafting and Levelling uses a separate order for each material.
 A material cheaper to make is replaced by its own materials. The addon checks live listings

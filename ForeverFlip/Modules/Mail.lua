@@ -324,9 +324,11 @@ function Mail.toSell()
         local left = spare[b.key]
         if left == nil then
             left = 0
-            if not T.hidden(b.key) and not T.concealed(b.key, b.id) and T.sellWay(b.key, b.id) == "auction" then
+            if not T.hidden(b.key) and not T.concealed(b.key, b.id) then
                 local held = T.bagCount(b.key)
-                left = held - F.Market.reserveUnits(F.db.settings, held + T.onSale(b.key))
+                local name, _, q = T.sellWay(b.key, b.id, held)
+                local reserve = F.Market.reserveUnits(F.db.settings, held + T.onSale(b.key))
+                left = math.min(T.unitsFor("auction", name, q, held), held - reserve)
             end
         end
         if not b.bound and b.count <= left and not T.keepsTool(b.key, b.id, tools) then
@@ -363,6 +365,39 @@ function Mail.count()
         end
     end
     return n
+end
+
+-- The game deletes an auction letter with what it holds 30 days after it came. The earliest such time
+-- of the letters shown is kept for the login; the mailbox shows 50 letters at once.
+Mail.WARN_DAYS = 3
+function Mail.keepDeadline()
+    local first
+    for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+        local days = select(7, GetInboxHeaderInfo(i))
+        if U.finite(days) and Mail.isAuction(i) then
+            first = math.min(first or days, days)
+        end
+    end
+    F.Engine.char().mailEnds = first and F.Engine.clock() + math.floor(first * 86400) or nil
+end
+
+-- A line for each character whose auction letters are deleted within WARN_DAYS.
+function Mail.deadlines()
+    local lines, now = {}, F.Engine.clock()
+    for owner, c in pairs(F.db.chars) do
+        local left = type(c) == "table" and U.finite(c.mailEnds) and c.mailEnds - now
+        if left and left <= 0 then
+            c.mailEnds = nil
+        elseif left and left <= Mail.WARN_DAYS * 86400 then
+            local text = left < 86400
+                    and "%s: auction mail with gold or items is deleted in %d h. Take it at a mailbox."
+                or "%s: auction mail with gold or items is deleted in %.1f days. Take it at a mailbox."
+            left = left < 86400 and math.max(1, math.floor(left / 3600)) or left / 86400
+            lines[#lines + 1] = string.format(F.Locale.text(text), F.Engine.characterName(owner), left)
+        end
+    end
+    table.sort(lines)
+    return lines
 end
 
 -- What became of the auction a letter tells about: sold, bought, won (a bid), expired, cancelled or

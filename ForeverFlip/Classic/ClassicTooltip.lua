@@ -389,6 +389,7 @@ ForeverFlip.classicWindow(function()
         if order then
             UI.common.tipOrder(tooltip, id, section, grey)
         end
+        UI.common.costToMake(line, id)
         local crafts = UI.craftRoutes(id, 3, now)
         if #crafts > 0 then
             local values, lows, lower = {}, {}, false

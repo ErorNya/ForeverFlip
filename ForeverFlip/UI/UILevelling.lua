@@ -86,33 +86,12 @@ function UI.common.buyLevelMaterials()
             needs[row.item] = row.buy
         end
     end
-    local items, rest = F.Crafting.needList(needs)
-    if not UI.showMaterialPopup then
-        UI.startMaterialRun("level", items)
-        UI.refresh()
-        return
-    end
-    local materialCost = 0
     local professionName = L(F.Levelling.NAMES[state.line] or state.line or "Levelling")
-    for _, item in ipairs(items) do
-        materialCost = materialCost + item.max * item.qty
-    end
-    for _, item in ipairs(rest) do
-        materialCost = materialCost + item.merchantTotal
-    end
-    local title = string.format(L("Buy materials for %s"), professionName)
-    local subtitle = string.format(
-        L("Skill %d–%d  ·  %d materials  ·  total %s"),
-        plan.from,
-        plan.to,
-        #items + #rest,
-        U.money(math.floor(materialCost + 0.5))
-    )
-    local options = { title = title, subtitle = subtitle, product = plan.to, rest = rest }
-    UI.showMaterialPopup("level", items, options, function(apply)
-        UI.startMaterialRun("level", apply(items))
-        UI.refresh()
-    end)
+    UI.common.reviewNeeds("level", needs, {
+        title = string.format(L("Buy materials for %s"), professionName),
+        subtitle = string.format(L("Skill %d–%d"), plan.from, plan.to),
+        product = plan.to,
+    })
 end
 
 function UI.createLevelling(p)
@@ -330,6 +309,9 @@ local function overview(plan, rows, materials, total, need, missing, short)
         warning = string.format(L("No recipe gives points past %d."), plan.gap)
         lines[#lines + 1] = UI.C.warn .. warning .. "|r"
     end
+    if F.Levelling.GATHERED[state.line] then
+        lines[#lines + 1] = L("Mining ore raises the skill too, so you may need fewer bars.")
+    end
     if missing or plan.unknownTraining then
         warning = L("The estimate excludes missing material and training prices.")
         lines[#lines + 1] = UI.C.warn .. warning .. "|r"
@@ -449,6 +431,7 @@ local function showStep(step, byItem)
     )
     if step.learn then
         lines[#lines + 1] = metric("To learn", learnText(step))
+            .. (step.learn.name and "  (" .. step.learn.name .. ")" or "")
     end
     if step.safe > step.crafts then
         lines[#lines + 1] = string.format(L("Allow for up to %d crafts to cover most unlucky runs."), step.safe)

@@ -178,6 +178,7 @@ ForeverFlip.classicWindow(function()
         if reason then
             head[2] = gold("Why") .. " " .. reason
         end
+        head[#head + 1] = UI.common.craftShareLine(w)
         return head, UI.common.saleRoutes(w, q, vendor)
     end
 

@@ -70,6 +70,21 @@ local function learned(id)
     return nil -- the spell book is asked when the page is drawn (C.learnedMap), not saved
 end
 
+C.COOLDOWN = F.Static.recipeCooldowns -- recipe -> seconds
+
+-- When the recipe can be crafted again, as the game says it now: 0 with none running. Kept for the
+-- recipes known to have a cooldown (F.Static, Forever's own) and for any the game has shown one of.
+local function readCooldown(kept, id, isLearned, now)
+    local seconds, _, charges = C_TradeSkillUI.GetRecipeCooldown(id)
+    if not isLearned then
+        kept[id] = nil
+    elseif U.finite(seconds) and seconds > 0 and (charges or 0) == 0 then
+        kept[id] = math.floor(now + seconds + 0.5)
+    elseif kept[id] or C.COOLDOWN[id] then
+        kept[id] = 0
+    end
+end
+
 local function validID(id)
     return U.finite(id) and id > 0 and math.floor(id) == id
 end
@@ -181,6 +196,8 @@ function C.learn()
         return 0, true
     end
     local saved, n, loading = recipes(), 0, false
+    local c, now = F.Engine.char(), F.Engine.clock()
+    c.cooldowns = c.cooldowns or {}
     for _, id in ipairs(ids) do
         if validID(id) then
             local got, s = pcall(T.GetRecipeSchematic, id, false)
@@ -200,6 +217,9 @@ function C.learn()
                         slots = slots,
                     }
                     n = n + 1
+                    if T.GetRecipeCooldown then
+                        readCooldown(c.cooldowns, id, saved[id].learned or knowsSpell(id), now)
+                    end
                 else
                     loading = true
                 end
@@ -448,7 +468,6 @@ end
 -- from what is bought. Recipes with a cooldown (transmutes, Mooncloth) are left out: they cannot
 -- supply a run of crafts.
 C.CRAFT_DEPTH = 3
-C.COOLDOWN = F.Static.recipeCooldowns -- recipe -> seconds
 
 local function link(index, item, id)
     if not item then
@@ -830,9 +849,9 @@ function C.materialRoutes(id, limit)
     end
     local list = {}
     for _, row in ipairs(candidates) do
-        local value = F.Market.craftValue(row, id, unit)
+        local value, uses = F.Market.craftValue(row, id, unit)
         if value and value > 0 then
-            list[#list + 1] = { value = value, name = row.name, row = row, unit = unit }
+            list[#list + 1] = { value = value, name = row.name, row = row, unit = unit, uses = uses }
         end
     end
     if #list > 1 then
@@ -842,6 +861,21 @@ function C.materialRoutes(id, limit)
     end
     cache.items[id] = list
     return limited(list)
+end
+
+-- What one unit of the item costs to make by the cheapest recipe the character knows, and the profit
+-- of it (nil without a price to sell at); nil when nothing known makes it.
+function C.costToMake(id)
+    local each, profit
+    for _, row in ipairs(C.profits()) do
+        if row.out == id and row.learned and not row.missing then
+            local n = math.max(1, row.n or 1)
+            if not each or row.cost / n < each then
+                each, profit = row.cost / n, row.profit and row.profit / n
+            end
+        end
+    end
+    return each, profit
 end
 
 -- Sure of a recipe's product on the route its row takes: 1 at a vendor. Returns sure, approx.
@@ -856,6 +890,17 @@ end
 
 function C.materialRoute(id)
     return C.materialRoutes(id, 1)[1]
+end
+
+-- Units of the material that the product's sales of C.PLAN_DAYS take, as C.plan counts them. nil: no
+-- limit, as a merchant buys any number of the product, or its sales are not measured yet.
+function C.unitsWanted(route)
+    local row = route.row
+    if row.route ~= "auction" or not row.perDay then
+        return nil
+    end
+    local crafts = math.floor((row.perDay * C.PLAN_DAYS - C.have(row.out)) / math.max(1, row.n or 1))
+    return math.max(0, crafts) * route.uses
 end
 
 local function betterProfit(a, b)
@@ -884,6 +929,99 @@ local function mergePrices(previous, changed)
     return out
 end
 
+-- What one craft of the recipe costs and brings, as a row of the Crafting page.
+local function rowOf(id, r, ctx, history, now, prices)
+    local cost, missing = 0, nil
+    local reagents, inputs = {}, nil
+    local seen = r.out and { [r.out] = true } or {}
+    for _, slot in ipairs(recipeSlots(r)) do
+        local best
+        for _, option in ipairs(slot.options or {}) do
+            local unit, _, _, _, nested = priced(history, option[1], ctx, 0, seen, true, prices)
+            if unit and (not best or unit < best.unit) then
+                best = { id = option[1], qty = option[2] or 1, unit = unit, nested = nested }
+            end
+        end
+        if not best then
+            local fallback = slot.options and slot.options[1]
+            missing = fallback and fallback[1]
+            if fallback then
+                reagents[#reagents + 1] = { fallback[1], fallback[2] or 1 }
+            end
+            break
+        end
+        reagents[#reagents + 1] = { best.id, best.qty }
+        cost = cost + best.unit * best.qty
+        if best.nested then
+            inputs = inputs or {}
+            addInputs(inputs, best.nested, best.qty)
+        end
+    end
+    local row = {
+        id = id,
+        name = r.name,
+        out = r.out,
+        n = r.n,
+        nMax = r.nMax or r.n,
+        missing = missing,
+        reagents = reagents,
+        inputs = inputs,
+    }
+    if not missing then
+        local price, h = F.Deals.sellPriceOf(F.AH.keyFor(r.out), history)
+        local vendor = F.AH.vendorPrice(r.out)
+        local auction, perDay, deposit
+        local key = F.AH.keyFor(r.out)
+        if price then
+            local s = key and F.Deals.rateOf(key, h, price, now, r.n) or {}
+            perDay = s.known and s.perDay or nil
+            local kind = key and U.parseKey(key)
+            local left, _, paid = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
+            auction, deposit = left, paid
+            -- Sure of selling one craft's products at the usual price (as Selling's).
+            row.sure, row.approx = F.Deals.sureOf(key, price, r.n, now)
+            -- Watched long enough and nobody bought one: its asking price earns nothing.
+            if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
+                auction, row.sure, row.neverSold = nil, nil, true
+            end
+        end
+        local vendorValue = vendor and vendor * r.n or nil
+        if auction and (not vendorValue or auction > vendorValue) then
+            row.value, row.route = auction, "auction"
+        elseif vendorValue then
+            row.value, row.route = vendorValue, "vendor"
+        end
+        -- The same rule as Selling's Best (Trade.sellWay): when both routes pass their
+        -- thresholds, F.Market.routeVerdict decides, or leaves it open ("undecided").
+        if auction and vendorValue then
+            local n = math.max(1, r.n or 1)
+            local routes = F.Market.sellRoutes({
+                cost = cost / n,
+                vendor = vendor,
+                post = price,
+                net = auction / n,
+                lost = deposit / n,
+            }, n, F.db.settings)
+            local quality = key and F.Deals.qualityAt(key, price, now)
+            local verdict = F.Market.routeVerdict(routes, {
+                sure = row.sure,
+                reliable = quality and quality.reliable,
+            }, F.db.settings)
+            if verdict then
+                row.route = verdict.way
+                row.value = verdict.way == "vendor" and vendorValue or auction
+            end
+        end
+        if row.route then
+            row.exit = row.route == "vendor" and vendor or price
+            row.risk = row.route == "vendor" and 0 or deposit
+        end
+        row.cost, row.perDay, row.key = math.floor(cost), perDay, key
+        row.profit = row.value and row.value - row.cost or nil
+    end
+    return row
+end
+
 function C.computeProfits(countUnlearned, now, history, partial)
     local out, prices = {}, {}
     local ctx = partial and partial.ctx or C.context(C.learnedMap())
@@ -895,94 +1033,7 @@ function C.computeProfits(countUnlearned, now, history, partial)
             unlearned = unlearned + 1
         end
         if countUnlearned or not C.hidden(learnedMap[id]) then
-            local cost, missing = 0, nil
-            local reagents, inputs = {}, nil
-            local seen = r.out and { [r.out] = true } or {}
-            for _, slot in ipairs(recipeSlots(r)) do
-                local best
-                for _, option in ipairs(slot.options or {}) do
-                    local unit, _, _, _, nested = priced(history, option[1], ctx, 0, seen, true, prices)
-                    if unit and (not best or unit < best.unit) then
-                        best = { id = option[1], qty = option[2] or 1, unit = unit, nested = nested }
-                    end
-                end
-                if not best then
-                    local fallback = slot.options and slot.options[1]
-                    missing = fallback and fallback[1]
-                    if fallback then
-                        reagents[#reagents + 1] = { fallback[1], fallback[2] or 1 }
-                    end
-                    break
-                end
-                reagents[#reagents + 1] = { best.id, best.qty }
-                cost = cost + best.unit * best.qty
-                if best.nested then
-                    inputs = inputs or {}
-                    addInputs(inputs, best.nested, best.qty)
-                end
-            end
-            local row = {
-                id = id,
-                name = r.name,
-                out = r.out,
-                n = r.n,
-                nMax = r.nMax or r.n,
-                missing = missing,
-                reagents = reagents,
-                inputs = inputs,
-            }
-            if not missing then
-                local price, h = F.Deals.sellPriceOf(F.AH.keyFor(r.out), history)
-                local vendor = F.AH.vendorPrice(r.out)
-                local auction, perDay, deposit
-                local key = F.AH.keyFor(r.out)
-                if price then
-                    local s = key and F.Deals.rateOf(key, h, price, now, r.n) or {}
-                    perDay = s.known and s.perDay or nil
-                    local kind = key and U.parseKey(key)
-                    local left, _, paid = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
-                    auction, deposit = left, paid
-                    -- Sure of selling one craft's products at the usual price (as Selling's).
-                    row.sure, row.approx = F.Deals.sureOf(key, price, r.n, now)
-                    -- Watched long enough and nobody bought one: its asking price earns nothing.
-                    if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
-                        auction, row.sure, row.neverSold = nil, nil, true
-                    end
-                end
-                local vendorValue = vendor and vendor * r.n or nil
-                if auction and (not vendorValue or auction > vendorValue) then
-                    row.value, row.route = auction, "auction"
-                elseif vendorValue then
-                    row.value, row.route = vendorValue, "vendor"
-                end
-                -- The same rule as Selling's Best (Trade.sellWay): when both routes pass their
-                -- thresholds, F.Market.routeVerdict decides, or leaves it open ("undecided").
-                if auction and vendorValue then
-                    local n = math.max(1, r.n or 1)
-                    local routes = F.Market.sellRoutes({
-                        cost = cost / n,
-                        vendor = vendor,
-                        post = price,
-                        net = auction / n,
-                        lost = deposit / n,
-                    }, n, F.db.settings)
-                    local quality = key and F.Deals.qualityAt(key, price, now)
-                    local verdict = F.Market.routeVerdict(routes, {
-                        sure = row.sure,
-                        reliable = quality and quality.reliable,
-                    }, F.db.settings)
-                    if verdict then
-                        row.route = verdict.way
-                        row.value = verdict.way == "vendor" and vendorValue or auction
-                    end
-                end
-                if row.route then
-                    row.exit = row.route == "vendor" and vendor or price
-                    row.risk = row.route == "vendor" and 0 or deposit
-                end
-                row.cost, row.perDay, row.key = math.floor(cost), perDay, key
-                row.profit = row.value and row.value - row.cost or nil
-            end
+            local row = rowOf(id, r, ctx, history, now, prices)
             row.learned = learnedMap[id] ~= false
             out[#out + 1] = row
         end
@@ -991,17 +1042,173 @@ function C.computeProfits(countUnlearned, now, history, partial)
     return partial and mergePrices(partial, out) or out, unlearned, ctx
 end
 
+-- The same for a recipe that is not saved ({ out, n, r }, Levelling's). `prices` keeps the prices
+-- read while many are asked for.
+function C.craftRow(id, r, prices)
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    return rowOf(id, r, C.context(), history, F.Engine.clock(), prices)
+end
+
+-- A saved recipe for the panel beside the profession window: its row, with `short`, what `crafts` of
+-- it still need (C.needOrder), `lacks` = kinds missing, those without a price included, and `kinds`.
+function C.craftCard(id, crafts)
+    local r = recipes()[id]
+    if not r then
+        return nil
+    end
+    local row = C.craftRow(id, r, {})
+    local needs, short = {}, {}
+    row.lacks, row.kinds = 0, 0
+    -- Without a price for one of them the row stops there: the recipe names them all.
+    for _, m in ipairs(row.missing and r.r or row.reagents) do
+        needs[m[1]] = (needs[m[1]] or 0) + m[2] * crafts
+    end
+    for item, units in pairs(needs) do
+        row.kinds = row.kinds + 1
+        local left = units - C.have(item)
+        if left > 0 then
+            short[item], row.lacks = left, row.lacks + 1
+        end
+    end
+    row.short = C.needOrder(short)
+    return row
+end
+
+-- Puts what the row lacks on the shopping list at its usual price. Returns the number listed, and of
+-- those left out because a merchant sells them.
+function C.addMissing(row)
+    local listed, merchant = 0, 0
+    for _, need in ipairs(row.short) do
+        if need.source ~= "auction" then
+            merchant = merchant + 1
+        elseif F.Shopping.want(need.key, need.max, need.qty, need.name) then
+            listed = listed + 1
+        end
+    end
+    return listed, merchant
+end
+
+-- Keep at least `units` of a recipe's product in stock; 0 or nil: no longer.
+function C.keep(id, units)
+    local c = F.Engine.char()
+    c.keep = c.keep or {}
+    c.keep[id] = units and units > 0 and units or nil
+    F.Engine.changed()
+end
+
+-- What the product kept in stock counts: the bags, the bank and the mail of every character of the
+-- realm, and what they have on sale in any house.
+function C.inStock(id)
+    local units = C.have(id) + (F.Trade.listedUnits()[id] or 0)
+    for _, other in ipairs(F.Advisor.others(id)) do
+        units = units + other[2]
+    end
+    return units
+end
+
+-- The products this character keeps and has too few of: { id, name, want, have, crafts }.
+function C.restock()
+    local out = {}
+    for id, want in pairs(F.Engine.char().keep or {}) do
+        local r = recipes()[id]
+        local have = r and C.inStock(r.out)
+        if have and have < want then
+            out[#out + 1] = {
+                id = id,
+                name = U.itemInfo(r.out) or r.name,
+                want = want,
+                have = have,
+                crafts = math.ceil((want - have) / math.max(1, r.n or 1)),
+            }
+        end
+    end
+    table.sort(out, function(a, b)
+        return a.id < b.id
+    end)
+    return out
+end
+
+-- The materials all of `list` (C.restock) needs, less what the character holds: units by item.
+function C.restockNeeds(list)
+    local needs = {}
+    for _, e in ipairs(list) do
+        for _, m in ipairs(recipes()[e.id].r) do
+            needs[m[1]] = (needs[m[1]] or 0) + m[2] * e.crafts
+        end
+    end
+    for item, units in pairs(needs) do
+        local left = units - C.have(item)
+        needs[item] = left > 0 and left or nil
+    end
+    return needs
+end
+
+-- The crafts with a cooldown of every character on this realm, the first to be ready first:
+-- { id, name, who (nil: the one playing), left = seconds, 0 when ready, profit }. Recipes that wait
+-- for the same moment share one cooldown (transmutes do), so only the best of them is listed; those
+-- never seen running count as one too, because nothing tells yet which of them share.
+function C.cooldowns()
+    local mine, prefix = F.Engine.owner(), F.Engine.realmName() .. "-"
+    local now, history = F.Engine.clock(), F.Data.market(F.db, F.Engine.scope()).history
+    local ctx, prices, out = C.context(), {}, {}
+    for owner, c in pairs(F.db.chars) do
+        if owner:sub(1, #prefix) == prefix then
+            local groups = {}
+            for id, ready in pairs(c.cooldowns or {}) do
+                local r = c.recipes[id]
+                local profit = r and rowOf(id, r, ctx, history, now, prices).profit
+                local best = groups[ready]
+                if profit and (not best or profit > best.profit or profit == best.profit and id < best.id) then
+                    groups[ready] = {
+                        id = id,
+                        name = r.name,
+                        who = owner ~= mine and F.Engine.characterName(owner) or nil,
+                        left = math.max(0, ready - now),
+                        profit = profit,
+                    }
+                end
+            end
+            for _, e in pairs(groups) do
+                out[#out + 1] = e
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.left ~= b.left then
+            return a.left < b.left
+        elseif a.profit ~= b.profit then
+            return a.profit > b.profit
+        end
+        return (a.who or "") < (b.who or "")
+    end)
+    return out
+end
+
 -- Books one craft of a saved recipe. Materials the player holds as positions (bought on the
 -- auction house) carry their cost to the products as a chain (F.Data.convert); materials not held
--- are not counted. Nothing when no material is held.
-local function bookCraft(r, products)
+-- are not counted. Nothing when no material is held. `used` ({ [itemID] = units }, C.watchCrafts): the
+-- materials of a choice the craft was started with; a slot without one counts its first quality.
+local function bookCraft(r, products, used)
     local char = F.Engine.char()
     local inputs = {}
-    for _, m in ipairs(r.r) do
-        local key = F.AH.keyFor(m[1])
+    local function spend(id, qty)
+        local key = F.AH.keyFor(id)
         if key and char.positions[key] then
-            inputs[#inputs + 1] = { key = key, qty = m[2] or 1 }
+            inputs[#inputs + 1] = { key = key, qty = qty }
         end
+    end
+    used = used or {}
+    for _, slot in ipairs(recipeSlots(r)) do
+        local chosen = false
+        for _, option in ipairs(slot.options) do
+            chosen = chosen or used[option[1]] ~= nil
+        end
+        if not chosen then
+            spend(slot.options[1][1], slot.options[1][2])
+        end
+    end
+    for id, qty in pairs(used) do
+        spend(id, qty)
     end
     if #inputs > 0 and #products > 0 then
         F.Data.convert(char, "craft", inputs, products, F.Engine.clock())
@@ -1033,6 +1240,25 @@ C.RESULT_WAIT = 0.5
 -- Seconds a cast waits for its result. Some never get one: an enchant put on an item makes no product.
 C.CAST_KEEP = 10
 C.casts, C.results = {}, {}
+local chosenBy = {} -- [recipe] = the materials its last craft was started with
+
+-- Retail: every material of a choice (its quality, an added reagent) goes with the call that starts the
+-- craft, and no event names it later. Hears the game's window and other addons alike.
+function C.watchCrafts()
+    if not F.AH.isRetail() or not hooksecurefunc or not C_TradeSkillUI or not C_TradeSkillUI.CraftRecipe then
+        return
+    end
+    hooksecurefunc(C_TradeSkillUI, "CraftRecipe", function(spellID, _, reagents)
+        local used = {}
+        for _, one in ipairs(reagents or {}) do
+            local id = one.reagent.itemID -- a currency has none
+            if id then
+                used[id] = (used[id] or 0) + one.quantity
+            end
+        end
+        chosenBy[spellID] = used
+    end)
+end
 
 -- The items a recipe makes: on Retail each quality of a reagent or a potion is an item of its own.
 local function madeBy(spellID, r)
@@ -1060,7 +1286,7 @@ function C.onCast(spellID)
         forgetCasts(now)
         -- What is made for a crafting order goes to the customer.
         if not order or order.spellID ~= spellID then
-            C.casts[#C.casts + 1] = { recipe = r, items = madeBy(spellID, r), at = now }
+            C.casts[#C.casts + 1] = { recipe = r, items = madeBy(spellID, r), used = chosenBy[spellID], at = now }
         end
         return
     end
@@ -1124,7 +1350,7 @@ function C.settle(all)
                     addProduct(products, made.id, made.qty, made.link)
                 end
             end
-            bookCraft(cast.recipe, products)
+            bookCraft(cast.recipe, products, cast.used)
             F.Engine.changed()
         else
             F.Log.devTrace("craft.result", "item %d x%d fits no cast", craft[1].id, craft[1].qty)

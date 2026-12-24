@@ -923,6 +923,8 @@ local events = {
     "TRADE_SKILL_ITEM_CRAFTED_RESULT",
     "TRADE_SKILL_CLOSE",
     "MERCHANT_CLOSED",
+    "TRAINER_SHOW",
+    "TRAINER_UPDATE",
     "UI_ERROR_MESSAGE",
     "PLAYER_LOGOUT",
     "PLAYER_MONEY",
@@ -1121,6 +1123,7 @@ local function readRecipes(now)
     E.recipesAt, E.recipesDue = now, nil
     local _, loading = F.Crafting.learn()
     F.Crafting.saveProfile()
+    F.UI.common.refreshProfession()
     if loading and (E.recipeRetries or 0) > 0 then
         E.recipeRetries = E.recipeRetries - 1
         E.recipesDue = now + (E.recipeRetries == 1 and 0.75 or 1.5)
@@ -1338,6 +1341,7 @@ local function addonLoaded(addon)
         E.hookReplicate()
         F.AH.hookBrowse()
         F.AH.hookRequests()
+        F.Crafting.watchCrafts()
         E.rehome()
         E.applyCut()
         F.Mail.hook()
@@ -1456,7 +1460,17 @@ E.BACKGROUND_GAP = 1
 E.REDRAW_REST = 20
 E.REDRAW_WAIT = 5
 
+local toldLimited
 local function openHouse()
+    if F.Compat.limitedAccount() then
+        if not toldLimited then
+            toldLimited = true
+            local text = "The game closes the auction house to Free Trial accounts and accounts without game time, "
+                .. "so Forever Flip stays closed too."
+            F.Log.say("Forever Flip: " .. F.Locale.text(text))
+        end
+        return
+    end
     -- Each visit spends on its own; a bid counted in an earlier one is not taken off this one's.
     E.spent = 0
     E.visitGold = E.wallet()
@@ -1528,7 +1542,7 @@ local function browseResults(updated, ...)
     end
 end
 
-local function recordMoney(event)
+local function recordMoney(event, firstLogin)
     if event == "PLAYER_MONEY" then
         F.Trade.onMoney()
         F.Scan.onMoney()
@@ -1549,6 +1563,13 @@ local function recordMoney(event)
         end
         F.Advisor.login()
         F.Advisor.bagsChanged()
+        if firstLogin then
+            F.Share.later(8, function()
+                for _, line in ipairs(F.Mail.deadlines()) do
+                    F.Log.say("Forever Flip: " .. line)
+                end
+            end, "mail")
+        end
         if not F.Shopping.checked then
             F.Shopping.checked = true
             -- A little later, so the line is not lost among the login messages.
@@ -1645,6 +1666,7 @@ local function mailChanged(event)
         F.Mail.snapshot()
         -- Not at MAIL_SHOW: the inbox is still empty then.
         if event == "MAIL_INBOX_UPDATE" and F.Mail.open then
+            F.Mail.keepDeadline()
             F.Advisor.mailbox()
         end
     end
@@ -1695,6 +1717,7 @@ local function bagsChanged()
     F.Advisor.bagsChanged()
     F.Trade.onBags()
     F.Merchant.settle() -- merchant purchases are booked as their units arrive
+    F.UI.common.refreshProfession()
     -- Items sold to a merchant leave the bags a moment after the click: the merchant lists
     -- are built again once the bags settled, not on the next click.
     if MerchantFrame and MerchantFrame:IsShown() and F.UI and F.UI.merchant then
@@ -1831,7 +1854,7 @@ function E.handle(event, ...)
         end
         return
     elseif event == "PLAYER_MONEY" or event == "PLAYER_ENTERING_WORLD" then
-        recordMoney(event)
+        recordMoney(event, ...)
     elseif event == "PLAYER_LOGOUT" then
         if logout() then
             return
@@ -1892,6 +1915,8 @@ function E.handle(event, ...)
         F.Disenchant.onLoot()
     elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
         F.Share.onChannelNotice(...)
+    elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
+        F.Levelling.learnTrainer()
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_CLOSED" then
         if event == "MERCHANT_SHOW" then
             F.Merchant.watchBuyback(true)

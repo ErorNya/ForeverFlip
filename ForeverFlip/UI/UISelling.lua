@@ -1157,7 +1157,13 @@ local function routeText(w)
         end
         return "—"
     end
-    return label
+    return label .. UI.common.craftShare(w)
+end
+
+-- Behind "Craft": how many units its product's sales take, when that is not the whole stack.
+function UI.common.craftShare(w)
+    local units = w.name == "craft" and w.quote and w.quote.craftUnits
+    return units and units < (w.count or 0) and " (" .. units .. ")" or ""
 end
 
 -- What one unit sells for on a route: the auction house's price (the one the Price each box
@@ -1933,6 +1939,7 @@ function UI.createAuctions(p)
         "Cancels this auction and loses its deposit. When the mail brings the item back, post it again under For sale."
     )
     UI.relistOwned:Hide()
+    UI.tip(UI.cancelAuction, "Cancel auction", UI.common.cancelTip)
     for _, b in ipairs({ UI.refreshOwned, UI.checkOwned, UI.searchOwned, UI.cancelAuction }) do
         UI.barButton(b, b == UI.searchOwned or b == UI.cancelAuction)
         b.minWidth = b == UI.cancelAuction and 121.2 or 85.2
@@ -2386,9 +2393,10 @@ local function fightDetails(plan, measured)
                 )
         end
     end
-    local rival = UI.rivalLine(plan.key)
-    if rival then
-        cost = cost ~= "" and cost .. "  •  " .. rival or rival
+    for _, more in ipairs({ UI.common.cheaperEnds(plan) or false, UI.rivalLine(plan.key) or false }) do
+        if more then
+            cost = cost ~= "" and cost .. "  •  " .. more or more
+        end
     end
     say(card.costs, cost)
     for i, r in ipairs(card.options) do
@@ -2648,6 +2656,50 @@ function UI.refreshUndercuts()
     )
 end
 
+-- The hover of Cancel auction: what the click gives up, before it is made.
+function UI.common.cancelTip()
+    for _, a in ipairs(F.Trade.owned or {}) do
+        if a.auctionID == UI.ownedSelected and a.key and not a.sold then
+            local deposit, estimated, fee = F.Trade.cancelLoss(a)
+            local lost = (estimated and "~" or "") .. U.money(deposit)
+            if (fee or 0) > 0 then
+                return string.format(
+                    L("Gives up the deposit of %s and costs a fee of %s. The item comes back by mail."),
+                    lost,
+                    U.money(fee)
+                )
+            end
+            return string.format(L("Gives up the deposit of %s. The item comes back by mail."), lost)
+        end
+    end
+    return "Select an auction that has not sold. Cancelling it gives up its deposit."
+end
+
+-- The foot of My auctions: what is on sale, what sales are on their way, and the deposits held.
+function UI.common.auctionSum(onSale, pending)
+    if #(F.Trade.owned or {}) == 0 then
+        return ""
+    end
+    local text = string.format(L("Total on sale: %s (%s pending)"), U.money(onSale), U.money(pending))
+    local held = F.Trade.depositsHeld()
+    return held > 0 and text .. "  •  " .. string.format(L("Deposits held: %s"), U.money(held)) or text
+end
+
+local ENDS = { [0] = "under 30 min", "under 2 h", "under 12 h", "12 h or more" }
+-- How long the lots cheaper than the player's still run, or nil when a lot does not say.
+function UI.common.cheaperEnds(plan)
+    if not plan.endsFirst then
+        return nil
+    elseif plan.endsFirst == plan.endsLast then
+        return string.format(L("Cheaper lots end in %s"), L(ENDS[plan.endsFirst]))
+    end
+    return string.format(
+        L("Cheaper lots end: the first in %s, the last in %s"),
+        L(ENDS[plan.endsFirst]),
+        L(ENDS[plan.endsLast])
+    )
+end
+
 -- Cancel auction asks Confirm once it has named a fee (Trade.cancelClick).
 function UI.common.paintCancel(selected)
     local caption = L(selected and F.Trade.cancelAsked(selected.auctionID) and "Confirm" or "Cancel auction")
@@ -2660,8 +2712,30 @@ function UI.common.paintCancel(selected)
     UI.cancelAuction:SetEnabled(selected ~= nil and not selected.sold and F.Trade.wayShown())
 end
 
+-- A lot in the other house: greyed, with the house and the age of what is known instead of a status.
+-- Without `auction` a click on the row selects nothing.
+function UI.common.awayRow(r, a, money, left)
+    local item = U.parseKey(a.key)
+    r.auction = false
+    r.icon:SetTexture(item and icon(item.id) or 134400)
+    r.name:SetText(nameOf(a.key))
+    r.cols[1]:SetText(a.qty)
+    r.cols[2]:SetText(money(a.price))
+    r.cols[3]:SetText("—")
+    r.cols[4]:SetText(
+        UI.C.dim .. string.format(L("%s, %s ago"), L(a.away), UI.duration(F.Engine.clock() - a.seen)) .. "|r"
+    )
+    r.cols[5]:SetText(left(a.timeLeft))
+    r.selected:Hide()
+    r:SetAlpha(0.55)
+    r:Show()
+end
+
 local function refreshAuctions()
-    local owned = UI.auctionTable.sort(F.Trade.owned or {}, function(a, column)
+    local owned = UI.auctionTable.sort(F.Trade.ownedEverywhere(), function(a, column)
+        if a.away then
+            return nil -- after the open house's own, whatever the order
+        end
         local status, cheapest = F.Trade.ownedStatus(a)
         local rank = status == "sold" and 1
             or status == "undercut" and 2
@@ -2672,8 +2746,12 @@ local function refreshAuctions()
     local selected, undercut = nil, 0
     for i, r in ipairs(UI.auctionTable.rows) do
         local a = owned[i]
-        if a then
+        if a and a.away then
+            UI.bindRowItem(r, a.key)
+            UI.common.awayRow(r, a, S.rowMoney, UI.leftText)
+        elseif a then
             r.auction = a
+            r:SetAlpha(1)
             UI.bindRowItem(r, a.key, a.link)
             r.icon:SetTexture(icon(a.id))
             r.name:SetText(nameOf(a.key or ("i:" .. a.id), a.link))
@@ -2708,7 +2786,9 @@ local function refreshAuctions()
             else
                 r.cols[4]:SetText(UI.C.dim .. L("Not checked") .. "|r")
             end
-            r.cols[5]:SetText(a.sold and "" or UI.leftText(a.timeLeft))
+            -- Of a sold auction: until the mail with its gold.
+            local left = (not a.sold or a.timeLeft) and UI.leftText(a.timeLeft) or ""
+            r.cols[5]:SetText(a.sold and UI.C.good .. left .. "|r" or left)
             if a.auctionID == UI.ownedSelected then
                 r.selected:Show()
                 selected = a
@@ -2750,15 +2830,7 @@ local function refreshAuctions()
     local measured = UI.measure(UI.auctionTable, F.Engine.scope(), "Listed value", function(a)
         return a.qty, a.total or a.price and a.price * a.qty
     end)
-    UI.auctionTotal:SetText(
-        measured
-            or #(F.Trade.owned or {}) > 0 and string.format(
-                L("Total on sale: %s (%s pending)"),
-                U.money(onSale),
-                U.money(pending)
-            )
-            or ""
-    )
+    UI.auctionTotal:SetText(measured or UI.common.auctionSum(onSale, pending))
     local lines = {}
     if queue == 0 and undercut > 0 then
         lines[#lines + 1] = string.format(L("Undercut: %d"), undercut)

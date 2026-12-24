@@ -128,7 +128,7 @@ end
 -- Rows the player removed from the other Advisor tabs (right-click, after a confirmation), by tab
 -- and row: db.advisorHidden[tab][id] = when. Removing hides the row only; the prices, rivals and
 -- stock it was made of stay, and Settings > Data > Reset Advisor rows brings every one back.
-A.HIDE_TABS = { gather = true, houses = true, rivals = true, chars = true, merchants = true }
+A.HIDE_TABS = { gather = true, houses = true, rivals = true, chars = true, merchants = true, learn = true }
 
 function A.rowId(tab, e)
     if type(e) ~= "table" then
@@ -136,6 +136,8 @@ function A.rowId(tab, e)
     end
     if tab == "houses" then
         return tostring(e.key) .. "|" .. tostring(e.from) .. "|" .. tostring(e.to)
+    elseif tab == "learn" then
+        return tostring(e.spell)
     elseif tab == "rivals" then
         return e.name and tostring(e.name) or nil
     elseif tab == "merchants" then
@@ -1396,6 +1398,10 @@ function A.warehouse()
     return cached("warehouse", A.countWarehouse)
 end
 
+function A.learnable()
+    return cached("learnable", F.Levelling.learnable)
+end
+
 local PLACES = { "bags", "bank", "mail" }
 
 -- What the player's other characters of this realm hold of an item, as last seen: { name, units }
@@ -1627,6 +1633,30 @@ function A.plan()
         end
     end
     add("goodday", nil, #good * 0.15, #good, good)
+    -- What a character of this realm can craft now because its cooldown is over. The hover names the
+    -- ones still running too.
+    local ready, readyGold, crafts = 0, 0, {}
+    for _, e in ipairs(F.Crafting.cooldowns()) do
+        if e.profit > 0 then
+            local over = e.left == 0
+            if over then
+                ready, readyGold = ready + 1, readyGold + e.profit
+            end
+            crafts[#crafts + 1] = {
+                name = e.who and e.name .. ", " .. e.who or e.name,
+                gold = over and e.profit or nil,
+                left = not over and e.left or nil,
+            }
+        end
+    end
+    if ready > 0 then
+        out[#out + 1] = { id = "cooldown", gold = readyGold, minutes = ready, count = ready, items = crafts }
+    end
+    local short = {}
+    for _, e in ipairs(F.Crafting.restock()) do
+        short[#short + 1] = { name = e.name, note = e.have .. "/" .. e.want }
+    end
+    add("restock", nil, #short, #short, short)
     -- Every other advice needs prices: with none of this auction house the scan is the first thing.
     if not F.Scan.last and F.Compat.caps.fullScan then
         add("scan", nil, 1, 1)

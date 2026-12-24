@@ -8,6 +8,7 @@ the profit of one craft, money through U.money, each figure once."""
 import unittest
 
 from test_addon import clean, run
+from test_classic_ui import classic
 from test_crafting import CRAFT
 
 
@@ -54,6 +55,60 @@ class CraftTooltipTests(unittest.TestCase):
         self.assertIn('1 x Coarse Thread = no price', text)
         self.assertIn('has no price yet', text)
         self.assertNotIn('Profit per craft', text)
+
+
+# The product of a learned recipe: Bolt of Linen Cloth from two Linen Cloth.
+ITEM_TIP = '''fire('TRADE_SKILL_SHOW')
+local F, UI, U = ForeverFlip, ForeverFlip.UI, ForeverFlip.Util
+local function tip(id)
+    tooltipLines, UI.tipCache = {}, nil
+    GameTooltip.GetItem = function() return 'x', link(id) end
+    UI.tooltipLines(GameTooltip)
+    return table.concat(tooltipLines, ' ## ')
+end
+'''
+
+
+class CostToMakeTests(unittest.TestCase):
+    CHECK = '''local row = F.Crafting.profits()[1]
+        row.n, row.cost, row.profit = 4, 1000, 600
+        local function cost()
+            local text = tip(row.out)
+            for line in (text .. ' ## '):gmatch('(.-) ## ') do
+                if line:find('Cost to make', 1, true) then return line end
+            end
+            error(text)
+        end
+        assert(cost():find(U.money(250), 1, true) and cost():find('profit ' .. U.money(150), 1, true), cost())
+        row.profit = -400
+        assert(cost():find('loss ' .. U.money(100), 1, true), cost())
+        row.profit = nil
+        assert(not cost():find('profit', 1, true) and not cost():find('loss', 1, true), cost())
+        row.learned = false
+        assert(not tip(row.out):find('Cost to make', 1, true), 'a recipe the character does not know')
+        row.learned, row.missing = true, 10
+        assert(not tip(row.out):find('Cost to make', 1, true), 'a material without a price')
+        assert(not tip(10):find('Cost to make', 1, true), 'nothing makes Linen Cloth')
+        '''
+
+    def test_the_tooltip_of_a_product_says_what_one_costs_to_make(self):
+        run(CRAFT + ITEM_TIP.replace('local F, UI, U', 'local UI, U', 1).replace('ForeverFlip, ForeverFlip.UI', 'ForeverFlip.UI', 1)
+            + self.CHECK)
+
+    def test_classic_says_it_too_and_the_selling_switch_hides_it(self):
+        lua = classic()
+        lua.execute(CRAFT.replace('local F=ForeverFlip', '', 1) + ITEM_TIP + self.CHECK + '''row.missing, row.profit = nil, 600
+        F.db.settings.tooltipSelling = false
+        assert(not tip(row.out):find('Cost to make', 1, true))''')
+
+    def test_the_cheapest_of_two_recipes_counts(self):
+        run(CRAFT + '''fire('TRADE_SKILL_SHOW')
+        local rows = { { out = 5, n = 1, cost = 90, learned = true }, { out = 5, n = 5, cost = 200, profit = 10, learned = true },
+            { out = 5, n = 1, cost = 1, learned = false } }
+        F.Crafting.profits = function() return rows end
+        local each, profit = F.Crafting.costToMake(5)
+        assert(each == 40 and profit == 2, tostring(each))
+        assert(F.Crafting.costToMake(6) == nil)''')
 
 
 if __name__ == '__main__':

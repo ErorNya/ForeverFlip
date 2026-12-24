@@ -1078,7 +1078,7 @@ local function sellRow(view, i)
     -- so Post all and the posting queues skip it too.
     r.keep = rowButton(r, "Keep", 28.1, 50.4, function()
         local key = rawget(r, "key")
-        if not key then
+        if not key or rawget(r.keep, "toDisenchant") then
             return
         end
         if view.keptMode then
@@ -1091,6 +1091,7 @@ local function sellRow(view, i)
         UI.merchant(true)
     end)
     r.keep:SetPoint("RIGHT", -9.7, 0)
+    UI.common.disenchantOnHover(r.keep)
     pricedRow(r, r.keep, 8.8)
     r.text = line(r, T.strong("ForeverFlipGoodsName", 12.3, T.rgb.white))
     r.text:SetPoint("LEFT", 38.6, T.TEXT_LIFT)
@@ -1368,12 +1369,20 @@ end
 
 -- What to sell here, or the kept items while they are looked at.
 local function refreshSales(view, sale, kept, selling)
-    local gear = F.Trade.unusableGearList()
+    local gear, better = F.Trade.unusableGearList()
     -- One merchant sale at a time: while one goes, the gear button waits for it.
     local function busy(message)
         return selling and L("Selling...") or message
     end
     local list = view.keptMode and kept or sale
+    if not view.keptMode and #better > 0 then
+        list = {}
+        for _, from in ipairs({ sale, better }) do
+            for _, v in ipairs(from) do
+                list[#list + 1] = v
+            end
+        end
+    end
     -- Present the bags in inventory order without changing sale priority.
     table.sort(list, function(a, b)
         if a.bag ~= b.bag then
@@ -1403,8 +1412,10 @@ local function refreshSales(view, sale, kept, selling)
             row.text:SetText(label)
             local each = v.price / math.max(1, v.count)
             local even = each == math.floor(each)
-            row.cost(v.count, v.price > 0 and U.wallet(even and each or math.floor(each + 0.5)) or "")
-            row.keep:SetText(L(view.keptMode and "Return to sale" or "Keep"))
+            local money = v.price > 0 and U.wallet(even and each or math.floor(each + 0.5)) or ""
+            row.cost(v.count, v.disenchant and "~" .. U.wallet(v.disenchant) or money)
+            row.keep.toDisenchant = v.disenchant and v or nil
+            row.keep:SetText(L(view.keptMode and "Return to sale" or v.disenchant and "Disenchant" or "Keep"))
             row.keep.fitWidth()
         end
         displayRow(row, v, changed)
@@ -1449,7 +1460,17 @@ local function refreshSales(view, sale, kept, selling)
     return shown, totals
 end
 
+-- The title over the offers, and the two lines of a row the shopping list asks for.
+function UI.common.offersTitle(offers)
+    return offers[1] and offers[1].shop and "Buy here" or "Buy here, sell on the auction house"
+end
+function UI.common.listOffer(o)
+    return L("Vendor") .. " " .. U.money(o.unit) .. " · " .. L("Limit") .. " " .. U.money(o.max),
+        L("Cost") .. " " .. U.money(math.ceil(o.unit * o.qty))
+end
+
 local function refreshOffers(view, offers)
+    view.buyTitle:SetText(UI.theme.caps(L(UI.common.offersTitle(offers))))
     view.buyOffset = math.max(0, math.min(view.buyOffset or 0, #offers - MERCHANT_BUY_ROWS))
     for i, row in ipairs(view.rows) do
         local o = offers[view.buyOffset + i]
@@ -1458,22 +1479,29 @@ local function refreshOffers(view, offers)
             local id = tonumber(o.link and o.link:match("item:(%d+)"))
             row.icon:SetTexture(icon(id or 0))
             row.text:SetText(U.linkName(o.link) or o.name or "?")
-            local unit, exit = U.noteMoney(o.unit), U.noteMoney(o.exit)
-            fitLine(
-                row.prices,
-                L("Vendor") .. " " .. unit .. " · " .. L("AH") .. " " .. exit,
-                unit .. " " .. UI.C.dim .. "->|r " .. exit
-            )
-            row.gain:SetText("+" .. U.money(math.floor(o.each)) .. " " .. L("each"))
-            row.cost:SetText(
-                UI.perDay(o.perDay, true)
-                    .. "/"
-                    .. L("day")
-                    .. " · "
-                    .. L("Cost")
-                    .. " "
-                    .. U.noteMoney(math.ceil(o.unit * o.qty))
-            )
+            if o.shop then
+                local prices, cost = UI.common.listOffer(o)
+                fitLine(row.prices, prices, U.money(o.unit))
+                row.gain:SetText(L("Shopping list"))
+                row.cost:SetText(cost)
+            else
+                local unit, exit = U.noteMoney(o.unit), U.noteMoney(o.exit)
+                fitLine(
+                    row.prices,
+                    L("Vendor") .. " " .. unit .. " · " .. L("AH") .. " " .. exit,
+                    unit .. " " .. UI.C.dim .. "->|r " .. exit
+                )
+                row.gain:SetText("+" .. U.money(math.floor(o.each)) .. " " .. L("each"))
+                row.cost:SetText(
+                    UI.perDay(o.perDay, true)
+                        .. "/"
+                        .. L("day")
+                        .. " · "
+                        .. L("Cost")
+                        .. " "
+                        .. U.noteMoney(math.ceil(o.unit * o.qty))
+                )
+            end
             row.buy.offer = o
             row.index, row.link = o.index, o.link
             row.buy:SetText(L("Buy") .. " " .. o.qty)

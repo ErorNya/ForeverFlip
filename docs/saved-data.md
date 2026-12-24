@@ -33,7 +33,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `vendorSeen` | table | `vendorSeen[itemID]` = what a merchant really paid, from the buyback list: `{ p = copper each, t = when, c = the client's price then }`. Preferred over `vendor`. |
 | `sellable` | optional table | Older versions stored item IDs accepted for posting. Bag scans leave that table untouched and use the current game response. |
 | `itemKeys` | table | Cached non-commodity key versions, learned from owned auctions and browse results: `itemKeys[itemID] = { at, list = { { l, s, n }, ... } }` (level, suffix, optional lower-case name). Entries not seen for 14 days are removed. |
-| `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units, got = { ["itemID:units"] = times } }`. `got` counts each result by its amount, two materials as `"id:units+id:units"`, for the chance of a loss. Results saved before it came are only in the units. |
+| `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units, got = { ["itemID:units"] = times } }`. `got` counts each result by its amount, two materials as `"id:units+id:units"`, for the chance of a loss. Results saved before it came are only in the units. `odd` counts the results with a material the item is not known to give (an Arcane Salvager nearby adds one), written the same way. They change no value. |
 | `lastScan` | number | Time of the last full-scan request (the 15-minute cooldown is per account). |
 | `scanPending` | table | The full-scan request still waiting for (or in the middle of) its answer: `{ at, scope, base, baseMark, other, answered }`. Kept over closing the auction house and `/reload`; cleared when the scan is read or given up. |
 | `scanLog` | list | The last 20 full-scan requests: `{ at, ended, outcome, count, other }`; outcome is read, no answer, list kept changing, dropped by the server, empty list, closed while waiting or closed while reading. |
@@ -74,6 +74,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `realmName` | string | The last realm name the client gave; it stands in when the client answers an empty name, so the house and the character keep their data. A realmless client gives none: the house is then named after the region and ruleset (such as `EU Normal`), and records saved under `?` or an empty name move there. So do prices, characters and gold saved under this last name, unless it is another region's or ruleset's; its raw scans keep their name. |
 | `sniperStats` | table | Advisor: `{ since, seconds, found, foundProfit, bought, boughtProfit }`, what became buyable while the sniper ran and what of it was bought. |
 | `rivals` | table | Advisor: `rivals[scope][seller] = { cheapest, items = { key = the lot last counted }, hits = { times undercut, last 7 days }, last = item key, at }`, from price checks of the player's items. |
+| `trainers` | table, made at the first trainer | WoW Forever: `trainers["A" or "H"][spellID]` = `{ cost, skill, name, at }`, what a visited trainer asks for a recipe, with the discount of that character's standing. |
 | `limited` | table | Advisor: `limited[itemID] = { name, npc, zone, price, avail, at, full, fullAt }`, merchants that sell an item a few at a time. |
 
 ## `settings`
@@ -158,6 +159,13 @@ spend nothing.
 | `shareAuto` | `false` | Send each own full scan to the guild. |
 | `rawScans` | `false` | Keep full scans for the Forever Flip Sync helper. |
 | `sniperNoGear` | `false` | The sniper and the quick scan leave equipment out, except the shopping list's. |
+| `sniperNoMaterials` | `false` | The same for trade goods, gems and reagents. |
+| `sniperNoConsumables` | `false` | The same for consumables, item enhancements and ammunition. |
+| `sniperNoRecipes` | `false` | The same for recipes. |
+| `sniperNoOther` | `false` | The same for every kind without a switch of its own. |
+| `sniperMinPrice` | `0` | The least a unit may cost for the sniper and the quick scan, in copper; `0` = off. |
+| `sniperMaxPrice` | `0` | The most a unit may cost for them; `0` = no limit. |
+| `sniperMinUnits` | `0` | The least units on sale of goods that stack, or a share of a full stack; `0` = off. |
 | `shareChannel` | `true` | Share full scans with every Forever Flip user of the realm over a hidden channel. |
 | `vendorMargin` | `0` | Percent off the client's vendor price while a merchant has not confirmed it (the old default of 20 is reset once, `vendorMarginReset`). |
 | `spendLimit` | `0` | Gold one auction house visit may spend on deals; `0` = no limit. |
@@ -166,6 +174,7 @@ spend nothing.
 | `medianItemGold` | `50` | Gold limit per item for Market reset. |
 | `medianDayGold` | `200` | Daily spending cap for Market reset. |
 | `medianShare` | `0.5` | Share of available gold for Market reset (0 disables it). |
+| `professionPanel` | `true` | The panel beside the game's profession window. |
 | `hideUnlearned` | `false` | Hide recipes that the current character has not learned. |
 | `craftProfitOnly` | `false` | Crafting lists only recipes with a profit above 0. |
 | `logEcho` | `{ error = true }` | Message categories echoed to the main chat. |
@@ -263,6 +272,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `homeScope` | On WoW Forever, the region, ruleset (including ` (HC)` where applicable) and home faction saved on entering the world or opening an auction house. Sync uses it even if the last visit was to a neutral house. |
 | `positions[key]` | Stock bought and not sold: `{ qty, cost, name, since, mode = "vendor" \| "flip" \| "shop" \| "disenchant", exit, hidden }`. `cost` is the total cost of the remaining units. `hidden` = units the player removed by right-click in Stock review or By item; `Data.stockLeft` leaves them out, Settings → Data → Bring back clears it. |
 | `journal` | Up to 500 entries, oldest first. Entries include `{ at, kind, key, name, qty, amount, profit }`. A buy or a post also keeps `mkt` (the usual price then) and `low` (the cheapest lot of the last scan), when that house has a record of the item. Buys, posts, cancels and sales with a known house carry `scope`. A sale by mail can lack a house if the original listing is ambiguous. Other kinds are `vendor`, `expired` and `return`. A return corrects a purchase that was actually a post coming back by mail. Expiries, cancels and returns record lost deposits and fees. A loss booked without stock has negative `profit`. |
+| `removed` | The latest 100 purchases the player took out of the journal, as they stood there, with `removedAt`. Nothing reads them back: they are kept to see what was removed. |
 | `purchaseLedger` | When an auction purchase leaves the journal, the character keeps `{ at, key, qty, scope }` for up to seven days from purchase. A ring with `first` and `count` holds up to 2,000 entries. Scans subtract these purchases from inferred sales. Merchant purchases and corrected returns stay out. |
 | `stats[key]` | Item totals: `{ name, bought, spent, sold, earned, profit, days, lastSale }`. `days` is the sum of days held per unit sold. |
 | `listings` | Auctions posted through Forever Flip: price, quantity, auction IDs and scope, used to book sales. After 3 days a listing no longer counts as on sale, but it is kept up to 31 days while a sale or cancel booked from it waits for its mail. |
@@ -280,6 +290,10 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `reposts` | Cancelled auctions whose items are still to come back: `reposts[key] = { at, name, base = units in the bags, ids }` (kept 30 days). |
 | `activity` | Advisor: seconds at the auction house by day, kept 30 days. |
 | `lastSeen` | Advisor: the time of the last logout, for the report after the next visit to the mailbox. |
+| `mailEnds` | When the game deletes the first of the auction letters last seen in the mailbox. Absent: none seen, or that time passed. |
+| `cooldowns` | `cooldowns[recipeID]` = when the craft is ready again, `0` with no cooldown running. Read with the recipes and after a craft, for the recipes known to have a cooldown and for any the game showed one of. |
+| `keep` | `keep[recipeID]` = the units of its product the player wants in stock. |
+| `stockDays` | `stockDays[day]` = what the stock bought for sale cost at the end of that day, units on sale included, kept 60 days. The chart Gold over time adds it to `gold`. |
 | `bids` | `bids[auctionID]` = open bid `{ key, name, qty, amount, value, at }`; a bid first seen in the game's own window may also keep `id` and `link` until its key is known, and `missed` marks a bid the game's bids list never showed. |
 
 ### Private listing updates

@@ -317,6 +317,20 @@ local function plannedQty(e, max, qty)
     return qty and math.min(qty, left) or left
 end
 
+-- The player's own entry when a merchant's price for one unit fits it now, and the units it still
+-- lets the player buy (nil: no limit). An order of Undercuts, a trip or a site plan is not asked.
+function S.atPrice(key, unit)
+    local e = S.saved(key)
+    if not e or e.resell or S.waiting(key, nil, e) then
+        return nil
+    end
+    local max = S.maxOf(e, key)
+    if not S.inRange(math.floor(unit + 0.5), e.min, max) then
+        return nil
+    end
+    return e, max, plannedQty(e, max, e.qty)
+end
+
 function S.validRange(min, max)
     return min == nil
         or U.finite(min)
@@ -354,6 +368,20 @@ function S.add(key, max, qty, name, resell, percent, min)
         plan = type(old) == "table" and old.plan or nil,
     }
     F.Engine.changed()
+    return true
+end
+
+-- `qty` units more are needed: an item already on the list keeps the price and the rest the player
+-- set, and only its number of units grows to that. An entry for any number stays one.
+function S.want(key, max, qty, name)
+    local old = list()[key]
+    if not old then
+        return S.add(key, max, qty, name)
+    end
+    if old.qty and old.qty < qty then
+        old.qty = qty
+        F.Engine.changed()
+    end
     return true
 end
 
