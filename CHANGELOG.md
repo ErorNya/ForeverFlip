@@ -37,9 +37,15 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **A word in Settings finds the setting.** Type it under the menu and click the one you meant.
 - **Levelling plans Cooking and Mining.** Open a trainer's window once and the plan uses that trainer's price and name.
 - **The chat warns at login before auction mail is deleted**, when one of your characters has three days or less to take it.
+- **A key allows or forbids selling and posting an item.** Set it under Settings, Shortcuts, point at an item in your bags and press it. It
+  also works while the auction house or a mailbox is open, where Alt + Left-click is left to other addons. The item's tooltip names your key.
 
 ### Changed
 
+- **Quick scan compares gear with its own version only.** The auction house says which version of an item a price belongs to, and the
+  addon still compared the price with every version it knew. A cheap version no longer counts as a find because a dear one
+  sells well, and a resale of the right version is listed at once. This was also most of the scan's work: on a copy of a real house it now
+  takes a third of the time.
 - **Craft on Selling takes only what sells in a day.** The advice was the same for one bar and for 200, so a slow product took them all. Craft (12)
   now means 12 of them, and the rest gets the next best way.
 - **Epics above item level 60 count as one Nexus Crystal.** The addon counted one and a half, but the disenchants players logged gave one, so
@@ -47,6 +53,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **The addon holds less memory after a full scan.** It kept the scan's item records unpacked for five minutes. They are now packed as
+  soon as the deals are shown, 36 MB less on a copy of a real house.
 - **Between houses shows its rows soon after a full scan.** The page stood on "Comparing auction houses" for minutes, because the
   addon first packed the scan's 30,000 items and that took all the time it has in a frame. The open page now goes first.
 - **A disenchant near an Arcane Salvager no longer changes the averages.** The extra material went into what the item is expected to give.

@@ -616,6 +616,7 @@ UI.BUTTON_HEIGHT = 22
 
 local MESSAGES = {
     nothing_to_post = "Nothing bought for resale is waiting in the bags.",
+    keep_point = "Point at an item in your bags first, then press the key.",
     over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
     price_unknown = "No price for this item yet: type one, or press Check all.",
     nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",

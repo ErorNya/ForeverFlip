@@ -1758,32 +1758,56 @@ end
 -- for what is forbidden, gold for the keys to press, as everywhere in the game. The second line has the
 -- colour of what the click does. `state`: "allowed" or "forbidden"; at the auction house or a mailbox,
 -- where the click is left to other addons, "later" for an allowed item and "elsewhere" for a forbidden
--- one, which also says so away from the bags.
+-- one, which also says so away from the bags. The key set for it (Engine.keyKeep) works in all of them:
+-- `inBags` is whether the pointer is on the item to press it on.
 local keepLines = {}
-function UI.keepLines(state)
-    local C, language = UI.C, F.Locale.current
+function UI.keepLines(state, inBags)
+    local C, language, key = UI.C, F.Locale.current, UI.bindingKey("FOREVERFLIP_KEEP")
     local kept = keepLines[state]
-    if kept and kept.language == language and kept.good == C.good and kept.bad == C.bad then
+    if
+        kept
+        and kept.language == language
+        and kept.good == C.good
+        and kept.bad == C.bad
+        and kept.key == key
+        and kept.inBags == inBags
+    then
         return kept.lines
     end
     local allowed = state == "allowed" or state == "later"
     local now, after = allowed and C.good or C.bad, allowed and C.bad or C.good
-    local text = state == "elsewhere"
-            and "To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed"
-        or state == "later" and "To FORBID it, press %s on it while the auction house and mailbox are closed"
-        or allowed and "Press %s to FORBID selling and posting this item"
-        or "Press %s to ALLOW selling and posting this item"
-    local keys = "|r" .. TIP_GOLD .. L("Alt + Left-click") .. "|r" .. after
+    local clicks = state == "allowed" or state == "forbidden"
+    local text
+    if clicks or key and inBags then
+        text = allowed and "Press %s to FORBID selling and posting this item"
+            or "Press %s to ALLOW selling and posting this item"
+    elseif key then
+        text = "To ALLOW it, press %s on it in your bags"
+    elseif allowed then
+        text =
+            "To FORBID it, press %s on it while the auction house and mailbox are closed, or set a key in Settings, Shortcuts"
+    else
+        text =
+            "To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed, or set a key in Settings, Shortcuts"
+    end
+    local function gold(words)
+        return "|r" .. TIP_GOLD .. words .. "|r" .. after
+    end
+    local keys = gold(not clicks and key or L("Alt + Left-click"))
+    if key and clicks then
+        keys = string.format(L("%s or %s"), keys, gold(key))
+    end
     local status = L("Selling and posting:") .. " " .. now .. L(allowed and "ALLOWED" or "FORBIDDEN") .. "|r"
     local tip = UI.tipRecorder()
     tip:AddLine(status, 1, 1, 1)
-    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, state == "elsewhere" or state == "later")
-    keepLines[state] = { language = language, good = C.good, bad = C.bad, lines = tip.calls }
+    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, not clicks)
+    keepLines[state] =
+        { language = language, good = C.good, bad = C.bad, key = key, inBags = inBags, lines = tip.calls }
     return tip.calls
 end
 
--- Which of these lines a tooltip gets, or nil. Alt-click works on a bag slot (Core, E.keepClick). An
--- item that can be neither sold nor posted has nothing to forbid.
+-- Which of these lines a tooltip gets, or nil, and whether it stands on a bag slot. Alt-click works on
+-- one (Core, E.keepClick). An item that can be neither sold nor posted has nothing to forbid.
 function UI.keepState(tooltip, data)
     if not F.db or not tooltip.GetItem then
         return nil
@@ -1797,23 +1821,23 @@ function UI.keepState(tooltip, data)
     local bag, slot = F.Compat.tooltipSlot(tooltip)
     local clicks = F.Engine.canKeep()
     if F.Trade.hidden(key) then
-        return bag and clicks and "forbidden" or "elsewhere"
+        return bag and clicks and "forbidden" or "elsewhere", bag ~= nil
     end
     local info = bag and F.Compat.bagItem(bag, slot)
     if not info or info.itemID ~= id then
         return nil
     end
     local posted = not info.isBound and not UI.neverAuctioned(data, id)
-    return (posted or not info.hasNoValue) and (clicks and "allowed" or "later") or nil
+    return (posted or not info.hasNoValue) and (clicks and "allowed" or "later") or nil, true
 end
 
 -- Before the block: what UI.tipBlock writes over its X line. After it: a forbidden item says so without
 -- the block too (prices switched off, held back for Shift, out of date or unknown).
 function UI.readKeep(tooltip, data)
     UI.tipKeep = nil
-    local state = UI.keepState(tooltip, data)
+    local state, inBags = UI.keepState(tooltip, data)
     if state then
-        UI.tipKeep = { tooltip = tooltip, state = state, lines = UI.keepLines(state) }
+        UI.tipKeep = { tooltip = tooltip, state = state, lines = UI.keepLines(state, inBags) }
     end
 end
 function UI.writeKeep(tooltip)

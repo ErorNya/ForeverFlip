@@ -14,4 +14,7 @@
     <Binding name="FOREVERFLIP_SCAN" category="ADDONS">
         ForeverFlip.Engine.keyScan()
     </Binding>
+    <Binding name="FOREVERFLIP_KEEP" category="ADDONS">
+        ForeverFlip.Engine.keyKeep()
+    </Binding>
 </Bindings>

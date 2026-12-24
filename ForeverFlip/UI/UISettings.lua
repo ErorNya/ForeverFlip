@@ -1612,6 +1612,11 @@ UI.BINDINGS = {
     { "FOREVERFLIP_POST", "Post next bought" },
     { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
     { "FOREVERFLIP_SCAN", "Full scan" },
+    {
+        "FOREVERFLIP_KEEP",
+        "Allow or forbid selling and posting",
+        "Point at an item in your bags and press the key. It also works while the auction house or a mailbox is open.",
+    },
 }
 local MODIFIER_KEYS = {
     LSHIFT = true,

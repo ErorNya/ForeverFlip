@@ -242,8 +242,9 @@ price for two minutes.
 
 Quick scan reads the house once, including during the Full scan cooldown. It can fetch the next
 page while processing the current one. It checks up to 200 leading candidates against live lots.
-A partial scan keeps usable results and reports missing data. With several gear endings, the
-cheapest price may belong to another version. A resale needs the exact version check.
+A partial scan keeps usable results and reports missing data. The house says which version of a gear
+item a price belongs to. While the addon does not know the name of that version, only a sale to a
+merchant is listed before the exact check.
 
 **Settings → Sniper** says what the sniper and the quick scan look at, so their checks go to what you trade:
 
@@ -1300,7 +1301,8 @@ merchant's name in the header. The buttons under the list repair your gear and s
   auction house or bought to resell stay.
 - **Alt-click an item in your bags** to keep it, anywhere but at the auction house and a mailbox. Sell to vendor, Sell junk and
   posting then leave it alone. Alt-click it again to undo. The last lines of its tooltip say **Selling and posting: ALLOWED**
-  or **FORBIDDEN**, and what the click changes. They stay at the auction house and a mailbox, and say to close them first.
+  or **FORBIDDEN**, and what the click changes. At the auction house and a mailbox, where other addons use that click, set a
+  [key](#key-bindings) for it: point at the item and press the key. It works everywhere, and the tooltip names it.
 - An amount above one stack is bought stack by stack. When the bags have less room, only what fits is bought and the chat
   says how much. Nothing is bought when your gold does not cover the whole amount.
 - **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
@@ -1360,6 +1362,7 @@ window under **AddOns → Forever Flip**:
 | Post next bought (then Post all) | One step of Post next bought; when nothing is left, one step of Post all. |
 | Cancel the next undercut auction | One step of Cancel undercut. |
 | Full scan | Starts a full scan. |
+| Allow or forbid selling and posting | Point at an item in your bags and press the key: Forever Flip leaves the item alone, or takes it back for sale. Also works at the auction house and a mailbox. |
 
 A key press is an action of yours, like a click, so it may buy, post and cancel.
 

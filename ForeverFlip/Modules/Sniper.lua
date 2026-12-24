@@ -568,8 +568,8 @@ function S.judge(key, id, price, history, isGear, ctx)
 end
 
 -- The endings of one piece of gear that one browse row priced (S.judge with `gear`): one find, one
--- row in Deals, its listed ending checked first.
-local function judgeGear(keys, id, price, ctx)
+-- row in Deals, its listed ending checked first. `exact`: the row named its ending (rowKeys).
+local function judgeGear(keys, id, price, ctx, exact)
     local hits
     for _, key in ipairs(keys) do
         if S.judge(key, id, price, ctx.history, true, ctx) then
@@ -584,10 +584,14 @@ local function judgeGear(keys, id, price, ctx)
     if S.quick == nil or ctx.own then
         return
     end
-    -- The price is this exact item's only when the one key known is the item without an ending.
-    local base = U.itemInfo(id)
-    local item = #keys == 1 and U.parseKey(keys[1])
-    local anyEnding = not (item and base and item.name == U.keyName(base))
+    -- Without a named ending the price is this exact item's only when the one key known is the item
+    -- without an ending.
+    local anyEnding = false
+    if not exact then
+        local base = U.itemInfo(id)
+        local item = #keys == 1 and U.parseKey(keys[1])
+        anyEnding = not (item and base and item.name == U.keyName(base))
+    end
     local listed = F.Deals.addFound(hits, price, ctx.at, anyEnding)
     if anyEnding then
         for _, key in ipairs(hits) do
@@ -644,6 +648,28 @@ local function shoppingGear(ctx)
         end
     end
     return out
+end
+
+-- The keys a browse row of gear can hold, and whether the row says which. The game answers one row
+-- per version and its item key carries the number of the ending: the price is that ending's alone.
+-- Judged against every known ending of the item, one row read back up to 74 histories (138 ms and
+-- 24 MB in one frame), and a dear ending made a find of a cheap one's price. Every known ending
+-- only when the row has no number, or one this client has no name for yet.
+local function rowKeys(r, ctx)
+    local wanted = ctx.shopping[r.id]
+    local suffix = r.itemKey and r.itemKey.itemSuffix
+    local name = suffix and suffix ~= 0 and U.endingName(r.id, suffix)
+    if not name then
+        return wanted or S.gearFor(r.id, ctx), false
+    end
+    local keys = { U.key("gear", r.id, name) }
+    for _, key in ipairs(wanted or {}) do
+        -- An entry of the shopping list written by name before the number was known.
+        if key ~= keys[1] and U.currentKey(key) == keys[1] then
+            keys[#keys + 1] = key
+        end
+    end
+    return keys, true
 end
 
 -- Several gear versions can share an ID and a price. Keep ordinary item IDs numeric.
@@ -734,6 +760,7 @@ local function readRow(r, ctx, kind)
             retry = key,
             minPrice = r.minPrice,
             qty = r.qty,
+            itemKey = r.itemKey,
             containsOwnerItem = r.containsOwnerItem,
             at = t,
             scope = ctx.scope,
@@ -751,9 +778,9 @@ local function readRow(r, ctx, kind)
     ctx.kind, ctx.at, ctx.limit, ctx.own, ctx.qty = kind, t, nil, r.containsOwnerItem, r.qty
     if kind == "gear" then
         ctx.shopping = ctx.shopping or shoppingGear(ctx)
-        local keys = ctx.shopping[r.id] or S.gearFor(r.id, ctx)
+        local keys, exact = rowKeys(r, ctx)
         if keys then
-            judgeGear(keys, r.id, r.minPrice, ctx)
+            judgeGear(keys, r.id, r.minPrice, ctx, exact)
         end
     elseif kind then
         local key = U.key(kind, r.id)

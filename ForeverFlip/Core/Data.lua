@@ -3428,6 +3428,20 @@ local function compactRecord(history, key, h)
 end
 D.historyStats.compacted = 0
 
+-- A record a full scan just wrote, as strings at once (Scan.packLoose). Its daily rows were packed
+-- during the scan, but the scan and the other loose fields kept tables of 32 slots in every one of
+-- 43,000 records until the idle pass came round five minutes later, and scans come every fifteen.
+-- `inUse`: the loose fields stay, for a record the list of deals reads at every redraw. True when
+-- its sales tables were packed.
+function D.settle(history, key, inUse)
+    local h = history[key]
+    local packed = D.isOpen(h) and D.packHistory(h, true)
+    if not inUse and type(h) == "table" and packWarm(h) then
+        compactRecord(history, key, h)
+    end
+    return packed
+end
+
 local function eachHistory(db, fn)
     for _, m in pairs(type(db) == "table" and type(db.markets) == "table" and db.markets or {}) do
         if type(m) == "table" and type(m.history) == "table" then

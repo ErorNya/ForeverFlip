@@ -413,7 +413,8 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    because each string is unpacked whole. `Data.restChunks` drops unpacked texts that were not read for a few minutes.
    A packed record left unused for `Data.FREEZE_AFTER` seconds keeps its strings compressed
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
-   and every logout step bring them back first. After a login or an import, away from the auction house,
+   and every logout step bring them back first. A full scan's records are packed as soon as its deals are shown
+   (`Scan.packLoose`, `Data.settle`), except those with a deal, which the list reads at every redraw. After a login or an import, away from the auction house,
    `Engine.restPass` compresses all of them at once instead. Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
    A site pack merges into a packed record through `Data.mergeView(h, day, back)`, which holds

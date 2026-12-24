@@ -1249,6 +1249,11 @@ local function ukrainian() return {
     ["Every grey item in your bags. Alt-click one there to keep it. The last 12 sold can be bought back here."] = "Усі сірі предмети в сумках. Клацніть предмет у сумках з Alt, щоб залишити його. 12 останніх проданих можна викупити тут же.",
     ["sold %d stacks of junk for %s"] = "продано стосів мотлоху: %d за %s",
     ["Kept: %s. Forever Flip does not sell or post it. Alt-click it again to undo."] = "Залишено: %s. Forever Flip не продає й не виставляє цей предмет. Клацніть з Alt ще раз, щоб скасувати.",
+    ["Kept: %s. Forever Flip does not sell or post it. Press %s on it again to undo."] = "Залишено: %s. Forever Flip не продає й не виставляє цей предмет. Натисніть на ньому %s ще раз, щоб скасувати.",
+    ["Point at an item in your bags first, then press the key."] = "Спершу наведіть вказівник на предмет у сумках, потім натисніть клавішу.",
+    ["Allow or forbid selling and posting"] = "Дозволити чи заборонити продаж",
+    ["Point at an item in your bags and press the key. It also works while the auction house or a mailbox is open."] = "Наведіть вказівник на предмет у сумках і натисніть клавішу. Працює й тоді, коли відкрито аукціон або пошту.",
+    ["%s or %s"] = "%s або %s",
     ["No longer kept: %s."] = "Більше не залишено: %s.",
     ["Alt + Left-click"] = "Alt + ЛКМ",
     ["Selling and posting:"] = "Продаж і виставлення:",
@@ -1256,8 +1261,9 @@ local function ukrainian() return {
     ["FORBIDDEN"] = "ЗАБОРОНЕНО",
     ["Press %s to FORBID selling and posting this item"] = "Натисніть %s, щоб ЗАБОРОНИТИ продаж і виставлення",
     ["Press %s to ALLOW selling and posting this item"] = "Натисніть %s, щоб ДОЗВОЛИТИ продаж і виставлення",
-    ["To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed"] = "Щоб ДОЗВОЛИТИ, натисніть %s на предметі в сумках, коли аукціон і пошту закрито",
-    ["To FORBID it, press %s on it while the auction house and mailbox are closed"] = "Щоб ЗАБОРОНИТИ, натисніть %s на предметі, коли аукціон і пошту закрито",
+    ["To ALLOW it, press %s on it in your bags"] = "Щоб ДОЗВОЛИТИ, натисніть %s на предметі в сумках",
+    ["To ALLOW it, press %s on it in your bags while the auction house and mailbox are closed, or set a key in Settings, Shortcuts"] = "Щоб ДОЗВОЛИТИ, натисніть %s на предметі в сумках, коли аукціон і пошту закрито, або призначте клавішу: Налаштування, Швидкі клавіші",
+    ["To FORBID it, press %s on it while the auction house and mailbox are closed, or set a key in Settings, Shortcuts"] = "Щоб ЗАБОРОНИТИ, натисніть %s на предметі, коли аукціон і пошту закрито, або призначте клавішу: Налаштування, Швидкі клавіші",
     ["Each price is for one item. A bundle has one price for all of it."] = "Кожна ціна — за один предмет. У набору одна ціна за весь набір.",
     ["Drag this notice where you want it"] = "Перетягніть це сповіщення куди потрібно",
     ["Drag the notice to any place on the screen, then press Done. Press Manual again to move it."] = "Перетягніть сповіщення в будь-яке місце екрана й натисніть «Готово». Щоб перемістити його, натисніть «Вручну» ще раз.",
@@ -3366,6 +3372,7 @@ local BINDINGS = {
     BINDING_NAME_FOREVERFLIP_POST = "Post next bought (then Post all)",
     BINDING_NAME_FOREVERFLIP_CANCEL = "Cancel the next undercut auction",
     BINDING_NAME_FOREVERFLIP_SCAN = "Full scan",
+    BINDING_NAME_FOREVERFLIP_KEEP = "Allow or forbid selling and posting",
 }
 function T.bindings()
     for global, label in pairs(BINDINGS) do

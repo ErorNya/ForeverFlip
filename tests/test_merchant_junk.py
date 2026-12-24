@@ -1,6 +1,7 @@
 """Sell junk on the merchant window and Alt-click in the bags, both asked for by a player: our window
 hid the game's own Sell All Junk button, and there was no quick way to mark an item to keep."""
 
+import pathlib
 import unittest
 
 from test_addon import SETUP, run
@@ -134,6 +135,68 @@ class KeepClickTests(unittest.TestCase):
         assert(T.hidden('7003'))''')
 
 
+KEY = CLICK + r'''
+bound={}
+GetBindingKey=function(command) return bound[command] end
+local cell={GetBagID=function() return 0 end,GetID=function() return 3 end}
+local under=cell
+GameTooltip.GetOwner=function() return under end
+GameTooltip.IsShown=function() return under~=nil end
+local press=F.Engine.keyKeep
+'''
+
+
+class KeepKeyTests(unittest.TestCase):
+    """The key of Settings, Shortcuts for the item under the mouse, asked for by a player."""
+
+    def test_the_key_works_everywhere_the_click_does_not(self):
+        run(BAGS + KEY + r'''
+        for _,frame in ipairs({AuctionHouseFrame,MailFrame,UIParent}) do
+            frame:Show()
+            press(); assert(T.hidden('7003'),'kept')
+            press(); assert(not T.hidden('7003'),'back for sale')
+            if frame~=UIParent then frame:Hide() end
+        end
+        bound.FOREVERFLIP_KEEP='ALT-K'
+        said={}
+        press()
+        assert(said[1]:find('Kept: Thing 3',1,true) and said[1]:find('ALT-K',1,true),said[1])''')
+
+    def test_the_key_without_an_item_says_what_to_point_at(self):
+        run(BAGS + KEY + r'''
+        for _,owner in ipairs({UIParent,false}) do
+            under=owner or nil
+            F.Engine.message=nil
+            press()
+            assert(F.Engine.message=='keep_point',F.Engine.message)
+        end
+        under=cell; cell.GetID=function() return 20 end
+        F.Engine.message=nil
+        press()
+        assert(F.Engine.message=='keep_point','an empty slot')
+        assert(#said==0 and not T.hidden('7003'))''')
+
+    def test_a_kept_item_leaves_the_open_merchant_window(self):
+        run(BAGS + KEY + r'''
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        cell.GetID=function() return 1 end
+        press()
+        assert(UI.merchantWin.junk:GetText()=='Sell junk (2)',UI.merchantWin.junk:GetText())''')
+
+    def test_both_settings_windows_and_the_game_list_the_key(self):
+        listed = r'''
+        local UI=ForeverFlip.UI
+        UI.show('settings'); UI.show('settings:keys')
+        local found
+        for i,b in ipairs(UI.BINDINGS) do if b[1]=='FOREVERFLIP_KEEP' then found=UI.keyButtons[i] end end
+        assert(found and found.command=='FOREVERFLIP_KEEP')
+        assert(BINDING_NAME_FOREVERFLIP_KEEP=='Allow or forbid selling and posting')'''
+        run(SETUP + listed)
+        classic(listed)
+        xml = pathlib.Path(__file__).resolve().parent.parent / 'ForeverFlip' / 'Bindings.xml'
+        self.assertIn('ForeverFlip.Engine.keyKeep()', xml.read_text(encoding='utf-8'))
+
+
 TIP = r'''
 UI.tooltips()
 AuctionHouseFrame:Hide(); MailFrame:Hide()
@@ -194,13 +257,33 @@ class KeepTooltipTests(unittest.TestCase):
             frame:Show()
             local lines=draw()
             assert(#lines==n and plain(lines[n-2])=='Selling and posting: ALLOWED',lines[n-2])
-            assert(plain(lines[n-1])=='To FORBID it, press Alt + Left-click on it while the auction house and mailbox are closed')
+            assert(plain(lines[n-1])=='To FORBID it, press Alt + Left-click on it while the auction house and mailbox are closed, or set a key in Settings, Shortcuts',lines[n-1])
             frame:Hide()
         end
         info={itemID=7003,isBound=true,hasNoValue=true}
         assert(#draw()==n-2,'nothing to forbid on an item nobody buys')
         info={itemID=7003,isBound=true}
         assert(#draw()==n,'a merchant buys it')''')
+
+    def test_a_bound_key_is_named_everywhere_it_works(self):
+        run(self.BLOCK + r'''
+        local key='K'
+        GetBindingKey=function(command) return command=='FOREVERFLIP_KEEP' and key or nil end
+        local function last() local lines=draw() return plain(lines[#lines-1]) end
+        assert(last()=='Press Alt + Left-click or K to FORBID selling and posting this item',last())
+        for _,frame in ipairs({AuctionHouseFrame,MailFrame}) do
+            frame:Show()
+            assert(last()=='Press K to FORBID selling and posting this item',last())
+            T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
+            assert(last()=='Press K to ALLOW selling and posting this item',last())
+            T.unhide(AH.keyFor(7003,link(7003)))
+            frame:Hide()
+        end
+        key='SHIFT-J'
+        assert(last()=='Press Alt + Left-click or SHIFT-J to FORBID selling and posting this item',last())
+        T.hide(AH.keyFor(7003,link(7003)),'Thing 3')
+        owner=UIParent
+        assert(last()=='To ALLOW it, press SHIFT-J on it in your bags',last())''')
 
     def test_a_forbidden_item_says_so_without_the_block(self):
         run(BAGS + TIP + r'''

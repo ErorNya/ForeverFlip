@@ -133,6 +133,39 @@ class ScanMemoryTests(unittest.TestCase):
         end
         """
 
+    def test_a_scan_leaves_no_loose_tables_but_those_of_its_deals(self):
+        run(self.WITH_SALES + """
+        toDeals()
+        local D=F.Deals
+        local deal,held='c:1007','c:1009'
+        D.list={{key=deal,id=1007,kind='commodity',profit=1}}
+        local before={}
+        for i=1,300 do
+            local key='c:'..(1000+i)
+            local h=history[key]
+            before[key]={at=h.scan.at,market=h.scan.market,units=h.units}
+            assert(rawget(h,'scan') and h.units==12)
+        end
+        local token=Data.acquire(history[held],'test')
+        for i=1,200 do if S.packing() then S.step() end end
+        assert(not S.packing())
+        for i=1,300 do
+            local key='c:'..(1000+i)
+            local h=history[key]
+            if key==deal or key==held then
+                assert(rawget(h,'scan') and rawget(h,'units')==12,key)
+            else
+                assert(rawget(h,'sz') and rawget(h,'wz'),key)
+                local slots=0
+                for k in next,h do slots=slots+1 end
+                assert(slots<=4,key..' keeps '..slots..' fields')
+            end
+            assert(h.scan.at==before[key].at and h.scan.market==before[key].market and h.units==12,key)
+            assert(h.sales.hours==i/3 and h.shared.m==i/7,key)
+        end
+        Data.release(token,'test')
+        """)
+
     def test_sales_tables_are_packed_after_the_deals_are_shown(self):
         run(self.WITH_SALES + """
         F.db.settings.rawScans=true

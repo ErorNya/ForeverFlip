@@ -745,7 +745,9 @@ still take priority. Opening the game's Buy or Sell page pauses the scan. A disp
 restarts without counting the other query's reply as completion. If a page contains unreadable
 results, Quick Scan keeps the usable prices and checks its candidates, then reports an incomplete scan.
 
-Deals can show provisional finds immediately. If a gear price could belong to several endings,
+Deals can show provisional finds immediately. The item key of a browse row carries the number of the
+ending (`itemSuffix`), so a gear price is judged against that ending's history alone (`Sniper`, `rowKeys`).
+If the row has no number, or one without a name in this client, the price could belong to several endings and
 only a vendor deal can appear before verification. Once the last page arrives and all rows have
 been evaluated, the addon checks up to 200 highest-ranked candidates by exact search. A better
 score moves a key up the queue without duplicating it. Buying still requires a fresh exact check.
@@ -923,7 +925,8 @@ with it. The chat line is still read for a client that sends it. A notice told b
 - **Alt-click in the bags** (`Compat.onBagAltClick`, `Trade.toggleKept`): a post-hook of `HandleModifiedItemClick` that reads
   the slot of the clicked item and adds its key to the kept items, or takes it off. `UI.keepState` decides what the tooltip
   says about it: the click is named only over a bag slot where it works (`Compat.tooltipSlot`, `Engine.canKeep`), and
-  `UI.tipBlock` writes the two lines over its X line.
+  `UI.tipBlock` writes the two lines over its X line. The key `FOREVERFLIP_KEEP` (`Engine.keyKeep`) does the same to the
+  item under `GameTooltip`, also at the auction house and a mailbox: Auctionator opens an item for sale on Alt-click there.
 - **Only what I can buy** (`merchantBuyable`): goods in stock that `Compat.merchantAffords` says the player can pay for, tokens
   included. While the pointer is on a row the list keeps its order, so that a second click on Buy cannot buy the item that
   would slide under it.

@@ -1273,7 +1273,7 @@ local function finish(j, done)
             if h and F.Data.packHistory(h, true, prefix, true) then
                 j.packedItems = j.packedItems + 1
             end
-            if h and F.Data.isOpen(h) then
+            if h then
                 j.loose[#j.loose + 1] = key
             end
             if h and dayPool.days and rawget(h, "days") == dayPool.days then
@@ -2626,15 +2626,15 @@ function S.packing()
     return S.loose ~= nil
 end
 
--- Packs the tables a scan left open (finish), a slice a frame once its deals are shown. An item
--- another job holds, or one opened again later, is left to the idle pass (Data.repackStep).
+-- Packs what a scan left in the item records (finish), a slice a frame once its deals are shown. An
+-- item another job holds, or one opened again later, is left to the idle pass (Data.repackStep).
 local function packLoose()
     local p = S.loose
     local done = budget(S.PACK_MS, 50, 1)
     while p.keys[p.at] do
-        local h = p.history[p.keys[p.at]]
+        local key = p.keys[p.at]
         p.at = p.at + 1
-        if F.Data.isOpen(h) and F.Data.packHistory(h, true) then
+        if F.Data.settle(p.history, key, F.Deals.get(key) ~= nil) then
             p.items = p.items + 1
         end
         if done() then

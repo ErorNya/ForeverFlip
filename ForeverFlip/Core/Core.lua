@@ -26,23 +26,29 @@ end
 
 -- Alt-click on an item in the bags keeps it, or puts it back for sale. A player asked for a way to
 -- mark things while questing, without a merchant. Not at the auction house or a mailbox: other addons
--- search, sell and send with the same click there.
+-- search, sell and send with the same click there (Auctionator opens the item for sale). The key the
+-- player sets for it (E.keyKeep) is nobody else's and works there too.
 function E.canKeep()
     return F.db ~= nil and not F.AH.isOpen() and not (MailFrame and MailFrame:IsShown())
 end
-function E.keepClick(bag, slot)
-    if not E.canKeep() then
-        return
-    end
+-- `key`: the key that did it, named in the chat line in place of the click. False for an empty slot.
+local function toggleKept(bag, slot, key)
     local name, kept = F.Trade.toggleKept(bag, slot)
     if not name then
-        return
+        return false
     end
-    local text = kept and "Kept: %s. Forever Flip does not sell or post it. Alt-click it again to undo."
-        or "No longer kept: %s."
-    F.Log.add("trade", string.format(F.Locale.text(text), name), { chat = true })
+    local text = not kept and "No longer kept: %s."
+        or key and "Kept: %s. Forever Flip does not sell or post it. Press %s on it again to undo."
+        or "Kept: %s. Forever Flip does not sell or post it. Alt-click it again to undo."
+    F.Log.add("trade", string.format(F.Locale.text(text), name, key), { chat = true })
     if MerchantFrame and MerchantFrame:IsShown() then
         F.UI.merchant(true)
+    end
+    return true
+end
+function E.keepClick(bag, slot)
+    if E.canKeep() then
+        toggleKept(bag, slot)
     end
 end
 
@@ -2639,6 +2645,20 @@ function E.keyCancel()
     E.notify(why)
 end
 
+-- The item under the mouse: the bag slot whose tooltip is shown.
+function E.keyKeep()
+    if not F.db then
+        return
+    end
+    local bag, slot
+    if GameTooltip:IsShown() then
+        bag, slot = F.Compat.tooltipSlot(GameTooltip)
+    end
+    if not bag or not toggleKept(bag, slot, F.UI.bindingKey("FOREVERFLIP_KEEP")) then
+        E.notify("keep_point")
+    end
+end
+
 function E.keyScan()
     local ok, why = F.Scan.request()
     if not ok then
@@ -3023,7 +3043,7 @@ SlashCmdList.FOREVERFLIP = function(msg)
 end
 
 -- DEV mode: hotkeys and slash commands are written down like clicks, errors and all.
-for _, name in ipairs({ "keyBuy", "keyBuyNext", "keyPost", "keyCancel", "keyScan" }) do
+for _, name in ipairs({ "keyBuy", "keyBuyNext", "keyPost", "keyCancel", "keyScan", "keyKeep" }) do
     local fn = E[name]
     E[name] = function(...)
         return F.Log.action("key " .. name, fn, ...)

@@ -77,11 +77,15 @@ paid for (`Deals.testBuy`, Shift-click on Buy).
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
-Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T133):
+Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T135):
 - Data: Cooking and Mining, trainers' prices, one crystal for epics above 60, results near a Salvager apart, Retail crafts by quality.
 - Help on the pages: cost to make, the money of My auctions, the mail's end, the shopping list and Disenchant at a merchant, craft
   only what sells, a search in Settings.
 - Features: sniper limits, cooldowns, To learn, the profession panel, keep in stock, gold over time, the other house's auctions, Remove purchase.
+- From the maintainer's report of 24 December: a key that allows or forbids selling an item, also at the auction house (T134), and less
+  CPU and memory (T135). On a copy of the maintainer's save the quick scan's work went from 5.7 to 1.9 seconds, because a gear row
+  was judged against every known ending, and the memory held after a full scan from 195 to 159 MB. The deals of the full scan
+  stayed the same. What is still held there: 28 MB of the scan's cheapest lots for five minutes, and a second, rounded copy of the packed history for the save, about 12 MB.
 
 Not done of that plan: 2.5 (perks) waits for T118. For 2.6 the sales estimate was measured on EU Normal, Alliance, and no constant was
 changed, because no price copy on this PC holds the whole day after a saved scan. Repeat it with the save of 23 December

@@ -930,6 +930,11 @@ ForeverFlip.classicWindow(function()
         { "FOREVERFLIP_POST", "Post next bought (then Post all)" },
         { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
         { "FOREVERFLIP_SCAN", "Full scan" },
+        {
+            "FOREVERFLIP_KEEP",
+            "Allow or forbid selling and posting",
+            "Point at an item in your bags and press the key. It also works while the auction house or a mailbox is open.",
+        },
     }
 
     function UI.bindingKey(command)
@@ -948,7 +953,7 @@ ForeverFlip.classicWindow(function()
             label:SetPoint("TOPLEFT", p, "TOPLEFT", 14, y - 7)
             label:SetWordWrap(false)
             label:SetText(L(b[2]))
-            UI.common.settingRow(p, label, b[2], nil, "Key bindings")
+            UI.common.settingRow(p, label, b[2], b[3], "Key bindings")
             local key = button(p, "", 170, function()
                 UI.captureKey(b[1])
             end)

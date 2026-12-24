@@ -106,6 +106,7 @@ ForeverFlip.classicWindow(function()
 
     local MESSAGES = {
         nothing_to_post = "Nothing bought for resale is waiting in the bags.",
+        keep_point = "Point at an item in your bags first, then press the key.",
         over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
         nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
         bid_placed = "Bid placed. If nobody bids more, the item arrives by mail when the auction ends.",

@@ -2133,17 +2133,41 @@ function D.add(deal, scope)
     -- Wallet changes and failed checks can change the rank of an existing row in place.
     -- Detect that during the key lookup. Otherwise only the incoming row needs moving.
     local _, old = indexedDeal(deal.key)
+    -- `order` written out: called twice a row, it was a quarter of a quick scan's time.
     local previous, at, unsorted
+    local lastChecked, lastProfit
+    local newChecked, newProfit = deal.verified ~= nil, deal.profit
     for i, d in ipairs(D.list) do
         if i ~= old then
-            if previous and order(d, previous) then
-                unsorted = true
-                break
+            local checked, profit = d.verified ~= nil, d.profit
+            if previous then
+                local before
+                if checked ~= lastChecked then
+                    before = checked
+                elseif profit ~= lastProfit then
+                    before = profit > lastProfit
+                else
+                    before = d.key < previous.key
+                end
+                if before then
+                    unsorted = true
+                    break
+                end
             end
-            if not at and order(deal, d) then
-                at = old and old < i and i - 1 or i
+            if not at then
+                local before
+                if newChecked ~= checked then
+                    before = newChecked
+                elseif newProfit ~= profit then
+                    before = newProfit > profit
+                else
+                    before = deal.key < d.key
+                end
+                if before then
+                    at = old and old < i and i - 1 or i
+                end
             end
-            previous = d
+            previous, lastChecked, lastProfit = d, checked, profit
         end
     end
     if unsorted then

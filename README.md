@@ -270,13 +270,14 @@ below your limits. Review rows stay out of purchases, Check all and profit total
 | `/ff dev` | Toggle DEV mode (off by default). Open **Settings → Data → Diagnostics** for scan timings, deal diagnostics and trace controls. |
 | `/ff lang en` · `/ff lang uk` | Switch the language (after `/reload`) |
 
-The Key Bindings window has five bindings (also set on **Settings → Shortcuts**):
+The Key Bindings window has six bindings (also set on **Settings → Shortcuts**):
 
 - Buy or confirm the selected deal
 - Buy the next best deal (each press: check, buy, confirm)
 - Post next bought (then Post all)
 - Cancel the next undercut auction
 - Full scan
+- Allow or forbid selling and posting (the item under the mouse, in your bags)
 
 ## Documentation
 
