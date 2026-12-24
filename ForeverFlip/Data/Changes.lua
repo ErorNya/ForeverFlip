@@ -6,6 +6,18 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.8.0-beta.2",
+        lines = {
+            "Levelling and the cost of materials you make use today's recipes: 219 of them had old amounts.",
+            "Disenchant deals show the chance of a loss, and Disenchant risk sets the highest one you accept.",
+            "The sale sound and the outbid alarm now work while you stand at the auction house.",
+            "Deals stop at the number of a unique item you can carry, and Shift-click on Buy takes one unit to try.",
+            "A price typed as 1,250g means 1,250 gold, and the addon says before you post that a deposit is more than you have.",
+            "The game no longer drops to a few frames a second after a full scan.",
+            "What you craft leaves your stock when it sells, and on Retail it now enters your stock too.",
+        },
+    },
+    {
         version = "3.8.0-beta.1",
         lines = {
             "Deals appear sooner after a full scan, because the auctions are read while they arrive.",

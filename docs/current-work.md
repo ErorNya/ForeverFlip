@@ -7,8 +7,8 @@ Updated 24 December 2026.
 The latest stable release is [Forever Flip 0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
 In it the TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x38b + Sync 0xAFb** (`v3.8.0-beta.1`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.8.0-beta.1.md) names what players should try.
+The current beta is **Forever Flip 0x38b2 + Sync 0xAFb2** (`v3.8.0-beta.2`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.8.0-beta.2.md) names what players should try.
 
 **Forever Flip 0x37 + Sync 0xAE** is the stable pair for `v3.7.0`. The two downloads are
 `ForeverFlip-3.7.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
@@ -38,19 +38,17 @@ maintainer's PC, because that repository has no remote. The addon's and Sync's
 part is in `v3.8.0-beta.1`. The site's part (`c3de506`) and its nginx limits have been live since 23 December. The community data job
 runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
-The maintainer published the beta on 23 December with T75 to T92 and T97 to T102 still open. Before the stable release:
+The maintainer published the first beta on 23 December with T75 to T92 and T97 to T102 still open. The second, on 24 December, holds
+everything below up to stage 1 of the improvement plan, with T103 to T115 and T119 to T121 open as well. Before the stable release:
 
 1. Run those of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
    the letter button cannot be proved outside the game. T75 comes first: it is about the saved file.
 2. Run `/dump C_AuctionHouse.CalculateCommodityDeposit(ID, 1, 1)`, then with 2 and 3, on an item with a known vendor price.
 3. Run `/dump select(4, GetBuildInfo())` in Retail and compare it with the TOC.
-4. Find out why the collector's pass runs into its 20-minute limit. The server stopped 9 of the 105 passes on 23 December, all
-   before the site's switch. A later pass goes on from there, but the prices and Sync's packs arrive later. After the three
-   fixes of that evening (up to `a406321` in `site/`) three passes ended well, but the one started at 21:21 CET was still stopped after
-   20 minutes with 17 houses stored. Raising the limit to 40 minutes waits for the maintainer's word.
-   On 24 December the database's log was at 25 GB. Since `fe6397c` in `site/` it is emptied at the start of each pass too, but
-   the hour's 72 snapshots still took 18 minutes and the pass was stopped before the export. It used 19.6 minutes of processor
-   time in 20 minutes, while the server's host held back 45 to 54% of the processor (`sar -u`, steal).
+4. Done on 24 December: the collector's hourly pass ends by itself again. Its 72 snapshots take 18 minutes and the export 4 more, because
+   the server's host holds back about half of the processor in that time (`sar -u`, steal), so the maintainer had the limit raised from 20
+   to 40 minutes (`time-limit.conf` beside the collector's unit). The first pass after that took 23 minutes. The database's log had grown
+   to 25 GB. Since `fe6397c` in `site/` it is emptied at the start and the end of each pass and reaches 2.3 GB between them.
 
 Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment:
 auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
