@@ -15,7 +15,7 @@ class CommodityDepthTests(unittest.TestCase):
         addAuction(11,90,100)
         fullScan()
         local g=F.Scan.last.groups["c:10"]
-        assert(#g.rows==F.Scan.ROWS and g.units==100)
+        assert(#g.rows==F.Market.CHECKS.scanRows and g.units==100)
         local a,b=assert(F.Deals.get("c:10")),assert(F.Deals.get("c:11"))
         assert(a.qty==100 and a.cost==9000 and a.profit==1000)
         assert(a.qty==b.qty and a.cost==b.cost and a.profit==b.profit)
@@ -69,7 +69,7 @@ class CommodityDepthTests(unittest.TestCase):
         for i=1,60 do addAuction(10,90,1) end
         fullScan()
         local g=F.Scan.last.groups["i:10"]
-        assert(g.units==60 and #g.rows==F.Scan.ROWS)
+        assert(g.units==60 and #g.rows==F.Market.CHECKS.scanRows)
         for _,r in ipairs(g.rows) do assert(r.qty==1) end
-        assert(F.Deals.get("i:10").qty==F.Scan.ROWS)
+        assert(F.Deals.get("i:10").qty==F.Market.CHECKS.scanRows)
         """)

@@ -131,6 +131,7 @@ local function resale(rows, d, o)
         )
     end
     note(rows, UI.warNote(parts), "warn")
+    note(rows, UI.common.missedLine(d), "warn")
     if d.weak and (not perDay or perDay <= 0) then
         note(rows, L("No sales seen near this price, so this resale is a gamble."), "warn")
     end
@@ -141,11 +142,10 @@ local function resale(rows, d, o)
                 rows,
                 string.format(
                     L(
-                        "Market reset buys every lot below the target price (%d lots, up to %s per unit, limit %d lots). Other sellers can undercut you before you sell."
+                        "Market reset buys every lot below the target price (%d lots, up to %s per unit). Other sellers can undercut you before you sell."
                     ),
                     d.lots and #d.lots or 0,
-                    U.money(d.maxUnit or d.exit or 0),
-                    M.RESET_MAX_LOTS
+                    U.money(d.maxUnit or d.exit or 0)
                 ),
                 "dim"
             )

@@ -254,9 +254,9 @@ function S.gearFor(id, ctx)
     return keys
 end
 
--- The part of a threshold that comes from the item's history alone: the exit price and whether 0.5
--- units a day sell there. The exit is the deals' own (Market.postPrice without a lot to undercut:
--- the usual price, at most what buyers paid); where too little sells there, the typical sale price,
+-- The part of a threshold that comes from the item's history alone: the exit price and whether enough
+-- units a day sell there (resaleMinSales). The exit is the deals' own (Market.postPrice without a lot to
+-- undercut: the usual price, at most what buyers paid); where too little sells there, the typical sale price,
 -- which a deal tries too. With the typical price alone the sniper passed over lots a full scan
 -- listed as deals. Every browse row asked
 -- for it again (at every known ending, for gear) though it changes only with the history: kept per
@@ -279,13 +279,13 @@ end
 -- Read in place (Data.reading): a gear row asks for every ending of the item, and the records read
 -- back for it stayed unpacked as long as the sniper ran (27,000 of 34,000 items at one logout, and
 -- 11 seconds of /reload to pack them).
-local function computeExit(h)
+local function computeExit(h, minSales)
     local exit, sells = nil, false
     local market = F.Market.usual(h)
     if U.finite(market) and market > 0 then
         local function sellsAt(price)
             local d = F.Market.saleability(h, price, F.Engine.clock())
-            return d.known and d.perDay >= 0.5
+            return d.known and d.perDay >= minSales
         end
         exit = U.stepDown(math.min(market, F.Market.saleCap(h) or market))
         sells = sellsAt(exit)
@@ -327,13 +327,13 @@ local function entryOf(h)
     return c
 end
 local function exitOf(h)
-    local c = entryOf(h)
-    if not c.exit then
+    local c, minSales = entryOf(h), F.Market.check(F.db.settings, "resaleMinSales")
+    if c.exit ~= minSales then
         -- Keep packed histories packed while deriving the cached numeric threshold. The cache stores
         -- only the result and the raw change markers, so there is no reason to expand an item for
         -- the lifetime of the sniper session.
-        c[7], c[8] = F.Data.reading(computeExit, h)
-        c.exit = true
+        c[7], c[8] = F.Data.reading(computeExit, h, minSales)
+        c.exit = minSales
     end
     return c[7], c[8]
 end

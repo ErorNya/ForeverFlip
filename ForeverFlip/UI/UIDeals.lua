@@ -2515,6 +2515,9 @@ local function statusText(d, compact)
     if d.cost > F.Engine.wallet() then
         return UI.C.bad .. L(compact and "funds" or "not enough money") .. "|r"
     end
+    if d.over then
+        return UI.C.bad .. L("over limits") .. "|r"
+    end
     if fresh then
         return UI.C.good .. L("ready") .. "|r"
     end
@@ -2526,6 +2529,9 @@ local function statusText(d, compact)
     end
     if d.quick then
         return UI.C.soft .. L(compact and "quick" or "from quick scan") .. "|r"
+    end
+    if d.missed then
+        return UI.C.warn .. L("less proven") .. "|r"
     end
     if d.weak then
         return UI.C.warn .. L(compact and "few sales" or "limited data") .. "|r"
@@ -3339,7 +3345,8 @@ function UI.medianDetail(d, roi, each, estimate, now)
     if d.weak then
         local warning = sample
                 and (sample.perDay or 0) <= 0
-                and L("No sales measured near this price. This one-unit reset is speculative.")
+                and L("No sales measured near this price. This reset is speculative.")
+            or d.missed and L("Limited data. The sales of this item are not measured well yet.")
             or L(
                 "Limited data. The reset is capped at one day of estimated sales, with a minimum allowance of one unit."
             )
@@ -3347,12 +3354,14 @@ function UI.medianDetail(d, roi, each, estimate, now)
     end
     lines[#lines + 1] = string.format(
         L(
-            "Market reset buys every lot below the target price (%d lots, up to %s per unit, limit %d lots). Other sellers can undercut you before you sell."
+            "Market reset buys every lot below the target price (%d lots, up to %s per unit). Other sellers can undercut you before you sell."
         ),
         d.lots and #d.lots or 0,
-        U.money(d.maxUnit or d.exit or 0),
-        F.Market.RESET_MAX_LOTS
+        U.money(d.maxUnit or d.exit or 0)
     )
+    if d.missed then
+        lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
+    end
     return lines
 end
 
@@ -3650,6 +3659,9 @@ function UI.dealDetail(d, estimate, h, now)
         end
         shown[#shown + 1] = UI.sampleLine(q)
         lines[#lines + 1] = UI.C.dim .. table.concat(shown, "  •  ") .. "|r"
+    end
+    if d.missed then
+        lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
     end
     return lines
 end
@@ -4903,6 +4915,9 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
             end
             if reviewsLast and (not a.review) ~= not b.review then
                 return not a.review
+            end
+            if (not a.missed) ~= not b.missed then
+                return not a.missed
             end
             local av, bv = values[a], values[b]
             if av == bv then
@@ -6329,7 +6344,7 @@ function UI.refreshBids()
                         age
                     )
                 or L(
-                    "Auctions with a bid that end within 2 hours and whose next bid is well below the item's worth appear here after a full scan."
+                    "Auctions with a bid that end soon (Settings > Deal checks) and whose next bid is well below the item's worth appear here after a full scan."
                 ),
             UI.scanStep(true)
         )

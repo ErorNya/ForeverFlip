@@ -9,7 +9,10 @@ local F = ForeverFlip
 local T = {}
 F.Transfer = T
 
-T.MIN_GAIN = 0.25 -- return the sale must still bring: the neutral house has few buyers
+-- The return the sale must still bring (setting tripMinReturn).
+local function minReturn()
+    return F.Market.check(F.db.settings, "tripMinReturn")
+end
 
 -- The two houses of a direction as scopes: from, to. Nil on a client with one house per realm.
 function T.houses(direction)
@@ -42,9 +45,9 @@ end
 -- rows was a tenth of it.
 local function candidatesOf(offers, from, to)
     local way = from .. "|" .. to
-    local kept = offers.trips
-    if not kept or kept.judged ~= offers.judged then
-        kept = { judged = offers.judged, ways = {} }
+    local kept, least = offers.trips, minReturn()
+    if not kept or kept.judged ~= offers.judged or kept.least ~= least then
+        kept = { judged = offers.judged, least = least, ways = {} }
         offers.trips = kept
     end
     if kept.ways[way] then
@@ -52,7 +55,7 @@ local function candidatesOf(offers, from, to)
     end
     local candidates = {}
     for _, row in ipairs(offers) do
-        if row.from == from and row.to == to and row.fresh and row.gain >= T.MIN_GAIN and row.carryMost > 0 then
+        if row.from == from and row.to == to and row.fresh and row.gain >= least and row.carryMost > 0 then
             candidates[#candidates + 1] = row
         end
     end
@@ -94,7 +97,7 @@ local function planTrip(direction, budget, slots, countOnly, defer)
     local s = F.db.settings
     budget = budget or F.Deals.budget()
     slots = slots or F.AH.freeBagSlots()
-    local candidates = candidatesOf(offers, from, to)
+    local candidates, least = candidatesOf(offers, from, to), minReturn()
     local lines = not countOnly and {}
     local cost, gain, used, count = 0, 0, 0, 0
     -- A trip's own budget stands for the money on hand.
@@ -113,8 +116,8 @@ local function planTrip(direction, budget, slots, countOnly, defer)
         if F.Market.unit(s, "minProfit") == "percent" then
             minProfit, floorROI = 0, math.max(floorROI, F.Market.returnOf(minProfit))
         end
-        local least = math.max(minProfit, floorProfit, row.buy * qty * math.max(T.MIN_GAIN, floorROI))
-        if profit and profit >= least then
+        minProfit = math.max(minProfit, floorProfit, row.buy * qty * math.max(least, floorROI))
+        if profit and profit >= minProfit then
             local spend, space = row.buy * qty, math.ceil(qty / stack)
             cost, gain, used, count = cost + spend, gain + profit, used + space, count + 1
             if lines then
@@ -123,7 +126,7 @@ local function planTrip(direction, budget, slots, countOnly, defer)
                     key = row.key,
                     name = F.Util.realName(row.name, row.key),
                     qty = qty,
-                    max = math.floor(net / (1 + T.MIN_GAIN)),
+                    max = math.floor(net / (1 + least)),
                     sell = row.sell,
                     net = net,
                     cost = spend,

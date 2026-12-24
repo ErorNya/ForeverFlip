@@ -131,6 +131,53 @@ M.THRESHOLDS = {
 -- below ask only for the other one.
 -- NO_LIMIT stands where 0 already means "spend nothing": one deal, one item and the Market reset.
 M.NO_LIMIT = -1
+
+-- What a found offer must pass besides the player's limits (Settings, Deal checks), with the value
+-- each has until the player changes it. Data.DEFAULTS copies them; a number that takes NO_LIMIT is
+-- off with it, a switch is off with false.
+M.CHECKS = {
+    resaleMinSales = 0.5, -- sales a day at the resale price
+    resaleDays = 1, -- days of those sales one resale may buy
+    resaleNewUnits = 2, -- units while only one pair of scans (15 minutes) has measured the item
+    resaleSeenOnly = true, -- no more units than were ever seen bought at the price
+    resaleNeedsData = true, -- an item without measured sales is no resale
+    skipNeverSold = true, -- nor is one watched for M.WATCHED_HOURS without a sale
+    resetDays = 3, -- days of sales one market reset may buy
+    resetMinSure = 0.1, -- the least Sure of a whole reset, once its sales are measured well
+    resetNeedsGain = true, -- a reset that loses money on average is left out
+    resetMaxLots = 40, -- auctions of one reset: more is too much to buy in clicks
+    resetMaxCuts = 1, -- undercuts expected before its units sell
+    capUsual = true, -- without a sale seen, a resale asks no more than the usual price
+    capPaid = true, -- nothing asks more than buyers were seen paying
+    capGap = true, -- a reset stays under a jump in the listed prices
+    capSources = true, -- no reset where own and shared scans disagree on the price
+    hideOverGold = true, -- resales and resets over the gold limits are left out
+    countHeld = true, -- units held count towards the days of sales
+    lowerUnsold = true, -- stock that does not sell lowers Est./day
+    carryLimit = true, -- no more of a unique item than the character can carry
+    bidTime = 1, -- the longest time left of a bid: 0 = 30 min, 1 = 2 h, 2 = 12 h, 3 = any
+    bidMinSales = 0.5, -- sales a day before a bid counts on the auction price
+    bidsKept = 100, -- bids kept from a scan
+    tripMinReturn = 0.25, -- return of a trip between houses: the neutral one has few buyers
+    disenchantKnown = true, -- disenchant deals only for a character who knows Disenchant
+    scanRows = 40, -- cheapest auctions kept of each item of a full scan
+}
+function M.check(s, key)
+    local value = s and s[key]
+    if value == nil then
+        return M.CHECKS[key]
+    end
+    return value
+end
+local check = M.check
+
+-- A check that is a most: math.huge without a limit.
+function M.checkMost(s, key)
+    local value = check(s, key)
+    return value == M.NO_LIMIT and math.huge or value
+end
+local checkMost = M.checkMost
+
 function M.unit(s, key)
     local units = s and s.settingsUnits
     return type(units) == "table" and units[key] or nil
@@ -3071,15 +3118,12 @@ end
 -- without two scan pairs of an item, and nobody could tell why.
 M.MEDIAN_DAYS = 7 -- daily usual prices the median is taken over
 M.MEDIAN_MIN_DAYS = 3 -- fewer days of prices give no median
-M.MEDIAN_HOLD_DAYS = 3 -- at most this many days of the item's sales are bought
 M.MEDIAN_WEAK_DAYS = 1 -- a weak find: at most this many days of its sales (at least one unit)
-M.RESET_MAX_LOTS = 40 -- a market reset of more lots than this is too much to buy in clicks
 -- A reset relists at most at the price this share of the units seen sold reached: the 7-day
 -- median is made of asking prices, and one above every price buyers paid is only on paper.
 M.RESET_PAID_SHARE = 0.9
--- A reset holds only while nobody posts under it: an item undercut more than this many times, at
--- its measured rate, in the hours its units take to sell is not reset (after 2 undercuts seen).
-M.RESET_MAX_CUTS = 1
+-- A reset holds only while nobody posts under it: the undercuts expected in the hours its units take
+-- to sell are counted (M.CHECKS.resetMaxCuts) once this many were seen.
 M.RESET_CUTS_SEEN = 2
 
 -- The highest price a market reset may count on: what M.RESET_PAID_SHARE of the units seen sold
@@ -3346,7 +3390,7 @@ end
 -- "no_median" (too few days of prices), "sources_disagree"
 -- (own and shared medians far apart, M.sourcesDisagree), "no_gap",
 -- "budget", "enough_stock", "small", "too_much" (more on sale under the price than sells in a few
--- days, or more lots than M.RESET_MAX_LOTS), "undercut" (rivals post under it before it sells).
+-- days, or more lots than resetMaxLots), "undercut" (rivals post under it before it sells).
 M.RESET_TRUST_HOURS = 2
 
 -- The site's sales near `price` when the player's own scans have no figure, or a shorter one than the
@@ -3361,12 +3405,27 @@ local function siteSureFor(ctx, site, price, qty)
     return U.finite(sure) and sure or nil
 end
 
+-- The most units of a reset with `days` of its sales allowed, stock included. A weak find keeps to
+-- M.MEDIAN_WEAK_DAYS, and to one unit on trust unless it was watched without a sale (`unsold`).
+local function resetMost(perDay, days, weak, unsold)
+    if days == math.huge then
+        return days
+    end
+    local most = math.floor(perDay * (weak and math.min(M.MEDIAN_WEAK_DAYS, days) or days))
+    return weak and not unsold and math.max(most, 1) or most
+end
+
+-- The same of a resale: at least one unit of an item that sells often enough.
+local function resaleMost(perDay, days)
+    return days == math.huge and days or math.max(1, math.floor(perDay * days))
+end
+
 function M.evaluateMedian(rows, ctx)
     local s = ctx.settings or {}
     local kind = ctx.kind
     local h = ctx.history
     local now = ctx.now or 0
-    local median, days, short = M.usualTarget(h, now)
+    local median, medianDays, short = M.usualTarget(h, now)
     if not median then
         return nil, "no_median"
     end
@@ -3377,13 +3436,13 @@ function M.evaluateMedian(rows, ctx)
     -- Never above what buyers were seen paying (most of them): an asking-price median nobody paid
     -- was a reset that sat on the shelf.
     local paid = M.paidTop(h)
-    local paidCap = U.finite(paid) and paid > 0 and paid < target
+    local paidCap = check(s, "capPaid") and U.finite(paid) and paid > 0 and paid < target
     if paidCap then
         target = paid
     end
     -- The gap rule: lots far dearer than the cheap ones are asking prices nobody pays, and a usual
     -- price drawn up by them is no price to relist at. Sales seen above the jump prove it wrong.
-    local gap = M.gapPrice(ctx.allListings or rows)
+    local gap = check(s, "capGap") and M.gapPrice(ctx.allListings or rows)
     if U.finite(gap) and gap > 0 and gap < target and not (U.finite(paid) and paid > gap) then
         target = gap
     end
@@ -3395,7 +3454,7 @@ function M.evaluateMedian(rows, ctx)
         return nil, "no_median"
     end
     -- Own scans and shared scans far apart: the combined median mixes two different pictures.
-    if M.sourcesDisagree(h, now) then
+    if check(s, "capSources") and M.sourcesDisagree(h, now) then
         return nil, "sources_disagree"
     end
     -- A market reset buys EVERY unit listed under the price it relists at, or nothing: a seller
@@ -3416,7 +3475,7 @@ function M.evaluateMedian(rows, ctx)
     if ctx.most and qty > ctx.most then
         return nil, "carried"
     end
-    if count > M.RESET_MAX_LOTS then
+    if count > checkMost(s, "resetMaxLots") then
         return nil, "too_much"
     end
     local q = M.quality(h, exit, now)
@@ -3430,35 +3489,34 @@ function M.evaluateMedian(rows, ctx)
     local trust = U.finite(ctx.trust) and ctx.trust or 1
     local perDay = (site and site.perDay or q.perDay or 0) * trust
     local held = ctx.held or 0
+    local counted = check(s, "countHeld") and held or 0
     -- The whole supply must sell in a few days of the item's sales (a day with weak data). One
     -- unit on trust only until M.RESET_TRUST_HOURS were watched: no sale by then is an item nobody
     -- buys at that price, however few days its price is known (a 5g lot offered to relist at an
     -- asking price of 990g that never sold).
-    local cap = math.floor(perDay * (weak and M.MEDIAN_WEAK_DAYS or M.MEDIAN_HOLD_DAYS)) - held
     local seen, watched = q.pairs, q.watched or 0
     if site then
         seen, watched = M.RELIABLE_PAIRS, site.hours
     end
     local unsold = seen >= M.RELIABLE_PAIRS and watched >= M.RESET_TRUST_HOURS and not q.stale and perDay <= 0
-    if weak and not unsold then
-        cap = math.max(cap, 1 - held)
-    end
+    local cap = resetMost(perDay, checkMost(s, "resetDays"), weak, unsold) - counted
     if cap < 1 then
-        return nil, held > 0 and "enough_stock" or "not_selling"
+        return nil, counted > 0 and "enough_stock" or "not_selling"
     end
     if qty > cap then
         return nil, "too_much"
     end
     -- Undercut often: a rival posts under the reset price before its units sell, and they wait
     -- behind him.
-    local cut = M.undercutRate(h)
+    local cut, cuts = M.undercutRate(h), nil
     if cut and cut.cuts >= M.RESET_CUTS_SEEN and perDay > 0 then
-        local hours = (qty + held) / perDay * 24
-        if cut.perHour * hours > M.RESET_MAX_CUTS then
+        cuts = cut.perHour * (qty + counted) / perDay * 24
+        if cuts > checkMost(s, "resetMaxCuts") then
             return nil, "undercut"
         end
     end
-    if cost > (ctx.budget or 0) then
+    local over = cost > (ctx.budget or 0)
+    if over and check(s, "hideOverGold") then
         return nil, "budget"
     end
     local risk = M.depositRisk(kind, ctx.depositVendor, qty, ctx.deposit, ctx.duration)
@@ -3476,7 +3534,7 @@ function M.evaluateMedian(rows, ctx)
         cost = cost,
         exit = exit,
         median = median,
-        days = days,
+        days = medianDays,
         profit = profit,
         roi = roi,
         risk = risk,
@@ -3484,14 +3542,22 @@ function M.evaluateMedian(rows, ctx)
         perDay = perDay,
         reset = true,
         paidCap = paidCap or nil,
+        over = over or nil,
+        counted = counted > 0 and counted or nil,
+        neverSold = ctx.neverSold,
+        unsold = unsold or nil,
+        cuts = cuts,
     }
     best.quality, best.weak, best.siteSales = q, weak or nil, site and true or nil
     local queue = queueAfterPurchase(h, now, rows, count)
     local sure = siteSureFor(ctx, site, exit, best.qty + held)
         or M.confidence(h, exit, best.qty + held, now, trust, queue, ctx.rounds, site and site.perDay)
     -- Measured well and unlikely to sell in its days: the profit is only on paper.
-    if (q.reliable or site and site.pairs >= 2) and U.finite(sure) and sure < M.SURE_UNLIKELY then
-        return nil, "not_selling"
+    if (q.reliable or site and site.pairs >= 2) and U.finite(sure) then
+        best.wholeSure = sure
+        if sure < check(s, "resetMinSure") then
+            return nil, "not_selling"
+        end
     end
     -- Worth less than nothing on average: what it loses unsold outweighs what it earns sold.
     if U.finite(sure) then
@@ -3502,7 +3568,7 @@ function M.evaluateMedian(rows, ctx)
         best.worth = normal and M.net(normal, qty) or nil
         best.ev = M.expectedProfit(net, cost, risk, sure, (ctx.vendor or 0) * qty, best.worth)
     end
-    if best.ev and best.ev <= 0 then
+    if best.ev and best.ev <= 0 and check(s, "resetNeedsGain") then
         return nil, "not_selling"
     end
     -- The money above is judged on all its units; the Sure shown is the price's own (Deals.sureAt).
@@ -3512,8 +3578,63 @@ function M.evaluateMedian(rows, ctx)
         best.sure, parts = M.confidence(h, exit, 1, now, trust, nil, ctx.rounds)
     end
     best.sureLow, best.sureHigh = M.sureLimits(best.sure, parts)
-    best.lots = lotPrefix(rows, count)
+    best.lots, best.lotCount = lotPrefix(rows, count), count
+    best.missed = M.missed(best)
     return best
+end
+
+local function add(out, key)
+    out = out or {}
+    out[#out + 1] = key
+    return out
+end
+
+-- The checks of M.CHECKS a listed resale or reset does not pass with the settings `s`, in the order
+-- they stand in Settings, or nil when it passes them all. Without `s` the values a check starts with
+-- count: a player who loosened one still sees which offers pass only because of that (d.missed).
+function M.missed(d, s)
+    local out
+    local rate, units = d.perDay or 0, (d.qty or 0) + (d.counted or 0)
+    if d.strategy == "median" then
+        if units > resetMost(rate, checkMost(s, "resetDays"), d.weak, d.unsold) then
+            out = add(out, "resetDays")
+        end
+        if d.wholeSure and d.wholeSure < check(s, "resetMinSure") then
+            out = add(out, "resetMinSure")
+        end
+        if d.ev and d.ev <= 0 and check(s, "resetNeedsGain") then
+            out = add(out, "resetNeedsGain")
+        end
+        if (d.lotCount or 0) > checkMost(s, "resetMaxLots") then
+            out = add(out, "resetMaxLots")
+        end
+        if (d.cuts or 0) > checkMost(s, "resetMaxCuts") then
+            out = add(out, "resetMaxCuts")
+        end
+    elseif d.mode == "flip" and d.scanPairs then
+        if d.scanPairs < 1 then
+            if check(s, "resaleNeedsData") then
+                out = add(out, "resaleNeedsData")
+            end
+        elseif rate < check(s, "resaleMinSales") then
+            out = add(out, "resaleMinSales")
+        elseif units > resaleMost(rate, checkMost(s, "resaleDays")) then
+            out = add(out, "resaleDays")
+        end
+        if d.scanPairs < 2 and units > checkMost(s, "resaleNewUnits") then
+            out = add(out, "resaleNewUnits")
+        end
+        if d.seen and units > math.max(1, d.seen) and check(s, "resaleSeenOnly") then
+            out = add(out, "resaleSeenOnly")
+        end
+    end
+    if d.neverSold and check(s, "skipNeverSold") then
+        out = add(out, "skipNeverSold")
+    end
+    if d.over and check(s, "hideOverGold") then
+        out = add(out, "hideOverGold")
+    end
+    return out
 end
 
 -- Market reference
@@ -4288,7 +4409,7 @@ local exitList = {}
 -- Resale: buy every unit below the exit price; the exit is one legal step below the cheapest unit
 -- left after buying (a resale above it would not sell before that cheaper lot), never above the
 -- usual price of the last days while no sale was seen, and it needs demand near the exit price. At
--- most one day of those sales is bought.
+-- most a day of those sales is bought (M.CHECKS has each of these rules and what it starts with).
 function M.evaluate(rows, ctx, why)
     local s = ctx.settings or {}
     local kind = ctx.kind
@@ -4406,15 +4527,26 @@ function M.evaluate(rows, ctx, why)
     end
 
     -- Resale: try every prefix of the cheapest listings. Each prefix has its own exit price and
-    -- needs measured sales at that price; at most one day of those sales is held (units already in
-    -- stock count). The deposits are counted as a cost: they are lost if the lots do not sell.
+    -- needs measured sales at that price; at most resaleDays of those sales are held (units already
+    -- in stock count). The deposits are counted as a cost: they are lost if the lots do not sell.
     local vendorSmall = why and reason == "small"
     if vendorSmall then
         reason = "no_gap"
     end
     local market = ctx.market
     local held = ctx.held or 0
+    local counted = check(s, "countHeld") and held or 0
     local flipBudget = math.min(budget, ctx.itemBudget or budget)
+    -- With hideOverGold off, a resale too dear for the gold is listed (`over`) for the player to see what
+    -- it would take, but only where nothing within the gold is worth buying.
+    local gold = flipBudget
+    if not check(s, "hideOverGold") then
+        flipBudget = math.huge
+    end
+    local minSales, newUnits = check(s, "resaleMinSales"), checkMost(s, "resaleNewUnits")
+    local days, seenOnly = checkMost(s, "resaleDays"), check(s, "resaleSeenOnly")
+    local needsData, usualOnly = check(s, "resaleNeedsData"), check(s, "capUsual")
+    local mostRows = check(s, "scanRows")
     -- On a peak (M.longTrend) the top of the long price's band is tried as an exit of its own: the
     -- surer price wins when it brings more.
     local trend, trendRatio, long = M.longTrend(ctx.history, ctx.now)
@@ -4444,6 +4576,10 @@ function M.evaluate(rows, ctx, why)
             end
             break
         end
+        local over = cost + take * r.unit > gold
+        if over and flip and not flip.over then
+            break
+        end
         qty, cost = qty + take, cost + take * r.unit
         local nextUnit = take < r.qty and r.unit or (rows[i + 1] and rows[i + 1].unit)
         if ctx.excludedUnit then
@@ -4457,7 +4593,7 @@ function M.evaluate(rows, ctx, why)
         if i == 1 or post.cheapest ~= nextUnit then
             post.cheapest = nextUnit
             top, topWhy = M.postPrice(post)
-            if not saleExit and U.finite(top) and top > r.unit then
+            if usualOnly and not saleExit and U.finite(top) and top > r.unit then
                 usualTop = usualTop or (M.medianTarget(ctx.history, ctx.now)) or math.huge
                 if usualTop < top then
                     top, topWhy = U.stepDown(usualTop), "median"
@@ -4491,29 +4627,32 @@ function M.evaluate(rows, ctx, why)
                 d = siteDemandFor(ctx, exit, d.pairs) or d
                 -- Own results: stock of this item that did not sell lowers the estimate.
                 d.perDay = d.perDay * (ctx.trust or 1)
-                if d.pairs < 1 then
+                local unmeasured = d.pairs < 1
+                if unmeasured and needsData then
                     reason, stop, vendorSmall = "collecting", true, false
                     break
                 end
                 local roi = profit / cost
                 thresholds = thresholds or M.thresholds(s)
-                -- One pair of scans (15 minutes) is a thin sample: at most 2 units until a second.
-                local cap = math.max(1, math.floor(d.perDay))
+                -- An item nobody measured has no rate to hold it to: only the units on trust count.
+                local cap = unmeasured and math.huge or resaleMost(d.perDay, days)
+                local slow = not unmeasured and d.perDay < minSales
+                -- One pair of scans (15 minutes) is a thin sample: few units until a second.
                 local thin = false
-                if d.pairs < 2 and cap > 2 then
-                    cap, thin = 2, true
+                if d.pairs < 2 and cap > newUnits then
+                    cap, thin = newUnits, true
                 end
                 -- No more units than were ever seen bought at the price: a day rate made of one or
                 -- two purchases is no promise of more (seen in game: a few sales read as 20 a day).
-                local seen = U.finite(d.sold) and math.floor(d.sold + 0.5) or nil
-                if seen and seen < cap then
+                local seen = not unmeasured and U.finite(d.sold) and math.floor(d.sold + 0.5) or nil
+                if seenOnly and seen and seen < cap then
                     cap, thin = math.max(1, seen), true
                 end
-                if d.perDay < 0.5 or qty + held > cap then
+                if slow or qty + counted > cap then
                     if reason ~= "small" then
                         -- "thin": it sells, but too few purchases were seen yet to buy this many.
-                        reason = held > 0 and d.perDay >= 0.5 and "enough_stock"
-                            or (thin and d.perDay >= 0.5) and "thin"
+                        reason = counted > 0 and not slow and "enough_stock"
+                            or thin and not slow and "thin"
                             -- Under an hour of scans (a fresh start) proves nothing about the
                             -- price: the item is still being learned, not refused.
                             or not M.watched(ctx.history) and not M.watched({
@@ -4559,6 +4698,12 @@ function M.evaluate(rows, ctx, why)
                             maxUnit = r.unit,
                             perDay = d.perDay,
                             siteSales = d.site or nil,
+                            -- What M.missed judges a listed resale by.
+                            scanPairs = d.pairs,
+                            seen = seen,
+                            counted = counted > 0 and counted or nil,
+                            neverSold = ctx.neverSold,
+                            over = over or nil,
                             risk = risk,
                             ev = ev,
                             evSure = sure,
@@ -4580,7 +4725,7 @@ function M.evaluate(rows, ctx, why)
         if stop then
             break
         end
-        if take < r.qty or i >= 40 then
+        if take < r.qty or i >= mostRows then
             break
         end
     end
@@ -4589,6 +4734,7 @@ function M.evaluate(rows, ctx, why)
     -- the Resale and To vendor lists each still show it.
     if flip then
         flip.lots = lotPrefix(rows, flipCount, flipLastQty)
+        flip.missed = M.missed(flip)
     elseif why then
         why.resale = reason
     end

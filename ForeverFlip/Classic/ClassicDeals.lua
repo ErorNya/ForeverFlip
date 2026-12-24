@@ -421,6 +421,9 @@ ForeverFlip.classicWindow(function()
         if d.cost > F.Engine.wallet() then
             return UI.C.bad .. L("not enough money") .. "|r"
         end
+        if d.over then
+            return UI.C.bad .. L("over limits") .. "|r"
+        end
         -- A check of the last D.FRESH seconds holds: "ready" stays while the background (sniper,
         -- auto check) checks the deal again. A check the player asked for is shown as such.
         local fresh = d.verified and now - d.verified <= F.Deals.FRESH
@@ -450,6 +453,9 @@ ForeverFlip.classicWindow(function()
         end
         if d.quick then
             return UI.C.dim .. L("from quick scan") .. "|r"
+        end
+        if d.missed then
+            return UI.C.warn .. L("less proven") .. "|r"
         end
         if d.weak then
             return UI.C.warn .. L("few sales data") .. "|r"
@@ -754,7 +760,9 @@ ForeverFlip.classicWindow(function()
         elseif d.quality then
             lines[#lines + 1] = UI.C.dim .. UI.sampleLine(d.quality) .. "|r"
         end
-        if d.weak then
+        if d.missed then
+            lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
+        elseif d.weak then
             lines[#lines + 1] = UI.C.warn
                 .. L(
                     "Few sales data: the item's sales are not measured reliably yet (two scan pairs and enough hours). Reset only when every lot under the price is at most a day of sales."
@@ -763,11 +771,10 @@ ForeverFlip.classicWindow(function()
         end
         lines[#lines + 1] = string.format(
             L(
-                "Market reset: every lot under the usual price is bought (%d lots, the cheapest up to %s), so your relist is the cheapest left. All or nothing: at most three days of the item's sales and %d lots. Others can list under you later: the risk is the range above."
+                "Market reset: every lot under the usual price is bought (%d lots, the cheapest up to %s), so your relist is the cheapest left. All or nothing, within Settings > Deal checks. Others can list under you later: the risk is the range above."
             ),
             d.lots and #d.lots or 0,
-            U.money(d.maxUnit or d.exit or 0),
-            F.Market.RESET_MAX_LOTS
+            U.money(d.maxUnit or d.exit or 0)
         )
         return lines
     end
@@ -912,6 +919,9 @@ ForeverFlip.classicWindow(function()
             end
             shown[#shown + 1] = UI.sampleLine(q)
             lines[#lines + 1] = UI.C.dim .. table.concat(shown, "  •  ") .. "|r"
+        end
+        if d.missed then
+            lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
         end
         return lines
     end
@@ -1604,7 +1614,7 @@ ForeverFlip.classicWindow(function()
             if not age then
                 empty:SetText(
                     L(
-                        "Auctions with a bid that end within 2 hours and whose next bid is well below the item's worth appear here after a full scan."
+                        "Auctions with a bid that end soon (Settings > Deal checks) and whose next bid is well below the item's worth appear here after a full scan."
                     )
                 )
             else

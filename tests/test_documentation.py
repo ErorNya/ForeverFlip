@@ -37,6 +37,8 @@ class DocumentationTests(unittest.TestCase):
              "vendorMargin", "leaveLots"),
             ("sellMinReturn", "minPricePercent", "reserveShare", "stackShare", "listingCap", "relistGain",
              "undercutPercent", "maxPricePercent"),
+            ("resaleMinSales", "resaleDays", "resaleNewUnits", "bidMinSales", "bidsKept", "tripMinReturn"),
+            ("resetDays", "resetMinSure", "resetMaxLots", "resetMaxCuts", "scanRows"),
         )
         self.assertEqual(sorted(key for keys in tables for key in keys), sorted(rules.PROFILE.values()))
         for i in range(1, len(ui.PRESET_ORDER) + 1):

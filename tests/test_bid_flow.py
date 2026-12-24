@@ -86,7 +86,7 @@ class CandidateTests(unittest.TestCase):
         B.value = value
         assert(calls == 150, 'once per item: ' .. calls)
         local list = B.current()
-        assert(#list == B.MAX, #list)
+        assert(#list == F.Market.CHECKS.bidsKept, #list)
         -- the most valuable rings first, each with its lowest bid first: 33 rings, then the best of a 34th
         assert(list[1].key == 'i:1150' and list[1].bid == 101 and list[1].profit == 2500 - 101)
         assert(list[99].key == 'i:1118' and list[99].bid == 103)

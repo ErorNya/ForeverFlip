@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`17`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. |
+| `schemaVersion` | number | Number of completed migrations (`18`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. Migration 18 gives the settings and My profiles the checks of `Market.CHECKS` with the values they had in the code; settings equal to All Deals get that profile's values. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -82,7 +82,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 These are the fallback values for missing fields in an existing profile. With no saved file,
 `Data.open` first applies the [Balanced profile](user-guide.md#trading-presets) and then `Data.START`, the
 starting values of the Scanning, Alerts, Interface, Tooltips and Data pages. Upgrading preserves existing limits and
-settings; `Data.START` reaches an older profile only through Apply settings in the setup. Each of the five profiles writes 24 numbers with
+settings; `Data.START` reaches an older profile only through Apply settings in the setup. Each of the five profiles writes 35 numbers with
 their units and the switches of `Rules.SWITCHES`. The earlier Safe start (`careful`) stays readable
 with its eight numbers. All Deals turns `profileLimits` off, every other profile turns it on. The two
 **Every deal** limits stay independent.
@@ -170,6 +170,31 @@ spend nothing.
 | `vendorMargin` | `0` | Percent off the client's vendor price while a merchant has not confirmed it (the old default of 20 is reset once, `vendorMarginReset`). |
 | `spendLimit` | `0` | Gold one auction house visit may spend on deals; `0` = no limit. |
 | `leaveLots` | `0` | Cheap units of a vendor deal left for other buyers. |
+| `resaleMinSales` | `0.5` | Least units a day an item must sell at the resale price; `0` = off. |
+| `resaleDays` | `1` | Most units of a resale, in days of sales; `-1` = no limit. |
+| `resaleNewUnits` | `2` | Most units while one pair of scans has measured the item; `-1` = no limit. |
+| `resaleSeenOnly` | `true` | A resale buys no more units than were seen bought at its price. |
+| `resaleNeedsData` | `true` | Leave out resales of items no pair of scans has measured. |
+| `skipNeverSold` | `true` | Leave out resales and resets of items watched for an hour without a sale. |
+| `resetDays` | `3` | All units of a reset must sell in this many days; `-1` = no limit. |
+| `resetMinSure` | `0.1` | Least chance that a whole reset sells; `0` = off. |
+| `resetNeedsGain` | `true` | Leave out resets that lose on average. Exclusive. |
+| `resetMaxLots` | `40` | Most auctions of one reset; `-1` = no limit. |
+| `resetMaxCuts` | `1` | Most undercuts expected before a reset sells; `-1` = no limit. |
+| `capUsual` | `true` | A resale without a seen sale is priced at the usual price at most. Exclusive. |
+| `capPaid` | `true` | The price to sell at stays within what buyers paid. Exclusive. |
+| `capGap` | `true` | A reset sells below a jump in the listed prices. Exclusive. |
+| `capSources` | `true` | No reset while own and shared scans disagree on the usual price. Exclusive. |
+| `hideOverGold` | `true` | Leave out resales and resets over the gold or the limits. |
+| `countHeld` | `true` | Units held count towards the days of sales to buy. |
+| `lowerUnsold` | `true` | Unsold own units lower Est./day. Exclusive. |
+| `carryLimit` | `true` | Buy no more of a unique item than the character can carry. Exclusive. |
+| `bidTime` | `1` | Longest time left of a listed bid: `0` = 30 minutes, `1` = 2 hours, `2` = 12 hours, `3` = any. |
+| `bidMinSales` | `0.5` | Least sales a day for a bid to count the auction price; `0` = off. |
+| `bidsKept` | `100` | Bids kept from a full scan. |
+| `tripMinReturn` | `0.25` | Least return of a trip between houses; `0` = off. |
+| `disenchantKnown` | `true` | Disenchant deals only for a character who knows it. Exclusive. |
+| `scanRows` | `40` | Cheapest auctions of each item a full scan keeps, 5 to 200. Exclusive. |
 | `median` | `true` | Market reset strategy enabled internally; `medianShare = 0` effectively disables it. |
 | `medianItemGold` | `50` | Gold limit per item for Market reset. |
 | `medianDayGold` | `200` | Daily spending cap for Market reset. |

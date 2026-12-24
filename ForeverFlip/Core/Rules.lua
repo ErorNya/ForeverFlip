@@ -95,14 +95,15 @@ local KINDS = {
             return plain(input, "%")
         end,
     },
-    -- A percent of a fixed default: 100% of 4 seconds.
+    -- A percent of a fixed default: 100% of 4 seconds. `whole`: of a count, so 33% of 40 is 13.
     share = {
         show = function(v, f)
             return number(v / f.base * 100) .. "%"
         end,
         read = function(input, f)
             local n = plain(input, "%")
-            return n and n / 100 * f.base
+            n = n and n / 100 * f.base
+            return n and f.whole and math.floor(n + 0.5) or n
         end,
     },
     points = {
@@ -112,6 +113,13 @@ local KINDS = {
         read = function(input)
             local n = plain(input, "%")
             return n and n / 100
+        end,
+    },
+    -- A plain number that need not be whole: 0.5 sales a day.
+    count = {
+        show = number,
+        read = function(input)
+            return plain(input)
         end,
     },
     units = {
@@ -185,8 +193,8 @@ local KINDS = {
     },
 }
 
-local function unit(kind, max, hint, min, base)
-    return { kind = kind, min = min or 0, max = max, hint = hint, base = base }
+local function unit(kind, max, hint, min, base, whole)
+    return { kind = kind, min = min or 0, max = max, hint = hint, base = base, whole = whole }
 end
 
 -- Label, the unit the number was always saved in, both units. The hints name what a share is taken
@@ -412,6 +420,84 @@ R.FIELDS = {
         unit("minutes", 1440, "Minutes before the next alert"),
         { fixed = true, view = true }
     ),
+    -- What a found offer must pass (Market.CHECKS).
+    resaleMinSales = field(
+        "Sales a day",
+        "exact",
+        unit("percent", 100, "Of one sale a day · 0 off"),
+        unit("count", 100, "Least at the resale price · 0 off"),
+        { fixed = true }
+    ),
+    resaleDays = field(
+        "Days of sales to buy",
+        "exact",
+        unit("percent", 30, "Of one day's sales", 0.1),
+        unit("count", 30, "Most units, in days of sales", 0.1),
+        { fixed = true, none = NONE }
+    ),
+    resaleNewUnits = field(
+        "Units of a new item",
+        "exact",
+        unit("share", 1000, "Of the default 2 units", 0, 2, true),
+        unit("units", 1000, "Units after one pair of scans"),
+        { fixed = true, none = NONE }
+    ),
+    resetDays = field(
+        "Days of sales to buy",
+        "exact",
+        unit("share", 30, "Of the default 3 days", 0.3, 3),
+        unit("count", 30, "Most units, in days of sales", 0.3),
+        { fixed = true, none = NONE }
+    ),
+    resetMinSure = field(
+        "Least Sure",
+        "percent",
+        unit("percent", 0.9, "That the whole reset sells · 0 off"),
+        unit("points", 0.9, "Points out of 100 · 0 off"),
+        { fixed = true }
+    ),
+    resetMaxLots = field(
+        "Auctions to buy",
+        "exact",
+        unit("share", 1000, "Of the default 40 auctions", 1, 40, true),
+        unit("units", 1000, "Most auctions of one reset", 1),
+        { fixed = true, none = NONE }
+    ),
+    resetMaxCuts = field(
+        "Undercuts expected",
+        "exact",
+        unit("percent", 100, "Of one undercut before it sells"),
+        unit("count", 100, "Most before its units sell"),
+        { fixed = true, none = NONE }
+    ),
+    bidMinSales = field(
+        "Sales a day",
+        "exact",
+        unit("percent", 100, "Of one sale a day · 0 off"),
+        unit("count", 100, "Else at the vendor price · 0 off"),
+        { fixed = true }
+    ),
+    bidsKept = field(
+        "Bids kept",
+        "exact",
+        unit("share", 1000, "Of the default 100 bids", 1, 100, true),
+        unit("units", 1000, "Best bids of a full scan", 1),
+        { fixed = true }
+    ),
+    tripMinReturn = field(
+        "Return of a trip",
+        "percent",
+        unit("percent", 10, "Of purchase cost · 0 off"),
+        unit("rate", 10, "Profit per 1g spent · 0 off"),
+        { fixed = true }
+    ),
+    scanRows = field(
+        "Lots kept",
+        "exact",
+        unit("share", 200, "Of the default 40 lots", 5, 40, true),
+        unit("units", 200, "Cheapest ones, for each item", 5),
+        { fixed = true }
+    ),
 }
 
 -- The windows' scale is typed like the numbers above, but it is not one of them: no profile sets it,
@@ -465,7 +551,19 @@ R.PROFILE = {
     "relistGain",
     "undercutPercent",
     "maxPricePercent",
+    "resaleMinSales",
+    "resaleDays",
+    "resaleNewUnits",
+    "resetDays",
+    "resetMinSure",
+    "resetMaxLots",
+    "resetMaxCuts",
+    "bidMinSales",
+    "bidsKept",
+    "tripMinReturn",
+    "scanRows",
 }
+-- Switches, and the one check with a list to choose from (bidTime).
 R.SWITCHES = {
     "profileLimits",
     "allReadyOnly",
@@ -474,6 +572,33 @@ R.SWITCHES = {
     "matchLowest",
     "sellHideNoHistory",
     "sellHideBelowFloor",
+    "resaleSeenOnly",
+    "resaleNeedsData",
+    "skipNeverSold",
+    "resetNeedsGain",
+    "hideOverGold",
+    "countHeld",
+    "bidTime",
+    "capUsual",
+    "capPaid",
+    "capGap",
+    "capSources",
+    "lowerUnsold",
+    "carryLimit",
+    "disenchantKnown",
+}
+-- The checks every profile keeps, All Deals too, because without them the profit shown is not real or
+-- the offer cannot be used. Settings marks them, and only the player turns one off.
+R.EXCLUSIVE = {
+    resetNeedsGain = true,
+    capUsual = true,
+    capPaid = true,
+    capGap = true,
+    capSources = true,
+    lowerUnsold = true,
+    carryLimit = true,
+    disenchantKnown = true,
+    scanRows = true,
 }
 -- The strategies of Deals, All, in the order of their switches: setting, name, route (UIDeals).
 R.STRATEGIES = {
@@ -514,7 +639,7 @@ function R.valid(key, chosen, value)
         return false
     end
     local kind = KINDS[spec.kind]
-    return not (kind.whole or spec.kind == "money" or spec.kind == "budget") or value % 1 == 0
+    return not (kind.whole or spec.whole or spec.kind == "money" or spec.kind == "budget") or value % 1 == 0
 end
 
 function R.show(key, chosen, value)
@@ -614,6 +739,7 @@ function R.apply(s, values, units)
             end
         elseif key ~= "units" and s[key] ~= value then
             s[key], any = value, true
+            priced = priced or M.CHECKS[key] ~= nil
         end
     end
     return priced, vendor, any
@@ -642,8 +768,29 @@ end
 local function validSwitch(key, value)
     if key == "belowMin" then
         return value == "hold" or value == "min"
+    elseif key == "bidTime" then
+        return value == 0 or value == 1 or value == 2 or value == 3
     end
     return type(value) == "boolean"
+end
+
+-- Gives settings, a saved profile or a package of a version before Market.CHECKS had settings the
+-- checks they ran with. All Deals promises no limits, so what equals it gets the values it has now. A
+-- saved profile lacks the switches of the strategies, so a value that is not there is not compared.
+function R.fillChecks(values, units)
+    local from = F.Data.PRESETS.allDeals
+    for key, value in pairs(from) do
+        if M.CHECKS[key] == nil and values[key] ~= nil and values[key] ~= value then
+            from = M.CHECKS
+            break
+        end
+    end
+    for key in pairs(M.CHECKS) do
+        values[key] = from[key]
+        if units and R.FIELDS[key] then
+            units[key] = R.FIELDS[key].native
+        end
+    end
 end
 
 -- The current numbers and switches as a profile of the player's own.
@@ -655,6 +802,8 @@ function R.capture(s)
     for _, key in ipairs(R.SWITCHES) do
         if key == "belowMin" then
             out[key] = s[key] == "hold" and "hold" or "min"
+        elseif M.CHECKS[key] ~= nil then
+            out[key] = M.check(s, key)
         else
             out[key] = s[key] and true or false
         end
@@ -739,6 +888,20 @@ R.OPTIONS = {
     reviewLeads = BOOLEAN,
     allReadyOnly = BOOLEAN,
     allHideWeak = BOOLEAN,
+    resaleSeenOnly = BOOLEAN,
+    resaleNeedsData = BOOLEAN,
+    skipNeverSold = BOOLEAN,
+    resetNeedsGain = BOOLEAN,
+    hideOverGold = BOOLEAN,
+    countHeld = BOOLEAN,
+    bidTime = { 0, 1, 2, 3 },
+    capUsual = BOOLEAN,
+    capPaid = BOOLEAN,
+    capGap = BOOLEAN,
+    capSources = BOOLEAN,
+    lowerUnsold = BOOLEAN,
+    carryLimit = BOOLEAN,
+    disenchantKnown = BOOLEAN,
     matchLowest = BOOLEAN,
     matchPrice = BOOLEAN,
     skipOwn = BOOLEAN,
@@ -876,6 +1039,17 @@ function R.export(s, profile, label)
     return table.concat(out, "\n")
 end
 
+-- Whole settings or a whole profile written before the checks were settings. A few lines typed by hand
+-- are neither and change only what they name.
+local function older(values)
+    for _, key in ipairs(R.CORE) do
+        if values[key] == nil then
+            return false
+        end
+    end
+    return values.resaleMinSales == nil
+end
+
 -- Reads a package: { version, profile, settings, units, mine (and mine2, mine3), names, unknown = settings this version does
 -- not have }, or nil and why: "format" (not a package), "version" (made by a newer addon), "cut"
 -- (the text is not whole) or "value" with the line. Nothing is changed here.
@@ -948,9 +1122,15 @@ function R.import(input)
         end
     end
     R.foldReserve(pack.settings)
+    if older(pack.settings) then
+        R.fillChecks(pack.settings, pack.units)
+    end
     for _, slot in ipairs(R.SLOTS) do
         if pack[slot] then
             R.foldReserve(pack[slot])
+            if older(pack[slot]) then
+                R.fillChecks(pack[slot], pack[slot].units)
+            end
             if not R.profile(pack[slot]) then
                 return nil, "value", slot
             end

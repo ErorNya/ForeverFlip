@@ -150,9 +150,8 @@ class BidCandidateTests(unittest.TestCase):
         local j = { scope = F.Engine.scope() }
         F.db.settings.minProfit = 1
         B.consider(j, 'i:30', 'item', { id = 30, band = 1, minBid = 100, count = 1 })
-        B.consider(j, 'i:31', 'item', { id = 30, band = 2, minBid = 100, count = 1 })
         F.Data.market(F.db, j.scope).history['i:30'] = nil
-        assert(#j.bids == 1, 'up to 2 hours left: a candidate; longer: not')
+        assert(j.bids.ends[1] == now + 7200, 'up to 2 hours left')
         B.finish(j, { ['i:30'] = { scan = { market = 50000, at = now } } })
         assert(not j.bids and not j.bidRank, 'the saved candidates no longer need the pending columns')
         local vendorOnly = #B.current()

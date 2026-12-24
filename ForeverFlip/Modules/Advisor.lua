@@ -257,7 +257,7 @@ function A.fastDeals(n)
     local out = {}
     for _, d in ipairs(F.Deals.list or {}) do
         local t, days = A.turnover(d)
-        if t and d.profit > 0 and A.gain(d) > 0 then
+        if t and not d.over and d.profit > 0 and A.gain(d) > 0 then
             out[#out + 1] = { deal = d, turnover = t, days = days, gain = A.gain(d) }
         end
     end
@@ -1530,7 +1530,7 @@ function A.plan()
     end
     local deals, dealGold, bought = 0, 0, {}
     for _, d in ipairs(F.Deals.list or {}) do
-        if U.finite(d.profit) and d.profit > 0 and (d.qty or 0) > 0 then
+        if not d.over and U.finite(d.profit) and d.profit > 0 and (d.qty or 0) > 0 then
             local gain = math.max(0, A.gain(d))
             deals, dealGold = deals + 1, dealGold + gain
             bought[#bought + 1] = { name = d.name or nameOf(d.key), gold = gain }

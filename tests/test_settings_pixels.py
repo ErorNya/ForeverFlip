@@ -243,9 +243,21 @@ class SettingsPixelTests(unittest.TestCase):
 
 
 class SettingsFitTests(unittest.TestCase):
-    """Nothing on the ten pages overlaps or leaves the window, measured by the renderer's layout."""
+    """Nothing on the pages overlaps or leaves the window, measured by the renderer's layout."""
 
-    PAGES = ("presets", "general", "safety", "scan", "messages", "display", "tooltips", "keys", "data", "developer")
+    PAGES = (
+        "presets",
+        "general",
+        "checks",
+        "safety",
+        "scan",
+        "messages",
+        "display",
+        "tooltips",
+        "keys",
+        "data",
+        "developer",
+    )
 
     def problems(self, classic, language, changes):
         sys.path.insert(0, str(HERE.parent / "tools" / "render"))
@@ -255,6 +267,10 @@ class SettingsFitTests(unittest.TestCase):
         lua = render.load(classic=classic)
         lua.execute("ForeverFlip.Locale.apply('%s')" % language)
         render.build(lua, "%s:settings:presets" % ("classic" if classic else "expert"))
+        if classic:
+            # The menu cuts the scan summary under it to the room it measures; the mock measures none.
+            _, top, _, bottom = render.Layout(lua).rect(lua.eval("ForeverFlip.UI.leftPanel"))
+            lua.execute("ForeverFlip.UI.leftPanel.GetHeight = function() return %r end" % (bottom - top))
         found = []
         for change in changes:
             lua.execute(change)
@@ -271,6 +287,22 @@ class SettingsFitTests(unittest.TestCase):
                 self.assertEqual(self.problems(False, language, scales + [
                     "ForeverFlip.UI.setPixelPerfect(true)",
                     "ForeverFlip.db.settings.compactRows = true ForeverFlip.db.settings.reduceMotion = true"]), [])
+
+    def test_every_page_ends_above_the_save_bar(self):
+        sys.path.insert(0, str(HERE.parent / "tools" / "render"))
+        import render
+
+        lua = render.load(classic=False)
+        render.build(lua, "expert:settings:presets")
+        ui = lua.globals().ForeverFlip.UI
+        for page in ui.SETTING_PAGES.values():
+            with self.subTest(page=page):
+                lua.execute("ForeverFlip.UI.show(...)", "settings:" + page)
+                render.settle(lua)
+                layout = render.Layout(lua)
+                cards = render.get(ui.settingFrames[page], "settingsCards")
+                self.assertLessEqual(max(layout.rect(card)[3] for card in cards.values()),
+                                     layout.rect(ui.settingsBar)[1])
 
     def test_no_grey_line_is_cut_with_large_text_and_exact_pixels(self):
         """The game draws these fonts up to a fifth wider than the renderer: "Chance that the resale

@@ -1397,6 +1397,7 @@ ForeverFlip.classicWindow(function()
             pages = {
                 { "settings:presets", "Profile" },
                 { "settings", "Buying" },
+                { "settings:checks", "Deal checks" },
                 { "settings:safety", "Selling" },
                 { "settings:scan", "Scanning" },
                 { "settings:sniper", "Sniper" },
@@ -1683,7 +1684,7 @@ ForeverFlip.classicWindow(function()
         not_selling = "%d are not bought at the price they would resell at",
         small = "%d would earn less than your minimum (%s and %d%% return, Settings)",
         budget = "%d cost more than your budget allows (%s; one item at most %s)",
-        enough_stock = "%d: you already hold a day of their sales",
+        enough_stock = "%d: you already hold as much as may be bought of them",
         blocked = "%d are on your ignore list",
     }
     -- Why the Market reset page is empty: off, no sales measured yet, or what the last scan
@@ -1695,8 +1696,8 @@ ForeverFlip.classicWindow(function()
         small = "%d would earn less than your minimum (%s and %d%% return, Settings)",
         budget = "%d cost more than the money left for this page (%s; per item %s)",
         not_selling = "%d are not bought at their usual price",
-        enough_stock = "%d: you already hold three days of their sales",
-        too_much = "%d have more under the price than sells in three days (or over %d lots): no reset",
+        enough_stock = "%d: you already hold as much as may be bought of them",
+        too_much = "%d have more units or auctions under the price than a reset may buy (Settings > Deal checks)",
         sources_disagree = "%d: your scans and the community's disagree on the usual price",
         undercut = "%d are undercut too often to hold the price until they sell",
         blocked = "%d are on your ignore list",

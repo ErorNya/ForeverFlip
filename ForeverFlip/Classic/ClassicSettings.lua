@@ -107,12 +107,13 @@ ForeverFlip.classicWindow(function()
         function c.switch(key, label, body, step)
             local words = Form.SWITCHES[key]
             if words then
-                label, body = words[1], L(words[2]) .. ".\n\n" .. L(words[3])
+                label, body = words[1], L(words[2]) .. ".\n\n" .. Form.body(key, L(words[3]))
             end
             local box = c.check(label, body, UI.optionChecked(key), function(self)
                 UI.optionSet(key, self:GetChecked() and true or false)
                 UI.refresh()
             end, step)
+            box.label:SetText(box.label:GetText() .. Form.exclusive(key))
             box.setting = key
             p.optionBoxes[#p.optionBoxes + 1] = box
             return box
@@ -120,6 +121,7 @@ ForeverFlip.classicWindow(function()
         -- A number: its unit, percent or exact, and the box.
         function c.field(key, route)
             local name, found = c.label(R.FIELDS[key].label)
+            name:SetText(name:GetText() .. Form.exclusive(key))
             found.body = Form.HELP[key]
             local y = c.next()
             local e = editbox(p, 62)
@@ -178,8 +180,19 @@ ForeverFlip.classicWindow(function()
     end
 
     -- The pages in menu order (UI.GROUPS has the same ids as settings:<id>).
-    UI.SETTING_PAGES =
-        { "presets", "general", "safety", "scan", "sniper", "messages", "display", "tooltips", "keys", "data" }
+    UI.SETTING_PAGES = {
+        "presets",
+        "general",
+        "checks",
+        "safety",
+        "scan",
+        "sniper",
+        "messages",
+        "display",
+        "tooltips",
+        "keys",
+        "data",
+    }
 
     -- The window at 110% leaves the pages less room than they are drawn for, so they undo the part
     -- above 100%: nothing leaves the window and the text keeps its size.
@@ -209,6 +222,7 @@ ForeverFlip.classicWindow(function()
         UI.createSettingsBar(p)
         UI.createPresetSettings(pages.presets)
         UI.createBuyingSettings(pages.general)
+        UI.createCheckSettings(pages.checks)
         UI.createSellingSettings(pages.safety)
         UI.createScanSettings(pages.scan)
         UI.createSniperSettings(pages.sniper)
@@ -273,7 +287,7 @@ ForeverFlip.classicWindow(function()
         hint(
             UI.rememberButton,
             "Remember",
-            "Saves the current limits, units and selling switches of Profile, Buying and Selling as My profile."
+            "Saves the current limits, units and switches of Profile, Buying, Deal checks and Selling as My profile."
         )
         UI.whyButton = button(bar, "Why these values", 118, function()
             UI.showWhy()
@@ -291,7 +305,15 @@ ForeverFlip.classicWindow(function()
     end
 
     -- Pages with numbers always show the bar; another page shows it while something typed waits.
-    local EDIT_PAGES = { presets = true, general = true, safety = true, sniper = true, messages = true }
+    local EDIT_PAGES = {
+        presets = true,
+        general = true,
+        checks = true,
+        safety = true,
+        scan = true,
+        sniper = true,
+        messages = true,
+    }
 
     function UI.updateSave()
         if not UI.settingsBar then
@@ -349,6 +371,9 @@ ForeverFlip.classicWindow(function()
         for _, b in ipairs(UI.settingDurations or {}) do
             b:SetText(L(UI.durationLabel(b.value)))
             b:SetEnabled(F.db.settings.duration ~= b.value)
+        end
+        for _, b in ipairs(UI.settingBidTimes) do
+            b:SetEnabled(F.db.settings.bidTime ~= b.value)
         end
         UI.refreshMessages()
         if UI.syncDisplay then
@@ -459,6 +484,47 @@ ForeverFlip.classicWindow(function()
         UI.strategyCount:SetText(Form.strategyCount())
     end
 
+    -- What a found offer must pass (Market.CHECKS), by strategy in the order of the Deals tabs.
+    function UI.createCheckSettings(p)
+        local route = "settings:checks"
+        local left, right = column(p, 1), column(p, 2)
+        local function switches(c, ...)
+            for i = 1, select("#", ...) do
+                c.switch((select(i, ...)))
+            end
+        end
+        left.heading("Resale checks")
+        left.fields("resaleChecks", route)
+        switches(left, "resaleSeenOnly", "resaleNeedsData", "skipNeverSold")
+        left.heading("Gold and stock")
+        switches(left, "hideOverGold", "countHeld", "lowerUnsold", "carryLimit")
+        left.heading("Other strategies")
+        left.fields("otherChecks", route)
+        switches(left, "disenchantKnown")
+        right.heading("Market reset checks")
+        right.fields("resetChecks", route)
+        switches(right, "resetNeedsGain")
+        right.heading("Highest price")
+        switches(right, "capUsual", "capPaid", "capGap", "capSources")
+        right.heading("Bid checks")
+        local times = {}
+        for i, item in ipairs(Form.BID_TIMES) do
+            times[i] = {
+                item[1],
+                48,
+                function()
+                    Form.setBidTime(item[2])
+                end,
+            }
+        end
+        UI.settingBidTimes = right.buttons(Form.BID_TIME[1], times)
+        for i, b in ipairs(UI.settingBidTimes) do
+            b.value = Form.BID_TIMES[i][2]
+            hint(b, Form.BID_TIME[1], Form.BID_TIME[3])
+        end
+        right.fields("bidChecks", route)
+    end
+
     function UI.createSellingSettings(p)
         local route = "settings:safety"
         local left, right = column(p, 1), column(p, 2)
@@ -524,6 +590,7 @@ ForeverFlip.classicWindow(function()
         left.switch("autoScan")
         UI.sniperBox = left.switch("sniper")
         left.switch("learnBrowsing")
+        left.fields("scan", "settings:scan")
         left.heading("Background work")
         left.switch("backgroundSearch")
         left.switch("autoVerify")

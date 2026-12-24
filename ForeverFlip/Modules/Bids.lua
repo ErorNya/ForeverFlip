@@ -1,4 +1,4 @@
--- Bids. Items (not commodities) can carry a bid. An auction that ends within 2 hours and whose
+-- Bids. Items (not commodities) can carry a bid. An auction that ends soon (setting bidTime) and whose
 -- next bid is well below what the item is worth (the vendor price, or the usual auction price
 -- after the cut for an item that sells) is a bid candidate. The full scan finds candidates; an
 -- exact search reads the auction itself before a bid is placed with a click. A won auction is
@@ -8,7 +8,6 @@ local U = F.Util
 local B = {}
 F.Bids = B
 
-B.MAX = 100 -- candidates kept from a scan
 B.FRESH = 60 -- seconds an exact read of a bid auction stays valid
 
 B.candidates = {} -- best first: { key, id, kind, bid, count, value, profit, band }
@@ -105,7 +104,7 @@ function B.value(key, id, history)
     if h and U.finite(market) and market > 0 then
         local exit = U.stepDown(market)
         local s = F.Market.saleability(h, exit, F.Engine.clock())
-        if s.known and s.perDay >= 0.5 then
+        if s.known and s.perDay >= F.Market.check(F.db.settings, "bidMinSales") then
             local item = U.parseKey(key)
             local net = F.Market.unitNet(id, item and item.kind, key, exit)
             if net > (vendor or 0) then
@@ -119,10 +118,10 @@ function B.value(key, id, history)
     return nil
 end
 
--- Full scan row with a bid ending soon: time band 0 = under 30 minutes, 1 = up to 2 hours (only
--- 30 minutes left every candidate of a scan gone half an hour later, and the page stayed empty).
--- `ends` is the latest time the auction can end.
-B.BAND_END = { [0] = 1800, [1] = 7200 }
+-- Full scan row with a bid, by the game's time band: under 30 minutes, up to 2 hours, up to 12, up to
+-- 48. The scan passes only the bands of the setting bidTime. `ends` is the latest time the auction can
+-- end.
+B.BAND_END = { [0] = 1800, [1] = 7200, [2] = 43200, [3] = 172800 }
 -- Store one dense key sequence and parallel columns until ranking has finished.
 -- Lua interns the key and owner strings. Keep the numbers at full precision.
 local function bidLot(key, kind, id, bid, count, band, ends, seller)
@@ -228,6 +227,7 @@ end
 
 local function rankLots(j, history, done)
     local settings = F.Market.thresholds(F.db.settings)
+    local minSales, most = F.Market.check(F.db.settings, "bidMinSales"), F.Market.check(F.db.settings, "bidsKept")
     local rank = j.bidRank
     if
         not rank
@@ -235,6 +235,8 @@ local function rankLots(j, history, done)
         or rank.items ~= F.Shopping.revision
         or rank.minProfit ~= settings.minProfit
         or rank.minROI ~= settings.minROI
+        or rank.minSales ~= minSales
+        or rank.most ~= most
     then
         rank = {
             index = 1,
@@ -244,6 +246,8 @@ local function rankLots(j, history, done)
             items = F.Shopping.revision,
             minProfit = settings.minProfit,
             minROI = settings.minROI,
+            minSales = minSales,
+            most = most,
         }
         j.bidRank = rank
     end
@@ -267,10 +271,10 @@ local function rankLots(j, history, done)
             value = value or false
             worth[key] = value
         end
-        local most = value and B.maxBid(value.unit * count)
-        local profit = most and bid <= most and value.unit * count - bid
+        local dearest = value and B.maxBid(value.unit * count)
+        local profit = dearest and bid <= dearest and value.unit * count - bid
         local n = #out
-        if profit and (n < B.MAX or before(profit * (B.WIN[band] or 0.5), profit, key, out[n])) then
+        if profit and (n < most or before(profit * (B.WIN[band] or 0.5), profit, key, out[n])) then
             if seller then
                 seller.owner, seller.owners = bids.owner[i], bids.owners[i]
             end
@@ -289,7 +293,7 @@ local function rankLots(j, history, done)
                     end
                 end
                 table.insert(out, lo, c)
-                out[B.MAX + 1] = nil
+                out[most + 1] = nil
             end
         end
         if done and i % 8 == 0 and done() then

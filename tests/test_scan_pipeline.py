@@ -579,7 +579,7 @@ class FullScanPipelineTests(unittest.TestCase):
         assert(S.job and S.job.bidRank and S.job.bidRank.index>1)
         assert(B.candidates==old and not S.last)
         finish()
-        assert(calls==1 and #B.candidates==B.MAX and B.candidates[1].bid==1000)
+        assert(calls==1 and #B.candidates==F.Market.CHECKS.bidsKept and B.candidates[1].bid==1000)
         assert(F.db.bidCandidates[scope].list==B.candidates)
         """)
 

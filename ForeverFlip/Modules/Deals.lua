@@ -165,8 +165,11 @@ local function itemRoom(key)
 end
 
 -- How far the scan estimate of sales is trusted for an item, from own results: stock bought a
--- day ago and not sold since halves it, three days quarter it.
+-- day ago and not sold since halves it, three days quarter it (setting lowerUnsold).
 function D.trust(key, now)
+    if not F.Market.check(settings(), "lowerUnsold") then
+        return 1
+    end
     local c = F.Engine.char()
     local named = c.stats[key] and c.stats[key].name or c.positions[key] and c.positions[key].name
     local rate = named and F.Trade.rate(named)
@@ -192,15 +195,15 @@ function D.ownTrust(c, key, now)
     return 1
 end
 
--- Price a resale may count on: the usual asking price, capped by what buyers really paid. An item
--- watched for an hour or more without one confirmed sale has none (nil, second value true): its
--- asking prices are not a price anyone pays.
-local function resaleCap(market, history, cap)
+-- Price a resale may count on: the usual asking price, capped by what buyers really paid (setting
+-- capPaid). Second value true for an item watched for an hour or more without one confirmed sale:
+-- its asking prices are not a price anyone pays, so with skipNeverSold it has none.
+local function resaleCap(market, history, cap, s)
     if cap and U.finite(market) then
-        return math.min(market, cap)
+        return F.Market.check(s, "capPaid") and math.min(market, cap) or market
     end
     if not cap and F.Market.watched(history) then
-        return nil, true
+        return not F.Market.check(s, "skipNeverSold") and market or nil, true
     end
     return market or cap
 end
@@ -274,8 +277,8 @@ end
 
 local function evaluation(g, history, now, slice)
     local room, held = itemRoom(g.key)
-    local saleCap = F.Market.saleCap(history)
-    local cap, unsold = resaleCap(g.market, history, saleCap)
+    local saleCap, s = F.Market.saleCap(history), settings()
+    local cap, neverSold = resaleCap(g.market, history, saleCap, s)
     local duration = F.Market.duration(g.key, nil, cap, slice)
     return {
         kind = g.kind,
@@ -285,13 +288,14 @@ local function evaluation(g, history, now, slice)
         itemBudget = room,
         market = cap,
         saleCap = saleCap,
-        noResale = unsold,
+        noResale = neverSold and F.Market.check(s, "skipNeverSold"),
+        neverSold = neverSold,
         trust = D.trust(g.key, now),
         rounds = F.Trade.rounds(g.key, now),
         depositVendor = F.AH.clientVendorPrice(g.id),
         deposit = F.AH.depositFn(g.id, g.kind, duration),
         duration = duration,
-        settings = settings(),
+        settings = s,
         -- One function each for every item, reading the item from the context passed back: a closure
         -- pair per item was 300 bytes of garbage for each of the scan's items.
         site = g,
@@ -310,7 +314,7 @@ end
 -- then holds the limit and the caller works the route out again. The tooltip is read only here,
 -- because a scan has thousands of items without a deal.
 local function overCarry(d, g, ctx)
-    if not d or ctx.most then
+    if not d or ctx.most or not F.Market.check(settings(), "carryLimit") then
         return false
     end
     local room = F.Trade.carryRoom(g.id, g.key)
@@ -660,13 +664,10 @@ local function priceDeposit(d, clientPrice, vendor, slice)
     if d.ev then
         d.ev = market.dealExpected(d, d.evSure, vendor)
     end
+    d.missed = market.missed(d)
     local limits = market.thresholds(settings())
-    if
-        d.profit > 0
-        and d.profit >= limits.minProfit
-        and d.roi >= limits.minROI
-        and not (d.strategy == "median" and d.ev and d.ev <= 0)
-    then
+    local loses = d.strategy == "median" and d.ev and d.ev <= 0 and market.check(settings(), "resetNeedsGain")
+    if d.profit > 0 and d.profit >= limits.minProfit and d.roi >= limits.minROI and not loses then
         return d, true
     end
     return nil, true
@@ -2094,6 +2095,11 @@ local function order(a, b)
     if (a.verified ~= nil) ~= (b.verified ~= nil) then
         return a.verified ~= nil
     end
+    -- An offer that only passes because the player loosened a check stands below the others: its profit
+    -- is the least proven one, and Buy next takes the list from the top.
+    if (a.missed ~= nil) ~= (b.missed ~= nil) then
+        return a.missed == nil
+    end
     if a.profit ~= b.profit then
         return a.profit > b.profit
     end
@@ -2356,7 +2362,9 @@ function D.meetsLimits(route, t)
         if mode == "disenchant" and t.maxLoss < 1 and (F.Disenchant.lossOf(route) or 0) > t.maxLoss then
             return false
         end
-        return route.profit >= t.minProfit and route.profit / route.cost >= t.minROI
+        return route.profit >= t.minProfit
+            and route.profit / route.cost >= t.minROI
+            and not F.Market.missed(route, settings())
     end
     return true
 end
@@ -2976,7 +2984,7 @@ function D.best(mode)
         local d = viewed(entry, mode, filter)
         if d and (not only or only[d.key]) then
             D.fitWallet(d)
-            if d.cost <= wallet and not d.short and not F.Trade.overLimit(d.cost) then
+            if d.cost <= wallet and not d.short and not d.over and not F.Trade.overLimit(d.cost) then
                 return d
             end
         end
@@ -6884,7 +6892,7 @@ end
 -- A profit increase of more than a fifth can trigger an earlier notice for the same item.
 D.alerted = {}
 function D.alert(d)
-    if d.review or d.limitsChanged or d.pendingDeposit then
+    if d.review or d.limitsChanged or d.pendingDeposit or d.over then
         return false
     end
     local s = settings()

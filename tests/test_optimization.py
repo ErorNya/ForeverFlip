@@ -176,7 +176,7 @@ class RecoveryWorkTests(unittest.TestCase):
         run(SETUP + '''local F = ForeverFlip
         local deferred = {}; for i=1,350 do deferred[i]=i end
         local j = {state='recovering',scope=F.Engine.scope(),recoverUntil=now+30,
-            deferred=deferred,groups={},order={},read=0,skipped=0,own=0}
+            deferred=deferred,groups={},order={},read=0,skipped=0,own=0,keepRows=40,bidTime=1}
         F.Scan.job = j
         F.AH.replicateRow = function(i)
             if i<=300 then return {id=10,complete=false} end

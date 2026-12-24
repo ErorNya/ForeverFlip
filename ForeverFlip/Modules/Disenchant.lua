@@ -311,8 +311,9 @@ function DE.canDisenchant()
 end
 
 function DE.active()
-    -- No switch any more: a character who knows Disenchant always gets the deals on their page.
-    return F.db and DE.canDisenchant() or false
+    -- A character who knows Disenchant always gets the deals on their page; another one only with the
+    -- setting disenchantKnown off, to buy for an enchanter.
+    return F.db and (DE.canDisenchant() or not F.Market.check(F.db.settings, "disenchantKnown")) or false
 end
 
 -- Why no disenchant deal can be found, the first that applies (nil: they can be, there is just none
@@ -360,7 +361,7 @@ function DE.isMaterial(id)
 end
 
 function DE.status(scanned)
-    if not DE.canDisenchant() then
+    if not DE.active() then
         return "unlearned"
     elseif not scanned then
         return "noscan"

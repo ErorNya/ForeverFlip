@@ -3,7 +3,7 @@
 Every lot priced under an item's usual price (the median of the last 7 daily prices) is bought, all
 or nothing, to relist alone at that price. It has no switch (0 in its day gold or share is off), its
 own money limits (per item, per day, share of the money on hand), takes at most three days of sales
-(a day with few sales data) and RESET_MAX_LOTS lots, says why its page is empty, and shows the profit
+(a day with few sales data) and resetMaxLots lots, says why its page is empty, and shows the profit
 after the cut and the deposits with the risk (Sure and its limits)."""
 
 import unittest
@@ -106,7 +106,7 @@ class EvaluateTests(unittest.TestCase):
         local d = assert(judge(h))
         assert(d.reset and #d.lots == 2 and d.maxUnit == 9000, 'every lot under the price')
         local many = {}
-        for i = 1, M.RESET_MAX_LOTS + 1 do many[i] = { unit = 5000, qty = 1 } end
+        for i = 1, M.CHECKS.resetMaxLots + 1 do many[i] = { unit = 5000, qty = 1 } end
         rows = many
         local _, why = judge(h)
         assert(why == 'too_much', tostring(why))''')
@@ -224,7 +224,7 @@ class DealsTests(unittest.TestCase):
     def test_the_empty_page_says_why_most_common_first(self):
         text = clean(run(DEALS + '''return UI.noMedianText({ salesReady = 0,
             medianReasons = { no_median = 40, no_gap = 7, small = 2, off = 9, too_much = 3 } })'''))
-        self.assertIn('3 have more under the price', text)
+        self.assertIn('3 have more units or auctions under the price', text)
         self.assertIn('No sales measured yet', text)
         self.assertIn('only one unit', text)
         self.assertLess(text.index('40 have no known price'), text.index('7 have no lot'))
@@ -247,7 +247,7 @@ class DealsTests(unittest.TestCase):
         local d = assert(judge(h))
         d.key, d.kind, d.id = 'c:10', 'commodity', 10
         return table.concat(UI.dealDetail(d, nil, h, now), ' ## ')'''))
-        self.assertIn('one-unit reset is speculative', text)
+        self.assertIn('This reset is speculative', text)
         self.assertNotIn('one day of estimated sales', text)
 
 

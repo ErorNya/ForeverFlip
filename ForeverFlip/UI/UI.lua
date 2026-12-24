@@ -3113,6 +3113,7 @@ UI.GROUPS = {
         pages = {
             { "settings:presets", "Profile" },
             { "settings", "Buying" },
+            { "settings:checks", "Deal checks" },
             { "settings:safety", "Selling" },
             { "settings:scan", "Scanning" },
             { "settings:sniper", "Sniper" },
@@ -3162,6 +3163,7 @@ UI.NAV_ICONS = {
     ["settings:display"] = "layout-grid",
     ["settings:tooltips"] = "book-open",
     settings = "shopping-cart",
+    ["settings:checks"] = "check",
     ["settings:safety"] = "coins",
     ["settings:presets"] = "layers",
     ["settings:messages"] = "bell",
@@ -3768,8 +3770,8 @@ local NO_MEDIAN = {
     small = "%d would earn less than your minimum (%s and %d%% return, Settings)",
     budget = "%d cost more than the money left for this page (%s; per item %s)",
     not_selling = "%d are not bought at their usual price",
-    enough_stock = "%d: you already hold three days of their sales",
-    too_much = "%d have more under the price than sells in three days (or over %d lots): no reset",
+    enough_stock = "%d: you already hold as much as may be bought of them",
+    too_much = "%d have more units or auctions under the price than a reset may buy (Settings > Deal checks)",
     sources_disagree = "%d: your scans and the community's disagree on the usual price",
     undercut = "%d are undercut too often to hold the price until they sell",
     blocked = "%d are on your ignore list",
@@ -3789,6 +3791,36 @@ function UI.common.leastProfit(money)
         return money(copper)
     end
     return copper > 0 and money(copper) .. " / " .. share or share
+end
+
+-- What a deal lacks that a new install asks for (Market.missed), by the check it does not pass.
+local MISSED = {
+    resaleMinSales = "sells less than %g a day",
+    resaleDays = "too many units for its sales",
+    resaleNewUnits = "measured only once",
+    resaleSeenOnly = "more units than buyers took",
+    resaleNeedsData = "no sales data",
+    skipNeverSold = "nobody seen buying it",
+    resetDays = "too many units for its sales",
+    resetMinSure = "all of it is less than %d%% Sure to sell",
+    resetNeedsGain = "loses gold on average",
+    resetMaxLots = "more than %g auctions",
+    resetMaxCuts = "others will likely post under it",
+    hideOverGold = "over your gold or limits",
+}
+function UI.common.missedLine(d)
+    if not d.missed then
+        return nil
+    end
+    local out = {}
+    for i, key in ipairs(d.missed) do
+        local value = F.Market.CHECKS[key]
+        out[i] = L(MISSED[key])
+        if type(value) == "number" then
+            out[i] = string.format(out[i], key == "resetMinSure" and UI.pct(value) or value)
+        end
+    end
+    return string.format(L("Less proven: %s (Settings > Deal checks)."), table.concat(out, ", "))
 end
 
 function UI.common.rejectionReasons(lines, counts, labels, median)
@@ -3816,8 +3848,6 @@ function UI.common.rejectionReasons(lines, counts, labels, median)
                 U.money(F.Deals.medianRoom()),
                 limitMoney(F.Market.goldLimit(s, "medianItemGold", F.Engine.wallet()))
             )
-        elseif r.reason == "too_much" then
-            line = string.format(L(labels.too_much), r.n, F.Market.RESET_MAX_LOTS)
         else
             line = string.format(L(labels[r.reason]), r.n)
         end

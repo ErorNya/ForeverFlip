@@ -131,6 +131,10 @@ D.DEFAULTS = {
     -- The unit each number of Rules.FIELDS is saved in: "percent" or "exact".
     settingsUnits = F.Rules.nativeUnits(),
 }
+-- What a found offer must pass (Settings, Deal checks) starts as the built-in rules it was before.
+for key, value in pairs(F.Market.CHECKS) do
+    D.DEFAULTS[key] = value
+end
 
 -- What a player starts with on the Scanning, Alerts, Opening, Tooltips and Diagnostics cards of
 -- Settings, in the order they stand there. A new profile has it from the start. An older one gets it
@@ -327,6 +331,16 @@ D.PRESETS = {
         relistGain = 0.02,
         undercutPercent = 0.005,
         maxPricePercent = 2.5,
+        resaleMinSales = 0.3,
+        resaleDays = 2,
+        resaleNewUnits = 3,
+        resetDays = 4,
+        resetMinSure = 0.05,
+        resetMaxCuts = 2,
+        bidTime = 2,
+        bidMinSales = 0.3,
+        bidsKept = 200,
+        tripMinReturn = 0.15,
         profileLimits = true,
         allReadyOnly = false,
         allHideWeak = false,
@@ -336,7 +350,7 @@ D.PRESETS = {
         sellHideBelowFloor = false,
     },
     -- Every limit away: 0 where 0 is "off", NO_LIMIT where 0 would spend nothing. The one profile
-    -- that also sets the shared limits and turns every strategy of All on.
+    -- that also sets the shared limits and turns every strategy of All on. Rules.EXCLUSIVE stays.
     allDeals = {
         dealMinProfit = 0,
         dealMinROI = 0,
@@ -365,6 +379,22 @@ D.PRESETS = {
         relistGain = 0,
         undercutPercent = 0,
         maxPricePercent = 0,
+        resaleMinSales = 0,
+        resaleDays = NO_LIMIT,
+        resaleNewUnits = NO_LIMIT,
+        resaleSeenOnly = false,
+        resaleNeedsData = false,
+        skipNeverSold = false,
+        resetDays = NO_LIMIT,
+        resetMinSure = 0,
+        resetMaxLots = NO_LIMIT,
+        resetMaxCuts = NO_LIMIT,
+        hideOverGold = false,
+        countHeld = false,
+        bidTime = 3,
+        bidMinSales = 0,
+        bidsKept = 500,
+        tripMinReturn = 0,
         profileLimits = false,
         allReadyOnly = false,
         allHideWeak = false,
@@ -407,6 +437,16 @@ D.PRESETS = {
         relistGain = 0.12,
         undercutPercent = 0,
         maxPricePercent = 1.5,
+        resaleMinSales = 1,
+        resaleNewUnits = 1,
+        resetDays = 2,
+        resetMinSure = 0.3,
+        resetMaxLots = 20,
+        resetMaxCuts = 0.5,
+        bidTime = 0,
+        bidMinSales = 1,
+        bidsKept = 50,
+        tripMinReturn = 0.4,
         profileLimits = true,
         allReadyOnly = true,
         allHideWeak = true,
@@ -442,6 +482,10 @@ D.PRESETS = {
         relistGain = 0.05,
         undercutPercent = 0,
         maxPricePercent = 1.8,
+        resetDays = 2,
+        resetMinSure = 0.2,
+        resetMaxLots = 20,
+        bidTime = 0,
         profileLimits = true,
         allReadyOnly = true,
         allHideWeak = true,
@@ -451,6 +495,15 @@ D.PRESETS = {
         sellHideBelowFloor = true,
     },
 }
+-- A profile with a card sets every check, so choosing one after All Deals brings them back: the ones
+-- it does not name above keep the value they start with. The exclusive ones are never named.
+for name, preset in pairs(D.PRESETS) do
+    for key, value in pairs(name ~= "careful" and F.Market.CHECKS or {}) do
+        if preset[key] == nil then
+            preset[key] = value
+        end
+    end
+end
 -- The gold limits a profile sets as a share, so it fits a wallet of any size.
 local SHARES = {
     allMaxGold = "percent",
@@ -795,6 +848,18 @@ D.MIGRATIONS = {
         if type(db.merchantPrices) == "table" and type(db.limited) == "table" then
             for id in pairs(db.limited) do
                 db.merchantPrices[id] = nil
+            end
+        end
+    end,
+    -- 18: the checks built into the search for deals became settings. They start as they were, in My
+    -- profiles too. Only settings equal to All Deals lose them, as that profile does now.
+    function(db)
+        F.Rules.fillChecks(db.settings, db.settings.settingsUnits)
+        for _, key in pairs(F.Rules.SLOT_KEYS) do
+            local mine = db.settings[key]
+            if type(mine) == "table" then
+                mine.units = type(mine.units) == "table" and mine.units or {}
+                F.Rules.fillChecks(mine, mine.units)
             end
         end
     end,

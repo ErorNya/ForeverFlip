@@ -13,7 +13,6 @@ F.Scan = S
 -- unanswered call kept the scan away (04:08, 04:14, 04:23 unanswered, 04:38 read), and a call
 -- exactly 15:00 after the last one was not answered while 15:02 was. Hence 15 minutes and 20 seconds.
 S.COOLDOWN = F.Compat.REPLICATE_COOLDOWN
-S.ROWS = 40 -- cheapest auctions kept per item
 S.RECOVER = 30 -- seconds without any item's data arriving before the rows still waiting are given up
 S.RECOVER_MAX = 300 -- the longest the deferred rows are waited for, however slowly the data arrives
 -- A few rows left (S.RECOVER_FEW or fewer) are given up after S.RECOVER_FEW_IDLE seconds without
@@ -501,6 +500,8 @@ local function openRows(j)
     -- Units of the player's own lots per item key; items with a row waiting for item data (ingest).
     j.ownUnits, j.held = {}, {}
     j.anchors, j.anchorOwners = {}, {}
+    -- One scan keeps to the settings it began with (Settings, Scanning and Deal checks).
+    j.keepRows, j.bidTime = M.check(F.db.settings, "scanRows"), M.check(F.db.settings, "bidTime")
     F.AH.refreshPlayer()
     j.lots = F.AH.canTrackLots()
     F.Raw.open(j)
@@ -886,7 +887,7 @@ local function ingest(j, r, held, mine, name)
     if mine == nil then
         mine = F.AH.isPlayer(r.owner)
     end
-    local bid = (r.minBid or 0) > 0 and r.band and r.band <= 1 and not mine
+    local bid = (r.minBid or 0) > 0 and r.band and r.band <= j.bidTime and not mine
     local buyout = r.buyout > 0 and r.count > 0
     if not bid and not buyout then
         return true
@@ -938,7 +939,7 @@ local function ingest(j, r, held, mine, name)
     end
     g.units = g.units + r.count
     local rows = g.rows
-    if #rows < S.ROWS then
+    if #rows < j.keepRows then
         rows[#rows + 1] = { unit = unit, qty = r.count, owner = r.owner }
         j.retainedRows = (j.retainedRows or 0) + 1
     else

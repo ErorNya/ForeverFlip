@@ -20,6 +20,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   how many crafts it has paid for itself. It covers WoW Forever only.
 - **Cooldowns of all your characters** are in Advisor, Plan: which transmute or Mooncloth is ready, on whom, and what it brings. Open each
   character's profession window once.
+- **Settings, Deal checks shows every check that decides which offers become deals.** They were built in, so you could not see why an offer
+  was missing. The page has the sales a day, the days of sales to buy, the least Sure of a reset, the time left of a bid and the rest, by strategy.
+  How many lots of an item a full scan keeps is on Scanning. An update keeps the values the checks had, so your list stays the same.
+- **Trading profiles set the checks too.** All Deals turns them off, so it lists far more: on a scan of 30,000 items with 10 gold in the bags it went from about
+  2,060 to 3,960 items with a deal. Opportunity loosens them, Capital guard and Vendor hunter ask for more. If you are on one of these three, Settings
+  says Custom until you click its card again. All Deals gets its new values by itself.
+- **Nine settings are marked Exclusive.** Every profile turns them on, All Deals too, because without them the profit is not real or you could not use
+  what you buy. An example is a resale price nobody was seen paying. You can turn one off yourself.
+- **A deal that misses a check says so.** It reads Less proven, stands under the others and names the checks it misses. With **Hide what you cannot
+  afford** off, resales and resets over your gold are listed as well. Buy, alerts and the Buy next key leave them alone.
 - **The sniper has a page of its own in Settings.** Set the lowest and highest unit price, the least units on sale and the kinds of
   items to skip, so the checks go to what you trade. Your shopping list is still looked for.
 - **Remove purchase in the Journal** takes out a purchase you never made. Your stock, the later sales and the profits are worked out again

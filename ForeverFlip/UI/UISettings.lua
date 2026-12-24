@@ -72,6 +72,12 @@ local sectionIcons = {
     ["Full scan timing"] = "clock",
     ["Your last scan"] = "search",
     ["Rejected offers"] = "filter",
+    ["Resale checks"] = "refresh-cw",
+    ["Market reset checks"] = "layers",
+    ["Highest price"] = "coins",
+    ["Gold and stock"] = "wallet",
+    ["Bid checks"] = "gavel",
+    ["Other strategies"] = "sparkles",
 }
 
 -- The word at the right of a heading: how much a card matters, and in its tooltip why to use it.
@@ -213,6 +219,30 @@ local PURPOSE = {
     ["Trade alerts"] = {
         "Optional",
         "Filter small gains out of chat and banners without changing which deals appear. Adjust the banner and sounds in Alerts.",
+    },
+    ["Resale checks"] = {
+        "Advanced",
+        "An item is listed only when enough of it was seen sold at the price. Loosen these to see more resales with less proof behind them. Such a deal stands under the others and names the checks it misses.",
+    },
+    ["Market reset checks"] = {
+        "Advanced",
+        "A reset buys every cheap auction, so its units must sell before others post under you. Loosen these for more and larger resets, with more of your gold at risk.",
+    },
+    ["Highest price"] = {
+        "Advanced",
+        "These keep the price of a sale to what your scans saw. Every profile leaves them on, because a profit at a price nobody pays is not real.",
+    },
+    ["Gold and stock"] = {
+        "Advanced",
+        "What your gold, your unsold stock and the carry limit change in the deals you see.",
+    },
+    ["Bid checks"] = {
+        "Optional",
+        "Which auctions with a bid the Bids page keeps after a full scan. A longer time left lists more of them, and more buyers can still bid over you.",
+    },
+    ["Other strategies"] = {
+        "Optional",
+        "What a trip between houses must return, and whether a character who cannot disenchant looks for items to disenchant.",
     },
     Undercuts = {
         "Optional",
@@ -478,7 +508,7 @@ local function block(p, title, side, note)
     -- written later). `row.put(control)` stands controls from the row's right end to the left,
     -- `row.pause(on)` greys the row whose setting does nothing now.
     function c.row(label, about, height)
-        height = height or (dense and DENSE_ROW or ROW)
+        height = height or rawget(p, "rowHeight") or (dense and DENSE_ROW or ROW)
         c.rule(depth)
         local r = { card = c, mid = -(depth + height / 2 + EDGE / 2) }
         local top = c.space(height)
@@ -611,6 +641,7 @@ UI.common.unitGroup = unitGroup
 -- what the number is taken of, follows the unit and ends in what the number is worth now.
 local function field(c, key, route)
     local r = c.row(R.field(key).label, "")
+    r.name:SetText(r.name:GetText() .. Form.exclusive(key))
     r.found.body = Form.HELP[key]
     local e = editbox(c, 93.1)
     e:SetSize(93.1, 25.5)
@@ -772,12 +803,13 @@ function UI.createSettings(p)
     -- Every page with numbers is made at once: they share one Save and one set of drafts.
     UI.createProfileSettings(pages.presets)
     UI.createBuyingSettings(pages.general)
+    UI.createCheckSettings(pages.checks)
     UI.createSellingSettings(pages.safety)
+    UI.createScanSettings(pages.scan)
     UI.createSniperSettings(pages.sniper)
     UI.createMessageSettings(pages.messages)
     UI.createDisplaySettings(pages.display)
     UI.createDeveloperSettings(pages.developer)
-    pages.scan.build = UI.createScanSettings
     pages.tooltips.build = UI.createTooltipSettings
     pages.keys.build = UI.createKeySettings
     pages.data.build = UI.createDataSettings
@@ -980,7 +1012,7 @@ local function profileSlots(p)
     hint(
         UI.rememberButton,
         "Remember",
-        "Saves the current limits, units and selling switches of Profile, Buying and Selling in this place. Save or discard typed numbers first."
+        "Saves the current limits, units and switches of Profile, Buying, Deal checks and Selling in this place. Save or discard typed numbers first."
     )
     local lines = {}
     for i = 1, 2 do
@@ -1029,7 +1061,8 @@ function UI.createProfileSettings(p)
     local status = words(strip, T.strong("ForeverFlipProfileStatus", 14, C.white))
     status:SetPoint("LEFT", strip, "TOPLEFT", 30.7, -18.8 + T.TEXT_LIFT)
     UI.profileStatus = status
-    local applies = words(strip, T.text("ForeverFlipProfileApplies", 10.5, C.soft), L("Applies to Buying and Selling."))
+    local applies =
+        words(strip, T.text("ForeverFlipProfileApplies", 10.5, C.soft), L("Also sets Buying, Checks, Selling."))
     applies:SetPoint("LEFT", status, "RIGHT", 8, 0)
     UI.presetTrading = linkButton(strip, "Buying rules", "chevron-right", function()
         UI.show("settings")
@@ -1098,10 +1131,12 @@ local function choice(p, c, key, label, about, hintText)
             label, about = WORDS[key][1], WORDS[key][2]
         end
     end
-    local box = cardCheck(c, label, hintText or about or nil, UI.optionChecked(key), function(b)
+    hintText = hintText or about or nil
+    local box = cardCheck(c, label, hintText and Form.body(key, hintText), UI.optionChecked(key), function(b)
         UI.optionSet(key, b:GetChecked() and true or false)
         UI.refresh()
     end, about)
+    box.label:SetText(box.label:GetText() .. Form.exclusive(key))
     box.setting = key
     p.optionBoxes[#p.optionBoxes + 1] = box
     return box
@@ -1188,6 +1223,35 @@ function UI.createBuyingSettings(p)
     fields(block(p, "Purchase limits", 2, place("Deals", "shared")), "purchase", route)
     fields(block(p, "Vendor safeguards", 2, place("Deals", 5, "To vendor")), "safeguards", route)
     UI.refreshStrategySwitches()
+end
+
+-- Deal checks -------------------------------------------------------------------------------
+-- What a found offer must pass (Market.CHECKS), by strategy in the order of the Deals tabs.
+function UI.createCheckSettings(p)
+    local route = "settings:checks"
+    -- Twelve rows and three headings in each column end above the Save bar only with lower rows.
+    p.dense, p.rowHeight = true, 41 * K
+    local resale = block(p, "Resale checks", 1, place("Deals", 2, "Resale"))
+    fields(resale, "resaleChecks", route)
+    choices(p, resale, "resaleSeenOnly", "resaleNeedsData", "skipNeverSold")
+    local stock = block(p, "Gold and stock", 1, place("Deals", "shared"))
+    choices(p, stock, "hideOverGold", "countHeld", "lowerUnsold", "carryLimit")
+    local other = block(p, "Other strategies", 1)
+    fields(other, "otherChecks", route)
+    choices(p, other, "disenchantKnown")
+
+    local reset = block(p, "Market reset checks", 2, place("Deals", 3, "Market reset"))
+    fields(reset, "resetChecks", route)
+    choices(p, reset, "resetNeedsGain")
+    choices(p, block(p, "Highest price", 2), "capUsual", "capPaid", "capGap", "capSources")
+    local bids = block(p, "Bid checks", 2, place("Deals", 4, "Bids"))
+    local name, about, body = unpack(Form.BID_TIME)
+    local time = choiceRow(bids, name, about, Form.BID_TIMES, "bidTime", Form.setBidTime)
+    time.row.found.body = body
+    UI.hoverOnly(time.row.note)
+    hint(time.row.note, name, body)
+    UI.bidTimeChoice = time
+    fields(bids, "bidChecks", route)
 end
 
 function UI.refreshStrategySwitches()
@@ -1486,7 +1550,16 @@ end
 -- The foot -----------------------------------------------------------------------------------
 -- One Save for the numbers of every page. A page with numbers always shows it; another page shows
 -- it while something typed elsewhere waits.
-local EDIT_PAGES = { presets = true, general = true, safety = true, sniper = true, messages = true, display = true }
+local EDIT_PAGES = {
+    presets = true,
+    general = true,
+    checks = true,
+    safety = true,
+    scan = true,
+    sniper = true,
+    messages = true,
+    display = true,
+}
 
 function UI.createSettingsBar(parent)
     local bar = CreateFrame("Frame", nil, parent)
@@ -1818,6 +1891,7 @@ end
 function UI.createScanSettings(p)
     local scanning = block(p, "Scanning", 1)
     choices(p, scanning, "autoScan", "sniper", "learnBrowsing")
+    fields(scanning, "scan", "settings:scan")
     scanning.hint("Turn off learning to keep manual searches out of your history.")
     local background = block(p, "Background work", 1)
     choices(p, background, "backgroundSearch", "autoVerify")
@@ -1949,6 +2023,7 @@ function UI.refreshGeneralSettings()
         syncChecks(frame)
     end
     UI.refreshStrategySwitches()
+    UI.bidTimeChoice.sync()
     UI.refreshMessages()
     if UI.refreshTooltipSettings then
         UI.refreshTooltipSettings()

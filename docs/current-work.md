@@ -77,7 +77,7 @@ paid for (`Deals.testBuy`, Shift-click on Buy).
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
-Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T136):
+Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T137):
 - Data: Cooking and Mining, trainers' prices, one crystal for epics above 60, results near a Salvager apart, Retail crafts by quality.
 - Help on the pages: cost to make, the money of My auctions, the mail's end, the shopping list and Disenchant at a merchant, craft
   only what sells, a search in Settings.
@@ -89,6 +89,10 @@ Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked
 - Sales, Est./day, Sure and the deals of a scan were checked against ten days of Blizzard's data for EU Normal, Alliance, and corrected in the addon and the site (T136).
   The numbers are in `docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace. The site has the new rules
   since 24 December, 18:52 server time, and `site/recount.py` counts its history since 18 December again. In the game it is not checked yet.
+- The checks built into the search for deals are settings (`Market.CHECKS`, Settings → Deal checks, migration 18), because the maintainer asked
+  for every hidden one to be visible. Nine are exclusive (`Rules.EXCLUSIVE`): every profile turns them on. On the 24 December scan with 10 gold, Balanced
+  lists the same 776 items as before, Opportunity 1,342 instead of 1,123, All Deals 3,961 instead of 2,057, Capital guard 253 instead of 331 and
+  Vendor hunter 400 instead of 444. All Deals would also list about 3,000 resets that lose gold on average, so that check stays on there. T137 is open.
 
 Not done of that plan: 2.5 (perks) waits for T118. 2.7 was undone:
 leaving out every lot followed by one of the same size threw away most real sales (`docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace).

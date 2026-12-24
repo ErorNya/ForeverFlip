@@ -38,6 +38,11 @@ Form.FIELDS = {
     undercuts = { "undercutPercent" },
     market = { "maxPricePercent" },
     sniper = { "sniperMinPrice", "sniperMaxPrice", "sniperMinUnits" },
+    resaleChecks = { "resaleMinSales", "resaleDays", "resaleNewUnits" },
+    resetChecks = { "resetDays", "resetMinSure", "resetMaxLots", "resetMaxCuts" },
+    bidChecks = { "bidMinSales", "bidsKept" },
+    otherChecks = { "tripMinReturn" },
+    scan = { "scanRows" },
 }
 
 -- More than the grey line under a number says, shown first in its tooltip.
@@ -64,7 +69,50 @@ Form.HELP = {
     undercutPercent = "How far below the cheapest other seller your posts go. Used when you post and when Undercuts reposts. 0 = one price step.",
     maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = always follow the cheapest seller.",
     alertRepeatMinutes = "The same deal is told again only after this time.",
+    resaleMinSales = "An item that sells less often than this at the resale price is left out. The sniper uses it too.",
+    resaleDays = "One resale buys at most the units that sell in this many days. One unit is always possible.",
+    resaleNewUnits = "Only one pair of scans has measured the item so far, so its sales are a guess. 0 waits for the second pair.",
+    resetDays = "A reset buys every auction under its price or none, so all its units must sell within this many days. With few sales data it is one day at most.",
+    resetMinSure = "A reset is left out when the chance that all of it sells is lower. Asked only once its sales are measured well.",
+    resetMaxLots = "Every auction is a purchase and a confirmation, so a larger reset is left out. A full scan keeps only the cheapest auctions of an item (Settings > Scanning).",
+    resetMaxCuts = "How many times others may be expected to post under your price before the units sell, by how often your scans saw it happen.",
+    bidMinSales = "An item that sells less often counts only at its vendor price, so the bid must be below that.",
+    bidsKept = "How many bids the Bids page keeps, the best first. The next full scan uses it.",
+    tripMinReturn = "The least a trip between your faction's auction house and the neutral one returns on its cost. The neutral house has few buyers.",
+    scanRows = "How many of the cheapest auctions of each item a full scan keeps for finding deals. More of them find larger resets and take more memory. The next full scan uses it.",
 }
+
+-- The checks no profile turns off (Rules.EXCLUSIVE): the mark after the name and what it means.
+Form.EXCLUSIVE_TIP =
+    "Exclusive: every profile turns this on, All Deals too, because without it the profit is not real or you could not use the purchase. Only you can turn it off, here."
+function Form.exclusive(key)
+    return R.EXCLUSIVE[key] and " · " .. UI.C.gold .. L("Exclusive") .. "|r" or ""
+end
+
+-- The tooltip of a setting with the exclusive note under it, in the player's language.
+function Form.body(key, text)
+    return R.EXCLUSIVE[key] and L(text) .. "\n\n" .. L(Form.EXCLUSIVE_TIP) or text
+end
+
+-- The longest time left of a bid (setting bidTime).
+Form.BID_TIMES = { { "30 min", 0 }, { "2 h", 1 }, { "12 h", 2 }, { "Any", 3 } }
+Form.BID_TIME = {
+    "Time left",
+    "Longest, for a bid to be listed",
+    "The next full scan keeps the auctions with a bid that end within this time. The longer it is, the more others can bid over you.",
+}
+function Form.bidTime(value)
+    for _, item in ipairs(Form.BID_TIMES) do
+        if item[2] == value then
+            return L(item[1])
+        end
+    end
+end
+function Form.setBidTime(value)
+    F.db.settings.bidTime = value
+    UI.refreshGeneralSettings()
+    UI.refresh()
+end
 
 -- Switches: name, grey line, tooltip.
 Form.SWITCHES = {
@@ -203,6 +251,71 @@ Form.SWITCHES = {
         "With every Forever Flip user of the realm",
         "Share full scans with every Forever Flip user of the realm",
     },
+    resaleSeenOnly = {
+        "No more than buyers took",
+        "Units seen sold at the resale price",
+        "A resale buys no more units than your scans ever saw bought at its price, because a daily rate made of one or two sales promises nothing.",
+    },
+    resaleNeedsData = {
+        "Skip items without sales data",
+        "No pair of scans has measured them",
+        "Such an item has no Est./day and no Sure yet. Off: it is listed, up to the units of a new item.",
+    },
+    skipNeverSold = {
+        "Skip items nobody buys",
+        "An hour of scans without a sale",
+        "Your scans watched the item for an hour or more and saw nobody buy it, so what sellers ask is no price to resell at. Counts for resales and market resets.",
+    },
+    resetNeedsGain = {
+        "Skip resets that lose gold",
+        "On average, weighed with Sure",
+        "A reset can show a profit and still lose on average, because units that do not sell are worth less than you paid.",
+    },
+    hideOverGold = {
+        "Hide what you cannot afford",
+        "Over your gold or spending limits",
+        "Off: resales and market resets over your gold or your limits are listed too, so you see what they would take. Buy refuses them until the gold is there.",
+    },
+    countHeld = {
+        "Count the stock you hold",
+        "Towards the days of sales to buy",
+        "Units you hold take their part of the days of sales to buy. Off: only the new purchase counts.",
+    },
+    capUsual = {
+        "Usual price until a sale is seen",
+        "Resale: the next lot is only an offer",
+        "Until your scans see a sale, the resale price stays at the usual price of the last days, however much the next auction asks.",
+    },
+    capPaid = {
+        "Never above what buyers paid",
+        "Resale and Market reset",
+        "The price to sell at stays within what buyers were seen paying. A profit at a price nobody paid is only on paper.",
+    },
+    capGap = {
+        "Stay under a price jump",
+        "Market reset",
+        "Auctions above a jump in the listed prices are only asking prices. A reset sells below the jump, unless buyers paid more.",
+    },
+    capSources = {
+        "Price sources must agree",
+        "Your scans and shared ones",
+        "No reset when your scans and shared scans put the usual price more than a quarter apart, because one of them is wrong.",
+    },
+    lowerUnsold = {
+        "Unsold stock lowers Est./day",
+        "When your own units do not sell",
+        "Units you have held for a day without a sale halve the item's Est./day, after three days it is a quarter. Your unsold auctions lower it too.",
+    },
+    carryLimit = {
+        "Keep to the carry limit",
+        "Items you can own only a few of",
+        "A deal holds no more of a unique item than this character can still carry. The rest could not be taken out of the mail.",
+    },
+    disenchantKnown = {
+        "Only if I can disenchant",
+        "Disenchant deals on this character",
+        "Off: every character looks for items to disenchant, to buy them for your enchanter.",
+    },
 }
 Form.SNIPER_KINDS = { "sniperNoGear", "sniperNoMaterials", "sniperNoConsumables", "sniperNoRecipes", "sniperNoOther" }
 Form.STRATEGY_TIP = "Shows or hides these rows in All. The strategy's own page always stays."
@@ -248,6 +361,13 @@ function UI.optionSet(setting, on)
         end
         if setting:sub(1, 8) == "sniperNo" and on then
             F.Sniper.dropSkipped()
+        end
+        -- A check decides which offers of the last scan are deals: they are weighed again now.
+        if F.Market.CHECKS[setting] ~= nil then
+            F.Scan.onSettings(setting ~= "carryLimit", true)
+            if not F.Scan.canReprice() then
+                F.Engine.notify("saved_old_scan")
+            end
         end
     end
 end
@@ -376,6 +496,7 @@ function Form.tip(e)
     local help, note = Form.HELP[key], Form.note(e)
     local hint = R.hint(key, e.unit)
     return (help and L(help) .. "\n\n" or "")
+        .. (R.EXCLUSIVE[key] and L(Form.EXCLUSIVE_TIP) .. "\n\n" or "")
         .. (note ~= hint and note .. ".\n" or "")
         .. hint
         .. ".\n"
@@ -628,7 +749,7 @@ Form.PRESETS = {
         icon = "filter",
         about = "Very High Risk",
         risk = "Very High Risk",
-        why = "This profile removes the safety gates: no profit, return, price or spending limit. Unlikely sales and unchecked prices are listed with the rest. It is not a guarantee of profit, and it does not say that an item will sell. Your click before each purchase stays.",
+        why = "This profile removes the safety gates: no profit, return, sales or spending limit. Unlikely sales and items without sales data are listed under the rest, each with the checks it misses. Only the checks marked Exclusive in Settings stay on. It is not a guarantee of profit, and it does not say that an item will sell. Your click before each purchase stays.",
     },
     hardcore = {
         icon = "wallet",
@@ -792,7 +913,8 @@ function UI.presetTip(name)
         )
         lines[#lines + 1] = ""
     end
-    lines[#lines + 1] = L("Sets Profile, Buying and Selling together. Right-click to see every value and why.")
+    lines[#lines + 1] =
+        L("Sets Profile, Buying, Deal checks and Selling together. Right-click to see every value and why.")
     return table.concat(lines, "\n")
 end
 
@@ -835,7 +957,7 @@ function UI.applyPreset(name)
     end
     UI.common.ask("FOREVERFLIP_APPLY_PRESET", {
         title = string.format(L("Apply %s?"), Form.presetName(name)),
-        note = L("This replaces your unsaved numbers on Profile, Buying and Selling."),
+        note = L("This replaces your unsaved numbers on Profile, Buying, Deal checks and Selling."),
         accept = "Apply",
         onAccept = function()
             applyNow(name)
@@ -859,6 +981,11 @@ local WHY_CARDS = {
     { "My auctions", Form.FIELDS.listings },
     { "Undercuts", Form.FIELDS.undercuts },
     { "Market limits", Form.FIELDS.market },
+    { "Resale checks", Form.FIELDS.resaleChecks },
+    { "Market reset checks", Form.FIELDS.resetChecks },
+    { "Bid checks", Form.FIELDS.bidChecks },
+    { "Other strategies", Form.FIELDS.otherChecks },
+    { "Scanning", Form.FIELDS.scan },
 }
 
 function Form.why(name)
@@ -917,7 +1044,9 @@ function Form.why(name)
     end
     for _, key in ipairs(R.SWITCHES) do
         local value = values[key]
-        if value ~= nil then
+        if key == "bidTime" and value then
+            add(("- %s · %s: %s"):format(L("Bid checks"), L(Form.BID_TIME[1]), Form.bidTime(value)))
+        elseif value ~= nil then
             local on = value == true or value == "hold"
             add("- " .. L(Form.SWITCHES[key][1]) .. ": " .. L(on and "on" or "off"))
         end

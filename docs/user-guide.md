@@ -70,7 +70,7 @@ sellers and what to know before buying.
 | **Selling** | For sale · Hidden · My auctions · Undercuts |
 | **Advisor** | Plan · Stock review · Gathering · To learn · Houses · Rivals · Warehouse |
 | **Analytics** | Overview · By item · Journal and profit |
-| **Settings** | Profile · Buying · Selling · Scanning · Sniper · Alerts · Interface · Tooltips · Shortcuts · Data |
+| **Settings** | Profile · Buying · Deal checks · Selling · Scanning · Sniper · Alerts · Interface · Tooltips · Shortcuts · Data |
 
 Forever Flip remembers the last page you opened, and each entry opens the tab you used last.
 
@@ -269,7 +269,8 @@ leaves a separate shopping order for the same item open.
   of its cost and profit totals. A lot that belongs to a trip is listed once, as Between houses.
   [Strategies in All](#strategies-in-all) decides what shows.
 - **Market reset** targets the listings below a relist price. With limited sales history the
-  strategy may accept a single speculative unit. Ordinary Resale requires evidence of demand.
+  strategy may accept a single speculative unit. Ordinary Resale requires evidence of demand, unless you
+  loosen its [checks](#deal-checks).
 - **To vendor:** lots priced below what a vendor pays. You buy them and sell them to any merchant.
   Profit is certain as long as the lot is still there and the vendor price is confirmed (a yellow
   `*` marks a vendor price not yet seen at a merchant, see [Vendor safeguards](#limits)). Item data
@@ -332,6 +333,8 @@ change pages.
 | **From scan** | Found by the full scan and not checked yet. |
 | **Quick** | Found by Quick scan and not checked yet. |
 | **Few sales** | Found by the scan with little sales history behind the estimate. |
+| **Less proven** | Listed only because you loosened a [deal check](#deal-checks). Select the deal to see which checks it misses. |
+| **Over limits** (red) | The deal costs more than your spending limits allow. |
 | **Old scan** | Found by a scan more than 20 minutes ago. The lots may be gone. |
 | **Review** | A lead below your limits or without sales. It needs a live check and stays out of the totals. |
 | **Funds** (red) | The deal costs more than you carry. |
@@ -442,7 +445,7 @@ it become a deal again.
 ## Bids
 
 Items (not stackable goods) can carry a bid. **Deals → Bids** lists auctions found by the last full
-scan that end within 2 hours and whose next bid is well below what the item is worth. An item's
+scan that end within 2 hours (**Settings → Deal checks → Time left**) and whose next bid is well below what the item is worth. An item's
 worth is its vendor price, or its usual auction price after the cut if it sells.
 
 1. Click a row. The auction is read with an exact search (**Check price**), and the status turns
@@ -928,9 +931,10 @@ one you meant. The field searches names and explanations, in Classic too.
   turn it off.
 - **Buying** chooses which [strategies and filters](#strategies-in-all) All uses, the Market reset
   budgets, the [visit budget and vendor safeguards](#limits) and the review rows.
+- **Deal checks** holds what an offer must pass before it is listed as a deal. See [Deal checks](#deal-checks).
 - **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
-- **Scanning** controls full scans, the sniper, background checks and learning from your searches.
+- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, background checks and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
 - **Sniper** sets the prices, the units on sale and the kinds of items the [sniper and the quick scan](#quick-scan) look at.
 - **Alerts** controls the [deal banner](#alerts), sounds, taskbar flash and chat messages.
@@ -949,7 +953,7 @@ one you meant. The field searches names and explanations, in Classic too.
   last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
   and clear the log.
 
-Classic 3.5 has the same ten pages in the same order, with the opening mode, starting tab and start page
+Classic 3.5 has the same eleven pages in the same order, with the opening mode, starting tab and start page
 under **Interface → Opening**. It leaves out the options that only the Modern window has.
 
 ### Percent and Exact
@@ -1007,15 +1011,15 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 
 ### Trading presets
 
-A profile sets the numbers of the Profile, Buying and Selling pages together. Click a card under
+A profile sets the numbers and checks of the Profile, Buying, Deal checks and Selling pages together. Click a card under
 **Settings → Profile** and it applies at once. If you have numbers you did not save, Forever Flip
 asks first. A new install and **Reset settings** start on **Balanced**; an update keeps your numbers.
 
 - **Balanced** aims for steady turnover with measured risk.
 - **Opportunity** takes thinner margins for more volume.
-- **All Deals** is marked **Very High Risk**: no limits and all seven strategies. It shows more than you
-  should buy. It promises neither a profit nor a sale, and it leaves **Only deals within profile
-  limits** off.
+- **All Deals** is marked **Very High Risk**: no limits, all seven strategies and none of the
+  [deal checks](#deal-checks) except the exclusive ones. It shows more than you should buy. It promises
+  neither a profit nor a sale, and it leaves **Only deals within profile limits** off.
 - **Capital guard** puts little gold into each deal and asks for wide margins.
 - **Vendor hunter** looks for lots a merchant pays more for, from 5c a unit. **Only deals ready to buy**
   is on, so check prices on **To vendor** before they show in All.
@@ -1053,6 +1057,29 @@ values are assumptions to be checked against your own sales.
 | Capital guard | 25% | 95% | 25% | 50% | 2 | 12% | 0% | 150% |
 | Vendor hunter | 15% | 90% | 15% | 100% | 3 | 5% | 0% | 180% |
 
+**Deal checks page: resales, bids and trips**
+
+| Profile | Resale sales a day | Resale days of sales | Units of a new item | Bid sales a day | Bids kept | Return of a trip |
+|---|---|---|---|---|---|---|
+| Balanced | 0.5 | 1 | 2 | 0.5 | 100 | 25% |
+| Opportunity | 0.3 | 2 | 3 | 0.3 | 200 | 15% |
+| All Deals | 0 | no limit | no limit | 0 | 500 | 0% |
+| Capital guard | 1 | 1 | 1 | 1 | 50 | 40% |
+| Vendor hunter | 0.5 | 1 | 2 | 0.5 | 100 | 25% |
+
+**Deal checks page: Market reset, and the lots a full scan keeps**
+
+| Profile | Reset days of sales | Least Sure | Auctions to buy | Undercuts expected | Lots kept |
+|---|---|---|---|---|---|
+| Balanced | 3 | 10% | 40 | 1 | 40 |
+| Opportunity | 4 | 5% | 40 | 2 | 40 |
+| All Deals | no limit | 0% | no limit | no limit | 40 |
+| Capital guard | 2 | 30% | 20 | 0.5 | 40 |
+| Vendor hunter | 2 | 20% | 20 | 1 | 40 |
+
+**Time left** of a bid is 2 hours on Balanced, 12 hours on Opportunity, any on All Deals and 30 minutes on
+Capital guard and Vendor hunter.
+
 Percent limits on gold are shares of what you carry. A listing cap counts lots of one item.
 
 Changing a trading limit cancels any pending purchase quote. The addon works out the deals of the last
@@ -1063,10 +1090,51 @@ page says **Custom**. A player who kept the earlier **Safe start** numbers sees 
 has no card any more.
 
 **My profiles** keeps three sets of your own. Choose **1**, **2** or **3**, set your numbers and press
-**Remember**; the slot then holds the numbers, units and filters of all three pages. Click its name to
+**Remember**; the slot then holds the numbers, units and switches of all four pages. Click its name to
 give it one of your own, up to 24 letters. **Apply** restores the slot after you try another profile, and
 **Update** writes the current numbers into it. The two **Every deal** limits stay separate. A personal
 profile saved by an earlier version is in slot 1. Classic has one slot, with **Remember** and **Use mine**.
+
+### Deal checks
+
+**Settings → Deal checks** holds what an offer must pass before it is listed. A new install and an update
+start with the values below, so your list stays as it was until you change one or choose a profile.
+
+| Setting | Start | What it does |
+|---|---|---|
+| Resale: Sales a day | 0.5 | The least an item must sell at the resale price. The sniper uses it too. |
+| Resale: Days of sales to buy | 1 | One resale buys at most what sells in this many days. One unit is always possible. |
+| Resale: Units of a new item | 2 | The most units while only one pair of scans has measured the item. |
+| No more than buyers took | on | Buys no more units than your scans saw bought at that price. |
+| Skip items without sales data | on | Leaves out resales that no pair of scans has measured. |
+| Skip items nobody buys | on | Leaves out resales and resets of an item watched for an hour or more without a sale. |
+| Market reset: Days of sales to buy | 3 | All units of the reset must sell in this many days. |
+| Market reset: Least Sure | 10% | The least chance that the whole reset sells. |
+| Market reset: Auctions to buy | 40 | A reset of more auctions is left out. |
+| Market reset: Undercuts expected | 1 | How often others may be expected to post under you before the units sell. |
+| Skip resets that lose gold · Exclusive | on | Leaves out a reset that loses on average, weighed with Sure. |
+| Usual price until a sale is seen · Exclusive | on | A resale price stays at the usual price until someone is seen paying more. |
+| Never above what buyers paid · Exclusive | on | Keeps the price to sell at within what buyers were seen paying. |
+| Stay under a price jump · Exclusive | on | A reset sells below a jump in the listed prices, unless buyers paid more. |
+| Price sources must agree · Exclusive | on | No reset while your scans and shared ones are more than a quarter apart. |
+| Hide what you cannot afford | on | Off: resales and resets over your gold or limits are listed too. **Buy** refuses them. |
+| Count the stock you hold | on | Units you hold use up part of the days of sales to buy. |
+| Unsold stock lowers Est./day · Exclusive | on | Your units that do not sell lower the item's estimate. |
+| Keep to the carry limit · Exclusive | on | No more of a unique item than you can still carry. |
+| Bids: Time left | 2 h | The longest time left of a bid the Bids page lists. |
+| Bids: Sales a day | 0.5 | An item that sells less often counts at its vendor price. |
+| Bids: Bids kept | 100 | The best bids of a full scan. |
+| Return of a trip | 25% | The least a trip between houses returns on its cost. |
+| Only if I can disenchant · Exclusive | on | Off: every character looks for items to disenchant. |
+| Scanning: Lots kept · Exclusive | 40 | The cheapest auctions of each item a full scan keeps. More of them take more memory. |
+
+**Exclusive** marks the checks every profile turns on, All Deals too. Without them the profit is not real,
+or you could not use what you buy. You can turn one off yourself, and choosing a profile turns it on again.
+
+A deal that is listed only because you loosened a check says **Less proven**, stands under the others and
+names the checks it misses. One over your gold says **Funds**, and one over your spending limits says
+**Over limits**. Alerts and the Buy next key skip both.
+**Time left**, **Bids kept** and **Lots kept** work from the next full scan, the rest at once.
 
 ### Strategies in All
 

@@ -93,12 +93,12 @@ A successful read or a confirmed empty list resets the extra delay.
    This also holds after a reload. If no new deal is found for that item, its previous deal
    keeps its original timestamp and still needs a live check before purchase.
 3. **Grouping.** Rows are grouped per item key. For each item Forever Flip keeps:
-   - the **40 cheapest auctions** (`S.ROWS`);
+   - the **40 cheapest auctions** (`scanRows`, Settings → Scanning → Lots kept);
    - a **price histogram** of every listed unit;
    - when the client reports each auction's time left (`GetReplicateItemTimeLeft`), the **lot
      sequence** in scan order (up to 300 lots, `M.LOTS`) for [lot-by-lot sales](#sales-tracked-lot-by-lot).
 
-   Auctions with a bid that end within 2 hours become [bid candidates](#bids).
+   Auctions with a bid that end within 2 hours (`bidTime`) become [bid candidates](#bids).
 4. **Evaluation.** The finishing pass uses up to 12 ms of a frame to calculate usual prices, sales between
    scans, daily records and time-of-week patterns. It then [evaluates deals](#deal-evaluation)
    for vendor sales, resale, shopping lists and disenchanting. Items with an unknown vendor price are kept aside
@@ -359,6 +359,11 @@ because after a fall most prices rose a little again.
 usual price, the sales history and the money limits. Output: the best deal, or a reason why there is
 none.
 
+The fixed numbers below are the starting values of `Market.CHECKS`, which
+[Settings → Deal checks](user-guide.md#deal-checks) shows as settings. `Market.missed` weighs a deal
+against those starting values, whatever the player set, and names the checks it does not pass (`d.missed`).
+Such a deal sorts under the others. `Rules.EXCLUSIVE` lists the checks every profile turns on.
+
 ### Vendor deal
 
 Take every unit priced below the vendor sell price, within budget. Profit is
@@ -376,7 +381,7 @@ With **Leave for others** set, the priciest of the cheap units are not bought.
 
 ### Resale
 
-Try every prefix of the cheapest listings, up to 40 auctions. For a prefix that ends at listing *i*:
+Try every prefix of the cheapest listings the scan kept. For a prefix that ends at listing *i*:
 
 1. **Exit price** is the price the Sell page will suggest once the lots are bought
    (`Market.postPrice`, the one sell price of the tooltip, the Sell page and Resale): one undercut
@@ -407,10 +412,13 @@ Try every prefix of the cheapest listings, up to 40 auctions. For a prefix that 
      sales are not known). A cancel of a post Forever Flip did not make counts it as an 8-hour post.
 3. **Demand.** The sales estimate at the exit price, multiplied by the item's
    [trust factor](#accounting).
-   - With no scan pair yet, the item is still collecting data and gets no resale.
-   - At least **0.5 units per day** must sell.
-   - The units bought plus the stock already held may not exceed **one day of sales**. While there
-     is only one scan pair, the cap is **2 units**.
+   - With no scan pair yet, the item is still collecting data and gets no resale (`resaleNeedsData`).
+   - At least **0.5 units per day** must sell (`resaleMinSales`).
+   - The units bought plus the stock already held (`countHeld`) may not exceed **one day of sales**
+     (`resaleDays`), nor the units ever seen bought at that price (`resaleSeenOnly`). While there
+     is only one scan pair, the cap is **2 units** (`resaleNewUnits`).
+   - With `hideOverGold` off, a prefix over the gold is taken only when no prefix within it is a deal.
+     It is marked `over`, and `Trade.buy` refuses it.
 4. **Thresholds.** Profit ≥ **Minimum profit of a resale** and return (`profit / cost`) ≥
    **Minimum resale return**.
 5. **Peak.** Every item with daily records keeps a long price (`h.lp`): its usual price averaged
@@ -451,7 +459,11 @@ unknown sellers if seller exclusions apply.
 A reset buys every listing below the target so your relist can be the cheapest. An ordinary
 resale needs evidence of demand. A reset is judged by the same sales: the site's until the own scans have
 watched the item for longer. Only when neither says enough can a reset qualify for one unit without a sale
-measured, and it is then marked as speculative. A reliable sample with zero demand rules it out.
+measured, and it is then marked as speculative. A reliable sample with zero demand rules it out (`skipNeverSold`).
+
+A reset is left out when it needs more than 40 auctions (`resetMaxLots`) or its units do not sell in three
+days (`resetDays`). It is also left out when more than one undercut is expected before they do (`resetMaxCuts`),
+when Sure is below 10% (`resetMinSure`) or when it loses on average (`resetNeedsGain`).
 
 **Profit** assumes every unit sells. **Expected** takes the chance of a sale and the loss on
 failure into account. A `~` marks an estimate from other gear endings or similarly priced gear.
@@ -607,7 +619,7 @@ candidate or part of Post all.
 
 The faction's own auction house and the neutral one (goblin towns) have separate listings, so an item
 can be bought at one and sold at the other. Both directions are planned from your own full scans of
-both houses (the buying price seen within a day). A line needs at least 25% return after the selling
+both houses (the buying price seen within a day). A line needs at least 25% return (`tripMinReturn`) after the selling
 house's cut (neutral 15%) and deposit (neutral five times the faction's), and sales of at least one a
 day there. Quantity is what that house sells in half a day, less what is already listed. A trip takes
 lines by total profit, within the money one deal may use (`spendShare`, per item `itemShare`) and the
@@ -1094,13 +1106,13 @@ Saved shopping rules keep their prices and quantities.
 
 `Bids.lua`.
 
-1. **Candidates.** During a full scan, auctions of items and gear (not commodities) with a bid, in the
-   shortest time band (under 30 minutes), are collected. Each candidate's next bid is the current
+1. **Candidates.** During a full scan, auctions of items and gear (not commodities) with a bid that end
+   within 2 hours (`bidTime`) are collected. Each candidate's next bid is the current
    bid plus the increment, or the minimum bid.
 2. **Worth** of a unit: the vendor price, or `net(usual price) − deposit` for an item that sells 0.5+
-   units a day, whichever is higher.
+   units a day (`bidMinSales`), whichever is higher.
 3. **Selection.** Candidates whose worth exceeds the next bid by at least the minimum resale profit
-   are kept, the best 100.
+   are kept, the best 100 (`bidsKept`).
 4. **Check.** An exact search reads the item's auctions with a bid (`minBid`) and keeps the most
    profitable one for 60 seconds.
 5. **Place bid** calls `PlaceBid(auctionID, minBid)` from a click and records the bid.

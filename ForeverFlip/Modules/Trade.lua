@@ -321,6 +321,11 @@ function T.buy(key, mode, one)
     if T.overLimit(cost) then
         return false, "spend_limit"
     end
+    -- Listed over the gold limits (setting hideOverGold off): read again, for the gold there is now.
+    if deal.over then
+        F.Deals.verify(deal.key)
+        return false, "spend_limit"
+    end
     -- One deal can be a share of the gold: with less of it than at the check the lot is read again,
     -- to buy what the share allows now. A vendor deal and an approved exception have no such limit.
     if deal.mode ~= "vendor" and not deal.approvedLead and cost > F.Deals.budget() then

@@ -44,7 +44,7 @@ class FieldTests(unittest.TestCase):
             end
             assert(R.valid(key, f.native, F.Data.DEFAULTS[key]), key .. ' has a default the box refuses')
         end
-        assert(n == 32, n)''')
+        assert(n == 43, n)''')
 
     def test_a_number_is_read_with_its_sign_and_never_cut_to_fit(self):
         run(RULES + r'''assert(R.read('minROI', 'percent', '12,5 %') == .125)
@@ -487,7 +487,7 @@ class FormTests(unittest.TestCase):
             assert(#words == 3 and #words[1] > 5 and #words[2] > 5 and #words[3] > 5, key)
             assert(F.Data.DEFAULTS[key] ~= nil, key .. ' is not a setting')
         end
-        for _, key in ipairs(R.SWITCHES) do assert(Form.SWITCHES[key], key) end''')
+        for _, key in ipairs(R.SWITCHES) do assert(Form.SWITCHES[key] or key == 'bidTime', key) end''')
 
 
 class PackageTests(unittest.TestCase):
@@ -550,7 +550,7 @@ class MigrationTests(unittest.TestCase):
                 spendShare = .5, itemShare = .5, alertMinProfit = 5 } } }
         local db = F.Data.open(old)
         local n = db.settings
-        assert(db.schemaVersion == 17 and F.Data.SCHEMA_VERSION == 17)
+        assert(db.schemaVersion == 18 and F.Data.SCHEMA_VERSION == 18)
         assert(n.minROI == .27 and n.spendLimit == 12 and n.allFlip == false and n.allMedian and n.allBids and n.allCraft == nil)
         for key, f in pairs(R.FIELDS) do assert(n.settingsUnits[key] == f.native, key) end
         local values, units = R.profile(n.myProfile)
@@ -859,6 +859,9 @@ class HeaderAndWordsTests(unittest.TestCase):
         for _, p in pairs(Form.PRESETS) do check(p.about); check(p.risk); check(p.why) end
         for _, name in pairs(F.UI.PRESET_LABELS) do check(name) end
         for _, info in pairs(F.UI.common.INFO) do check(info.label); check(info.tip) end
+        check('Exclusive'); check(Form.EXCLUSIVE_TIP)
+        for _, words in ipairs(Form.BID_TIME) do check(words) end
+        for _, item in ipairs(Form.BID_TIMES) do check(item[1]) end
         check(Form.STRATEGY_TIP); check(Form.STRATEGY_NOTE); check(Form.RESET_SETTINGS_TIP)
         missing = table.concat(missing, '\n')''')
         self.assertEqual(lua.globals().missing, '')
