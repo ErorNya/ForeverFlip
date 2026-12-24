@@ -53,6 +53,18 @@ class PlayerBrowseTests(unittest.TestCase):
         A.nameBrowse('Iron'); plain('Iron')
         ''')
 
+    def test_usable_and_uncollected_name_every_quality_as_the_game_does(self):
+        run(BROWSE + '''
+        for _, spec in ipairs({{usable=true}, {uncollected=true}, {usable=true, uncollected=true}}) do
+          assert(A.playerBrowse('', spec))
+          local has = {}
+          for _, f in ipairs(query().filters) do has[f] = true end
+          for quality = 6, 11 do assert(has[quality], quality) end
+          assert(has[1] == spec.uncollected and has[2] == spec.usable)
+        end
+        assert(A.playerBrowse('', {minLevel=5}) and #query().filters==0)
+        ''')
+
     def test_unsupported_or_rejected_queries_do_not_retry_unfiltered(self):
         run(BROWSE + '''
         local n = 0

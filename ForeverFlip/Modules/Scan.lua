@@ -2651,6 +2651,7 @@ local function packLoose()
         end
     end
     S.loose = nil
+    F.Engine.gc.asked = "rest"
     F.Engine.changed() -- the scan can be saved for Sync now (UI.common.scanWaits)
     F.Log.devTrace("scan.packed", "%d histories, %d rows, %.0f KB Lua", p.items, p.rows, F.Log.kb())
 end
@@ -2676,8 +2677,9 @@ local function stepScan()
         if S.repricing and not S.repricing.forceOld then
             stopReprice()
         end
-        if not F.Data.held(last.groups) then
+        if (last.groups or last.checkedGroups) and not F.Data.held(last.groups) then
             last.groups, last.checkedGroups = nil, nil
+            F.Engine.gc.asked = "rest"
         end
         if last.profileGroups and not last.packed and not F.Data.held(last.profileGroups) then
             packProfiles(last)

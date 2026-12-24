@@ -24,6 +24,23 @@ class ListingFalls(unittest.TestCase):
         assert(M.listingFalls({ days = { { d = today, n = 4 } } }, now, 14) == nil, 'one day measures nothing')
         ''')
 
+    def test_a_count_that_never_fell_reads_as_no_sales_and_a_low_sure(self):
+        run(QUIET_SETUP + '''
+        local D = F.Deals
+        local today = math.floor(now / 86400)
+        local h = { days = {}, scan = { at = now, market = 1000, low = 1000, above = { 1, 1, 1, 0 } } }
+        for i = 1, 10 do
+            h.days[i] = { d = today - 10 + i, m = 1000, min = 1000, n = 1 }
+        end
+        F.Data.market(F.db, F.Engine.scope()).history['c:999'] = h
+        local e = D.rateOf('c:999', h, 1000, now, 1)
+        assert(e.known and e.perDay == 0 and e.churn, tostring(e.perDay))
+        local sure, approx = D.sureOf('c:999', 1000, 1, now)
+        assert(sure and sure > 0 and sure < 0.15 and approx, tostring(sure))
+        local site = F.Market.rateConfidence(h, 0, 48, 1000, 1, now)
+        assert(site == nil, 'a rate of 0 measured elsewhere still gives no Sure')
+        ''')
+
 
 
 class SiteStock(unittest.TestCase):

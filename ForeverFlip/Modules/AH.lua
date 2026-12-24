@@ -1903,10 +1903,11 @@ local function sendPlayerBrowse(text, spec)
     if spec.usable and not add("UsableOnly") or spec.uncollected and not add("UncollectedOnly") then
         return false
     end
-    if spec.rarities then
+    -- The game's own search names every ticked rarity, all of them by default.
+    if spec.rarities or #filters > 0 then
         local before = #filters
         for quality = 0, 5 do
-            if spec.rarities[quality] and not add(browseQuality[quality]) then
+            if (not spec.rarities or spec.rarities[quality]) and not add(browseQuality[quality]) then
                 return false
             end
         end

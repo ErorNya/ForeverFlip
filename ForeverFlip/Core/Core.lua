@@ -817,9 +817,10 @@ end
 -- memory grew E.GC_GROWTH past its low point, a few collection steps go into each frame (at most
 -- E.GC_MS) until a cycle ends. The same work, done sooner, spread over frames. The client counts the
 -- memory of all addons together, so only a job of this addon asks for it (gc.asked): one cycle after
--- each scan, import or comparison of the houses, and none for what another addon leaves behind.
--- E.restPass gives up tens of megabytes at once and asks for its cycle whatever the growth ("rest").
-E.GC_GROWTH = 150 * 1024 -- KB
+-- each scan, import, Check all or comparison of the houses, and none for what another addon leaves behind.
+-- E.restPass and a scan that packed or dropped its rows give up tens of megabytes at once and ask for
+-- their cycle whatever the growth ("rest"). At 150 MB of growth, 95 MB stayed for minutes after a scan.
+E.GC_GROWTH = 64 * 1024 -- KB
 E.GC_MS = 1.5
 E.GC_STEP = 64
 local gc = {}
@@ -1439,6 +1440,12 @@ end
 
 -- Seconds between repaints for work in the background (Check all, the sniper).
 E.BACKGROUND_GAP = 1
+-- A page of thousands of deals takes over 100 ms to draw in the game. The time a redraw took counted
+-- towards the pause after it, so one slower than the pause was due again in the next frame, and the game ran
+-- at 5 FPS until the changes ended. A redraw is now followed by a pause REDRAW_REST times as long, no longer
+-- than REDRAW_WAIT seconds. The player's own clicks and checks (E.urgent) do not wait for it.
+E.REDRAW_REST = 20
+E.REDRAW_WAIT = 5
 
 local function openHouse()
     -- Each visit spends on its own; a bid counted in an earlier one is not taken off this one's.
@@ -2193,6 +2200,13 @@ local function onScreen()
     return visible and true or false
 end
 
+local function redraw(dev, gap, draw)
+    local from = F.Log.ms()
+    part(dev, "UI.refresh", draw)
+    local rest = math.min(E.REDRAW_WAIT, (F.Log.ms() - from) * E.REDRAW_REST / 1000)
+    paint = math.min(0, gap - rest)
+end
+
 function E.update(elapsed)
     if not F.db then
         return
@@ -2219,8 +2233,8 @@ function E.update(elapsed)
         end
     end
     if E.urgent and F.UI and F.UI.refresh then
-        E.urgent, E.dirty, paint = false, false, 0
-        part(dev, "UI.refresh", F.UI.refresh)
+        E.urgent, E.dirty = false, false
+        redraw(dev, 0.25, F.UI.refresh)
     end
     if loginTasks[loginTaskHead] then
         part(dev, "login.housekeeping", E.loginHousekeeping, now)
@@ -2315,8 +2329,9 @@ function E.update(elapsed)
         or F.Scan.repricing
         or F.Scan.packing()
         or F.Advisor.housesJob
+        or F.Deals.batch and F.Deals.batch.active
     then
-        gc.asked = true
+        gc.asked = gc.asked or true
     end
     if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
         if not workUntil or debugprofilestop() < workUntil then
@@ -2371,7 +2386,7 @@ function E.update(elapsed)
             if E.lateDirty or woken or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) then
                 -- A clock deadline or an item reply can change a cell without changing its market.
                 E.dirty, E.lateDirty, E.controlsDue, ticks = true, false, true, 0
-            elseif not E.dirty then
+            else
                 E.timersDue = true
             end
         end
@@ -2395,8 +2410,8 @@ function E.update(elapsed)
     local gap = background and not E.urgent and not E.interacting() and E.BACKGROUND_GAP or 0.25
     if E.dirty and paint >= gap and F.UI and F.UI.refresh then
         local draw = not E.controlsDue and F.UI.refreshDeferred or F.UI.refresh
-        paint, E.dirty, E.timersDue, E.controlsDue = 0, false, false, false
-        part(dev, "UI.refresh", draw)
+        E.dirty, E.timersDue, E.controlsDue = false, false, false
+        redraw(dev, gap, draw)
     elseif E.timersDue and F.UI and F.UI.refreshTimers then
         E.timersDue = false
         part(dev, "UI.refreshTimers", F.UI.refreshTimers)

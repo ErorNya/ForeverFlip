@@ -252,6 +252,50 @@ class SimpleTests(unittest.TestCase):
         assert(posted() == 20, tostring(F.Engine.message))
         """)
 
+    def test_a_chosen_item_without_a_price_is_read_first_and_the_window_says_so(self):
+        run(self.CODE + r"""
+        UI.simple.tabs.sell:Click()
+        T.prices['c:10'] = nil
+        UI.refresh()
+        UI.simple.rows[1]:Click()
+        UI.refresh()
+        assert(UI.simple.main:GetText() == 'Check price', UI.simple.main:GetText())
+        assert(UI.simple.main:IsEnabled())
+        local asked
+        T.readPrices = function(list) asked = list[1].key end
+        UI.simple.main:Click()
+        UI.refresh()
+        assert(asked == 'c:10', 'the click reads the price')
+        local said = UI.simple.say:GetText()
+        assert(said:find('Checking the current price first', 1, true), said)
+        assert(not posted())
+        price('c:10', 150)
+        UI.refresh()
+        assert(UI.simple.main:GetText() == 'Post', UI.simple.main:GetText())
+        UI.simple.main:Click()
+        assert(posted() == 20, tostring(F.Engine.message))
+        """)
+
+    def test_a_refused_post_says_why_in_the_simple_window(self):
+        run(self.CODE + r"""
+        UI.simple.tabs.sell:Click()
+        T.prices['c:10'] = { at = now, rows = {} }
+        T.suggest = function() return 150, nil, nil, 'vendor' end
+        UI.refresh()
+        UI.simple.rows[1]:Click()
+        UI.simple.main:Click()
+        UI.refresh()
+        local said = UI.simple.say:GetText()
+        assert(said:find('No price for this item yet', 1, true), said)
+        T.suggest = function() return 150, nil, 151, 'undercut' end
+        T.wayFree = function() return false end
+        UI.simple.main:Click()
+        UI.refresh()
+        said = UI.simple.say:GetText()
+        assert(said:find('is busy with one', 1, true), said)
+        assert(not posted())
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

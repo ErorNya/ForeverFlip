@@ -47,6 +47,43 @@ class PostPriceTests(unittest.TestCase):
         self.assertEqual(resale, exit, out)
         self.assertEqual(why, 'sales')
 
+    def test_without_a_sale_seen_resale_asks_no_more_than_the_usual_price_of_the_week(self):
+        # Massacre Sword of the Gorilla: 4g 75s, the next lot at 60g 50s, 7g 60s in the middle of the week.
+        def pick(days, sale_cap='nil'):
+            return run(SETUP + '''local F, M = ForeverFlip, ForeverFlip.Market
+            local h = { scan = { market = 47550, at = 0 }, days = {} }
+            for i, m in ipairs({ %s }) do h.days[i] = { d = i + 1, m = m, min = 47550, n = 2 } end
+            M.demandAt = function() return { perDay = 0, pairs = 0 } end
+            local d = M.evaluate({ { unit = 47550, qty = 1 }, { unit = 605000, qty = 1 } }, {
+                kind = 'gear', history = h, now = 8 * 86400, market = 47550, usual = 47550, saleCap = %s,
+                undercut = F.Trade.undercut, budget = 1e9, settings = { minProfit = 1, minROI = 0 },
+                siteDemand = function() return { pairs = 2, perDay = 0.7, sold = 4, site = true } end,
+                siteSure = function() return 0.42 end })
+            return tostring(d and d.exit) .. ' ' .. tostring(d and d.exitWhy)''' % (days, sale_cap))
+        week = '68633, 141521, 48888, 47535, 249590, 245396, 76073'
+        exit, why = pick(week).split()
+        self.assertEqual(why, 'median')
+        self.assertTrue(70000 < int(exit) <= 76073, exit)
+        # The week's price is the lot's own: nothing says it can be sold for more.
+        self.assertEqual(pick('47550, 47550, 47550, 47550'), 'nil nil')
+        # Buyers seen paying that much: the next lot is the price to beat again.
+        self.assertGreater(int(pick(week, '600000').split()[0]), 500000)
+
+    def test_sure_from_a_measured_rate_falls_above_what_the_item_usually_costs(self):
+        # The same units a day, asked at the same price today: one item cost that much all week, the other never.
+        out = run(SETUP + '''local M = ForeverFlip.Market
+        local now = 9 * 86400
+        local function sure(usual, price)
+            local h = { scan = { market = 50000, at = now }, days = {} }
+            for i = 2, 8 do h.days[i - 1] = { d = i, m = usual, min = 47550, n = 2 } end
+            return (M.rateConfidence(h, 0.7, 160, price, 1, now, now))
+        end
+        return table.concat({ sure(300000, 310000), sure(76000, 604999), sure(76000, 76000) }, ' ')''')
+        helmet, sword, usual = map(float, out.split())
+        self.assertGreater(helmet, 0.35)
+        self.assertLess(sword, 0.1)
+        self.assertGreater(usual, helmet)
+
     def test_resale_sells_where_sure_expects_the_most_money(self):
         def pick(sure, per_day=5, rows='{ unit = 4000, qty = 3 }, { unit = 20000, qty = 1 }'):
             return run(SETUP + '''local F, M = ForeverFlip, ForeverFlip.Market

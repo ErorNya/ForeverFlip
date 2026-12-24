@@ -2061,10 +2061,11 @@ end
 -- item has no lots of its own compared over two scans: `perDay` units a day seen over `hours`
 -- hours, `at` when the rate was measured. The same chance as M.confidence (the units listed below
 -- the price are the queue, the data loses weight with age), never above M.RATE_SURE_MAX: units
--- gone from the listings were not all bought, and the price they went at is not known.
+-- gone from the listings were not all bought, and the price they went at is not known. A rate of 0
+-- gives a Sure only with `unsold`: the item was watched for days and none left (Deals.churnEstimate).
 M.RATE_SURE_MAX = 0.6
-function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue)
-    if not U.finite(perDay) or perDay <= 0 or not U.finite(hours) or hours <= 0 then
+function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue, unsold)
+    if not U.finite(perDay) or perDay < 0 or perDay == 0 and not unsold or not U.finite(hours) or hours <= 0 then
         return nil
     end
     if not U.finite(price) or price <= 0 then
@@ -2072,7 +2073,11 @@ function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue)
     end
     trust = U.finite(trust) and math.max(0, trust) or 1
     local sold = perDay * hours / 24
-    return sureOf(
+    -- The rate counts units of any price. On days gear cost 2 to 3 times its usual price it sold 0.4 times
+    -- as often as at it, and at 5 to 10 times 0.3 times at most, so Sure falls as the price rises above
+    -- the usual price of today or of the last days, whichever is higher.
+    local usual = math.max(M.usual(h) or 0, (M.medianTarget(h, now)) or 0)
+    local sure, parts = sureOf(
         sold * trust,
         M.SURE_PRIOR * trust,
         hours,
@@ -2083,6 +2088,7 @@ function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue)
         M.RATE_SURE_MAX,
         { units = sold, real = 1, site = true }
     )
+    return usual > 0 and usual < price and sure * usual / price or sure, parts
 end
 
 -- A price war: the undercuts an hour of an item whose cheapest price was cut again and again in the
@@ -4256,8 +4262,8 @@ local exitList = {}
 --
 -- Resale: buy every unit below the exit price; the exit is one legal step below the cheapest unit
 -- left after buying (a resale above it would not sell before that cheaper lot), never above the
--- typical asking price, and it needs measured sales near the exit price. At most one day of those
--- sales is bought.
+-- usual price of the last days while no sale was seen, and it needs demand near the exit price. At
+-- most one day of those sales is bought.
 function M.evaluate(rows, ctx, why)
     local s = ctx.settings or {}
     local kind = ctx.kind
@@ -4394,6 +4400,9 @@ function M.evaluate(rows, ctx, why)
     local saleExit = paidExit(ctx.saleCap)
     local normal = normalPrice(U.finite(ctx.usual) and ctx.usual or market, saleExit, peakTop)
     local top, topWhy
+    -- No sale seen: the next lot is only what somebody asks, so the price stays within the usual one
+    -- of the last days, once three are known (a sword bought at 5g was to sell at 60g, the next lot's price).
+    local usualTop
     for i, r in ipairs(rows) do
         local take = r.qty
         if cost + r.unit * take > flipBudget then
@@ -4418,6 +4427,12 @@ function M.evaluate(rows, ctx, why)
         if i == 1 or post.cheapest ~= nextUnit then
             post.cheapest = nextUnit
             top, topWhy = M.postPrice(post)
+            if not saleExit and U.finite(top) and top > r.unit then
+                usualTop = usualTop or (M.medianTarget(ctx.history, ctx.now)) or math.huge
+                if usualTop < top then
+                    top, topWhy = U.stepDown(usualTop), "median"
+                end
+            end
         end
         -- Pairs of price and reason in one list shared by every row of every item: a table per row
         -- was 65 bytes of garbage for each of a scan's 200,000 rows.

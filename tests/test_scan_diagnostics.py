@@ -85,6 +85,7 @@ class ExpectedProfitTests(unittest.TestCase):
 
     def test_legacy_unpriced_reset_is_excluded_from_both_expected_totals(self):
         run(RESET + """
+        D.otherEstimate=function() end
         d.ev=d.profit
         assert(not UI.dealExpected(d,now))
         UI.show('deals:median')

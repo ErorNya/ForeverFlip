@@ -636,8 +636,16 @@ end
 function D.priceDeposits(key, clientPrice, vendor, last, slice)
     local reviews = last.reviews and last.reviews.flip
     if reviews and reviews[key] then
-        reviews[key] = priceDeposit(reviews[key], clientPrice, vendor, slice)
-        F.Engine.changed()
+        local profit = reviews[key].profit
+        local lead = priceDeposit(reviews[key], clientPrice, vendor, slice)
+        reviews[key] = lead
+        -- Thousands of these prices arrive after a scan and most change no figure: the page then shows the
+        -- vendor price with its next redraw, and keeps everything it worked out.
+        if lead and lead.profit == profit then
+            F.Engine.lateDirty = true
+        else
+            F.Engine.changed()
+        end
     end
     local d = D.get(key, "all")
     if not d then
@@ -1670,8 +1678,8 @@ end
 -- The last resort when no sale of the item or of similar items was measured: the falls of its
 -- listed count (Market.listingFalls), the part of them that were sales taken from the commodities
 -- of few listings whose units sold are known. Falls count expiries too, so the share stays at most
--- 1; with too few such commodities it is D.CHURN_SHARE. Two weeks of falls
--- hardly move in an hour, so it is worked out once in D.CHURN_KEEP seconds.
+-- 1; with too few such commodities it is D.CHURN_SHARE. A count that never fell reads as 0 a day. Two weeks
+-- of falls hardly move in an hour, so it is worked out once in D.CHURN_KEEP seconds.
 D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED, D.CHURN_KEEP = 0.5, 400, 50, 3600
 -- Read in place (Data.reading): the commodities of the house, none kept unpacked.
 local function churnSample(history, now)
@@ -1723,13 +1731,13 @@ function D.churnEstimate(key, price, qty, now)
     end
     local fell, watched = F.Market.listingFalls(h, now, 14)
     local value = false
-    if fell and fell > 0 then
-        local rate = fell * D.churnShare(history, now)
+    if fell then
+        local rate = fell > 0 and fell * D.churnShare(history, now) or 0
         local usual = F.Market.usual(h)
         if U.finite(usual) and usual > 0 and price > usual then
             rate = rate * usual / price
         end
-        local sure = F.Market.rateConfidence(h, rate, watched * 24, price, qty, now, nil, trust, queue)
+        local sure = F.Market.rateConfidence(h, rate, watched * 24, price, qty, now, nil, trust, queue, true)
         value = { perDay = rate, sure = sure, n = watched, peers = true, churn = true }
     end
     slots = slots or {}

@@ -4,6 +4,7 @@
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F = S.F
+local MESSAGES = S.MESSAGES
 local U = S.U
 local L = S.L
 local icon = S.icon
@@ -387,7 +388,12 @@ local function primary()
             -- A chosen item or a typed price or quantity: this one item, as the player set it.
             price = price or F.Trade.clickPrice(item, true)
             if not price then
-                say("price_unknown")
+                if F.Trade.priceRead(item.key) then
+                    say("price_unknown")
+                else
+                    F.Trade.readPrices({ item })
+                    say("run_checking")
+                end
                 return
             end
             qty = qty or stackOf(item)
@@ -961,6 +967,18 @@ function UI.showSimple(houseDrawn)
     end
 end
 
+-- The last message, for 20 seconds. The toolbar's status line is not drawn while this window stands
+-- beside the Buy tab, so its text is used only while Forever Flip's page is on the screen.
+local function notice()
+    local message, at = F.Engine.message, F.Engine.messageAt or 0
+    if message and message ~= "scan_done" and F.Engine.clock() - at < 20 then
+        F.Engine.wakeAt(math.floor(at + 20) + 1)
+        return L(MESSAGES[message] or message)
+    end
+    local status = UI.frame and UI.frame:IsVisible() and UI.status and UI.status:GetText()
+    return status and status ~= "" and status ~= rawget(UI, "statusIdle") and status or nil
+end
+
 local function advice(rows)
     local last = F.Scan.last
     if F.Scan.busy() then
@@ -1178,10 +1196,9 @@ function UI.refreshSimple()
     w.second:SetEnabled(
         stop and true or #rows > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true or false
     )
-    -- The figures of what the button would do; the window's own line (UI.status) goes before them,
+    -- The figures of what the button would do; the last message (notice) goes before them,
     -- and what to do next stands there while nothing is chosen.
-    local status = UI.status and UI.status:GetText()
-    status = status and status ~= "" and status ~= rawget(UI, "statusIdle") and status or nil
+    local status = notice()
     local each, total, about
     if state.tab == "buy" then
         local deal = state.selected and F.Deals.get(state.selected, "all")
@@ -1209,6 +1226,9 @@ function UI.refreshSimple()
             local over
             caption, over = UI.common.postCaption(target, qty or target and stackOf(target), each)
             w.limits = over and UI.common.limitText(over, each)
+            if target and not each and not F.Trade.priceRead(target.key) then
+                caption, w.limits = L("Check price"), nil
+            end
         elseif approve then
             caption, w.limits = L("Approve once"), approve.text
         end

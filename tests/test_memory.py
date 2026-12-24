@@ -1,7 +1,7 @@
 """Saved data kept small in memory: packed daily records read the same as full ones."""
 import unittest
 
-from test_addon import run
+from test_addon import SETUP, run
 
 
 class PackedDayTests(unittest.TestCase):
@@ -135,6 +135,27 @@ class CollectorAssistTests(unittest.TestCase):
         assert(done and frames > 1, 'a cycle ends over several frames: ' .. frames)
         assert(collectgarbage('count') < before - 1024, 'the garbage went')
         assert(not E.gc.on and not E.collectStep(t + 2), 'rests until it grows again')
+        """)
+
+    def test_a_scan_asks_for_its_memory_back_when_it_packs_and_when_it_drops_its_rows(self):
+        run(SETUP + """
+        local F = ForeverFlip
+        local E, S = F.Engine, F.Scan
+        E.collectStep = function() end
+        fullScan()
+        E.gc.asked = nil
+        S.loose = { history = {}, keys = {}, at = 1, items = 0, groups = {}, group = 1, rows = 0 }
+        S.step()
+        assert(not S.loose and E.gc.asked == 'rest', 'the rows are packed')
+        E.gc.asked = nil
+        run(1)
+        assert(S.last.groups and not E.gc.asked, 'asked once')
+        now = S.last.at + 301
+        S.step()
+        assert(not S.last.groups and E.gc.asked == 'rest', 'the rows are gone')
+        E.gc.asked = nil
+        S.step()
+        assert(not E.gc.asked, 'asked once')
         """)
 
     def test_idle_work_waits_for_the_end_of_a_fight(self):

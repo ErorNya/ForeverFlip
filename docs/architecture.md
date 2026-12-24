@@ -166,11 +166,11 @@ OnUpdate (every frame, Engine.update)
   Analytics.step     calculate market lists
   Advisor.houses     the next Between houses comparison, in slices, while the last one shows
   Data.repack        pack again item records unused for 5 minutes, not in combat
-  gc.assist          help the collector after a scan, import or house comparison, not in combat
+  gc.assist          help the collector after a scan, import, Check all or house comparison, not in combat
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
   UI.highlightBrowse marks in the game's Buy tab, twice a second
-  UI.refresh         at most 4 times a second for changes, once a second in Classic
+  UI.refresh         at most 4 times a second for changes, then a pause 20 times as long as the redraw took (E.REDRAW_REST)
   UI.refreshTimers   toolbar and house pages each second while the Modern page is idle
   Engine.wakeAt      redraw at the first status change or after 15 seconds if still idle
 

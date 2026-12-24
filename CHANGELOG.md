@@ -26,6 +26,20 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **The game no longer drops to a few frames a second after a full scan** while Deals lists thousands of offers. The page was
+  drawn again in nearly every frame while prices came in. It now leaves the game about 95% of the time, and each redraw does
+  less work. Your own clicks and checks still show at once.
+- **The memory a scan used is given back sooner.** Half a minute after a scan of 271,000 auctions a test held 276 MB instead of 581.
+- **Post in the Simple window no longer does nothing without a word.** The line above the button now says why an item was not
+  posted. While the chosen item has no current price the button reads **Check price** and a click asks the auction house for it.
+- **Usable Only and Uncollected Only on Buy** found nothing while every rarity was ticked. The search now names the
+  rarities, as the game's own does.
+- **Resale no longer expects a price only one seller asks.** A sword bought at 4g 75s was to sell at 60g because the next lot asked
+  that much. Until a purchase of the item is seen, Sells at is at most its usual price of the last days, and the deal says so.
+- **Sure falls when the price is far above what the item usually costs.** An item at 12 times its usual price and one at its price of
+  the whole week both showed about 42%, because only the units sold a day counted.
+- **Est./day and Sure for an item nobody seems to buy.** They had a dash when its listed count never went down. After two days of
+  records they now show about 0 a day and a low Sure, and the tooltip says it comes from the item's own listings.
 - **A full scan no longer starts while the server's 15 minutes run**, also with Repeat full scans on. Forever Flip now counts the
   wait from scans other addons send while the auction house opens and from a scan it finds in the game that nobody told it of.
   `/ff rescan` does not lift the wait after a scan the server answered.

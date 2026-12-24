@@ -371,7 +371,9 @@ Try every prefix of the cheapest listings, up to 40 auctions. For a prefix that 
    below the cheapest unit left after buying, unless that unit asks more than **Max price %** of the
    usual price (then one step below the usual price), and never above what buyers really paid
    (`Market.saleCap`). The reason (`exitWhy`: undercut, sales or usual) is shown on the Resale
-   panel and under the tooltip's recommendation.
+   panel and under the tooltip's recommendation. While no sale of the item was seen there is no
+   `Market.saleCap`, and the price is at most the usual price of the last days (`Market.medianTarget`, from three days on,
+   `exitWhy = "median"`): the next lot shows what a seller asks, not what a buyer pays.
 2. **Profit** = `net(exit, qty) − cost − deposit risk`.
    - `net` removes the [auction cut](#auction-houses-and-the-cut).
    - The deposit risk counts the deposits lost if the lots do not sell: one per auction for items and
@@ -462,7 +464,8 @@ within 2 days (`M.SURE_HOURS`).
 | fresh | `0.5 ^ (age / 30 days)` (`M.AGE_HALF_LIFE`). Sure from data 1 to 7 days old was right to within a tenth, so its age is shown beside it from 6 hours on (`M.SHOW_AGE`). |
 
 `Sure = P × fresh`, and at most 50% while nobody was seen paying the price (`M.UNSEEN_SURE_MAX`), or 60% when the
-site counted sales (`M.RATE_SURE_MAX`). Rivals who undercut, a price war and a shelf cleared in one go take
+site counted sales (`M.RATE_SURE_MAX`). A Sure from such a rate (`M.rateConfidence`) is multiplied by `usual / price` above
+the usual price, today's or the median of the last days, whichever is higher: the rate counts units of any price. Rivals who undercut, a price war and a shelf cleared in one go take
 nothing off: the sales were counted while all that went on, and the cheaper lots are already the queue. A price war is
 said beside the number. In 47,825 forecasts of one house the earlier formula, with those discounts, said 25% on average
 and 72% sold. This one says 70% (the note `docs/research/formulas-evidence-2026-12-23.md` in the workspace has the

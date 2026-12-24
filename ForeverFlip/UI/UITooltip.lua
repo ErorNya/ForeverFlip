@@ -56,6 +56,11 @@ function UI.priceWhy(price, how, cheapest, h)
             U.money(price),
             U.money(h.lp)
         )
+    elseif how == "median" then
+        text = string.format(
+            L("Why %s: nobody was seen buying it yet, so no more than its usual price of the last days."),
+            U.money(price)
+        )
     elseif how == "sales" and cap then
         text = string.format(L("Why %s: what buyers really paid lately reaches %s."), U.money(price), U.money(cap))
     elseif (how == "usual" or how == "normal" or how == "estimate") and U.finite(usual) then
@@ -1613,7 +1618,9 @@ function UI.tooltipLines(tooltip, data)
             -- The same number as the Deals column (UI.perDayText); "~" and the reason while it rests
             -- on too few scans.
             if s.sibling then
-                local from = s.peers and L("%d gear items of about this price") or L("%d other versions")
+                local from = s.churn and L("%d days of its listings")
+                    or s.peers and L("%d gear items of about this price")
+                    or L("%d other versions")
                 line("Estimated sales / day", "~" .. UI.perDayText(s.perDay), string.format(from, s.sibling))
             elseif s.known then
                 line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.rateSource(s))

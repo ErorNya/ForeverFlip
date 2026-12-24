@@ -599,7 +599,8 @@ class BuyNavigationTests(unittest.TestCase):
         search:Click()
         local q=query()
         assert(#q.itemClassFilters==1 and q.itemClassFilters[1].subClassID==7)
-        assert(#q.filters==1 and q.filters[1]==Enum.AuctionHouseFilter.UncollectedOnly)
+        table.sort(q.filters)
+        assert(table.concat(q.filters,',')=='1,6,7,8,9,10,11')
         """)
 
     def test_shift_lookup_bypasses_favorites_and_ignores_a_replaced_reply(self):
@@ -974,7 +975,8 @@ class BuyNavigationTests(unittest.TestCase):
         assert(visible(why))
         toggle('Usable Only')
         settle()
-        assert(query().minLevel==15 and query().maxLevel==40 and #query().filters==1, 'the other filters are kept')
+        assert(query().minLevel==15 and query().maxLevel==40, 'the last good range')
+        assert(query().filters[1]==Enum.AuctionHouseFilter.UsableOnly, 'the other filters are kept')
         low.scripts.OnEnterPressed(low)
         assert(visible(why), 'Enter does not hide the reason')
         """)

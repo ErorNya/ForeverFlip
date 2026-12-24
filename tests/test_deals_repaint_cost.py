@@ -162,7 +162,7 @@ class DealsRepaintCostTests(unittest.TestCase):
             if h == market.history['c:20'] then visits = visits + 1 end
             return falls(h, ...)
         end
-        assert(not D.churnEstimate('c:10', 100, 1, now) and visits == 0)
+        assert(D.churnEstimate('c:10', 100, 1, now).perDay == 0 and visits == 0)
         F.Scan.last = { at = now + 1 }
         market.history['c:10'].days[2].n = 1
         assert(D.churnEstimate('c:10', 100, 1, now + 1) and visits == 1)
@@ -301,4 +301,55 @@ class DealsRepaintCostTests(unittest.TestCase):
         E.changed()
         assert(UI.refreshDeferred() == true, 'a new revision repaints the page')
         assert(paints == before + 1, 'the changed page was repainted once')
+        """)
+
+    def test_a_slow_page_leaves_most_of_the_time_to_the_game(self):
+        run(QUIET_SETUP + """
+        fullScan()
+        UI.show('deals:all')
+        local E, clock = F.Engine, 0
+        debugprofilestop = function() return clock end
+        local cost, paints = 300, 0
+        UI.refresh = function() paints = paints + 1 clock = clock + cost end
+        UI.refreshDeferred = UI.refresh
+        local function play(seconds)
+            local from, before, last = now, paints, 0
+            while now - from < seconds do
+                E.changed()
+                local t = clock
+                E.update(last > 0 and last or 0.016)
+                last = 0.016 + (clock - t) / 1000
+                now = now + last
+            end
+            return paints - before
+        end
+        play(10)
+        local slow = play(60)
+        -- A redraw of 300 ms used to be due again in the very next frame.
+        assert(slow >= 8 and slow <= 13, 'about a twentieth of the time: ' .. slow)
+        E.input()
+        local before = paints
+        E.update(0.016)
+        assert(paints == before + 1, 'a click is answered at once')
+        cost = 2
+        play(10)
+        local quick = play(10)
+        assert(quick >= 35, 'a quick page keeps its pace: ' .. quick)
+        """)
+
+    def test_an_item_price_that_changes_no_figure_leaves_the_page_revision(self):
+        run(QUIET_SETUP + """
+        fullScan()
+        local E, last = F.Engine, F.Scan.last
+        local lead = { key = 'i:30', id = 30, kind = 'item', mode = 'flip', review = true, qty = 1, cost = 100,
+            profit = 50, exit = 300, risk = 2000 }
+        last.reviews = { flip = { ['i:30'] = lead }, vendor = {}, disenchant = {} }
+        E.lateDirty = false
+        local version = E.version
+        D.priceDeposits('i:30', 2000, 2000, last, {})
+        assert(lead.vendor == 2000 and lead.profit == 50 and E.version == version, 'no figure changed')
+        assert(E.lateDirty, 'the vendor price is shown with the next second')
+        lead.vendor, lead.risk = nil, 1000
+        D.priceDeposits('i:30', 2000, 2000, last, {})
+        assert(E.version > version and lead.profit < 50, 'a lower profit repaints')
         """)

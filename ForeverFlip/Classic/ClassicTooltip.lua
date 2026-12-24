@@ -506,7 +506,9 @@ ForeverFlip.classicWindow(function()
                 -- The same number as the Deals column (UI.perDayText); "~" and the reason while it rests
                 -- on too few scans.
                 if s.sibling then
-                    local from = s.peers and L("%d gear items of about this price") or L("%d other versions")
+                    local from = s.churn and L("%d days of its listings")
+                        or s.peers and L("%d gear items of about this price")
+                        or L("%d other versions")
                     line("Estimated sales / day", "~" .. UI.perDayText(s.perDay), string.format(from, s.sibling))
                 elseif s.known then
                     line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.rateSource(s))

@@ -3607,7 +3607,8 @@ function T.clickPrice(item, approved)
     return price, why
 end
 
-local function priceRead(key)
+-- Whether the item's price was read in the last 5 minutes, or nobody else sells it.
+function T.priceRead(key)
     local check = T.prices[key]
     return check and clock() - check.at <= 300 or T.noSellers(key)
 end
@@ -3618,14 +3619,14 @@ end
 -- (T.overLimits). The price is nil while it is not read: the click reads it. `only`: this item's key.
 function T.limitedPost(queue, kept, only)
     for _, item in ipairs(queue) do
-        if not T.held[item.key] and (T.clickPrice(item) or not priceRead(item.key)) then
+        if not T.held[item.key] and (T.clickPrice(item) or not T.priceRead(item.key)) then
             return nil
         end
     end
     for _, list in ipairs({ queue, kept }) do
         for _, item in ipairs(list) do
             local price = (not only or item.key == only) and T.clickPrice(item, true)
-            if price or list == kept and (not only or item.key == only) and not priceRead(item.key) then
+            if price or list == kept and (not only or item.key == only) and not T.priceRead(item.key) then
                 local held = T.bagCount(item.key)
                 local qty = T.approvedQuantity(item, math.min(F.AH.postCount(item), item.unposted or held), held)
                 local over = T.overLimits(item, qty, price or nil, held)

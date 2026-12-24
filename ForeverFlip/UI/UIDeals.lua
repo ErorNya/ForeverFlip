@@ -3305,7 +3305,8 @@ function UI.medianDetail(d, roi, each, estimate, now)
             risk = gold("Risk")
                 .. " "
                 .. string.format(
-                    other.peers and L("about Sure %s, Est./day %.1f from %d gear items of about this price")
+                    other.churn and L("about Sure %s, Est./day %.1f from %d days of its listings")
+                        or other.peers and L("about Sure %s, Est./day %.1f from %d gear items of about this price")
                         or L("about Sure %s, Est./day %.1f from %d other endings of the item"),
                     U.finite(sure) and (UI.pct(sure) .. "%") or UI.common.none(),
                     other.perDay,
@@ -3997,8 +3998,16 @@ local function inUse(d)
         and (op and op.key == d.key or F.Trade.quoteFor(d, op) or F.Deals.pending(d.key))
 end
 
+-- The limit is worked out once a redraw, not for every deal of it.
+local costLimit = {}
 local function withinCost(cost)
-    local cap = F.Market.goldLimit(F.db.settings, "allMaxGold", F.Engine.wallet())
+    local s, c = F.db.settings, costLimit
+    local round, version = UI.countRound, F.Engine.version
+    if c.round ~= round or c.version ~= version or c.settings ~= s or c.value ~= s.allMaxGold then
+        c.round, c.version, c.settings, c.value = round, version, s, s.allMaxGold
+        c.cap = F.Market.goldLimit(s, "allMaxGold", F.Engine.wallet())
+    end
+    local cap = c.cap
     return not cap or not cost or cost <= cap
 end
 
@@ -4258,15 +4267,15 @@ end
 local VERDICT_KEEP = 10
 local verdicts = setmetatable({}, { __mode = "k" })
 local verdictRecord = setmetatable({}, { __mode = "kv" })
-local basis, basisRound = {}, nil
+local basis = {}
 local function verdictBasis()
     -- Read once a redraw: the same for every deal of it.
-    local round = (UI.countRound or 0) .. "|" .. F.Engine.version
+    local round, version = UI.countRound, F.Engine.version
     local s, last = F.db.settings, F.Scan.last
-    if basisRound ~= round or basis.settings ~= s then
+    if basis.round ~= round or basis.version ~= version or basis.settings ~= s then
         local market = F.Data.market(F.db, F.Engine.scope())
         local char = F.Engine.char()
-        basisRound = round
+        basis.round, basis.version = round, version
         basis.settings, basis.history, basis.char = s, market.history, char
         basis.data = table.concat({
             tostring(F.Engine.scope()),
@@ -4289,6 +4298,9 @@ local function verdictBasis()
     return basis
 end
 local function saleVerdict(d, now, score)
+    if not F.db.settings.allHideWeak and (tonumber(F.db.settings.allMinSure) or 0) <= 0 then
+        return true -- neither setting hides anything
+    end
     local from = verdictBasis()
     local record = rawget(from.history, d.key)
     local p, stats = from.char.positions[d.key], from.char.stats[d.key]
