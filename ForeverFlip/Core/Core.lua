@@ -755,7 +755,7 @@ E.BACKGROUND_MS = 12
 -- Background work takes a share of the frame, whatever the frame rate. The limit was 12 ms at 40
 -- FPS and above, and at 160 FPS, where a frame is 6 ms, that made 55 of it. A quarter of the frame
 -- leaves 160 FPS at about 128 and 60 FPS at 48. The share is counted against the game's own part of
--- the frame. Reading a full scan at the auction house, which the player waits for, gets
+-- the frame. What the player waits for, reading a full scan or comparing the houses for a page, gets
 -- E.WAITED_SHARE: 1.5 is 60% of the whole frame, and 160 FPS becomes about 65 while it runs. With
 -- 0.6 (38%) a house of 338,000 auctions took over two minutes. Below 40 FPS the limit shrinks with the frame rate
 -- (half of 12 ms at 20 FPS), never under 3 ms so scans and item loads still finish. It drops in
@@ -2296,9 +2296,10 @@ function E.update(elapsed)
     end
     local budget = E.backgroundMs
     local away = rest.due and not open and not onScreen()
+    local awaited = F.Advisor.housesJob and F.Advisor.housesJob.waited and not navigating
     if away then
         budget = frameShare(E.AWAY_SHARE)
-    elseif open and F.Scan.reading() then
+    elseif open and F.Scan.reading() or awaited then
         budget = frameShare(E.WAITED_SHARE)
     end
     if navigating or fighting then
@@ -2306,6 +2307,11 @@ function E.update(elapsed)
     end
     workUntil = debugprofilestop and debugprofilestop() + budget
     pickLate()
+    -- Before the scan's step: packing its items after a full scan takes the whole share for a minute
+    -- or more, and Between houses has no rows until the houses are compared.
+    if awaited then
+        part(dev, "Advisor.houses", F.Advisor.housesStep)
+    end
     runDue(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     hearReplicate()
     if F.Shopping.importing or F.Shopping.lookup then
@@ -2336,7 +2342,7 @@ function E.update(elapsed)
     if not navigating then
         runDue(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
     end
-    if F.Advisor.housesJob and not F.Advisor.pauseHouses() and not navigating then
+    if not awaited and F.Advisor.housesJob and not F.Advisor.pauseHouses() and not navigating then
         part(dev, "Advisor.houses", F.Advisor.housesStep)
     end
     -- Item records read back are packed again once unused (Data.repackStep): four times a second,

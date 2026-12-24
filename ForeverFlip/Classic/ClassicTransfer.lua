@@ -121,7 +121,7 @@ ForeverFlip.classicWindow(function()
     local function lines()
         local trip = F.Transfer.trip()
         if not trip then
-            local plan = F.Transfer.plan(state.direction, nil, nil, true)
+            local plan = F.Transfer.plan(state.direction, nil, nil, "page")
             return plan and plan.lines or {}, plan
         end
         local out = {}

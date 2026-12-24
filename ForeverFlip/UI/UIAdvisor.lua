@@ -896,7 +896,7 @@ function refresh.gather(t)
 end
 
 function refresh.houses(t)
-    local all, scopes = F.Advisor.houses(true)
+    local all, scopes = F.Advisor.houses("page")
     local comparing = not all and F.Advisor.housesJob
     all = F.Advisor.visible("houses", all or {})
     local note = string.format(L("Houses scanned on this realm: %d."), scopes)

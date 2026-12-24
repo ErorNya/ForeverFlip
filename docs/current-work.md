@@ -77,7 +77,7 @@ paid for (`Deals.testBuy`, Shift-click on Buy).
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
-Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T132):
+Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T133):
 - Data: Cooking and Mining, trainers' prices, one crystal for epics above 60, results near a Salvager apart, Retail crafts by quality.
 - Help on the pages: cost to make, the money of My auctions, the mail's end, the shopping list and Disenchant at a merchant, craft
   only what sells, a search in Settings.

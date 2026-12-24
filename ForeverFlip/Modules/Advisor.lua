@@ -945,6 +945,7 @@ function A.compareHouses()
 end
 
 A.HOUSES_MS = 3
+A.HOUSES_WAITED_MS = 12 -- while a page has no rows to show until it ends (job.waited)
 A.housesJob = nil
 function A.pauseHouses()
     if F.Scan.busy() or F.Raw.importing() then
@@ -967,7 +968,8 @@ local function judgeAge(c, now)
 end
 
 -- The rows and the number of houses. `defer`: nil rows while the first comparison runs in the
--- background, instead of the whole of it in this frame. "count": rows of any age will do.
+-- background, instead of the whole of it in this frame. "count": rows of any age will do. "page": the
+-- page has nothing else to show, so the comparison goes first (Engine.update).
 function A.houses(defer)
     local scope, now = F.Engine.scope(), clock()
     local c = cache.houses
@@ -999,7 +1001,8 @@ function A.houses(defer)
         if ready then
             return unpack(c.result)
         end
-        return nil, #A.housesJob.scopes
+        job.waited = job.waited or defer == "page"
+        return nil, #job.scopes
     end
     A.housesJob = nil
     local result = { A.compareHouses() }
@@ -1008,7 +1011,8 @@ function A.houses(defer)
 end
 
 local function housesSlice(job)
-    local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(A.HOUSES_MS)
+    local limit = debugprofilestop
+        and debugprofilestop() + F.Engine.workSlice(job.waited and A.HOUSES_WAITED_MS or A.HOUSES_MS)
     local count = 0
     return housesSome(job, function()
         count = count + 1
@@ -1032,6 +1036,7 @@ function A.housesStep()
         local stamp = housesStamp()
         if job.stamp ~= stamp then
             A.housesJob = housesJob(stamp)
+            A.housesJob.waited = job.waited
             return
         end
         A.housesJob = nil

@@ -122,7 +122,8 @@ frame, so the end of a scan does not stall the game on a large history.
 Other large passes work the same way, in at most a quarter of a frame together: a scan another player
 shares is decoded and merged up to 4 ms a frame (`Share.work`), and the Analytics market lists of a history of more than 2 000 items are
 worked out a slice per frame (`Analytics.step`), showing the previous lists until the new ones are
-ready.
+ready. Between houses has no previous rows after the first scan of a session, so while its page is open the comparison goes
+first and gets the share of a full scan.
 
 If another addon requests a full scan, Forever Flip reads the same result and treats the 15-minute
 window as used. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the

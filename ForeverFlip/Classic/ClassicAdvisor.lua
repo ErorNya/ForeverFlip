@@ -568,7 +568,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function refresh.houses(t)
-        local all, scopes = F.Advisor.houses(true)
+        local all, scopes = F.Advisor.houses("page")
         local comparing = not all and F.Advisor.housesJob
         all = F.Advisor.visible("houses", all or {})
         local list = t.sort(all, function(e, column)

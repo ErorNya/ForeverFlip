@@ -90,6 +90,38 @@ class DealsRepaintCostTests(unittest.TestCase):
         assert(A.houses(true) == cached and A.housesJob, 'a new local scan refreshes the comparison before logout')
         """)
 
+    def test_an_open_page_gets_its_rows_while_the_scan_is_still_packed(self):
+        # Packing 30,000 items after a full scan used up every frame, and the page said "Comparing" for minutes.
+        run(HOUSES + """
+        F.Scan.stepDue = function() return true end
+        F.Scan.step = function() t = t + 1000 end
+        UI.show('transfer')
+        assert(A.housesJob)
+        for _ = 1, 2000 do
+            now = now + 0.016
+            E.update(0.016)
+        end
+        assert(not A.housesJob, 'compared')
+        UI.refresh()
+        assert(UI.transferState.table.rows[1]:IsVisible())
+        """)
+
+    def test_only_a_page_that_waits_takes_more_of_the_frame(self):
+        run(HOUSES + """
+        debugprofilestop = function() return t end
+        local given
+        A.housesStep = function() given = E.workSlice(99) end
+        local function frame()
+            for _ = 1, 40 do now = now + 0.01; E.update(0.01) end
+            return given
+        end
+        UI.show('deals:all')
+        assert(A.housesJob, 'the count of the chip')
+        local count = frame()
+        UI.show('transfer')
+        assert(frame() > 3 * count, given .. ' against ' .. count)
+        """)
+
     def test_first_badge_slices_both_peer_sets_and_both_directions(self):
         run(HOUSES + """
         local synchronous, compare = 0, A.compareHouses

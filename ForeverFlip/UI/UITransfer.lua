@@ -152,10 +152,10 @@ function UI.createTransfer(p)
     end)
 end
 
-local function lines(direction)
+local function lines(defer, direction)
     local trip = F.Transfer.trip()
     if not trip then
-        local plan = F.Transfer.plan(direction or state.direction, nil, nil, true)
+        local plan = F.Transfer.plan(direction or state.direction, nil, nil, defer)
         return plan and plan.lines or {}, plan
     end
     local out = {}
@@ -229,7 +229,7 @@ function UI.common.transferOffers()
     if not F.Transfer.trip() and not canPlan(direction) then
         return {}
     end
-    return lines(direction)
+    return lines(true, direction)
 end
 UI.transferOffers = UI.common.transferOffers
 
@@ -249,7 +249,7 @@ function UI.transferCount()
 end
 
 function UI.refreshTransfer()
-    local list, plan = lines()
+    local list, plan = lines("page")
     local trip = F.Transfer.trip()
     if trip then
         local wanted = F.Transfer.wanted()

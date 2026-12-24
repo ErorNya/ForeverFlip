@@ -47,6 +47,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Between houses shows its rows soon after a full scan.** The page stood on "Comparing auction houses" for minutes, because the
+  addon first packed the scan's 30,000 items and that took all the time it has in a frame. The open page now goes first.
 - **A disenchant near an Arcane Salvager no longer changes the averages.** The extra material went into what the item is expected to give.
   Such a result is now told in the chat and kept apart.
 - **Retail books a craft from better materials.** Only the first quality of each material was looked for, so crafts from the others stayed
