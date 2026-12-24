@@ -1138,6 +1138,7 @@ end
 function T.step()
     steppedAt = GetTime and GetTime() or clock()
     T.recount()
+    T.repairCrafts()
     T.watchWay()
     T.stepVendor()
     T.runStep()
@@ -2013,7 +2014,7 @@ end
 -- The cheapest duration wins; when a longer one costs at most T.DURATION_SLACK of the sale more (or
 -- the deposits are equal, as for items a merchant pays next to nothing for), the longer one wins: fewer
 -- reposts, fewer chances to be undercut while relisting. T comes from, first found:
---   * your own posts of the item that came back resolved (T.ownOutcomes): units sold against units
+--   * your own posts of the item that came back resolved (outcomeFigures): units sold against units
 --     that expired, over the hours they were posted for, once T.OUTCOMES_MIN units resolved;
 --   * your own sales of the item, once 3 units were sold (days from purchase to sale, per unit);
 --   * the market: the units ahead of yours in the queue (other sellers' lots at or below your
@@ -2064,7 +2065,8 @@ end
 
 local noEntries = {}
 
--- The four figures of ownOutcomes, without a table: the scan asks for every item it evaluates.
+-- Units sold and expired, the mean hours of a post and its mean units, from the player's own posts of
+-- the last T.OUTCOMES_DAYS days. Four values, not a table: the scan asks for every item it evaluates.
 local function outcomeFigures(key, slice)
     local since = clock() - T.OUTCOMES_DAYS * 86400
     local sold, expired, posted, hours, units = 0, 0, 0, 0, 0
@@ -2082,11 +2084,6 @@ local function outcomeFigures(key, slice)
         end
     end
     return sold, expired, posted > 0 and hours / posted or 24, posted > 0 and units / posted or nil
-end
-
-function T.ownOutcomes(key, slice)
-    local sold, expired, hours, lot = outcomeFigures(key, slice)
-    return { sold = sold, expired = expired, hours = hours, lot = lot }
 end
 
 -- Posts of an item that came back since it last sold, and what they lost in deposits and fees. An
@@ -2309,7 +2306,7 @@ function T.post(item, qty, price, duration, bid)
         open = qty,
         auctions = item.kind == "commodity" and 1 or qty,
         deposit = T.depositFor(item.key, qty, duration),
-        hours = T.DURATION_HOURS[duration], -- what the post went for (T.ownOutcomes)
+        hours = T.DURATION_HOURS[duration], -- what the post went for (outcomeFigures)
         scope = F.Engine.scope(), -- the house whose own-auction list holds its auctions (T.onOwned)
     }
     -- The prediction at posting time, kept on the journal entry so Analytics can set it
@@ -2965,6 +2962,30 @@ function T.repairInvoices()
     return fixed
 end
 
+-- The name auction mail gives an item, in lower case: the game's own. A saved one can be missing (the
+-- item was not loaded yet). Gear goes by the saved name, which carries its ending.
+local function mailName(key, saved)
+    local item = U.parseKey(key)
+    return string.lower(item and item.kind ~= "gear" and U.itemInfo(item.id) or saved or "")
+end
+
+-- A sale known from its invoice; `late`: booked long after it (F.Data.log).
+local function bookSold(c, key, name, qty, amount, at, listing, late)
+    local cost = F.Data.sale(c, key, name, qty, amount, at)
+    F.Data.log(c, {
+        at = at,
+        kind = "sell",
+        key = key,
+        scope = listing and listing.scope,
+        postedAt = listing and listing.at,
+        source = "seller_invoice",
+        name = name,
+        qty = qty,
+        amount = amount,
+        profit = amount - cost,
+    }, late)
+end
+
 function bookInvoice(c, item, count, net, at)
     local inv = { item = item, count = count }
     local r = rateOf(inv.item)
@@ -3014,7 +3035,7 @@ function bookInvoice(c, item, count, net, at)
     end
     -- Remaining units may have been posted outside Forever Flip, even if an older listing exists.
     for key, p in pairs(c.positions) do
-        if remaining > 0 and string.lower(p.name or "") == name and p.mode ~= "vendor" then
+        if remaining > 0 and mailName(key, p.name) == name and p.mode ~= "vendor" then
             local qty = math.min(remaining, math.max(0, p.qty - (allocations[key] or 0)))
             if qty > 0 then
                 allocate(key, qty)
@@ -3028,22 +3049,149 @@ function bookInvoice(c, item, count, net, at)
         local cumulative = math.floor(net * allocated / inv.count + 0.5)
         local amount = cumulative - distributed
         distributed = cumulative
-        local cost = F.Data.sale(c, key, inv.item, qty, amount, at)
-        F.Data.log(c, {
-            at = at,
-            kind = "sell",
-            key = key,
-            scope = listing and listing.scope,
-            postedAt = listing and listing.at,
-            source = "seller_invoice",
-            name = inv.item,
-            qty = qty,
-            amount = amount,
-            profit = amount - cost,
-        })
+        bookSold(c, key, inv.item, qty, amount, at, listing)
         F.Engine.notify("sold")
     end
     F.Engine.changed()
+end
+
+-- Up to 3.8.0-beta.1 a craft was booked under its recipe's name. No mail carries it, so bars smelted
+-- as "Smelt Bronze" and posted on the game's own Sell tab stayed in stock after they sold.
+-- T.repairCrafts puts the item's name on such products once per character and books the saved
+-- invoices that missed them.
+T.CRAFT_NAMES = 1
+
+-- Units of `key` booked as sold, by the second: from invoices, and from the own-auction list, whose
+-- invoices came later. The journal has dropped its oldest entries and a lot's history holds only units
+-- that were in stock, so the larger of the two counts.
+local function soldUnits(c, key)
+    local journal, history = { mail = {}, list = {} }, { mail = {}, list = {} }
+    local function add(to, e)
+        if e.kind == "sell" and U.finite(e.at) then
+            local by = to[e.source == "seller_invoice" and "mail" or "list"]
+            by[e.at] = (by[e.at] or 0) + (e.qty or 0)
+        end
+    end
+    for _, e in ipairs(c.journal) do
+        if e.key == key then
+            add(journal, e)
+        end
+    end
+    for _, lot in ipairs(F.Data.lots(c)) do
+        for _, e in ipairs(lot.key == key and lot.events or {}) do
+            add(history, e)
+        end
+    end
+    for way, by in pairs(history) do
+        for at, n in pairs(by) do
+            journal[way][at] = math.max(journal[way][at] or 0, n)
+        end
+    end
+    return journal.mail, journal.list
+end
+
+-- Takes up to `n` units booked between two seconds out of `by`; returns the units left.
+local function takeSold(by, from, to, n)
+    for at, units in pairs(by) do
+        if at >= from and at <= to then
+            local taken = math.min(units, n)
+            by[at], n = units - taken, n - taken
+        end
+    end
+    return n
+end
+
+-- Books what the saved invoices of the item sold and nothing booked, each at its own time and from
+-- the units made or bought before it. A sale the auction list booked counts for any later invoice, so
+-- in doubt the stock stays. Returns the units.
+local function bookMissed(c, key, name)
+    local mail, list = soldUnits(c, key)
+    local lower, booked = string.lower(name), 0
+    for i = #(c.invoices or {}), 1, -1 do
+        local inv = c.invoices[i]
+        if string.lower(inv.item) == lower then
+            -- An invoice is booked in the second it is saved, or in the next one.
+            local missed = takeSold(mail, inv.at, inv.at, inv.qty)
+            missed = takeSold(mail, inv.at + 1, inv.at + 1, missed)
+            missed = takeSold(list, 0, inv.at, missed)
+            local p, held = c.positions[key], 0
+            for _, lot in ipairs(F.Data.lots(c)) do
+                if lot.key == key and lot.at and lot.at <= inv.at then
+                    held = held + (lot.left or 0)
+                end
+            end
+            local qty = p and p.mode ~= "vendor" and math.min(missed, held, p.qty) or 0
+            if qty > 0 then
+                bookSold(c, key, name, qty, math.floor(inv.net * qty / inv.qty + 0.5), inv.at, nil, true)
+                booked = booked + qty
+                if p.hidden then
+                    -- Sold units the player had removed by hand, because they stayed listed.
+                    p.hidden = p.hidden > qty and p.hidden - qty or nil
+                end
+            end
+        end
+    end
+    local p = booked > 0 and c.positions[key]
+    for _, lot in ipairs(p and F.Data.lots(c) or {}) do
+        if lot.key == key and (lot.left or 0) > 0 then
+            p.since = math.max(p.since or 0, lot.at or 0)
+            break
+        end
+    end
+    return booked
+end
+
+local function renameItem(c, key, name)
+    for _, t in ipairs({ c.positions[key] or {}, c.stats[key] or {} }) do
+        t.name = name
+    end
+    local lists = { c.lots, c.journal }
+    for _, chain in pairs(c.chains) do
+        lists[#lists + 1] = chain.inputs
+        lists[#lists + 1] = chain.outputs
+    end
+    for _, list in ipairs(lists) do
+        for _, e in ipairs(list) do
+            if e.key == key then
+                e.name = name
+            end
+        end
+    end
+end
+
+local craftsDue
+function T.repairCrafts()
+    local c = F.db and char()
+    if not c or c.craftNames == T.CRAFT_NAMES or craftsDue and clock() < craftsDue then
+        return
+    end
+    local products, waiting, booked = {}, false, 0
+    for _, lot in ipairs(type(c.chains) == "table" and F.Data.lots(c) or {}) do
+        local item = lot.chain and U.parseKey(lot.key)
+        local name = item and U.itemInfo(item.id)
+        if name and lot.name ~= name then
+            products[lot.key] = name
+        elseif item and not name then
+            F.AH.requestItem(item.id)
+            waiting = true
+        end
+    end
+    for key, name in pairs(products) do
+        booked = booked + bookMissed(c, key, name)
+        renameItem(c, key, name)
+    end
+    -- Items whose names the game has not loaded yet are looked at again two seconds later.
+    craftsDue = waiting and clock() + 2 or nil
+    if not waiting then
+        c.craftNames = T.CRAFT_NAMES
+    end
+    if booked > 0 then
+        local text = "Stock corrected: %d crafted items were sold but still counted as held."
+        F.Log.add("info", string.format(F.Locale.text(text), booked), { chat = true })
+    end
+    if next(products) then
+        F.Engine.changed()
+    end
 end
 
 -- A buyer invoice (the mail with an item bought on the auction house). A won bid closes the bid;
@@ -3193,7 +3341,7 @@ function T.onFailedPost(name, count)
     end
     if left > 0 then
         for k, p in pairs(c.positions) do
-            if not key and string.lower(p.name or "") == lower then
+            if not key and mailName(k, p.name) == lower then
                 key = k
             end
         end
@@ -5403,7 +5551,7 @@ local function bookVendorSale(job, v)
     end
     local p = c.positions[v.key]
     if p and p.qty > 0 then
-        local name, qty = p.name or v.key, math.min(v.count, p.qty)
+        local name, qty = savedName(p.name, v.key), math.min(v.count, p.qty)
         local amount = math.floor(v.price * qty / v.count)
         local cost = F.Data.sale(c, v.key, name, qty, amount, clock())
         F.Data.log(c, {

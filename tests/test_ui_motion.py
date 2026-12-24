@@ -337,11 +337,11 @@ class MotionTests(unittest.TestCase):
             local m = UI.merchantWin
             local merchant = assert(active(m.frame))
             assert(not active(MerchantFrame))
-            UI.merchantPage("buyback")
+            m.page("buyback")
             assert(active(m.pages.buyback)==merchant)
             UI.merchant(true)
             assert(merchant.plays==2)
-            UI.merchantPage("goods")
+            m.page("goods")
             assert(active(m.pages.goods)==merchant and groups[#groups].Scale.origin=="RIGHT")
             E.input()
             assert(not merchant.playing and not m.frame:GetScript("OnUpdate"))

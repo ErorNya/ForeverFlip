@@ -25,7 +25,7 @@ class ScanGarbageTests(unittest.TestCase):
         assert(demand == nil or type(demand) == 'table')
         """)
 
-    def test_own_outcomes_and_expected_hours_agree(self):
+    def test_expected_hours_read_the_players_own_posts(self):
         run(SETUP + """
         local F, T = ForeverFlip, ForeverFlip.Trade
         local key = 'c:10'
@@ -34,12 +34,11 @@ class ScanGarbageTests(unittest.TestCase):
             journal[#journal + 1] = { key = key, kind = 'post', qty = 10, hours = 12, at = now }
             journal[#journal + 1] = { key = key, kind = (i <= 2) and 'sell' or 'expired', qty = 10, at = now }
         end
-        local out = T.ownOutcomes(key)
-        assert(out.sold == 20 and out.expired == 20 and out.hours == 12 and out.lot == 10)
+        -- 20 of 40 units sold within their 12-hour posts of 10.
         local hours, source = T.expectedHours(key, 10, 100)
-        assert(source == 'own posts' and hours > 0)
-        local empty = T.ownOutcomes('c:99')
-        assert(empty.sold == 0 and empty.expired == 0 and empty.hours == 24 and empty.lot == nil)
+        assert(source == 'own posts' and math.abs(hours + 12 / math.log(0.5)) < 0.01, tostring(hours))
+        assert(T.expectedHours(key, 20, 100) == hours * 2, 'two posts wait twice as long')
+        assert(select(2, T.expectedHours('c:99', 10, 100)) ~= 'own posts')
         """)
 
     def test_commodity_deposit_reader_is_shared_and_durations_agree(self):

@@ -206,7 +206,6 @@ class LimitTests(unittest.TestCase):
         F.Data.addPosition(c, 'i:30', 'Linen Bag', 1, 100, 'flip', 90000, now)
         price('c:10', 150); price('i:30', 90000)
         F.Rules.apply(s, { reserveShare = 5, stackShare = 20 }, { reserveShare = 'exact', stackShare = 'exact' })
-        s.protectStock = true
         local ready, kept = T.toPost()
         assert(#ready == 1 and ready[1].key == 'c:10' and #kept == 1 and kept[1].key == 'i:30', #ready .. ' ' .. #kept)
         assert(T.limitedPost(ready, kept) == nil, 'the cloth can still be posted')

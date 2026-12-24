@@ -672,8 +672,11 @@ with them, using the same rules.
 - **Automatic checks** (setting off by default): when nothing else runs, the best deal that has not
   been checked in 5 minutes is checked. The same deal is not retried within 2 minutes. Automatic
   checks pause while the selected deal is freshly checked, to leave you time to click Buy.
-- A separate idle check (`D.quickCheck`) periodically removes stale deals using browse prices.
-  It becomes due after 2 minutes and yields to [Quick Scan](#quick-scan).
+- A separate idle check (`D.quickCheck`) removes deals whose lowest price no longer leaves a profit. One
+  query reads the lowest prices of up to 100 commodities and other plain items. It becomes due after 2 minutes and yields to
+  [Quick Scan](#quick-scan). Gear is not asked about: an item ID names no version of it, so the server
+  answers with an empty row (price 0, quantity 0) while the item is on sale. An empty row removes no
+  deal of another item either, because the exact search of such offers still found lots.
 
 When a check confirms a deal, it is re-added with the live numbers and may raise an
 [alert](user-guide.md#alerts). When it no longer holds, the deal is removed.
@@ -775,9 +778,9 @@ game's Buy tab or another addon's search, are judged the same way. All browse ro
 rows in 3 ms slices, reduced to 2 ms during input, a single-item check or a trade. Without a
 profiler the limit is 300 rows per frame.
 
-### Fallback: the hot list
+### The hot list
 
-Without browse queries, the sniper re-reads the hot list one item per second. While evaluating a
+The sniper reads the hot list between its rounds. While evaluating a
 scan, Forever Flip scores every item that is *near* a deal (`S.HOT = 150`):
 
 - it has a deal;
@@ -785,8 +788,7 @@ scan, Forever Flip scores every item that is *near* a deal (`S.HOT = 150`):
 - its cheapest lot is below 70% of the usual price, with at least 3 units listed.
 
 The score is a decaying count of how often the item was near a deal (×0.9 per scan), plus a bonus of
-5 for a current deal. The 150 best items form the hot list. Items checked less than a minute ago are
-skipped.
+5 for a current deal. The 150 best items form the hot list.
 
 ### Learning from the player's searches
 
@@ -909,7 +911,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   - **Seller invoice** (`GetInboxInvoiceInfo`): the sale price, the cut and the units.
     - The units are booked against an open listing of the item if one exists.
     - If no listing of the item was posted through Forever Flip in the last 3 days, the units are
-      booked against the stock.
+      booked against the stock of that name. Crafted stock goes by the name of the item, never of the recipe
+      (`Smelt Bronze` makes Bronze Bar), and `Trade.repairCrafts` corrects what earlier releases saved.
     - Units already booked from the own-auction list are not booked again: both paths reduce the
       same open quantity of the listing.
   - **Buyer invoice** (an item bought on the auction house): a won bid closes the bid; a purchase
@@ -1016,6 +1019,12 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
    - `net(usual price, units) − deposit` on the auction house;
    - the vendor price × units.
 4. **Profit** = value − materials, with the product's measured sales per day.
+5. **Stock.** A craft of a saved recipe passes the cost of the materials held in stock to its product (`Data.convert`).
+   - WoW Forever books it when the cast ends, with the units the recipe usually makes.
+   - Retail books it from `TRADE_SKILL_ITEM_CRAFTED_RESULT`, which tells the item, its quality and the units but not the recipe.
+     `Crafting.settle` gives the result to the oldest cast whose recipe makes that item, half a second after it came. Results with
+     the same `operationID` are one craft. A cast without a result is forgotten after 10 seconds.
+   - Work for a crafting order, the reward for a first craft and an item enchanted in place are not stock.
 
 **Buy materials** on Crafting and Levelling uses a separate order for each material.
 A material cheaper to make is replaced by its own materials. The addon checks live listings

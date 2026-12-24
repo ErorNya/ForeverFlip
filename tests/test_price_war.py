@@ -64,7 +64,7 @@ class PriceWar(unittest.TestCase):
         local sure,parts=D.sure(d,t)
         assert(parts.war)
         assert(UI.sureSentence(d,t):find("Price war") and UI.warNote(parts)=="Price war")
-        local _,lo,hi=D.sureRange(key,d.exit,t)
+        local lo,hi=M.sureLimits(sure,parts)
         assert(lo<=sure and hi>=sure and lo>=0 and hi<=1)
         local v=deal(10,"vendor")
         assert(D.sure(v,t)==1 and not UI.warNote(select(2,D.sure(v,t))))

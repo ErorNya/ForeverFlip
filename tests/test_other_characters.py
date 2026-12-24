@@ -124,7 +124,7 @@ class LetterTests(unittest.TestCase):
         for _,b in ipairs(F.AH.bagRows()) do if b.id==30 then other=b.key end end
         way[other]='vendor'
         assert(#F.Mail.toSell()==2)
-        F.db.settings.protectStock,F.db.settings.reserveShare=true,.5
+        F.db.settings.reserveShare=.5
         F.db.settings.units=F.db.settings.units or {}
         assert(#F.Mail.toSell()==1,'half stays: '..#F.Mail.toSell())
         F.db.settings.reserveShare=0

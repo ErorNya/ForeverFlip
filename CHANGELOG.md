@@ -18,6 +18,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Changed
 
+- **Protect reserved stock is gone from Settings, Selling.** Keep in bags at 0 does the same. If you had the switch off, your Keep in
+  bags is now 0, also in My profiles, so the same quantities are posted as before. Opportunity shows 0% for the same reason: its
+  switch was off, so its 5% never applied.
 - **The setup comes before the addon's window, also after an update.** Only the setup shows when you open the auction house, and
   the window opens once you finish or close it. If you walk away in the middle, the setup comes again on the next visit.
 - **Buy materials lists everything the plan takes.** Need is a column of its own, and each row says how much lies in the bank or
@@ -26,6 +29,18 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Bars you smelted leave your stock when they sell** (issue 18). A craft was kept under its recipe's name, "Smelt Bronze" for Bronze
+  Bar. The sale's mail names the item, so bars posted on the game's own Sell tab stayed in stock and their sale was missing from your
+  profit. It concerned every recipe that is not named like its product. The first login of each character puts the name right
+  and books the sales missed before, as far as your last 200 sale letters go. The chat says how many units it found.
+- **On Retail what you craft enters your stock.** No craft was counted there, so its materials stayed in stock and its sale was
+  missing from your profit. The product now takes over what the materials cost you, with the units and the quality you really
+  got. Work for a crafting order is left out, because the customer gets the item. Crafts made before this update are not added, and
+  materials of a higher quality are not recognised yet.
+- **The quick check of found deals no longer asks the auction house about gear.** It runs every two minutes, and for gear the server
+  sends no price even while the item is on sale. With 4,500 deals listed that was 14 of its 16 searches, and yours had to wait for them.
+- **The marks on the game's Buy tab rest while Forever Flip covers them.** The addon went through the game's rows twice a second
+  although nobody could see them. They come back within half a second when you open the Buy tab.
 - **The game no longer drops to a few frames a second after a full scan** while Deals lists thousands of offers. The page was
   drawn again in nearly every frame while prices came in. It now leaves the game about 95% of the time, and each redraw does
   less work. Your own clicks and checks still show at once.
@@ -61,6 +76,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `Trade.repairCrafts` runs once per character (`craftNames`). A saved invoice counts as booked as far as the journal or a lot's history
+  holds sales for it, and it takes only units made or bought before it, so in doubt the stock stays as it is.
+- `Deals.sureAt` keeps a Sure for 5 to 10 minutes instead of 15 to 30 seconds (`D.SURE_KEEP`, `D.SURE_SPREAD`), because on 6,501 items
+  of a real save its age moved it by 0.1 percentage points in an hour. A new scan, sale or lot still renews it at once.
+- 18 functions nothing called are gone, with the sniper's search of hot items for clients without browse queries, which neither
+  WoW Forever nor Retail needs. Migration 16 folds `protectStock` into `reserveShare` and drops four saved fields nothing read.
 - Deals reads the settings that decide which rows show once per walk (`allRules`) and passes them to `UI.allRoute`, and
   `UI.markRows` walks the deals once for all rows of the game's list.
 - 98 translations no code shows are gone, with unused values and names that hid another one. Classic messages spell the name

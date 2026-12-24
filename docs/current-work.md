@@ -61,6 +61,15 @@ auction house, and Sure on Craft and Disenchant rows and for a lot under all oth
 Written on 24 December and not checked in the game yet (T107): less work for each redraw and for the marks on the game's Buy tab, and
 Settings, Data in the Classic look, which stopped with an error while an item was ignored. The same check of the whole code
 is described in the workspace's `docs/audits/ai-slop-audit-2026-12-24.md`.
+Written later that day after the workspace's `docs/audits/feature-audit-2026-12-24.md` and not checked in the game yet (T108): the quick
+check of found deals no longer asks about gear, the Buy tab's marks rest while Forever Flip covers them, a Sure is kept for up to 10
+minutes, and **Protect reserved stock** became Keep in bags at 0 (migration 16). Still waiting for the maintainer's word: the three settings
+with a small loss (`autoVerify`, `vendorMargin`, `shareAuto`), the two merges and the developer's slash commands.
+Written the same day for [issue 18](https://github.com/ErorNya/ForeverFlip/issues/18) and not checked in the game yet (T109): crafted stock
+goes by its item's name, so a sale by mail finds it, and `Trade.repairCrafts` corrects what each character saved before.
+Written the same day and not checked in the Retail client yet (T110): on Retail a craft enters the stock from the table
+`TRADE_SKILL_ITEM_CRAFTED_RESULT` carries, matched to the cast by the item made (`Crafting.settle`). Still open there: a craft counts
+only the first quality of each material (`bookCraft` reads the recipe's `r`), so with materials bought in a higher quality it is not booked.
 A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
 code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 
@@ -375,7 +384,7 @@ Check in game after a full restart (new files, pictures and fonts):
   equipment, the data under "EU Normal", and Ignore item ([in-game checks](testing.md#in-game-checklist)).
 - The Advisor: every page fits in both languages, Plan's rows lead to their pages, the sniper's count after
   10 minutes, Rivals after Check prices, the Warehouse counting a bank tab once, Crafting → Buy materials,
-  the login report and the global limits on For sale. The holidays need `C_Calendar` on WoW Forever.
+  the login report and the global limits on For sale.
 - Full scan, Quick scan, Check all and a paused quick scan on Selling; login and `/reload` without freezes.
 - The ForeverTrading audit (checks T33–T36), the Goldwright audit (T37–T44), simple mode, the setup window
   and Between houses (T45, T46).

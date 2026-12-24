@@ -383,19 +383,16 @@ class SureCacheTests(unittest.TestCase):
         D.sureAt('c:10', 100, now + D.SURE_KEEP)
         assert(n == 2, 'still expires')''')
 
-    def test_kept_sure_and_limits_do_not_replay_the_sales_log(self):
+    def test_kept_sure_does_not_replay_the_sales_log(self):
         run(BASE + '''local M, key, h = F.Market, 'c:10', {}
         F.Data.market(F.db, F.Engine.scope()).history[key] = h
         M.recordSales(h, {[90]=1, [100]=2, [120]=3}, 3600, now-21600)
         h.sales.log = {'0:90:1:p', '0:100:2:l', '0:120:3:p'}
         local first, original = D.sureAt(key, 120, now)
-        D.sureRange(key, 120, now)
         local count = D.sureComputed
         for i = 1, 10 do
             local actual, detail = D.sureAt(key, 120, now+i)
-            local sure, low, high = D.sureRange(key, 120, now+i)
-            assert(actual == first and sure == first and detail == original)
-            assert(low and high and low <= sure and high >= sure)
+            assert(actual == first and detail == original)
         end
         assert(D.sureComputed == count and original.age == 21600)
         local refreshed = D.sureAt(key, 120, now + D.SURE_KEEP)
@@ -444,7 +441,7 @@ class SureCacheTests(unittest.TestCase):
             D.sureAt('c:10', price, now)
             local t = 0
             while n == 1 and t <= D.SURE_KEEP do t = t + 1; D.sureAt('c:10', price, now + t) end
-            assert(t >= D.SURE_KEEP - D.SURE_SPREAD and t <= D.SURE_KEEP, price .. ' kept ' .. t)
+            assert(t >= D.SURE_KEEP * (1 - D.SURE_SPREAD) and t <= D.SURE_KEEP, price .. ' kept ' .. t)
             life[t] = true
         end
         local kinds = 0

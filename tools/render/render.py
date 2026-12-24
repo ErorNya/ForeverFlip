@@ -747,7 +747,7 @@ def build(lua, what):
         lua.execute(DETAILS if what == "details" else MERCHANT)
         # "merchant:goods" and "merchant:buyback" draw those tabs of our merchant window.
         if what == "merchant" and page:
-            lua.execute("ForeverFlip.UI.merchantPage(%r)" % page)
+            lua.execute("ForeverFlip.UI.merchantWin.page(%r)" % page)
         return
     # The game's own size of the auction house window (Blizzard_AuctionHouseFrame.xml).
     lua.execute("AuctionHouseFrame.width, AuctionHouseFrame.height = 800, 538")

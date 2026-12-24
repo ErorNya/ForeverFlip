@@ -303,7 +303,7 @@ end
 --                 after the cut
 function M.reserveUnits(s, held)
     local value = tonumber(s and s.reserveShare) or 0
-    if s and s.protectStock == false or not U.finite(value) or value <= 0 then
+    if not U.finite(value) or value <= 0 then
         return 0
     end
     if M.unit(s, "reserveShare") == "exact" then
@@ -3342,7 +3342,7 @@ end
 
 -- Evaluates one item's listings (cheapest first) for a market reset (Deals -> Market reset): every
 -- lot under the item's usual price bought at once, to relist alone at that price.
--- ctx: kind, history, now, market (the resale cap, D.resaleCap, or nil), held (units in stock),
+-- ctx: kind, history, now, market (the resale cap, resaleCap in Deals, or nil), held (units in stock),
 -- budget (copper this item may take: the smallest of the strategy's limits), trust, deposit,
 -- depositVendor, vendor (what a vendor pays for one), duration, settings {minProfit, minROI}.
 -- Returns the deal { mode = "flip", strategy = "median", qty, cost, exit, median, days, profit,

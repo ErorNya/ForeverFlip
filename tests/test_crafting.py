@@ -56,21 +56,10 @@ class CraftingTests(unittest.TestCase):
         run(CRAFT + '''F.Crafting.rememberMerchantPrice(10,10)
         fire('TRADE_SKILL_SHOW');assert(F.Crafting.profits()[1].cost==20)''')
 
-    def test_shopping_limit_uses_the_same_material_cost_as_profit(self):
-        run(CRAFT + '''F.Crafting.rememberMerchantPrice(10,10)
-        fire('TRADE_SKILL_SHOW');local p=F.Crafting.profits()[1]
-        assert(F.Crafting.shopMaterials(2963,1)==1)
-        local e=F.Shopping.entry('c:10')
-        assert(e.max*e.qty==p.cost,'shopping must not spend above the recipe material estimate')''')
-
     def test_missing_material_price_is_reported(self):
         run(CRAFT + '''C_TradeSkillUI.GetRecipeSchematic=function() return {name='X',outputItemID=50,quantityMin=1,
           reagentSlotSchematics={{quantityRequired=1,reagents={{itemID=51}}}}} end
         fire('TRADE_SKILL_SHOW');assert(F.Crafting.profits()[1].missing==51)''')
-
-    def test_shop_materials_fills_the_shopping_list(self):
-        run(CRAFT + '''fire('TRADE_SKILL_SHOW');assert(F.Crafting.shopMaterials(2963,3)==1)
-        local e=F.Shopping.entry('c:10');assert(e and e.qty==6)''')
 
     def test_crafting_page_lists_the_recipe(self):
         run(CRAFT + '''fire('TRADE_SKILL_SHOW');local UI=F.UI;UI.show('crafting')
@@ -464,11 +453,6 @@ class CraftPlanTests(unittest.TestCase):
         local plan = F.Crafting.plan(2963)
         assert(plan.crafts == 2 and plan.limit == 'sales', 'ten a day of a recipe that makes five: ' .. plan.crafts)""")
 
-    def test_shop_materials_puts_the_plan_on_the_list(self):
-        run(self.PLAN + """local n = F.Crafting.shopMaterials(2963)
-        local e = F.Shopping.entry('c:10')
-        assert(n == 1 and e.qty == 10 and e.max == 200, tostring(e and e.qty) .. ' ' .. tostring(e and e.max))""")
-
     def test_plan_is_above_the_chart_and_reuses_the_visible_profit_pass(self):
         run(self.PLAN + """
         local UI,C=F.UI,F.Crafting
@@ -606,8 +590,7 @@ class MaterialListTests(unittest.TestCase):
         w.confirm:Click()
         local run = assert(UI.materialRun, tostring(F.Engine.message))
         assert(#run.items == 2, 'the auction house alone')
-        for _, item in ipairs(run.items) do assert(item.qty == (item.id == 4470 and 30 or 29)) end
-        assert(C.shopMaterials(7, 200) == 2, 'the shopping list takes the whole need')""")
+        for _, item in ipairs(run.items) do assert(item.qty == (item.id == 4470 and 30 or 29)) end""")
 
 
 class ProfitFilterTests(unittest.TestCase):

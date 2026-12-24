@@ -54,22 +54,6 @@ class CraftingLearningTests(unittest.TestCase):
         local keys=table.concat(F.Crafting.keys(),',')
         assert(keys:find(key,1,true),'Check all on Crafting searches the product: '..keys)''')
 
-    def test_shop_materials_widens_an_entry_already_on_the_list(self):
-        run(CRAFT + '''local C,Sh=F.Crafting,F.Shopping
-        local unit=C.materialCost(F.Data.market(F.db,F.Engine.scope()).history,10)
-        assert(C.shopMaterials(2963,3)==1 and Sh.entry('c:10').qty==6 and Sh.entry('c:10').max==math.floor(unit))
-        C.shopMaterials(3275,2)
-        assert(Sh.entry('c:10').qty==6,'another recipe keeps the larger quantity: '..tostring(Sh.entry('c:10').qty))
-        C.shopMaterials(2963,3)
-        assert(Sh.entry('c:10').qty==6,'the same click again does not grow the entry')
-        Sh.add('c:10',80,nil,'Linen Cloth')
-        assert(C.shopMaterials(2963,1)==1)
-        local e=Sh.entry('c:10')
-        assert(e.qty==nil and e.max==80,'the player\\'s "any quantity up to 80c" stays: '..tostring(e.qty)..' '..tostring(e.max))
-        Sh.add('c:10',40,20,'Linen Cloth')
-        C.shopMaterials(2963,1);e=Sh.entry('c:10')
-        assert(e.qty==20 and e.max==math.floor(unit),'the materials can be bought at their current cost')''')
-
 
 class DisenchantLearningTests(unittest.TestCase):
     CASE = '''local F=ForeverFlip

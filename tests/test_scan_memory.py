@@ -516,7 +516,7 @@ class ScanMemoryTests(unittest.TestCase):
         Data.packHistory(h,true)
         M.learnLow(history,{id=10,minPrice=20},now,'commodity')
         today=h.days[#h.days]
-        assert(today.min==20 and U.dayLmin(today)==60 and U.dayCmin(today)==30)
+        assert(today.min==20 and U.dayLmin(today)==60 and U.dayField(today,'cmin')==30)
         """)
 
     def test_sniper_auto_duration_does_not_open_history_or_retain_old_scan(self):

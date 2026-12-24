@@ -119,12 +119,23 @@ class MarkTests(unittest.TestCase):
         local asked=0
         local list={ScrollBox={GetFrames=function() asked=asked+1;return {cheap,dear} end}}
         AuctionHouseFrame.CommoditiesBuyFrame=CreateFrame('Frame');AuctionHouseFrame.CommoditiesBuyFrame.ItemList=list
-        run(0.6)
+        F.UI.frame:Hide() run(0.6) -- the game's Buy tab in view
         local UI=F.UI
         assert(asked>0,'the rows are listed with the game\\'s own GetFrames')
         assert(UI.markOf(cheap) and UI.markOf(cheap):IsShown(),'60c is below the 100c vendor price')
         assert(not UI.markOf(dear) or not UI.markOf(dear):IsShown())
         assert(rawget(cheap,'ffMark')==nil,'nothing is written into the rows of the game')''')
+
+    def test_rows_under_forever_flips_page_are_not_walked(self):
+        run(SETUP + '''local F,UI=ForeverFlip,ForeverFlip.UI;fullScan()
+        local row=CreateFrame('Button');row.rowData={itemID=10,unitPrice=60,quantity=5,numOwnerItems=0}
+        local walked=0
+        AuctionHouseFrame.CommoditiesBuyFrame=CreateFrame('Frame')
+        AuctionHouseFrame.CommoditiesBuyFrame.ItemList={ScrollBox={GetFrames=function() walked=walked+1;return {row} end}}
+        run(2)
+        assert(walked==0,'our page covers them: '..walked)
+        F.UI.frame:Hide() run(0.6) -- the game's Buy tab in view
+        assert(walked>0 and UI.markOf(row) and UI.markOf(row):IsShown(),'marked once the Buy tab is in view')''')
 
     def test_commodity_tiers_take_the_item_from_the_list_the_game_keeps_it_on(self):
         # The game's price tiers hold only quantity and unit price; the item ID is on the list
@@ -137,7 +148,7 @@ class MarkTests(unittest.TestCase):
         AuctionHouseFrame=CreateFrame('Frame');AuctionHouseFrame:Show()
         local buy=CreateFrame('Frame');buy:Show();AuctionHouseFrame.CommoditiesBuyFrame=buy
         buy.ItemList={ScrollBox=box,itemID=10}
-        run(0.6)
+        F.UI.frame:Hide() run(0.6) -- the game's Buy tab in view
         assert(F.UI.markOf(cheap) and F.UI.markOf(cheap):IsShown(),'60c tier is below the 100c vendor price')
         assert(not F.UI.markOf(dear) or not F.UI.markOf(dear):IsShown())''')
 
@@ -194,7 +205,7 @@ class MarkTests(unittest.TestCase):
         AuctionHouseFrame=CreateFrame('Frame');AuctionHouseFrame:Show()
         AuctionHouseFrame.CommoditiesBuyFrame=CreateFrame('Frame');AuctionHouseFrame.CommoditiesBuyFrame:Show()
         AuctionHouseFrame.CommoditiesBuyFrame.ItemList={ScrollBox=box}
-        run(0.6)
+        F.UI.frame:Hide() run(0.6) -- the game's Buy tab in view
         local mark=F.UI.markOf(row)
         assert(mark and mark:IsShown(),'60c is below the 100c vendor price')
         F.db.settings.highlight=false

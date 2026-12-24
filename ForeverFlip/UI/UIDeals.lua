@@ -3218,15 +3218,6 @@ local function dealSentence(d)
 end
 
 -- A span of time in words: "40 min", "3.5 h", "2.1 days".
--- Time left in the game's own bands (Enum.AuctionHouseTimeLeftBand), as its Auctions tab and the
--- model say it: under 30 minutes Short, under 2 hours Medium, under 12 hours Long, else Very long.
-function UI.timeBand(seconds)
-    if not U.finite(seconds) or seconds < 0 then
-        return UI.common.none()
-    end
-    return L(seconds < 1800 and "Short" or seconds < 7200 and "Medium" or seconds < 43200 and "Long" or "Very long")
-end
-
 function UI.duration(seconds)
     if not U.finite(seconds) or seconds < 0 then
         return "?"

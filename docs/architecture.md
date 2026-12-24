@@ -48,7 +48,7 @@ namespace, here written as `F`.
 |---|---|---|
 | `Util.lua` | `F.Util` | Creates `ForeverFlip`, `F.version`, item keys, legal price steps, money formatting and parsing, safe `itemInfo`. |
 | `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items, and what Waylaid Crates and Craftsman's Writs ask for (`Orders.lua`, by `tools/make_orders.py`). |
-| `Compat.lua` | `F.Compat` | **Client capabilities:** `caps` (fullScan, commodities, replicateCooldown, spellBook, item, container, tradeSkill, merchantFrame, addonMessages; read live) and the wrappers whose calls differ between clients (spells, item info, item count and icon, bags and the bag and bank numbers of the client, merchant items, calendar holidays). The documented `C_*` function first, the bare deprecated global only when its namespace is missing. Never calls `C_AuctionHouse`, only asks whether its functions exist. |
+| `Compat.lua` | `F.Compat` | **Client capabilities:** `caps` (fullScan, commodities, replicateCooldown, spellBook, item, container, tradeSkill, merchantFrame, addonMessages; read live) and the wrappers whose calls differ between clients (spells, item info, item count and icon, bags and the bag and bank numbers of the client, merchant items). The documented `C_*` function first, the bare deprecated global only when its namespace is missing. Never calls `C_AuctionHouse`, only asks whether its functions exist. |
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
 | `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, the Sure maths (`saleChances`, `expectedSold`; `Trade` keeps the names as aliases). Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
@@ -169,6 +169,7 @@ OnUpdate (every frame, Engine.update)
   gc.assist          help the collector after a scan, import, Check all or house comparison, not in combat
   Advisor.tick       refresh bag advice when due
   Crafting.learn     scheduled recipe updates
+  Crafting.settle    Retail crafts whose results came half a second ago
   UI.highlightBrowse marks in the game's Buy tab, twice a second
   UI.refresh         at most 4 times a second for changes, then a pause 20 times as long as the redraw took (E.REDRAW_REST)
   UI.refreshTimers   toolbar and house pages each second while the Modern page is idle
@@ -181,6 +182,8 @@ Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / 
                     otherwise Engine.emit("houseBrowse") and Sniper.onResults
   MERCHANT_SHOW / MERCHANT_UPDATE: Merchant.learnBuyback (what merchants really pay)
   UNIT_SPELLCAST_START / LOOT_OPENED: Disenchant.onCast / onLoot (own disenchant results)
+  UNIT_SPELLCAST_SUCCEEDED: Crafting.onCast (books the craft on WoW Forever)
+  TRADE_SKILL_ITEM_CRAFTED_RESULT: Crafting.onResult (Retail, what the craft gave)
 C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan
 ```
 
@@ -198,7 +201,7 @@ settle the original listing. Runtime holds never enter the journal or SavedVaria
 
 Deals schedules a redraw for the first second after a check, a price or a scan expires.
 Each full redraw replaces the previous deadline. Sure reuses the costly sales calculation
-for 15 to 30 seconds. Each new calculation applies the age of the data. A change to the queue,
+for 5 to 10 minutes. Each new calculation applies the age of the data. A change to the queue,
 the player's sale rate or the estimate from the site can force a new calculation sooner.
 
 `Data.open` fills defaults, then runs `D.migrate`: `db.schemaVersion` counts the applied

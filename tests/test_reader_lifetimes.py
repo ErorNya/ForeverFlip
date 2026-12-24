@@ -56,7 +56,7 @@ class ReaderLifetimeTests(unittest.TestCase):
         assert(count==3)
         """)
 
-    def test_listener_removal_expiry_failure_and_house_close_free_records(self):
+    def test_listener_expiry_failure_and_house_close_free_records(self):
         run(BASE + """
         local count, h, later = 0, {}, {}
         local function callback(id) count=count+1; return false end
@@ -67,9 +67,6 @@ class ReaderLifetimeTests(unittest.TestCase):
         assert(Data.held(h))
         fire('ITEM_DATA_LOAD_RESULT',10,true)
         assert(count==1 and not Data.held(h))
-        local second=AH.onItemInfo(20,callback,1,nil,h)
-        AH.offItemInfo(second); AH.offItemInfo(second)
-        assert(not Data.held(h))
         AH.onItemInfo(20,callback,1,nil,h)
         now=now+2; AH.pump(GetTime())
         assert(not Data.held(h))

@@ -2,7 +2,7 @@
 market reset, the long price, turnover, the stock review, prices that learn from sell-through,
 posting groups, rivals named by price checks, the sniper's catch, the community's sales, the
 bids' chance to hold, the warehouse, limited merchants, the craft queue, the houses, the login
-report, the holidays and the pages that show all of it."""
+report and the pages that show all of it."""
 
 import unittest
 
@@ -303,24 +303,6 @@ class LoginReportTests(unittest.TestCase):
         assert(A.report() == nil, 'once a session')
         A.logout()
         assert(c.lastSeen == now)''')
-
-
-class HolidayTests(unittest.TestCase):
-    def test_holidays_come_from_the_calendar_when_the_client_has_one(self):
-        run(SETUP + '''local C = ForeverFlip.Compat
-        assert(#C.holidays(14) == 0, 'no calendar: none')
-        local t = os.date('*t', now)
-        C_Calendar = {
-            OpenCalendar = function() end,
-            GetMonthInfo = function() return { month = t.month, year = t.year } end,
-            GetNumDayEvents = function(offset, day) return (offset == 0 and day == t.day) and 2 or 0 end,
-            GetDayEvent = function(_, _, i)
-                return i == 1 and { title = 'Hallow\\'s End', calendarType = 'HOLIDAY' } or { title = 'Raid', calendarType = 'GUILD_EVENT' }
-            end,
-        }
-        local list = C.holidays(14)
-        assert(#list == 1 and list[1].title == "Hallow's End" and list[1].day == 0)
-        C_Calendar = nil''')
 
 
 class PresetTests(unittest.TestCase):

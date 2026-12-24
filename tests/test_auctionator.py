@@ -386,7 +386,6 @@ class AuctionatorTests(unittest.TestCase):
         local d=S.evaluate(rows,"c:10",100000)
         assert(d and d.qty==4 and d.cost==2600)
         assert(S.export():find("min=500;max=80%",1,true))
-        S.widen("c:10",900,7,"Cloth")
         assert(S.entry("c:10").min==500 and S.entry("c:10").percent==80)
         assert(not S.add("c:10",400,5,"Cloth") and S.saved("c:10").min==500)
         h.scan.market=600

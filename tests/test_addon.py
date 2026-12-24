@@ -561,6 +561,12 @@ addItem(10,'Linen Cloth',100,'commodity')
 addItem(40,'Wool Cloth',300,'commodity')
 for i=1,6 do addAuction(40,320,5) end          -- wool: 3s20 each, vendor pays 3s: near a deal
 addAuction(10,150,20)
+-- What a browse round found: the sniper checks it next, and its own round is a minute away.
+function sniperFound(key)
+    enableBrowse()
+    local S=ForeverFlip.Sniper
+    S.nextRound,S.candidates=GetTime()+60,{{key=key,score=1}}
+end
 '''
 
 
@@ -575,6 +581,7 @@ class SniperTests(unittest.TestCase):
         run(SNIPE + '''fullScan();ForeverFlip.db.settings.autoVerify=true;ForeverFlip.db.settings.sniper=true
         assert(#ForeverFlip.Deals.list==0)
         addAuction(40,200,4)                         -- someone lists wool far below vendor price
+        sniperFound('c:40')
         run(1.1);local s=ForeverFlip.Deals.search;assert(s and s.key=='c:40');answer()
         local d=ForeverFlip.Deals.get('c:40');assert(d and d.verified and d.qty==4 and d.profit==400)
         local banner=ForeverFlip.UI.dealNotice
@@ -586,7 +593,7 @@ class SniperTests(unittest.TestCase):
     def test_sniper_and_alerts_can_be_turned_off(self):
         run(SNIPE + '''fullScan();ForeverFlip.db.settings.autoVerify=true;ForeverFlip.db.settings.sniper=false
         addAuction(40,200,4);run(3);assert(not ForeverFlip.Deals.search)
-        ForeverFlip.db.settings.sniper=true;ForeverFlip.db.settings.alerts=false
+        ForeverFlip.db.settings.sniper=true;ForeverFlip.db.settings.alerts=false;sniperFound('c:40')
         run(1.1);answer();assert(ForeverFlip.Deals.get('c:40') and sounds==0)''')
 
     def test_sniper_list_survives_a_reload(self):

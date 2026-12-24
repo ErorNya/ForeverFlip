@@ -52,7 +52,7 @@ Form.HELP = {
     leaveLots = "The dearest of the cheap units stay on the auction house for other buyers.",
     sellMinReturn = "The least a sale brings over the real cost of the item: the price paid plus the deposits lost on reposts. Posts never go below it.",
     minPricePercent = "The lowest price of a post, whatever others ask. 0 = only the cost of your stock limits it.",
-    reserveShare = "The suggested quantity, Post next and Post all leave these units in your bags. Units on auction count as held.",
+    reserveShare = "The suggested quantity, Post next and Post all leave these units in your bags. Units on auction count as held. A quantity you type yourself is posted as typed.",
     stackShare = "One click posts at most this many units of an item. The next click posts the rest.",
     listingCap = "Post next and Post all skip an item that already has this many auctions.",
     relistGain = "An undercut auction is offered for cancelling only if a new post would bring at least this much more, after the lost deposit.",
@@ -87,11 +87,6 @@ Form.SWITCHES = {
         "Wait for a better price",
         "Skip an item when the market falls below your floor",
         "On: such items stay in your bags. Off: they are posted at your floor.",
-    },
-    protectStock = {
-        "Protect reserved stock",
-        "Leave the reserve out of suggested stacks",
-        "On: the units of Keep in bags are never suggested or posted by Post next and Post all. A quantity you type yourself is posted as typed.",
     },
     flagStale = {
         "Flag auctions below the floor",

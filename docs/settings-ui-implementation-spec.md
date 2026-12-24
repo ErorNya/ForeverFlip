@@ -112,7 +112,6 @@ Turn off these guard switches
 - `allReadyOnly`
 - `allHideWeak`
 - `belowMin`
-- `protectStock`
 - `matchLowest`
 - `sellHideNoHistory`
 - `sellHideBelowFloor`
@@ -224,7 +223,6 @@ Cards and fields
 2. Inventory reserve
    - reserve share or units
    - stack share or units
-   - `protectStock`
 3. My auctions
    - listing cap
    - relist gain

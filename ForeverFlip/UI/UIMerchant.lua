@@ -1044,13 +1044,6 @@ local function buildWindow()
 end
 
 -- UI.merchantSelect(true) opens the Forever Flip page, (false) the goods.
--- Opens a tab of our merchant window by its key ("goods", "buyback", "codex").
-function UI.merchantPage(key)
-    if MW.frame and MW.pages[key] then
-        MW.page(key)
-    end
-end
-
 function UI.merchantSelect(on, closing)
     if not MW.frame then
         return
@@ -1369,13 +1362,6 @@ end
 
 function MW.refreshLayout()
     if MW.frame and MW.frame:IsShown() then
-        UI.merchant(true)
-    end
-end
-
-function UI.merchantOffers(open)
-    -- Part of the Forever Flip tab (UI.merchant).
-    if open then
         UI.merchant(true)
     end
 end

@@ -173,7 +173,6 @@ class DurationTests(unittest.TestCase):
         for i=1,8 do c.journal[#c.journal+1]={at=now-i*3600,kind='post',key='c:10',qty=1,hours=24} end
         for i=1,2 do c.journal[#c.journal+1]={at=now-i*60,kind='sell',key='c:10',qty=1} end
         for i=1,6 do c.journal[#c.journal+1]={at=now-i*60,kind='expired',key='c:10',qty=1,lossQty=1} end
-        local o=T.ownOutcomes('c:10');assert(o.sold==2 and o.expired==6 and o.hours==24 and o.lot==1)
         local hours,source=T.expectedHours('c:10',1,150)
         assert(source=='own posts' and hours>60 and hours<90,tostring(hours))
         assert(T.durationFor('c:10',1,150)==2,'most posts came back: no dear 24-hour deposit')

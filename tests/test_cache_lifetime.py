@@ -143,9 +143,9 @@ class CacheLifetimeTests(unittest.TestCase):
         local function items() local n=0 for _ in pairs(D.sureCache) do n=n+1 end return n end
         for id=1,15 do D.sureAt('c:'..(5000+id),200,now) end
         assert(items()==15)
-        now=now+D.SURE_KEEP+1
+        now=now+D.SURE_IDLE+1
         for id=16,60 do now=now+1;D.sureAt('c:'..(5000+id),200,now) end
-        assert(items()<=D.SURE_KEEP+D.SURE_ITEMS,'out-of-date items are dropped: '..items())
+        assert(items()<=D.SURE_IDLE+D.SURE_ITEMS,'items no longer asked for are dropped: '..items())
         assert(not D.sureCache['c:5001'] and not D.sureCache['c:5020'])
         assert(D.sureCache['c:5060'],'the newest stays')
         local s1=D.sureAt('c:5060',200,now)

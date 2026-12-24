@@ -248,9 +248,6 @@ cheapest price may belong to another version. A resale needs the exact version c
 To leave weapons and armor out of the sniper and the quick scan, switch on **The sniper and the quick scan skip weapons and armor**
 under **Settings → Scanning**. Equipment on your shopping list is still watched.
 
-If the game client does not offer the browse queries the sniper needs, it falls back to re-reading
-the 150 items most often near a deal, one per second.
-
 ## Deals pages
 
 An item can appear in **every strategy it qualifies for**. Each page shows its own quantity,
@@ -1008,7 +1005,7 @@ values are assumptions to be checked against your own sales.
 | Profile | Minimum profit | Price floor | Keep in bags | Stack size | Listing cap | Gain to relist | Undercut by | Ignore prices above |
 |---|---|---|---|---|---|---|---|---|
 | Balanced | 12% | 90% | 10% | 100% | 5 | 5% | 0% | 180% |
-| Opportunity | 8% | 85% | 5% | 100% | 8 | 2% | 0.5% | 250% |
+| Opportunity | 8% | 85% | 0% | 100% | 8 | 2% | 0.5% | 250% |
 | All Deals | 0% | 0% | 0% | 100% | no limit | 0% | 0% | 0% |
 | Capital guard | 25% | 95% | 25% | 50% | 2 | 12% | 0% | 150% |
 | Vendor hunter | 15% | 90% | 15% | 100% | 3 | 5% | 0% | 180% |
@@ -1058,7 +1055,7 @@ next bought** and **Post all** do. A price or a quantity you type yourself is po
 |---|---|
 | Minimum profit | What a sale must bring over your cost, after the cut and lost deposits. It sets the item's floor. |
 | Price floor | No post goes below this share of the usual price, or this price per unit. |
-| Keep in bags | Units of each item that stay in your bags. A share counts the units you hold with those already on sale and is rounded down, so a single item can still be sold. **Protect reserved stock** turns the reserve on or off. |
+| Keep in bags | Units of each item that stay in your bags. A share counts the units you hold with those already on sale and is rounded down, so a single item can still be sold. 0 keeps nothing back. A quantity you type yourself is posted as typed. |
 | Stack size | The most units one click posts. 100% posts everything at once; with 50% or 20 units the rest goes with the next click. |
 | Active listing cap | The most lots of one item on sale. Each unit of gear is a lot of its own. |
 | Gain to relist | An undercut auction is offered for cancelling only if a new post is expected to bring at least this much more per unit than waiting. Without measured sales it is left alone. |

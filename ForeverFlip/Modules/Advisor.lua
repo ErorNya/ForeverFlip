@@ -1691,13 +1691,6 @@ function A.hardcore()
     return tostring(F.Engine.scope()):find("%(HC%)") ~= nil
 end
 
--- Holidays in the next two weeks (Compat.holidays): demand for their items rises before them.
-function A.holidays()
-    return cached("holidays", function()
-        return F.Compat.holidays(14)
-    end)
-end
-
 -- Since the last logout
 -- What sold and came back while the character was away, in the chat tab. The journal learns of it
 -- only from the mail, so the report waits for the mailbox to close (A.report).
@@ -1706,7 +1699,6 @@ function A.login()
         return
     end
     A.reported = true
-    F.Compat.openCalendar()
     local since = char().lastSeen
     A.since = U.finite(since) and since or nil
 end

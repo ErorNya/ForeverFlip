@@ -63,7 +63,6 @@ class SharedInputs(unittest.TestCase):
         assert(#p.materials == 1 and p.materials[1].per == 7 and p.materials[1].usedHeld == 2)
         assert(#order == 1 and order[1].qty == 5 and order[1].max == 20 and order[1].total == 70)
         assert(p.cost == 70 + 2*p.materials[1].usual)
-        assert(C.shopMaterials(103,1) == 1 and F.Shopping.entry('c:61').qty == 5)
         """)
 
     def test_two_branches_use_one_batch_and_respect_held_intermediates(self):
@@ -108,7 +107,6 @@ class SharedInputs(unittest.TestCase):
         assert(p.materials[2].needed == 5 and p.materials[2].usedHeld == 1)
         assert(#order == 1 and order[1].qty == 4 and order[1].max == 20 and p.spend == 50)
         assert(C.expand({[63]=1,[64]=1,[61]=1},history)[61] == 4, 'direct needs already net of stock')
-        assert(C.shopMaterials(103,1) == 1 and F.Shopping.entry('c:61').qty == 4)
         """)
 
     def test_expensive_or_missing_nested_lots_cannot_leak_into_the_accepted_order(self):

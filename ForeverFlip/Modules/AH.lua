@@ -428,13 +428,6 @@ function A.onItemInfo(id, fn, ttl, service, record)
     return entry
 end
 
-function A.offItemInfo(entry)
-    if not entry then
-        return
-    end
-    removeListener(entry)
-end
-
 function A.clearItemListeners()
     for i = 1, #itemListeners do
         local entry = itemListeners[i]

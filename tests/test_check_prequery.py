@@ -80,6 +80,31 @@ class QuickCheckTests(unittest.TestCase):
         run(5)
         assert(count('SearchForItemKeys') == 1, 'once until the list is old again')''')
 
+    def test_an_empty_row_keeps_the_deal(self):
+        # WoW Forever answers a key it finds nothing under with price 0 and quantity 0, and the exact
+        # search of such offers still found them for sale (three commodities on 16 December).
+        run(BASE + r'''local kept = #D.list
+        local rows = C_AuctionHouse.GetBrowseResults
+        C_AuctionHouse.GetBrowseResults = function()
+            for _, r in ipairs(rows()) do
+                if r.itemKey.itemID == 10 then r.minPrice, r.totalQuantity = 0, 0 end
+            end
+            return rows()
+        end
+        now = now + D.QUICK_AGE
+        run(0.1)
+        browseAnswer(); run(0.1)
+        assert(not D.preFlight() and D.get('c:10') and #D.list == kept)''')
+
+    def test_a_commodity_that_got_too_dear_leaves(self):
+        run(BASE + r'''for _, a in ipairs(auctions) do
+            if a.item == 10 then a.buyout = a.count * 5000 end
+        end
+        now = now + D.QUICK_AGE
+        run(0.1)
+        browseAnswer(); run(0.1)
+        assert(not D.get('c:10') and #D.list > 0)''')
+
     def test_no_whole_answer_removes_nothing(self):
         run(BASE + r'''local kept = #D.list
         now = now + D.QUICK_AGE

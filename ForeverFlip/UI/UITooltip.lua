@@ -1465,7 +1465,7 @@ function UI.tooltipLines(tooltip, data)
                 line("Whole stack", U.money(usual * stack), string.format("%d x %s", stack, U.money(usual)))
             end
             -- What buyers really paid, when it is well under the asking prices: a resale on Deals
-            -- counts on this one (Deals.resaleCap), not on the median.
+            -- counts on this one (resaleCap in Deals), not on the median.
             local cap = F.Market.saleCap(h)
             if cap and cap < usual * 0.9 then
                 line("Sales reach", U.money(cap), L("buyers paid less than asked"))

@@ -443,7 +443,6 @@ R.SWITCHES = {
     "allReadyOnly",
     "allHideWeak",
     "belowMin",
-    "protectStock",
     "matchLowest",
     "sellHideNoHistory",
     "sellHideBelowFloor",
@@ -635,6 +634,15 @@ function R.capture(s)
     return out
 end
 
+-- Keep in bags had a switch of its own (protectStock) in earlier versions; a reserve switched off is
+-- a reserve of 0. For the saves and the settings packages those versions wrote.
+function R.foldReserve(values)
+    if values.protectStock == false then
+        values.reserveShare = 0
+    end
+    values.protectStock = nil
+end
+
 -- A saved profile read back: its values and units, or nil when one of the eight limits every
 -- profile has is missing or a number is out of range.
 function R.profile(source)
@@ -703,7 +711,6 @@ R.OPTIONS = {
     reviewLeads = BOOLEAN,
     allReadyOnly = BOOLEAN,
     allHideWeak = BOOLEAN,
-    protectStock = BOOLEAN,
     matchLowest = BOOLEAN,
     matchPrice = BOOLEAN,
     skipOwn = BOOLEAN,
@@ -898,6 +905,8 @@ function R.import(input)
                 else
                     pack.settings[key] = parsed
                 end
+            elseif key == "protectStock" and (value == "true" or value == "false") then
+                (mine or pack.settings).protectStock = value == "true"
             else
                 pack.unknown = pack.unknown + 1
             end
@@ -905,9 +914,13 @@ function R.import(input)
             pack.unknown = pack.unknown + 1
         end
     end
+    R.foldReserve(pack.settings)
     for _, slot in ipairs(R.SLOTS) do
-        if pack[slot] and not R.profile(pack[slot]) then
-            return nil, "value", slot
+        if pack[slot] then
+            R.foldReserve(pack[slot])
+            if not R.profile(pack[slot]) then
+                return nil, "value", slot
+            end
         end
     end
     if next(pack.settings) == nil then

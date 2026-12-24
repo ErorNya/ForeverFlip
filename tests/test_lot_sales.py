@@ -130,6 +130,19 @@ class DisplayTests(unittest.TestCase):
 
 
 
+RESALE = LOTS + '''local D=ForeverFlip.Deals
+-- The market price Resale may count on, as D.evaluate hands it to the model.
+local function resale(history)
+  local market,none
+  local evaluate=M.evaluate
+  M.evaluate=function(rows,ctx,...) market,none=ctx.market,ctx.noResale;return evaluate(rows,ctx,...) end
+  local d,why=D.evaluate({key='i:30',id=30,kind='item',market=9900,rows={{unit=2700,qty=1},{unit=9900,qty=3}}},nil,history,now)
+  M.evaluate=evaluate
+  return market,none,d,why
+end
+'''
+
+
 class SalesCleanupTests(unittest.TestCase):
     def test_sales_measured_before_the_repost_protection_are_dropped_once(self):
         run(LOTS + '''local db={markets={s={history={k={sales={hours=4,pairs=9,b={}},flow={hours=4},
@@ -139,16 +152,14 @@ class SalesCleanupTests(unittest.TestCase):
         h.sales={hours=1};ForeverFlip.Data.open(db);assert(h.sales,'once')''')
 
     def test_watched_item_never_seen_sold_is_no_resale(self):
-        run(LOTS + '''local h={sales={hours=3,pairs=12,b={}},flow={hours=3,pairs=12,market=9900,sold={0,0,0,0}}}
-        local cap,unsold=ForeverFlip.Deals.resaleCap(9900,h);assert(cap==nil and unsold)
-        local d,why=M.evaluate({{unit=2700,qty=1},{unit=9900,qty=3}},{kind='gear',budget=100000,history=h,
-          market=cap,noResale=unsold,now=now,settings={}})
+        run(RESALE + '''local h={sales={hours=3,pairs=12,b={}},flow={hours=3,pairs=12,market=9900,sold={0,0,0,0}}}
+        local cap,unsold,d,why=resale(h);assert(cap==nil and unsold)
         assert(not d and why=='not_selling',why)''')
 
     def test_one_confirmed_sale_caps_the_resale_price(self):
-        run(LOTS + '''local h={};M.recordSales(h,{[3000]=1},3600,now)
-        assert(ForeverFlip.Deals.resaleCap(9900,h)==3000)
-        assert(ForeverFlip.Deals.resaleCap(9900,{})==9900,'not watched: the asking price')''')
+        run(RESALE + '''local h={};M.recordSales(h,{[3000]=1},3600,now)
+        assert(resale(h)==3000)
+        assert(resale({})==9900,'not watched: the asking price')''')
 
 
 if __name__ == '__main__':

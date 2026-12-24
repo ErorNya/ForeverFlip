@@ -815,20 +815,6 @@ function S.parseEntry(piece)
     return e
 end
 
--- Puts a material on the list, widening an entry already there (the player's own, another recipe's):
--- its "any quantity", a larger quantity, a higher price and a price kept as a percentage stay.
-function S.widen(key, max, qty, name)
-    local e = type(F.db.shopping) == "table" and F.db.shopping[key]
-    local percent
-    if type(e) == "table" then
-        max = math.max(max, U.finite(e.max) and e.max or 0)
-        qty = U.finite(e.qty) and math.max(e.qty, qty) or nil
-        name = name or e.name
-        percent = e.percent
-    end
-    return S.add(key, max, qty, name, nil, percent)
-end
-
 -- Entries whose item's kind the game has not told yet wait here (S.stepImport).
 S.importing = nil
 

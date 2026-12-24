@@ -390,13 +390,6 @@ ForeverFlip.classicWindow(function()
         end
     end
 
-    function UI.merchantOffers(open)
-        -- Part of the ForeverFlip tab (UI.merchant).
-        if open then
-            UI.merchant(true)
-        end
-    end
-
     -- `again`: only the bags or the money moved since the last call (Trade.vendorSellList).
     function UI.merchant(open, again)
         if not MerchantFrame then

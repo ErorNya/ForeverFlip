@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`15`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, and 15 marks saves that can hold history in `hz3`. |
+| `schemaVersion` | number | Number of completed migrations (`16`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, and 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -59,7 +59,6 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `merchantPrices` | table | `merchantPrices[itemID]` = price per unit a merchant asked. |
 | `gold` | table | `gold[owner][day]` = the character's money on that day (day = Unix time / 86400), kept 60 days. |
 | `errors` | array | The latest 20 addon errors, newest first: `{ at, version, message }`. |
-| `diag` | table | The last `/ff diag` result. |
 | `gearEndings`, `gearPending`, `gearLocale`, `gearSeeded` | table, table, string, boolean | The ending numbers of gear names learned from lots (`gearLocale` = the client language of the names), pairs waiting for the next login to rekey saved tables, and whether `itemKeys` was already read for them. |
 | `trip` | table, while a trip is under way | `{ direction = "out" \| "back", from, to, at, items = { [key] = { name, qty, bought, max, sell, net } } }` (Between houses). |
 | `carried` | table | `carried[key]` = the auction house scope stock of a trip was bought for; cleared when the trip ends. |
@@ -136,7 +135,6 @@ spend nothing.
 | `alertMinProfit` | `50` | Minimum profit in copper for a deal notice in chat or on screen. |
 | `tooltipPrices` | `true` | Price lines in item tooltips. |
 | `tooltipShift` | `false` | Require Shift for the addon's item tooltip lines. |
-| `tooltipCompact` | `nil` | Older profiles may still have this unused preference. |
 | `undercutPercent` | `0` | Undercut below the cheapest other seller; `0` = one legal price step. |
 | `matchLowest` | `false` | Post at the cheapest seller's own price when an undercut would go below the floor. |
 | `matchPrice` | `false` | Post at the cheapest seller's own price instead of under it; `undercutPercent` is then unused. |
@@ -145,7 +143,6 @@ spend nothing.
 | `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored. |
 | `belowMin` | `"min"` | Below the floor: `"min"` posts at the floor, `"hold"` keeps the item. |
 | `reserveShare` | `0` | Units of each item kept in the bags, a share of those held and on sale, rounded down. |
-| `protectStock` | `true` | Whether the reserve applies. |
 | `stackShare` | `1` | The most units one click posts, a share of those held; `1` = all. |
 | `listingCap` | `0` | The most lots of one item on sale; `0` = no limit. |
 | `relistGain` | `0` | What a new post must bring over waiting before an undercut auction is offered for cancelling. |
@@ -274,6 +271,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `unknown` | Purchases without an answer from the server, waiting to be settled on the Journal page. |
 | `awaitMail` | Per-item quantities already booked as purchases, awaiting matching buyer invoices so stock is not counted twice (kept 31 days, the life of auction mail). |
 | `invoices` | The latest 200 sale invoices `{ at, item, qty, net, cut }`. |
+| `craftNames` | `1` once `Trade.repairCrafts` put the item's name on crafted stock saved under its recipe's name and booked the invoices that missed it. |
 | `rates` | `rates[lower-case item name]` = `{ sold, failed }` posts, from auction mail. |
 | `profile` | `{ at, class, level, faction, profs = { { line, rank, max }, ... } }`, saved on entering the world and when a profession window is read. A client that answers no professions keeps the last list. Only a linked maintainer build sends it to the site. |
 | `recipes` | `recipes[recipeID]` = `{ name, out = itemID, n = units made, r = { { itemID, count }, ... } }`, read from profession windows. |

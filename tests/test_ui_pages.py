@@ -839,7 +839,7 @@ class ItemPanelTests(unittest.TestCase):
 class DealNoticeTests(unittest.TestCase):
     def test_a_commodity_deal_notice_names_the_item_not_its_key(self):
         run(SNIPE + '''fullScan();ForeverFlip.db.settings.autoVerify=true;ForeverFlip.db.settings.sniper=true
-        addAuction(40,200,4)
+        addAuction(40,200,4);sniperFound('c:40')
         run(1.1);answer()
         local banner=ForeverFlip.UI.dealNotice
         local caption=banner.caption:GetText()

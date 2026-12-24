@@ -56,7 +56,6 @@
    "C_AuctionHouse.StartCommoditiesPurchase",
    "C_AuctionHouse.SupportsCopperValues",
    "C_CVar.GetCVarBool",
-   "C_Calendar.OpenCalendar",
    "C_ChatInfo.GetChannelInfoFromIdentifier",
    "C_ChatInfo.RegisterAddonMessagePrefix",
    "C_ChatInfo.SendAddonMessage",
@@ -66,6 +65,7 @@
    "C_Container.GetContainerNumSlots",
    "C_Container.PickupContainerItem",
    "C_Container.UseContainerItem",
+   "C_CraftingOrders.GetClaimedOrder",
    "C_DurationUtil.CreateDurationTextBinding",
    "C_EncodingUtil.CompressString",
    "C_EncodingUtil.DecodeBase64",
@@ -100,6 +100,7 @@
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
    "C_TradeSkillUI.GetRecipeInfo",
+   "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"
   ],
   "events": [
@@ -231,7 +232,6 @@
    "C_AuctionHouse.StartCommoditiesPurchase",
    "C_AuctionHouse.SupportsCopperValues",
    "C_CVar.GetCVarBool",
-   "C_Calendar.OpenCalendar",
    "C_ChatInfo.GetChannelInfoFromIdentifier",
    "C_ChatInfo.RegisterAddonMessagePrefix",
    "C_ChatInfo.SendAddonMessage",
@@ -241,6 +241,7 @@
    "C_Container.GetContainerNumSlots",
    "C_Container.PickupContainerItem",
    "C_Container.UseContainerItem",
+   "C_CraftingOrders.GetClaimedOrder",
    "C_DurationUtil.CreateDurationTextBinding",
    "C_EncodingUtil.CompressString",
    "C_EncodingUtil.DecodeBase64",
@@ -275,6 +276,7 @@
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
    "C_TradeSkillUI.GetRecipeInfo",
+   "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"
   ],
   "events": [

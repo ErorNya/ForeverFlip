@@ -23,7 +23,7 @@ D.DEFAULTS = {
     duration = 0,
     autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
-    sniper = false, -- browse for cheap listings between scans; fall back to hot item searches
+    sniper = false, -- browse for cheap listings between scans
     sniperNoGear = false, -- the sniper and the quick scan leave equipment out
     alerts = true, -- sound and screen notice when a deal can be bought
     alertSound = true,
@@ -101,7 +101,6 @@ D.DEFAULTS = {
     -- Posting and My auctions (Settings, Selling). These defaults post as before the settings came:
     -- everything at once, no reserve, no cap, any undercut answered. A profile sets its own.
     reserveShare = 0, -- share of the units held that Post next and Post all leave in the bags
-    protectStock = true, -- false: the reserve is not kept
     stackShare = 1, -- share of the units held one click posts
     listingCap = 0, -- lots of one item on sale at once (0 = no limit)
     relistGain = 0, -- the least a new post must bring over the old one, share of the price after the cut
@@ -289,7 +288,6 @@ D.PRESETS = {
         allReadyOnly = false,
         allHideWeak = false,
         belowMin = "min",
-        protectStock = true,
         matchLowest = true,
         sellHideNoHistory = false,
         sellHideBelowFloor = false,
@@ -313,7 +311,7 @@ D.PRESETS = {
         leaveLots = 0,
         sellMinReturn = 0.08,
         minPricePercent = 0.85,
-        reserveShare = 0.05,
+        reserveShare = 0,
         stackShare = 1,
         listingCap = 8,
         relistGain = 0.02,
@@ -323,7 +321,6 @@ D.PRESETS = {
         allReadyOnly = false,
         allHideWeak = false,
         belowMin = "min",
-        protectStock = false,
         matchLowest = true,
         sellHideNoHistory = false,
         sellHideBelowFloor = false,
@@ -361,7 +358,6 @@ D.PRESETS = {
         allReadyOnly = false,
         allHideWeak = false,
         belowMin = "min",
-        protectStock = false,
         matchLowest = false,
         sellHideNoHistory = false,
         sellHideBelowFloor = false,
@@ -404,7 +400,6 @@ D.PRESETS = {
         allReadyOnly = true,
         allHideWeak = true,
         belowMin = "hold",
-        protectStock = true,
         matchLowest = false,
         sellHideNoHistory = true,
         sellHideBelowFloor = true,
@@ -440,7 +435,6 @@ D.PRESETS = {
         allReadyOnly = true,
         allHideWeak = true,
         belowMin = "hold",
-        protectStock = true,
         matchLowest = true,
         sellHideNoHistory = true,
         sellHideBelowFloor = true,
@@ -771,6 +765,19 @@ D.MIGRATIONS = {
     end,
     -- 15: files that can hold hz3, so an addon older than it warns about the history it cannot read.
     function() end,
+    -- 16: the switch beside Keep in bags is gone, so a reserve switched off becomes a reserve of 0,
+    -- in the settings and in each of My profiles. Four saved values nothing reads any more go too.
+    function(db)
+        local s = db.settings
+        F.Rules.foldReserve(s)
+        for _, key in pairs(F.Rules.SLOT_KEYS) do
+            if type(s[key]) == "table" then
+                F.Rules.foldReserve(s[key])
+            end
+        end
+        s.tooltipCompact, s.allCraft, s.allLevel = nil, nil, nil
+        db.diag = nil
+    end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
 
@@ -5196,7 +5203,10 @@ local function saveOverflow(char, e, cutoff)
     ledger.count = ledger.count + 1
 end
 
-function D.log(char, entry)
+-- `late`: a sale found long after it was made (Trade.repairCrafts). It goes to its place in time, so
+-- the newest entries stay at the end and a full journal drops it rather than a newer one. A site plan
+-- of today does not count it.
+function D.log(char, entry, late)
     -- A purchase names the auction house it was made at: a full scan of one house counts only the
     -- player's purchases there as its own (F.Scan.ownBought).
     -- Posts and cancels happen at the current house too. Only use a sale's original house
@@ -5208,7 +5218,7 @@ function D.log(char, entry)
     -- An item of a site plan: the site counts this entry toward the plan (Sync sends the journal).
     if entry.plan == false or type(entry.plan) == "table" then
         entry.plan = nil
-    elseif entry.plan == nil and entry.key and F.Plans then
+    elseif entry.plan == nil and entry.key and F.Plans and not late then
         local plan = F.Plans.find(entry.key, entry.scope)
         entry.plan = plan and plan.id or nil
     end
@@ -5218,7 +5228,11 @@ function D.log(char, entry)
     D.marketContext(entry)
     D.logLotEvent(char, entry)
     D.daily(char)
-    char.journal[#char.journal + 1] = entry
+    local place = #char.journal + 1
+    while late and place > 1 and (char.journal[place - 1].at or 0) > entry.at do
+        place = place - 1
+    end
+    table.insert(char.journal, place, entry)
     addDay(char, entry)
     local cutoff = (entry.at or 0) - D.PURCHASE_KEEP
     trimPurchases(char, cutoff)
@@ -6028,7 +6042,7 @@ function D.sale(char, key, name, qty, amount, at)
         local share = left == take and amount - allocated or math.floor(amount * take / math.max(qty, 1))
         allocated = allocated + share
         lot.received = lot.received + share
-        lot.soldAt = at
+        lot.soldAt = math.max(lot.soldAt or 0, at)
         left = left - take
         refs[#refs + 1] = { lot = lot, event = movement(lot, { kind = "sell", at = at }, take, share) }
     end
@@ -6038,7 +6052,7 @@ function D.sale(char, key, name, qty, amount, at)
     if since and at then
         s.days = s.days + (at - since) / 86400 * qty
     end
-    s.lastSale = at
+    s.lastSale = math.max(s.lastSale or 0, at)
     return cost
 end
 

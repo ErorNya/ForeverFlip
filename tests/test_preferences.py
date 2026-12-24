@@ -280,9 +280,6 @@ class SellingRuleTests(unittest.TestCase):
         F.Rules.apply(s, { reserveShare = 30 }, { reserveShare = 'exact' })
         local qty, why = T.postQuantity(item, 20)
         assert(qty == 0 and why == 'reserve')
-        s.protectStock = false
-        assert(T.postQuantity(item, 20) == 20)
-        s.protectStock = true
         F.Rules.apply(s, { reserveShare = .25 }, { reserveShare = 'percent' })
         assert(T.postQuantity({ key = 'i:30', kind = 'item' }, 1) == 1, 'a single item can still be sold')''')
 
@@ -553,7 +550,7 @@ class MigrationTests(unittest.TestCase):
                 spendShare = .5, itemShare = .5, alertMinProfit = 5 } } }
         local db = F.Data.open(old)
         local n = db.settings
-        assert(db.schemaVersion == 15 and F.Data.SCHEMA_VERSION == 15)
+        assert(db.schemaVersion == 16 and F.Data.SCHEMA_VERSION == 16)
         assert(n.minROI == .27 and n.spendLimit == 12 and n.allFlip == false and n.allMedian and n.allBids and n.allCraft == nil)
         for key, f in pairs(R.FIELDS) do assert(n.settingsUnits[key] == f.native, key) end
         local values, units = R.profile(n.myProfile)
@@ -561,6 +558,44 @@ class MigrationTests(unittest.TestCase):
         n.settingsUnits.minProfit = 'percent'
         assert(F.Data.open(db).settings.settingsUnits.minProfit == 'percent' and n ~= F.Data.DEFAULTS)
         assert(F.Data.DEFAULTS.settingsUnits.minProfit == 'exact', 'the defaults are not the player\'s table')''')
+
+    def test_a_reserve_switched_off_becomes_a_reserve_of_zero(self):
+        run(RULES + r'''local core = { minROI = .3, minProfit = 1, vendorMinProfit = 1, vendorMinDeal = 1, vendorMinROI = 0,
+            spendShare = .5, itemShare = .5, alertMinProfit = 5 }
+        local function profile(share, on)
+            local out = F.Util.copy(core)
+            out.reserveShare, out.protectStock, out.units = share, on, { reserveShare = 'exact' }
+            return out
+        end
+        local function open(share, on)
+            return F.Data.open({ schemaVersion = 15, diag = { at = 1 }, settings = { reserveShare = share, protectStock = on,
+                settingsUnits = { reserveShare = 'exact' }, tooltipCompact = true, allCraft = true, allLevel = false,
+                myProfile = profile(7, false), myProfile2 = profile(7, true), myProfile3 = core } })
+        end
+        local db = open(5, false)
+        local n = db.settings
+        assert(n.reserveShare == 0 and F.Market.reserveUnits(n, 40) == 0, 'off stays off')
+        assert(n.protectStock == nil and n.tooltipCompact == nil and n.allCraft == nil and n.allLevel == nil and db.diag == nil)
+        assert(n.myProfile.reserveShare == 0 and n.myProfile2.reserveShare == 7 and n.myProfile3.reserveShare == nil)
+        for _, key in pairs(R.SLOT_KEYS) do assert(n[key].protectStock == nil and R.profile(n[key]), key) end
+        assert(open(5, true).settings.reserveShare == 5 and open(5).settings.reserveShare == 5, 'on keeps its number')
+        for name, preset in pairs(F.Data.PRESETS) do assert(preset.protectStock == nil, name) end''')
+
+    def test_a_package_of_an_earlier_version_keeps_its_reserve_switch(self):
+        run(RULES + r'''local core = { minROI = .3, minProfit = 1, vendorMinProfit = 1, vendorMinDeal = 1, vendorMinROI = 0,
+            spendShare = .5, itemShare = .5, alertMinProfit = 5 }
+        local function package(on)
+            local lines = { 'ForeverFlipSettings 1', 'set reserveShare 0.25 percent', 'set protectStock ' .. on }
+            for key, value in pairs(core) do lines[#lines + 1] = ('mine %s %s %s'):format(key, value, R.FIELDS[key].native) end
+            lines[#lines + 1] = 'mine protectStock ' .. on
+            lines[#lines + 1] = 'mine reserveShare 0.25 percent'
+            lines[#lines + 1] = 'end ' .. #lines
+            return assert(R.import(table.concat(lines, '\n')))
+        end
+        local off, on = package('false'), package('true')
+        assert(off.unknown == 0 and off.settings.reserveShare == 0 and off.mine.reserveShare == 0)
+        assert(on.unknown == 0 and on.settings.reserveShare == .25 and on.mine.reserveShare == .25)
+        assert(off.settings.protectStock == nil and on.mine.protectStock == nil)''')
 
     def test_an_old_profile_of_eight_numbers_still_works(self):
         run(FORM + r'''s.myProfile = { minROI = .3, minProfit = 7, vendorMinProfit = 6, vendorMinDeal = 5,

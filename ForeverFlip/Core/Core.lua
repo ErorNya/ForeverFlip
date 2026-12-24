@@ -1587,6 +1587,7 @@ local function logout()
     end
     -- Records compressed in memory come back first: every step below and the file see them as before.
     step("Data.thawAll", F.Data.thawAll, F.db)
+    step("Crafting.settle", F.Crafting.settle, true)
     step("Analytics.recordGold", F.Analytics.recordGold)
     step("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
@@ -1827,9 +1828,8 @@ function E.handle(event, ...)
     elseif event == "TRADE_SKILL_CLOSE" then
         E.recipesAt, E.recipesDue, E.recipeRetries = nil, nil, nil
     elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" then
-        -- Retail reports the actual output after UNIT_SPELLCAST_SUCCEEDED.
-        -- Keep the result payload optional for Forever clients that omit it.
-        F.Crafting.onResult(select(1, ...), select(2, ...))
+        F.Crafting.onResult(...)
+        return -- booked a moment later (F.Crafting.settle), which redraws the window
     elseif
         event == "TRADE_SKILL_SHOW"
         or event == "TRADE_SKILL_LIST_UPDATE"
@@ -2367,6 +2367,9 @@ function E.update(elapsed)
         E.recipesDue = nil
         part(dev, "Crafting.learn", readRecipes, now)
     end
+    if F.Crafting.settleDue(now) then
+        part(dev, "Crafting.settle", F.Crafting.settle)
+    end
     -- Timers on screen (the scan cooldown, a message running out) change without an event: the
     -- toolbar and the house pages are redrawn every second (UI.refreshTimers). The page itself only
     -- when item data arrived meanwhile (E.lateDirty: names and kinds of items), and every
@@ -2879,7 +2882,6 @@ SlashCmdList.FOREVERFLIP = function(msg)
                 #F.Deals.list
             )
         )
-        F.db.diag = { at = last.at, total = last.total, read = last.read, skipped = last.skipped, stats = U.copy(s) }
         -- The last full scan requests and how each ended.
         for i, e in ipairs(F.db.scanLog or {}) do
             if i > 5 then

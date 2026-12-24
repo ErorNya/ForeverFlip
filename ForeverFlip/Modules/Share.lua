@@ -1505,10 +1505,6 @@ local function pushOutboxFront(message)
     end
 end
 
-function S.outboxCount()
-    return outboxCount()
-end
-
 function S.messagesLeft()
     local count, items = 0, nil
     for i = outHead, outTail do

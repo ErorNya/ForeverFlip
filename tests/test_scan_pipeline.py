@@ -378,13 +378,17 @@ class FullScanPipelineTests(unittest.TestCase):
         journal[1]={kind='post',key='i:30',qty=4,hours=12,at=now}
         journal[2]={kind='expired',key='i:30',qty=4,lossQty=1,at=now}
         journal[3]={kind='sell',key='i:31',qty=8,at=now}
+        F.Trade.OUTCOMES_MIN=1
+        local function hours(slice)
+          local h,source=F.Trade.expectedHours('i:30',4,100,slice)
+          assert(source=='own posts');return h
+        end
         local slice={}
-        local a=F.Trade.ownOutcomes('i:30',slice)
-        assert(a.sold==0 and a.expired==1 and a.hours==12 and a.lot==4)
+        local unsold=hours(slice)
         journal[4]={kind='sell',key='i:30',qty=2,at=now}
-        assert(F.Trade.ownOutcomes('i:31',slice).sold==8)
-        assert(F.Trade.ownOutcomes('i:30',slice).sold==0)
-        assert(F.Trade.ownOutcomes('i:30',{}).sold==2 and F.Trade.ownOutcomes('i:30').sold==2)
+        assert(hours(slice)==unsold,'one slice reads the journal once')
+        local sold=hours({})
+        assert(sold<unsold and hours()==sold,'the next slice sees the sale')
         """)
 
     def test_purchase_totals_stay_separate_by_key_time_and_house(self):

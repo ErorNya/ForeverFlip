@@ -455,11 +455,6 @@ function T.figure(key, size, color)
     return nativeFont(key, GameFontHighlightSmall, color or C.white, size or 16.7, "", nil, "figure")
 end
 
--- A field's gold label beside its box (Sell at): the concept sets it in the regular weight.
-function T.labelFont()
-    return nativeFont("ForeverFlipLabel", GameFontHighlightSmall, C.gold, 11, "", nil, true)
-end
-
 -- Textures
 -- A flat rectangle that is ours: the game never owns it, so a strip pass leaves it alone.
 function T.rect(frame, layer, sub, color, alpha)
@@ -967,16 +962,6 @@ local function sliced(texture, file)
     if texture.SetTextureSliceMode then
         try(texture.SetTextureSliceMode, texture, 0)
     end
-end
-
--- The dark layer over the window while a page's own window is open, cut to the window's corners.
-function T.shade(owner, alpha)
-    local shade = owner:CreateTexture(nil, "BACKGROUND")
-    shade.ff = true
-    sliced(shade, "frame")
-    shade:SetAllPoints(owner)
-    shade:SetVertexColor(5 / 255, 5 / 255, 8 / 255, alpha)
-    return shade
 end
 
 -- The model's .btn .fill: a light layer over the button from its left edge as far as the work has

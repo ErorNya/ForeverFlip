@@ -78,8 +78,11 @@ D.BULK_ALL = 100
 D.BULK_RECOVERY = 40
 -- The quick check: the deals listed are D.QUICK_AGE seconds old or more (a scan of an hour ago, the
 -- auction house opened again) and nothing else is going on: the same one query for the lowest price
--- of every item takes out the deals nobody sells any more and those whose lowest price leaves no
--- profit. Check all removed them all at once the moment it was pressed; now they go first.
+-- of every item takes out the deals whose lowest price leaves no profit.
+-- Gear is not asked about: the query knows an item by its ID alone, and WoW Forever answers that
+-- with an empty row (price 0, quantity 0) for gear on sale under its own level and ending. An empty
+-- row proves nothing for other items either: on 16 and 17 December all four such offers Check all
+-- searched again were still for sale. So a deal with an empty row stays (`uncertain`).
 D.QUICK_AGE = 120
 -- Checking the bags (Check all on My items): a full scan up to this old stands for the searches of
 -- the items it did not see, and one item's search gets at most D.BAG_SEARCH_TIME seconds of waiting
@@ -200,10 +203,6 @@ local function resaleCap(market, history, cap)
         return nil, true
     end
     return market or cap
-end
-
-function D.resaleCap(market, history)
-    return resaleCap(market, history, F.Market.saleCap(history))
 end
 
 -- The day is the player's calendar day, as in Analytics: counted from UTC midnight, the limit came
@@ -794,12 +793,15 @@ end
 
 -- How sure a deal is to pay back at its Sells at price (0 to 1, Market.confidence), and the parts
 -- of it: a vendor deal is sure (a merchant pays at once); a resale is reckoned from its sales.
-D.SURE_KEEP = 30
--- Each entry of the caches below (Sure, the estimates from similar items, the site's Sure) is kept
--- up to D.SURE_SPREAD seconds less than D.SURE_KEEP, by its price or item: a page works out all of
--- its deals at once, and when they all ran out together one redraw every 30 seconds took half a
+-- Seconds a Sure is kept while nothing it is reckoned from changes. Only the age of the sales moves
+-- it then: over an hour by 0.1 percentage points at most, on 6,501 items of a real save.
+D.SURE_KEEP = 600
+-- The same for the estimates from similar items and the site's Sure.
+D.ESTIMATE_KEEP = 30
+-- An entry of these caches is kept up to this share of its time less, by its price or item: a page
+-- works out all of its deals at once, and when they all ran out together one redraw took half a
 -- second on 317 deals.
-D.SURE_SPREAD = 15
+D.SURE_SPREAD = 0.5
 local function spreadOf(v)
     local n
     if type(v) == "number" and U.finite(v) then
@@ -811,27 +813,21 @@ local function spreadOf(v)
     end
     return (n % 151) / 151 * D.SURE_SPREAD
 end
-local function kept(entry, now, by)
-    return entry and now >= entry.at and now - entry.at < D.SURE_KEEP - spreadOf(by)
+local function kept(entry, now, by, keep)
+    return entry and now >= entry.at and now - entry.at < (keep or D.ESTIMATE_KEEP) * (1 - spreadOf(by))
 end
 D.sureCache = {}
 local WEAK_VALUES = { __mode = "v" }
 -- Items whose Sure is kept. Tooltips work it out for every item hovered in the bags, about 2 KB an
--- item, and nothing dropped an item until the auction house closed: past this many, the items
--- whose every price is out of date are dropped.
+-- item, and nothing dropped an item until the auction house closed: past this many, the items not
+-- asked for in the last D.SURE_IDLE seconds are dropped.
 D.SURE_ITEMS = 300
+D.SURE_IDLE = 30
 D.sureItems = 0
 function D.sureSweep(now)
     local n = 0
     for key, slots in pairs(D.sureCache) do
-        local live = false
-        for _, entry in pairs(slots.prices) do
-            if now >= entry.at and now - entry.at < D.SURE_KEEP then
-                live = true
-                break
-            end
-        end
-        if live then
+        if now >= slots.asked and now - slots.asked < D.SURE_IDLE then
             n = n + 1
         else
             D.sureCache[key] = nil
@@ -953,6 +949,7 @@ function D.sureAt(key, price, now)
             dailyAt = daily and daily.at,
             dailyUnits = daily and daily.units,
             dailyDays = daily and daily.days,
+            asked = now,
             prices = {},
         }
         if not D.sureCache[key] then
@@ -963,6 +960,7 @@ function D.sureAt(key, price, now)
         end
         D.sureCache[key] = slots
     end
+    slots.asked = now
     -- The site's rate, when there is one, is the prior of the item's own sales (Market.confidence).
     local siteRate, siteAt, siteHours = importedRate(key, h, price, now)
     local prior = siteRate
@@ -979,7 +977,7 @@ function D.sureAt(key, price, now)
     local c = slots.prices[price]
     local queue = checkedQueue(key, price, h, now)
     local ahead = queue and queue.ahead
-    local hit = kept(c, now, price) and c.prior == prior and c.siteAt == siteAt and c.ahead == ahead
+    local hit = kept(c, now, price, D.SURE_KEEP) and c.prior == prior and c.siteAt == siteAt and c.ahead == ahead
     if F.Log.dev() then
         F.Log.cache("sure", hit, D.sureItems, c and now - c.at)
     end
@@ -1009,16 +1007,6 @@ function D.sureAt(key, price, now)
         ahead = ahead,
     }
     return sure, parts
-end
-
--- Sure with its 80% limits (Market.sureLimits), from the parts kept with the Sure of that price.
--- Returns sure, low, high; nil when there is no Sure.
-function D.sureRange(key, price, now)
-    local sure, parts = D.sureAt(key, price, now)
-    if not U.finite(sure) then
-        return nil
-    end
-    return sure, F.Market.sureLimits(sure, parts)
 end
 
 -- Est./day and Sure of a gear ending from the item's other endings, each at its own usual price:
@@ -1785,7 +1773,7 @@ end
 -- Sure from the site's community scans alone (Market.rateConfidence), for an item none of the
 -- player's own scan pairs has measured yet: the rate Est./day falls back to (importedRate) over the
 -- hours the community watched it. Nil without a current site rate.
--- Kept D.SURE_KEEP seconds a key and price, as D.sureAt: the pages ask for it on every refresh.
+-- Kept D.ESTIMATE_KEEP seconds a key and price: the pages ask for it on every refresh.
 D.siteSureCache = setmetatable({}, { __mode = "k" })
 -- The site works its Sure out at an item's usual price, behind every cheaper lot: thousands of units
 -- of a busy commodity make that 0. A lot posted under them waits behind none, so the site's figure
@@ -5724,7 +5712,7 @@ function D.quickCheck(now)
     local ids, idSet = {}, {}
     for _, d in ipairs(D.list) do
         local item = U.parseKey(d.key)
-        if item and not idSet[item.id] and not D.quickDone[item.id] then
+        if item and item.kind ~= "gear" and not idSet[item.id] and not D.quickDone[item.id] then
             idSet[item.id] = true
             ids[#ids + 1] = item.id
             if #ids >= D.PRE_IDS then
@@ -5781,8 +5769,8 @@ function D.quickStep()
         if item and pre.idSet[item.id] and not fresh and not uncertain(pre, low, item) and not awaited(d.key) then
             if not price then
                 stale = true
-            elseif item.kind ~= "item" then
-                -- Gear and commodities: the browse price is one unit's (an item stack's is not).
+            elseif item.kind == "commodity" then
+                -- A commodity's browse price is one unit's (an item stack's is not).
                 stale = above(d.key, price, d)
             end
         end
@@ -6503,7 +6491,7 @@ function D.stepDue(open)
     if D.backgroundRetry or F.Sniper.quick or #D.list > 0 and (settings().autoVerify or quickDue(clock())) then
         return true
     end
-    return settings().sniper and D.scope and (#F.Sniper.candidates > 0 or F.Scan.hot and #F.Scan.hot > 0) or false
+    return settings().sniper and D.scope and #F.Sniper.candidates > 0 or false
 end
 
 -- Timeouts, retries, and automatic verification of the best unverified deals.
@@ -6731,52 +6719,31 @@ function D.needsBrowse(key)
     return item ~= nil and (item.kind == "gear" or D.byName[item.id] == true) and F.AH.canSearchGear() and true or false
 end
 
--- Sniper: exact checks of candidates found by browse rounds. Without browse support, cycle through
--- hot items from the last full scan, with at most one search per second.
+-- Sniper: exact checks of candidates found by browse rounds.
 function D.snipe()
-    local hot = F.Scan.hot
-    if not (F.db.settings.sniper or F.Sniper.quick) or not D.scope then
+    if not F.Sniper.active() or not D.scope then
+        return false
+    end
+    -- A quick scan checks its candidates once every page is read (Sniper.step).
+    local quick = F.Sniper.quick
+    if #F.Sniper.candidates == 0 or quick and (not quick.done or #F.Sniper.backlog > 0) then
         return false
     end
     -- The throttle is only looked at (AH.available): with a stuck throttle AH.ready lets one message
     -- through, and taking it here left none for the search itself, nor for the Buy button.
-    if F.Sniper.active() then
-        -- A quick scan checks its candidates once every page is read (Sniper.step).
-        local quick = F.Sniper.quick
-        if #F.Sniper.candidates == 0 or quick and (not quick.done or #F.Sniper.backlog > 0) then
-            return false
-        end
-        local t = precise()
-        local recent = D.sentAtBack(D.SNIPE_BURST)
-        local gap = recent and t - recent < 60 and D.SNIPE_GAP or D.GAP
-        if t - (D.lastRequest or -10) < gap or not F.AH.available() then
-            return false
-        end
-        local key = F.Sniper.next()
-        if key and D.request(key, D.verifyCallback, "sniper", true) then
-            D.snipes = (D.snipes or 0) + 1
-            return true
-        end
-        if key then
-            F.Sniper.putBack(key)
-        end
+    local t = precise()
+    local recent = D.sentAtBack(D.SNIPE_BURST)
+    local gap = recent and t - recent < 60 and D.SNIPE_GAP or D.GAP
+    if t - (D.lastRequest or -10) < gap or not F.AH.available() then
         return false
     end
-    if not hot or #hot == 0 then
-        return false
-    end
-    if precise() - (D.lastRequest or -10) < 1 or not F.AH.available() then
-        return false
-    end
-    D.snipeIndex = (D.snipeIndex or 0) % #hot + 1
-    local key = hot[D.snipeIndex]
-    local d = D.get(key)
-    if d and d.verified and clock() - d.verified < D.FRESH then
-        return false
-    end
-    if D.request(key, D.verifyCallback, "sniper") then
+    local key = F.Sniper.next()
+    if key and D.request(key, D.verifyCallback, "sniper", true) then
         D.snipes = (D.snipes or 0) + 1
         return true
+    end
+    if key then
+        F.Sniper.putBack(key)
     end
     return false
 end

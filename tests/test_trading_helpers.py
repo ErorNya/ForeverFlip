@@ -44,11 +44,6 @@ class CraftedMaterialTests(unittest.TestCase):
             if p.id==2 then assert(p.cost==math.floor(6*cloth+10), p.cost) end
         end''')
 
-    def test_shop_materials_lists_what_to_buy_for_the_made_material(self):
-        run(CRAFTS + '''assert(C.shopMaterials(2,1)==2)
-        assert(F.Shopping.entry('c:10').qty==6 and F.Shopping.entry('c:2320').qty==1)
-        assert(F.Shopping.entry('c:50')==nil, 'the bolts are made')''')
-
     def test_material_order_expands_made_materials_with_numeric_totals(self):
         run(CRAFTS + '''local order=C.materialOrder(C.plan(2));assert(#order==2)
         local totals={};for _, item in ipairs(order) do totals[item.key]=item.total end

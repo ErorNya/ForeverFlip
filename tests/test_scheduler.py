@@ -5,7 +5,7 @@ from test_addon import SETUP, SNIPE, run
 
 BACKGROUND = SNIPE + '''
 ForeverFlip.db.settings.sniper=false;fullScan()
-ForeverFlip.db.settings.sniper=true;ForeverFlip.db.settings.autoVerify=true
+ForeverFlip.db.settings.sniper=true;ForeverFlip.db.settings.autoVerify=true;sniperFound('c:40')
 run(1.1)
 assert(ForeverFlip.Deals.search.key=='c:40')
 '''
@@ -71,14 +71,14 @@ class SchedulerTests(unittest.TestCase):
     def test_manual_check_promotes_matching_background_retry_without_duplicate_query(self):
         run(BACKGROUND + '''local D,T=ForeverFlip.Deals,ForeverFlip.Trade
         fire('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED');T.checkPrice('c:40')
-        assert(D.pending('c:40'));ForeverFlip.Scan.hot={};run(2.2)
+        assert(D.pending('c:40'));run(2.2)
         assert(D.search.key=='c:40' and D.search.source=='manual');answer()
         run(1.1)
         assert(T.prices['c:40'] and not D.search and not (D.requests[1] or D.backgroundRetry))''')
 
     def test_sniper_switch_works_without_automatic_deal_verification(self):
         run(SNIPE + '''ForeverFlip.db.settings.sniper=false;fullScan()
-        ForeverFlip.Deals.setSniper(true);run(1.1)
+        ForeverFlip.Deals.setSniper(true);sniperFound('c:40');run(1.1)
         assert(not ForeverFlip.db.settings.autoVerify and ForeverFlip.Deals.search.key=='c:40')''')
 
     def test_house_close_clears_manual_queue_and_finishes_callbacks_once(self):

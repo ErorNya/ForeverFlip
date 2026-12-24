@@ -1343,9 +1343,6 @@ end
 function U.dayCm(d)
     return U.dayField(d, "cm")
 end
-function U.dayCmin(d)
-    return U.dayField(d, "cmin")
-end
 function U.dayLm(d)
     return U.dayField(d, "lm")
 end

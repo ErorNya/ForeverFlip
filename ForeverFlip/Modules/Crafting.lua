@@ -994,22 +994,10 @@ function C.computeProfits(countUnlearned, now, history, partial)
     return partial and mergePrices(partial, out) or out, unlearned, ctx
 end
 
--- A saved recipe was cast (a recipe's ID is its spell's). Materials the player holds as
--- positions (bought on the auction house) carry their cost to the product as a chain
--- (F.Data.convert); materials not held are not counted. Nothing when no material is held.
-C.pending = C.pending or {}
-
-function C.onCast(spellID)
-    local r = spellID and recipes()[spellID]
-    if type(r) ~= "table" or type(r.r) ~= "table" or not r.out then
-        return nil
-    end
-    -- Retail can report the successful cast before the result and bag delta. Keep
-    -- the plan pending until the result event identifies the actual yield.
-    if F.AH.isRetail and F.AH.isRetail() then
-        C.pending[spellID] = { at = F.Engine.clock() }
-        return nil
-    end
+-- Books one craft of a saved recipe. Materials the player holds as positions (bought on the
+-- auction house) carry their cost to the products as a chain (F.Data.convert); materials not held
+-- are not counted. Nothing when no material is held.
+local function bookCraft(r, products)
     local char = F.Engine.char()
     local inputs = {}
     for _, m in ipairs(r.r) do
@@ -1018,37 +1006,133 @@ function C.onCast(spellID)
             inputs[#inputs + 1] = { key = key, qty = m[2] or 1 }
         end
     end
-    local out = F.AH.keyFor(r.out)
-    if #inputs == 0 or not out then
-        return nil
+    if #inputs > 0 and #products > 0 then
+        F.Data.convert(char, "craft", inputs, products, F.Engine.clock())
     end
-    return F.Data.convert(char, "craft", inputs, { { key = out, name = r.name, qty = r.n or 1 } }, F.Engine.clock())
 end
 
-function C.onResult(spellID, quantity)
-    local pending = C.pending and C.pending[spellID]
-    if not pending then
-        return nil
+-- A product goes by its item's name, which its sale's mail carries: a recipe can have another one
+-- (Smelt Bronze makes Bronze Bar).
+local function addProduct(products, id, qty, link)
+    local key = F.AH.keyFor(id, link)
+    if not key then
+        return
     end
-    C.pending[spellID] = nil
-    local r = recipes()[spellID]
-    if type(r) ~= "table" then
-        return nil
-    end
-    local char = F.Engine.char()
-    local inputs = {}
-    for _, m in ipairs(r.r or {}) do
-        local key = F.AH.keyFor(m[1])
-        if key and char.positions[key] then
-            inputs[#inputs + 1] = { key = key, qty = m[2] or 1 }
+    for _, p in ipairs(products) do
+        if p.key == key then
+            p.qty = p.qty + qty
+            return
         end
     end
-    local out = F.AH.keyFor(r.out)
-    if #inputs == 0 or not out then
-        return nil
+    products[#products + 1] = { key = key, name = U.itemInfo(id), qty = qty }
+end
+
+-- WoW Forever books a craft when it is cast. Retail books it from its results
+-- (TRADE_SKILL_ITEM_CRAFTED_RESULT), because only they tell the units and the quality. A result
+-- names the item and not the recipe, so the cast waits until a result brings an item its recipe
+-- makes. One craft can send several results: they share an operationID and are booked together
+-- C.RESULT_WAIT seconds after the first (the game's own list of results waits 0.35).
+C.RESULT_WAIT = 0.5
+-- Seconds a cast waits for its result. Some never get one: an enchant put on an item makes no product.
+C.CAST_KEEP = 10
+C.casts, C.results = {}, {}
+
+-- The items a recipe makes: on Retail each quality of a reagent or a potion is an item of its own.
+local function madeBy(spellID, r)
+    local items = { [r.out] = true }
+    for _, id in ipairs(C_TradeSkillUI.GetRecipeQualityItemIDs(spellID) or {}) do
+        items[id] = true
     end
-    local qty = U.finite(quantity) and math.max(1, math.floor(quantity)) or r.n or 1
-    return F.Data.convert(char, "craft", inputs, { { key = out, name = r.name, qty = qty } }, F.Engine.clock())
+    return items
+end
+
+local function forgetCasts(now)
+    while C.casts[1] and now - C.casts[1].at > C.CAST_KEEP do
+        table.remove(C.casts, 1)
+    end
+end
+
+-- A saved recipe was cast (a recipe's ID is its spell's).
+function C.onCast(spellID)
+    local r = spellID and recipes()[spellID]
+    if type(r) ~= "table" or type(r.r) ~= "table" or not r.out then
+        return
+    end
+    if F.AH.isRetail() then
+        local now, order = GetTime(), C_CraftingOrders.GetClaimedOrder()
+        forgetCasts(now)
+        -- What is made for a crafting order goes to the customer.
+        if not order or order.spellID ~= spellID then
+            C.casts[#C.casts + 1] = { recipe = r, items = madeBy(spellID, r), at = now }
+        end
+        return
+    end
+    local products = {}
+    addProduct(products, r.out, r.n or 1)
+    bookCraft(r, products)
+end
+
+-- `data` is the event's CraftingItemResultData. Its quantity includes the units of a multicraft. The
+-- reward for a first craft and an item enchanted in place are not products.
+function C.onResult(data)
+    if
+        not F.AH.isRetail()
+        or not validID(data.itemID)
+        or not validID(data.quantity)
+        or data.firstCraftReward
+        or data.isEnchant
+    then
+        return
+    end
+    F.AH.keyFor(data.itemID, data.hyperlink) -- asks for an item not seen yet, so its kind is known when it is booked
+    local operation, craft = data.operationID, nil
+    for _, waiting in ipairs(C.results) do
+        if operation ~= 0 and waiting.operation == operation then
+            craft = waiting
+        end
+    end
+    if not craft then
+        craft = { operation = operation, due = GetTime() + C.RESULT_WAIT }
+        C.results[#C.results + 1] = craft
+    end
+    craft[#craft + 1] = { id = data.itemID, qty = data.quantity, link = data.hyperlink }
+end
+
+-- The oldest cast whose recipe makes one of the items.
+local function takeCast(craft)
+    for i, cast in ipairs(C.casts) do
+        for _, made in ipairs(craft) do
+            if cast.items[made.id] then
+                return table.remove(C.casts, i)
+            end
+        end
+    end
+end
+
+function C.settleDue(now)
+    return C.results[1] ~= nil and now >= C.results[1].due
+end
+
+-- Books the crafts whose results are in; `all`: also those that could still get another one (logout).
+function C.settle(all)
+    local now = GetTime()
+    forgetCasts(now)
+    while C.results[1] and (all or C.settleDue(now)) do
+        local craft = table.remove(C.results, 1)
+        local cast = takeCast(craft)
+        if cast then
+            local products = {}
+            for _, made in ipairs(craft) do
+                if cast.items[made.id] then
+                    addProduct(products, made.id, made.qty, made.link)
+                end
+            end
+            bookCraft(cast.recipe, products)
+            F.Engine.changed()
+        else
+            F.Log.devTrace("craft.result", "item %d x%d fits no cast", craft[1].id, craft[1].qty)
+        end
+    end
 end
 
 -- Units of an item the player already has, in the bags, the bank and the mail (the bank and the
@@ -1506,60 +1590,6 @@ function C.canMake(row, now)
     local n = plan and plan.output or nil
     C.canMakeCache[row.id] = { row = row, at = now, n = n }
     return n
-end
-
--- Puts the materials of the plan (C.plan) on the shopping list: each the units to buy, at the
--- price limit that keeps the crafts paying. Returns the entries added and the plan. With `count`,
--- the materials of that many crafts at their usual cost, less what the bags and the bank hold.
-function C.shopMaterials(recipeID, count)
-    local r = recipes()[recipeID]
-    if not r then
-        return 0
-    end
-    if not count then
-        local plan, why = C.plan(recipeID)
-        if not plan then
-            return 0, nil, why
-        end
-        local added = 0
-        local first
-        for _, w in ipairs(C.materialOrder(plan)) do
-            if F.Shopping.widen(w.key, w.max, w.qty, w.name) then
-                first = first or w.key
-                added = added + 1
-            end
-        end
-        return added, plan, nil, first
-    end
-    local needs = {}
-    for _, slot in ipairs(recipeSlots(r)) do
-        local option = slot.options and slot.options[1]
-        if option then
-            needs[option[1]] = (needs[option[1]] or 0) + (option[2] or 1) * count
-        end
-    end
-    for id, qty in pairs(needs) do
-        needs[id] = qty - C.have(id)
-    end
-    return C.shopNeeds(needs)
-end
-
--- Puts materials on the shopping list, each at its usual cost (what is cheaper to make is replaced
--- by its materials, C.expand): needs[itemID] = units to buy. Returns
--- how many entries the list took and the first key to show.
-function C.shopNeeds(needs)
-    local added = 0
-    local first
-    for _, w in ipairs(C.needOrder(needs)) do
-        -- An entry already there is widened, its quantity not added to: an entry never counts
-        -- down as units are bought (F.Shopping.bought), so each click would grow it by a day of
-        -- materials.
-        if F.Shopping.widen(w.key, w.max, w.qty, w.name) then
-            first = first or w.key
-            added = added + 1
-        end
-    end
-    return added, first
 end
 
 -- C.needOrder in the two lists of C.materialList: to buy at the auction house, and at a merchant.

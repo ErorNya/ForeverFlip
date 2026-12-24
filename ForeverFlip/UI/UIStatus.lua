@@ -709,6 +709,11 @@ function UI.highlightBrowse()
         end
         return
     end
+    -- Forever Flip's page stands over the Buy tab, which the game still counts as shown: nobody sees
+    -- its rows, and walking them took 8 ms twice a second.
+    if F.Engine.screen().covers then
+        return
+    end
     for _, spec in ipairs(BUY_LISTS) do
         local frame = rawget(AuctionHouseFrame, spec[1])
         local list = type(frame) == "table" and rawget(frame, "ItemList")
