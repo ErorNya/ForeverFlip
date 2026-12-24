@@ -172,6 +172,23 @@ class SiteDemand(unittest.TestCase):
         assert(D.rateOf(key,h,100,now).perDay==0)
         ''')
 
+    def test_the_forecast_stands_until_the_own_scans_have_watched_for_longer(self):
+        run(SITE + '''
+        ForeverFlipShared.scans[1]=text.."//fc."..S.enc(32500).."."..S.enc(825000)..".k/sh.0.4/0.2s"
+        ForeverFlipShared.revisions[scope]='ac.01'
+        assert(F.Raw.importCommunity()==1)
+        M.recordSales(h,{},900,now) -- 15 minutes of the player's own, against two hours of the site
+        local e=D.rateOf(key,h,100,now)
+        assert(e.siteOnly and e.perDay==3.25, tostring(e.perDay))
+        local sure, approx=D.sureOf(key,100,1,now)
+        assert(approx and math.abs(sure-0.825)<0.001, tostring(sure))
+        assert(D.siteDemand(key,h,100,now).stands)
+        for i=1,8 do M.recordSales(h,{},900,now) end
+        e=D.rateOf(key,h,100,now)
+        assert(not e.siteOnly and e.perDay<3.25, 'the longer sample is the own one now')
+        assert(not D.siteDemand(key,h,100,now).stands and not select(2,D.sureOf(key,100,1,now)))
+        ''')
+
     def test_legacy_month_counts_covered_days_and_never_qualifies_an_unverified_buy(self):
         run(SITE + '''
         ForeverFlipShared.scans[1]=text.."0.28.2s.5.0/e.28.2s.5.0/t.28.2s.5.6"
@@ -234,8 +251,8 @@ class SiteDemand(unittest.TestCase):
         UI.refreshSell()
         local text=UI.sellBox.full()
         assert(text:find(UI.siteDemandNote(),1,true),text)
-        assert(text:find(UI.C.warn..'~2.0|r',1,true),text)
-        assert(UI.sellInsight.metrics[3]:GetText()=='~1.0 d',UI.sellInsight.metrics[3]:GetText())
+        assert(text:find(UI.C.warn..'~3.6|r',1,true),text)
+        assert(UI.sellInsight.metrics[3]:GetText()=='~13 h',UI.sellInsight.metrics[3]:GetText())
         ''')
 
     def test_stale_site_demand_is_muted_and_never_blends_into_a_fresh_local_sample(self):
@@ -243,7 +260,7 @@ class SiteDemand(unittest.TestCase):
         local later=at+4*3600
         local old=D.rateOf(key,h,100,later,2)
         local text=UI.perDayText(old.perDay,D.qualityAt(key,100,later),old)..' | '..UI.rateSource(old)
-        assert(text:find(UI.C.dim..'~4.0|r',1,true) and text:find('Site (old data)',1,true),text)
+        assert(text:find(UI.C.dim..'~7.2|r',1,true) and text:find('Site (old data)',1,true),text)
         local v=UI.insights[1]
         UI.fillInsight(v,{key=key,qty=2},h,later)
         assert(v.siteDemand and v.siteDemand.stale)
@@ -272,8 +289,8 @@ class SiteDemand(unittest.TestCase):
     def test_rate_belongs_to_the_matching_house_key_and_snapshot(self):
         run(SITE + '''
         local e=D.rateOf(key,h,100,now)
-        assert(e.known and e.perDay==4 and e.siteOnly and e.siteAt==at and e.age==60 and not e.stale)
-        assert(D.rateOf(key,h,200,now).perDay==2)
+        assert(e.known and e.perDay==7.2 and e.siteOnly and e.siteAt==at and e.age==60 and not e.stale)
+        assert(D.rateOf(key,h,200,now).perDay==3.6)
         assert(not D.rateOf('c:11',h,100,now).known)
         assert(not D.rateOf(key,h,100,at-601).known)
         assert(not D.rateOf(key,h,100,at+S.MAX_AGE+1).known)
@@ -308,12 +325,12 @@ class SiteDemand(unittest.TestCase):
         run(SITE + '''
         local sale=D.rateOf(key,h,100,now,2)
         local sure,approx=D.sureOf(key,100,2,now)
-        local expected=M.rateConfidence(h,4,24,100,1,now,at,1)
-        assert(sale.perDay==4 and approx and sure==expected and not D.qualityAt(key,100,now).reliable)
+        local expected=M.rateConfidence(h,7.2,24,100,1,now,at,1)
+        assert(sale.perDay==7.2 and approx and sure==expected and not D.qualityAt(key,100,now).reliable)
         assert(UI.rateSource(sale):find('Site',1,true),UI.rateSource(sale))
         UI.showHistory(key)
         local figures=UI.historyFrame.figures
-        assert(figures[3].value:GetText():find('4.0',1,true),figures[3].value:GetText())
+        assert(figures[3].value:GetText():find('7.2',1,true),figures[3].value:GetText())
         assert(UI.historyFrame.view.source:GetText():find('Site',1,true),UI.historyFrame.view.source:GetText())
         assert(figures[2].value:GetText():find(F.Util.money(100),1,true))
         for _,v in ipairs(UI.insights) do
@@ -323,9 +340,9 @@ class SiteDemand(unittest.TestCase):
                 original(i,value,note)
             end
             UI.fillInsight(v,{key=key,qty=2,price=10},h,now)
-            assert(v.metrics[3]:GetText()=='~12 h' and label=='Site',v.metrics[3]:GetText())
+            assert(v.metrics[3]:GetText()=='~7 h' and label=='Site',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,sellPrice=200},h,now)
-            assert(v.metrics[3]:GetText()=='~1.0 d' and label=='Site')
+            assert(v.metrics[3]:GetText()=='~13 h' and label=='Site',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,perDay=2},h,now)
             assert(v.metrics[3]:GetText()=='~1.0 d' and not label)
             UI.fillInsight(v,{key=key,qty=2,vendor=true},h,now)

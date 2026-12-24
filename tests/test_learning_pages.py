@@ -46,7 +46,7 @@ class CraftingLearningTests(unittest.TestCase):
             reagentSlotSchematics={{required=true,quantityRequired=2,reagents={{itemID=10}}}}} end,
         }
         fullScan();fire('TRADE_SKILL_SHOW')
-        local key=F.AH.keyFor(70);assert(key=='g:70:heavy copper broadsword',key)
+        local key=F.AH.keyFor(70);assert(key=='g:70:#14323',key)
         local usual=F.Market.usual(F.Data.market(F.db,F.Engine.scope()).history[key]);assert(usual,'scanned')
         local p=F.Crafting.profits()[1]
         assert(p.route=='auction' and p.value==F.Market.net(usual,1)-F.Market.postDeposit(70,'gear',1),

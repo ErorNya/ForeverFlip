@@ -353,7 +353,7 @@ class SniperShoppingGearTests(unittest.TestCase):
         lua = runtime()
         lua.execute('''addItem(80,'Lionheart Helm',1,'gear')''' + FAST + '''local F=ForeverFlip
         local key;F.Shopping.find(link(80),function(k) key=k end)
-        assert(key=='g:80:lionheart helm' and not F.Data.market(F.db,F.Engine.scope()).history[key])
+        assert(key=='g:80:#14323' and not F.Data.market(F.db,F.Engine.scope()).history[key])
         F.Shopping.add(key,100000,1,'Lionheart Helm')
         addAuction(80,50000,1,'Seller')
         Sn.read({{id=80,minPrice=50000,qty=1}})

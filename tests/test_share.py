@@ -130,7 +130,7 @@ class ShareTests(unittest.TestCase):
 
     def test_history_of_several_days_travels_and_is_merged(self):
         run(SHARE + '''local h=F.Data.market(F.db,F.Engine.scope()).history
-        local key=next(h);local today=math.floor(F.Scan.last.at/86400)
+        local key='g:20:#14323';local today=math.floor(F.Scan.last.at/86400) -- its price is near the days below
         h[key].days={{d=today-3,min=900,m=1000,n=4,s=2},{d=today-1,min=950,m=1100,n=5,s=1},{d=today,min=990,m=1200,n=6}}
         local snap=Sh.snapshot();assert(snap.history)
         local text=Sh.encode(snap);assert(text:sub(1,4)=='FF3|')

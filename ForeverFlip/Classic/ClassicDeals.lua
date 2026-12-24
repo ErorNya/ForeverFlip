@@ -141,7 +141,7 @@ ForeverFlip.classicWindow(function()
         headerTip(
             UI.dealTable.headers[6],
             "Est./day",
-            "Units bought per day at 85% of the Sells at price or more, not a sale probability. Counted from lots seen bought between full scans: a lot that got smaller is a sure sale; a lot that vanished whole counts only when the next scan shows its seller did not post the item again. Expired/cancelled lots, reposts at any price, your own purchases and one-off sweeps (above three times the usual scan pair) are left out.\n\nTwo usable full scans are required. Zero means none was bought; '-' means unknown. Orange: only whole lots were seen, no lot bought in part. Vendor deals need no auction-house resale.\n\nGrey estimates use data older than 3 hours. Checking a current price does not refresh sale history. Short observations are smoothed: one unit bought in 15 minutes counts as about 5-6 a day, not 96."
+            "Units bought per day at 85% of the Sells at price or more, not a sale probability. Counted from lots seen bought between full scans: a lot that got smaller is a sure sale; a lot that vanished whole counts only when the next scan shows its seller did not post the item again. Expired/cancelled lots, reposts at any price, your own purchases and one-off sweeps (above three times the usual scan pair) are left out.\n\nThe site's count stands until your own scans have watched the item for longer; without it two usable full scans are required. Zero means none was bought; '-' means unknown. Orange: only whole lots were seen, no lot bought in part. Vendor deals need no auction-house resale.\n\nGrey estimates use data older than 3 hours. Checking a current price does not refresh sale history. Short observations are smoothed: one unit bought in 15 minutes counts as about 5-6 a day, not 96."
         )
         headerTip(
             UI.dealTable.headers[7],
@@ -743,12 +743,15 @@ ForeverFlip.classicWindow(function()
                     )
             end
         end
-        local limits = UI.estimateLimits(d.quality)
+        -- Without scan pairs of the player's own the site's sales judged the reset (M.evaluateMedian).
+        local limits = UI.estimateLimits(d.siteSales and d or d.quality)
         if limits then
             risk = risk .. "  •  " .. limits
         end
         lines[#lines + 1] = risk
-        if d.quality then
+        if d.siteSales then
+            lines[#lines + 1] = UI.C.dim .. UI.siteDemandNote() .. "|r"
+        elseif d.quality then
             lines[#lines + 1] = UI.C.dim .. UI.sampleLine(d.quality) .. "|r"
         end
         if d.weak then

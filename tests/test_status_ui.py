@@ -225,7 +225,7 @@ class SaleabilityTableTests(unittest.TestCase):
         assert(type(header.scripts.OnEnter)=='function','estimate needs a caveat tooltip')
         header.scripts.OnEnter(header)
         local tip=GameTooltip:GetText()
-        assert(tip:find('Expired/cancelled') and tip:find('probability'),tip)
+        assert(tip:find('took down') and tip:find('probability'),tip)
         assert(tip:find('unknown') and tip:find('Zero') and tip:find('3 hours'),tip)
         header.scripts.OnLeave(header);assert(not GameTooltip:IsShown())
         ''')

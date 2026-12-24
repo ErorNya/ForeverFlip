@@ -156,15 +156,19 @@ class RebuildTests(unittest.TestCase):
 
 
 class BiasTests(unittest.TestCase):
-    def test_an_unknown_seller_reposting_a_lot_at_a_new_price_did_not_sell(self):
+    def test_a_new_lot_of_an_unknown_seller_hides_a_sale_only_at_the_same_price(self):
         run(BASE + '''local n = M.trackSales(seq{{100,5,3},{150,1,3}}, seq{{150,1,3},{120,5,3}}, 900)
+        assert(n == 5, n)
+        n = M.trackSales(seq{{100,5,2},{150,1,3}}, seq{{100,5,3},{150,1,3}}, 900)
         assert(n == 0, n)''')
 
-    def test_a_whole_lot_counts_half_in_est_per_day(self):
+    def test_a_whole_lot_counts_most_of_a_sale_in_est_per_day_and_half_in_sure(self):
         run(BASE + '''local h = {}
         M.recordSales(h, {[100] = 4}, 3600, now, {[100] = 4})
         local d = M.lotDemand(h, 100)
-        assert(d.units == 4 and d.sold == 2 and d.lots == 4, dump(d))''')
+        assert(d.units == 4 and math.abs(d.sold - 3.4) < 1e-9 and d.lots == 4, dump(d))
+        local _, parts = M.confidence(h, 100, 1, now)
+        assert(parts.units == 4 and parts.real == 0.5, dump(parts))''')
 
 
 class QualityTests(unittest.TestCase):

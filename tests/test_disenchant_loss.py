@@ -197,7 +197,7 @@ class LimitTests(unittest.TestCase):
     def test_the_disenchant_page_lists_it_for_review_and_names_the_limit(self):
         # The boots of the scan give 1 or 2 materials; at 2900 a single one does not pay for them.
         run(DE + '''local UI, D = F.UI, F.Deals
-        local key = 'g:60:rough boots'
+        local key = 'g:60:#14323'
         auctions[#auctions - 1].buyout = 2900
         fullScan()
         assert(D.forPurchase(key, 'disenchant'))
@@ -213,7 +213,7 @@ class LimitTests(unittest.TestCase):
 
     def test_an_item_over_the_limit_can_still_be_approved_once(self):
         run(DE + '''local UI, D = F.UI, F.Deals
-        local key = 'g:60:rough boots'
+        local key = 'g:60:#14323'
         auctions[#auctions - 1].buyout = 2900
         F.db.settings.disenchantMaxLoss = 0.05
         fullScan()

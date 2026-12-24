@@ -113,7 +113,7 @@ class BagKindTests(unittest.TestCase):
         assert(keys()[30] == 'i:30', 'the same key once the auction house answered')''')
 
     def test_a_guessed_kind_gives_way_to_the_auction_house_answer(self):
-        run(self.KINDS + '''assert(keys()[31] == 'g:31:odd blade', 'a weapon is guessed gear')
+        run(self.KINDS + '''assert(keys()[31] == 'g:31:#14323', 'a weapon is guessed gear')
         known = true
         assert(F.AH.kindOf(31) == 'item' and keys()[31] == 'i:31', tostring(F.AH.kindOf(31)))''')
 

@@ -293,14 +293,49 @@ class SiteSalesTests(unittest.TestCase):
         ctx.siteSure = function() return 0.7 end
         d = assert(M.evaluate(rows, ctx), 'the site sales make it a deal')
         assert(d.mode == 'flip' and d.siteSales and d.perDay == 12, tostring(d.perDay))
-        assert(d.review == nil, 'a deal, not a review row')''')
+        assert(d.review == nil, 'a deal, not a review row')
+        -- Two scans 15 minutes apart saw nobody buy: no reason to put days of the site's data aside.
+        M.recordSales(h, {}, 900, now)
+        assert(not M.evaluate(rows, ctx), 'the own pair decides against a mere count')
+        ctx.siteDemand = function() return { pairs = 2, perDay = 12, sold = 12, hours = 24, site = true, stands = true } end
+        d = assert(M.evaluate(rows, ctx), 'the forecast still makes it a deal')
+        assert(d.siteSales and d.perDay == 12 and d.evSure == 0.7, tostring(d.evSure))
+        ctx.trust = 0.25
+        d = M.evaluate(rows, ctx)
+        assert(d.perDay == 3, 'stock that did not sell lowers the site figure too')''')
+
+    def test_a_reset_without_own_sales_is_judged_by_the_site(self):
+        text = clean(run(BASE + '''local h = history(0)
+        local ctx = { kind = 'commodity', history = h, now = now, budget = 10000000,
+            deposit = function() return 0 end, settings = { minProfit = 100, minROI = 0.01 } }
+        local function site(perDay, pairs, sure)
+            ctx.siteDemand = function() return { pairs = pairs, perDay = perDay, hours = 24, site = true } end
+            ctx.siteSure = function() return sure end
+            return M.evaluateMedian(rows, ctx)
+        end
+        local units = 0
+        for _, r in ipairs(rows) do if r.unit < 10000 then units = units + r.qty end end
+        assert(units > 1)
+        assert(select(2, M.evaluateMedian(rows, ctx)) == 'too_much', 'one unit on trust without any sales')
+        local d, why = site(units, 2, 0.9)
+        assert(d, why)
+        assert(d.qty == units and d.sure == 0.9 and d.siteSales and not d.weak)
+        assert(site(units, 1, 0.9).weak, 'a few hours of site data are a weak find')
+        assert(select(2, site(units / 4, 2, 0.9)) == 'too_much', 'more than three days of sales')
+        assert(select(2, site(0, 2, 0.1)) == 'not_selling', 'watched for a day and nobody bought')
+        d = site(units, 2, 0.9)
+        d.key, d.kind, d.id = 'c:10', 'commodity', 10
+        return table.concat(UI.dealDetail(d, nil, h, now), ' ## ')'''))
+        self.assertIn('Site estimates use changes in listings', text)
+        self.assertNotIn('speculative', text)
+        self.assertNotIn('0 scan pairs', text)
 
     def test_site_demand_reads_the_community_rate_of_the_current_house(self):
         run(BASE + '''local h = { days = {}, community = { s = 24, h = 24 } }
         for i = 1, 5 do h.days[i] = { d = today - (5 - i), m = 10000, min = 10000, n = 10 } end
         market.history['c:10'] = h
         local site = assert(D.siteDemand('c:10', h, 10000, now))
-        assert(site.site and site.pairs == 2 and math.abs(site.perDay - 24 * D.COMMUNITY_SHARE) < 1e-9)
+        assert(site.site and site.pairs == 2 and math.abs(site.perDay - 24 * D.COMMUNITY_SHARE.c) < 1e-9)
         h.community.h = 4
         assert(D.siteDemand('c:10', h, 10000, now).pairs == 1, 'four hours of site data count as one pair')
         h.community = nil

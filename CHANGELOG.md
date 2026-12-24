@@ -42,6 +42,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Changed
 
+- **Est./day and Sure were measured against ten days of real sales and corrected.** A lot that disappears whole now counts as 0.85 of a sale in
+  Est./day, because at half the figures added up to 57 to 79% of what sold. Sure still counts it as half, which was more accurate there. Figures from
+  other players' scans depend on the kind of item: 75% of the units gone from a commodity were sold, but only 30% of gear.
+- **Market reset uses the site's sales** like an ordinary resale does. It went by your own scans alone, so without two of them close together every
+  reset was one speculative unit, and resets of goods that sell well were refused.
 - **Quick scan compares gear with its own version only.** The auction house says which version of an item a price belongs to, and the
   addon still compared the price with every version it knew. A cheap version no longer counts as a find because a dear one
   sells well, and a resale of the right version is listed at once. This was also most of the scan's work: on a copy of a real house it now
@@ -53,6 +58,14 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **A second scan soon after the first no longer empties the resale list.** Your own two scans took over from the site's days of sales, saw nobody buy in
+  those minutes, and nearly every resale went: a house with 865 of them was left with one. The site's figures now stay until your scans have
+  watched the item for longer.
+- **Sales between your scans are counted right.** Several lots of a commodity could each look bought in part, which made 2.7 times the real sales, and
+  any new lot of the same size made a sold one look posted again, so gear showed half of its sales and other items a quarter. Raw scans you kept
+  are counted again once, and without them the old counts fade within days.
+- **An ending of gear seen for the first time is judged by its own history at once.** Until the next login about 2,700 of 27,600 kinds of gear had
+  neither prices nor sales, so their deals were missing.
 - **The addon holds less memory after a full scan.** It kept the scan's item records unpacked for five minutes. They are now packed as
   soon as the deals are shown, 36 MB less on a copy of a real house.
 - **Between houses shows its rows soon after a full scan.** The page stood on "Comparing auction houses" for minutes, because the

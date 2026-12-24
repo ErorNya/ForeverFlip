@@ -328,7 +328,8 @@ function U.searchText(text)
 end
 
 -- Which ending number goes with a name of this client's language: F.db.gearEndings[id][n] = name
--- (lower case), the pairs in use; F.db.gearPending the pairs learned since D.adoptEndings last ran.
+-- (lower case), the pairs in use; F.db.gearPending the pairs learned since D.adoptEndings last ran
+-- (U.learnEnding puts most of them in use at once).
 -- The reverse (name -> number) is built per item when first asked.
 local reverse, reverseOf = {}, nil
 local function numbersOf(id)
@@ -382,6 +383,9 @@ end
 local keyIDs, keyVariants, keyValues, keyCount, keyEndings = {}, {}, {}, 0, nil
 local KEY_CACHE_KEEP = 4096
 
+-- The keys written by name this session, because the ending's number was not known.
+local named = {}
+
 -- After D.adoptEndings changed the pairs.
 U.itemRevision = 0
 function U.endingsChanged()
@@ -427,6 +431,24 @@ function U.learnEnding(id, number, name)
     F.db.gearPending = type(F.db.gearPending) == "table" and F.db.gearPending or {}
     F.db.gearPending[id] = F.db.gearPending[id] or {}
     F.db.gearPending[id][number] = name
+    -- An ending nobody wrote by name yet gets its numbered key from its first lot on. It waited for the
+    -- next login before, and in a full scan 2,656 of 27,628 kinds of gear stood apart from their history
+    -- and the site's prices, so none of them became a deal. One written by name keeps that key until the
+    -- login moves it, because purchases, posts and lists of this session hold it.
+    local all, key = F.db.gearEndings, "g:" .. id .. ":"
+    if type(all) ~= "table" or named[key .. name] or named[key .. U.fold(name)] then
+        return
+    end
+    for _, market in pairs(type(F.db.markets) == "table" and F.db.markets or {}) do
+        if type(market.history) == "table" and market.history[key .. name] ~= nil then
+            return
+        end
+    end
+    local active = type(all[id]) == "table" and all[id] or {}
+    if active[number] == nil then
+        active[number], all[id], reverse[id] = name, active, nil
+        U.itemRevision = U.itemRevision + 1
+    end
 end
 
 -- Item keys are strings:
@@ -436,7 +458,8 @@ end
 --                         <n> is the game's number of the ending (itemSuffix, 0 for none), the same
 --                         in every client language.
 --   "g:<itemID>:<name>"   gear whose ending number is not known yet: the full name in lower case.
---                         It moves to the numbered key once the number is learned (D.adoptEndings).
+--                         It moves to the numbered key at the login after the number was learned
+--                         (D.adoptEndings).
 function U.key(kind, id, name)
     local variant = kind == "commodity"
     if kind == "gear" then
@@ -452,6 +475,9 @@ function U.key(kind, id, name)
         if kind == "gear" then
             local number = U.endingNumber(id, variant)
             value = "g:" .. id .. ":" .. (number and "#" .. number or variant)
+            if not number then
+                named[value] = true
+            end
         else
             value = (variant and "c:" or "i:") .. id
         end

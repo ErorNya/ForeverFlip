@@ -123,7 +123,7 @@ def shortest(seed, order):
 class ActionOrderTests(unittest.TestCase):
     def test_the_books_hold_in_any_order(self):
         seen = collections.Counter()
-        for seed in range(1, int(os.environ.get('FF_ORDERS', 20)) + 1):
+        for seed in range(1, int(os.environ.get('FF_ORDERS', 30)) + 1):
             chance = random.Random(seed)
             order = ['scan'] + chance.choices(list(WEIGHTS), list(WEIGHTS.values()), k=40)
             if play(seed, order, seen):

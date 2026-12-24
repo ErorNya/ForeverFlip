@@ -64,7 +64,7 @@ class ReasonTests(unittest.TestCase):
 class DisenchantScanTests(unittest.TestCase):
     REVIEW = PAGE + '''
         local D,S=F.Deals,F.Scan
-        local key='g:60:rough boots'
+        local key='g:60:#14323'
         auctions[#auctions-1].buyout=3400 -- after the cut: 3705, a 9% return
         fullScan()
         local r=assert(D.review(key,'disenchant'))
@@ -74,7 +74,7 @@ class DisenchantScanTests(unittest.TestCase):
         run(PAGE + '''
         table.insert(auctions,1,table.remove(auctions,#auctions-1))
         fullScan()
-        local d=assert(F.Deals.forPurchase('g:60:rough boots','disenchant'))
+        local d=assert(F.Deals.forPurchase('g:60:#14323','disenchant'))
         assert(d.cost==400 and d.exit==3705 and d.profit==3305)''')
 
     def test_profitable_below_limit_is_visible_but_cannot_be_bought_until_rechecked(self):
@@ -178,7 +178,7 @@ class DisenchantScanTests(unittest.TestCase):
         for recheck in ("", "D.verifyCallback(key,{},true)", "D.verifyCallback(key,{{unit=4800,qty=1}},true)"):
             with self.subTest(recheck=recheck):
                 result = run(PAGE + '''
-                local D,S,key=F.Deals,F.Scan,'g:60:rough boots'
+                local D,S,key=F.Deals,F.Scan,'g:60:#14323'
                 local info=C_Item.GetItemInfo
                 F.db.vendor[60]=50
                 C_Item.GetItemInfo=function(id) if id~=60 then return info(id) end end

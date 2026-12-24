@@ -202,14 +202,19 @@ cancellation or expiry. New listings can hide purchases. After at least two obse
 the addon uses the following estimate in units per day (`Deals.communityRate`).
 
 ```
-site = 0.5 × units lost × 24 / hours watched
+site = share × units lost × 24 / hours watched
 at a price above the usual price, multiply site by usual price / asking price
 ```
 
-For example, eight fewer units over 24 hours give an estimate of four units a day. At twice
-the usual price the estimate is two. **Sells in** divides the selected quantity by that rate.
+The share is the part of those units that was sold, measured on ten days of one house. In scans shared by players it is
+0.75 for commodities, 0.5 for plain items and 0.3 for gear (`Deals.COMMUNITY_SHARE`), because they also count what expired or was cancelled.
+The site follows each lot, so its own count takes 0.9, 0.85 and 0.85 (`Deals.SITE_SHARE`).
+Eight units of a commodity gone from shared scans over 24 hours give six a day, and three at twice the usual price. **Sells in** divides the selected quantity by that rate.
 This measures how fast the market could absorb the units. Other sellers may be ahead in the queue.
 
+- The site also sends a **forecast** of Est./day and Sure made from days of hourly data. It is used in place of the player's own scans until
+  they have watched the item for longer (`Deals.siteStands`), on every page and when a scan looks for deals. After one pair of scans
+  15 minutes apart the own figure used to take over, and a house with 865 resale deals was left with one.
 - **Site** supplies an estimate when there is no usable local rate. The snapshot must match the
   item, auction house and timestamp. The same seven-day limit and ten-minute clock tolerance
   apply as for the price import. A missing or zero decline leaves demand unknown.
@@ -307,10 +312,15 @@ hours, longer. Two scans 5 minutes to 3 hours apart are compared lot by lot:
    - no cheaper lot of the item survived, because buyers take the cheapest units first. A vanished
      lot above a surviving cheaper one was cancelled or reposted.
 
-   A new lot of the same price and count in the same scan is a repost, not a sale.
+   Everything under a commodity lot that was bought in part was bought too, and at most one lot of an item
+   is left in part: any other that seems to have shrunk went whole while a smaller one was posted at its price.
+
+   A new lot of the same price and count in the same scan, or any new lot of the same seller, is a repost. A new
+   lot of an unknown seller at another price is not: in ten days of Blizzard's data, where lots have ids, one of the same size
+   came no more often after the cheapest lot was gone than in any other hour.
 4. **Confirmation.** A vanished lot is only a suspect (`h.pending`): a seller may cancel and post
    the same lot again later. The next scan of the item (up to 3 hours later) confirms it as sold
-   when no new lot of that price and count appeared, or when the item is gone from the house
+   when no new lot of that price and count, and none of that seller, appeared, or when the item is gone from the house
    altogether (`Market.confirmGone`). A suspect not checked within 3 hours is dropped. Partial
    purchases need no confirmation.
 
@@ -439,9 +449,9 @@ unknown sellers if seller exclusions apply.
 ### Market reset
 
 A reset buys every listing below the target so your relist can be the cheapest. An ordinary
-resale needs evidence of demand. With too little sales history, a reset can still qualify for
-one unit even if no sale has been measured. A reliable sample with zero demand rules it out.
-This difference can produce many speculative resets for gear with rare endings.
+resale needs evidence of demand. A reset is judged by the same sales: the site's until the own scans have
+watched the item for longer. Only when neither says enough can a reset qualify for one unit without a sale
+measured, and it is then marked as speculative. A reliable sample with zero demand rules it out.
 
 **Profit** assumes every unit sells. **Expected** takes the chance of a sale and the loss on
 failure into account. A `~` marks an estimate from other gear endings or similarly priced gear.
@@ -458,7 +468,7 @@ within 2 days (`M.SURE_HOURS`).
 | Part | What it is |
 | --- | --- |
 | n | Units seen bought at 85% of the price or more (`M.SOLD_FLOOR`), in h hours of lot-tracked scans (decayed). Est./day counts the same sales. |
-| real | `(part + whole / 2) / (part + whole)` of those units. A lot bought in part is a purchase; a lot that vanished whole may have been cancelled or moved and counts half. |
+| real | `(part + whole / 2) / (part + whole)` of those units (`M.SURE_LOT_WEIGHT`). A lot bought in part is a purchase; a lot that vanished whole may have been cancelled or moved and counts half. Est./day counts it at 0.85 (`M.LOT_WEIGHT`), which made the sum of its figures match what sold; for Sure half was more accurate. |
 | trust | Own results of the item: stock that did not sell lowers it (`Deals.trust`). |
 | m | Units per purchase near the price (`M.purchaseSize`, at least 1). Four units bought at once are one buyer. |
 | ahead | Units listed below the price at the last scan (`M.listedBelow`), or in a price check up to 5 minutes old that is newer than the scan (`Trade.unitsBelow`): buyers take them first. |
@@ -482,9 +492,11 @@ scans have tracked the item's lots, only the older measure is there: units that 
 the price (`h.flow`), which also counts expired, cancelled and reposted lots. Sure is then reckoned
 from those with every unit counted as a whole lot (real = 1/2) and capped at 50%
 (`M.FLOW_SURE_MAX`): a disappearance is no purchase seen. Green from 70%, yellow from 40%,
-red below. `site/forecasts.py` is the same formula for the site, and its test compares the two.
+red below. `site/forecasts.py` is the same formula for the site, and its test compares the two. The site counts the purchases from 95% of the
+price for Sure (`SURE_FLOOR`), because it watches for days. Gear gets a forecast for each ending from that ending's own sales; the
+item's usual ending stands in for 24 hours of them.
 
-An item without lots of its own compared over two scans takes the site's Sure (`Deals.siteSure`). The site works it out at the usual
+An item the site has watched for longer than the own scans takes the site's Sure (`Deals.siteSure`). The site works it out at the usual
 price, behind every cheaper lot, so a busy commodity can read 0 there while a lot posted under all others would sell
 first. The site's figure is therefore only the least Sure can be once the cheaper lots are known: below the usual price from a check, the
 last scan or the site's cheapest price, and from the usual price up from a check or a scan newer than the site's. The chance is then

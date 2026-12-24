@@ -676,7 +676,7 @@ local function sharedRate(key, h, usual)
     if (c.h or 0) < A.HOUSE_SHARED_HOURS or (c.s or 0) < A.HOUSE_SHARED_SOLD then
         return nil
     end
-    return F.Deals.communityRate(h, usual)
+    return F.Deals.communityRate(h, usual, nil, key)
 end
 -- A shared scan of the house newer than the player's own, or nil.
 local function newerShared(h)

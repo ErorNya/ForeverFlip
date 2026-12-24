@@ -213,7 +213,9 @@ class FullScanPipelineTests(unittest.TestCase):
                 local s=R.saved()[1]
                 assert(s.count==9 and calls==13)
                 assert(S.last.skipped==0 and S.last.read==8 and S.last.own==1)
-                assert(S.last.groups['g:40:ring of power'] and S.last.groups['g:40:ring, of focus'])
+                -- Every link of the mock carries one ending number: the name read first takes it.
+                assert(S.last.groups[F.Util.key('gear',40,'Ring of Power')])
+                assert(S.last.groups[F.Util.key('gear',40,'Ring, of Focus')])
                 local expected={
                     '50,3,270,0,0,3,0,c,', '50,4,800,0,0,3,0,c,',
                     '40,1,100,0,0,3,0,g,Ring of Power', '60,1,300,0,0,3,0,i,',
@@ -322,7 +324,7 @@ class FullScanPipelineTests(unittest.TestCase):
                 begin()
                 assert(seen and reads==5 and #S.job.bids==1 and S.job.bids.owner[1]=='Smith')
                 finish()
-                local power=S.last.groups['g:80:club of power']
+                local power=S.last.groups['g:80:#14323'] -- the number of every link here
                 local speed=S.last.groups['g:80:club of speed']
                 assert(power.units==2 and power.rows[2].owner=='Smith')
                 assert(speed.units==1 and speed.rows[1].owner=='Sam')

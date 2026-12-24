@@ -2084,7 +2084,7 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[6],
         "Est./day",
-        "Est./day measures demand in units per day near the selling price. Sure shows the probability of selling.\n\nLocal estimates track purchases at 85% of the price or higher across full scans. A partial purchase carries more weight than a whole lot disappearing. Short samples are smoothed.\n\nSite estimates use half the drop in listed units over at least two hours. Expired/cancelled lots can also reduce supply. FF + Site combines this estimate with limited local observations.\n\nOrange marks uncertain estimates and grey marks data over 3 hours old. Zero means no measured purchases and a dash means unknown."
+        "Est./day measures demand in units per day near the selling price. Sure shows the probability of selling.\n\nLocal estimates track purchases at 85% of the price or higher across full scans. A partial purchase carries more weight than a whole lot disappearing. Short samples are smoothed.\n\nSite estimates follow every lot in Blizzard's hourly data. A lot its seller took down can still look like a sale. It stands until your own scans have watched the item for longer than the site has.\n\nOrange marks uncertain estimates and grey marks data over 3 hours old. Zero means no measured purchases and a dash means unknown."
     )
     headerTip(
         UI.dealTable.headers[7],
@@ -3324,17 +3324,21 @@ function UI.medianDetail(d, roi, each, estimate, now)
                 )
         end
     end
-    local limits = UI.estimateLimits(d.quality)
+    -- Without scan pairs of the player's own the site's sales judged the reset (M.evaluateMedian).
+    local sample = d.siteSales and d or d.quality
+    local limits = UI.estimateLimits(sample)
     if limits then
         risk = risk .. "  •  " .. limits
     end
     lines[#lines + 1] = risk
-    if d.quality then
+    if d.siteSales then
+        lines[#lines + 1] = UI.C.dim .. UI.siteDemandNote() .. "|r"
+    elseif d.quality then
         lines[#lines + 1] = UI.C.dim .. UI.sampleLine(d.quality) .. "|r"
     end
     if d.weak then
-        local warning = d.quality
-                and (d.quality.perDay or 0) <= 0
+        local warning = sample
+                and (sample.perDay or 0) <= 0
                 and L("No sales measured near this price. This one-unit reset is speculative.")
             or L(
                 "Limited data. The reset is capped at one day of estimated sales, with a minimum allowance of one unit."

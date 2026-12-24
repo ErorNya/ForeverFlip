@@ -104,7 +104,7 @@ class CalibrateToolTests(unittest.TestCase):
         _, rows = self.cal.addon_estimates(lua, None)
         row = next(r for r in rows if r["key"] == "i:789")
         self.assertEqual((row["watched"], row["hours"], row["partial"], row["whole"]), (30, 20, 4, 4))
-        self.assertEqual((row["localOnly"], row["wholeFull"], row["noPrior"]), (6, 8, 7.2))
+        self.assertEqual((row["localOnly"], row["wholeFull"], row["noPrior"]), (7.4, 8, 8.88))
         h = lua.globals().ForeverFlipData.markets["Realm-Alliance"].history["i:789"]
         sure, parts = lua.globals().ForeverFlip.Market.confidence(h, 2000, 1, 1000)
         self.assertEqual((row["sureOne"], parts.real), (sure, 0.75))

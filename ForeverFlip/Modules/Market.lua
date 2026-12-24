@@ -1218,22 +1218,6 @@ local function compatible(prev, i, cur, k, po, co)
     return o1 == 0 or o2 == 0 or o1 == o2
 end
 
--- Takes one new lot of `count` units, at any price, out of `fresh` ({ ["price:count"] = lots });
--- true when there was one. A lot of an unknown seller that vanished while a new lot of the same
--- count appeared was most likely repriced (cancelled and posted again), not bought. Without seller
--- names (raw scans, a list that does not name them) this is the only sign of it, and counting such
--- a lot as sold read every undercut as a sale. It errs towards fewer sales.
-local function takeCount(fresh, count)
-    local tail = ":" .. count
-    for key, n in pairs(fresh) do
-        if n > 0 and key:sub(-#tail) == tail then
-            fresh[key] = n - 1
-            return true
-        end
-    end
-    return false
-end
-
 -- Units sold between two scans `dt` seconds apart: total and { [price] = units }, then the whole
 -- lots that vanished among them ({ price, count, owner, ... }: sales only once a later scan shows
 -- they were not posted again, see M.confirmGone), the new lots of `cur` that are not the repost of
@@ -1241,62 +1225,86 @@ end
 -- ({ [owner tag] = lots }). `prevOwners`/`curOwners` (optional): the seller tag of each lot
 -- (M.ownerTag). A lot that vanished while its seller posted a new lot of the item, at any price or
 -- count, was taken down and posted again (undercutting), not sold: seen in game as sales that
--- never happened, which made an item look ten times as wanted as it was.
+-- never happened, which made an item look ten times as wanted as it was. A new lot of an unknown
+-- seller says nothing of the kind unless its price is the same too: in Blizzard's hourly data, where
+-- lots have ids, a lot of the same size came no more often after the cheapest one was gone than in
+-- any other hour.
+-- Buyers of a commodity get the cheapest units first, so of all lots at most one is left bought in
+-- part, and everything under it was bought. A scan has no ids: every other lot that seems to have
+-- shrunk went as a whole while a smaller one was posted at its price. Reading those as sales made
+-- 2.7 times the units really sold.
 function M.trackSales(prev, cur, dt, prevOwners, curOwners)
     local np, nc = math.floor(#prev / 3), math.floor(#cur / 3)
     local match = {}
     local k = 1
     for i = 1, np do
-        if k <= nc and compatible(prev, i, cur, k, prevOwners, curOwners) then
+        if k <= nc and prev[3 * i - 1] == cur[3 * k - 1] and compatible(prev, i, cur, k, prevOwners, curOwners) then
             match[i] = k
             k = k + 1
         end
     end
-    local free, minimum = {}, {}
+    -- New lots by price, and what tells without a look at each whether a lot can be among them: the least
+    -- time left of every size, the smallest size and the sellers.
+    local free, offered = {}, {}
     for n = k, nc do
-        local p = cur[3 * n - 2]
+        local p, qty = cur[3 * n - 2], cur[3 * n - 1]
         free[p] = free[p] or {}
         table.insert(free[p], n)
-        local bounds = minimum[p] or {}
-        minimum[p] = bounds
-        local qty, band = cur[3 * n - 1], cur[3 * n]
-        for b = band, 3 do
-            bounds[b] = math.min(bounds[b] or math.huge, qty)
-        end
-        if prevOwners and curOwners then
-            bounds.owners = bounds.owners or {}
-            bounds.owners[curOwners[n] or 0] = true
-        end
+        local new = offered[p] or { bands = {}, least = qty, owners = {} }
+        offered[p] = new
+        new.bands[qty] = math.min(new.bands[qty] or 3, cur[3 * n])
+        new.least = math.min(new.least, qty)
+        new.owners[curOwners and curOwners[n] or 0] = true
     end
+    local cheapest = math.huge
     for i = 1, np do
-        local price, qty, band = prev[3 * i - 2], prev[3 * i - 1], prev[3 * i]
-        local bounds = not match[i] and minimum[price]
-        local eligible = bounds and bounds[band] and bounds[band] <= qty
-        local owners = eligible and bounds.owners
-        local owner = owners and prevOwners[i] or 0
-        if eligible and (owner == 0 or owners[0] or owners[owner]) then
+        local price, qty = prev[3 * i - 2], prev[3 * i - 1]
+        local new = not match[i] and offered[price]
+        local owner = prevOwners and prevOwners[i] or 0
+        if new and (new.bands[qty] or 4) <= prev[3 * i] and (owner == 0 or new.owners[0] or new.owners[owner]) then
             local list = free[price]
             for n, c in ipairs(list) do
-                if compatible(prev, i, cur, c, prevOwners, curOwners) then
+                if cur[3 * c - 1] == qty and compatible(prev, i, cur, c, prevOwners, curOwners) then
                     match[i] = c
                     table.remove(list, n)
                     break
                 end
             end
         end
+        if match[i] then
+            cheapest = math.min(cheapest, price)
+        end
     end
-    local sold, byPrice, cheapest = 0, {}, math.huge
+    -- The lot bought in part: the dearest that no untouched lot undercuts, and of its price the one
+    -- that lost the fewest units.
+    local part, place, bought
+    local tried = {}
+    for i = 1, np do
+        local price, qty = prev[3 * i - 2], prev[3 * i - 1]
+        local new = not match[i] and price <= cheapest and offered[price]
+        local above = not part or price > prev[3 * part - 2]
+        local owner = prevOwners and prevOwners[i] or 0
+        local kind = new and new.least < qty and price .. ":" .. qty .. ":" .. prev[3 * i] .. ":" .. owner
+        if kind and not tried[kind] and (above or price == prev[3 * part - 2]) then
+            tried[kind] = true
+            for n, c in ipairs(free[price]) do
+                local less = qty - cur[3 * c - 1]
+                if less > 0 and (above or less < bought) and compatible(prev, i, cur, c, prevOwners, curOwners) then
+                    part, place, bought, above = i, n, less, false
+                end
+            end
+        end
+    end
+    local sold, byPrice, boughtUpTo = 0, {}, -math.huge
     local function add(price, units)
         sold = sold + units
         byPrice[price] = (byPrice[price] or 0) + units
     end
-    for i, c in pairs(match) do
-        local price = prev[3 * i - 2]
-        cheapest = math.min(cheapest, price)
-        local bought = prev[3 * i - 1] - cur[3 * c - 1]
-        if bought > 0 then
-            add(price, bought)
-        end
+    if part then
+        boughtUpTo = prev[3 * part - 2]
+        match[part] = table.remove(free[boughtUpTo], place)
+        cheapest = math.min(cheapest, boughtUpTo)
+        add(boughtUpTo, bought)
     end
     -- A lot that vanished while a new lot of the same price and count appeared was posted again
     -- (cancelled and reposted, or expired and reposted), not sold: the new one runs longer, so it
@@ -1322,33 +1330,23 @@ function M.trackSales(prev, cur, dt, prevOwners, curOwners)
             end
         end
     end
-    -- Two passes: a lot's own repost (same price and count, or the same seller) first, so that
-    -- another lot of the same count cannot take it as its repost at a new price.
-    local left = {}
     for i = 1, np do
-        local price, count = prev[3 * i - 2], prev[3 * i - 1]
-        if not match[i] then
+        local price, count, band = prev[3 * i - 2], prev[3 * i - 1], prev[3 * i]
+        if not match[i] and price < boughtUpTo then
+            add(price, count)
+        elseif not match[i] then
             local key = price .. ":" .. count
             local o = prevOwners and prevOwners[i] or 0
             if (reposted[key] or 0) > 0 then
                 reposted[key] = reposted[key] - 1
             elseif o > 0 and (sellers[o] or 0) > 0 then
                 sellers[o] = sellers[o] - 1 -- the same seller posted again: a repost
-            else
-                left[#left + 1] = i
+            elseif (M.BAND_MIN[band] or 0) >= dt and price <= cheapest then
+                add(price, count)
+                gone[#gone + 1] = price
+                gone[#gone + 1] = count
+                gone[#gone + 1] = o
             end
-        end
-    end
-    for _, i in ipairs(left) do
-        local price, count, band = prev[3 * i - 2], prev[3 * i - 1], prev[3 * i]
-        local o = prevOwners and prevOwners[i] or 0
-        -- Match reposts before testing for a sale, even when this lot could have expired.
-        local repost = o == 0 and takeCount(reposted, count)
-        if not repost and (M.BAND_MIN[band] or 0) >= dt and price <= cheapest then
-            add(price, count)
-            gone[#gone + 1] = price
-            gone[#gone + 1] = count
-            gone[#gone + 1] = o
         end
     end
     return sold, byPrice, gone, reposted, sellers, undercuts
@@ -1357,9 +1355,10 @@ end
 -- Sales between two complete searches of one item, `dt` seconds apart. A search answers with units
 -- per price, not auction by auction, so this counts less than a scan can: only units gone at or
 -- below the cheapest price still listed (buyers take the cheapest first), from lots that could not
--- have expired in between, less every unit newly listed (a lot posted again is no sale). `prev` and
--- `cur` are search rows { unit, qty, band (may be nil) }. Returns { [price] = units sold }, empty
--- when nothing was sold; nil when new listings hide as much as went, which tells nothing.
+-- have expired in between or that stood under a price some units were bought at. Units newly listed at
+-- another price are other sellers' lots and hide no sale (see M.trackSales). `prev` and `cur` are
+-- search rows { unit, qty, band (may be nil) }. Returns { [price] = units sold }, empty when nothing
+-- was sold.
 function M.lookSales(prev, cur, dt)
     local before, after, band = {}, {}, {}
     local function each(rows, fn)
@@ -1382,32 +1381,21 @@ function M.lookSales(prev, cur, dt)
     each(cur, function(unit, qty)
         after[unit] = (after[unit] or 0) + qty
     end)
-    local floor, appeared = math.huge, 0
-    for price, units in pairs(after) do
+    local floor = math.huge
+    for price in pairs(after) do
         if before[price] then
             floor = math.min(floor, price)
         end
-        appeared = appeared + math.max(0, units - (before[price] or 0))
     end
-    local sold, prices, total = {}, {}, 0
+    local reached = floor < math.huge and after[floor] < before[floor]
+    local sold = {}
     for price, units in pairs(before) do
         local gone = units - (after[price] or 0)
-        if gone > 0 and price <= floor and (not band[price] or (M.BAND_MIN[band[price]] or 0) >= dt) then
-            sold[price], total = gone, total + gone
-            prices[#prices + 1] = price
+        local through = reached and price < floor
+        local lasting = not band[price] or (M.BAND_MIN[band[price]] or 0) >= dt
+        if gone > 0 and price <= floor and (through or lasting) then
+            sold[price] = gone
         end
-    end
-    if total == 0 then
-        return sold
-    end
-    if appeared >= total then
-        return nil
-    end
-    table.sort(prices)
-    for i = #prices, 1, -1 do
-        local take = math.min(appeared, sold[prices[i]])
-        appeared = appeared - take
-        sold[prices[i]] = sold[prices[i]] > take and sold[prices[i]] - take or nil
     end
     return sold
 end
@@ -1455,8 +1443,6 @@ function M.confirmGone(pending, fresh, byPrice, sellers)
         elseif o > 0 and sellers and (sellers[o] or 0) > 0 then
             sellers[o] = sellers[o] - 1
             reposts = reposts + 1
-        elseif o == 0 and takeCount(fresh, count) then
-            reposts = reposts + 1 -- an unknown seller's lot back at a new price (see M.trackSales)
         else
             byPrice[price] = (byPrice[price] or 0) + count
         end
@@ -1833,12 +1819,16 @@ local function soldAbove(s, floor)
 end
 M.soldAbove = soldAbove
 
--- A whole lot that vanished is no purchase seen: it may be a cancel the next scan did not expose
--- (posted again later, elsewhere, or by a seller the list does not name), or another reseller.
--- It counts as this share of a sale in Est./day and Sure alike (Sure counted it half already,
--- Est./day counted it whole).
-M.LOT_WEIGHT = 0.5
--- A sale at this share of a price or more counts as a sale at the price (Est./day and Sure alike).
+-- A whole lot that vanished is no purchase seen: its seller may have taken it down. It counts as this
+-- share of a sale in Est./day. In Blizzard's hourly data the cheapest lots vanish 5 to 13 times as often
+-- as the lots far behind them, which nobody buys: about 1 in 7 was taken down. At half a sale Est./day
+-- came to 57-79% of what sold in the next two days, at this share to 97-103%.
+M.LOT_WEIGHT = 0.85
+-- The same for Sure, where buyers count and not units: whole lots go several at once to one of them.
+M.SURE_LOT_WEIGHT = 0.5
+-- A sale at this share of a price or more counts as a sale at the price (Est./day and Sure alike). The
+-- site's Sure counts from 95%: that is closer over days of sales, and worse over the few hours one
+-- player's scans watch.
 M.SOLD_FLOOR = 0.85
 
 -- Units per day sold at or above 85% of `price` from the lot-tracked sales; nil without data.
@@ -1950,7 +1940,7 @@ end
 --   n     units seen bought at or above M.SOLD_FLOOR of the price (decayed, lot-tracked full
 --         scans), in h hours watched; the same sales as Est./day (M.lotDemand)
 --   real  units bought out of a lot in part are sure purchases; a whole lot that vanished may be a
---         reseller clearing it (or a repost), and counts half:
+--         reseller clearing it (or a repost), and counts half (M.SURE_LOT_WEIGHT):
 --         real = (sure + lots / 2) / (sure + lots)
 --   trust own results of the item (stock that did not sell lowers it, Deals.trust)
 --   m     units per purchase at the price (the sale log: units / buys, at least 1): four units
@@ -2050,7 +2040,7 @@ local function flowConfidence(h, price, qty, now, trust, queue)
     trust = U.finite(trust) and math.max(0, trust) or 1
     local ahead = M.listedBelow(h, price, now, queue)
     return sureOf(
-        d.sold * M.LOT_WEIGHT * trust,
+        d.sold * M.SURE_LOT_WEIGHT * trust,
         M.SURE_PRIOR * trust,
         d.hours,
         1,
@@ -2058,7 +2048,7 @@ local function flowConfidence(h, price, qty, now, trust, queue)
         ahead,
         ageOf(now, f.at),
         M.FLOW_SURE_MAX,
-        { units = d.sold, real = M.LOT_WEIGHT, flow = true }
+        { units = d.sold, real = M.SURE_LOT_WEIGHT, flow = true }
     )
 end
 
@@ -2216,10 +2206,10 @@ function M.confidence(h, price, qty, now, trust, queue, rounds, prior)
     if not seen then
         sure, lots = math.max(0, s.sure or 0), math.max(0, s.lots or 0)
     end
-    local real = (sure + lots) > 0 and (sure + lots * M.LOT_WEIGHT) / (sure + lots) or 1
+    local real = (sure + lots) > 0 and (sure + lots * M.SURE_LOT_WEIGHT) / (sure + lots) or 1
     if type(s.bl) == "table" and units > 0 then
         -- The split by price is kept (s.bl): the share at this price exactly, not from the log.
-        real = (partUnits + lotUnits * M.LOT_WEIGHT) / units
+        real = (partUnits + lotUnits * M.SURE_LOT_WEIGHT) / units
     end
     trust = U.finite(trust) and math.max(0, trust) or 1
     local m = seen and math.max(1, seenUnits / seen) or 1
@@ -3349,7 +3339,8 @@ end
 -- lot under the item's usual price bought at once, to relist alone at that price.
 -- ctx: kind, history, now, market (the resale cap, resaleCap in Deals, or nil), held (units in stock),
 -- budget (copper this item may take: the smallest of the strategy's limits), trust, deposit,
--- depositVendor, vendor (what a vendor pays for one), duration, settings {minProfit, minROI}.
+-- depositVendor, vendor (what a vendor pays for one), duration, settings {minProfit, minROI},
+-- siteDemand and siteSure (the site's sales, for an item without scan pairs of its own).
 -- Returns the deal { mode = "flip", strategy = "median", qty, cost, exit, median, days, profit,
 -- roi, maxUnit, lots, perDay, quality, sure, sureLow, sureHigh, weak } or nil and a reason:
 -- "no_median" (too few days of prices), "sources_disagree"
@@ -3357,6 +3348,19 @@ end
 -- "budget", "enough_stock", "small", "too_much" (more on sale under the price than sells in a few
 -- days, or more lots than M.RESET_MAX_LOTS), "undercut" (rivals post under it before it sells).
 M.RESET_TRUST_HOURS = 2
+
+-- The site's sales near `price` when the player's own scans have no figure, or a shorter one than the
+-- site's forecast (`stands`, Deals.siteDemand); nil when the own scans are the figure.
+local function siteDemandFor(ctx, price, pairs)
+    local site = ctx.siteDemand and ctx.siteDemand(price, ctx)
+    return site and (pairs < 1 or site.stands) and site or nil
+end
+
+local function siteSureFor(ctx, site, price, qty)
+    local sure = site and ctx.siteSure and ctx.siteSure(price, qty, ctx)
+    return U.finite(sure) and sure or nil
+end
+
 function M.evaluateMedian(rows, ctx)
     local s = ctx.settings or {}
     local kind = ctx.kind
@@ -3416,19 +3420,26 @@ function M.evaluateMedian(rows, ctx)
         return nil, "too_much"
     end
     local q = M.quality(h, exit, now)
-    local weak = not q.reliable or short
+    -- The site's sales stand in, as they do for a resale. Without them a player who scans twice a day was
+    -- offered one speculative unit of everything and never a whole reset.
+    local site = siteDemandFor(ctx, exit, q.pairs)
+    local weak = short or not q.reliable
+    if site then
+        weak = short or site.pairs < 2
+    end
     local trust = U.finite(ctx.trust) and ctx.trust or 1
-    local perDay = (q.perDay or 0) * trust
+    local perDay = (site and site.perDay or q.perDay or 0) * trust
     local held = ctx.held or 0
     -- The whole supply must sell in a few days of the item's sales (a day with weak data). One
     -- unit on trust only until M.RESET_TRUST_HOURS were watched: no sale by then is an item nobody
     -- buys at that price, however few days its price is known (a 5g lot offered to relist at an
     -- asking price of 990g that never sold).
     local cap = math.floor(perDay * (weak and M.MEDIAN_WEAK_DAYS or M.MEDIAN_HOLD_DAYS)) - held
-    local unsold = q.pairs >= M.RELIABLE_PAIRS
-        and (q.watched or 0) >= M.RESET_TRUST_HOURS
-        and not q.stale
-        and perDay <= 0
+    local seen, watched = q.pairs, q.watched or 0
+    if site then
+        seen, watched = M.RELIABLE_PAIRS, site.hours
+    end
+    local unsold = seen >= M.RELIABLE_PAIRS and watched >= M.RESET_TRUST_HOURS and not q.stale and perDay <= 0
     if weak and not unsold then
         cap = math.max(cap, 1 - held)
     end
@@ -3474,11 +3485,12 @@ function M.evaluateMedian(rows, ctx)
         reset = true,
         paidCap = paidCap or nil,
     }
-    best.quality, best.weak = q, weak or nil
+    best.quality, best.weak, best.siteSales = q, weak or nil, site and true or nil
     local queue = queueAfterPurchase(h, now, rows, count)
-    local sure = M.confidence(h, exit, best.qty + held, now, trust, queue, ctx.rounds)
+    local sure = siteSureFor(ctx, site, exit, best.qty + held)
+        or M.confidence(h, exit, best.qty + held, now, trust, queue, ctx.rounds, site and site.perDay)
     -- Measured well and unlikely to sell in its days: the profit is only on paper.
-    if q.reliable and U.finite(sure) and sure < M.SURE_UNLIKELY then
+    if (q.reliable or site and site.pairs >= 2) and U.finite(sure) and sure < M.SURE_UNLIKELY then
         return nil, "not_selling"
     end
     -- Worth less than nothing on average: what it loses unsold outweighs what it earns sold.
@@ -3495,7 +3507,10 @@ function M.evaluateMedian(rows, ctx)
     end
     -- The money above is judged on all its units; the Sure shown is the price's own (Deals.sureAt).
     local parts
-    best.sure, parts = M.confidence(h, exit, 1, now, trust, nil, ctx.rounds)
+    best.sure = siteSureFor(ctx, site, exit, 1)
+    if not best.sure then
+        best.sure, parts = M.confidence(h, exit, 1, now, trust, nil, ctx.rounds)
+    end
     best.sureLow, best.sureHigh = M.sureLimits(best.sure, parts)
     best.lots = lotPrefix(rows, count)
     return best
@@ -4471,14 +4486,11 @@ function M.evaluate(rows, ctx, why)
             local profit = net - cost - risk
             if profit > 0 then
                 local d = M.demandAt(ctx.history, exit)
-                -- Own results: stock of this item that did not sell lowers the scan estimate.
+                -- The site's hourly data is the sales figure until the own scans have watched the item
+                -- for longer, so the row has an Est./day and a Sure instead of waiting in review.
+                d = siteDemandFor(ctx, exit, d.pairs) or d
+                -- Own results: stock of this item that did not sell lowers the estimate.
                 d.perDay = d.perDay * (ctx.trust or 1)
-                -- No scan pair of its own yet: the site's hourly data is the sales figure, so the
-                -- row has an Est./day and a Sure instead of waiting in review (ctx.siteDemand,
-                -- set by Deals; own full and quick scans take over once they measure a pair).
-                if d.pairs < 1 and ctx.siteDemand then
-                    d = ctx.siteDemand(exit, ctx) or d
-                end
                 if d.pairs < 1 then
                     reason, stop, vendorSmall = "collecting", true, false
                     break
@@ -4506,25 +4518,23 @@ function M.evaluate(rows, ctx, why)
                             -- price: the item is still being learned, not refused.
                             or not M.watched(ctx.history) and not M.watched({
                                 sales = type(ctx.history) == "table" and ctx.history.flow,
-                            }) and "collecting"
+                            }) and not (d.site and (d.hours or 0) >= M.WATCHED_HOURS) and "collecting"
                             or "not_selling"
                     end
                 elseif profit >= thresholds.minProfit and roi >= thresholds.minROI then
                     -- Sure of selling them at the price: the money expected, not hoped for.
                     queue = queueAfterPurchase(ctx.history, ctx.now, rows, i, take, queue)
-                    local sure = M.confidence(
-                        ctx.history,
-                        exit,
-                        qty + held,
-                        ctx.now,
-                        ctx.trust,
-                        queue,
-                        ctx.rounds,
-                        d.site and d.perDay or nil
-                    )
-                    if not U.finite(sure) and d.site and ctx.siteSure then
-                        sure = ctx.siteSure(exit, qty + held, ctx)
-                    end
+                    local sure = siteSureFor(ctx, d.site and d, exit, qty + held)
+                        or M.confidence(
+                            ctx.history,
+                            exit,
+                            qty + held,
+                            ctx.now,
+                            ctx.trust,
+                            queue,
+                            ctx.rounds,
+                            d.site and d.perDay or nil
+                        )
                     if U.finite(sure) then
                         sure = math.max(0, math.min(1, sure))
                     else

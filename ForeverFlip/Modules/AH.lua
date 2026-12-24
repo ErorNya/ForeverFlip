@@ -81,7 +81,7 @@ local function sameEnding(item, link, name)
 end
 
 -- "id:name" of the links already read for their ending's number: a full scan has some 120,000 gear
--- lots, and a number learned this session is only known to U.endingNumber after the next login.
+-- lots, and a number learned this session may reach U.endingNumber only at the next login.
 local readEndings = {}
 
 function A.keyFor(id, link, cache, name)

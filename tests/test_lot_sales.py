@@ -14,6 +14,17 @@ class TrackSalesTests(unittest.TestCase):
         run(LOTS + '''local n,by=M.trackSales(seq{{100,20,3},{120,5,3}},seq{{100,12,3},{120,5,3}},900)
         assert(n==8 and by[100]==8)''')
 
+    def test_everything_under_the_lot_bought_in_part_was_bought_at_once(self):
+        run(LOTS + '''local n,by,gone=M.trackSales(seq{{90,20,0},{100,200,3},{120,5,3}},seq{{100,150,3},{105,20,3},{120,5,3}},900)
+        assert(n==70 and by[90]==20 and by[100]==50 and #gone==0, n)''')
+
+    def test_a_smaller_lot_posted_at_the_price_of_one_that_left_is_no_partial_purchase(self):
+        run(LOTS + '''-- 100 still stands, so nobody bought at 120: that lot was taken down and another seller posted 5 there
+        local n=M.trackSales(seq{{100,20,3},{120,200,3}},seq{{100,20,3},{120,5,3}},900);assert(n==0,n)
+        -- of two lots that seem to have shrunk only the dearer was bought in part, the other one went whole
+        local n,by=M.trackSales(seq{{100,200,3},{110,200,3}},seq{{100,5,3},{110,150,3}},900)
+        assert(n==250 and by[100]==200 and by[110]==50,n)''')
+
     def test_nonexpired_vanished_lot_is_a_sale_candidate(self):
         run(LOTS + '''local n=M.trackSales(seq{{100,1,3},{150,1,3}},seq{{150,1,3}},900);assert(n==1)''')
 
@@ -56,8 +67,8 @@ class ScanTrackingTests(unittest.TestCase):
         assert(h.pending and M.demandAt(h,60,now).sold==0,'suspect, not sold yet')
         scan()
         assert(h.sales and h.sales.pairs==2,'lot sales recorded')
-        -- T32: a whole lot that vanished is half a sale in the estimate (M.LOT_WEIGHT), all 5 units seen
-        local d=M.demandAt(h,60,now);assert(d.perDay>0 and d.units==5 and d.sold==2.5,d.sold)
+        -- T32: a whole lot that vanished is 85% of a sale in the estimate (M.LOT_WEIGHT), all 5 units seen
+        local d=M.demandAt(h,60,now);assert(d.perDay>0 and d.units==5 and d.sold==4.25,d.sold)
         assert(h.days[#h.days].s==5 and h.days[#h.days].n>0)
         assert(not h.pending)''')
 
@@ -99,7 +110,7 @@ class ScanTrackingTests(unittest.TestCase):
         now=now+901;F.db.lastScan=0;fullScan()
         now=now+901;F.db.lastScan=0;fullScan() -- still gone: the suspects are sales
         local h=F.Data.market(F.db,F.Engine.scope()).history['i:30']
-        assert(h and h.sales and F.Market.demandAt(h,30000,now).units==2 and F.Market.demandAt(h,30000,now).sold==1 and not h.lots and not h.pending)''')
+        assert(h and h.sales and F.Market.demandAt(h,30000,now).units==2 and F.Market.demandAt(h,30000,now).sold==1.7 and not h.lots and not h.pending)''')
 
     def test_history_keeps_fourteen_days(self):
         run(SCANS + '''for i=1,20 do now=now+86400;F.db.lastScan=0;fullScan() end

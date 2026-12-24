@@ -926,7 +926,9 @@ end
 -- scans is only stamped with the version.
 -- 1: whole lots that vanished count M.LOT_WEIGHT of a sale everywhere, a lot of an unknown seller
 --    posted again at a new price is no sale, sample quality (M.quality).
-D.STATS_VERSION = 1
+-- 2: one lot at most is bought in part and all under it is bought; a new lot at another price no longer
+--    hides the sale of an unknown seller's lot (M.trackSales).
+D.STATS_VERSION = 2
 D.STATS_KEEP = 7 * 86400
 -- The last scan's lots and the suspects waiting for the next scan: taken from a rebuild only when
 -- it saw a newer scan than the one they come from.
@@ -5041,7 +5043,8 @@ local NO_KEYS = {
     log = true,
 }
 
--- Takes the ending numbers learned since the last login into use and moves everything saved under
+-- Takes the ending numbers learned since the last login into use (those U.learnEnding could not, because
+-- the session had written them by name) and moves everything saved under
 -- those names to the numbered keys. Only at login: during a session purchases, posts and lists
 -- hold the keys they were made with. Returns how many keys moved.
 function D.adoptEndings(db)
@@ -5077,7 +5080,8 @@ function D.adoptEndings(db)
             taken[name] = true
         end
         for number, name in pairs(numbers) do
-            if not taken[name] then
+            -- One put in use when it was learned may still have older data under its name.
+            if active[number] == name or not taken[name] then
                 taken[name] = true
                 active[number] = name
                 db.gearEndings[id] = active

@@ -238,8 +238,10 @@ class SearchSalesTests(unittest.TestCase):
             for i=1,#t,2 do out[#out+1]={unit=t[i],qty=t[i+1],band=3} end return out end
         local s=M.lookSales(rows(10,5,20,5), rows(10,2,20,5), 600);assert(s[10]==3 and not s[20])
         s=M.lookSales(rows(10,5,20,5), rows(10,5,20,1), 600);assert(next(s)==nil, 'cancelled above a lot that stayed')
-        assert(M.lookSales(rows(10,5), rows(9,5), 600)==nil, 'posted again cheaper')
-        s=M.lookSales(rows(10,5,20,5), rows(20,5,30,2), 600);assert(s[10]==3)
+        s=M.lookSales(rows(10,5), rows(9,5), 600);assert(s[10]==5 and not s[9], 'the 5 at 9 are another lot')
+        s=M.lookSales({{unit=8,qty=5,band=0},{unit=10,qty=5,band=3}}, rows(10,2), 600)
+        assert(s[8]==5 and s[10]==3, 'buyers who got to 10 took what stood under it')
+        s=M.lookSales(rows(10,5,20,5), rows(20,5,30,2), 600);assert(s[10]==5, 'the 2 at 30 are another lot')
         s=M.lookSales({{unit=10,qty=5,band=0}}, {}, 600);assert(next(s)==nil, 'may have expired')''')
 
     def test_two_looks_add_sales_when_no_scan_covers_them(self):

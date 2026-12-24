@@ -33,6 +33,29 @@ class GearKeyTests(unittest.TestCase):
         assert(not U.otherLanguage(new) and U.otherLanguage('g:527:#14308'))
         assert(U.currentKey(old) == new)""")
 
+    def test_an_ending_first_seen_in_a_scan_joins_its_numbered_history_at_once(self):
+        run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
+        F.db.gearEndings, F.db.gearPending = {}, nil
+        U.endingsChanged()
+        local function link(bonus, name)
+            return '|cff1eff00|Hitem:527::::::::22:1484::1:1:' .. bonus .. '|h[' .. name .. ']|h|r'
+        end
+        assert(U.otherLanguage('g:527:#14307'), 'the site brought it, this client has no name for it')
+        U.learnEnding(527, U.endingFromLink(527, link(12727, 'x')), 'Wolf Blade of the Tiger')
+        assert(U.key('gear', 527, 'Wolf Blade of the Tiger') == 'g:527:#14307')
+        assert(U.parseKey('g:527:#14307').name == 'wolf blade of the tiger')
+        assert(not U.otherLanguage('g:527:#14307'))
+        -- Data saved under a name in an earlier session keeps it until the login moves it.
+        local history = F.Data.market(F.db, F.Engine.scope()).history
+        history['g:527:wolf blade of the bear'] = { days = { { d = 5, m = 100 } } }
+        U.learnEnding(527, 14308, 'Wolf Blade of the Bear')
+        assert(U.key('gear', 527, 'Wolf Blade of the Bear') == 'g:527:wolf blade of the bear')
+        -- A number that already has another name is left to the login too.
+        U.learnEnding(527, 14307, 'Wolf Blade of the Owl')
+        assert(U.endingName(527, 14307) == 'wolf blade of the tiger')
+        F.Data.adoptEndings(F.db)
+        assert(history['g:527:#14308'] and not history['g:527:wolf blade of the bear'])""")
+
     def test_another_client_language_keeps_the_numbered_data(self):
         run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
         F.db.gearEndings, F.db.gearPending, F.db.gearLocale = {}, nil, nil

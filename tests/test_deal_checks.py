@@ -424,7 +424,7 @@ class SureCacheTests(unittest.TestCase):
         assert(old == current, 'site Sure stays cached for its short keep')
         h.community.s, h.community.at, m.siteAt = 4, now, now
         local changed = D.siteSure(key, 100, 1, now+1)
-        assert(changed ~= old and changed == M.rateConfidence(h, 2, 24, 100, 1, now+1, now, 1))
+        assert(changed ~= old and changed == M.rateConfidence(h, 4 * D.SITE_SHARE.c, 24, 100, 1, now+1, now, 1))
         D.peerRate = function() return 2, 5 end
         local single = D.otherEstimate(key, 100, 1, now)
         local stack = D.otherEstimate(key, 100, 20, now)

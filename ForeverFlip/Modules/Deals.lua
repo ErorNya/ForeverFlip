@@ -110,7 +110,7 @@ D.VERSION_REACH = 1.2
 D.VERSION_QUERY = 2
 D.VERSION_WAIT = 3
 
-local importedRate -- defined with the site rates below
+local importedRate, siteStands -- defined with the site rates below
 
 local function clock()
     return F.Engine.clock()
@@ -266,8 +266,10 @@ local function ctxSiteDemand(price, ctx)
     return D.siteDemand(ctx.site.key, ctx.history, price, ctx.now)
 end
 
+-- A route sells under every lot it leaves, so nothing cheaper waits in front of it.
+local BOUGHT_OUT = { ahead = 0 }
 local function ctxSiteSure(price, qty, ctx)
-    return D.siteSure(ctx.site.key, price, qty, ctx.now)
+    return D.siteSure(ctx.site.key, price, qty, ctx.now, BOUGHT_OUT)
 end
 
 local function evaluation(g, history, now, slice)
@@ -924,6 +926,11 @@ function D.sureAt(key, price, now)
     now = now or clock()
     local scope = F.Engine.scope()
     local h = F.Data.market(F.db, scope).history[key]
+    -- The site's rate, when there is one, is the prior of the item's own sales (Market.confidence).
+    local siteRate, siteAt, siteHours, forecast = importedRate(key, h, price, now)
+    if siteStands(h, forecast, siteHours) then
+        return nil
+    end
     local sales = h and h.sales
     local data = sales and (sales.pairs or 0) > 0 and sales or h and h.flow
     local daily = h and F.Market.dailySales(h, now)
@@ -1003,8 +1010,6 @@ function D.sureAt(key, price, now)
         D.sureCache[key] = slots
     end
     slots.asked = now
-    -- The site's rate, when there is one, is the prior of the item's own sales (Market.confidence).
-    local siteRate, siteAt, siteHours = importedRate(key, h, price, now)
     local prior = siteRate
     if siteAt and now - siteAt > 3 * 3600 and U.finite(at) and now - at <= 3 * 3600 then
         prior = nil
@@ -1511,7 +1516,7 @@ function importedRate(key, h, price, now, history, scope)
             return q.perDay * factor, q.at, q.hours, q.sure * factor, q
         end
         -- A legacy pack can have a month of sales but too few recent hours.
-        if not D.communityRate(h, price, now) then
+        if not D.communityRate(h, price, now, key) then
             local daily = F.Market.dailySales(h, now, nil, true)
             if daily then
                 return daily.perDay * factor, q.at, daily.hours, nil, q
@@ -1528,7 +1533,7 @@ function importedRate(key, h, price, now, history, scope)
     then
         return nil
     end
-    return D.communityRate(h, price, now), c.at, c.h, nil, c
+    return D.communityRate(h, price, now, key), c.at, c.h, nil, c
 end
 
 -- Keep the volume cap tied to measured listings. A display estimate alone cannot qualify a buy.
@@ -1537,7 +1542,7 @@ function D.siteDemand(key, h, price, now)
         return nil
     end
     now = now or clock()
-    local rate, at, hours, _, source = importedRate(key, h, price, now)
+    local rate, at, hours, forecast, source = importedRate(key, h, price, now)
     if not rate or not U.finite(hours) or hours <= 0 or not source then
         return nil
     end
@@ -1546,7 +1551,7 @@ function D.siteDemand(key, h, price, now)
     if not U.finite(source.perDay) and not U.finite(source.s) then
         return nil
     end
-    local sold = U.finite(source.s) and source.s * D.COMMUNITY_SHARE or rate * hours / 24
+    local sold = U.finite(source.s) and source.s * D.communityShare(key, source) or rate * hours / 24
     return {
         pairs = hours >= 24 and 2 or 1,
         perDay = rate,
@@ -1554,7 +1559,30 @@ function D.siteDemand(key, h, price, now)
         hours = hours,
         at = at,
         site = true,
+        stands = siteStands(h, forecast, hours),
     }
+end
+
+local function siteFigure(e, rate, siteAt, now)
+    e.known, e.perDay, e.priorCommunity, e.at = true, rate, true, siteAt
+    e.siteOnly, e.siteAt = true, siteAt
+    e.age = math.max(0, now - siteAt)
+    e.stale = e.age > 3 * 3600
+    return e
+end
+
+-- Whether the site's forecast is used instead of the player's own scans: it is until they have watched
+-- the item for longer. Two scans 15 minutes apart see hardly a sale, and going by them alone left a
+-- house of 1,300 resale deals with 5.
+function siteStands(h, forecast, hours)
+    if not forecast then
+        return false
+    end
+    local own = type(h) == "table" and h.sales
+    if type(own) ~= "table" or (own.pairs or 0) < 1 then
+        own = type(h) == "table" and h.flow
+    end
+    return type(own) ~= "table" or (own.pairs or 0) < 1 or not U.finite(own.hours) or hours > own.hours
 end
 
 -- Est./day of an item at `price` (Market.saleability), the one figure the Deals column, the deal
@@ -1568,6 +1596,12 @@ end
 -- (Market.withPrior). `history` (optional) is the scope's history.
 function D.saleability(key, h, price, now, history, job, over)
     now = now or clock()
+    if U.finite(price) and price > 0 then
+        local rate, siteAt, hours, forecast = importedRate(key, h, price, now, history)
+        if siteStands(h, forecast, hours) then
+            return siteFigure({ pairs = 0 }, rate, siteAt, now)
+        end
+    end
     local sale = F.Market.saleability(h, price, now)
     local own = sale.known and U.finite(sale.perDay) and F.Market.lotDemand(h, price)
     local peer
@@ -1617,12 +1651,22 @@ function D.saleability(key, h, price, now, history, job, over)
     return sale
 end
 
--- Units a day the community's scans saw leave the item's listings (h.community = { s, h }: units
--- gone between scans in a row and the hours they covered, Raw.importCommunity). Half of them count:
--- a lot that vanished may have been cancelled or expired. Nil under 2 hours watched; never more
--- than at the usual price when asked for a dearer one.
-D.COMMUNITY_SHARE, D.COMMUNITY_HOURS = 0.5, 2
-function D.communityRate(h, price, now)
+-- The part of h.community's units that were sales, by the kind of item: "c" commodities, "i" plain
+-- items, "g" gear. Community scans count every unit fewer than the scan before, also the cancelled and
+-- the expired ones, which gear has most of. The site (a record with its time, `at`) follows each lot
+-- and leaves those out. Measured on ten days of one house in Blizzard's data (24.12.2026).
+D.COMMUNITY_SHARE = { c = 0.75, i = 0.5, g = 0.3 }
+D.SITE_SHARE = { c = 0.9, i = 0.85, g = 0.85 }
+D.COMMUNITY_HOURS = 2
+function D.communityShare(key, c)
+    local share = c.at ~= nil and D.SITE_SHARE or D.COMMUNITY_SHARE
+    return share[type(key) == "string" and key:sub(1, 1) or "i"] or share.i
+end
+
+-- Units a day sold of those that left the item's listings (h.community = { s, h }: units gone between
+-- scans in a row and the hours they covered, Raw.importCommunity). Nil under 2 hours watched; never
+-- more than at the usual price when asked for a dearer one.
+function D.communityRate(h, price, now, key)
     local c = type(h) == "table" and h.community
     if type(c) ~= "table" or not U.finite(c.s) or not U.finite(c.h) or c.h < D.COMMUNITY_HOURS then
         return nil
@@ -1631,7 +1675,7 @@ function D.communityRate(h, price, now)
     if c.at ~= nil and (not U.finite(c.at) or now - c.at > F.Share.MAX_AGE or c.at - now > F.Share.FUTURE) then
         return nil
     end
-    local rate = c.s / c.h * 24 * D.COMMUNITY_SHARE
+    local rate = c.s / c.h * 24 * D.communityShare(key, c)
     local usual = F.Market.usual(h)
     if U.finite(usual) and U.finite(price) and price > usual and price > 0 then
         rate = rate * usual / price
@@ -1834,7 +1878,7 @@ local function siteLeast(q, h, price, now, queue)
     end
     return lots or U.finite(q.min) and price <= q.min
 end
-function D.siteSure(key, price, qty, now)
+function D.siteSure(key, price, qty, now, queue)
     if not key or not U.finite(price) or price <= 0 then
         return nil
     end
@@ -1845,7 +1889,7 @@ function D.siteSure(key, price, qty, now)
         return nil
     end
     local trust = D.trust(key, now)
-    local queue = checkedQueue(key, price, h, now)
+    queue = queue or checkedQueue(key, price, h, now)
     local least = forecast and siteLeast(source, h, price, now, queue)
     if forecast then
         forecast = forecast * F.Market.freshness(now - siteAt) * math.min(1, trust or 1)
@@ -1999,10 +2043,7 @@ function D.rateOf(key, h, price, now, qty)
     if not e.known and U.finite(price) and price > 0 then
         local rate, siteAt = importedRate(key, h, price, now)
         if rate and siteAt then
-            e.known, e.perDay, e.priorCommunity, e.at = true, rate, true, siteAt
-            e.siteOnly, e.siteAt = true, siteAt
-            e.age = math.max(0, now - siteAt)
-            e.stale = e.age > 3 * 3600
+            siteFigure(e, rate, siteAt, now)
         end
     end
     if not e.known then

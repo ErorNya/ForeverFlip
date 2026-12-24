@@ -366,7 +366,7 @@ class DisenchantTests(unittest.TestCase):
 
     def test_cheap_green_is_a_disenchant_deal(self):
         run(DE + '''fullScan();local v=DE.value(60);assert(v and v>1000,v)
-        local d=F.Deals.get('g:60:rough boots');assert(d and d.mode=='disenchant' and d.qty==1 and d.cost==400,d and d.mode)''')
+        local d=F.Deals.get('g:60:#14323');assert(d and d.mode=='disenchant' and d.qty==1 and d.cost==400,d and d.mode)''')
 
     def test_no_disenchant_deal_without_the_skill(self):
         run(DE + '''function IsPlayerSpell() return false end;fullScan()

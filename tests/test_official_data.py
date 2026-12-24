@@ -148,7 +148,7 @@ class OfficialDataTests(unittest.TestCase):
         local m=F.db.markets[home]
         local h=m.history['c:10']
         assert(not m.history['c:11'] and h.shared.m==150 and not h.scan and not F.Deals.get('c:10'))
-        assert(F.Deals.rateOf('c:10',h,150,now,1).perDay==4)
+        assert(F.Deals.rateOf('c:10',h,150,now,1).perDay==7.2) -- 8 units left in a day
         assert(F.Deals.sureAt('c:10',150,now)==nil)
         S.decodeSome=function() error('unchanged site pack decoded twice') end
         assert(R.importCommunity()==0)''')

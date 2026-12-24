@@ -30,16 +30,17 @@ intervals between compared scans (half-life `M.SALE_HALF_LIFE` = 3 days).
 300 s to 3 h apart are compared lot by lot. A lot that shrank is a sure part sale. A lot that
 vanished whole is a suspect only if its time band guarantees it could not have expired
 (`M.BAND_MIN`) and it was not dearer than the cheapest lot still there (else: cancelled); it is
-confirmed by the next scan within 3 h unless the same lot shows up again (a repost). The player's
+confirmed by the next scan within 3 h unless the same lot or a new one of the same seller shows up (a repost).
+At most one commodity lot is left bought in part, and all under it was bought. The player's
 own purchases (`S.ownBought`) are taken out. Partial scans and scans with unreadable rows are not
 used for vanished items.
 
-**Est./day** (`lotDemand`): `(part units + 0.5 · whole-lot units, at ≥ 85% of price) /
-(hours + 4) · 24`. Fallback `demandAt` on `h.flow` (disappearances at levels 0.6/0.75/0.9/1.05 ×
+**Est./day** (`lotDemand`): `(part units + 0.85 · whole-lot units, at ≥ 85% of price) /
+(hours + 4) · 24` (`M.LOT_WEIGHT`). Fallback `demandAt` on `h.flow` (disappearances at levels 0.6/0.75/0.9/1.05 ×
 market) while no lot pair exists.
 
 **Sure** (`M.confidence`): chance the lot sells within `M.SURE_HOURS` = 48 h. Units sold at ≥ 85%
-of price (`M.SOLD_FLOOR`, as in Est./day), share of them real (part sales count 1, whole lots `M.LOT_WEIGHT`), units per
+of price (`M.SOLD_FLOOR`, as in Est./day), share of them real (part sales count 1, whole lots `M.SURE_LOT_WEIGHT` = 0.5), units per
 purchase `m`, the queue ahead (units listed below the price at the last scan, `M.listedBelow`, when
 that scan is under 24 h old); a negative binomial tail on the purchase rate (prior 0.5 purchases over 4 h, × own trust),
 × freshness `0.5^(age/30 days)`, at most `M.UNSEEN_SURE_MAX` = 0.5 while no unit was seen sold at the price. One Sure for an
@@ -66,13 +67,13 @@ prices that used to prevent it did not change the error and took most of the tim
 Proven by tests (old behaviour on the left):
 
 1. **Whole lot = full sale in Est./day, half in Sure.** A lot that vanished whole may have been
-   cancelled or moved; Sure already counted it at 0.5, Est./day at 1. Now 0.5 in both (`s.bl`
-   keeps the whole-lot part per price, `M.LOT_WEIGHT`). `test_a_whole_lot_counts_half_in_est_per_day`.
-2. **Reprice of an unknown seller = sale.** Without owners (raw scans, scans that name no seller)
-   a lot taken down and posted at another price looked like a sale plus a new lot. A vanished lot
-   is now a repost when a new lot of the same count appears in the same pair or the confirming scan
-   (`takeCount`). Conservative: a real sale of N units at the same moment as a new lot of N at
-   another price is missed. `test_an_unknown_seller_reposting_a_lot_at_a_new_price_did_not_sell`.
+   cancelled or moved; Sure already counted it at 0.5, Est./day at 1. On held-out days of Blizzard's data Est./day at 0.5 added up to 57 to 79% of
+   what sold and at 0.85 to 97 to 103%, while Sure stayed most accurate at 0.5. So there are two weights (`s.bl` keeps the whole-lot part
+   per price). `test_a_whole_lot_counts_most_of_a_sale_in_est_per_day_and_half_in_sure`.
+2. **Any new lot of the same count = repost.** From beta 2 a vanished lot of an unknown seller was a repost when a new lot of the same count
+   appeared at any price. Lots have ids in Blizzard's data, and there such a lot came as often in hours when none had gone, so real sales were
+   thrown away: gear counted 0.52 of what sold, plain items 0.26. Now the price or the seller must match, and the counts are 0.84 and 0.61.
+   Commodities counted 2.7 times too much, because several lots could each look bought in part. Now 0.80.
 3. **Disappearance fallback** (`h.flow`) counts expired and cancelled units. Kept, but marked:
    `M.quality` reports `flow_only`, so a page can say the number is inferred.
 4. **One pair, full confidence.** One 15-minute pair with a sale gave a full Est./day (prior only
@@ -106,7 +107,7 @@ after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,
 
 ## 5. Rebuild, migration and rollback
 
-- `D.STATS_VERSION` = 1; each house carries `statsVersion`. A new house starts current.
+- `D.STATS_VERSION` = 2; each house carries `statsVersion`. A new house starts current.
 - On the first frame with data `S.planRebuild` lists houses below the version. `S.rebuildStep`
   (a 4 ms slice per frame, full scans blocked meanwhile: `canStart`/`start` return "busy",
   `auto` waits) replays `R.scansFor(scope)` oldest first, deduplicated by time, through

@@ -1617,9 +1617,6 @@ function S.observeSearch(key, rows, scope, version)
         return nil
     end
     local byPrice = M.lookSales(prev.rows, seen, dt)
-    if not byPrice then
-        return nil
-    end
     takeCheapest(byPrice, S.ownBought(key, prev.at, now, scope))
     F.Sniper.invalidateHistory(h)
     return M.recordSales(h, byPrice, dt, now, byPrice)
@@ -2062,8 +2059,8 @@ end
 -- replay of the house is complete they replace the old ones (F.Data.commitStats), which are kept
 -- for a week (F.Data.rollbackStats). The observations are only read: prices, listed units, days,
 -- the raw scans and every journal stay as they are. A slice per frame; full scans wait for it.
--- What a replay cannot see: sellers (raw lines carry none, so a lot of an unknown seller posted
--- again at a new price counts as a repost, M.trackSales) and scans the helper already uploaded.
+-- What a replay cannot see: sellers (raw lines carry none, so a lot its seller posted again at a new
+-- price counts as sold, M.trackSales) and scans the helper already uploaded.
 S.REBUILD_MS = 4
 
 function S.rebuilding()

@@ -312,7 +312,7 @@ class ScanInvariants(unittest.TestCase):
 
     def test_late_gear_can_be_reviewed_after_the_live_rows_expire(self):
         run(PAGE + """
-        local D,S,key=F.Deals,F.Scan,'g:60:rough boots'
+        local D,S,key=F.Deals,F.Scan,'g:60:#14323'
         local info=C_Item.GetItemInfo
         F.db.vendor[60]=50
         C_Item.GetItemInfo=function(id) if id~=60 then return info(id) end end
