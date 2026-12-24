@@ -80,8 +80,9 @@ results count by amount from now on (`deSeen[band].got`), so T116 of the improve
 The ten fixes of stage 1 of `docs/plans/ff-improvement-plan-2026-12-24.md` are written and not checked in the game yet (T111 to T115,
 T119): the goblin auctioneers' house, thousands commas in prices, the game's auction notices, a deposit over the purse, full
 bags on Disenchant, limited goods at a merchant (migration 17), cooldown recipes and the materials of build 71619 in Levelling,
-closed lockboxes, and an answer that comes after the next purchase was sent. The site's planner has the same change on its own
-`main` and needs a deploy together with `RecipeBook.lua` and `recipe_labels.json`.
+closed lockboxes, and an answer that comes after the next purchase was sent. The site has had the same recipes
+and cooldowns since 24 December (`b5a0ef6`), in its guides, Crafting and the shopping list. A new `RecipeBook.lua` goes to the server
+together with the site's `recipe_labels.json`.
 A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
 code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 
