@@ -122,7 +122,7 @@ and clearing stock you no longer have from By item (T102).
 
 ## Winter, 25 December to 4 January, not released
 
-In the checkouts of the addon and Sync, not committed. Players get it only from a release made before 4 January.
+On `main` of the addon and Sync since 25 December. Players get it only from a release made before 4 January.
 
 - `Modules/Season.lua` holds the dates and the goods. The four goods are those nobody traded on 8 and 9 December, before the event. Small Egg and
   Snowball sell all year, so they are left out.
