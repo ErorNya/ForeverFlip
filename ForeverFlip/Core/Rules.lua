@@ -224,6 +224,13 @@ R.FIELDS = {
         unit("rate", 10, "Profit per 1g spent"),
         { fixed = true }
     ),
+    disenchantMaxLoss = field(
+        "Disenchant risk",
+        "percent",
+        unit("percent", 1, "Highest chance of a loss"),
+        unit("points", 1, "Chances of a loss out of 100"),
+        { fixed = true, none = 1 }
+    ),
     vendorMinProfit = field(
         "Profit per unit",
         "exact",

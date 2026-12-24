@@ -49,23 +49,28 @@ DE.MIDNIGHT = {
     [4] = { { CRYSTAL_1, 0.5 }, { CRYSTAL_2, 0.45 } },
 }
 
--- Uncommon items: { up to item level, dust, dust qty, essence, essence qty, shard, shard chance }.
+-- The fewest and the most units one disenchant gives, each amount as likely as the others (Warcraft
+-- Wiki's tables; the WoW Forever guide of WoW Professions has the same amounts).
+local ONE, ONE_TWO, TWO_THREE = { 1, 1 }, { 1, 2 }, { 2, 3 }
+local TWO_FOUR, TWO_FIVE, FOUR_SIX = { 2, 4 }, { 2, 5 }, { 4, 6 }
+
+-- Uncommon items: { up to item level, dust, units, essence, units, shard, shard chance }.
 -- Armor gives dust 75% (80% below level 16) and essence 20%; weapons swap the two. Weapons of item
 -- level 51 to 60 give a shard in 3% (Warcraft Wiki and the WoW Professions guide): WEAPON_SHARD.
 local UNCOMMON = {
-    { 15, STRANGE, 1.5, LESSER_MAGIC, 1.5, nil, 0 },
-    { 20, STRANGE, 2.5, GREATER_MAGIC, 1.5, SMALL_GLIMMERING, 0.05 },
-    { 25, STRANGE, 5, LESSER_ASTRAL, 1.5, SMALL_GLIMMERING, 0.1 },
-    { 30, SOUL, 1.5, GREATER_ASTRAL, 1.5, LARGE_GLIMMERING, 0.05 },
-    { 35, SOUL, 3.5, LESSER_MYSTIC, 1.5, SMALL_GLOWING, 0.05 },
-    { 40, VISION, 1.5, GREATER_MYSTIC, 1.5, LARGE_GLOWING, 0.05 },
-    { 45, VISION, 3.5, LESSER_NETHER, 1.5, SMALL_RADIANT, 0.05 },
-    { 50, DREAM, 1.5, GREATER_NETHER, 1.5, LARGE_RADIANT, 0.05 },
-    { 55, DREAM, 3.5, LESSER_ETERNAL, 1.5, SMALL_BRILLIANT, 0.05 },
-    { 60, ILLUSION, 1.5, GREATER_ETERNAL, 1.5, LARGE_BRILLIANT, 0.05 },
-    { 65, ILLUSION, 3.5, GREATER_ETERNAL, 2.5, LARGE_BRILLIANT, 0.05 },
+    { 15, STRANGE, ONE_TWO, LESSER_MAGIC, ONE_TWO, nil, 0 },
+    { 20, STRANGE, TWO_THREE, GREATER_MAGIC, ONE_TWO, SMALL_GLIMMERING, 0.05 },
+    { 25, STRANGE, FOUR_SIX, LESSER_ASTRAL, ONE_TWO, SMALL_GLIMMERING, 0.1 },
+    { 30, SOUL, ONE_TWO, GREATER_ASTRAL, ONE_TWO, LARGE_GLIMMERING, 0.05 },
+    { 35, SOUL, TWO_FIVE, LESSER_MYSTIC, ONE_TWO, SMALL_GLOWING, 0.05 },
+    { 40, VISION, ONE_TWO, GREATER_MYSTIC, ONE_TWO, LARGE_GLOWING, 0.05 },
+    { 45, VISION, TWO_FIVE, LESSER_NETHER, ONE_TWO, SMALL_RADIANT, 0.05 },
+    { 50, DREAM, ONE_TWO, GREATER_NETHER, ONE_TWO, LARGE_RADIANT, 0.05 },
+    { 55, DREAM, TWO_FIVE, LESSER_ETERNAL, ONE_TWO, SMALL_BRILLIANT, 0.05 },
+    { 60, ILLUSION, ONE_TWO, GREATER_ETERNAL, ONE_TWO, LARGE_BRILLIANT, 0.05 },
+    { 65, ILLUSION, TWO_FIVE, GREATER_ETERNAL, TWO_THREE, LARGE_BRILLIANT, 0.05 },
     -- Above 65 the game's groups give the same; a band of its own, so what was learned stays.
-    { 99, ILLUSION, 3.5, GREATER_ETERNAL, 2.5, LARGE_BRILLIANT, 0.05 },
+    { 99, ILLUSION, TWO_FIVE, GREATER_ETERNAL, TWO_THREE, LARGE_BRILLIANT, 0.05 },
 }
 
 local WEAPON_SHARD = { from = 51, to = 60, share = 0.03 }
@@ -83,14 +88,14 @@ local RARE = {
     { 99, LARGE_BRILLIANT },
 }
 
--- Epic items from item level 40: { up to item level, material, expected units }, the Forever
+-- Epic items from item level 40: { up to item level, material, units }, the Forever
 -- client's disenchant groups (build 1.60.1.70938).
 local EPIC = {
-    { 45, SMALL_RADIANT, 3 },
-    { 50, LARGE_RADIANT, 3 },
-    { 55, SMALL_BRILLIANT, 3 },
-    { 60, NEXUS, 1 },
-    { 99, NEXUS, 1.5 },
+    { 45, SMALL_RADIANT, TWO_FOUR },
+    { 50, LARGE_RADIANT, TWO_FOUR },
+    { 55, SMALL_BRILLIANT, TWO_FOUR },
+    { 60, NEXUS, ONE },
+    { 99, NEXUS, ONE_TWO },
 }
 
 function DE.retail()
@@ -194,11 +199,8 @@ function DE.refuses(id)
         or (not DE.retail() and DE.never(id))
 end
 
--- What the table says of an item: { { itemID, expected units } }; nil for older gear on Retail.
-local function tableOutcomes(quality, level, classID, expansion, row)
-    if DE.retail() then
-        return expansion == DE.MIDNIGHT_EXPANSION and DE.MIDNIGHT[quality] or nil
-    end
+-- What the Classic table says one disenchant can give: { { itemID, chance, { fewest, most units } } }.
+local function tableRolls(quality, level, classID, row)
     if quality == 2 then
         local shard = row[7]
         if classID == 2 and level >= WEAPON_SHARD.from and level <= WEAPON_SHARD.to then
@@ -213,18 +215,78 @@ local function tableOutcomes(quality, level, classID, expansion, row)
                 essence = GREATER_MAGIC
             end
         end
-        local out = { { row[2], dustShare * row[3] }, { essence, essenceShare * row[5] } }
+        local out = { { row[2], dustShare, row[3] }, { essence, essenceShare, row[5] } }
         if row[6] then
-            out[#out + 1] = { row[6], shard }
+            out[#out + 1] = { row[6], shard, ONE }
         end
         return out
     elseif quality == 3 then
         if row[2] == LARGE_BRILLIANT then
-            return { { LARGE_BRILLIANT, 0.995 }, { NEXUS, 0.005 } }
+            return { { LARGE_BRILLIANT, 0.995, ONE }, { NEXUS, 0.005, ONE } }
         end
-        return { { row[2], 1 } }
+        return { { row[2], 1, ONE } }
     end
-    return { { row[2], row[3] } }
+    return { { row[2], 1, row[3] } }
+end
+
+-- The same as { { itemID, expected units } }; nil for older gear on Retail.
+local function tableOutcomes(quality, level, classID, expansion, row)
+    if DE.retail() then
+        return expansion == DE.MIDNIGHT_EXPANSION and DE.MIDNIGHT[quality] or nil
+    end
+    local out = {}
+    for i, roll in ipairs(tableRolls(quality, level, classID, row)) do
+        out[i] = { roll[1], roll[2] * (roll[3][1] + roll[3][2]) / 2 }
+    end
+    return out
+end
+
+-- The same as the chance of each result: { ["itemID:units"] = chance }. A Midnight blue or epic gives
+-- one piece. Of a Midnight green the logs tell the average amount alone, so it has no chances here.
+local function tableResults(quality, level, classID, expansion, row)
+    local out = {}
+    if DE.retail() then
+        if expansion ~= DE.MIDNIGHT_EXPANSION or quality == 2 then
+            return nil
+        end
+        local one, two = unpack(DE.MIDNIGHT[quality])
+        out[one[1] .. ":1"], out[two[1] .. ":1"] = one[2] / (one[2] + two[2]), two[2] / (one[2] + two[2])
+        return out
+    end
+    for _, roll in ipairs(tableRolls(quality, level, classID, row)) do
+        local least, most = roll[3][1], roll[3][2]
+        for units = least, most do
+            out[roll[1] .. ":" .. units] = roll[2] / (most - least + 1)
+        end
+    end
+    return out
+end
+
+-- The chance of each result of an item, your own mixed in as in `learned`: a result with two materials
+-- is "itemID:units+itemID:units". nil when the amounts are not known.
+local function resultsOf(quality, level, classID, expansion)
+    local band, row = DE.band(quality, level, classID, expansion)
+    if not band then
+        return nil
+    end
+    local known = tableResults(quality, level, classID, expansion, row)
+    local seen = F.db.deSeen[band]
+    local own, n = seen and seen.got or {}, 0
+    for _, times in pairs(own) do
+        n = n + times
+    end
+    if n < (known and 1 or DE.LEARN) then
+        return known
+    end
+    local weight = known and DE.TABLE_WEIGHT or 0
+    local out = {}
+    for result, chance in pairs(known or {}) do
+        out[result] = chance * weight / (n + weight)
+    end
+    for result, times in pairs(own) do
+        out[result] = (out[result] or 0) + times / (n + weight)
+    end
+    return out
 end
 
 -- Outcomes { { itemID, expected units } } of an item of `quality` (2 to 4), `level` and class
@@ -384,6 +446,84 @@ function DE.value(id)
     return math.floor(total + math.min(total * 1e-14, 0.00001))
 end
 
+-- What one disenchant of the item can bring, after the cut: { { copper, chance } }. nil when DE.value has
+-- none or the amounts are not known. A material without a price brings nothing, as in DE.value.
+local function payouts(id)
+    local name, _, quality, level, _, _, _, _, _, _, _, classID, _, _, expansion = U.itemInfo(id)
+    local results = name and DE.value(id) and resultsOf(quality, level, classID, expansion)
+    if not results then
+        return nil
+    end
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local out, worth = {}, {}
+    for result, chance in pairs(results) do
+        local copper = 0
+        for item, units in result:gmatch("(%d+):(%d+)") do
+            item = tonumber(item)
+            if worth[item] == nil then
+                local price = DE.materialPrice(history, item)
+                worth[item] = U.finite(price) and F.Market.net(price, 1) or 0
+            end
+            copper = copper + worth[item] * tonumber(units)
+        end
+        out[#out + 1] = { copper, chance }
+    end
+    return out
+end
+
+-- The chance of a loss of the first k items for each k with a price in `costs` (all k together), every
+-- combination of results counted. Over EXACT items count as that many at the average price: more
+-- of them only come closer to the average, so the chance is a little too high and never too low.
+local EXACT = 20
+local function losses(pays, costs, qty)
+    local out, sums = {}, { [0] = 1 }
+    for k = 1, qty do
+        if k <= EXACT then
+            local more = {}
+            for sum, chance in pairs(sums) do
+                for _, pay in ipairs(pays) do
+                    local total = sum + pay[1]
+                    -- What already pays for the whole deal cannot lose any more.
+                    if total < costs[qty] then
+                        more[total] = (more[total] or 0) + chance * pay[2]
+                    end
+                end
+            end
+            sums = more
+        end
+        if costs[k] then
+            local cost, loss = costs[k] * math.min(1, EXACT / k), 0
+            for sum, chance in pairs(sums) do
+                if sum < cost - 1e-6 then
+                    loss = loss + chance
+                end
+            end
+            out[k] = math.min(1, loss)
+        end
+    end
+    return out
+end
+
+-- The chance that `qty` of an item bought for `cost` in all give materials worth less than that at
+-- today's prices, or nil when it is not known. Whether the materials then sell is not in it.
+function DE.lossChance(id, qty, cost)
+    local pays = payouts(id)
+    return pays and losses(pays, { [qty] = cost }, qty)[qty] or nil
+end
+
+-- The same for a listed deal, kept until its quantity, cost or value changes: a page asks for it with
+-- every redraw.
+local kept = setmetatable({}, { __mode = "k" })
+function DE.lossOf(d)
+    local k = kept[d]
+    if k and k.qty == d.qty and k.cost == d.cost and k.exit == d.exit then
+        return k.loss
+    end
+    local loss = DE.lossChance(d.id, d.qty, d.cost)
+    kept[d] = loss and { qty = d.qty, cost = d.cost, exit = d.exit, loss = loss } or nil
+    return loss
+end
+
 -- Sure of the materials of one disenchanted item at the prices DE.value counts them at: each by its
 -- share of the money, since a shard that drops in 5% says little of the sale. Always an estimate
 -- (second value true); nil when no material has a Sure.
@@ -423,40 +563,8 @@ function DE.sellValue(id, kind, key, vendor, usual)
     return best
 end
 
--- A disenchant deal from gear listings sorted cheapest first: every lot at most F.Market.maxBuy of
--- the value (minimum profit and return, as Bids), within the budget. Gear is bought one auction per
--- click. `keep` (DE.sellValue): when selling the item as it is brings as much, disenchanting it is
--- no deal. The second result is a single profitable unit for review when it misses a limit.
--- Never give that row a purchase route or use it for the sniper. `most`: the units of a unique item
--- the player can still carry.
-function DE.evaluate(rows, id, budget, keep, most)
-    local first = rows[1]
-    most = most or math.huge
-    if most < 1 or not first or not U.finite(first.unit) or first.unit <= 0 or (first.qty or 0) < 1 then
-        return nil
-    end
-    local value, missing = DE.value(id)
-    if not value or value <= first.unit or U.finite(keep) and keep >= value then
-        return nil, nil, missing
-    end
-    local dearest = F.Market.maxBuy(value, "disenchant", F.db.settings) or 0
-    if first.unit > dearest or first.unit > budget then
-        local profit = value - first.unit
-        return nil,
-            {
-                mode = "disenchant",
-                review = profit < F.Market.thresholds(F.db.settings).minProfit and "total"
-                    or first.unit > dearest and "roi"
-                    or "budget",
-                qty = 1,
-                cost = first.unit,
-                exit = value,
-                profit = profit,
-                roi = profit / first.unit,
-                maxUnit = first.unit,
-                lots = { { unit = first.unit, qty = 1 } },
-            }
-    end
+-- The lots of a deal, cheapest first, up to `most` units.
+local function takeLots(rows, value, dearest, budget, most)
     local qty, cost, profit, used = 0, 0, 0, {}
     for _, r in ipairs(rows) do
         if r.unit > dearest or r.unit >= value then
@@ -472,7 +580,66 @@ function DE.evaluate(rows, id, budget, keep, most)
         qty, cost, profit = qty + take, cost + take * r.unit, profit + take * (value - r.unit)
         used[#used + 1] = { unit = r.unit, qty = take, auctionID = r.auctionID }
     end
-    if qty < 1 or profit < F.Market.thresholds(F.db.settings).minProfit then
+    return qty, cost, profit, used
+end
+
+-- A disenchant deal from gear listings sorted cheapest first: every lot at most F.Market.maxBuy of the
+-- value (minimum profit and return, as Bids), within the budget and as many as keep the chance of a loss
+-- within its limit. Gear is bought one auction per click. `keep` (DE.sellValue): when selling the item as
+-- it is brings as much, disenchanting it is no deal. The second result is a single profitable unit for
+-- review when it misses a limit. Never give that row a purchase route or use it for the sniper. `most`:
+-- the units of a unique item the player can still carry.
+function DE.evaluate(rows, id, budget, keep, most)
+    local first = rows[1]
+    most = most or math.huge
+    if most < 1 or not first or not U.finite(first.unit) or first.unit <= 0 or (first.qty or 0) < 1 then
+        return nil
+    end
+    local value, missing = DE.value(id)
+    if not value or value <= first.unit or U.finite(keep) and keep >= value then
+        return nil, nil, missing
+    end
+    local dearest = F.Market.maxBuy(value, "disenchant", F.db.settings) or 0
+    local limits = F.Market.thresholds(F.db.settings)
+    local function review(why)
+        local profit = value - first.unit
+        return {
+            mode = "disenchant",
+            review = why,
+            qty = 1,
+            cost = first.unit,
+            exit = value,
+            profit = profit,
+            roi = profit / first.unit,
+            maxUnit = first.unit,
+            lots = { { unit = first.unit, qty = 1 } },
+        }
+    end
+    if first.unit > dearest or first.unit > budget then
+        return nil,
+            review(value - first.unit < limits.minProfit and "total" or first.unit > dearest and "roi" or "budget")
+    end
+    local qty, cost, profit, used = takeLots(rows, value, dearest, budget, most)
+    local pays = limits.maxLoss < 1 and qty > 0 and payouts(id)
+    if pays then
+        local costs, units = { [0] = 0 }, 0
+        for _, lot in ipairs(used) do
+            for _ = 1, lot.qty do
+                units = units + 1
+                costs[units] = costs[units - 1] + lot.unit
+            end
+        end
+        local chances = losses(pays, costs, units)
+        while units > 0 and chances[units] > limits.maxLoss do
+            units = units - 1
+        end
+        if units < 1 then
+            return nil, review("loss")
+        elseif units < qty then
+            qty, cost, profit, used = takeLots(rows, value, dearest, budget, units)
+        end
+    end
+    if qty < 1 or profit < limits.minProfit then
         return nil
     end
     return {
@@ -627,6 +794,18 @@ function DE.onLoot()
     local seen = F.db.deSeen[band] or { n = 0 }
     F.db.deSeen[band] = seen
     seen.n = (seen.n or 0) + 1
+    -- The amounts of each result too: the averages alone cannot tell how often one loses money.
+    local ids, parts = {}, {}
+    for id in pairs(got) do
+        ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    for i, id in ipairs(ids) do
+        parts[i] = id .. ":" .. got[id]
+    end
+    local result = table.concat(parts, "+")
+    seen.got = seen.got or {}
+    seen.got[result] = (seen.got[result] or 0) + 1
     local value, priced = 0, true
     local history = F.Data.market(F.db, F.Engine.scope()).history
     for id, quantity in pairs(got) do

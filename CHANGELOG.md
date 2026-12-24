@@ -18,6 +18,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **To vendor suggests trying one unit first** while no merchant has paid you for an item. Item data also prices things merchants
   refuse, and a whole stack of those stays with you. **Shift-click Buy** takes a single unit. If you already have one, the deal says to
   sell it first. The suggestion goes once a merchant has paid, and a plain click on Buy still takes the whole offer.
+- **Disenchant deals show the chance of a loss**, because the profit is an average and a single item can bring one dust. It is worked
+  out from every result the item can give at today's material prices, with your own disenchants mixed in. The deal's text and tooltip name
+  it, for all the items of the deal and for one, and Sure on these rows is the chance to get your money back. **Disenchant risk**
+  under Settings, Profile, Resale limits sets the highest chance you accept. A deal then stops before the lot that breaks it, and a
+  riskier item is only listed for review. There is no limit until you set one. On Retail, uncommon Midnight gear shows no chance until
+  you have disenchanted 15 of its kind, because only its average is known.
 
 ### Changed
 

@@ -124,6 +124,7 @@ M.THRESHOLDS = {
     -- earned under 10 copper each, and the list showed 64 purchases for 3.85 silver.
     vendorMinDeal = 0,
     vendorMinROI = 0,
+    disenchantMaxLoss = 1, -- the highest chance that a disenchant deal loses money; 1 = no limit
 }
 -- A limit is one saved number in one unit: "percent" or "exact" in s.settingsUnits (Core/Rules.lua
 -- lists the fields). A setting without a unit there is in the unit it always had, so the functions
@@ -224,6 +225,8 @@ function M.thresholds(s, vendor, out)
     out.minProfit, out.minROI = from.minProfit, from.minROI
     out.vendorMinProfit = vendorUnit(s, vendor)
     out.vendorMinDeal, out.vendorMinROI = from.vendorMinDeal, from.vendorMinROI
+    -- A sum of chances equal to the limit can lie a hair above it.
+    out.maxLoss = (s.disenchantMaxLoss or M.THRESHOLDS.disenchantMaxLoss) + 1e-9
     return out
 end
 

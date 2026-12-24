@@ -48,6 +48,9 @@ The maintainer published the beta on 23 December with T75 to T92 and T97 to T102
    before the site's switch. A later pass goes on from there, but the prices and Sync's packs arrive later. After the three
    fixes of that evening (up to `a406321` in `site/`) three passes ended well, but the one started at 21:21 CET was still stopped after
    20 minutes with 17 houses stored. Raising the limit to 40 minutes waits for the maintainer's word.
+   On 24 December the database's log was at 25 GB. Since `fe6397c` in `site/` it is emptied at the start of each pass too, but
+   the hour's 72 snapshots still took 18 minutes and the pass was stopped before the export. It used 19.6 minutes of processor
+   time in 20 minutes, while the server's host held back 45 to 54% of the processor (`sar -u`, steal).
 
 Done on 23 December after the install, from the maintainer's report and a player's CurseForge comment:
 auction mail past a refused letter, Check all for 100 offers with one search per gear item, quality colours on Buy and Auctions, the
@@ -73,6 +76,9 @@ only the first quality of each material (`bookCraft` reads the recipe's `r`), so
 Written the same day from the workspace's `docs/research/competitors-2026-12-24.md` and not checked in the game yet (T120): deals stop at
 the units of a unique item the player can still carry (`Trade.carryRoom`), and To vendor suggests one unit of a stack no merchant has
 paid for (`Deals.testBuy`, Shift-click on Buy). T111 to T119 are kept for the workspace's improvement plan.
+Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
+(`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
+results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
 A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
 code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 

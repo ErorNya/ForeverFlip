@@ -228,6 +228,11 @@ function UI.common.reviewLimits(d)
     else
         least("Resale limits", "minProfit", "Resale profit", whole, paid)
         leastReturn("Resale limits", "minROI", "Resale return", roi)
+        local most = M.thresholds(s).maxLoss
+        local loss = d.mode == "disenchant" and most < 1 and F.Disenchant.lossOf(d)
+        if loss and loss > most then
+            add("Resale limits", "Disenchant risk", UI.pctText(most), UI.pctText(loss))
+        end
     end
     least("Every deal", "dealMinProfit", "Minimum profit", whole, paid)
     leastReturn("Every deal", "dealMinROI", "Return on cost", roi)
@@ -2084,7 +2089,7 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[7],
         "Sure",
-        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once)."
+        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once). Disenchant deals: the chance that the materials are worth at least what you pay."
     )
     -- The vendor page has its own headers (Cost in place of Est./day and Sure).
     headerTip(
@@ -2578,6 +2583,11 @@ function UI.dealSure(d, now)
             return nil, false
         end
         return d.sureOf(now)
+    end
+    if d and d.mode == "disenchant" then
+        -- The materials' own sale is not in it, so it is an estimate.
+        local loss = F.Disenchant.lossOf(d)
+        return loss and 1 - loss, loss ~= nil
     end
     if d and d.review then
         if d.mode == "vendor" then
@@ -3342,18 +3352,42 @@ function UI.medianDetail(d, roi, each, estimate, now)
     return lines
 end
 
--- The selected deal under the table, one subject per line, each line led by its subject:
---   Buy / Sell / Profit   what it costs, where it goes, what it brings
---   Demand                buyers a day at the price, how long the units take, how old the data is
---   Seen                  the purchases the demand rests on
---   Sure                  how sure the resale is to pay back (UI.sureSentence)
+local function lossText(loss)
+    local n = UI.pct(loss)
+    if n == 0 and loss > 0 then
+        return "<1%"
+    end
+    return "~" .. n .. "%"
+end
+
+-- The chance of a loss of a disenchant deal and of one item of it, as texts, and its colour, which turns
+-- where Sure's does. nil when it is not known.
+function UI.common.lossChance(d)
+    local loss = F.Disenchant.lossOf(d)
+    if not loss then
+        return nil
+    end
+    local single = d.qty > 1 and F.Disenchant.lossChance(d.id, 1, d.cost / d.qty)
+    return lossText(loss),
+        single and lossText(single) or nil,
+        loss > 0.6 and UI.C.bad or loss > 0.3 and UI.C.warn or UI.C.good
+end
+
 -- A disenchant deal's value is the average of many disenchants (Disenchant.outcomes): one item
 -- rolls dust, an essence or a shard, and a player who bought one and got the cheap roll lost gold.
--- Said before the purchase, with the player's own lowest result when there is one. Shared with
--- Classic 3.5.
+-- Said before the purchase: the chance of that, or that it can happen when the chance is not known, with
+-- the player's own lowest result when there is one. Shared with Classic 3.5.
 function UI.common.disenchantRisk(d)
     if not d or d.mode ~= "disenchant" then
         return nil
+    end
+    local all, single, color = UI.common.lossChance(d)
+    if single then
+        return color
+            .. string.format(L("Chance of a loss: %s for all %d, %s for a single one."), all, d.qty, single)
+            .. "|r"
+    elseif all then
+        return color .. string.format(L("Chance of a loss: %s."), all) .. "|r"
     end
     local each = (tonumber(d.cost) or 0) / math.max(1, tonumber(d.qty) or 1)
     local low = F.Disenchant.observedRange(d.id)
@@ -3396,6 +3430,11 @@ local function limitReason(d)
     return limit and L(limit.where) .. ": " .. L(limit.label) .. " " .. limit.now
 end
 
+-- The selected deal under the table, one subject per line, each line led by its subject:
+--   Buy / Sell / Profit   what it costs, where it goes, what it brings
+--   Demand                buyers a day at the price, how long the units take, how old the data is
+--   Seen                  the purchases the demand rests on
+--   Sure                  how sure the resale is to pay back (UI.sureSentence)
 function UI.dealDetail(d, estimate, h, now)
     if d.pendingDeposit then
         return {
@@ -3432,7 +3471,7 @@ function UI.dealDetail(d, estimate, h, now)
         local reason
         if d.mode == "disenchant" then
             reason = d.review == "budget" and L("The current spending budget does not cover this item")
-                or (d.review == "total" or d.review == "roi") and limitReason(d)
+                or (d.review == "total" or d.review == "roi" or d.review == "loss") and limitReason(d)
             if reason then
                 return {
                     UI.C.warn

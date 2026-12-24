@@ -2,7 +2,8 @@
 --   settings          language, profit floors, spending share
 --   vendor[itemID]    the client's vendor sell price (0 = cannot be sold to a vendor)
 --   vendorSeen[itemID] what a merchant really paid: { p = copper each, t = when, c = client price }
---   deSeen[band]      own disenchant results per item band: { n = disenchants, [itemID] = units }
+--   deSeen[band]      own disenchant results per item band: { n = disenchants, [itemID] = units, got =
+--                     { ["itemID:units"] = times } }
 --   lastScan          time of the last full scan request (one per 15 minutes for the account)
 --   markets[scope]    per auction house: history[key] = { scan = {...}, flow = {...} }, stats
 --   chars[owner]      per character: positions, journal, pending purchases, listings
@@ -17,6 +18,7 @@ D.DEFAULTS = {
     vendorMinProfit = F.Market.THRESHOLDS.vendorMinProfit, -- copper per unit of a vendor deal
     minProfit = F.Market.THRESHOLDS.minProfit, -- copper per resale deal
     minROI = F.Market.THRESHOLDS.minROI, -- resale return on the money spent
+    disenchantMaxLoss = F.Market.THRESHOLDS.disenchantMaxLoss, -- chance of a loss of a disenchant deal
     sellMinReturn = 0.05, -- the least a sale of own stock brings over its real cost (price, lost deposits)
     spendShare = 0.8, -- share of the money on hand one deal may use
     -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
@@ -330,6 +332,7 @@ D.PRESETS = {
     allDeals = {
         dealMinProfit = 0,
         dealMinROI = 0,
+        disenchantMaxLoss = 1,
         minROI = 0,
         minProfit = 0,
         vendorMinProfit = 0,

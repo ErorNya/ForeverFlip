@@ -281,7 +281,10 @@ leaves a separate shopping order for the same item open.
 - **Bids:** see [Bids](#bids).
 
 **Disenchant** shows eligible gear for characters who know the profession. Its value comes from
-the expected materials. [Between houses](#between-houses) has its own planning page.
+the expected materials. That is an average, so the deal also names its **chance of a loss**: how often the
+materials are worth less than you pay at today's prices, for all the items of the deal and for a single one.
+**Disenchant risk** in **Settings → Profile → Resale limits** sets the highest chance you accept.
+[Between houses](#between-houses) has its own planning page.
 
 **Show leads for review** in **Settings → Buying** adds two types of rows below the qualifying
 deals. **No sales** indicates a possible resale based on competing listings while sales data
@@ -303,7 +306,7 @@ the strategy page explains common exclusions.
 | Sells at | The price to sell one unit at: list it at this price (a vendor deal: what a merchant pays for one). For a resale it is worked out from the market: just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units are bought as sell in a day at that price, and your own unsold stock of the item lowers the estimate. `*` when no sales were seen yet (the price is then only the asking price), or for a vendor deal when the safety margin is set. |
 | Profit | The whole deal's profit: what selling all the units brings after the 5% cut and the deposits, minus what buying them costs. For a shopping deal: the saving against your price. For a disenchant deal: the material value minus the cost. |
 | Est./day | For a resale: units per day that disappear near the Sells at price (how popular it is at that price). For other deals: the kind of deal. Hover the header for what it counts. |
-| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you hold or buy (see Est./day for that). It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. Select a deal to see what the number is made of. |
+| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you hold or buy (see Est./day for that). It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. For a disenchant deal it is the chance that the materials are worth at least what you pay. Select a deal to see what the number is made of. |
 | Status | See below. |
 
 Click a column header to sort by it, and click it again to reverse the order. Use **<** and **>** to
@@ -948,6 +951,7 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Profit per unit (Vendor limits) | 10c | Vendor lots that earn less on each unit are not listed. |
 | Resale profit | 1s | Smaller resale deals are not listed. Also the minimum profit of disenchant deals and bids. |
 | Resale return | 20% | Profit divided by cost, for resale deals. |
+| Disenchant risk | no limit | The highest chance that a disenchant deal gives materials worth less than you pay. Riskier items are only listed for review. |
 | One deal | 80% | The share of the gold you carry that one deal may spend. |
 | One item | 30% | The share of your gold one item may hold, counting stock already bought plus the new resale. |
 | Profit for an alert | 50c | Smaller deals are listed without an alert. |

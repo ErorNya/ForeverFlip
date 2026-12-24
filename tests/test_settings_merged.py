@@ -281,7 +281,7 @@ class MergedSettingsTests(unittest.TestCase):
         local box = boxes()
         local n = 0
         for _ in pairs(box) do n = n + 1 end
-        assert(n == 29, n .. ' boxes on five pages')
+        assert(n == 30, n .. ' boxes on five pages')
         box.vendorMargin:SetText('90'); box.spendLimit:SetText('2,5'); box.leaveLots:SetText('3')
         box.minROI:SetText('40'); box.undercutPercent:SetText('2')
         UI.saveButton:Click()

@@ -33,7 +33,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `vendorSeen` | table | `vendorSeen[itemID]` = what a merchant really paid, from the buyback list: `{ p = copper each, t = when, c = the client's price then }`. Preferred over `vendor`. |
 | `sellable` | optional table | Older versions stored item IDs accepted for posting. Bag scans leave that table untouched and use the current game response. |
 | `itemKeys` | table | Cached non-commodity key versions, learned from owned auctions and browse results: `itemKeys[itemID] = { at, list = { { l, s, n }, ... } }` (level, suffix, optional lower-case name). Entries not seen for 14 days are removed. |
-| `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units }`. |
+| `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units, got = { ["itemID:units"] = times } }`. `got` counts each result by its amount, two materials as `"id:units+id:units"`, for the chance of a loss. Results saved before it came are only in the units. |
 | `lastScan` | number | Time of the last full-scan request (the 15-minute cooldown is per account). |
 | `scanPending` | table | The full-scan request still waiting for (or in the middle of) its answer: `{ at, scope, base, baseMark, other, answered }`. Kept over closing the auction house and `/reload`; cleared when the scan is read or given up. |
 | `scanLog` | list | The last 20 full-scan requests: `{ at, ended, outcome, count, other }`; outcome is read, no answer, list kept changing, dropped by the server, empty list, closed while waiting or closed while reading. |
@@ -191,6 +191,7 @@ spend nothing.
 | `vendorMinDeal` | `1000` | The least a whole vendor deal must bring (copper). |
 | `vendorMinROI` | `0.05` | The least return a whole vendor deal must bring. |
 | `dealMinProfit` | `0` | Settings → Profile → Every deal sets the least any deal must bring (copper); raises each kind's lower limit. `0` = off. |
+| `disenchantMaxLoss` | `1` | The highest chance that a disenchant deal brings less than it costs; `1` = no limit. |
 | `dealMinROI` | `0` | The least return any deal must bring; raises each kind's lower limit. `0` = off. |
 | `adaptivePrice` | `false` | Posts of an item that nearly always sells go up to 10% above the cheapest seller (Advisor -> Plan). |
 | `trace` | enabled unless `false` | Collect bounded trace records. A fresh install sets this to `false`. `/ff trace on` enables; `/ff trace off` disables. |

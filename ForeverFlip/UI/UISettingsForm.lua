@@ -24,7 +24,7 @@ UI.common.grouped = grouped
 -- The number boxes of each card, in the order they stand.
 Form.FIELDS = {
     every = { "dealMinProfit", "dealMinROI" },
-    resale = { "minProfit", "minROI" },
+    resale = { "minProfit", "minROI", "disenchantMaxLoss" },
     vendor = { "vendorMinDeal", "vendorMinProfit", "vendorMinROI" },
     spending = { "spendShare", "itemShare" },
     alerts = { "alertMinProfit" },
@@ -44,6 +44,7 @@ Form.HELP = {
     dealMinProfit = "Every deal, whatever its kind, must bring at least this much in all. It raises the resale, vendor, disenchant and bid limits that are lower.",
     dealMinROI = "Every deal must return at least this share of its cost. It raises the resale and vendor returns that are lower.",
     minProfit = "Also used for Disenchant and Bids.",
+    disenchantMaxLoss = "The highest chance that a disenchant deal gives materials worth less than you pay. A deal stops before the lot that breaks it, and an item over it is only listed for review.",
     itemShare = "Counts the stock you already hold and the new purchase together.",
     allMinSure = "Hides resales and market resets below this chance in All. Their own pages keep them.",
     allMaxGold = "Hides dearer deals in All. The strategy pages keep them.",

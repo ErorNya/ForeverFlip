@@ -212,6 +212,11 @@ local function disenchant(rows, d, o)
     add(rows, L("Sold whole"), d.keep and U.money(d.keep) or nil)
     gap(rows)
     add(rows, L("Profit"), withShare(o.qty * d.exit - o.cost, o.cost))
+    local all, single, color = UI.common.lossChance(d)
+    if single then
+        all = string.format(L("%s  ·  a single one %s"), all, single)
+    end
+    add(rows, L("Chance of a loss"), all and color .. all .. "|r")
     gap(rows)
     local low, high = F.Disenchant.observedRange(d.id)
     if low then

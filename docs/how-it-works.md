@@ -565,8 +565,16 @@ the latest available lots for that piece while the scan is fresh.
 3. **Value.** Each material is priced at its usual auction price after the cut. An essence is worth
    at most what its other form allows. Three lesser make one greater, and a greater splits into
    three lesser. Each material with an expected yield of at least 0.1 units needs a known price.
-4. **Deal.** Each lot must meet both minimum profit and minimum return and fit the
-   budget. With **Show leads for review** enabled, the cheapest profitable piece
+4. **Chance of a loss.** The table gives the fewest and the most units of each material, each amount as likely as the
+   others. Your own results count by the amount they gave, with the same weight of 20 for the table. The chance is
+   the share of results worth less than the price at the usual prices after the cut. For several items every combination
+   is counted (`DE.lossChance`). Above 20 items they count as 20 at the average price, which shows a little too much
+   risk and never too little. It says nothing about how fast the materials sell. The logs of uncommon Midnight gear give
+   only an average, so its chance is unknown until 15 disenchants of your own. **Sure** of a disenchant deal is
+   one minus this chance.
+5. **Deal.** Each lot must meet both minimum profit and minimum return and fit the
+   budget. With **Disenchant risk** set, the deal stops at the most units whose chance of a loss together is within it.
+   An item with an unknown chance is not held back. With **Show leads for review** enabled, the cheapest profitable piece
    still appears for review if it misses a limit. A current price check must
    confirm a qualifying deal before the player can buy one piece per click.
 

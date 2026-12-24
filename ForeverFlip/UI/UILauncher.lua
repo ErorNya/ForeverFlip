@@ -48,14 +48,14 @@ UI.GUIDE = {
         {
             "Resale: buy below the next seller and list again. Market reset: buy every lot under the usual price and relist alone.",
             "To vendor: a merchant pays at once. Buy only when the game's own tooltip shows a sell price.",
-            "Disenchant: the value is the average of many disenchants. One item can roll below its price, so the average holds only over several.",
+            "Disenchant: the value is the average of many disenchants. One item can roll below its price, and Chance of a loss says how often.",
             "Bids: auctions about to end. Shopping list: the items and prices you set.",
         },
     },
     {
         "Review only",
         {
-            "The item misses one of your limits: minimum profit, minimum return or the share of your gold a deal may spend. The row says which. Lower that limit in Settings, or use Approve once on To vendor and Disenchant.",
+            "The item misses one of your limits: minimum profit, minimum return, disenchant risk or the share of your gold a deal may spend. The row says which. Lower that limit in Settings, or use Approve once on To vendor and Disenchant.",
         },
     },
     {

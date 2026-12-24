@@ -403,15 +403,15 @@ ForeverFlip.classicWindow(function()
         for _, card in ipairs({
             { "Every deal", "every" },
             { "Resale limits", "resale" },
-            { "Vendor limits", "vendor" },
+            { "Trade alerts", "alerts" },
         }) do
             left.heading(card[1])
             left.fields(card[2], route)
         end
         right.heading("Spending limits")
         right.fields("spending", route)
-        right.heading("Trade alerts")
-        right.fields("alerts", route)
+        right.heading("Vendor limits")
+        right.fields("vendor", route)
     end
 
     function UI.createBuyingSettings(p)

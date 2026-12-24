@@ -2288,6 +2288,9 @@ function D.meetsLimits(route, t)
         if not U.finite(route.profit) or not U.finite(route.cost) or route.cost <= 0 then
             return true
         end
+        if mode == "disenchant" and t.maxLoss < 1 and (F.Disenchant.lossOf(route) or 0) > t.maxLoss then
+            return false
+        end
         return route.profit >= t.minProfit and route.profit / route.cost >= t.minROI
     end
     return true
