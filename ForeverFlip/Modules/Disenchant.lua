@@ -427,24 +427,26 @@ end
 -- the value (minimum profit and return, as Bids), within the budget. Gear is bought one auction per
 -- click. `keep` (DE.sellValue): when selling the item as it is brings as much, disenchanting it is
 -- no deal. The second result is a single profitable unit for review when it misses a limit.
--- Never give that row a purchase route or use it for the sniper.
-function DE.evaluate(rows, id, budget, keep)
+-- Never give that row a purchase route or use it for the sniper. `most`: the units of a unique item
+-- the player can still carry.
+function DE.evaluate(rows, id, budget, keep, most)
     local first = rows[1]
-    if not first or not U.finite(first.unit) or first.unit <= 0 or (first.qty or 0) < 1 then
+    most = most or math.huge
+    if most < 1 or not first or not U.finite(first.unit) or first.unit <= 0 or (first.qty or 0) < 1 then
         return nil
     end
     local value, missing = DE.value(id)
     if not value or value <= first.unit or U.finite(keep) and keep >= value then
         return nil, nil, missing
     end
-    local most = F.Market.maxBuy(value, "disenchant", F.db.settings) or 0
-    if first.unit > most or first.unit > budget then
+    local dearest = F.Market.maxBuy(value, "disenchant", F.db.settings) or 0
+    if first.unit > dearest or first.unit > budget then
         local profit = value - first.unit
         return nil,
             {
                 mode = "disenchant",
                 review = profit < F.Market.thresholds(F.db.settings).minProfit and "total"
-                    or first.unit > most and "roi"
+                    or first.unit > dearest and "roi"
                     or "budget",
                 qty = 1,
                 cost = first.unit,
@@ -457,10 +459,10 @@ function DE.evaluate(rows, id, budget, keep)
     end
     local qty, cost, profit, used = 0, 0, 0, {}
     for _, r in ipairs(rows) do
-        if r.unit > most or r.unit >= value then
+        if r.unit > dearest or r.unit >= value then
             break
         end
-        local take = r.qty
+        local take = math.min(r.qty, most - qty)
         if cost + take * r.unit > budget then
             take = math.floor((budget - cost) / r.unit)
         end

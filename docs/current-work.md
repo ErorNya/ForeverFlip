@@ -70,6 +70,9 @@ goes by its item's name, so a sale by mail finds it, and `Trade.repairCrafts` co
 Written the same day and not checked in the Retail client yet (T110): on Retail a craft enters the stock from the table
 `TRADE_SKILL_ITEM_CRAFTED_RESULT` carries, matched to the cast by the item made (`Crafting.settle`). Still open there: a craft counts
 only the first quality of each material (`bookCraft` reads the recipe's `r`), so with materials bought in a higher quality it is not booked.
+Written the same day from the workspace's `docs/research/competitors-2026-12-24.md` and not checked in the game yet (T120): deals stop at
+the units of a unique item the player can still carry (`Trade.carryRoom`), and To vendor suggests one unit of a stack no merchant has
+paid for (`Deals.testBuy`, Shift-click on Buy). T111 to T119 are kept for the workspace's improvement plan.
 A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
 code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 

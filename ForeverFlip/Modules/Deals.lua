@@ -298,6 +298,27 @@ local function evaluation(g, history, now, slice)
     }
 end
 
+-- The most units any route of a new deal asks for.
+local function unitsOf(d)
+    local alt = d.alt
+    return math.max((d.offer or d).qty or 0, alt and (alt.offer or alt).qty or 0)
+end
+
+-- Whether a route just found asks for more units than the player can carry of a unique item. ctx.most
+-- then holds the limit and the caller works the route out again. The tooltip is read only here,
+-- because a scan has thousands of items without a deal.
+local function overCarry(d, g, ctx)
+    if not d or ctx.most then
+        return false
+    end
+    local room = F.Trade.carryRoom(g.id, g.key)
+    if not room or unitsOf(d) <= room then
+        return false
+    end
+    ctx.most = room
+    return true
+end
+
 function D.evaluateMedian(g, history, now, ctx, slice)
     if D.medianOff() then
         return nil, "off"
@@ -321,6 +342,9 @@ function D.evaluateMedian(g, history, now, ctx, slice)
         ctx.allListings = g.rows
     end
     local median, why = F.Market.evaluateMedian(ctx.buyRows, ctx)
+    if overCarry(median, g, ctx) then
+        median, why = F.Market.evaluateMedian(ctx.buyRows, ctx)
+    end
     F.Sellers.attach(median, ctx.buyRows, g.kind)
     return median, why
 end
@@ -411,6 +435,7 @@ end
 local function finishRoute(d, g, vendor, now, rows, ctx)
     d.key, d.kind, d.id, d.link = g.key, g.kind, g.id, g.link
     d.market, d.vendor, d.found = g.market, vendor, now or clock()
+    d.carry = ctx and ctx.most
     if d.mode == "flip" and ctx and not ctx.deposit and not ctx.depositVendor and not F.AH.vendorKnown(g.id) then
         d.pendingDeposit = ctx.duration
     end
@@ -447,7 +472,7 @@ local function vendorLead(reason, g, vendor, now, rows)
         return
     end
     local s = settings()
-    local preview = F.Market.evaluate(rows, {
+    local ctx = {
         kind = g.kind,
         vendor = vendor,
         vendorOnly = true,
@@ -459,9 +484,13 @@ local function vendorLead(reason, g, vendor, now, rows)
             vendorMinROI = 0,
             settingsUnits = { leaveLots = F.Market.unit(s, "leaveLots") },
         },
-    })
+    }
+    local preview = F.Market.evaluate(rows, ctx)
+    if overCarry(preview, g, ctx) then
+        preview = F.Market.evaluate(rows, ctx)
+    end
     if preview and preview.profit > 0 then
-        finishRoute(preview, g, vendor, now, rows)
+        finishRoute(preview, g, vendor, now, rows, ctx)
         return preview
     end
 end
@@ -479,7 +508,10 @@ local function disenchantRoute(g, rows, vendor, now, ctx, slice)
     if g.kind ~= "gear" or not F.Disenchant.active() then
         return
     end
-    local de, preview, missing = F.Disenchant.evaluate(rows, g.id, ctx.budget)
+    local de, preview, missing = F.Disenchant.evaluate(rows, g.id, ctx.budget, nil, ctx.most)
+    if overCarry(de, g, ctx) then
+        de = F.Disenchant.evaluate(rows, g.id, ctx.budget, nil, ctx.most)
+    end
     local reviews = slice and slice.reviews
     if missing and slice and slice.waitGear then
         -- A cached vendor price says nothing about item level or quality.
@@ -534,13 +566,16 @@ function D.evaluate(g, vendor, history, now, slice)
         why.vendor = "blocked"
     end
     local deal, reason = F.Market.evaluate(rows, ctx, why)
+    if overCarry(deal, g, ctx) then
+        deal, reason = F.Market.evaluate(rows, ctx, why)
+    end
     if reviews and why then
         if why.vendor then
             reviewVendor(reviews, why.vendor, g, vendor, now, rows)
         end
         if why.resale == "collecting" then
             local preview = F.Market.listingLead(rows, ctx)
-            if preview then
+            if preview and not overCarry(preview, g, ctx) then
                 finishRoute(preview, g, vendor, now, rows, ctx)
                 preview.lots = nil
                 reviews.flip[g.key] = preview
@@ -559,7 +594,10 @@ function D.evaluate(g, vendor, history, now, slice)
         end
         reason = "refused"
     end
-    local shop = F.Shopping.evaluate(rows, g.key, ctx.budget)
+    local shop = F.Shopping.evaluate(rows, g.key, ctx.budget, nil, ctx.most)
+    if shop and not shop.order and overCarry(shop, g, ctx) then
+        shop = F.Shopping.evaluate(rows, g.key, ctx.budget, nil, ctx.most)
+    end
     local median, medianWhy = D.evaluateMedian(g, history, now, ctx, slice)
     local lead = compose(deal, shop, de, median)
     if not lead then
@@ -684,18 +722,22 @@ function D.lateVendor(g, vendor, now, why, reviews)
     if excluded and (not rows[1] or rows[1].unit >= vendor) then
         return nil, "blocked"
     end
-    local deal, reason = F.Market.evaluate(rows, {
+    local ctx = {
         kind = g.kind,
         settings = settings(),
         vendor = vendor,
         vendorOnly = true,
         vendorBudget = F.Engine.wallet(),
-    }, why)
+    }
+    local deal, reason = F.Market.evaluate(rows, ctx, why)
+    if overCarry(deal, g, ctx) then
+        deal, reason = F.Market.evaluate(rows, ctx, why)
+    end
     if reviews then
         reviewVendor(reviews, why.vendor, g, vendor, now, rows)
     end
     if deal then
-        finishRoute(deal, g, vendor, now, rows)
+        finishRoute(deal, g, vendor, now, rows, ctx)
     end
     return deal, reason
 end
@@ -2791,8 +2833,9 @@ end
 -- bucket of identical auctions bought one by one and a part of it fits too. The buyable part lives
 -- in d.qty, d.cost and d.lots (the money a click spends); d.offer.qty and d.offer.cost are what the
 -- row shows, so an offer too dear for the purse is still read in full. d.short says none of it fits.
--- Every split starts from the offer's lots, so the deal grows back when the money does.
-function D.fitWallet(d)
+-- Every split starts from the offer's lots, so the deal grows back when the money does. `one`: a
+-- single unit to try at a merchant (Trade.buy); it stays while that purchase is under way.
+function D.fitWallet(d, one)
     if not d or d.mode ~= "vendor" then
         return d
     end
@@ -2807,7 +2850,8 @@ function D.fitWallet(d)
         return d
     end
     local budget, budgetSpent = D.spendable(), d.fitBudget
-    if budgetSpent == budget then
+    one = one or F.Trade.takingOne(d)
+    if budgetSpent == budget and one == (d.fitOne or false) then
         return d
     end
     -- Money left for this deal: everything when the offer costs no more than the purse
@@ -2817,13 +2861,16 @@ function D.fitWallet(d)
     for _, l in ipairs(lots) do
         local unit = l.unit or 0
         local take = unit > 0 and math.min(l.qty or 1, math.floor((user - cost) / unit)) or 0
+        if one then
+            take = math.min(take, 1 - qty)
+        end
         if take < 1 then
             break
         end
         qty, cost = qty + take, cost + take * unit
         used[#used + 1] = { unit = unit, qty = take, auctionID = l.auctionID }
     end
-    d.fitBudget = budget
+    d.fitBudget, d.fitOne = budget, one
     d.qty, d.cost, d.lots = qty, cost, used
     -- maxUnit is the priciest unit of the affordable part: a deal that pays for the lots it buys.
     d.maxUnit = used[#used] and used[#used].unit or nil
@@ -2831,6 +2878,24 @@ function D.fitWallet(d)
     d.roi = cost > 0 and d.profit / cost or 0
     d.short = qty < 1
     return d
+end
+
+-- What to try before buying a whole stack no merchant has paid this account for yet: "buy" one unit,
+-- or "sell" one already in hand. The client's price has been right each time it was checked, but
+-- item data also prices things merchants refuse, so this is a suggestion and Buy still takes it all.
+function D.testBuy(d)
+    if
+        not d
+        or not F.Trade.canTakeOne(d)
+        or d.review
+        or d.refused
+        or (d.offer or d).qty < 2
+        or F.AH.merchantPaid(d.id)
+    then
+        return nil
+    end
+    local p = F.Engine.char().positions[d.key]
+    return (p and p.qty > 0 or F.Compat.itemCount(d.id, true) > 0) and "sell" or "buy"
 end
 
 -- The best deal the player can buy now (Buy next key): checked deals first, then by profit. Never one

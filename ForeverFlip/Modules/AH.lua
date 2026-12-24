@@ -709,6 +709,12 @@ function A.isTool(id)
     return A.TOOLS[id] == true and not A.isRetail()
 end
 
+-- Whether a merchant has really paid this account for the item (the buyback list, Merchant.lua).
+function A.merchantPaid(id)
+    local seen = F.db and F.db.vendorSeen and F.db.vendorSeen[id]
+    return type(seen) == "table" and U.finite(seen.p) and seen.p > 0
+end
+
 -- WoW Forever's item data prices some items no merchant buys, while the game's own tooltip gives
 -- them no sell price (Blinding Powder: GetItemInfo 125, no price in the tooltip; Linen Cloth: 13 in
 -- both; seen in game 8 December). So a missing line means no merchant takes it. Believed only once
@@ -717,11 +723,7 @@ A.sellLines = {} -- id -> true (has a price line), or when it was found missing
 A.sellLineWorks = false
 A.SELL_LINE_AGAIN = 60
 function A.noSellLine(id)
-    if not id then
-        return false
-    end
-    local seen = F.db and F.db.vendorSeen and F.db.vendorSeen[id]
-    if type(seen) == "table" and U.finite(seen.p) and seen.p > 0 then
+    if not id or A.merchantPaid(id) then
         return false
     end
     local was, now = A.sellLines[id], F.Engine.clock()

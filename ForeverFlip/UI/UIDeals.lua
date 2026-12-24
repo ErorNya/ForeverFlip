@@ -96,18 +96,27 @@ function UI.common.falling(d, h, now)
     return change and change <= F.Market.WARN_DROP - 1 or false
 end
 
+-- Shift takes one unit of a stack meant for a merchant.
 function UI.buyDeal(key, mode)
+    local one = IsShiftKeyDown and IsShiftKeyDown() and F.Trade.canTakeOne(key and F.Deals.forPurchase(key, mode))
+        or false
     local op = F.Trade.op
-    if op and (op.state == "quote" or op.state == "quoted") and not F.Trade.matchesQuote(key, mode) then
-        F.Trade.cancel()
-        return
+    if op and (op.state == "quote" or op.state == "quoted") then
+        if not F.Trade.matchesQuote(key, mode) then
+            F.Trade.cancel()
+            return
+        elseif one and op.qty > 1 then
+            -- The game holds a price for the whole stack: that is not what this click asks for.
+            F.Trade.cancel()
+            op = nil
+        end
     end
     if op and op.state == "quoted" then
         F.Trade.confirmClick()
         return
     end
     if key then
-        local ok, why = F.Trade.buy(key, mode)
+        local ok, why = F.Trade.buy(key, mode, one)
         if ok and not mode and F.Trade.op then
             F.Trade.op.dealSelection = true
         elseif not ok then
@@ -3489,7 +3498,7 @@ function UI.dealDetail(d, estimate, h, now)
                 ),
                 U.money(offer.cost or 0)
             )
-        elseif (offer.qty or 0) > (d.qty or 0) then
+        elseif (offer.qty or 0) > (d.qty or 0) and not F.Trade.takingOne(d) then
             lines[#lines + 1] = string.format(
                 L("%s buys the %d units the money covers now (of %d on the shelf): %s. The rest needs %s more."),
                 gold("Buy"),
@@ -3505,6 +3514,7 @@ function UI.dealDetail(d, estimate, h, now)
         if d.refused then
             lines[#lines + 1] = L("A merchant has refused this item before: check that it can be sold before buying.")
         end
+        lines[#lines + 1] = UI.common.testBuyNote(d)
         if d.kind ~= "commodity" then
             lines[#lines + 1] = L("Items are bought one auction per click; the next lot is checked ahead.")
         end

@@ -64,6 +64,30 @@ local function sellerAllowed(deal)
     return true
 end
 
+-- How many more of a unique item the player can take, or nil when the item has no such limit. A unit
+-- bought and still in the mail counts, because the next one could not be taken out beside it. One
+-- up for sale does not: nobody carries it.
+T.carryLimits = {}
+function T.carryRoom(id, key)
+    local limit = T.carryLimits[id]
+    if limit == nil then
+        if not U.itemInfo(id) then
+            return nil
+        end
+        limit = F.Compat.carryLimit(id)
+        T.carryLimits[id] = limit
+    end
+    if not limit then
+        return nil
+    end
+    local p = char().positions[key]
+    local waiting = p and p.qty or 0
+    for a in T.eachOwned(key) do
+        waiting = waiting - (a.sold and 0 or a.qty or 1)
+    end
+    return math.max(0, limit - math.max(waiting, F.Compat.itemCount(id, true)))
+end
+
 function T.canBuy(deal)
     return deal
         and not deal.review
@@ -250,8 +274,21 @@ function T.watchWay()
     end
 end
 
+-- Whether a click can take a single unit of the deal: a commodity for a merchant. Other items are
+-- bought one auction per click anyway.
+function T.canTakeOne(deal)
+    return deal ~= nil and deal.mode == "vendor" and deal.kind == "commodity"
+end
+
+-- Whether the purchase under way takes one unit of this deal instead of all of it.
+function T.takingOne(deal)
+    local op = T.op
+    return op ~= nil and op.one == true and op.key == deal.key and op.route == F.Deals.routeOf(deal)
+end
+
 -- `mode` (optional): the route to buy of a lot that pays both ways (Deals.get); else the page's.
-function T.buy(key, mode)
+-- `one`: a single unit, to see that a merchant takes it.
+function T.buy(key, mode, one)
     if T.ambiguous and clock() - (T.ambiguous.at or 0) > 30 then
         T.ambiguous = nil
     end
@@ -259,8 +296,9 @@ function T.buy(key, mode)
     if not T.canBuy(deal) then
         return false, "verify_first"
     end
+    one = one and T.canTakeOne(deal) or false
     if deal.mode == "vendor" then
-        F.Deals.fitWallet(deal)
+        F.Deals.fitWallet(deal, one)
         -- A vendor offer is listed whole even when the purse covers none of it: the click says so
         -- rather than asking the auction house for nothing. The spending limit is named first: it
         -- is the reason the purse is empty while the bags still hold the money.
@@ -333,7 +371,7 @@ function T.buy(key, mode)
         at = clock(),
     }
     if deal.kind == "commodity" then
-        op.shopMin = deal.shopMin
+        op.shopMin, op.one = deal.shopMin, one
         op.sellerLots = deal.sellerLots
         op.state, op.qty, op.cost, op.estimate = "quote", deal.qty, deal.cost, deal.cost
         -- The price event can arrive before the quote call returns: the operation is set first.

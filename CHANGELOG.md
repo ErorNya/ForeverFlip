@@ -15,6 +15,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   choice is kept.
 - **Selling shows Sure for Craft and Disenchant.** Those rows had a dash. A Craft row now shows the chance of the product and a
   Disenchant row the chance of the materials. Sells at shows what the materials are worth, where it said "No price" before.
+- **To vendor suggests trying one unit first** while no merchant has paid you for an item. Item data also prices things merchants
+  refuse, and a whole stack of those stays with you. **Shift-click Buy** takes a single unit. If you already have one, the deal says to
+  sell it first. The suggestion goes once a merchant has paid, and a plain click on Buy still takes the whole offer.
 
 ### Changed
 
@@ -29,6 +32,10 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Deals no longer offer more of a unique item than you can carry.** With three copies of a unique book on sale, the deal took all
+  three, but the second could not be taken out of the mail beside the first. Resale, Market reset, To vendor, Disenchant and the
+  shopping list now stop at the number in the item's tooltip. What lies in your bags, bank and mail counts. An order you gave a
+  quantity yourself stays as it is.
 - **Bars you smelted leave your stock when they sell** (issue 18). A craft was kept under its recipe's name, "Smelt Bronze" for Bronze
   Bar. The sale's mail names the item, so bars posted on the game's own Sell tab stayed in stock and their sale was missing from your
   profit. It concerned every recipe that is not named like its product. The first login of each character puts the name right

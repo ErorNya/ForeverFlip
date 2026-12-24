@@ -933,6 +933,62 @@ function C.tooltipSellLine(id)
     end
 end
 
+-- "Unique (%d)" and "Unique: %s (%d)" in the client's language, as patterns that catch the number.
+local limitPatterns
+local function carryPatterns()
+    if not limitPatterns then
+        limitPatterns = {}
+        for _, name in ipairs({ "ITEM_UNIQUE_MULTIPLE", "ITEM_LIMIT_CATEGORY" }) do
+            local template = _G[name]
+            if type(template) == "string" then
+                local s = template:gsub("%%%d*%$?s", "\1"):gsub("%%%d*%$?d", "\2")
+                s = s:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"):gsub("\1", ".-"):gsub("\2", "(%%d+)")
+                limitPatterns[#limitPatterns + 1] = "^" .. s .. "$"
+            end
+        end
+    end
+    return limitPatterns
+end
+
+-- How many of an item the player can carry at once, or false when any number. Asked only of a loaded
+-- item. The tooltip answers first: it says "Unique" for one in the bags and bank and
+-- "Unique-Equipped" for one worn, where the item call has a single flag.
+function C.carryLimit(id)
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, limit = pcall(function()
+            local data = C_TooltipInfo.GetItemByID(id)
+            if not data or not data.lines or #data.lines == 0 then
+                return nil
+            end
+            for _, line in ipairs(data.lines) do
+                local text = line.leftText
+                if type(text) == "string" then
+                    if text == ITEM_UNIQUE then
+                        return 1
+                    end
+                    for _, pattern in ipairs(carryPatterns()) do
+                        local n = tonumber(text:match(pattern))
+                        if n and n > 0 then
+                            return n
+                        end
+                    end
+                end
+            end
+            return false
+        end)
+        if ok and limit ~= nil then
+            return limit
+        end
+    end
+    if C_Item and C_Item.GetItemUniquenessByID then
+        local ok, unique = pcall(function()
+            return C_Item.GetItemUniquenessByID(id) == true
+        end)
+        return ok and unique and 1 or false
+    end
+    return false
+end
+
 -- Merchants
 -- Forever Flip's own merchant window reads the merchant through these. The goods and buyback
 -- calls have no C_ form on this client (C_MerchantFrame has only item info, junk and buyback ids),

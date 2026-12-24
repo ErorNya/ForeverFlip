@@ -3404,6 +3404,9 @@ function M.evaluateMedian(rows, ctx)
     if qty < 1 then
         return nil, "no_gap"
     end
+    if ctx.most and qty > ctx.most then
+        return nil, "carried"
+    end
     if count > M.RESET_MAX_LOTS then
         return nil, "too_much"
     end
@@ -4160,7 +4163,7 @@ function M.listingLead(rows, ctx)
             return
         end
         count, qty, cost = i, qty + row.qty, cost + row.qty * row.unit
-        if qty > 5 or cost > cap then
+        if qty > math.min(5, ctx.most or 5) or cost > cap then
             return
         end
     end
@@ -4255,7 +4258,8 @@ local exitList = {}
 
 -- Evaluates one item's listings (sorted cheapest first: {unit, qty, ...}).
 -- ctx: kind, vendor (vendor sell price or nil), budget (copper), history (saved table or nil),
--- market (typical asking price or nil), now, settings {vendorMinProfit, minProfit, minROI}.
+-- market (typical asking price or nil), now, settings {vendorMinProfit, minProfit, minROI},
+-- most (units of a unique item the player can still carry, or nil for any number).
 -- Returns the best deal or nil and a short reason.
 --
 -- Vendor deal: every unit priced below the vendor price, sold to any vendor right away. No cut,
@@ -4270,6 +4274,10 @@ function M.evaluate(rows, ctx, why)
     local kind = ctx.kind
     local budget = ctx.budget or 0
     local best, reason = nil, "no_gap"
+    local most = ctx.most or math.huge
+    if most < 1 then
+        return nil, "carried"
+    end
 
     local thresholds
     if U.finite(ctx.vendor) and ctx.vendor > 0 and rows[1] and rows[1].unit < ctx.vendor then
@@ -4285,6 +4293,7 @@ function M.evaluate(rows, ctx, why)
         local limit = M.maxBuy(ctx.vendor, "vendor", s)
         thresholds = M.thresholds(s, ctx.vendor)
         local allowed, rejected = vendorPrefix(rows, ctx.vendor, limit, s, thresholds)
+        allowed = math.min(allowed, most)
         local offerQty, offerCost, offerLots = 0, 0, {}
         for _, r in ipairs(rows) do
             if r.unit > limit or offerQty >= allowed then
@@ -4405,7 +4414,7 @@ function M.evaluate(rows, ctx, why)
     -- of the last days, once three are known (a sword bought at 5g was to sell at 60g, the next lot's price).
     local usualTop
     for i, r in ipairs(rows) do
-        local take = r.qty
+        local take = math.min(r.qty, most - qty)
         if cost + r.unit * take > flipBudget then
             take = math.floor((flipBudget - cost) / r.unit)
         end

@@ -167,6 +167,19 @@ local function resale(rows, d, o)
     end
 end
 
+-- The suggestion to try one unit at a merchant before buying a stack, or nil (Deals.testBuy).
+function UI.common.testBuyNote(d)
+    if F.Trade.takingOne(d) then
+        return L("This buys one unit to try at a merchant.")
+    end
+    local try = F.Deals.testBuy(d)
+    if try == "buy" then
+        return L("No merchant has paid you for this item yet. Shift-click Buy to buy one unit and try it first.")
+    elseif try == "sell" then
+        return L("No merchant has paid you for this item yet. You have some: sell it to a merchant before buying more.")
+    end
+end
+
 local function vendorSale(rows, d, o)
     local offer = d.offer or d
     add(rows, L("Merchant pays"), U.money(d.exit) .. (o.qty > 1 and " " .. L("each") or ""))
@@ -175,7 +188,7 @@ local function vendorSale(rows, d, o)
     gap(rows)
     if d.short then
         note(rows, string.format(L("You need %s to buy this offer."), U.money(offer.cost or 0)), "warn")
-    elseif (offer.qty or 0) > (d.qty or 0) and d.qty > 0 then
+    elseif (offer.qty or 0) > (d.qty or 0) and d.qty > 0 and not F.Trade.takingOne(d) then
         note(
             rows,
             string.format(
@@ -187,6 +200,7 @@ local function vendorSale(rows, d, o)
     if d.refused then
         note(rows, L("A merchant has refused this item before: check that it can be sold before buying."), "warn")
     end
+    note(rows, UI.common.testBuyNote(d))
     if d.vendorHow == "estimate" then
         note(rows, L("The vendor price includes the safety margin in Settings > Buying."), "dim")
     end
@@ -288,6 +302,9 @@ function UI.common.dealTip(title, d, o)
         end
     end
     gap(rows)
+    if d.carry and not d.order then
+        note(rows, string.format(L("Unique item: you can carry %d more, so the deal stops there."), d.carry))
+    end
     local lost, sold, bought = F.Advisor.record(d.key)
     if lost then
         note(

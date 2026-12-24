@@ -254,6 +254,8 @@ An item can appear in **every strategy it qualifies for**. Each page shows its o
 cost and profit. Buying uses the strategy on the selected row. For example, buying a vendor deal
 leaves a separate shopping order for the same item open.
 
+- **Unique items** are offered up to the number you can still carry. Your bags, bank and mail count,
+  because a second one could not be taken out of the mail beside the first.
 - **All** shows each item once, using a qualifying alternative if a filter hides the first choice.
   Bids, trips between houses, crafts and levelling steps stand below the deals. A click on such a
   row opens its own page with the row chosen. They are never bought or checked from All and stay out
@@ -271,6 +273,8 @@ leaves a separate shopping order for the same item open.
   tries, with the merchant open). From then on the item has no vendor price anywhere and no scan puts
   its deals back, also after a reload; a later sale to any merchant takes the refusal back. `/ff refused` lists what has been learned and `/ff refused clear` forgets it,
   for the rare case of a sale the server was too busy to take.
+  While no merchant has paid your account for a stackable item, the deal suggests trying one unit:
+  **Shift-click Buy** takes a single unit, and a plain click still takes the whole offer.
 - **Resale:** lots priced well below the next seller, for items that are measured to sell at the
   resale price. You buy them and post them again on the auction house.
 - **Shopping list deals** (with the list itself): lots at or below the price on your [shopping list](#shopping-list-and-ignored-items).

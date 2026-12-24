@@ -802,7 +802,7 @@ ForeverFlip.classicWindow(function()
                     ),
                     U.money(offer.cost or 0)
                 )
-            elseif (offer.qty or 0) > (d.qty or 0) then
+            elseif (offer.qty or 0) > (d.qty or 0) and not F.Trade.takingOne(d) then
                 lines[#lines + 1] = string.format(
                     L("%s buys the %d units the money covers now (of %d on the shelf): %s. The rest needs %s more."),
                     gold("Buy"),
@@ -819,6 +819,7 @@ ForeverFlip.classicWindow(function()
                 lines[#lines + 1] =
                     L("A merchant has refused this item before: check that it can be sold before buying.")
             end
+            lines[#lines + 1] = UI.common.testBuyNote(d)
             if d.kind ~= "commodity" then
                 lines[#lines + 1] = L("Items are bought one auction per click; the next lot is checked ahead.")
             end

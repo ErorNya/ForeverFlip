@@ -959,7 +959,9 @@ end
 
 -- A shopping deal from listings sorted cheapest first: every unit in the wanted price range,
 -- up to the wanted quantity and the budget. "Profit" is the saving against the wanted price.
-function S.evaluate(rows, key, budget, request)
+-- `most`: the units of a unique item the player can still carry. An order keeps the quantity the
+-- player gave it.
+function S.evaluate(rows, key, budget, request, most)
     local e = request or S.entry(key)
     if not e or not S.validRange(e.min, e.max) then
         return nil
@@ -985,6 +987,9 @@ function S.evaluate(rows, key, budget, request)
         local take = r.qty
         if e.qty then
             take = math.min(take, e.qty - qty)
+        end
+        if most and not request and S.orders[key] ~= e then
+            take = math.min(take, most - qty)
         end
         if cost + take * r.unit > budget then
             take = math.floor((budget - cost) / r.unit)
