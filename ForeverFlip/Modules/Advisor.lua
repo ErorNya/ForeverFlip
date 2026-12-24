@@ -710,12 +710,11 @@ function A.lowest(key)
 end
 
 -- Between houses reads every item of every house of the realm: 2 seconds and 290 MB on two houses
--- of 31,000 and 7,000 items. Asked by the Deals page's chip count at each redraw, it was built again
--- every 30 seconds. Now it is built when a house's data changes (its scan, the site's prices, a
+-- of 31,000 and 7,000 items. So it is built when a house's data changes (its scan, the site's prices, a
 -- shared scan, the house the player stands at), and for a page that lists the rows also every
--- A.HOUSES_SECONDS, for the age of its prices. The count on the chip ("count") does without that: it
--- cost 2.5 to 6.6 seconds of work every ten minutes in game and changed nothing but which prices
--- are a day old, and that is asked of the rows kept (judgeAge). The records are read in place
+-- A.HOUSES_SECONDS, for the age of its prices. The count on the Deals page's chip ("count") does
+-- without that: it would take 2.5 to 6.6 seconds of work every ten minutes in game and change nothing
+-- but which prices are a day old, and that is asked of the rows kept (judgeAge). The records are read in place
 -- (Data.reading).
 A.HOUSES_SECONDS = 600
 local function housesStamp()

@@ -29,7 +29,7 @@ ForeverFlip.classicWindow(function()
             return
         end
         if not UI.openOptions() then
-            local text = "ForeverFlip: " .. L("open the auction house and use the ForeverFlip tab.")
+            local text = "ForeverFlip: " .. L("open the auction house and use the Forever Flip tab.")
             F.Log.say(text)
         end
     end
@@ -48,7 +48,7 @@ ForeverFlip.classicWindow(function()
             0.9
         )
         GameTooltip:AddLine(
-            L("Click: the ForeverFlip tab at the auction house, else the options."),
+            L("Click: the Forever Flip tab at the auction house, else the options."),
             0.7,
             0.7,
             0.7,
@@ -139,7 +139,7 @@ ForeverFlip.classicWindow(function()
             "GameFontHighlightSmall",
             16,
             -40,
-            L("Prices, limits, keys and the rest are on the ForeverFlip tab at the auction house, under Settings.")
+            L("Prices, limits, keys and the rest are on the Forever Flip tab at the auction house, under Settings.")
         )
         p.boxes = {}
         local y = -70

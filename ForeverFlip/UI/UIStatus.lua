@@ -673,17 +673,7 @@ end
 -- lowest price is at or below what the sniper would check. Only reads what the game shows.
 -- A row is marked when its price is at or below what can still hold a deal (the sniper's threshold:
 -- vendor price, resale, shopping list, disenchant), or, in the item list, when the item has a deal.
-local function dealItem(id, price, link, perRow)
-    if not id then
-        return false
-    end
-    if not perRow then
-        for _, d in ipairs(F.Deals.list) do
-            if d.id == id then
-                return true
-            end
-        end
-    end
+local function worthMarking(id, price, link)
     if not price or price <= 0 then
         return false
     end
@@ -775,36 +765,58 @@ function UI.hideMarks()
     end
 end
 
-function UI.markRows(box, perRow, frame, list)
-    local on = F.db.settings.highlight
+-- The item, price and link of a row; no item for a row of the player's own auctions.
+local function rowItem(row, frame, list)
+    local data = rowData(row)
+    if type(data) ~= "table" or data.containsOwnerItem or (data.numOwnerItems or 0) >= (data.quantity or 1) then
+        return nil
+    end
+    local key = rawget(data, "itemKey")
+    local id = type(key) == "table" and rawget(key, "itemID") or rawget(data, "itemID")
+    if not id and frame then
+        local itemKey = rawget(frame, "itemKey")
+        id = type(itemKey) == "table" and rawget(itemKey, "itemID") or rawget(frame, "itemID")
+    end
+    -- A commodity's price tiers carry no item: the game keeps its ID on the list
+    -- (AuctionHouseCommoditiesListMixin:SetItemID), not on the buy frame around it.
+    if not id and type(list) == "table" then
+        id = rawget(list, "itemID")
+    end
+    return id, data.minPrice or data.buyoutAmount or data.unitPrice, data.itemLink
+end
+
+-- The items of the rows on screen that have a deal. The deals are walked once for all the rows: a
+-- walk for each row took 8 ms of the game's time twice a second with 4,500 deals.
+local function listedItems(box, frame, list)
+    local items = {}
     eachRow(box, function(row)
-        local data = rowData(row)
-        local id, price, link
-        if type(data) == "table" then
-            local key = rawget(data, "itemKey")
-            id = type(key) == "table" and rawget(key, "itemID") or rawget(data, "itemID")
-            if not id and frame then
-                local itemKey = rawget(frame, "itemKey")
-                id = type(itemKey) == "table" and rawget(itemKey, "itemID") or rawget(frame, "itemID")
-            end
-            -- A commodity's price tiers carry no item: the game keeps its ID on the list
-            -- (AuctionHouseCommoditiesListMixin:SetItemID), not on the buy frame around it.
-            if not id and type(list) == "table" then
-                id = rawget(list, "itemID")
-            end
-            price = data.minPrice or data.buyoutAmount or data.unitPrice
-            link = data.itemLink
-            if data.containsOwnerItem or (data.numOwnerItems or 0) >= (data.quantity or 1) then
-                id = nil
+        local id = rowItem(row, frame, list)
+        if id then
+            items[id] = false
+        end
+    end)
+    if next(items) then
+        for _, d in ipairs(F.Deals.list) do
+            if items[d.id] == false then
+                items[d.id] = true
             end
         end
+    end
+    return items
+end
+
+function UI.markRows(box, perRow, frame, list)
+    local on = F.db.settings.highlight
+    local listed = on and not perRow and listedItems(box, frame, list)
+    eachRow(box, function(row)
+        local id, price, link = rowItem(row, frame, list)
         local mark = marks[row]
         if not mark and not on then
             return
         end
-        -- One look at the price per row: the cost (the deals list, then the sniper's market history)
-        -- is too high to pay twice a second for the same row.
-        local deal = on and id and dealItem(id, price, link, perRow)
+        -- One look at the price per row: the sniper's market history costs too much to ask twice a
+        -- second for the same row.
+        local deal = on and id and (listed and listed[id] or worthMarking(id, price, link))
         if not mark and deal then
             mark = row:CreateTexture(nil, "OVERLAY")
             marks[row] = mark
@@ -1185,7 +1197,7 @@ function UI.chartHistory(key, h, now)
     return display
 end
 
-local HOUSES = { Alliance = "Alliance AH", Horde = "Horde AH", Neutral = "Neutral AH" }
+local HOUSE_LABELS = { Alliance = "Alliance AH", Horde = "Horde AH", Neutral = "Neutral AH" }
 
 -- The item's card: its name and house, the three figures of the last two weeks and the four facts of
 -- the chart under it. Everything else that is known of the price is in the hover of the figures.
@@ -1327,7 +1339,7 @@ function UI.showHistory(key, link)
     end
     w.key, w.link = key, link
     local importedHistory = UI.localHistory(key, h, now)
-    w.house:SetText(L(HOUSES[F.Engine.side()] or ""))
+    w.house:SetText(L(HOUSE_LABELS[F.Engine.side()] or ""))
     w.factsCaption:SetShown(not importedHistory)
     fillFigures(w, key, h, now, importedHistory)
     w.setFacts(referenceFacts(key, h, now, importedHistory))

@@ -1173,7 +1173,7 @@ end
 -- What this client does with the newer calls, for /ff client: which exist, and whether those the
 -- addon relies on work. The tests have none of them, so only a run in the game can tell.
 function C.checkClient(text, icon)
-    local out, missing = { have = {}, missing = {} }, nil
+    local out = { have = {}, missing = {} }
     local texture = CreateFrame and CreateFrame("Frame"):CreateTexture()
     for _, call in ipairs({
         { "table.create", table.create },
@@ -1190,8 +1190,7 @@ function C.checkClient(text, icon)
         },
         { "Texture:SetSVG", texture and texture.SetSVG },
     }) do
-        missing = type(call[2]) ~= "function"
-        local list = missing and out.missing or out.have
+        local list = type(call[2]) == "function" and out.have or out.missing
         list[#list + 1] = call[1]
     end
     -- Bytes above 127 that count as digits make the readers of pasted texts take them for numbers.

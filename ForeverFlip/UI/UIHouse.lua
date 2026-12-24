@@ -71,7 +71,7 @@ end
 -- The row helpers of the Buy tab.
 local house = UI.common.house
 local name, money, actionMessage, qualityColor = house.name, house.money, house.message, house.quality
-local showListing, hideListing, bindListing = house.show, house.hide, house.bind
+local showListing, hideListing, bindListing, sortRows = house.show, house.hide, house.bind, house.sort
 
 -- A table of a house page in the card `card`. `cols`: caption, width, side, and `item` for the column
 -- with the icon and the name, `money` for prices. `size` gives the heights. Returns the draw function,
@@ -224,16 +224,7 @@ local function list(p, card, cols, size, click)
         end
         -- Selection, quantity edits and scrolling keep the array and its sort keys.
         if p.sort and (data ~= sorted or p.sort ~= column or p.desc ~= descending) then
-            table.sort(data, function(a, b)
-                local leftValue, y = a.values[p.sort], b.values[p.sort]
-                if leftValue == y then
-                    return a.title < b.title
-                end
-                if p.desc then
-                    return y < leftValue
-                end
-                return leftValue < y
-            end)
+            sortRows(data, p.sort, p.desc)
             sorted, column, descending = data, p.sort, p.desc
         end
         p.offset = math.max(0, math.min(p.offset, #data - capacity))

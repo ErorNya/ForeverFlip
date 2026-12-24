@@ -684,8 +684,8 @@ local function import(over, rest, job)
         local order = active and active ~= own and later or firstHouse
         order[#order + 1] = i
         heads[#heads + 1] = id .. "=" .. tostring(bodies[i]) .. "/" .. tostring(saleStamps[raw])
-        local seen = own and at and not (official[raw] == at) and seenAt[own .. "@" .. at]
-        if own and at and not (official[raw] == at) and not (U.finite(seen) and now - seen <= F.Share.MAX_AGE) then
+        local seen = own and at and official[raw] ~= at and seenAt[own .. "@" .. at]
+        if own and at and official[raw] ~= at and not (U.finite(seen) and now - seen <= F.Share.MAX_AGE) then
             quick = false
         end
     end

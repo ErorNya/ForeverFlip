@@ -1254,7 +1254,7 @@ function UI.buildInsight(p, bottom, size)
     -- Over prices, the units sold keep to the lower part of the plot, as the volume under a price line
     -- does: they have no scale of their own there, so the note under the pointer says how many.
     local SOLD_SHARE = 0.45
-    local function bar(x, width, height, c, level, alpha)
+    local function column(x, width, height, c, level, alpha)
         used = used + 1
         local b = bars[used]
         if not b then
@@ -1332,11 +1332,11 @@ function UI.buildInsight(p, bottom, size)
                 local c = p == best.buy and SHADES.buy or p == best.sell and SHADES.sell or ink.chart
                 -- Behind the line the prices step back, so the line is still the first thing read.
                 local dim = on.history and c == ink.chart and 0.55 or 1
-                bar(x, wide, top * (span > 0 and FLOOR + (1 - FLOOR) * (p.v - lo.v) / span or 0.5), c, -1, dim)
+                column(x, wide, top * (span > 0 and FLOOR + (1 - FLOOR) * (p.v - lo.v) / span or 0.5), c, -1, dim)
             end
             if s then
                 local c = s == best.sales and ink.salesTop or SHADES.sales
-                bar(x, p and wide * 0.5 or wide, height * (layered and SOLD_SHARE or 1) * s.v / most.v, c, 0)
+                column(x, p and wide * 0.5 or wide, height * (layered and SOLD_SHARE or 1) * s.v / most.v, c, 0)
             end
         end
         for mode, band in pairs(bands) do
@@ -2691,27 +2691,26 @@ function UI.dealTotals(list, now, vendor, score, paint)
     local t = {
         vendorView = vendor,
         count = #list,
-        cost = 0,
-        profit = 0,
         expected = 0,
         -- The breakdown separates gains from losses. The tiles include both.
-        positiveProfit = 0,
         positiveExpected = 0,
         known = 0,
-        qualified = 0,
         infos = 0,
         losses = 0,
         approximate = 0,
     }
+    local cost, profit, positiveProfit, qualified = 0, 0, 0, 0
     for _, d in ipairs(list) do
         if d.info then
             t.infos = t.infos + 1
         elseif not d.review then
             local o = vendor and (d.offer or d) or d
-            local rowCost, rowProfit = o.cost or 0, o.profit or 0
-            t.cost, t.profit = t.cost + rowCost, t.profit + rowProfit
-            t.positiveProfit = t.positiveProfit + math.max(0, rowProfit)
-            t.qualified = t.qualified + 1
+            local rowProfit = o.profit or 0
+            cost, profit = cost + (o.cost or 0), profit + rowProfit
+            if rowProfit > 0 then
+                positiveProfit = positiveProfit + rowProfit
+            end
+            qualified = qualified + 1
             t.vendor = t.vendor or vendor or d.mode == "vendor"
             t.disenchant = t.disenchant or d.mode == "disenchant"
             t.resale = t.resale or d.mode == "flip" or d.strategy == "median"
@@ -2740,6 +2739,7 @@ function UI.dealTotals(list, now, vendor, score, paint)
             end
         end
     end
+    t.cost, t.profit, t.positiveProfit, t.qualified = cost, profit, positiveProfit, qualified
     if pending then
         t.pending = true
         UI.forecastJob = {
@@ -3041,7 +3041,7 @@ function UI.estimateLimits(q)
     return string.format(L("Est./day %s"), rate(q.perDay))
 end
 
--- "Sure 64%": one number, the same on every page (its 80% limits are no longer shown).
+-- "Sure 64%": one number, the same on every page.
 function UI.sureLimitsText(sure)
     if not U.finite(sure) then
         return UI.common.none()
@@ -4250,8 +4250,30 @@ function UI.common.openInfo(row)
     end)
 end
 
+-- What the settings ask of every row of All, read once for a walk of the whole list: with 4,500 deals
+-- reading them again for each one was the largest part of a redraw.
+local function allRules()
+    local shows = {}
+    for route in pairs(allSwitch) do
+        shows[route] = UI.allShows(route)
+    end
+    withinCost()
+    local s, cap = F.db.settings, costLimit.cap
+    local limits, readyOnly = F.Deals.limitsNow(), allReadyOnly()
+    local sale = s.allHideWeak or (tonumber(s.allMinSure) or 0) > 0
+    return {
+        shows = shows,
+        limits = limits,
+        readyOnly = readyOnly,
+        cap = cap,
+        sale = sale,
+        -- Only the strategy switches decide, so a deal's own route is enough to tell.
+        open = not (limits or readyOnly or cap or sale),
+    }
+end
+
 local function buyReady(d)
-    if not allReadyOnly() or F.Trade.buyShown(d) then
+    if F.Trade.buyShown(d) then
         return true
     end
     -- The chosen row stays while its check is fresh: gear is bought from the last search only, and the
@@ -4298,9 +4320,6 @@ local function verdictBasis()
     return basis
 end
 local function saleVerdict(d, now, score)
-    if not F.db.settings.allHideWeak and (tonumber(F.db.settings.allMinSure) or 0) <= 0 then
-        return true -- neither setting hides anything
-    end
     local from = verdictBasis()
     local record = rawget(from.history, d.key)
     local p, stats = from.char.positions[d.key], from.char.stats[d.key]
@@ -4344,22 +4363,23 @@ end
 
 -- Whether All shows this route, and else the filter that hides it (HIDDEN). A market reset is a
 -- resale too: it has a Sure, and Minimum Sure is about every row that has to sell.
-local function matchesRoute(d, now, score, held)
-    if not UI.allShows(F.Deals.routeOf(d)) then
+local function matchesRoute(d, now, score, held, rules)
+    if rules.shows[F.Deals.routeOf(d)] == false then
         return false
-    elseif not F.Deals.profileAllows(d) then
+    elseif rules.limits and not F.Deals.profileAllows(d, rules.limits) then
         return false, "limits"
     end
-    if not buyReady(d) then
+    if rules.readyOnly and not buyReady(d) then
         return false, "ready"
     end
-    if held and inUse(d) then
+    if held and UI.selected == d.key and inUse(d) then
         return true
     end
-    if not withinCost(d.offer and d.offer.cost or d.cost) then
+    local cap, cost = rules.cap, d.offer and d.offer.cost or d.cost
+    if cap and cost and cost > cap then
         return false, "cost"
     end
-    if d.mode ~= "flip" then
+    if d.mode ~= "flip" or not rules.sale then
         return true
     end
     return saleVerdict(d, now, score)
@@ -4367,16 +4387,25 @@ end
 
 -- The deal All shows for `d`: its first route that passes every filter. A lot bought for a trip is
 -- one row of Between houses, so it is nil here while that strategy is on. Second value without a
--- route: the filter that hides the lot. Third: it is such a trip.
-function UI.allRoute(d, now, score, ignoreSelection)
+-- route: the filter that hides the lot.
+function UI.allRoute(d, now, score, ignoreSelection, rules)
+    rules = rules or allRules()
+    if rules.open and not d.transfer and rules.shows[F.Deals.routeOf(d)] ~= false then
+        return d
+    end
     local hiddenBy
     for route in F.Deals.eachRoute(d) do
         if route.transfer then
-            if UI.allShows("transfer") and not allReadyOnly() and withinCost(route.cost) then
-                return nil, nil, true
+            local cap = rules.cap
+            if
+                rules.shows.transfer ~= false
+                and not rules.readyOnly
+                and not (cap and route.cost and route.cost > cap)
+            then
+                return nil
             end
         else
-            local shown, why = matchesRoute(route, now, score, not ignoreSelection)
+            local shown, why = matchesRoute(route, now, score, not ignoreSelection, rules)
             if shown then
                 return route
             end
@@ -4390,11 +4419,19 @@ function UI.matchesAll(d, now, score)
     return UI.allRoute(d, now, score, true) ~= nil
 end
 
+-- UI.allRoute for a walk that asks about many deals (Deals.appendReviews), with the settings read once.
+local function routeByRules(rules)
+    return function(d, now)
+        return UI.allRoute(d, now, nil, nil, rules)
+    end
+end
+
 function UI.dealsForView(filter, score, actionable, counts)
     local list = F.Deals.visible(filter)
     local offers = #list
+    local rules = allRules()
     if not actionable then
-        F.Deals.appendReviews(filter, list, UI.allShows, counts, UI.allRoute)
+        F.Deals.appendReviews(filter, list, UI.allShows, counts, routeByRules(rules))
     end
     if filter ~= "all" then
         return list
@@ -4404,7 +4441,7 @@ function UI.dealsForView(filter, score, actionable, counts)
     -- Items whose hidden deal gave its row to another strategy's review: they are on the list.
     local replaced = counts and counts.replaced
     for i, d in ipairs(list) do
-        local route, why = UI.allRoute(d, now, score)
+        local route, why = UI.allRoute(d, now, score, nil, rules)
         if not route then
             if not (replaced and replaced[d.key]) then
                 countHidden(hidden, why)
@@ -4502,14 +4539,15 @@ end
 
 function dealCountOf(filter, score, firstOnly, counts)
     local now, count, checked, ready = F.Engine.clock(), 0, 0, 0
+    local rules = allRules()
     for _, d in ipairs(F.Deals.list) do
         local route
         if filter == "all" then
-            route = UI.allRoute(d, now, score)
+            route = UI.allRoute(d, now, score, nil, rules)
         else
             route = F.Deals.route(d, filter)
         end
-        if route and (filter == "all" or F.Deals.profileAllows(route)) then
+        if route and (filter == "all" or F.Deals.profileAllows(route, rules.limits)) then
             if firstOnly then
                 return 1
             end
@@ -4528,10 +4566,10 @@ function dealCountOf(filter, score, firstOnly, counts)
         local leads = counts and counts.leads
         if not leads then
             leads = {}
-            F.Deals.appendReviews("all", leads, UI.allShows, counts, UI.allRoute)
+            F.Deals.appendReviews("all", leads, UI.allShows, counts, routeByRules(rules))
         end
         for _, d in ipairs(leads) do
-            if UI.allRoute(d, now, score) then
+            if UI.allRoute(d, now, score, nil, rules) then
                 reviews = reviews + 1
                 checked = checked + ((d.checkedAt or d.verified) and 1 or 0)
             end
@@ -4560,7 +4598,7 @@ local function countRoutes(skip)
             local mode = D.routeOf(route)
             if mode and mode ~= skip and seen[mode] ~= i and (route == d or D.route(d, mode) == route) then
                 seen[mode] = i
-                if D.profileAllows(route, limits) then
+                if not limits or D.profileAllows(route, limits) then
                     totals[mode] = (totals[mode] or 0) + 1
                 end
             end
@@ -5373,8 +5411,8 @@ function UI.shopWaitText(why, arg)
     return UI.C.soft .. text .. "|r"
 end
 
--- The purchase plan of the selected entry: hours, its cheapest time of day, a budget, buys a day.
-function UI.createShopPlanner(p)
+-- A plan's panel over the chart of the page: hidden, with its title `left` units in.
+local function plannerPanel(p, left)
     local f = CreateFrame("Frame", nil, p)
     f:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, UI.PAGE_FOOT + UI.PAGE_GAP)
     f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, UI.PAGE_FOOT + UI.PAGE_GAP)
@@ -5383,10 +5421,16 @@ function UI.createShopPlanner(p)
     UI.theme.panel(f, UI.theme.rgb.panel, UI.theme.rgb.line)
     f:EnableMouse(true)
     f:Hide()
-    UI.shopPlanner = f
     f.title = text(f, "GameFontHighlight")
     f.title:SetFontObject(UI.theme.strong("ForeverFlipPlanTitle", 13.2, UI.theme.rgb.white))
-    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -13)
+    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", left, -13)
+    return f
+end
+
+-- The purchase plan of the selected entry: hours, its cheapest time of day, a budget, buys a day.
+function UI.createShopPlanner(p)
+    local f = plannerPanel(p, 16)
+    UI.shopPlanner = f
     local function label(caption, x, y)
         local fs = text(f, "GameFontHighlightSmall")
         fs:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
@@ -6378,18 +6422,8 @@ end
 
 -- What the selected bid may cost and when it may be answered, over the chart while it is open.
 function UI.createBidPlanner(p)
-    local f = CreateFrame("Frame", nil, p)
-    f:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, UI.PAGE_FOOT + UI.PAGE_GAP)
-    f:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, UI.PAGE_FOOT + UI.PAGE_GAP)
-    f:SetHeight(UI.DEAL_DETAIL)
-    f:SetFrameLevel((p:GetFrameLevel() or 1) + 20)
-    UI.theme.panel(f, UI.theme.rgb.panel, UI.theme.rgb.line)
-    f:EnableMouse(true)
-    f:Hide()
+    local f = plannerPanel(p, 11.4)
     UI.myBidPlanner = f
-    f.title = text(f, "GameFontHighlight")
-    f.title:SetFontObject(UI.theme.strong("ForeverFlipPlanTitle", 13.2, UI.theme.rgb.white))
-    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 11.4, -13)
     -- A field with its caption over it, each beside the one before.
     local x = 11.4
     local function field(caption, width, letters, tipTitle, tipText)

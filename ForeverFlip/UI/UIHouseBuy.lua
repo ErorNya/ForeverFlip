@@ -115,6 +115,19 @@ local function bindListing(row, entry, order, final)
         style = F.db.settings.moneyStyle,
     })
 end
+-- Orders the rows of a table by one of its columns, equal ones by name.
+local function sortRows(data, column, descending)
+    table.sort(data, function(a, b)
+        local x, y = a.values[column], b.values[column]
+        if x == y then
+            return a.title < b.title
+        end
+        if descending then
+            return y < x
+        end
+        return x < y
+    end)
+end
 -- The Sell and Auctions tabs (UIHouse.lua) write their rows the same way.
 UI.common.house = {
     name = name,
@@ -124,6 +137,7 @@ UI.common.house = {
     show = showListing,
     hide = hideListing,
     bind = bindListing,
+    sort = sortRows,
 }
 
 -- A table in a card at `x` and `p.inset`, `w` wide. `cols`: caption, left edge, width, side, and `item`
@@ -270,16 +284,7 @@ local function list(p, x, w, cols, click)
         -- Each search, page or changed quote brings a new array. Selection, quantity edits and
         -- scrolling leave its sort keys intact.
         if p.sort and (data ~= sorted or p.sort ~= column or p.desc ~= descending) then
-            table.sort(data, function(a, b)
-                local leftValue, y = a.values[p.sort], b.values[p.sort]
-                if leftValue == y then
-                    return a.title < b.title
-                end
-                if p.desc then
-                    return y < leftValue
-                end
-                return leftValue < y
-            end)
+            sortRows(data, p.sort, p.desc)
             sorted, column, descending = data, p.sort, p.desc
         end
         for i, v in ipairs(reveal and data or {}) do

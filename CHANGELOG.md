@@ -29,6 +29,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The game no longer drops to a few frames a second after a full scan** while Deals lists thousands of offers. The page was
   drawn again in nearly every frame while prices came in. It now leaves the game about 95% of the time, and each redraw does
   less work. Your own clicks and checks still show at once.
+- **Every page and the marks on the game's Buy tab are drawn with less work.** Each redraw asked your settings again for every
+  deal, and each mark on the Buy tab went through all deals once more. In a test with a real save of 4,500 deals the Deals page
+  takes 5.9 ms instead of 8.4, Crafting or Settings 1.2 instead of 2.8, and the marks 0.3 instead of 1.6. The lists are the same.
+- **Settings, Data in the Classic look stopped with an error while an item was ignored**, and **Bring back** did not bring the
+  items back. The page now opens, names them under the pointer and gives them back.
 - **The memory a scan used is given back sooner.** Half a minute after a scan of 271,000 auctions a test held 276 MB instead of 581.
 - **Post in the Simple window no longer does nothing without a word.** The line above the button now says why an item was not
   posted. While the chosen item has no current price the button reads **Check price** and a click asks the auction house for it.
@@ -53,6 +58,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   says to close them first.
 - **Sure no longer reads 0% for a lot below everyone else.** The site's figure is for the usual price, behind all cheaper
   lots, and was used for any price. After a price check Sure also counts the cheaper lots that check saw, not those of the last scan.
+
+### Development
+
+- Deals reads the settings that decide which rows show once per walk (`allRules`) and passes them to `UI.allRoute`, and
+  `UI.markRows` walks the deals once for all rows of the game's list.
+- 98 translations no code shows are gone, with unused values and names that hid another one. Classic messages spell the name
+  Forever Flip and share their translations with the Modern ones. Six Ukrainian lines are corrected.
+- Tests hold two rules none did: All shows the resale of a lot for a trip while Between houses is off, and the Buy tab marks a
+  price exactly at the limit.
+- The auction house's Buy and Sell tables share one row sort, and the plans of Shopping list and My bids one panel.
 
 ## [3.8.0-beta.1] - 2026-12-23
 

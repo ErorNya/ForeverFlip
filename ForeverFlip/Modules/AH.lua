@@ -2739,11 +2739,11 @@ end
 -- A merchant was sent one and the slot still holds it: it does not buy the item. Its deals go and it
 -- is not offered again. True the first time.
 function A.noteRefused(id)
-    local refused = A.refusedItems()
-    if not id or refused[id] then
+    local items = A.refusedItems()
+    if not id or items[id] then
         return
     end
-    refused[id] = A.exclusionEvidence(id, "merchant_refused")
+    items[id] = A.exclusionEvidence(id, "merchant_refused")
     if F.Deals and F.Deals.refused then
         F.Deals.refused(id)
     end

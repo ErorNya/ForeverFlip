@@ -562,9 +562,9 @@ function D.open(saved)
     -- redraw that compared it. A newer version may have changed the type on purpose: its file stays.
     local ours = (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION
     for k, v in pairs(D.DEFAULTS) do
-        local saved = db.settings[k]
-        if ours and saved ~= nil and (type(saved) ~= type(v) or type(v) == "number" and not U.finite(saved)) then
-            local number = type(v) == "number" and type(saved) == "string" and tonumber(saved)
+        local value = db.settings[k]
+        if ours and value ~= nil and (type(value) ~= type(v) or type(v) == "number" and not U.finite(value)) then
+            local number = type(v) == "number" and type(value) == "string" and tonumber(value)
             db.settings[k] = U.finite(number) and number or nil
         end
         if db.settings[k] == nil then
@@ -1584,7 +1584,7 @@ local function skipValue(s, i, depth)
         end
         -- Numbers ("n" digits . e + - ";") and "T"/"F" hold no "s" or brace, so one search jumps to
         -- the next string or brace; a string's text is jumped over by its length.
-        local depth = 1
+        local nested = 1
         i = i + 1
         while true do
             local at = find(s, "[{}s]", i)
@@ -1600,10 +1600,10 @@ local function skipValue(s, i, depth)
                 end
                 i = colon + len + 1
             elseif b == 123 then
-                depth, i = depth + 1, at + 1
+                nested, i = nested + 1, at + 1
             else
-                depth, i = depth - 1, at + 1
-                if depth == 0 then
+                nested, i = nested - 1, at + 1
+                if nested == 0 then
                     return i
                 end
             end
@@ -1693,7 +1693,6 @@ end
 -- The strings stay in m.hz3 until their last record is read: a session that ends without the logout
 -- steps saves the numbers, which mean nothing to the next one, beside the text they stand for.
 local UNREAD, CHUNK_ROOM = {}, 2 ^ 27
-D.UNREAD_MT = UNREAD
 local chunks, chunkCount = {}, 0
 D.historyStats.read, D.historyStats.peeked = 0, 0
 
@@ -2860,9 +2859,9 @@ function D.hourWrite(open, at, m, min, n, forecast, profile, sale, limit)
         local older = open.before and sub(open.dayText, 1, open.before - 1)
         if older and #days > 0 then
             -- A new day pushes the oldest out of a full record (D.mergeTrim).
-            local count, at = 1, find(older, ";", 1, true)
-            while at do
-                count, at = count + 1, find(older, ";", at + 1, true)
+            local count, mark = 1, find(older, ";", 1, true)
+            while mark do
+                count, mark = count + 1, find(older, ";", mark + 1, true)
             end
             while older and count + #days > limit do
                 local stop = find(older, ";", 1, true)
@@ -4250,7 +4249,7 @@ local function repackSlice(db, budget, at, ms, resting)
                     if resting and readingDepth == 0 then
                         freeze(h)
                     end
-                    h = compactRecord(history, key, h)
+                    compactRecord(history, key, h)
                 else
                     -- An unknown field stays as a table. Do not retry it on every idle pass.
                     opened[h] = at
@@ -4264,7 +4263,7 @@ local function repackSlice(db, budget, at, ms, resting)
             elseif (resting or at - since >= D.FREEZE_AFTER) and readingDepth == 0 and not D.held(history) then
                 if freeze(h) then
                     packed = packed + 1
-                    h = compactRecord(history, key, h)
+                    compactRecord(history, key, h)
                 else
                     -- Too small, or it does not compress: asked again after another wait.
                     frostSeen[h] = at

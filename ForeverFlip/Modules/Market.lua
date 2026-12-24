@@ -773,9 +773,9 @@ local function historyTiming(h, now)
         prices[#prices + 1] = point.v
     end
     -- One rolling 24-hour block: six consecutive prices do not make six independent days.
-    local base = M.median(prices)
+    local level = M.median(prices)
     for i, group in pairs(periods) do
-        periods[i] = #group >= 2 and { residual(M.median(group), base) } or nil
+        periods[i] = #group >= 2 and { residual(M.median(group), level) } or nil
     end
     t.p = factors(periods, 4)
 
@@ -788,7 +788,7 @@ local function historyTiming(h, now)
             daily[#daily + 1] = point.v
         end
     end
-    base = M.median(daily)
+    level = M.median(daily)
     for day, value in pairs(dates) do
         local window = {}
         for d = day - 3, day + 3 do
@@ -797,7 +797,7 @@ local function historyTiming(h, now)
         local w = (day + 4) % 7 + 1 -- 1970-01-01 was Thursday
         weekdays[w] = weekdays[w] or {}
         t.wn[w] = (t.wn[w] or 0) + 1
-        weekdays[w][t.wn[w]] = residual(value, #window >= 3 and M.median(window) or base)
+        weekdays[w][t.wn[w]] = residual(value, #window >= 3 and M.median(window) or level)
     end
     t.w = factors(weekdays, 7)
     return t
@@ -865,8 +865,8 @@ function M.hourWindow(h, now)
     if U.finite(hp.at) and U.finite(now) and now - hp.at > 3 * 86400 then
         return nil
     end
-    local factors = M.hourFactors(hp)
-    if not factors then
+    local hourly = M.hourFactors(hp)
+    if not hourly then
         return nil
     end
     local day = math.floor((now or 0) / 86400) * 86400
@@ -874,7 +874,7 @@ function M.hourWindow(h, now)
     for start = 0, 23 do
         local sum, n = 0, 0
         for i = 0, M.HOUR_WINDOW - 1 do
-            local f = factors[(start + i) % 24]
+            local f = hourly[(start + i) % 24]
             if U.finite(f) and f > 0 then
                 sum, n = sum + f, n + 1
             end
@@ -3702,7 +3702,8 @@ function M.ringMerge(text, slot, offsets, size)
         return quick
     end
     -- A ring of whole numbers keeps their text: reading and writing each one again took most of this.
-    local values, n, last = mergeValues, 0, nil
+    local values, n = mergeValues, 0
+    local last
     local at, body = text:match("^([0-9]+):([0-9,]*)$")
     if at then
         last = tonumber(at)

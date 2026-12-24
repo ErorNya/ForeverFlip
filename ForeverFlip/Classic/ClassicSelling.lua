@@ -227,10 +227,9 @@ ForeverFlip.classicWindow(function()
         priceLabel:SetText(L("Price each"))
         UI.sellPrice = editbox(bar, 100)
         UI.sellPrice:SetScript("OnTextChanged", function(self, userInput)
-            if self:GetText() == "" then
+            -- Typed by the player: kept as it is.
+            if userInput or self:GetText() == "" then
                 UI.sellPriceAuto = nil
-            elseif userInput then
-                UI.sellPriceAuto = nil -- typed by the player: kept as it is
             end
             F.Engine.changed()
         end)
@@ -816,7 +815,7 @@ ForeverFlip.classicWindow(function()
             lines[#lines + 1] = L("queued")
         elseif F.Trade.prices[item.key] and F.Engine.clock() - F.Trade.prices[item.key].at <= 300 then
             lines[#lines + 1] = L(
-                "Nobody sells it on the auction house now and ForeverFlip knows no price for it. Type a price and press Post; it is remembered for the next time."
+                "Nobody sells it on the auction house now and Forever Flip knows no price for it. Type a price and press Post; it is remembered for the next time."
             )
         elseif F.Trade.noAnswer[item.key] and F.Engine.clock() - F.Trade.noAnswer[item.key] <= 300 then
             lines[#lines + 1] = L(

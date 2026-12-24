@@ -145,7 +145,7 @@ ForeverFlip.classicWindow(function()
 
     -- Welcome -----------------------------------------------------------------------------------------
     local STEPS = {
-        { "INV_Misc_Spyglass_03", "1. Scan", "ForeverFlip reads the whole auction house, once in 15 minutes." },
+        { "INV_Misc_Spyglass_03", "1. Scan", "Forever Flip reads the whole auction house, once in 15 minutes." },
         { "INV_Misc_Coin_02", "2. Buy", "It lists lots cheaper than what they sell for. You check and buy." },
         { "INV_Misc_Bag_10", "3. Sell", "It prices your items and posts them, one click each." },
     }
@@ -170,7 +170,7 @@ ForeverFlip.classicWindow(function()
             "ForeverFlipWelcome" .. (next(welcomes) and F.Locale.current or ""),
             460,
             420,
-            L("Welcome to ForeverFlip")
+            L("Welcome to Forever Flip")
         )
         w:SetFrameStrata("DIALOG")
         w:SetPoint("CENTER", UIParent, "CENTER", 0, 40)

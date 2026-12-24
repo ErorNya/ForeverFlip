@@ -356,7 +356,8 @@ function UI.refreshTransfer()
     if not plan then
         state.bar.say(comparing and "" or L("This server has one auction house."))
     else
-        local here, help = F.Engine.scope(), nil
+        local here = F.Engine.scope()
+        local help
         if not trip and #list == 0 then
             help = L("Check bag space and spending limits. Buy prices must be at most a day old.")
         elseif not trip then

@@ -2113,7 +2113,7 @@ function S.onControl(text, sender)
     end
 end
 
--- Waiting for the channel to join used to build an empty answer list on every frame.
+-- Asked first, so a frame with nothing due builds no answer list.
 local function waitDue(now)
     return #S.waits > 0 and (not firstWait or now >= firstWait)
 end

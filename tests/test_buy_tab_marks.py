@@ -154,6 +154,37 @@ class MarkTests(unittest.TestCase):
         assert(F.UI.markOf(row) and F.UI.markOf(row):IsShown(),'the row is marked')
         assert(calls==0,'the widget is not asked for fields')''')
 
+    def test_the_item_list_marks_items_with_a_deal_and_walks_the_deals_once(self):
+        run(SETUP + '''local F=ForeverFlip;fullScan()
+        local rows, reads = {}, 0
+        for i = 1, 20 do
+            local row = CreateFrame('Button')
+            row.elementData = { itemKey = { itemID = 5000 + i }, minPrice = 9e9, totalQuantity = 5 }
+            rows[i] = row
+        end
+        rows[3].elementData.containsOwnerItem = true
+        local counted = setmetatable({ key = 'i:5002' }, { __index = function(_, k)
+            if k == 'id' then reads = reads + 1 return 5002 end
+        end })
+        F.Deals.list = { { id = 5001, key = 'i:5001' }, counted, { id = 5003, key = 'i:5003' } }
+        F.UI.markRows({ GetFrames = function() return rows end }, false, nil, {})
+        local function shown(i) local mark = F.UI.markOf(rows[i]) return mark ~= nil and mark:IsShown() end
+        assert(shown(1) and shown(2), 'an item with a deal is marked whatever its lowest price')
+        assert(not shown(3), 'not a row of the player\\'s own auctions')
+        assert(not shown(4), 'nor an item without a deal at a high price')
+        assert(reads <= 2, 'the deals are walked once for all the rows: ' .. reads)''')
+
+    def test_a_price_at_the_limit_is_marked_and_one_copper_more_is_not(self):
+        run(SETUP + '''local F=ForeverFlip;fullScan()
+        local limit=F.Sniper.threshold(F.AH.keyFor(10),10,F.Data.market(F.db,F.Engine.scope()).history)
+        local function row(price)
+            local r=CreateFrame('Button');r.rowData={itemID=10,unitPrice=price,quantity=5,numOwnerItems=0};return r
+        end
+        local at,over=row(limit),row(limit+1)
+        F.UI.markRows({GetFrames=function() return {at,over} end},true,nil)
+        assert(F.UI.markOf(at) and F.UI.markOf(at):IsShown(),'the limit itself can hold a deal: '..limit)
+        assert(not F.UI.markOf(over),'a copper more cannot')''')
+
     def test_the_off_switch_leaves_every_mark_hidden_once(self):
         # The marks of the game's Buy tab are repainted on a timer, so the switch must be seen by the
         # timer, not by a click: the auction house has to be shown for the timer to look at the rows.

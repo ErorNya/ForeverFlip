@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 23 December 2026.
+Updated 24 December 2026.
 
 ## Releases
 
@@ -57,6 +57,12 @@ Written the same evening from the maintainer's eight points and not checked in t
 the setup before the window after an update too, the full scan's wait counted from every request the addon can see, **Only with a profit**
 and the whole plan in Buy materials, merchant purchases by stacks without the stutter, the tooltip's frame beside other addons and at the
 auction house, and Sure on Craft and Disenchant rows and for a lot under all others.
+
+Written on 24 December and not checked in the game yet (T107): less work for each redraw and for the marks on the game's Buy tab, and
+Settings, Data in the Classic look, which stopped with an error while an item was ignored. The same check of the whole code
+is described in the workspace's `docs/audits/ai-slop-audit-2026-12-24.md`.
+A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
+code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 
 Installed the same day and not checked in the game yet: only Buy buys at a merchant, the filter of what
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the

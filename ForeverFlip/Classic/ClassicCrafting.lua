@@ -151,7 +151,7 @@ ForeverFlip.classicWindow(function()
                         "Every saved recipe is one this character has not learned. Press All recipes to list them anyway."
                     )
                     or L(
-                        "Open each of your profession windows once: ForeverFlip reads the recipes and prices them here with the auction prices of the materials and the product."
+                        "Open each of your profession windows once: Forever Flip reads the recipes and prices them here with the auction prices of the materials and the product."
                     )
             )
             empty:Show()

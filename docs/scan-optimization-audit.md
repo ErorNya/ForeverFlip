@@ -28,7 +28,7 @@ shortcut, and a provisional result is never marked verified.
 
 - Full Scan reuses the already-read replicate count when creating the list mark. Polling no longer
   performs a second count API call for the same response.
-- Full Scan caches a vendor price once per item ID for the duration of a finishing pass. Gear
+- Full Scan caches a vendor price once per item ID during a finishing pass. Gear
   endings still receive independent deal evaluation while merchant lookups are reduced.
 - Full Scan recovery reuses the link cache from the initial read, so deferred commodity rows make
   one item-link lookup instead of one lookup for every recovered lot.

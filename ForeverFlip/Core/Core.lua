@@ -1440,10 +1440,10 @@ end
 
 -- Seconds between repaints for work in the background (Check all, the sniper).
 E.BACKGROUND_GAP = 1
--- A page of thousands of deals takes over 100 ms to draw in the game. The time a redraw took counted
--- towards the pause after it, so one slower than the pause was due again in the next frame, and the game ran
--- at 5 FPS until the changes ended. A redraw is now followed by a pause REDRAW_REST times as long, no longer
--- than REDRAW_WAIT seconds. The player's own clicks and checks (E.urgent) do not wait for it.
+-- A page of thousands of deals can take over 100 ms to draw in the game. A pause that started with the
+-- redraw would be over by its end, and the page would be drawn in every frame, at 5 FPS. So the pause
+-- starts after it: REDRAW_REST times as long as the redraw, no longer than REDRAW_WAIT seconds. The
+-- player's own clicks and checks (E.urgent) do not wait for it.
 E.REDRAW_REST = 20
 E.REDRAW_WAIT = 5
 
@@ -2077,8 +2077,8 @@ end
 local function part(dev, name, fn, ...)
     -- Every deferred service shares one deadline. Urgent clicks, trades and a price check the player
     -- waits for keep their turn. One late job a frame, the one that waited longest, still gets its
-    -- turn, so a heavier job earlier in the frame cannot stall it. Every late job used to run, and
-    -- four of them each added their own slice to the same frame.
+    -- turn, so a heavier job earlier in the frame cannot stall it. Only one, because four late jobs
+    -- would each add their own slice to the same frame.
     if
         workUntil
         and debugprofilestop
@@ -2163,7 +2163,7 @@ end
 
 -- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
 -- Idle services skip the timers, trace counters and protected call in part().
-local function dispatch(dev, due, name, fn, ...)
+local function runDue(dev, due, name, fn, ...)
     if due then
         part(dev, name, fn, ...)
     elseif dev then
@@ -2203,8 +2203,8 @@ end
 local function redraw(dev, gap, draw)
     local from = F.Log.ms()
     part(dev, "UI.refresh", draw)
-    local rest = math.min(E.REDRAW_WAIT, (F.Log.ms() - from) * E.REDRAW_REST / 1000)
-    paint = math.min(0, gap - rest)
+    local pause = math.min(E.REDRAW_WAIT, (F.Log.ms() - from) * E.REDRAW_REST / 1000)
+    paint = math.min(0, gap - pause)
 end
 
 function E.update(elapsed)
@@ -2246,12 +2246,7 @@ function E.update(elapsed)
     local open = F.AH.isOpen()
     if open then
         F.AH.ready(true) -- watched every frame, so a stuck "not ready" is noticed
-        dispatch(
-            dev,
-            F.db.settings.autoScan and not F.Scan.busy() and not F.Scan.rebuilding(),
-            "Scan.auto",
-            F.Scan.auto
-        )
+        runDue(dev, F.db.settings.autoScan and not F.Scan.busy() and not F.Scan.rebuilding(), "Scan.auto", F.Scan.auto)
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
     local navigating = E.transitioning or F.UI and F.UI.pendingMenu
@@ -2273,7 +2268,7 @@ function E.update(elapsed)
     end
     workUntil = debugprofilestop and debugprofilestop() + budget
     pickLate()
-    dispatch(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
+    runDue(dev, F.Scan.stepDue(), "Scan.step", F.Scan.step)
     hearReplicate()
     if F.Shopping.importing or F.Shopping.lookup then
         part(dev, "Shopping.step", F.Shopping.step)
@@ -2284,24 +2279,24 @@ function E.update(elapsed)
     if readBrowse then
         part(dev, "Sniper.readBacklog", F.Sniper.readBacklog)
     end
-    dispatch(dev, F.Deals.stepDue(open), "Deals.step", F.Deals.step)
+    runDue(dev, F.Deals.stepDue(open), "Deals.step", F.Deals.step)
     local s = F.Sniper
     local browse = s.quick
         or s.query
         or #s.backlog > 0
         or open and F.db.settings.sniper and (now >= (s.nextRound or 0) or now - (s.lastKeys or 0) >= 1)
-    dispatch(dev, browse, "Sniper.step", s.step, readBrowse)
-    dispatch(dev, F.Trade.stepDue(now), "Trade.step", F.Trade.step)
+    runDue(dev, browse, "Sniper.step", s.step, readBrowse)
+    runDue(dev, F.Trade.stepDue(now), "Trade.step", F.Trade.step)
     if F.Mail.job then
         part(dev, "Mail.step", F.Mail.step, now)
     end
-    dispatch(dev, F.Share.stepDue(now), "Share.step", F.Share.step, now)
+    runDue(dev, F.Share.stepDue(now), "Share.step", F.Share.step, now)
     if F.Raw.job then
         part(dev, "Raw.step", F.Raw.step)
     end
     -- These two reports can wait a few frames. Trade replies and scan progress still run above.
     if not navigating then
-        dispatch(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
+        runDue(dev, F.Analytics.stepDue(), "Analytics.step", F.Analytics.step)
     end
     if F.Advisor.housesJob and not F.Advisor.pauseHouses() and not navigating then
         part(dev, "Advisor.houses", F.Advisor.housesStep)

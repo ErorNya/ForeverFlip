@@ -847,7 +847,7 @@ ForeverFlip.classicWindow(function()
         end
         StaticPopupDialogs.FOREVERFLIP_RESET = {
             text = L(
-                "Reset all ForeverFlip data?\n\nPrices, sales history, journals, positions and the shopping list of every character are forgotten for good. Settings stay. The interface reloads now."
+                "Reset all Forever Flip data?\n\nPrices, sales history, journals, positions and the shopping list of every character are forgotten for good. Settings stay. The interface reloads now."
             ),
             button1 = L("Reset"),
             button2 = L("Cancel"),
@@ -887,14 +887,14 @@ ForeverFlip.classicWindow(function()
         if not StaticPopupDialogs or not StaticPopup_Show then
             F.Log.add(
                 "info",
-                L("No saved data was loaded. If you used ForeverFlip before, type /reload now."),
+                L("No saved data was loaded. If you used Forever Flip before, type /reload now."),
                 { chat = true }
             )
             return
         end
         StaticPopupDialogs.FOREVERFLIP_NO_DATA = {
             text = L(
-                "ForeverFlip found no saved data.\n\nFirst time? Press Continue.\n\nUsed it before? The game did not read the file: press Reload. Playing on would replace your history at logout."
+                "Forever Flip found no saved data.\n\nFirst time? Press Continue.\n\nUsed it before? The game did not read the file: press Reload. Playing on would replace your history at logout."
             ),
             button1 = L("Reload"),
             button2 = L("Continue"),
@@ -1180,13 +1180,13 @@ ForeverFlip.classicWindow(function()
         end
         UI.ignoredItems = hiddenRow("Ignored items", "Shows every ignored item in the lists again.", function()
             local names = {}
-            for i, key in ipairs(F.Shopping.blockedKeys()) do
-                names[i] = S.nameOf(key)
+            for i, item in ipairs(F.Shopping.blockedKeys()) do
+                names[i] = S.nameOf(item.key, nil, item.name)
             end
             return names
         end, function()
-            for _, key in ipairs(F.Shopping.blockedKeys()) do
-                F.Shopping.unblock(key)
+            for _, item in ipairs(F.Shopping.blockedKeys()) do
+                F.Shopping.unblock(item.key)
             end
         end)
         UI.ignoredSellers = hiddenRow(

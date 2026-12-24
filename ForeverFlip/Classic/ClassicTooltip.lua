@@ -186,7 +186,7 @@ ForeverFlip.classicWindow(function()
             at and string.format(L("Last auction scan data: %s."), UI.age(at))
                 or L("No auction scan data of this house yet.")
         )
-        orange(L("Run a Full scan, or ForeverFlip Sync and then /reload."))
+        orange(L("Run a Full scan, or Forever Flip Sync and then /reload."))
     end
 
     -- The market reference of an item (F.Market.marketReference): its prices of the last 14 days

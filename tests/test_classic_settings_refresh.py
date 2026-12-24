@@ -86,6 +86,24 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
         )
         clean(lua)
 
+    def test_ignored_items_are_named_on_data_and_brought_back(self):
+        # The list holds entries with a key and a name. Data read them as plain keys: with one item ignored
+        # the page stopped with an error, and Bring back changed nothing.
+        lua = classic()
+        lua.execute(r'''
+            local F = ForeverFlip
+            F.Shopping.block("c:10", "Copper Ore")
+            F.Sellers.set("Thornwick", true, F.Engine.scope())
+            UI.show("settings:data")
+            assert(UI.ignoredItems:IsEnabled() and UI.ignoredSellers:IsEnabled())
+            UI.ignoredItems:Click()
+            assert(not F.Shopping.blocked("c:10") and #F.Shopping.blockedKeys() == 0, "the item is back")
+            assert(not UI.ignoredItems:IsEnabled())
+            UI.ignoredSellers:Click()
+            assert(#F.Sellers.names() == 0 and not UI.ignoredSellers:IsEnabled())
+        ''')
+        clean(lua)
+
 
 if __name__ == "__main__":
     unittest.main()

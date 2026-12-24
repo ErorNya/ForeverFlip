@@ -200,12 +200,12 @@ function UI.createLevelling(p)
     end)
     UI.levelRoute = UI.selectField(controls, 101.8, function()
         local items = {}
-        for i, route in ipairs(F.Levelling.ROUTES) do
-            items[i] = { L(ROUTE_LABELS[route]), route }
+        for i, name in ipairs(F.Levelling.ROUTES) do
+            items[i] = { L(ROUTE_LABELS[name]), name }
         end
         return items, state.route
-    end, function(route)
-        state.route = route
+    end, function(name)
+        state.route = name
         resetPlan()
         UI.refresh()
     end)
@@ -218,7 +218,7 @@ function UI.createLevelling(p)
         "Choose a target skill level. Plan uses the latest prices and the materials in your bags.",
         "ANCHOR_TOP"
     )
-    local function field(caption, widest)
+    local function field(caption)
         local label = text(controls, "GameFontHighlightSmall")
         label:SetFontObject(UI.theme.text("ForeverFlipBarLabel", 11.4, UI.theme.rgb.muted))
         label:SetText(L(caption))

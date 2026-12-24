@@ -40,6 +40,18 @@ class AllRowsTests(unittest.TestCase):
         run(HIDDEN_RESALE + '''s.allVendor=false
         assert(#UI.dealsForView('all')==0 and UI.dealCount('all')==0)''')
 
+    def test_a_lot_for_a_trip_is_a_resale_again_when_between_houses_is_off(self):
+        run(HIDDEN_RESALE + '''s.allMinSure=0
+        local flip=UI.dealsForView('all')[1]
+        assert(flip.mode=='flip', flip.mode)
+        local trip={key=k,mode='shop',transfer=true,cost=60,qty=1,others={flip}}
+        s.allTransfer=true
+        assert(UI.allRoute(trip,now)==nil, 'the trip has its own row')
+        s.allTransfer=false
+        assert(UI.allRoute(trip,now)==flip, 'the resale is not lost with the strategy off')
+        s.allMaxGold=1000
+        assert(UI.allRoute(trip,now)==flip, 'nor while another filter is on')''')
+
     def test_the_foot_names_every_group_of_rows(self):
         run(SETUP + '''local rows=ForeverFlip.UI.common.allRows
         assert(rows(11,0,0)==nil)

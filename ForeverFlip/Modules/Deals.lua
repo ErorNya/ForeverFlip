@@ -5131,20 +5131,19 @@ function D.startBatch(scope, keys, mode, bulk, liveLimit)
     }
     D.batch = batch
     if mode == false and (scope == "crafting" or scope == "levelling") then
-        local positions = {}
+        local missing = {}
         for i, key in ipairs(keys) do
             if type(key) == "number" then
-                positions[#positions + 1] = i
+                missing[#missing + 1] = i
             end
         end
-        if #positions > 0 then
+        if #missing > 0 then
             batch.keys = {}
             for i, key in ipairs(keys) do
                 batch.keys[i] = key
             end
             batch.active, batch.total = true, #keys
-            batch.resolving =
-                { positions = positions, count = #positions, left = 0, cursor = 1, house = F.Engine.scope() }
+            batch.resolving = { positions = missing, count = #missing, left = 0, cursor = 1, house = F.Engine.scope() }
             F.Engine.changed()
             return batch.total
         end
@@ -5164,19 +5163,19 @@ local function resolveBatch(batch)
     if not expired and wait.nextTry and now < wait.nextTry then
         return
     end
-    local positions = wait.positions
+    local missing = wait.positions
     if wait.cursor == 1 then
         wait.final = expired
     end
     -- Compact the unresolved positions as we go. The filtered order in batch.keys stays fixed.
     for i = wait.cursor, math.min(wait.count, wait.cursor + 63) do
-        local slot = positions[i]
+        local slot = missing[i]
         local key = F.AH.keyFor(batch.keys[slot])
         if key then
             batch.keys[slot] = key
         else
             wait.left = wait.left + 1
-            positions[wait.left] = slot
+            missing[wait.left] = slot
         end
         wait.cursor = i + 1
     end
@@ -6126,7 +6125,7 @@ function D.approveReview(key, mode)
         if reviewHold ~= token then
             return
         end
-        local lead = token.record
+        local asked = token.record
         D.clearReview()
         local current, ui = D.review(key, mode), F.Engine.screen()
         if
@@ -6137,10 +6136,10 @@ function D.approveReview(key, mode)
             or ui.section ~= "deals"
             or ui.filter ~= mode
             or ui.selected ~= key
-            or current.vendor ~= lead.vendor
-            or current.qty ~= lead.qty
-            or current.cost > lead.cost
-            or current.maxUnit > lead.maxUnit
+            or current.vendor ~= asked.vendor
+            or current.qty ~= asked.qty
+            or current.cost > asked.cost
+            or current.maxUnit > asked.maxUnit
         then
             return
         end

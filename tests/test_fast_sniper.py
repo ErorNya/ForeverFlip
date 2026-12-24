@@ -150,7 +150,7 @@ class FastSniperTests(unittest.TestCase):
         local h = F.Data.market(F.db, F.Engine.scope()).history
         Sn.judged = {}
         assert(not Sn.judge('c:10', 10, 10, h), 'checked 200 s ago: not queued again')
-        assert(Sn.judge('c:10', 10, 5, h) or true)
+        assert(Sn.judge('c:10', 10, 5, h), 'a lower price is checked at once')
         F.UI.show('deals'); F.UI.refresh()
         local status
         for _, r in ipairs(F.UI.dealTable.rows) do if r:IsShown() and r.key == 'c:10' then status = r.cols[7]:GetText() end end

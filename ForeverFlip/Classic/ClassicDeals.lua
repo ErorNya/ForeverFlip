@@ -543,7 +543,7 @@ ForeverFlip.classicWindow(function()
         return string.format(L("Est./day %s"), rate(q.perDay))
     end
 
-    -- "Sure 64%": one number, the same on every page (its 80% limits are no longer shown).
+    -- "Sure 64%": one number, the same on every page.
     function UI.sureLimitsText(sure)
         if not U.finite(sure) then
             return "-"

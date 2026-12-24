@@ -302,7 +302,7 @@ local function headerTab(parent, key, label, onClick, merchant)
         icon:Hide()
     end
     local original
-    local function paintIcon(on, color)
+    local function paintIcon(color)
         if not size then
             return
         end
@@ -386,7 +386,7 @@ local function headerTab(parent, key, label, onClick, merchant)
         end
         local c = on and C.white or C.muted
         fs:SetTextColor(c[1], c[2], c[3])
-        paintIcon(on, c)
+        paintIcon(c)
     end
     b:select(false)
     b:SetScript("OnClick", onClick)
@@ -1174,7 +1174,7 @@ local function buildTransition(body)
         F.Log.phase("animationFrames")
         -- A hidden parent or interrupted native group can lose OnFinished.
         motion.remaining = motion.remaining - elapsed
-        -- A single late frame after opening a page used to cut the fade short.
+        -- One late frame after opening a page must not cut the fade short.
         local late = elapsed >= 0.05
         if motion.remaining <= 0 or late and motion.late or not motionAllowed(body) then
             stopTransition()

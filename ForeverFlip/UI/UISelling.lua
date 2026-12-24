@@ -495,10 +495,9 @@ function UI.createSell(p)
     UI.sellPrice:SetAlpha(0)
     UI.sellPrice:EnableMouse(false)
     UI.sellPrice:SetScript("OnTextChanged", function(self, userInput)
-        if self:GetText() == "" then
+        -- Typed by the player: kept as it is.
+        if userInput or self:GetText() == "" then
             UI.sellPriceAuto = nil
-        elseif userInput then
-            UI.sellPriceAuto = nil -- typed by the player: kept as it is
         end
         F.Engine.changed()
     end)
