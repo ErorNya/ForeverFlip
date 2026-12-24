@@ -77,7 +77,7 @@ local function build()
     UI.tip(
         w.add,
         "Add missing",
-        "Puts the materials you lack on the shopping list at their usual price. What a merchant sells is left out. Nothing is bought.",
+        "Puts the materials you lack on the shopping list at their usual price. What a merchant sells waits in the merchant window. Nothing is bought.",
         "ANCHOR_TOP"
     )
     y = y + 32

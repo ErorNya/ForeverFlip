@@ -1396,7 +1396,7 @@ local function ukrainian() return {
     ["Add missing"] = "Додати відсутні",
     ["On the shopping list: %d materials."] = "У списку покупок матеріалів: %d.",
     ["A merchant sells %d."] = "У торговця: %d.",
-    ["Puts the materials you lack on the shopping list at their usual price. What a merchant sells is left out. Nothing is bought."] = "Додає до списку покупок матеріали, яких бракує, за їхньою звичайною ціною. Те, що продає торговець, пропускається. Нічого не купується.",
+    ["Puts the materials you lack on the shopping list at their usual price. What a merchant sells waits in the merchant window. Nothing is bought."] = "Додає до списку покупок матеріали, яких бракує, за їхньою звичайною ціною. Те, що продає торговець, чекатиме у вікні торговця. Нічого не купується.",
     ["You have every material."] = "Усі матеріали є.",
     ["Missing: %d of %d materials"] = "Бракує матеріалів: %d з %d",
     ["Some have no price yet."] = "Деякі ще не мають ціни.",

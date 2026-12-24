@@ -1074,15 +1074,15 @@ function C.craftCard(id, crafts)
     return row
 end
 
--- Puts what the row lacks on the shopping list at its usual price. Returns the number listed, and of
--- those left out because a merchant sells them.
+-- Puts what the row lacks on the shopping list at its usual price, or at a merchant's with room for the
+-- 20% a reputation takes off: another merchant may ask the full price. Returns the number listed, and
+-- how many of those a merchant sells (Merchant.offers shows them there).
 function C.addMissing(row)
     local listed, merchant = 0, 0
     for _, need in ipairs(row.short) do
-        if need.source ~= "auction" then
-            merchant = merchant + 1
-        elseif F.Shopping.want(need.key, need.max, need.qty, need.name) then
-            listed = listed + 1
+        local sold = need.source ~= "auction"
+        if F.Shopping.want(need.key, sold and math.ceil(need.max / 0.8) or need.max, need.qty, need.name) then
+            listed, merchant = listed + 1, merchant + (sold and 1 or 0)
         end
     end
     return listed, merchant

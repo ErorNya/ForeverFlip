@@ -1343,8 +1343,9 @@ The merchant's prices are remembered for the [Crafting](#crafting) page.
 Opening a profession window saves its recipes for the Crafting page.
 
 A panel beside the window shows what the chosen recipe costs to make, what the product sells at, the profit and how many sell a day. Set the number of
-crafts and press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant sells is
-left out and named. **Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
+crafts and press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant
+sells, such as vials and thread, then stands under **Buy here** in the [merchant window](#merchant).
+**Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
 Close the panel for this visit, or switch it off under **Settings → Tooltips → Professions**.
 
 ## Key bindings

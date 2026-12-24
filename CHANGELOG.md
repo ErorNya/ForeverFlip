@@ -12,8 +12,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 ### Added
 
 - **A panel beside the profession window** shows what the chosen recipe costs to make, what the product sells at, the profit and how many
-  sell a day. **Add missing** puts the materials you lack on the shopping list and names what a merchant sells. Switch it off under
-  Settings, Tooltips, Professions.
+  sell a day. **Add missing** puts the materials you lack on the shopping list, and vials or thread then wait for you in the merchant window.
+  Switch it off under Settings, Tooltips, Professions.
 - **Keep a number of products in stock.** Set it in the same panel. The addon counts the bags, bank, mail and auctions of all your characters
   on the realm. When you have fewer, Advisor, Plan says so and **Restock** on the Crafting page opens the materials for all the missing crafts.
 - **Advisor, To learn** lists the recipes your skill already allows, by the profit of a craft, with what learning one costs and after

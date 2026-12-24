@@ -36,7 +36,20 @@ class ProfessionPanelTests(unittest.TestCase):
         assert(Sh.saved('c:10').qty == nil, 'any number stays any number')
         Sh.remove('c:10'); C.rememberMerchantPrice(10, 1)
         listed, merchant = C.addMissing(C.craftCard(2963, 3))
-        assert(listed == 0 and merchant == 1 and not Sh.saved('c:10'), listed .. ' ' .. merchant)''')
+        assert(listed == 1 and merchant == 1 and Sh.saved('c:10').qty == 6, listed .. ' ' .. merchant)''')
+
+    def test_a_merchant_offers_what_he_sells_of_it(self):
+        run(PANEL + '''local V = F.Merchant
+        F.Engine.wallet = function() return 100000 end
+        C.rememberMerchantPrice(10, 8)
+        C.addMissing(C.craftCard(2963, 3))
+        local function offer(price)
+            merchantItems = { { id = 10, price = price } }
+            for _, o in ipairs(V.offers()) do if o.shop then return o.qty end end
+        end
+        assert(offer(8) == 6, 'where the price was seen')
+        assert(offer(10) == 6, 'a merchant without the discount of a reputation')
+        assert(offer(11) == nil, 'dearer than any discount explains')''')
 
     WINDOW = '''assert(not shown())
         pick(2963); assert(not shown(), 'the window is closed')
