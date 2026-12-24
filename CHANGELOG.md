@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [3.8.0-beta.2] - 2026-12-24
+
 ### Added
 
 - **Only with a profit** under the Crafting list shows only the recipes that bring more than their materials cost now. The
@@ -3815,7 +3817,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.8.0-beta.1...HEAD
+[Unreleased]: ../../compare/v3.8.0-beta.2...HEAD
+[3.8.0-beta.2]: ../../compare/v3.8.0-beta.1...v3.8.0-beta.2
 [3.8.0-beta.1]: ../../compare/v3.7.0...v3.8.0-beta.1
 [3.7.0]: ../../compare/v3.7.0-beta.3...v3.7.0
 [3.7.0-beta.3]: ../../compare/v3.7.0-beta.2...v3.7.0-beta.3
