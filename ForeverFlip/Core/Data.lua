@@ -781,6 +781,15 @@ D.MIGRATIONS = {
         s.tooltipCompact, s.allCraft, s.allLevel = nil, nil, nil
         db.diag = nil
     end,
+    -- 17: the price of goods a merchant has a few of no longer counts as a material's price. One that
+    -- another merchant sells without a limit is learned again at the next visit.
+    function(db)
+        if type(db.merchantPrices) == "table" and type(db.limited) == "table" then
+            for id in pairs(db.limited) do
+                db.merchantPrices[id] = nil
+            end
+        end
+    end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
 

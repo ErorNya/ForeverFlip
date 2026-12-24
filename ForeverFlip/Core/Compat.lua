@@ -725,18 +725,21 @@ function C.freeBagSlots()
     return free
 end
 
+-- The free slots a crafting reagent can go to: the general bags' and the reagent bag's.
+function C.freeReagentSlots()
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    local get = reagent and reagent > 4 and C_Container and C_Container.GetContainerNumFreeSlots
+    local n = get and get(reagent)
+    return C.freeBagSlots() + (U.finite(n) and n or 0)
+end
+
 -- How many units of an item the bags still take, a stack holding `stack` of them: the free slots, the
 -- reagent bag's for a crafting reagent, and what its stacks in the bags lack.
 function C.roomFor(id, stack)
     if stack == math.huge then
         return math.huge
     end
-    local slots, room = C.freeBagSlots(), 0
-    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
-    if reagent and reagent > 4 and select(17, U.itemInfo(id)) then
-        local n = C_Container and C_Container.GetContainerNumFreeSlots and C_Container.GetContainerNumFreeSlots(reagent)
-        slots = slots + (U.finite(n) and n or 0)
-    end
+    local slots, room = select(17, U.itemInfo(id)) and C.freeReagentSlots() or C.freeBagSlots(), 0
     for _, bag in ipairs(C.bagIndexes()) do
         for slot = 1, stack > 1 and C.bagSlots(bag) or 0 do
             local info = C.bagItem(bag, slot)
@@ -910,9 +913,9 @@ function C.onUseBagItem(fn)
     return true
 end
 
--- Whether the game's own tooltip of the item has a sell price: true, false, or nil when the client
--- cannot say. Asked only of a loaded item: an unloaded one's tooltip has no price either.
-function C.tooltipSellLine(id)
+-- Whether a line of the game's own tooltip of the item passes `test`: true, false, or nil when the
+-- client cannot say. Asked only of a loaded item: an unloaded one's tooltip lacks its lines.
+local function tooltipHas(id, test)
     if not C_TooltipInfo or not C_TooltipInfo.GetItemByID then
         return nil
     end
@@ -922,7 +925,7 @@ function C.tooltipSellLine(id)
             return nil
         end
         for _, line in ipairs(data.lines) do
-            if type(line.price) == "number" then
+            if test(line) then
                 return true
             end
         end
@@ -931,6 +934,17 @@ function C.tooltipSellLine(id)
     if ok then
         return found
     end
+end
+
+function C.tooltipSellLine(id)
+    return tooltipHas(id, function(line)
+        return type(line.price) == "number"
+    end)
+end
+function C.tooltipLocked(id)
+    return tooltipHas(id, function(line)
+        return LOCKED ~= nil and line.leftText == LOCKED
+    end)
 end
 
 -- "Unique (%d)" and "Unique: %s (%d)" in the client's language, as patterns that catch the number.

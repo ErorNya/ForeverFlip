@@ -1,0 +1,106 @@
+"""The recipe table made from the game's own data (tools/make_static.py): materials and cooldowns of the
+build named in its header."""
+
+import pathlib
+import sys
+import tempfile
+import unittest
+
+from test_addon import HERE, SETUP, run
+
+sys.path.insert(0, str(HERE.parent / "tools"))
+import devflow  # noqa: E402
+import make_static  # noqa: E402
+
+RECIPES = {
+    171: {17635: "300,315,345,1,R,,13510,1,8846:30,13423:10,13468:1,8925:1"},
+    129: {30021: "285,300,360,1,R,,23684,4,23567:1,14047:10", 3275: "1,30,60,1,T,,1251,1,2589:1"},
+    185: {2538: "1,45,85,1,T,0,2679,1,2672:1"},
+}
+
+
+def reagents(spell, *pairs):
+    row = {"SpellID": str(spell)}
+    for i in range(8):
+        item, count = pairs[i] if i < len(pairs) else (0, 0)
+        row[f"Reagent_{i}"], row[f"ReagentCount_{i}"] = str(item), str(count)
+    return row
+
+
+class MakeStaticTests(unittest.TestCase):
+    TABLE = [reagents(17635, (8846, 20), (13423, 6), (13468, 1), (8925, 1)), reagents(3275, (2589, 1))]
+
+    def test_materials_come_from_the_games_table_and_the_rest_stays(self):
+        made = make_static.with_reagents(RECIPES, self.TABLE)
+        self.assertEqual(made[171], {17635: "300,315,345,1,R,,13510,1,8846:20,13423:6,13468:1,8925:1"})
+
+    def test_what_nobody_can_learn_and_professions_not_planned_are_left_out(self):
+        made = make_static.with_reagents(RECIPES, self.TABLE)
+        self.assertEqual(set(made), {171, 129})
+        self.assertEqual(set(made[129]), {3275})
+
+    def test_a_recipe_missing_from_the_table_stops_it(self):
+        with self.assertRaisesRegex(SystemExit, "17635"):
+            make_static.with_reagents(RECIPES, self.TABLE[1:])
+
+    def test_cooldowns_of_ten_minutes_and_longer_are_kept(self):
+        rows = [{"SpellID": "1", "RecoveryTime": "0", "CategoryRecoveryTime": "169200000"},
+                {"SpellID": "2", "RecoveryTime": "600000", "CategoryRecoveryTime": "0"},
+                {"SpellID": "3", "RecoveryTime": "2000", "CategoryRecoveryTime": "0"},
+                {"SpellID": "4", "RecoveryTime": "7200000", "CategoryRecoveryTime": "0"}]
+        self.assertEqual(make_static.cooldowns({171: {1: "", 2: "", 3: ""}}, rows), {1: 169200, 2: 600})
+
+
+class ShippedRecipesTests(unittest.TestCase):
+    def test_materials_of_build_71619(self):
+        known = {(171, 17635): "8846:20,13423:6,13468:1,8925:1",  # Flask of the Titans
+                 (171, 11476): "8845:2,8925:1",  # Elixir of Shadow Power
+                 (202, 1266893): "2589:1,249409:1",
+                 (165, 1294289): "4304:12,8343:2",  # Centaur Hoofwarmers, new in 71309
+                 (164, 9957): "3860:12,7067:1"}
+        for (line, spell), materials in known.items():
+            with self.subTest(spell=spell):
+                run(SETUP + f"""local r = ForeverFlip.Levelling.recipe({line}, {spell})
+                local got = {{}}
+                for _, one in ipairs(r.reagents) do got[#got + 1] = one[1] .. ':' .. one[2] end
+                assert(table.concat(got, ',') == '{materials}', table.concat(got, ','))""")
+
+    def test_bandages_no_item_teaches_are_gone(self):
+        run(SETUP + """for _, spell in ipairs(ForeverFlip.Levelling.spells(129)) do
+            assert(spell ~= 30021 and spell ~= 470349, spell)
+        end""")
+
+    def test_the_cooldowns_are_the_games(self):
+        run(SETUP + """local cooldown = ForeverFlip.Crafting.COOLDOWN
+        assert(cooldown[18560] == 95 * 3600 and cooldown[17187] == 47 * 3600)
+        assert(cooldown[1317279] and cooldown[22430], 'Legionite and the Refined Scale of Onyxia')
+        assert(not cooldown[17635])""")
+
+
+class BuildCheckTests(unittest.TestCase):
+    INFO = ("Branch!STRING:0|Active!DEC:1|Version!STRING:0|Product!STRING:0\n"
+            "eu|1|12.1.7.71586|wow\n"
+            "eu|0|1.60.1.70938|wowf\n"
+            "eu|1|{}|wowf\n")
+
+    def message(self, build):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "_forever_").mkdir()
+            (root / ".build.info").write_text(self.INFO.format(build), encoding="utf-8")
+            return devflow.old_recipes(root / "_forever_")
+
+    def test_recipes_of_another_build_are_named(self):
+        made = devflow.recipe_build()
+        self.assertEqual(self.message(made), "")
+        warning = self.message("1.60.1.99999")
+        self.assertIn("1.60.1.99999", warning)
+        self.assertIn(made, warning)
+
+    def test_an_unknown_client_says_nothing(self):
+        self.assertEqual(devflow.old_recipes(None), "")
+        self.assertEqual(devflow.old_recipes(pathlib.Path("no such folder")), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

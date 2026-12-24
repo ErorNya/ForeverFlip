@@ -785,7 +785,8 @@ function UI.updateDisenchantButton()
         return 0
     end
     local n = #F.Disenchant.queue()
-    UI.common.setRowText(b, string.format(L("Disenchant bought (%d)"), n))
+    local full = n > 0 and F.Compat.freeReagentSlots() == 0
+    UI.common.setRowText(b, full and L("The bags are full.") or string.format(L("Disenchant bought (%d)"), n))
     if not inCombat() then
         if F.Disenchant.canDisenchant() then
             b:Show()
@@ -836,14 +837,18 @@ function UI.common.watchDisenchant(book)
     end
 end
 
--- Sets the button's cast for the first item of the queue; none when it is empty or a cast or loot
--- window is still running (that click would be lost on a busy cast).
+-- Sets the button's cast for the first item of the queue; none when it is empty, a cast or loot window
+-- is still running (that click would be lost on a busy cast) or the materials have no room.
 function UI.aimDisenchant(b)
     if inCombat() then
         return nil
     end
     local busy = (UnitCastingInfo and UnitCastingInfo("player")) or (GetNumLootItems and (GetNumLootItems() or 0) > 0)
-    local nextItem = not busy and F.Disenchant.canDisenchant() and F.Disenchant.queue()[1] or nil
+    local nextItem = not busy
+            and F.Disenchant.canDisenchant()
+            and F.Compat.freeReagentSlots() > 0
+            and F.Disenchant.queue()[1]
+        or nil
     if nextItem then
         b:SetAttribute("type", "spell")
         b:SetAttribute("spell", F.Disenchant.SPELL)

@@ -445,13 +445,10 @@ end
 
 -- A material the character can make is priced by its own materials when that is cheaper, three steps
 -- deep, so a material made of another made material (bar, then part, then the product) is costed
--- from what is bought. Recipes with a cooldown of a day or more are left out: they cannot supply a
--- run of crafts.
+-- from what is bought. Recipes with a cooldown (transmutes, Mooncloth) are left out: they cannot
+-- supply a run of crafts.
 C.CRAFT_DEPTH = 3
-C.COOLDOWN = {}
-for _, id in ipairs({ 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 18560, 25146 }) do
-    C.COOLDOWN[id] = true -- transmutes and Mooncloth
-end
+C.COOLDOWN = F.Static.recipeCooldowns -- recipe -> seconds
 
 local function link(index, item, id)
     if not item then

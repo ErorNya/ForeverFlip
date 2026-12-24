@@ -38,6 +38,27 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Levelling and the "make it" prices use what recipes take today.** The game changed the materials of 219 recipes and the addon still had
+  the old amounts, 101 of them in Tailoring. A Flask of the Titans now counts 20 Gromsblood and 6 Stonescale Oil, not 30 and 10. Two bandages no
+  item in the game teaches are gone, and Centaur Hoofwarmers are new. The Crafting page was right, because it reads your own recipes.
+- **Levelling no longer plans recipes with a cooldown.** With cheap Felcloth it told a tailor to make 61 Mooncloth in a row, which takes
+  eight months. Mooncloth, the transmutes and the Refined Scale of Onyxia are now neither steps nor a way to get a material.
+- **The goblin auctioneers outside the three goblin towns count as the neutral house.** In the Barrens, for example, neutral prices went
+  into your faction's history and deals counted a 5% cut where the house takes 15%.
+- **A price typed as 1,250g means 1,250 gold.** The comma was read as a decimal point, so the field became 1 gold 25 silver.
+- **The sale sound and the outbid alarm work at the auction house.** The game now writes those chat lines itself and does not tell
+  addons, so there was no sound and My auctions waited for its next refresh. An expired auction refreshes the list too, and an
+  outbid is matched to the very auction you bid on.
+- **A deposit you cannot pay is said before you post.** The post was sent and ten seconds later the addon wrote that the server did not
+  confirm it. The line now names the deposit and your gold, and how many units you can pay for. Post all says how many
+  items are left.
+- **Disenchant bought waits while your bags are full.** The materials would have had no room, so the cast failed.
+- **What a merchant sells a few at a time no longer counts as a cheap material.** After one look at a merchant with two herbs, Crafting,
+  Levelling and the shopping list counted any number at his price. Those prices are forgotten with this update.
+- **Sell to vendor keeps closed lockboxes** and other containers you have not opened, because what is inside is worth more. One bought
+  as a vendor deal is still sold.
+- **A late answer no longer closes the wrong purchase.** When the server answered a purchase after more than 30 seconds and you had already
+  bought the next lot, the next one was booked in its place. Both are now booked, each at its own price.
 - **Deals no longer offer more of a unique item than you can carry.** With three copies of a unique book on sale, the deal took all
   three, but the second could not be taken out of the mail beside the first. Resale, Market reset, To vendor, Disenchant and the
   shopping list now stop at the number in the item's tooltip. What lies in your bags, bank and mail counts. An order you gave a
@@ -89,6 +110,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `tools/make_static.py` takes a recipe's materials and cooldown from the game's `SpellReagents` and `SpellCooldowns` tables of a named
+  build and stops when a recipe is missing. `devflow.py release` warns when the installed game is of another build than the recipes.
+- Migration 17 deletes `merchantPrices` of every item in `limited`.
+- `Trade.onChat`, `Trade.onNotice` and `Trade.onCommodityNotice` end in one place, which takes a notice told both ways within two seconds
+  once.
 - `Trade.repairCrafts` runs once per character (`craftNames`). A saved invoice counts as booked as far as the journal or a lot's history
   holds sales for it, and it takes only units made or bought before it, so in doubt the stock stays as it is.
 - `Deals.sureAt` keeps a Sure for 5 to 10 minutes instead of 15 to 30 seconds (`D.SURE_KEEP`, `D.SURE_SPREAD`), because on 6,501 items

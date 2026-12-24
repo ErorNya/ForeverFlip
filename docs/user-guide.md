@@ -100,8 +100,8 @@ checks and purchase confirmation.
   **Bid again** places the next bid on an auction where you were outbid. **Refresh** is behind the **…**
   button.
 
-At a neutral auction house (Booty Bay, Gadgetzan, Everlook) Forever Flip keeps a separate price
-history, because the listings are separate, and counts the 15% cut.
+At a neutral auction house (Booty Bay, Gadgetzan, Everlook and the goblin auctioneers elsewhere) Forever Flip
+keeps a separate price history, because the listings are separate, and counts the 15% cut.
 
 ## Simple and expert mode
 
@@ -386,8 +386,8 @@ vendor deals** never sells an item whose average cost is above the vendor price.
 
 If the game does not answer within 30 seconds, the purchase is kept as **unknown**. Settle it on the
 [Journal](#journal-and-profit) page with **It was bought** or **Not bought**. The chat line *You won
-an auction for ...* tells you which one is right; Forever Flip also reads that line and settles the
-purchase by itself when it appears.
+an auction for ...* tells you which one is right. When the game says so, Forever Flip settles the
+purchase by itself.
 
 **Check price** next to Buy runs an exact search for the selected item without buying.
 
@@ -768,6 +768,7 @@ number to plan for a character that is further on. It lists what to craft for ea
 way and what the materials cost at today's prices. **Materials** shows what you need.
 **Buy materials** opens the same [purchase window](#crafting) for the whole plan.
 Crafts are averages. The number in brackets is enough 49 times in 50.
+Transmutes, Mooncloth and other recipes with a cooldown are never steps, because you cannot make them in a row.
 Scan the auction house first.
 
 ## Journal and profit
@@ -1269,7 +1270,8 @@ merchant's name in the header. The buttons under the list repair your gear and s
   pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
   stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
   **Hidden** items, items without an auction price yet, stock bought
-  for resale (it goes to the auction house), and items a merchant has been seen to refuse (a
+  for resale (it goes to the auction house), lockboxes and other containers you have not opened (unless
+  bought as a vendor deal), and items a merchant has been seen to refuse (a
   rogue's poisons). The Forever Flip tab says how many of your items no merchant buys and names them on hover.
 - **Gear I can't use (N): total** (below it) sells the equipment in your bags your class can never
   wear or wield (a druid's axes, a mage's mail): bound pieces, which never go on the list above, and

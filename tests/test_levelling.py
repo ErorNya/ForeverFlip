@@ -23,6 +23,44 @@ class LevellingTests(unittest.TestCase):
             assert(#list > 0 and total > 0)
         end""")
 
+    def test_a_recipe_with_a_cooldown_is_no_step_and_makes_no_part(self):
+        # Mooncloth (95 hours) and transmutes: at these prices each would be the cheapest way to a point.
+        for line, skill, materials in ((197, 250, '[14256] = 1, [14342] = 1000000'),
+                                       (171, 275, '[7076] = 1, [7078] = 1, [7080] = 1, [7082] = 1, [12803] = 1')):
+            with self.subTest(line=line):
+                run(SETUP + f"""local F = ForeverFlip
+                local cheap = {{ {materials} }}
+                local known = {{}}
+                for spell in pairs(F.Crafting.COOLDOWN) do known[spell] = true end
+                local plan = F.Levelling.plan({{ line = {line}, skill = {skill}, target = 300, known = known,
+                    price = function(item) return cheap[item] or 5000 end, patternPrice = function() return 100 end }})
+                assert(#plan.steps > 0)
+                for _, s in ipairs(plan.steps) do
+                    assert(not s.spell or not F.Crafting.COOLDOWN[s.spell], tostring(s.spell) .. ' x' .. tostring(s.crafts))
+                end
+                """)
+
+    def test_mooncloth_is_bought_for_a_product_not_made(self):
+        # Only one product can be made here, out of Mooncloth, and only Felcloth is sold.
+        run(SETUP + """local P = ForeverFlip.Levelling
+        local product
+        for _, spell in ipairs(P.spells(197)) do
+            local r = P.recipe(197, spell)
+            for _, one in ipairs(r.reagents) do
+                if one[1] == 14342 and r.learn and r.learn <= 290 and r.grey > 300 then product = r end
+            end
+        end
+        local sold = { [14256] = 1 }
+        for _, one in ipairs(product.reagents) do if one[1] ~= 14342 then sold[one[1]] = 1 end end
+        local function plan()
+            return P.plan({ line = 197, skill = 290, target = 291, known = { [18560] = true, [product.spell] = true },
+                price = function(item) return sold[item] end })
+        end
+        for _, s in ipairs(plan().steps) do assert(s.spell ~= product.spell, 'made of Mooncloth nobody can make in time') end
+        sold[14342] = 1000
+        local steps = plan().steps
+        assert(steps[#steps].spell == product.spell and plan().materials[14342], 'bought, it can')""")
+
     def test_what_is_owned_is_not_bought(self):
         run(SETUP + """local P = ForeverFlip.Levelling
         local function plan(have)

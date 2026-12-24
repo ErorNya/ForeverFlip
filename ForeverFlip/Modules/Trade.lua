@@ -398,8 +398,13 @@ function T.buy(key, mode, one)
         T.op = op
     end
     -- Money leaving the wallet from now on may be this purchase: an earlier one reported as not gone
-    -- through is no longer watched for (T.onMoney).
+    -- through is no longer watched for (T.onMoney). Its answer can still come before this one's, unless
+    -- this is the same lot again.
     T.late = nil
+    local last = T.noReply
+    if last and clock() - last.at <= T.LATE_WATCH and not (op.auctionID and op.auctionID == last.op.auctionID) then
+        op.before = last.op
+    end
     F.Engine.changed()
     return true
 end
@@ -948,9 +953,17 @@ local function failed(op, why)
     F.Engine.changed()
 end
 
+-- The event names no purchase. While an earlier commodity has no answer yet and this one's price has
+-- not left the wallet, the answer is taken for the earlier one, which its won line or its mail books.
 function T.onCommodityBought()
-    if T.op and T.op.kind == "commodity" and T.op.state == "awaiting" then
-        bought(T.op)
+    local op = T.op
+    if op and op.kind == "commodity" and op.state == "awaiting" then
+        local before = op.before
+        if before and before.kind == "commodity" and F.Engine.wallet() > op.walletBefore - op.cost then
+            op.before = nil
+            return
+        end
+        bought(op)
     end
 end
 
@@ -1020,7 +1033,12 @@ function T.onMoney()
     end
     local op = T.op
     if op and op.kind ~= "commodity" and op.state == "awaiting" and op.money then
-        if wallet <= op.money - (op.cost or 0) then
+        local spent, before = (op.wallet or op.money) - wallet, op.before
+        op.wallet = wallet
+        if before and not before.left and spent == before.cost and (spent ~= op.cost or before.result == "bought") then
+            -- The price of an earlier purchase without an answer: it says nothing of this one.
+            before.left, op.money = true, op.money - spent
+        elseif wallet <= op.money - (op.cost or 0) then
             bought(op)
         end
         return
@@ -1040,6 +1058,14 @@ end
 
 function T.onItemBought(auctionID)
     local op = T.op
+    local before = op and op.before
+    if before and auctionID and before.auctionID == auctionID then
+        if before.result ~= "bought" then
+            bought(before)
+            F.Engine.notify("bought_late")
+        end
+        return
+    end
     if op and op.kind ~= "commodity" and op.state == "awaiting" and (not auctionID or auctionID == op.auctionID) then
         bought(op)
     end
@@ -1117,45 +1143,106 @@ local function settleUnknown(name, count)
     return false
 end
 
--- "You won an auction for X" (also printed when the purchase event never comes).
-function T.onChat(msg)
-    if F.Util.secret(msg) or type(msg) ~= "string" then
-        return
+-- What the auction house tells of an auction: a sale, an outbid, a won or an expired one. The name can
+-- be missing, and so can the auction.
+local notices = {}
+function notices.outbid(name, _, auctionID)
+    if not name and not auctionID then
+        F.Bids.liveDue = 0 -- the game's list of bids tells which one
+    elseif F.Bids.outbid(name, nil, auctionID) then
+        F.Log.sound("outbid")
     end
-    -- "You have been outbid on X": the bid can still be answered on Shopping list, My bids.
-    local pattern = U.globalPattern(ERR_AUCTION_OUTBID_S)
-    if pattern then
-        local name = msg:match(pattern)
-        if name then
-            if F.Bids.outbid((name:gsub("%s*%(x%d+%)%s*$", ""))) then
-                F.Log.sound("outbid")
-            end
+end
+function notices.won(name, count, auctionID)
+    if not name or ownLine(name, count) then
+        return -- the line of a purchase already booked from its money or event
+    end
+    local op = T.op
+    local waiting = op and op.state == "awaiting"
+    if
+        waiting
+        and string.lower(name) == string.lower(displayName(op.key, op.link))
+        and (not count or count == op.qty)
+        and (not auctionID or not op.auctionID or auctionID == op.auctionID)
+    then
+        bought(op, true)
+    elseif not settleUnknown(name, count) and not waiting then
+        F.Bids.won(name, nil, nil, auctionID)
+    end
+end
+function notices.sold()
+    T.ownedDue = 0
+    F.Log.sound("sold")
+end
+function notices.expired()
+    T.ownedDue = 0
+end
+
+-- The current client sends these as events and writes the line in the chat window itself; a client
+-- that sends the chat line too tells the same thing twice. One told the other way within
+-- T.NOTICE_PAIR seconds is taken once.
+T.NOTICE_PAIR = 2
+local heard = {}
+local function tell(way, kind, text, count, auctionID)
+    local name
+    if text then
+        count = count or tonumber(text:match("%(x(%d+)%)%s*$"))
+        name = text:gsub("%s*%(x%d+%)%s*$", "")
+    end
+    local now = clock()
+    for i = #heard, 1, -1 do
+        local h = heard[i]
+        if now - h.at > T.NOTICE_PAIR then
+            table.remove(heard, i)
+        elseif h.way ~= way and h.kind == kind and h.name == name then
+            table.remove(heard, i)
             return
         end
     end
-    local wonPattern = U.globalPattern(ERR_AUCTION_WON_S)
-    local name = wonPattern and msg:match(wonPattern)
-    if name then
-        local count = tonumber(name:match("%(x(%d+)%)%s*$"))
-        name = name:gsub("%s*%(x%d+%)%s*$", "")
-        local op = T.op
-        if ownLine(name, count) then
-            return -- the line of a purchase already booked from its money or event
-        end
-        if op and op.state == "awaiting" then
-            if string.lower(name) == string.lower(displayName(op.key, op.link)) and (not count or count == op.qty) then
-                bought(op, true)
-            end
-        elseif not settleUnknown(name, count) then
-            F.Bids.won(name)
+    heard[#heard + 1] = { way = way, kind = kind, name = name, at = now }
+    notices[kind](name, count, auctionID)
+end
+
+local CHAT_LINES = {
+    { "ERR_AUCTION_OUTBID_S", "outbid" }, -- the bid can still be answered on Shopping list, My bids
+    { "ERR_AUCTION_WON_S", "won" }, -- also printed when the purchase event never comes
+    { "ERR_AUCTION_SOLD_S", "sold" },
+    { "ERR_AUCTION_EXPIRED_S", "expired" },
+}
+function T.onChat(msg)
+    if U.secret(msg) or type(msg) ~= "string" then
+        return
+    end
+    for _, line in ipairs(CHAT_LINES) do
+        local pattern = U.globalPattern(_G[line[1]])
+        local text = pattern and msg:match(pattern)
+        if text then
+            tell("chat", line[2], text)
+            return
         end
     end
-    local soldPattern = U.globalPattern(ERR_AUCTION_SOLD_S)
-    if soldPattern then
-        if msg:match(soldPattern) then
-            T.ownedDue = 0
-            F.Log.sound("sold")
+end
+
+local function shown(value)
+    if not U.secret(value) then
+        return value
+    end
+end
+local NOTICE_KINDS = { AuctionOutbid = "outbid", AuctionWon = "won", AuctionSold = "sold", AuctionExpired = "expired" }
+function T.onNotice(notification, text, auctionID)
+    if U.secret(notification) then
+        return
+    end
+    for name, kind in pairs(NOTICE_KINDS) do
+        if notification == Enum.AuctionHouseNotification[name] then
+            tell("event", kind, shown(text), nil, shown(auctionID))
         end
+    end
+end
+
+function T.onCommodityNotice(name, count)
+    if shown(name) and shown(count) then
+        tell("event", "won", name, count)
     end
 end
 
@@ -1187,8 +1274,10 @@ function T.step()
         -- still take it later (seen in game: the money left after the report), so the wallet is
         -- watched 3 more minutes and a late purchase is booked then (T.onMoney).
         T.late = { op = op, at = clock(), untilAt = clock() + T.LATE_WATCH, wallet = F.Engine.wallet() }
+        T.noReply = { op = op, at = clock() }
         failed(op, "buy_no_answer")
     elseif op and op.state == "awaiting" and clock() - op.at > 30 then
+        T.noReply = { op = op, at = clock() }
         keepUnknown(op)
     elseif op and op.state == "quote" and clock() - op.at > 15 then
         T.op = nil
@@ -1238,6 +1327,7 @@ function T.settle(index, wasBought)
         return
     end
     table.remove(c.unknown, index)
+    T.noReply = nil
     if wasBought then
         bookPurchase(c, u, u.name, "unknown_settled")
     end
@@ -2254,6 +2344,35 @@ function T.durationFor(key, qty, price, slice)
     return best and choice or 3
 end
 
+-- The server drops a post whose deposit the player cannot pay and says nothing. The line that says so
+-- instead, or nil when the purse covers it or the game does not name the deposit.
+local function depositShort(item, qty, duration)
+    local gold, deposit = F.Engine.wallet(), F.AH.bagDeposit(item, duration, qty)
+    if not deposit or deposit <= gold then
+        return nil
+    end
+    local most, over = 0, qty
+    while over - most > 1 do
+        local n = math.floor((most + over) / 2)
+        if (F.AH.bagDeposit(item, duration, n) or 0) <= gold then
+            most = n
+        else
+            over = n
+        end
+    end
+    local L = F.Locale.text
+    if most == 0 then
+        return string.format(L("The deposit is %s and you have %s."), U.exactMoney(deposit), U.exactMoney(gold))
+    end
+    return string.format(
+        L("The deposit is %s and you have %s. You can post %d at most."),
+        U.exactMoney(deposit),
+        U.exactMoney(gold),
+        most
+    )
+end
+
+-- A third value, true, comes with a post the deposit stopped.
 function T.post(item, qty, price, duration, bid)
     if T.postingNow() or not F.AH.isOpen() then
         return false, "busy"
@@ -2310,6 +2429,11 @@ function T.post(item, qty, price, duration, bid)
             T.dismissPostWarning()
             return false, "values"
         end
+    end
+    local short = depositShort(item, qty, duration)
+    if short then
+        T.dismissPostWarning()
+        return false, short, true
     end
     local confirm = T.pendingPost
         and T.pendingPost.key == item.key
@@ -3907,9 +4031,11 @@ local function postQueue(queue, kept, approved, quantity)
     local rank = shownOrder("sell")
     queue, kept = U.inOrder(queue, rank), U.inOrder(kept, rank)
     if not approved then
-        local ok, why = postFirst(queue, quantity)
+        local ok, why, short = postFirst(queue, quantity)
         if not ok and why == "nothing_to_post" and T.limitedPost(queue, kept) then
             why = "over_limits"
+        elseif short and #queue > 1 then
+            why = why .. " " .. string.format(F.Locale.text("Items left to post: %d."), #queue)
         end
         return ok, why
     end
@@ -5451,7 +5577,7 @@ function T.vendorSellList(items, again)
                             p and p.mode == "vendor"
                         ))
             end
-            if eligible then
+            if eligible and (stock[b] or T.routeChoice(b.key) == "vendor" or not F.AH.unopened(b)) then
                 out[#out + 1] = saleRow(b, price)
             end
         elseif not F.AH.accepts(b) and (F.AH.clientVendorPrice(b.id) or 0) > 0 then

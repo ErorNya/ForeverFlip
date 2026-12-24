@@ -295,14 +295,17 @@ local function recipeCosts(o)
     end
     local recipes, makers, material = {}, {}, {}
     for _, spell in ipairs(P.spells(line)) do
-        local r = P.recipe(line, spell)
-        recipes[#recipes + 1] = r
-        if r.item > 0 then
-            makers[r.item] = makers[r.item] or {}
-            table.insert(makers[r.item], r)
-        end
-        for _, reagent in ipairs(r.reagents) do
-            material[reagent[1]] = true
+        -- One Mooncloth takes four days: a recipe with a cooldown is no way to gain points.
+        if not F.Static.recipeCooldowns[spell] then
+            local r = P.recipe(line, spell)
+            recipes[#recipes + 1] = r
+            if r.item > 0 then
+                makers[r.item] = makers[r.item] or {}
+                table.insert(makers[r.item], r)
+            end
+            for _, reagent in ipairs(r.reagents) do
+                material[reagent[1]] = true
+            end
         end
     end
     -- What a merchant pays for one craft's product; not for what the profession uses later.

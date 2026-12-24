@@ -296,5 +296,66 @@ class SimpleTests(unittest.TestCase):
         """)
 
 
+class DepositTests(unittest.TestCase):
+    PURSE = BASE + r"""
+        C_AuctionHouse.CalculateCommodityDeposit = function(_, d, qty) return 100 * qty end
+        C_AuctionHouse.CalculateItemDeposit = function(_, d, qty) return 700 * qty end
+        T.wayFree = function() return true end
+        T.wayShown = function() return true end
+        local function plain(text) return (tostring(text):gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')) end
+    """
+
+    def test_a_deposit_over_the_purse_is_said_before_the_post(self):
+        run(self.PURSE + r"""
+        putBag(0, 1, 10, 20)
+        local item = F.AH.bagItems()[1]
+        money = 1250
+        local ok, why = T.post(item, 20, 500, 3)
+        assert(not ok and posted() == nil, 'nothing is sent')
+        assert(plain(why) == 'The deposit is 20s and you have 12s 50c. You can post 12 at most.', plain(why))
+        assert(not T.postingNow() and T.lastPost == nil, 'the buttons stay on')
+        assert(T.post(item, 12, 500, 3))
+        assert(posted() == 12)
+        """)
+
+    def test_no_unit_can_be_posted(self):
+        run(self.PURSE + r"""
+        putBag(0, 1, 10, 20)
+        money = 99
+        local ok, why = T.post(F.AH.bagItems()[1], 20, 500, 3)
+        assert(not ok and plain(why) == 'The deposit is 20s and you have 99c.', plain(why))
+        """)
+
+    def test_separate_items_pay_a_deposit_each(self):
+        run(self.PURSE + r"""
+        addItem(77, 'Sealed Letter', 100, 'item')
+        putBag(0, 1, 77, 5)
+        local item = F.AH.bagItems()[1]
+        money = 1500
+        local ok, why = T.post(item, 5, 500, 3)
+        assert(not ok and plain(why) == 'The deposit is 35s and you have 15s. You can post 2 at most.', plain(why))
+        """)
+
+    def test_a_deposit_the_game_does_not_say_stops_nothing(self):
+        run(self.PURSE + r"""
+        C_AuctionHouse.CalculateCommodityDeposit = nil
+        putBag(0, 1, 10, 20)
+        money = 0
+        assert(T.post(F.AH.bagItems()[1], 20, 500, 3))
+        assert(posted() == 20)
+        """)
+
+    def test_post_all_says_how_many_items_are_left(self):
+        run(self.PURSE + r"""
+        addItem(11, 'Silk Cloth', 10, 'commodity')
+        putBag(0, 1, 10, 20); putBag(0, 2, 11, 5)
+        price('c:10', 500); price('c:11', 500)
+        money = 50
+        local ok, why = T.postAll()
+        assert(not ok and posted() == nil)
+        assert(plain(why):find('and you have 50c. Items left to post: 2.', 1, true), plain(why))
+        """)
+
+
 if __name__ == "__main__":
     unittest.main()

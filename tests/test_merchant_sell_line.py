@@ -114,6 +114,31 @@ class SellLineTests(unittest.TestCase):
         run(BASE + '''C_TooltipInfo=nil
         assert(AH.vendorPrice(2930)==28)''')
 
+    def test_a_closed_lockbox_is_not_sold_unless_it_was_bought_for_that(self):
+        run(BASE + r'''
+        LOCKED = 'Locked'
+        addItem(4632, 'Ornate Bronze Lockbox', 50, 'item'); addItem(5523, 'Small Barnacled Clam', 14, 'item')
+        lines[4632] = { { leftText = 'Ornate Bronze Lockbox' }, { leftText = 'Locked' }, { type = 11, price = 50 } }
+        lines[5523] = { { leftText = 'Small Barnacled Clam' }, { type = 11, price = 14 } }
+        local rows = {}
+        for slot, id in ipairs({ 2589, 4632, 5523 }) do
+            rows[slot] = { bag = 0, slot = slot, id = id, key = AH.keyFor(id) or 'i:' .. id, kind = 'item', count = 1,
+                link = link(id), loc = {}, quality = 1, hasLoot = id == 5523 }
+        end
+        AH.merchantItems = function() return rows end
+        T.sellWay = function() return 'vendor' end
+        local function ids()
+            local out = {}
+            for _, s in ipairs(T.vendorSellList()) do out[#out + 1] = s.id end
+            table.sort(out)
+            return table.concat(out, ' ')
+        end
+        assert(ids() == '2589', 'a box and a clam may hold more: ' .. ids())
+        F.db.routeChoice = { [rows[3].key] = 'vendor' }
+        assert(ids() == '2589 5523', 'the player sends the clam to a merchant: ' .. ids())
+        F.Engine.char().positions[rows[2].key] = { qty = 1, cost = 20, mode = 'vendor' }
+        assert(ids() == '2589 4632 5523', 'a box bought to sell to a merchant: ' .. ids())''')
+
 
 if __name__ == '__main__':
     unittest.main()

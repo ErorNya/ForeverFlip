@@ -747,6 +747,15 @@ function A.noSellLine(id)
     return false
 end
 
+-- A clam, a box or a lockbox still closed can hold more than a merchant pays for it.
+A.lockboxes = {} -- id -> whether its tooltip says "Locked"
+function A.unopened(item)
+    if A.lockboxes[item.id] == nil then
+        A.lockboxes[item.id] = F.Compat.tooltipLocked(item.id)
+    end
+    return item.hasLoot or A.lockboxes[item.id] or false
+end
+
 -- What a merchant pays for one, and how it is known:
 --  "client"   the client's item data (the game's own "Sell Price" line): what merchants pay. Of 115
 --             items sold by hand and read back from the buyback list (17 November), 113 were paid
@@ -2828,6 +2837,7 @@ function A.readBags(merchant)
                         bound = info.isBound,
                         -- The game's own flag: the item has no value (a merchant would not buy it).
                         hasNoValue = info.hasNoValue,
+                        hasLoot = info.hasLoot,
                         quality = info.quality,
                     }
                 end

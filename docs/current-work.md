@@ -75,10 +75,15 @@ Written the same day and not checked in the Retail client yet (T110): on Retail 
 only the first quality of each material (`bookCraft` reads the recipe's `r`), so with materials bought in a higher quality it is not booked.
 Written the same day from the workspace's `docs/research/competitors-2026-12-24.md` and not checked in the game yet (T120): deals stop at
 the units of a unique item the player can still carry (`Trade.carryRoom`), and To vendor suggests one unit of a stack no merchant has
-paid for (`Deals.testBuy`, Shift-click on Buy). T111 to T119 are kept for the workspace's improvement plan.
+paid for (`Deals.testBuy`, Shift-click on Buy). T116 to T118 are kept for the workspace's improvement plan.
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
+The ten fixes of stage 1 of `docs/plans/ff-improvement-plan-2026-12-24.md` are written and not checked in the game yet (T111 to T115,
+T119): the goblin auctioneers' house, thousands commas in prices, the game's auction notices, a deposit over the purse, full
+bags on Disenchant, limited goods at a merchant (migration 17), cooldown recipes and the materials of build 71619 in Levelling,
+closed lockboxes, and an answer that comes after the next purchase was sent. The site's planner has the same change on its own
+`main` and needs a deploy together with `RecipeBook.lua` and `recipe_labels.json`.
 A trace of the maintainer's game from that morning shows two logouts of 4.2 and 5.4 seconds, most of it packing the history. That
 code was left as it is, because it writes the player's history. If the wait bothers players, set `Data.PACK_SAVE` to false.
 

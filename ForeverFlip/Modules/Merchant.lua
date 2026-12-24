@@ -35,7 +35,8 @@ local function offers(now)
         local name, price, quantity, available, purchasable, extended = merchantInfo(i)
         local link = GetMerchantItemLink and GetMerchantItemLink(i)
         local id = link and tonumber(link:match("item:(%d+)"))
-        if id and not extended and (price or 0) > 0 and (quantity or 0) > 0 then
+        -- A merchant with two of a herb cannot supply a run of crafts (V.learnLimited keeps him).
+        if id and not extended and (available or -1) < 0 and (price or 0) > 0 and (quantity or 0) > 0 then
             F.Crafting.rememberMerchantPrice(id, price / quantity)
         end
         if id and purchasable ~= false and not extended and (price or 0) > 0 and (quantity or 0) > 0 then

@@ -46,31 +46,37 @@ function E.keepClick(bag, slot)
     end
 end
 
--- Neutral auction houses (goblin towns) have their own listings and a 15% cut. Each of the three
--- zones holds exactly one auction house, the neutral one, so the zone's map ID tells it in any client
--- language; the English town names are a fallback for clients without C_Map.
+-- Neutral auction houses (goblin towns and camps) have their own listings and a 15% cut. Each of the
+-- three zones holds exactly one auction house, the neutral one, so the zone's map ID tells it in any
+-- client language; the English town names are a fallback for clients without C_Map.
 local NEUTRAL_MAPS = {
     [1434] = true, -- Stranglethorn Vale: Booty Bay
     [1446] = true, -- Tanaris: Gadgetzan
     [1452] = true, -- Winterspring: Everlook
 }
 local NEUTRAL_TOWNS = { ["booty bay"] = true, ["gadgetzan"] = true, ["everlook"] = true }
+-- Stormwind, Orgrimmar, Ironforge, Thunder Bluff, Darnassus and Undercity have no neutral house: an
+-- auctioneer without a faction there is one the game has not loaded yet.
+local FIRST_CAPITAL, LAST_CAPITAL = 1453, 1458
 function E.detectHouse()
     -- One house for both factions (Retail): no neutral house to tell apart.
     if not F.Compat.caps.factionHouses then
         return nil
     end
     -- The auctioneer tells it best: the auctioneers of Alliance and Horde towns belong to their
-    -- faction, the goblins of the neutral houses to none. The zone is only the fallback.
+    -- faction, the goblins of the neutral houses to none, in their towns and in their camps in other
+    -- zones. Without an auctioneer to ask, the zone tells.
+    local goblin = false
     if UnitExists and UnitFactionGroup and UnitExists("npc") then
         local faction = UnitFactionGroup("npc")
         if faction == "Alliance" or faction == "Horde" then
             return nil
         end
+        goblin = true
     end
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
-        if ok and NEUTRAL_MAPS[map] then
+        if ok and map and (NEUTRAL_MAPS[map] or goblin and (map < FIRST_CAPITAL or map > LAST_CAPITAL)) then
             return "Neutral"
         end
     end
@@ -898,6 +904,9 @@ local events = {
     "ITEM_DATA_LOAD_RESULT",
     "ITEM_KEY_ITEM_INFO_RECEIVED",
     "CHAT_MSG_SYSTEM",
+    "AUCTION_HOUSE_SHOW_NOTIFICATION",
+    "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+    "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION",
     "MAIL_SHOW",
     "MAIL_CLOSED",
     "MAIL_INBOX_UPDATE",
@@ -1804,6 +1813,10 @@ function E.handle(event, ...)
         end
     elseif event == "CHAT_MSG_SYSTEM" then
         F.Trade.onChat(...)
+    elseif event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
+        F.Trade.onNotice(...)
+    elseif event == "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION" then
+        F.Trade.onCommodityNotice(...)
     elseif event == "CHAT_MSG_ADDON" then
         F.Share.onMessage(...)
         return

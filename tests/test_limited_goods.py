@@ -1,0 +1,39 @@
+"""A merchant with two of a herb is no supplier of a hundred: his price is not a material's price."""
+
+import unittest
+
+from test_addon import SETUP, run
+
+SHOP = SETUP + """local F = ForeverFlip
+addItem(11, 'Peacebloom', 5, 'commodity')
+fullScan()
+merchantItems = { { id = 10, price = 40, quantity = 1, available = 2 }, { id = 11, price = 30, quantity = 1 } }
+F.Merchant.offers()
+"""
+
+
+class LimitedGoodsTests(unittest.TestCase):
+    def test_only_goods_without_a_limit_set_a_material_price(self):
+        run(SHOP + """assert(F.Crafting.merchantPrice(10) == nil, tostring(F.Crafting.merchantPrice(10)))
+        assert(F.Crafting.merchantPrice(11) == 30)
+        F.Merchant.learnLimited()
+        assert(F.db.limited[10].price == 40, 'Advisor still knows him')""")
+
+    def test_a_price_without_a_limit_is_kept_after_a_visit_to_a_limited_merchant(self):
+        run(SHOP + """merchantItems[1].available = nil; merchantItems[1].price = 60
+        F.Merchant.offers()
+        assert(F.Crafting.merchantPrice(10) == 60)
+        merchantItems[1].available = 2; merchantItems[1].price = 40
+        F.Merchant.offers()
+        assert(F.Crafting.merchantPrice(10) == 60)""")
+
+    def test_an_update_forgets_the_prices_learned_from_limited_goods(self):
+        run(SETUP + """local D = ForeverFlip.Data
+        local db = D.open({ schemaVersion = 16, merchantPrices = { [10] = 40, [11] = 30 }, limited = { [10] = { price = 40 } } })
+        assert(db.merchantPrices[10] == nil and db.merchantPrices[11] == 30 and db.limited[10].price == 40)
+        assert(db.schemaVersion >= 17)
+        assert(D.open({ schemaVersion = 16 }).schemaVersion >= 17, 'a file without either table')""")
+
+
+if __name__ == "__main__":
+    unittest.main()

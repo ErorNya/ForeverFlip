@@ -136,7 +136,8 @@ event that announces the answer is not always sent.
 - `<realm>-Neutral`: the neutral house of Booty Bay, Gadgetzan or Everlook. Each of their zones
   (Stranglethorn Vale, Tanaris, Winterspring) holds only that one auction house, so the zone's map
   ID (`C_Map.GetBestMapForUnit`) identifies it in any client language. The English town names are a
-  fallback.
+  fallback. An auctioneer without a faction in any other zone, like the goblins in the Barrens, is neutral
+  too, except in the six capitals, where his faction may only not be loaded yet.
 
 The auction cut (`M.CUT`) is set when the auction house opens: 5% for a faction house, 15% for a
 neutral one, unless a cut was [learned from invoices](#accounting).
@@ -642,10 +643,13 @@ with them, using the same rules.
   is reported and the deal is checked again; the wallet is still watched 3 minutes (`T.late`), and
   a purchase the server takes that late is booked then: only when one change of the money equals the
   lot's price exactly and no other purchase is under way. A new purchase, bid or post ends the watch.
+  When the answer comes while the next purchase waits for its own (`op.before`), an item purchase is known by its
+  auction ID and its price leaving the wallet does not confirm the next one. The commodity event names nothing:
+  while the next purchase's money is still there, the answer is taken for the earlier one, which its mail books.
 - A commodity purchase the server reports as failed is watched the same way. When exactly its price has
   already left the wallet, it goes to the Journal's unknown purchases instead, and its mail settles it.
-- An item purchase is confirmed by the first of: the purchase event, the chat line "You won an
-  auction" (hidden from addons on newer clients) or its price leaving the wallet (`PLAYER_MONEY`). A
+- An item purchase is confirmed by the first of: the purchase event, the game's notice that you won the
+  auction ([Notices](#notices)) or its price leaving the wallet (`PLAYER_MONEY`). A
   purchase the server throws away (`AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED` right after it) is
   reported at once.
 - A check is valid for **5 minutes** (`D.FRESH`). After that, Buy requires a new check. Background
@@ -861,7 +865,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   not measured, measured from one pair of scans only, or older than 3 hours: 24 h. Shorter posts
   cost smaller deposits; an expired post loses its deposit.
 - **Posting** uses `PostCommodity` or `PostItem`. Before an item is posted, its deposit per unit is
-  read from the game (`CalculateItemDeposit`) and kept for deal evaluation. If the game asks for a
+  read from the game (`CalculateItemDeposit`) and kept for deal evaluation. A post whose deposit is more
+  than your gold is not sent, and the message names both sums and how many units you can pay for. If the game asks for a
   confirmation (`AUCTION_HOUSE_POST_WARNING`), the next click confirms.
 - **Undercut detection:** **Check prices** on My auctions reads each listed item, one search per
   second, and compares your price with the cheapest other seller.
@@ -884,8 +889,16 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   every lot below the next seller above less a step, at most `M.saleCap`, and post all there),
   vendor.
 - **Sales:** when `OWNED_AUCTIONS_UPDATED` marks an auction as sold, the sale is booked once (per
-  auction ID) with its real quantity and price. The chat line *A buyer has been found for your
-  auction* triggers a refresh.
+  auction ID) with its real quantity and price. The game's notice of a sale or of an expired auction
+  triggers a refresh.
+
+### Notices
+
+`Trade.onNotice`, `Trade.onCommodityNotice`, `Trade.onChat`. The game tells of a sale, an outbid, a won and an expired
+auction with `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`, `AUCTION_HOUSE_SHOW_NOTIFICATION` and
+`AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION`, and writes the line in the chat itself, so no `CHAT_MSG_SYSTEM` comes
+with it. The chat line is still read for a client that sends it. A notice told both ways within two seconds
+(`T.NOTICE_PAIR`) counts once. With the auction ID an outbid or a win is matched to the bid on that auction, else by name.
 
 ## Accounting
 
@@ -939,7 +952,7 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
 
   Your own results thus correct the scan estimate.
 - **Unknown purchases:** an item purchase with no answer for 30 seconds is recorded as unknown, and
-  you settle it on the Journal page. The chat line *You won an auction for X* or the purchase's mail
+  you settle it on the Journal page. The game's notice that you won the auction or the purchase's mail
   settles it automatically when the name and count match, so it is never booked twice.
 
 ## Time-of-week pattern
@@ -1022,7 +1035,8 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
      `AuxForeverAPI` if auxForever is installed);
    - the price a merchant asked, or for listed reagents (`Crafting.VENDOR_REAGENTS`) not seen yet
      four times what a merchant pays;
-   - making it with a learned recipe, three steps deep, recipes with a long cooldown left out.
+   - making it with a learned recipe, three steps deep, recipes with a cooldown of ten minutes or more left out
+     (`Static.recipeCooldowns`). A price at a merchant counts only when he sells any number of the item.
 3. **Product value.** The higher of:
    - `net(usual price, units) − deposit` on the auction house;
    - the vendor price × units.
@@ -1055,7 +1069,7 @@ Saved shopping rules keep their prices and quantities.
    profitable one for 60 seconds.
 5. **Place bid** calls `PlaceBid(auctionID, minBid)` from a click and records the bid.
 6. **Result.**
-   - The chat line *You won an auction for X* or the "Auction won" mail books the item as stock: mode
+   - The game's notice that you won the auction or the "Auction won" mail books the item as stock: mode
      `vendor` if the vendor pays at least its worth, else `flip`.
    - The "Outbid" mail closes the bid.
    - Bids older than two days are forgotten.

@@ -550,7 +550,7 @@ class MigrationTests(unittest.TestCase):
                 spendShare = .5, itemShare = .5, alertMinProfit = 5 } } }
         local db = F.Data.open(old)
         local n = db.settings
-        assert(db.schemaVersion == 16 and F.Data.SCHEMA_VERSION == 16)
+        assert(db.schemaVersion == 17 and F.Data.SCHEMA_VERSION == 17)
         assert(n.minROI == .27 and n.spendLimit == 12 and n.allFlip == false and n.allMedian and n.allBids and n.allCraft == nil)
         for key, f in pairs(R.FIELDS) do assert(n.settingsUnits[key] == f.native, key) end
         local values, units = R.profile(n.myProfile)

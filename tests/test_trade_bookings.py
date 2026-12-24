@@ -34,17 +34,7 @@ end
 '''
 
 
-# An item purchase of the 8s sword that got no answer: after 30 seconds the wallet is watched (T.late).
-LATE = BASE + '''local nature = F.Util.key('gear', 20, 'Northern Shortsword of Nature Protection')
-local healing = F.Util.key('gear', 20, 'Northern Shortsword of Healing')
-local placeBid = C_AuctionHouse.PlaceBid
-C_AuctionHouse.PlaceBid = function() end -- the game sends nothing back
-fullScan(); D.verify(nature); answer(); assert(T.buy(nature))
-local op = T.op
-fire('AUCTION_HOUSE_SHOW_ERROR'); run(31)
-assert(F.Engine.message == 'buy_no_answer' and T.late and op.cost == 800)
-C_AuctionHouse.PlaceBid = placeBid
--- Answers every search, the deal's own check again too.
+CHECK = '''-- Answers every search, the deal's own check again too.
 local function check(key)
     D.verify(key)
     local guard = 0
@@ -58,6 +48,19 @@ local function check(key)
     run(1.2)
 end
 '''
+
+
+# An item purchase of the 8s sword that got no answer: after 30 seconds the wallet is watched (T.late).
+LATE = BASE + '''local nature = F.Util.key('gear', 20, 'Northern Shortsword of Nature Protection')
+local healing = F.Util.key('gear', 20, 'Northern Shortsword of Healing')
+local placeBid = C_AuctionHouse.PlaceBid
+C_AuctionHouse.PlaceBid = function() end -- the game sends nothing back
+fullScan(); D.verify(nature); answer(); assert(T.buy(nature))
+local op = T.op
+fire('AUCTION_HOUSE_SHOW_ERROR'); run(31)
+assert(F.Engine.message == 'buy_no_answer' and T.late and op.cost == 800)
+C_AuctionHouse.PlaceBid = placeBid
+''' + CHECK
 
 
 # One Linen Bag lot of 10s (a merchant pays 20s): a vendor deal bought one auction per click.
@@ -117,6 +120,86 @@ class LatePurchaseTests(unittest.TestCase):
         run(LATE + '''c.bids = { [99] = { key = 'i:30', name = 'Linen Bag', qty = 1, amount = 800, at = now } }
         money = money - 800; fire('PLAYER_MONEY') -- the bid's money
         assert(not c.positions[nature] and not T.late)''')
+
+
+class AnswerAfterTheNextPurchaseTests(unittest.TestCase):
+    """The answer to an unanswered purchase (8s) comes while the next one, 4s, waits for its own."""
+
+    NEXT = LATE + '''check(healing)
+        local first = op.auctionID
+        assert(T.buy(healing)); local second = T.op
+        assert(first and second.cost == 400 and second.auctionID ~= first)
+        '''
+
+    def test_the_earlier_price_leaving_does_not_close_the_next_purchase(self):
+        run(self.NEXT + '''money = money - 800; fire('PLAYER_MONEY')
+        assert(T.op == second and not c.positions[healing], 'the 8s are of the first purchase')
+        money = money - 400; fire('PLAYER_MONEY')
+        assert(not T.op and c.positions[healing].qty == 1 and c.positions[healing].cost == 400)''')
+
+    def test_the_earlier_auction_is_booked_by_its_id(self):
+        for lines in ("money = money - 800; fire('PLAYER_MONEY'); fire('AUCTION_HOUSE_PURCHASE_COMPLETED', first)",
+                      "fire('AUCTION_HOUSE_PURCHASE_COMPLETED', first); money = money - 800; fire('PLAYER_MONEY')"):
+            with self.subTest(lines=lines):
+                run(self.NEXT + lines + '''
+                assert(c.positions[nature] and c.positions[nature].qty == 1, 'the first purchase is booked')
+                assert(T.op == second and not c.positions[healing], 'the next one still waits')
+                fire('AUCTION_HOUSE_PURCHASE_COMPLETED', first)
+                assert(c.positions[nature].qty == 1, 'once')
+                fire('AUCTION_HOUSE_PURCHASE_COMPLETED', second.auctionID)
+                assert(not T.op and c.positions[healing].qty == 1)''')
+
+    def test_two_lots_of_one_price_are_told_apart_by_the_auction(self):
+        run(self.NEXT + '''op.cost = second.cost
+        fire('AUCTION_HOUSE_PURCHASE_COMPLETED', first); money = money - second.cost; fire('PLAYER_MONEY')
+        assert(c.positions[nature].qty == 1 and T.op == second, 'one price left: one purchase')
+        money = money - second.cost; fire('PLAYER_MONEY')
+        assert(not T.op and c.positions[healing].qty == 1)''')
+
+    def test_the_same_lot_bought_again_is_one_purchase(self):
+        for lines in ("money = money - 800; fire('PLAYER_MONEY'); fire('AUCTION_HOUSE_PURCHASE_COMPLETED', op.auctionID)",
+                      "fire('AUCTION_HOUSE_PURCHASE_COMPLETED', op.auctionID); money = money - 800; fire('PLAYER_MONEY')"):
+            with self.subTest(lines=lines):
+                run(LATE + '''check(nature); assert(T.buy(nature) and T.op.auctionID == op.auctionID)
+                ''' + lines + '''
+                assert(not T.op and c.positions[nature].qty == 1 and entries('buy') == 1)''')
+
+    def test_a_settled_purchase_no_longer_holds_up_the_next(self):
+        run(self.COMMODITY.replace("check('c:12')", "check('c:12'); T.settle(1, true)") + '''
+        fire('COMMODITY_PURCHASE_SUCCEEDED')
+        assert(not T.op and c.positions['c:12'].qty == 10)''')
+
+    def test_both_prices_in_one_change_close_the_next_purchase(self):
+        run(self.NEXT + '''money = money - 1200; fire('PLAYER_MONEY')
+        assert(not T.op and c.positions[healing].qty == 1)''')
+
+    COMMODITY = BASE + """addItem(12, 'Silk Cloth', 200, 'commodity'); addAuction(12, 100, 10)
+        """ + UNKNOWN[len(BASE):] + CHECK + '''check('c:12')
+        assert(T.buy('c:12')); fire('COMMODITY_PRICE_UPDATED', 100, 1000); assert(T.confirm())
+        assert(T.op and T.op.state == 'awaiting' and T.op.cost == 1000)
+        '''
+
+    def test_the_answer_to_an_earlier_commodity_does_not_close_the_next(self):
+        run(self.COMMODITY + '''fire('COMMODITY_PURCHASE_SUCCEEDED')
+        assert(T.op and not c.positions['c:12'], 'its money has not left')
+        fire('COMMODITY_PURCHASE_FAILED')
+        assert(not c.positions['c:12'], 'nothing was bought')
+        assert(#c.unknown == 1, 'the first one waits for its mail')''')
+
+    def test_the_second_answer_is_the_next_purchase(self):
+        run(self.COMMODITY + '''fire('COMMODITY_PURCHASE_SUCCEEDED')
+        money = money - 1000; fire('PLAYER_MONEY'); fire('COMMODITY_PURCHASE_SUCCEEDED')
+        assert(not T.op and c.positions['c:12'].qty == 10 and #c.unknown == 1)''')
+
+    def test_an_answer_after_its_money_left_is_the_next_purchase(self):
+        run(self.COMMODITY + '''money = money - 1000; fire('PLAYER_MONEY')
+        fire('COMMODITY_PURCHASE_SUCCEEDED')
+        assert(not T.op and c.positions['c:12'].qty == 10)''')
+
+    def test_a_won_mail_with_the_count_as_its_price_changes_no_cost(self):
+        run(PAYING + '''fire('COMMODITY_PURCHASE_SUCCEEDED')
+        T.onBuyerInvoice({ kind = 'buyer', item = 'Linen Cloth', bid = qty, buyout = qty, count = qty }, link(10))
+        assert(c.positions['c:10'].qty == qty and c.positions['c:10'].cost == 900 and entries('buy') == 1)''')
 
 
 # Linen Cloth asked for, confirmed at 900 and still waiting for the server's answer.

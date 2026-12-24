@@ -747,12 +747,19 @@ local SMALLER = { g = "s", s = "c" }
 
 -- Parses "1g 20s 5c", "20s", "1.5g" or a bare number of silver. A number after the last coin is
 -- the next smaller coin: "5g 50" and "1g50" are 5g 50s and 1g 50s (the 50 was dropped, and a post
--- typed as 5g 50 went up at 5 gold). No price is negative: "-5g" is nil, not 5 gold.
+-- typed as 5g 50 went up at 5 gold). No price is negative: "-5g" is nil, not 5 gold. A comma before
+-- each three digits groups thousands, as U.money writes them (1,250g); any other is a decimal point.
+local function ungroup(number)
+    local groups = number:match("^[1-9]%d?%d?(,.+)$")
+    if groups and groups:gsub(",%d%d%d", "") == "" then
+        return (number:gsub(",", ""))
+    end
+end
 function U.parseMoney(text, strict)
     if type(text) ~= "string" then
         return nil
     end
-    text = text:lower():gsub(",", ".")
+    text = text:lower():gsub("%d[%d,]*", ungroup):gsub(",", ".")
     if text:find("-", 1, true) then
         return nil
     end

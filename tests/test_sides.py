@@ -67,6 +67,25 @@ class ScopeTests(unittest.TestCase):
             items = { { key = 'c:10', m = 100, min = 90, n = 5 } } }, 'Friend', 'GUILD')
         assert(why == nil or why ~= 'other_realm', 'a server house scan is a house of the realm')''')
 
+    def test_an_auctioneer_of_no_faction_is_neutral_outside_the_capitals(self):
+        run(SETUP + '''local E = ForeverFlip.Engine
+        local map, npc = 1413, true -- the Barrens: the goblin camp has an auctioneer too
+        C_Map = { GetBestMapForUnit = function() return map end }
+        function UnitExists(u) return u == 'npc' and npc end
+        local real = UnitFactionGroup
+        UnitFactionGroup = function(u) if u ~= 'npc' then return real(u) end end
+        assert(E.detectHouse() == 'Neutral', 'a goblin in the Barrens')
+        map = 1446
+        assert(E.detectHouse() == 'Neutral', 'Tanaris')
+        for capital = 1453, 1458 do
+            map = capital
+            assert(E.detectHouse() == nil, 'an auctioneer whose faction has not loaded in ' .. capital)
+        end
+        map = nil
+        assert(E.detectHouse() == nil, 'the zone is not known')
+        map, npc = 1413, false
+        assert(E.detectHouse() == nil, 'nobody to ask in the Barrens')''')
+
 
 class HeaderTests(unittest.TestCase):
     def test_the_header_names_the_house_and_the_footer_closes_it(self):

@@ -680,11 +680,19 @@ local function wonBid(name, paid)
     return found, foundBid
 end
 
+-- The bid on an auction the game names; without its ID, the one `find` makes out by name and amount.
+local function namedBid(find, name, paid, auctionID)
+    if auctionID then
+        return auctionID, (char().bids or {})[auctionID]
+    end
+    return find(name, paid)
+end
+
 -- "You won an auction for X" or the "Auction won" mail of a bid: the item becomes stock. `paid`:
 -- the amount the buyer invoice names, when it comes from one.
-function B.won(name, fromInvoice, paid)
-    local id, b = wonBid(name, paid)
-    if not id then
+function B.won(name, fromInvoice, paid, auctionID)
+    local id, b = namedBid(wonBid, name, paid, auctionID)
+    if not b then
         return false
     end
     if b.pending then
@@ -726,9 +734,9 @@ end
 -- "You have been outbid on X" or its mail: the money comes back at once, while the auction still
 -- runs and can be bid on again. The bid stays listed as outbid until the auction ends (then lost).
 -- `paid`: the gold in the mail.
-function B.outbid(name, paid)
-    local id, b = openBid(name, paid)
-    if id then
+function B.outbid(name, paid, auctionID)
+    local _, b = namedBid(openBid, name, paid, auctionID)
+    if b then
         b.outbid = b.outbid or F.Engine.clock()
         release(b) -- the money came back
         B.liveDue = 0 -- the next bid the house takes is asked for at once

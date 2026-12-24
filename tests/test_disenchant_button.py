@@ -61,6 +61,26 @@ class DisenchantButtonTests(unittest.TestCase):
         b.scripts.PreClick(b)
         assert(b:GetAttribute('type') == nil and b:GetAttribute('target-slot') == nil, 'nothing left')''')
 
+    def test_full_bags_stop_the_cast_and_the_button_says_so(self):
+        run(BOOK + '''freeBagSlots = 0
+        F.UI.updateDisenchantButton()
+        assert(b:GetText() == 'The bags are full.', b:GetText())
+        b.scripts.PreClick(b)
+        assert(b:GetAttribute('type') == nil and b:GetAttribute('target-slot') == nil, 'no cast')
+        freeBagSlots = 1
+        F.UI.updateDisenchantButton()
+        assert(b:GetText() == 'Disenchant bought (1)', b:GetText())
+        b.scripts.PreClick(b)
+        assert(b:GetAttribute('type') == 'spell')''')
+
+    def test_room_in_the_reagent_bag_is_enough(self):
+        run(BOOK + '''freeBagSlots = 0
+        Enum.BagIndex = { ReagentBag = 5 }
+        local general = C_Container.GetContainerNumFreeSlots
+        C_Container.GetContainerNumFreeSlots = function(bag) return bag == 5 and 3 or general(bag) end
+        b.scripts.PreClick(b)
+        assert(b:GetAttribute('type') == 'spell', 'dust goes to the reagent bag')''')
+
     def test_combat_leaves_the_button_alone(self):
         run(BOOK + '''InCombatLockdown = function() return true end
         b.scripts.PreClick(b)

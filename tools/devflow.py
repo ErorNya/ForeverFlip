@@ -270,6 +270,28 @@ def game_folder(name: str = "FF_GAME", key: str = "ff.game",
     return None
 
 
+def recipe_build() -> str:
+    """The game build tools/make_static.py took the recipes' materials from."""
+    head = (ADDON / "Data" / "RecipeBook.lua").read_text(encoding="utf-8")[:200]
+    return re.search(r"game build ([\d.]+\d)", head)[1]
+
+
+def old_recipes(game: pathlib.Path | None) -> str:
+    """A warning when the installed WoW Forever is of another build than RecipeBook.lua: 219 recipes had
+    old materials for weeks because nobody compared the two."""
+    info = game.parent / ".build.info" if game else None
+    if not info or not info.is_file():
+        return ""
+    head, *rows = [line.split("|") for line in info.read_text(encoding="utf-8-sig").splitlines()]
+    keys = [name.split("!")[0] for name in head]
+    for row in rows:
+        client = dict(zip(keys, row))
+        if client.get("Product") == "wowf" and client.get("Active") == "1" and client["Version"] != recipe_build():
+            return (f"the recipes' materials are of game build {recipe_build()} and the installed game is "
+                    f"{client['Version']}: compare them with tools/make_static.py")
+    return ""
+
+
 def retail_folder() -> pathlib.Path | None:
     return game_folder("FF_RETAIL", "ff.retail", RETAIL_PATHS)
 
@@ -698,6 +720,9 @@ def release(version: str, note: str = "", yes: bool = False, ci: bool = True) ->
             say("release stopped: " + problem)
         return 2
 
+    stale = old_recipes(game_folder())
+    if stale:
+        say("warning: " + stale)
     pending = git("status", "--porcelain", check=False)
     say(f"release {previous} -> {version}"
         + (" (a beta, published as a prerelease)" if "-" in version else ""))
