@@ -539,6 +539,7 @@ end
 function UI.shortDay(day)
     return dayAndMonth(date("!*t", day * 86400))
 end
+UI.common.dayMonth = UI.shortDay
 function UI.slotDay(slot, unit)
     if unit == 3600 then
         local t = date("*t", slot * unit)
@@ -4337,11 +4338,12 @@ local function buyReady(d)
     return inUse(d) or UI.section == "deals" and UI.selected == d.key and F.Trade.canBuy(d)
 end
 
--- Whether a resale has the sales and the Sure All asks for, kept for each deal up to
--- VERDICT_KEEP seconds (up to half less, by its price, so they do not all run out in one redraw).
--- Every redraw of any page asks for every deal, for the count in the side menu, and checking that
--- the kept Sure still held took most of it. A deal checked again, another record of the item, a
--- new scan, the site's prices, stock bought or sold and the two settings all ask again at once.
+-- Whether a resale has the sales and the Sure All asks for, kept for each deal. Every redraw of any page
+-- asks for every deal, for the count in the side menu. The answers run out after VERDICT_KEEP seconds (up
+-- to half less, by the price), at a new scan, with the site's new prices and with another record of the
+-- item. Asked again inside the redraw, 3,000 deals took 80 ms outside the game and more in it. So the
+-- redraw keeps the old answer, and UI.verdictStep asks again in the frames after it. A deal checked again,
+-- stock bought or sold and the two settings do ask at once.
 local VERDICT_KEEP = 10
 local verdicts = setmetatable({}, { __mode = "k" })
 local verdictRecord = setmetatable({}, { __mode = "kv" })
@@ -4355,47 +4357,24 @@ local function verdictBasis()
         local char = F.Engine.char()
         basis.round, basis.version = round, version
         basis.settings, basis.history, basis.char = s, market.history, char
-        basis.data = table.concat({
-            tostring(F.Engine.scope()),
+        basis.owner = tostring(F.Engine.scope()) .. "|" .. tostring(char)
+        basis.prices = table.concat({
             tostring(market.siteAt),
             tostring(market.siteRevision),
             tostring(market.siteSalesRevision),
-            tostring(F.Share.historyRevision[market.history]),
-            tostring(char),
         }, "|")
     end
-    if
-        basis.used ~= basis.data
-        or basis.minimum ~= s.allMinSure
-        or basis.weak ~= s.allHideWeak
-        or basis.scan ~= (last and last.at)
-    then
-        basis.used, basis.minimum, basis.weak, basis.scan = basis.data, s.allMinSure, s.allHideWeak, last and last.at
+    basis.scan = last and last.at
+    if basis.used ~= basis.owner or basis.minimum ~= s.allMinSure or basis.weak ~= s.allHideWeak then
+        basis.used, basis.minimum, basis.weak = basis.owner, s.allMinSure, s.allHideWeak
         verdicts = setmetatable({}, { __mode = "k" })
+        UI.verdictJob = nil
     end
     return basis
 end
-local function saleVerdict(d, now, score)
+
+local function askVerdict(d, now, score)
     local from = verdictBasis()
-    local record = rawget(from.history, d.key)
-    local p, stats = from.char.positions[d.key], from.char.stats[d.key]
-    local held, since, sold = p and p.qty, p and p.since, stats and stats.lastSale
-    local v = verdicts[d]
-    if
-        v
-        and now >= v.at
-        and now < v.till
-        and v.exit == d.exit
-        and v.qty == d.qty
-        and v.verified == d.verified
-        and v.checked == d.checkedAt
-        and v.held == held
-        and v.since == since
-        and v.sold == sold
-        and verdictRecord[d] == record
-    then
-        return v.shown, v.why
-    end
     local shown, why = true, nil
     if thinData(d.key, d.exit, now) then
         shown, why = false, "weak"
@@ -4408,13 +4387,75 @@ local function saleVerdict(d, now, score)
             end
         end
     end
-    v = v or {}
+    local p, stats = from.char.positions[d.key], from.char.stats[d.key]
+    local v = verdicts[d] or {}
     v.at, v.till = now, now + VERDICT_KEEP * (1 - (U.finite(d.exit) and d.exit or 0) % 97 / 194)
+    v.prices, v.scan, v.waits = from.prices, from.scan, nil
     v.exit, v.qty, v.verified, v.checked = d.exit, d.qty, d.verified, d.checkedAt
-    v.held, v.since, v.sold = held, since, sold
+    v.held, v.since, v.sold = p and p.qty, p and p.since, stats and stats.lastSale
     v.shown, v.why = shown, why
-    verdicts[d], verdictRecord[d] = v, record
+    verdicts[d], verdictRecord[d] = v, rawget(from.history, d.key)
     return shown, why
+end
+
+local function saleVerdict(d, now, score)
+    local from = verdictBasis()
+    local p, stats = from.char.positions[d.key], from.char.stats[d.key]
+    local v = verdicts[d]
+    if
+        not v
+        or v.exit ~= d.exit
+        or v.qty ~= d.qty
+        or v.verified ~= d.verified
+        or v.checked ~= d.checkedAt
+        or v.held ~= (p and p.qty)
+        or v.since ~= (p and p.since)
+        or v.sold ~= (stats and stats.lastSale)
+    then
+        return askVerdict(d, now, score)
+    end
+    if
+        not v.waits
+        and (
+            now < v.at
+            or now >= v.till
+            or v.prices ~= from.prices
+            or v.scan ~= from.scan
+            or verdictRecord[d] ~= rawget(from.history, d.key)
+        )
+    then
+        local job = UI.verdictJob or { next = 1 }
+        job[#job + 1], v.waits = d, true
+        UI.verdictJob = job
+    end
+    return v.shown, v.why
+end
+
+-- Asks again for the deals whose answer ran out, a slice a frame. The page is drawn again only when All
+-- shows other deals than before.
+function UI.verdictStep()
+    local job, now = UI.verdictJob, F.Engine.clock()
+    local done = F.Share.budget(1, 16, 4)
+    verdictBasis()
+    while UI.verdictJob == job and job.next <= #job do
+        local d = job[job.next]
+        job.next = job.next + 1
+        local v = verdicts[d]
+        if v and v.waits then
+            local shown, why = v.shown, v.why
+            askVerdict(d, now)
+            job.changed = job.changed or v.shown ~= shown or v.why ~= why
+        end
+        if done() then
+            break
+        end
+    end
+    if UI.verdictJob == job and job.next > #job then
+        UI.verdictJob = nil
+        if job.changed then
+            F.Engine.changed()
+        end
+    end
 end
 
 -- Whether All shows this route, and else the filter that hides it (HIDDEN). A market reset is a

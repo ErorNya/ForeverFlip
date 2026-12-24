@@ -978,7 +978,7 @@ local function mergeItem(ctx, it, real, view)
             h = {}
             history[it.key] = h
             F.Scan.historyAdded(history)
-            S.historyChanged(history)
+            S.historyChanged(history, it.key)
         end
         if profile then
             profile.at = snap.at
@@ -1211,10 +1211,12 @@ function S.cancelBuild()
 end
 
 -- Adding a key can move the other keys in a Lua table. Restart the unfinished walk
--- before using next again, and keep the requests waiting for the result.
+-- before using next again, and keep the requests waiting for the result. `key`: the one added or
+-- forgotten (Data.keyAdded).
 S.historyRevision = setmetatable({}, { __mode = "k" })
-function S.historyChanged(history)
+function S.historyChanged(history, key)
     S.historyRevision[history] = (S.historyRevision[history] or 0) + 1
+    F.Data.keyAdded(history, key)
     local b = S.building
     if b and b.history == history and not b.group then
         b.restart = true

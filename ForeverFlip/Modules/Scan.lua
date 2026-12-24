@@ -1137,7 +1137,7 @@ local function finish(j, done)
         if complete and not h and g.units >= 1 then
             h = {}
             history[key] = h
-            F.Share.historyChanged(history)
+            F.Share.historyChanged(history, key)
         end
         local day, low = math.floor(now / 86400), g.rows[1] and g.rows[1].unit
         local soldToday = 0
@@ -1352,7 +1352,7 @@ local function finish(j, done)
         end
         if h ~= nil and not F.Data.held(h) and F.Data.reading(S.stale, h, now) then
             history[key] = nil
-            F.Share.historyChanged(history)
+            F.Share.historyChanged(history, key)
         elseif j.compact and F.Data.isOpen(h) and F.Data.packHistory(h, true) then
             j.packedItems = j.packedItems + 1
         end
@@ -3067,7 +3067,7 @@ local function recoverDealPrice(history, saved, deal, now)
     end
     if not h then
         h = {}
-        F.Share.historyChanged(history)
+        F.Share.historyChanged(history, key)
     end
     h.scan = { at = at, market = deal.market, recovered = true }
     history[key] = h

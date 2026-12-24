@@ -1493,6 +1493,9 @@ function UI.tooltipLines(tooltip, data)
         if news then
             tipLine(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
         end
+        if F.Season.lastDays(id, now) then
+            tipLine(tooltip, "  " .. L("Sell it by 2 January, when Winter Veil ends"), "", 1, 0.6, 0.25)
+        end
     end
     if order then
         UI.common.tipOrder(tooltip, id, section, grey)

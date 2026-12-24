@@ -998,7 +998,14 @@ function UI.buildOverview(p)
     o.realized:SetPoint("TOPRIGHT", strat, "TOPRIGHT", -HEAD, -12.3)
     o.projections:SetPoint("RIGHT", o.realized, "LEFT", -3.5, 0)
     o.goldTime:SetPoint("RIGHT", o.projections, "LEFT", -3.5, 0)
-    strat.lbl:SetPoint("RIGHT", o.goldTime, "LEFT", -8, 0)
+    local first, closing = o.goldTime, F.Season.closing()
+    if closing then
+        o.year = choice(strat, string.format(L("%d in gold"), closing), UI.PAGE_ROW, UI.common.showYear)
+        o.year:SetPoint("RIGHT", first, "LEFT", -3.5, 0)
+        UI.tip(o.year, o.year:GetText(), UI.common.YEAR_TIP)
+        first = o.year
+    end
+    strat.lbl:SetPoint("RIGHT", first, "LEFT", -8, 0)
     UI.tip(o.goldTime, "Gold over time", UI.common.GOLD_TIP)
     UI.tip(
         o.projections,

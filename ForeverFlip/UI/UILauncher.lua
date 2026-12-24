@@ -7,8 +7,6 @@ local U = S.U
 local L = S.L
 local button = S.button
 
-local LOGO = "Interface\\AddOns\\ForeverFlip\\Media\\Logo"
-
 local function label(parent, font, x, y, value)
     local t = parent:CreateFontString(nil, "OVERLAY", font)
     t:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -245,6 +243,7 @@ function UI.launcherTooltip(owner)
     end
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:SetText("Forever Flip " .. U.brand(F.version), 1, 0.82, 0)
+    UI.common.greet(GameTooltip)
     local last = F.Scan.last
     GameTooltip:AddLine(
         last and string.format(L("Last full scan: %s"), UI.age(last.at)) or L("No full scan yet."),
@@ -312,7 +311,7 @@ function UI.updateMinimap()
         b:SetFrameStrata("MEDIUM")
         b:SetFrameLevel(8)
         local icon = b:CreateTexture(nil, "ARTWORK")
-        icon:SetTexture(LOGO, nil, nil, "TRILINEAR")
+        UI.common.coin(icon)
         icon:SetAllPoints()
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:RegisterForDrag("LeftButton")
@@ -503,13 +502,14 @@ function UI.initBroker()
     UI.broker = lib:NewDataObject("Forever Flip", {
         type = "data source",
         label = "Forever Flip",
-        icon = LOGO .. "Mini",
+        icon = UI.common.coinFile(),
         text = "Forever Flip",
         OnClick = function(_, mouse)
             UI.openFromButton(mouse)
         end,
         OnTooltipShow = function(tip)
             tip:AddLine("Forever Flip", 1, 0.82, 0)
+            UI.common.greet(tip)
             tip:AddLine(UI.broker and UI.broker.text or L("No full scan yet."))
             tip:AddLine(L("Click: the Forever Flip tab at the auction house, else the launcher."))
             tip:AddLine(L("Right-click: the launcher."))

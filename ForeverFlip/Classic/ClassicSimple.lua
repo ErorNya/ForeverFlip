@@ -20,7 +20,6 @@ ForeverFlip.classicWindow(function()
     -- As tall as the auction house (800 x 538), so the two stand as one pair of windows.
     local WIDTH, HEIGHT, ROWS, ROW = 400, 538, 9, 36
     local GUTTER = 26 -- the scrollbar and its gap
-    local LOGO = "Interface\\AddOns\\ForeverFlip\\Media\\Logo"
 
     -- A button of the game's, that redraws the window after its click.
     local function action(parent, caption, width, onClick)
@@ -43,7 +42,7 @@ ForeverFlip.classicWindow(function()
         w:RegisterForDrag("LeftButton")
         local portrait = rawget(w, "PortraitContainer")
         if portrait and portrait.portrait then
-            portrait.portrait:SetTexture(LOGO)
+            UI.common.coin(portrait.portrait)
         end
         local bar = rawget(w, "TitleContainer")
         local caption = bar and bar.TitleText

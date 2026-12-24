@@ -279,7 +279,7 @@ end
 -- Header
 local function headerEmblem(icon)
     icon:SetTexCoord(0, 1, 0, 1)
-    icon:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\Logo", nil, nil, "TRILINEAR")
+    UI.common.coin(icon)
 end
 
 local function headerTab(parent, key, label, onClick, merchant)
@@ -660,6 +660,16 @@ local function buildHeader(win)
     end
     W.refreshMark()
     W.mark = mark
+    -- In the gap between the tabs and the house.
+    UI.common.flakes(head, {
+        { -304, 13, 9 },
+        { -338, -9, 15 },
+        { -379, 11, 11 },
+        { -421, -14, 8 },
+        { -458, 7, 17 },
+        { -503, -11, 11 },
+        { -536, 14, 8 },
+    })
 
     -- The house's tabs and ours.
     W.tabs = {}

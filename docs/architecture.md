@@ -62,6 +62,7 @@ namespace, here written as `F`.
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), posting rules and queues, durations, own auctions, undercut checks and cancelling, invoices and sale rate, vendor selling, journal summary. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
+| `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
 | `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
@@ -86,6 +87,7 @@ namespace, here written as `F`.
 | `UIShopping.lua` | `F.UI` | The shopping list's actions and windows (Add item, Review list, plans), and the run that buys materials one by one. |
 | `UISelling.lua` | `F.UI` | Sell, My auctions and Undercuts pages. |
 | `UIAnalytics.lua` | `F.UI` | Statistics, Analytics and KPI pages. |
+| `UISeason.lua` | `F.UI` | The coin's picture in every window of both looks, the header's snowflakes, the minimap button's greeting and the 2026 card. |
 | `UICrafting.lua` | `F.UI` | Crafting page. |
 | `UILevelling.lua` | `F.UI` | Professions → Levelling page. |
 | `UIJournal.lua` | `F.UI` | Journal page, and the question before a purchase leaves the journal in both windows. |

@@ -1114,6 +1114,9 @@ ForeverFlip.classicWindow(function()
             "Colour-blind colours",
             "Shows good in blue and bad in orange, because green and red can look the same."
         )
+        if F.Season.on() then
+            left.switch("winterLook", "Winter look", UI.common.WINTER_TIP)
+        end
 
         right.heading("In the game")
         right.switch("highlight", "Mark deals in the Buy tab", "Mark deals in the game's Buy tab")

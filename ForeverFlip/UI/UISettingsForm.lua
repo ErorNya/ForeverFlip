@@ -356,6 +356,9 @@ function UI.optionSet(setting, on)
         if setting == "minimapButton" and UI.updateMinimap then
             UI.updateMinimap()
         end
+        if setting == "winterLook" then
+            UI.common.paintCoins()
+        end
         if setting == "safeColors" then
             (UI.theme and UI.theme.applyPreferences or UI.common.paintMeanings)()
         end

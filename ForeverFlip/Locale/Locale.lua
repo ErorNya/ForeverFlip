@@ -3461,6 +3461,24 @@ local function ukrainian() return {
     ["Fri"] = "пт",
     ["Sat"] = "сб",
     ["Sun"] = "нд",
+    -- 25 December to 4 January (Modules/Season.lua)
+    ["Merry Christmas. Your first sale of the day."] = "Щасливого Різдва. Це ваш перший продаж за день.",
+    ["Sell your Winter Veil goods (%d)"] = "Продати товари до Зимової Покрови (%d)",
+    ["Winter Veil lasts until 2 January, and few buy them after it."] = "Зимова Покрова триває до 2 січня, потім їх майже не купують.",
+    ["Winter look"] = "Зимовий вигляд",
+    ["Until 4 January"] = "До 4 січня",
+    ["Snow on the Forever Flip coin, snowflakes in the window and greetings for Winter Veil and the New Year."] = "Сніг на монеті Forever Flip, сніжинки у вікні та привітання із Зимовою Покровою й Новим роком.",
+    ["Happy Winter Veil"] = "Щасливої Зимової Покрови",
+    ["Happy New Year"] = "З Новим роком",
+    ["Happy New Year. In %d your sales (%d) brought %s profit. Analytics has the best day and item."] = "З Новим роком. У %d році ваші продажі (%d) дали %s прибутку. Найкращий день і предмет — в «Аналітиці».",
+    ["Sell it by 2 January, when Winter Veil ends"] = "Продайте до 2 січня: тоді закінчується Зимова Покрова",
+    ["%d in gold"] = "%d рік у золоті",
+    ["Your profit, sales, best day and best item of the year. Here until 4 January."] = "Прибуток, продажі, найкращий день і найкращий предмет року. Тут до 4 січня.",
+    ["Profit %s"] = "Прибуток %s",
+    ["%d sales on %d days"] = "продажів: %d, днів із продажами: %d",
+    ["Best day: %s, %s profit."] = "Найкращий день: %s, прибуток %s.",
+    ["Best item: %s, %s profit."] = "Найкращий предмет: %s, прибуток %s.",
+    ["All your characters on this realm, since you installed Forever Flip."] = "Усі ваші персонажі на цьому сервері, відколи ви встановили Forever Flip.",
 } end
 
 setmetatable(T, {

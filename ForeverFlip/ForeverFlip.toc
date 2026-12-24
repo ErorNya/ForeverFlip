@@ -50,6 +50,7 @@ Modules\Sniper.lua
 Modules\Trade.lua
 Modules\Mail.lua
 Modules\Analytics.lua
+Modules\Season.lua
 Modules\Merchant.lua
 Modules\Disenchant.lua
 Modules\Crafting.lua
@@ -74,6 +75,7 @@ UI\UIDeals.lua
 UI\UIShopping.lua
 UI\UISelling.lua
 UI\UIAnalytics.lua
+UI\UISeason.lua
 UI\UICrafting.lua
 UI\UILevelling.lua
 UI\UIJournal.lua

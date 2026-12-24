@@ -56,7 +56,10 @@ local function candidatesOf(offers, from, to)
     local candidates = {}
     for _, row in ipairs(offers) do
         if row.from == from and row.to == to and row.fresh and row.gain >= least and row.carryMost > 0 then
-            candidates[#candidates + 1] = row
+            local item = F.Util.parseKey(row.key)
+            if not (item and F.Season.resaleOff(item.id)) then
+                candidates[#candidates + 1] = row
+            end
         end
     end
     local function worth(row)

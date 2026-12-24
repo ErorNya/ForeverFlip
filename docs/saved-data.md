@@ -65,6 +65,8 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `characterIdentity`, `identityCollisions` | tables | Character GUID and full name for older owner keys, plus records of names shared by different characters. |
 | `startSet` | number, absent until answered | The set of starting settings (`Data.START_SET`) the player applied or declined in the setup. While it differs, the Modern setup puts `Data.START` in its draft and lists what that changes. |
 | `introSeen` | boolean | The welcome page of the first opening was shown. |
+| `winterSale` | number | The year whose Christmas greeting was shown, so it comes once. |
+| `winterYear` | number | The year whose profit the New Year line named, so it comes once. |
 | `seenVersion` | string | The version whose notes the Modern welcome window last showed. |
 | `hideWelcomeAfterUpdate` | optional boolean | When true, Modern skips automatic update notices. First setup and manual opening still work. |
 | `trace` | array of strings | Diagnostic timeline from `Log.trace` (last 2,000 entries, 5,000 in DEV mode, with short repeated events coalesced). Turn off with `/ff trace off`. |
@@ -210,6 +212,7 @@ spend nothing.
 | `pixelPerfect` | `false` | Match physical pixels when the window fits. Retains the saved manual scale. |
 | `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
 | `safeColors` | `false` | Paint good in blue and bad in orange instead of green and red. |
+| `winterLook` | `true` | From 25 December to 4 January, the coin wears snow, the Modern header has snowflakes, and the minimap button, the first sale of 25 December and the first login of January have a greeting. The switch shows in Settings only then. |
 | `windowEdgeDock` | `true` | Allow the main window to extend beyond the screen edge. Right-click its header to restore it. |
 | `classicUI` | `false` | Keeps the old Classic window for a player who had it. Choosing Modern or Warcraft clears it; nothing in the addon sets it any more. |
 | `look` | `nil` | `"warcraft"`: the Modern window in the game's stone, bronze and gold with its fonts, after the next UI reload. Kept by a settings reset. |

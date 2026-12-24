@@ -2118,6 +2118,9 @@ function UI.createDisplaySettings(p)
         "Smaller icons and less space between items",
         "Reduces the height of standard table rows by 5 and shrinks their item icons. More items fit when space allows. Text size and window scale stay the same."
     )
+    if F.Season.on() then
+        choice(p, appearance, "winterLook", "Winter look", "Until 4 January", UI.common.WINTER_TIP)
+    end
     UI.languageChoice = choiceRow(
         appearance,
         "Language",

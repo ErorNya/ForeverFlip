@@ -49,7 +49,7 @@ function UI.dialog(name, width, height, title, plain, tall)
     rule:SetPoint("BOTTOMRIGHT", -1, 0)
     local emblem = head:CreateTexture(nil, "OVERLAY")
     emblem.ff = true
-    emblem:SetTexture("Interface\\AddOns\\ForeverFlip\\Media\\Logo", nil, nil, "TRILINEAR")
+    UI.common.coin(emblem)
     emblem:SetSize(28.1, 28.1)
     emblem:SetPoint("LEFT", 16.7, 0)
     w.emblem = emblem

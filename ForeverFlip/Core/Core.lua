@@ -1368,6 +1368,7 @@ local function addonLoaded(addon)
             F.Bids.prune()
             return true
         end, 3)
+        E.deferLogin("deal_cells", F.Deals.readCellsAhead, 2)
         -- Tooltips are an input surface, not optional maintenance. Install the
         -- hook before any bag, merchant or auction row can be hovered, including
         -- the very first frame after login. The heavier cleanup jobs stay deferred.
@@ -1573,6 +1574,10 @@ local function recordMoney(event, firstLogin)
             F.Share.later(8, function()
                 for _, line in ipairs(F.Mail.deadlines()) do
                     F.Log.say("Forever Flip: " .. line)
+                end
+                local wishes = F.Season.newYear()
+                if wishes then
+                    F.Log.say(wishes)
                 end
             end, "mail")
         end
@@ -2341,6 +2346,7 @@ function E.update(elapsed)
         part(dev, "Mail.step", F.Mail.step, now)
     end
     runDue(dev, F.Share.stepDue(now), "Share.step", F.Share.step, now)
+    runDue(dev, F.Data.keysDue(), "Data.keys.step", F.Data.keysStep)
     if F.Raw.job then
         part(dev, "Raw.step", F.Raw.step)
     end
@@ -2405,6 +2411,7 @@ function E.update(elapsed)
         -- frame's shared deadline, else the Expected tile waited for the scan to end.
         part(dev, "UI.forecast.step", F.UI.forecastStep)
     end
+    runDue(dev, F.UI and F.UI.verdictJob and not navigating, "UI.verdicts.step", F.UI and F.UI.verdictStep)
     workUntil = nil
 
     if open or F.Advisor.bagsDirty then

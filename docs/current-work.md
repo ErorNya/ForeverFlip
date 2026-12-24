@@ -77,7 +77,7 @@ paid for (`Deals.testBuy`, Shift-click on Buy).
 Written the same day from the same document and not checked in the game yet (T121): the chance of a loss on disenchant deals
 (`Disenchant.lossChance`) and its limit, **Disenchant risk**. The amounts are those of Warcraft Wiki and WoW Professions. Your own
 results count by amount from now on (`deSeen[band].got`), so T116 of the improvement plan also tells whether the table is right.
-Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T137):
+Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked in the game yet (T116, T117, T122 to T138):
 - Data: Cooking and Mining, trainers' prices, one crystal for epics above 60, results near a Salvager apart, Retail crafts by quality.
 - Help on the pages: cost to make, the money of My auctions, the mail's end, the shopping list and Disenchant at a merchant, craft
   only what sells, a search in Settings.
@@ -93,6 +93,10 @@ Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked
   for every hidden one to be visible. Nine are exclusive (`Rules.EXCLUSIVE`): every profile turns them on. On the 24 December scan with 10 gold, Balanced
   lists the same 776 items as before, Opportunity 1,342 instead of 1,123, All Deals 3,961 instead of 2,057, Capital guard 253 instead of 331 and
   Vendor hunter 400 instead of 444. All Deals would also list about 3,000 resets that lose gold on average, so that check stays on there. T137 is open.
+- From a player's report of 24 December about frame drops on 0x37, also away from the auction house (T138): a tooltip no longer reads the whole
+  price history (`Data.keysOf`, `Deals.readCellsAhead`), and the count of All renews its answers between redraws (`UI.verdictStep`). Measured only
+  on copies of two saves outside the game. The player has not confirmed yet that the tooltips are the cause away from the auction house. The first count
+  after a full scan still works out every deal at once, about 60 ms for 3,150 of them.
 
 Not done of that plan: 2.5 (perks) waits for T118. 2.7 was undone:
 leaving out every lot followed by one of the same size threw away most real sales (`docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace).
@@ -115,6 +119,19 @@ Installed the same day and not checked in the game yet: only Buy buys at a merch
 the player can buy, Ctrl-click to preview, Sell junk in the foot, and the tooltip lines about Alt-click (T98). Also there: the
 scan read while it arrives (T99), charts laid over each other (T100), the deal's figures as a table (T101)
 and clearing stock you no longer have from By item (T102).
+
+## Winter, 25 December to 4 January, not released
+
+In the checkouts of the addon and Sync, not committed. Players get it only from a release made before 4 January.
+
+- `Modules/Season.lua` holds the dates and the goods. The four goods are those nobody traded on 8 and 9 December, before the event. Small Egg and
+  Snowball sell all year, so they are left out.
+- The resale hold starts on 31 December, two days before the event ends, because Sure looks two days ahead.
+- The 2026 card works for 2026 only. The first release came out in November 2026, so the 60 days of daily records hold that whole year. A card for
+  2027 needs totals kept by year from January 2027 on.
+- The data-broker icon named `Media/LogoMini`, a picture taken out of the addon earlier. It now uses the coin.
+- The New Year line and the card count the same records, so the line is silent when the realm's characters made no profit.
+- In-game checks: T139 to T143.
 
 ## The 0x36 release record
 

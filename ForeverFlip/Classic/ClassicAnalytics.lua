@@ -286,6 +286,13 @@ ForeverFlip.classicWindow(function()
         -- only ".." was left of the title.
         UI.chartTitle:SetPoint("TOPLEFT", top, "TOPLEFT", 20 + LEFT_W, -34)
         UI.chartTitle:SetPoint("RIGHT", top, "RIGHT", -8, 0)
+        local closing = F.Season.closing()
+        if closing then
+            UI.yearButton = button(top, tostring(closing), 44, UI.common.showYear)
+            UI.yearButton:SetPoint("TOPRIGHT", top, "TOPRIGHT", -8, -31)
+            UI.tip(UI.yearButton, string.format(L("%d in gold"), closing), UI.common.YEAR_TIP)
+            UI.chartTitle:SetPoint("RIGHT", UI.yearButton, "LEFT", -4, 0)
+        end
         UI.chartTitle:SetJustifyH("LEFT")
         UI.chartTitle:SetWordWrap(false)
         local tabsRule = top:CreateTexture(nil, "ARTWORK")

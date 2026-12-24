@@ -56,6 +56,14 @@ if (!atlasOnly) {
         const data = tga(image.width, image.height, image.pixels, source === "emblem");
         for (const name of outputs) writeFileSync(join(MEDIA, name + ".tga"), data);
     }
+    // The same coin under snow for 25 December to 4 January (Modules/Season.lua). The cap is a file of
+    // its own, so a change of the emblem reaches both pictures.
+    const cap = readFileSync(join(HERE, "snowcap.svg"), "utf8").replace(/^<svg[^>]*>|<\/svg>\s*$/g, "");
+    const winter = readFileSync(join(HERE, "emblem.svg"), "utf8").replace(/<\/svg>\s*$/, cap + "</svg>");
+    const image = new Resvg(winter, {fitTo: {mode: "width", value: 128}}).render();
+    writeFileSync(join(MEDIA, "Logo-winter.tga"), tga(image.width, image.height, image.pixels));
+    const flake = new Resvg(readFileSync(join(HERE, "snowflake.svg"), "utf8"), {fitTo: {mode: "width", value: 64}}).render();
+    writeFileSync(join(MEDIA, "Snowflake.tga"), tga(flake.width, flake.height, flake.pixels));
 }
 if (process.argv.includes("--brand-only")) process.exit(0);
 

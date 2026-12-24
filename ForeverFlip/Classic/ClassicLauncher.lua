@@ -9,8 +9,6 @@ ForeverFlip.classicWindow(function()
     local L = S.L
     local button = S.button
 
-    local LOGO = "Interface\\AddOns\\ForeverFlip\\Media\\Logo"
-
     local label = UI.common.label
 
     function UI.showReport()
@@ -40,6 +38,7 @@ ForeverFlip.classicWindow(function()
         end
         GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
         GameTooltip:SetText("ForeverFlip " .. U.brand(F.version), 1, 0.82, 0)
+        UI.common.greet(GameTooltip)
         local last = F.Scan.last
         GameTooltip:AddLine(
             last and string.format(L("Last full scan: %s"), UI.age(last.at)) or L("No full scan yet."),
@@ -97,7 +96,7 @@ ForeverFlip.classicWindow(function()
             b:SetFrameStrata("MEDIUM")
             b:SetFrameLevel(8)
             local icon = b:CreateTexture(nil, "ARTWORK")
-            icon:SetTexture(LOGO)
+            UI.common.coin(icon)
             icon:SetAllPoints()
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             b:RegisterForDrag("LeftButton")

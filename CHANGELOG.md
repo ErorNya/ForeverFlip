@@ -11,6 +11,14 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Added
 
+- **Winter from 25 December to 4 January.** The Forever Flip coin wears snow, a few snowflakes stand still in the header of the Modern window,
+  and the minimap button's tooltip greets you. Your first sale of 25 December gets one line in chat, and your first login from 1 January gets
+  one with the profit of 2026. Switch all of it off under Settings, Interface, Winter look. The switch is there only on these days.
+- **Advisor, Plan tells you to sell your Winter Veil goods**: Gingerbread Cookie, Egg Nog, Holiday Spices and Holiday Spirits. Winter Veil lasts
+  until 2 January, and few buy them after it. From 31 December to 4 January the addon no longer offers them for Resale, Market reset or
+  Between houses, because you could be left holding them. Until 2 January their tooltip says when to sell too.
+- **2026 in gold** on Analytics shows your profit since you installed Forever Flip, the number of sales, the best day and the best item, for all
+  your characters on the realm. **Copy text** gives it as plain text to paste on Discord. It is there until 4 January.
 - **A panel beside the profession window** shows what the chosen recipe costs to make, what the product sells at, the profit and how many
   sell a day. **Add missing** puts the materials you lack on the shopping list, and vials or thread then wait for you in the merchant window.
   Switch it off under Settings, Tooltips, Professions.
@@ -68,6 +76,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Item tooltips no longer stop the game for a moment.** Over gear without an auction price, such as soulbound gear, the addon read its whole price
+  history, about once a minute and also away from the auction house. The first item you pointed at after a login could do the same. It now
+  reads the history once after the login, a little in each frame. On copies of real saves such a tooltip took about 100 ms and now takes about 5.
+- **Pages draw faster with a Minimum Sure and thousands of deals.** Every redraw of any page worked out again which resales All may show, for the
+  count beside it. The count now keeps its last answers and renews them between redraws, so it can be a few seconds behind. With 3,150
+  deals the My items page took about 75 ms to draw after each new item, and now takes about 8.
 - **A second scan soon after the first no longer empties the resale list.** Your own two scans took over from the site's days of sales, saw nobody buy in
   those minutes, and nearly every resale went: a house with 865 of them was left with one. The site's figures now stay until your scans have
   watched the item for longer.

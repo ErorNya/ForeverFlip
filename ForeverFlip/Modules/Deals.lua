@@ -288,7 +288,7 @@ local function evaluation(g, history, now, slice)
         itemBudget = room,
         market = cap,
         saleCap = saleCap,
-        noResale = neverSold and F.Market.check(s, "skipNeverSold"),
+        noResale = neverSold and F.Market.check(s, "skipNeverSold") or F.Season.resaleOff(g.id, now),
         neverSold = neverSold,
         trust = D.trust(g.key, now),
         rounds = F.Trade.rounds(g.key, now),
@@ -1271,17 +1271,11 @@ local function gearEstimates(now)
         or now < peers.at
         or not peers.keys and now - peers.at >= D.PEER_REFRESH
     then
-        local keys = {}
-        for key in pairs(history) do
-            if type(key) == "string" and key:sub(1, 2) == "g:" then
-                keys[#keys + 1] = key
-            end
-        end
         peers = F.Data.stampMarket({
             stamp = stamp,
             imported = imported,
             at = now,
-            keys = keys,
+            keys = F.Data.keysOf(history).gear,
             cursor = 1,
             ids = {},
             values = {},
@@ -1375,15 +1369,9 @@ end
 -- 31,000 items of a house read again each time.
 local peerCellsBy = setmetatable({}, { __mode = "k" })
 local function peerPass(history, stamp, revision)
-    local keys = {}
-    for k in pairs(history) do
-        if type(k) == "string" and (k:sub(1, 2) == "c:" or k:sub(1, 2) == "i:") then
-            keys[#keys + 1] = k
-        end
-    end
     return {
         history = history,
-        keys = keys,
+        keys = F.Data.keysOf(history).plain,
         cursor = 1,
         built = { stamp = stamp, revision = revision, cells = {}, own = {} },
     }
@@ -1416,10 +1404,12 @@ local function readCells()
     local pass = cellPass
     local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(2)
     if F.Data.reading(readCellsSome, pass, limit) then
+        -- The first cells of a session (D.readCellsAhead) change nothing a page has drawn.
+        local earlier = peerCellsBy[pass.history]
         cellPass = nil
         peerCellsBy[pass.history] = pass.built
         estimates = nil -- what was worked out from the earlier cells (itemPeerEstimate)
-        return true
+        return earlier ~= nil
     end
 end
 local function itemPeerCells(history, job, over)
@@ -1457,6 +1447,17 @@ local function itemPeerCells(history, job, over)
     end
     peerCellsBy[history] = built
     return built.cells, built.own
+end
+
+-- The first cells of a session, read after the login a slice a frame (D.step): the tooltip of the first
+-- plain item took 150 ms for them, measured outside the game.
+function D.readCellsAhead()
+    local market = F.db.markets[F.Engine.scope()]
+    local history = market and market.history
+    if history and not cellPass and not peerCellsBy[history] then
+        cellPass = peerPass(history, F.Scan.last and F.Scan.last.at or 0, F.Share.historyRevision[history])
+    end
+    return true
 end
 
 -- Units a day of the items similar to a plain item or commodity (Market.peerCell), at their usual

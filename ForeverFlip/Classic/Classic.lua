@@ -255,6 +255,7 @@ function F.selectInterface()
         openNoticeDeal = true,
         allShows = true,
         allRoute = true,
+        verdictStep = true,
         matchesAll = true,
         dealsForView = true,
         dealExpected = true,

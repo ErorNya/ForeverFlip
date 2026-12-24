@@ -94,6 +94,7 @@ D.DEFAULTS = {
     pixelPerfect = false, -- keep the last manual percentage while matching the display
     reduceMotion = false,
     safeColors = false, -- good and bad in blue and orange instead of green and red
+    winterLook = true, -- 25 December to 4 January: snow on the coin and one greeting (Season.lua)
     windowEdgeDock = true, -- allow the main window to tuck behind a screen edge like TSM
     startTab = "codex",
     logTabMade = false, -- the tab was made once; a closed tab is not made again by itself
@@ -4818,6 +4819,84 @@ function D.sameMarket(cache, scope, market)
         and cache.siteBody == (market and market.siteBody)
         and cache.salesBody == (market and market.siteSalesBody)
         and cache.siteAt == (market and market.siteAt)
+end
+
+-- The keys of a house by item ID, its gear keys and those of its plain items and commodities. A tooltip
+-- needs a few of them, and finding those by reading all 46,000 took 90 ms outside the game, once a minute
+-- and after each new item. So they are read once a session, a slice a frame, and a key
+-- added later goes in at once (Share.historyChanged). A key whose record was forgotten stays: the
+-- readers ask the history for the record anyway.
+local houseKeys = setmetatable({}, { __mode = "k" })
+local function putKey(keys, key)
+    local id = U.keyID(key)
+    if not id then
+        return
+    end
+    local known = keys.byId[id]
+    -- Most items have one key. Only gear with several endings needs a list.
+    if known == nil then
+        keys.byId[id] = key
+    elseif type(known) == "string" then
+        if known == key then
+            return
+        end
+        keys.byId[id] = { known, key }
+    else
+        for _, k in ipairs(known) do
+            if k == key then
+                return
+            end
+        end
+        known[#known + 1] = key
+    end
+    local list = sub(key, 1, 1) == "g" and keys.gear or keys.plain
+    list[#list + 1] = key
+end
+
+-- { byId[id] = a key or a list of keys, gear, plain }. The frames usually have read them by the time
+-- somebody asks. What is left is read now, because a price must not depend on it. `done`: only a slice.
+function D.keysOf(history, done)
+    local keys = houseKeys[history]
+    if not keys then
+        keys = { byId = {}, gear = {}, plain = {}, waiting = {}, cursor = 1 }
+        houseKeys[history] = keys
+        -- A copy first: a key added during a walk that spans frames would break it.
+        local waiting = keys.waiting
+        for key in pairs(history) do
+            waiting[#waiting + 1] = key
+        end
+    end
+    local waiting = keys.waiting
+    while waiting and waiting[keys.cursor] do
+        putKey(keys, waiting[keys.cursor])
+        keys.cursor = keys.cursor + 1
+        if done and done() then
+            return keys
+        end
+    end
+    keys.waiting = nil
+    return keys
+end
+
+function D.keysDue()
+    local market = F.db.markets[F.Engine.scope()]
+    local history = market and market.history
+    local keys = history and houseKeys[history]
+    return (not keys or keys.waiting) and history
+end
+
+function D.keysStep()
+    D.keysOf(D.keysDue(), F.Share.budget(1, 300, 32))
+end
+
+-- `key` was added to the history. Without one the caller does not say which: all are read again.
+function D.keyAdded(history, key)
+    local keys = houseKeys[history]
+    if keys and key then
+        putKey(keys, key)
+    else
+        houseKeys[history] = nil
+    end
 end
 
 function D.char(db, owner)

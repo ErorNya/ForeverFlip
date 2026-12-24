@@ -48,7 +48,9 @@ class ThemeTextureTests(unittest.TestCase):
                 "Codex-switch.tga",
                 "Codex-tooltip-rule.tga",
                 "Codex-window-light.tga",
+                "Logo-winter.tga",
                 "Logo.tga",
+                "Snowflake.tga",
             ],
         )
         for name in pictures:

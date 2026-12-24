@@ -300,7 +300,7 @@ end
 -- The stock held, against the market
 -- Each position: what it cost, where it sells now (the price My items would post, Trade.quote; the
 -- market's own price when the player's minimum is above it), the money it brings or loses there, the days the market needs to take it, and a
--- verdict: sell_now (sells below its cost and slowly, or nothing of it sold for days), vendor (a
+-- verdict: sell_now (sells below its cost and slowly, nothing of it sold for days, or holiday goods), vendor (a
 -- merchant pays more), slow (over a week to sell), wait (below cost, but it sells fast), hold.
 A.STALE_DAYS, A.SLOW_DAYS = 3, 7
 function A.review(p, key, now)
@@ -338,6 +338,9 @@ function A.review(p, key, now)
         verdict = "wait"
     else
         verdict = "hold"
+    end
+    if verdict ~= "vendor" and item and F.Season.sellNow(item.id, now) then
+        verdict = "sell_now"
     end
     return {
         key = key,
@@ -1542,6 +1545,7 @@ function A.plan()
         out[#out].reviews = F.Deals.appendReviews("all")
     end
     local post, postGold, posts = 0, nil, {}
+    local winter, winterGold, goods = 0, nil, {} -- holiday goods, a line of their own
     local counts = {} -- the bags read once, not once per item
     for _, b in ipairs(F.AH.bagRows()) do
         counts[b.key] = (counts[b.key] or 0) + b.count
@@ -1553,20 +1557,29 @@ function A.plan()
         losingKey[r.key] = r.verdict == "sell_now" or nil
     end
     local toPost = F.Trade.toPostAll(true)
+    local seasonal = {}
     for _, b in ipairs(toPost) do
-        if not losingKey[b.key] then
+        local holiday = F.Season.sellNow(b.id)
+        seasonal[b.key] = holiday or nil
+        if holiday or not losingKey[b.key] then
             local q = F.Trade.quote(b.key, b.id)
-            post = post + 1
             local gain
             if q and U.finite(q.net) then
                 local units = math.max(0, counts[b.key] or 0)
                 gain = math.max(0, q.net - (U.finite(q.vendor) and q.vendor or 0)) * units
-                postGold = (postGold or 0) + gain
             end
-            posts[#posts + 1] = { name = nameOf(b.key, b.id), gold = gain }
+            local row = { name = nameOf(b.key, b.id), gold = gain }
+            if holiday then
+                winter, goods[#goods + 1] = winter + 1, row
+                winterGold = gain and (winterGold or 0) + gain or winterGold
+            else
+                post, posts[#posts + 1] = post + 1, row
+                postGold = gain and (postGold or 0) + gain or postGold
+            end
         end
     end
     add("post", postGold, post * 0.15, post, posts)
+    add("winter", winterGold, winter * 0.15, winter, goods)
     local junk, junkGold, junkOf, junkItems = 0, 0, {}, {}
     local held, costed = char().positions, {}
     for _, v in ipairs(F.Trade.vendorSellList()) do
@@ -1620,7 +1633,7 @@ function A.plan()
     add("undercut", underGold, under * 0.2, under, lots)
     local cut, cutGold, losing = 0, 0, {}
     for _, r in ipairs(positions) do
-        if r.verdict == "sell_now" then
+        if r.verdict == "sell_now" and not seasonal[r.key] then
             local gain = math.max(0, (r.net or 0) - (r.vendor or 0)) * r.qty
             cut, cutGold = cut + 1, cutGold + gain
             losing[#losing + 1] = { name = r.name, gold = gain }

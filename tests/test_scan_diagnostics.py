@@ -196,6 +196,7 @@ class GearEstimateTests(unittest.TestCase):
         assert(p.n==25 and p.perDay==20 and p.sure==.2 and count==40)
         F.Scan.last={at=now+1}
         h['g:500:sample 41']={scan={market=41}}
+        F.Share.historyChanged(h,'g:500:sample 41') -- as a scan does for each new item
         assert(not D.siblingEstimate('g:500:new',now+1))
         for _=1,4 do D.step() end
         assert(D.siblingEstimate('g:500:new',now+1).n==41)

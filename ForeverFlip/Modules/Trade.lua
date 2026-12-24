@@ -1178,6 +1178,10 @@ end
 function notices.sold()
     T.ownedDue = 0
     F.Log.sound("sold")
+    -- One greeting a year, after the game's own line about the sale.
+    if F.db.settings.tellAuctions ~= false and F.Season.firstSale() then
+        F.Log.add("trade", F.Locale.text("Merry Christmas. Your first sale of the day."), { chat = true })
+    end
 end
 function notices.expired()
     T.ownedDue = 0
@@ -1782,44 +1786,16 @@ end
 T.historyPrice = historyPrice
 
 -- Another version of the same item (another ending of a gear item, or the item without one) with a
--- usual price: the median of those prices. The index of the history by item ID is built once a
--- minute; the history holds tens of thousands of keys.
-local sameItem = { at = -math.huge }
+-- usual price: the median of those prices.
 local function similarPrice(key, id)
-    local scope, now = F.Engine.scope(), clock()
-    local market = F.Data.market(F.db, scope)
-    local history = market.history
-    local hit = F.Data.sameMarket(sameItem, scope, market) and now >= sameItem.at and now - sameItem.at <= 60
-    local age = sameItem.byId and now - sameItem.at
-    if not hit then
-        F.Data.stampMarket(sameItem, scope, market)
-        sameItem.at, sameItem.byId, sameItem.size = now, {}, 0
-        for k in pairs(history) do
-            local itemID = U.keyID(k)
-            if itemID and not U.otherLanguage(k) then
-                local list = sameItem.byId[itemID]
-                -- Most items have one key. Only gear with several endings needs a list.
-                if list == nil then
-                    sameItem.byId[itemID] = k
-                elseif type(list) == "string" then
-                    sameItem.byId[itemID] = { list, k }
-                else
-                    list[#list + 1] = k
-                end
-                sameItem.size = sameItem.size + 1
-            end
-        end
-    end
-    if F.Log.dev() then
-        F.Log.cache("selling-variants", hit, sameItem.size, age)
-    end
-    local keys = sameItem.byId[id]
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local keys = F.Data.keysOf(history).byId[id]
     if not keys or keys == key then
         return nil
     end
     local prices = {}
     for _, k in ipairs(type(keys) == "string" and { keys } or keys) do
-        if k ~= key then
+        if k ~= key and not U.otherLanguage(k) then
             local h = history[k]
             local p = h and (M.usual(h) or historyPrice(h))
             if U.finite(p) and p > 0 then
