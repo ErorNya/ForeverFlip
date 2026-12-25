@@ -1264,7 +1264,6 @@ local function createReference(w)
             GameTooltip:Hide()
         end
     end)
-    w.referenceTip = hit
     local facts = CreateFrame("Frame", nil, card)
     facts:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -146.6)
     facts:SetSize(CARD_WIDTH, 110.6)

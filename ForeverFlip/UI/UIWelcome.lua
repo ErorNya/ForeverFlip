@@ -814,7 +814,7 @@ local function interfaceStep(page)
     w.syncs[#w.syncs + 1] = function()
         box.pause(w.draft.pixelPerfect == true)
     end
-    w.textChoice = choiceRow(
+    choiceRow(
         scale,
         "Text size",
         nil,
@@ -993,7 +993,6 @@ local function reviewStep(page)
         switched("Keep scans", "rawScans"),
         switched("Deal alerts", "alerts"),
     })
-    w.reviewTitle = trade.title
     function page.refresh()
         local title = w.choice.plan and Form.presetName(w.choice.plan) or L("Custom")
         if w.choice.plan and limitsChanged() then

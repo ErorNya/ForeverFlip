@@ -6579,7 +6579,6 @@ function UI.createBidPlanner(p)
         "Bid up to",
         "The most you will bid on the selected auction. Press Enter to keep it; empty removes it."
     )
-    UI.myBidCapLabel = UI.myBidCap.label
     UI.myBidCap:SetScript("OnEnterPressed", function(self)
         self:ClearFocus()
         if UI.myBidSelected then

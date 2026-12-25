@@ -518,7 +518,7 @@ function UI.initBroker()
     if UI.broker then
         UI.updateBroker()
         if C_Timer and C_Timer.NewTicker then
-            UI.brokerTicker = C_Timer.NewTicker(5, UI.updateBroker)
+            C_Timer.NewTicker(5, UI.updateBroker)
             return
         end
         local ticker, elapsed = CreateFrame("Frame"), 0

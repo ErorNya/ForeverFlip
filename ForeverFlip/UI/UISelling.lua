@@ -475,7 +475,6 @@ function UI.createSell(p)
     -- the lot are in the hover of Post. On Hidden the bar is a plain action bar with one button.
     local bar = UI.actionBar(p)
     bar.text:SetTextColor(UI.theme.rgb.bone[1], UI.theme.rgb.bone[2], UI.theme.rgb.bone[3])
-    UI.sellBar = bar
     local notes = CreateFrame("Frame", nil, p)
     notes:SetSize(600, 120)
     notes:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)

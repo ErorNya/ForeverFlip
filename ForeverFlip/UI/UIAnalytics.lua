@@ -216,7 +216,6 @@ function UI.createStats(p)
     UI.statsTable.rightClick = UI.advisorRightClick
     local foot = UI.ledgerFoot(p, STATS_FOOT)
     foot:SetFrameLevel((list:GetFrameLevel() or 1) + 4)
-    UI.statsFoot = foot
     UI.marketToggle = button(foot, "Market", 101, function()
         UI.setMarketPanel(not UI.marketPanel:IsShown())
         UI.refresh()

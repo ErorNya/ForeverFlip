@@ -97,10 +97,7 @@ function A.estimate(key, history, job, over)
 end
 
 -- Money
--- Gold on hand and the cost of the stock held. A small purse grows by turning its money over, a
--- large one runs out of resale before it runs out of gold (one scan held 31.7 gold of resale), so
--- the mode says which work pays: start (under 50 gold), grow (under 250), scale.
-A.START, A.GROW = 50 * 10000, 250 * 10000
+
 -- Bought from the shopping list or to disenchant: for the player's own use, not to sell.
 function A.ownUse(p)
     return p.mode == "shop" or p.mode == "disenchant"
@@ -201,6 +198,7 @@ function A.hiddenRows(restore)
     return n
 end
 
+-- Gold on hand and the cost of the stock held.
 function A.capital()
     local cash = F.Engine.wallet()
     local stock = 0
@@ -212,16 +210,6 @@ function A.capital()
     end
     local total = cash + stock
     return { cash = cash, stock = stock, total = total, stockShare = total > 0 and stock / total or 0 }
-end
-
-function A.mode(total)
-    total = total or A.capital().total
-    if total < A.START then
-        return "start"
-    elseif total < A.GROW then
-        return "grow"
-    end
-    return "scale"
 end
 
 -- What a deal is expected to bring: a resale's profit weighed by its chance to sell

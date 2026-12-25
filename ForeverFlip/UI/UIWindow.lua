@@ -1334,7 +1334,6 @@ function W.create()
     fitWindow(win)
     local s = spot()
     win:SetPoint(s[1], UIParent, s[2], s[3], s[4])
-    win.expertLayout = true
     T().box(win, "BACKGROUND", -8, "window")
     local body = CreateFrame("Frame", nil, win)
     body:SetPoint("TOPLEFT", win, "TOPLEFT", 0, -W.HEAD)

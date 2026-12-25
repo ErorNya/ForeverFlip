@@ -966,7 +966,6 @@ local function profileSlots(p)
         UI.updateSave()
     end)
     g:SetPoint("LEFT", title, "RIGHT", 7.6, -T.TEXT_LIFT)
-    UI.slotButtons = g.buttons
     for i, b in ipairs(g.buttons) do
         b.dot = T.dot(b, 3.5, C.green)
         b.dot:SetPoint("LEFT", b:GetFontString() or b, "RIGHT", 2.5, 0)
@@ -1020,7 +1019,6 @@ local function profileSlots(p)
         lines[i]:SetPoint("LEFT", name, "RIGHT", 8.8, 0)
     end
     lines[1]:SetFontObject(cardNoteFont())
-    UI.slotText = lines
     function UI.refreshSlots()
         local slot = UI.profileSlot
         local first, second = Form.slotSummary(slot)
@@ -1344,7 +1342,6 @@ function UI.createMessageSettings(p)
             UI.common.placeDealNotice()
         end
     end
-    UI.noticeButtons = UI.noticePosition.buttons
     UI.noticeTime = field(notices, "alertDuration", route)
     UI.noticeRepeat = field(notices, "alertRepeatMinutes", route)
     local threshold = notices.row("Profit threshold", "Shared with your profile")
@@ -2288,7 +2285,7 @@ function UI.createDisplaySettings(p)
         F.db.hideWelcomeAfterUpdate = not self:GetChecked() or nil
     end)
     hint(UI.setupBox, "Show setup after updates", "After an update the setup window opens once, with what is new.")
-    UI.setupButton = after.put(rowButton(setup, "Open setup", function()
+    after.put(rowButton(setup, "Open setup", function()
         UI.showWelcome()
     end))
     syncs[#syncs + 1] = function()
