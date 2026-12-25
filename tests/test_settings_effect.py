@@ -135,6 +135,12 @@ class ResetCheckTests(unittest.TestCase):
         guess = nil
         assert(ask({ resetMinSure = .3 }), 'without any figure it stays listed for the player to judge')''')
 
+    def test_the_warning_counts_the_merchant_as_the_check_does(self):
+        run(self.JUDGE + r'''rows = { { unit = 5000, qty = 1 } }
+        local d = assert(with(history(0), { resetMinSure = 0 }, { vendor = 4770, sureEstimate = function() return .05 end }))
+        assert(d.exit == 10000 and not M.resetLoses(d, 4770), 'a merchant takes back nearly all of it')
+        assert(table.concat(d.missed, ' ') == 'resetMinSure', table.concat(d.missed, ' '))''')
+
 
 GUESSED = RESET + r'''
 local s = F.db.settings
@@ -164,6 +170,43 @@ class EstimatedSureTests(unittest.TestCase):
         D.guessResets()
         step()
         assert(rows() == 1, 'likely again')''')
+
+    def test_the_warning_and_the_place_follow_the_new_sure(self):
+        run(GUESSED + r'''s.resetMinSure, s.resetNeedsGain = 0, false
+        local other = {}
+        for k, v in pairs(reset) do other[k] = v end
+        other.key, other.profit, other.wholeSure = 'c:11', 10, .9
+        D.list[2] = other
+        D.guessResets()
+        step()
+        assert(reset.guessedSure == .02 and reset.missed, 'listed with the warning')
+        assert(D.list[1] == other and D.get('c:10', 'all') == reset, 'the less proven one stands last')
+        sure = .8
+        D.guessResets()
+        step()
+        assert(not reset.missed and D.list[1] == reset)''')
+
+    def test_a_held_reset_returns_when_it_is_likely_again(self):
+        run(GUESSED + r'''s.resetNeedsGain = false
+        D.scope = F.Engine.scope()
+        D.guessResets()
+        step()
+        D.applyLimits()
+        assert(not D.get('c:10', 'all') and D.heldByLimits.deals['c:10'], 'held back')
+        sure = .8
+        D.guessResets()
+        step()
+        assert(D.get('c:10', 'all') == reset and not next(D.heldByLimits.deals))
+        -- What was held back in another scan's list stays there.
+        sure = .02
+        D.guessResets()
+        step()
+        D.applyLimits()
+        F.Scan.last = { scope = D.scope, at = now + 5 }
+        sure = .8
+        D.guessResets()
+        step()
+        assert(not D.get('c:10', 'all'))''')
 
     def test_the_row_the_player_chose_stays(self):
         run(GUESSED + r'''UI.show('deals:median')

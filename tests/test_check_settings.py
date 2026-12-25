@@ -240,6 +240,25 @@ class DealListTests(unittest.TestCase):
         assert(sorted[1].key == 'c:12' and sorted[2].key == 'c:10' and sorted[3].key == 'c:11',
             sorted[1].key .. sorted[2].key .. sorted[3].key)''')
 
+    def test_a_deal_found_later_takes_the_same_place(self):
+        run(self.LIST + '''D.scope, D.list = F.Engine.scope(), {}
+        local function order()
+            local keys = {}
+            for i, d in ipairs(D.list) do keys[i] = d.key end
+            return table.concat(keys, ' ')
+        end
+        for _, d in ipairs({ deal('c:10', 100), deal('c:12', 50), deal('c:11', 80, { perDay = 0.1 }) }) do
+            D.add(d, D.scope)
+        end
+        assert(order() == 'c:10 c:12 c:11', order())
+        local sort, sorts = table.sort, 0
+        table.sort = function(...) sorts = sorts + 1 return sort(...) end
+        D.add(deal('c:13', 60), D.scope)
+        D.add(deal('c:14', 90, { perDay = 0.1 }), D.scope)
+        table.sort = sort
+        assert(order() == 'c:10 c:13 c:12 c:14 c:11', order())
+        assert(sorts == 0, 'the list was in order already')''')
+
     def test_buy_next_and_buy_leave_an_offer_over_the_gold(self):
         run(self.LIST + '''local d = deal('c:10', 900, { over = true, verified = now })
         D.list = { d }

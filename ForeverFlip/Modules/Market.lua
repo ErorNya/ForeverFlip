@@ -3587,7 +3587,7 @@ function M.evaluateMedian(rows, ctx)
     end
     best.sureLow, best.sureHigh = M.sureLimits(best.sure, parts)
     best.lots, best.lotCount = lotPrefix(rows, count), count
-    best.missed = M.missed(best)
+    best.missed = M.missed(best, nil, ctx.vendor)
     return best
 end
 
@@ -3600,7 +3600,8 @@ end
 -- The checks of M.CHECKS a listed resale or reset does not pass with the settings `s`, in the order
 -- they stand in Settings, or nil when it passes them all. Without `s` the values a check starts with
 -- count: a player who loosened one still sees which offers pass only because of that (d.missed).
-function M.missed(d, s)
+-- `vendor`: what a merchant pays, for a reset that has no item yet to ask it by.
+function M.missed(d, s, vendor)
     local out
     local rate, units = d.perDay or 0, (d.qty or 0) + (d.counted or 0)
     if d.strategy == "median" then
@@ -3610,7 +3611,7 @@ function M.missed(d, s)
         if (d.guessedSure or d.wholeSure or 1) < check(s, "resetMinSure") then
             out = add(out, "resetMinSure")
         end
-        if check(s, "resetNeedsGain") and M.resetLoses(d) then
+        if check(s, "resetNeedsGain") and M.resetLoses(d, vendor) then
             out = add(out, "resetNeedsGain")
         end
         if (d.lotCount or 0) > checkMost(s, "resetMaxLots") then

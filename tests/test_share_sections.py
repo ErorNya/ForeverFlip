@@ -298,6 +298,39 @@ class BrokenTransferTests(unittest.TestCase):
         self.assertEqual(realm.copies('Ann'), ['sections', 'text'])
         self.assertEqual(bob.eval(b'got()')[0], 80)
 
+    def test_a_damaged_section_lets_the_text_bring_the_rest(self):
+        for section in (b'01', b'02', b'03'):
+            with self.subTest(section=section):
+                realm = Realm()
+                ann = realm.join('Ann', 'house(20)')
+                bob = realm.join('Bob', 'knows(20)')
+                send = realm.send
+
+                def damage(name, text, channel, target):
+                    if text[:2] == b'!5' and text[6:8] == section and text[10:12] == b'01':
+                        text = text[:20] + b'xx' + text[22:]
+                    return send(name, text, channel, target)
+
+                realm.send = damage
+                ann.execute(b'assert(ForeverFlip.Share.send("GUILD"))')
+                realm.run(900, ('Bob', '#ForeverFlip.Share.received == 1'))
+                self.assertEqual(realm.copies('Ann'), ['sections', 'text'])
+                self.assertEqual(bob.eval(b'got()')[0], 80)
+
+    def test_a_scan_that_breaks_off_before_its_first_merge_can_come_again(self):
+        realm = Realm()
+        ann = realm.join('Ann', 'house(20)')
+        realm.join('Bob', 'knows(20)')
+        ann.execute(b'assert(ForeverFlip.Share.send("GUILD"))')
+        realm.run(400, ('Bob', '#ForeverFlip.Share.received == 1'))
+        parts = [text for name, text, _ in realm.log if name == 'Ann' and text[:2] == b'!5']
+        late = realm.join('Cid', 'knows(20)')
+        for text in parts[:-1] + [b'abcd:1:2:FF3|x']:  # Ann's next transfer starts at once
+            late.globals()[b'fire'](b'CHAT_MSG_ADDON', b'ForeverFlip', text, b'GUILD', b'Ann-Realm')
+        late.execute(b'''run(30)
+        assert(got() > 0, 'what arrived is kept')
+        assert(#ForeverFlip.Share.received == 0 and next(ForeverFlip.db.sharedSeen) == nil)''')
+
 
 class WhisperPaceTests(unittest.TestCase):
     def seconds(self, free, channel=b'WHISPER'):

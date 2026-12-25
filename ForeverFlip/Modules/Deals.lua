@@ -2189,15 +2189,17 @@ function D.add(deal, scope)
     local _, old = indexedDeal(deal.key)
     -- `order` written out: called twice a row, it was a quarter of a quick scan's time.
     local previous, at, unsorted
-    local lastChecked, lastProfit
-    local newChecked, newProfit = deal.verified ~= nil, deal.profit
+    local lastChecked, lastMissed, lastProfit
+    local newChecked, newMissed, newProfit = deal.verified ~= nil, deal.missed ~= nil, deal.profit
     for i, d in ipairs(D.list) do
         if i ~= old then
-            local checked, profit = d.verified ~= nil, d.profit
+            local checked, missed, profit = d.verified ~= nil, d.missed ~= nil, d.profit
             if previous then
                 local before
                 if checked ~= lastChecked then
                     before = checked
+                elseif missed ~= lastMissed then
+                    before = not missed
                 elseif profit ~= lastProfit then
                     before = profit > lastProfit
                 else
@@ -2212,6 +2214,8 @@ function D.add(deal, scope)
                 local before
                 if newChecked ~= checked then
                     before = newChecked
+                elseif newMissed ~= missed then
+                    before = not newMissed
                 elseif newProfit ~= profit then
                     before = newProfit > profit
                 else
@@ -2221,7 +2225,7 @@ function D.add(deal, scope)
                     at = old and old < i and i - 1 or i
                 end
             end
-            previous, lastChecked, lastProfit = d, checked, profit
+            previous, lastChecked, lastMissed, lastProfit = d, checked, missed, profit
         end
     end
     if unsorted then
@@ -2344,12 +2348,44 @@ function D.addFound(keys, price, now, anyEnding)
     return best.key
 end
 
+-- The deals D.applyLimits took from the list. They belong to one scan of one house.
+D.heldByLimits = { deals = {} }
+local function heldDeals()
+    local last, held = F.Scan.last, D.heldByLimits
+    if held.scope ~= D.scope or held.at ~= (last and last.at) then
+        held.scope, held.at, held.deals = D.scope, last and last.at, {}
+    end
+    return held.deals
+end
+
+local function meetsAny(d, t)
+    for route in D.eachRoute(d) do
+        if D.meetsLimits(route, t) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Lists the held deals that meet the limits `t` again. Returns whether there was one.
+local function releaseHeld(t)
+    local held, released = heldDeals(), false
+    for key, d in pairs(held) do
+        if meetsAny(d, t) and not D.get(key, "all") then
+            held[key] = nil
+            D.add(d, D.scope)
+            released = true
+        end
+    end
+    return released
+end
+
 -- The resets listed whose Sure is an estimate, asked again a slice a frame each time the estimates were
 -- read anew (D.step): one judged before they were there stayed listed at 2% under a Least Sure of 30%.
 local guesses
 function D.guessResets()
     guesses = { at = 0 }
-    for _, list in ipairs({ D.list, D.heldByLimits.deals }) do
+    for _, list in ipairs({ D.list, heldDeals() }) do
         for _, d in pairs(list) do
             local reset = D.route(d, "median")
             if reset and (reset.guessedSure or not reset.wholeSure) then
@@ -2366,6 +2402,9 @@ local function stepGuesses()
         local reset = guesses[guesses.at]
         if not reset then
             if guesses.new then
+                table.sort(D.list, order) -- a reset that is less proven now goes under the others
+                indexDeals()
+                releaseHeld(F.Market.thresholds(settings()))
                 F.Engine.changed()
             end
             guesses = nil
@@ -2374,6 +2413,7 @@ local function stepGuesses()
             local sure = D.sureOf(reset.key, reset.exit, D.sellQty(reset))
             if sure and sure ~= reset.guessedSure then
                 reset.guessedSure, guesses.new = sure, true
+                reset.missed = F.Market.missed(reset)
             end
         end
     until limit and debugprofilestop() >= limit or not limit and guesses.at % 100 == 0
@@ -2413,40 +2453,19 @@ end
 
 -- A preset or a changed limit once the scan's lots are no longer in memory (a scan over five
 -- minutes old, or one restored after /reload): its deals cannot be priced again, so the ones that
--- no longer meet the limits are held back, and held ones that meet them again come back. Held deals
--- belong to one scan of one house.
-D.heldByLimits = { deals = {} }
+-- no longer meet the limits are held back, and held ones that meet them again come back.
 function D.applyLimits()
-    local last = F.Scan.last
-    local held = D.heldByLimits
-    if held.scope ~= D.scope or held.at ~= (last and last.at) then
-        held.scope, held.at, held.deals = D.scope, last and last.at, {}
-    end
-    local t = F.Market.thresholds(settings())
-    local function meets(d)
-        for route in D.eachRoute(d) do
-            if D.meetsLimits(route, t) then
-                return true
-            end
-        end
-        return false
-    end
+    local held, t = heldDeals(), F.Market.thresholds(settings())
     local changed = false
     for i = #D.list, 1, -1 do
         local d = D.list[i]
-        if not meets(d) then
-            held.deals[d.key] = d
+        if not meetsAny(d, t) then
+            held[d.key] = d
             table.remove(D.list, i)
             changed = true
         end
     end
-    for key, d in pairs(held.deals) do
-        if meets(d) and not D.get(key, "all") then
-            held.deals[key] = nil
-            D.add(d, D.scope)
-            changed = true
-        end
-    end
+    changed = releaseHeld(t) or changed
     if changed then
         F.Engine.changed()
     end

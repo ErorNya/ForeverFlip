@@ -55,6 +55,18 @@ class LearnableTests(unittest.TestCase):
         end
         error('no recipe from an item in the list')""")
 
+    def test_a_dish_for_the_oven_waits_until_the_cook_can_build_one(self):
+        run(SETUP + LEARN + """C.professions = function() return { { name = 'Cooking', line = 185, rank = 300, maxRank = 300 } } end
+        local oven = 1263067
+        local function dishes()
+            local n = 0
+            for _, e in ipairs(P.learnable()) do n = n + (F.Static.recipeStations[e.spell] == oven and 1 or 0) end
+            return n
+        end
+        assert(#P.learnable() > 0 and dishes() == 0, 'no oven yet')
+        known[oven] = true
+        assert(dishes() > 5, dishes())""")
+
     def test_both_windows_show_the_list(self):
         code = """local UI = F.UI
         UI.show('advisor:learn'); UI.refresh()

@@ -805,7 +805,8 @@ end
 
 -- The recipes this character can learn now and earn with, the most profit a craft first: { spell,
 -- key, id = what it makes, profit, perDay, cost = learning it, from = the trainer's name or item =
--- the recipe to buy, crafts = how many pay for it }. Recipes without a known source are left out.
+-- the recipe to buy, crafts = how many pay for it }. Recipes without a known source are left out, and so
+-- are those for an oven or a foundry the character cannot build.
 function P.learnable()
     if F.AH.isRetail() then
         return {} -- the recipe book is Forever's
@@ -817,12 +818,14 @@ function P.learnable()
             local r, seen = P.recipe(line, spell), trainedAt(spell)
             local need = seen and seen.skill or r.learn
             local taught = seen or r.trainer
+            local station = F.Static.recipeStations[spell]
             if
                 r.item > 0
                 and need
                 and need <= skill
                 and F.Compat.spellKnown(spell) ~= true
                 and (not r.specialization or F.Compat.spellKnown(r.specialization) == true)
+                and (not station or F.Compat.spellKnown(station) == true)
             then
                 local cost, item
                 if taught then

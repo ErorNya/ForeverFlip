@@ -52,6 +52,17 @@ class OtherHouseTests(unittest.TestCase):
     def test_classic_shows_them_too(self):
         classic().execute(HOUSES + self.PAGE)
 
+    def test_check_all_asks_only_for_the_lots_of_the_open_house(self):
+        code = HOUSES + '''UI.show('auctions')
+        local _, keys = UI.statusTargets()
+        assert(#keys == 1 and keys[1] == 'c:10', table.concat(keys, ' '))
+        lot = nil
+        F.AH.owned = function() return {}, true end
+        T.onOwned(); UI.refresh()
+        assert(UI.auctionTable.rows[1]:IsShown() and not UI.hasStatusTargets(), 'nothing on sale here')'''
+        run(SETUP + code)
+        classic().execute(code)
+
 
 if __name__ == '__main__':
     unittest.main()

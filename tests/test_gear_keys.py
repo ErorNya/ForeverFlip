@@ -56,6 +56,21 @@ class GearKeyTests(unittest.TestCase):
         F.Data.adoptEndings(F.db)
         assert(history['g:527:#14308'] and not history['g:527:wolf blade of the bear'])""")
 
+    def test_what_was_saved_under_a_name_keeps_the_name_until_the_login(self):
+        run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
+        F.db.gearEndings, F.db.gearPending = {}, nil
+        U.endingsChanged()
+        local old, other = 'g:527:wolf blade of the bear', 'Alt - Realm'
+        F.db.chars[other] = { positions = { [old] = { qty = 1, cost = 500 } } }
+        U.learnEnding(527, 14308, 'Wolf Blade of the Bear')
+        assert(U.key('gear', 527, 'Wolf Blade of the Bear') == old, 'the stock keeps its cost')
+        F.db.shopping = { ['g:527:wolf blade of the owl'] = { max = 90 } }
+        U.learnEnding(527, 14309, 'Wolf Blade of the Owl')
+        assert(U.key('gear', 527, 'Wolf Blade of the Owl') == 'g:527:wolf blade of the owl')
+        F.Data.adoptEndings(F.db)
+        assert(F.db.chars[other].positions['g:527:#14308'].cost == 500 and F.db.shopping['g:527:#14309'])
+        assert(U.key('gear', 527, 'Wolf Blade of the Bear') == 'g:527:#14308')""")
+
     def test_another_client_language_keeps_the_numbered_data(self):
         run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
         F.db.gearEndings, F.db.gearPending, F.db.gearLocale = {}, nil, nil

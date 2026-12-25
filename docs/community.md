@@ -120,7 +120,7 @@ The window shows its version as a short name (3.7.0 is **0xAE**). When a newer h
 choose **Download** next to **Sync app** under **GitHub updates**. The helper checks the file against
 the SHA-256 GitHub publishes and runs the new build on the next start. With **Auto-update Sync** on under
 **Settings** (off by default) it does both by itself: it restarts once no sync, sign-in or dialog is open, and
-returns to the tray if it was there. A version that was taken back, refused or cancelled waits for **Download**. Your game choice, sign-in and sharing
+stays in the tray or the taskbar if it was there. A version that was taken back, refused or cancelled waits for **Download**. Your game choice, sign-in and sharing
 preferences remain under `%APPDATA%\ForeverFlipSync` or in the portable copy's `data` folder.
 
 The helper can update the addon and publish the available release version through the shared-data
@@ -200,6 +200,7 @@ remembered and applies to command-line runs too, unless an explicit command-line
 | `--setup` | Choose a portable or full installation. Both keep the public seven-day limit. |
 | `--install portable` / `--install full` | Install the packaged app offline. Supply `--destination <folder>` outside the running copy's folder. |
 | `--tray` | Start hidden in the notification area. |
+| `--minimized` | Start with the window minimised. An update restarts a minimised Sync this way. |
 | `--export-licenses <new_folder>` | Write software and dependency notices to a new folder offline. |
 | `--upload` | Enable sharing explicitly for this run |
 | `--paused` | Open the window with automatic sync paused |

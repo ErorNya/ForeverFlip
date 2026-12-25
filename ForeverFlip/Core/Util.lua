@@ -420,6 +420,28 @@ function U.endingFromLink(id, link)
     return nil
 end
 
+-- Whether an earlier session saved something under the key: stock with its cost, the shopping list, the
+-- items kept from sale and the ignore list, or a price history.
+local function savedUnder(key)
+    local db = F.db
+    for _, field in ipairs({ "shopping", "hiddenSell", "ignored" }) do
+        if db[field] and db[field][key] then
+            return true
+        end
+    end
+    for _, char in pairs(db.chars) do
+        if char.positions and char.positions[key] then
+            return true
+        end
+    end
+    for _, market in pairs(db.markets) do
+        if market.history and market.history[key] then
+            return true
+        end
+    end
+    return false
+end
+
 function U.learnEnding(id, number, name)
     if not F.db or not number or type(name) ~= "string" or name == "" then
         return
@@ -436,13 +458,8 @@ function U.learnEnding(id, number, name)
     -- and the site's prices, so none of them became a deal. One written by name keeps that key until the
     -- login moves it, because purchases, posts and lists of this session hold it.
     local all, key = F.db.gearEndings, "g:" .. id .. ":"
-    if type(all) ~= "table" or named[key .. name] or named[key .. U.fold(name)] then
+    if type(all) ~= "table" or named[key .. name] or named[key .. U.fold(name)] or savedUnder(key .. name) then
         return
-    end
-    for _, market in pairs(type(F.db.markets) == "table" and F.db.markets or {}) do
-        if type(market.history) == "table" and market.history[key .. name] ~= nil then
-            return
-        end
     end
     local active = type(all[id]) == "table" and all[id] or {}
     if active[number] == nil then

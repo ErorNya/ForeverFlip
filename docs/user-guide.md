@@ -897,6 +897,7 @@ cancels nothing: it shows where to do it.
   made of them against selling the materials.
 - **To learn.** WoW Forever only: the recipes your skill already allows, the most profit a craft first. It shows what learning one costs, at a
   trainer you visited or for the cheapest recipe on sale, who teaches it, and after how many crafts it has paid for itself.
+  Dishes made only at an Iron Oven, and what is made only at a Molten Foundry, appear once you know the recipe that builds it.
 - **Houses.** Items cheap in one auction house of your realm and selling in another by 20% or more,
   after the cut of the house you sell in. Scan the neutral house of a goblin town too to fill it.
   **Seen** says how old the buy price is; one older than a day is grey and listed last.

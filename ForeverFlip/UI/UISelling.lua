@@ -1027,7 +1027,8 @@ function UI.statusTargets(firstOnly)
             end
         elseif section == "auctions" or section == "undercuts" then
             local auction = row.auction or row
-            if not auction.sold then
+            -- A lot in another house has no price to check from here.
+            if not auction.sold and not auction.away then
                 -- One the game has not named yet is counted and told by its ID, not passed over.
                 add(auction.key or auction.id)
             end

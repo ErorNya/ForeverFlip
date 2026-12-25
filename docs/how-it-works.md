@@ -1156,8 +1156,8 @@ player's own realm on import; prices from unrelated realms are rejected.
     second (`S.PACE`, the client's allowance per prefix), after up to eight at once (`S.BURST`). A part the client refuses for its throttle is
     sent again; any other refusal ends the transfer. The text of a scan is built once, in slices.
   - A section goes as `!5`, the transfer's four characters, then section, sections, part and parts in two characters each, and 241
-    bytes. Versions before 0x38 skip it. Each section is merged as soon as it is whole. If the rest does not come for 5 minutes, the scan is
-    taken out of `F.db.sharedSeen`, so it can come again.
+    bytes. Versions before 0x38 skip it. Each section is merged as soon as it is whole. If the rest does not come for 5 minutes, or a
+    section arrives damaged, the scan is taken out of `F.db.sharedSeen`, so the text after it or a later copy brings what is missing.
   - Whispers go every 0.4 seconds (`S.WHISPER_PACE`), because the client's allowance leaves them out outside instances. After a refusal they go
     one a second for a minute. The client takes a whisper to any name. When it prints that nobody online has it
     (`ERR_CHAT_PLAYER_NOT_FOUND_S`), `S.onSystem` drops everything still waiting for that name.

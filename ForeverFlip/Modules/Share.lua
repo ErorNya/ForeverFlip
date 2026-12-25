@@ -1872,13 +1872,25 @@ local function unread(merge)
 end
 
 -- The scans arriving in sections, one a sender: { id, sections, missing = sections not here yet, left = not
--- merged yet, parts, last, from, how, merge }.
+-- merged yet, parts, last, from, how, merge, broken }.
 S.streams = {}
+
+-- `stream` will not bring its whole scan. When its first sections still wait to be merged, mergeSection
+-- marks the scan unread.
+local function breakStream(stream)
+    if not stream.broken then
+        stream.broken = true
+        if stream.merge then
+            unread(stream.merge)
+        end
+    end
+end
+
 local function dropStream(sender)
     local stream = S.streams[sender]
     S.streams[sender] = nil
-    if stream and stream.merge and stream.missing > 0 then
-        unread(stream.merge)
+    if stream and stream.missing > 0 then
+        breakStream(stream)
     end
 end
 
@@ -1997,17 +2009,19 @@ function S.onMessage(prefix, text, channel, sender)
                 S.inbox[k] = nil
             end
         end
-        dropStream(sender)
-        r = { parts = {}, got = 0, total = total, last = now, sender = sender }
+        r = { parts = {}, got = 0, total = total, last = now, sender = sender, stream = S.streams[sender] }
         S.inbox[key] = r
+        dropStream(sender)
     end
-    -- The text for older versions follows the sections: who has the scan does not collect it again.
-    local scope, at
+    -- The text for older versions follows the sections: who has the scan does not collect it again. Until
+    -- the last section is merged its parts are kept, because that section may turn out damaged.
     if seq == 1 then
-        scope, at = payload:match("^FF%d|([^|]+)|([0-9a-z]+)|")
+        local scope, at = payload:match("^FF%d|([^|]+)|([0-9a-z]+)|")
+        r.held = at ~= nil and held(unesc(scope), S.dec(at))
     end
-    if r.held or at and held(unesc(scope), S.dec(at)) then
-        r.held, r.last, r.parts = true, now, {}
+    local stream = r.stream
+    if r.held and not (stream and (stream.broken or stream.left > 0 and not stream.refused)) then
+        r.last, r.parts = now, {}
         return
     end
     if not r.parts[seq] then
@@ -2055,6 +2069,9 @@ local function mergeSection(stream, snap)
     if not merge then
         merge = not stream.refused and S.mergeBegin(snap, stream.from, stream.how) or nil
         stream.merge, stream.refused = merge, not merge
+        if merge and stream.broken then
+            unread(merge)
+        end
         return merge
     end
     if ownScope(snap.scope) ~= merge.snap.scope or snap.at ~= merge.snap.at then
@@ -2115,6 +2132,10 @@ function S.work()
         w.stage, w.ctx = "merge", whole and mergeSection(w.stream, w.ctx.snap)
         if not w.ctx then
             S.working = nil
+            -- Refused: the scan is here already, or not wanted. Anything else is a damaged section.
+            if not w.stream.refused then
+                breakStream(w.stream)
+            end
         end
         return
     end
