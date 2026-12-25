@@ -1,11 +1,14 @@
 """Core.lua: one failing step of login, or of opening or closing the auction house, stops no other."""
 
 import re
+import subprocess
 import unittest
 
 import lupa.lua51 as lupa
 
 from test_addon import ADDON, HERE, load_lua, runtime, toc_files
+
+TOC = ADDON / 'ForeverFlip.toc'
 
 # The error must reach the report a player copies, under the step's name.
 REPORTED = """
@@ -17,14 +20,28 @@ assert(found, 'the error is reported under its step')
 """
 
 
-def client(without=None):
-    """A fresh client that has loaded the files, bar `without`, and not yet told the addon so."""
+def client(*without):
+    """A fresh client that has loaded the files, bar those of `without`, and not yet told the addon so."""
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     load_lua(lua, HERE / 'mock.lua')
     for path in toc_files():
-        if path.name != without:
+        if path.name not in without:
             load_lua(lua, path)
     return lua
+
+
+def new_files():
+    """The files the addon lists now and did not when its version was released; None without the release's tag."""
+    version = re.search(r'^## Version: *(\S+)', TOC.read_text(encoding='utf-8'), re.M).group(1)
+    git = subprocess.run(['git', 'show', f'v{version}:ForeverFlip/ForeverFlip.toc'], cwd=ADDON, capture_output=True)
+    if git.returncode:
+        return None
+    return sorted(listed(TOC.read_bytes()) - listed(git.stdout))
+
+
+def listed(toc):
+    return {line.strip().replace('\\', '/').rsplit('/', 1)[-1] for line in toc.decode('utf-8-sig').splitlines()
+            if line.strip().endswith('.lua')}
 
 
 def broken(step):
@@ -94,10 +111,21 @@ class VisitTests(unittest.TestCase):
 
 
 class NewFileTests(unittest.TestCase):
+    def test_every_file_added_since_the_release_is_missed(self):
+        added = new_files()
+        if added is None:
+            self.skipTest('the tag of the released version is not in this checkout')
+        told = "fire('ADDON_LOADED', 'ForeverFlip') return ForeverFlip.Engine.staleFiles ~= nil"
+        for name in added:
+            with self.subTest(missing=name):
+                self.assertTrue(client(name).execute(told), 'name something of it in filesMissing (Core.lua)')
+        self.assertTrue(not added or client(*added).execute(told), 'all of them, as after /reload')
+        self.assertFalse(client().execute(told), 'nothing is missing')
+
     def test_a_running_game_without_the_history_file_is_told_to_restart(self):
         # The game reads an addon's file list when it starts: a build of the same version installed
         # over a running game runs without the files it added, and their callers fail.
-        client(without='History.lua').execute('''fire('ADDON_LOADED', 'ForeverFlip')
+        client('History.lua').execute('''fire('ADDON_LOADED', 'ForeverFlip')
         assert(ForeverFlip.Engine.staleFiles, 'the player is told to restart the game')
         assert(ForeverFlip.db == nil, 'the saved data is left as the game read it')''')
 
@@ -105,7 +133,7 @@ class NewFileTests(unittest.TestCase):
         bindings = (ADDON / 'Bindings.xml').read_text(encoding='utf-8')
         calls = re.findall(r'ForeverFlip\.Engine\.\w+\(\)', bindings)
         self.assertEqual(len(calls), 6)
-        lua = client(without='History.lua')
+        lua = client('History.lua')
         lua.execute('''fire('ADDON_LOADED', 'ForeverFlip')
         notices = 0
         DEFAULT_CHAT_FRAME = { AddMessage = function(_, text)

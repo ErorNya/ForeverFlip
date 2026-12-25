@@ -37,6 +37,26 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   the Forever Flip header was measured in the game's own font and came out too short or too long.
 - **Deals, All lists a lot of a Between houses trip once.** When the last full scan also had a lead for the item, All showed that
   lead as a second row beside the trip.
+- **A deal in Classic says when its numbers cannot be trusted yet.** Status and the lines of the selected deal now tell that the deposit is
+  still unknown, that changed limits need a new check or that a check failed. Before, the old profit stayed on screen without a word. The selected
+  market reset also shows the same Sure as its row.
+- **Selling in Classic explains as much as in Modern.** It says what you bought the item for, why part of a stack stays in your bags and that your
+  own lot is the cheapest. You can choose between the auction house and a vendor for an item bought for a strategy too, and it no
+  longer calls an item a vendor deal once the auction house pays more.
+- **The Classic tooltip no longer mixes up two stacks of one item.** Moving from a stack of 5 to one of 20 within two seconds kept the vendor
+  price of the 5. The tooltip also names a price war and finds a resale that stands behind another deal of the item.
+- **The empty Resale and Market reset pages in Classic give today's reasons.** They named rules that had changed since.
+
+### Development
+
+- Three large files are split by subject: `Deals.lua` (`DealSure.lua`, `DealBatch.lua`), `Trade.lua` (`TradePrice.lua`, `TradeOwned.lua`,
+  `TradeBooks.lua`, `TradeFight.lua`, `TradeVendor.lua`) and `UIDeals.lua` (`UIInsight.lua`, `UIShopList.lua`, `UIBids.lua`). The game
+  has to be restarted once to load the new files. With `/reload` the addon says so and leaves the saved data alone.
+- What Deals, All shows is worked out in `DealAll.lua` (`F.DealAll`), without the window.
+- The words and rules of a deal, a sale and a tooltip are written once for both windows, which took 1,270 lines out of Classic.
+  `test_classic_rules.py` fails when Classic writes a function again that it keeps from Modern, and `test_classic_keep.py` when it can
+  reach a call of a function it removed.
+- `filesMissing` in `Core.lua` names something of each file added since the release. A test reads the list of files off the release's tag.
 
 ## [3.8.0] - 2026-12-25
 

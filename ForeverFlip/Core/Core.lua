@@ -1297,6 +1297,16 @@ local function staleFiles(listed)
     end
 end
 
+-- A build of the same version can bring new files to a running game, whose file list has none of them. One
+-- name of each file added since the release of this version (test_startup_steps.py reads the list off its tag).
+local function filesMissing()
+    local deals, trade, ui = F.Deals, F.Trade, F.UI
+    return not (F.Rules and F.Data.openChunks)
+        or not (deals.sure and deals.startBatch and F.DealAll)
+        or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
+        or not (ui.buildInsight and ui.createShop and ui.createBids)
+end
+
 -- Register once, independently of how often the auction window opens.
 -- Look up the current job when the reply arrives. Many replies outlive a scan.
 F.AH.onItemInfo(nil, function(id, ok)
@@ -1355,9 +1365,7 @@ end
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
-        -- F.Rules or the history half of F.Data (History.lua) is missing when a build of the same
-        -- version brought new files to a running game.
-        if (listed and F.version and listed ~= F.version) or not F.Rules or not F.Data.openChunks then
+        if (listed and F.version and listed ~= F.version) or filesMissing() then
             E.staleFiles = listed or F.version
             staleFiles(E.staleFiles)
             return

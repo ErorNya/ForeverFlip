@@ -39,6 +39,10 @@ uses the same names as the welcome page and the Windows app.
 - Undercuts goes by the same sales as Deals, Est./day above the usual price follows the item's own past, Deals shows the chance of the whole
   quantity beside Sure, and posts keep the Sure the page showed (T168). The [sales model](analytics-model.md#2-formulas) has the replay of ten
   days. Sure of a deal above the usual price was left as it was, because the replay found it honest once the cheaper lots are bought.
+- The whole code was read on 25 December to see whether it needs rewriting. It does not. `Deals.lua`, `Trade.lua` and `UIDeals.lua` were split by
+  subject, All got a module of its own, and Classic uses the rules of the Modern window for deals, Selling and tooltips (T169 to T172). The functions
+  over 300 lines stay as they are and are split when a change touches them anyway.
+- After the release that holds the new files, `filesMissing` in `Core.lua` can be cut to the files added since that release.
 
 ## Released in 0x38, in-game checks open
 
@@ -103,7 +107,7 @@ Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked
   lists the same 776 items as before, Opportunity 1,342 instead of 1,123, All Deals 3,961 instead of 2,057, Capital guard 253 instead of 331 and
   Vendor hunter 400 instead of 444. All Deals would also list about 3,000 resets that lose gold on average, so that check stays on there. T137 is open.
 - From a player's report of 24 December about frame drops on 0x37, also away from the auction house (T138): a tooltip no longer reads the whole
-  price history (`Data.keysOf`, `Deals.readCellsAhead`), and the count of All renews its answers between redraws (`UI.verdictStep`). Measured only
+  price history (`Data.keysOf`, `Deals.readCellsAhead`), and the count of All renews its answers between redraws (`DealAll.step`). Measured only
   on copies of two saves outside the game. The player has not confirmed yet that the tooltips are the cause away from the auction house. The first count
   after a full scan still works out every deal at once, about 60 ms for 3,150 of them.
 

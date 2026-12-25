@@ -134,7 +134,8 @@ namespace, here written as `F`.
 `Core.lua` and the UI files load last, because they wire the other modules together. The UI page
 files load after `UI.lua` in the order above: each starts with `local S = UI.shared` and takes the
 locals it uses from earlier UI files (`local button = S.button`). Every public name stays on `F.UI`.
-A new UI file needs a game restart, not a `/reload`, to be loaded.
+A new file needs a game restart, not a `/reload`, to be loaded. Until then `filesMissing` in `Core.lua` stops the start and tells the
+player to restart. It asks for one name of every file added since the last release, and `tests/test_startup_steps.py` fails when one is not covered.
 
 The game runs an edit box's `OnTextChanged` on a later frame than `SetText`. A page that fills a box uses
 `UI.common.put(box, value)`, and the box's handler asks `UI.common.typed(box)` before it treats the text as
@@ -145,6 +146,11 @@ read only shared state and keeps the shared implementations in `UI.common`. Help
 own tables stay local to Classic. `tests/test_classic_keep.py` fails when a function Classic can still reach uses a
 removed name without asking for it first. Both layouts therefore use the same pricing, demand, Sure, tooltip and
 key-binding rules while keeping their own frame geometry.
+
+What a deal, a sale or a tooltip says is written once, in the Modern file of the page: `UI.dealStateText`, `UI.dealDetail`, `UI.bestLines`,
+`UI.common.saleNotes`, `UI.common.priceLines`, `UI.common.tipDemand` and their neighbours. Classic decides where the lines go. A word or a colour that
+differs is an `UI.classic and …` in the shared function. `tests/test_classic_rules.py` fails when a Classic file writes a name again that stands
+on the `keep` list.
 
 ### Layers
 
