@@ -1256,6 +1256,20 @@ function D.withdrawQuick(ids)
     end
 end
 
+-- The last second still counts. The same check drives the row, the sort and the ready count.
+function D.freshUntil(at, limit, now)
+    if at and now - at <= limit then
+        F.Engine.wakeAt(math.floor(at + limit) + 1)
+        return true
+    end
+    return false
+end
+
+-- The one meaning of "ready" for the table, its foot and the scan card.
+function D.readyNow(d, now)
+    return not d.limitsChanged and D.freshUntil(d.verified, D.FRESH, now)
+end
+
 -- The deal of an item. A lot that pays both ways has one entry (the better route) with the other
 -- as d.alt: `mode` asks for a route, else the route of the Deals page shown (D.view, set by the
 -- UI), so selecting, checking and buying on the To vendor page act on the vendor deal. A lot

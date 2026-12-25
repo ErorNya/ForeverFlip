@@ -88,7 +88,10 @@ namespace, here written as `F`.
 | `UIIcons.lua` | `F.UI.ICONS` | The cell of each line icon in `Codex-icons.tga`, written by `tools/icons/render.mjs`. |
 | `UIHistory.lua` | `F.UI` | The right click that opens the price history, and the chart Classic draws in it. |
 | `UISelection.lua` | `F.UI` | Ranges of rows marked with Shift and their sums, and whose figures a page shows (this character or all). |
-| `UIDeals.lua` | `F.UI` | Deals, Shopping list, Bids and My bids pages, the deal panel with its chart, and the Modern price history window. |
+| `UIDeals.lua` | `F.UI` | The Deals page, the panel of a deal and what buys it. |
+| `UIInsight.lua` | `F.UI` | The price chart of every page with its four facts, and the Modern price history window. |
+| `UIShopList.lua` | `F.UI` | The Shopping list page and the plan of an entry. |
+| `UIBids.lua` | `F.UI` | The Bids and My bids pages and the plan of a bid. |
 | `UIShopping.lua` | `F.UI` | The shopping list's actions and windows (Add item, Review list, plans), and the run that buys materials one by one. |
 | `UISelling.lua` | `F.UI` | Sell, My auctions and Undercuts pages. |
 | `UIAnalytics.lua` | `F.UI` | Statistics, Analytics and KPI pages. |

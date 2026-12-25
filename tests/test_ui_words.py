@@ -72,8 +72,8 @@ class WordTests(unittest.TestCase):
 
         found = 0
         for file, name in (
-            ("UI/UIDeals.lua", "MONTHS"),
-            ("UI/UIDeals.lua", "WEEKDAYS"),
+            ("UI/UIInsight.lua", "MONTHS"),
+            ("UI/UIInsight.lua", "WEEKDAYS"),
             ("UI/UISettings.lua", "LEVELS"),
             ("UI/UISettings.lua", "PURPOSE"),
             ("UI/UIWelcome.lua", "STEPS"),
