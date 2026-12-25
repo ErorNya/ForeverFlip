@@ -27,9 +27,9 @@ The [CurseForge gallery](https://www.curseforge.com/wow/addons/foreverflip/galle
 images. Keep a copy of the old six if a future update needs space. Each description shows
 Deals, the price check and Classic 3.5.
 
-WowUp can identify the existing ZIP from [release.json](https://github.com/ErorNya/ForeverFlip/releases/download/v3.7.0/release.json).
+WowUp can identify the existing ZIP from [release.json](https://github.com/ErorNya/ForeverFlip/releases/download/v3.8.0/release.json).
 For each release check the file name against the actual ZIP name and the game versions against
-the TOC **inside that ZIP**. For 0x37 the interfaces are 16001 and 120105. The
+the TOC **inside that ZIP**. For 0x38 the interfaces are 16001, 120105 and 120107. The
 [WowUp provider](https://github.com/WowUp/WowUp/blob/v2.26.0/wowup-electron/app/services/addon-providers/github-addon-provider.ts#L363-L415)
 matches the flavor, the file name and the ZIP content type. Use the repository address in
 WowUp. A full client install still needs a test.
@@ -73,7 +73,7 @@ the *Forever* game version and `120105` and `120107` to Retail. WoWInterface sho
 
 ## With every release
 
-The stable `v3.7.0` release used **Forever Flip 0x37 + Sync 0xAE**. Its GitHub release notes,
+The stable `v3.8.0` release used **Forever Flip 0x38 + Sync 0xAF**. Its GitHub release notes,
 bilingual Discord card and download links are already published. The release workflow sent the
 Discord card once with HTTP 204. For a future release, preview the card before tagging and use the
 commands below only after the new dated changelog section is ready.

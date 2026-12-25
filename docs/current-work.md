@@ -27,7 +27,7 @@ uses the same names as the welcome page and the Windows app.
   [unsigned Sync 0xAF](../CONTRIBUTING.md#unsigned-sync-0xaf) for `v3.8.0` only. Other
   stable releases require SignPath or Azure.
 - [In-game checks](testing.md#in-game-checklist): the maintainer confirmed T58 to T60 in the client on
-  23 December 2026. The others are open. Record the build, language, layout, test IDs and any skipped
+  23 December 2026 and T152 on 25 December. The others are open. Record the build, language, layout, test IDs and any skipped
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
