@@ -1193,7 +1193,7 @@ local function statusText(d, compact)
     if d.weak then
         return UI.C.warn .. L(compact and "few sales" or "limited data") .. "|r"
     end
-    return UI.C.white .. L("from scan") .. "|r"
+    return (UI.classic and UI.C.dim or UI.C.white) .. L("from scan") .. "|r"
 end
 
 local function dealStatus(d)
@@ -1613,22 +1613,22 @@ function UI.showSure(row, column, sure, approx, thin, all)
     UI.paintSureBar(row, sure, signs)
 end
 
+local function sureColor(sure)
+    return sure >= 0.7 and UI.C.good or sure >= 0.4 and (UI.classic and UI.C.gold or UI.C.warn) or UI.C.bad
+end
+
 function UI.sureText(sure)
     if not U.finite(sure) then
         return UI.common.none()
     end
-    local pct = UI.pct(sure)
-    local color = sure >= 0.7 and UI.C.good or sure >= 0.4 and UI.C.warn or UI.C.bad
-    return color .. pct .. "%|r"
+    return sureColor(sure) .. UI.pct(sure) .. "%|r"
 end
 
 function UI.sureEstimateText(sure)
     if not U.finite(sure) then
         return UI.common.none()
     end
-    local pct = UI.pct(sure)
-    local color = sure >= 0.7 and UI.C.good or sure >= 0.4 and UI.C.warn or UI.C.bad
-    return color .. "~" .. pct .. "%|r"
+    return sureColor(sure) .. "~" .. UI.pct(sure) .. "%|r"
 end
 
 -- Sample quality (F.Market.quality): what an Est./day or a Sure rests on. Below the
@@ -3305,7 +3305,7 @@ S.dealFigures = dealFigures
 S.costAndProfit = costAndProfit
 
 -- Shared with the Classic window (Classic.lua keeps UI.common).
-UI.common.reviewDetail = UI.dealDetail
+UI.common.estimateText = estimateText
 UI.common.unitCost = unitCost
 UI.common.unitExit = unitExit
 UI.common.priceCell = priceCell

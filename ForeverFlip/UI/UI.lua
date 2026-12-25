@@ -3879,7 +3879,9 @@ end
 
 function UI.noMedianText(stats)
     if F.Deals.medianOff() then
-        return L("Market reset is off. Set Per day and Per reset above zero in Settings > Buying.")
+        -- Classic has the two limits on the page itself.
+        return UI.classic and L("Market reset is off. Set Per day and Per reset above zero under the list.")
+            or L("Market reset is off. Set Per day and Per reset above zero in Settings > Buying.")
     end
     local lines = {}
     stats = stats or {}

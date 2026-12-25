@@ -439,26 +439,6 @@ ForeverFlip.classicWindow(function()
         end
         return table.concat(lines, "\n")
     end
-    local TIME_PARTS = { "12 AM - 6 AM", "6 AM - 12 PM", "12 PM - 6 PM", "6 PM - 12 AM" }
-
-    -- The part of the day to post at. It names no gain: the parts it picked stood 2% over the others.
-    function UI.postTimeText(h, now)
-        local best, flat = F.Market.postTime(h, now)
-        local label = L("Best time to post") .. ": "
-        if not best then
-            return label .. (flat and L("No clear pattern") or L("not enough scans at different times yet"))
-        end
-        local line = label .. (best.part and L(TIME_PARTS[best.part]) or L("Any time"))
-        if best.preliminary then
-            return line .. " · " .. L("Site estimate")
-        end
-        if best.listed then
-            local change = string.format("%+d%%", UI.pct(best.listed - 1))
-            line = line .. ", " .. string.format(L("listed %s"), change)
-        end
-        return line
-    end
-
     -- The order book beside the chart: what is listed, by price, from a check of the last five minutes
     -- or else the newest full scan. A click on a level puts the units up to it on the shopping list.
     local BOOK_ROWS, BOOK_WIDTH = 18, 230

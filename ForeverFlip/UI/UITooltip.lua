@@ -1026,14 +1026,221 @@ function UI.neverAuctioned(data, id)
     return NEVER_AUCTIONED[select(14, U.itemInfo(id))] or boundCopy(data)
 end
 
--- Item tooltip, in this order (each part only when it has something to say):
---   header       FOREVER FLIP: the house the prices are for
---   Selling      vendor, lowest and median auction prices, craft and disenchant values (and what
---                they bring at the lowest prices now), the best and worst time to buy, and the
---                recommendation (the production chain's best route), then a deal on the list now
---   Demand       the last scan, sales a day, purchases seen, Sure at the post price
---   References   community data, the 14-day median / mean, trends
---   situational  your stock and auctions
+-- The parts of an item's tooltip both windows write. `line`, `grey`: the writers of UI.common.tooltipWriters;
+-- what a part says and when is decided here, the two layouts only choose its place.
+
+-- What a merchant pays for the stack under the mouse.
+function UI.common.tipVendor(line, id, stack, advice)
+    local vendor, vendorHow = advice and advice.vendor, advice and advice.vendorHow
+    -- The item data prices some items no merchant buys (Retail's unread Fated Fortune Card, or one
+    -- a merchant was seen refusing): AH.vendorPrice says so, and the tooltip with it.
+    local noMerchant = false
+    if not vendor then
+        local how
+        vendor, how = F.AH.vendorPrice(id, true)
+        noMerchant = not vendor and how == "seen"
+        vendorHow = vendorHow or how
+    end
+    if noMerchant then
+        line("Vendor price", L("not bought by merchants"))
+    elseif vendor then
+        -- The client's item data is what merchants pay (AH.vendorPrice); a note only when a merchant
+        -- was seen paying another price for it.
+        local client = vendorHow == "seen" and F.AH.clientVendorPrice(id)
+        -- For the whole stack, as the game's Sell Price line.
+        local notes = {}
+        if stack > 1 then
+            notes[#notes + 1] = string.format("%d x %s", stack, U.money(vendor))
+        end
+        if client and client ~= vendor then
+            notes[#notes + 1] = string.format(L("a merchant paid this; item data says %s"), U.money(client))
+        end
+        line("Vendor price", U.money(vendor * stack), #notes > 0 and table.concat(notes, ", ") or nil)
+    end
+end
+
+-- The usual auction price, whose it is, the whole stack at it, and what buyers really pay.
+function UI.common.tipUsual(tooltip, line, grey, key, h, stack, advice, now)
+    local usual, usualAt, sharer = F.Market.usual(h)
+    if usual then
+        -- Keep the price in the right column, even with a long source
+        -- name or localized timestamp. Never wrap both into the label.
+        line("Median AH price", U.money(usual), UI.age(usualAt))
+        if sharer then
+            local source = F.Raw.siteQuote(F.Engine.scope(), key, h, now) and L("Site")
+                or sharer == "community" and L("Community")
+                or sharer
+            tooltip:AddLine("    " .. grey(L("shared by") .. " " .. source), 1, 1, 1, true)
+        end
+        if stack > 1 then
+            line("Whole stack", U.money(usual * stack), string.format("%d x %s", stack, U.money(usual)))
+        end
+        -- What buyers really paid, when it is well under the asking prices: a resale on Deals
+        -- counts on this one (resaleCap in Deals), not on the median.
+        local cap = F.Market.saleCap(h)
+        if cap and cap < usual * 0.9 then
+            line("Sales reach", U.money(cap), L("buyers paid less than asked"))
+        end
+    elseif advice and advice.why == "similar" and U.finite(advice.post) then
+        -- No price of its own: the one its other versions sell at, as the Sell page suggests.
+        line("Median AH price", U.money(advice.post), L("other versions"))
+    end
+end
+
+function UI.common.tipWarnings(tooltip, id, h, now)
+    local warnings, news = UI.warningLines(h, now)
+    for _, warning in ipairs(warnings) do
+        tipLine(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
+    end
+    if news then
+        tipLine(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
+    end
+    if F.Season.lastDays(id, now) then
+        tipLine(tooltip, "  " .. L("Sell it by 2 January, when Winter Veil ends"), "", 1, 0.6, 0.25)
+    end
+end
+
+-- What the item brings crafted into something else or disenchanted.
+function UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
+    if #crafts > 0 then
+        local values, lows, lower = {}, {}, false
+        for _, c in ipairs(crafts) do
+            values[#values + 1] = c.value
+            if c.low then
+                lows[#lows + 1] = c.low
+                lower = lower or c.low < c.value
+            end
+        end
+        line("Craft", joinMoney(values), #crafts == 1 and crafts[1].name or nil)
+        if lower then
+            tipLine(tooltip, "    " .. grey(L("AH lower price")), joinMoney(lows))
+        end
+    end
+    local de = advice and advice.disenchant
+    if de then
+        line("Disenchant", U.money(de))
+        local deLow = UI.disenchantLow(id, now)
+        if deLow and deLow < de then
+            tipLine(tooltip, "    " .. grey(L("AH lower price")), U.money(deLow))
+        end
+    end
+end
+
+-- The resale of a deal the auction price below comes from; nil without one, or while the bags hold the item:
+-- that stock is priced as the Sell page posts it, and the deal's price holds only once its lots are bought.
+function UI.common.tipResale(deal, key)
+    local ok, bags = pcall(F.Trade.bagCount, key)
+    if ok and (tonumber(bags) or 0) > 0 then
+        return nil
+    end
+    return F.Deals.route(deal, "flip") or F.Deals.route(deal, "median")
+end
+
+-- What the auction house brings and why at that price. A resale on Deals sets it: once its lots are bought, its
+-- exit is what the Sell page will suggest (both Market.postPrice).
+function UI.common.tipAdvice(id, key, h, advice, flip)
+    local chainAdvice, why = advice, nil
+    if flip and U.finite(flip.exit) then
+        local at = F.Market.advice(id, key, h, flip.exit)
+        if at and advice then
+            chainAdvice = setmetatable({ net = at.auction, post = flip.exit, belowFloor = false }, { __index = advice })
+        end
+        why = UI.exitWhy(flip, h)
+    elseif advice and advice.post then
+        if advice.belowFloor then
+            why = UI.C.dim .. UI.quoteWhy(advice) .. "|r"
+        else
+            why = UI.priceWhy(advice.post, advice.why, advice.cheapest, h)
+                or (advice.why and UI.C.dim .. UI.quoteWhy(advice) .. "|r")
+        end
+    end
+    return chainAdvice, why
+end
+
+-- The price of one unit of the lots a deal buys: its count and profit are on the row, and the one Sure is
+-- under Demand.
+function UI.common.tipDealLots(tooltip, deal, grey)
+    local each = math.floor(deal.cost / deal.qty + 0.5)
+    local dearest = U.finite(deal.maxUnit) and deal.maxUnit > each and deal.maxUnit or nil
+    tipLine(
+        tooltip,
+        "  " .. L("Deal lots, price each"),
+        U.money(each) .. (dearest and " " .. grey(string.format(L("(dearest %s)"), U.money(dearest))) or ""),
+        0.25,
+        1,
+        0.25
+    )
+end
+
+function UI.common.unlikelyNote(entry)
+    return string.format(
+        L("At %s the auction house is unlikely to sell (Sure %d%%): wait for buyers or a lower price."),
+        U.money(entry.post or 0),
+        UI.pct(entry.sure or 0)
+    )
+end
+
+function UI.common.tipSold(line, h, at)
+    local e = F.Market.saleEvidence(h, math.floor(at * 0.85))
+    line("Recent sales", e and string.format(L("%d (%d units)"), e.buys, math.floor(e.units + 0.5)) or L("none seen"))
+end
+
+-- Units sold a day at a price, the purchases seen and the one Sure there.
+function UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
+    local s = F.Deals.rateOf(key, h, at, now, sellQty)
+    -- The sample behind Est./day and Sure; below the thresholds the reason, not a number.
+    local q = F.Market.quality(h, at, now)
+    -- The same number as the Deals column (UI.perDayText); "~" and the reason while it rests
+    -- on too few scans.
+    if s.sibling then
+        local from = s.churn and L("%d days of its listings")
+            or s.peers and L("%d gear items of about this price")
+            or L("%d other versions")
+        line("Estimated sales / day", "~" .. UI.perDayText(s.perDay), string.format(from, s.sibling))
+    elseif s.known then
+        line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.rateSource(s))
+        if s.siteAt then
+            tipLine(tooltip, " ", grey(UI.siteDemandNote()))
+        end
+        if not q.reliable then
+            tipLine(tooltip, " ", grey(UI.qualityReason(q)))
+        end
+    else
+        line("Estimated sales / day", L("not measured yet (needs two scans)"))
+    end
+    UI.common.tipSold(line, h, at)
+    -- The one Sure of the item at the recommended price (Deals.sureAt).
+    local sure, approx = F.Deals.sureOf(key, at, sellQty, now)
+    local text = L("Sure unknown")
+    if sure then
+        text = L("Sure") .. " " .. (approx and UI.sureEstimateText(sure) or UI.sureText(sure))
+    end
+    line("Sure", string.format(L("Sells at %s - %s"), U.money(at), text))
+    local _, parts = F.Deals.sureAt(key, at, now)
+    local war = UI.warNote(parts)
+    if war then
+        tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
+    end
+end
+
+-- The community's price, the median and mean of 14 days, and the trends (UI.referenceFor).
+function UI.common.tipReferences(line, ref)
+    local c = ref.community
+    line(
+        "Community data",
+        (c.n or 0) > 0 and string.format(L("median %s • %d d"), U.money(c.median), c.n) or L("no data")
+    )
+    local all = ref.combined
+    if (all.n or 0) > 0 then
+        line("14-day median / mean", U.money(all.median) .. " / " .. U.money(all.mean))
+    end
+    local parts = {}
+    for _, t in ipairs(ref.trends) do
+        parts[#parts + 1] = t.change and refPercent(t.change) or UI.common.none()
+    end
+    line("Trend 3d / 7d / 14d", table.concat(parts, " / "))
+end
+
 function UI.listingTooltip(tooltip, view)
     local entry = view.listing
     local t = UI.tipRecorder()
@@ -1299,6 +1506,14 @@ function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePric
     end
 end
 
+-- Item tooltip, in this order (each part only when it has something to say):
+--   header       FOREVER FLIP: the house the prices are for
+--   Selling      vendor, lowest and median auction prices, craft and disenchant values (and what
+--                they bring at the lowest prices now), the best and worst time to buy, and the
+--                recommendation (the production chain's best route), then a deal on the list now
+--   Demand       the last scan, sales a day, purchases seen, Sure at the post price
+--   References   community data, the 14-day median / mean, trends
+--   situational  your stock and auctions
 function UI.tooltipLines(tooltip, data)
     if not F.db or not F.db.settings.tooltipPrices or not tooltip.GetItem then
         return
@@ -1378,7 +1593,7 @@ function UI.tooltipLines(tooltip, data)
     end
     local position = F.Engine.char().positions[key]
     local onSale, onSalePrice = ownSelling(key)
-    local usual, usualAt, sharer = F.Market.usual(h)
+    local usual = F.Market.usual(h)
     -- The same sum as the Sell page and its Best column (F.Trade.quote).
     local quote = F.Trade.quote(key, id)
     local advice = quote and quote.best and quote or nil
@@ -1428,32 +1643,7 @@ function UI.tooltipLines(tooltip, data)
 
     if prefs.tooltipSelling ~= false then
         section("Selling")
-        local vendor, vendorHow = advice and advice.vendor, advice and advice.vendorHow
-        -- The item data prices some items no merchant buys (Retail's unread Fated Fortune Card, or one
-        -- a merchant was seen refusing): AH.vendorPrice says so, and the tooltip with it.
-        local noMerchant = false
-        if not vendor then
-            local how
-            vendor, how = F.AH.vendorPrice(id, true)
-            noMerchant = not vendor and how == "seen"
-            vendorHow = vendorHow or how
-        end
-        if noMerchant then
-            line("Vendor price", L("not bought by merchants"))
-        elseif vendor then
-            -- The client's item data is what merchants pay (AH.vendorPrice); a note only when a merchant
-            -- was seen paying another price for it.
-            local client = vendorHow == "seen" and F.AH.clientVendorPrice(id)
-            -- For the whole stack, as the game's Sell Price line.
-            local notes = {}
-            if stack > 1 then
-                notes[#notes + 1] = string.format("%d x %s", stack, U.money(vendor))
-            end
-            if client and client ~= vendor then
-                notes[#notes + 1] = string.format(L("a merchant paid this; item data says %s"), U.money(client))
-            end
-            line("Vendor price", U.money(vendor * stack), #notes > 0 and table.concat(notes, ", ") or nil)
-        end
+        UI.common.tipVendor(line, id, stack, advice)
         if imported then
             line("Auctionator median low", U.money(imported.reference))
         end
@@ -1461,41 +1651,10 @@ function UI.tooltipLines(tooltip, data)
         if low then
             line("Lowest AH price", U.exactMoney(low), UI.age(lowAt) .. (lowOwn and (", " .. L("yours")) or ""))
         end
-        if usual then
-            -- Keep the price in the right column, even with a long source
-            -- name or localized timestamp. Never wrap both into the label.
-            line("Median AH price", U.money(usual), UI.age(usualAt))
-            if sharer then
-                local source = F.Raw.siteQuote(scope, key, h, now) and L("Site")
-                    or sharer == "community" and L("Community")
-                    or sharer
-                tooltip:AddLine("    " .. grey(L("shared by") .. " " .. source), 1, 1, 1, true)
-            end
-            if stack > 1 then
-                line("Whole stack", U.money(usual * stack), string.format("%d x %s", stack, U.money(usual)))
-            end
-            -- What buyers really paid, when it is well under the asking prices: a resale on Deals
-            -- counts on this one (resaleCap in Deals), not on the median.
-            local cap = F.Market.saleCap(h)
-            if cap and cap < usual * 0.9 then
-                line("Sales reach", U.money(cap), L("buyers paid less than asked"))
-            end
-        elseif advice and advice.why == "similar" and U.finite(advice.post) then
-            -- No price of its own: the one its other versions sell at, as the Sell page suggests.
-            line("Median AH price", U.money(advice.post), L("other versions"))
-        end
+        UI.common.tipUsual(tooltip, line, grey, key, h, stack, advice, now)
     end
     if prefs.tooltipWarnings ~= false then
-        local warnings, news = UI.warningLines(h, now)
-        for _, warning in ipairs(warnings) do
-            tipLine(tooltip, "  " .. warning, "", 1, 0.6, 0.25)
-        end
-        if news then
-            tipLine(tooltip, "  " .. news, "", 0.8, 0.8, 0.8)
-        end
-        if F.Season.lastDays(id, now) then
-            tipLine(tooltip, "  " .. L("Sell it by 2 January, when Winter Veil ends"), "", 1, 0.6, 0.25)
-        end
+        UI.common.tipWarnings(tooltip, id, h, now)
     end
     if order then
         UI.common.tipOrder(tooltip, id, section, grey)
@@ -1504,28 +1663,7 @@ function UI.tooltipLines(tooltip, data)
         costToMake(line, id)
     end
     local crafts = UI.craftRoutes(id, 3, now)
-    if #crafts > 0 then
-        local values, lows, lower = {}, {}, false
-        for _, c in ipairs(crafts) do
-            values[#values + 1] = c.value
-            if c.low then
-                lows[#lows + 1] = c.low
-                lower = lower or c.low < c.value
-            end
-        end
-        line("Craft", joinMoney(values), #crafts == 1 and crafts[1].name or nil)
-        if lower then
-            tipLine(tooltip, "    " .. grey(L("AH lower price")), joinMoney(lows))
-        end
-    end
-    local de = advice and advice.disenchant
-    if de then
-        line("Disenchant", U.money(de))
-        local deLow = UI.disenchantLow(id, now)
-        if deLow and deLow < de then
-            tipLine(tooltip, "    " .. grey(L("AH lower price")), U.money(deLow))
-        end
-    end
+    UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
     local timing = h and F.Market.timing(h, now)
     if prefs.tooltipTimes ~= false and F.Market.showTimes(timing) then
         tooltip:AddLine(" ")
@@ -1540,29 +1678,9 @@ function UI.tooltipLines(tooltip, data)
     if view then
         flip = deal.mode == "flip" and not deal.review and deal or nil
     else
-        flip = F.Deals.route(deal, "flip") or F.Deals.route(deal, "median")
+        flip = UI.common.tipResale(deal, key)
     end
-    -- Stock already in the bags is priced as the Sell page posts it: the deal's price holds only
-    -- once its lots are bought, which its own line says.
-    local ok, bags = pcall(F.Trade.bagCount, key)
-    if not view and ok and (tonumber(bags) or 0) > 0 then
-        flip = nil
-    end
-    local chainAdvice, why = advice, nil
-    if flip and U.finite(flip.exit) then
-        local at = F.Market.advice(id, key, h, flip.exit)
-        if at and advice then
-            chainAdvice = setmetatable({ net = at.auction, post = flip.exit, belowFloor = false }, { __index = advice })
-        end
-        why = UI.exitWhy(flip, h)
-    elseif advice and advice.post then
-        if advice.belowFloor then
-            why = UI.C.dim .. UI.quoteWhy(advice) .. "|r"
-        else
-            why = UI.priceWhy(advice.post, advice.why, advice.cheapest, h)
-                or (advice.why and UI.C.dim .. UI.quoteWhy(advice) .. "|r")
-        end
-    end
+    local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
     local sellQty = F.Deals.sellQty(flip, key)
     local best, _, bestRoute, bestEntry, close = recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts))
     if view and U.finite(view.cost) and (view.qty or 0) > 0 then
@@ -1591,18 +1709,7 @@ function UI.tooltipLines(tooltip, data)
             end
         end
     elseif deal and U.finite(deal.cost) and (deal.qty or 0) > 0 then
-        -- The price of one unit of the lots the deal buys: its count and profit are on the row, and
-        -- the one Sure is under Demand.
-        local each = math.floor(deal.cost / deal.qty + 0.5)
-        local dearest = U.finite(deal.maxUnit) and deal.maxUnit > each and deal.maxUnit or nil
-        tipLine(
-            tooltip,
-            "  " .. L("Deal lots, price each"),
-            U.money(each) .. (dearest and " " .. grey(string.format(L("(dearest %s)"), U.money(dearest))) or ""),
-            0.25,
-            1,
-            0.25
-        )
+        UI.common.tipDealLots(tooltip, deal, grey)
     end
     if not view and prefs.tooltipRecommendation ~= false and best then
         -- "Auction at 5g"; the reason only when another route pays nearly as much.
@@ -1612,90 +1719,22 @@ function UI.tooltipLines(tooltip, data)
         end
     elseif not view and prefs.tooltipRecommendation ~= false and bestEntry and bestEntry.unlikely then
         tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. L("hold, nothing sells now") .. "|r", 0.9, 0.72, 0.3)
-        tooltip:AddLine(
-            "    "
-                .. grey(
-                    string.format(
-                        L("At %s the auction house is unlikely to sell (Sure %d%%): wait for buyers or a lower price."),
-                        U.money(bestEntry.post or 0),
-                        UI.pct(bestEntry.sure or 0)
-                    )
-                ),
-            1,
-            1,
-            1,
-            true
-        )
+        tooltip:AddLine("    " .. grey(UI.common.unlikelyNote(bestEntry)), 1, 1, 1, true)
     end
     if h and not bound and prefs.tooltipDemand ~= false then
         section("Demand")
         line("Your last scan", U.finite(market.scannedAt) and UI.age(market.scannedAt) or L("none yet"))
         local at = view and view.exit or chainAdvice and chainAdvice.net and chainAdvice.post or usual
         if at and not view then
-            local s = F.Deals.rateOf(key, h, at, now, sellQty)
-            -- The sample behind Est./day and Sure; below the thresholds the reason, not a number.
-            local q = F.Market.quality(h, at, now)
-            -- The same number as the Deals column (UI.perDayText); "~" and the reason while it rests
-            -- on too few scans.
-            if s.sibling then
-                local from = s.churn and L("%d days of its listings")
-                    or s.peers and L("%d gear items of about this price")
-                    or L("%d other versions")
-                line("Estimated sales / day", "~" .. UI.perDayText(s.perDay), string.format(from, s.sibling))
-            elseif s.known then
-                line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.rateSource(s))
-                if s.siteAt then
-                    tipLine(tooltip, " ", grey(UI.siteDemandNote()))
-                end
-                if not q.reliable then
-                    tipLine(tooltip, " ", grey(UI.qualityReason(q)))
-                end
-            else
-                line("Estimated sales / day", L("not measured yet (needs two scans)"))
-            end
-            local e = F.Market.saleEvidence(h, math.floor(at * 0.85))
-            line(
-                "Recent sales",
-                e and string.format(L("%d (%d units)"), e.buys, math.floor(e.units + 0.5)) or L("none seen")
-            )
-            -- The one Sure of the item at the recommended price (Deals.sureAt).
-            local sure, approx = F.Deals.sureOf(key, at, sellQty, now)
-            local text = L("Sure unknown")
-            if sure then
-                text = L("Sure") .. " " .. (approx and UI.sureEstimateText(sure) or UI.sureText(sure))
-            end
-            line("Sure", string.format(L("Sells at %s - %s"), U.money(at), text))
-            local _, parts = F.Deals.sureAt(key, at, now)
-            local war = UI.warNote(parts)
-            if war then
-                tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
-            end
+            UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
         elseif view and view.mode == "flip" and at and at > 0 then
-            local evidence = F.Market.saleEvidence(h, math.floor(at * 0.85))
-            line(
-                "Recent sales",
-                evidence and string.format(L("%d (%d units)"), evidence.buys, math.floor(evidence.units + 0.5))
-                    or L("none seen")
-            )
+            UI.common.tipSold(line, h, at)
         end
     end
     local ref = h and not bound and UI.referenceFor(key, h, now)
     if ref and prefs.tooltipReferences ~= false then
         section("References")
-        local c = ref.community
-        line(
-            "Community data",
-            (c.n or 0) > 0 and string.format(L("median %s • %d d"), U.money(c.median), c.n) or L("no data")
-        )
-        local all = ref.combined
-        if (all.n or 0) > 0 then
-            line("14-day median / mean", U.money(all.median) .. " / " .. U.money(all.mean))
-        end
-        local parts = {}
-        for _, t in ipairs(ref.trends) do
-            parts[#parts + 1] = t.change and refPercent(t.change) or UI.common.none()
-        end
-        line("Trend 3d / 7d / 14d", table.concat(parts, " / "))
+        UI.common.tipReferences(line, ref)
     end
     if h and not bound and prefs.tooltipChart ~= false then
         -- The model's sparkline under the trend: the last 14 days' prices as small bars, drawn with

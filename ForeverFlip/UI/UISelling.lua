@@ -1344,8 +1344,9 @@ local function saleChips(saleCount)
     end
 end
 
-local function refreshSell(slice)
-    local hiddenView = UI.sellView == "hidden"
+-- The sale route of each item and the Sure of it, both worked out once for one drawing of the page: the
+-- rows are sorted by them and then written. `slice`: the drawing's own state, whose Post all takes the routes.
+function UI.common.saleWays(slice)
     local ways, sures = {}, {}
     local way
     -- Sure of the row's route; a gear ending with no sales of its own takes the one of the item's
@@ -1375,10 +1376,176 @@ local function refreshSell(slice)
                     and p.cost / p.qty * math.min(item.count or 0, p.qty)
                 or 0
             ways[item.key] = w
-            slice.posting[item.key] = w
+            if slice then
+                slice.posting[item.key] = w
+            end
         end
         return w
     end
+    return way, sureOf
+end
+
+-- Whether the player may still choose between the auction house and a merchant: both pay, the player chose
+-- before, or the strategy the item was bought for holds one of the two.
+function UI.common.routeOpen(w)
+    local routes = w.routes
+    local held = routes and routes.preferred and routes.auction and routes.vendor
+    return not not (w.name == "undecided" or w.chosen or held)
+end
+
+-- What the selected item's lines say between its route and its price.
+function UI.common.saleNotes(lines, item, w, price)
+    if item.position and item.position.mode == "vendor" and w.name == "vendor" then
+        lines[#lines + 1] = L("Bought as a vendor deal: sell it to any vendor (button at the merchant).")
+    end
+    if price and not F.Trade.prices[item.key] and F.Scan.notListed(item.key) then
+        lines[#lines + 1] = string.format(L("Nobody listed it at the last full scan (%s)."), UI.age(F.Scan.last.at))
+    elseif price and F.Trade.noAnswer[item.key] and not F.Trade.prices[item.key] then
+        lines[#lines + 1] = L("The auction house did not answer the check: nobody seems to sell it.")
+    end
+    lines[#lines + 1] = UI.common.quantityNote(item)
+    local fails = UI.common.failsNote(item.key)
+    if fails then
+        lines[#lines + 1] = UI.C.warn .. fails .. "|r"
+    end
+end
+
+-- Puts a suggested price into the price box, unless the player typed one.
+function UI.common.suggestPrice(amount)
+    local suggested = U.plainMoney(amount)
+    local typing = UI.sellPrice.HasFocus and UI.sellPrice:HasFocus()
+    local shown = UI.sellPrice:GetText()
+    if not typing and (shown == "" or shown == UI.sellPriceAuto) and shown ~= suggested then
+        UI.sellPrice:SetText(suggested)
+        UI.sellPriceAuto = suggested
+    end
+end
+
+-- Where the suggested price comes from, as F.Trade.suggest gave it: the price, the least the player takes, the
+-- cheapest other seller, the reason, and how many cheaper lots (from `lowest`) set no price.
+function UI.common.priceLines(lines, item, price, floor, cheapest, why, passed, lowest)
+    local decoy = F.Trade.decoy(item)
+    if decoy then
+        lines[#lines + 1] = UI.C.gold .. decoy .. "|r"
+    end
+    if F.Deals.pending(item.key) then
+        -- A check is on the way: the price shown is the last one known.
+        lines[#lines + 1] = UI.C.gold .. L("Reading current listings...") .. "|r"
+    end
+    if F.Trade.GUESSES[why] and UI.sellPrice.SetTextColor then
+        UI.sellPrice:SetTextColor(1, 0.82, 0)
+    elseif UI.sellPrice.SetTextColor then
+        UI.sellPrice:SetTextColor(1, 1, 1)
+    end
+    -- Every suggestion names the price the box gets: never below the global floor.
+    if why == "normal" and cheapest then
+        lines[#lines + 1] = gold("Price")
+            .. " "
+            .. string.format(
+                L("The cheapest other seller asks %s, above the maximum. Suggested: the normal price %s."),
+                U.money(cheapest),
+                U.money(math.max(price, floor or 0))
+            )
+    elseif UI.FALLBACK_TEXT[why] then
+        lines[#lines + 1] = gold("Price")
+            .. " "
+            .. string.format(L(UI.FALLBACK_TEXT[why]), U.money(math.max(price, floor or 0)))
+        if F.Trade.GUESSES[why] then
+            lines[#lines + 1] = UI.C.gold
+                .. L(
+                    "This is a guess: check the price, change it if needed and press Post. Post next bought and Post all skip guessed prices."
+                )
+                .. "|r"
+        end
+    elseif cheapest and (passed or 0) > 0 then
+        lines[#lines + 1] = gold("Price")
+            .. " "
+            .. string.format(
+                L("%d listed from %s sell within the hour and set no price. Next seller: %s each. Suggested: %s."),
+                passed,
+                U.money(lowest),
+                U.money(cheapest),
+                U.money(math.max(price, floor or 0))
+            )
+    else
+        lines[#lines + 1] = gold("Price")
+            .. " "
+            .. (
+                cheapest
+                    and string.format(
+                        L("Cheapest other seller: %s each. Suggested: %s."),
+                        U.money(cheapest),
+                        U.money(math.max(price, floor or 0))
+                    )
+                or L("Nobody else sells it now. Suggested: the usual asking price.")
+            )
+    end
+end
+
+-- Why there is no price to suggest, and what would give one.
+function UI.common.noPriceLine(item)
+    if F.Deals.search and F.Deals.search.key == item.key then
+        return L("Reading current listings...")
+    elseif F.Deals.pending(item.key) then
+        return L("queued")
+    elseif F.Trade.prices[item.key] and F.Engine.clock() - F.Trade.prices[item.key].at <= 300 then
+        return L(
+            "Nobody sells it on the auction house now and Forever Flip knows no price for it. Type a price and press Post; it is remembered for the next time."
+        )
+    elseif F.Trade.noAnswer[item.key] and F.Engine.clock() - F.Trade.noAnswer[item.key] <= 300 then
+        return L("The auction house did not answer the check. Press Check price again, or type a price and press Post.")
+    else
+        return L("Press Check price to read the current listings.")
+    end
+end
+
+-- What the market says of the price asked: what buyers paid, how many a day, a better time, and the least the
+-- player takes after the cut.
+function UI.common.marketLines(lines, item, price, floor)
+    local h = F.Data.market(F.db, F.Engine.scope()).history[item.key]
+    -- What buyers really paid (sales seen between full scans), and how much sells a day at the price.
+    local sale = h and F.Market.salePrice(h)
+    local asking = U.parseMoney(UI.sellPrice:GetText()) or price
+    local demand = asking and h and F.Deals.rateOf(item.key, h, asking, F.Engine.clock())
+    local market = {}
+    if sale then
+        market[#market + 1] = string.format(L("buyers paid about %s lately"), U.money(sale))
+    end
+    if demand and demand.known then
+        local source = UI.rateSource(demand)
+        local rate = UI.perDayText(demand.perDay, F.Market.quality(h, asking, F.Engine.clock()), demand)
+        market[#market + 1] = string.format(L("at %s about %s a day sell"), U.money(asking), rate)
+            .. (source and " (" .. source .. ")" or "")
+    end
+    if #market > 0 then
+        lines[#lines + 1] = gold("Market") .. " " .. table.concat(market, "; ") .. "."
+    end
+    if demand and demand.siteAt then
+        lines[#lines + 1] = UI.siteDemandNote()
+    end
+    local timing = h and F.Market.timing(h, F.Engine.clock())
+    if timing and timing.ready and timing.now <= 0.95 and timing.spread >= 0.08 then
+        local better = timing.preliminary and L("Site estimate: the price is usually higher at this time: %s.")
+            or L("The price is usually higher at this time: %s. Posting then may pay more.")
+        lines[#lines + 1] = string.format(better, UI.slotName(timing.high))
+    end
+    if floor then
+        lines[#lines + 1] = string.format(
+            L("Minimum after the %d%% cut, margin and settings: %s each."),
+            UI.pct(F.Market.CUT),
+            U.money(floor)
+        )
+        if price and price < floor then
+            lines[#lines + 1] = UI.C.bad
+                .. L("The market is below your minimum: wait, change the settings, or choose another sale route.")
+                .. "|r"
+        end
+    end
+end
+
+local function refreshSell(slice)
+    local hiddenView = UI.sellView == "hidden"
+    local way, sureOf = UI.common.saleWays(slice)
     -- The bags are read once for the view shown (each read walks every bag slot).
     local shown, concealed = sellItems(hiddenView)
     local items = UI.sellTable.sort(shown, function(item, column)
@@ -1561,11 +1728,9 @@ local function refreshSell(slice)
     -- routes follow the price lines (UI.bestLines).
     local w = way(item)
     local verdict, routes = UI.bestLines(w)
-    local open = w.name == "undecided"
-        or w.chosen
-        or w.routes and w.routes.preferred and w.routes.auction and w.routes.vendor
-    UI.chooseAH:SetShown(open and true or false)
-    UI.chooseVendor:SetShown(open and true or false)
+    local open = UI.common.routeOpen(w)
+    UI.chooseAH:SetShown(open)
+    UI.chooseVendor:SetShown(open)
     UI.chooseAH:SetEnabled(not (w.chosen and w.name == "auction"))
     UI.chooseVendor:SetEnabled(not (w.chosen and w.name == "vendor"))
     UI.routeReset:SetShown(F.Trade.routeChoice(item.key) ~= nil)
@@ -1580,19 +1745,7 @@ local function refreshSell(slice)
             lines[#lines + 1] = line
         end
     end
-    if item.position and item.position.mode == "vendor" and w.name == "vendor" then
-        lines[#lines + 1] = L("Bought as a vendor deal: sell it to any vendor (button at the merchant).")
-    end
-    if price and not F.Trade.prices[item.key] and F.Scan.notListed(item.key) then
-        lines[#lines + 1] = string.format(L("Nobody listed it at the last full scan (%s)."), UI.age(F.Scan.last.at))
-    elseif price and F.Trade.noAnswer[item.key] and not F.Trade.prices[item.key] then
-        lines[#lines + 1] = L("The auction house did not answer the check: nobody seems to sell it.")
-    end
-    lines[#lines + 1] = UI.common.quantityNote(item)
-    local fails = UI.common.failsNote(item.key)
-    if fails then
-        lines[#lines + 1] = UI.C.warn .. fails .. "|r"
-    end
+    UI.common.saleNotes(lines, item, w, price)
     if price then
         -- Patient (the post bar's Sale switch): the price sales of the item usually reach.
         local patient = UI.patientFor(item, way(item)) and UI.patientPrice(item, way(item))
@@ -1600,125 +1753,15 @@ local function refreshSell(slice)
         if autoLine then
             lines[#lines + 1] = autoLine
         end
-        local suggested = U.plainMoney(math.max(patient or price, floor or 0))
-        local typing = UI.sellPrice.HasFocus and UI.sellPrice:HasFocus()
-        local shown = UI.sellPrice:GetText()
-        if not typing and (shown == "" or shown == UI.sellPriceAuto) and shown ~= suggested then
-            UI.sellPrice:SetText(suggested)
-            UI.sellPriceAuto = suggested
-        end
-        local decoy = F.Trade.decoy(item)
-        if decoy then
-            lines[#lines + 1] = UI.C.gold .. decoy .. "|r"
-        end
-        if F.Deals.pending(item.key) then
-            -- A check is on the way: the price shown is the last one known.
-            lines[#lines + 1] = UI.C.gold .. L("Reading current listings...") .. "|r"
-        end
-        if F.Trade.GUESSES[why] and UI.sellPrice.SetTextColor then
-            UI.sellPrice:SetTextColor(1, 0.82, 0)
-        elseif UI.sellPrice.SetTextColor then
-            UI.sellPrice:SetTextColor(1, 1, 1)
-        end
-        -- Every suggestion names the price the box gets: never below the global floor.
-        if why == "normal" and cheapest then
-            lines[#lines + 1] = gold("Price")
-                .. " "
-                .. string.format(
-                    L("The cheapest other seller asks %s, above the maximum. Suggested: the normal price %s."),
-                    U.money(cheapest),
-                    U.money(math.max(price, floor or 0))
-                )
-        elseif UI.FALLBACK_TEXT[why] then
-            lines[#lines + 1] = gold("Price")
-                .. " "
-                .. string.format(L(UI.FALLBACK_TEXT[why]), U.money(math.max(price, floor or 0)))
-            if F.Trade.GUESSES[why] then
-                lines[#lines + 1] = UI.C.gold
-                    .. L(
-                        "This is a guess: check the price, change it if needed and press Post. Post next bought and Post all skip guessed prices."
-                    )
-                    .. "|r"
-            end
-        elseif cheapest and (passed or 0) > 0 then
-            lines[#lines + 1] = gold("Price")
-                .. " "
-                .. string.format(
-                    L("%d listed from %s sell within the hour and set no price. Next seller: %s each. Suggested: %s."),
-                    passed,
-                    U.money(lowest),
-                    U.money(cheapest),
-                    U.money(math.max(price, floor or 0))
-                )
-        else
-            lines[#lines + 1] = gold("Price")
-                .. " "
-                .. (
-                    cheapest
-                        and string.format(
-                            L("Cheapest other seller: %s each. Suggested: %s."),
-                            U.money(cheapest),
-                            U.money(math.max(price, floor or 0))
-                        )
-                    or L("Nobody else sells it now. Suggested: the usual asking price.")
-                )
-        end
-    elseif F.Deals.search and F.Deals.search.key == item.key then
-        lines[#lines + 1] = L("Reading current listings...")
-    elseif F.Deals.pending(item.key) then
-        lines[#lines + 1] = L("queued")
-    elseif F.Trade.prices[item.key] and F.Engine.clock() - F.Trade.prices[item.key].at <= 300 then
-        lines[#lines + 1] = L(
-            "Nobody sells it on the auction house now and Forever Flip knows no price for it. Type a price and press Post; it is remembered for the next time."
-        )
-    elseif F.Trade.noAnswer[item.key] and F.Engine.clock() - F.Trade.noAnswer[item.key] <= 300 then
-        lines[#lines + 1] =
-            L("The auction house did not answer the check. Press Check price again, or type a price and press Post.")
+        UI.common.suggestPrice(math.max(patient or price, floor or 0))
+        UI.common.priceLines(lines, item, price, floor, cheapest, why, passed, lowest)
     else
-        lines[#lines + 1] = L("Press Check price to read the current listings.")
+        lines[#lines + 1] = UI.common.noPriceLine(item)
     end
     for _, line in ipairs(routes) do
         lines[#lines + 1] = line
     end
-    local h = F.Data.market(F.db, F.Engine.scope()).history[item.key]
-    -- What buyers really paid (sales seen between full scans), and how much sells a day at the price.
-    local sale = h and F.Market.salePrice(h)
-    local asking = U.parseMoney(UI.sellPrice:GetText()) or price
-    local demand = asking and h and F.Deals.rateOf(item.key, h, asking, F.Engine.clock())
-    local market = {}
-    if sale then
-        market[#market + 1] = string.format(L("buyers paid about %s lately"), U.money(sale))
-    end
-    if demand and demand.known then
-        local source = UI.rateSource(demand)
-        local rate = UI.perDayText(demand.perDay, F.Market.quality(h, asking, F.Engine.clock()), demand)
-        market[#market + 1] = string.format(L("at %s about %s a day sell"), U.money(asking), rate)
-            .. (source and " (" .. source .. ")" or "")
-    end
-    if #market > 0 then
-        lines[#lines + 1] = gold("Market") .. " " .. table.concat(market, "; ") .. "."
-    end
-    if demand and demand.siteAt then
-        lines[#lines + 1] = UI.siteDemandNote()
-    end
-    local timing = h and F.Market.timing(h, F.Engine.clock())
-    if timing and timing.ready and timing.now <= 0.95 and timing.spread >= 0.08 then
-        local better = timing.preliminary and L("Site estimate: the price is usually higher at this time: %s.")
-            or L("The price is usually higher at this time: %s. Posting then may pay more.")
-        lines[#lines + 1] = string.format(better, UI.slotName(timing.high))
-    end
-    if floor then
-        lines[#lines + 1] = string.format(
-            L("Minimum after the %d%% cut, margin and settings: %s each."),
-            UI.pct(F.Market.CUT),
-            U.money(floor)
-        )
-        if price and price < floor then
-            lines[#lines + 1] = UI.C.bad
-                .. L("The market is below your minimum: wait, change the settings, or choose another sale route.")
-                .. "|r"
-        end
-    end
+    UI.common.marketLines(lines, item, price, floor)
     if measured then
         table.insert(lines, 1, measured)
     end

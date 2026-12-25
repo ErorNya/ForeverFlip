@@ -223,26 +223,6 @@ ForeverFlip.classicWindow(function()
         return lines
     end
 
-    -- One line on a chain purchase -> craft or disenchant -> sale: what the materials cost, what
-    -- the products brought so far and the profit (final once every product is sold).
-    function UI.chainSummary(char, id)
-        local p = F.Data.chainProfit(char, id)
-        if not p then
-            return L("Chain no longer kept.")
-        end
-        return string.format(
-            L(
-                p.done and "Chain (%s): cost %s, products brought %s, profit %s"
-                    or "Chain (%s): cost %s, products brought %s so far, profit %s (%d unsold)"
-            ),
-            L(p.op == "disenchant" and "disenchant" or "craft"),
-            U.money(p.cost),
-            U.money(p.received - p.lost),
-            U.money(p.profit),
-            p.left
-        )
-    end
-
     -- One purchase lot as the table shows it: profit only once every unit is sold (else what came
     -- back so far), the money its sold units brought each.
     function UI.lotRow(lot)

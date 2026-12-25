@@ -1695,46 +1695,10 @@ ForeverFlip.classicWindow(function()
         enough_stock = "%d: you already hold as much as may be bought of them",
         blocked = "%d are on your ignore list",
     }
-    -- Why the Market reset page is empty: off, no sales measured yet, or what the last scan
-    -- turned its items down for, the most common first, each with what would change it (the old text
-    -- named the rules but never which one stopped this house's items).
-    local NO_MEDIAN = {
-        no_median = "%d have no known price yet (a full scan gives one)",
-        no_gap = "%d have no lot cheap enough: under the usual price after the 5%% cut",
-        small = "%d would earn less than your minimum (%s and %d%% return, Settings)",
-        budget = "%d cost more than the money left for this page (%s; per item %s)",
-        not_selling = "%d are not bought at their usual price",
-        enough_stock = "%d: you already hold as much as may be bought of them",
-        too_much = "%d have more units or auctions under the price than a reset may buy (Settings > Deal checks)",
-        sources_disagree = "%d: your scans and the community's disagree on the usual price",
-        undercut = "%d are undercut too often to hold the price until they sell",
-        blocked = "%d are on your ignore list",
-    }
-    function UI.noMedianText(stats)
-        if F.Deals.medianOff() then
-            return L(
-                "Market reset is off: its Per day or % of gold below the list is 0. Set both above 0: items whose every lot under the usual price (its median of the last 7 days, or its last market price) can be bought are offered, to relist alone at that price."
-            )
-        end
-        local lines = {}
-        stats = stats or {}
-        if (stats.salesReady or 0) == 0 then
-            lines[#lines + 1] = L(
-                "No sales measured yet: two full scans at least 5 minutes apart measure them. Until then a reset is offered (few sales data) only when the lots under the price are a day of sales."
-            )
-        end
-        lines[#lines + 1] = L("No market reset right now. Why, for the items of the last scan:")
-        if not UI.common.rejectionReasons(lines, stats.medianReasons, NO_MEDIAN, true) then
-            lines[#lines + 1] = "- " .. L("no full scan has been read yet")
-        end
-        lines[#lines + 1] = string.format(L("Left to spend on this page today: %s."), U.money(F.Deals.medianRoom()))
-        return table.concat(lines, "\n")
-    end
-
     function UI.noResaleText(stats)
         stats = stats or {}
         local lines = { L("No resale right now. Why, for the items of the last scan:") }
-        if not UI.common.rejectionReasons(lines, stats.reasons, NO_RESALE, false) then
+        if not UI.common.rejectionReasons(lines, stats.resaleReasons or stats.reasons, NO_RESALE, false) then
             lines[#lines + 1] = "- " .. L("no item has a price gap to resell into")
         end
         lines[#lines + 1] = string.format(

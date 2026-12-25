@@ -909,4 +909,3 @@ function UI.age(at, brief)
 end
 
 -- Shared with the Classic window (Classic.lua keeps UI.common).
-UI.common.bestReason = bestReason
