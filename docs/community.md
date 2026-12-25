@@ -37,7 +37,7 @@ data adds everyone's history and keeps the full scans.
 ### Open the desktop helper
 
 1. Download **ForeverFlipSync.exe** from the [addon release](https://github.com/ErorNya/ForeverFlip/releases/latest).
-   **Sync 0xAE is unsigned.** Before running it, compare the PowerShell result of
+   **Sync 0xAF is unsigned.** Before running it, compare the PowerShell result of
    `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` with the EXE digest on the release
    page. If they differ, stop. Start the verified file to open the desktop window.
 2. Check **Game**. The helper remembers your selection. It looks at running clients,
@@ -74,7 +74,7 @@ The summary below shows each source's last result and the status of your own upl
    result. To turn off automatic checks, clear **Get 7-day prices automatically** in Settings.
 3. Restart WoW when Sync first creates `ForeverFlip_Official`. Use `/reload` for later downloads.
 
-Public Sync 0xAE gets up to seven daily prices per item, counting the snapshot's UTC date.
+Public Sync 0xAF gets up to seven daily prices per item, counting the snapshot's UTC date.
 The button, automatic checks and `--site-prices` use the same feed. Sync rejects longer or
 hourly history, including in the neutral house, and keeps the previous file on failure.
 It needs no account. GitHub sign-in is for sharing scans. The public helper has no site sign-in,
@@ -116,7 +116,7 @@ it into Sync's `foreverflip_sync.py`, and the build stops when it differs from t
 
 Download **ForeverFlipSync.exe** from the
 [latest release](https://github.com/ErorNya/ForeverFlip/releases/latest), alongside the addon ZIP.
-The window shows its version as a short name (3.7.0 is **0xAE**). When a newer helper is available,
+The window shows its version as a short name (3.8.0 is **0xAF**). When a newer helper is available,
 choose **Download** next to **Sync app** under **GitHub updates**. The helper checks the file against
 the SHA-256 GitHub publishes and runs the new build on the next start. With **Auto-update Sync** on under
 **Settings** (off by default) it does both by itself: it restarts once no sync, sign-in or dialog is open, and
@@ -150,7 +150,7 @@ that the archive holds only the `ForeverFlip` folder, and that its TOC has the r
 Sync keeps the two most recent backup ZIPs per game in the [profile folder](#installation-and-profiles).
 Look in `addon-backups` for the first game and `profiles/<id>/addon-backups` for additional games.
 If the swap fails, the old folder is restored. Back up `WTF/.../SavedVariables` separately.
-Restart WoW after upgrading to 0x37 or whenever files were added or removed.
+Restart WoW after upgrading to 0x38 or whenever files were added or removed.
 A folder that is a developer's checkout (a link or a `.git` folder inside) is never replaced.
 
 ### Contributing your scans

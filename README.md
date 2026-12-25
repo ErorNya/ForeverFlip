@@ -30,8 +30,8 @@ sale within two days. The addon checks the live price before you buy. Your own s
   <br /><sub>Forever Flip 0x37 simulator with sample data. <a href=".github/assets/screenshots/deals.png">View the resale table</a> · <a href="#classic-layout">Find Classic 3.5</a></sub>
 </p>
 
-The current stable release is [Forever Flip 0x37 + Sync 0xAE](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
-See the [release verification record](docs/release-3.7.0.md) for what was checked and the live-client
+The current stable release is [Forever Flip 0x38 + Sync 0xAF](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
+See the [release verification record](docs/release-3.8.0.md) for what was checked and the live-client
 checks that remain open.
 
 <p align="center">
@@ -49,7 +49,7 @@ checks that remain open.
 > For a manual install, get the ZIP from [Releases](https://github.com/ErorNya/ForeverFlip/releases).
 > GitHub shows each file's SHA-256 on the release page. Compare it with
 > `certutil -hashfile ForeverFlip-<version>.zip SHA256` (Windows) or `sha256sum` (Linux, macOS).
-> **Sync 0xAE for 3.7.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
+> **Sync 0xAF for 3.8.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
 > compare `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` in PowerShell with the
 > SHA-256 shown beside the EXE on GitHub.
 
@@ -204,9 +204,9 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 **Current stable release: [0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0)**.
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
-### Forever Flip 0x37 + Sync 0xAE
+### Forever Flip 0x38 + Sync 0xAF
 
-The two files share version `3.7.0`. The Windows app is optional.
+The two files share version `3.8.0`. The Windows app is optional.
 
 1. Download the addon ZIP and, if you use it, `ForeverFlipSync.exe` from the same
    [release](https://github.com/ErorNya/ForeverFlip/releases/latest).
@@ -218,8 +218,10 @@ The two files share version `3.7.0`. The Windows app is optional.
    once to load your recipes. Set shortcuts under **Key Bindings → AddOns → Forever Flip**.
 
 > [!IMPORTANT]
-> **Upgrading from 0x36** keeps your settings, journal, stock and price history. The setup window opens
-> once and lists every setting it would change. 0x36 cannot read the new price history, so keep your backup.
+> **Upgrading from 0x37** keeps your settings, journal, stock and price history. 0x37 cannot read the compressed price
+> history, so keep your backup.
+>
+> **Upgrading from 0x36** keeps them too. The setup window opens once and lists every setting it would change.
 >
 > **Upgrading from 0x34** keeps your journal, stock and price history too. Posting limits now apply to
 > all items. The craft queue and per-item posting rules are gone. Keep your

@@ -341,6 +341,7 @@ local function ukrainian() return {
     ["Match each interface pixel to a physical pixel. The window shrinks only when it cannot fit on screen."] = "Один піксель інтерфейсу відповідає одному пікселю екрана. Вікно зменшується, лише якщо не вміщується на екрані.",
     ["Resale limits"] = "Ліміти перепродажу",
     ["Every deal"] = "Будь-яка угода",
+    ["Merry Christmas. Until 4 January the coin wears snow, and Analytics shows your 2026 in gold."] = "Щасливого Різдва. До 4 січня монета вкрита снігом, а «Аналітика» показує ваш 2026 рік у золоті.",
     ["Deals appear sooner after a full scan, and Sure and Est./day were measured against real sales and corrected."] = "Угоди з'являються швидше після повного скану, а «Шанс» і «Оцін./д» звірено зі справжніми продажами й виправлено.",
     ["Settings, Deal checks shows every check that decides which offers become deals. The five profiles were rebuilt and set them all."] = "«Налаштування» → «Перевірки угод» показує кожну перевірку, від якої залежить, що стане угодою. П'ять профілів перебудовано, і вони задають їх усі.",
     ["A panel beside the profession window shows what a recipe costs and earns, and keeps products in stock."] = "Панель біля вікна професії показує, скільки коштує рецепт і що він дає, та тримає вироби в запасі.",

@@ -39,7 +39,7 @@ week. Once a fix is released, the advisory is published, with credit to you if y
 
 - Download Forever Flip only from the
   [releases page](https://github.com/ErorNya/ForeverFlip/releases) and compare the SHA-256 GitHub
-  shows there. **Sync 0xAE for v3.7.0 is unsigned.** Windows cannot verify the publisher.
+  shows there. **Sync 0xAF for v3.8.0 is unsigned.** Windows cannot verify the publisher.
   Check `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` before launch. If the values
   differ, do not run the file. Report the download URL and the two hashes privately.
 - The Sync helper needs a GitHub sign-in only to upload scans (see

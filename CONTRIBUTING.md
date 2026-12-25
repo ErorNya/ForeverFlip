@@ -124,7 +124,7 @@ saved files. Run them before and after a change to the sales maths.
 
 ### Prepare a local build
 
-**Forever Flip 0x37 + Sync 0xAE** is tagged `v3.7.0`. Use the next version
+**Forever Flip 0x38 + Sync 0xAF** is tagged `v3.8.0`. Use the next version
 approved by the maintainer for both builds. Start with the two repositories side by
 side. Write the changes since the last stable release under
 `## [Unreleased]` in `CHANGELOG.md`. Put the new version first in

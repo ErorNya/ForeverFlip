@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+**Merry Christmas.** This is the Forever Flip Christmas update: until 4 January the coin wears snow, and Analytics shows your 2026 in gold.
+
 **Forever Flip 0x38 + Sync 0xAF** brings the changes since 0x37 to the stable channel.
 [Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.7.0...v3.8.0). The betas have their own notes:
 [0x38b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0-beta.1) and
@@ -177,7 +179,6 @@ The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blo
   out of the stock.
 - **A Free Trial account is told why nothing opens.** The game closes the auction house to these accounts and to those without game time, and the
   addon said nothing.
-
 - **Listed now, by price is filled after a full scan.** The list in Price history read only a price check of the last five minutes or raw scans saved for Sync, so
   without either it said that nothing is listed. It now shows the auctions of your last full scan, after `/reload` too, or a newer price check.
 - **Buy shows a name as soon as the game has it.** The game answers a search before it has loaded every item, and such rows kept the item's number until

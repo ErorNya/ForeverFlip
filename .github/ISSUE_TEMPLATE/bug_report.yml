@@ -12,7 +12,7 @@ body:
     attributes:
       label: Forever Flip version
       description: Type `/ff` in game.
-      placeholder: 0x37 (3.7.0)
+      placeholder: 0x38 (3.8.0)
     validations:
       required: true
   - type: input

@@ -7,22 +7,14 @@ Updated 25 December 2026.
 The latest stable release is [Forever Flip 0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
 In it the TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x38b2 + Sync 0xAFb2** (`v3.8.0-beta.2`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.8.0-beta.2.md) names what players should try.
-
-**Forever Flip 0x38 + Sync 0xAF** is on `main` of both repositories as `3.8.0`, not tagged and not published. The maintainer checks it in the game first.
-Its notes are under Unreleased in both changelogs, and its [announcement](../.github/announcements/3.8.0.md) calls Sync 0xAF unsigned. The maintainer
-approved that for `v3.8.0` only on 25 December, and `UNSIGNED_STABLE` in `tools/signing_policy.py` holds the tag. Both READMEs, `SECURITY.md`, the version
-line of `CONTRIBUTING.md`, the user guide, the community page and the checklist still name 0x37, because their links lead to the published files. The
-text for 0x38 is ready as two patches in the workspace's `docs/release-3.8.0/`. Left for the release: apply them, date Sync's Unreleased section, set the repository variable `SYNC_SIGNING` to `unsigned-v3.8.0`, and
-set it back to `unsigned-beta` after publication.
-Sync got **Auto-update Sync** for it (T144): off by default, one try for each version, and a restart only when no sync, sign-in or dialog is open.
-
-**Forever Flip 0x37 + Sync 0xAE** is the stable pair for `v3.7.0`. The two downloads are
-`ForeverFlip-3.7.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
-covers the changes since 0x36. The [English and Ukrainian announcement](../.github/announcements/3.7.0.md)
+**Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
+`ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
+covers the changes since 0x37 and its two betas. The [English and Ukrainian announcement](../.github/announcements/3.8.0.md)
 uses the same names as the welcome page and the Windows app.
 
+- The maintainer released it with most in-game checks open. The sections below list them with their T numbers.
+- An update from 0x37 keeps the settings, journal, stock and price history. 0x37 cannot read the compressed price history that 0x38 saves.
+- Sync got **Auto-update Sync** (T144): off by default, one try for each version, and a restart only when no sync, sign-in or dialog is open.
 - An update from 0x36 keeps the settings, journal, stock and price history. After
   [an update from 0x34](saved-data.md#upgrading-from-0x34) confirm them at the first login: the old craft
   queue and per-item posting rules are removed by migrations 9 and 11.
@@ -37,9 +29,9 @@ uses the same names as the welcome page and the Windows app.
 - [In-game checks](testing.md#in-game-checklist): the maintainer confirmed T58 to T60 in the client on
   23 December 2026. The others are open. Record the build, language, layout, test IDs and any skipped
   steps when they are run.
-- The [0x37 record](release-3.7.0.md) says what was checked before and after publication.
+- The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
-## In the 0x38 beta, not in a stable release
+## Released in 0x38, in-game checks open
 
 The work chosen from the 23 December research is on `main` of all three repositories. The site's `main` is only on the
 maintainer's PC, because that repository has no remote. The addon's and Sync's
@@ -47,7 +39,7 @@ part is in `v3.8.0-beta.1`. The site's part (`c3de506`) and its nginx limits hav
 runs Sync's `main`, so its new checks of trusted scans and of new accounts are in use without a release. The addon
 was installed into the maintainer's WoW Forever on 23 December for the checks below. The changelogs list what players get.
 The maintainer published the first beta on 23 December with T75 to T92 and T97 to T102 still open. The second, on 24 December, holds
-everything below up to stage 1 of the improvement plan, with T103 to T115 and T119 to T121 open as well. Before the stable release:
+everything below up to stage 1 of the improvement plan, with T103 to T115 and T119 to T121 open as well. Still to do:
 
 1. Run those of the [in-game checks](testing.md) with a copy of the saved files, because the save format, sharing and
    the letter button cannot be proved outside the game. T75 comes first: it is about the saved file.

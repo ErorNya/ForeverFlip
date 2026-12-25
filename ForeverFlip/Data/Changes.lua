@@ -8,6 +8,7 @@ F.CHANGES = {
     {
         version = "3.8.0",
         lines = {
+            "Merry Christmas. Until 4 January the coin wears snow, and Analytics shows your 2026 in gold.",
             "Deals appear sooner after a full scan, and Sure and Est./day were measured against real sales and corrected.",
             "Settings, Deal checks shows every check that decides which offers become deals. The five profiles were rebuilt and set them all.",
             "A panel beside the profession window shows what a recipe costs and earns, and keeps products in stock.",
