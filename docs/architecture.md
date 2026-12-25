@@ -58,7 +58,9 @@ namespace, here written as `F`.
 | `Shopping.lua` | `F.Shopping` | Shopping list, ignored items, shopping deals. Looks an item up by link, ID or name, the last through an auction house search. |
 | `AH.lua` | `F.AH` | **The only file that calls the auction house API** (`C_AuctionHouse`: full scan, browse and key queries, exact searches, buying, bidding, posting, deposits, own auctions; bags; item data). It also notes every auction house request, whoever sent it (`AH.hookRequests`, secure hooks), so a refused full scan can be told from a request of another add-on. Everything else goes through it. |
 | `Scan.lua` | `F.Scan` | Full scan job: request, paced reading, grouping, lot sequences, evaluation, sales tracking, history update, save and restore, hot list. |
-| `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification, automatic checks, learning from the player's searches, trust factor, alerts, batch checks. |
+| `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification, automatic checks, learning from the player's searches, trust factor, alerts. |
+| `DealSure.lua` | `F.Deals` | Sure and Est./day of an item at a price for every page: own sales, the site's rates, and the estimate from similar items with the reading it needs. |
+| `DealBatch.lua` | `F.Deals` | Check all and Check prices with the one price query they begin with, and the quick check of an old list. It takes the queue's functions from `Deals.shared`. |
 | `Sniper.lua` | `F.Sniper` | Fast sniper: browse rounds, key batches, candidate thresholds and queue. |
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), posting rules and queues, durations, own auctions, undercut checks and cancelling, invoices and sale rate, vendor selling, journal summary. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
@@ -131,7 +133,8 @@ the player's. A flag raised around `SetText` is down again when the event comes.
 
 The Classic 3.5 window opens for a profile that has `classicUI`. It loads after the Modern files. `Classic.lua` removes the Modern page copies that
 read only shared state and keeps the shared implementations in `UI.common`. Helpers that read Classic's
-own tables stay local to Classic. Both layouts therefore use the same pricing, demand, Sure, tooltip and
+own tables stay local to Classic. `tests/test_classic_keep.py` fails when a function Classic can still reach uses a
+removed name without asking for it first. Both layouts therefore use the same pricing, demand, Sure, tooltip and
 key-binding rules while keeping their own frame geometry.
 
 ### Layers
