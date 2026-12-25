@@ -754,6 +754,24 @@ class ClassicUI(unittest.TestCase):
                 """)
                 clean(lua)
 
+    def test_classic_tooltip_measures_with_the_font_the_tooltip_has(self):
+        # The font was given through the Modern theme, which Classic does not have. The error was caught, so
+        # every line was measured in the default font whatever font another addon had given the tooltip.
+        lua = classic()
+        lua.execute(SITE[len(SETUP):] + r"""
+            GameTooltip.GetName = function() return 'GameTooltip' end
+            for i = 1, 60 do _G['GameTooltipTextLeft' .. i] = GameTooltip:CreateFontString() end
+            GameTooltipTextLeft2:SetFont('Fonts\\OTHER.TTF', 17, 'OUTLINE')
+            GameTooltip.itemLink = link(10)
+            tooltipLines = {}
+            tooltipCalls[1](GameTooltip)
+            assert(#tooltipLines > 0)
+            local file, size, flags = UI.tipMeter:GetFont()
+            assert(file == 'Fonts\\OTHER.TTF' and size == 17 and flags == 'OUTLINE', tostring(file) .. ' ' .. size)
+            assert(UI.tipFontSize == 17)
+        """)
+        clean(lua)
+
     def test_classic_tooltip_rules_reach_the_widest_line_and_end_together(self):
         # The header and the X line stopped a sign or two short of the lines: they were fitted from
         # below and the header was then cut down to the X line. "=" is 9 px here, a space 3, a letter 7.

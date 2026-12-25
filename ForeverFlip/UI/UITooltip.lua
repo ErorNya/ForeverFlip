@@ -242,7 +242,7 @@ local function useFontOf(tooltip)
         return
     end
     local id = font .. ":" .. size .. ":" .. tostring(flags or "")
-    if UI.tipFont ~= id and F.UI.theme.useFont(meter(), font, size, flags) ~= false then
+    if UI.tipFont ~= id and UI.common.setFont(meter(), font, size, flags) ~= false then
         UI.tipFont, UI.tipFontSize, UI.tipFace = id, size, { font, size, flags }
     end
 end
@@ -447,8 +447,8 @@ local function placeBand(tooltip, band, words, line)
     band.bar:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
     band.bar:SetPoint("RIGHT", tooltip, "RIGHT", -TIP_MARGIN, 0)
     local face = UI.tipFace
-    if face and band.font ~= UI.tipFont and UI.theme then
-        UI.theme.useFont(band.words, face[1], face[2], face[3])
+    if face and band.font ~= UI.tipFont then
+        UI.common.setFont(band.words, face[1], face[2], face[3])
         band.font = UI.tipFont
     end
     band.words:SetText(words)

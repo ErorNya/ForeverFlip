@@ -31,6 +31,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The bottom bar of My auctions has room for its sums.** Refresh, Check prices and Search are gone from the Modern window, because they cut
   the line off. **Check all** over the table checks your auctions, and the list loads by itself once a minute and after each post or cancel.
 
+### Fixed
+
+- **The Classic tooltip fits its lines to the font it is shown in.** With another font from ElvUI or a similar addon the line under
+  the Forever Flip header was measured in the game's own font and came out too short or too long.
+
 ## [3.8.0] - 2026-12-25
 
 **Merry Christmas.** This is the Forever Flip Christmas update: until 4 January the coin wears snow, and Analytics shows your 2026 in gold.
