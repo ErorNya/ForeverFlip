@@ -201,7 +201,7 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 
 ## Installation
 
-**Current stable release: [0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0)**.
+**Current stable release: [0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0)**.
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
 ### Forever Flip 0x38 + Sync 0xAF

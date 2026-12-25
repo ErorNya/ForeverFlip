@@ -4,8 +4,8 @@ Updated 25 December 2026.
 
 ## Releases
 
-The latest stable release is [Forever Flip 0x37](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.7.0).
-In it the TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`.
+The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
+In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
 **Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
 `ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
