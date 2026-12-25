@@ -2,8 +2,8 @@
 lost deposits, craft counts and Analytics days."""
 import unittest
 
+import test_selling_flow
 from test_addon import SETUP, run
-from test_selling_flow import AntiUndercutTests
 
 
 class SaleChancesTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class SaleChancesTests(unittest.TestCase):
 
 class UndercutDepositTests(unittest.TestCase):
     def test_cancelling_does_not_lose_the_old_deposit_twice(self):
-        run(AntiUndercutTests.PLAN + '''local plan = T.fightPlans()[1]
+        run(test_selling_flow.AntiUndercutTests.PLAN + '''local plan = T.fightPlans()[1]
         local vendor = F.AH.vendorPrice(30, true)
         local fee = plan.cancel - F.Trade.depositFor(F.AH.keyFor(30), 1, 2) -- what the cancel books
         assert(plan.vendor.ev == vendor - fee, plan.vendor.ev .. ' vs ' .. (vendor - fee))''')
