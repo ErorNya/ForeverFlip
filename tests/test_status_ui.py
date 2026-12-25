@@ -73,7 +73,7 @@ class CategoryStatusTests(unittest.TestCase):
         assert(total==17 and active and D.batch.scope=='auctions')
         assert(not D.pending('c:99'),'sold lots do not need checking')
         for id=10,26 do assert(D.pending('c:'..id)) end
-        UI.refreshAuctions();assert(not UI.checkOwned:IsEnabled(),'footer must share the active batch')
+        assert(F.Trade.checksRemaining()==17,'My auctions shares the active batch')
         ''')
 
     def test_bulk_button_disables_empty_unsupported_and_unavailable_actions(self):

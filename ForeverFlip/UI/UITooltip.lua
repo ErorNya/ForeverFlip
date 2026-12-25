@@ -1579,6 +1579,10 @@ function UI.tooltipLines(tooltip, data)
         if not view.review and (view.mode == "vendor" or view.mode == "flip") then
             line("Sure", view.approx and view.sure and UI.sureEstimateText(view.sure) or UI.sureText(view.sure))
             if view.mode == "flip" then
+                local all, units = F.Deals.stackSure(view.deal, now)
+                if all then
+                    line(string.format(L("Sure, all %d"), units), UI.sureText(all))
+                end
                 local _, parts = F.Deals.sureAt(key, view.exit, now)
                 local war = UI.warNote(parts)
                 if war then

@@ -81,6 +81,18 @@ class AuctionBarTests(unittest.TestCase):
         UI.layoutAuctions()
         assert(height(UI.auctionTotal)>5 and height(UI.auctionText)<-5)''')
 
+    def test_nothing_but_cancel_takes_room_from_the_sums(self):
+        # Refresh, Check prices and Search cut the deposits off the end of the line.
+        run(SETUP + r'''
+        local UI=ForeverFlip.UI
+        UI.show('auctions')
+        local bar=UI.cancelAuction:GetParent()
+        for _,w in ipairs(widgets) do
+            if w.kind=='Button' and w:GetParent()==bar and w:IsShown() then
+                assert(w==UI.cancelAuction, w:GetText())
+            end
+        end''')
+
 
 class CheckedCountTests(unittest.TestCase):
     def test_bids_and_trips_are_not_counted_as_waiting_for_a_check(self):

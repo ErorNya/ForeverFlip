@@ -353,6 +353,9 @@ ForeverFlip.classicWindow(function()
             F.Engine.notify(why)
         end)
         UI.postAuction:SetPoint("LEFT", UI.postAll, "RIGHT", 4, 0)
+        for _, b in ipairs({ UI.postButton, UI.postNext, UI.postAll, UI.postAuction }) do
+            UI.common.gatePost(b)
+        end
         -- "Approve once" names the limits the post goes beyond.
         for _, b in ipairs({ UI.postButton, UI.postNext }) do
             b:SetScript("OnEnter", function(self)
@@ -678,7 +681,7 @@ ForeverFlip.classicWindow(function()
                         "Hidden items are not shown for sale and Post all and Post next bought skip them. Select one to return it."
                     ),
             }, "hidden")
-            UI.postButton:Disable()
+            UI.postButton.gate(false)
             UI.sellCheck:Disable()
             UI.chooseAH:Hide()
             UI.chooseVendor:Hide()
@@ -697,7 +700,7 @@ ForeverFlip.classicWindow(function()
                 L("Select an item. Its current listings are read to suggest a price."),
                 #items > 0 and concealed > 0 and UI.common.concealedText(concealed) or nil,
             }, "empty")
-            UI.postButton:Disable()
+            UI.postButton.gate(false)
             UI.refreshPostNext()
             UI.sellCheck:Disable()
             UI.chooseAH:Hide()
@@ -867,7 +870,7 @@ ForeverFlip.classicWindow(function()
             end
         end
         UI.sellBox.set(lines, item.key)
-        UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
+        UI.postButton.gate(UI.sellPrice:GetText() ~= "", true)
         UI.refreshPostNext()
         local wanted = U.parseMoney(UI.sellPrice:GetText())
         local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
@@ -1069,8 +1072,9 @@ ForeverFlip.classicWindow(function()
             end
             return {
                 head .. "  " .. string.format(
-                    L("expected %s  •  %s chance all sell in the %s left"),
+                    L("expected %s  •  %s chance one sells, %s all, in the %s left"),
                     value,
+                    percent(o.one),
                     percent(o.p),
                     UI.duration(a.timeLeft or 0)
                 ) .. advised,
@@ -1187,8 +1191,7 @@ ForeverFlip.classicWindow(function()
             lines[#lines + 1] = gold("Sales")
                 .. " "
                 .. string.format(L("~%.1f/day at your price, from %s"), plan.rate, UI.estimateSource(plan.estimated))
-                .. "  •  "
-                .. L("few seen, chances kept wide")
+                .. (plan.thin and ("  •  " .. L("few seen, chances kept wide")) or "")
         elseif plan.rate then
             lines[#lines + 1] = string.format(
                 L("%s about %.1f a day at your price (%.0f seen in %d h of scans)%s"),

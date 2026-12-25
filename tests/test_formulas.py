@@ -8,14 +8,14 @@ from test_selling_flow import AntiUndercutTests
 
 class SaleChancesTests(unittest.TestCase):
     def test_a_far_tail_is_not_read_as_certain(self):
-        run(SETUP + '''local T = ForeverFlip.Trade
-        local p = T.saleChances(1000, 24, 48)(2000)
+        run(SETUP + '''local M = ForeverFlip.Market
+        local p = M.saleChances(1000, 24, 48)(2000)
         assert(p > 2e-5 and p < 5e-5, 'about 0.0031%: ' .. p)
-        local q = T.saleChances(1000, 24, 48)(1500)
+        local q = M.saleChances(1000, 24, 48)(1500)
         assert(q > 0.9 and q < 1, tostring(q))''')
 
     def test_the_tail_falls_as_k_grows(self):
-        run(SETUP + '''local tail = ForeverFlip.Trade.saleChances(30, 12, 24)
+        run(SETUP + '''local tail = ForeverFlip.Market.saleChances(30, 12, 24)
         local last = 1
         for k = 1, 200 do local p = tail(k); assert(p <= last + 1e-12, k); last = p end
         assert(tail(0) == 1)''')

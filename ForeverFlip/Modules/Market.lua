@@ -1982,6 +1982,39 @@ function M.expectedSold(tail, ahead, qty)
     return units
 end
 
+-- The same for a rate a day that is known, but not from which hours: sales come in bursts, so the
+-- chances stay as wide as those of half a sale (M.RATE_SHAPE).
+-- Past M.RATE_EXACT units the sum over them is the error function to four digits.
+M.RATE_SHAPE, M.RATE_EXACT = 0.5, 64
+function M.rateChances(perDay, t)
+    local mean = perDay * t / 24
+    if mean <= 0 then
+        return function(k)
+            return k <= 0 and 1 or 0
+        end
+    end
+    local near = M.saleChances(0, 24 * M.RATE_SHAPE / perDay, t, M.RATE_SHAPE, 0)
+    return function(k)
+        if k <= M.RATE_EXACT then
+            return near(k)
+        end
+        return 1 - erf(math.sqrt((k - 0.5) / (2 * mean)))
+    end
+end
+
+-- Chances of a lot behind `ahead` cheaper units: the buyers of any price (`shelf`) have to clear those
+-- and the lot, and as many have to pay the lot's own price (`atPrice`), so the smaller chance counts.
+-- Both are tails of P(N >= k). Counting the cheaper units against the buyers of the lot's price alone
+-- said 0% for 23,900 lots of which 18% sold one unit (docs/analytics-model.md).
+function M.behind(atPrice, shelf, ahead)
+    if ahead <= 0 then
+        return atPrice
+    end
+    return function(k)
+        return k <= 0 and 1 or math.min(shelf(ahead + k), atPrice(k))
+    end
+end
+
 -- How sure a resale is to pay back at its Sells at price: a number from 0 to 1, the chance that
 -- buyers take the units at that price within M.SURE_HOURS.
 --   n     units seen bought at or above M.SOLD_FLOOR of the price (decayed, lot-tracked full
@@ -2131,6 +2164,17 @@ function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue, u
         { units = sold, real = 1, site = true }
     )
     return usual > 0 and usual < price and sure * usual / price or sure, parts
+end
+
+-- The chance that all `qty` units sell when one of them does with the chance `sure`, with tail(k) the
+-- chances of k units (M.rateChances, M.behind). The tail says how fast the chance falls with the units,
+-- raised where Sure of one unit is higher than its own.
+function M.stackSure(sure, tail, qty)
+    if qty <= 1 then
+        return sure
+    end
+    local one = tail(1)
+    return one > 0 and math.min(sure, tail(qty) * math.max(1, sure / one)) or 0
 end
 
 -- A price war: the undercuts an hour of an item whose cheapest price was cut again and again in the
@@ -3930,6 +3974,101 @@ function M.ringBefore(text, now, size, before)
         end
     end
     return count, sum, latest
+end
+
+-- Sales above the usual price
+-- The site works Est./day and Sure out at an item's usual price. What sells above it is read from the
+-- item's own past: the units sold in the hours of the last day and on the days before (two weeks, half
+-- the weight every 3 days) while the usual price stood that high, as a share of those sold while it stood
+-- at today's. An item with little past leans on what all items showed: at p times the usual price the
+-- sales fall with the fourth power of p. In proportion to the price, as before, Est./day came to 5
+-- times what sold at 1.1 times the usual price and to 21 times at 1.5 (docs/analytics-model.md).
+M.ABOVE_FLOOR = 0.95 -- a usual price of this share of a price or more counts as reaching it
+M.ABOVE_POWER = 4
+M.ABOVE_DAYS = 0.5 -- days of sales the rule of all items weighs as much as
+
+-- What the item read last sold at each level of its usual price: a scan asks about several prices of
+-- one item in turn.
+local levels = { n = 0, price = {}, sold = {}, hourPrice = {}, hourSold = {} }
+local function slotValue(last, values, count, slot)
+    local i = last and count - last + slot
+    return i and i >= 1 and i <= count and values[i] or nil
+end
+local function addLevel(l, price, units)
+    if U.finite(price) and price > 0 and U.finite(units) and units > 0 then
+        l.n = l.n + 1
+        l.price[l.n], l.sold[l.n] = price, units
+    end
+end
+local function siteLevels(h, now)
+    local l, hour = levels, math.floor(now / 3600)
+    local days = type(h.days) == "table" and h.days or nil
+    if
+        l.h == h
+        and l.hour == hour
+        and l.prices == h.siteHours
+        and l.units == h.siteSoldHours
+        and l.days == days
+        and l.dayCount == (days and #days)
+    then
+        return l
+    end
+    l.h, l.hour, l.prices, l.units = h, hour, h.siteHours, h.siteSoldHours
+    l.days, l.dayCount = days, days and #days
+    l.n = 0
+    local lastPrice, prices, priceCount = ringRead(h.siteHours, l.hourPrice)
+    local lastSold, sold, soldCount = ringRead(h.siteSoldHours, l.hourSold)
+    local recent, watched = 0, 0
+    for back = 0, M.HOURS_KEPT - 1 do
+        local price = slotValue(lastPrice, prices, priceCount, hour - back)
+        local units = slotValue(lastSold, sold, soldCount, hour - back)
+        if price or units then
+            local weight = 0.5 ^ (back * 3600 / M.SALE_HALF_LIFE)
+            watched, recent = watched + weight, recent + weight * (units or 0)
+            addLevel(l, price, weight * (units or 0))
+        end
+    end
+    l.perDay = lastSold and watched > 0 and recent / watched * 24 or nil
+    -- The hours reach into yesterday: with them the days start the day before it.
+    local today = math.floor(now / 86400)
+    local first = lastSold and 2 or 0
+    for _, d in ipairs(days or {}) do
+        local back = U.finite(d.d) and today - d.d or -1
+        if back >= first and back < 14 and U.dayShared(d) then
+            addLevel(l, d.m, 0.5 ^ (back * 86400 / M.SALE_HALF_LIFE) * (d.ls and d.cs or not d.ls and d.s or 0))
+        end
+    end
+    return l
+end
+
+-- The share of an item's sales (`perDay` a day at its usual price) that is left at `price`: 1 up to the
+-- usual price, never more than the usual price is of `price`.
+function M.shareAbove(h, usual, price, perDay, now)
+    if not U.finite(usual) or usual <= 0 or not U.finite(price) or price <= usual then
+        return 1
+    end
+    local all, above = 0, 0
+    if h then
+        local l = siteLevels(h, now)
+        for i = 1, l.n do
+            if l.price[i] >= M.ABOVE_FLOOR * usual then
+                all = all + l.sold[i]
+                if l.price[i] >= M.ABOVE_FLOOR * price then
+                    above = above + l.sold[i]
+                end
+            end
+        end
+    end
+    local part = usual / price
+    local assumed = M.ABOVE_DAYS * perDay
+    local share = all + assumed > 0 and (above + assumed * part ^ M.ABOVE_POWER) / (all + assumed)
+        or part ^ M.ABOVE_POWER
+    return math.min(part, share)
+end
+
+-- Units a day buyers take at whatever is cheapest: the site's rate, or its last day when that was busier.
+function M.shelfRate(h, perDay, now)
+    return math.max(perDay, h and siteLevels(h, now).perDay or 0)
 end
 
 -- Compare two local market observations roughly 24 hours apart. Daily

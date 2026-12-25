@@ -19,9 +19,8 @@ class LayerTests(unittest.TestCase):
         used = set(re.findall(r'\bF\.([A-Z][A-Za-z]*)', code('Market.lua')))
         self.assertEqual(used - {'Util', 'Market'}, set())
 
-    def test_market_works_unwired_and_trade_keeps_the_sure_maths_names(self):
-        run(SETUP + '''local F=ForeverFlip;local M,T=F.Market,F.Trade
-        assert(T.saleChances==M.saleChances and T.expectedSold==M.expectedSold)
+    def test_market_works_unwired(self):
+        run(SETUP + '''local F=ForeverFlip;local M=F.Market
         local saved={};for k,v in pairs(M.env) do saved[k]=v end
         for k in pairs(M.env) do M.env[k]=function() end end
         M.env.clock=function() return 0 end

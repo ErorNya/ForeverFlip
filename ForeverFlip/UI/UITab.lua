@@ -337,19 +337,15 @@ end
 
 function UI.refreshPostAll(slice)
     local allList, worthyList = F.Trade.toPostAll(false, slice), F.Trade.toPostAll(true, slice)
-    local all, worthy = #allList, #worthyList
     -- Without a price for any item the click only reads the prices (Trade.postReady): the label
     -- says so, and the next click posts.
-    local function label(name, list)
-        if #list > 0 and not F.Trade.postReady(list) then
-            return L("Check prices") .. " (" .. #list .. ")"
-        end
-        return L(name) .. " (" .. #list .. ")"
+    local function offer(b, name, list)
+        local posts = F.Trade.postReady(list)
+        b:SetText(L(#list > 0 and not posts and "Check prices" or name) .. " (" .. #list .. ")")
+        b.gate(#list > 0 and not F.Trade.posting, posts)
     end
-    UI.postAll:SetText(label("Post all", allList))
-    UI.postAll:SetEnabled(all > 0 and not F.Trade.posting and F.Trade.wayShown())
-    UI.postAuction:SetText(label("Post AH-worthy", worthyList))
-    UI.postAuction:SetEnabled(worthy > 0 and not F.Trade.posting and F.Trade.wayShown())
+    offer(UI.postAll, "Post all", allList)
+    offer(UI.postAuction, "Post AH-worthy", worthyList)
 end
 
 -- The Best column of the Sell page: where one unit brings the most, and how much.
@@ -810,12 +806,20 @@ function UI.common.approvePost(queue, kept)
     end
 end
 
+-- Whether a click on Post next posts, and does not only read a price: `approve` from approvePost.
+function UI.common.nextPosts(approve, queue)
+    if approve then
+        return approve.price ~= nil
+    end
+    return F.Trade.postReady(queue)
+end
+
 function UI.refreshPostNext(slice)
     local queue, kept = F.Trade.toPost(slice)
     local approve = UI.common.approvePost(queue, kept)
     UI.postNext.approve = approve
     UI.postNext:SetText(L(approve and "Approve once" or "Post next"))
-    UI.postNext:SetEnabled((approve or #queue > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
+    UI.postNext.gate((approve or #queue > 0) and not F.Trade.posting, UI.common.nextPosts(approve, queue))
     return queue
 end
 

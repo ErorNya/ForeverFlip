@@ -145,7 +145,8 @@ class TransferTests(unittest.TestCase):
         UI.show('transfer')
         local t=UI.transferState
         local r=t.table.rows[1]
-        assert(t.bar.text:GetText():find('Alliance AH.*Neutral AH'))
+        assert(t.bar.text:GetText():find('Alliance AH.*Neutral AH') and t.bar.text:IsShown(), 'the bar names the direction')
+        assert(t.swap:GetParent()==t.bar, 'and turns it round, not a menu')
         tooltipLines={}
         t.bar.middle:GetScript('OnEnter')(t.bar.middle)
         local whole=GameTooltip:GetText()..table.concat(tooltipLines,'|')

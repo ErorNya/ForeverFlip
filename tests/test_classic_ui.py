@@ -94,7 +94,7 @@ class ClassicUI(unittest.TestCase):
             s.maxPricePercent = 0
             C_AuctionHouse.GetAvailablePostCount = function() return 20 end
             T.wayFree = function() return true end
-            T.wayShown = function() return true end
+            T.postShown = function() return true end
             local function price() T.prices['c:10'] = { at = F.Engine.clock(), rows = { { unit = 90000, qty = 100 } } } end
             UI.show('sell:sale')
             putBag(0, 1, 10, 20)
@@ -500,8 +500,32 @@ class ClassicUI(unittest.TestCase):
         """)
         clean(lua)
 
+    def test_undercuts_tell_the_chance_of_one_unit_and_of_all_from_the_site_sales(self):
+        lua = classic()
+        lua.execute("""
+            local T = F.Trade
+            fullScan(); F.Scan.last.groups = nil
+            owned = {{auctionID = 6, itemKey = {itemID = 30}, quantity = 1, buyoutAmount = 25000, status = 0, timeLeftSeconds = 43200}}
+            fire('OWNED_AUCTIONS_UPDATED')
+            T.prices['i:30'] = { rows = {{unit = 20000, qty = 2}}, at = now }
+            F.Deals.rateOf = function() return { known = true, perDay = 4, siteAt = now } end
+            UI.show('undercuts')
+            UI.fightSelected = 6
+            UI.refreshUndercuts()
+            local said = {}
+            for _, w in ipairs(widgets) do
+                local text = w:IsVisible() and w.GetText and w:GetText()
+                if type(text) == 'string' then said[#said + 1] = text end
+            end
+            said = table.concat(said, ' ')
+            local wait = T.fightPlans()[1].wait
+            assert(said:find(UI.pct(wait.one) .. '% chance one sells, ' .. UI.pct(wait.p) .. '% all', 1, true), said)
+            assert(said:find("from the site's sales", 1, true) and not said:find('few seen', 1, true), said)
+        """)
+        clean(lua)
+
     def test_post_and_cancel_stay_on_while_a_sniper_search_holds_the_way(self):
-        # Modern keeps them on (T.wayShown); Classic still blinked with every search of the sniper.
+        # Modern keeps them on (T.postShown, T.wayShown); Classic still blinked with every search of the sniper.
         lua = classic()
         lua.execute("""
             fullScan()
@@ -513,9 +537,14 @@ class ClassicUI(unittest.TestCase):
             end
             run(1.1);answer();UI.refresh()
             local sniper={key='c:999',item={id=999,kind='commodity'},source='sniper',at=now,callbacks={}}
+            local function frame() UI.postButton:GetScript('OnUpdate')(UI.postButton, 0.05) end
+            pointerAway=true
             F.Deals.search=sniper;UI.refresh()
             assert(UI.postButton:IsEnabled(), 'Post stays on')
-            F.Deals.search=nil
+            pointerAway=false;frame()
+            assert(not UI.postButton:IsEnabled(), 'over the window it waits for the last answer')
+            F.Deals.search=nil;frame()
+            assert(UI.postButton:IsEnabled(), 'and is on with it')
             owned={{auctionID=6,itemKey={itemID=10},quantity=20,buyoutAmount=150,status=0,timeLeftSeconds=7200}}
             fire('OWNED_AUCTIONS_UPDATED')
             UI.show('auctions')
@@ -808,7 +837,7 @@ class ClassicUI(unittest.TestCase):
             UI.refreshSell()
             local msg=UI.sellBox.full()
             assert(msg:find(UI.siteDemandNote(),1,true),msg)
-            assert(msg:find(UI.C.warn..'~3.6|r',1,true),msg)
+            assert(msg:find(UI.C.warn..'~0.5|r',1,true),msg)
             local old=D.rateOf(key,h,100,at+4*3600,2)
             local check=UI.perDayText(old.perDay,D.qualityAt(key,100,at+4*3600),old)..' | '..UI.rateSource(old)
             assert(check:find(UI.C.dim..'~7.2|r',1,true) and check:find('Site (old data)',1,true),check)

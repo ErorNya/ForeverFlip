@@ -218,7 +218,7 @@ class AntiUndercutTests(unittest.TestCase):
         end
         F.Deals.rateOf = function() return { known = true, perDay = 4, siteAt = now } end
         local plan = T.fightPlans()[1]
-        assert(plan.estimated == 'site' and plan.rate == 4 and plan.thin, tostring(plan.estimated))
+        assert(plan.estimated == 'site' and plan.rate == 4 and not plan.thin, tostring(plan.estimated))
         assert(not plan.wait.unknown and plan.wait.p and plan.wait.p > 0, 'waiting has a chance')
         assert(not plan.undercut.guess and plan.undercut.p, 'so has an undercut')
         assert(plan.answersHourly and plan.answers > 0, 'rivals from the hourly prices')''')
@@ -365,7 +365,7 @@ class UndercutModelTests(unittest.TestCase):
     PLAN = AntiUndercutTests.PLAN
 
     def test_thin_sales_keep_the_chances_wide(self):
-        run(QUIET_SETUP + '''local T = F.Trade
+        run(QUIET_SETUP + '''local M = F.Market
         -- P(N >= k) for N ~ Poisson(m): the chances of a plain, known rate.
         local function atLeast(k, m)
             local term, below = math.exp(-m), 0
@@ -373,21 +373,21 @@ class UndercutModelTests(unittest.TestCase):
             return 1 - below
         end
         -- 4 units seen in 1 hour: a plain rate says 2 sales in 5 hours are near sure.
-        local thin = T.saleChances(4, 1, 5)(2)
+        local thin = M.saleChances(4, 1, 5)(2)
         local plain = atLeast(2, 4 / (1 + 4) * 5)
         assert(thin < plain - 0.05, thin .. ' vs ' .. plain)
         -- With many sales the belief narrows to the plain rate.
-        local rich = T.saleChances(4000, 1000, 5)(2)
+        local rich = M.saleChances(4000, 1000, 5)(2)
         assert(math.abs(rich - atLeast(2, 4000 / 1004 * 5)) < 0.02, tostring(rich))
-        assert(T.saleChances(3, 10, 0)(1) == 0 and T.saleChances(3, 10, 5)(0) == 1)''')
+        assert(M.saleChances(3, 10, 0)(1) == 0 and M.saleChances(3, 10, 5)(0) == 1)''')
 
     def test_a_stack_sells_in_part(self):
-        run(QUIET_SETUP + '''local T = F.Trade
-        local tail = T.saleChances(2000, 96, 24) -- about 500 a day
-        local units = T.expectedSold(tail, 0, 80)
+        run(QUIET_SETUP + '''local M = F.Market
+        local tail = M.saleChances(2000, 96, 24) -- about 500 a day
+        local units = M.expectedSold(tail, 0, 80)
         assert(units > 79, 'a big demand sells the stack: ' .. units)
-        local slow = T.saleChances(40, 96, 24) -- about 10 a day
-        local part = T.expectedSold(slow, 0, 80)
+        local slow = M.saleChances(40, 96, 24) -- about 10 a day
+        local part = M.expectedSold(slow, 0, 80)
         assert(part > 5 and part < 20, 'part of the stack, not nothing: ' .. part)''')
 
     def test_wait_counts_the_deposit_back_and_own_lots_ahead(self):
@@ -402,15 +402,16 @@ class UndercutModelTests(unittest.TestCase):
         local floorValue = w.units * F.Market.net(25000, 1) + (1 - w.units) * alone.fallback
         assert(w.ev > floorValue, 'the deposit comes back with the sale')''')
 
-    def test_rival_answers_shorten_an_undercut(self):
-        run(self.PLAN + '''local calm = T.fightPlans()[1]
-        local h = F.Data.market(F.db, F.Engine.scope()).history['i:30']
-        h.sales = { hours = 10, pairs = 3, at = now, b = {}, cuts = 30 }
+    def test_rival_answers_are_shown_and_taken_off_nothing(self):
+        run(self.PLAN + '''F.db.settings.duration = 2 -- Auto would post for a shorter time
+        local calm = T.fightPlans()[1]
+        F.Market.undercutRate = function() return { cuts = 30, perHour = 30 / 14 } end
+        F.Market.priceWar = function() return true end
         local fire_ = T.fightPlans()[1]
         assert(fire_.answers > 24, 'about 2 answers an hour: ' .. fire_.answers)
         assert(fire_.war, 'a price war')
-        assert(fire_.undercut.answered > 0.9 and fire_.undercut.ev < calm.undercut.ev,
-            fire_.undercut.ev .. ' vs ' .. calm.undercut.ev)
+        assert(calm.undercut.answered < 0.1 and fire_.undercut.answered > 0.9, 'a rival comes first')
+        assert(fire_.undercut.units == calm.undercut.units, 'the sales were counted while rivals undercut')
         UI.show('undercuts'); UI.undercutTable.rows[1]:Click()
         local message = UI.warBar.text:GetText()
         assert(message:find('Linen Bag') and message:find('deposit'), message)

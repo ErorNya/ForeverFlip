@@ -45,8 +45,9 @@ purchase `m`, the queue ahead (units listed below the price at the last scan, `M
 that scan is under 24 h old); a negative binomial tail on the purchase rate (prior 0.5 purchases over 4 h, × own trust),
 × freshness `0.5^(age/30 days)`, at most `M.UNSEEN_SURE_MAX` = 0.5 while no unit was seen sold at the price. One Sure for an
 item and a price, whatever the
-quantity: the chance a lot listed at that price sells (`Deals.sureAt` asks for one unit), the same
-on the tooltip, Deals and Selling; the quantity is Est./day's to say. Deals still weigh all their
+quantity: the chance one unit listed at that price sells (`Deals.sureAt`). Deals work it out for after the purchase, with the cheaper
+lots gone; the tooltip and Selling count the lots on sale. The chance that everything a deal leaves to sell is sold
+(`Deals.stackSure`) stands after a slash in the Sure column and in the deal's tooltip. Deals weigh all their
 units when judging the money (`M.expectedProfit`, "not selling"). The 80% limits are not shown.
 Fallback on `h.flow`, capped at 0.5, with the same listed-below queue.
 
@@ -61,6 +62,42 @@ How Sure moves with the price: with `n(p)` the units bought at ≥ 0.85·p and `
 listed below p, `n` never grows and `L` never shrinks as p rises. The purchase size `m` is read from the purchases near p
 and can break this a little: a dearer price read surer by more than 0.02 in 0.3 to 1.1% of the steps. The pass over all lower
 prices that used to prevent it did not change the error and took most of the time on items with a long log.
+
+**Above the usual price** the site's figures (`Deals.siteStands`) are made for the usual price and have to be carried over.
+
+- Est./day × `M.shareAbove`: the share of the item's sales of the last two weeks (half-life 3 days) that fell into hours and days whose
+  own usual price came within 5% of the asked one or above it. Half a day of sales is added by the rule of all items, `(usual / price)^4`,
+  and the share is never more than `usual / price`.
+- Sure stays the site's figure × `usual / price` when nothing cheaper is left beside the lot, which is what a deal leaves. While cheaper
+  units stay it is at most the chance of one unit behind them (`M.behind`). A site quote without a newer check or scan counts 30% of the listed
+  units as cheaper, because the site takes its usual price where the listing reaches that share.
+- A lot of q units behind k cheaper ones sells whole when buyers of any price take k + q units and buyers of its own price take q. The
+  smaller chance counts. Both follow `M.rateChances`, a negative binomial of shape 1/2 round the known rate, because sales come in bursts.
+- The whole stack has the chance of its units by the same tail, raised to agree with Sure at one unit (`M.stackSure`).
+
+**Undercuts** (`Trade.fightPlan`) go by the same sales as Deals: the site's while it leads, else the own scans, else similar items.
+
+These rules were fitted on the first five days of ten days of Blizzard's hourly data of one house (15 to 25 December 2026) and then replayed on all
+ten through the addon's own Lua, the released 3.8.0 against the new code: 4,000 commodity and 4,000 item moments with a Sure of 30% and more, and
+as many with 50% and more where a purchase had just cleared the shelf. In brackets the last five days alone.
+
+| Commodities | Sold | 3.8.0 said | Now |
+|---|---:|---:|---:|
+| Undercuts, Wait: one unit sells before the auction ends | 24% (25%) | 12% (12%) | 28% (28%) |
+| … of the lots given under 1% | | 18% of 23,873 sold | 1.3% of 6,459 sold |
+| Undercuts, Wait: a quarter of a day's sales, all of it | 12% (13%) | 7% (7%) | 18% (18%) |
+| Est./day at 1.1 × the usual price, said / sold | 1 | 4.8 (4.2) | 2.7 (2.2) |
+| Est./day at 1.5 × | 1 | 20.7 (19.0) | 4.4 (4.1) |
+| Est./day at 1.5 × on a cleared shelf | 1 | 3.9 (5.0) | 1.4 (1.9) |
+| Sure at 1.25 × on a cleared shelf | 94% (92%) | 84% (84%) | 84% (84%) |
+| Sure at 1.25 × while cheaper lots stay | 45% (46%) | 70% (70%) | 49% (49%) |
+| Whole stack of a tenth of a day's sales, cleared shelf | 72% (72%) | 55% (55%) | 67% (68%) |
+| Whole stack of a day's sales | 33% (33%) | 54% (54%) | 31% (31%) |
+| Whole stack of two days' sales | 16% (16%) | 2% (2%) | 18% (18%) |
+
+For items the same: Wait for one unit 8% sold, 13% before, 11% now; Est./day at 1.5 × 6.8 before and 2.0 now; Sure at 1.25 × beside cheaper lots 27% sold,
+50% before, 28% now; a stack of a day's sales 38% sold, 55% before, 36% now. Known limits: Est./day far above the usual price is still
+too high for commodities, and one house was measured.
 
 ## 3. Biases found
 
@@ -99,7 +136,8 @@ Wilson-Hilferty quantile), counted in purchases of `m` units: twenty units bough
 `M.sureLimits(sure, parts)` gives Sure at the lower and upper rate limits from the parts `M.confidence` returned (kept for
 the calibration; pages show only the figure itself). `M.calibration` (Brier score, five
 bins) and `M.rateCheck` (predicted vs invoiced units) compare predictions with what happened, once
-posts record the Sure/Est./day they were made with.
+posts record the Sure/Est./day they were made with. Posts keep the figures their page showed (`Trade.post`), the site's estimates too.
+The Sure is for two days: a two-hour post that is not posted again sells less often than its Sure says.
 
 Thresholds: `M.RELIABLE_PAIRS` = 4, `M.RELIABLE_HOURS` = 8 (after 2 hours the typical Est./day was off × 6.5,
 after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,

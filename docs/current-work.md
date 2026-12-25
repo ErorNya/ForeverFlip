@@ -31,6 +31,15 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
+## Not released yet
+
+- Post waits until a click will post (T165). Buy, Bid and Cancel keep their earlier rule, because a grey Buy cost players deals.
+- Between houses shows its direction in the bottom bar with **Other direction** beside it (T166).
+- The Modern My auctions bar keeps only **Cancel auction** and **Relist cheaper**, so its sums fit (T167). Classic keeps its buttons.
+- Undercuts goes by the same sales as Deals, Est./day above the usual price follows the item's own past, Deals shows the chance of the whole
+  quantity beside Sure, and posts keep the Sure the page showed (T168). The [sales model](analytics-model.md#2-formulas) has the replay of ten
+  days. Sure of a deal above the usual price was left as it was, because the replay found it honest once the cheaper lots are bought.
+
 ## Released in 0x38, in-game checks open
 
 The work chosen from the 23 December research is on `main` of all three repositories. The site's `main` is only on the
@@ -245,7 +254,7 @@ What differs from the preview on purpose:
 
 - The window is 1180 by 748 px, as the preview draws it. The specification says 787 px high.
 - Names of items keep the game's quality colours, and the Warcraft look uses the game's own art and fonts.
-- Actions the preview does not show (Ignore item, Ignore seller, Relist cheaper, Refresh, Other direction) stay
+- Actions the preview does not show (Ignore item, Ignore seller, Relist cheaper, Refresh) stay
   behind **…**. Posting in Simple mode keeps its price, quantity and duration.
 - Expected is in the hover of Profit under the table. Levelling has a **From** field, because the plan starts at
   the character's skill.

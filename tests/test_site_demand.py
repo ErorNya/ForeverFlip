@@ -148,12 +148,14 @@ class SiteDemand(unittest.TestCase):
             assert(F.Raw.importCommunity()==1)
         end
         replace(32500,825000,'ac.01')
-        assert(D.rateOf(key,h,100,now).perDay==3.25 and D.rateOf(key,h,200,now).perDay==1.625)
+        local dear=D.rateOf(key,h,200,now).perDay
+        assert(D.rateOf(key,h,100,now).perDay==3.25 and dear>0 and dear<=3.25/16, 'the fourth power of the price: '..dear)
         local demand=D.siteDemand(key,h,100,now)
         assert(demand and demand.perDay==3.25 and demand.hours==2 and demand.pairs==1)
         -- A minute old: the age takes less than a thousandth off.
         local function near(got,want) return got and got<=want and want-got<0.001 end
-        assert(near(D.sureOf(key,100,15,now),0.825) and near(D.sureOf(key,200,1,now),0.4125))
+        assert(near(D.sureOf(key,100,15,now),0.825) and near(D.sureOf(key,200,1,now,D.BOUGHT_OUT),0.4125))
+        assert(D.sureOf(key,200,1,now)<0.2, 'the site lists 5: two of them are cheaper and stay')
         assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find(UI.C.good.."~82%",1,true))
         assert(not D.rateOf('c:11',h,100,now).known)
         assert(not D.rateOf(key,h,100,at-601).known and not D.siteSure(key,100,1,at+S.MAX_AGE+1))
@@ -251,8 +253,8 @@ class SiteDemand(unittest.TestCase):
         UI.refreshSell()
         local text=UI.sellBox.full()
         assert(text:find(UI.siteDemandNote(),1,true),text)
-        assert(text:find(UI.C.warn..'~3.6|r',1,true),text)
-        assert(UI.sellInsight.metrics[3]:GetText()=='~13 h',UI.sellInsight.metrics[3]:GetText())
+        assert(text:find(UI.C.warn..'~0.5|r',1,true),text)
+        assert(UI.sellInsight.metrics[3]:GetText()=='~4.4 d',UI.sellInsight.metrics[3]:GetText())
         ''')
 
     def test_stale_site_demand_is_muted_and_never_blends_into_a_fresh_local_sample(self):
@@ -290,7 +292,7 @@ class SiteDemand(unittest.TestCase):
         run(SITE + '''
         local e=D.rateOf(key,h,100,now)
         assert(e.known and e.perDay==7.2 and e.siteOnly and e.siteAt==at and e.age==60 and not e.stale)
-        assert(D.rateOf(key,h,200,now).perDay==3.6)
+        assert(D.rateOf(key,h,200,now).perDay==0.45)
         assert(not D.rateOf('c:11',h,100,now).known)
         assert(not D.rateOf(key,h,100,at-601).known)
         assert(not D.rateOf(key,h,100,at+S.MAX_AGE+1).known)
@@ -342,7 +344,7 @@ class SiteDemand(unittest.TestCase):
             UI.fillInsight(v,{key=key,qty=2,price=10},h,now)
             assert(v.metrics[3]:GetText()=='~7 h' and label=='Site',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,sellPrice=200},h,now)
-            assert(v.metrics[3]:GetText()=='~13 h' and label=='Site',v.metrics[3]:GetText())
+            assert(v.metrics[3]:GetText()=='~4.4 d' and label=='Site',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,perDay=2},h,now)
             assert(v.metrics[3]:GetText()=='~1.0 d' and not label)
             UI.fillInsight(v,{key=key,qty=2,vendor=true},h,now)

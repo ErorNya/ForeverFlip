@@ -101,19 +101,15 @@ ForeverFlip.classicWindow(function()
 
     function UI.refreshPostAll()
         local allList, worthyList = F.Trade.toPostAll(), F.Trade.toPostAll(true)
-        local all, worthy = #allList, #worthyList
         -- Without a price for any item the click only reads the prices (Trade.postReady): the label
         -- says so, and the next click posts.
-        local function label(name, list)
-            if #list > 0 and not F.Trade.postReady(list) then
-                return L("Check prices") .. " (" .. #list .. ")"
-            end
-            return L(name) .. " (" .. #list .. ")"
+        local function offer(b, name, list)
+            local posts = F.Trade.postReady(list)
+            b:SetText(L(#list > 0 and not posts and "Check prices" or name) .. " (" .. #list .. ")")
+            b.gate(#list > 0 and not F.Trade.posting, posts)
         end
-        UI.postAll:SetText(label("Post all", allList))
-        UI.postAll:SetEnabled(all > 0 and not F.Trade.posting and F.Trade.wayShown())
-        UI.postAuction:SetText(label("Post AH-worthy", worthyList))
-        UI.postAuction:SetEnabled(worthy > 0 and not F.Trade.posting and F.Trade.wayShown())
+        offer(UI.postAll, "Post all", allList)
+        offer(UI.postAuction, "Post AH-worthy", worthyList)
     end
 
     -- The Best column of the Sell page: where one unit brings the most, and how much.
@@ -289,7 +285,7 @@ ForeverFlip.classicWindow(function()
         local approve = UI.common.approvePost(queue, kept)
         UI.postNext.approve = approve
         UI.postNext:SetText(approve and L("Approve once") or L("Post next bought") .. " (" .. #queue .. ")")
-        UI.postNext:SetEnabled((approve or #queue > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
+        UI.postNext.gate((approve or #queue > 0) and not F.Trade.posting, UI.common.nextPosts(approve, queue))
     end
 
     -- How long ago a time was: "5 min ago", "3 h ago", "2 d ago".

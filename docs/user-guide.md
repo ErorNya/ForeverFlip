@@ -143,8 +143,8 @@ page and **Welcome window** in the [launcher](#launcher-options-and-bug-reports)
 ## Between houses
 
 **Deals → Between houses** plans what to buy at your faction's auction house and sell at a neutral
-one, or back. The footer shows the route and the bag slots it needs. **Other direction**, behind the **…**
-button, reverses the route before you start a trip, and **Houses** opens the Advisor's comparison. Scan both houses first,
+one, or back. The footer shows the route and the bag slots it needs. **Other direction** beside it
+reverses the route before you start a trip, and **Houses** opens the Advisor's comparison. Scan both houses first,
 unless shared data newer than your scans covers them.
 
 1. **Add to list.** The trip's items become shopping deals at the house you buy in.
@@ -316,7 +316,7 @@ the strategy page explains common exclusions.
 | Sells at | The price to sell one unit at: list it at this price (a vendor deal: what a merchant pays for one). For a resale it is worked out from the market: just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units are bought as sell in a day at that price, and your own unsold stock of the item lowers the estimate. `*` when no sales were seen yet (the price is then only the asking price), or for a vendor deal when the safety margin is set. |
 | Profit | The whole deal's profit: what selling all the units brings after the 5% cut and the deposits, minus what buying them costs. For a shopping deal: the saving against your price. For a disenchant deal: the material value minus the cost. |
 | Est./day | For a resale: units per day that disappear near the Sells at price (how popular it is at that price). For other deals: the kind of deal. Hover the header for what it counts. |
-| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you hold or buy (see Est./day for that). It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. For a disenchant deal it is the chance that the materials are worth at least what you pay. Select a deal to see what the number is made of. |
+| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It is about one unit. When you buy or hold more, the chance that all of them sell follows after a slash (in Classic it is in the deal's tooltip): `95% / 34%` means one sells almost surely and the whole quantity in one case of three. It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. For a disenchant deal it is the chance that the materials are worth at least what you pay. Select a deal to see what the number is made of. |
 | Status | See below. |
 
 Click a column header to sort by it, and click it again to reverse the order. Use **<** and **>** to
@@ -518,7 +518,8 @@ back. Hidden items that are no longer in your bags stay listed there.
   difference is small. It chooses 24 hours without a sales estimate. Your choice here is kept for the
   next posts; Settings has no box for it.
 - **You receive**: the price times the quantity, less the auction house's cut.
-- **Post** creates the auction. Hover it for what buyers paid lately, what the units cost you and the
+- **Post** creates the auction. It is grey while the auction house cannot take the post, about half a second after a
+  price check, and turns on by itself. Hover it for what buyers paid lately, what the units cost you and the
   warnings for this item. With nothing selected the button reads **Post next**.
 
 - The [selling rules](#selling-rules) apply to every item alike: the price floor, the reserve, units per
@@ -605,13 +606,13 @@ saw them, because the game shows only the house you are at. From here they can b
 
 Buttons:
 
-- **Check prices** checks your listed items one after another, one search per second. An item a
+- **Check all** over the table (**Check prices** in Classic) checks your listed items one after another, one search per second. An item a
   full scan of the last 20 minutes saw only as many units of as you have listed is marked **only
   yours** without a search: WoW Forever does not answer a search for an item that nobody else sells.
   A lost reply looks the same as that silence, so **Only yours?** and **No answer** are not certain:
   an auction listed after the scan would not show. The next full scan tells.
-- **Refresh** reloads your auctions from the server.
-- **Search** looks the chosen item up on the Buy page.
+- The list loads by itself once a minute and after each post or cancel. Classic also has **Refresh**, which loads it now, and **Search**,
+  which asks the server for the chosen item's listings.
 - **Cancel auction** cancels the selected auction. The item comes back by mail. **The deposit is
   lost**, and the game may charge more for cancelling. Hover the button to see both sums before you click. The loss is booked in the journal once the
   cancel is confirmed (the next list of your auctions, about 2 seconds later, or the "Auction
@@ -642,22 +643,21 @@ waits a moment so a double click cannot answer it too. With no undercut auctions
 | Option | What it does | How it is valued |
 |---|---|---|
 | **wait** | Keep the auction. | The units of yours expected to sell before it ends, behind the cheaper units and your own cheaper lots of the item, at your price after the cut, with the deposit back; unsold units come back and are worth posting again. |
-| **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from For sale. | The units expected to sell at the new price while yours stays first, and behind the rival's next lot once a rival answers, less what cancelling costs and the new deposit. Not offered below the item's floor. |
-| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from **Shopping list → My list**. | Yours and the bought units sold at your price (rivals may answer here too), less what they cost. Not offered for more than 50 units or more money than one deal may use. |
+| **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from For sale. | The units expected to sell at the new price, less what cancelling costs and the new deposit. Not offered below the item's floor. |
+| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from **Shopping list → My list**. | Yours and the bought units sold at your price, less what they cost. Not offered for more than 50 units or more money than one deal may use. |
 | **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. The lots go on the shopping list; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target in a day, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
 | **to a vendor** | Cancel and sell to a merchant (the item joins the merchant's Sell all). | The merchant's price less what cancelling costs. |
 
-The chances come from the item's measured sales at the price of each option: buyers take the
-cheapest lots first, and the units sold in a time follow the sales seen in the full scans. With few
-sales seen the rate is uncertain, and the chances are kept wide on purpose: four units seen in one
-hour do not make a sale "97% sure". A stack can sell in part, and the page says how many units of
-it are expected to sell. Without measured sales the chances are unknown: waiting stays the advice
+The chances come from the same sales as Est./day and Sure in Deals: the site's while it has watched the item for longer than you, else those of your
+full scans. Buyers take the cheapest lots first, so every buyer of the item helps to clear the units ahead of yours, and then yours has to
+find buyers at its own price. For a stack **wait** shows the chance that one unit sells and the chance that all of them do, because a
+stack can sell in part, and the page says how many units are expected to sell. Without measured sales the chances are unknown: waiting stays the advice
 unless a merchant pays more.
 
 **Rivals.** Some sellers answer every undercut. How often the item is undercut between full scans
 (new lots posted below the cheapest) and how often you answered it in the last day give the rivals'
-answer rate; the page shows it when it is notable. A step down only lasts until the next answer, so
-undercutting is worth less on such items, and buying out or raising may be worth more.
+answer rate; the page shows it when it is notable. It is not taken off the expected units, because the sales were counted while
+others undercut.
 
 - **Answer next** answers the next auction whose advice is to act (undercut or to a vendor), one
   auction per click.

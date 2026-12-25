@@ -92,6 +92,10 @@ local function resale(rows, d, o)
     local age = not approx and type(parts) == "table" and U.finite(parts.age) and parts.age or 0
     local old = age >= M.SHOW_AGE and "  ·  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
     add(rows, L("Sure"), U.finite(sure) and UI.dealSureText(d, now) .. old or UI.common.none())
+    local all, units = F.Deals.stackSure(d, now)
+    if all then
+        add(rows, string.format(L("Sure, all %d"), units), UI.sureText(all))
+    end
     local quality = M.quality(o.history, d.exit, now)
     local from = o.brief and perDay and UI.rateSource(estimate, true)
     add(

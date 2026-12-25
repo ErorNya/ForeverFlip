@@ -44,7 +44,7 @@ class PeerRateTests(unittest.TestCase):
         assert(high < 4.8 and near(sale.prior, high), 'capped at its own upper limit: ' .. sale.prior)
         assert(near(sale.perDay, M.withPeers(0, 6, high)) and sale.perDay > 0, sale.perDay)
         local dear = D.saleability('c:99', history['c:99'], 2000, now)
-        assert(near(dear.prior, 2.4), 'at twice the usual price they count half: ' .. dear.prior)''')
+        assert(near(dear.prior, 0.3), 'at twice the usual price a sixteenth of them sells: ' .. dear.prior)''')
 
     def test_an_item_does_not_count_itself_and_needs_five_others(self):
         run(BASE + r'''local _, n = D.peerRate('c:101', history['c:101'])

@@ -147,6 +147,108 @@ class BuyBusyTests(unittest.TestCase):
         UI.buyDeal('c:10')
         assert(T.op and T.op.key == 'c:10', 'the next click buys')''')
 
+# A bag item selected on the Selling page of the Modern window, its price read. frame() is one frame of
+# the client for the posting button, `pointer` whether the pointer is on it.
+SELL_SETUP = QUIET_SETUP + '''fullScan(); F.Scan.last.groups = nil
+putBag(0, 1, 30, 1)
+UI.frame:Show(); UI.show('sell')
+for _, row in ipairs(UI.sellTable.rows) do if row.key == 'i:30' then row:Click(); break end end
+run(1.1)
+local b, pointer = UI.postButton, false
+b.IsMouseOver = function() return pointer end
+local function frame() b:GetScript('OnUpdate')(b, 0.05) end
+local function frames(seconds) for _ = 1, seconds * 20 do frame(); run(0.05) end end
+local function other(source)
+    return { key = 'c:999', item = { id = 999, kind = 'commodity' }, source = source, at = now, callbacks = {} }
+end
+'''
+
+
+class PostButtonTests(unittest.TestCase):
+    def test_post_waits_for_the_auction_house_after_the_price_check(self):
+        # The price came, the server was not ready for the next message yet, and Post was already on: the
+        # click was refused and the player had to press again.
+        run(SELL_SETUP + '''assert(D.search and D.search.key == 'i:30', 'the selection reads the price')
+        throttleReady = false
+        answer(); UI.refresh(); frame()
+        assert(not D.search and UI.sellPrice:GetText() ~= '', 'the price is there')
+        assert(not b:IsEnabled(), 'Post is off until the auction house takes a message')
+        throttleReady = true
+        frame()
+        assert(b:IsEnabled(), 'and on at once, without a redraw of the page')
+        b:Click()
+        assert(lastCall('PostItem') and F.Engine.message == 'post_sent', tostring(F.Engine.message))''')
+
+    def test_the_pointer_on_post_rests_the_background(self):
+        run(SELL_SETUP + '''answer(); UI.refresh(); run(1.1)
+        assert(D.startBatch('deals', { 'c:10', 'c:901', 'c:902' }), 'Check all runs')
+        run(D.SELL_REST + 1)
+        assert(D.search and D.search.key ~= 'i:30', 'and goes on beside the page')
+        frame()
+        assert(b:IsEnabled(), 'with the pointer elsewhere Post does not blink with its searches')
+        pointer = true; frame()
+        assert(not b:IsEnabled(), 'on the button it says that a click has to wait')
+        answer(); frames(0.5)
+        assert(not D.search and b:IsEnabled(), 'the next search waits and Post is on')
+        frames(3)
+        assert(not D.search and b:IsEnabled(), 'and stays on')
+        b:Click()
+        assert(lastCall('PostItem'), 'one click posts')''')
+
+    def test_a_pointer_left_on_post_does_not_stop_check_all(self):
+        run(SELL_SETUP + '''answer(); UI.refresh(); run(1.1)
+        pointer = true; frame()
+        assert(D.startBatch('deals', { 'c:10', 'c:901', 'c:902' }))
+        frames(UI.common.POST_HOLD - 1)
+        assert(not D.search, 'held for the click')
+        frames(3)
+        assert(D.search, 'it goes on')''')
+
+    def test_post_stays_on_while_the_sniper_works_and_the_pointer_is_away(self):
+        run(SELL_SETUP + '''answer(); UI.refresh()
+        pointerAway = true
+        D.search = other('sniper'); UI.refresh(); frame()
+        assert(b:IsEnabled())
+        pointerAway = false; frame()
+        assert(not b:IsEnabled(), 'over the window the sniper rests, so its last answer is waited for')
+        D.search = nil; frame()
+        assert(b:IsEnabled())''')
+
+    def test_a_stuck_client_does_not_keep_post_off(self):
+        run(SELL_SETUP + '''answer(); UI.refresh()
+        T.ownedDue = now + 60
+        throttleReady = false
+        run(1); frame()
+        assert(not b:IsEnabled())
+        run(F.AH.STUCK); frame()
+        assert(b:IsEnabled(), 'F.AH.ready lets one message through')
+        b:Click()
+        assert(lastCall('PostItem'), tostring(F.Engine.message))''')
+
+    def test_the_simple_window_waits_with_post_too(self):
+        run(QUIET_SETUP + '''fullScan(); F.Scan.last.groups = nil
+        putBag(0, 1, 30, 1)
+        UI.frame:Hide(); UI.setMode('simple'); UI.showSimple()
+        UI.simple.tabs.sell:Click()
+        local b = UI.simple.main
+        local function frames(seconds) for _ = 1, seconds * 20 do b:GetScript('OnUpdate')(b, 0.05); run(0.05) end end
+        frames(1)
+        assert(D.search and D.search.key == 'i:30' and not b:IsEnabled(), 'the price is on its way')
+        answer(); frames(1)
+        assert(b:GetText() == 'Post next' and b:IsEnabled(), b:GetText())
+        throttleReady = false; frames(0.2)
+        assert(not b:IsEnabled())
+        UI.simple.tabs.buy:Click()
+        b:SetEnabled(true); b:GetScript('OnUpdate')(b, 0.05)
+        assert(b:IsEnabled(), 'Buy keeps its own rules')''')
+
+    def test_post_without_an_item_stays_off(self):
+        run(SELL_SETUP + '''answer(); UI.refresh(); frame()
+        assert(b:IsEnabled())
+        UI.sellSelected = nil; UI.refresh(); frame()
+        assert(not b:IsEnabled())''')
+
+
 class BuyWayTests(unittest.TestCase):
     def test_a_busy_buy_click_holds_check_all_back(self):
         run(QUIET_SETUP + '''local D = F.Deals

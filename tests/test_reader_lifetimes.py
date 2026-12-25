@@ -33,6 +33,19 @@ class ReaderLifetimeTests(unittest.TestCase):
         assert(e.sureOne and e.sure==.625 and e.qty==5 and e.amount==600)
         """)
 
+    def test_a_post_keeps_the_site_figures_its_page_showed(self):
+        run(BASE + """
+        putBag(0,1,10,5)
+        F.Deals.sureAt=function() end
+        F.Deals.siteSure=function(key,price,qty) return qty==1 and .8 or .1 end
+        F.Deals.rateOf=function() return { known=true, perDay=12.345, siteAt=now } end
+        assert(T.post(AH.bagItems()[1],5,120,3))
+        T.onAuctionCreated(99)
+        local journal=E.char().journal
+        local e=journal[#journal]
+        assert(e.sureOne and e.sure==.8 and e.perDay==12.35, tostring(e.sure)..' '..tostring(e.perDay))
+        """)
+
     def test_queued_arguments_and_callbacks_do_not_survive_an_error(self):
         run(BASE + """
         local weak=setmetatable({}, {__mode='v'})

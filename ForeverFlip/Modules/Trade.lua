@@ -185,7 +185,7 @@ function T.readyToBuy(deal)
         and lotReady(deal)
 end
 
--- Whether Buy is shown pressable, as T.wayShown is for Post and Cancel. The sniper and the automatic
+-- Whether Buy is shown pressable, as T.wayShown is for Cancel and Bid. The sniper and the automatic
 -- checks hold the way for a moment at a time, and Buy went grey with each of them: a player missed
 -- deals waiting for it. A click on a busy way is refused with "press Buy again" and makes the
 -- background rest (T.buy, T.wayFree), so the next click buys. The deal's own check, a search the
@@ -216,7 +216,7 @@ function T.wayReady(peek)
 end
 
 -- Whether a button that needs the way is shown pressable. Background searches (Check all, the
--- sniper) turn the throttle off and on every half second, and Post, Cancel and Bid blinked with
+-- sniper) turn the throttle off and on every half second, and Cancel and Bid blinked with
 -- it. Their clicks go through T.wayFree, which makes the background work rest: such a button stays
 -- on while only background work holds the way. A search the player asked for still turns it off.
 function T.wayShown()
@@ -227,6 +227,16 @@ function T.wayShown()
         return true
     end
     return not F.Deals.foreground()
+end
+
+-- Whether Post is shown pressable: a click on it would go through now. A refused one had to be pressed
+-- again, right after the price check of the selected item most of all. It stays on only beside searches
+-- that go on by themselves (D.resting), or it would blink with each of them.
+function T.postShown()
+    if not T.wayShown() then
+        return false
+    end
+    return not F.Deals.searching() and not F.Sniper.inFlight() and F.AH.available() or not F.Deals.resting()
 end
 
 -- The way to the server is free: no search waits for its answer and the throttle is ready. When it
@@ -2498,17 +2508,17 @@ function T.post(item, qty, price, duration, bid)
         hours = T.DURATION_HOURS[duration], -- what the post went for (outcomeFigures)
         scope = F.Engine.scope(), -- the house whose own-auction list holds its auctions (T.onOwned)
     }
-    -- The prediction at posting time, kept on the journal entry so Analytics can set it
-    -- against what sold (Sure of the price in 2 days, Est./day at the price). `sureOne` marks that
-    -- Sure as one of the price alone: older entries predicted the whole quantity.
-    local okSure, sure = pcall(F.Deals.sureAt, item.key, price, listing.at)
+    -- The Sure and Est./day the pages show at posting time, kept on the journal entry so Analytics can
+    -- set them against what sold. `sureOne` marks that Sure as one of the price alone: older entries
+    -- predicted the whole quantity.
+    local okSure, sure = pcall(F.Deals.sureOf, item.key, price, qty, listing.at)
     if not okSure then
         F.Engine.report("post Sure: " .. tostring(sure))
     elseif U.finite(sure) then
         listing.sure, listing.sureOne = math.floor(sure * 1000 + 0.5) / 1000, true
     end
-    local okSale, sale =
-        pcall(F.Market.saleability, F.Data.market(F.db, listing.scope).history[item.key], price, listing.at)
+    local record = F.Data.market(F.db, listing.scope).history[item.key]
+    local okSale, sale = pcall(F.Deals.rateOf, item.key, record, price, listing.at, qty)
     if not okSale then
         F.Engine.report("post Est./day: " .. tostring(sale))
     elseif type(sale) == "table" and sale.known and U.finite(sale.perDay) then
@@ -4878,23 +4888,24 @@ end
 -- When another seller lists an item cheaper than the player's auction, every way out is priced and
 -- the player chooses. Each option's value is its expected money, from the item's measured sales.
 --
--- Sales. Buyers take the cheapest lots first. The units sold in t hours at or above a price p are
--- counted from the lot-tracked full scans: n units in h hours watched. The rate is not taken as
--- known: with few sales it is uncertain, so it is a Gamma(n + 1/2, (h + M.PRIOR_HOURS) / 24 days)
--- belief, and the units sold in t hours follow the matching negative binomial (T.saleChances). Four
--- units in one hour no longer read as a sure 22 a day: the chances stay wide until more is seen.
--- A lot behind k units (other sellers' cheaper lots, the player's own cheaper lots, then its own)
--- sells u units: E[min(max(N - k, 0), qty)], so a stack sells in part (T.expectedSold). The buyers
--- who reach a lot must accept its price: the demand is measured at the lot's own price.
+-- Sales. The figures are those of Deals: the site's while its hours lead the player's own scans
+-- (Deals.siteLeads), else the units n sold at or above a price in the h hours the full scans watched,
+-- (n + 1/2) / (h + M.PRIOR_HOURS) a day, else the estimate of similar items. The units sold in t
+-- hours at such a rate follow M.rateChances: sales come in bursts, so the chances stay wide however
+-- many were counted.
+-- Buyers take the cheapest lots first, whatever the lot behind them asks. So a lot of qty units behind
+-- k cheaper ones (other sellers' and the player's own) sells whole when buyers of any price take
+-- k + qty units and buyers of its own price take qty: the smaller chance counts (M.behind). A stack
+-- sells in part: E[units] is the sum of the chances of each (M.expectedSold).
 --
 -- Deposits come back with a sale and are lost on expiry or cancel. Unsold units come back by mail
 -- and are worth what posting them again brings (F.Trade.quote), at least a merchant's price.
 --
--- Rival undercutters. A seller who answers each undercut makes a single step down last only until
--- the answer. The answer rate c per hour is the item's undercuts seen between full scans
--- (M.undercutRate) or the player's own answers in the last day / 24, the higher. A lot first in line
--- stays first for E[min(T, t)] = (1 - e^(-ct)) / c hours; after an answer the rest waits behind the
--- rival's new lot.
+-- Rival undercutters. The answer rate c per hour is the item's undercuts seen between full scans
+-- (M.undercutRate) or the player's own answers in the last day / 24, the higher. It is shown (a rival
+-- answers first in 1 - e^(-ct) of cases) and takes nothing off the units: the sales were counted while
+-- rivals undercut. Lots first in line sold 87% of a quarter of a day's units in a day, where the plan
+-- says 73%.
 --   wait     keep the auction until it ends;
 --   undercut cancel (deposit lost, and the game may charge more) and post one step below the cheaper
 --            seller (T.undercut) for the duration the item needs;
@@ -4931,11 +4942,6 @@ function T.rounds(key, now)
     return n
 end
 
--- The Sure maths (the chances of units sold in t hours, the units of a lot sold behind others)
--- live in Market (M.saleChances, M.expectedSold); these names stay for the callers.
-T.saleChances = M.saleChances
-T.expectedSold = M.expectedSold
-
 -- The answer rate of rival sellers per hour (see the comment above) and where it comes from.
 function T.answerRate(key, h)
     local own = T.rounds(key) / 24
@@ -4948,10 +4954,8 @@ function T.answerRate(key, h)
     return math.max(own, scans), seen
 end
 
--- Demand at `price` when no scan pair measured the item's sales: the Est./day every page shows
--- (the site's sales, similar items, the falls of its listings; Deals.rateOf), as units sold in
--- T.ESTIMATE_HOURS, so the chances below stay wide. Nil when nothing at all is known.
-T.ESTIMATE_HOURS = 48
+-- Demand at `price` when the player's own scans do not lead: the Est./day every page shows (the site's
+-- sales, similar items, the falls of its listings; Deals.rateOf). Nil when nothing at all is known.
 function T.estimatedDemand(key, h, price, qty)
     if not (U.finite(price) and price > 0) then
         return nil
@@ -4961,29 +4965,12 @@ function T.estimatedDemand(key, h, price, qty)
         return nil
     end
     local source = e.siteAt and "site" or e.churn and "listings" or (e.sibling or e.peers) and "similar" or "scans"
-    return {
-        sold = e.perDay * T.ESTIMATE_HOURS / 24,
-        hours = T.ESTIMATE_HOURS,
-        perDay = e.perDay,
-        pairs = 0,
-        estimated = source,
-    }
+    return { perDay = e.perDay, estimated = source }
 end
 
--- Units of a lot first in line at `price` sold in `t` hours when rivals answer at c per hour:
--- first for E[min(T, t)], then behind the rival's new lot of `rivalQty` for the rest.
-local function soldUnderFire(d, ahead, qty, t, c, rivalQty)
-    local first = c > 0 and (1 - math.exp(-c * t)) / c or t
-    local early = T.expectedSold(T.saleChances(d.sold, d.hours, first), ahead, qty)
-    local rest = math.floor(qty - early + 0.5)
-    if c <= 0 or rest <= 0 or t - first <= 0 then
-        return early
-    end
-    local late = T.expectedSold(T.saleChances(d.sold, d.hours, t - first), ahead + rivalQty, rest)
-    -- The answer comes in only part of the cases: the rest of the time the lot stays first.
-    local answered = 1 - math.exp(-c * t)
-    local stayed = T.expectedSold(T.saleChances(d.sold, d.hours, t), ahead, qty)
-    return math.min(qty, (1 - answered) * stayed + answered * (early + late))
+-- Chances of the units bought in `t` hours at the demand `d` (M.demandAt, T.estimatedDemand).
+local function chances(d, t)
+    return M.rateChances(d.sold and (d.sold + 0.5) / (d.hours + M.PRIOR_HOURS) * 24 or d.perDay, t)
 end
 
 function T.fightPlan(a)
@@ -5033,7 +5020,6 @@ function T.fightPlan(a)
         return n
     end
     local ownAhead = ownBelow(price)
-    local rivalQty = rows[1] and rows[1].qty or 1
     local floor = T.floorFor({ key = a.key, kind = item.kind })
     local new = T.answerPrice(cheapest, floor)
     -- A post of `units` at `at` pays the deposit the post itself books (T.depositFor, for the
@@ -5055,20 +5041,27 @@ function T.fightPlan(a)
     local fallback = math.max(vendor, again)
     local h = F.Data.market(F.db, F.Engine.scope()).history[a.key]
     h = type(h) == "table" and h or nil
-    local d = M.demandAt(h, price)
-    local known = (d.pairs or 0) > 0
-    -- Without measured pairs the chances rest on the Est./day of the item, marked as estimated.
-    local estimated = not known and T.estimatedDemand(a.key, h, price, qty)
-    if estimated then
-        d, known = estimated, true
-    end
-    -- Demand at another price: measured there, else estimated there, else the one at our price.
+    local now = clock()
+    local siteLeads = F.Deals.siteLeads(a.key, h, price, now)
+    -- Demand at a price: the sales Deals goes by, nil when none are known.
     local function demandAt(at)
-        local there = M.demandAt(h, at)
-        if (there.pairs or 0) > 0 then
-            return there
+        local own = not siteLeads and M.demandAt(h, at)
+        if own and (own.pairs or 0) > 0 then
+            return own
         end
-        return estimated and T.estimatedDemand(a.key, h, at, qty) or nil
+        return T.estimatedDemand(a.key, h, at, qty)
+    end
+    local d = demandAt(price)
+    local known = d ~= nil
+    d = d or {}
+    -- Buyers of whatever is cheapest: they clear the lots in front of this one.
+    local shelf = known and demandAt(cheapest) or d
+    if d.estimated == "site" then
+        shelf = { perDay = M.shelfRate(h, shelf.perDay, now) }
+    end
+    -- Chances of a lot at the price of `demand` behind `before` units, for `t` hours.
+    local function lotChances(demand, before, t)
+        return M.behind(chances(demand, t), chances(shelf, t), before)
     end
     local c, seen = T.answerRate(a.key, h)
     local left = (a.timeLeft or 0) / 3600
@@ -5090,8 +5083,8 @@ function T.fightPlan(a)
         rate = known and d.perDay or nil,
         sold = d.sold,
         hours = d.hours,
-        thin = known and (estimated or (d.sold or 0) < 10 or (d.hours or 0) < 6) and true or nil,
-        estimated = estimated and estimated.estimated or nil,
+        thin = known and d.estimated ~= "site" and (d.estimated or d.sold < 10 or d.hours < 6) and true or nil,
+        estimated = d.estimated,
         answers = c * 24,
         answersHourly = seen and seen.hourly or nil,
         cutsSeen = seen and seen.cuts or nil,
@@ -5108,13 +5101,19 @@ function T.fightPlan(a)
     end
     -- Wait: behind the cheaper units and own cheaper lots until the auction ends.
     if known then
-        local tail = T.saleChances(d.sold, d.hours, left)
-        local units = T.expectedSold(tail, ahead + ownAhead, qty)
-        add({ id = "wait", p = tail(ahead + ownAhead + qty), units = units, ev = value(units, qty, price, deposit) })
+        local tail = lotChances(d, ahead + ownAhead, left)
+        local units = M.expectedSold(tail, 0, qty)
+        add({
+            id = "wait",
+            p = tail(qty),
+            one = tail(1),
+            units = units,
+            ev = value(units, qty, price, deposit),
+        })
     else
         add({ id = "wait", unknown = true, ev = nil })
     end
-    -- Undercut: cancel, then first in line at the new price until a rival answers.
+    -- Undercut: cancel, then first in line at the new price.
     if floor and new < floor then
         add({ id = "undercut", blocked = "floor" })
     else
@@ -5122,13 +5121,11 @@ function T.fightPlan(a)
         local hours = T.DURATION_HOURS[dNew] or 24
         local newDeposit = depositFor(qty, new, dNew)
         if known then
-            local d2 = demandAt(new) or d
-            local ownNew = ownBelow(new)
-            local units = soldUnderFire(d2, ownNew, qty, hours, c, rivalQty)
-            local tail = T.saleChances(d2.sold, d2.hours, hours)
+            local tail = lotChances(demandAt(new) or d, ownBelow(new), hours)
+            local units = M.expectedSold(tail, 0, qty)
             add({
                 id = "undercut",
-                p = tail(ownNew + qty),
+                p = tail(qty),
                 units = units,
                 answered = 1 - math.exp(-c * hours),
                 ev = value(units, qty, new, newDeposit) - newDeposit - fee,
@@ -5148,14 +5145,15 @@ function T.fightPlan(a)
     local budget = F.Deals.budget()
     if ahead > 0 and ahead <= T.BUYOUT_UNITS and buyCost <= budget then
         if known then
-            local mine = soldUnderFire(d, ownAhead, qty, left, c, rivalQty)
+            local tail = lotChances(d, ownAhead, left)
+            local mine = M.expectedSold(tail, 0, qty)
             local resell = depositFor(ahead, price)
-            local theirs = soldUnderFire(d, ownAhead + qty, ahead, 24, c, rivalQty)
+            local theirs = M.expectedSold(lotChances(d, ownAhead, 24), qty, ahead)
             add({
                 id = "buyout",
                 cost = buyCost,
                 units = ahead,
-                p = T.saleChances(d.sold, d.hours, left)(ownAhead + qty),
+                p = tail(qty),
                 ev = value(mine, qty, price, deposit) + value(theirs, ahead, price, resell) - resell - buyCost,
             })
         else
@@ -5189,17 +5187,16 @@ function T.fightPlan(a)
                 })
             else
                 local lot = qty + units
-                local d3 = demandAt(target) or { sold = 0, hours = d.hours }
+                local tail = lotChances(demandAt(target) or { perDay = 0 }, ownBelow(target), 24)
                 local all = depositFor(lot, target)
-                local ownTarget = ownBelow(target)
-                local sold = soldUnderFire(d3, ownTarget, lot, 24, c, rivalQty)
+                local sold = M.expectedSold(tail, 0, lot)
                 add({
                     id = "raise",
                     cost = cost,
                     units = units,
                     target = target,
                     expect = sold,
-                    p = T.saleChances(d3.sold, d3.hours, 24)(ownTarget + lot),
+                    p = tail(lot),
                     ev = value(sold, lot, target, all) - all - fee - cost,
                 })
             end
@@ -5221,7 +5218,7 @@ function T.fightPlan(a)
     end
     plan.best = best or plan.wait
     plan.verdict = plan.best.id
-    plan.war = M.priceWar(h, clock(), plan.rounds) ~= nil
+    plan.war = M.priceWar(h, now, plan.rounds) ~= nil
     plan.net = plan.best.ev or 0
     return plan
 end

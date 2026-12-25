@@ -136,6 +136,44 @@ function UI.common.postCaption(item, qty, price)
     return F.Trade.pendingPost and L("Confirm post") or L("Post")
 end
 
+-- A posting button is on only when a click on it would go through (F.Trade.postShown). It looks every
+-- frame, because the auction house gets free between two redraws of the page. The pointer on the button
+-- holds the background searches back; left there, it lets them go on after POST_HOLD seconds.
+-- b.gate(ready, posts): `ready` is everything but the auction house, nil while the button does something
+-- else than posting; `posts` is false for a click that only reads prices, whose searches are not held.
+UI.common.POST_HOLD = 10
+function UI.common.gatePost(b)
+    local ready, posts, since
+    local function paint()
+        local on = ready and F.Trade.postShown()
+        if b:IsEnabled() ~= on then
+            b:SetEnabled(on)
+        end
+    end
+    function b.gate(isReady, wouldPost)
+        ready, posts = isReady, wouldPost
+        if ready ~= nil then
+            paint()
+        end
+    end
+    b:HookScript("OnUpdate", function()
+        if ready == nil then
+            return
+        end
+        local now = F.Engine.clock()
+        if not (ready and posts and b:IsMouseOver()) then
+            since = nil
+        elseif not since or F.Engine.interacting() then
+            since = now
+        end
+        if since and now - since < UI.common.POST_HOLD then
+            -- Two seconds: the clock counts whole ones and may tick before the search looks at it.
+            F.Deals.holdUntil = math.max(F.Deals.holdUntil or 0, now + 2)
+        end
+        paint()
+    end)
+end
+
 -- Why nothing is suggested, or that a part stays in the bags; nil when all of it may be posted.
 function UI.common.quantityNote(item)
     local held = item.count or 0
@@ -655,6 +693,9 @@ function UI.createSell(p)
         F.Engine.notify(why)
     end)
     UI.postAuction:Hide()
+    for _, b in ipairs({ UI.postButton, UI.postNext, UI.postAll, UI.postAuction }) do
+        UI.common.gatePost(b)
+    end
     -- Check price: reads the selected item's listings again (selecting it already does once). It
     -- stands beside the price's caption.
     UI.sellCheck = CreateFrame("Button", nil, fields)
@@ -1491,7 +1532,7 @@ local function refreshSell(slice)
                     "Hidden items are not shown for sale and Post all and Post next bought skip them. Select one to return it."
                 ),
         }, "hidden")
-        UI.postButton:Disable()
+        UI.postButton.gate(false)
         UI.sellCheck:Disable()
         UI.chooseAH:Hide()
         UI.chooseVendor:Hide()
@@ -1505,7 +1546,7 @@ local function refreshSell(slice)
             measured or L("Select an item. Its current listings are read to suggest a price."),
             #items > 0 and concealed > 0 and UI.common.concealedText(concealed) or nil,
         }, "empty")
-        UI.postButton:Disable()
+        UI.postButton.gate(false)
         UI.sellCheck:Disable()
         UI.chooseAH:Hide()
         UI.chooseVendor:Hide()
@@ -1682,7 +1723,7 @@ local function refreshSell(slice)
         table.insert(lines, 1, measured)
     end
     UI.sellBox.set(lines, measured or item.key)
-    UI.postButton:SetEnabled(UI.sellPrice:GetText() ~= "" and F.Trade.wayShown())
+    UI.postButton.gate(UI.sellPrice:GetText() ~= "", true)
     local wanted = U.parseMoney(UI.sellPrice:GetText())
     local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
     UI.postButton:SetText(caption)
@@ -1886,8 +1927,8 @@ function UI.createAuctions(p)
     )
     UI.tableFoot(list, { UI.auctionTable })
     UI.auctionInsight = UI.buildInsight(p, AUCTION_FOOT + UI.PAGE_GAP)
-    -- Refresh, Check prices and Search at the left, Cancel auction at the right; between them what
-    -- is on sale and the selected auction's notes.
+    -- Cancel auction at the right; the rest of the bar tells what is on sale and the selected auction's
+    -- notes. Prices are checked with Check all over the table, and the list loads itself.
     local bar = UI.actionBar(p)
     bar:SetHeight(AUCTION_FOOT)
     bar.space, bar.inset, bar.insetRight = 6.1, 12.3, 9.6
@@ -1903,24 +1944,6 @@ function UI.createAuctions(p)
                 break
             end
         end
-    end)
-    UI.refreshOwned = button(bar, "Refresh", 90, function()
-        F.Trade.ownedDue = 0
-    end)
-    UI.checkOwned = button(bar, "Check prices", 90, function()
-        F.Trade.checkOwned()
-        UI.refreshAuctions()
-    end)
-    -- A real search of the selected auction's item: Check all answers an item nobody else sold at
-    -- the last scan from that scan, this asks the server now.
-    UI.searchOwned = button(bar, "Search", 90, function()
-        for _, a in ipairs(F.Trade.owned or {}) do
-            if a.auctionID == UI.ownedSelected and a.key and not a.sold then
-                F.Trade.checkPrice(a.key)
-                break
-            end
-        end
-        UI.refreshAuctions()
     end)
     -- Offered for an undercut auction only: the same answer Undercuts offers for it.
     UI.relistOwned = button(bar, "Relist cheaper", 112, function()
@@ -1940,16 +1963,14 @@ function UI.createAuctions(p)
     )
     UI.relistOwned:Hide()
     UI.tip(UI.cancelAuction, "Cancel auction", UI.common.cancelTip)
-    for _, b in ipairs({ UI.refreshOwned, UI.checkOwned, UI.searchOwned, UI.cancelAuction }) do
-        UI.barButton(b, b == UI.searchOwned or b == UI.cancelAuction)
-        b.minWidth = b == UI.cancelAuction and 121.2 or 85.2
-        b.fitWidth()
-    end
+    UI.barButton(UI.cancelAuction, true)
+    UI.cancelAuction.minWidth = 121.2
+    UI.cancelAuction.fitWidth()
     UI.auctionMore = UI.barMenu(bar, { UI.relistOwned })
     local function line(font)
         local fs = text(bar.middle, "GameFontHighlightSmall")
         fs:SetFontObject(font)
-        fs:SetJustifyH("RIGHT")
+        fs:SetJustifyH("LEFT")
         fs:SetWordWrap(false)
         return fs
     end
@@ -1964,7 +1985,7 @@ function UI.createAuctions(p)
         local both = (UI.auctionTotal:GetText() or "") ~= "" and (UI.auctionText:GetText() or "") ~= ""
         place(UI.auctionTotal, both and 9.5 or 0)
         place(UI.auctionText, both and -9.1 or 0)
-        UI.barButtons(bar, { UI.refreshOwned, UI.checkOwned, UI.searchOwned }, { UI.auctionMore, UI.cancelAuction })
+        UI.barButtons(bar, {}, { UI.auctionMore, UI.cancelAuction })
     end
     UI.layoutAuctions()
 end
@@ -2269,13 +2290,17 @@ local function optionNote(plan, o)
         if o.unknown then
             return string.format(L("Keep your listing behind %d units. Sale chance unknown."), ahead)
         end
-        return string.format(
-            L("%s chance all sell  •  %.1f of %d expected  •  %d units ahead"),
-            percent(o.p),
-            o.units,
-            a.qty,
-            ahead
-        )
+        if a.qty > 1 then
+            return string.format(
+                L("One sells %s  •  all %d: %s  •  %.1f expected  •  %d units ahead"),
+                percent(o.one),
+                a.qty,
+                percent(o.p),
+                o.units,
+                ahead
+            )
+        end
+        return string.format(L("%s chance to sell  •  %d units ahead"), percent(o.p), ahead)
     elseif o.id == "undercut" then
         local action = string.format(L("Repost at %s for %d h"), U.money(plan.new), o.hours)
         if o.guess then
@@ -2805,7 +2830,7 @@ local function refreshAuctions()
     local empty = UI.auctionTable.empty
     if #owned == 0 then
         UI.auctionTable.explain(
-            L("You have no auctions, or the list has not loaded yet (press Refresh)."),
+            L("You have no auctions, or the list has not loaded yet."),
             UI.pageStep("For sale", "sell:sale")
         )
     else
@@ -2835,17 +2860,14 @@ local function refreshAuctions()
     if queue == 0 and undercut > 0 then
         lines[#lines + 1] = string.format(L("Undercut: %d"), undercut)
     end
-    local searchable = selected ~= nil and not selected.sold and selected.key ~= nil
-    if searchable then
+    if selected and not selected.sold and selected.key then
         lines[#lines + 1] = UI.common.unsureNote(selected)
         lines[#lines + 1] = UI.common.aheadNote(selected)
         local cost = F.AH.cancelCost(selected.auctionID)
         lines[#lines + 1] = string.format(L("Cancel cost besides the deposit: %s."), U.money(cost or 0))
     end
     UI.auctionText:SetText(table.concat(lines, "  •  "))
-    UI.searchOwned:SetEnabled(searchable and not F.Deals.pending(selected.key) or false)
     UI.common.paintCancel(selected)
-    UI.checkOwned:SetEnabled(#owned > 0 and queue == 0)
     local relist = relistPlan() ~= nil
     UI.relistOwned:SetShown(relist)
     UI.relistOwned:SetEnabled(relist and F.Trade.wayReady())

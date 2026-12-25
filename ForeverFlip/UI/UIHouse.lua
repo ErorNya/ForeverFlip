@@ -887,14 +887,14 @@ local function sell()
         if not item then
             abandon()
             note:SetText(L("This bag slot changed. Select the item again."))
-            create:SetEnabled(false)
+            create.gate(false)
             return
         end
         local n, price = values()
         if n > A.postCount(item, items) or checking then
             abandon()
             note:SetText(L("This bag slot changed. Select the item again."))
-            create:SetEnabled(false)
+            create.gate(false)
             return
         end
         local bid
@@ -924,6 +924,7 @@ local function sell()
     at(create, SIDE, 576.8)
     create:SetSize(INNER, CONTROL)
     theme.variant(create, "primary", true)
+    UI.common.gatePost(create)
     UI.barHover(create, function()
         return create.limits
     end)
@@ -1075,7 +1076,7 @@ local function sell()
         if request and not posting and not valid then
             abandon()
         end
-        create:SetEnabled(valid and not checking and T.wayShown() or false)
+        create.gate(valid and not checking, true)
         local confirm = request and T.pendingPost == request
         local over = valid and not request and T.overLimits(item, n, price) or nil
         create.limits = over and UI.common.limitText(over, price) or false

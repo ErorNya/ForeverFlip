@@ -9,6 +9,28 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Changed
+
+- **Undercuts no longer says 0% for an item that sells well.** Wait went by the few hours your own scans had seen and left the cheaper units to
+  the buyers of your price alone, so a deal bought at a Sure of 80% could read 0% an hour later. It now uses the same sales as Deals and lets every
+  buyer clear the cheaper units. For a stack it shows the chance that one unit sells and the chance that all of them do. Over ten days of one auction house
+  every sixth lot it gave 0% sold a unit. Of those it gives 0% now, one in eighty does.
+- **Deals show the chance that the whole quantity sells.** Sure is about one unit, so it read the same for 5 units and for 500. In a row
+  `95% / 34%` means one sells almost surely and all of them in one case of three. In Classic the second figure is in the deal's tooltip.
+- **Est./day above the usual price is much lower.** It fell only in proportion to the price and said 5 to 20 times what sold. It now follows
+  what the item sold while it stood that high. Resales above the usual price are offered in smaller quantities or not at all.
+- **Sure on the tooltip and on Selling counts the cheaper lots that stay on sale** above the usual price too. For a deal it stays as it was, because the
+  deal buys those lots.
+- **Each post remembers the Sure and Est./day you saw,** the site's estimates included, so the Sure check in Analytics can compare them with what sold.
+- **Post is on only when a click will post.** Right after the price check the auction house is not ready for the next message yet, and Post
+  could already be pressed: the click was refused and you had to press again. Post now stays grey for that moment and turns on by itself. With the
+  pointer on it Check all and the sniper wait for up to 10 seconds, so it does not go grey again before you click. This holds for Post,
+  Post next and Post all in Modern, Classic and Simple mode.
+- **Between houses shows its direction in the bottom bar,** for example Alliance AH > Neutral AH and the bag slots, before a trip too.
+  **Other direction** stands beside it and not behind the **…** button.
+- **The bottom bar of My auctions has room for its sums.** Refresh, Check prices and Search are gone from the Modern window, because they cut
+  the line off. **Check all** over the table checks your auctions, and the list loads by itself once a minute and after each post or cancel.
+
 ## [3.8.0] - 2026-12-25
 
 **Merry Christmas.** This is the Forever Flip Christmas update: until 4 January the coin wears snow, and Analytics shows your 2026 in gold.

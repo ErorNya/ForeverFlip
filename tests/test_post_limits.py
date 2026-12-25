@@ -60,7 +60,7 @@ class LimitTests(unittest.TestCase):
         local tip = hover(UI.postButton)
         assert(tip:find('Active listing cap: 1 allowed, 1 on sale now.', 1, true), tip)
         T.wayFree = function() return true end
-        T.wayShown = function() return true end
+        T.postShown = function() return true end
         UI.refresh()
         UI.postButton:Click()
         local qty = posted()
@@ -88,7 +88,7 @@ class LimitTests(unittest.TestCase):
     # The window's own Sell tab, one item of the bags in its form.
     TAB = BASE + r"""
         T.wayFree = function() return true end
-        T.wayShown = function() return true end
+        T.postShown = function() return true end
         T.wayReady = function() return true end
         putBag(0, 1, 10, 20)
         local function shown(text, kind)
@@ -166,7 +166,7 @@ class LimitTests(unittest.TestCase):
     def test_post_next_offers_what_only_the_limits_keep_back(self):
         run(BASE + r"""
         T.wayFree = function() return true end
-        T.wayShown = function() return true end
+        T.postShown = function() return true end
         putBag(0, 1, 10, 20)
         F.Data.addPosition(c, 'c:10', 'Linen Cloth', 20, 1000, 'flip', 150, now)
         price('c:10', 150)
@@ -216,7 +216,7 @@ class LimitTests(unittest.TestCase):
 class SimpleTests(unittest.TestCase):
     CODE = BASE + r"""
     T.wayFree = function() return true end
-    T.wayShown = function() return true end
+    T.postShown = function() return true end
     UI.frame:Hide()
     UI.setMode('simple')
     UI.showSimple()
@@ -301,7 +301,7 @@ class DepositTests(unittest.TestCase):
         C_AuctionHouse.CalculateCommodityDeposit = function(_, d, qty) return 100 * qty end
         C_AuctionHouse.CalculateItemDeposit = function(_, d, qty) return 700 * qty end
         T.wayFree = function() return true end
-        T.wayShown = function() return true end
+        T.postShown = function() return true end
         local function plain(text) return (tostring(text):gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')) end
     """
 

@@ -388,7 +388,8 @@ function UI.addSureBars(t, col)
     end
 end
 
--- `signs`: the marks written round the percent, "~" of an estimate and "?" of thin data.
+-- `signs`: the letters written round the percent, "~" of an estimate, "?" of thin data and the chance of
+-- the whole quantity.
 function UI.paintSureBar(r, sure, signs)
     local bar = rawget(r, "sureBar")
     if not bar then
@@ -2090,7 +2091,7 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[7],
         "Sure",
-        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It depends on the price alone, not on how many you buy or hold.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once). Disenchant deals: the chance that the materials are worth at least what you pay."
+        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It is about one unit, however many you buy. The chance that all of them sell, with those you hold, follows after a slash or stands in the deal's tooltip.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once). Disenchant deals: the chance that the materials are worth at least what you pay."
     )
     -- The vendor page has its own headers (Cost in place of Est./day and Sure).
     headerTip(
@@ -2602,13 +2603,13 @@ function UI.dealSure(d, now)
         elseif d.mode ~= "flip" or not U.finite(d.exit) then
             return nil, false
         end
-        return F.Deals.sureOf(d.key, d.exit, F.Deals.sellQty(d), now)
+        return F.Deals.sureOf(d.key, d.exit, F.Deals.sellQty(d), now, F.Deals.BOUGHT_OUT)
     end
     local sure = F.Deals.sure(d, now)
     if U.finite(sure) or not d or (d.mode ~= "flip" and d.mode ~= "median") then
         return sure, false
     end
-    return F.Deals.sureOf(d.key, d.exit, F.Deals.sellQty(d), now)
+    return F.Deals.sureOf(d.key, d.exit, F.Deals.sellQty(d), now, F.Deals.BOUGHT_OUT)
 end
 
 -- Sure as the pages show it: an approximation from other endings keeps the status colour and adds "~".
@@ -2967,11 +2968,18 @@ local function sellsAtCell(cell, d, history)
     priceCell(cell, unitExit(d), unsure and UI.C.dim .. "*|r " or "")
 end
 
--- Sure (Deals.sure) as a percentage: green from 70%, yellow from 40%, red below.
-function UI.showSure(row, column, sure, approx, thin)
-    local label = formatDealSure(sure, approx and U.finite(sure))
-    setRowText(row.cols[column], label .. (thin and UI.C.warn .. "?|r" or ""))
-    UI.paintSureBar(row, sure, (approx and 1 or 0) + (thin and 1 or 0))
+-- Sure (Deals.sure) as a percentage: green from 70%, yellow from 40%, red below. `all`: the chance that
+-- the whole quantity sells (Deals.stackSure), after a slash where it is another figure.
+function UI.showSure(row, column, sure, approx, thin, all)
+    local label = formatDealSure(sure, approx and U.finite(sure)) .. (thin and UI.C.warn .. "?|r" or "")
+    local signs = (approx and 1 or 0) + (thin and 1 or 0)
+    if all and UI.pct(all) ~= UI.pct(sure) then
+        local stack = " / " .. UI.pct(all) .. "%"
+        label = label .. UI.C.dim .. stack .. "|r"
+        signs = signs + #stack - 1 -- its spaces are narrow
+    end
+    setRowText(row.cols[column], label)
+    UI.paintSureBar(row, sure, signs)
 end
 
 function UI.sureText(sure)
@@ -5276,7 +5284,7 @@ function UI.refreshDeals(scrolled)
                     setRowText(r.cols[4], rowMoney(d.profit))
                     setRowText(r.cols[5], estimateText(d, estimate(d), history[d.key], d.exit, now))
                     local sure, approx = score(d)
-                    UI.showSure(r, 6, sure, approx)
+                    UI.showSure(r, 6, sure, approx, nil, F.Deals.stackSure(d, now))
                     setRowText(r.cols[7], dealStatus(d))
                     UI.bindDeal(r, d, nil, sure, approx, r.cols[5]:GetText(), estimate(d))
                 end

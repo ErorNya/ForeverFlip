@@ -645,6 +645,7 @@ ForeverFlip.classicWindow(function()
         w.second = action(w, "Check all", 116, secondary)
         w.second:SetPoint("RIGHT", w.main, "LEFT", -4, 0)
         wheelPost(w)
+        UI.common.gatePost(w.main)
         -- The button is greyed while a post is on its way: the wheel must still be held and released.
         if w.main.SetMotionScriptsWhileDisabled then
             w.main:SetMotionScriptsWhileDisabled(true)
@@ -741,17 +742,21 @@ ForeverFlip.classicWindow(function()
                 or #rows > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true
                 or false
         )
+        if state.tab ~= "sell" then
+            w.main.gate(nil)
+        end
         if state.tab == "buy" then
             local caption, ready = UI.buyState(state.selected and F.Deals.get(state.selected, "all"))
             w.main:SetText(caption)
             w.main:SetEnabled(ready)
         elseif state.tab == "sell" then
+            local posts = UI.common.nextPosts(w.approve, list)
             w.main:SetText(
                 w.approve and L("Approve once")
-                    or F.Trade.postReady(list) and string.format(L("Post next (%d)"), #list)
+                    or posts and string.format(L("Post next (%d)"), #list)
                     or L("Check prices, then post")
             )
-            w.main:SetEnabled((w.approve or #list > 0) and not F.Trade.posting and F.Trade.wayShown() or false)
+            w.main.gate((w.approve or #list > 0) and not F.Trade.posting, posts)
         else
             local n = #F.Trade.undercutList()
             w.main:SetText(string.format(L("Cancel undercut (%d)"), n))

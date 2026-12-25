@@ -133,10 +133,10 @@ function UI.createTransfer(p)
         UI.refresh()
     end)
     UI.barButton(state.houses)
+    UI.barButton(state.swap)
     UI.barButton(state.cancel)
     UI.barButton(state.take, true)
     UI.barButton(state.check, true)
-    state.more = UI.barMenu(bar, { state.swap })
     UI.tip(state.houses, nil, "Compares the prices of your auction houses.", "ANCHOR_TOP")
     UI.tip(
         state.cancel,
@@ -350,7 +350,7 @@ function UI.refreshTransfer()
     )
     state.take:SetShown(not trip)
     state.take:SetEnabled(#list > 0)
-    UI.barButtons(state.bar, { state.houses, state.more }, { state.cancel, state.check, state.take })
+    UI.barButtons(state.bar, { state.houses, state.swap }, { state.cancel, state.check, state.take })
     local comparing = not plan and F.Transfer.houses(state.direction)
     state.about = nil
     if not plan then
@@ -388,12 +388,7 @@ function UI.refreshTransfer()
             end
             return { title = title, lead = help, rows = rows }
         end
-        -- The bar names the route while there is something to do about it. A planned trip has it in the
-        -- hover of its buttons.
-        state.bar.say(
-            route .. "   " .. extra .. "\n" .. help .. "\n" .. age(plan.from) .. "\n" .. age(plan.to),
-            trip == nil and #list > 0
-        )
+        state.bar.say(route .. "   " .. extra .. "\n" .. help .. "\n" .. age(plan.from) .. "\n" .. age(plan.to))
     end
     local empty = t.empty
     if #list == 0 then

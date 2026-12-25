@@ -209,7 +209,8 @@ at a price above the usual price, multiply site by usual price / asking price
 The share is the part of those units that was sold, measured on ten days of one house. In scans shared by players it is
 0.75 for commodities, 0.5 for plain items and 0.3 for gear (`Deals.COMMUNITY_SHARE`), because they also count what expired or was cancelled.
 The site follows each lot, so its own count takes 0.9, 0.85 and 0.85 (`Deals.SITE_SHARE`).
-Eight units of a commodity gone from shared scans over 24 hours give six a day, and three at twice the usual price. **Sells in** divides the selected quantity by that rate.
+Eight units of a commodity gone from shared scans over 24 hours give six a day, and fewer above the usual price
+([Above the usual price](analytics-model.md#2-formulas)). **Sells in** divides the selected quantity by that rate.
 This measures how fast the market could absorb the units. Other sellers may be ahead in the queue.
 
 - The site also sends a **forecast** of Est./day and Sure made from days of hourly data. It is used in place of the player's own scans until
@@ -496,8 +497,8 @@ said beside the number. In 47,825 forecasts of one house the earlier formula, wi
 and 72% sold. This one says 70% (the note `docs/research/formulas-evidence-2026-12-23.md` in the workspace has the
 measurements).
 
-A vendor deal is 100% (a merchant pays at once). An item has one Sure for a price, whatever the quantity
-(`Deals.sureAt`), on the tooltip, Deals and Selling alike. A dearer price can read a percent or two surer than a cheaper
+A vendor deal is 100% (a merchant pays at once). Sure is about one unit at a price, whatever the quantity
+(`Deals.sureAt`). For more units Deals adds the chance that all of them sell (`Deals.stackSure`). A dearer price can read a percent or two surer than a cheaper
 one, because the usual purchase is read near each price. The tooltip's Recommendation weighs the auction house by the same expected
 money as My items and takes a vendor when the gain is under 10%. It never picks the auction house at a Sure under 10%
 (`M.SURE_UNLIKELY`): with no other route it says to hold. Before two full
@@ -513,7 +514,9 @@ An item the site has watched for longer than the own scans takes the site's Sure
 price, behind every cheaper lot, so a busy commodity can read 0 there while a lot posted under all others would sell
 first. The site's figure is therefore only the least Sure can be once the cheaper lots are known: below the usual price from a check, the
 last scan or the site's cheapest price, and from the usual price up from a check or a scan newer than the site's. The chance is then
-worked out from the site's rate and those lots, at most 60%. In one saved house this took 367 of 1,433 commodities off 0%.
+worked out from the site's rate and those lots, at most 60%. In one saved house this took 367 of 1,433 commodities off 0%. Above the usual
+price the site's figure is lowered while cheaper lots stay on sale and kept when a deal buys them
+([the measurements](analytics-model.md#2-formulas)).
 
 Selling shows the Sure of the row's route (`Trade.waySure`): the product's for **Craft** (`Crafting.sureOf`), and for **Disenchant**
 the materials', each by its share of the money (`Disenchant.sure`).
@@ -910,14 +913,13 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   books nothing and the auction can be cancelled again. The list of your auctions is refreshed even
   while checks wait in the queue.
 - **Anti-undercut** (`T.fightPlan`): every way out of an undercut is valued as expected money.
-  Units sold in t hours at or above a price follow a negative binomial: the rate is a
-  Gamma(n + 1/2, (h + `M.PRIOR_HOURS`) / 24) belief from n units seen sold in h hours
-  (`T.saleChances`), so thin data gives wide chances. A lot behind k units sells
-  E[min(max(N − k, 0), qty)] units (`T.expectedSold`); the demand is measured at the lot's own
-  price. Deposits come back with a sale; unsold units are worth `T.quote` (at least the vendor
+  The sales are those of Deals: the site's while it leads (`Deals.siteLeads`), else the player's scans, else similar items. The
+  units sold in t hours follow `M.rateChances`, wide because sales come in bursts. A lot of qty units behind k cheaper ones sells whole when
+  buyers of any price take k + qty units and buyers of its own price take qty; the smaller chance counts (`M.behind`). A stack
+  sells in part (`M.expectedSold`). Deposits come back with a sale; unsold units are worth `T.quote` (at least the vendor
   price). Rivals answer at c per hour = max(own answers in a day / 24, `M.undercutRate`: new lots
-  posted below the cheapest between full scans, decayed like the sales in `h.sales.cuts`); a lot
-  first in line stays first for (1 − e^(−ct)) / c hours. Options: wait, undercut, buyout, raise (buy
+  posted below the cheapest between full scans, decayed like the sales in `h.sales.cuts`). The page shows it and it takes nothing
+  off, because the sales were counted while rivals undercut. Options: wait, undercut, buyout, raise (buy
   every lot below the next seller above less a step, at most `M.saleCap`, and post all there),
   vendor.
 - **Sales:** when `OWNED_AUCTIONS_UPDATED` marks an auction as sold, the sale is booked once (per

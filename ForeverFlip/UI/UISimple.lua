@@ -926,6 +926,7 @@ local function createSimple()
     UI.dialogButton(w.main, true, 122)
     w.main:SetPoint("RIGHT", -8.8, 0)
     wheelPost(w)
+    UI.common.gatePost(w.main)
     -- The button is greyed while a post is on its way: the wheel must still be held and released.
     if w.main.SetMotionScriptsWhileDisabled then
         w.main:SetMotionScriptsWhileDisabled(true)
@@ -1201,6 +1202,9 @@ function UI.refreshSimple()
     -- and what to do next stands there while nothing is chosen.
     local status = notice()
     local each, total, about
+    if state.tab ~= "sell" then
+        w.main.gate(nil)
+    end
     if state.tab == "buy" then
         local deal = state.selected and F.Deals.get(state.selected, "all")
         local caption, ready = UI.buyState(deal)
@@ -1222,9 +1226,11 @@ function UI.refreshSimple()
         local price, qty = typed(w)
         each = target and (price or F.Trade.clickPrice(target, true)) or nil
         local caption
+        local posts = UI.common.nextPosts(approve, list)
         w.limits = nil
         if chosen or price or qty then
             local over
+            posts = each ~= nil
             caption, over = UI.common.postCaption(target, qty or target and stackOf(target), each)
             w.limits = over and UI.common.limitText(over, each)
             if target and not each and not F.Trade.priceRead(target.key) then
@@ -1233,8 +1239,8 @@ function UI.refreshSimple()
         elseif approve then
             caption, w.limits = L("Approve once"), approve.text
         end
-        name(w.main, caption or F.Trade.postReady(list) and L("Post next") or L("Check prices, then post"))
-        w.main:SetEnabled(#rows > 0 and not F.Trade.posting and F.Trade.wayShown())
+        name(w.main, caption or posts and L("Post next") or L("Check prices, then post"))
+        w.main.gate(#rows > 0 and not F.Trade.posting, posts)
         if each then
             total = each * (qty or stackOf(target))
         end

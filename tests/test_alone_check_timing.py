@@ -67,9 +67,9 @@ class AloneCheckAllTiming(unittest.TestCase):
         self.assertNotEqual(status, 'cheapest')  # silence is never "cheapest"
         self.assertLessEqual(seconds, N * (fast + 1) + 5)
 
-    def test_search_button_sends_a_real_search_and_finds_a_new_undercut(self):
+    def test_a_search_of_the_item_itself_finds_a_new_undercut(self):
         lua = runtime()
-        out = lua.execute(SETUP + '''local F, D, T, UI = ForeverFlip, ForeverFlip.Deals, ForeverFlip.Trade, ForeverFlip.UI
+        out = lua.execute(SETUP + '''local F, D, T = ForeverFlip, ForeverFlip.Deals, ForeverFlip.Trade
         addItem(1001, 'Thing', 10, 'item'); addAuction(1001, 500, 1, 'Me')
         fullScan()
         local a = { auctionID = 77, id = 1001, key = 'i:1001', qty = 1, price = 500 }
@@ -78,8 +78,7 @@ class AloneCheckAllTiming(unittest.TestCase):
         D.startBatch('auctions', { 'i:1001' }, false)
         local first = T.ownedStatus(a)
         addAuction(1001, 400, 1, 'Rival') -- listed after the scan
-        UI.show('auctions'); UI.ownedSelected = 77; UI.refreshAuctions()
-        UI.searchOwned:Click()
+        T.checkPrice(a.key)
         for i = 1, 20 do run(1); if D.search and not D.search.waitKey then answer() end end
         local status, cheapest = T.ownedStatus(a)
         return first, status, cheapest''')
