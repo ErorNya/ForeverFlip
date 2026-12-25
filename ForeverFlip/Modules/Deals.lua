@@ -1403,7 +1403,7 @@ function D.forPurchase(key, mode)
     return d
 end
 
--- Whether the filters of All (`allow`, UI.allRoute) leave a listed deal no route. A lot of a trip is
+-- Whether the filters of All (`allow`, DealAll.route) leave a listed deal no route. A lot of a trip is
 -- not hidden by them: Between houses has its row.
 local function hiddenDeal(d, allow, now)
     local route, _, trip = allow(d, now)
@@ -1442,7 +1442,7 @@ end
 -- The review leads of every strategy page, each item once: All lists what the Resale, To vendor and
 -- Disenchant pages list, so its count is never below one of theirs (All read 6 beside To vendor 69).
 -- `enabled(route)`: whether All shows that strategy (Settings -> Deals -> Strategies in All).
--- `allow`: the filters of All (UI.allRoute). An item two strategies found is one row, the first that
+-- `allow`: the filters of All (DealAll.route). An item two strategies found is one row, the first that
 -- passes them: a resale under Minimum Sure once took the place of the vendor offer behind it.
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
 -- Sets of keys rebuilt on every redraw of a Deals page (twice on All). Lua keeps a table's room

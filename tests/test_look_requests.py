@@ -111,8 +111,8 @@ class CheckedCountTests(unittest.TestCase):
         local F,UI=ForeverFlip,ForeverFlip.UI
         local lead={key='i:30',mode='flip'}
         F.Deals.appendReviews=function(_,out) if out then out[#out+1]=lead end return 1 end
-        UI.allRoute=function(d) return d end
-        UI.common.infoRows=function() return {{},{}} end
+        F.DealAll.route=function(_,d) return d end
+        F.DealAll.info=function() return {{},{}} end
         F.Deals.list={}
         local all,reviews,checked,_,info=UI.dealCount('all')
         assert(all==3 and reviews==1 and checked==0 and info==2)

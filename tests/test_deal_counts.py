@@ -52,6 +52,41 @@ class AllRowsTests(unittest.TestCase):
         s.allMaxGold=1000
         assert(UI.allRoute(trip,now)==flip, 'nor while another filter is on')''')
 
+    def test_a_lot_for_a_trip_brings_no_lead_of_its_item_into_all(self):
+        # Between houses has the row of such a lot. The filters answered no route and did not say why, so a
+        # lead of the same item was listed beside that row as if a filter had hidden the deal.
+        run(BASE + '''s.allReadyOnly,s.allTransfer=false,true
+        F.Scan.last={at=now,scope=F.Engine.scope(),reviews={vendor={},disenchant={},flip={['i:30']={key='i:30',id=30,
+            mode='flip',review=true,qty=1,cost=100,profit=80,exit=300,kind='item'}}}}
+        local trip={key='i:30',id=30,mode='shop',transfer=true,cost=60,qty=1,exit=300}
+        D.list={trip}
+        assert(select(3,UI.allRoute(trip,now))==true, 'the answer says it is a trip')
+        for _,d in ipairs(UI.dealsForView('all',nil,nil,{})) do assert(not d.review, 'listed twice') end
+        assert(D.review('i:30','all')==nil, 'and it cannot be chosen there')
+        s.allTransfer=false
+        F.Engine.changed()
+        local leads=0
+        for _,d in ipairs(UI.dealsForView('all',nil,nil,{})) do leads=leads+(d.review and 1 or 0) end
+        assert(leads==1, 'with the strategy off the lead is all there is: '..leads)''')
+
+    def test_the_rules_need_no_window(self):
+        run(BASE + '''local All=F.DealAll
+        F.UI=nil
+        s.allReadyOnly,s.allBids,s.allTransfer=false,false,false
+        local rows=All.list({},'all')
+        assert(#rows==All.count({},'all') and #rows>0, #rows)
+        s.allReadyOnly=true
+        local op=F.Trade.op
+        stale.verified=nil
+        local function has(view)
+            for _,d in ipairs(All.list(view,'all',nil,true)) do if d.key==stale.key then return true end end
+            return false
+        end
+        F.Trade.op={key=stale.key}
+        assert(has({chosen=stale.key,selected=stale.key}), 'the chosen deal stays while it is being bought')
+        assert(not has({}), 'and only the chosen one')
+        F.Trade.op=op''')
+
     def test_the_foot_names_every_group_of_rows(self):
         run(SETUP + '''local rows=ForeverFlip.UI.common.allRows
         assert(rows(11,0,0)==nil)
@@ -61,7 +96,7 @@ class AllRowsTests(unittest.TestCase):
 
     def test_the_foot_adds_up_to_the_tab_and_sums_the_deals_only(self):
         run(BASE + '''s.allReadyOnly,s.allBids=false,true
-        UI.common.infoRows=function(_,out)
+        F.DealAll.info=function(_,_,out)
             out=out or {}
             out[#out+1]={info='bids',key='bid:1',itemKey='i:30',target='i:30',name='Ring',id=30,cost=900,profit=900}
             return out,1
@@ -93,7 +128,7 @@ class ReadyFigureTests(unittest.TestCase):
 
     def test_the_checked_figure_is_the_same_on_every_page(self):
         run(BASE + '''s.allReadyOnly,s.allBids,stale.verified=false,true,now
-        UI.common.infoRows=function(_,out)
+        F.DealAll.info=function(_,_,out)
             out=out or {}
             out[#out+1]={info='bids',key='bid:1',itemKey='i:30',target='i:30',name='Ring',id=30,cost=900,profit=900}
             return out,1

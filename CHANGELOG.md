@@ -35,6 +35,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 - **The Classic tooltip fits its lines to the font it is shown in.** With another font from ElvUI or a similar addon the line under
   the Forever Flip header was measured in the game's own font and came out too short or too long.
+- **Deals, All lists a lot of a Between houses trip once.** When the last full scan also had a lead for the item, All showed that
+  lead as a second row beside the trip.
 
 ## [3.8.0] - 2026-12-25
 

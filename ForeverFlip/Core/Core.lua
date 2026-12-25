@@ -2490,7 +2490,7 @@ function E.update(elapsed)
         -- frame's shared deadline, else the Expected tile waited for the scan to end.
         part(dev, "UI.forecast.step", F.UI.forecastStep)
     end
-    runDue(dev, F.UI and F.UI.verdictJob and not navigating, "UI.verdicts.step", F.UI and F.UI.verdictStep)
+    runDue(dev, F.DealAll.due and not navigating, "DealAll.step", F.DealAll.step)
     workUntil = nil
 
     if open or F.Advisor.bagsDirty then

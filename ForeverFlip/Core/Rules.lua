@@ -607,7 +607,7 @@ R.EXCLUSIVE = {
     carryLimit = true,
     disenchantKnown = true,
 }
--- The strategies of Deals, All, in the order of their switches: setting, name, route (UIDeals).
+-- The strategies of Deals, All, in the order of their switches: setting, name, route (DealAll.lua).
 R.STRATEGIES = {
     { "allFlip", "Resale", "flip" },
     { "allMedian", "Market reset", "median" },

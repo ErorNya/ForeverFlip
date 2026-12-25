@@ -1346,3 +1346,31 @@ function D.clearEstimates()
     estimates = nil
     D.sureItems = 0
 end
+
+-- The deal's Sure, or the one of the item's other endings when it has none (approx = true).
+function D.dealSure(d, now)
+    if d and d.info then
+        if not d.sureOf then
+            return nil, false
+        end
+        return d.sureOf(now)
+    end
+    if d and d.mode == "disenchant" then
+        -- The materials' own sale is not in it, so it is an estimate.
+        local loss = F.Disenchant.lossOf(d)
+        return loss and 1 - loss, loss ~= nil
+    end
+    if d and d.review then
+        if d.mode == "vendor" then
+            return 1, false
+        elseif d.mode ~= "flip" or not U.finite(d.exit) then
+            return nil, false
+        end
+        return D.sureOf(d.key, d.exit, D.sellQty(d), now, D.BOUGHT_OUT)
+    end
+    local sure = D.sure(d, now)
+    if U.finite(sure) or not d or (d.mode ~= "flip" and d.mode ~= "median") then
+        return sure, false
+    end
+    return D.sureOf(d.key, d.exit, D.sellQty(d), now, D.BOUGHT_OUT)
+end

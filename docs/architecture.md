@@ -78,6 +78,7 @@ namespace, here written as `F`.
 | `Raw.lua` | `F.Raw` | Full scans auction by auction for the Sync helper; import of community data, a slice a frame at login. |
 | `Report.lua` | `F.Report` | The bug report text: versions, house, changed settings, errors, last requests and messages; no character or account name. |
 | `Transfer.lua` | `F.Transfer` | Between houses: the trip from the faction's auction house to the neutral one and back (plan within money and bag slots, shopping entries at the buying house, stock held out of the posting queues until the selling house). |
+| `DealAll.lua` | `F.DealAll` | What All shows: the deals and leads of every strategy with the bids and trips of their own pages, after the switches and limits of Settings, Buying, and how long an answer is kept. The page hands in what it has chosen (`UI.common.allView`). |
 | `DealFilter.lua` | `F.DealFilter` | The words and rules typed into the Deals filter (`parse`, `matches`). Calls no game API. |
 | `Orders.lua` | `F.Orders` | What a crate's bundles or a writ's item cost, the cheapest first. WoW Forever's item numbers only. |
 | `Core.lua` | `F.Engine` | Wiring (`wireMarket`), events between services and UI (`emit`/`listen`, the `screen()` reader), event frame, event dispatch, the per-frame update loop, scope and cut, error reporting (login and each auction house visit run every step on its own, so one error stops no other step), key binding actions, `ForeverFlipAPI`, slash commands. |

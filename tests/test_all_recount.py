@@ -21,7 +21,7 @@ local asked, sure = 0, {}
 D.sure = function(d) asked = asked + 1 return sure[d.key] or 0.6 end
 local function count()
     asked = 0
-    UI.countRound = (UI.countRound or 0) + 1
+    F.DealAll.nextRound()
     -- The Classic window has no counts beside its pages, only the list.
     return UI.dealCount and UI.dealCount('all') or #UI.dealsForView('all')
 end

@@ -50,7 +50,7 @@ class BidSelectionTests(unittest.TestCase):
 
     def test_a_bid_opened_from_all_is_selected_on_its_page(self):
         run(SETUP + RINGS + '''local target
-        for _,row in ipairs(UI.common.infoRows(now)) do if row.info=='bids' then target=row end end
+        for _,row in ipairs(F.DealAll.info(UI.common.allView(),now)) do if row.info=='bids' then target=row end end
         assert(target);UI.common.openInfo(target)
         assert(UI.section=='bids' and UI.bidSelected==target.target, tostring(UI.bidSelected))
         local seen=false
@@ -87,7 +87,7 @@ class IgnoredBidTests(unittest.TestCase):
         B.check('i:30');run(0.1);answer();local offer=assert(B.offer('i:30'))
         Sh.block('i:30','Linen Bag')
         assert(#B.current()==0 and not B.get('i:30') and not B.offer('i:30'))
-        for _,row in ipairs(UI.common.infoRows(now)) do assert(row.itemKey~='i:30') end
+        for _,row in ipairs(F.DealAll.info(UI.common.allView(),now)) do assert(row.itemKey~='i:30') end
         B.offers['i:30']=offer
         local ok,why=B.place('i:30');assert(not ok and why=='ignored', tostring(why))
         assert(not lastCall('PlaceBid'))

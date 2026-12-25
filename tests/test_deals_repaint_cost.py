@@ -264,7 +264,7 @@ class DealsRepaintCostTests(unittest.TestCase):
         lead('c:10', 'vendor')
         lead('c:10', 'flip')
         local counts = {}
-        D.appendReviews('all', {}, UI.allShows, counts)
+        D.appendReviews('all', {}, ForeverFlip.DealAll.shows, counts)
         assert(counts.vendor == 100 and counts.flip == 2)
         assert(counts.vendor == D.appendReviews('vendor') and counts.flip == D.appendReviews('flip'))
         F.db.settings.allVendor = false

@@ -59,8 +59,8 @@ class TimerCountTests(unittest.TestCase):
     def test_timer_redraw_takes_the_deal_count_of_the_last_page_redraw(self):
         run(SETUP + '''local F,UI=ForeverFlip,ForeverFlip.UI
         fullScan();UI.show('deals:all');UI.refresh()
-        local counted,route=0,UI.allRoute
-        UI.allRoute=function(...) counted=counted+1;return route(...) end
+        local counted,route=0,F.DealAll.route
+        F.DealAll.route=function(...) counted=counted+1;return route(...) end
         local shown=UI.dealCount('all')
         counted=0
         for i=1,5 do now=now+1;UI.refreshTimers() end

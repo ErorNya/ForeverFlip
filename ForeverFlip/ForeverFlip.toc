@@ -64,6 +64,7 @@ Modules\ShareSections.lua
 Modules\ShareCheck.lua
 Modules\Advisor.lua
 Modules\Transfer.lua
+Modules\DealAll.lua
 Modules\DealFilter.lua
 Modules\Orders.lua
 Core\Raw.lua
