@@ -88,7 +88,9 @@ checks and purchase confirmation.
   item in your bags, a chat link or a list to search for it; if you are typing in chat, the link goes there.
   A category opens its subcategories; a second click on the chosen one leaves it, up to **All**.
   **Filter** sets the level range, the rarity, usable items and the least units available. Each change is kept and
-  searched for by itself, and a click outside the panel closes it. Click an item to open its listings, choose
+  searched for by itself, and a click outside the panel closes it. Weapons, Armor and Consumables show a **Level** column
+  before the number available, Containers show **Slots** and Recipes **Skill**, as the game's own list does. On Retail the level
+  of weapons and armor is the item level. Click an item to open its listings, choose
   a lot and press **Buyout**, or **Buy** for a commodity after you type the quantity. The prices that quantity
   buys from are lit, and the last one is dimmer when you buy only a part of it. **Back** returns to the results. Right-click an item to keep it among your favorites.
 - **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
@@ -859,7 +861,7 @@ the chart period leaves this forecast unchanged.
 
 The card over the chart shows the cheapest price of your last scan, the usual price, sales a day, the days
 to buy and sell, how soon a unit sells and how far the price swings. **Listed now, by price** on the right
-is the order book: click a price to add all units up to it to your shopping list.
+is the order book of your newest price check or scan, with its age: click a price to add all units up to it to your shopping list.
 Close the window with **X**.
 
 ## Advisor
@@ -975,8 +977,11 @@ taken of and what zero means.
 
 **Shortcuts**
 
-- click the button next to an action, then press the key, with Shift, Ctrl or Alt if you like;
-- right-click a button to clear its key, Escape to cancel;
+- click the button next to an action, then press the key, with Shift, Ctrl or Alt if you like. The button shows what
+  you hold. Mouse buttons 3 and up, the wheel and a gamepad work too;
+- **Allow or forbid selling and posting** starts on **Alt + Left-click**. It also takes a key, or a left or right
+  click with Alt held;
+- right-click a button to clear its shortcut, Escape to cancel;
 - the keys are saved in the game's own key bindings and also appear in the game's Key Bindings window
   under AddOns;
 - keys cannot be changed in combat.
@@ -1011,7 +1016,8 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 
 ### Trading presets
 
-A profile sets the numbers and checks of the Profile, Buying, Deal checks and Selling pages together. Click a card under
+A profile sets every number and switch of the Profile, Buying, Deal checks and Selling pages, and **Lots kept** on the
+Scanning page. Nothing on those pages keeps a value from the profile before it. Click a card under
 **Settings → Profile** and it applies at once. If you have numbers you did not save, Forever Flip
 asks first. A new install and **Reset settings** start on **Balanced**; an update keeps your numbers.
 
@@ -1021,8 +1027,13 @@ asks first. A new install and **Reset settings** start on **Balanced**; an updat
   [deal checks](#deal-checks) except the exclusive ones. It shows more than you should buy. It promises
   neither a profit nor a sale, and it leaves **Only deals within profile limits** off.
 - **Capital guard** puts little gold into each deal and asks for wide margins.
-- **Vendor hunter** looks for lots a merchant pays more for, from 5c a unit. **Only deals ready to buy**
-  is on, so check prices on **To vendor** before they show in All.
+- **Vendor hunter** lists every lot a merchant pays more for, from 1c. It keeps 100 auctions of each item from
+  a full scan, because a merchant takes any number. The other strategies stay in All with careful limits.
+  Expect few such lots: sellers know the merchant's price and stop at it. In a scan of 195,620 auctions on 25 December
+  three items were below it and 709 exactly at it. **Bids** also lists auctions you can win for less than a merchant pays.
+
+All seven strategies are on in every profile, and no profile turns on **Only deals ready to buy** or **Hide resales
+with limited data**, because both can leave All empty. **Minimum Sure** is 60% at most for the same reason.
 
 **Why these values** lists every number of the profile and says which facts were measured and which
 values are assumptions to be checked against your own sales.
@@ -1034,8 +1045,18 @@ values are assumptions to be checked against your own sales.
 | Balanced | 20% | 1s | 10c | 1s | 2% | 80% | 30% | 50c |
 | Opportunity | 10% | 50c | 5c | 5c | 0% | 85% | 40% | 20c |
 | All Deals | 0% | 0c | 0c | 0c | 0% | no limit | no limit | 0c |
-| Capital guard | 40% | 5s | 15c | 10s | 5% | 25% | 10% | 1s |
-| Vendor hunter | 35% | 5s | 5c | 5c | 0% | 50% | 15% | 1s |
+| Capital guard | 40% | 5s | 10c | 1s | 2% | 25% | 10% | 1s |
+| Vendor hunter | 30% | 2s | 0c | 0c | 0% | 50% | 15% | 1s |
+
+**Profile page: limits on every deal, and on disenchant deals**
+
+| Profile | Every deal: profit | Every deal: return | Disenchant risk |
+|---|---|---|---|
+| Balanced | 0c | 0% | no limit |
+| Opportunity | 0c | 0% | no limit |
+| All Deals | 0c | 0% | no limit |
+| Capital guard | 0c | 0% | 25% |
+| Vendor hunter | 0c | 0% | 50% |
 
 **Buying page**
 
@@ -1044,8 +1065,8 @@ values are assumptions to be checked against your own sales.
 | Balanced | 60% | 30% | 80% | 30% | 60% | 50% | 0% | 0 |
 | Opportunity | 45% | 50% | 100% | 40% | 85% | 80% | 0% | 0 |
 | All Deals | 0% | no limit | no limit | no limit | no limit | no limit | 0% | 0 |
-| Capital guard | 80% | 15% | 25% | 10% | 25% | 25% | 10% | 2 |
-| Vendor hunter | 90% | 25g | 50% | 15% | 35% | 50% | 0% | 1 |
+| Capital guard | 60% | 15% | 25% | 10% | 25% | 25% | 0% | 0 |
+| Vendor hunter | 60% | 50% | 50% | 15% | 35% | 50% | 0% | 0 |
 
 **Selling page**
 
@@ -1067,18 +1088,19 @@ values are assumptions to be checked against your own sales.
 | Capital guard | 1 | 1 | 1 | 1 | 50 | 40% |
 | Vendor hunter | 0.5 | 1 | 2 | 0.5 | 100 | 25% |
 
-**Deal checks page: Market reset, and the lots a full scan keeps**
+**Deal checks page: Market reset, and Lots kept on the Scanning page**
 
 | Profile | Reset days of sales | Least Sure | Auctions to buy | Undercuts expected | Lots kept |
 |---|---|---|---|---|---|
 | Balanced | 3 | 10% | 40 | 1 | 40 |
-| Opportunity | 4 | 5% | 40 | 2 | 40 |
-| All Deals | no limit | 0% | no limit | no limit | 40 |
+| Opportunity | 4 | 5% | 60 | 2 | 60 |
+| All Deals | no limit | 0% | no limit | no limit | 100 |
 | Capital guard | 2 | 30% | 20 | 0.5 | 40 |
-| Vendor hunter | 2 | 20% | 20 | 1 | 40 |
+| Vendor hunter | 2 | 20% | 20 | 1 | 100 |
 
-**Time left** of a bid is 2 hours on Balanced, 12 hours on Opportunity, any on All Deals and 30 minutes on
-Capital guard and Vendor hunter.
+**Time left** of a bid is 2 hours on Balanced and Vendor hunter, 12 hours on Opportunity, any on All Deals and
+30 minutes on Capital guard. On Capital guard and Vendor hunter an item whose market is below its floor stays in
+your bags, and auctions below the floor are flagged.
 
 Percent limits on gold are shares of what you carry. A listing cap counts lots of one item.
 
@@ -1090,9 +1112,9 @@ page says **Custom**. A player who kept the earlier **Safe start** numbers sees 
 has no card any more.
 
 **My profiles** keeps three sets of your own. Choose **1**, **2** or **3**, set your numbers and press
-**Remember**; the slot then holds the numbers, units and switches of all four pages. Click its name to
-give it one of your own, up to 24 letters. **Apply** restores the slot after you try another profile, and
-**Update** writes the current numbers into it. The two **Every deal** limits stay separate. A personal
+**Remember**; the slot then holds the numbers, units and switches of the four pages and **Lots kept**. Click its
+name to give it one of your own, up to 24 letters. **Apply** restores the slot after you try another profile, and
+**Update** writes the current numbers into it. A personal
 profile saved by an earlier version is in slot 1. Classic has one slot, with **Remember** and **Use mine**.
 
 ### Deal checks
@@ -1126,7 +1148,7 @@ start with the values below, so your list stays as it was until you change one o
 | Bids: Bids kept | 100 | The best bids of a full scan. |
 | Return of a trip | 25% | The least a trip between houses returns on its cost. |
 | Only if I can disenchant · Exclusive | on | Off: every character looks for items to disenchant. |
-| Scanning: Lots kept · Exclusive | 40 | The cheapest auctions of each item a full scan keeps. More of them take more memory. |
+| Scanning: Lots kept | 40 | The cheapest auctions of each item a full scan keeps. More of them take more memory. |
 
 **Exclusive** marks the checks every profile turns on, All Deals too. Without them the profit is not real,
 or you could not use what you buy. You can turn one off yourself, and choosing a profile turns it on again.
@@ -1224,9 +1246,9 @@ On the **Settings → Scanning** page:
 |---|---|
 | Accept scans from guild and group | Off by default. Scans from other Forever Flip users of your realm are added to your history. |
 | Send my scans to the guild | Off by default. Each of your full scans is sent to the guild in the background. |
-| Send my price history: Guild / Group | Sends your price history once: per item the daily records of the last 7 days (cheapest and usual price, units listed, units seen sold), which hold every full scan of those days, and the prices of your last scan. Sending each scan would not fit: an addon message holds 255 characters and one scan already takes minutes. |
-| Player + Send | Sends it to one player (whisper channel; they need Forever Flip and must accept shared scans). |
-| Export as text / Import text | The price history as a text you can send anywhere, for example in Discord, and import on another account or by a friend. |
+| Send my price history: Guild / Group | Sends your price history once: per item the daily records of the last 7 days (cheapest and usual price, units listed, units seen sold), which hold every full scan of those days, and the prices of your last scan. Sending each scan would not fit: an addon message holds 255 characters and one scan already takes minutes. The addon asks first who reads the shorter form of 0x38 and sends the longer one only if somebody may have an older version. |
+| Player + Send | Sends it to one player. In WoW Forever write the name and the surname (whisper channel; they need Forever Flip and must accept shared scans). If they have the scan already or accept none, a message says it was not sent. It also says when nobody online has that name. |
+| Export as text / Import text | The price history as a text you can send anywhere, for example in Discord, and import on another account or by a friend. The import window does not show the pasted text, only how many characters came. After **Import** the prices are read while you play, and a message says when they are in. The text of a very large house is packed, and the other player needs 0x38 or newer to read it. |
 | Keep scans for Forever Flip Sync | Off by default; turn it on if you upload scans with Sync. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. Turned off, it drops the kept scans at the next login. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
 | Share with the whole realm | On by default. A hidden chat channel (`ForeverFlipPrices`, never shown in chat): after logging in Forever Flip asks who has a newer scan, one player answers and sends it, and everyone who is behind keeps it. Your new scans are offered the same way. |
 
@@ -1235,8 +1257,13 @@ house, how many of your scans wait for Sync and what you received.
 
 How a scan is sent and received:
 
-- **Hidden addon messages** carry the scan, not chat lines, one message a second. A scan of a
-  thousand items with a week of daily records takes about ten minutes.
+- **Hidden addon messages** carry the scan, not chat lines: one message a second, and up to five in two
+  seconds to one player outside instances. A house of 34,000 items takes about 20 minutes, or under 10 to
+  one player. Goods sold by the unit go first and arrive in 2 to 4 minutes.
+- **What arrived stays** when the sender logs out in the middle, and the scan can be received again.
+- **Players with 0x37 or older** get the longer text, about six times as many messages. A scan that would need more than
+  5,000 of them is not sent to these players. Between two players with 0x38 prices arrive within 1% of the
+  sender's, and the counts are exact.
 - **What is accepted:** scans of your own realm, at most 7 days old, each scan once, and never your
   own scan back. An item whose shared price is more than 10 times off the usual price you know is
   left out.
@@ -1367,10 +1394,11 @@ merchant's name in the header. The buttons under the list repair your gear and s
 - **Always open** on the Forever Flip tab is the setting **Forever Flip merchant window**.
 - **Sell junk (N)** sells every grey item in your bags. Hover it for the list and the money. Items you keep, send to the
   auction house or bought to resell stay.
-- **Alt-click an item in your bags** to keep it, anywhere but at the auction house and a mailbox. Sell to vendor, Sell junk and
-  posting then leave it alone. Alt-click it again to undo. The last lines of its tooltip say **Selling and posting: ALLOWED**
-  or **FORBIDDEN**, and what the click changes. At the auction house and a mailbox, where other addons use that click, set a
-  [key](#key-bindings) for it: point at the item and press the key. It works everywhere, and the tooltip names it.
+- **Alt + Left-click an item in your bags** to keep it, also at the auction house and a mailbox. Sell to vendor, Sell junk and
+  posting then leave it alone. Click it the same way again to undo. The last lines of its tooltip say **Selling and posting:
+  ALLOWED** or **FORBIDDEN**, and what the click changes. The click also works on the rows of Forever Flip's own lists.
+  Auctionator, Goldwright, Auctioneer and aux open an item for sale with the same click at the auction house, and Postal
+  attaches one to a letter. There the click is left to them: choose another click or a key under [Shortcuts](#key-bindings).
 - An amount above one stack is bought stack by stack. When the bags have less room, only what fits is bought and the chat
   says how much. Nothing is bought when your gold does not cover the whole amount.
 - **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
@@ -1430,7 +1458,7 @@ window under **AddOns → Forever Flip**:
 | Post next bought (then Post all) | One step of Post next bought; when nothing is left, one step of Post all. |
 | Cancel the next undercut auction | One step of Cancel undercut. |
 | Full scan | Starts a full scan. |
-| Allow or forbid selling and posting | Point at an item in your bags and press the key: Forever Flip leaves the item alone, or takes it back for sale. Also works at the auction house and a mailbox. |
+| Allow or forbid selling and posting | Alt + Left-click an item in your bags or in a Forever Flip list, or point at it and press your key: Forever Flip leaves the item alone, or takes it back for sale. Also works at the auction house and a mailbox. |
 
 A key press is an action of yours, like a click, so it may buy, post and cancel.
 
@@ -1453,7 +1481,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff trace stats` · `/ff trace slow` · `/ff trace N` | Timing totals, the processor report with the slowest searches (their time is waiting for the server, not processor time), or the last `N` trace entries. |
 | `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. These three answer in the chat; every other `/ff trace` report opens the copy window. |
 | `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Shows the game's current FPS with the addon's memory and time per frame, your last clicks and page changes with their times, or the item records each house holds open in memory. |
-| `/ff client` | Tries the newer game calls the addon uses once and lists which work, with the time to compress saved history. |
+| `/ff client` | Tries the newer game calls the addon uses once and lists which work, with the time to compress saved history. It also sends 30 whispers to your own character, which only the addon sees, and tells how many came back and how fast. The report opens within 40 seconds. |
 | `/ff dev` | Toggles detailed developer traces for actions and events; the basic trace remains separate. |
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |
 | `/ff reset` | Opens a confirmation to clear saved addon data while preserving settings. |

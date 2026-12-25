@@ -764,7 +764,7 @@ Form.PRESETS = {
         icon = "shopping-bag",
         about = "Low-risk merchant flips",
         risk = "Low risk",
-        why = "A vendor pays at once, so a deal is listed from 5c while the resale limits stay high. With a 10% margin or 10s per deal, a scan of 27,622 items had no vendor lot left.",
+        why = "A vendor pays at once, so every lot under the vendor price is listed, from 1c, while the resale limits stay high. A scan finds few of them, because sellers stop at that price. Bids shows what you can still win below it.",
     },
 }
 
@@ -850,8 +850,6 @@ function Form.presetSummary(name)
     local p = UI.PRESETS[name]
     if name == "allDeals" then
         return L("No limits · All strategies")
-    elseif name == "vendorHunter" then
-        return string.format(L("%s per unit · %d%% per deal"), U.plainMoney(p.vendorMinProfit), p.spendShare * 100)
     end
     return string.format(L("%d%% ROI · %d%% per deal"), p.minROI * 100, p.spendShare * 100)
 end
@@ -917,7 +915,7 @@ function UI.presetTip(name)
         lines[#lines + 1] = ""
     end
     lines[#lines + 1] =
-        L("Sets Profile, Buying, Deal checks and Selling together. Right-click to see every value and why.")
+        L("Sets Profile, Buying, Deal checks, Selling and Lots kept together. Right-click to see every value and why.")
     return table.concat(lines, "\n")
 end
 
@@ -943,7 +941,7 @@ local function applyNow(name)
     UI.refresh()
 end
 
--- A profile replaces numbers on three pages at once. When some of them hold a value typed and not
+-- A profile replaces numbers on five pages at once. When some of them hold a value typed and not
 -- saved, the player is asked first; drafts of other settings stay.
 function UI.applyPreset(name)
     local values = Form.preset(name)
@@ -960,7 +958,7 @@ function UI.applyPreset(name)
     end
     UI.common.ask("FOREVERFLIP_APPLY_PRESET", {
         title = string.format(L("Apply %s?"), Form.presetName(name)),
-        note = L("This replaces your unsaved numbers on Profile, Buying, Deal checks and Selling."),
+        note = L("This replaces your unsaved numbers on Profile, Buying, Deal checks, Selling and Scanning."),
         accept = "Apply",
         onAccept = function()
             applyNow(name)
@@ -1049,7 +1047,7 @@ function Form.why(name)
         local value = values[key]
         if key == "bidTime" and value then
             add(("- %s · %s: %s"):format(L("Bid checks"), L(Form.BID_TIME[1]), Form.bidTime(value)))
-        elseif value ~= nil then
+        elseif value ~= nil and Form.SWITCHES[key] then
             local on = value == true or value == "hold"
             add("- " .. L(Form.SWITCHES[key][1]) .. ": " .. L(on and "on" or "off"))
         end

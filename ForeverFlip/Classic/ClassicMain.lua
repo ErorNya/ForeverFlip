@@ -106,7 +106,10 @@ ForeverFlip.classicWindow(function()
 
     local MESSAGES = {
         nothing_to_post = "Nothing bought for resale is waiting in the bags.",
-        keep_point = "Point at an item in your bags first, then press the key.",
+        keep_point = "Point at an item in your bags or in a list first, then press the key.",
+        key_refused = "The game did not take that key. Try another one.",
+        click_needs_alt = "Hold Alt and click with the left or right button, or press a key.",
+        click_is_the_games = "The left and right mouse buttons cannot be a shortcut here. Press a key or another button.",
         over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
         nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
         bid_placed = "Bid placed. If nobody bids more, the item arrives by mail when the auction ends.",
@@ -117,6 +120,10 @@ ForeverFlip.classicWindow(function()
         unhidden = "The item is back in the list for sale.",
         share_queued = "Sending the scan...",
         share_sent = "Scan sent.",
+        share_declined = "Not sent: the scan is already there, or shared scans are not accepted.",
+        share_no_player = "No player with that name is online. In WoW Forever write the surname too.",
+        share_writing = "Writing the scan as text. It opens when it is ready.",
+        share_reading = "Reading the shared scan. A message says when its prices are in.",
         share_received = "A shared scan was added to the price history.",
         share_invalid = "This text is not a Forever Flip scan.",
         share_too_large = "The scan is too large to share: receivers take at most 5000 parts.",
@@ -663,11 +670,8 @@ ForeverFlip.classicWindow(function()
         local ok, err = pcall(function()
             if link then
                 GameTooltip:SetHyperlink(link)
-            else
-                local item = U.parseKey(key)
-                if item then
-                    GameTooltip:SetItemByID(item.id)
-                end
+            elseif row then
+                UI.common.itemTip(row)
             end
         end)
         UI.tooltipCount = nil
@@ -1048,8 +1052,12 @@ ForeverFlip.classicWindow(function()
                 r:EnableMouseWheel(true)
                 r:SetScript("OnMouseWheel", t.wheel)
             end
+            r.keepRow = r -- takes the click that keeps an item (Engine.keepRow)
             local function clicked(self, mouse)
                 F.Engine.input()
+                if F.Engine.keepRow(self, mouse) then
+                    return
+                end
                 if IsModifiedClick and IsModifiedClick("CHATLINK") then
                     local item = self.key and U.parseKey(self.key)
                     local itemLink = self.link or (item and select(2, U.itemInfo(item.id)))

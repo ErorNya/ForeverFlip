@@ -719,7 +719,7 @@ function B.won(name, fromInvoice, paid, auctionID)
     end
     local vendor = F.AH.vendorPrice((U.parseKey(b.key) or {}).id or 0)
     local mode = vendor and b.value and vendor * b.qty >= b.value and "vendor" or "flip"
-    F.Data.addPosition(c, b.key, b.name, b.qty, b.amount, mode, nil, F.Engine.clock(), true)
+    F.Data.addPosition(c, b.key, b.name, b.qty, b.amount, mode, nil, F.Engine.clock(), true, nil, nil, nil, b.link)
     F.Data.log(c, {
         at = F.Engine.clock(),
         kind = "buy",

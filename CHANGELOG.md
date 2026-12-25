@@ -9,6 +9,42 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+**Forever Flip 0x38 + Sync 0xAF** brings the changes since 0x37 to the stable channel.
+[Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.7.0...v3.8.0). The betas have their own notes:
+[0x38b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0-beta.1) and
+[0x38b2](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0-beta.2).
+
+### Upgrading from 0x37 or a beta
+
+1. Exit WoW and quit Sync from the tray. Back up the addon folder and each account's
+   `WTF/Account/<ACCOUNT>/SavedVariables/` folder.
+2. If you use Sync, update **ForeverFlipSync.exe** first. Then replace `Interface/AddOns/ForeverFlip` with the folder from
+   **ForeverFlip-3.8.0.zip** or let Sync install it.
+3. Start WoW again. `/reload` does not load the new files. Check `/ff diag` for `3.8.0`.
+
+Your settings, journal, stock and price history stay. Keep your backup: 0x37 and older cannot read the compressed price history and show
+none until you update again.
+
+### New since 0x37, first out in the betas
+
+- **Deals appear about twice as soon after a full scan,** because the auctions are read while they arrive.
+- **Sure is no longer far too low,** so more resales pass your Minimum Sure.
+- **The merchant window has Sell junk,** and Alt + Left-click on an item in your bags keeps it.
+- **Filter Deals** by a name or by a rule such as `>5g`, `cost<20g` or `sure>80`.
+- **Disenchant deals show the chance of a loss,** and **Disenchant risk** sets the highest one you accept.
+- **Levelling uses today's recipes.** The game had changed the materials of 219 of them.
+- **The saved file is about half the size** if your game client can compress it, and logging in no longer reads the whole price history.
+
+### Sync 0xAF
+
+- **Sync can update itself.** Switch on **Auto-update Sync** in its settings, and it downloads, checks and starts a new version without a click.
+  It is off by default.
+- **A new Sync is tried before it replaces yours,** and one that keeps breaking off is taken back.
+- **Copy saved game data daily** keeps the last five copies of `ForeverFlip.lua`. It is off by default.
+- **Report a problem** can write one zip with the log and the settings, without names and tokens.
+
+The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blob/v3.8.0/CHANGELOG.md).
+
 ### Added
 
 - **Winter from 25 December to 4 January.** The Forever Flip coin wears snow, a few snowflakes stand still in the header of the Modern window,
@@ -31,10 +67,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Settings, Deal checks shows every check that decides which offers become deals.** They were built in, so you could not see why an offer
   was missing. The page has the sales a day, the days of sales to buy, the least Sure of a reset, the time left of a bid and the rest, by strategy.
   How many lots of an item a full scan keeps is on Scanning. An update keeps the values the checks had, so your list stays the same.
-- **Trading profiles set the checks too.** All Deals turns them off, so it lists far more: on a scan of 30,000 items with 10 gold in the bags it went from about
-  2,060 to 3,960 items with a deal. Opportunity loosens them, Capital guard and Vendor hunter ask for more. If you are on one of these three, Settings
-  says Custom until you click its card again. All Deals gets its new values by itself.
-- **Nine settings are marked Exclusive.** Every profile turns them on, All Deals too, because without them the profit is not real or you could not use
+- **Trading profiles were rebuilt and set every number and switch** of Profile, Buying, Deal checks and Selling, and Lots kept on Scanning.
+  Before, some settings kept what you had, so the same profile gave two players different deals. Balanced has the same numbers as before. On the other
+  four Settings says Custom until you click the card again. Vendor hunter lists every lot a merchant pays more for, from 1c.
+- **Capital guard and Vendor hunter show deals in All again.** They turned on Only deals ready to buy and Hide resales with limited data and asked for
+  80% and 90% Sure, which together hid every row. Now no profile turns those two filters on, and none asks for more than 60% Sure.
+- **Eight settings are marked Exclusive.** Every profile turns them on, All Deals too, because without them the profit is not real or you could not use
   what you buy. An example is a resale price nobody was seen paying. You can turn one off yourself.
 - **A deal that misses a check says so.** It reads Less proven, stands under the others and names the checks it misses. With **Hide what you cannot
   afford** off, resales and resets over your gold are listed as well. Buy, alerts and the Buy next key leave them alone.
@@ -55,8 +93,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **A word in Settings finds the setting.** Type it under the menu and click the one you meant.
 - **Levelling plans Cooking and Mining.** Open a trainer's window once and the plan uses that trainer's price and name.
 - **The chat warns at login before auction mail is deleted**, when one of your characters has three days or less to take it.
-- **A key allows or forbids selling and posting an item.** Set it under Settings, Shortcuts, point at an item in your bags and press it. It
-  also works while the auction house or a mailbox is open, where Alt + Left-click is left to other addons. The item's tooltip names your key.
+- **Alt + Left-click allows or forbids selling and posting an item at the auction house and a mailbox too,** in your bags and on the rows of Forever Flip's
+  own lists. It is ready under Settings, Shortcuts, where you can set another click with Alt or a key: point at the item and press it. Where Auctionator,
+  Goldwright, Auctioneer, aux or Postal uses the same click, it is left to that addon. The item's tooltip names your shortcut.
+- **Shortcuts shows what you hold while it waits for a key,** and takes mouse buttons, the wheel and a gamepad. When the game refuses a shortcut, the page
+  says so.
+- **Buy has a Level column** between the name and the number available, where the game's own list has it: Level for weapons, armor and consumables, Slots
+  for containers and Skill for recipes. Click its heading to sort.
 
 ### Changed
 
@@ -65,6 +108,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   other players' scans depend on the kind of item: 75% of the units gone from a commodity were sold, but only 30% of gear.
 - **Market reset uses the site's sales** like an ordinary resale does. It went by your own scans alone, so without two of them close together every
   reset was one speculative unit, and resets of goods that sell well were refused.
+- **Scans reach other players about three times sooner.** A house of 34,000 items now takes about 1,300 messages. In 0x38b2 it took
+  3,500, and 0x37 could not send it. That is about 20 minutes for the guild, a group or the realm channel, where it was an hour, and under 10 to one
+  player outside instances, because whispers may go faster. Prices of materials, consumables and other goods sold by the unit go first and are there after 2 to 4 minutes. The addon
+  reads each section as it arrives, so a transfer that breaks off keeps what came. Both players need 0x38, and prices arrive within 1% of the
+  sender's. Older versions get the scan as before, after the others.
+- **A scan is no longer sent to a player who has it already** or does not accept shared scans. The addon asks first, and tells you when it sent nothing.
 - **Quick scan compares gear with its own version only.** The auction house says which version of an item a price belongs to, and the
   addon still compared the price with every version it knew. A cheap version no longer counts as a find because a dear one
   sells well, and a resale of the right version is listed at once. This was also most of the scan's work: on a copy of a real house it now
@@ -79,6 +128,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Item tooltips no longer stop the game for a moment.** Over gear without an auction price, such as soulbound gear, the addon read its whole price
   history, about once a minute and also away from the auction house. The first item you pointed at after a login could do the same. It now
   reads the history once after the login, a little in each frame. On copies of real saves such a tooltip took about 100 ms and now takes about 5.
+- **Pasting a friend's scan no longer hangs the game.** A scan of a large house is one line of 2 MB. The game put it into the text box letter by
+  letter, and after that the addon read all of its 34,000 items in one go. The window now takes the text without showing it, says how
+  many characters came, and reads the items a little in each frame. A message says when the prices are in.
+- **A scan exported as text can be imported again.** The game's text box dropped two characters before the scan's time from everything you
+  copied, so the other player was told the text is not a Forever Flip scan. The addon now writes them so that they are copied, and it also reads
+  texts from older versions that lack them. A house over 1.2 MB is exported packed, about half as long, and the other player needs 0x38 or newer
+  to read it.
 - **Pages draw faster with a Minimum Sure and thousands of deals.** Every redraw of any page worked out again which resales All may show, for the
   count beside it. The count now keeps its last answers and renews them between redraws, so it can be a few seconds behind. With 3,150
   deals the My items page took about 75 ms to draw after each new item, and now takes about 8.
@@ -94,6 +150,18 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   soon as the deals are shown, 36 MB less on a copy of a real house.
 - **Between houses shows its rows soon after a full scan.** The page stood on "Comparing auction houses" for minutes, because the
   addon first packed the scan's 30,000 items and that took all the time it has in a frame. The open page now goes first.
+- **The counts in the Deals menu follow a new scan on every page.** Bids, Between houses, Crafting and Leveling kept the numbers of the scan before,
+  until you clicked a page of the menu.
+- **A purchase in the Journal shows the tooltip of the item you bought.** Ranger Boots of the Bandit had the tooltip of plain Ranger Boots,
+  without the bonuses. The other pages show the right version too, once the addon has seen it at the auction house.
+- **Buy keeps the count you saw.** An item could show 24 available, then 10 after Back, because the list mixed the live answer with the last full
+  scan. Back now leaves the number its auctions had, and a search by the sniper no longer returns the list to the old scan.
+- **My auctions tells the units in the tooltip,** where it said "Available nil", and the message that data is unavailable goes once the
+  data arrives.
+- **Advisor no longer counts gold for units you keep.** The plan's line about posting took everything in the bags, also what your reserve
+  and listing limits hold back.
+- **A scan sent to a name nobody has stops at once and says so.** The addon went on through the whole scan, and the game wrote "No player
+  named..." in the chat for each message. In WoW Forever write the surname too.
 - **A disenchant near an Arcane Salvager no longer changes the averages.** The extra material went into what the item is expected to give.
   Such a result is now told in the chat and kept apart.
 - **Retail books a craft from better materials.** Only the first quality of each material was looked for, so crafts from the others stayed
@@ -101,8 +169,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **A Free Trial account is told why nothing opens.** The game closes the auction house to these accounts and to those without game time, and the
   addon said nothing.
 
+- **Listed now, by price is filled after a full scan.** The list in Price history read only a price check of the last five minutes or raw scans saved for Sync, so
+  without either it said that nothing is listed. It now shows the auctions of your last full scan, after `/reload` too, or a newer price check.
+- **Buy shows a name as soon as the game has it.** The game answers a search before it has loaded every item, and such rows kept the item's number until
+  the next search. They now say that the item is loading and get the name when it arrives.
+- **An empty To vendor page no longer says that its deals pass your current limits.** It gave the scan's count of vendor deals beside limits you had changed since. It
+  now says that your limits have changed or the lots are gone.
+
 ### Development
 
+- `/ff client` also sends 30 whispers to your own character and tells how many came back, how fast and whether every byte did.
 - `tools/make_static.py` writes the Cooking and Mining recipes and the station a recipe needs into `RecipeBook.lua`.
 - `tests/saves/3.8.0-beta.2.lua.gz` joins the saves an update is tested with.
 

@@ -27,21 +27,20 @@ class MergedSettingsTests(unittest.TestCase):
         assert(UI.useMineButton:IsEnabled() and s.myProfile.units.spendLimit == 'exact')
         UI.presetButtons.hardcore:Click()
         assert(s.minROI == .4 and s.spendShare == .25 and s.itemShare == .10)
-        assert(s.reserveShare == .25 and s.belowMin == 'hold' and s.sellHideNoHistory)
+        assert(s.reserveShare == .25 and s.belowMin == 'hold' and s.flagStale)
         UI.show('settings:messages')
         b.alertRepeatMinutes:SetText('25')
         UI.show('settings:presets')
-        b.dealMinROI:SetText('18')
         UI.useMineButton:Click()
         assert(s.minROI == .27 and b.minROI:GetText() == '27%' and s.reserveShare == 0 and s.belowMin == 'min')
-        assert(b.alertRepeatMinutes:GetText() == '25' and b.dealMinROI:GetText() == '18')
+        assert(not s.flagStale and b.alertRepeatMinutes:GetText() == '25')
         UI.discardButton:Click()
         assert(not UI.settingsChanged() and b.alertRepeatMinutes:GetText() == '10 min')
-        assert(s.minROI == .27 and s.dealMinROI == 0 and not UI.discardButton:IsEnabled())
+        assert(s.minROI == .27 and not UI.discardButton:IsEnabled())
         -- A malformed saved table changes nothing: neither a key outside the profile nor a bad number.
-        s.myProfile.dealMinProfit, s.myProfile.minimapAngle = 777, 777
+        s.myProfile.sniperMinPrice, s.myProfile.minimapAngle = 777, 777
         UI.useMyProfile()
-        assert(s.dealMinProfit == 0 and s.minimapAngle ~= 777)
+        assert(s.sniperMinPrice == 0 and s.minimapAngle ~= 777)
         s.myProfile.minROI = -1
         UI.useMyProfile()
         assert(s.minROI == .27 and not UI.personalProfile())
@@ -202,7 +201,9 @@ class MergedSettingsTests(unittest.TestCase):
                 assert(table.concat(UI.PRESET_ORDER, ' ') == 'balanced aggressive allDeals hardcore vendorHunter')
                 b.alertDuration:SetText('7,5')
                 UI.show('settings:presets')
-                b.dealMinROI:SetText('12')
+                UI.show('settings:sniper')
+                b.sniperMinPrice:SetText('12')
+                UI.show('settings:presets')
                 local independent = {}
                 for k,v in pairs(settings) do independent[k]=v end
                 independent.settingsUnits = nil
@@ -228,13 +229,13 @@ class MergedSettingsTests(unittest.TestCase):
                     for _,k in ipairs(F.Rules.SWITCHES) do assert(settings[k] == profile[k], name..' '..k) end
                     for k,v in pairs(independent) do assert(settings[k]==v,name..' changed '..k) end
                     assert(UI.currentPreset() == name and UI.saveButton:IsVisible())
-                    assert(b.alertDuration:GetText() == '7,5' and b.dealMinROI:GetText() == '12')
+                    assert(b.alertDuration:GetText() == '7,5' and b.sniperMinPrice:GetText() == '12')
                     assert(UI.saveButton:IsEnabled())
                 end
                 b.minROI:SetText('24')
                 UI.saveButton:Click()
                 assert(not UI.currentPreset() and settings.minROI == .24)
-                assert(settings.alertDuration == 7.5 and settings.dealMinROI == .12)
+                assert(settings.alertDuration == 7.5 and settings.sniperMinPrice == 1200)
                 assert(not UI.saveButton:IsEnabled())
                 UI.applyPreset('unknown')
                 assert(settings.minROI == .24)

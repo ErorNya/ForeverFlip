@@ -1062,7 +1062,7 @@ function UI.createProfileSettings(p)
     status:SetPoint("LEFT", strip, "TOPLEFT", 30.7, -18.8 + T.TEXT_LIFT)
     UI.profileStatus = status
     local applies =
-        words(strip, T.text("ForeverFlipProfileApplies", 10.5, C.soft), L("Also sets Buying, Checks, Selling."))
+        words(strip, T.text("ForeverFlipProfileApplies", 10.5, C.soft), L("Also sets Buying, Checks, Selling, Lots."))
     applies:SetPoint("LEFT", status, "RIGHT", 8, 0)
     UI.presetTrading = linkButton(strip, "Buying rules", "chevron-right", function()
         UI.show("settings")
@@ -1679,17 +1679,17 @@ function UI.setSettingsFrame(id)
 end
 
 -- Key bindings: click a button, press the key. Right-click clears; Escape cancels.
+UI.common.KEEP_TIP =
+    "Works on an item in your bags and in Forever Flip's lists. It takes a key, or a left or right click with Alt held. It starts as Alt + Left-click."
+UI.common.KEY_HELP =
+    "Click a shortcut, then press a key, a mouse button or turn the wheel. You can hold Shift, Ctrl or Alt. Right-click to clear it or press Escape to cancel. The game's Key Bindings window has them too."
 UI.BINDINGS = {
     { "FOREVERFLIP_BUY", "Buy or confirm the selected deal" },
     { "FOREVERFLIP_BUY_NEXT", "Buy the next best deal" },
     { "FOREVERFLIP_POST", "Post next bought" },
     { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
     { "FOREVERFLIP_SCAN", "Full scan" },
-    {
-        "FOREVERFLIP_KEEP",
-        "Allow or forbid selling and posting",
-        "Point at an item in your bags and press the key. It also works while the auction house or a mailbox is open.",
-    },
+    { "FOREVERFLIP_KEEP", "Allow or forbid selling and posting", UI.common.KEEP_TIP },
 }
 local MODIFIER_KEYS = {
     LSHIFT = true,
@@ -1703,6 +1703,26 @@ local MODIFIER_KEYS = {
 
 function UI.bindingKey(command)
     return GetBindingKey and GetBindingKey(command) or nil
+end
+
+-- The game takes no binding on the left and right mouse buttons, so a click that keeps an item is a
+-- setting of ours beside the game's key (Engine.keepClick). The last one set is the one that works.
+local KEEP = "FOREVERFLIP_KEEP"
+local CLICK_WORDS = { ALT = "Alt", CTRL = "Ctrl", SHIFT = "Shift", BUTTON1 = "Left-click", BUTTON2 = "Right-click" }
+-- "ALT-BUTTON1" as "Alt + Left-click".
+function UI.common.clickText(click)
+    local out = {}
+    for part in tostring(click):gmatch("[^%-]+") do
+        out[#out + 1] = L(CLICK_WORDS[part] or part)
+    end
+    return table.concat(out, " + ")
+end
+
+-- What a shortcut's button says: the key, the click, or both for a key set before clicks could be.
+local function shortcutText(command)
+    local key, click = UI.bindingKey(command), command == KEEP and F.db.settings.keepClick
+    click = click and UI.common.clickText(click)
+    return click and key and click .. ", " .. key or click or key or L("Not bound")
 end
 
 -- Binds `key` to `command` in the character's (or account's) binding set; nil key clears it.
@@ -1720,29 +1740,21 @@ function UI.setBinding(command, key)
         end
         old = again
     end
-    if key then
+    local click = command == KEEP and key and key:find("BUTTON[12]$") and key or false
+    if command == KEEP then
+        F.db.settings.keepClick = click
+    end
+    if key and not click then
         SetBinding(key, command)
+        if not UI.bindingKey(command) then
+            F.Engine.notify("key_refused")
+        end
     end
     if SaveBindings and GetCurrentBindingSet then
         SaveBindings(GetCurrentBindingSet())
     end
     F.Engine.changed()
     return true
-end
-
--- A key press as the game names it in bindings: "CTRL-SHIFT-B".
-function UI.keyName(key)
-    local prefix = ""
-    if IsAltKeyDown and IsAltKeyDown() then
-        prefix = prefix .. "ALT-"
-    end
-    if IsControlKeyDown and IsControlKeyDown() then
-        prefix = prefix .. "CTRL-"
-    end
-    if IsShiftKeyDown and IsShiftKeyDown() then
-        prefix = prefix .. "SHIFT-"
-    end
-    return prefix .. key
 end
 
 -- The capture ends without a key: the key page was left, or the auction house closed with it.
@@ -1753,7 +1765,44 @@ function UI.cancelCapture()
     end
 end
 
+-- A mouse button while a shortcut waits. The left and right ones belong to the game: without Alt they
+-- press the shortcut under the pointer, or end the wait.
+local function capturedMouse(mouse)
+    local command, click = UI.capturing, F.Compat.clickName(mouse)
+    if not command then
+        return
+    elseif click then
+        if command == KEEP and click:find("^ALT") then
+            UI.onCapturedKey(click, true)
+        else
+            F.Engine.notify(command == KEEP and "click_needs_alt" or "click_is_the_games")
+        end
+    elseif mouse == "LeftButton" or mouse == "RightButton" then
+        UI.cancelCapture()
+        for _, b in ipairs(UI.keyButtons) do
+            if b:IsMouseOver() and (mouse == "RightButton" or b.command ~= command) then
+                b:GetScript("OnClick")(b, mouse)
+                break
+            end
+        end
+        UI.refresh()
+    elseif command == KEEP then
+        F.Engine.notify("click_needs_alt") -- the bags hear only the left and the right button
+    else
+        UI.onCapturedKey("BUTTON" .. (mouse:match("%d+") or 3))
+    end
+end
+
 function UI.captureKey(command)
+    if InCombatLockdown and InCombatLockdown() then
+        F.Engine.notify("combat")
+        return
+    end
+    -- A text box with the cursor in it takes every key before the catcher does.
+    local typing = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    if typing and typing.ClearFocus then
+        typing:ClearFocus()
+    end
     UI.capturing = command
     local c = UI.keyCatcher
     if not c then
@@ -1772,6 +1821,25 @@ function UI.captureKey(command)
         c:SetScript("OnKeyDown", function(_, key)
             UI.onCapturedKey(key)
         end)
+        c:SetScript("OnKeyUp", UI.refreshKeys) -- a modifier let go
+        c:EnableMouse(true)
+        c:SetScript("OnMouseDown", function(_, mouse)
+            capturedMouse(mouse)
+        end)
+        c:EnableMouseWheel(true)
+        c:SetScript("OnMouseWheel", function(_, delta)
+            if UI.capturing == KEEP then
+                F.Engine.notify("click_needs_alt")
+            else
+                UI.onCapturedKey(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
+            end
+        end)
+        if c.EnableGamePadButton then
+            c:EnableGamePadButton(true)
+            c:SetScript("OnGamePadButtonDown", function(_, key)
+                UI.onCapturedKey(key)
+            end)
+        end
         -- The game runs OnHide when a parent hides too. The catcher then hides by its own flag as
         -- well, or it would come back with the page and swallow a key with nothing waiting for it.
         c:SetScript("OnHide", UI.cancelCapture)
@@ -1781,9 +1849,11 @@ function UI.captureKey(command)
     UI.refresh()
 end
 
-function UI.onCapturedKey(key)
+-- `named`: the key already has its modifiers in its name.
+function UI.onCapturedKey(key, named)
     local command = UI.capturing
     if not command or MODIFIER_KEYS[key] then
+        UI.refreshKeys() -- the button shows the modifiers held
         return
     end
     UI.capturing = nil
@@ -1791,7 +1861,7 @@ function UI.onCapturedKey(key)
         UI.keyCatcher:Hide()
     end
     if key ~= "ESCAPE" then
-        UI.setBinding(command, UI.keyName(key))
+        UI.setBinding(command, named and key or F.Compat.withModifiers(key))
     end
     UI.refresh()
 end
@@ -1836,7 +1906,7 @@ function UI.createKeySettings(p)
         local r = keys.row(b[2])
         local key = rowButton(keys, "Not bound", function()
             UI.captureKey(b[1])
-        end, 107.1)
+        end, 140)
         T.variant(key, "key", true)
         UI.common.bindKeyButton(key, b[1], i)
         r.put(key)
@@ -1846,13 +1916,7 @@ function UI.createKeySettings(p)
     local how = block(p, "How to set a key", 0)
     how.rule(how.contentHeight - EDGE)
     local at = how.space(41.6)
-    UI.keyText = words(
-        how,
-        T.text("ForeverFlipKeyHint", 12.3, C.soft),
-        L(
-            "Click a shortcut, then press a key. You can hold Shift, Ctrl or Alt. Right-click to clear it or press Escape to cancel. The game's Key Bindings window has them too."
-        )
-    )
+    UI.keyText = words(how, T.text("ForeverFlipKeyHint", 12.3, C.soft), L(UI.common.KEY_HELP))
     UI.keyText:SetWordWrap(true)
     UI.keyText:SetSpacing(4)
     UI.keyText:SetPoint("TOPLEFT", how, "TOPLEFT", INSET, -at - 13)
@@ -1873,9 +1937,12 @@ end
 function UI.refreshKeys()
     for _, b in ipairs(UI.keyButtons or {}) do
         if UI.capturing == b.command then
-            b:SetText(UI.C.gold .. L("Press a key…") .. "|r")
+            local held = F.Compat.withModifiers("")
+            b:SetText(
+                UI.C.gold .. (held ~= "" and UI.common.clickText(held) .. " + …" or L("Press a key…")) .. "|r"
+            )
         else
-            b:SetText(UI.bindingKey(b.command) or L("Not bound"))
+            b:SetText(shortcutText(b.command))
         end
     end
 end
@@ -1938,15 +2005,7 @@ function UI.createScanSettings(p)
     end)
     UI.shareName = player.put(name)
     UI.shareExport = send.row("Export as text").put(rowButton(send, "Export", function()
-        local snapshot = F.Share.snapshot()
-        if not snapshot then
-            F.Engine.notify("no_scan")
-            return
-        end
-        UI.showText(
-            L("Last full scan as text: press Ctrl+A, then Ctrl+C, and send it to a friend."),
-            F.Share.encode(snapshot)
-        )
+        UI.exportScan()
     end))
     UI.shareImport = send.row("Import text").put(rowButton(send, "Import", function()
         UI.importScan()
@@ -2006,7 +2065,7 @@ end
 
 function UI.refreshShare()
     showShare(Form.shareGroups())
-    local busy, scanned = #F.Share.outbox > 0, F.Scan.last ~= nil
+    local busy, scanned = F.Share.busy(), F.Scan.last ~= nil
     UI.shareGuild:SetEnabled(not busy and scanned)
     UI.shareGroup:SetEnabled(not busy and scanned)
     UI.shareWhisper:SetEnabled(not busy and scanned)

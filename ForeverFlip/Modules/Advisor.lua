@@ -1565,7 +1565,8 @@ function A.plan()
             local q = F.Trade.quote(b.key, b.id)
             local gain
             if q and U.finite(q.net) then
-                local units = math.max(0, counts[b.key] or 0)
+                -- What the selling limits let go, as toPostAll counts it: the reserve brings nothing.
+                local units = F.Trade.postQuantity(b, counts[b.key] - (b.forCraft or 0), counts[b.key])
                 gain = math.max(0, q.net - (U.finite(q.vendor) and q.vendor or 0)) * units
             end
             local row = { name = nameOf(b.key, b.id), gold = gain }

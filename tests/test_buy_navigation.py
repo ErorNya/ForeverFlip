@@ -1172,3 +1172,96 @@ class BuyNavigationTests(unittest.TestCase):
         assert(not action:IsVisible() and not T.op and lastCall('CancelCommoditiesPurchase'))
         assert(not lastCall('ConfirmCommoditiesPurchase') and not lastCall('PlaceBid'))
         """)
+
+
+class CountAfterBackTests(unittest.TestCase):
+    PLANS = BUY + """
+    addItem(90,'Plans: Copper Chain Vest',100,'item')
+    addItem(91,'Plans: Rough Bronze Boots',100,'item')
+    for i=1,24 do addAuction(90,500+i,1) end
+    addAuction(91,700,3)
+    fullScan()
+    local function count()
+        for _,w in ipairs(widgets) do
+            local e=rawget(w,'entry')
+            if e and e.id==90 and w:IsVisible() and not e.lot then return e.count end
+        end
+    end
+    -- The item's own auctions, once some were bought after the list had counted them.
+    local function open(left)
+        for i=#auctions,1,-1 do
+            if auctions[i].item==90 and left<24 then table.remove(auctions,i);left=left+1 end
+        end
+        label('Plans: Copper Chain Vest').parent:Click()
+        answer();UI.refreshHousePage()
+    end
+    input:SetText('Plans')
+    """
+
+    def test_the_list_keeps_what_the_open_item_told(self):
+        run(self.PLANS + """
+        search:Click();browseAnswer()
+        assert(count()==24,count())
+        open(10)
+        button('Back'):Click()
+        assert(count()==10,count())
+        run(3);UI.refreshHousePage()
+        assert(count()==10,'and not the older number again: '..count())
+        """)
+
+    def test_another_browse_does_not_bring_the_last_scan_back(self):
+        run(self.PLANS + """
+        for i=1,6 do addAuction(90,900+i,1) end
+        search:Click();browseAnswer()
+        assert(count()==30,count())
+        C_AuctionHouse.SendBrowseQuery({searchString='x',sorts={},filters={},itemClassFilters={}})
+        local boots=label('Plans: Rough Bronze Boots').parent
+        boots.scripts.OnClick(boots,'RightButton')
+        assert(count()==30,'a new favorite draws the list again, and the last scan had 24: '..count())
+        """)
+
+    def test_an_item_that_fell_under_the_minimum_leaves_the_list(self):
+        run(self.PLANS + """
+        button('Filter'):Click()
+        local _,_,_,minimum=editBoxes(filterPanel())
+        minimum:SetText('20');settle()
+        search:Click();browseAnswer()
+        assert(count()==24,tostring(count()))
+        open(10)
+        button('Back'):Click()
+        assert(count()==nil and visible('Plans: Copper Chain Vest')==nil)
+        """)
+
+
+class LateNameTests(unittest.TestCase):
+    """The game answers a search before it has loaded every item in it."""
+
+    LATE = BUY + """
+    addItem(71,'Copper Ore',8,'commodity') addAuction(71,16,2)
+    addItem(858,'Lesser Healing Potion',20,'commodity') addAuction(858,30,5)
+    assert(A.kindOf(858)=='commodity')
+    items[858].cached=false
+    local function arrive()
+        items[858].cached=true
+        fire('ITEM_DATA_LOAD_RESULT',858,true)
+        UI.refreshHousePage()
+    end
+    search:Click();browseAnswer()
+    """
+
+    def test_a_row_gets_its_name_when_the_item_loads(self):
+        run(self.LATE + """
+        assert(visible('Copper Ore') and not visible('858') and visible('Loading item data…'))
+        arrive()
+        assert(visible('Lesser Healing Potion') and not visible('Loading item data…'))
+        """)
+
+    def test_an_open_item_gets_its_name_and_stays_open(self):
+        run(self.LATE + """
+        label('Loading item data…').parent:Click()
+        assert(visible('Back') and visible('Loading item data…'))
+        arrive()
+        assert(visible('Back') and visible('Lesser Healing Potion') and not visible('Loading item data…'))
+        button('Back'):Click()
+        assert(visible('Lesser Healing Potion') and visible('Copper Ore'))
+        """)

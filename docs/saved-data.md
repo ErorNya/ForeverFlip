@@ -196,7 +196,8 @@ spend nothing.
 | `bidsKept` | `100` | Bids kept from a full scan. |
 | `tripMinReturn` | `0.25` | Least return of a trip between houses; `0` = off. |
 | `disenchantKnown` | `true` | Disenchant deals only for a character who knows it. Exclusive. |
-| `scanRows` | `40` | Cheapest auctions of each item a full scan keeps, 5 to 200. Exclusive. |
+| `scanRows` | `40` | Cheapest auctions of each item a full scan keeps, 5 to 200. A profile sets it. |
+| `keepClick` | `"ALT-BUTTON1"` | The click that allows or forbids selling an item, written as the game writes a binding; `false` = none. A key for it is in the game's own bindings. |
 | `median` | `true` | Market reset strategy enabled internally; `medianShare = 0` effectively disables it. |
 | `medianItemGold` | `50` | Gold limit per item for Market reset. |
 | `medianDayGold` | `200` | Daily spending cap for Market reset. |
@@ -302,7 +303,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `journal` | Up to 500 entries, oldest first. Entries include `{ at, kind, key, name, qty, amount, profit }`. A buy or a post also keeps `mkt` (the usual price then) and `low` (the cheapest lot of the last scan), when that house has a record of the item. Buys, posts, cancels and sales with a known house carry `scope`. A sale by mail can lack a house if the original listing is ambiguous. Other kinds are `vendor`, `expired` and `return`. A return corrects a purchase that was actually a post coming back by mail. Expiries, cancels and returns record lost deposits and fees. A loss booked without stock has negative `profit`. |
 | `removed` | The latest 100 purchases the player took out of the journal, as they stood there, with `removedAt`. Nothing reads them back: they are kept to see what was removed. |
 | `purchaseLedger` | When an auction purchase leaves the journal, the character keeps `{ at, key, qty, scope }` for up to seven days from purchase. A ring with `first` and `count` holds up to 2,000 entries. Scans subtract these purchases from inferred sales. Merchant purchases and corrected returns stay out. |
-| `stats[key]` | Item totals: `{ name, bought, spent, sold, earned, profit, days, lastSale }`. `days` is the sum of days held per unit sold. |
+| `stats[key]` | Item totals: `{ name, bought, spent, sold, earned, profit, days, lastSale }`. `days` is the sum of days held per unit sold. `january` is the profit of 1 to 4 January 2027 whose entries have left the journal, which 2026 in gold leaves out. |
 | `listings` | Auctions posted through Forever Flip: price, quantity, auction IDs and scope, used to book sales. After 3 days a listing no longer counts as on sale, but it is kept up to 31 days while a sale or cancel booked from it waits for its mail. |
 | `ownedSnapshots[scope]` | Private buyouts for undercut alerts, one snapshot per character and house. Each update records `at` and increments `revision`. The table also holds `complete`, `rows`, optional `removed` and the last incremental cleanup time `pruned`. |
 | `cancels` | `cancels[auctionID]` = a cancel made with Forever Flip `{ at, scope, key, name, qty, lost, estimated, listed, back, booked }`; its loss is booked once the next list of your auctions or its mail confirms it. |

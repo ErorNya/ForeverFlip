@@ -527,6 +527,9 @@ R.CORE = {
     "alertMinProfit",
 }
 R.PROFILE = {
+    "dealMinProfit",
+    "dealMinROI",
+    "disenchantMaxLoss",
     "minROI",
     "minProfit",
     "vendorMinProfit",
@@ -586,6 +589,11 @@ R.SWITCHES = {
     "lowerUnsold",
     "carryLimit",
     "disenchantKnown",
+    "reviewLeads",
+    "flagStale",
+    "matchPrice",
+    "skipOwn",
+    "adaptivePrice",
 }
 -- The checks every profile keeps, All Deals too, because without them the profit shown is not real or
 -- the offer cannot be used. Settings marks them, and only the player turns one off.
@@ -598,7 +606,6 @@ R.EXCLUSIVE = {
     lowerUnsold = true,
     carryLimit = true,
     disenchantKnown = true,
-    scanRows = true,
 }
 -- The strategies of Deals, All, in the order of their switches: setting, name, route (UIDeals).
 R.STRATEGIES = {
@@ -610,6 +617,9 @@ R.STRATEGIES = {
     { "allShop", "Shopping list", "shop" },
     { "allDisenchant", "Disenchant", "disenchant" },
 }
+for _, strategy in ipairs(R.STRATEGIES) do
+    R.SWITCHES[#R.SWITCHES + 1] = strategy[1]
+end
 
 function R.nativeUnits()
     local out = {}
@@ -775,8 +785,8 @@ local function validSwitch(key, value)
 end
 
 -- Gives settings, a saved profile or a package of a version before Market.CHECKS had settings the
--- checks they ran with. All Deals promises no limits, so what equals it gets the values it has now. A
--- saved profile lacks the switches of the strategies, so a value that is not there is not compared.
+-- checks they ran with. All Deals promises no limits, so what equals it gets the values it has now. An
+-- older saved profile lacks some of the switches, so a value that is not there is not compared.
 function R.fillChecks(values, units)
     local from = F.Data.PRESETS.allDeals
     for key, value in pairs(from) do
@@ -804,6 +814,8 @@ function R.capture(s)
             out[key] = s[key] == "hold" and "hold" or "min"
         elseif M.CHECKS[key] ~= nil then
             out[key] = M.check(s, key)
+        elseif s[key] == nil then
+            out[key] = F.Data.DEFAULTS[key]
         else
             out[key] = s[key] and true or false
         end

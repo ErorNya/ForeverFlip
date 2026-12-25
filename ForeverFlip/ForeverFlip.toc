@@ -15,7 +15,7 @@
 ## Category-zhCN: 拍卖
 ## Category-zhTW: 拍賣
 ## IconTexture: Interface\AddOns\ForeverFlip\Media\Logo
-## Version: 3.8.0-beta.2
+## Version: 3.8.0
 ## X-Curse-Project-ID: 1814511
 ## X-Wago-ID: qGYBxzNg
 ## X-WoWI-ID: 27314
@@ -57,6 +57,8 @@ Modules\Crafting.lua
 Modules\Levelling.lua
 Modules\Bids.lua
 Modules\Share.lua
+Modules\ShareSections.lua
+Modules\ShareCheck.lua
 Modules\Advisor.lua
 Modules\Transfer.lua
 Modules\DealFilter.lua

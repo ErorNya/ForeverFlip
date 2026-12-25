@@ -1387,7 +1387,7 @@ local function refreshSell(slice)
     for i, r in ipairs(UI.sellTable.rows) do
         local item = items[i]
         if item then
-            r.item = item
+            r.item, r.offersKeep = item, true
             UI.bindRowItem(r, item.key, item.link, item.count)
             r.icon:SetTexture(icon(item.id))
             -- nameOf: a bag link named "[]" (the item not loaded, as during a scan) showed as "|...".

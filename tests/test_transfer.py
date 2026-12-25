@@ -267,6 +267,16 @@ class BetweenHousesTests(unittest.TestCase):
         UI.showSure(r, 6, .6, false)
         assert(widest < estimate and estimate < x, widest .. ' ' .. estimate .. ' ' .. x)''')
 
+    def test_the_buying_limit_is_explained_with_the_chosen_return(self):
+        for classic in (False, True):
+            with self.subTest(classic=classic):
+                lua = classic_client() if classic else runtime()
+                lua.execute(("" if classic else SETUP) + TWO_HOUSES + """
+                for share, text in pairs({ [0] = 'without a loss', [0.15] = '15%', [0.25] = '25%', [0.4] = '40%' }) do
+                    F.db.settings.RETURN = share
+                    assert(F.Transfer.maxTip():find(text, 1, true), share .. ': ' .. F.Transfer.maxTip())
+                end""".replace('RETURN', 'tripMinReturn'))
+
 
 if __name__ == "__main__":
     unittest.main()

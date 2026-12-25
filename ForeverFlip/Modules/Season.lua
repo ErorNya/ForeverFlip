@@ -102,6 +102,15 @@ function S.newYear(now)
     )
 end
 
+-- The journal is full and drops its entry `e`. S.year takes January's profits off the items' totals, so
+-- what January earned is kept with the item once its entry is gone.
+function S.dropped(char, e)
+    local s = e.key and char.stats[e.key]
+    if s and U.finite(e.profit) and S.closing(e.at) and date("!*t", e.at).year > S.YEAR then
+        s.january = (s.january or 0) + e.profit
+    end
+end
+
 function S.year(now)
     local year = S.closing(now)
     if not year then
@@ -124,7 +133,7 @@ function S.year(now)
         for key, s in pairs(c.stats or {}) do
             if U.finite(s.profit) then
                 local item = byItem[key] or { key = key, name = s.name, profit = 0 }
-                item.profit, byItem[key] = item.profit + s.profit, item
+                item.profit, byItem[key] = item.profit + s.profit - (s.january or 0), item
             end
         end
         -- The totals of an item go on into January: what the journal has from there is taken off.

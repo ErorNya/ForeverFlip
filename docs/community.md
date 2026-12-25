@@ -118,7 +118,9 @@ Download **ForeverFlipSync.exe** from the
 [latest release](https://github.com/ErorNya/ForeverFlip/releases/latest), alongside the addon ZIP.
 The window shows its version as a short name (3.7.0 is **0xAE**). When a newer helper is available,
 choose **Download** next to **Sync app** under **GitHub updates**. The helper checks the file against
-the SHA-256 GitHub publishes and runs the new build on the next start. Your game choice, sign-in and sharing
+the SHA-256 GitHub publishes and runs the new build on the next start. With **Auto-update Sync** on under
+**Settings** (off by default) it does both by itself: it restarts once no sync, sign-in or dialog is open, and
+returns to the tray if it was there. A version that was taken back, refused or cancelled waits for **Download**. Your game choice, sign-in and sharing
 preferences remain under `%APPDATA%\ForeverFlipSync` or in the portable copy's `data` folder.
 
 The helper can update the addon and publish the available release version through the shared-data

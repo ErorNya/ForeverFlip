@@ -946,11 +946,12 @@ with it. The chat line is still read for a client that sends it. A notice told b
   as their units reach the bags ([Merchant offers](#merchant-offers)).
 - **Sell junk** (`Trade.junkList`): grey items (quality 0) a merchant pays for, sold through the same paced queue as Sell to
   vendor. Kept items, items the player sends to the auction house and stock of another route stay.
-- **Alt-click in the bags** (`Compat.onBagAltClick`, `Trade.toggleKept`): a post-hook of `HandleModifiedItemClick` that reads
-  the slot of the clicked item and adds its key to the kept items, or takes it off. `UI.keepState` decides what the tooltip
-  says about it: the click is named only over a bag slot where it works (`Compat.tooltipSlot`, `Engine.canKeep`), and
-  `UI.tipBlock` writes the two lines over its X line. The key `FOREVERFLIP_KEEP` (`Engine.keyKeep`) does the same to the
-  item under `GameTooltip`, also at the auction house and a mailbox: Auctionator opens an item for sale on Alt-click there.
+- **Alt + Left-click in the bags** (`Compat.onBagClick`, `Engine.keepClick`): a post-hook of `HandleModifiedItemClick` that reads
+  the slot of the clicked item and adds its key to the kept items, or takes it off. The click is the setting `keepClick`. The
+  default one is left alone at the auction house or a mailbox when a loaded addon uses it there (`Compat.altClickTaken`,
+  `Engine.canKeep`): Auctionator opens an item for sale on it. Rows of our own lists marked `keepRow` take the click too
+  (`Engine.keepRow`). `UI.keepState` decides what the tooltip says, and `UI.tipBlock` writes the two lines over its X line. The
+  key `FOREVERFLIP_KEEP` (`Engine.keyKeep`) does the same to the item under the pointer.
 - **Only what I can buy** (`merchantBuyable`): goods in stock that `Compat.merchantAffords` says the player can pay for, tokens
   included. While the pointer is on a row the list keeps its order, so that a second click on Buy cannot buy the item that
   would slide under it.
@@ -1138,14 +1139,29 @@ player's own realm on import; prices from unrelated realms are rejected.
   its sales were counted before the repost protection, so only its prices are read. `FF4|<length>|<block>|...` is an FF3 text
   packed in blocks with the client's Deflate. It is sent only when the FF3 text needs more than `S.MAX_PARTS` parts, because
   0x37 and older cannot read it.
+- **Sections (FF5).** Between two clients with 0x38 a scan goes in binary sections (`ShareSections.lua`): the FF3 records of
+  about 1,000 items with the numbers of one kind side by side, prices in steps of 2% and differences instead of numbers, packed with
+  Deflate. Commodities and other plain items come first, then gear with a sale or three days of records, then other gear. A
+  real house of 33,837 items takes 1,275 messages, FF4 3,517 and FF3 8,213.
+- **Who gets which form.** The sender asks with `!V|<id>|<scope>|<time>`, and a player with 0x38 whispers `!W|<id>|5` back, or `0`
+  when they have the scan or accept none. After 5 seconds (`S.ANSWER`) the sections go to those who asked for them, and the text
+  after them if somebody stayed silent, as every version before 0x38 does. On the realm channel `!H|...|4|5` offers both forms.
+  Players with 0x38 ask 2.5 to 4.5 seconds after the offer, older ones within 2, and the sections are sent first. The requests for
+  text that come during the wait share one answer, in the newest form one of them reads.
 - **Transport.**
   - Addon messages with the prefix `ForeverFlip` (shared by all compatible versions) (`C_ChatInfo.SendAddonMessage`) to GUILD, PARTY,
     RAID or WHISPER.
   - The text is cut into pieces of 240 characters, each sent as `id:part:total:payload`, one every
     second (`S.PACE`, the client's allowance per prefix), after up to eight at once (`S.BURST`). A part the client refuses for its throttle is
     sent again; any other refusal ends the transfer. The text of a scan is built once, in slices.
+  - A section goes as `!5`, the transfer's four characters, then section, sections, part and parts in two characters each, and 241
+    bytes. Versions before 0x38 skip it. Each section is merged as soon as it is whole. If the rest does not come for 5 minutes, the scan is
+    taken out of `F.db.sharedSeen`, so it can come again.
+  - Whispers go every 0.4 seconds (`S.WHISPER_PACE`), because the client's allowance leaves them out outside instances. After a refusal they go
+    one a second for a minute. The client takes a whisper to any name. When it prints that nobody online has it
+    (`ERR_CHAT_PLAYER_NOT_FOUND_S`), `S.onSystem` drops everything still waiting for that name.
   - At most 5000 parts (`S.MAX_PARTS`): a larger scan is neither announced nor sent. On the realm
-    channel one copy is sent at a time.
+    channel one copy of each form is sent at a time.
   - The receiver joins the parts and drops an incomplete scan when no part came for 5 minutes; a
     sender has one scan being received at a time.
 - **Acceptance** (`S.merge`):

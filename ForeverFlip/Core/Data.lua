@@ -52,6 +52,7 @@ D.DEFAULTS = {
     minPricePercent = 0, -- never post below this share of the usual price (0 = off)
     maxPricePercent = 2, -- a cheapest seller above this share of the usual price is ignored
     belowMin = "min", -- below the floor: "min" posts at the floor, "hold" keeps the item
+    keepClick = "ALT-BUTTON1", -- the click that keeps an item or puts it back for sale; false = none
     learnBrowsing = true, -- the player's own searches update prices and deals
     highlight = true, -- mark deals in the game's Buy tab
     merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
@@ -256,11 +257,99 @@ function D.startChanges(s, draft)
     return out
 end
 
--- Trading profiles: the limits, the Buying and Selling numbers and the switches each one sets. The
--- keys are stable (saved data, macros, packages); the names shown are in UISettings.PRESET_LABELS:
--- aggressive is Opportunity, hardcore Capital guard. A number is in its field's own unit
--- (Rules.FIELDS) unless PRESET_UNITS says otherwise.
+-- Trading profiles. The keys are stable (saved data, macros, packages); the names shown are in
+-- UISettings.PRESET_LABELS: aggressive is Opportunity, hardcore Capital guard.
+--
+-- Every profile names every setting of Settings' Profile, Buying, Deal checks and Selling pages and Lots
+-- kept on Scanning, so a choice leaves nothing of the one before it. The rules between the columns:
+-- a limit gets looser from Capital guard over Balanced and Opportunity to All Deals; a profile only limits
+-- what is worth buying and never turns on a filter that hides the rest (Only deals ready to buy, limited
+-- data, no history, below the floor), because on three saved scans those alone left All empty; what a merchant
+-- pays is sure, so no profile asks more of a vendor deal than Balanced does, and Vendor hunter asks nothing: it
+-- never lists fewer of them than All Deals; the lots kept cover the largest reset the profile buys; a deal shown in All costs between One item and One deal.
+-- A number is in its field's own unit (Rules.FIELDS) unless PRESET_UNITS says otherwise.
 local NO_LIMIT = F.Market.NO_LIMIT
+local ORDER = { "balanced", "aggressive", "allDeals", "hardcore", "vendorHunter" }
+-- stylua: ignore
+local PROFILES = {
+    --                      Balanced  Opportunity  All Deals  Capital guard  Vendor hunter
+    -- Profile. Each kind has its own limits, so the shared ones start off.
+    dealMinProfit      = { 0,        0,           0,         0,             0 },
+    dealMinROI         = { 0,        0,           0,         0,             0 },
+    minProfit          = { 100,      50,          0,         500,           200 },
+    minROI             = { 0.2,      0.1,         0,         0.4,           0.3 },
+    disenchantMaxLoss  = { 1,        1,           1,         0.25,          0.5 },
+    vendorMinDeal      = { 100,      5,           0,         100,           0 },
+    vendorMinProfit    = { 10,       5,           0,         10,            0 },
+    vendorMinROI       = { 0.02,     0,           0,         0.02,          0 },
+    spendShare         = { 0.8,      0.85,        NO_LIMIT,  0.25,          0.5 },
+    itemShare          = { 0.3,      0.4,         NO_LIMIT,  0.1,           0.15 },
+    alertMinProfit     = { 50,       20,          0,         100,           100 },
+    -- Buying. Above 60% Sure an item needs days of scans, so more than that hides all but a few.
+    allReadyOnly       = { false,    false,       false,     false,         false },
+    allHideWeak        = { false,    false,       false,     false,         false },
+    allMinSure         = { 0.6,      0.45,        0,         0.6,           0.6 },
+    allMaxGold         = { 0.3,      0.5,         0,         0.15,          0.5 },
+    profileLimits      = { true,     true,        false,     true,          true },
+    reviewLeads        = { true,     true,        true,      true,          true },
+    medianItemGold     = { 0.3,      0.4,         NO_LIMIT,  0.1,           0.15 },
+    medianDayGold      = { 0.6,      0.85,        NO_LIMIT,  0.25,          0.35 },
+    medianShare        = { 0.5,      0.8,         NO_LIMIT,  0.25,          0.5 },
+    allFlip            = { true,     true,        true,      true,          true },
+    allMedian          = { true,     true,        true,      true,          true },
+    allBids            = { true,     true,        true,      true,          true },
+    allVendor          = { true,     true,        true,      true,          true },
+    allTransfer        = { true,     true,        true,      true,          true },
+    allShop            = { true,     true,        true,      true,          true },
+    allDisenchant      = { true,     true,        true,      true,          true },
+    spendLimit         = { 0.8,      1,           0,         0.25,          0.5 },
+    vendorMargin       = { 0,        0,           0,         0,             0 },
+    leaveLots          = { 0,        0,           0,         0,             0 },
+    -- Deal checks. The ones of Rules.EXCLUSIVE are on in every profile.
+    resaleMinSales     = { 0.5,      0.3,         0,         1,             0.5 },
+    resaleDays         = { 1,        2,           NO_LIMIT,  1,             1 },
+    resaleNewUnits     = { 2,        3,           NO_LIMIT,  1,             2 },
+    resaleSeenOnly     = { true,     true,        false,     true,          true },
+    resaleNeedsData    = { true,     true,        false,     true,          true },
+    skipNeverSold      = { true,     true,        false,     true,          true },
+    hideOverGold       = { true,     true,        false,     true,          true },
+    countHeld          = { true,     true,        false,     true,          true },
+    lowerUnsold        = { true,     true,        true,      true,          true },
+    carryLimit         = { true,     true,        true,      true,          true },
+    tripMinReturn      = { 0.25,     0.15,        0,         0.4,           0.25 },
+    disenchantKnown    = { true,     true,        true,      true,          true },
+    resetDays          = { 3,        4,           NO_LIMIT,  2,             2 },
+    resetMinSure       = { 0.1,      0.05,        0,         0.3,           0.2 },
+    resetMaxLots       = { 40,       60,          NO_LIMIT,  20,            20 },
+    resetMaxCuts       = { 1,        2,           NO_LIMIT,  0.5,           1 },
+    resetNeedsGain     = { true,     true,        true,      true,          true },
+    capUsual           = { true,     true,        true,      true,          true },
+    capPaid            = { true,     true,        true,      true,          true },
+    capGap             = { true,     true,        true,      true,          true },
+    capSources         = { true,     true,        true,      true,          true },
+    bidTime            = { 1,        2,           3,         0,             1 },
+    bidMinSales        = { 0.5,      0.3,         0,         1,             0.5 },
+    bidsKept           = { 100,      200,         500,       50,            100 },
+    -- Selling. A profile that waits for its floor also flags the auctions below it.
+    sellMinReturn      = { 0.12,     0.08,        0,         0.25,          0.15 },
+    minPricePercent    = { 0.9,      0.85,        0,         0.95,          0.9 },
+    belowMin           = { "min",    "min",       "min",     "hold",        "hold" },
+    reserveShare       = { 0.1,      0,           0,         0.25,          0.15 },
+    stackShare         = { 1,        1,           1,         0.5,           1 },
+    listingCap         = { 5,        8,           0,         2,             3 },
+    relistGain         = { 0.05,     0.02,        0,         0.12,          0.05 },
+    flagStale          = { false,    false,       false,     true,          true },
+    undercutPercent    = { 0,        0.005,       0,         0,             0 },
+    matchPrice         = { false,    false,       false,     false,         false },
+    matchLowest        = { true,     true,        false,     true,          true },
+    skipOwn            = { true,     true,        true,      true,          true },
+    maxPricePercent    = { 1.8,      2.5,         0,         1.5,           1.8 },
+    adaptivePrice      = { false,    false,       false,     false,         false },
+    sellHideNoHistory  = { false,    false,       false,     false,         false },
+    sellHideBelowFloor = { false,    false,       false,     false,         false },
+    -- Scanning. A merchant takes any number, so more lots make the vendor deals larger.
+    scanRows           = { 40,       60,          100,       40,            100 },
+}
 D.PRESETS = {
     -- Safe start, the profile of new installs up to 3.7.0-beta.3. No card any more; kept for the
     -- saved data and packages that name it, with the eight limits it always had.
@@ -274,237 +363,7 @@ D.PRESETS = {
         itemShare = 0.15,
         alertMinProfit = 100,
     },
-    balanced = {
-        minROI = 0.2,
-        minProfit = 100,
-        vendorMinProfit = 10,
-        vendorMinDeal = 100,
-        vendorMinROI = 0.02,
-        spendShare = 0.8,
-        itemShare = 0.3,
-        alertMinProfit = 50,
-        allMinSure = 0.6,
-        allMaxGold = 0.3,
-        spendLimit = 0.8,
-        medianItemGold = 0.3,
-        medianDayGold = 0.6,
-        medianShare = 0.5,
-        vendorMargin = 0,
-        leaveLots = 0,
-        sellMinReturn = 0.12,
-        minPricePercent = 0.9,
-        reserveShare = 0.1,
-        stackShare = 1,
-        listingCap = 5,
-        relistGain = 0.05,
-        undercutPercent = 0,
-        maxPricePercent = 1.8,
-        profileLimits = true,
-        allReadyOnly = false,
-        allHideWeak = false,
-        belowMin = "min",
-        matchLowest = true,
-        sellHideNoHistory = false,
-        sellHideBelowFloor = false,
-    },
-    aggressive = {
-        minROI = 0.1,
-        minProfit = 50,
-        vendorMinProfit = 5,
-        vendorMinDeal = 5,
-        vendorMinROI = 0,
-        spendShare = 0.85,
-        itemShare = 0.4,
-        alertMinProfit = 20,
-        allMinSure = 0.45,
-        allMaxGold = 0.5,
-        spendLimit = 1,
-        medianItemGold = 0.4,
-        medianDayGold = 0.85,
-        medianShare = 0.8,
-        vendorMargin = 0,
-        leaveLots = 0,
-        sellMinReturn = 0.08,
-        minPricePercent = 0.85,
-        reserveShare = 0,
-        stackShare = 1,
-        listingCap = 8,
-        relistGain = 0.02,
-        undercutPercent = 0.005,
-        maxPricePercent = 2.5,
-        resaleMinSales = 0.3,
-        resaleDays = 2,
-        resaleNewUnits = 3,
-        resetDays = 4,
-        resetMinSure = 0.05,
-        resetMaxCuts = 2,
-        bidTime = 2,
-        bidMinSales = 0.3,
-        bidsKept = 200,
-        tripMinReturn = 0.15,
-        profileLimits = true,
-        allReadyOnly = false,
-        allHideWeak = false,
-        belowMin = "min",
-        matchLowest = true,
-        sellHideNoHistory = false,
-        sellHideBelowFloor = false,
-    },
-    -- Every limit away: 0 where 0 is "off", NO_LIMIT where 0 would spend nothing. The one profile
-    -- that also sets the shared limits and turns every strategy of All on. Rules.EXCLUSIVE stays.
-    allDeals = {
-        dealMinProfit = 0,
-        dealMinROI = 0,
-        disenchantMaxLoss = 1,
-        minROI = 0,
-        minProfit = 0,
-        vendorMinProfit = 0,
-        vendorMinDeal = 0,
-        vendorMinROI = 0,
-        spendShare = NO_LIMIT,
-        itemShare = NO_LIMIT,
-        alertMinProfit = 0,
-        allMinSure = 0,
-        allMaxGold = 0,
-        spendLimit = 0,
-        medianItemGold = NO_LIMIT,
-        medianDayGold = NO_LIMIT,
-        medianShare = NO_LIMIT,
-        vendorMargin = 0,
-        leaveLots = 0,
-        sellMinReturn = 0,
-        minPricePercent = 0,
-        reserveShare = 0,
-        stackShare = 1,
-        listingCap = 0,
-        relistGain = 0,
-        undercutPercent = 0,
-        maxPricePercent = 0,
-        resaleMinSales = 0,
-        resaleDays = NO_LIMIT,
-        resaleNewUnits = NO_LIMIT,
-        resaleSeenOnly = false,
-        resaleNeedsData = false,
-        skipNeverSold = false,
-        resetDays = NO_LIMIT,
-        resetMinSure = 0,
-        resetMaxLots = NO_LIMIT,
-        resetMaxCuts = NO_LIMIT,
-        hideOverGold = false,
-        countHeld = false,
-        bidTime = 3,
-        bidMinSales = 0,
-        bidsKept = 500,
-        tripMinReturn = 0,
-        profileLimits = false,
-        allReadyOnly = false,
-        allHideWeak = false,
-        belowMin = "min",
-        matchLowest = false,
-        sellHideNoHistory = false,
-        sellHideBelowFloor = false,
-        allFlip = true,
-        allMedian = true,
-        allBids = true,
-        allVendor = true,
-        allTransfer = true,
-        allShop = true,
-        allDisenchant = true,
-    },
-    -- One death on a hardcore realm loses the character and the gold it carries, so less of the
-    -- money goes out at once and only clearer deals are bought (Advisor -> Plan offers it there).
-    hardcore = {
-        minROI = 0.4,
-        minProfit = 500,
-        vendorMinProfit = 15,
-        vendorMinDeal = 1000,
-        vendorMinROI = 0.05,
-        spendShare = 0.25,
-        itemShare = 0.1,
-        alertMinProfit = 100,
-        allMinSure = 0.8,
-        allMaxGold = 0.15,
-        spendLimit = 0.25,
-        medianItemGold = 0.1,
-        medianDayGold = 0.25,
-        medianShare = 0.25,
-        vendorMargin = 10,
-        leaveLots = 2,
-        sellMinReturn = 0.25,
-        minPricePercent = 0.95,
-        reserveShare = 0.25,
-        stackShare = 0.5,
-        listingCap = 2,
-        relistGain = 0.12,
-        undercutPercent = 0,
-        maxPricePercent = 1.5,
-        resaleMinSales = 1,
-        resaleNewUnits = 1,
-        resetDays = 2,
-        resetMinSure = 0.3,
-        resetMaxLots = 20,
-        resetMaxCuts = 0.5,
-        bidTime = 0,
-        bidMinSales = 1,
-        bidsKept = 50,
-        tripMinReturn = 0.4,
-        profileLimits = true,
-        allReadyOnly = true,
-        allHideWeak = true,
-        belowMin = "hold",
-        matchLowest = false,
-        sellHideNoHistory = true,
-        sellHideBelowFloor = true,
-    },
-    -- A vendor pays at once and for sure, but most vendor lots earn a few copper a unit. In a scan of
-    -- 27,622 items a 10% margin alone, or 10s a deal alone, left none of 468; these limits left 59.
-    vendorHunter = {
-        minROI = 0.35,
-        minProfit = 500,
-        vendorMinProfit = 5,
-        vendorMinDeal = 5,
-        vendorMinROI = 0,
-        spendShare = 0.5,
-        itemShare = 0.15,
-        alertMinProfit = 100,
-        allMinSure = 0.9,
-        allMaxGold = 25,
-        spendLimit = 0.5,
-        medianItemGold = 0.15,
-        medianDayGold = 0.35,
-        medianShare = 0.5,
-        vendorMargin = 0,
-        leaveLots = 1,
-        sellMinReturn = 0.15,
-        minPricePercent = 0.9,
-        reserveShare = 0.15,
-        stackShare = 1,
-        listingCap = 3,
-        relistGain = 0.05,
-        undercutPercent = 0,
-        maxPricePercent = 1.8,
-        resetDays = 2,
-        resetMinSure = 0.2,
-        resetMaxLots = 20,
-        bidTime = 0,
-        profileLimits = true,
-        allReadyOnly = true,
-        allHideWeak = true,
-        belowMin = "hold",
-        matchLowest = true,
-        sellHideNoHistory = true,
-        sellHideBelowFloor = true,
-    },
 }
--- A profile with a card sets every check, so choosing one after All Deals brings them back: the ones
--- it does not name above keep the value they start with. The exclusive ones are never named.
-for name, preset in pairs(D.PRESETS) do
-    for key, value in pairs(name ~= "careful" and F.Market.CHECKS or {}) do
-        if preset[key] == nil then
-            preset[key] = value
-        end
-    end
-end
 -- The gold limits a profile sets as a share, so it fits a wallet of any size.
 local SHARES = {
     allMaxGold = "percent",
@@ -512,12 +371,15 @@ local SHARES = {
     medianItemGold = "percent",
     medianDayGold = "percent",
 }
-D.PRESET_UNITS = {
-    balanced = SHARES,
-    aggressive = SHARES,
-    hardcore = SHARES,
-    vendorHunter = { spendLimit = "percent", medianItemGold = "percent", medianDayGold = "percent" },
-}
+D.PRESET_UNITS = {}
+for i, name in ipairs(ORDER) do
+    local preset = {}
+    for key, values in pairs(PROFILES) do
+        preset[key] = values[i]
+    end
+    D.PRESETS[name] = preset
+    D.PRESET_UNITS[name] = name ~= "allDeals" and SHARES or nil
+end
 -- A new install starts on Balanced; a player who has settings keeps every value, so an update
 -- never changes limits behind their back.
 D.NEW_PRESET = "balanced"
@@ -5068,7 +4930,7 @@ local function combine(have, old)
     end
     if have.spent and old.spent then
         -- Item statistics (D.itemStats).
-        for _, k in ipairs({ "bought", "spent", "sold", "earned", "profit", "days", "lost" }) do
+        for _, k in ipairs({ "bought", "spent", "sold", "earned", "profit", "days", "lost", "january" }) do
             if type(have[k]) == "number" or type(old[k]) == "number" then
                 have[k] = (tonumber(have[k]) or 0) + (tonumber(old[k]) or 0)
             end
@@ -5361,6 +5223,7 @@ function D.marketContext(entry)
 end
 
 local function saveOverflow(char, e, cutoff)
+    F.Season.dropped(char, e)
     if not validPurchase(e, cutoff) or e.kind ~= "buy" then
         return
     end
@@ -5454,7 +5317,7 @@ function D.itemStats(char, key, name)
 end
 
 -- Purchase lots: every purchase with what became of it, first in, first out. char.lots = {
--- { id, key, name, at, qty, cost, mode, left, sold, received, lost, soldAt } }: cost = what the
+-- { id, key, name, at, qty, cost, mode, left, sold, received, lost, soldAt, link } }: cost = what the
 -- purchase cost, received = the money its sold units brought after the cut, lost = deposits of
 -- posts that expired or were cancelled and the game's cancel fees, booked on the lot whose units
 -- were on sale. Past D.LOTS lots the oldest closed ones are dropped; an open lot is the stock
@@ -6199,7 +6062,8 @@ end
 -- their cost was spent on the materials, so the item's bought/spent totals are left alone.
 -- `strategy` (Deals): "median" for a market reset; it keeps its own lots, and the position
 -- remembers the way it was bought for (p.strategy, p.bought) so Selling keeps it (Trade.sellWay).
-function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy)
+-- `link`: kept with a lot of gear, whose key names its ending and not the item as the game shows it.
+function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link)
     local p = char.positions[key]
     if not p then
         p = { qty = 0, cost = 0, name = name, since = at }
@@ -6233,6 +6097,7 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
                 events = {},
                 chain = chain,
                 strategy = strategy,
+                link = key:find("^g:") and link or nil,
             }
             lots[#lots + 1] = into
         end

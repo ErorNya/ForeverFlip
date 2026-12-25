@@ -6,6 +6,20 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.8.0",
+        lines = {
+            "Deals appear sooner after a full scan, and Sure and Est./day were measured against real sales and corrected.",
+            "Settings, Deal checks shows every check that decides which offers become deals. The five profiles were rebuilt and set them all.",
+            "A panel beside the profession window shows what a recipe costs and earns, and keeps products in stock.",
+            "Levelling plans Cooking and Mining too, and Advisor lists the recipes worth learning.",
+            "The merchant window sells grey items with one button and shows what your shopping list wants there.",
+            "Alt + Left-click allows or forbids selling an item, also at the auction house, and Buy has a Level column.",
+            "Item tooltips and the Selling page no longer stop the game for a moment, and a full scan holds less memory.",
+            "Scans reach other players about three times sooner, and one exported as text can be pasted again without hanging the game.",
+            "Sync 0xAF can update itself: switch on Auto-update Sync in its settings.",
+        },
+    },
+    {
         version = "3.8.0-beta.2",
         lines = {
             "Levelling and the cost of materials you make use today's recipes: 219 of them had old amounts.",

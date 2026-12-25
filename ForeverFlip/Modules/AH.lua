@@ -2115,6 +2115,45 @@ local function browseRequiredLevel(id, key)
     end
 end
 
+-- What GameTooltip:SetItemKey takes to show gear with its ending: item ID, level, suffix, required level.
+-- All versions of an item seen so far share one level (1,621 items of a saved cache), so any of them tells
+-- it. nil for other items and before the first version was seen.
+function A.versionOf(item)
+    local suffix = item.suffix or 0
+    local known = suffix ~= 0 and type(F.db.itemKeys) == "table" and F.db.itemKeys[item.id]
+    for _, v in ipairs(type(known) == "table" and known.list or {}) do
+        if (v.s or 0) ~= 0 then
+            local key = { itemID = item.id, itemLevel = v.l or 0, itemSuffix = suffix, battlePetSpeciesID = 0 }
+            return item.id, key.itemLevel, suffix, browseRequiredLevel(item.id, key) or 0
+        end
+    end
+end
+
+-- The column the game's Buy tab adds between the name and the count, by the class of the chosen
+-- category (Camelot/Blizzard_AuctionData.lua): the level an item asks for, a bag's slots, a recipe's skill.
+A.DETAILS = { [0] = "Level", [1] = "Slots", [2] = "Level", [4] = "Level", [9] = "Skill" }
+-- Its number for one row, or nil until the game has loaded the item: EXTRA_BROWSE_INFO_RECEIVED tells.
+-- `key`: the row's own item key, which a row of the last scan lacks. `cached`: do not ask the server.
+function A.browseDetail(id, key, cached)
+    if type(AH.GetExtraBrowseInfo) ~= "function" or cached and C.itemCached(id) == false then
+        return
+    end
+    local ok, detail = pcall(AH.GetExtraBrowseInfo, key or plainKey(id))
+    if not ok or not browseNumber(detail) then
+        return
+    end
+    local kind = A.kindOf(id)
+    -- WoW Forever shows the level equipment asks for, Retail its item level.
+    if kind ~= "gear" or A.isRetail() then
+        return kind and detail
+    end
+    if key then
+        return browseRequiredLevel(id, key) or 1
+    end
+    local required = select(5, U.itemInfo(id))
+    return required and math.max(1, required)
+end
+
 -- A bucket of equipment or pets may span several qualities. Only a
 -- confirmed commodity has a single quality independent of the active filter.
 local function commodityQuality(id, key)

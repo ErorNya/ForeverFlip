@@ -10,11 +10,17 @@
 -- The realm channel (like AuctionHouse Forever's) works by asking:
 --   !Q|<scope>|<time>          "my newest scan of this house is from <time>" (after joining)
 --   !H|<scope>|<time>          "I have a scan from <time>" (after a full scan, or to answer a Q);
---                              "|4" after it: too large for FF3, so it goes packed (FF4)
+--                              "|4" after it: it may go packed (FF4), "|4|5": or in sections (FF5)
 --   !R|<holder>|<scope>|<time> "<holder>, please send it"; the holder sends it once on the channel
---                              and everyone who is behind keeps it. "|4": the asker reads FF4
+--                              and everyone who is behind keeps it. "|4", "|5": the asker reads FF4, FF5
 -- A random short wait before answering lets one player answer for everyone. A scan is offered and
--- sent only when a receiver can take all its parts (S.MAX_PARTS).
+-- sent only when a receiver can take all its parts (S.MAX_PARTS). Those who read FF5 ask last and are
+-- served first: their copy is a third as long, and the older versions still get theirs.
+--
+-- Before a scan goes to the guild, the group or one player, the sender asks who reads what:
+--   !V|<id>|<scope>|<time>     "shall I send you this scan?"
+--   !W|<id>|5 (or 0)           whispered back: "yes, in sections", or "no, I have it or take none"
+-- Versions before 3.8.0 do not answer, so who stays silent is sent the text.
 --
 -- Received items far from what the player already knows (more than S.TRUST times off the usual
 -- price) are left out: one player's silly or edited scan cannot move the prices.
@@ -50,6 +56,11 @@ S.CHUNK = 240 -- payload characters per addon message (a message holds 255)
 -- scan in three would be refused.
 S.PACE = 1
 S.BURST = 8 -- of those 10, sent at once after a pause; two stay for a clock that runs apart from ours
+-- Whispers have no such allowance outside instances. This keeps to the 800 bytes a second that
+-- ChatThrottleLib allows all addons together, because the server disconnects a client that sends too much.
+S.WHISPER_PACE = 0.4
+S.SLOW = 60 -- seconds whispers go at S.PACE after the client refused one
+S.ANSWER = 5 -- seconds the readers have to answer
 S.MAX_AGE = 7 * 86400 -- older scans are not merged
 S.FUTURE = 600 -- a scan time further ahead of the clock is not believed
 S.TIMEOUT = 300 -- seconds a scan being received waits for its next part
@@ -93,6 +104,13 @@ function S.dec(s)
     return tonumber(s, 36)
 end
 
+local function twoDigits(n)
+    if not padded then
+        pairsOfDigits()
+    end
+    return padded[n % 1296]
+end
+
 -- Item keys may hold any character of an item name; the separators are escaped, and so are control
 -- characters: an addon message cannot carry a NUL.
 local function escapedByte(c)
@@ -124,6 +142,7 @@ local function canonical(key)
     end
     return key == (k.kind == "gear" and "g:" .. k.id .. ":" .. U.keyName(k.name) or U.key(k.kind, k.id))
 end
+S.canonical = canonical
 
 -- The item's entry in the snapshot of the scan `last` (`day`: the scan's day), or nil when the scan
 -- did not see it and it has no record of the last S.HISTORY_DAYS days.
@@ -405,6 +424,7 @@ local function dayRecords(text, noSales, site, since, pool)
     end
     return days, chart, hours, forecast, soldHours, soldDays, profile
 end
+S.dayRecords = dayRecords
 
 -- A frame budget: true once `ms` milliseconds (or `count` steps without a timer) are used.
 local function budget(ms, count, interval)
@@ -577,6 +597,14 @@ function S.hold(scope, at)
     end
     F.db.sharedSeen = type(F.db.sharedSeen) == "table" and F.db.sharedSeen or {}
     F.db.sharedSeen[scope .. "@" .. at] = F.Engine.clock()
+end
+
+-- Whether the history holds the scan, or one the player made himself at that time.
+local function held(scope, at)
+    scope = ownScope(scope)
+    local seen, last = F.db.sharedSeen, F.Scan.last
+    return type(seen) == "table" and seen[scope .. "@" .. at] ~= nil
+        or last ~= nil and last.scope == scope and math.abs((last.at or 0) - at) < 120
 end
 
 -- Merging in steps: S.mergeBegin checks the scan (realm, age, seen before), S.mergeSome merges its
@@ -1085,6 +1113,17 @@ function S.mergeSome(ctx, done)
     return true
 end
 
+local function historyMerged(scope)
+    -- The history changed: what is sent next is built again.
+    if S.built and S.built.scope == scope then
+        S.built = nil
+    end
+    if F.Analytics then
+        F.Analytics.invalidate()
+    end
+    F.Engine.changed()
+end
+
 function S.mergeEnd(ctx)
     local snap, merged = ctx.snap, ctx.merged
     if ctx.own then
@@ -1102,18 +1141,11 @@ function S.mergeEnd(ctx)
     while #S.received > 10 do
         table.remove(S.received)
     end
-    -- The history changed: what is sent next is built again.
-    if S.built and S.built.scope == snap.scope then
-        S.built = nil
-    end
-    if F.Analytics then
-        F.Analytics.invalidate()
-    end
-    F.Engine.changed()
+    historyMerged(snap.scope)
     return merged
 end
 
--- Merges a received scan at once (an import). Returns the number of items merged, or nil and a reason.
+-- Merges a scan in one go, where S.work takes slices. Returns the number of items merged, or nil and a reason.
 function S.merge(snap, from, how)
     local ctx, why = S.mergeBegin(snap, from, how)
     if not ctx then
@@ -1193,7 +1225,8 @@ function S.register()
 end
 
 -- The last scan's history as text, kept for that scan: { id = "<scope>@<time>", scope, at, items,
--- total = parts, text }, text only when a receiver can take all parts. Built a slice per frame:
+-- total = parts, text }, text only when a receiver can take all parts, and { sections, parts } when the
+-- client can pack them (ShareSections.lua). Built a slice per frame:
 -- 5 000 items took 100 ms to snapshot and encode at once, and every request did it again.
 S.built = nil
 S.building = nil
@@ -1346,6 +1379,29 @@ function S.unpackSome(u, done)
     return text:find("^FF[123]|") and text or false
 end
 
+-- What a finished walk is sent as, until `done()`: the FF3 text, packed when it is too long, and the
+-- sections. True once all are there.
+local function writeSome(b, plain, done)
+    if not b.text then
+        b.text = orderedText(b, done)
+        if not b.text then
+            return false
+        end
+    end
+    if not plain and not b.packed then
+        b.packed = packSome(b, done)
+        if not b.packed then
+            return false
+        end
+    end
+    if b.sections == nil and F.Compat.canCompress() then
+        b.job = b.job or S.sectionsBegin(b.text)
+        b.sections = S.sectionsSome(b.job, done)
+        return b.sections ~= nil
+    end
+    return true
+end
+
 -- Returns the built text of the last scan, or nil: no scan, or still being built (`atOnce` finishes
 -- it in this frame, for a click).
 function S.build(atOnce)
@@ -1401,28 +1457,26 @@ function S.build(atOnce)
     local built = { id = id, scope = last.scope, at = last.at, items = b.count, total = math.ceil(b.bytes / S.CHUNK) }
     local plain = built.total <= S.MAX_PARTS
     if built.items > 0 and (plain or b.bytes <= b.most and b.most > S.CHUNK * S.MAX_PARTS) then
-        local more = not atOnce and budget(4, 32, 1) or nil
-        local ok, text = true, b.text
-        if not text then
-            ok, text = pcall(orderedText, b, more)
-        end
-        if ok and text and not plain then
-            b.text = text
-            ok, text = pcall(packSome, b, more)
-        end
+        local ok, whole = pcall(writeSome, b, plain, not atOnce and budget(4, 32, 1) or nil)
         if not ok then
             releaseBuild(b)
             S.building = nil
-            error(text, 0)
+            error(whole, 0)
         end
-        if not text then
+        if not whole then
             return nil
         end
         if plain then
-            built.text = text
-        elseif text ~= "" then
-            built.packed, built.total = true, math.ceil(#text / S.CHUNK)
-            built.text = built.total <= S.MAX_PARTS and text or nil
+            built.text = b.text
+        elseif b.packed ~= "" then
+            built.packed, built.total = true, math.ceil(#b.packed / S.CHUNK)
+            built.text = built.total <= S.MAX_PARTS and b.packed or nil
+        end
+        if b.sections then
+            built.sections, built.parts = b.sections, 0
+            for _, section in ipairs(b.sections) do
+                built.parts = built.parts + math.ceil(#section / S.PART)
+            end
         end
     end
     releaseBuild(b)
@@ -1454,24 +1508,68 @@ local function whenBuilt(run)
     end
 end
 
+-- Calls run(text) with the last scan for the text window, or run(nil) when it holds no items. Returns the
+-- message to show when that did not happen yet. The game's edit box takes "|t" for a code of its own and leaves
+-- it out of what the player copies, and until June 2027 a scan's time starts with a "t". "||" is copied as "|".
+function S.exportText(run)
+    local answered
+    whenBuilt(function(built)
+        answered = true
+        run(built.items > 0 and (built.text or S.encode(S.snapshot())):gsub("|", "||") or nil)
+    end)
+    return not answered and (S.building and "share_writing" or "no_scan") or nil
+end
+
 -- Keep one reference to the scan per destination. A large scan can take over an hour
 -- to send, and only the next part needs its own string.
-local function queue(built, channel, target)
+local function queue(built, channel, target, sections)
     local transfer = {
-        id = S.enc(built.at % 46656) .. S.enc(math.random(0, 1295)),
+        id = twoDigits(built.at) .. twoDigits(math.random(0, 1295)),
+        copy = sections and "sections" or "text",
         channel = channel,
         target = target,
         items = built.items,
-        text = built.text,
-        total = built.total,
+        text = not sections and built.text or nil,
+        total = sections and built.parts or built.total,
         sent = 0,
     }
+    if sections then
+        transfer.sections, transfer.section, transfer.part = built.sections, 1, 1
+    end
     outTail = outTail + 1
     S.outbox[outTail] = transfer
     if channel == "CHANNEL" then
-        S.serving = transfer
+        S.serving[transfer.copy] = transfer
     end
     F.Engine.changed()
+    return transfer
+end
+
+-- The next message of a scan: a part of its text, or "!5" and a part of a section. Versions before 3.8.0
+-- take the "!" for a word of the realm channel they do not know.
+local function nextPart(m)
+    if not m.sections then
+        local from = m.sent * S.CHUNK
+        return m.id .. ":" .. S.enc(m.sent + 1) .. ":" .. S.enc(m.total) .. ":" .. m.text:sub(from + 1, from + S.CHUNK)
+    end
+    local data, from = m.sections[m.section], (m.part - 1) * S.PART
+    return "!5"
+        .. m.id
+        .. twoDigits(m.section)
+        .. twoDigits(#m.sections)
+        .. twoDigits(m.part)
+        .. twoDigits(math.ceil(#data / S.PART))
+        .. data:sub(from + 1, from + S.PART)
+end
+
+local function partSent(m)
+    m.sent = m.sent + 1
+    if m.sections then
+        m.part = m.part + 1
+        if (m.part - 1) * S.PART >= #m.sections[m.section] then
+            m.section, m.part = m.section + 1, 1
+        end
+    end
 end
 
 local function outboxCount()
@@ -1507,6 +1605,11 @@ local function pushOutboxFront(message)
     end
 end
 
+-- One whisper before the pieces of a scan.
+function S.whisperFirst(target, text)
+    pushOutboxFront({ channel = "WHISPER", target = target, text = text })
+end
+
 function S.messagesLeft()
     local count, items = 0, nil
     for i = outHead, outTail do
@@ -1517,9 +1620,82 @@ function S.messagesLeft()
     return count, items
 end
 
--- Queues the last scan for `channel` ("GUILD", "PARTY", "RAID", "WHISPER" with `target`, or
--- "CHANNEL" with the channel's number).
-function S.send(channel, target)
+function S.busy()
+    return outboxCount() > 0 or next(S.asks) ~= nil
+end
+
+-- The scans waiting for their readers' answers, by the id in the question.
+S.asks = {}
+
+-- Someone who did not answer may have a version that reads only the text.
+local function silentReader(ask)
+    if ask.channel == "WHISPER" then
+        return ask.answers == 0
+    end
+    return ask.channel == "GUILD" or not GetNumGroupMembers or ask.answers < GetNumGroupMembers() - 1
+end
+
+local function settle(id)
+    local ask, built = S.asks[id], S.build()
+    if not ask then
+        return -- nobody has the name (S.onSystem)
+    end
+    if S.building or F.Engine.clock() < ask.till and silentReader(ask) then
+        S.later(0.5, function()
+            settle(id)
+        end)
+        return
+    end
+    S.asks[id] = nil
+    F.Engine.changed()
+    local function tell(message)
+        if not ask.quiet then
+            F.Engine.notify(message)
+        end
+    end
+    if not built or built.items == 0 then
+        return tell("no_scan")
+    end
+    local silent, sections = silentReader(ask), ask.wanted and built.sections
+    -- The packed text is as long as three copies in sections, and only the two betas of 3.8.0 read it.
+    local older = silent and not (built.packed and ask.answers > 0)
+    local text = built.text and (older or ask.wanted and not sections)
+    if sections then
+        queue(built, ask.channel, ask.target, true)
+    end
+    if text then
+        queue(built, ask.channel, ask.target).again = sections and true or nil
+    elseif not sections then
+        tell(built.text and "share_declined" or "share_too_large")
+    end
+end
+
+local function askReaders(channel, target, quiet)
+    local last = F.Scan.last
+    if not last or not last.at or last.partial then
+        return false, "no_scan"
+    end
+    local id = twoDigits(math.random(0, 1295)) .. twoDigits(math.random(0, 1295))
+    S.asks[id] = {
+        channel = channel,
+        target = target,
+        quiet = quiet,
+        answers = 0,
+        from = {},
+        till = F.Engine.clock() + S.ANSWER,
+    }
+    pushOutboxFront({
+        channel = channel,
+        target = target,
+        text = "!V|" .. id .. "|" .. esc(last.scope) .. "|" .. S.enc(last.at),
+    })
+    settle(id)
+    return true, "share_queued"
+end
+
+-- Queues the last scan for `channel` ("GUILD", "PARTY", "RAID", or "WHISPER" with `target`). `quiet`: the
+-- player did not ask for it, so nobody is told why it was not sent.
+function S.send(channel, target, quiet)
     if not S.canSend() then
         return false, "error"
     end
@@ -1529,11 +1705,12 @@ function S.send(channel, target)
     if (channel == "PARTY" or channel == "RAID") and not (IsInGroup and IsInGroup()) then
         return false, "no_group"
     end
+    target = target and target:match("^%s*(.-)%s*$")
     if channel == "WHISPER" and (not target or target == "") then
         return false, "values"
     end
-    if channel == "CHANNEL" and not target then
-        return false, "error"
+    if F.Compat.canCompress() then
+        return askReaders(channel, target, quiet)
     end
     local built = S.build(true)
     if not built or built.items == 0 then
@@ -1562,12 +1739,14 @@ end
 
 -- The messages that may go now: one more every S.PACE seconds, up to S.BURST after a pause. A client
 -- that does not say whether it refused a message gets one at a time: a lost part ends a scan.
-local function spend(now)
-    local most = Enum and Enum.SendAddonMessageResult and S.BURST or 1
-    local passed = S.sentAt and math.max(0, now - S.sentAt) / S.PACE or most
+local function spend(now, whisper)
+    local tells = Enum and Enum.SendAddonMessageResult
+    local most = tells and S.BURST or 1
+    local pace = whisper and tells and now >= (S.slowUntil or 0) and S.WHISPER_PACE or S.PACE
+    local passed = S.sentAt and math.max(0, now - S.sentAt) / pace or most
     local left = math.min(most, (S.allowance or most) + passed) - 1
     S.allowance, S.sentAt = left, now
-    S.nextSend = left >= 1 and now or now + (1 - left) * S.PACE
+    S.nextSend = left >= 1 and now or now + (1 - left) * pace
 end
 
 -- One message a call (S.step, every frame) while the allowance lasts, then one per S.PACE seconds.
@@ -1576,27 +1755,24 @@ local function stepOutbox(now)
         return
     end
     local m = S.outbox[outHead]
-    spend(now)
+    local whisper = m.channel == "WHISPER"
+    spend(now, whisper)
     -- A channel's number can change while a message waits (S.toBack): the old one may be General's now.
     local target, how = m.target, "failed"
     if m.channel == "CHANNEL" then
         target = S.channelID()
     end
     if m.channel ~= "CHANNEL" or target then
-        local text = m.text
-        if m.total then
-            local i = m.sent + 1
-            local part = text:sub(m.sent * S.CHUNK + 1, i * S.CHUNK)
-            text = m.id .. ":" .. S.enc(i) .. ":" .. S.enc(m.total) .. ":" .. part
-        end
+        local text = m.total and nextPart(m) or m.text
         how = outcome(pcall(C_ChatInfo.SendAddonMessage, S.PREFIX, text, m.channel, target))
     end
     if how == "wait" then
         S.allowance, S.nextSend = 0, now + S.PACE
+        S.slowUntil = whisper and now + S.SLOW or S.slowUntil
         return
     end
     if m.total and how == "sent" then
-        m.sent = m.sent + 1
+        partSent(m)
     end
     -- A refused part ends this transfer. Later transfers may still complete.
     if not m.total or how == "failed" or m.sent == m.total then
@@ -1609,24 +1785,61 @@ local function stepOutbox(now)
             -- queues still advance by a cursor, while old callers can keep using #outbox and [1].
             compactOutbox()
         end
-        if S.serving == m then
-            S.serving = nil
+        if S.serving[m.copy] == m then
+            S.serving[m.copy] = nil
         end
-        if m.total and how == "sent" then
+        if m.total and how == "sent" and not m.again then
             F.Engine.notify("share_sent")
-        elseif m.total and m.channel ~= "CHANNEL" then
+        elseif m.total and how ~= "sent" and m.channel ~= "CHANNEL" then
             F.Engine.notify("error")
         end
     end
-    F.Engine.changed()
+    F.Engine.dirty = true -- the count of messages left; no price changed
+end
+
+-- CHAT_MSG_SYSTEM. The client takes a whisper to any name, and only this line tells that nobody online has
+-- it: the whole scan went out, with one such line for each of its messages. In WoW Forever a first name
+-- without its surname is nobody's.
+function S.onSystem(text)
+    if U.secret(text) or type(text) ~= "string" or not S.busy() then
+        return
+    end
+    local pattern = U.globalPattern(ERR_CHAT_PLAYER_NOT_FOUND_S)
+    local name = pattern and text:match(pattern)
+    if not name then
+        return
+    end
+    local function absent(m)
+        return m.channel == "WHISPER" and U.fold(m.target) == U.fold(name)
+    end
+    local kept, stopped = {}, false
+    for i = outHead, outTail do
+        local m = S.outbox[i]
+        if absent(m) then
+            stopped = stopped or m.total ~= nil
+        else
+            kept[#kept + 1] = m
+        end
+    end
+    S.outbox, outHead, outTail = kept, 1, #kept
+    for id, ask in pairs(S.asks) do
+        if absent(ask) then
+            S.asks[id], stopped = nil, true
+        end
+    end
+    if stopped then
+        F.Engine.notify("share_no_player")
+        F.Engine.changed()
+    end
 end
 
 -- Announces the last scan on the realm channel, once built: only a scan receivers can take, and not
 -- when someone announced the same or a newer one.
 local function offer()
     whenBuilt(function(built)
-        if built.text and (S.heard[built.scope] or 0) < built.at then
-            S.control("H", built.scope, built.at, built.packed and S.PACKED or nil)
+        if (built.text or built.sections) and (S.heard[built.scope] or 0) < built.at then
+            local packed = (built.packed or built.sections) and S.PACKED or nil
+            S.control("H", built.scope, built.at, packed, built.sections and S.SECTIONS or nil)
         end
     end)
 end
@@ -1639,21 +1852,88 @@ function S.afterScan()
         return
     end
     whenBuilt(function()
-        if guild and outboxCount() == 0 then
-            S.send("GUILD")
+        if guild and not S.busy() then
+            S.send("GUILD", nil, true)
         end
         offer()
     end)
 end
 
 -- Receiving
-local function isSelf(sender)
+function S.isSelf(sender)
     local name = Ambiguate and Ambiguate(sender, "none") or sender
     return F.AH.isPlayer(name) -- with the surname too
 end
 
--- CHAT_MSG_ADDON
+-- A scan read only in part is not in the history, so it can be received or pasted again.
+local function unread(merge)
+    F.db.sharedSeen[merge.snap.scope .. "@" .. merge.snap.at] = nil
+end
+
+-- The scans arriving in sections, one a sender: { id, sections, missing = sections not here yet, left = not
+-- merged yet, parts, last, from, how, merge }.
+S.streams = {}
+local function dropStream(sender)
+    local stream = S.streams[sender]
+    S.streams[sender] = nil
+    if stream and stream.merge and stream.missing > 0 then
+        unread(stream.merge)
+    end
+end
+
+local function dropIdleStreams()
+    local now = F.Engine.clock()
+    for sender, stream in pairs(S.streams) do
+        if now - stream.last > S.TIMEOUT then
+            dropStream(sender)
+        end
+    end
+    if next(S.streams) then
+        S.later(60, dropIdleStreams, "streams")
+    end
+end
+
 local queuePending
+local function onSection(text, channel, sender)
+    local id, section, sections, part, parts, data = text:match("^!5(....)(..)(..)(..)(..)(.+)$")
+    section, sections, part, parts = S.dec(section or ""), S.dec(sections or ""), S.dec(part or ""), S.dec(parts or "")
+    if
+        not (section and sections and part and parts)
+        or section < 1
+        or section > sections
+        or sections > S.MOST_SECTIONS
+        or part < 1
+        or part > parts
+        or parts > math.ceil(S.BLOCK_PACKED / S.PART)
+    then
+        return
+    end
+    local stream = S.streams[sender]
+    if not stream or stream.id ~= id then
+        dropStream(sender)
+        local name = Ambiguate and Ambiguate(sender, "none") or sender
+        stream = { id = id, sections = sections, parts = {}, sender = sender, from = name, how = channel }
+        stream.missing, stream.left = sections, sections
+        S.streams[sender] = stream
+        S.later(60, dropIdleStreams, "streams")
+    end
+    stream.last = F.Engine.clock()
+    local got = stream.parts[section]
+    if stream.refused or stream.sections ~= sections or got == false or got and got.total ~= parts then
+        return
+    end
+    got = got or { total = parts, count = 0 }
+    stream.parts[section] = got
+    if not got[part] then
+        got[part], got.count = data, got.count + 1
+    end
+    if got.count == parts then
+        stream.parts[section], stream.missing = false, stream.missing - 1
+        queuePending({ stage = "section", stream = stream, data = table.concat(got) })
+    end
+end
+
+-- CHAT_MSG_ADDON
 function S.onMessage(prefix, text, channel, sender)
     if
         prefix ~= S.PREFIX
@@ -1664,16 +1944,28 @@ function S.onMessage(prefix, text, channel, sender)
     then
         return
     end
-    if type(sender) ~= "string" or sender == "" or isSelf(sender) then
+    if type(sender) ~= "string" or sender == "" then
+        return
+    end
+    if text:sub(1, 2) == "!T" then
+        S.onCheck(text, sender)
+        return
+    end
+    if S.isSelf(sender) then
         return
     end
     -- The realm channel is served with receiving off too (S.onControl needs shareChannel): only
     -- asking for scans needs shareReceive.
-    if text:sub(1, 1) == "!" then
+    local sections = text:sub(1, 2) == "!" .. S.SECTIONS
+    if text:sub(1, 1) == "!" and not sections then
         S.onControl(text, sender)
         return
     end
     if not F.db.settings.shareReceive then
+        return
+    end
+    if sections then
+        onSection(text, channel, sender)
         return
     end
     local id, seq, total, payload = text:match("^(%w+):(%w+):(%w+):(.*)$")
@@ -1704,8 +1996,18 @@ function S.onMessage(prefix, text, channel, sender)
                 S.inbox[k] = nil
             end
         end
+        dropStream(sender)
         r = { parts = {}, got = 0, total = total, last = now, sender = sender }
         S.inbox[key] = r
+    end
+    -- The text for older versions follows the sections: who has the scan does not collect it again.
+    local scope, at
+    if seq == 1 then
+        scope, at = payload:match("^FF%d|([^|]+)|([0-9a-z]+)|")
+    end
+    if r.held or at and held(unesc(scope), S.dec(at)) then
+        r.held, r.last, r.parts = true, now, {}
+        return
     end
     if not r.parts[seq] then
         r.parts[seq] = payload
@@ -1745,6 +2047,24 @@ local function compactPending()
     end
     pendingHead, pendingTail = 1, n
 end
+
+-- The merge of a section that was read: the first checks the scan, the others go on with it.
+local function mergeSection(stream, snap)
+    local merge = stream.merge
+    if not merge then
+        merge = not stream.refused and S.mergeBegin(snap, stream.from, stream.how) or nil
+        stream.merge, stream.refused = merge, not merge
+        return merge
+    end
+    if ownScope(snap.scope) ~= merge.snap.scope or snap.at ~= merge.snap.at then
+        return nil
+    end
+    snap.scope = merge.snap.scope
+    merge.snap, merge.i, merge.now = snap, 1, F.Engine.clock()
+    merge.history = F.Data.market(F.db, snap.scope).history
+    return merge
+end
+
 function S.work()
     local w = S.working
     if not w then
@@ -1759,12 +2079,15 @@ function S.work()
         elseif pendingCount() <= 1 then
             compactPending()
         end
-        local packed = S.unpackBegin(next.text)
-        local ctx = packed or S.decodeBegin(next.text)
-        if not ctx then
-            return
+        w = next.stage and next
+        if not w then
+            local packed = S.unpackBegin(next.text)
+            local ctx = packed or S.decodeBegin(next.text)
+            if not ctx then
+                return
+            end
+            w = { stage = packed and "unpack" or "decode", ctx = ctx, from = next.from, how = next.how }
         end
-        w = { stage = packed and "unpack" or "decode", ctx = ctx, from = next.from, how = next.how }
         S.working = w
     end
     if w.stage == "unpack" then
@@ -1779,34 +2102,101 @@ function S.work()
         return
     end
     local done = budget(4, 400)
-    if w.stage == "decode" then
-        if not S.decodeSome(w.ctx, done) then
+    if w.stage == "section" then
+        w.ctx = w.ctx or S.sectionBegin(w.data)
+        local whole = false
+        if w.ctx then
+            whole = S.sectionSome(w.ctx, done)
+        end
+        if whole == nil then
             return
         end
-        local merge = S.mergeBegin(w.ctx.snap, w.from, w.how)
-        if not merge then
+        w.stage, w.ctx = "merge", whole and mergeSection(w.stream, w.ctx.snap)
+        if not w.ctx then
+            S.working = nil
+        end
+        return
+    end
+    if w.stage == "decode" then
+        -- The days of an item stay text until it is merged: as tables they held 57 MB for one house.
+        if not S.decodeSome(w.ctx, done, math.huge) then
+            return
+        end
+        w.merge = w.merge or S.mergeBegin(w.ctx.snap, w.from, w.how)
+        if not w.merge then
             S.working = nil
             return
         end
-        w.stage, w.ctx = "merge", merge
+        w.stage, w.ctx = "merge", w.merge
         return
     end
     if not S.mergeSome(w.ctx, done) then
         return
     end
     S.working = nil
+    local stream = w.stream
+    if stream then
+        stream.left = stream.left - 1
+        if stream.left > 0 then
+            historyMerged(w.ctx.snap.scope)
+            return
+        end
+        if S.streams[stream.sender] == stream then
+            S.streams[stream.sender] = nil
+        end
+    end
     if S.mergeEnd(w.ctx) then
         F.Engine.notify("share_received")
     end
 end
 
--- Import of a pasted text. Returns the number of items merged, or nil and a reason.
+-- A scan copied from a release before 0x38 lost the "|t" of its time (S.exportText). Nothing else is
+-- missing from it, so the "|t" is put back.
+local function mendTime(text)
+    for side in pairs(F.Engine.SIDES) do
+        local head = "^(%s*FF%d|[^|]+%-" .. side .. ")(%w%w%w%w%w|)"
+        if text:find(head) then
+            return (text:gsub(head, "%1|t%2"))
+        end
+    end
+    return text
+end
+
+-- Import of a pasted text. Returns true when it is a scan the history lacks, or nil and a reason. Its
+-- items are then read a slice per frame (S.work): the 34,000 of one house took seconds in one go.
 function S.import(text)
-    local snap = S.decode(text)
-    if not snap then
+    text = mendTime((text:gsub("||", "|")))
+    local packed = S.unpackBegin(text)
+    if packed then
+        text = S.unpackSome(packed)
+    end
+    local ctx = S.decodeBegin(text)
+    if not ctx then
         return nil, "share_invalid"
     end
-    return S.merge(snap, "text", "import")
+    local merge, why = S.mergeBegin(ctx.snap, "text", "import")
+    if not merge then
+        return nil, why
+    end
+    queuePending({ stage = "decode", ctx = ctx, merge = merge })
+    return true
+end
+
+-- At logout.
+function S.dropUnread()
+    local function drop(w)
+        local merge = w and (w.merge or w.stream and w.stream.merge)
+        if merge then
+            unread(merge)
+        end
+    end
+    drop(S.working)
+    for i = pendingHead, pendingTail do
+        drop(S.pending[i])
+    end
+    for _, stream in pairs(S.streams) do
+        drop(stream)
+    end
 end
 
 -- The realm channel
@@ -1814,8 +2204,10 @@ S.waits = {} -- delayed answers: { at, run, id }
 local firstWait
 S.heard = {} -- scope -> newest scan time announced on the channel (by anyone)
 S.asked = {} -- "<holder>@<time>" -> when a request for it was seen or sent
-S.packedOffers = {} -- "<holder>@<time>" -> when it was announced as packed (FF4)
-S.served = {} -- "<scope>@<time>" -> when this player last sent it on the channel
+S.offers = {} -- "<holder>@<time>" -> { at = when it was announced, reads = 4 or 5: packed or in sections }
+S.coming = {} -- "<scope>@<time>" -> when a player asked to send it and was told yes
+S.served = {} -- "<scope>@<time>/<copy>" -> when this player last sent it on the channel
+S.serving = {} -- copy ("sections" or "text") -> its transfer on the channel
 
 function S.channelID()
     if not GetChannelName then
@@ -2022,16 +2414,77 @@ function S.ask()
     S.control("Q", scope, S.newest(scope))
 end
 
--- !Q, !H and !R from other players of the channel.
-function S.onControl(text, sender)
-    if not F.db.settings.shareChannel then
+-- What is kept of the channel's messages, which name anyone, is used for 120 s.
+local function forget(list, now)
+    for k, t in pairs(list) do
+        if now - (type(t) == "table" and t.at or t) > 120 then
+            list[k] = nil
+        end
+    end
+end
+
+-- !V: whether this player wants the scan another is about to send.
+local function answerSender(id, scope, at, sender)
+    local now = F.Engine.clock()
+    if not F.Compat.canCompress() or not id:find("^%w+$") or not at or outboxCount() > 20 then
         return
     end
+    local wanted = F.db.settings.shareReceive
+        and house(scope)
+        and now - at <= S.MAX_AGE
+        and at <= now + S.FUTURE
+        and not held(scope, at)
+    if wanted then
+        forget(S.coming, now)
+        S.coming[ownScope(scope) .. "@" .. at] = now
+    end
+    S.whisperFirst(sender, "!W|" .. id .. "|" .. (wanted and S.SECTIONS or 0))
+end
+
+-- Sends the scan `served` on the channel in the copy a player who reads up to FF<reads> can take.
+-- One of each kind at a time, and not again within 120 s: everyone behind keeps the copy being sent.
+local function serve(served, reads)
+    whenBuilt(function(built)
+        local sections = reads >= S.SECTIONS and built.sections ~= nil
+        local copy = sections and "sections" or "text"
+        local now, id, channel = F.Engine.clock(), served .. "/" .. copy, S.channelID()
+        if
+            built.id == served
+            and channel
+            and not S.serving[copy]
+            and not (S.served[id] and now - S.served[id] < 120)
+            and (sections or built.text and (reads >= S.PACKED or not built.packed))
+        then
+            S.served[id] = now
+            queue(built, "CHANNEL", channel, sections)
+        end
+    end)
+end
+
+-- The scans asked for as text whose wait is running: the newest copy one of those who asked reads.
+S.textFor = {}
+
+-- !V and !W from anyone, !Q, !H and !R from other players of the channel.
+function S.onControl(text, sender)
     local fields = {}
     for v in (text .. "|"):gmatch("([^|]*)|") do
         fields[#fields + 1] = v
     end
     local kind = fields[1]
+    if kind == "!V" then
+        answerSender(fields[2] or "", unesc(fields[3] or ""), S.dec(fields[4] or ""), sender)
+        return
+    elseif kind == "!W" then
+        local ask = S.asks[fields[2]]
+        if ask and not ask.from[sender] then
+            ask.from[sender], ask.answers = true, ask.answers + 1
+            ask.wanted = ask.wanted or (S.dec(fields[3] or "") or 0) >= S.SECTIONS
+        end
+        return
+    end
+    if not F.db.settings.shareChannel then
+        return
+    end
     local now = F.Engine.clock()
     local name = Ambiguate and Ambiguate(sender, "none") or sender
     if kind == "!Q" then
@@ -2059,12 +2512,17 @@ function S.onControl(text, sender)
         if not F.db.settings.shareReceive or own ~= F.Engine.scope() or at <= S.newest(own) + S.SAME_SCAN then
             return
         end
-        local ask = name .. "@" .. at
-        S.packedOffers[ask] = S.dec(fields[4] or "") == S.PACKED and now or nil
-        S.later(math.random() * 2, function()
-            if not S.asked[ask] or now - S.asked[ask] > 120 then
+        local ask, id = name .. "@" .. at, own .. "@" .. at
+        local reads = F.Compat.canCompress() and S.SECTIONS or S.PACKED
+        local offered = math.min(reads, S.dec(fields[5] or "") or S.dec(fields[4] or "") or 0)
+        S.offers[ask] = { at = now, reads = offered }
+        -- After the older versions, which ask within 2 s: hearing this request would keep them silent.
+        S.later((offered == S.SECTIONS and 2.5 or 0) + math.random() * 2, function()
+            if
+                not (S.asked[ask] and now - S.asked[ask] <= 120) and not (S.coming[id] and now - S.coming[id] <= 120)
+            then
                 S.asked[ask] = now
-                S.control("R", name, scope, at, S.PACKED)
+                S.control("R", name, scope, at, reads)
             end
         end, "R" .. ask)
     elseif kind == "!R" then
@@ -2072,42 +2530,31 @@ function S.onControl(text, sender)
         if not at then
             return
         end
-        -- Requests come from anyone and name anyone: they are kept for the 120 s they are used.
-        for k, t in pairs(S.asked) do
-            if now - t > 120 then
-                S.asked[k] = nil
-            end
-        end
-        for k, t in pairs(S.packedOffers) do
-            if now - t > 120 then
-                S.packedOffers[k] = nil
-            end
-        end
-        -- A packed scan goes only to those who say they can read it: a request without the mark, from
-        -- a version before 3.8, is not answered, so it must not keep the others from asking.
-        local reads = (S.dec(fields[5] or "") or 0) >= S.PACKED
-        if reads or not S.packedOffers[holder .. "@" .. at] then
+        forget(S.asked, now)
+        forget(S.offers, now)
+        -- A request from a version that cannot read the copy this player would get does not bring it, so
+        -- it must not keep this player from asking.
+        local reads, offer = S.dec(fields[5] or "") or 0, S.offers[holder .. "@" .. at]
+        if not offer or reads >= offer.reads then
             S.asked[holder .. "@" .. at] = now
         end
         local last = F.Scan.last
         if not F.AH.isPlayer(holder) or not last or last.scope ~= scope or last.at ~= at then
             return
         end
-        -- One copy at a time, and not again within 120 s: everyone behind keeps the copy being sent.
-        local served = scope .. "@" .. at
-        if S.serving or (S.served[served] and now - S.served[served] < 120) then
-            return
+        -- The text waits for a request from someone who reads sections: that copy goes first. One wait
+        -- answers all who asked meanwhile, in the best copy one of them reads.
+        local wanted = scope .. "@" .. at
+        if reads < S.SECTIONS and F.Compat.canCompress() then
+            S.textFor[wanted] = math.max(S.textFor[wanted] or 0, reads)
+            S.later(S.ANSWER, function()
+                local best = S.textFor[wanted]
+                S.textFor[wanted] = nil
+                serve(wanted, best)
+            end, "text" .. at)
+        else
+            serve(wanted, reads)
         end
-        whenBuilt(function(built)
-            if
-                built.id == served
-                and (reads or not built.packed)
-                and not S.serving
-                and S.send("CHANNEL", S.channelID())
-            then
-                S.served[served] = F.Engine.clock()
-            end
-        end)
     end
 end
 

@@ -595,6 +595,92 @@ class KeyCaptureTests(unittest.TestCase):
         press('B')
         assert(bound.B == 'OPENALLBAGS' and saved == 0)''')
 
+    CLICKS = r'''
+        local held = {}
+        IsAltKeyDown = function() return held.alt end
+        IsControlKeyDown = function() return held.ctrl end
+        IsShiftKeyDown = function() return held.shift end
+        local function mouse(button)
+            local c = UI.keyCatcher
+            assert(c:IsVisible(), 'waiting')
+            c.scripts.OnMouseDown(c, button)
+        end
+        local keep = UI.keyButtons[6]
+        local function over(button)
+            for _, b in ipairs(UI.keyButtons) do b.IsMouseOver = function() return b == button end end
+        end
+        over(nil)
+        '''
+
+    def test_the_keep_shortcut_is_ready_and_takes_a_click_with_alt(self):
+        code = START_CAPTURE + self.CLICKS + r'''UI.cancelCapture(); UI.refreshKeys()
+        local F = ForeverFlip
+        local s = F.db.settings
+        assert(keep.command == 'FOREVERFLIP_KEEP' and keep:GetText() == 'Alt + Left-click', keep:GetText())
+        keep:Click()
+        held.alt = true
+        UI.keyCatcher.scripts.OnKeyDown(UI.keyCatcher, 'LALT')
+        assert(keep:GetText():find('Alt + …', 1, true), 'the held modifier shows: ' .. keep:GetText())
+        held.shift = true; mouse('RightButton')
+        assert(s.keepClick == 'ALT-SHIFT-BUTTON2' and keep:GetText() == 'Alt + Shift + Right-click', keep:GetText())
+        assert(UI.capturing == nil and not UI.keyCatcher:IsShown())
+        keep:Click(); held.shift = nil; mouse('LeftButton')
+        assert(s.keepClick == 'ALT-BUTTON1')
+        -- A key takes its place, and a click takes the key's.
+        keep:Click(); held.alt = nil; press('K')
+        assert(bound.K == 'FOREVERFLIP_KEEP' and s.keepClick == false and keep:GetText() == 'K', keep:GetText())
+        keep:Click(); held.alt = true; mouse('LeftButton'); held.alt = nil
+        assert(s.keepClick == 'ALT-BUTTON1' and not GetBindingKey('FOREVERFLIP_KEEP'))
+        keep.scripts.OnClick(keep, 'RightButton'); UI.refreshKeys()
+        assert(s.keepClick == false and keep:GetText() == 'Not bound', keep:GetText())'''
+        run(PAGE_BASE + code)
+        classic().execute(code)
+
+    def test_the_games_own_clicks_are_refused_and_the_capture_goes_on(self):
+        run(KEYS + self.CLICKS + r'''UI.cancelCapture()
+        keep:Click(); held.ctrl = true; F.Engine.message = nil; mouse('LeftButton')
+        assert(F.Engine.message == 'click_needs_alt' and UI.capturing == 'FOREVERFLIP_KEEP')
+        assert(F.db.settings.keepClick == 'ALT-BUTTON1')
+        UI.cancelCapture(); UI.keyButtons[1]:Click(); held.alt = true; mouse('LeftButton')
+        assert(F.Engine.message == 'click_is_the_games' and UI.capturing == 'FOREVERFLIP_BUY')''')
+
+    def test_other_buttons_and_the_wheel_are_keys(self):
+        run(KEYS + self.CLICKS + r'''held.ctrl = true; mouse('MiddleButton')
+        assert(bound['CTRL-BUTTON3'] == 'FOREVERFLIP_BUY')
+        held.ctrl = nil; UI.keyButtons[2]:Click(); mouse('Button5')
+        assert(bound.BUTTON5 == 'FOREVERFLIP_BUY_NEXT')
+        UI.keyButtons[3]:Click(); UI.keyCatcher.scripts.OnMouseWheel(UI.keyCatcher, 1)
+        assert(bound.MOUSEWHEELUP == 'FOREVERFLIP_POST')''')
+
+    def test_a_plain_click_ends_the_wait_or_starts_the_shortcut_under_it(self):
+        run(KEYS + self.CLICKS + r'''mouse('LeftButton')
+        assert(UI.capturing == nil and not UI.keyCatcher:IsShown() and saved == 0)
+        UI.keyButtons[1]:Click(); over(UI.keyButtons[2]); mouse('LeftButton')
+        assert(UI.capturing == 'FOREVERFLIP_BUY_NEXT' and UI.keyCatcher:IsShown())''')
+
+    def test_a_key_the_game_refuses_says_so_and_a_text_box_lets_the_keyboard_go(self):
+        run(KEYS + r'''UI.cancelCapture()
+        local cleared
+        GetCurrentKeyBoardFocus = function() return { ClearFocus = function() cleared = true end } end
+        SetBinding = function() return false end
+        UI.keyButtons[1]:Click(); press('B')
+        assert(cleared and F.Engine.message == 'key_refused', tostring(F.Engine.message))''')
+
+    def test_a_redraw_of_the_page_keeps_the_capture(self):
+        run(KEYS + r'''
+        local methods = getmetatable(UI.keyCatcher).__index
+        local hide, down = UI.keyCatcher.Hide, false
+        local parts = {}
+        for _, w in ipairs(widgets) do
+            local f = UI.keyCatcher
+            while f do if f == w then parts[w] = true end f = rawget(f, 'parent') end
+        end
+        for w in pairs(parts) do
+            w.Hide = function(self) down = true; return hide(self) end
+        end
+        for i = 1, 40 do now = now + 0.5; F.Engine.changed(); UI.refresh(); fire('BAG_UPDATE_DELAYED') end
+        assert(not down and UI.capturing == 'FOREVERFLIP_BUY' and UI.keyCatcher:IsVisible())''')
+
     def test_a_key_pressed_on_the_page_is_still_bound(self):
         run(KEYS + r'''press('B')
         assert(bound.B == 'FOREVERFLIP_BUY' and saved == 1 and UI.capturing == nil)

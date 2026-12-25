@@ -42,7 +42,7 @@ function UI.createTransfer(p)
                 "Buy up to",
                 108,
                 nil,
-                "The most to pay each and still make 25% after the other house's cut and deposit.",
+                F.Transfer.maxTip,
                 money = true,
             },
             { "Sells there", 115, nil, "The usual price at the house you sell in.", money = true },

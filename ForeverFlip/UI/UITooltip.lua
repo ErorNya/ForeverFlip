@@ -1759,13 +1759,14 @@ end
 -- Whether Forever Flip may sell and post the item, and the click that changes it, as the last two lines
 -- of an item's tooltip. The words say it, and the colours say it again: green for what is allowed, red
 -- for what is forbidden, gold for the keys to press, as everywhere in the game. The second line has the
--- colour of what the click does. `state`: "allowed" or "forbidden"; at the auction house or a mailbox,
--- where the click is left to other addons, "later" for an allowed item and "elsewhere" for a forbidden
--- one, which also says so away from the bags. The key set for it (Engine.keyKeep) works in all of them:
--- `inBags` is whether the pointer is on the item to press it on.
+-- colour of what the click does. `state`: "allowed" or "forbidden". `here`: what the pointer is on, "bags"
+-- for a bag slot, "row" for a row of ours that takes the click, nil for anything else: a forbidden item says
+-- so everywhere. A click left to another addon (Engine.canKeep) is named with where it works.
 local keepLines = {}
-function UI.keepLines(state, inBags)
+function UI.keepLines(state, here)
     local C, language, key = UI.C, F.Locale.current, UI.bindingKey("FOREVERFLIP_KEEP")
+    local click = F.db.settings.keepClick
+    local clicks = click and (here == "row" or F.Engine.canKeep()) or false
     local kept = keepLines[state]
     if
         kept
@@ -1773,19 +1774,23 @@ function UI.keepLines(state, inBags)
         and kept.good == C.good
         and kept.bad == C.bad
         and kept.key == key
-        and kept.inBags == inBags
+        and kept.click == click
+        and kept.clicks == clicks
+        and kept.here == here
     then
         return kept.lines
     end
-    local allowed = state == "allowed" or state == "later"
+    local allowed = state == "allowed"
     local now, after = allowed and C.good or C.bad, allowed and C.bad or C.good
-    local clicks = state == "allowed" or state == "forbidden"
     local text
-    if clicks or key and inBags then
+    if (clicks or key) and here then
         text = allowed and "Press %s to FORBID selling and posting this item"
             or "Press %s to ALLOW selling and posting this item"
-    elseif key then
+    elseif clicks or key then
         text = "To ALLOW it, press %s on it in your bags"
+    elseif not click then
+        text = allowed and "To FORBID it, set a shortcut in Settings, Shortcuts"
+            or "To ALLOW it, set a shortcut in Settings, Shortcuts"
     elseif allowed then
         text =
             "To FORBID it, press %s on it while the auction house and mailbox are closed, or set a key in Settings, Shortcuts"
@@ -1796,57 +1801,69 @@ function UI.keepLines(state, inBags)
     local function gold(words)
         return "|r" .. TIP_GOLD .. words .. "|r" .. after
     end
-    local keys = gold(not clicks and key or L("Alt + Left-click"))
+    local keys = (clicks or not key) and click and gold(UI.common.clickText(click)) or key and gold(key) or ""
     if key and clicks then
         keys = string.format(L("%s or %s"), keys, gold(key))
     end
     local status = L("Selling and posting:") .. " " .. now .. L(allowed and "ALLOWED" or "FORBIDDEN") .. "|r"
     local tip = UI.tipRecorder()
     tip:AddLine(status, 1, 1, 1)
-    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, not clicks)
-    keepLines[state] =
-        { language = language, good = C.good, bad = C.bad, key = key, inBags = inBags, lines = tip.calls }
+    tip:AddLine(after .. string.format(L(text), keys) .. "|r", 1, 1, 1, not (clicks and here))
+    keepLines[state] = {
+        language = language,
+        good = C.good,
+        bad = C.bad,
+        key = key,
+        click = click,
+        clicks = clicks,
+        here = here,
+        lines = tip.calls,
+    }
     return tip.calls
 end
 
--- Which of these lines a tooltip gets, or nil, and whether it stands on a bag slot. Alt-click works on
--- one (Core, E.keepClick). An item that can be neither sold nor posted has nothing to forbid.
+-- Which of these lines a tooltip gets, or nil, and what it stands on (`here` of UI.keepLines). An item
+-- that can be neither sold nor posted has nothing to forbid. A row of ours names the click for a
+-- forbidden item, and for an allowed one only where the player's own goods are listed (`offersKeep`).
 function UI.keepState(tooltip, data)
     if not F.db or not tooltip.GetItem then
         return nil
     end
     local link = F.Compat.tooltipLink(tooltip, data)
     local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
-    local key = id and F.AH.keyFor(id, link)
+    local bag, slot = F.Compat.tooltipSlot(tooltip)
+    local owner = not bag and tooltip.GetOwner and tooltip:GetOwner()
+    local row = owner and F.Engine.rowItem(owner)
+    local key = row and row.key or id and F.AH.keyFor(id, link)
     if not key then
         return nil
     end
-    local bag, slot = F.Compat.tooltipSlot(tooltip)
-    local clicks = F.Engine.canKeep()
     if F.Trade.hidden(key) then
-        return bag and clicks and "forbidden" or "elsewhere", bag ~= nil
+        return "forbidden", bag and "bags" or row and "row" or nil
+    elseif row then
+        return rawget(owner.keepRow, "offersKeep") and "allowed" or nil, "row"
     end
     local info = bag and F.Compat.bagItem(bag, slot)
     if not info or info.itemID ~= id then
         return nil
     end
     local posted = not info.isBound and not UI.neverAuctioned(data, id)
-    return (posted or not info.hasNoValue) and (clicks and "allowed" or "later") or nil, true
+    return (posted or not info.hasNoValue) and "allowed" or nil, "bags"
 end
 
 -- Before the block: what UI.tipBlock writes over its X line. After it: a forbidden item says so without
 -- the block too (prices switched off, held back for Shift, out of date or unknown).
 function UI.readKeep(tooltip, data)
     UI.tipKeep = nil
-    local state, inBags = UI.keepState(tooltip, data)
+    local state, here = UI.keepState(tooltip, data)
     if state then
-        UI.tipKeep = { tooltip = tooltip, state = state, lines = UI.keepLines(state, inBags) }
+        UI.tipKeep = { tooltip = tooltip, state = state, lines = UI.keepLines(state, here) }
     end
 end
 function UI.writeKeep(tooltip)
     local keep = UI.tipKeep
     UI.tipKeep = nil
-    if not keep or keep.written or keep.state == "allowed" or keep.state == "later" then
+    if not keep or keep.written or keep.state == "allowed" then
         return
     end
     for _, c in ipairs(keep.lines) do

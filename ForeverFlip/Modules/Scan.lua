@@ -2475,6 +2475,16 @@ function S.unpackGroup(g)
     return out
 end
 
+-- The cheapest lots kept of an item by the scan of time `at`, nil once they are gone from memory.
+function S.cheapestLots(key, at)
+    local last = S.last
+    if not last or last.scope ~= F.Engine.scope() or last.at ~= at then
+        return nil
+    end
+    local g = last.groups and last.groups[key] or last.profileGroups and last.profileGroups[key]
+    return g and S.unpackGroup(g).rows
+end
+
 function S.packProfile(g)
     -- Other consumers may still hold the live group and need its lazy rows.
     local packed = rawget(g, "packedRows") or U.packRows(rawget(g, "rows"))

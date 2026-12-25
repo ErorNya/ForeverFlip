@@ -855,34 +855,71 @@ function C.attachBagItem(bag, slot, place)
     return true
 end
 
--- fn(bag, slot) after an Alt-click with the left button on an item in the bags. The game's bag buttons,
--- and those bag addons make from them, end every modified click in this function, which does nothing
--- for Alt alone. Only the item's place is read.
-function C.onBagAltClick(fn)
+-- `key` with the modifiers held now, in the words and the order of the game's key bindings:
+-- "ALT-CTRL-SHIFT-B".
+function C.withModifiers(key)
+    local prefix = ""
+    if IsAltKeyDown and IsAltKeyDown() then
+        prefix = prefix .. "ALT-"
+    end
+    if IsControlKeyDown and IsControlKeyDown() then
+        prefix = prefix .. "CTRL-"
+    end
+    if IsShiftKeyDown and IsShiftKeyDown() then
+        prefix = prefix .. "SHIFT-"
+    end
+    return prefix .. key
+end
+
+-- A left or right click made with a modifier held, named like a key binding: "ALT-BUTTON1". nil for any
+-- other click. The game takes no binding on these two buttons, so this one is a setting (keepClick).
+local CLICKS = { LeftButton = "BUTTON1", RightButton = "BUTTON2" }
+function C.clickName(mouse)
+    local button = CLICKS[mouse]
+    local name = button and C.withModifiers(button)
+    return name ~= button and name or nil
+end
+
+-- Addons that open, search for or attach a bag item on Alt + Left-click while the auction house or a
+-- mailbox is open.
+local ALT_CLICK = {
+    auction = { "Auctionator", "Goldwright", "Auc-Advanced", "auxForever", "aux-addon" },
+    mail = { "Postal" },
+}
+function C.altClickTaken(place)
+    local loaded = documented(C_AddOns, "IsAddOnLoaded", IsAddOnLoaded)
+    for _, name in ipairs(loaded and ALT_CLICK[place] or {}) do
+        local ok, on = pcall(loaded, name)
+        if ok and on then
+            return true
+        end
+    end
+    return false
+end
+
+-- fn(bag, slot, click) after a click with a modifier on an item in the bags (C.clickName). The game's bag
+-- buttons, and those bag addons make from them, end every such click in this function. Only the item's
+-- place is read.
+function C.onBagClick(fn)
     if not hooksecurefunc or type(HandleModifiedItemClick) ~= "function" then
         return false
     end
     hooksecurefunc("HandleModifiedItemClick", function(_, place)
-        if type(place) ~= "table" or not (IsAltKeyDown and IsAltKeyDown()) then
+        if type(place) ~= "table" then
             return
         end
-        if IsShiftKeyDown and IsShiftKeyDown() or IsControlKeyDown and IsControlKeyDown() then
-            return
-        end
-        if GetMouseButtonClicked and GetMouseButtonClicked() ~= "LeftButton" then
-            return
-        end
+        local click = C.clickName(GetMouseButtonClicked and GetMouseButtonClicked() or "LeftButton")
         local bag, slot = place.bagID, place.slotIndex
-        if bag and slot then
-            fn(bag, slot)
+        if click and bag and slot then
+            fn(bag, slot, click)
         end
     end)
     return true
 end
 
 -- A click with a modifier on an item in a list of ours does what it does on the game's own items:
--- Ctrl opens the dressing room, Shift links the item in the chat. With a bag slot, Alt keeps it
--- (C.onBagAltClick). True when the game took the click.
+-- Ctrl opens the dressing room, Shift links the item in the chat. With a bag slot, the player's own
+-- click keeps it (C.onBagClick). True when the game took the click.
 function C.itemClick(link, bag, slot)
     if not link or type(HandleModifiedItemClick) ~= "function" then
         return false
@@ -904,7 +941,7 @@ end
 
 -- The bag and slot of the item under a tooltip, when its owner is one of the game's bag buttons (bag
 -- addons build on the same button) or a row of ours that takes the same click (`altKeeps`): the places
--- where Alt-click keeps an item.
+-- where a click keeps an item.
 function C.tooltipSlot(tooltip)
     local owner = tooltip.GetOwner and tooltip:GetOwner()
     if type(owner) ~= "table" then

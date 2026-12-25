@@ -4779,6 +4779,26 @@ function UI.dealChipCounts(relayout, current, score, counts)
     return hasReviews
 end
 
+-- Bids, Between houses, Crafting and Leveling share the menu with the strategies, and only the Deals page
+-- counts those as it draws: after a full scan the other pages kept the numbers of the scan before. They
+-- count again when the scan or one of the two lists is another one, not on every redraw.
+local countedFor = {}
+function UI.recountChips()
+    if UI.section == "deals" or UI.menuGroup ~= UI.groupOf("deals:all") then
+        return
+    end
+    local scan = F.Scan.last
+    local now = { F.Deals.list, #F.Deals.list, #F.Bids.current(), scan and scan.at or 0, F.Engine.scope() }
+    local same = not (UI.awaitingTransfer and not F.Advisor.housesJob)
+    for i, value in ipairs(now) do
+        same = same and countedFor[i] == value
+    end
+    if not same then
+        countedFor = now
+        UI.dealChipCounts(true)
+    end
+end
+
 local function sortDeals(view, vendor, now, estimate, score)
     local counts = {}
     local list = UI.dealsForView(UI.filter, score, false, counts)

@@ -144,10 +144,13 @@ local function list(p, card, cols, size, click)
             cell:SetWordWrap(false)
             r.cells[j] = cell
         end
+        r.keepRow = r -- takes the click that keeps an item (Engine.keepRow)
         r:SetScript("OnClick", function(self, mouse)
             if self.entry then
                 F.Engine.input()
-                click(self.entry, mouse)
+                if not F.Engine.keepRow(self, mouse) then
+                    click(self.entry, mouse)
+                end
             end
         end)
         rows[i] = r
@@ -386,7 +389,12 @@ local function bagPicker(p, owner, choose)
         amount:SetJustifyH("RIGHT")
         amount:SetShadowOffset(1, -1)
         cell:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
-        cell:SetScript("OnClick", function(self)
+        cell.altKeeps = true -- the click that keeps an item works here as in the bags (Compat.tooltipSlot)
+        cell.keepRow = cell
+        cell:SetScript("OnClick", function(self, mouse)
+            if F.Engine.keepRow(self, mouse) then
+                return
+            end
             local target = self.bagItem
             if not target or target.locked or T.postingNow() then
                 return
@@ -446,7 +454,8 @@ local function bagPicker(p, owner, choose)
         grid:SetHeight(2 * EDGE + lines * STEP - (STEP - CELL) + (pageCount > 1 and 26 or 0))
         for i, c in ipairs(cells) do
             local item = items[(pageNumber - 1) * capacity + i]
-            c.frame.bagItem = item
+            c.frame.bagItem, c.frame.entry = item, item
+            c.frame.bag, c.frame.slot = item and item.bag, item and item.slot
             c.frame:SetShown(item ~= nil)
             if item then
                 local active = current
@@ -1234,6 +1243,10 @@ local function mine()
     function p.arrived(isBids)
         if bids == isBids then
             pending, waiting = nil, nil
+            -- The answer came after the wait for it was given up.
+            if notice == L("Auction data unavailable. Try Refresh.") then
+                notice = nil
+            end
             F.Engine.changed()
         end
     end
@@ -1392,6 +1405,7 @@ local function mine()
             key = a.key or a.id and A.keyFor(a.id, a.link) or nil,
             link = a.link,
             price = price,
+            count = a.qty or 1,
             auction = a,
             title = title,
             values = { title, a.qty or 1, a.bid or a.minBid or 0, price or 0, a.timeLeft or a.band or 0 },
@@ -1564,6 +1578,11 @@ end)
 F.Engine.listen("houseItemReady", function(id, ok)
     if pages.buy and UI.win.view == "buy" then
         pages.buy.itemReady(id, ok)
+    end
+end)
+F.Engine.listen("houseDetailReady", function()
+    if pages.buy then
+        pages.buy.resort = true
     end
 end)
 function UI.refreshHousePage()

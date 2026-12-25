@@ -69,6 +69,8 @@ namespace, here written as `F`.
 | `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices and the recipes worth learning now. |
 | `Bids.lua` | `F.Bids` | Bid candidates, checks, placing bids, won and outbid bids. |
 | `Share.lua` | `F.Share` | Shared scans: snapshot, text form, addon messages, the realm channel (ask / have / request), receiving and merging. |
+| `ShareSections.lua` | `F.Share` | The binary form of a scan between two clients with 0x38 (FF5): writing and reading a section, a slice at a time. Sends nothing and merges nothing. |
+| `ShareCheck.lua` | `F.Share` | `/ff client`: whispers from the player to the player through the queue of `Share.lua`, and what came back of them. |
 | `Advisor.lua` | `F.Advisor` | What to do next: the plan (gold a minute), turnover of deals, the stock review (sell now / wait / hold), the sniper's catch (`sniperStats`), prices that learn from sell-through, what to gather, other houses of the realm, rivals named by price checks, every character's stock, limited merchants, the craft queue, the login report. Calls no game API but `Compat`'s. |
 | `Raw.lua` | `F.Raw` | Full scans auction by auction for the Sync helper; import of community data, a slice a frame at login. |
 | `Report.lua` | `F.Report` | The bug report text: versions, house, changed settings, errors, last requests and messages; no character or account name. |
@@ -165,7 +167,7 @@ OnUpdate (every frame, Engine.update)
   Sniper.step        process browse rows, advance Quick Scan, browse rounds and key batches
   Trade.step         purchase timeouts and own-auction price checks (Trade.stepChecks); ten times a second when none runs
   Mail.step          paced mail looting
-  Share.step         delayed realm-channel answers, one shared-scan message a second, the scan text built in slices
+  Share.step         delayed realm-channel answers, the next shared-scan message, the scan text and its sections built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
   Advisor.houses     the next Between houses comparison, in slices, while the last one shows

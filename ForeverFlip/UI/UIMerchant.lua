@@ -173,7 +173,7 @@ end
 -- A click on an item never buys: that is the button's alone. With a modifier it does what it does in
 -- the game's merchant window: Ctrl shows the item in the dressing room, Shift links it in the chat.
 local function itemClick(row, mouse)
-    if mouse and mouse ~= "LeftButton" then
+    if mouse and mouse ~= "LeftButton" and not F.Compat.clickName(mouse) then
         return
     end
     if F.Compat.itemClick(rawget(row, "link"), rawget(row, "bag"), rawget(row, "slot")) then
@@ -1065,7 +1065,7 @@ end
 local function sellRow(view, i)
     local T = UI.theme
     local r = panelRow("Frame", view.sellList, i, SELL_ROW, 9.7, 21.1)
-    r.altKeeps = true -- Alt-click keeps the item, as in the bags (Compat.tooltipSlot)
+    r.altKeeps = true -- the click that keeps an item works here as in the bags (Compat.tooltipSlot)
     r:EnableMouse(true)
     r:SetScript("OnEnter", itemTip)
     r:SetScript("OnLeave", leaveItem)

@@ -110,7 +110,7 @@ class ShareTests(unittest.TestCase):
 
     def test_import_text(self):
         run(SHARE + '''local text=Sh.encode({scope='Realm-Alliance',at=now+600,items={{key='i:30',m=31000,min=30000,n=3}}})
-        assert(Sh.import(text)==1);local _,why=Sh.import('hello');assert(why=='share_invalid')''')
+        assert(Sh.import(text));run(1);assert(Sh.received[1].items==1);local _,why=Sh.import('hello');assert(why=='share_invalid')''')
 
     def test_auto_share_after_a_scan(self):
         run(SHARE + '''F.db.settings.shareAuto=true;now=now+901;F.db.lastScan=0;fullScan()

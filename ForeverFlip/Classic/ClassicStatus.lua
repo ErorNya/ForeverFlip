@@ -509,12 +509,7 @@ ForeverFlip.classicWindow(function()
         end
         local book, item = w.book, U.parseKey(key)
         book.itemName = item and U.itemInfo(item.id) or nil
-        local check, lots, at = F.Trade.prices[key], nil, nil
-        if check and F.Engine.clock() - check.at <= 300 and check.rows[1] then
-            lots, at = check.rows, check.at
-        elseif item then
-            lots, at = F.Raw.lots(F.Engine.scope(), item.id, item.kind == "gear" and item.name or nil)
-        end
+        local lots, at = F.Trade.lotsSeen(key)
         local levels = F.Market.levels(lots or {})
         local most = 1
         for i = 1, math.min(BOOK_ROWS, #levels) do

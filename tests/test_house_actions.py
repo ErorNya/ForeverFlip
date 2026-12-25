@@ -790,6 +790,31 @@ class AuctionPageTests(unittest.TestCase):
         assert(visible(ask) and not post:IsEnabled(), 'zero again')
         """)
 
+    def test_an_answer_after_the_wait_takes_the_error_off_the_page(self):
+        run(BASE + """
+        owned={{auctionID=713,itemKey={itemID=30},quantity=4,buyoutAmount=220,timeLeftSeconds=3600}}
+        UI.win.show('mine')
+        now=now+F.Shopping.LOOKUP_TIMEOUT+1
+        UI.refreshHousePage()
+        local error='Auction data unavailable. Try Refresh.'
+        assert(visible(error))
+        fire('OWNED_AUCTIONS_UPDATED')
+        UI.refreshHousePage()
+        assert(row() and not visible(error))
+        """)
+
+    def test_the_tooltip_of_an_own_auction_tells_its_units(self):
+        run(BASE + """
+        owned={{auctionID=714,itemKey={itemID=30},quantity=4,buyoutAmount=220,timeLeftSeconds=3600}}
+        UI.win.show('mine')
+        fire('OWNED_AUCTIONS_UPDATED')
+        UI.refreshHousePage()
+        local r=row()
+        assert(r.entry.count==4,tostring(r.entry.count))
+        r.scripts.OnEnter(r)
+        for _,line in ipairs(tooltipLines) do assert(not tostring(line):find('nil',1,true),line) end
+        """)
+
 
 if __name__ == '__main__':
     unittest.main()

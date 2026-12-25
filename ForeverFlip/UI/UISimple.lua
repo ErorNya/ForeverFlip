@@ -557,9 +557,10 @@ local function createRow(page, i)
     r.qty:SetPoint("LEFT", NAME_LEFT, th.TEXT_LIFT)
     r.qty:SetWordWrap(false)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.keepRow = r -- takes the click that keeps an item (Engine.keepRow)
     r:SetScript("OnClick", function(self, mouse)
         F.Engine.input()
-        if F.historyClick(self, mouse) then
+        if F.Engine.keepRow(self, mouse) or F.historyClick(self, mouse) then
             return
         end
         if self.key and IsModifiedClick and IsModifiedClick("CHATLINK") then

@@ -809,6 +809,21 @@ class AdvisorLayoutTests(unittest.TestCase):
         UI.show('advisor:rivals'); UI.refresh()
         assert(not t.empty:IsShown() and not t.stepButton:IsShown(), 'gone with the first row')''')
 
+    def test_posting_brings_only_what_the_selling_limits_let_go(self):
+        run(ADVISOR + '''selling('c:10', 10000)
+        putBag(0, 1, 10, 10)
+        T.quote = function() return { post = 1000, net = 950, vendor = 50 } end
+        local function gold()
+            for _, a in ipairs(A.plan()) do if a.id == 'post' then return a.gold end end
+        end
+        local s = F.db.settings
+        s.reserveShare, s.listingCap = 0, 0
+        assert(gold() == 9000, gold())
+        s.reserveShare = 0.5
+        local units = 0
+        for _, b in ipairs(T.toPostAll(true)) do units = units + T.postQuantity(b, 10, 10) end
+        assert(units == 5 and gold() == 4500, tostring(gold()))''')
+
 
 if __name__ == '__main__':
     unittest.main()

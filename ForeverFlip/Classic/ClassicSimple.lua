@@ -477,9 +477,10 @@ ForeverFlip.classicWindow(function()
         r.detail = text(r, "GameFontDisableSmall")
         r.detail:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 44, 4)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r.keepRow = r -- takes the click that keeps an item (Engine.keepRow)
         r:SetScript("OnClick", function(self, mouse)
             F.Engine.input()
-            if F.historyClick(self, mouse) then
+            if F.Engine.keepRow(self, mouse) or F.historyClick(self, mouse) then
                 return
             end
             if self.key and IsModifiedClick and IsModifiedClick("CHATLINK") then

@@ -33,6 +33,7 @@ class DocumentationTests(unittest.TestCase):
         tables = (
             ("minROI", "minProfit", "vendorMinProfit", "vendorMinDeal", "vendorMinROI", "spendShare",
              "itemShare", "alertMinProfit"),
+            ("dealMinProfit", "dealMinROI", "disenchantMaxLoss"),
             ("allMinSure", "allMaxGold", "spendLimit", "medianItemGold", "medianDayGold", "medianShare",
              "vendorMargin", "leaveLots"),
             ("sellMinReturn", "minPricePercent", "reserveShare", "stackShare", "listingCap", "relistGain",

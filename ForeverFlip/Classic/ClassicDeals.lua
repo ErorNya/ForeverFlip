@@ -1025,7 +1025,7 @@ ForeverFlip.classicWindow(function()
             else
                 empty:SetText(
                     L(
-                        "No lot below the vendor price right now. Vendor prices load during the first minutes after a scan; deals appear here as soon as they are found."
+                        "No lot below the vendor price within your limits right now. Vendor prices load during the first minutes after a scan; deals appear here as soon as they are found."
                     )
                 )
             end

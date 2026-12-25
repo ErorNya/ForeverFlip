@@ -269,12 +269,15 @@ function UI.common.removePurchase()
     if not pick or UI.characterScope then
         return
     end
-    local name, detail = nameOf(pick.key), nil
-    for _, lot in ipairs(F.Data.lots(F.Engine.char())) do
-        if lot.id == pick.id then
-            detail = string.format(L("Bought %d for %s"), lot.qty, U.money(lot.cost))
+    local function purchase()
+        for _, lot in ipairs(F.Data.lots(F.Engine.char())) do
+            if lot.id == pick.id then
+                return lot.qty, lot.cost
+            end
         end
     end
+    local name, qty, cost = nameOf(pick.key), purchase()
+    local detail = qty and string.format(L("Bought %d for %s"), qty, U.money(cost))
     UI.common.ask("FOREVERFLIP_REMOVE_PURCHASE", {
         title = L("Take this purchase out of the journal?"),
         item = { glyph = "book-open", name = U.linkName(name) or name, detail = detail },
@@ -282,7 +285,12 @@ function UI.common.removePurchase()
         accept = "Remove",
         danger = true,
         onAccept = function()
-            if F.Data.removePurchase(F.Engine.char(), pick.id, F.Engine.clock()) then
+            -- One more purchase of the item, answered while the question stood open, joins this row
+            -- (D.LOT_MERGE), and the player agreed only to what the question named.
+            local units, paid = purchase()
+            if units ~= qty or paid ~= cost then
+                F.Engine.notify(L("This purchase changed while you were asked, so nothing was removed. Try again."))
+            elseif F.Data.removePurchase(F.Engine.char(), pick.id, F.Engine.clock()) then
                 UI.journalSelected = nil
                 F.Engine.changed()
             else
@@ -691,7 +699,7 @@ function UI.refreshJournal()
         if lot then
             local row = UI.lotRow(lot)
             local item = U.parseKey(lot.key or "")
-            UI.bindRowItem(r, lot.key)
+            UI.bindRowItem(r, lot.key, lot.link)
             r.lotID = lot.id
             r.lotOwner = lot.owner
             r.cols[8]:SetText(lot.character or F.Engine.characterName())
@@ -952,10 +960,67 @@ end
 
 function UI.importScan()
     UI.showText("scan", "", function(value)
-        local merged, why = F.Share.import(value)
-        F.Engine.notify(merged and "share_received" or why)
-        return merged ~= nil
+        local reading, why = F.Share.import(value)
+        F.Engine.notify(reading and "share_reading" or why)
+        return reading
     end)
+end
+
+function UI.exportScan()
+    local message = F.Share.exportText(function(value)
+        if not value then
+            return F.Engine.notify("no_scan")
+        end
+        UI.showText(L("Last full scan as text: press Ctrl+A, then Ctrl+C, and send it to a friend."), value)
+    end)
+    if message then
+        F.Engine.notify(message)
+    end
+end
+
+-- A shared scan is one line of up to 2 MB. The game puts a paste into the box letter by letter and lays
+-- the whole text out again, so it stopped answering. A box with no room for text still hears each
+-- letter (OnChar), and they are collected here. `done(text)` is called once no more come. Without `done`
+-- the box is an ordinary one again, with a limit when it is one to paste into.
+local PASTE_PART = 4096
+local PASTE_MOST = F.Shopping.IMPORT_CHARS + 2 -- a longer list is refused, so one letter more must fit
+local PASTE_LEAST = 10 -- fewer letters are a key pressed by mistake: the shortest scan is longer
+function UI.common.collectPaste(box, done, limited)
+    box:SetMaxBytes(done and 1 or limited and PASTE_MOST or 0)
+    box:SetScript("OnUpdate", nil)
+    if not done then
+        box:SetScript("OnChar", nil)
+        return
+    end
+    local parts, part, n, count, before = {}, {}, 0, 0, 0
+    local function wait(self)
+        if count ~= before then
+            before = count
+            return
+        end
+        self:SetScript("OnUpdate", nil)
+        parts[#parts + 1] = table.concat(part, "", 1, n)
+        local pasted = table.concat(parts)
+        parts, part, n, count, before = {}, {}, 0, 0, 0
+        if #pasted >= PASTE_LEAST then
+            done(pasted)
+        end
+    end
+    box:SetScript("OnChar", function(self, letter)
+        if count == 0 then
+            self:SetScript("OnUpdate", wait)
+        end
+        n, count = n + 1, count + 1
+        part[n] = letter
+        if n == PASTE_PART then
+            parts[#parts + 1] = table.concat(part)
+            n = 0
+        end
+    end)
+end
+
+function UI.common.pastedNote(pasted)
+    return string.format(L("%s characters pasted. Press Import."), UI.common.grouped(#pasted))
 end
 
 local TEXT_WIDTH, TEXT_HEIGHT = 614.6, 365.2
@@ -1049,7 +1114,7 @@ local function createTextWindow()
     )
     w.import = UI.dialogButton(
         button(foot, "Import", 112, function()
-            if w.onImport and w.onImport(w.box:GetText()) then
+            if w.onImport and w.onImport(w.pasted or w.box:GetText()) then
                 w:Hide()
             else
                 w.status:SetText(L("Check the text or use the example."))
@@ -1057,9 +1122,10 @@ local function createTextWindow()
         end),
         true
     )
-    -- A copied journal or dump is not kept once the window closes. A paste waiting to be
-    -- imported is kept.
+    -- A copied journal, a dump or a pasted scan is not kept once the window closes. A list or a
+    -- package waiting to be imported is kept.
     w:SetScript("OnHide", function()
+        w.pasted = false
         if not w.onImport then
             w.box:SetText("")
         end
@@ -1098,6 +1164,12 @@ function UI.showText(title, value, onImport)
     w.status:SetPoint("LEFT", onImport and 12.3 or 35.9, UI.theme.TEXT_LIFT)
     w.status:SetText(onImport and L("Paste the text with Ctrl+V.") or L("Copy the text or select the rows you need."))
     w.foot.buttons({ w.example, w.cancel, w.import, w.copy })
+    w.pasted = false
+    UI.common.collectPaste(w.box, title == "scan" and function(pasted)
+        w.pasted = pasted
+        w.ghost:SetText((pasted:sub(1, 60):gsub("|", "||")) .. "…")
+        w.status:SetText(UI.common.pastedNote(pasted))
+    end, onImport)
     w.box:SetText(value or "")
     w.ghost:SetShown(w.box:GetText() == "" and w.ghostText ~= "")
     UI.common.showWindow(w)

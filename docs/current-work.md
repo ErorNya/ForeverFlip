@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 24 December 2026.
+Updated 25 December 2026.
 
 ## Releases
 
@@ -9,6 +9,14 @@ In it the TOC and `Core/Util.lua` both declare `3.7.0`, as does Sync's `VERSION`
 
 The current beta is **Forever Flip 0x38b2 + Sync 0xAFb2** (`v3.8.0-beta.2`), with an unsigned Sync and the work listed below.
 The [announcement](../.github/announcements/3.8.0-beta.2.md) names what players should try.
+
+**Forever Flip 0x38 + Sync 0xAF** is on `main` of both repositories as `3.8.0`, not tagged and not published. The maintainer checks it in the game first.
+Its notes are under Unreleased in both changelogs, and its [announcement](../.github/announcements/3.8.0.md) calls Sync 0xAF unsigned. The maintainer
+approved that for `v3.8.0` only on 25 December, and `UNSIGNED_STABLE` in `tools/signing_policy.py` holds the tag. Both READMEs, `SECURITY.md`, the version
+line of `CONTRIBUTING.md`, the user guide, the community page and the checklist still name 0x37, because their links lead to the published files. The
+text for 0x38 is ready as two patches in the workspace's `docs/release-3.8.0/`. Left for the release: apply them, date Sync's Unreleased section, set the repository variable `SYNC_SIGNING` to `unsigned-v3.8.0`, and
+set it back to `unsigned-beta` after publication.
+Sync got **Auto-update Sync** for it (T144): off by default, one try for each version, and a restart only when no sync, sign-in or dialog is open.
 
 **Forever Flip 0x37 + Sync 0xAE** is the stable pair for `v3.7.0`. The two downloads are
 `ForeverFlip-3.7.0.zip` and the public `ForeverFlipSync.exe`. The [changelog](../CHANGELOG.md)
@@ -24,7 +32,7 @@ uses the same names as the welcome page and the Windows app.
 - The [release procedure](../CONTRIBUTING.md#releasing) keeps the public release links on
   the published version while the local package is being tested. Verify both repositories'
   CI and the Windows signing policy before tagging. The maintainer approved
-  [unsigned Sync 0xAE](../CONTRIBUTING.md#unsigned-sync-0xae) for `v3.7.0` only. Other
+  [unsigned Sync 0xAF](../CONTRIBUTING.md#unsigned-sync-0xaf) for `v3.8.0` only. Other
   stable releases require SignPath or Azure.
 - [In-game checks](testing.md#in-game-checklist): the maintainer confirmed T58 to T60 in the client on
   23 December 2026. The others are open. Record the build, language, layout, test IDs and any skipped
@@ -90,13 +98,56 @@ Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked
   The numbers are in `docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace. The site has the new rules
   since 24 December, 18:52 server time, and `site/recount.py` counts its history since 18 December again. In the game it is not checked yet.
 - The checks built into the search for deals are settings (`Market.CHECKS`, Settings → Deal checks, migration 18), because the maintainer asked
-  for every hidden one to be visible. Nine are exclusive (`Rules.EXCLUSIVE`): every profile turns them on. On the 24 December scan with 10 gold, Balanced
+  for every hidden one to be visible. Eight are exclusive (`Rules.EXCLUSIVE`): every profile turns them on. On the 24 December scan with 10 gold, before the profiles were rebuilt on 25 December, Balanced
   lists the same 776 items as before, Opportunity 1,342 instead of 1,123, All Deals 3,961 instead of 2,057, Capital guard 253 instead of 331 and
   Vendor hunter 400 instead of 444. All Deals would also list about 3,000 resets that lose gold on average, so that check stays on there. T137 is open.
 - From a player's report of 24 December about frame drops on 0x37, also away from the auction house (T138): a tooltip no longer reads the whole
   price history (`Data.keysOf`, `Deals.readCellsAhead`), and the count of All renews its answers between redraws (`UI.verdictStep`). Measured only
   on copies of two saves outside the game. The player has not confirmed yet that the tooltips are the cause away from the auction house. The first count
   after a full scan still works out every deal at once, about 60 ms for 3,150 of them.
+
+From a player's reports of 25 December on 0x38b2, not checked in the game yet (T149 to T151):
+- The 180 to 250 ms frames on My items and Deals, and over soulbound gear in the bags, are the two causes of T138, fixed on `main` after that beta.
+  On copies of three saves outside the game 0x38b2 takes 72 to 246 ms for such a redraw of My items and about 100 ms for the tooltip.
+  The current code takes 7 to 30 ms and under 2 ms.
+- The player's 2 MB scan hung the game at Ctrl+V: `UI.common.collectPaste` now collects the letters of a box that has no room for text, as TradeSkillMaster and
+  Platynator do. `Share.import` then checks the header at once and `Share.work` merges by slices, with the same result as in one go.
+- The text they shared lacked the `|t` before the scan time, because the game's edit box takes it for a code. `Share.exportText` doubles each `|`, and
+  `Share.import` puts a lost `|t` back.
+- A scan of that house took an hour to send. FF5 (`ShareSections.lua`) makes it 1,275 messages instead of 3,517, 21 minutes at one a second and
+  8.5 by whisper. Tested with simulated clients, among them the released 3.7.0 and 3.8.0-beta.2. T151 needs two game clients.
+  `/ff client` proved the rest on 25 December in the maintainer's client (T152, 1.60.1 build 71619): 30 whispers of all bytes from 1 to 255 came
+  back unchanged in 9.4 s, the game did not slow them down, and an answer reaches the sender of the message. Inside a dungeon it was not tried.
+- Found beside it and left as it is: `Data.commitStats` puts the recounted sales in place in one frame, 415 ms outside the game for one save. It
+  happens once, on the first login after an update that changes `STATS_VERSION`, and only with raw scans kept.
+
+From a test report of 25 December on the local 3.8.0 (FF-01 to FF-07, AH-01 to AH-03), all fixed with a test each, not checked in the game (T153 to T156):
+- The counts of the Deals menu are renewed after a scan on every page of the group (`UI.recountChips`).
+- Lots of gear keep their link, and a row without one shows its version by `GameTooltip:SetItemKey` (`AH.versionOf`).
+- The Journal removes a purchase only as the question named it, the year card keeps January apart when the journal is full (`Season.dropped`), and
+  Advisor counts for posting only what the limits let go.
+- The jump from 24 to 10 available on Buy was not reproduced as reported. Two ways to it were found and closed: rows of the last scan under a live search,
+  and the old count after Back.
+- Requests for a scan as text share one wait and get the newest form one of them reads (`S.textFor`).
+- The number a recipe had on Buy instead of its name is explained below (T158).
+
+From the maintainer's second check of the local 3.8.0 on 25 December, fixed and not checked in the game yet (T157 to T159):
+- Vendor hunter listed no vendor deal where All Deals listed three. Each earned 1c a unit and the profile asked for 5c. It now has no vendor limits and keeps 100 lots.
+- The scan leaves no vendor offer out. Every one of its 24,102 items (195,620 auctions, 08:07) had a known vendor price or none at all: four stood below it, one of them
+  Blinding Powder, which no merchant buys, 709 exactly at it and 1,234 up to 2% above. The site's hourly data of 08:14 has two such items, 1c to 2c below.
+  14 of the 122 bids of that scan were below what a merchant pays.
+- **Listed now, by price** takes the lots saved with the item's history (`Trade.lotsSeen`). A scan saves the oldest 300 lots of an item, so for 31 of the 24,102 items the
+  cheapest is missing there. While the scan is in memory its cheapest lots are shown instead. After `/reload` such a list can start a little above the card's cheapest price.
+- Rows of Buy were named once, when the answer came. `UIHouseBuy.setTitle` names them again when the item has loaded.
+
+From the maintainer's check of the local 3.8.0 on 25 December, written and not checked in the game yet (T145 to T148):
+- Alt + Left-click also works at the auction house and a mailbox, unless a loaded addon uses it there, and on our own rows.
+- Shortcuts takes the mouse, the wheel and a gamepad, shows the held modifiers and says when the game refuses a binding.
+- The five profiles are one table (`PROFILES` in `Core/Data.lua`) in which each names every setting of Profile, Buying, Deal checks and Selling,
+  and Lots kept. `tests/test_profiles.py` holds that. Capital guard and Vendor hunter listed nothing in All because of `allReadyOnly`, `allHideWeak` and
+  a Minimum Sure above 60%. On the maintainer's scan of 24 December, 18:02, with 1,000 gold, All now lists 1,191 deals on Balanced, 1,767 on Opportunity,
+  3,185 on All Deals, 713 on Capital guard and 1,000 on Vendor hunter, all before its vendor limits went.
+- Buy has the game's detail column (`AH.browseDetail`, `EXTRA_BROWSE_INFO_RECEIVED`).
 
 Not done of that plan: 2.5 (perks) waits for T118. 2.7 was undone:
 leaving out every lot followed by one of the same size threw away most real sales (`docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace).

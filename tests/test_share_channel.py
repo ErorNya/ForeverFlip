@@ -280,8 +280,8 @@ class SendingTests(unittest.TestCase):
         assert(#accepted == total, #accepted .. '/' .. total)
         for i, text in ipairs(accepted) do assert(Sh.dec(text:match('^%w+:(%w+):')) == i, 'in order') end
         assert(F.Engine.message == 'share_sent')
-        -- Another player of the realm gets every part.
-        F.Scan.last = nil
+        -- Another player of the realm, who does not hold the scan, gets every part.
+        F.Scan.last, F.db.sharedSeen = nil, nil
         for _, text in ipairs(accepted) do Sh.onMessage(Sh.PREFIX, text, 'GUILD', 'Friend-Realm') end
         assert(#Sh.pending == 1, 'the receiver completes the scan')''')
 
@@ -379,7 +379,8 @@ class ReceivingTests(unittest.TestCase):
         run(SHARE + '''fullScan()
         local snap = Sh.snapshot(); snap.at = snap.at + 600
         local text = Sh.encode(snap):gsub('|', '||')
-        local merged, why = Sh.import(text); assert(merged and merged > 0, tostring(why))''')
+        local reading, why = Sh.import(text); assert(reading, tostring(why))
+        run(1); assert(Sh.received[1].items > 0)''')
 
 
 class ChannelTests(unittest.TestCase):
@@ -455,6 +456,28 @@ class ChannelTests(unittest.TestCase):
         now = now + 121
         Sh.onMessage(Sh.PREFIX, '!R|Other|' .. scope .. '|' .. Sh.enc(now), 'CHANNEL', 'Peer-Realm')
         assert(not Sh.asked[old])''')
+
+
+class OlderRequestTests(unittest.TestCase):
+    def test_an_older_request_does_not_take_the_answer_from_a_newer_one(self):
+        # Both are answered after one wait, and it knew only the reader who had asked first.
+        for first, second in ((3, 4), (4, 3)):
+            for pause in (0, 3):
+                with self.subTest(first=first, second=second, pause=pause):
+                    run(SHARE + f'local first, second, pause = {first}, {second}, {pause}' + '''
+                    fullScan(); joined()
+                    F.Compat.canCompress = function() return true end
+                    F.db.settings.shareChannel = true
+                    local built = { id = F.Engine.scope() .. '@' .. F.Scan.last.at, scope = F.Engine.scope(),
+                        at = F.Scan.last.at, items = 1, total = 3, packed = true, text = string.rep('x', Sh.CHUNK * 3) }
+                    Sh.build = function() return built end
+                    local function ask(who, reads)
+                        Sh.onMessage(Sh.PREFIX, table.concat({ '!R|Me', F.Engine.scope(), Sh.enc(F.Scan.last.at),
+                            reads == 3 and '' or Sh.enc(reads) }, '|'), 'CHANNEL', who)
+                    end
+                    ask('Old', first); run(pause); ask('New', second)
+                    run(20)
+                    assert(data() == 3, data() .. ' parts')''')
 
 
 if __name__ == '__main__':

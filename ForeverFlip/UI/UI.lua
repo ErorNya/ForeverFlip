@@ -616,7 +616,10 @@ UI.BUTTON_HEIGHT = 22
 
 local MESSAGES = {
     nothing_to_post = "Nothing bought for resale is waiting in the bags.",
-    keep_point = "Point at an item in your bags first, then press the key.",
+    keep_point = "Point at an item in your bags or in a list first, then press the key.",
+    key_refused = "The game did not take that key. Try another one.",
+    click_needs_alt = "Hold Alt and click with the left or right button, or press a key.",
+    click_is_the_games = "The left and right mouse buttons cannot be a shortcut here. Press a key or another button.",
     over_limits = "Your selling limits keep the rest in the bags. Approve once on the Selling page posts one anyway.",
     price_unknown = "No price for this item yet: type one, or press Check all.",
     nothing_undercut = "No undercut auction worth reposting. Press Check prices first.",
@@ -629,6 +632,10 @@ local MESSAGES = {
     kept = "Kept: merchants and the posting queues leave this item in your bags.",
     share_queued = "Sending the scan...",
     share_sent = "Scan sent.",
+    share_declined = "Not sent: the scan is already there, or shared scans are not accepted.",
+    share_no_player = "No player with that name is online. In WoW Forever write the surname too.",
+    share_writing = "Writing the scan as text. It opens when it is ready.",
+    share_reading = "Reading the shared scan. A message says when its prices are in.",
     share_received = "A shared scan was added to the price history.",
     share_invalid = "This text is not a Forever Flip scan.",
     share_too_large = "The scan is too large to share: receivers take at most 5000 parts.",
@@ -1383,6 +1390,16 @@ local function nameOf(key, link, stored)
     return stored or key
 end
 
+-- The game's tooltip of a row that has no link. An item ID alone shows gear without its ending's bonuses.
+function UI.common.itemTip(item)
+    local id, level, suffix, required = F.AH.versionOf(item)
+    if id then
+        GameTooltip:SetItemKey(id, level, suffix, required)
+    else
+        GameTooltip:SetItemByID(item.id)
+    end
+end
+
 -- count: the units a row holds (My items), so its tooltip counts the stack as the bag's does.
 local function showTooltip(owner, key, link, count)
     if not GameTooltip then
@@ -1400,7 +1417,7 @@ local function showTooltip(owner, key, link, count)
         if link then
             GameTooltip:SetHyperlink(link)
         elseif row then
-            GameTooltip:SetItemByID(row.id)
+            UI.common.itemTip(row)
         end
     end)
     UI.tooltipCount = nil
@@ -2275,6 +2292,7 @@ local function tableRows(t, parent, columns, rows, onClick, size, cells)
     local money = theme.text("ForeverFlipTableMoney", 11.4, rgb.white)
     for i = 1, rows do
         local r = CreateFrame("Button", nil, parent)
+        r.keepRow = r -- takes the click that keeps an item (Engine.keepRow)
         r.stripe = theme.rect(r, "BACKGROUND", 0, rgb.rowTint, theme.rowAlpha)
         r.stripe:SetShown(i % 2 == 0)
         -- The line under the row, painted on the screen's own pixels by layoutRules.
@@ -2327,6 +2345,9 @@ local function tableRows(t, parent, columns, rows, onClick, size, cells)
         end
         local function clicked(self, mouse)
             F.Engine.input()
+            if F.Engine.keepRow(self, mouse) then
+                return
+            end
             local key = self.key -- clearing a range may refresh and rebind the row
             if IsModifiedClick and IsModifiedClick("CHATLINK") then
                 local item = self.key and U.parseKey(self.key)
@@ -2391,7 +2412,7 @@ local function tableRows(t, parent, columns, rows, onClick, size, cells)
         end)
         if size and size.iconTip then
             local hotspot = CreateFrame("Button", nil, r)
-            r.iconTip = hotspot
+            r.iconTip, hotspot.keepRow = hotspot, r
             hotspot:SetAllPoints(r.icon)
             hotspot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             hotspot:SetScript("OnEnter", function()
@@ -3910,7 +3931,8 @@ local function vendorLines(stats)
     )
     local lines = { UI.paint("white", header) }
     if stats.belowVendor ~= nil and stats.vendorDeals ~= nil then
-        lines[#lines + 1] = L("Below vendor price counts every cheaper item. Vendor deals pass all current limits.")
+        lines[#lines + 1] =
+            L("Below vendor price counts every cheaper item. Vendor deals are those within your limits at that scan.")
     end
     if not stats.vendorReasons then
         lines[#lines + 1] = L("Run Full scan for a breakdown by strategy.")
@@ -3931,7 +3953,11 @@ local function vendorLines(stats)
 end
 
 function UI.noVendorText(stats)
-    return table.concat(vendorLines(stats), "\n")
+    local lines = vendorLines(stats)
+    if stats and (stats.vendorDeals or 0) > 0 then
+        lines[#lines + 1] = L("None of them is listed now: your limits have changed since, or the lots are gone.")
+    end
+    return table.concat(lines, "\n")
 end
 
 local function resaleLines(stats)

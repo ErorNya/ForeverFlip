@@ -57,7 +57,7 @@ ForeverFlip.classicWindow(function()
                 "Buy up to",
                 90,
                 nil,
-                "The most to pay each and still make 25% after the other house's cut and deposit.",
+                F.Transfer.maxTip,
             },
             { "Sells there", 90, nil, "The usual price at the house you sell in." },
             { "Profit", 90 },

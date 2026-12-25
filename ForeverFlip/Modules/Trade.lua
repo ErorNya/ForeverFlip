@@ -883,7 +883,21 @@ end
 local function bookPurchase(c, op, name, source)
     F.Engine.spent = (F.Engine.spent or 0) + (op.cost or 0)
     awaitInvoice(c, name, op.qty)
-    F.Data.addPosition(c, op.key, name, op.qty, op.cost, op.mode, op.exit, clock(), nil, source, nil, op.strategy)
+    F.Data.addPosition(
+        c,
+        op.key,
+        name,
+        op.qty,
+        op.cost,
+        op.mode,
+        op.exit,
+        clock(),
+        nil,
+        source,
+        nil,
+        op.strategy,
+        op.link
+    )
     F.Data.log(c, {
         at = clock(),
         kind = "buy",
@@ -1590,19 +1604,51 @@ function T.priceLevel(key, rows)
     return M.priceLevel(h, rows, F.Deals.trust(key, clock()))
 end
 
--- The same of the last full scan's lots, when they are of today; nil without them.
+local function scanLots(h)
+    local seq, rows, units = M.unpackLots(h.lots), {}, 0
+    for i = 1, #seq, 3 do
+        rows[#rows + 1] = { unit = seq[i], qty = seq[i + 1] }
+        units = units + seq[i + 1]
+    end
+    return rows, units
+end
+
+-- The price level of the last full scan's lots, when they are of today; nil without them.
 local function scanLevel(key, h)
     if not (h and h.lotsAt and math.floor(h.lotsAt / 86400) == math.floor(clock() / 86400)) then
         return nil
     end
-    local seq, rows = M.unpackLots(h.lots), {}
-    for i = 1, #seq, 3 do
-        rows[#rows + 1] = { unit = seq[i], qty = seq[i + 1] }
-    end
+    local rows = scanLots(h)
     table.sort(rows, function(a, b)
         return a.unit < b.unit
     end)
     return (T.priceLevel(key, rows))
+end
+
+-- The newest lots known of an item, when they were seen and how many units that scan had, for the Price
+-- history window: a price check, the last full scan or an exported one. A scan saves 300 lots of an item, the
+-- oldest: of a longer list the cheapest are shown as long as the scan is in memory.
+function T.lotsSeen(key)
+    local item = U.parseKey(key)
+    if not item then
+        return nil
+    end
+    local scope = F.Engine.scope()
+    local lots, at, units = F.Raw.lots(scope, item.id, item.kind == "gear" and item.name or nil)
+    local h = F.Data.market(F.db, scope).history[key]
+    if h and h.lots and (h.lotsAt or 0) > (at or 0) then
+        local held
+        lots, held = scanLots(h)
+        at, units = h.lotsAt, h.units
+        if held < (units or 0) then
+            lots = F.Scan.cheapestLots(key, at) or lots
+        end
+    end
+    local check = T.prices[key]
+    if check and check.at > (at or 0) then
+        return check.rows, check.at
+    end
+    return lots, at, units
 end
 
 -- The cheapest price that counts of a check up to 5 minutes old (Check price, Check all), nil
@@ -3441,7 +3487,7 @@ function T.onBuyerInvoice(inv, link)
         return
     end
     local amount = math.floor(inv.bid * count / math.max(1, inv.count or 1) + 0.5)
-    F.Data.addPosition(c, key, inv.item, count, amount, "other", nil, clock(), nil, "buyer_invoice")
+    F.Data.addPosition(c, key, inv.item, count, amount, "other", nil, clock(), nil, "buyer_invoice", nil, nil, link)
     -- The mode is logged too: a recount of the journal takes it from here.
     F.Data.log(c, {
         at = clock(),
@@ -4136,19 +4182,25 @@ function T.hidden(key)
     return F.db ~= nil and key ~= nil and hiddenList()[key] ~= nil
 end
 
--- Alt-click on an item in the bags: kept, or back for sale. The key is the one the sale lists use.
--- Returns the item's name and whether it is kept now, or nil when the slot has nothing to sell.
+-- Keeps an item, or puts it back for sale. The key is the one the sale lists use. Returns the item's name
+-- and whether it is kept now.
+function T.toggleKeptItem(key, link)
+    local item = U.parseKey(key)
+    local name = U.realName(U.linkName(link), key) or item and U.itemInfo(item.id) or key
+    local keep = not T.hidden(key)
+    if keep then
+        T.hide(key, name)
+    else
+        T.unhide(key)
+    end
+    return name, keep
+end
+
+-- The same for a slot of the bags; nil when it has nothing to sell.
 function T.toggleKept(bag, slot)
     for _, b in ipairs(F.AH.merchantItems()) do
         if b.bag == bag and b.slot == slot then
-            local name = U.realName(U.linkName(b.link), b.key) or U.itemInfo(b.id) or b.key
-            local keep = not T.hidden(b.key)
-            if keep then
-                T.hide(b.key, name)
-            else
-                T.unhide(b.key)
-            end
-            return name, keep
+            return T.toggleKeptItem(b.key, b.link)
         end
     end
 end

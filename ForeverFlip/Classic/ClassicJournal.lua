@@ -287,7 +287,7 @@ ForeverFlip.classicWindow(function()
             if lot then
                 local row = UI.lotRow(lot)
                 local item = U.parseKey(lot.key or "")
-                r.key = lot.key
+                r.key, r.link = lot.key, lot.link
                 r.lotID = lot.id
                 r.icon:SetTexture(icon(item and item.id))
                 r.name:SetText(date("%d.%m ", lot.at or 0) .. nameOf(lot.key or "", nil, lot.name))
@@ -454,8 +454,10 @@ ForeverFlip.classicWindow(function()
     local TAB_TITLES = {
         guide = "Forever Flip guide",
         settings = "Paste a settings package (Ctrl+V), then press Import.",
+        scan = "Paste a shared scan (Ctrl+V), then press Import.",
     }
     function UI.showText(title, value, onImport)
+        local large = title == "scan"
         title = TAB_TITLES[title] and L(TAB_TITLES[title]) or title
         local w = UI.exportFrame
         if not w then
@@ -490,9 +492,10 @@ ForeverFlip.classicWindow(function()
             end)
             scroll:SetScrollChild(w.box)
             UI.skin("scrollbar", scroll.ScrollBar)
-            -- A copied journal or dump is not kept once the window closes. A paste waiting to be
-            -- imported is kept.
+            -- A copied journal, a dump or a pasted scan is not kept once the window closes. A list or a
+            -- package waiting to be imported is kept.
             w:SetScript("OnHide", function()
+                w.pasted = false
                 if not rawget(w, "onImport") then
                     w.box:SetText("")
                 end
@@ -501,7 +504,7 @@ ForeverFlip.classicWindow(function()
         end
         if not rawget(w, "import") then
             w.import = button(w, "Import", 110, function()
-                if w.onImport and w.onImport(w.box:GetText()) then
+                if w.onImport and w.onImport(w.pasted or w.box:GetText()) then
                     w:Hide()
                 end
             end)
@@ -514,6 +517,11 @@ ForeverFlip.classicWindow(function()
         else
             w.import:Hide()
         end
+        w.pasted = false
+        UI.common.collectPaste(w.box, large and function(pasted)
+            w.pasted = pasted
+            w.title:SetText(UI.common.pastedNote(pasted))
+        end, onImport)
         w.box:SetText(value or "")
         UI.common.showWindow(w)
         w.box:SetFocus()

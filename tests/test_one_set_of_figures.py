@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import run
+from test_classic_ui import classic
 
 BASE = '''local F=ForeverFlip;local D,UI=F.Deals,F.UI
 F.db.settings.vendorMargin=0
@@ -46,6 +47,31 @@ class OneSetOfFiguresTests(unittest.TestCase):
         F.Market.saleCap=function() return nil end
         assert(D.sellPriceOf('c:10')==1000)
         F.Market.saleCap=cap''')
+
+    def test_a_row_without_a_link_still_shows_the_tooltip_of_its_ending(self):
+        # Analytics showed the plain Giant Club, without the Bear's bonuses, under the name with the ending.
+        code = '''local F=ForeverFlip
+        addItem(80,'Giant Club',20000,'gear')
+        C_AuctionHouse.GetItemKeyRequiredLevel=function() return 32 end
+        F.db.itemKeys={[80]={at=now,list={{l=37,s=1201,n='giant club of the bear'}}}}
+        local shown
+        function GameTooltip:SetItemKey(...) shown=table.concat({...},' ') end
+        function GameTooltip:SetItemByID(id) shown='plain '..id end
+        function GameTooltip:SetHyperlink(link) shown=link end
+        F.UI.showTooltip({},'g:80:#1201')
+        assert(shown=='80 37 1201 32',shown)
+        F.UI.showTooltip({},'g:80:#0')
+        assert(shown=='plain 80',shown)
+        F.db.itemKeys={}
+        F.UI.showTooltip({},'g:80:#1201')
+        assert(shown=='plain 80','no version seen yet: '..shown)
+        local char=F.Engine.char()
+        F.Data.addPosition(char,'g:80:#1201','Giant Club of the Bear',1,100,'flip',nil,now,nil,nil,nil,nil,'bear link')
+        local lot=char.lots[#char.lots]
+        F.UI.showTooltip({},lot.key,lot.link)
+        assert(shown=='bear link',shown)'''
+        run(code)
+        classic().execute(code)
 
 
 if __name__ == '__main__':

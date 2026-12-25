@@ -24,32 +24,51 @@ function E.wallet()
     return GetMoney() or 0
 end
 
--- Alt-click on an item in the bags keeps it, or puts it back for sale. A player asked for a way to
--- mark things while questing, without a merchant. Not at the auction house or a mailbox: other addons
--- search, sell and send with the same click there (Auctionator opens the item for sale). The key the
--- player sets for it (E.keyKeep) is nobody else's and works there too.
+-- A click on an item in the bags keeps it, or puts it back for sale (setting keepClick, Alt + Left-click
+-- until the player sets another). A player asked for a way to mark things while questing, without a
+-- merchant. At the auction house and a mailbox Alt + Left-click is left to an addon that is loaded and
+-- opens or sends the item with it. The key the player sets (E.keyKeep) works there all the same.
+local ALT_CLICK = "ALT-BUTTON1"
 function E.canKeep()
-    return F.db ~= nil and not F.AH.isOpen() and not (MailFrame and MailFrame:IsShown())
+    local click = F.db and F.db.settings.keepClick
+    if click == ALT_CLICK then
+        local taken = F.Compat.altClickTaken
+        return not (F.AH.isOpen() and taken("auction") or MailFrame and MailFrame:IsShown() and taken("mail"))
+    end
+    return click and true or false
 end
--- `key`: the key that did it, named in the chat line in place of the click. False for an empty slot.
-local function toggleKept(bag, slot, key)
-    local name, kept = F.Trade.toggleKept(bag, slot)
+-- What Trade.toggleKept did, in the chat. `press`: the click or the key that did it. False without an item.
+local function sayKept(press, name, kept)
     if not name then
         return false
     end
-    local text = not kept and "No longer kept: %s."
-        or key and "Kept: %s. Forever Flip does not sell or post it. Press %s on it again to undo."
-        or "Kept: %s. Forever Flip does not sell or post it. Alt-click it again to undo."
-    F.Log.add("trade", string.format(F.Locale.text(text), name, key), { chat = true })
+    local text = kept and "Kept: %s. Forever Flip does not sell or post it. Press %s on it again to undo."
+        or "No longer kept: %s."
+    F.Log.add("trade", string.format(F.Locale.text(text), name, press or ""), { chat = true })
     if MerchantFrame and MerchantFrame:IsShown() then
         F.UI.merchant(true)
     end
     return true
 end
-function E.keepClick(bag, slot)
-    if E.canKeep() then
-        toggleKept(bag, slot)
+function E.keepClick(bag, slot, click)
+    if E.canKeep() and click == F.db.settings.keepClick then
+        sayKept(F.UI.common.clickText(click), F.Trade.toggleKept(bag, slot))
     end
+end
+-- The item a row of our own lists shows: { key, link }. `keepRow` marks the rows that take the click.
+function E.rowItem(frame)
+    local row = type(frame) == "table" and rawget(frame, "keepRow")
+    local item = row and (rawget(row, "entry") or row)
+    return item and rawget(item, "key") and item or nil
+end
+-- The same click on such a row, where no other addon takes it. True when it was that click.
+function E.keepRow(row, mouse)
+    local item = E.rowItem(row)
+    local click = item and F.Compat.clickName(mouse)
+    if not click or click ~= F.db.settings.keepClick then
+        return false
+    end
+    return sayKept(F.UI.common.clickText(click), F.Trade.toggleKeptItem(item.key, rawget(item, "link")))
 end
 
 -- Neutral auction houses (goblin towns and camps) have their own listings and a 15% cut. Each of the
@@ -909,6 +928,7 @@ local events = {
     "BID_ADDED",
     "ITEM_DATA_LOAD_RESULT",
     "ITEM_KEY_ITEM_INFO_RECEIVED",
+    "EXTRA_BROWSE_INFO_RECEIVED",
     "CHAT_MSG_SYSTEM",
     "AUCTION_HOUSE_SHOW_NOTIFICATION",
     "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
@@ -1162,6 +1182,7 @@ end
 E.COUNTED_EVENTS = {
     ITEM_DATA_LOAD_RESULT = true,
     ITEM_KEY_ITEM_INFO_RECEIVED = true,
+    EXTRA_BROWSE_INFO_RECEIVED = true,
     REPLICATE_ITEM_LIST_UPDATE = true,
     CHAT_MSG_ADDON = true,
 }
@@ -1175,6 +1196,7 @@ local function flushCounted()
     for _, name in ipairs({
         "ITEM_DATA_LOAD_RESULT",
         "ITEM_KEY_ITEM_INFO_RECEIVED",
+        "EXTRA_BROWSE_INFO_RECEIVED",
         "REPLICATE_ITEM_LIST_UPDATE",
         "CHAT_MSG_ADDON",
     }) do
@@ -1352,7 +1374,7 @@ local function addonLoaded(addon)
         E.applyCut()
         F.Mail.hook()
         F.Merchant.hook()
-        F.Compat.onBagAltClick(E.keepClick)
+        F.Compat.onBagClick(E.keepClick)
         F.Share.register()
         -- The price packs are addons of their own that need this one (so they stay off when it is
         -- disabled): they load after it, and the import starts once every addon has loaded.
@@ -1603,6 +1625,7 @@ local function logout()
     -- game's own and takes slot 1.
     F.Share.leave()
     F.Share.cancelBuild()
+    F.Share.dropUnread()
     F.Raw.stopImport()
     F.AH.clearItemListeners()
     F.Trade.releasePost()
@@ -1820,6 +1843,10 @@ function E.handle(event, ...)
         E.emit("houseList", true)
     elseif event == "BID_ADDED" then
         F.Bids.liveDue = 0
+    elseif event == "EXTRA_BROWSE_INFO_RECEIVED" then
+        -- The game's own Buy tab asks for these too, so nothing redraws before the next second.
+        E.emit("houseDetailReady")
+        return
     elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
         -- The auction house now knows the item's kind: the Sell page and the deals may list it at
         -- the next one-second tick (E.lateDirty). Other addons' scans ask for thousands of items a
@@ -1847,6 +1874,7 @@ function E.handle(event, ...)
         end
     elseif event == "CHAT_MSG_SYSTEM" then
         F.Trade.onChat(...)
+        F.Share.onSystem(...)
     elseif event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         F.Trade.onNotice(...)
     elseif event == "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION" then
@@ -2652,16 +2680,22 @@ function E.keyCancel()
     E.notify(why)
 end
 
--- The item under the mouse: the bag slot whose tooltip is shown.
+-- The item under the mouse: the bag slot, or the row of our lists, whose tooltip is shown.
 function E.keyKeep()
     if not F.db then
         return
     end
-    local bag, slot
+    local key, done = F.UI.bindingKey("FOREVERFLIP_KEEP"), false
     if GameTooltip:IsShown() then
-        bag, slot = F.Compat.tooltipSlot(GameTooltip)
+        local bag, slot = F.Compat.tooltipSlot(GameTooltip)
+        local item = not bag and E.rowItem(GameTooltip:GetOwner())
+        if bag then
+            done = sayKept(key, F.Trade.toggleKept(bag, slot))
+        elseif item then
+            done = sayKept(key, F.Trade.toggleKeptItem(item.key, rawget(item, "link")))
+        end
     end
-    if not bag or not toggleKept(bag, slot, F.UI.bindingKey("FOREVERFLIP_KEEP")) then
+    if not done then
         E.notify("keep_point")
     end
 end
@@ -2879,7 +2913,30 @@ SlashCmdList.FOREVERFLIP = function(msg)
             string.format(L("Memory of one call: %s"), r.kb and string.format("%.1f KiB", r.kb) or "-"),
             string.format(L("An SVG icon of the addon loads: %s"), answer(r.svg)),
         }
-        F.UI.showText(L("Game check: press Ctrl+A, then Ctrl+C to copy."), table.concat(lines, "\n"))
+        local function show()
+            F.UI.showText(L("Game check: press Ctrl+A, then Ctrl+C to copy."), table.concat(lines, "\n"))
+        end
+        local checking = F.Share.checkWhispers(function(w)
+            lines[#lines + 1] = string.format(
+                L("Whispers to yourself: %d of %d came back in %.1f s, %d of them unchanged."),
+                w.came,
+                w.sent,
+                w.seconds,
+                w.whole
+            )
+            lines[#lines + 1] = string.format(L("The game slowed them down: %s"), answer(w.slow))
+            lines[#lines + 1] = string.format(L("An answer to their sender arrives: %s"), answer(w.answered))
+            lines[#lines + 1] = string.format(L("Your own messages are recognized: %s"), answer(w.known))
+            show()
+        end)
+        if checking then
+            say(
+                "Forever Flip: "
+                    .. L("Checking the game with whispers to yourself. The result opens within 40 seconds.")
+            )
+        else
+            show()
+        end
         return
     end
     if msg == "probe" then

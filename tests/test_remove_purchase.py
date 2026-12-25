@@ -149,6 +149,25 @@ class RemovePurchaseTests(unittest.TestCase):
         run(SETUP + BOOKS + self.PAGE)
         classic().execute(BOOKS + self.PAGE)
 
+    def test_a_purchase_that_grew_while_the_question_was_open_stays(self):
+        # A second purchase of the item within D.LOT_MERGE joins the row that is about to be removed.
+        code = BOOKS + '''buy(me, 'c:10', 2, 700, 39000)
+        UI.show('journal')
+        local asked
+        UI.common.ask = function(_, q) asked = q end
+        for _, r in ipairs(UI.lotTable.rows) do if r:IsShown() and r.key == 'c:10' then r:Click() end end
+        UI.journalRemove:Click()
+        buy(me, 'c:10', 20, 9000, 39001)
+        assert(#D.lots(me) == 1, 'one row for both')
+        asked.onAccept()
+        assert(#me.journal == 2 and me.positions['c:10'].qty == 22, 'nothing was removed')
+        assert(E.message:find('changed while you were asked', 1, true), E.message)
+        UI.journalRemove:Click()
+        asked.onAccept()
+        assert(#me.journal == 0 and not me.positions['c:10'], 'the next question names all 22')'''
+        run(SETUP + code)
+        classic().execute(code)
+
 
 if __name__ == '__main__':
     unittest.main()

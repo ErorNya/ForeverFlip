@@ -128,7 +128,7 @@ side. Write the changes since the last stable release under
 `## [Unreleased]` in `CHANGELOG.md`. Put the new version first in
 `ForeverFlip/Data/Changes.lua`, translate each line in `ForeverFlip/Locale/Locale.lua` and add
 the English and Ukrainian highlights under `## EN` and `## UA` in
-`.github/announcements/<version>.md`. The [0x37 announcement](.github/announcements/3.7.0.md)
+`.github/announcements/<version>.md`. The [0x38 announcement](.github/announcements/3.8.0.md)
 shows the format.
 
 Use separate Python 3.12 environments because the two `requirements-dev.txt` files pin
@@ -162,7 +162,7 @@ Neither command installs, commits, tags, pushes or sends a message.
 1. Complete the [in-game checks](docs/testing.md#in-game-checklist). Check
    [Windows signing](#windows-signing) **before** tagging. Stable tags require
    `SYNC_SIGNING=signpath` or `azure` with that provider configured. The
-   [one-time exception for v3.7.0](#unsigned-sync-0xae) covers that tag only.
+   [one-time exception for v3.8.0](#unsigned-sync-0xaf) covers that tag only.
 2. Commit the matching Sync changes first. Push the tested branch and verify CI for both
    repositories. The release command requires a clean Sync checkout.
 3. From the addon repository, run the release command with the same approved version.
@@ -211,7 +211,7 @@ python tools/build.py            # tests, checks and dist/ForeverFlip-x.y.z.zip
 python tools/build.py --skip-tests
 ```
 
-Players see **Forever Flip 0x37 + Sync 0xAE** for version 3.7.0
+Players see **Forever Flip 0x38 + Sync 0xAF** for version 3.8.0
 (`F.Util.brand`, `addon_update.brand` and `sync_brand`). The release title shows both; files, tags
 and the TOC keep the numbers.
 
@@ -284,13 +284,13 @@ verified SHA-256 and makes an identical copy for older clients. Any failed signi
 step stops publication. For a local certificate or manual verification, see the
 [Sync signing guide](https://github.com/ErorNya/ForeverFlipSync#Windows-signing).
 
-#### Unsigned Sync 0xAE
+#### Unsigned Sync 0xAF
 
-The maintainer approved an unsigned public Sync for **v3.7.0 only**, as for v3.6.0 before it.
-The release uses `SYNC_SIGNING=unsigned-v3.7.0`, and the variable goes back to its earlier value after
+The maintainer approved an unsigned public Sync for **v3.8.0 only**, as for v3.6.0 and v3.7.0 before it.
+The release uses `SYNC_SIGNING=unsigned-v3.8.0`, and the variable goes back to its earlier value after
 publication. `UNSIGNED_STABLE` in `tools/signing_policy.py` holds the approved tag, and the policy
 rejects every other one. Use a configured signing provider for the next stable release. See the
-[release record](docs/release-3.7.0.md) for the checks.
+[release record](docs/release-3.8.0.md) for the checks.
 
 The workflow compares the executable with the build it tested, repeats the public edition
 and runtime checks, then compares the SHA-256 again before upload. The release page warns

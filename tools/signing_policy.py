@@ -4,8 +4,8 @@ import re
 import sys
 
 
-# The one stable tag the maintainer approved for an unsigned Sync (23 December 2026).
-UNSIGNED_STABLE = "v3.7.0"
+# The one stable tag the maintainer approved for an unsigned Sync (25 December 2026).
+UNSIGNED_STABLE = "v3.8.0"
 
 
 def select(mode: str, tag: str) -> str:

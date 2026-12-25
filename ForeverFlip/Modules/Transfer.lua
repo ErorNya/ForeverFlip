@@ -6,12 +6,25 @@
 -- for. Prices come from F.Advisor.houses (the player's own scans of both houses, or newer shared
 -- ones).
 local F = ForeverFlip
+local U = F.Util
 local T = {}
 F.Transfer = T
 
 -- The return the sale must still bring (setting tripMinReturn).
 local function minReturn()
     return F.Market.check(F.db.settings, "tripMinReturn")
+end
+
+-- What the prices of the "Buy up to" column still leave, for its tooltip.
+function T.maxTip()
+    local share = U.percent(minReturn())
+    if share <= 0 then
+        return F.Locale.text("The most to pay each without a loss after the other house's cut and deposit.")
+    end
+    return string.format(
+        F.Locale.text("The most to pay each and still make %d%% after the other house's cut and deposit."),
+        share
+    )
 end
 
 -- The two houses of a direction as scopes: from, to. Nil on a client with one house per realm.

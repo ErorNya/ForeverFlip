@@ -146,6 +146,27 @@ class CheckAllTests(unittest.TestCase):
         fire('COMMODITY_SEARCH_RESULTS_UPDATED',id)
         assert(D.get(key).verified, 'long after Stop the answer is to another search')''')
 
+    def test_the_menu_counts_a_new_scan_on_every_page_of_the_group(self):
+        run(BASE + '''local UI=F.UI
+        local function badge()
+            for _,chip in ipairs(UI.chips) do
+                if chip.row.id=='deals:all' then return tonumber(chip.row.ffBadge.text:GetText()) end
+            end
+        end
+        s.allReadyOnly=false
+        UI.show('bids');UI.refresh()
+        local before=badge()
+        assert(before==UI.dealCount('all') and before>0,before)
+        for i=600,604 do addItem(i,'Cloth '..i,1000,'commodity');addAuction(i,60,15) end
+        now=now+1000
+        fullScan();UI.refresh()
+        assert(UI.section=='bids' and UI.dealCount('all')>before)
+        assert(badge()==UI.dealCount('all'),badge()..' of '..UI.dealCount('all'))
+        local counted,count=0,UI.dealChipCounts
+        UI.dealChipCounts=function(...) counted=counted+1 return count(...) end
+        UI.refresh();UI.refresh()
+        assert(counted==0,'nothing changed: '..counted)''')
+
 
 if __name__ == '__main__':
     unittest.main()

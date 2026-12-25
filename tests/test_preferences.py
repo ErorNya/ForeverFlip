@@ -239,8 +239,8 @@ class OldScanTests(unittest.TestCase):
         run(self.SCAN + r'''UI.applyPreset('vendorHunter') settle()
         local d = D.route(D.get('c:10'), 'vendor')
         assert(d and d.profit >= 5 and d.profit < 1000, 'cloth that earns silvers, not 10 of them')
-        assert(s.vendorMargin == 0 and s.vendorMinProfit == 5 and s.vendorMinDeal == 5 and s.vendorMinROI == 0)
-        assert(s.minROI == .35 and s.minProfit == 500 and s.leaveLots == 1, 'the rest of the profile stays')''')
+        assert(s.vendorMargin == 0 and s.vendorMinProfit == 0 and s.vendorMinDeal == 0 and s.vendorMinROI == 0)
+        assert(s.minROI == .3 and s.minProfit == 200 and s.leaveLots == 0, 'a single lot is a deal too')''')
 
     def test_a_number_saved_wider_brings_deals_back_without_a_scan(self):
         run(self.SCAN + r'''box.vendorMinDeal:SetText('50g')
@@ -487,7 +487,11 @@ class FormTests(unittest.TestCase):
             assert(#words == 3 and #words[1] > 5 and #words[2] > 5 and #words[3] > 5, key)
             assert(F.Data.DEFAULTS[key] ~= nil, key .. ' is not a setting')
         end
-        for _, key in ipairs(R.SWITCHES) do assert(Form.SWITCHES[key] or key == 'bidTime', key) end''')
+        local strategies = {}
+        for _, strategy in ipairs(R.STRATEGIES) do strategies[strategy[1]] = true end
+        for _, key in ipairs(R.SWITCHES) do
+            assert(Form.SWITCHES[key] or key == 'bidTime' or strategies[key], key)
+        end''')
 
 
 class PackageTests(unittest.TestCase):

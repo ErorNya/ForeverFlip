@@ -334,6 +334,19 @@ class Year(unittest.TestCase):
             press('2026')
             assert(text and text:find('2026 in gold', 1, true) and text:find('5 sales on 2 days', 1, true), text)''')
 
+    def test_january_stays_out_of_the_best_item_after_its_entries_left_the_journal(self):
+        lua = start('2027-01-03')
+        lua.execute(self.RECORDS + '''
+            local me = F.Engine.char()
+            local before = S.year().item
+            assert(before.key == 'c:2589' and before.profit == 5200, before.profit)
+            for i = 1, 510 do
+                F.Data.log(me, { at = now + i, kind = 'expired', key = 'c:1', name = 'x', qty = 1, amount = 0 })
+            end
+            for _, e in ipairs(me.journal) do assert(e.key == 'c:1', 'every sale left the journal') end
+            local after = S.year().item
+            assert(after.key == 'c:2589' and after.profit == 5200, after.key .. ' ' .. after.profit)''')
+
 
 if __name__ == '__main__':
     unittest.main()

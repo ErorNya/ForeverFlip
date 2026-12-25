@@ -645,28 +645,12 @@ ForeverFlip.classicWindow(function()
             {
                 "Export as text",
                 140,
-                function()
-                    local snap = F.Share.snapshot()
-                    if not snap then
-                        F.Engine.notify("no_scan")
-                        return
-                    end
-                    UI.showText(
-                        L("Last full scan as text: press Ctrl+A, then Ctrl+C, and send it to a friend."),
-                        F.Share.encode(snap)
-                    )
-                end,
+                UI.exportScan,
             },
             {
                 "Import text",
                 140,
-                function()
-                    UI.showText(L("Paste a shared scan (Ctrl+V), then press Import."), "", function(textValue)
-                        local merged, why = F.Share.import(textValue)
-                        F.Engine.notify(merged and "share_received" or why)
-                        return merged ~= nil
-                    end)
-                end,
+                UI.importScan,
             },
         })
         UI.shareExport, UI.shareImport = textButtons[1], textButtons[2]
@@ -731,7 +715,7 @@ ForeverFlip.classicWindow(function()
             row.value:Hide()
         end
         UI.shareStatus = table.concat(plain, "\n")
-        local ready = #F.Share.outbox == 0 and F.Scan.last ~= nil
+        local ready = not F.Share.busy() and F.Scan.last ~= nil
         UI.shareSave:SetEnabled(UI.common.scanWaits())
         UI.shareGuild:SetEnabled(ready)
         UI.shareGroup:SetEnabled(ready)
@@ -997,11 +981,7 @@ ForeverFlip.classicWindow(function()
         { "FOREVERFLIP_POST", "Post next bought (then Post all)" },
         { "FOREVERFLIP_CANCEL", "Cancel the next undercut auction" },
         { "FOREVERFLIP_SCAN", "Full scan" },
-        {
-            "FOREVERFLIP_KEEP",
-            "Allow or forbid selling and posting",
-            "Point at an item in your bags and press the key. It also works while the auction house or a mailbox is open.",
-        },
+        { "FOREVERFLIP_KEEP", "Allow or forbid selling and posting", UI.common.KEEP_TIP },
     }
 
     function UI.bindingKey(command)
@@ -1035,11 +1015,7 @@ ForeverFlip.classicWindow(function()
         UI.keyText:SetPoint("TOPLEFT", p, "TOPLEFT", 14, below - 38)
         UI.keyText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -14, below - 38)
         UI.keyText:SetSpacing(4)
-        UI.keyText:SetText(
-            L(
-                "Click a button, then press the key (with Shift, Ctrl or Alt if you like). Right-click clears a key; Escape cancels. The same keys are in the game's Key Bindings window under AddOns."
-            )
-        )
+        UI.keyText:SetText(L(UI.common.KEY_HELP))
     end
 
     -- Interface: what Forever Flip adds to the game's own windows, and how it looks. Only what this

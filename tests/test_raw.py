@@ -134,7 +134,7 @@ class HistoryCacheTests(unittest.TestCase):
         assert(not weak[1] and after - before < 512, 'removed scan retained ' .. (after - before) .. ' KiB')
         ''')
 
-    def test_live_book_overrides_cached_lots_through_expiry_in_both_layouts(self):
+    def test_the_book_shows_the_newest_lots_in_both_layouts(self):
         from test_classic_ui import classic, clean
 
         scenario = '''
@@ -152,15 +152,71 @@ class HistoryCacheTests(unittest.TestCase):
         check(50, 2)
         F.Trade.prices[key] = { at = now, rows = { { unit = 80, qty = 4 } } }
         check(80, 4)
-        now = now + 300
-        check(80, 4)
-        now = now + 1
-        check(50, 2)
+        now = now + 301
+        check(80, 4) -- older than a posting price may be, still the newest there is
+        ForeverFlipRaw.scans[1] = { scope = F.Engine.scope(), at = now, rows = '10,3,180,,,3,0,c,' }
+        check(60, 3)
         '''
         run(SETUP + scenario)
         lua = classic()
         lua.execute(scenario)
         clean(lua)
+
+    def test_the_book_has_the_last_scans_lots_when_scans_are_not_exported(self):
+        from test_classic_ui import classic, clean
+
+        scenario = '''
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        addItem(21, 'Healing Potion', 25, 'commodity')
+        addAuction(21, 87, 5) addAuction(21, 79, 2) addAuction(21, 87, 1)
+        enableTimeLeft()
+        F.db.settings.rawScans = false
+        fullScan()
+        local at = F.Scan.last.at
+        assert(not next(F.Raw.lots(F.Engine.scope(), 21)), 'nothing exported')
+        local function book()
+            UI.showHistory('c:21')
+            local rows, out = UI.historyFrame.book.rows, {}
+            for _, r in ipairs(rows) do
+                if r:IsShown() then out[#out + 1] = r.level.unit .. 'x' .. r.level.qty .. '/' .. r.level.total end
+            end
+            return table.concat(out, ' ')
+        end
+        assert(book() == '79x2/2 87x6/8', book())
+        assert(select(2, F.Trade.lotsSeen('c:21')) == at)
+        F.Trade.prices['c:21'] = { at = now, rows = { { unit = 80, qty = 4 } } }
+        assert(book() == '80x4/4', 'a price check is newer')
+        F.Trade.prices['c:21'].rows = {}
+        assert(book() == '', 'and says so when nobody sells it now')
+        now = at + 3600
+        F.Scan.last, F.Trade.prices['c:21'] = nil, nil
+        assert(book() == '79x2/2 87x6/8', 'and after a reload: ' .. book())
+        ForeverFlipRaw = { scans = { { scope = F.Engine.scope(), at = at + 60, rows = '21,2,120,,,3,0,c,' } } }
+        assert(book() == '60x2/2', 'a newer exported scan wins: ' .. book())
+        assert(not next((F.Trade.lotsSeen('c:999'))) and F.Trade.lotsSeen('nonsense') == nil)
+        '''
+        run(scenario)
+        lua = classic()
+        lua.execute(scenario)
+        clean(lua)
+
+    def test_the_book_has_the_cheapest_lots_of_an_item_with_more_than_a_scan_saves(self):
+        run('''
+        local F, UI = ForeverFlip, ForeverFlip.UI
+        addItem(21, 'Bronze Tube', 5, 'commodity')
+        for i = 1, F.Market.LOTS do addAuction(21, 60, 1) end
+        addAuction(21, 49, 7)
+        enableTimeLeft()
+        F.db.settings.rawScans = false
+        fullScan()
+        local rows, at, units = F.Trade.lotsSeen('c:21')
+        assert(rows[1].unit == 49 and rows[1].qty == 7 and at == F.Scan.last.at and units == F.Market.LOTS + 7)
+        UI.showHistory('c:21')
+        assert(UI.historyFrame.book.age:GetText():find(units .. ' listed', 1, true), UI.historyFrame.book.age:GetText())
+        now = at + 301
+        while not F.Scan.last.packed do F.Scan.step() end
+        assert(F.Trade.lotsSeen('c:21')[1].unit == 49, 'packed, not gone')
+        ''')
 
 
 class SharedScanTests(unittest.TestCase):

@@ -593,9 +593,7 @@ function UI.refresh()
             UI.refreshDeveloper()
         end
     end
-    if UI.awaitingTransfer and not F.Advisor.housesJob then
-        UI.dealChipCounts(true)
-    end
+    UI.recountChips()
     UI.common.fitTables()
     F.Log.uiTime("page", phase, UI.section)
     -- Check all needs the current filter and sort, including the first time this page opens.
@@ -1026,12 +1024,7 @@ function UI.fillBook(w, key)
     end
     local book, item = w.book, U.parseKey(key)
     book.itemName = item and U.itemInfo(item.id) or nil
-    local check, lots, at = F.Trade.prices[key], nil, nil
-    if check and F.Engine.clock() - check.at <= 300 and check.rows[1] then
-        lots, at = check.rows, check.at
-    elseif item then
-        lots, at = F.Raw.lots(F.Engine.scope(), item.id, item.kind == "gear" and item.name or nil)
-    end
+    local lots, at, units = F.Trade.lotsSeen(key)
     local levels = F.Market.levels(lots or {})
     local most = 1
     for i = 1, math.min(BOOK_ROWS, #levels) do
@@ -1051,7 +1044,7 @@ function UI.fillBook(w, key)
             row:Hide()
         end
     end
-    local listed = levels[#levels] and levels[#levels].total or 0
+    local listed = units or levels[#levels] and levels[#levels].total or 0
     book.age:SetText(
         #levels > 0 and L("Last seen") .. " " .. UI.age(at) .. " · " .. string.format(L("%d listed"), listed) or ""
     )
