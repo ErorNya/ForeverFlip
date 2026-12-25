@@ -30,8 +30,9 @@ class LayerTests(unittest.TestCase):
         assert(M.env.kindOf(10)=='commodity','wired by Core again')''')
 
     def test_services_do_not_reach_into_the_ui(self):
-        for name in ('Deals.lua', 'DealSure.lua', 'DealBatch.lua', 'DealAll.lua', 'Trade.lua', 'Bids.lua', 'Scan.lua', 'Sniper.lua',
-                     'AH.lua', 'Mail.lua'):
+        for name in ('Deals.lua', 'DealSure.lua', 'DealBatch.lua', 'DealAll.lua', 'Trade.lua', 'TradePrice.lua',
+                     'TradeOwned.lua', 'TradeBooks.lua', 'TradeFight.lua', 'TradeVendor.lua', 'Bids.lua',
+                     'Scan.lua', 'Sniper.lua', 'AH.lua', 'Mail.lua'):
             self.assertNotIn('F.UI', code(name), name)
 
     def test_only_ah_calls_the_auction_house(self):

@@ -51,6 +51,11 @@ Modules\DealSure.lua
 Modules\DealBatch.lua
 Modules\Sniper.lua
 Modules\Trade.lua
+Modules\TradePrice.lua
+Modules\TradeOwned.lua
+Modules\TradeBooks.lua
+Modules\TradeFight.lua
+Modules\TradeVendor.lua
 Modules\Mail.lua
 Modules\Analytics.lua
 Modules\Season.lua

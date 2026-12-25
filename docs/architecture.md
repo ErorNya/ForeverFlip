@@ -62,7 +62,12 @@ namespace, here written as `F`.
 | `DealSure.lua` | `F.Deals` | Sure and Est./day of an item at a price for every page: own sales, the site's rates, and the estimate from similar items with the reading it needs. |
 | `DealBatch.lua` | `F.Deals` | Check all and Check prices with the one price query they begin with, and the quick check of an old list. It takes the queue's functions from `Deals.shared`. |
 | `Sniper.lua` | `F.Sniper` | Fast sniper: browse rounds, key batches, candidate thresholds and queue. |
-| `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), posting rules and queues, durations, own auctions, undercut checks and cancelling, invoices and sale rate, vendor selling, journal summary. |
+| `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), the material run, posting with its queue and rules, the way an item is sold, journal summary. The files below add to it and take its helpers from `Trade.shared`. |
+| `TradePrice.lua` | `F.Trade` | Prices of the last searches, the floor and the cap of a post, the suggestion of the Sell page and the duration of a post. |
+| `TradeOwned.lua` | `F.Trade` | The player's own auctions: the list, the copy Sync reads, undercut checks, cancels and what they cost. |
+| `TradeBooks.lua` | `F.Trade` | Invoices, failed posts and merchant sales booked into the journal and the stock, sale rate, repairs of older entries. |
+| `TradeFight.lua` | `F.Trade` | The answers to an undercut and the order they are carried out in. |
+| `TradeVendor.lua` | `F.Trade` | What to sell to a merchant and the paced sale of it. |
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |

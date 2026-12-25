@@ -1,0 +1,948 @@
+-- What to ask for an item and for how long: the prices of the last searches, the floor and the cap of a
+-- post, the suggestion of the Sell page (T.quote) and the duration whose lost deposits cost least.
+-- Adds to F.Trade and loads after Trade.lua.
+local F = ForeverFlip
+local U = F.Util
+local M = F.Market
+local T = F.Trade
+
+local function clock()
+    return F.Engine.clock()
+end
+
+local function char()
+    return F.Engine.char()
+end
+
+-- Price suggestion for a bag item: one legal step below the cheapest listing of another seller,
+-- never below the price that returns what the item cost.
+T.prices = {} -- key -> { rows, at }
+
+-- A check that got no answer is remembered too: the Sell page then says so instead of asking for
+-- a check again.
+T.noAnswer = {}
+function T.rememberPrice(k, rows)
+    if rows then
+        -- No reply, and the last full scan saw no other seller (Deals.timeoutSearch): asOf is the
+        -- time of that scan, because the silence itself proves nothing.
+        local silent = F.Deals.silentKey == k and #rows == 0 or nil
+        local last = silent and F.Scan.last
+        T.prices[k] = { rows = rows, at = clock(), silent = silent, asOf = last and last.at or nil }
+        F.Deals.priceChanged(k)
+        T.noAnswer[k] = nil
+        F.Crafting.priceChanged(k)
+        if F.Advisor then
+            F.Advisor.noteRival(k, rows)
+        end
+        T.noticeUndercuts(k)
+    elseif not F.Deals.clearing then -- Stop or a closed auction house cut the check short
+        T.noAnswer[k] = clock()
+    end
+end
+
+-- A check older than T.PACK_AFTER seconds is kept for the item's warnings and its own auctions'
+-- standing, but no longer as tables: a commodity's answer holds every lot, thousands of tables, and
+-- each item checked in a session kept them all. Its rows are packed into one string
+-- (Util.packRows) and read back the first time anything asks for check.rows (PACKED); one read
+-- back is packed again after T.PACK_AFTER more seconds.
+T.PACK_AFTER = 600
+T.PACK_EVERY = 5
+T.PACK_MIN_ROWS = 4
+T.PACK_PER_PASS = 16
+T.PACK_INSPECT_PER_PASS = 128
+local PACKED = {
+    __index = function(t, k)
+        if k ~= "rows" then
+            return nil
+        end
+        local s = rawget(t, "packedRows")
+        if not s then
+            return nil
+        end
+        local rows = U.unpackRows(s)
+        rawset(t, "packedRows", nil)
+        rawset(t, "rows", rows)
+        rawset(t, "openedAt", clock()) -- packed again only after T.PACK_AFTER unused
+        return rows
+    end,
+}
+
+function T.packPrices(now)
+    if now < (T.packAt or 0) then
+        return
+    end
+    T.packAt = now + T.PACK_EVERY
+    -- A pass through fresh or already packed checks still costs time, even if it packs none.
+    local packed, cursor = 0, T.packCursor
+    if cursor ~= nil and rawget(T.prices, cursor) == nil then
+        cursor = nil
+    end
+    for _ = 1, T.PACK_INSPECT_PER_PASS do
+        local check
+        cursor, check = next(T.prices, cursor)
+        if cursor == nil then
+            break
+        end
+        local rows = type(check) == "table" and rawget(check, "rows")
+        local mt = type(check) == "table" and getmetatable(check)
+        if
+            type(rows) == "table"
+            and (mt == nil or mt == PACKED)
+            and #rows >= T.PACK_MIN_ROWS
+            and U.finite(check.at)
+            and now - check.at > T.PACK_AFTER
+            and now - (rawget(check, "openedAt") or 0) > T.PACK_AFTER
+        then
+            local s = U.packRows(rows)
+            if s then
+                rawset(check, "rows", nil)
+                rawset(check, "packedRows", s)
+                setmetatable(check, PACKED)
+                packed = packed + 1
+                if packed >= T.PACK_PER_PASS then
+                    break
+                end
+            end
+        end
+    end
+    T.packCursor = cursor
+end
+
+-- Checks tell the lots of the auction house they were made at: another house (a neutral one, the
+-- other faction's) has other sellers and prices. Called when the house changes.
+function T.forgetHouse()
+    T.packAt, T.packCursor = nil, nil
+    for k in pairs(T.prices) do
+        T.prices[k] = nil
+    end
+    for k in pairs(T.noAnswer) do
+        T.noAnswer[k] = nil
+    end
+end
+
+-- A full scan read in the last 5 minutes stands for a price search of an item to post: its other
+-- sellers' lots are what the search would return (one search per item, gear by name and then
+-- version by version, took minutes in game). Not for an item the player has listed: the scan may
+-- not tell those lots apart. Returns { rows, at, scan = true } or nil. A scan restored from the saved
+-- data has no groups: a partial one an older version saved is never used here.
+T.SCAN_ROWS = 10
+function T.scanPrice(key)
+    local last = F.Scan.last
+    if not last or type(last.groups) ~= "table" or last.scope ~= F.Engine.scope() then
+        return nil
+    end
+    if clock() - (last.at or 0) > 300 then
+        last.groups = nil -- too old to stand for a search: the memory is given back
+        return nil
+    end
+    local item = U.parseKey(key)
+    if not item then
+        return nil
+    end
+    -- A scan that names the owners leaves the player's own lots out: it prices their items too.
+    if not last.ownersKnown and T.hasOwnedItem(item.id) then
+        return nil
+    end
+    -- A check of the item since the scan (Deals) holds its lots now, less the units bought since.
+    -- After a purchase without one, the scan still lists the lots just bought: a price below them
+    -- would undercut lots that are gone.
+    local checked = type(last.checkedGroups) == "table" and last.checkedGroups[key] or nil
+    if
+        not checked
+        and (last.unread and last.unread[item.id] or type(last.purchased) == "table" and last.purchased[key])
+    then
+        return nil
+    end
+    -- An item the scan did not see needs no price either: nobody sells it (T.noSellers).
+    local g = checked or last.groups[key]
+    if type(g) ~= "table" or type(g.rows) ~= "table" or #g.rows == 0 then
+        return nil
+    end
+    local rows = {}
+    for _, r in ipairs(g.rows) do
+        rows[#rows + 1] = { unit = r.unit, qty = r.qty }
+    end
+    table.sort(rows, function(a, b)
+        return a.unit < b.unit
+    end)
+    while #rows > T.SCAN_ROWS do
+        rows[#rows] = nil
+    end
+    return { rows = rows, at = last.at, scan = true }
+end
+
+-- The others' price that counts for an item (Market.priceLevel; commodities only: gear and single
+-- items are bought one version at a time), and the units listed below it.
+function T.priceLevel(key, rows)
+    if not (rows and rows[1]) then
+        return nil, 0
+    end
+    if key:sub(1, 2) ~= "c:" then
+        return rows[1].unit, 0
+    end
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    return M.priceLevel(h, rows, F.Deals.trust(key, clock()))
+end
+
+local function scanLots(h)
+    local seq, rows, units = M.unpackLots(h.lots), {}, 0
+    for i = 1, #seq, 3 do
+        rows[#rows + 1] = { unit = seq[i], qty = seq[i + 1] }
+        units = units + seq[i + 1]
+    end
+    return rows, units
+end
+
+-- The price level of the last full scan's lots, when they are of today; nil without them.
+local function scanLevel(key, h)
+    if not (h and h.lotsAt and math.floor(h.lotsAt / 86400) == math.floor(clock() / 86400)) then
+        return nil
+    end
+    local rows = scanLots(h)
+    table.sort(rows, function(a, b)
+        return a.unit < b.unit
+    end)
+    return (T.priceLevel(key, rows))
+end
+
+-- The newest lots known of an item, when they were seen and how many units that scan had, for the Price
+-- history window: a price check, the last full scan or an exported one. A scan saves 300 lots of an item, the
+-- oldest: of a longer list the cheapest are shown as long as the scan is in memory.
+function T.lotsSeen(key)
+    local item = U.parseKey(key)
+    if not item then
+        return nil
+    end
+    local scope = F.Engine.scope()
+    local lots, at, units = F.Raw.lots(scope, item.id, item.kind == "gear" and item.name or nil)
+    local h = F.Data.market(F.db, scope).history[key]
+    if h and h.lots and (h.lotsAt or 0) > (at or 0) then
+        local held
+        lots, held = scanLots(h)
+        at, units = h.lotsAt, h.units
+        if held < (units or 0) then
+            lots = F.Scan.cheapestLots(key, at) or lots
+        end
+    end
+    local check = T.prices[key]
+    if check and check.at > (at or 0) then
+        return check.rows, check.at
+    end
+    return lots, at, units
+end
+
+-- The cheapest price that counts of a check up to 5 minutes old (Check price, Check all), nil
+-- without one.
+function T.freshCheapest(key)
+    local check = key and T.prices[key]
+    if check and clock() - check.at <= 300 then
+        return (T.priceLevel(key, check.rows))
+    end
+end
+
+-- Units the others list below `price` by a check up to 5 minutes old that is newer than the last
+-- scan's lots, for the Sure of the price that check suggests: judged against the older lots, a price
+-- under everyone else read 0% while thousands of units sold since still stood in front of it.
+-- nil without such a check. The rows of a check do not change, and a busy commodity has thousands: the
+-- count is kept by price, because the pages ask for it on every sort.
+local belowIn = setmetatable({}, { __mode = "k" })
+function T.unitsBelow(key, price, h, now)
+    local check = key and T.prices[key]
+    if not check or check.scan or check.silent or now < check.at or now - check.at > 300 then
+        return nil
+    end
+    if h and U.finite(h.lotsAt) and h.lotsAt >= check.at then
+        return nil
+    end
+    local rows = check.rows
+    local counts = belowIn[rows]
+    if not counts then
+        counts = {}
+        belowIn[rows] = counts
+    end
+    local ahead = counts[price]
+    if not ahead then
+        local past = false
+        ahead = 0
+        for _, r in ipairs(rows) do
+            if r.unit < price then
+                ahead = ahead + (r.qty or 1)
+            else
+                past = true
+            end
+        end
+        if not past and rows[1] then
+            -- The search is read from the cheapest lot up and may stop below this price.
+            ahead = math.max(ahead, M.listedBelow(h, price, now))
+        end
+        counts[price] = ahead
+    end
+    return ahead
+end
+
+function T.checkPrice(key, callback, fast, ahead)
+    if not callback and not fast then
+        return F.Deals.enqueue(key, T.rememberPrice, T.rememberPrice, fast)
+    end
+    return F.Deals.enqueue(key, function(k, rows, complete)
+        -- The search is sorted by price: its first pages hold the cheapest lots, which is all a
+        -- price needs, also when an item has more lots than the pages read.
+        if not fast or complete or (rows and #rows > 0) then
+            T.rememberPrice(k, rows)
+        end
+        if callback then
+            callback(k, rows, complete)
+        end
+    end, callback or T.rememberPrice, fast, ahead)
+end
+
+-- The price that goes ahead of a seller asking `price`: under it, or the same price with the setting
+-- matchPrice (players report that at an equal price the newest auction sells first).
+function T.undercut(price)
+    if F.db.settings.matchPrice then
+        return U.stepDown(price)
+    end
+    local step = U.below(price)
+    local off = M.priceLimit(F.db.settings, "undercutPercent", price)
+    if off then
+        return math.min(step, math.max(U.priceGrid, U.stepDown(price - off)))
+    end
+    return step
+end
+
+-- The price that answers a seller asking `cheapest`: the undercut, or, where that would break the
+-- item's floor, the seller's own price when the player lets a post match it (setting matchLowest).
+-- Second value: true when it matches.
+function T.answerPrice(cheapest, floor)
+    local price = T.undercut(cheapest)
+    if floor and price < floor and cheapest >= floor and F.db.settings.matchLowest then
+        return U.stepDown(cheapest), true
+    end
+    return price, false
+end
+
+-- The reason "undercut" of a price that only equals the cheapest seller's (matchPrice) is "same".
+local function reasonOf(why, price, cheapest)
+    if why == "undercut" and F.db.settings.matchPrice and price == U.stepDown(cheapest) then
+        return "same"
+    end
+    return why
+end
+
+-- A cheapest seller above this is ignored when pricing (setting maxPricePercent of the usual price,
+-- or a price typed in copper).
+function T.postLimit(usual)
+    return M.priceLimit(F.db.settings, "maxPricePercent", usual)
+end
+
+-- Lowest price a post of `item` may use: break-even of the stock and the global minimum percent
+-- of the usual price. Second value: which of them it is ("cost", "percent" or "plan").
+function T.floorFor(item)
+    local s = F.db.settings
+    local position = char().positions[item.key]
+    -- The stock's real cost per unit (its price plus the deposits and cancel fees its posts lost,
+    -- Data.addCost) and the least margin a sale must bring over it (Settings, 5% by default).
+    local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, position.cost / position.qty), 1) or nil
+    local source = floor and "cost"
+    local least = M.priceLimit(s, "minPricePercent", F.Deals.usualOf(item.key))
+    least = least and U.stepUp(least)
+    if least and least > (floor or 0) then
+        floor, source = least, "percent"
+    end
+    -- A site plan that resells the item: never below what its buy price needs to break even.
+    local plan = F.Plans.sell(item.key)
+    if plan and plan.floor and plan.floor > (floor or 0) then
+        floor, source = plan.floor, "plan"
+    end
+    return floor, source
+end
+
+-- Price of an item nobody sells and Forever Flip has no market price for, with its source:
+-- "last" = the player's last post of it, "aux" = auxForever's usual price, "history" = the item's
+-- older market data (T.historyPrice), "similar" = its other versions' usual price, then two guesses:
+-- "cost" = the stock's break-even plus 25%, "vendor" = 1.5 x the vendor price (the game's own
+-- default). Guesses are only suggestions: the posting queues never use them.
+T.GUESSES = { cost = true, vendor = true }
+
+-- What the history knows of an item without a usual price of its last scan: the newest day's usual
+-- price (h.days, own and shared scans), the sales between scans (h.flow), else the cheapest price
+-- buyers paid lot by lot (h.sales). Nil when the history holds none of it.
+local function historyPrice(h)
+    if type(h) ~= "table" then
+        return nil
+    end
+    if type(h.days) == "table" then
+        for i = #h.days, 1, -1 do
+            local d = h.days[i]
+            local m = type(d) == "table" and (d.m or d.min)
+            if U.finite(m) and m > 0 then
+                return m
+            end
+        end
+    end
+    if type(h.flow) == "table" and U.finite(h.flow.market) and h.flow.market > 0 then
+        return h.flow.market
+    end
+    local b = type(h.sales) == "table" and h.sales.b
+    if type(b) == "table" then
+        -- b[2k] = units, b[2k+1] = cheapest price of bucket k: the price of the median unit sold.
+        local total, buckets = 0, {}
+        for i = 2, #b - 1, 2 do
+            if U.finite(b[i]) and b[i] > 0 and U.finite(b[i + 1]) and b[i + 1] > 0 then
+                total = total + b[i]
+                buckets[#buckets + 1] = { units = b[i], price = b[i + 1] }
+            end
+        end
+        table.sort(buckets, function(x, y)
+            return x.price < y.price
+        end)
+        local seen = 0
+        for _, k in ipairs(buckets) do
+            seen = seen + k.units
+            if seen >= total / 2 then
+                return k.price
+            end
+        end
+    end
+end
+T.historyPrice = historyPrice
+
+-- Another version of the same item (another ending of a gear item, or the item without one) with a
+-- usual price: the median of those prices.
+local function similarPrice(key, id)
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local keys = F.Data.keysOf(history).byId[id]
+    if not keys or keys == key then
+        return nil
+    end
+    local prices = {}
+    for _, k in ipairs(type(keys) == "string" and { keys } or keys) do
+        if k ~= key and not U.otherLanguage(k) then
+            local h = history[k]
+            local p = h and (M.usual(h) or historyPrice(h))
+            if U.finite(p) and p > 0 then
+                prices[#prices + 1] = p
+            end
+        end
+    end
+    if #prices == 0 then
+        return nil
+    end
+    return U.stepDown(M.median(prices))
+end
+
+function T.fallbackPrice(item)
+    local last = F.db.lastPosted and F.db.lastPosted[item.key]
+    if U.finite(last) and last > 0 then
+        return last, "last"
+    end
+    local aux = F.Engine.auxPrice and F.Engine.auxPrice(item.id)
+    if aux then
+        return aux, "aux"
+    end
+    -- The item's own older market data, then its other versions'.
+    local known = F.Data.reading(historyPrice, F.Data.market(F.db, F.Engine.scope()).history[item.key])
+    if known then
+        return known, "history"
+    end
+    local similar = item.id and F.Data.reading(similarPrice, item.key, item.id)
+    if similar then
+        return similar, "similar"
+    end
+    local position = char().positions[item.key]
+    if position and position.qty > 0 then
+        return math.floor(M.breakEven(position.cost / position.qty, 1) * 1.25), "cost"
+    end
+    local vendor = F.AH.vendorPrice(item.id)
+    if vendor then
+        return math.floor(vendor * 1.5), "vendor"
+    end
+end
+
+-- Nobody else sells the item for sure: the last check found no lot, or the server did not answer
+-- the check of an item the last full scan did not see, or a recent full scan did not see it at all.
+-- On WoW Forever an exact search for an item without any lot gets no answer.
+function T.noSellers(key)
+    local check = T.prices[key]
+    if check and clock() - check.at <= 300 then
+        return #check.rows == 0
+    end
+    local silent = T.noAnswer[key] and clock() - T.noAnswer[key] <= 300
+    return F.Scan.notListed(key) or (silent and not (F.Scan.last and F.Scan.last.listed and F.Scan.last.listed[key]))
+end
+
+-- The Deals strategy the stock of an item was bought for: "median" (Market reset: it sells at the
+-- median), "resale" (Resale: at the price its deal chose from the sales, T.postCap), or nil
+-- (bought by hand, or none held).
+function T.heldStrategy(key)
+    local p = char().positions[key]
+    if not p or (p.qty or 0) <= 0 then
+        return nil
+    end
+    if p.strategy == "median" then
+        return "median"
+    elseif p.mode == "flip" then
+        return "resale"
+    end
+end
+
+-- The highest price stock is posted at, under the cheapest other lot: what buyers paid
+-- (M.saleCap); for Resale stock, also the price its deal chose by Sure and Est./day (the
+-- position's exit), so it is posted where it was expected to sell. Without sales seen there is no
+-- cap: the usual, normal or last price stands.
+function T.postCap(key, h, strategy)
+    local paid = M.saleCap(h)
+    if strategy ~= "resale" or not paid then
+        return paid
+    end
+    local p = char().positions[key]
+    local planned = p and U.finite(p.exit) and p.exit > 0 and p.exit or nil
+    return planned and math.max(paid, planned) or paid
+end
+
+-- Price of the stock a strategy bought (T.heldStrategy): a market reset at the median, never
+-- above the cheapest other lot (undercut). nil: the usual market price decides.
+local function strategyPrice(item, h, cheapest)
+    if T.heldStrategy(item.key) ~= "median" then
+        return nil
+    end
+    local target = M.usualTarget(h, clock())
+    if not U.finite(target) or target <= 0 then
+        return nil
+    end
+    local price, why = U.stepDown(target), "median"
+    if U.finite(cheapest) then
+        local under = T.undercut(cheapest)
+        if under and under < price then
+            price, why = under, "undercut"
+        end
+    end
+    return price, why
+end
+-- A few lots far below everything else (Market.cliff) among the checked ones of the item, when the
+-- suggested price follows them: said as a warning, the price is not changed. Returns the sentence.
+function T.decoy(item)
+    local check = T.prices[item.key]
+    local rows = check and check.rows
+    if not rows or not rows[2] then
+        return nil
+    end
+    local units, low, nextPrice = M.cliff(rows, (F.Deals.usualOf(item.key)))
+    local followed = units and T.priceLevel(item.key, rows)
+    if not units or not followed or followed >= nextPrice then
+        return nil
+    end
+    local text = F.Locale.text("Possible decoy: %d listed from %s, far below the next seller at %s. Check the price.")
+    return string.format(text, units, U.money(low), U.money(nextPrice))
+end
+T.warned = {} -- key -> the decoy sentence already shown by Post next
+
+-- Suggested price: below the cheapest other seller (by the undercut setting); the normal price when
+-- nobody else sells or the cheapest asks more than the maximum; else a fallback price.
+-- Returns price, floor, cheapest, why ("undercut", "same", "match", "own", "normal", "sales", "last", "aux",
+-- "cost", "vendor").
+function T.suggest(item)
+    local check = T.prices[item.key]
+    local floor = T.floorFor(item)
+    if not check or clock() - check.at > 300 then
+        if not T.noSellers(item.key) then
+            return nil, floor, nil
+        end
+        check = { rows = {}, at = clock() }
+    end
+    local usual, h = F.Deals.usualOf(item.key)
+    local normal = usual
+    local cap = T.postLimit(normal)
+    local cheapest, passed = T.priceLevel(item.key, check.rows)
+    -- With skipOwn off the player's own auctions count too: a new post joins the cheapest of them at
+    -- its price. It is never undercut, that would only take money off the player's own lot.
+    local own = F.db.settings.skipOwn == false and T.ownCheapest(item.key)
+    -- One pricing path is shared by the Resale exit and the tooltip (Market.postPrice); the player's normal price
+    -- stands over what sales reached, and stock bought by a Deals strategy sells as it planned.
+    local strategy = T.heldStrategy(item.key)
+    local price, why
+    if strategy == "median" then
+        price, why = strategyPrice(item, h, cheapest)
+    end
+    if not price then
+        price, why = M.postPrice({
+            kind = item.kind,
+            usual = normal,
+            cap = T.postCap(item.key, h, strategy),
+            cheapest = cheapest,
+            limit = cap,
+            undercut = T.undercut,
+        })
+    end
+    if why == "usual" then
+        why = "normal"
+    end
+    -- Advisor: an item whose posts nearly always sold goes a little above the cheapest seller.
+    if price and why == "undercut" and F.db.settings.adaptivePrice and F.Advisor then
+        local up = F.Advisor.adaptivePrice(item, price, cheapest, normal)
+        if up then
+            price, why = up, "adaptive"
+        end
+    end
+    if not price then
+        local fallback, source = T.fallbackPrice(item)
+        if fallback then
+            price, why = U.stepDown(fallback), source
+        end
+    end
+    if price and cap and price > cap then
+        price, why = U.stepDown(cap), why == "undercut" and "normal" or why
+    end
+    if own and (not cheapest or own <= cheapest) and (not cap or own <= cap) then
+        price, why = own, "own"
+    elseif price and why == "undercut" and floor and price < floor then
+        local answer, matched = T.answerPrice(cheapest, floor)
+        if matched then
+            price, why = answer, "match"
+        end
+    end
+    if price and price < U.priceGrid then
+        price = U.priceGrid
+    end
+    -- passed: units cheaper than `cheapest` that sell before they matter; the fifth and sixth
+    -- results say so on the Sell page.
+    return price, floor, cheapest, reasonOf(why, price, cheapest), passed, check.rows[1] and check.rows[1].unit
+end
+
+-- One price for an item, the same on every page (the tooltip, the Sell page, its Best column):
+--   post      price each to post at: one step below the cheapest other seller (T.suggest) from a
+--             check or full scan up to 5 minutes old; without one, an estimate from the usual
+--             price (why = "estimate"); never below the floor (break-even and global settings)
+--   net       what one unit brings after the cut and the deposits expected to be lost (F.Market.advice)
+--   profit    net - what you paid each (stock only)
+-- and the vendor price and disenchanting to compare with. Returns a table (see below) or nil when
+-- the key is not an item.
+function T.quote(key, id, slice)
+    local item = U.parseKey(key)
+    if not item then
+        return nil
+    end
+    id = id or item.id
+    item = { key = key, id = id, kind = item.kind }
+    local check = T.prices[key]
+    if not (check and clock() - check.at <= 300) then
+        local scanned = T.scanPrice(key)
+        if scanned then
+            T.prices[key] = scanned
+        end
+    end
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    h = type(h) == "table" and h or nil
+    local price, floor, cheapest, why = T.suggest(item)
+    local live = price ~= nil
+    if not price then
+        local normal = M.usual(h)
+        -- The cheapest lot of today's full scan is undercut as a check would (a seller far above
+        -- the usual price is ignored): posting above it waits behind it.
+        local today = h and type(h.days) == "table" and h.days[#h.days]
+        local low = today
+                and today.d == math.floor(clock() / 86400)
+                and U.finite(today.min)
+                and today.min > 0
+                and today.min
+            or nil
+        if low then
+            local level = scanLevel(key, h)
+            low = level and math.max(low, level) or low
+        end
+        local strategy = T.heldStrategy(key)
+        local estimate, how
+        if strategy == "median" then
+            estimate, how = strategyPrice(item, h, low)
+        end
+        if not estimate then
+            estimate, how = M.postPrice({
+                kind = item.kind,
+                usual = normal,
+                cap = T.postCap(key, h, strategy),
+                cheapest = low,
+                limit = T.postLimit(normal),
+                undercut = T.undercut,
+            })
+        end
+        if estimate then
+            -- No check: what sells (the usual price, or what buyers paid when that is lower).
+            price, why = estimate, how == "undercut" and "undercut" or how == "sales" and "sales" or "estimate"
+            cheapest = cheapest or (how == "undercut" and low or nil)
+            if why == "undercut" and cheapest and floor and price < floor then
+                local answer, matched = T.answerPrice(cheapest, floor)
+                if matched then
+                    price, why = answer, "match"
+                end
+            end
+            why = reasonOf(why, price, cheapest)
+        else
+            local fallback, source = T.fallbackPrice(item)
+            if fallback then
+                price, why = U.stepDown(fallback), source
+            end
+        end
+    end
+    local q = {
+        key = key,
+        why = why,
+        live = live,
+        cheapest = cheapest,
+        floor = floor,
+        guess = T.GUESSES[why] or false,
+    }
+    local plan = F.Plans.sell(key)
+    if plan then
+        q.planTitle, q.planTarget = plan.plan.title, plan.target
+    end
+    if price and floor and price < floor then
+        q.market, q.belowFloor = price, true
+        price = U.stepUp(floor)
+    end
+    local position = char().positions[key]
+    if position and position.qty > 0 then
+        q.cost = position.cost / position.qty
+        q.breakEven = M.breakEven(q.cost, 1)
+    end
+    -- A guessed price is only a starting point for the Sell page: it brings no money in any sum.
+    local advice = M.advice(id, key, h, not q.guess and price or nil, slice)
+    q.post = price
+    if advice then
+        q.net, q.tries, q.lost, q.perDay = advice.auction, advice.tries, advice.lost, advice.perDay
+        q.deposit = advice.deposit
+        q.post = advice.post or q.post
+        q.vendor, q.vendorHow, q.disenchant = advice.vendor, advice.vendorHow, advice.disenchant
+        q.best, q.value = advice.best, advice.value
+    end
+    -- A floor protects the player's posting price; it is not evidence that buyers
+    -- pay that much. Choose the exit using the market price before that uplift.
+    if q.belowFloor and not q.guess then
+        local market = M.advice(id, key, h, q.market, slice)
+        if market then
+            q.marketPost, q.marketNet = market.post, market.auction
+            q.marketLost, q.marketTries, q.marketPerDay = market.lost, market.tries, market.perDay
+            q.marketDeposit = market.deposit
+            q.best, q.value = market.best, market.value
+        end
+    end
+    if q.net and q.cost then
+        q.profit = q.net - q.cost
+    end
+    q.post = q.post or price
+    return q
+end
+
+-- Posting duration (1 = 2 h, 2 = 8 h, 3 = 24 h). Setting 0 = automatic. A longer post costs a
+-- larger deposit, which comes back with the sale and is lost when the post expires or is cancelled;
+-- a post that comes back is posted again at the same duration. So each duration costs, per sale,
+-- the deposits expected to be lost before it sells:
+--   lost(d) = deposit(d) x (1 - p) / p
+--   p = a / (a + b) x (1 - exp(-(a + b) x hours(d)))   (the chance it sells before it is undercut
+--                                                      or runs out)
+-- where a = 1 / T, T the hours the lot is expected to take to sell, and b the undercuts an hour the
+-- scans measured on the item (M.undercutRate): an undercut lot stops selling, so on a contested
+-- item a long post mostly buys a longer wait behind a cheaper one, and a shorter, cheaper post wins.
+-- The cheapest duration wins; when a longer one costs at most T.DURATION_SLACK of the sale more (or
+-- the deposits are equal, as for items a merchant pays next to nothing for), the longer one wins: fewer
+-- reposts, fewer chances to be undercut while relisting. T comes from, first found:
+--   * your own posts of the item that came back resolved (outcomeFigures): units sold against units
+--     that expired, over the hours they were posted for, once T.OUTCOMES_MIN units resolved;
+--   * your own sales of the item, once 3 units were sold (days from purchase to sale, per unit);
+--   * the market: the units ahead of yours in the queue (other sellers' lots at or below your
+--     price, from a fresh check, else every unit the last scan listed) plus yours, over the units
+--     measured bought per day near that price.
+-- 24 hours when none is known: market sales not measured, measured from fewer than two pairs of
+-- scans, or older than 3 hours. Deposits come from the game (commodities), from the last post of the
+-- item at that duration, else from the vendor price (M.deposit). The Sell page's duration tooltip
+-- shows the costs, T and the undercut rate.
+-- Retail lists for 12, 24 and 48 hours instead of WoW Forever's 2, 8 and 24 (the same three
+-- choices, other deposits). Read again on entering the world; the table is changed in
+-- place, so whoever holds it sees the client's hours.
+T.DURATION_HOURS = { 2, 8, 24 }
+T.RETAIL_DURATION_HOURS = { 12, 24, 48 }
+T.FOREVER_DURATION_HOURS = { 2, 8, 24 }
+function T.readDurations()
+    local hours = F.AH.isRetail() and T.RETAIL_DURATION_HOURS or T.FOREVER_DURATION_HOURS
+    for d = 1, 3 do
+        T.DURATION_HOURS[d] = hours[d]
+    end
+end
+T.readDurations()
+T.DURATION_SLACK = 0.02
+T.OUTCOMES_MIN = 4 -- units of the item's own posts that sold or expired
+T.OUTCOMES_DAYS = 30
+
+-- The item's own posts, from the journal: units sold, units that expired, and the average hours
+-- they were posted for (24 for posts made before the duration was recorded), over the last
+-- T.OUTCOMES_DAYS days. Cancelled posts are left out: the player took them back (an undercut,
+-- counted by b), they neither sold nor ran out.
+local function outcomeEntries(key, slice)
+    if not slice or not key then
+        return char().journal
+    end
+    if not slice.outcomes then
+        local entries = {}
+        for _, e in ipairs(char().journal) do
+            if e.key and (e.kind == "sell" or e.kind == "expired" or e.kind == "post") then
+                local list = entries[e.key] or {}
+                entries[e.key] = list
+                list[#list + 1] = e
+            end
+        end
+        slice.outcomes = entries
+    end
+    return slice.outcomes[key]
+end
+
+local noEntries = {}
+
+-- Units sold and expired, the mean hours of a post and its mean units, from the player's own posts of
+-- the last T.OUTCOMES_DAYS days. Four values, not a table: the scan asks for every item it evaluates.
+local function outcomeFigures(key, slice)
+    local since = clock() - T.OUTCOMES_DAYS * 86400
+    local sold, expired, posted, hours, units = 0, 0, 0, 0, 0
+    for _, e in ipairs(outcomeEntries(key, slice) or noEntries) do
+        if e.key == key and (e.at or 0) >= since then
+            local n = tonumber(e.qty) or 0
+            if e.kind == "sell" then
+                sold = sold + n
+            elseif e.kind == "expired" then
+                expired = expired + (tonumber(e.lossQty) or n)
+            elseif e.kind == "post" then
+                posted, units = posted + 1, units + n
+                hours = hours + (tonumber(e.hours) or 24)
+            end
+        end
+    end
+    return sold, expired, posted > 0 and hours / posted or 24, posted > 0 and units / posted or nil
+end
+
+-- Posts of an item that came back since it last sold, and what they lost in deposits and fees. An
+-- expired mail for units a cancel already booked (lossQty 0) is the same post twice.
+T.FAILS_WARN = 3
+function T.failsInARow(key)
+    local journal = char().journal
+    local since = clock() - T.OUTCOMES_DAYS * 86400
+    local n, lost = 0, 0
+    for i = #journal, 1, -1 do
+        local e = journal[i]
+        if (e.at or 0) < since then
+            break
+        elseif e.key == key then
+            if e.kind == "sell" then
+                break
+            elseif e.kind == "cancel" or e.kind == "expired" and e.lossQty ~= 0 then
+                n, lost = n + 1, lost + (tonumber(e.amount) or 0)
+            end
+        end
+    end
+    return n, lost
+end
+
+function T.expectedHours(key, qty, price, slice)
+    qty = qty or 1
+    local sold, expired, postHours, lot = outcomeFigures(key, slice)
+    if sold + expired >= T.OUTCOMES_MIN and expired > 0 then
+        -- The share of units that sold within their post (half a unit of prior each way) gives the
+        -- per-hour chance of a sale: 1 - share = exp(-hours / T).
+        local share = (sold + 0.5) / (sold + expired + 1)
+        local perLot = postHours / -math.log(1 - share)
+        return perLot * math.max(1, qty / (lot or qty)), "own posts"
+    end
+    local own = char().stats[key]
+    if own and (own.sold or 0) >= 3 and U.finite(own.days) and own.days > 0 then
+        return own.days / own.sold * 24 * qty, "own sales"
+    end
+    local usual, h = F.Deals.usualOf(key)
+    local at = price or usual
+    if not at or not h then
+        return nil
+    end
+    local s = M.saleability(h, at, clock())
+    if not s.known or s.stale or (s.pairs or 0) < 2 or not s.perDay or s.perDay <= 0 then
+        return nil
+    end
+    local ahead = 0
+    local check = T.prices[key]
+    if check and clock() - check.at <= 300 then
+        for _, r in ipairs(check.rows) do
+            if r.unit <= at then
+                ahead = ahead + (r.qty or 1)
+            end
+        end
+    else
+        ahead = U.finite(h.units) and h.units or 0
+    end
+    return (ahead + qty) / s.perDay * 24, "market"
+end
+
+-- Undercuts an hour on the item's house (M.undercutRate), 0 when not measured.
+function T.undercutsPerHour(key)
+    local _, h = F.Deals.usualOf(key)
+    local cut = h and M.undercutRate(h)
+    return cut and U.finite(cut.perHour) and math.max(0, cut.perHour) or 0
+end
+
+-- The deposit of posting `qty` units of `key` for duration `d` (1 to 3).
+-- One auction for a commodity stack, one per item otherwise (M.postDeposit).
+function T.depositFor(key, qty, d)
+    local item = U.parseKey(key)
+    if not item then
+        return nil
+    end
+    return M.postDeposit(item.id, item.kind, qty, d)
+end
+
+-- Expected deposits lost per sale for each duration: { [d] = copper }, the choice, T in hours,
+-- where T came from ("own posts", "own sales", "market") and the undercuts an hour.
+-- The deposit-at-risk of each duration, written into `costs`; the choice, the hours, their source
+-- and the undercuts an hour.
+local function fillCosts(costs, key, qty, price, slice)
+    local hours, source = T.expectedHours(key, qty, price, slice)
+    if not hours then
+        return nil, 3
+    end
+    local a = 1 / math.max(hours, 0.01)
+    local b = T.undercutsPerHour(key)
+    local best = nil
+    for d = 1, 3 do
+        local deposit = T.depositFor(key, qty or 1, d) or 0
+        local p = M.postChance(a, b, T.DURATION_HOURS[d])
+        costs[d] = p <= 0.001 and math.huge or deposit * (1 - p) / p
+        if not best or costs[d] < costs[best] then
+            best = d
+        end
+    end
+    local slack = math.max(1, T.DURATION_SLACK * (price or 0) * (qty or 1))
+    local choice = best
+    for d = 3, best + 1, -1 do
+        if costs[d] <= costs[best] + slack then
+            choice = d
+            break
+        end
+    end
+    return best, choice, hours, source, b
+end
+
+function T.durationCosts(key, qty, price, slice)
+    local costs = {}
+    local best, choice, hours, source, b = fillCosts(costs, key, qty, price, slice)
+    if not best then
+        return nil, 3
+    end
+    return costs, choice, hours, source, b
+end
+
+local costScratch = {}
+
+function T.durationFor(key, qty, price, slice)
+    local d = F.db and F.db.settings.duration
+    if d == 1 or d == 2 or d == 3 then
+        return d
+    end
+    if not key then
+        return 3
+    end
+    local best, choice = fillCosts(costScratch, key, qty, price, slice)
+    return best and choice or 3
+end

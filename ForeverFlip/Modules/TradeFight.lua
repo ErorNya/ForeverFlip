@@ -1,0 +1,615 @@
+-- The answers to an undercut, priced beside each other, and the order they are carried out in (Undercuts).
+-- Adds to F.Trade and loads after Trade.lua.
+local F = ForeverFlip
+local U = F.Util
+local M = F.Market
+local T = F.Trade
+local shownOrder = T.shared.shownOrder
+
+local function clock()
+    return F.Engine.clock()
+end
+
+local function char()
+    return F.Engine.char()
+end
+
+-- Anti-undercut
+-- When another seller lists an item cheaper than the player's auction, every way out is priced and
+-- the player chooses. Each option's value is its expected money, from the item's measured sales.
+--
+-- Sales. The figures are those of Deals: the site's while its hours lead the player's own scans
+-- (Deals.siteLeads), else the units n sold at or above a price in the h hours the full scans watched,
+-- (n + 1/2) / (h + M.PRIOR_HOURS) a day, else the estimate of similar items. The units sold in t
+-- hours at such a rate follow M.rateChances: sales come in bursts, so the chances stay wide however
+-- many were counted.
+-- Buyers take the cheapest lots first, whatever the lot behind them asks. So a lot of qty units behind
+-- k cheaper ones (other sellers' and the player's own) sells whole when buyers of any price take
+-- k + qty units and buyers of its own price take qty: the smaller chance counts (M.behind). A stack
+-- sells in part: E[units] is the sum of the chances of each (M.expectedSold).
+--
+-- Deposits come back with a sale and are lost on expiry or cancel. Unsold units come back by mail
+-- and are worth what posting them again brings (F.Trade.quote), at least a merchant's price.
+--
+-- Rival undercutters. The answer rate c per hour is the item's undercuts seen between full scans
+-- (M.undercutRate) or the player's own answers in the last day / 24, the higher. It is shown (a rival
+-- answers first in 1 - e^(-ct) of cases) and takes nothing off the units: the sales were counted while
+-- rivals undercut. Lots first in line sold 87% of a quarter of a day's units in a day, where the plan
+-- says 73%.
+--   wait     keep the auction until it ends;
+--   undercut cancel (deposit lost, and the game may charge more) and post one step below the cheaper
+--            seller (T.undercut) for the duration the item needs;
+--   buyout   buy the cheaper units (shopping list) so yours is first again; sell them at your price;
+--   raise    buy every other seller's lot below a higher target (the next seller above yours less
+--            a step, at most the price sales reach, M.saleCap), cancel yours and post all at the
+--            target: a shelf cleared of cheap lots sells at the price buyers pay;
+--   vendor   cancel and sell to a merchant.
+-- Not offered: undercut below the item's floor; buyout and raise when the units cost more than
+-- the money one deal may use or are more than T.BUYOUT_UNITS. Without measured sales the chances
+-- are not known: wait and buyout are not priced, raise is not offered, and the advice is to wait.
+T.WAR_ROUNDS = M.WAR_ROUNDS
+T.WAR_RATE = M.WAR_RATE
+T.BUYOUT_UNITS = 50
+
+local function fights()
+    F.db.fights = type(F.db.fights) == "table" and F.db.fights or {}
+    return F.db.fights
+end
+
+-- Times the player answered an undercut of the item in the last day.
+function T.rounds(key, now)
+    local list = type(F.db.fights) == "table" and F.db.fights[key]
+    if type(list) ~= "table" then
+        return 0
+    end
+    now = now or clock()
+    local n = 0
+    for _, at in ipairs(list) do
+        if U.finite(at) and at <= now and now - at <= 86400 then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- The answer rate of rival sellers per hour (see the comment above) and where it comes from.
+function T.answerRate(key, h)
+    local own = T.rounds(key) / 24
+    local seen = M.undercutRate(h)
+    if not seen or (seen.cuts or 0) == 0 then
+        -- No undercut measured by scan pairs: the price falls of the hourly price history.
+        seen = M.hourlyCuts(h, clock()) or seen
+    end
+    local scans = seen and seen.perHour or 0
+    return math.max(own, scans), seen
+end
+
+-- Demand at `price` when the player's own scans do not lead: the Est./day every page shows (the site's
+-- sales, similar items, the falls of its listings; Deals.rateOf). Nil when nothing at all is known.
+function T.estimatedDemand(key, h, price, qty)
+    if not (U.finite(price) and price > 0) then
+        return nil
+    end
+    local e = F.Deals.rateOf(key, h, price, clock(), qty)
+    if not e.known or not U.finite(e.perDay) or e.perDay < 0 then
+        return nil
+    end
+    local source = e.siteAt and "site" or e.churn and "listings" or (e.sibling or e.peers) and "similar" or "scans"
+    return { perDay = e.perDay, estimated = source }
+end
+
+-- Chances of the units bought in `t` hours at the demand `d` (M.demandAt, T.estimatedDemand).
+local function chances(d, t)
+    return M.rateChances(d.sold and (d.sold + 0.5) / (d.hours + M.PRIOR_HOURS) * 24 or d.perDay, t)
+end
+
+function T.fightPlan(a)
+    if not a or a.sold or not a.key then
+        return nil
+    end
+    local status, cheapest = T.ownedStatus(a)
+    if status ~= "undercut" or not cheapest then
+        return nil
+    end
+    local item = U.parseKey(a.key)
+    if not item then
+        return nil
+    end
+    local qty, price = a.qty or 1, a.price or 0
+    local check = T.prices[a.key]
+    local rows = check and check.rows or {}
+    local ahead, buyCost = 0, 0
+    local endsFirst, endsLast, untimed -- the time-left bands of the cheaper lots
+    local wall -- the cheapest other seller above the player's price
+    for _, r in ipairs(rows) do
+        if r.unit < price then
+            ahead = ahead + (r.qty or 1)
+            buyCost = buyCost + r.unit * (r.qty or 1)
+            untimed = untimed or r.band == nil
+            endsFirst = math.min(endsFirst or 3, r.band or 3)
+            endsLast = math.max(endsLast or 0, r.band or 0)
+        elseif r.unit > price and (not wall or r.unit < wall) then
+            wall = r.unit
+        end
+    end
+    -- The player's own lots of the item that buyers reach before a lot at `at`: worked out for each
+    -- price an option posts at (an own lot between the new and the old price is behind the new one).
+    local function ownBelow(at)
+        local n = 0
+        for o in T.eachOwned(a.key) do
+            if
+                o ~= a
+                and not o.sold
+                and o.key == a.key
+                and (o.price or 0) > 0
+                and (o.price < at or (o.price == at and (o.auctionID or 0) < (a.auctionID or 0)))
+            then
+                n = n + (o.qty or 1)
+            end
+        end
+        return n
+    end
+    local ownAhead = ownBelow(price)
+    local floor = T.floorFor({ key = a.key, kind = item.kind })
+    local new = T.answerPrice(cheapest, floor)
+    -- A post of `units` at `at` pays the deposit the post itself books (T.depositFor, for the
+    -- duration T.post would pick); cancelling gives up the deposit the cancel books (T.cancel).
+    local function depositFor(units, at, d)
+        return T.depositFor(a.key, units, d or T.durationFor(a.key, units, at)) or 0
+    end
+    local deposit, depositGuess = T.cancelDeposit(char(), a, qty)
+    local okCost, extra = pcall(F.AH.cancelCost, a.auctionID)
+    local fee = okCost and U.finite(extra) and extra or 0
+    local cancel = deposit + fee -- what cancelling gives up, for the page: the deposit and the fee
+    local vendor = (F.AH.vendorPrice(item.id, true) or 0)
+    -- An unsold unit comes back: worth posting again (the quote), at least a merchant's price.
+    local again = 0
+    local okQuote, q = pcall(T.quote, a.key, item.id)
+    if okQuote and type(q) == "table" and U.finite(q.value) then
+        again = q.value
+    end
+    local fallback = math.max(vendor, again)
+    local h = F.Data.market(F.db, F.Engine.scope()).history[a.key]
+    h = type(h) == "table" and h or nil
+    local now = clock()
+    local siteLeads = F.Deals.siteLeads(a.key, h, price, now)
+    -- Demand at a price: the sales Deals goes by, nil when none are known.
+    local function demandAt(at)
+        local own = not siteLeads and M.demandAt(h, at)
+        if own and (own.pairs or 0) > 0 then
+            return own
+        end
+        return T.estimatedDemand(a.key, h, at, qty)
+    end
+    local d = demandAt(price)
+    local known = d ~= nil
+    d = d or {}
+    -- Buyers of whatever is cheapest: they clear the lots in front of this one.
+    local shelf = known and demandAt(cheapest) or d
+    if d.estimated == "site" then
+        shelf = { perDay = M.shelfRate(h, shelf.perDay, now) }
+    end
+    -- Chances of a lot at the price of `demand` behind `before` units, for `t` hours.
+    local function lotChances(demand, before, t)
+        return M.behind(chances(demand, t), chances(shelf, t), before)
+    end
+    local c, seen = T.answerRate(a.key, h)
+    local left = (a.timeLeft or 0) / 3600
+    local plan = {
+        auction = a,
+        key = a.key,
+        new = new,
+        cheapest = cheapest,
+        ahead = ahead,
+        ownAhead = ownAhead,
+        floor = floor,
+        cancel = cancel,
+        cancelDeposit = deposit,
+        cancelFee = fee,
+        estimatedDeposit = depositGuess,
+        endsFirst = not untimed and endsFirst or nil,
+        endsLast = not untimed and endsLast or nil,
+        fallback = fallback,
+        rate = known and d.perDay or nil,
+        sold = d.sold,
+        hours = d.hours,
+        thin = known and d.estimated ~= "site" and (d.estimated or d.sold < 10 or d.hours < 6) and true or nil,
+        estimated = d.estimated,
+        answers = c * 24,
+        answersHourly = seen and seen.hourly or nil,
+        cutsSeen = seen and seen.cuts or nil,
+        rounds = T.rounds(a.key),
+        options = {},
+    }
+    local function add(o)
+        plan.options[#plan.options + 1] = o
+        plan[o.id] = o
+    end
+    -- Money of `units` sold out of `lot` at `at` each: the sale, its deposit back, the rest again.
+    local function value(units, lot, at, dep)
+        return units * M.net(at, 1) + dep * units / math.max(lot, 1) + (lot - units) * fallback
+    end
+    -- Wait: behind the cheaper units and own cheaper lots until the auction ends.
+    if known then
+        local tail = lotChances(d, ahead + ownAhead, left)
+        local units = M.expectedSold(tail, 0, qty)
+        add({
+            id = "wait",
+            p = tail(qty),
+            one = tail(1),
+            units = units,
+            ev = value(units, qty, price, deposit),
+        })
+    else
+        add({ id = "wait", unknown = true, ev = nil })
+    end
+    -- Undercut: cancel, then first in line at the new price.
+    if floor and new < floor then
+        add({ id = "undercut", blocked = "floor" })
+    else
+        local dNew = T.durationFor(a.key, qty, new)
+        local hours = T.DURATION_HOURS[dNew] or 24
+        local newDeposit = depositFor(qty, new, dNew)
+        if known then
+            local tail = lotChances(demandAt(new) or d, ownBelow(new), hours)
+            local units = M.expectedSold(tail, 0, qty)
+            add({
+                id = "undercut",
+                p = tail(qty),
+                units = units,
+                answered = 1 - math.exp(-c * hours),
+                ev = value(units, qty, new, newDeposit) - newDeposit - fee,
+                hours = hours,
+            })
+        else
+            add({ id = "undercut", ev = M.net(new, qty) - fee, guess = true, hours = hours })
+        end
+    end
+    -- The least a new post must bring over waiting (setting relistGain), when both are known.
+    local gain = M.relistGain(F.db.settings, M.net(price, 1), qty)
+    local wait, repost = plan.wait, plan.undercut
+    if gain > 0 and wait.ev and repost.ev and not repost.guess and repost.ev - wait.ev < gain then
+        repost.blocked, plan.gain = "gain", gain
+    end
+    -- Buy out the cheaper units: yours is first again, theirs follow at your price for a day.
+    local budget = F.Deals.budget()
+    if ahead > 0 and ahead <= T.BUYOUT_UNITS and buyCost <= budget then
+        if known then
+            local tail = lotChances(d, ownAhead, left)
+            local mine = M.expectedSold(tail, 0, qty)
+            local resell = depositFor(ahead, price)
+            local theirs = M.expectedSold(lotChances(d, ownAhead, 24), qty, ahead)
+            add({
+                id = "buyout",
+                cost = buyCost,
+                units = ahead,
+                p = tail(qty),
+                ev = value(mine, qty, price, deposit) + value(theirs, ahead, price, resell) - resell - buyCost,
+            })
+        else
+            add({ id = "buyout", cost = buyCost, units = ahead, unknown = true })
+        end
+    else
+        add({ id = "buyout", blocked = ahead > T.BUYOUT_UNITS and "many" or "money", cost = buyCost, units = ahead })
+    end
+    -- Raise: clear the shelf below a higher target, then post everything at the target.
+    if known then
+        local cap = M.saleCap(h)
+        local target = wall and U.below(wall) or nil
+        if cap then
+            target = target and math.min(target, cap) or cap
+        end
+        if target and target > price then
+            local units, cost = 0, 0
+            for _, r in ipairs(rows) do
+                if r.unit < target then
+                    units = units + (r.qty or 1)
+                    cost = cost + r.unit * (r.qty or 1)
+                end
+            end
+            if units > T.BUYOUT_UNITS or cost > budget then
+                add({
+                    id = "raise",
+                    blocked = units > T.BUYOUT_UNITS and "many" or "money",
+                    cost = cost,
+                    units = units,
+                    target = target,
+                })
+            else
+                local lot = qty + units
+                local tail = lotChances(demandAt(target) or { perDay = 0 }, ownBelow(target), 24)
+                local all = depositFor(lot, target)
+                local sold = M.expectedSold(tail, 0, lot)
+                add({
+                    id = "raise",
+                    cost = cost,
+                    units = units,
+                    target = target,
+                    expect = sold,
+                    p = tail(lot),
+                    ev = value(sold, lot, target, all) - all - fee - cost,
+                })
+            end
+        end
+    end
+    -- Vendor: cancel now and sell to a merchant.
+    if vendor > 0 then
+        add({ id = "vendor", ev = vendor * qty - fee })
+    end
+    local best
+    for _, o in ipairs(plan.options) do
+        if o.ev and not o.blocked and (not best or o.ev > best.ev) then
+            best = o
+        end
+    end
+    -- Without measured sales waiting is not priced: it stays the advice unless a merchant is.
+    if not known and best and best.id ~= "vendor" then
+        best = plan.wait
+    end
+    plan.best = best or plan.wait
+    plan.verdict = plan.best.id
+    plan.war = M.priceWar(h, now, plan.rounds) ~= nil
+    plan.net = plan.best.ev or 0
+    return plan
+end
+
+-- Plans of every undercut auction: those where acting pays most first. An auction whose buy-out is
+-- running is marked (plan.ordering) rather than dropped: it is no longer an undercut to answer, but
+-- the row must stay so its own "buy out" can carry the order on (buying the next unit). The mark
+-- goes for good once the order ends: T.fightOrderActive clears the job, or T.fightOrderDone says
+-- the buy-out was carried out and the position is no longer that undercut.
+local ORDER = { undercut = 1, raise = 2, buyout = 3, vendor = 4, wait = 5 }
+function T.fightPlans()
+    local out = {}
+    local job = T.fightOrderActive()
+    for _, a in ipairs(T.owned or {}) do
+        local plan = not T.cancelSent(a.auctionID) and T.fightPlan(a)
+        if plan then
+            plan.ordering = job ~= nil and job.auctionID == a.auctionID
+            out[#out + 1] = plan
+        end
+    end
+    table.sort(out, function(x, y)
+        if ORDER[x.verdict] ~= ORDER[y.verdict] then
+            return ORDER[x.verdict] < ORDER[y.verdict]
+        end
+        if x.net ~= y.net then
+            return x.net > y.net
+        end
+        return x.auction.auctionID < y.auction.auctionID
+    end)
+    return out
+end
+
+-- T.waiting: the undercut auctions left as they are (Wait, or a buy-out that ended), by auction ID,
+-- with the cheapest price they were left at. Another price asks for an answer again.
+
+-- A pending direct buyout stays in this tab until all requested units are purchased.
+function T.fightOrderActive()
+    local job = T.fightOrder
+    if job and not F.Shopping.orderEntry(job.key) then
+        -- The order is done (its units bought): Answer next leaves the auction until its prices
+        -- change, and a check of the item is sent so the row shows what is left after the buy,
+        -- not the lots just bought. The row says "bought", not "wait": the player did not choose
+        -- to wait, and every button stays usable on it.
+        T.waiting = T.waiting or {}
+        T.waiting[job.auctionID] = job.cheapest
+        T.waitWhy = T.waitWhy or {}
+        T.waitWhy[job.auctionID] = "bought"
+        T.fightOrder = nil
+        F.Log.trace(
+            "fight.done",
+            "%s auction %s: order ended, checked again",
+            tostring(job.key),
+            tostring(job.auctionID)
+        )
+        T.checkPrice(job.key)
+        job = nil
+    end
+    return job
+end
+
+-- Auctions worth answering (Answer next). `plans`: T.fightPlans() when the caller has them already
+-- (each plan prices every option: building them twice per page refresh doubled its cost). An auction
+-- whose buy-out runs is not counted: its decision is taken, and Answer next carries that order on
+-- itself (the job counts as the one answerable thing).
+function T.fightCount(plans)
+    local job = T.fightOrderActive()
+    local n = job and 1 or 0
+    for _, plan in ipairs(plans or T.fightPlans()) do
+        local waited = T.waiting and T.waiting[plan.auction.auctionID] == plan.cheapest
+        if
+            plan.verdict ~= "wait"
+            and not waited
+            and not plan.ordering
+            and not (job and job.auctionID == plan.auction.auctionID)
+            and plan[plan.verdict]
+            and not plan[plan.verdict].blocked
+        then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- The red count at Selling: the undercut auctions whose advice still waits for the player's answer,
+-- the same ones Answer next goes through. Advice to wait needs no answer, so it is not counted (the
+-- badge counted auctions advised to wait too). Planning walks the sale model for every
+-- auction, so the count is kept for T.ANSWER_KEEP seconds; the Undercuts page, which plans anyway,
+-- passes its plans and refreshes it.
+T.ANSWER_KEEP = 2
+function T.unanswered(plans)
+    local now = clock()
+    local kept = T.answerCount
+    if not plans and kept and now - kept.at < T.ANSWER_KEEP and now >= kept.at then
+        return kept.n
+    end
+    local n = T.fightCount(plans)
+    T.answerCount = { n = n, at = now }
+    return n
+end
+
+function T.fightOrderReady()
+    local job = T.fightOrderActive()
+    if not job then
+        return false
+    end
+    if T.op and T.op.key == job.key and T.op.order and T.op.state == "quoted" then
+        return true
+    end
+    local deal = F.Deals.forPurchase(job.key, "shop")
+    return deal and deal.order and T.readyToBuy(deal)
+end
+
+-- Whether a click on the running order's button does something: buys when its check is ready, or
+-- sends the check again when the last one ended without a lot to buy (no answer, the lots gone).
+-- The button stayed disabled for good after such a check: nothing was pending, nothing ready.
+function T.fightOrderClickable()
+    local job = T.fightOrderActive()
+    if not job then
+        return false
+    end
+    return T.fightOrderReady() or not T.busy() and not F.Deals.pending(job.key) and T.wayReady()
+end
+
+function T.fightOrderClick()
+    local job = T.fightOrderActive()
+    if not job then
+        return false, "nothing_to_fight"
+    end
+    if T.op and T.op.key == job.key and T.op.order and T.op.state == "quoted" then
+        local ok, why = T.confirmClick()
+        return ok, why or "confirm"
+    end
+    if not T.fightOrderReady() then
+        if not T.busy() and not F.Deals.pending(job.key) then
+            F.Log.trace("fight.recheck", "%s auction %s", tostring(job.key), tostring(job.auctionID))
+            F.Deals.verify(job.key)
+        end
+        return false, "run_checking"
+    end
+    return T.buy(job.key, "shop")
+end
+
+local function startFightOrder(plan, target, units)
+    if not F.Shopping.order(plan.key, U.below(target), units, U.linkName(plan.auction.link), target) then
+        return false
+    end
+    T.fightOrder = { key = plan.key, auctionID = plan.auction.auctionID, cheapest = plan.cheapest }
+    F.Deals.verify(plan.key)
+    F.Engine.changed()
+    return true, "run_checking"
+end
+
+local function remember(key)
+    local list = fights()[key]
+    list = type(list) == "table" and list or {}
+    local now = clock()
+    for i = #list, 1, -1 do
+        if now - list[i] > 86400 then
+            table.remove(list, i)
+        end
+    end
+    list[#list + 1] = now
+    fights()[key] = list
+end
+
+-- Carries out an option of a plan. undercut: cancels (the item comes back by mail and is posted
+-- again from My items, one step below the cheaper seller). vendor: cancels and marks the item for
+-- the merchant's Sell all. buyout: puts the cheaper units on the shopping list (up to one step
+-- below your price) and checks them: they are bought from Shopping list, Deals from the list.
+-- raise: puts every lot below the target on the shopping list and cancels the auction.
+-- wait: nothing changes; the auction is left out of Answer next until the prices change.
+function T.fight(plan, id)
+    id = id or plan.verdict
+    local o = plan[id]
+    if not o or o.blocked then
+        return false
+    end
+    F.Log.trace("fight.click", "%s auction %s: %s", tostring(plan.key), tostring(plan.auction.auctionID), id)
+    if id == "wait" then
+        T.waiting = T.waiting or {}
+        T.waiting[plan.auction.auctionID] = plan.cheapest
+        T.waitWhy = T.waitWhy or {}
+        T.waitWhy[plan.auction.auctionID] = nil
+        F.Engine.changed()
+        return true
+    end
+    if id == "buyout" then
+        local job = T.fightOrderActive()
+        if job and job.key == plan.key then
+            return T.fightOrderClick()
+        end
+        if T.busy() then
+            return false, "buy_busy"
+        end
+        return startFightOrder(plan, plan.auction.price or 0, o.units)
+    end
+    if id == "raise" then
+        -- The order is checked before the cancel: a refused order (a target with no price below it,
+        -- no units left) after the cancel lost the auction and its deposit and bought nothing.
+        local item = U.parseKey(plan.key)
+        local max = U.finite(o.target) and U.below(o.target)
+        if not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
+            return false, "nothing_to_fight"
+        end
+        local sent, why = T.cancelClick(plan.auction)
+        if not sent then
+            return false, why or "post_busy"
+        end
+        remember(plan.key)
+        return startFightOrder(plan, o.target, o.units)
+    end
+    local sent, why = T.cancelClick(plan.auction)
+    if not sent then
+        return false, why
+    end
+    remember(plan.key)
+    if id == "vendor" then
+        F.db.toVendor = type(F.db.toVendor) == "table" and F.db.toVendor or {}
+        F.db.toVendor[plan.key] = clock()
+        local reposts = char().reposts
+        if type(reposts) == "table" then
+            reposts[plan.key] = nil -- it goes to a merchant, not back on sale
+        end
+    end
+    return true
+end
+
+-- One click: the next actionable auction plan is answered, including buyout, raise and vendor.
+function T.fightNext()
+    if T.fightOrderActive() then
+        return T.fightOrderClick()
+    end
+    local plans = U.inOrder(T.fightPlans(), shownOrder("undercuts"), function(plan)
+        return plan.auction.auctionID
+    end)
+    for _, plan in ipairs(plans) do
+        local waited = T.waiting and T.waiting[plan.auction.auctionID] == plan.cheapest
+        if
+            plan.verdict ~= "wait"
+            and not waited
+            and not plan.ordering -- its buy-out already runs: not another undercut to answer
+            and plan[plan.verdict]
+            and not plan[plan.verdict].blocked
+        then
+            local ok, why = T.fight(plan)
+            return ok, why or (ok and (plan.verdict == "wait" and "fight_wait" or "cancelled") or "post_busy")
+        end
+    end
+    return false, "nothing_to_fight"
+end
+
+-- After a full scan: a line in the chat when auctions of the player are worth answering.
+function T.afterScan()
+    T.noticeUndercuts()
+    local n = T.fightCount()
+    if n > 0 and n ~= T.toldFights then
+        local L = F.Locale.text
+        F.Log.add(
+            "trade",
+            string.format(L("%d of your auctions were undercut and are worth answering: Selling, Undercuts."), n)
+        )
+    end
+    T.toldFights = n
+end
