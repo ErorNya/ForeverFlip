@@ -803,6 +803,66 @@ function R.fillChecks(values, units)
     end
 end
 
+-- What three of the cards set up to 3.7.0. The others set the same as now.
+-- stylua: ignore
+local EARLIER, EARLIER_NAMES = {
+    --                    Opportunity  Capital guard  Vendor hunter
+    minProfit          = { 50,          500,           500 },
+    minROI             = { 0.1,         0.4,           0.35 },
+    vendorMinDeal      = { 5,           1000,          5 },
+    vendorMinProfit    = { 5,           15,            5 },
+    vendorMinROI       = { 0,           0.05,          0 },
+    spendShare         = { 0.85,        0.25,          0.5 },
+    itemShare          = { 0.4,         0.1,           0.15 },
+    alertMinProfit     = { 20,          100,           100 },
+    allReadyOnly       = { false,       true,          true },
+    allHideWeak        = { false,       true,          true },
+    allMinSure         = { 0.45,        0.8,           0.9 },
+    allMaxGold         = { 0.5,         0.15,          25 },
+    profileLimits      = { true,        true,          true },
+    medianItemGold     = { 0.4,         0.1,           0.15 },
+    medianDayGold      = { 0.85,        0.25,          0.35 },
+    medianShare        = { 0.8,         0.25,          0.5 },
+    spendLimit         = { 1,           0.25,          0.5 },
+    vendorMargin       = { 0,           10,            0 },
+    leaveLots          = { 0,           2,             1 },
+    sellMinReturn      = { 0.08,        0.25,          0.15 },
+    minPricePercent    = { 0.85,        0.95,          0.9 },
+    belowMin           = { "min",       "hold",        "hold" },
+    reserveShare       = { 0,           0.25,          0.15 },
+    stackShare         = { 1,           0.5,           1 },
+    listingCap         = { 8,           2,             3 },
+    relistGain         = { 0.02,        0.12,          0.05 },
+    undercutPercent    = { 0.005,       0,             0 },
+    maxPricePercent    = { 2.5,         1.5,           1.8 },
+    matchLowest        = { true,        false,         true },
+    sellHideNoHistory  = { false,       true,          true },
+    sellHideBelowFloor = { false,       true,          true },
+}, { "aggressive", "hardcore", "vendorHunter" }
+
+-- Settings still equal to one of those cards get what the card sets now, or the page would call them
+-- Custom and All would stay as empty as it was. A setting that card did not have moves only from its
+-- start value. Returns the profile's name, nil for numbers of the player's own.
+function R.renewProfile(s)
+    for column, name in ipairs(EARLIER_NAMES) do
+        local old, units = {}, { medianItemGold = "percent", medianDayGold = "percent", spendLimit = "percent" }
+        units.allMaxGold = name ~= "vendorHunter" and "percent" or nil
+        for key, row in pairs(EARLIER) do
+            old[key] = row[column]
+        end
+        if R.matches(s, old, units) then
+            local new = {}
+            for key, value in pairs(F.Data.PRESETS[name]) do
+                if old[key] ~= nil or s[key] == F.Data.DEFAULTS[key] then
+                    new[key] = value
+                end
+            end
+            R.apply(s, new, F.Data.PRESET_UNITS[name])
+            return name
+        end
+    end
+end
+
 -- The current numbers and switches as a profile of the player's own.
 function R.capture(s)
     local out = { units = {} }

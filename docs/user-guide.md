@@ -1108,7 +1108,8 @@ Changing a trading limit cancels any pending purchase quote. The addon works out
 scan again, whether you picked a profile or saved a number. After `/reload` the scan's prices are no
 longer in memory: looser limits then bring no new deals until the next Full scan, and the message
 says so. A fresh check is required before buying. When your numbers match no profile, the
-page says **Custom**. A player who kept the earlier **Safe start** numbers sees that name, although it
+page says **Custom**. An update that changes a profile's numbers moves yours along if you had not changed
+any of them, and says so in the chat. A player who kept the earlier **Safe start** numbers sees that name, although it
 has no card any more.
 
 **My profiles** keeps three sets of your own. Choose **1**, **2** or **3**, set your numbers and press
@@ -1131,7 +1132,7 @@ start with the values below, so your list stays as it was until you change one o
 | Skip items without sales data | on | Leaves out resales that no pair of scans has measured. |
 | Skip items nobody buys | on | Leaves out resales and resets of an item watched for an hour or more without a sale. |
 | Market reset: Days of sales to buy | 3 | All units of the reset must sell in this many days. |
-| Market reset: Least Sure | 10% | The least chance that the whole reset sells. |
+| Market reset: Least Sure | 10% | The least chance that the whole reset sells. Counts an estimate marked `~` too. |
 | Market reset: Auctions to buy | 40 | A reset of more auctions is left out. |
 | Market reset: Undercuts expected | 1 | How often others may be expected to post under you before the units sell. |
 | Skip resets that lose gold · Exclusive | on | Leaves out a reset that loses on average, weighed with Sure. |
@@ -1170,8 +1171,9 @@ The filters beside it apply after the switches, to the rows, the counts and the 
 - **Only deals ready to buy** limits All to checked offers you can buy now. Open a strategy tab to check
   other offers.
 - **Hide resales with limited data** needs two measured sales intervals.
-- **Minimum Sure** hides resales and market resets less likely to sell. Most resets are below 60%, so the
-  **Market reset** tab can count many more than All shows. Vendor deals are not affected.
+- **Minimum Sure** hides resales, market resets and **Between houses** rows less likely to sell. It works in All
+  only. The **Market reset** tab goes by its own **Least Sure** on the Deal checks page (30% on Capital guard), so it can list
+  many more than All shows. Vendor deals are not affected.
 - **Maximum deal cost** hides anything that costs more.
 - **Only deals within profile limits** hides offers below the profit and return of the Profile page,
   the two **Every deal** limits included.

@@ -1701,7 +1701,7 @@ function UI.tooltipLines(tooltip, data)
             tipLine(tooltip, " ", spark, 1, 1, 1)
         end
     end
-    if ref then
+    if ref and prefs.tooltipReferences ~= false then
         UI.common.tipTrend(tooltip, h, now, ref, grey, line)
     end
     if not h and not bound and prefs.tooltipDemand ~= false then

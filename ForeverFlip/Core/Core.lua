@@ -214,14 +214,31 @@ end
 -- "?") goes under the ruleset's name: the same house, the same characters. So does what 3.4 saved
 -- under the last realm name, or the Journal stays blank after the update. Its raw scans keep their
 -- name: Sync shares them, and nothing proves which region's house an old name was.
+-- On Retail everything saved per faction goes under the server's house: 3.7.0 took Retail 12.1.7
+-- for WoW Forever.
 function E.rehome()
+    if F.db and not F.Compat.caps.factionHouses then
+        local sides = F.Data.joinSides(F.db)
+        sides = F.Raw.rehome(F.Data.serverScope) or sides
+        if sides then
+            if F.db.trip or F.db.carried then
+                F.Transfer.cancel()
+            end
+            local text =
+                "Prices and records saved apart for Alliance and Horde are now under the server's one auction house."
+            F.Log.add("info", F.Locale.text(text), { chat = true })
+        end
+        return sides
+    end
     local name = F.db and E.realmName()
     if not name or name ~= E.ruleset() then
         return false
     end
     local from = { "?", "" } -- newest first: where both know an item, the newer record stays
     local moved = F.Data.rehome(F.db, from, name)
-    moved = F.Raw.rehome(from, name) or moved
+    moved = F.Raw.rehome(function(scope)
+        return F.Data.renamed(scope, from, name)
+    end) or moved
     if moved then
         local text = "Prices and records saved without a realm name are now under %s."
         F.Log.add("info", string.format(F.Locale.text(text), name), { chat = true })
@@ -1381,6 +1398,14 @@ local function addonLoaded(addon)
             F.db.fitDropped = nil
             local text = "Saved data neared the client's limit: %d items not seen for the longest time were forgotten."
             F.Log.add("info", string.format(F.Locale.text(text), tonumber(fit.items) or 0))
+        end
+        local moved = F.db.profileMoved
+        if moved then
+            F.db.profileMoved = nil
+            local L = F.Locale.text
+            local text =
+                "The %s profile has new limits and checks. Yours moved to them, because you had not changed it."
+            F.Log.add("info", string.format(L(text), L(F.UI.PRESET_LABELS[moved])), { chat = true })
         end
         step("Engine.hookReplicate", E.hookReplicate)
         step("AH.hookBrowse", F.AH.hookBrowse)
@@ -3132,17 +3157,28 @@ SlashCmdList.FOREVERFLIP = function(msg)
     )
 end
 
+-- True, after saying so again, while the game runs without files a new build added (E.staleFiles).
+-- Nothing is loaded then, and every key, button and command would fail with an error of its own.
+function E.restartFirst()
+    if E.staleFiles then
+        staleFiles(E.staleFiles)
+        return true
+    end
+    return false
+end
+
 -- DEV mode: hotkeys and slash commands are written down like clicks, errors and all.
 for _, name in ipairs({ "keyBuy", "keyBuyNext", "keyPost", "keyCancel", "keyScan", "keyKeep" }) do
     local fn = E[name]
     E[name] = function(...)
-        return F.Log.action("key " .. name, fn, ...)
+        if not E.restartFirst() then
+            return F.Log.action("key " .. name, fn, ...)
+        end
     end
 end
 local slash = SlashCmdList.FOREVERFLIP
 SlashCmdList.FOREVERFLIP = function(msg, ...)
-    if E.staleFiles then
-        staleFiles(E.staleFiles)
+    if E.restartFirst() then
         return
     end
     return F.Log.action("slash /ff " .. tostring(msg), slash, msg, ...)

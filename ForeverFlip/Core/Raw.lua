@@ -80,20 +80,21 @@ local function inverse()
     return unchain
 end
 
--- Kept scans of the realm names `from` are renamed to `to` (D.rehome). The seal ends with the
+-- Kept scans go to the house `rename(scope)` names (D.rehome, D.joinSides). The seal ends with the
 -- scope, so that last step is taken back and made again; a seal that did not match stays wrong.
-function R.rehome(from, to)
+function R.rehome(rename)
     local moved = false
     local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
     for _, s in ipairs(type(scans) == "table" and scans or {}) do
-        local new = type(s) == "table" and F.Data.renamed(s.scope, from, to)
+        local new = type(s) == "table" and rename(s.scope)
         if new then
             if s.seal and s.at and s.count then
                 local tail = "|" .. s.at .. "|" .. s.count
                 local rows = mulmod((s.seal - R.hash(s.scope .. tail) - 1) % P, inverse())
                 s.seal = R.chain(rows, new .. tail)
             end
-            s.scope, s.realm, moved = new, new:match("^(.*)%-[^%-]+$"), true
+            s.scope, moved = new, true
+            s.realm, s.faction = new:match("^(.*)%-([^%-]+)$")
         end
     end
     return moved

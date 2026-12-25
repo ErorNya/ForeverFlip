@@ -554,7 +554,7 @@ class MigrationTests(unittest.TestCase):
                 spendShare = .5, itemShare = .5, alertMinProfit = 5 } } }
         local db = F.Data.open(old)
         local n = db.settings
-        assert(db.schemaVersion == 18 and F.Data.SCHEMA_VERSION == 18)
+        assert(db.schemaVersion == 19 and F.Data.SCHEMA_VERSION == 19)
         assert(n.minROI == .27 and n.spendLimit == 12 and n.allFlip == false and n.allMedian and n.allBids and n.allCraft == nil)
         for key, f in pairs(R.FIELDS) do assert(n.settingsUnits[key] == f.native, key) end
         local values, units = R.profile(n.myProfile)
@@ -711,7 +711,11 @@ class StrategyTests(unittest.TestCase):
         s.allMinSure = .8
         local rows = shown()
         assert(not rows.flip and not rows.median, 'a market reset is a resale too')
-        assert(rows.bids and rows.transfer and rows.vendor, 'Sure is of resales only')
+        assert(not rows.transfer, 'the goods of a trip have to sell at the other house')
+        assert(rows.bids and rows.vendor, 'a merchant always pays')
+        F.Deals.houseSales = function() return 2, .9, false end
+        F.Engine.changed()
+        assert(shown().transfer, 'likely to sell there')
         s.allMinSure = 0
         s.minProfit, s.profileLimits = 500, true
         rows = shown()
@@ -783,11 +787,11 @@ class StrategyTests(unittest.TestCase):
                 assert(not text:find('Hidden', 1, true), text)
                 s.allMinSure = .6
                 F.Engine.changed() UI.refresh()
-                assert(text:find('Hidden in All: 2 below Minimum Sure 60%', 1, true), text)
+                assert(text:find('Hidden in All: 3 below Minimum Sure 60%', 1, true), text)
                 -- The Modern window shows one line of the box and a count that stays with a deal selected.
                 if not UI.classic then
                     assert(first:find('Hidden in All', 1, true), first)
-                    assert(UI.kpis.tiles[1].sub:GetText():find('2 hidden', 1, true), UI.kpis.tiles[1].sub:GetText())
+                    assert(UI.kpis.tiles[1].sub:GetText():find('3 hidden', 1, true), UI.kpis.tiles[1].sub:GetText())
                 end
                 R.apply(s, { allMaxGold = .005 }, { allMaxGold = 'exact' })
                 F.Engine.changed() UI.refresh()

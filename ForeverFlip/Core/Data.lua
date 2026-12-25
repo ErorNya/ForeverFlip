@@ -42,7 +42,7 @@ D.DEFAULTS = {
     alertRepeatMinutes = 10,
     allReadyOnly = false,
     allHideWeak = false, -- Deals, All: resales with fewer than two measured sales intervals are left out
-    allMinSure = 0, -- Deals, All: resales below this chance are left out
+    allMinSure = 0, -- Deals, All: resales, resets and trips below this chance are left out
     allMaxGold = 0, -- Deals, All: gold of the dearest deal shown (0 = no limit)
     profileLimits = false, -- the lists leave out deals below the profile's limits (a profile turns it on)
     alertMinProfit = 50, -- copper: smaller deals are listed without a notice
@@ -725,6 +725,11 @@ D.MIGRATIONS = {
                 F.Rules.fillChecks(mine, mine.units)
             end
         end
+    end,
+    -- 19: Opportunity, Capital guard and Vendor hunter of 3.7.0 move to the limits those cards set now.
+    -- Core tells the player once.
+    function(db)
+        db.profileMoved = F.Rules.renewProfile(db.settings)
     end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
@@ -1433,12 +1438,7 @@ local function fill(have, old)
         if mine == nil then
             have[k] = v
         elseif type(mine) == "table" and type(v) == "table" then
-            if k == "hz" or k == "hz2" or k == "hz3" then
-                -- Two houses' saved strings, by number in each.
-                for _, text in ipairs(v) do
-                    mine[#mine + 1] = text
-                end
-            elseif k == "purchaseLedger" then
+            if k == "purchaseLedger" then
                 have[k] = mergePurchases(mine, v)
             elseif LISTS[k] then
                 for _, entry in ipairs(v) do
@@ -1461,6 +1461,7 @@ local function fill(have, old)
             end
         end
     end
+    return have
 end
 
 -- Whether the owner keys `a` and `b` are known to be two different characters.
@@ -1471,66 +1472,148 @@ local function otherPlayer(db, a, b)
     return x and y and x ~= y or false
 end
 
+-- Moves the entries of `t` to the keys `rename` gives them (nil: the entry stays). Where the new key is
+-- taken, join(there, moved) returns the table that stays. Returns whether any moved.
+local function rekey(t, rename, join)
+    local keys = {}
+    for key in pairs(type(t) == "table" and t or {}) do
+        if rename(key) then
+            keys[#keys + 1] = key
+        end
+    end
+    for _, key in ipairs(keys) do
+        local new, value = rename(key), t[key]
+        t[key] = nil
+        if t[new] == nil then
+            t[new] = value
+        elseif type(t[new]) == "table" and type(value) == "table" then
+            t[new] = join(t[new], value)
+        end
+    end
+    return #keys > 0
+end
+
+local combine -- below
+
+-- Two records of one house: the one scanned last takes from the other what it lacks. An item both
+-- know keeps the price days of both.
+local function joinMarkets(have, old)
+    if (tonumber(old.scannedAt) or 0) > (tonumber(have.scannedAt) or 0) then
+        have, old = old, have
+    end
+    for k, v in pairs(old) do
+        if have[k] == nil then
+            have[k] = v
+        elseif k == "hz" or k == "hz2" or k == "hz3" then
+            -- Two houses' saved strings, by number in each.
+            for _, text in ipairs(v) do
+                have[k][#have[k] + 1] = text
+            end
+        elseif k == "history" then
+            for key, h in pairs(v) do
+                if have.history[key] == nil then
+                    have.history[key] = h
+                else
+                    combine(have.history[key], h)
+                    D.packHistory(have.history[key])
+                end
+            end
+        end
+    end
+    D.moveChunks(old, have)
+    return have
+end
+
+local function newest(a, b)
+    return (tonumber(b.at) or 0) > (tonumber(a.at) or 0) and b or a
+end
+
+-- What is saved per house goes to the name `rename(scope)` gives it. Returns whether there was any.
+local function renameHouses(db, rename)
+    local moved = rekey(db.markets, rename, joinMarkets)
+    for _, name in ipairs({ "cuts", "rivals", "bidCandidates", "ignoredSellers", "sharedHeld" }) do
+        moved = rekey(db[name], rename, fill) or moved
+    end
+    return moved
+end
+
+-- The same for the records that name their house inside: listings, trades, the pending scan, the
+-- offers of a house's last scan and the list of scans already merged.
+local function renameInside(db, rename)
+    local function walk(t)
+        for k, v in pairs(t) do
+            if k == "scope" or k == "homeScope" then
+                t[k] = rename(v) or v
+            elseif type(v) == "table" then
+                if k == "ownedSnapshots" then
+                    rekey(v, rename, newest)
+                end
+                walk(v)
+            end
+        end
+    end
+    walk({ db.chars, db.scanPending })
+    for _, m in pairs(db.markets) do
+        walk({ m.last })
+    end
+    rekey(db.sharedSeen, function(id)
+        local scope, at = tostring(id):match("^(.*)(@[^@]*)$")
+        local new = scope and rename(scope)
+        return new and new .. at
+    end)
+end
+
 -- Moves everything saved under the realm names `from` (newest first) to `to`. Returns whether
 -- there was anything. A character known to be somebody else than the one under the new name stays.
 function D.rehome(db, from, to)
     local moved = false
     for _, old in ipairs(from) do
-        local one = { old }
-        for _, name in ipairs({ "markets", "chars", "gold", "cuts", "rivals", "bidCandidates" }) do
-            local t = db[name]
-            if type(t) == "table" then
-                local keys = {}
-                for key in pairs(t) do
-                    if D.renamed(key, one, to) then
-                        keys[#keys + 1] = key
-                    end
-                end
-                for _, key in ipairs(keys) do
-                    local new, value = D.renamed(key, one, to), t[key]
-                    local owned = name == "chars" or name == "gold"
-                    if not (owned and otherPlayer(db, key, new)) then
-                        moved = true
-                        if name == "chars" and type(value) == "table" and type(t[new]) == "table" then
-                            D.mergeOwner(db, key, new)
-                        else
-                            t[key] = nil
-                            if t[new] == nil then
-                                t[new] = value
-                            elseif type(t[new]) == "table" and type(value) == "table" then
-                                fill(t[new], value)
-                                D.moveChunks(value, t[new])
-                            end
-                        end
-                    end
-                end
+        local function rename(key)
+            return D.renamed(key, { old }, to)
+        end
+        local owners = {}
+        for _, name in ipairs({ "chars", "gold" }) do
+            for key in pairs(db[name] or {}) do
+                owners[key] = rename(key)
             end
         end
-    end
-    if not moved then
-        return false
-    end
-    -- Records that name their house inside (listings, the pending scan).
-    local function rescope(t)
-        for k, v in pairs(t) do
-            if k == "scope" then
-                t[k] = D.renamed(v, from, to) or v
-            elseif type(v) == "table" then
-                rescope(v)
-            end
+        for key, new in pairs(owners) do
+            moved = not otherPlayer(db, key, new) and D.mergeOwner(db, key, new) or moved
         end
+        moved = renameHouses(db, rename) or moved
     end
-    rescope(db.chars or {})
-    if type(db.scanPending) == "table" then
-        rescope(db.scanPending)
+    if moved then
+        renameInside(db, function(scope)
+            return D.renamed(scope, from, to)
+        end)
     end
-    return true
+    return moved
+end
+
+-- The house of both factions for a scope saved per side; nil for any other text.
+function D.serverScope(scope)
+    local realm, side = tostring(scope):match("^(.*)%-([^%-]+)$")
+    if side == "Alliance" or side == "Horde" or side == "Neutral" or side == "?" then
+        return realm .. "-Server"
+    end
+end
+
+-- On Retail one house serves both factions. Returns whether anything was saved per side.
+function D.joinSides(db)
+    local moved = renameHouses(db, D.serverScope)
+    for _, c in pairs(db.chars) do
+        moved = moved or D.serverScope(c.homeScope) ~= nil
+    end
+    if moved then
+        renameInside(db, D.serverScope)
+    end
+    return moved
 end
 
 -- Gear keys by ending number (U.key)
 -- Two records of one item that met under the new key: price days are joined by day, a position's
 -- quantity and cost are added, lists are appended, and anything else only one of them has is kept.
-local function combine(have, old)
+function combine(have, old)
     D.openHistory(have)
     D.openHistory(old)
     if D.unread(have) or D.unread(old) then

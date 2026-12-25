@@ -275,6 +275,11 @@ local function ctxSiteSure(price, qty, ctx)
     return D.siteSure(ctx.site.key, price, qty, ctx.now, BOUGHT_OUT)
 end
 
+-- What the row of a reset shows while its sales are not measured well.
+local function ctxSureEstimate(price, qty, ctx)
+    return (D.sureOf(ctx.site.key, price, qty, ctx.now))
+end
+
 local function evaluation(g, history, now, slice)
     local room, held = itemRoom(g.key)
     local saleCap, s = F.Market.saleCap(history), settings()
@@ -301,6 +306,7 @@ local function evaluation(g, history, now, slice)
         site = g,
         siteDemand = ctxSiteDemand,
         siteSure = ctxSiteSure,
+        sureEstimate = ctxSureEstimate,
     }
 end
 
@@ -666,7 +672,7 @@ local function priceDeposit(d, clientPrice, vendor, slice)
     end
     d.missed = market.missed(d)
     local limits = market.thresholds(settings())
-    local loses = d.strategy == "median" and d.ev and d.ev <= 0 and market.check(settings(), "resetNeedsGain")
+    local loses = d.strategy == "median" and market.check(settings(), "resetNeedsGain") and market.resetLoses(d, vendor)
     if d.profit > 0 and d.profit >= limits.minProfit and d.roi >= limits.minROI and not loses then
         return d, true
     end
@@ -2336,6 +2342,41 @@ function D.addFound(keys, price, now, anyEnding)
     end
     D.add(best, D.scope)
     return best.key
+end
+
+-- The resets listed whose Sure is an estimate, asked again a slice a frame each time the estimates were
+-- read anew (D.step): one judged before they were there stayed listed at 2% under a Least Sure of 30%.
+local guesses
+function D.guessResets()
+    guesses = { at = 0 }
+    for _, list in ipairs({ D.list, D.heldByLimits.deals }) do
+        for _, d in pairs(list) do
+            local reset = D.route(d, "median")
+            if reset and (reset.guessedSure or not reset.wholeSure) then
+                guesses[#guesses + 1] = reset
+            end
+        end
+    end
+end
+local function stepGuesses()
+    local limit = debugprofilestop and debugprofilestop() + F.Engine.workSlice(2)
+    local selected = F.Engine.screen().selected
+    repeat
+        guesses.at = guesses.at + 1
+        local reset = guesses[guesses.at]
+        if not reset then
+            if guesses.new then
+                F.Engine.changed()
+            end
+            guesses = nil
+            return
+        elseif reset.key ~= selected then
+            local sure = D.sureOf(reset.key, reset.exit, D.sellQty(reset))
+            if sure and sure ~= reset.guessedSure then
+                reset.guessedSure, guesses.new = sure, true
+            end
+        end
+    until limit and debugprofilestop() >= limit or not limit and guesses.at % 100 == 0
 end
 
 -- Whether a route of a listed deal still meets the player's limits (Market.thresholds `t`), as a
@@ -6624,7 +6665,15 @@ function D.stepDue(open)
             D.clearReview()
         end
     end
-    if peers and peers.keys or cellPass or D.pre or D.search or D.batch and D.batch.active or #D.requests > 0 then
+    if
+        peers and peers.keys
+        or cellPass
+        or guesses
+        or D.pre
+        or D.search
+        or D.batch and D.batch.active
+        or #D.requests > 0
+    then
         return true
     end
     if not open then
@@ -6641,10 +6690,18 @@ function D.step()
     if peers and peers.keys then
         readPeers(peers)
         if not peers.keys then
+            D.guessResets()
             F.Engine.changed()
         end
-    elseif cellPass and readCells() then
-        F.Engine.changed()
+    elseif cellPass then
+        if readCells() then
+            F.Engine.changed()
+        end
+        if not cellPass then
+            D.guessResets()
+        end
+    elseif guesses then
+        stepGuesses()
     end
     D.batchRetry()
     watchBatch()

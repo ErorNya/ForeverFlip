@@ -4125,6 +4125,22 @@ local function bidInfo(out)
     end
 end
 
+-- The house the goods of Between houses are carried to: Est./day and Sure are its own, as that page shows them.
+local function tripHouse()
+    local trip = F.Transfer.trip()
+    return trip and trip.to or select(2, F.Transfer.houses(UI.transferState and UI.transferState.direction))
+end
+
+-- Whether a trip's goods are as likely to sell there as Minimum Sure asks.
+local function tripSells(to, key, price, now)
+    local minimum = tonumber(F.db.settings.allMinSure) or 0
+    if minimum <= 0 then
+        return true
+    end
+    local _, sure = F.Deals.houseSales(to, key, price, now)
+    return U.finite(sure) and sure >= minimum
+end
+
 -- The lots of the trip Between houses offers or has under way, the ones its tab counts. A lot found
 -- at the auction house for a trip under way has the figures of its listings.
 local function transferInfo(out)
@@ -4137,10 +4153,7 @@ local function transferInfo(out)
             end
         end
     end
-    -- Est./day and Sure are those of the house the goods are carried to, as Between houses shows them.
-    local trip = F.Transfer.trip()
-    local direction = UI.transferState and UI.transferState.direction
-    local to = trip and trip.to or select(2, F.Transfer.houses(direction))
+    local to = tripHouse()
     local function add(key, e, name)
         local item, sell = U.parseKey(key), e.sell or e.exit
         local rate = e.perDay
@@ -4155,6 +4168,7 @@ local function transferInfo(out)
             cost = e.cost,
             exit = sell,
             profit = e.profit,
+            to = to,
             sureOf = function(now)
                 local _, sure, site = F.Deals.houseSales(to, key, sell, now)
                 return sure, site
@@ -4219,7 +4233,10 @@ local function infoAllowed(row, now)
     if not withinCost(row.cost) then
         return false, "cost"
     end
-    if not row.resale then
+    if row.info == "transfer" then
+        local sells = tripSells(row.to, row.target, row.exit, now)
+        return sells, not sells and "sure" or nil
+    elseif not row.resale then
         return true
     end
     if thinData(row.itemKey, row.exit, now) then
@@ -4498,6 +4515,7 @@ function UI.allRoute(d, now, score, ignoreSelection, rules)
                 rules.shows.transfer ~= false
                 and not rules.readyOnly
                 and not (cap and route.cost and route.cost > cap)
+                and tripSells(tripHouse(), d.key, route.exit, now)
             then
                 return nil
             end

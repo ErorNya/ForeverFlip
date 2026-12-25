@@ -52,6 +52,9 @@ end
 local function look()
     local out, now = {}, F.Engine.clock()
     local rows = {}
+    -- The scan already asked for the Sure of some deals. Packing lets go of what was kept then, and one
+    -- worked out again is seconds newer.
+    F.Deals.sureCache = {}
     for _, d in ipairs(F.Deals.list) do
         rows[#rows + 1] = table.concat({ d.key, d.mode, num(d.qty), num(d.exit), num(d.unit or d.price),
             num(d.profit), num(F.Deals.sure(d, now)) }, '|')

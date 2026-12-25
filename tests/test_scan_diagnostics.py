@@ -4,7 +4,9 @@ from test_addon import run
 from test_median_resale import BASE
 
 
+# By its estimate this reset loses gold on average, so it is listed only without that check.
 RESET = BASE + """
+F.db.settings.resetNeedsGain = false
 auctions = {}
 history(0)
 addAuction(10,7000,1)

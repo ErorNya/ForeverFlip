@@ -138,6 +138,19 @@ From a test report of 25 December on the local 3.8.0 (FF-01 to FF-07, AH-01 to A
 - Requests for a scan as text share one wait and get the newest form one of them reads (`S.textFor`).
 - The number a recipe had on Buy instead of its name is explained below (T158).
 
+From the check of an update from 0x37 and of every setting on 25 December, fixed and not checked in the game yet (T161 to T164):
+- Migration 19 moves an untouched Opportunity, Capital guard or Vendor hunter of 0x37 to the numbers of now (`Rules.renewProfile`).
+- Every key and the compartment button repeat the restart notice while the game runs without the new files (`Engine.restartFirst`).
+- Retail 12.1.7 has `Enum.ForeverExperiencePreset`, so the addon kept a house per faction there. `Compat.isRetail` goes by the interface number,
+  and `Data.joinSides` joins what was saved. A real Retail save kept all of its 32,612 items, and Sync's check accepts its two scans under the new name.
+  Joining two full houses took 0.7 s at the first login on a PC.
+- **Minimum Sure** works on All only, as intended. Market reset has its own **Least Sure**, and that one and `resetNeedsGain` ignored the estimated chance.
+  They now read the one the row shows (`guessedSure`), and `Deals.guessResets` asks again once the estimates are ready. On the maintainer's scan the list
+  went from 113 to 69 on Capital guard, 153 to 106 on Balanced, 176 to 117 on Opportunity, 136 to 90 on Vendor hunter and 950 to 866 on All Deals.
+  All Deals keeps old rows until its next full scan and then lists about 444.
+- All 136 settings were frozen or switched one by one. Besides those checks, Minimum Sure missed Between houses in All, and References missed the
+  trend lines of the Modern tooltip. `tests/test_settings_effect.py` covers the settings no test had.
+
 From the maintainer's second check of the local 3.8.0 on 25 December, fixed and not checked in the game yet (T157 to T159):
 - Vendor hunter listed no vendor deal where All Deals listed three. Each earned 1c a unit and the profile asked for 5c. It now has no vendor limits and keeps 100 lots.
 - The scan leaves no vendor offer out. Every one of its 24,102 items (195,620 auctions, 08:07) had a known vendor price or none at all: four stood below it, one of them

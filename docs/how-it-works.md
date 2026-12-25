@@ -463,13 +463,14 @@ measured, and it is then marked as speculative. A reliable sample with zero dema
 
 A reset is left out when it needs more than 40 auctions (`resetMaxLots`) or its units do not sell in three
 days (`resetDays`). It is also left out when more than one undercut is expected before they do (`resetMaxCuts`),
-when Sure is below 10% (`resetMinSure`) or when it loses on average (`resetNeedsGain`).
+when Sure is below 10% (`resetMinSure`) or when it loses on average (`resetNeedsGain`). While the item's own sales are not
+measured well, both use the estimate the row shows with a `~`. Without an estimate they do not apply.
 
 **Profit** assumes every unit sells. **Expected** takes the chance of a sale and the loss on
 failure into account. A `~` marks an estimate from other gear endings or similarly priced gear.
 The coverage count shows how many deals had a usable estimate. Expected excludes the rest.
-**Minimum Sure** and **Hide resales with limited data** narrow **All** while the
-dedicated **Market reset** list keeps the full set.
+**Minimum Sure** and **Hide resales with limited data** narrow **All** only. The **Market reset** list goes by
+`resetMinSure`.
 
 ### Sure: how sure a resale is to pay back
 

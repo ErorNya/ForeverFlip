@@ -249,7 +249,8 @@ timeout check waits until the oldest request can expire.
 - `Engine.scope()` = `<realm>-<side>` identifies an auction house (` (HC)` follows the realm on
   hardcore realms). The side is `Alliance`, `Horde`, `Neutral` (a goblin town's house, 15% cut) on
   WoW Forever, `Server` on Retail, where one house serves both factions (`Compat.caps.factionHouses`
-  off). Connected realms share a house (`Engine.sameHouseRealm`): Share files their scans under the
+  off). Which game runs is told by the interface number (`Compat.isRetail`), because Retail 12.1.7 has WoW Forever's
+  experience presets too. Connected realms share a house (`Engine.sameHouseRealm`): Share files their scans under the
   player's own realm. Scan history and deals are stored per scope.
 - `Engine.owner()` = `<realm>-<character>` identifies a character. Positions, journal and
   statistics are stored per owner.

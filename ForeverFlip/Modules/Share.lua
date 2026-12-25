@@ -581,9 +581,10 @@ local function house(scope)
 end
 
 -- The same house under the player's own realm name: a connected realm's scan goes to the market
--- table the player's scans fill.
+-- table the player's scans fill. On Retail, so does one an older version named after a faction.
 local function ownScope(scope)
     local _, side = realmOf(scope)
+    side = F.Compat.caps.factionHouses and side or "Server"
     return F.Engine.realm() .. "-" .. tostring(side)
 end
 S.ownScope = ownScope

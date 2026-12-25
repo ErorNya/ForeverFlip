@@ -2,8 +2,9 @@
 -- in one place. The documented C_* function is asked first; a bare deprecated global only when its
 -- namespace is missing (the client installs those only while `loadDeprecationFallbacks` is on).
 -- WoW Forever (Interface 16001) is the verified target; Retail (12.x) is supported by the same
--- checks: what differs is asked of the API (C.caps), never of a version number. Compat never calls C_AuctionHouse:
--- it only reports whether its functions exist; AH.lua is the only file that calls them.
+-- checks: what differs is asked of the API (C.caps). Only which of the two games runs is told by the
+-- interface number, because Retail 12.1.7 brought WoW Forever's own names. Compat never calls
+-- C_AuctionHouse: it only reports whether its functions exist; AH.lua is the only file that calls them.
 local F = ForeverFlip
 local U = F.Util
 local C = {}
@@ -25,6 +26,12 @@ C.documented = documented
 -- A Free Trial account, or one without game time: the game closes the auction house on it at once.
 function C.limitedAccount()
     return GameLimitedMode_IsActive ~= nil and GameLimitedMode_IsActive() == true
+end
+
+C.RETAIL_INTERFACE = 100000
+function C.isRetail()
+    local interface = GetBuildInfo and select(4, GetBuildInfo())
+    return type(interface) == "number" and interface >= C.RETAIL_INTERFACE, interface
 end
 
 local function has(ns, ...)
@@ -72,9 +79,11 @@ local CHECKS = {
     addonMessages = function()
         return has(C_ChatInfo, "SendAddonMessage")
     end,
-    -- The WoW Forever client: its experience presets (Classic / Enhanced) exist on no other client.
+    -- The WoW Forever client, by its experience presets (Classic / Enhanced). Retail has their names
+    -- too since 12.1.7.
     forever = function()
-        return (Enum and Enum.ForeverExperiencePreset ~= nil) or has(C_GameRules, "GetForeverExperiencePreset")
+        return not C.isRetail()
+            and (Enum and Enum.ForeverExperiencePreset ~= nil or has(C_GameRules, "GetForeverExperiencePreset"))
     end,
     -- Alliance, Horde and the neutral goblin houses each keep their own auctions (WoW Forever).
     -- Without it (Retail) one auction house serves both factions of the realm: the server's house.

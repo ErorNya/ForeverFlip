@@ -8,8 +8,10 @@ import unittest
 from test_addon import SETUP, clean, run, TOOLTIP
 
 
-# Retail: no Forever experience presets, so one house serves both factions.
-RETAIL = "Enum.ForeverExperiencePreset = nil; C_GameRules = nil\n"
+# Retail 12.1.7 has the names of the Forever experience presets too.
+RETAIL = """GetBuildInfo = function() return '12.1.7', '71586', 'Dec 9 2026', 120107 end
+C_GameRules = { GetForeverExperiencePreset = function() end }
+"""
 
 
 def tip(code):
@@ -40,6 +42,65 @@ class ScopeTests(unittest.TestCase):
         C_Map = { GetBestMapForUnit = function() return 1434 end } -- Booty Bay is no other house there
         assert(E.detectHouse() == nil)
         assert(E.cutFor(E.scope()) == 0.05)''')
+
+    # What 3.8.0-beta.2 saved on Retail 12.1.7: a house for each faction, beside the server's of 12.1.5.
+    APART = RETAIL + '''local F, D = ForeverFlip, ForeverFlip.Data
+    local E, db = F.Engine, F.db
+    local function item(market, at, ...)
+        local days = {}
+        for i, d in ipairs({ ... }) do days[i] = { d = d, min = market, market = market, n = 1 } end
+        return { scan = { market = market, at = at }, days = days }
+    end
+    db.markets = {
+        ['Realm-Server'] = { scannedAt = 100, last = { at = 100, partial = true }, siteAt = 90,
+            history = { ['c:1'] = item(10, 100, 1, 2), ['c:2'] = item(20, 100, 1) } },
+        ['Realm-Alliance'] = { scannedAt = 300, last = { at = 300, reviews = { { scope = 'Realm-Alliance' } } },
+            history = { ['c:1'] = item(12, 300, 2, 3) } },
+        ['Other-Horde'] = { scannedAt = 200, history = { ['c:3'] = item(30, 200, 2) } },
+    }
+    db.cuts = { ['Realm-Alliance'] = 0.05 }
+    db.ignoredSellers = { ['Realm-Alliance'] = { Me = true }, ['Realm-Server'] = { You = true } }
+    db.sharedSeen = { ['Realm-Alliance@300'] = 300 }
+    db.carried = { ['c:1'] = 'Realm-Horde' }
+    db.chars = { ['Realm-Me'] = { homeScope = 'Realm-Alliance', listings = { { scope = 'Realm-Alliance' } },
+        ownedSnapshots = { ['Realm-Server'] = { at = 100, rows = {} }, ['Realm-Alliance'] = { at = 300, rows = {} } } } }
+    local rows = '1,1,100,0,0,3,0,c,'
+    ForeverFlipRaw = { scans = { { scope = 'Realm-Alliance', realm = 'Realm', faction = 'Alliance', at = 500, count = 1,
+        seal = F.Raw.chain(F.Raw.chain(0, rows), 'Realm-Alliance|500|1'), rows = rows } } }
+    '''
+
+    def test_houses_saved_per_faction_on_retail_become_one(self):
+        run(SETUP + self.APART + '''assert(E.rehome() == true)
+        assert(not db.markets['Realm-Alliance'] and not db.markets['Other-Horde'] and db.markets['Other-Server'])
+        local m = db.markets['Realm-Server']
+        assert(m.scannedAt == 300 and m.last.at == 300 and not m.last.partial and m.siteAt == 90)
+        assert(m.last.reviews[1].scope == 'Realm-Server')
+        local h = D.openHistory(m.history['c:1'])
+        assert(h.scan.market == 12 and #h.days == 3 and h.days[1].d == 1 and h.days[3].d == 3, 'the days of both')
+        assert(m.history['c:2'].scan.market == 20)
+        assert(db.cuts['Realm-Server'] == 0.05 and db.sharedSeen['Realm-Server@300'] and not db.carried)
+        assert(db.ignoredSellers['Realm-Server'].Me and db.ignoredSellers['Realm-Server'].You)
+        local c = db.chars['Realm-Me']
+        assert(c.homeScope == 'Realm-Server' and c.listings[1].scope == 'Realm-Server')
+        assert(c.ownedSnapshots['Realm-Server'].at == 300 and not c.ownedSnapshots['Realm-Alliance'])
+        local s = ForeverFlipRaw.scans[1]
+        assert(s.scope == 'Realm-Server' and s.realm == 'Realm' and s.faction == 'Server')
+        assert(s.seal == F.Raw.chain(F.Raw.chain(0, rows), 'Realm-Server|500|1'), 'sealed under the new name')
+        assert(E.rehome() == false, 'once')''')
+
+    def test_forever_keeps_its_houses_apart(self):
+        run(SETUP + self.APART.replace(RETAIL, '') + '''assert(E.rehome() == false)
+        assert(db.markets['Realm-Alliance'] and db.markets['Realm-Server'] and db.carried)
+        assert(ForeverFlipRaw.scans[1].scope == 'Realm-Alliance')''')
+
+    def test_a_retail_scan_named_after_a_faction_joins_the_server_house(self):
+        run(SETUP + RETAIL + '''local F = ForeverFlip
+        fullScan()
+        local h = F.db.markets['Realm-Server'].history['c:10']
+        local merged, why = F.Share.merge({ scope = 'Realm-Horde', at = now + 300,
+            items = { { key = 'c:10', m = h.scan.market * 2, min = 50, n = 30 } } }, 'Friend', 'GUILD')
+        assert(merged == 1, why)
+        assert(select(3, F.Market.usual(h)) == 'Friend' and not F.db.markets['Realm-Horde'])''')
 
     def test_hardcore_houses_are_apart_on_every_side(self):
         run(SETUP + '''local E = ForeverFlip.Engine

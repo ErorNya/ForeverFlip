@@ -5,6 +5,7 @@ import unittest
 from test_addon import run, runtime
 from test_classic_ui import classic
 from test_preferences import OldScanTests
+from test_simulation import fresh_runtime
 
 SCAN = OldScanTests.SCAN
 del OldScanTests  # its own module runs it
@@ -95,6 +96,86 @@ class ProfileTests(unittest.TestCase):
                 for _, d in ipairs(D.list) do d.verified = nil end
                 F.Engine.changed()
                 assert(#UI.dealsForView('all') > 0, 'a deal of the scan nobody checked yet is listed')''')
+
+
+# What 3.7.0 saved when a card was clicked.
+CARDS_37 = r'''
+local PERCENT = { medianItemGold = 'percent', medianDayGold = 'percent', spendLimit = 'percent', allMaxGold = 'percent' }
+local CARDS = {
+    aggressive = { minProfit = 50, minROI = .1, vendorMinDeal = 5, vendorMinProfit = 5, vendorMinROI = 0, spendShare = .85,
+        itemShare = .4, alertMinProfit = 20, allReadyOnly = false, allHideWeak = false, allMinSure = .45, allMaxGold = .5,
+        profileLimits = true, medianItemGold = .4, medianDayGold = .85, medianShare = .8, spendLimit = 1, vendorMargin = 0,
+        leaveLots = 0, sellMinReturn = .08, minPricePercent = .85, belowMin = 'min', protectStock = false, reserveShare = .05,
+        stackShare = 1, listingCap = 8, relistGain = .02, undercutPercent = .005, maxPricePercent = 2.5, matchLowest = true,
+        sellHideNoHistory = false, sellHideBelowFloor = false },
+    hardcore = { minProfit = 500, minROI = .4, vendorMinDeal = 1000, vendorMinProfit = 15, vendorMinROI = .05, spendShare = .25,
+        itemShare = .1, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSure = .8, allMaxGold = .15,
+        profileLimits = true, medianItemGold = .1, medianDayGold = .25, medianShare = .25, spendLimit = .25, vendorMargin = 10,
+        leaveLots = 2, sellMinReturn = .25, minPricePercent = .95, belowMin = 'hold', protectStock = true, reserveShare = .25,
+        stackShare = .5, listingCap = 2, relistGain = .12, undercutPercent = 0, maxPricePercent = 1.5, matchLowest = false,
+        sellHideNoHistory = true, sellHideBelowFloor = true },
+    vendorHunter = { minProfit = 500, minROI = .35, vendorMinDeal = 5, vendorMinProfit = 5, vendorMinROI = 0, spendShare = .5,
+        itemShare = .15, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSure = .9, allMaxGold = 25,
+        profileLimits = true, medianItemGold = .15, medianDayGold = .35, medianShare = .5, spendLimit = .5, vendorMargin = 0,
+        leaveLots = 1, sellMinReturn = .15, minPricePercent = .9, belowMin = 'hold', protectStock = true, reserveShare = .15,
+        stackShare = 1, listingCap = 3, relistGain = .05, undercutPercent = 0, maxPricePercent = 1.8, matchLowest = true,
+        sellHideNoHistory = true, sellHideBelowFloor = true },
+}
+local function saved(name, change)
+    local settings = { settingsUnits = {} }
+    for key, value in pairs(CARDS[name]) do settings[key] = value end
+    for key, unit in pairs(PERCENT) do
+        settings.settingsUnits[key] = name == 'vendorHunter' and key == 'allMaxGold' and 'exact' or unit
+    end
+    for key, value in pairs(change or {}) do settings[key] = value end
+    return { schemaVersion = 14, settings = settings }
+end
+'''
+
+
+class RenewedProfileTests(unittest.TestCase):
+    def test_a_card_never_changed_moves_to_what_it_sets_now(self):
+        run(BASE + CARDS_37 + r'''for name in pairs(CARDS) do
+            local db = D.open(saved(name))
+            assert(db.profileMoved == name, name)
+            assert(R.matches(db.settings, D.PRESETS[name], D.PRESET_UNITS[name]), name .. ' is the card of now')
+            db.profileMoved = nil
+            assert(D.open(db).profileMoved == nil, 'once')
+        end''')
+
+    def test_one_number_of_the_players_own_keeps_them_all(self):
+        run(BASE + CARDS_37 + r'''for name, card in pairs(CARDS) do
+            local db = D.open(saved(name, { minProfit = 777 }))
+            assert(db.profileMoved == nil)
+            for key, value in pairs(card) do
+                if key ~= 'minProfit' and key ~= 'protectStock' and key ~= 'reserveShare' then
+                    assert(db.settings[key] == value, name .. ' ' .. key)
+                end
+            end
+            assert(db.settings.minProfit == 777 and db.settings.resetMinSure == F.Market.CHECKS.resetMinSure)
+        end''')
+
+    def test_a_setting_the_old_card_did_not_have_stays_the_players(self):
+        run(BASE + CARDS_37 + r'''local db = D.open(saved('hardcore', { disenchantMaxLoss = .4, allBids = false }))
+        assert(db.profileMoved == 'hardcore' and db.settings.allMinSure == .6)
+        assert(db.settings.disenchantMaxLoss == .4 and db.settings.allBids == false)''')
+
+    def test_the_other_profiles_are_left_alone(self):
+        run(BASE + r'''for _, name in ipairs({ 'balanced', 'allDeals' }) do
+            local settings = F.Util.copy(D.DEFAULTS)
+            R.apply(settings, D.PRESETS[name], D.PRESET_UNITS[name])
+            local db = D.open({ schemaVersion = 18, settings = settings })
+            assert(db.profileMoved == nil and R.matches(db.settings, D.PRESETS[name], D.PRESET_UNITS[name]), name)
+        end''')
+
+    def test_the_player_is_told_once(self):
+        lua = fresh_runtime(CARDS_37 + "ForeverFlipData = saved('hardcore')", open_ah=False)
+        lua.execute(r'''local F, n = ForeverFlip, 0
+        for _, line in ipairs(F.Log.history) do
+            if line.text:find('Capital guard profile has new limits', 1, true) then n = n + 1 end
+        end
+        assert(n == 1 and F.db.profileMoved == nil, n)
+        assert(F.UI.currentPreset() == 'hardcore')''')
 
 
 class VendorHunterTests(unittest.TestCase):

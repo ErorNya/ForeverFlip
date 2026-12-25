@@ -68,8 +68,9 @@ The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blo
   was missing. The page has the sales a day, the days of sales to buy, the least Sure of a reset, the time left of a bid and the rest, by strategy.
   How many lots of an item a full scan keeps is on Scanning. An update keeps the values the checks had, so your list stays the same.
 - **Trading profiles were rebuilt and set every number and switch** of Profile, Buying, Deal checks and Selling, and Lots kept on Scanning.
-  Before, some settings kept what you had, so the same profile gave two players different deals. Balanced has the same numbers as before. On the other
-  four Settings says Custom until you click the card again. Vendor hunter lists every lot a merchant pays more for, from 1c.
+  Before, some settings kept what you had, so the same profile gave two players different deals. Balanced has the same numbers as before. If you use
+  Opportunity, Capital guard or Vendor hunter and never changed a number, yours moves to the new ones at the first login and the chat says so.
+  If you did change one, all your numbers stay and Settings says Custom. Vendor hunter lists every lot a merchant pays more for, from 1c.
 - **Capital guard and Vendor hunter show deals in All again.** They turned on Only deals ready to buy and Hide resales with limited data and asked for
   80% and 90% Sure, which together hid every row. Now no profile turns those two filters on, and none asks for more than 60% Sure.
 - **Eight settings are marked Exclusive.** Every profile turns them on, All Deals too, because without them the profit is not real or you could not use
@@ -125,6 +126,14 @@ The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blo
 
 ### Fixed
 
+- **Market reset leaves out resets that will hardly sell.** Least Sure and Skip resets that lose gold did not look at a chance that is only an
+  estimate, marked ~, so Capital guard listed resets with 2% Sure although it asks for 30%. On a real scan its list went from 113 resets to 69.
+- **Minimum Sure also hides Between houses rows in All.** Of 11 such rows on that scan, 8 were below the 60% that Capital guard sets.
+- **Retail has one auction house again.** Since the game's update 12.1.7 the addon took Retail for WoW Forever and kept Alliance and Horde
+  prices apart, and Sync refused the scans. The prices, records and kept scans of both sides are joined at the first login.
+- **The addon's keys and its button in the addon menu say to restart the game** when a new version was installed while it ran.
+  Scan, Post and that button gave an error.
+- **References off also takes the 30-day trend lines out of the Modern tooltip,** as it does in Classic 3.5.
 - **Item tooltips no longer stop the game for a moment.** Over gear without an auction price, such as soulbound gear, the addon read its whole price
   history, about once a minute and also away from the auction house. The first item you pointed at after a login could do the same. It now
   reads the history once after the login, a little in each frame. On copies of real saves such a tooltip took about 100 ms and now takes about 5.

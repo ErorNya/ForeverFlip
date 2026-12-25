@@ -96,8 +96,7 @@ class ChanceTests(unittest.TestCase):
 
 
 class RetailTests(unittest.TestCase):
-    RETAIL = LOSS + '''GetBuildInfo = function() return '12.0.1', '1', 'Nov 1 2026', 120001 end
-    '''
+    RETAIL = "GetBuildInfo = function() return '12.0.1', '1', 'Nov 1 2026', 120001 end\n" + LOSS
 
     def test_a_midnight_blue_gives_one_shard_of_either_rank(self):
         run(self.RETAIL + '''gear[41] = { 3, 220, 2, 11 }; price(243602, 10000); price(243603, 20000)
@@ -184,8 +183,7 @@ class LimitTests(unittest.TestCase):
         assert(not F.Deals.meetsLimits(d, F.Market.thresholds(s)))''')
 
     def test_an_unknown_chance_is_not_held_back(self):
-        run(LOSS + '''F.db.settings.disenchantMaxLoss = 0.1
-        GetBuildInfo = function() return '12.0.1', '1', 'Nov 1 2026', 120001 end
+        run(RetailTests.RETAIL + '''F.db.settings.disenchantMaxLoss = 0.1
         gear[40] = { 2, 197, 4, 11 }; price(243599, 10000); price(243600, 20000)
         assert(DE.evaluate(lots(12000), 40, 1e9).qty == 1)''')
 

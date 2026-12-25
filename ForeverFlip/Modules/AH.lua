@@ -885,11 +885,7 @@ local mySurnamed
 -- Forever's kind, which takes copper. Retail (interface 100000 and up) lists whole silver only even
 -- when SupportsCopperValues() does not say false: its server dropped a post of 299 copper without
 -- an answer, and every price on its market is whole silver.
-A.RETAIL_INTERFACE = 100000
-function A.isRetail()
-    local interface = GetBuildInfo and select(4, GetBuildInfo())
-    return type(interface) == "number" and interface >= A.RETAIL_INTERFACE, interface
-end
+A.isRetail = F.Compat.isRetail
 function A.readPriceStep()
     local ok, copper = pcall(function()
         return AH.SupportsCopperValues()

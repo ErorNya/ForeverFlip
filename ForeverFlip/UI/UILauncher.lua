@@ -258,10 +258,14 @@ end
 
 -- The add-on compartment (the TOC names these three).
 function ForeverFlip_OnCompartmentClick(_, mouse)
-    UI.openFromButton(mouse)
+    if not F.Engine.restartFirst() then
+        UI.openFromButton(mouse)
+    end
 end
 function ForeverFlip_OnCompartmentEnter(_, owner)
-    UI.launcherTooltip(owner)
+    if not F.Engine.staleFiles then
+        UI.launcherTooltip(owner)
+    end
 end
 function ForeverFlip_OnCompartmentLeave()
     if GameTooltip then

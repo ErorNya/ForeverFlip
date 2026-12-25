@@ -3420,6 +3420,12 @@ local function resaleMost(perDay, days)
     return days == math.huge and days or math.max(1, math.floor(perDay * days))
 end
 
+-- Worth less than nothing on average: what a reset loses unsold outweighs what it earns sold.
+function M.resetLoses(d, vendor)
+    local ev = d.guessedSure and M.dealExpected(d, d.guessedSure, vendor) or d.ev
+    return U.finite(ev) and ev <= 0
+end
+
 function M.evaluateMedian(rows, ctx)
     local s = ctx.settings or {}
     local kind = ctx.kind
@@ -3552,23 +3558,25 @@ function M.evaluateMedian(rows, ctx)
     local queue = queueAfterPurchase(h, now, rows, count)
     local sure = siteSureFor(ctx, site, exit, best.qty + held)
         or M.confidence(h, exit, best.qty + held, now, trust, queue, ctx.rounds, site and site.perDay)
-    -- Measured well and unlikely to sell in its days: the profit is only on paper.
-    if (q.reliable or site and site.pairs >= 2) and U.finite(sure) then
-        best.wholeSure = sure
-        if sure < check(s, "resetMinSure") then
-            return nil, "not_selling"
-        end
-    end
-    -- Worth less than nothing on average: what it loses unsold outweighs what it earns sold.
+    -- The median can stand far above today's price, and unsold stock brings half of today's.
+    local trend, _, long = M.longTrend(h, now)
+    local normal = normalPrice(M.usual(h), paidExit(ctx.saleCap), peakBand(trend, long))
+    best.worth = normal and M.net(normal, qty) or nil
     if U.finite(sure) then
         best.evSure = sure
-        -- The median can stand far above today's price, and unsold stock brings half of today's.
-        local trend, _, long = M.longTrend(h, now)
-        local normal = normalPrice(M.usual(h), paidExit(ctx.saleCap), peakBand(trend, long))
-        best.worth = normal and M.net(normal, qty) or nil
         best.ev = M.expectedProfit(net, cost, risk, sure, (ctx.vendor or 0) * qty, best.worth)
     end
-    if best.ev and best.ev <= 0 and check(s, "resetNeedsGain") then
+    -- Sales not measured well: the row shows an estimate (Deals.sureOf), so its limits ask the same one.
+    if q.reliable or site and site.pairs >= 2 then
+        best.wholeSure = sure
+    elseif ctx.sureEstimate then
+        best.guessedSure = ctx.sureEstimate(exit, best.qty + held, ctx)
+    end
+    -- Unlikely to sell in its days: the profit is only on paper.
+    if (best.guessedSure or best.wholeSure or 1) < check(s, "resetMinSure") then
+        return nil, "not_selling"
+    end
+    if check(s, "resetNeedsGain") and M.resetLoses(best, ctx.vendor) then
         return nil, "not_selling"
     end
     -- The money above is judged on all its units; the Sure shown is the price's own (Deals.sureAt).
@@ -3599,10 +3607,10 @@ function M.missed(d, s)
         if units > resetMost(rate, checkMost(s, "resetDays"), d.weak, d.unsold) then
             out = add(out, "resetDays")
         end
-        if d.wholeSure and d.wholeSure < check(s, "resetMinSure") then
+        if (d.guessedSure or d.wholeSure or 1) < check(s, "resetMinSure") then
             out = add(out, "resetMinSure")
         end
-        if d.ev and d.ev <= 0 and check(s, "resetNeedsGain") then
+        if check(s, "resetNeedsGain") and M.resetLoses(d) then
             out = add(out, "resetNeedsGain")
         end
         if (d.lotCount or 0) > checkMost(s, "resetMaxLots") then

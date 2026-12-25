@@ -1,10 +1,11 @@
 """Core.lua: one failing step of login, or of opening or closing the auction house, stops no other."""
 
+import re
 import unittest
 
 import lupa.lua51 as lupa
 
-from test_addon import HERE, load_lua, runtime, toc_files
+from test_addon import ADDON, HERE, load_lua, runtime, toc_files
 
 # The error must reach the report a player copies, under the step's name.
 REPORTED = """
@@ -99,6 +100,24 @@ class NewFileTests(unittest.TestCase):
         client(without='History.lua').execute('''fire('ADDON_LOADED', 'ForeverFlip')
         assert(ForeverFlip.Engine.staleFiles, 'the player is told to restart the game')
         assert(ForeverFlip.db == nil, 'the saved data is left as the game read it')''')
+
+    def test_every_key_and_button_repeats_the_notice_until_the_restart(self):
+        bindings = (ADDON / 'Bindings.xml').read_text(encoding='utf-8')
+        calls = re.findall(r'ForeverFlip\.Engine\.\w+\(\)', bindings)
+        self.assertEqual(len(calls), 6)
+        lua = client(without='History.lua')
+        lua.execute('''fire('ADDON_LOADED', 'ForeverFlip')
+        notices = 0
+        DEFAULT_CHAT_FRAME = { AddMessage = function(_, text)
+            if text:find('Exit the game and start it again', 1, true) then notices = notices + 1 end
+        end }''')
+        calls += ["ForeverFlip_OnCompartmentClick(nil, 'LeftButton')", "SlashCmdList.FOREVERFLIP('')"]
+        for n, call in enumerate(calls, 1):
+            with self.subTest(call=call):
+                lua.execute(call)
+                self.assertEqual(lua.eval('notices'), n)
+        lua.execute('ForeverFlip_OnCompartmentEnter(nil, UIParent) ForeverFlip_OnCompartmentLeave()')
+        self.assertEqual(lua.eval('notices'), len(calls), 'pointing at the button opens no window')
 
 
 if __name__ == '__main__':
