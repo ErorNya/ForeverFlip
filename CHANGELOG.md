@@ -175,12 +175,19 @@ The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blo
   the next search. They now say that the item is loading and get the name when it arrives.
 - **An empty To vendor page no longer says that its deals pass your current limits.** It gave the scan's count of vendor deals beside limits you had changed since. It
   now says that your limits have changed or the lots are gone.
+- **One broken part no longer stops the rest of the addon.** An error in one step of login, or of opening or closing the auction
+  house, stopped every later step, so a broken mail hook also lost the tooltips. Each step now runs on its own, and its error still
+  goes into `/ff bug`.
 
 ### Development
 
 - `/ff client` also sends 30 whispers to your own character and tells how many came back, how fast and whether every byte did.
 - `tools/make_static.py` writes the Cooking and Mining recipes and the station a recipe needs into `RecipeBook.lua`.
 - `tests/saves/3.8.0-beta.2.lua.gz` joins the saves an update is tested with.
+- `Core/Data.lua` had used 183 of the 200 local variables Lua allows in a file, so the packing of the price history moved to
+  `Core/History.lua`. A test fails once a file has fewer than 10 left.
+- `devflow check` and CI read the Lua with luacheck (`.luacheckrc`), which catches a misspelt game name, a missing `local` and a value
+  nothing reads.
 
 ## [3.8.0-beta.2] - 2026-12-24
 

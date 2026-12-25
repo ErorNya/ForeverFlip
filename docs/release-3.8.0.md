@@ -17,4 +17,4 @@ This is the verification record for the stable `v3.8.0` release. The release tit
 
 ## Remaining verification
 
-The [in-game checklist](testing.md#in-game-checklist) has no recorded pass for T1 to T57, T61 to T151 and T153 to T159.
+The [in-game checklist](testing.md#in-game-checklist) has no recorded pass for T1 to T57, T61 to T151 and T153 to T160.

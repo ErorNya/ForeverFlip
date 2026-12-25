@@ -25,13 +25,15 @@ Questions and beta feedback are welcome in the [Forever Flip Discord](https://di
 
 ## Development setup
 
-You need Python 3.12 and, for formatting, [StyLua](https://github.com/JohnnyMorganz/StyLua) 2.6 or newer.
+You need Python 3.12 and, for formatting, [StyLua](https://github.com/JohnnyMorganz/StyLua) 2.6 or newer. To check the Lua code install
+[luacheck](https://github.com/lunarmodules/luacheck) 1.2; its settings, with the game's names the addon may read, are in `.luacheckrc`.
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python tools/devflow.py test          # the whole suite, one process per module
 python tools/devflow.py test test_bids  # only a module or a test name
 stylua --check ForeverFlip
+luacheck ForeverFlip
 python -m pyflakes tools tests
 ```
 
@@ -61,7 +63,7 @@ Then every commit runs the hooks in [.githooks](.githooks) and [`tools/devflow.p
 
 | Hook | What it does |
 |---|---|
-| `pre-commit` | When code changed (`ForeverFlip/`, `tests/`, `tools/`): StyLua check, `pyflakes` and the whole test suite. A failure stops the commit. |
+| `pre-commit` | When code changed (`ForeverFlip/`, `tests/`, `tools/`): StyLua check, luacheck, `pyflakes` and the whole test suite. A failure stops the commit. |
 | `post-commit` | Copies the installed addon and its `ForeverFlip*.lua` saved data to `D:\Projects\ForeverFlip Back\auto-install-<time>` (the last five are kept; `FF_BACKUPS` moves them), installs `ForeverFlip/` into the game's `Interface/AddOns` (a `/reload` in game picks it up; a full restart when a file was added or removed), then pushes `main` to GitHub. |
 
 Nothing else is published automatically: a release needs a tag (see [Releasing](#releasing)), which
@@ -139,6 +141,7 @@ $version = Read-Host "Approved version without the v prefix"
 python tools/devflow.py prepare $version
 python tools/preview_release.py --version $version --check
 stylua --check ForeverFlip
+luacheck ForeverFlip
 python -m pyflakes tools tests
 python tools/build.py --output dist
 ```

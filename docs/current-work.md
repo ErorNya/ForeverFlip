@@ -121,6 +121,13 @@ From a player's reports of 25 December on 0x38b2, not checked in the game yet (T
 - Found beside it and left as it is: `Data.commitStats` puts the recounted sales in place in one frame, 415 ms outside the game for one save. It
   happens once, on the first login after an update that changes `STATS_VERSION`, and only with raw scans kept.
 
+From the comparison with large addons on 25 December (`docs/research/engineering-techniques-2026-12-25.md` in the workspace), written and
+not checked in the game (T160):
+- Login and each auction house visit run every step on its own (`step` in `Core.lua`), so one error stops no other step.
+- The packing of the price history is `Core/History.lua`, because `Data.lua` had 183 of Lua's 200 locals. A running game has to be
+  restarted once for the new file.
+- `devflow check` and CI run luacheck (`.luacheckrc`).
+
 From a test report of 25 December on the local 3.8.0 (FF-01 to FF-07, AH-01 to AH-03), all fixed with a test each, not checked in the game (T153 to T156):
 - The counts of the Deals menu are renewed after a scan on every page of the group (`UI.recountChips`).
 - Lots of gear keep their link, and a row without one shows its version by `GameTooltip:SetItemKey` (`AH.versionOf`).

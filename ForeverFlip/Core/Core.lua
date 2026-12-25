@@ -1326,11 +1326,21 @@ local function attachHouse(opening)
     end
 end
 
+-- One step of login or of a visit, on its own: its error is reported with the stack and the next step
+-- still runs. xpcall passes no arguments in Lua 5.1, so a step that takes some is a closure.
+local function step(name, fn)
+    local ok, err = xpcall(fn, trace)
+    if not ok then
+        E.report(name .. ": " .. err)
+    end
+end
+
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
-        -- F.Rules is missing when a build of the same version brought new files to a running game.
-        if (listed and F.version and listed ~= F.version) or not F.Rules then
+        -- F.Rules or the history half of F.Data (History.lua) is missing when a build of the same
+        -- version brought new files to a running game.
+        if (listed and F.version and listed ~= F.version) or not F.Rules or not F.Data.openChunks then
             E.staleFiles = listed or F.version
             staleFiles(E.staleFiles)
             return
@@ -1340,25 +1350,31 @@ local function addonLoaded(addon)
         E.noSavedData = type(ForeverFlipData) ~= "table"
         ForeverFlipData = F.Data.open(ForeverFlipData)
         F.db = ForeverFlipData
-        F.Data.adoptEndings(F.db)
+        -- Without the saved data nothing works, so it is opened plainly. Every step from here stands
+        -- alone: a failing hook must not take the tooltips and the login tasks with it.
+        step("Data.adoptEndings", function()
+            F.Data.adoptEndings(F.db)
+        end)
         -- Before the dialog below: its text and buttons are translated when it is built.
-        F.Locale.apply(F.db.settings.language)
+        step("Locale.apply", function()
+            F.Locale.apply(F.db.settings.language)
+        end)
         if F.selectInterface then
-            F.selectInterface()
+            step("selectInterface", F.selectInterface)
         end
         -- The merchant, mail and setup windows may open before the auction house does: the look,
         -- the accent and the text size are theirs too.
         if F.UI and F.UI.theme and F.UI.theme.applyPreferences then
-            F.UI.theme.applyPreferences()
+            step("UI.theme", F.UI.theme.applyPreferences)
         elseif F.UI and F.UI.common.paintMeanings then
-            F.UI.common.paintMeanings()
+            step("UI.paintMeanings", F.UI.common.paintMeanings)
         end
         if E.noSavedData and F.UI and F.UI.noSavedData then
-            F.UI.noSavedData()
+            step("UI.noSavedData", F.UI.noSavedData)
         end
-        F.Log.init()
+        step("Log.init", F.Log.init)
         if F.Log.dev() then
-            E.freezeConstants()
+            step("Engine.freezeConstants", E.freezeConstants)
         end
         local fit = F.db.fitDropped
         if type(fit) == "table" then
@@ -1366,16 +1382,18 @@ local function addonLoaded(addon)
             local text = "Saved data neared the client's limit: %d items not seen for the longest time were forgotten."
             F.Log.add("info", string.format(F.Locale.text(text), tonumber(fit.items) or 0))
         end
-        E.hookReplicate()
-        F.AH.hookBrowse()
-        F.AH.hookRequests()
-        F.Crafting.watchCrafts()
-        E.rehome()
-        E.applyCut()
-        F.Mail.hook()
-        F.Merchant.hook()
-        F.Compat.onBagClick(E.keepClick)
-        F.Share.register()
+        step("Engine.hookReplicate", E.hookReplicate)
+        step("AH.hookBrowse", F.AH.hookBrowse)
+        step("AH.hookRequests", F.AH.hookRequests)
+        step("Crafting.watchCrafts", F.Crafting.watchCrafts)
+        step("Engine.rehome", E.rehome)
+        step("Engine.applyCut", E.applyCut)
+        step("Mail.hook", F.Mail.hook)
+        step("Merchant.hook", F.Merchant.hook)
+        step("Compat.onBagClick", function()
+            F.Compat.onBagClick(E.keepClick)
+        end)
+        step("Share.register", F.Share.register)
         -- The price packs are addons of their own that need this one (so they stay off when it is
         -- disabled): they load after it, and the import starts once every addon has loaded.
         E.deferLogin("raw_import", function()
@@ -1395,7 +1413,7 @@ local function addonLoaded(addon)
         -- hook before any bag, merchant or auction row can be hovered, including
         -- the very first frame after login. The heavier cleanup jobs stay deferred.
         if F.UI and F.UI.tooltips then
-            F.UI.tooltips()
+            step("UI.tooltips", F.UI.tooltips)
         end
     end
     if F.UI and F.UI.awaitingHouse and AuctionHouseFrame then
@@ -1403,7 +1421,7 @@ local function addonLoaded(addon)
     end
     -- The profession book loads on demand (or is already there): our button goes under it.
     if (addon == "ForeverFlip" or addon == "Blizzard_ProfessionsBook") and F.UI and F.UI.professionBook then
-        F.UI.professionBook()
+        step("UI.professionBook", F.UI.professionBook)
     end
 end
 
@@ -1502,30 +1520,38 @@ local function openHouse()
     end
     -- Each visit spends on its own; a bid counted in an earlier one is not taken off this one's.
     E.spent = 0
-    E.visitGold = E.wallet()
+    step("Engine.wallet", function()
+        E.visitGold = E.wallet()
+    end)
     E.visit = (E.visit or 0) + 1
-    F.AH.refreshPlayer()
-    E.rehome() -- the rules or the region may not have been told at login
-    rememberHomeScope()
-    F.AH.readPriceStep()
-    F.Trade.readDurations()
-    E.house = E.detectHouse()
-    E.applyCut()
+    step("AH.refreshPlayer", F.AH.refreshPlayer)
+    step("Engine.rehome", E.rehome) -- the rules or the region may not have been told at login
+    step("rememberHomeScope", rememberHomeScope)
+    step("AH.readPriceStep", F.AH.readPriceStep)
+    step("Trade.readDurations", F.Trade.readDurations)
+    step("Engine.detectHouse", function()
+        E.house = E.detectHouse()
+    end)
+    step("Engine.applyCut", E.applyCut)
     local scope = E.scope()
     -- Price checks are kept for the house they were made at: another house's cheapest prices
     -- would price posts and call own auctions undercut here.
     if E.openedScope and E.openedScope ~= scope and F.Trade.forgetHouse then
-        F.Trade.forgetHouse()
+        step("Trade.forgetHouse", F.Trade.forgetHouse)
     end
     E.openedScope = scope
-    F.Scan.restore(scope)
-    F.Scan.resume(scope)
+    step("Scan.restore", function()
+        F.Scan.restore(scope)
+    end)
+    step("Scan.resume", function()
+        F.Scan.resume(scope)
+    end)
     -- The page draws on open. Mark the visit first so this draw also consumes pending changes.
     E.changed()
     paint, tick = 0, 0
     if F.UI then
-        attachHouse(true)
-        F.UI.auctionHouseShown()
+        attachHouse(true) -- ui.attach is already caught inside
+        step("UI.auctionHouseShown", F.UI.auctionHouseShown)
     end
     F.Trade.ownedDue = 0
 end
@@ -1535,22 +1561,22 @@ local function closeHouse()
     if F.UI then
         F.UI.awaitingHouse = nil
     end
-    F.AH.throttleReset()
-    F.AH.clearItemListeners()
-    F.Scan.stop()
-    F.Trade.releasePost()
+    step("AH.throttleReset", F.AH.throttleReset)
+    step("AH.clearItemListeners", F.AH.clearItemListeners)
+    step("Scan.stop", F.Scan.stop)
+    step("Trade.releasePost", F.Trade.releasePost)
     F.Trade.checkQueue = nil
-    F.Trade.dismissPostWarning()
+    step("Trade.dismissPostWarning", F.Trade.dismissPostWarning)
     F.Trade.checkingOwned = nil
     F.Trade.held = {}
-    F.Deals.clear()
-    F.Sniper.reset()
+    step("Deals.clear", F.Deals.clear)
+    step("Sniper.reset", F.Sniper.reset)
     F.Shopping.lookup = nil
-    F.Trade.cancel()
+    step("Trade.cancel", F.Trade.cancel)
     E.house = nil
-    E.applyCut()
+    step("Engine.applyCut", E.applyCut)
     if F.UI then
-        F.UI.auctionHouseClosed()
+        step("UI.auctionHouseClosed", F.UI.auctionHouseClosed)
     end
 end
 
@@ -1579,19 +1605,19 @@ local function recordMoney(event, firstLogin)
             F.Merchant.watchBuyback(false)
         end
     end
-    F.Analytics.recordGold()
+    step("Analytics.recordGold", F.Analytics.recordGold)
     if event == "PLAYER_ENTERING_WORLD" then
-        rememberHomeScope()
-        F.Crafting.saveProfile()
-        F.Trade.repairInvoices()
-        F.AH.readPriceStep() -- the Sell page prices posts before the auction house opens
-        F.Trade.readDurations()
-        F.Log.entered()
+        step("rememberHomeScope", rememberHomeScope)
+        step("Crafting.saveProfile", F.Crafting.saveProfile)
+        step("Trade.repairInvoices", F.Trade.repairInvoices)
+        step("AH.readPriceStep", F.AH.readPriceStep) -- the Sell page prices posts before the auction house opens
+        step("Trade.readDurations", F.Trade.readDurations)
+        step("Log.entered", F.Log.entered)
         if F.UI and F.UI.enteredWorld then
-            F.UI.enteredWorld()
+            step("UI.enteredWorld", F.UI.enteredWorld)
         end
-        F.Advisor.login()
-        F.Advisor.bagsChanged()
+        step("Advisor.login", F.Advisor.login)
+        step("Advisor.bagsChanged", F.Advisor.bagsChanged)
         if firstLogin then
             F.Share.later(8, function()
                 for _, line in ipairs(F.Mail.deadlines()) do
@@ -1641,7 +1667,7 @@ local function logout()
     -- Each is timed into the trace (all of them in DEV mode, else the slow ones): the logout is the
     -- frame a /reload waits for.
     local dev = F.Log.dev()
-    local function step(name, fn, ...)
+    local function timed(name, fn, ...)
         local t0 = F.Log.ms()
         E.try(name, fn, ...)
         local spent = F.Log.ms() - t0
@@ -1650,15 +1676,15 @@ local function logout()
         end
     end
     -- Records compressed in memory come back first: every step below and the file see them as before.
-    step("Data.thawAll", F.Data.thawAll, F.db)
-    step("Crafting.settle", F.Crafting.settle, true)
-    step("Analytics.recordGold", F.Analytics.recordGold)
-    step("Advisor.logout", F.Advisor.logout)
+    timed("Data.thawAll", F.Data.thawAll, F.db)
+    timed("Crafting.settle", F.Crafting.settle, true)
+    timed("Analytics.recordGold", F.Analytics.recordGold)
+    timed("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
-    step("Scan.save", F.Scan.save)
+    timed("Scan.save", F.Scan.save)
     F.Log.traceCensus("logout")
     -- Each house's item records as a few long strings: the file then keeps every item (D.chunkHistories).
-    step("Data.chunkHistories", F.Data.chunkHistories, F.db)
+    timed("Data.chunkHistories", F.Data.chunkHistories, F.db)
     -- Last: a file the client cannot read loses everything at the next logout (D.fitSave).
     local t0 = F.Log.ms()
     local ok, count, dropped = pcall(F.Data.fitSave, F.db, ForeverFlipRaw)

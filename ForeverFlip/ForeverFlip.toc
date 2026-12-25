@@ -39,6 +39,7 @@ Core\Log.lua
 Modules\Market.lua
 Core\Rules.lua
 Core\Data.lua
+Core\History.lua
 Modules\Shopping.lua
 Modules\ShoppingImport.lua
 Modules\Sellers.lua

@@ -66,6 +66,15 @@ jobs:
         if: runner.os == 'Linux'
         run: stylua --check ForeverFlip
 
+      # Reads the Lua without running it: misspelt names and unused values (.luacheckrc).
+      - name: Check the Lua
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/luacheck" \
+            "https://github.com/lunarmodules/luacheck/releases/download/v1.2.0/luacheck"
+          chmod +x "$RUNNER_TEMP/luacheck"
+          "$RUNNER_TEMP/luacheck" ForeverFlip -q
+
       - name: Check the Python (unused imports, undefined names)
         if: runner.os == 'Linux'
         run: python -m pyflakes tools tests

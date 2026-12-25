@@ -3,7 +3,7 @@
 Git runs it through the hooks in .githooks (enable them once with
 `git config core.hooksPath .githooks`):
 
-    pre-commit   python tools/devflow.py check     style check and tests (when code changed)
+    pre-commit   python tools/devflow.py check     style and Lua checks, tests (when code changed)
     post-commit  python tools/devflow.py publish   install into the game, push main to GitHub
 
 Other commands:
@@ -45,6 +45,8 @@ Settings (environment variables or `git config`):
                               other usual places); the addon is installed there too when found
     FF_STYLUA / ff.stylua   the StyLua executable (default: ..\\.tools\\stylua\\stylua.exe or
                               stylua on PATH); the style check is skipped when none is found
+    FF_LUACHECK / ff.luacheck the luacheck executable (default: ..\\.tools\\luacheck\\luacheck.exe or
+                              luacheck on PATH); the Lua check is skipped when none is found
     FF_SYNC / ff.sync       the Sync repository (default: ..\\sync); release writes the version
                               there too, commits, tags and pushes it with the addon
     FF_NO_PUSH=1             commit without pushing
@@ -87,7 +89,8 @@ RETAIL_PATHS = [
     r"D:\World of Warcraft\_retail_",
 ]
 STYLUA_PATHS = [str(ROOT.parent / ".tools" / "stylua" / "stylua.exe")]
-CODE = ("ForeverFlip/", "tests/", "tools/", ".stylua.toml", "requirements-dev.txt")
+LUACHECK_PATHS = [str(ROOT.parent / ".tools" / "luacheck" / "luacheck.exe")]
+CODE = ("ForeverFlip/", "tests/", "tools/", ".stylua.toml", ".luacheckrc", "requirements-dev.txt")
 # Text from git, gh and the tests is UTF-8, and so is a commit message: Python's default on Windows,
 # the ANSI code page, cannot encode every character a message may hold, and git reads its bytes as UTF-8.
 TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
@@ -119,12 +122,21 @@ def staged_code() -> bool:
     return any(n.startswith(CODE) or n in CODE for n in names)
 
 
-def stylua() -> str | None:
-    given = setting("FF_STYLUA", "ff.stylua")
-    for candidate in ([given] if given else []) + STYLUA_PATHS:
+def executable(name: str, key: str, paths: list[str], on_path: str) -> str | None:
+    """A tool from its setting, then from the workspace's .tools, then from PATH."""
+    given = setting(name, key)
+    for candidate in ([given] if given else []) + paths:
         if candidate and pathlib.Path(candidate).is_file():
             return candidate
-    return shutil.which("stylua")
+    return shutil.which(on_path)
+
+
+def stylua() -> str | None:
+    return executable("FF_STYLUA", "ff.stylua", STYLUA_PATHS, "stylua")
+
+
+def luacheck() -> str | None:
+    return executable("FF_LUACHECK", "ff.luacheck", LUACHECK_PATHS, "luacheck")
 
 
 # tests
@@ -234,6 +246,14 @@ def check() -> int:
             return 1
     else:
         say("StyLua not found: style check skipped")
+    linter = luacheck()
+    if linter:
+        # Its settings, with the game's names the addon may read, are in .luacheckrc.
+        if subprocess.run([linter, "ForeverFlip", "-q"], cwd=ROOT).returncode != 0:
+            say("luacheck: the Lua code has warnings, nothing was committed")
+            return 1
+    else:
+        say("luacheck not found: Lua check skipped")
     if pyflakes() != 0:
         say("pyflakes: the Python is not clean, nothing was committed")
         return 1

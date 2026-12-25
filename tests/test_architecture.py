@@ -53,7 +53,8 @@ class LayerTests(unittest.TestCase):
         walk = re.compile(r'\b(?:pairs|next)\s*\(\s*(?:h|(?:\w+\.)*history\s*\[[^]]+\])\s*[,)]')
         found = {}
         for path in toc_files():
-            if 'Libs' in path.parts or path.name == 'Data.lua':
+            # History.lua packs the records and Data.lua moves them between houses: both handle them raw.
+            if 'Libs' in path.parts or path.name in ('Data.lua', 'History.lua'):
                 continue
             text = re.sub(r'--[^\n]*', '', path.read_text(encoding='utf-8'))
             self.assertNotRegex(text, walk, f'{path.name}: use Data.openHistory before walking a record')
