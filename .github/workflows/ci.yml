@@ -55,7 +55,7 @@ jobs:
             Windows) asset=stylua-windows-x86_64.zip ;;
             *) asset=stylua-linux-x86_64.zip ;;
           esac
-          curl -fsSL -o "$RUNNER_TEMP/stylua.zip" \
+          curl --proto "=https" -fsSL -o "$RUNNER_TEMP/stylua.zip" \
             "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.6.0/$asset"
           # Python, not unzip: the Windows runner has no unzip.
           python -m zipfile -e "$RUNNER_TEMP/stylua.zip" "$RUNNER_TEMP/stylua"
@@ -70,7 +70,7 @@ jobs:
       - name: Check the Lua
         if: runner.os == 'Linux'
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/luacheck" \
+          curl --proto "=https" -fsSL -o "$RUNNER_TEMP/luacheck" \
             "https://github.com/lunarmodules/luacheck/releases/download/v1.2.0/luacheck"
           chmod +x "$RUNNER_TEMP/luacheck"
           "$RUNNER_TEMP/luacheck" ForeverFlip -q
