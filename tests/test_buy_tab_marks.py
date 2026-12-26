@@ -61,8 +61,8 @@ class OwnAuctionTests(unittest.TestCase):
         assert(column=='only yours?' and note:find('did not answer. The scan 30 min ago',1,true),column..note)
         assert(UI.common.ownedWord(T.owned[1])=='only yours?')
         T.prices[T.owned[1].key]={at=now,rows={}}
-        local word,sure=UI.common.ownedWord(T.owned[1])
-        assert(word=='only yours' and sure,'a search told it')''')
+        local word,saleChance=UI.common.ownedWord(T.owned[1])
+        assert(word=='only yours' and saleChance,'a search told it')''')
         clean(lua)
 
     def test_silence_alone_never_says_only_yours(self):

@@ -62,7 +62,8 @@ A successful read or a confirmed empty list resets the extra delay.
    shows how long each phase took in the last scan. While the server answers, bulk
    checks and background queries pause. A direct click can still request an individual check.
    The addon also preloads item data from this house's history, scanning up to 400 keys in 2 ms
-   per frame. The item queue sends up to 100 requests every 0.1 seconds with a 4 ms budget and
+   per frame. Items whose kind an earlier scan has saved (`itemKinds`) are asked for after the others, because their rows are read
+   without that data. The item queue sends up to 100 requests every 0.1 seconds with a 4 ms budget and
    400 outstanding slots. These requests use the item cache, leaving the auction channel free.
 
    **Completeness.** A complete `REPLICATE_ITEM_LIST_UPDATE` ends the wait immediately. WoW
@@ -123,7 +124,8 @@ Other large passes work the same way, in at most a quarter of a frame together: 
 shares is decoded and merged up to 4 ms a frame (`Share.work`), and the Analytics market lists of a history of more than 2 000 items are
 worked out a slice per frame (`Analytics.step`), showing the previous lists until the new ones are
 ready. Between houses has no previous rows after the first scan of a session, so while its page is open the comparison goes
-first and gets the share of a full scan.
+first and gets the share of a full scan. An item that joins a house or comes in a shared scan is compared alone and the other rows stay. A page
+gathers such items for 10 seconds, the count on the tab for 60. A new scan, new site prices or rows older than 10 minutes mean every item again.
 
 If another addon requests a full scan, Forever Flip reads the same result and treats the 15-minute
 window as used. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
@@ -213,9 +215,9 @@ Eight units of a commodity gone from shared scans over 24 hours give six a day, 
 ([Above the usual price](analytics-model.md#2-formulas)). **Sells in** divides the selected quantity by that rate.
 This measures how fast the market could absorb the units. Other sellers may be ahead in the queue.
 
-- The site also sends a **forecast** of Est./day and Sure made from days of hourly data. It is used in place of the player's own scans until
-  they have watched the item for longer (`Deals.siteStands`), on every page and when a scan looks for deals. After one pair of scans
-  15 minutes apart the own figure used to take over, and a house with 865 resale deals was left with one.
+- Sync requests the sales rate and hours watched (`fr`). The [0x38 reader](saved-data.md#profiles-and-prices-from-0x38)
+  extracts those same fields from an older `fc` record. The addon estimates Sale chance for the
+  requested quantity and time. A local resale with usable Full scan evidence keeps its own forecast.
 - **Site** supplies an estimate when there is no usable local rate. The snapshot must match the
   item, auction house and timestamp. The same seven-day limit and ten-minute clock tolerance
   apply as for the price import. A missing or zero decline leaves demand unknown.
@@ -226,7 +228,7 @@ This measures how fast the market could absorb the units. Other sellers may be a
   A site observation older than three hours cannot supplement a fresh local measurement.
 - **Est./day** marks a site estimate with `~` in orange. Estimates over three hours old appear
   in grey. Hover over **Sells in** to check the source and age of a website observation.
-  When local evidence is thin, a site estimate can also contribute to **Sure**. The tilde
+  When local evidence is thin, a site estimate can also contribute to **Sale chance**. The tilde
   identifies an estimate. Only a live check can confirm the listing for purchase.
 
 ### Sales calibration on 14 December 2026
@@ -275,7 +277,7 @@ no units qualified locally, and 126 had only whole-lot disappearances. Peer esti
 was 57.25 units/day as displayed, 58.34 with local observations alone, 58.34 counting whole lots
 in full instead of half and 55.27 without the four smoothing hours. Against the narrower proven
 series the last three differences were 2.14, 3.64 and 3.15 respectively. This evidence does not
-support changing both Est./day and Sure by a fixed factor.
+support changing both Est./day and the sale probability by a fixed factor.
 
 **Direct pack check.** The installed 14 December pack at 20:04 UTC had 8,411 matching positive
 records with enough hours. Only 2,067 had numeric estimates, all stale from 12 December. For reference,
@@ -292,7 +294,7 @@ net plus 266 cut. The two-hour post recorded 250.63/day. In the 2 to <10 band th
 lower bound was 242.63 units/day (one observation, no other populated bands). For that day and item
 the site had 23 hours of data with 307 proven and 1,112 inferred units. The corresponding daily
 gaps were 69.72 against proven, 1,230.07 against combined and 2,078.41 against net drops.
-The recorded one-unit Sure was zero and the post sold. One more post was unresolved. A player's
+The historical one-unit forecast used through 0x38 was zero and the post sold. One more post was unresolved. A player's
 sales give a lower bound on market demand and a single short listing cannot validate a 48-hour
 probability. Keep the existing formulas pending more resolved posts, including expiries.
 
@@ -361,9 +363,8 @@ usual price, the sales history and the money limits. Output: the best deal, or a
 none.
 
 The fixed numbers below are the starting values of `Market.CHECKS`, which
-[Settings → Deal checks](user-guide.md#deal-checks) shows as settings. `Market.missed` weighs a deal
-against those starting values, whatever the player set, and names the checks it does not pass (`d.missed`).
-Such a deal sorts under the others. `Rules.EXCLUSIVE` lists the checks every profile turns on.
+[Settings → Deal checks](user-guide.md#deal-checks) shows as settings. `Market.passes` says whether a listed
+deal still passes them after its Sale chance or the settings changed. `Rules.EXCLUSIVE` lists the checks every profile turns on.
 
 ### Vendor deal
 
@@ -384,14 +385,18 @@ With **Leave for others** set, the priciest of the cheap units are not bought.
 
 Try every prefix of the cheapest listings the scan kept. For a prefix that ends at listing *i*:
 
-1. **Exit price** is the price the Sell page will suggest once the lots are bought
-   (`Market.postPrice`, the one sell price of the tooltip, the Sell page and Resale): one undercut
-   below the cheapest unit left after buying, unless that unit asks more than **Max price %** of the
-   usual price (then one step below the usual price), and never above what buyers really paid
-   (`Market.saleCap`). The reason (`exitWhy`: undercut, sales or usual) is shown on the Resale
-   panel and under the tooltip's recommendation. While no sale of the item was seen there is no
+1. **Exit price** starts with the cheapest unit left after buying. Best compares the competitive
+   price from `Market.postPrice` with observed sales (`Market.saleCap`) and, where it falls between
+   them, the usual price. It checks each price against the buying limits and demand for the
+   quantity left to sell. The Resale panel shows where the winning price came from.
+   While no sale of the item was seen there is no
    `Market.saleCap`, and the price is at most the usual price of the last days (`Market.medianTarget`, from three days on,
    `exitWhy = "median"`): the next lot shows what a seller asks, not what a buyer pays.
+
+   `Trade.postLimit` is the lower of **Ignore prices above** and `Market.fakeAbove`: 3 × the usual price, the 30-day price
+   or what buyers really paid, whichever is highest. On one house 4.4% of the units listed asked more than 3 times the usual or 30-day price, and
+   0.6% of the units seen going did. With the setting off, 33 of about 4,200 resales aimed at more than 50 times the usual price
+   and made 40,000g of the 65,000g of profit listed.
 2. **Profit** = `net(exit, qty) − cost − deposit risk`.
    - `net` removes the [auction cut](#auction-houses-and-the-cut).
    - The deposit risk counts the deposits lost if the lots do not sell: one per auction for items and
@@ -406,11 +411,9 @@ Try every prefix of the cheapest listings the scan kept. For a prefix that ends 
        60% of it for 2, 8 or 24 hours and at least 1 copper; Retail is taken at 15%, 30% or 60% and at
        least 1 silver. A deposit of exactly 1 silver learned in WoW Forever is not used, because it can
        date from November 2026, when that was the minimum.
-   - Every deposit (deal advice, the sniper, merchant offers, crafting, bids, posts, cancels and the
-     anti-undercut plan) comes from one function, `Market.postDeposit`, for the duration the item's
-     post would go for: the Duration setting, or under Auto the item's own choice (the deposits
-     expected lost before it sells, the longer duration when two are close, 24 hours while its
-     sales are not known). A cancel of a post Forever Flip did not make counts it as an 8-hour post.
+   - A resale uses the deposit for the duration Best picks after buying (`Market.dealTerm`).
+     The Selling form can override the duration for posts. A cancel of a post Forever Flip did
+     not make counts it as an 8-hour post.
 3. **Demand.** The sales estimate at the exit price, multiplied by the item's
    [trust factor](#accounting).
    - With no scan pair yet, the item is still collecting data and gets no resale (`resaleNeedsData`).
@@ -425,9 +428,9 @@ Try every prefix of the cheapest listings the scan kept. For a prefix that ends 
 5. **Peak.** Every item with daily records keeps a long price (`h.lp`): its usual price averaged
    with a 30-day half-life. Once that is a week old (`h.lpAt`), `Market.longTrend` compares: the
    usual price 30% or more above it is a **peak**, 25% or more below it a **dip**. On a peak an exit
-   from 1.6 × the long price (`M.PEAK_HIGH`) counts as 90% as sure (`M.PEAK_SURE`), because such posts sold in
-   9 of 10 cases Sure gave them. 1.3 × the long price is
-   tried as an exit of its own (`exitWhy = "long"`); the exit expected to bring the most still
+   from 1.6 × the long price (`M.PEAK_HIGH`) keeps 90% of the base chance (`M.PEAK_CHANCE`),
+   because only 9 in 10 of the sales forecast at a peak came through. The addon also tries
+   1.3 × the long price as an exit of its own (`exitWhy = "long"`). The highest expected return
    wins. A peak passes, and the long price is where the market comes back to. A dip changes no
    deal: the tooltip only says so.
 
@@ -445,7 +448,7 @@ the same item. A live check is still required before a purchase.
 A first scan can identify a resale lead with up to five units at the lowest price,
 additional support near the next price, and a positive margin after the cut and deposit.
 The lead must meet the spending, stock, price and return checks. It has no measured
-sales rate or Sure score. A positive vendor offer that misses only the total profit
+sales rate or Sale chance. A positive vendor offer that misses only the total profit
 or return test can also appear for review. Disenchant shows a profitable piece of
 gear for review when it misses the minimum profit, return or spending limit.
 
@@ -464,68 +467,70 @@ measured, and it is then marked as speculative. A reliable sample with zero dema
 
 A reset is left out when it needs more than 40 auctions (`resetMaxLots`) or its units do not sell in three
 days (`resetDays`). It is also left out when more than one undercut is expected before they do (`resetMaxCuts`),
-when Sure is below 10% (`resetMinSure`) or when it loses on average (`resetNeedsGain`). While the item's own sales are not
+when Sale chance is below 10% (`resetMinSaleChance`) or when it loses on average (`resetNeedsGain`). While the item's own sales are not
 measured well, both use the estimate the row shows with a `~`. Without an estimate they do not apply.
 
 **Profit** assumes every unit sells. **Expected** takes the chance of a sale and the loss on
 failure into account. A `~` marks an estimate from other gear endings or similarly priced gear.
 The coverage count shows how many deals had a usable estimate. Expected excludes the rest.
-**Minimum Sure** and **Hide resales with limited data** narrow **All** only. The **Market reset** list goes by
-`resetMinSure`.
+**Minimum sale chance** and **Hide resales with limited data** narrow the **Market reset** list too, after
+`resetMinSaleChance` ([Which rows Deals shows](#which-rows-deals-shows)).
 
-### Sure: how sure a resale is to pay back
+### Sale chance
 
-`Market.confidence`, shown as **Sure** on the Deals page (`Deals.sure`, live: it ages with the
-data). A number from 0 to 100%: the chance that buyers take a lot listed at its Sells at price
-within 2 days (`M.SURE_HOURS`).
+A resale has one probability for all the units left to sell. For example, a player holds 10,
+buys 20 and lists at 50s. If 7 cheaper units are left, buyers must take those 7 and all 30 of
+the player's units. The sale price and quantity can change the chance even between scans.
 
-| Part | What it is |
-| --- | --- |
-| n | Units seen bought at 85% of the price or more (`M.SOLD_FLOOR`), in h hours of lot-tracked scans (decayed). Est./day counts the same sales. |
-| real | `(part + whole / 2) / (part + whole)` of those units (`M.SURE_LOT_WEIGHT`). A lot bought in part is a purchase; a lot that vanished whole may have been cancelled or moved and counts half. Est./day counts it at 0.85 (`M.LOT_WEIGHT`), which made the sum of its figures match what sold; for Sure half was more accurate. |
-| trust | Own results of the item: stock that did not sell lowers it (`Deals.trust`). |
-| m | Units per purchase near the price (`M.purchaseSize`, at least 1). Four units bought at once are one buyer. |
-| ahead | Units listed below the price at the last scan (`M.listedBelow`), or in a price check up to 5 minutes old that is newer than the scan (`Trade.unitsBelow`): buyers take them first. |
-| P | `P(B >= ceil((1 + ahead) / m))`, B the purchases in 48 hours: negative binomial of a `Gamma((n·real/m + 0.5)·trust, (h + 4) / 24 days)` rate. Before any scan the item counts as half a purchase in 4 hours (`M.SURE_PRIOR`, `M.SURE_PRIOR_HOURS`). |
-| fresh | `0.5 ^ (age / 30 days)` (`M.AGE_HALF_LIFE`). Sure from data 1 to 7 days old was right to within a tenth, so its age is shown beside it from 6 hours on (`M.SHOW_AGE`). |
+Best compares prices over the longest listing the client offers, usually 24 h on WoW Forever
+and 48 h on Retail. For each price, `Market.listingValue` weighs the proceeds after the cut and
+the value of any unsold stock against the cost and expected lost deposits over that period.
+If Best picks a shorter duration, the winning price gets a fresh forecast for that listing.
+Deals shows that chance and uses it for Expected. It ignores manual choices in Selling.
+Fixing a duration in Selling compares all prices over just that one listing.
+On Undercuts, Wait uses the time left. A new listing
+uses the new duration. The addon reads the three times from the game's Sell window labels once
+and saves them separately for each client.
 
-`Sure = P × fresh`, and at most 50% while nobody was seen paying the price (`M.UNSEEN_SURE_MAX`), or 60% when the
-site counted sales (`M.RATE_SURE_MAX`). A Sure from such a rate (`M.rateConfidence`) is multiplied by `usual / price` above
-the usual price, today's or the median of the last days, whichever is higher: the rate counts units of any price. Rivals who undercut, a price war and a shelf cleared in one go take
-nothing off: the sales were counted while all that went on, and the cheaper lots are already the queue. A price war is
-said beside the number. In 47,825 forecasts of one house the earlier formula, with those discounts, said 25% on average
-and 72% sold. This one says 70% (the note `docs/research/formulas-evidence-2026-12-23.md` in the workspace has the
-measurements).
+For a local resale, **Full scan** supplies the prices, quantities and sales history.
+A price check can change the offer. The local forecast still uses the scan's sales and price levels.
+Sorting, the `chance>50` filter, the displayed percentage and **Expected** reuse the
+forecast for that offer.
 
-A vendor deal is 100% (a merchant pays at once). Sure is about one unit at a price, whatever the quantity
-(`Deals.sureAt`). For more units Deals adds the chance that all of them sell (`Deals.stackSure`). A dearer price can read a percent or two surer than a cheaper
-one, because the usual purchase is read near each price. The tooltip's Recommendation weighs the auction house by the same expected
-money as My items and takes a vendor when the gain is under 10%. It never picks the auction house at a Sure under 10%
-(`M.SURE_UNLIKELY`): with no other route it says to hold. Before two full
-scans have tracked the item's lots, only the older measure is there: units that disappeared near
-the price (`h.flow`), which also counts expired, cancelled and reposted lots. Sure is then reckoned
-from those with every unit counted as a whole lot (real = 1/2) and capped at 50%
-(`M.FLOW_SURE_MAX`): a disappearance is no purchase seen. Green from 70%, yellow from 40%,
-red below. `site/forecasts.py` is the same formula for the site, and its test compares the two. The site counts the purchases from 95% of the
-price for Sure (`SURE_FLOOR`), because it watches for days. Gear gets a forecast for each ending from that ending's own sales; the
-item's usual ending stands in for 24 hours of them.
+An item with no sales in the scan gets the chance Est./day goes by (`Deals.saleChanceOf`): the site's hours or its month of daily
+records, other versions of the gear or similar items, then how often its own listings go. It carries a `~`. When the similar
+gear never sold and the item's own listings say nothing, the chance is 0%. A dash is left for an offer whose lots or scan the
+addon no longer has.
 
-An item the site has watched for longer than the own scans takes the site's Sure (`Deals.siteSure`). The site works it out at the usual
-price, behind every cheaper lot, so a busy commodity can read 0 there while a lot posted under all others would sell
-first. The site's figure is therefore only the least Sure can be once the cheaper lots are known: below the usual price from a check, the
-last scan or the site's cheapest price, and from the usual price up from a check or a scan newer than the site's. The chance is then
-worked out from the site's rate and those lots, at most 60%. In one saved house this took 367 of 1,433 commodities off 0%. Above the usual
-price the site's figure is lowered while cheaper lots stay on sale and kept when a deal buys them
-([the measurements](analytics-model.md#2-formulas)).
+`Market.saleChance` starts with sales at 85% of the listing price or more. A partial sale counts
+in full, a whole lot disappearing counts half. The model estimates how many purchases it takes
+to sell the batch and the cheaper units ahead, then allows for sample size, the age of the sales
+and the player's own results. Without a measured pair of scans the older count of disappearances
+can still supply an estimate. It includes cancelled, expired and reposted lots.
 
-Selling shows the Sure of the row's route (`Trade.waySure`): the product's for **Craft** (`Crafting.sureOf`), and for **Disenchant**
-the materials', each by its share of the money (`Disenchant.sure`).
+A [calibration for one house](analytics-model.md#2-formulas) applies to a 24-hour resale on
+EU Normal-Alliance when a player buys everything below 90% of the usual price and lists that
+quantity at the usual price. It covers plain items and commodities with measured sales and
+no extra stock. A personal adjustment or a peak discount rules it out. The estimate measures
+whether the market had enough buyers. A competing seller can still make the sale.
+
+When the addon uses the site's hourly observations, the imported rate, quantity, queue and
+listing time determine the estimate. A `~` marks an approximation. Above the usual price,
+cheaper lots still in the queue limit the chance.
+
+Each post with a forecast records `saleChance` and `saleHours` in the journal. Once that time
+has elapsed, Analytics compares the whole posted quantity with the sales booked for that item
+during those hours. Older entries without both fields stay out of that comparison.
+
+A merchant pays immediately (100%). For Craft, the figure refers to the product. For a Disenchant
+deal, the estimate uses demand for the expected quantity of each material, weighted by its
+share of the proceeds.
 
 ### Expected: what a deal brings on average
 
 `Market.expectedProfit`, one function for All, resales, resets, bids, crafting and My items:
 
-`expected = Sure × net + (1 − Sure) × (left − deposit) − cost`
+`expected = Sale chance × net + (1 − Sale chance) × (left − deposit) − cost`
 
 `net` is the sale after the cut. `left` is what unsold stock is still worth: what a vendor pays for it, or half of
 its net price if that is more (`M.UNSOLD_SHARE`), because lots that did not sell in 48 hours and were posted again brought 55
@@ -603,8 +608,7 @@ the latest available lots for that piece while the scan is fresh.
    the share of results worth less than the price at the usual prices after the cut. For several items every combination
    is counted (`DE.lossChance`). Above 20 items they count as 20 at the average price, which shows a little too much
    risk and never too little. It says nothing about how fast the materials sell. The logs of uncommon Midnight gear give
-   only an average, so its chance is unknown until 15 disenchants of your own. **Sure** of a disenchant deal is
-   one minus this chance.
+   only an average, so its chance is unknown until 15 disenchants of your own. **Sale chance** uses the demand for the materials separately.
 5. **Deal.** Each lot must meet both minimum profit and minimum return and fit the
    budget. With **Disenchant risk** set, the deal stops at the most units whose chance of a loss together is within it.
    An item with an unknown chance is not held back. With **Show leads for review** enabled, the cheapest profitable piece
@@ -647,15 +651,32 @@ A least profit set as a percent is a share `p` of what the sale brings, which is
 `p / (1 - p)` on the cost (`Market.returnOf`). A percent profit per vendor unit is a share of the vendor
 price, rounded up.
 
-### Which rows All shows
+### Which rows Deals shows
 
 `UI.dealsForView("all")` takes the deals and adds the rows of Bids and Between houses
-(`UI.common.infoRows`), which only open their page. The trips are the lots the Between houses tab counts
+(`DealAll.info`), which only open their page. The trips are the lots the Between houses tab counts
 (`UI.common.transferOffers`). The switches of
-**Settings → Buying → Strategies in All** apply first, then the ready, profile, data, Sure and cost filters. An
+**Settings → Buying → Strategies in All** apply first, then the ready, profile, data, Sale chance and cost filters. An
 item with a route switched off shows its next route, never the one that is off. A lot of a trip is
-listed as Between houses and leaves its resale route out while that switch is on. Each filter counts what
-it hides, and `UI.common.hiddenNote` names the settings under the table.
+listed as Between houses and leaves its resale route out while that switch is on.
+
+The four settings of **Settings → Buying → Filters for Deals** (ready, limited data, Sale chance and cost) also hold on
+the page of every strategy. Crafting and Levelling have none, and neither does the Shopping list.
+
+- Resale, Market reset, To vendor and Disenchant filter the route the page shows (`DealAll.list`), and the
+  numbers in the menu count the same rows (`DealAll.countRoutes`). `DealAll.buyFilter` keeps **Buy first** and **Buy next**
+  off a hidden lot. Neither asks for "ready", because both check a lot before they buy it.
+- A row being checked or bought stays on its page, because a check clears the figures the filters read. A deal opened from its banner
+  stays while it is selected.
+- **Check all** on these pages and on Bids also checks the offers that only wait for a check (`unready`). On All it checks the visible rows.
+- Bids asks `DealAll.bids`. A bid is ready when a check has just read it. Only a bid to resell has data and a Sale chance to ask about.
+- Between houses leaves goods over the cost or under the Sale chance out of the plan (`Transfer.plan`), and the next ones take
+  their place in the bags. "Ready" is not asked there, because nothing is checked before a trip starts. A trip under way is never filtered.
+
+Each filter counts what it hides, and `UI.common.hiddenNote` names the settings under the table.
+
+A kind of item switched off in **Settings → Sniper** is on no page but Disenchant (`Deals.listsKind`). The deals stay in `Deals.list`, so
+they are back when the switch is turned off. What counts or buys deals outside a page walks `Deals.shown`.
 
 **Only deals within profile limits** compares a row with `Market.thresholds`, as a scan does, so a
 percent limit and the two **Every deal** limits count there too (`Deals.profileAllows`).
@@ -806,7 +827,8 @@ in one request.
    - for gear, when disenchant deals are on: the disenchant value − the minimum profit.
 
    The limits of **Settings → Sniper** (the price of a unit, the units on sale, the kinds of items) take an item out before this, unless an order,
-   a trip, the shopping list or a plan from the site names it (`skipped`). The kind comes from the item's class. The units are judged
+   a trip, the shopping list or a plan from the site names it (`skipped`). The kind comes from the item's class (`Sniper.skipsKind`), and
+   the pages of Deals [go by it too](#which-rows-deals-shows). The units are judged
    for commodities only. A limit set while candidates wait takes those out of the queue too.
 
    A price at or below the threshold is a candidate, scored by how far below it is. An unchanged
@@ -860,7 +882,7 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     that price does not;
   - **own** (`skipOwn` off): the price of the player's own cheapest auction, when it is the lowest;
   - **normal price:** the usual price. It is used when nobody else sells, or when the cheapest
-    other seller asks more than `maxPricePercent` × the usual price (200% by default);
+    other seller asks more than `maxPricePercent` × the usual price (200% by default) or a fake price (`Market.fakeAbove`);
   - **fallback** (`T.fallbackPrice`) when nobody else sells and there is no normal price, in this
     order:
     1. the last price the player posted the item at (`F.db.lastPosted`);
@@ -891,14 +913,19 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   its cap. The queues use it and the Sell page fills it in; a typed quantity is posted as typed.
 - **Hidden from the queues** (`T.concealed`): items without a usual price or below their floor, when the
   switches ask for it. Stock bought for a merchant is never hidden.
-- **Duration** (`T.durationFor`): 2, 8 or 24 hours from the setting. With **Auto**, the expected
-  time to sell is worked out, and the shortest duration of at least three times that is taken
-  (`T.SAFETY`): within 40 minutes → 2 h; within 2.7 hours → 8 h; else 24 h. The time is the item's
-  own: days from purchase to sale per unit sold, once 3 were sold (`stats`). Until then the
-  market's: the units ahead of yours (other sellers' at or below your price from a fresh check,
-  else all units of the last scan) plus yours, over the units sold per day near the price. Sales
-  not measured, measured from one pair of scans only, or older than 3 hours: 24 h. Shorter posts
-  cost smaller deposits; an expired post loses its deposit.
+- **Price per unit** (`T.salePlan`) starts at the competitive price for Quick. Patient tries the
+  14-day median or the upper range of past sales, within the price limits. If the estimated chance
+  is below 10%, it tries lower observed levels down to Quick. Best compares the distinct prices
+  between Quick and Patient, including the usual price and the median and upper quartile of sales.
+  When only Est./day is available, waiting must add at least 10% and the quantity must fit within
+  two days of demand. A typed price replaces the choice for just this item.
+- **Duration** (`T.durationFor`) uses the chosen listing time, normally 2, 8 or 24 hours on
+  WoW Forever and 12, 24 or 48 hours on Retail. **Best** compares the deposits expected to be
+  lost before a sale at each duration. It uses the player's posting or sale history when available.
+  Otherwise it divides the units ahead plus the batch by demand per day at this price.
+  It accounts for undercuts when comparing deposits. When a longer listing would cost at most
+  2% of the sale more, Best prefers it to save a repost.
+  With no estimate it uses the longest time.
 - **Posting** uses `PostCommodity` or `PostItem`. Before an item is posted, its deposit per unit is
   read from the game (`CalculateItemDeposit`) and kept for deal evaluation. A post whose deposit is more
   than your gold is not sent, and the message names both sums and how many units you can pay for. If the game asks for a
@@ -913,9 +940,11 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   books nothing and the auction can be cancelled again. The list of your auctions is refreshed even
   while checks wait in the queue.
 - **Anti-undercut** (`T.fightPlan`): every way out of an undercut is valued as expected money.
-  The sales are those of Deals: the site's while it leads (`Deals.siteLeads`), else the player's scans, else similar items. The
-  units sold in t hours follow `M.rateChances`, wide because sales come in bursts. A lot of qty units behind k cheaper ones sells whole when
-  buyers of any price take k + qty units and buyers of its own price take qty; the smaller chance counts (`M.behind`). A stack
+  Wait uses the time left. Undercut and Raise use the duration of the new listing, including
+  the automatic choice for the new quantity and price. Demand comes from the site while its
+  rate leads (`Deals.siteLeads`), then from the player's scans or similar items. The
+  units sold in t hours follow `M.rateTail`, wide because sales come in bursts. A lot of qty units behind k cheaper ones sells whole when
+  buyers of any price take k + qty units and buyers of its own price take qty; the smaller chance counts. A stack
   sells in part (`M.expectedSold`). Deposits come back with a sale; unsold units are worth `T.quote` (at least the vendor
   price). Rivals answer at c per hour = max(own answers in a day / 24, `M.undercutRate`: new lots
   posted below the cheapest between full scans, decayed like the sales in `h.sales.cuts`). The page shows it and it takes nothing
@@ -942,6 +971,11 @@ with it. The chat line is still read for a client that sends it. A notice told b
   exit price and the purchase time.
 - **Sales** take units out of the position at average cost. Profit = money received after the cut
   − cost of those units.
+- **Lots and chains** (`Data.lots`, `Data.convert`): each purchase is a lot, the row of the Journal page. Units made into other items leave
+  their oldest lots and take along what those cost, the deposits lost on them included, so a lot used up ends at a profit of zero. The
+  products are a lot of their own with that cost. The same craft within `Data.LOT_MERGE` seconds adds to the same chain: one lot, one
+  journal entry. A chain without products is an enchant put on an item. `Data.chainProfit` says what a chain brought and
+  which chains its products went into. **Profit by strategy** leaves units made into other items out.
 - **Item statistics:** bought, spent, sold, earned, profit, unit-days held, last sale.
 - **Sales to a merchant by hand** (`Merchant.watchBuyback`): the buyback list is compared each time
   it changes; a new entry of an item in stock is booked as a vendor sale at the price paid. Sales of
@@ -1061,7 +1095,8 @@ the list down as they reach the bags. Orders of Undercuts, trips and plans of th
 A purchase (**Buy N**) and a sale to the merchant (**Sell all**, **Gear I can't use**) are booked only
 once the bags show them (`Merchant.track`, `Merchant.settle`): a purchase books the units that
 arrived (the merchant may refuse a call: no room, sold out), a sale the stacks that left their
-slot. A purchase waits 10 seconds for its units; a sale stack still in its slot after 2 seconds is
+slot. A supply of the professions bought any other way (`Merchant.onBuy`, a post-hook of `BuyMerchantItem`) is booked the same way with mode
+`shop`, or with the mode of the stock it joins, so that a craft counts its price. A purchase waits 10 seconds for its units; a sale stack still in its slot after 2 seconds is
 sent again, up to 3 tries. Closing the merchant ends the sales at once, while purchases keep
 waiting for their units.
 
@@ -1092,7 +1127,9 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
      the same `operationID` are one craft. A cast without a result is forgotten after 10 seconds.
    - On Retail the materials are the ones the craft was started with, in their qualities (`Crafting.watchCrafts` reads them off the call).
      A slot nothing is known about counts its first quality.
-   - Work for a crafting order, the reward for a first craft and an item enchanted in place are not stock.
+   - Work for a crafting order and the reward for a first craft are not stock.
+   - An enchant put on an item makes nothing, so its materials are used up. `Crafting.learn` keeps the recipes without a product
+     in `char.enchants`. WoW Forever has no scrolls, so there every enchant counts as put on an item. Retail tells by `isEnchant`.
 6. **Cooldowns** (`Crafting.cooldowns`). The game gives the seconds left of a recipe whose profession window is open. The time it is ready is
    saved per character. Recipes that wait for the same moment share one cooldown, as transmutes do, so the plan counts only the best of them.
 7. **Keep in stock** (`Crafting.restock`). What the player has counts the bags, bank and mail of every character of the realm and their
@@ -1187,7 +1224,7 @@ player's own realm on import; prices from unrelated realms are rejected.
   the separation. Old mixed records with an unknown local share stay out of exported sales.
 - **Usual price** (`Market.usual`): the newer of the player's own scan and the shared one. It is used
   for posting prices, crafting, disenchant values, bids, merchant offers, the sniper threshold,
-  tooltips and `ForeverFlipAPI.GetPrice`. Lot tracking and the sales evidence for Sure require
+  tooltips and `ForeverFlipAPI.GetPrice`. Lot tracking and the sales evidence for Sale chance require
   local scans. See [Demand from Sync](#demand-from-sync) for display estimates.
 - **Retention:** history entries known only from shared scans are pruned like the others, 14 days
   after the item was last seen.

@@ -20,7 +20,7 @@ local function selling(key, price, perScan)
     for _ = 1, 40 do M.recordSales(h, { [price] = perScan or 1 }, 3600, now) end
     h.scan = { at = now, market = price, above = { 0, 0, 0, 0 } }
     market.history[key] = h
-    D.sureCache = {}
+    D.chanceCache = {}
     return h
 end
 '''
@@ -85,7 +85,7 @@ class LongPriceTests(unittest.TestCase):
         M.recordLong(old, 2100, now, now - 3600)
         assert(old.lpAt == now, 'a long price kept before lpAt counts from now')''')
 
-    def test_a_resale_on_a_peak_is_less_sure_above_the_long_price(self):
+    def test_sale_chance_falls_above_the_long_term_price_during_a_peak(self):
         run(SETUP + '''local M = ForeverFlip.Market
         local rows = { { unit = 900, qty = 2 }, { unit = 999, qty = 1 }, { unit = 7800, qty = 16 } }
         local h = { days = {}, scan = { at = now, market = 7800 },
@@ -98,14 +98,14 @@ class LongPriceTests(unittest.TestCase):
         local d = assert(M.evaluate(rows, ctx))
         assert(d.peak == 7800 / 3000 and d.long == 3000, 'marked as a peak')
         assert(d.exit == plain.exit and d.ev < plain.ev, 'the same exit, less money expected')
-        assert(math.abs(d.evSure - plain.evSure * M.PEAK_SURE) < 1e-9, 'a price 2.6 times the long one')
+        assert(math.abs(d.saleChance - plain.saleChance * M.PEAK_CHANCE) < 1e-9, 'a price 2.6 times the long one')
         h.lp = 7800 / 1.4
-        assert(M.evaluate(rows, ctx).evSure == plain.evSure, 'nothing off under 1.6 times')
+        assert(M.evaluate(rows, ctx).saleChance == plain.saleChance, 'nothing off under 1.6 times')
         h.lp = 3000
-        local sure = M.PEAK_SURE
-        M.PEAK_SURE = 0.1
+        local saleChance = M.PEAK_CHANCE
+        M.PEAK_CHANCE = 0.1
         d = assert(M.evaluate(rows, ctx))
-        M.PEAK_SURE = sure
+        M.PEAK_CHANCE = saleChance
         assert(d.exitWhy == 'long' and d.exit == 3900, 'the top of the long band wins: ' .. d.exit)''')
 
 

@@ -85,7 +85,7 @@ function UI.purchaseSummary(d, op)
         and string.format(L("was %s"), U.tradeMoney(op.estimate))
     local war
     if d.mode == "flip" then
-        local _, parts = F.Deals.sure(d, F.Engine.clock())
+        local _, _, parts = F.Deals.dealSaleChance(d, F.Engine.clock())
         war = UI.warNote(parts)
     end
     return each, total, previous, war
@@ -353,11 +353,11 @@ end
 -- The page's detail: the chart and the facts beside it, over the action bar.
 UI.KPI_HEIGHT = 65
 UI.STAT_CARD, UI.DEAL_DETAIL = 321.8, 158.9
-UI.SURE_BAR, UI.SURE_TEXT = 39.5, 30.3
+UI.CHANCE_BAR, UI.CHANCE_TEXT = 39.5, 30.3
 
--- The bar before a row's Sure: as long as the chance, green, amber or red as its figure. `col` is
--- the Sure cell's index in each row's cols.
-function UI.addSureBars(t, col)
+-- The bar before a row's Sale chance: as long as the chance, green, amber or red as its figure. `col` is
+-- the Sale chance cell's index in each row's cols.
+function UI.addChanceBars(t, col)
     if not UI.theme then
         return
     end
@@ -365,7 +365,7 @@ function UI.addSureBars(t, col)
         local cell = r.cols[col]
         local right = rawget(cell, "ffRight")
         local track = UI.theme.rect(r, "ARTWORK", 0, UI.theme.rgb.hair)
-        track:SetSize(UI.SURE_BAR, 3.5)
+        track:SetSize(UI.CHANCE_BAR, 3.5)
         if right then
             -- Resale and All share the same rows. Keep the meter attached to
             -- the column as its width changes, without creating new textures.
@@ -373,10 +373,10 @@ function UI.addSureBars(t, col)
             function cell.placeInColumn()
                 local edge = cell.ffRight
                 local extra = 7 * (rawget(cell, "marks") or 0)
-                track:SetPoint("RIGHT", row, "RIGHT", edge - UI.SURE_TEXT - extra, 0)
+                track:SetPoint("RIGHT", row, "RIGHT", edge - UI.CHANCE_TEXT - extra, 0)
                 cell:ClearAllPoints()
                 cell:SetPoint("RIGHT", row, "RIGHT", edge, UI.theme.TEXT_LIFT)
-                cell:SetWidth(UI.SURE_TEXT + 6 + extra)
+                cell:SetWidth(UI.CHANCE_TEXT + 6 + extra)
             end
             cell.placeInColumn()
         else
@@ -385,36 +385,36 @@ function UI.addSureBars(t, col)
         local fill = UI.theme.rect(r, "ARTWORK", 1, UI.theme.rgb.green)
         fill:SetHeight(3.5)
         fill:SetPoint("LEFT", track, "LEFT", 0, 0)
-        r.sureBar = { track = track, fill = fill, cell = cell }
+        r.chanceBar = { track = track, fill = fill, cell = cell }
     end
 end
 
 -- `signs`: the letters written round the percent, "~" of an estimate, "?" of thin data and the chance of
 -- the whole quantity.
-function UI.paintSureBar(r, sure, signs)
-    local bar = rawget(r, "sureBar")
+function UI.paintChanceBar(r, saleChance, signs)
+    local bar = rawget(r, "chanceBar")
     if not bar then
         return
     end
-    local shown = U.finite(sure)
+    local shown = U.finite(saleChance)
     signs = signs or 0
-    if bar.ready and bar.value == sure and bar.signs == signs and bar.palette == UI.theme.rgb then
+    if bar.ready and bar.value == saleChance and bar.signs == signs and bar.palette == UI.theme.rgb then
         return
     end
-    bar.ready, bar.value, bar.signs, bar.palette = true, sure, signs, UI.theme.rgb
+    bar.ready, bar.value, bar.signs, bar.palette = true, saleChance, signs, UI.theme.rgb
     bar.track:SetShown(shown)
-    bar.fill:SetShown(shown and sure > 0)
+    bar.fill:SetShown(shown and saleChance > 0)
     if shown then
         -- The meter moves over for each letter past "60%", or the text would run over it.
-        local marks = signs + (sure >= 0.995 and 1 or 0)
+        local marks = signs + (saleChance >= 0.995 and 1 or 0)
         if (rawget(bar.cell, "marks") or 0) ~= marks and rawget(bar.cell, "placeInColumn") then
             bar.cell.marks = marks
             bar.cell.placeInColumn()
         end
         local rgb = UI.theme.rgb
-        local c = sure >= 0.7 and rgb.green or sure >= 0.4 and rgb.amber or rgb.red
+        local c = saleChance >= 0.7 and rgb.green or saleChance >= 0.4 and rgb.amber or rgb.red
         bar.fill:SetColorTexture(c[1], c[2], c[3], 1)
-        bar.fill:SetWidth(math.max(1, math.floor(UI.SURE_BAR * math.min(1, sure) + 0.5)))
+        bar.fill:SetWidth(math.max(1, math.floor(UI.CHANCE_BAR * math.min(1, saleChance) + 0.5)))
     end
 end
 -- A saved rule keeps its own quantity and limits. A new item opens a draft
@@ -639,7 +639,7 @@ function UI.createDeals(p)
     UI.dealSort, UI.dealDescending = 5, true
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
     p.ffFilterList = list
-    -- The columns every deal shares. A vendor deal is sure money and is read on its own figures:
+    -- The columns every deal shares. A vendor pays a fixed price and is read on its own figures:
     -- Qty and Cost are the whole offer on the shelf (an offer too dear to buy is still shown), Buy
     -- at and Sells at are prices of one unit, and Profit is what the deal brings once it is sold.
     local DEAL_COLUMNS = {
@@ -649,11 +649,11 @@ function UI.createDeals(p)
         { "Sells at", 98.3, money = true },
         { "Profit", 143, money = true },
         { "Est./day", 96.4 },
-        { "Sure", 127 },
+        { "Sale chance", 127 },
         { "Status", 78.7 },
     }
     -- To vendor: the same figures without the resale ones (a vendor deal has no Est./day and no
-    -- Sure, it is paid at once) and with Cost, the money the whole lot asks for.
+    -- Sale chance, it is paid at once) and with Cost, the money the whole lot asks for.
     local VENDOR_COLUMNS = {
         { "Name" },
         { "Qty", 52.1 },
@@ -666,9 +666,9 @@ function UI.createDeals(p)
     }
     -- A column click sorts by that column, a second click on the same one reverses it. Names start A
     -- to Z; the figures that mean "the bigger the better" start with the largest (Profit, Est./day
-    -- and Sure on the general page; Cost and both profits on the vendor page). Status starts with the
+    -- and Sale chance on the general page; Cost and both profits on the vendor page). Status starts with the
     -- actionable deals (its own order, see sortValue). The two layouts number their columns
-    -- differently (the vendor page has Cost where the other has Est./day and Sure), so the filter is
+    -- differently (the vendor page has Cost where the other has Est./day and Sale chance), so the filter is
     -- remembered with the index.
     local BIG_FIRST = { all = { 5, 6, 7 }, vendor = { 5, 6, 7 } }
     local function onSort(index)
@@ -698,7 +698,7 @@ function UI.createDeals(p)
     UI.dealTable = table_(list, DEAL_COLUMNS, DEAL_ROWS, pick, onSort, DEAL_SIZE)
     UI.dealTables.all = UI.dealTable
     UI.common.poolRows(UI.dealTable)
-    UI.addSureBars(UI.dealTable, 6)
+    UI.addChanceBars(UI.dealTable, 6)
     UI.vendorTable = table_(list, VENDOR_COLUMNS, DEAL_ROWS, pick, onSort, DEAL_SIZE)
     UI.dealTables.vendor = UI.vendorTable
     UI.common.poolRows(UI.vendorTable)
@@ -735,7 +735,7 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[4],
         "Sells at",
-        "The price to sell one unit at: list it at this price on the auction house (a vendor deal: what a merchant pays for one). For a resale it is just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units as sell in a day at that price are bought. Profit counts the %d%% cut and the deposits. * means no sales were seen yet: the price is only the asking price (vendor deal: the price less the safety margin).",
+        "For resale, Best compares selling prices after your purchase. It weighs demand and the queue. Profit counts the %d%% cut and lost deposits. A star marks an estimate without observed sales. Vendor deals show what a merchant pays per unit.",
         function()
             return UI.pct(F.Market.CUT)
         end
@@ -750,19 +750,19 @@ function UI.createDeals(p)
     headerTip(
         UI.dealTable.headers[5],
         "Profit",
-        "What the deal earns once every unit sells at its Sells at price, after the cut and with the deposits counted as lost (a post that sells gets its deposit back, so the line under the table also shows that figure). Sorting by it puts the largest profit first; to weigh it by the chance of a sale, sort by Sure. The line under the table adds the expected sum."
+        "What the deal earns once every unit sells at its Sells at price, after the cut and with the deposits counted as lost (a post that sells gets its deposit back, so the line under the table also shows that figure). Sorting by it puts the largest profit first; to weigh it by the chance of a sale, sort by Sale chance. The line under the table adds the expected sum."
     )
     headerTip(
         UI.dealTable.headers[6],
         "Est./day",
-        "Est./day measures demand in units per day near the selling price. Sure shows the probability of selling.\n\nLocal estimates track purchases at 85% of the price or higher across full scans. A partial purchase carries more weight than a whole lot disappearing. Short samples are smoothed.\n\nSite estimates follow every lot in Blizzard's hourly data. A lot its seller took down can still look like a sale. It stands until your own scans have watched the item for longer than the site has.\n\nOrange marks uncertain estimates and grey marks data over 3 hours old. Zero means no measured purchases and a dash means unknown."
+        "Est./day measures demand in units per day near the selling price. Sale chance is the probability that this whole deal sells within the Best duration, with the queue after this purchase.\n\nLocal estimates track purchases at 85% of the price or higher across full scans. A partial purchase carries more weight than a whole lot disappearing. Short samples are smoothed.\n\nSite estimates follow every lot in Blizzard's hourly data. A lot its seller took down can still look like a sale. It stands until your own scans have watched the item for longer than the site has.\n\nOrange marks uncertain estimates and grey marks data over 3 hours old. Zero means no measured purchases and a dash means unknown."
     )
     headerTip(
         UI.dealTable.headers[7],
-        "Sure",
-        "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It is about one unit, however many you buy. The chance that all of them sell, with those you hold, follows after a slash or stands in the deal's tooltip.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once). Disenchant deals: the chance that the materials are worth at least what you pay."
+        "Sale chance",
+        "For resale, the chance of selling the whole batch at the Best price within the Best duration. Includes your stock and cheaper listings left after you buy. Green starts at 70%, yellow at 40%. A vendor pays immediately. Disenchanting uses demand for the materials."
     )
-    -- The vendor page has its own headers (Cost in place of Est./day and Sure).
+    -- The vendor page has its own headers (Cost in place of Est./day and Sale chance).
     headerTip(
         UI.vendorTable.headers[5],
         "Cost",
@@ -1001,7 +1001,7 @@ function UI.refreshRun()
 end
 
 -- A check can end with the chosen item gone from the page: somebody bought the lot, or its new price
--- is hidden by the filters of All. The selection went without a word, as if the click had done
+-- is hidden by the filters of Settings, Buying. The selection went without a word, as if the click had done
 -- nothing. `chosen` is the item whose check is on the way, `note` the words about the last one lost.
 local chosen, note
 local NOTE_TIME = 15
@@ -1032,8 +1032,8 @@ function UI.common.watchCheck(found)
     if found or waited.key ~= UI.selected or F.Shopping.blocked(waited.key) then
         return
     end
-    local listed = UI.filter == "all" and F.Deals.get(waited.key, "all")
-    dealLost(waited.name, listed and "Hidden by the filters of All: %s" or "Gone at that price: %s")
+    local listed = F.Deals.route(F.Deals.get(waited.key, "all"), UI.filter)
+    dealLost(waited.name, listed and "Hidden by the filters: %s" or "Gone at that price: %s")
 end
 
 -- What became of the item the player chose, for the status line; nil when there is nothing to say.
@@ -1045,8 +1045,9 @@ function UI.common.dealNote()
 end
 
 -- A click on the deal banner: Forever Flip's Deals page with that deal selected and scrolled into
--- view. It opens on All, or on the page of its strategy when the filters of All hide it. The check the
--- deal was found by still counts, so Buy is the next click. `name`: the item as the banner wrote it.
+-- view. It opens on All, or on the page of its strategy when All hides it: the player asked for this very
+-- lot, so that page shows it past the filters while it stays selected. The check the deal was found by
+-- still counts, so Buy is the next click. `name`: the item as the banner wrote it.
 -- Away from the auction house nothing opens: nothing can be bought there.
 function UI.openNoticeDeal(key, name)
     if not key or not F.AH.isOpen() then
@@ -1082,7 +1083,7 @@ function UI.openNoticeDeal(key, name)
     end
     UI.common.clearDealFilter()
     UI.show("deals:" .. page)
-    UI.revealDeal = key
+    UI.revealDeal, UI.openedDeal = key, page ~= "all" and key or nil
     UI.selectDeal(key, true, true)
     return true
 end
@@ -1097,6 +1098,9 @@ function UI.selectDeal(key, clicked, keep)
         F.Trade.cancel() -- Confirm must never buy an item other than the selected one
     end
     UI.selected, UI.selectedAt, UI.buyHoverKey = key, F.Engine.clock(), nil
+    if UI.openedDeal ~= key then
+        UI.openedDeal = nil
+    end
     note = nil
     if key and clicked then
         if not (keep and F.Trade.checked(key)) then
@@ -1187,9 +1191,6 @@ local function statusText(d, compact)
     if d.quick then
         return UI.C.soft .. L(compact and "quick" or "from quick scan") .. "|r"
     end
-    if d.missed then
-        return UI.C.warn .. L("less proven") .. "|r"
-    end
     if d.weak then
         return UI.C.warn .. L(compact and "few sales" or "limited data") .. "|r"
     end
@@ -1227,7 +1228,7 @@ local function dealOutlook(d)
     return string.format(L("Return %d%%."), UI.pct(roi))
 end
 
--- A review row shows its Est./day and Sure too (from the site while the item has no sales of its
+-- A review row shows its Est./day and Sale chance too (from the site while the item has no sales of its
 -- own); it still stays out of the totals and cannot be bought.
 local function saleEstimate(d, history, now)
     if d.info then
@@ -1239,23 +1240,145 @@ local function saleEstimate(d, history, now)
     return F.Deals.rateOf(d.key, history[d.key], d.exit, now, F.Deals.sellQty(d))
 end
 
-function UI.dealSure(d, now)
-    return F.Deals.dealSure(d, now)
+local function storedSaleChance(d)
+    return U.finite(d.saleChance) and d.saleChance or nil
 end
 
--- Sure as the pages show it: an approximation from other endings keeps the status colour and adds "~".
-local function formatDealSure(sure, approx)
-    if approx then
-        return UI.sureEstimateText(sure)
+function UI.dealSaleChance(d, now)
+    return F.Deals.dealSaleChance(d, now)
+end
+
+-- Est./day (column 6) and Sale chance (column 7) of the rows, kept for the sort. A page of 2,213 rows worked
+-- out every Sale chance and read 4,851 item records at the first click on that column, half a second in one
+-- frame. Past SORT_MS the rows keep the order they have, UI.sortStep works the others out over the
+-- next frames, and the page is then drawn in its new order.
+local SORT_ROWS, SORT_MS, SORT_KEEP = 64, 10, 10
+local figures = {}
+local function figureOf(d)
+    -- A row can be another table at the next redraw, so it is known by what it is.
+    local id = (d.info or d.mode or "")
+        .. ":"
+        .. (d.strategy or "")
+        .. (d.review and ":review:" or ":")
+        .. tostring(d.key)
+    local scope = F.Engine.scope()
+    local position = d.key and F.Engine.char().positions[d.key]
+    local held = position and position.qty or 0
+    local scan = F.Scan.last
+    local scanAt = scan and scan.scope == scope and scan.at or nil
+    local hours = F.Market.dealHours(d)
+    local e = figures[id]
+    if
+        not e
+        or e.scope ~= scope
+        or e.exit ~= d.exit
+        or e.qty ~= d.qty
+        or e.profit ~= d.profit
+        or e.held ~= held
+        or e.scanAt ~= scanAt
+        or e.hours ~= hours
+    then
+        e = {
+            scope = scope,
+            exit = d.exit,
+            qty = d.qty,
+            profit = d.profit,
+            held = held,
+            scanAt = scanAt,
+            hours = hours,
+            at = {},
+        }
+        figures[id] = e
     end
-    return UI.sureText(sure)
+    return e
+end
+local function chanceForSort(d, now)
+    local saleChance, approx = UI.dealSaleChance(d, now)
+    local e = figureOf(d)
+    e[7], e.at[7] = saleChance or false, now
+    return saleChance, approx
+end
+local function workOut(d, field, now, history)
+    if field == 7 then
+        chanceForSort(d, now)
+        return
+    end
+    local e = figureOf(d)
+    e[6], e.at[6] = saleEstimate(d, history, now).perDay or false, now
 end
 
-function UI.dealSureText(d, now, score)
-    return formatDealSure((score or UI.dealSure)(d, now))
+-- Works out the figures a sort by `field` lacks, those of rows with an old one last, and leaves the
+-- rest to UI.sortStep. True when some rows have none yet.
+local function sortFigures(list, field, now, all)
+    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local stop = not all and debugprofilestop and debugprofilestop() + SORT_MS
+    local missing, old = {}, {}
+    for _, d in ipairs(list) do
+        local e = figureOf(d)
+        local at = e.at[field]
+        if not at then
+            if stop and debugprofilestop() >= stop then
+                missing[#missing + 1] = d
+            else
+                workOut(d, field, now, history)
+            end
+        elseif now < at or now - at >= SORT_KEEP then
+            old[#old + 1] = d
+        end
+    end
+    local waits = #missing > 0
+    for _, d in ipairs(old) do
+        missing[#missing + 1] = d
+    end
+    UI.sortJob = missing[1]
+            and { rows = missing, next = 1, field = field, filter = UI.filter, waits = waits, history = history }
+        or nil
+    return waits
 end
 
--- Rivals who cut the price again and again: said beside the deal, Sure already counts their lots.
+function UI.sortStep()
+    local job = UI.sortJob
+    UI.sortJob = nil
+    if
+        UI.section ~= "deals"
+        or UI.filter ~= job.filter
+        or UI.dealSort ~= job.field
+        or not UI.frame:IsVisible()
+        or F.Data.market(F.db, F.Engine.scope()).history ~= job.history
+    then
+        return
+    end
+    local now = F.Engine.clock()
+    -- The player waits for the first order; figures that only grew old take their turn.
+    local ms = job.waits and SORT_MS or 1
+    local stop = debugprofilestop and debugprofilestop() + F.Engine.workSlice(ms, ms)
+    while job.rows[job.next] do
+        workOut(job.rows[job.next], job.field, now, job.history)
+        job.next = job.next + 1
+        if stop and debugprofilestop() >= stop and job.rows[job.next] then
+            UI.sortJob = job
+            return
+        end
+    end
+    if job.waits then
+        UI.dealView().sortNow = true
+        UI.refresh()
+    end
+end
+
+-- Sale chance as the pages show it. An approximation from another route keeps the status colour and adds "~".
+local function formatSaleChance(chance, approx)
+    if approx then
+        return UI.saleChanceEstimateText(chance)
+    end
+    return UI.saleChanceText(chance)
+end
+
+function UI.dealSaleChanceText(d, now, score)
+    return formatSaleChance((score or UI.dealSaleChance)(d, now))
+end
+
+-- Rivals who cut the price again and again: said beside the deal, Sale chance already counts their lots.
 function UI.warNote(parts)
     return type(parts) == "table" and parts.war and L("Price war") or nil
 end
@@ -1264,20 +1387,20 @@ function UI.dealExpected(d, now, score)
     if d.review then
         return nil
     end
-    if d.strategy ~= "median" then
+    if d.mode ~= "flip" and d.strategy ~= "median" then
         return U.finite(d.ev) and d.ev or d.profit
     end
-    local sure, approx = d.sure, false
-    if d.key then
-        sure, approx = (score or UI.dealSure)(d, now)
+    if d.mode == "flip" and d.strategy ~= "median" and not d.forecast and not storedSaleChance(d) then
+        return U.finite(d.ev) and d.ev or nil
     end
-    if not U.finite(sure) then
+    local saleChance, approx = storedSaleChance(d), false
+    if d.key then
+        saleChance, approx = (score or UI.dealSaleChance)(d, now)
+    end
+    if not U.finite(saleChance) then
         return nil
     end
-    if not approx and U.finite(d.ev) and U.finite(d.sure) then
-        return d.ev, sure, false
-    end
-    return F.Market.dealExpected(d, sure), sure, approx
+    return F.Market.dealExpected(d, saleChance), saleChance, approx
 end
 
 local function addExpected(t, amount, approx)
@@ -1313,7 +1436,7 @@ function UI.forecastStep()
     local done = F.Share.budget(1, 16, 2)
     while job.next <= #job.rows do
         local d = job.rows[job.next]
-        local amount, _, approx = UI.dealExpected(d, job.at)
+        local amount, _, approx = UI.dealExpected(d, job.at, chanceForSort)
         forecasts[d] = {
             amount = amount,
             approx = approx,
@@ -1324,7 +1447,7 @@ function UI.forecastStep()
             profit = d.profit,
             risk = d.risk,
             ev = d.ev,
-            sure = d.sure,
+            saleChance = storedSaleChance(d),
         }
         addExpected(job.totals, amount, approx)
         job.next = job.next + 1
@@ -1337,8 +1460,8 @@ function UI.forecastStep()
     job.paint(job.totals)
 end
 
--- Use the very same lot estimates for the total and its breakdown. A row's displayed Sure
--- can describe one unit, whereas its stored expected profit covers the full purchase.
+-- Use the very same lot estimates for the total and its breakdown. The stored chance and expected
+-- profit describe the same full purchase.
 function UI.dealTotals(list, now, vendor, score, paint)
     local batch = paint and not vendor and #list > 64
     local pending
@@ -1384,7 +1507,7 @@ function UI.dealTotals(list, now, vendor, score, paint)
                     and c.profit == d.profit
                     and c.risk == d.risk
                     and c.ev == d.ev
-                    and c.sure == d.sure
+                    and c.saleChance == storedSaleChance(d)
                 then
                     addExpected(t, c.amount, c.approx)
                 else
@@ -1418,7 +1541,7 @@ function UI.expectedNote(t)
     local lines = { string.format(L("Forecast for %d of %d current deals."), t.known, t.qualified) }
     if t.resale then
         lines[#lines + 1] = L(
-            "Resale = the sale × Sure + what unsold stock is still worth × (1 - Sure) - the purchase. Unsold stock counts as the vendor price or half of the sale, less the deposit."
+            "Resale = the sale × Sale chance + what unsold stock is still worth × (1 - Sale chance) - the purchase. Unsold stock counts as the vendor price or half of the sale, less the deposit."
         )
     end
     if t.vendor then
@@ -1449,7 +1572,7 @@ end
 
 function UI.expectedCaption(t, fallback)
     if t.known < t.qualified then
-        return string.format(L("Sure for %d/%d deals"), t.known, t.qualified)
+        return string.format(L("Sale chance for %d/%d deals"), t.known, t.qualified)
     elseif not t.resale and t.vendor and not t.disenchant then
         return L("based on vendor prices")
     elseif not t.resale and t.disenchant and not t.vendor then
@@ -1484,7 +1607,7 @@ local function unitExit(d)
     return math.floor(((d.cost or 0) + (d.profit or 0)) / math.max(1, d.qty or 1) + 0.5)
 end
 
-function UI.bindDeal(row, d, offer, sure, approx, perDay, sale)
+function UI.bindDeal(row, d, offer, saleChance, approx, perDay, sale, parts)
     offer = offer or d
     local source = UI.rateSource(sale)
     local old = rawget(row, "dealView")
@@ -1502,7 +1625,8 @@ function UI.bindDeal(row, d, offer, sure, approx, perDay, sale)
         and old.quoted == quoted
         and old.exit == exit
         and old.mode == d.mode
-        and old.sure == sure
+        and old.saleChance == saleChance
+        and old.chanceParts == parts
         and old.approx == approx
         and old.perDay == perDay
         and old.rateSource == source
@@ -1527,7 +1651,8 @@ function UI.bindDeal(row, d, offer, sure, approx, perDay, sale)
         quoted = quoted,
         exit = exit,
         mode = d.mode,
-        sure = sure,
+        saleChance = saleChance,
+        chanceParts = parts,
         approx = approx,
         perDay = perDay,
         rateSource = source,
@@ -1599,39 +1724,33 @@ local function sellsAtCell(cell, d, history)
     priceCell(cell, unitExit(d), unsure and UI.C.dim .. "*|r " or "")
 end
 
--- Sure (Deals.sure) as a percentage: green from 70%, yellow from 40%, red below. `all`: the chance that
--- the whole quantity sells (Deals.stackSure), after a slash where it is another figure.
-function UI.showSure(row, column, sure, approx, thin, all)
-    local label = formatDealSure(sure, approx and U.finite(sure)) .. (thin and UI.C.warn .. "?|r" or "")
+-- Sale chance as a percentage: green from 70%, yellow from 40%, red below.
+function UI.showSaleChance(row, column, saleChance, approx, thin)
+    local label = formatSaleChance(saleChance, approx and U.finite(saleChance)) .. (thin and UI.C.warn .. "?|r" or "")
     local signs = (approx and 1 or 0) + (thin and 1 or 0)
-    if all and UI.pct(all) ~= UI.pct(sure) then
-        local stack = " / " .. UI.pct(all) .. "%"
-        label = label .. UI.C.dim .. stack .. "|r"
-        signs = signs + #stack - 1 -- its spaces are narrow
-    end
     setRowText(row.cols[column], label)
-    UI.paintSureBar(row, sure, signs)
+    UI.paintChanceBar(row, saleChance, signs)
 end
 
-local function sureColor(sure)
-    return sure >= 0.7 and UI.C.good or sure >= 0.4 and (UI.classic and UI.C.gold or UI.C.warn) or UI.C.bad
+local function chanceColor(saleChance)
+    return saleChance >= 0.7 and UI.C.good or saleChance >= 0.4 and (UI.classic and UI.C.gold or UI.C.warn) or UI.C.bad
 end
 
-function UI.sureText(sure)
-    if not U.finite(sure) then
+function UI.saleChanceText(saleChance)
+    if not U.finite(saleChance) then
         return UI.common.none()
     end
-    return sureColor(sure) .. UI.pct(sure) .. "%|r"
+    return chanceColor(saleChance) .. UI.pct(saleChance) .. "%|r"
 end
 
-function UI.sureEstimateText(sure)
-    if not U.finite(sure) then
+function UI.saleChanceEstimateText(saleChance)
+    if not U.finite(saleChance) then
         return UI.common.none()
     end
-    return sureColor(sure) .. "~" .. UI.pct(sure) .. "%|r"
+    return chanceColor(saleChance) .. "~" .. UI.pct(saleChance) .. "%|r"
 end
 
--- Sample quality (F.Market.quality): what an Est./day or a Sure rests on. Below the
+-- Sample quality (F.Market.quality): what an Est./day or a Sale chance rests on. Below the
 -- thresholds the pages show "No reliable data" and the reason instead of the number.
 local QUALITY_REASONS = {
     no_data = "no lots compared yet: two full scans are needed",
@@ -1706,12 +1825,12 @@ function UI.estimateLimits(q)
     return string.format(L("Est./day %s"), rate(q.perDay))
 end
 
--- "Sure 64%": one number, the same on every page.
-function UI.sureLimitsText(sure)
-    if not U.finite(sure) then
+-- "Sale chance 64%": one number, the same on every page.
+function UI.saleChanceLabel(saleChance)
+    if not U.finite(saleChance) then
         return UI.common.none()
     end
-    return string.format(L("Sure %d%%"), UI.pct(sure))
+    return string.format(L("Sale chance %d%%"), UI.pct(saleChance))
 end
 
 -- "6 scan pairs, 2.5 hours: reliable" or the reason it is not.
@@ -1727,41 +1846,25 @@ function UI.sampleLine(q)
     )
 end
 
--- What the Sure number of a resale is made of, in one line.
-function UI.sureSentence(d, now)
-    local sure, parts = F.Deals.sure(d, now)
-    if not sure or type(parts) ~= "table" then
+-- What the Sale chance number of a resale is made of, in one line.
+function UI.saleChanceSentence(d, now)
+    local chance, approx, parts = F.Deals.dealSaleChance(d, now)
+    if not U.finite(chance) then
         return nil
     end
-    if parts.flow then
-        return string.format(
-            L(
-                "|cffffd100Sure|r %s: only lots that disappeared are known yet (%d near this price in %.1f h), no purchase confirmed: at most %d%% until two full scans track the lots."
-            ),
-            UI.sureText(sure),
-            math.floor(parts.units + 0.5),
-            parts.hours,
-            UI.pct(F.Market.FLOW_SURE_MAX)
-        )
-    end
+    local hours = F.Market.dealHours(d)
     local line = string.format(
         L(
-            "|cffffd100Sure|r %s chance of selling one lot at this price in %d h. Buyers took %d units at 85%% of this price or more in %.1f h. Estimated real buyers %d%%."
+            "|cffffd100Sale chance|r %s for the whole batch in %d h. The estimate counts purchases at 85%% of this price or more and cheaper listings ahead of yours."
         ),
-        UI.sureText(sure),
-        math.floor(parts.selling + 0.5),
-        math.floor(parts.units + 0.5),
-        parts.hours,
-        UI.pct(parts.real)
+        formatSaleChance(chance, approx),
+        hours
     )
     local extra = {}
-    if parts.war then
+    if type(parts) == "table" and parts.war then
         extra[#extra + 1] = UI.warNote(parts)
     end
-    if parts.units <= 0 then
-        extra[#extra + 1] = string.format(L("at most %d%% until a purchase is seen at this price"), UI.pct(parts.top))
-    end
-    if parts.age >= F.Market.SHOW_AGE then
+    if type(parts) == "table" and parts.age and parts.age >= F.Market.SHOW_AGE then
         extra[#extra + 1] = string.format(L("sales data %d h old"), math.floor(parts.age / 3600))
     end
     if extra[1] then
@@ -1801,13 +1904,13 @@ local function estimateText(d, estimate, h, price, now)
         return UI.C.dim .. mark .. value .. "|r"
     end
     local e = h and U.finite(price) and F.Market.saleEvidence(h, 0.85 * price)
-    if e and e.sure == 0 then
+    if e and e.confirmedUnits == 0 then
         return UI.C.warn .. mark .. value .. "|r"
     end
     return (mark ~= "" and UI.C.warn .. mark .. "|r" or "") .. value
 end
 
--- The sales an estimate rests on, in words: units, buys, how sure, prices (UI.saleEvidenceLine).
+-- The sales an estimate rests on, in words: units, buys, evidence and prices (UI.saleEvidenceLine).
 function UI.saleEvidenceLine(h, floor)
     local seen = UI.C.gold .. L("Seen") .. "|r"
     local e = h and F.Market.saleEvidence(h, floor)
@@ -1819,7 +1922,7 @@ function UI.saleEvidenceLine(h, floor)
         seen,
         e.buys,
         math.floor(e.units + 0.5),
-        math.floor(e.sure + 0.5),
+        math.floor(e.confirmedUnits + 0.5),
         math.floor(e.lots + 0.5),
         U.money(e.low),
         U.money(e.high),
@@ -1902,7 +2005,7 @@ end
 
 -- What a resale is worth on average (Market.expectedProfit: the sale and what unsold stock is
 -- still worth, each by its chance) and the return a day on the money it ties up until its
--- units sell at `perDay` (Market.dayReturn). nil without a Sure.
+-- units sell at `perDay` (Market.dayReturn). nil without a Sale chance.
 function UI.expectedLine(d, perDay, expected, approx)
     if d.strategy ~= "median" then
         expected = d.ev
@@ -1929,7 +2032,7 @@ function UI.expectedLine(d, perDay, expected, approx)
 end
 
 -- A resale below the median: what it buys, the median it relists at, the profit after the
--- cut and the deposits, and its risk (Sure with its limits, the sales sample behind them).
+-- cut and the deposits, and its risk (Sale chance with its limits, the sales sample behind them).
 function UI.medianDetail(d, roi, each, estimate, now)
     local lines = {
         string.format(
@@ -1951,20 +2054,22 @@ function UI.medianDetail(d, roi, each, estimate, now)
             U.money(d.risk or 0)
         ),
     }
-    local expected, sure, approx = UI.dealExpected(d, now)
+    local expected, saleChance, approx = UI.dealExpected(d, now)
     local perDay = estimate and estimate.known and estimate.perDay or d.perDay
     lines[#lines + 1] = UI.expectedLine(d, perDay, expected, approx)
-    local risk = gold("Risk") .. " " .. UI.sureLimitsText(sure)
-    if d.key and (approx or not U.finite(sure)) then
+    local risk = gold("Risk") .. " " .. UI.saleChanceLabel(saleChance)
+    if d.key and (approx or not U.finite(saleChance)) then
         local other = F.Deals.otherEstimate(d.key, d.exit, F.Deals.sellQty(d), now)
         if other then
             risk = gold("Risk")
                 .. " "
                 .. string.format(
-                    other.churn and L("about Sure %s, Est./day %.1f from %d days of its listings")
-                        or other.peers and L("about Sure %s, Est./day %.1f from %d gear items of about this price")
-                        or L("about Sure %s, Est./day %.1f from %d other endings of the item"),
-                    U.finite(sure) and (UI.pct(sure) .. "%") or UI.common.none(),
+                    other.churn and L("about Sale chance %s, Est./day %.1f from %d days of its listings")
+                        or other.peers and L(
+                            "about Sale chance %s, Est./day %.1f from %d gear items of about this price"
+                        )
+                        or L("about Sale chance %s, Est./day %.1f from %d other endings of the item"),
+                    U.finite(saleChance) and (UI.pct(saleChance) .. "%") or UI.common.none(),
                     other.perDay,
                     other.n
                 )
@@ -1986,7 +2091,9 @@ function UI.medianDetail(d, roi, each, estimate, now)
         local warning = sample
                 and (sample.perDay or 0) <= 0
                 and L("No sales measured near this price. This reset is speculative.")
-            or d.missed and L("Limited data. The sales of this item are not measured well yet.")
+            or F.Market.checkMost(F.db.settings, "resetDays") == math.huge and L(
+                "Limited data. The sales of this item are not measured well yet."
+            )
             or L(
                 "Limited data. The reset is capped at one day of estimated sales, with a minimum allowance of one unit."
             )
@@ -1999,9 +2106,6 @@ function UI.medianDetail(d, roi, each, estimate, now)
         d.lots and #d.lots or 0,
         U.money(d.maxUnit or d.exit or 0)
     )
-    if d.missed then
-        lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
-    end
     return lines
 end
 
@@ -2014,7 +2118,7 @@ local function lossText(loss)
 end
 
 -- The chance of a loss of a disenchant deal and of one item of it, as texts, and its colour, which turns
--- where Sure's does. nil when it is not known.
+-- where Sale chance's does. nil when it is not known.
 function UI.common.lossChance(d)
     local loss = F.Disenchant.lossOf(d)
     if not loss then
@@ -2087,7 +2191,7 @@ end
 --   Buy / Sell / Profit   what it costs, where it goes, what it brings
 --   Demand                buyers a day at the price, how long the units take, how old the data is
 --   Seen                  the purchases the demand rests on
---   Sure                  how sure the resale is to pay back (UI.sureSentence)
+--   Sale chance                  how likely the batch is to sell (UI.saleChanceSentence)
 function UI.dealDetail(d, estimate, h, now)
     if d.pendingDeposit then
         return {
@@ -2245,8 +2349,8 @@ function UI.dealDetail(d, estimate, h, now)
         lines[#lines + 1] = why
     end
     local floor = U.finite(d.exit) and math.floor(0.85 * d.exit) or nil
-    -- The sample behind Demand and Sure. Below the thresholds the same numbers as the columns,
-    -- Demand marked "~" (Sure "?"), and the reason under them.
+    -- The sample behind Demand and Sale chance. Below the thresholds the same numbers as the columns,
+    -- Demand marked "~" (Sale chance "?"), and the reason under them.
     local q = U.finite(d.exit) and F.Market.quality(h, d.exit, now) or nil
     local thin = q and not q.reliable and (q.reason ~= "no_data" or (estimate and estimate.known))
     if estimate and estimate.known then
@@ -2286,22 +2390,15 @@ function UI.dealDetail(d, estimate, h, now)
         end
     end
     lines[#lines + 1] = UI.saleEvidenceLine(h, floor)
-    local sure = UI.sureSentence(d, now)
-    if sure then
-        lines[#lines + 1] = sure
+    local saleChance = UI.saleChanceSentence(d, now)
+    if saleChance then
+        lines[#lines + 1] = saleChance
     end
     if q and q.reliable then
         local shown = {}
         shown[#shown + 1] = UI.estimateLimits(q)
-        local s = F.Deals.sure(d, now)
-        if s then
-            shown[#shown + 1] = UI.sureLimitsText(s)
-        end
         shown[#shown + 1] = UI.sampleLine(q)
         lines[#lines + 1] = UI.C.dim .. table.concat(shown, "  •  ") .. "|r"
-    end
-    if d.missed then
-        lines[#lines + 1] = UI.C.warn .. UI.common.missedLine(d) .. "|r"
     end
     return lines
 end
@@ -2335,12 +2432,14 @@ function UI.strategySummary(list, tables, labels, about, visible)
     })
 end
 
--- What the page has chosen, for the rules of All (DealAll.lua). One table, read at once.
+-- What the page has chosen, for the rules of the pages of Deals (DealAll.lua). One table, read at once.
 local allView = {}
 function UI.common.allView()
     local deals = UI.section == "deals"
     allView.selected = deals and UI.selected or nil
     allView.chosen = deals and UI.filter == "all" and UI.selected or nil
+    allView.page = deals and UI.filter or nil
+    allView.opened = deals and UI.selected == UI.openedDeal and UI.openedDeal or nil
     allView.direction = UI.transferState and UI.transferState.direction
     allView.offers = UI.common.transferOffers
     return allView
@@ -2357,6 +2456,16 @@ end
 
 function UI.dealsForView(filter, score, actionable, counts)
     return F.DealAll.list(UI.common.allView(), filter, score, actionable, counts)
+end
+
+-- The selected row of the page, nil when the page has it no more or its filters hide it: a lot out of
+-- sight must not be bought. All asks its filters through Deals.forPurchase.
+function UI.common.selectedDeal(now)
+    local key = UI.selected
+    local d = key and (F.Deals.forPurchase(key) or F.Deals.review(key, UI.filter))
+    if d and not F.DealAll.hidesOnPage(UI.common.allView(), d, now) then
+        return d
+    end
 end
 
 -- Bids and trips are bid on and bought on pages of their own. All lists them as rows that open the
@@ -2376,14 +2485,18 @@ local INFO = {
 }
 UI.common.INFO = INFO
 
--- What the filters of All hide, by the filter: a tab that counts 196 market resets beside a list
--- without one looks broken until something names the setting.
+-- What the filters hide, by the filter: a page with 3 rows after a scan that found 200 looks broken until
+-- something names the setting.
 local HIDDEN = {
     {
-        "sure",
-        "%d below Minimum Sure %s",
+        "saleChance",
+        "%d below Minimum sale chance %s",
         function(s)
-            return F.Rules.show("allMinSure", F.Rules.unit(s, "allMinSure"), tonumber(s.allMinSure) or 0)
+            return F.Rules.show(
+                "allMinSaleChance",
+                F.Rules.unit(s, "allMinSaleChance"),
+                tonumber(s.allMinSaleChance) or 0
+            )
         end,
     },
     {
@@ -2405,9 +2518,16 @@ function UI.common.hiddenNote(hidden)
             parts[#parts + 1] = string.format(L(kind[2]), n, kind[3] and kind[3](s))
         end
     end
+    local notes = {}
     if parts[1] then
-        return string.format(L("Hidden in All: %s. Change it in Settings > Buying."), table.concat(parts, ", "))
+        notes[1] =
+            string.format(L("Hidden by the filters: %s. Change them in Settings > Buying."), table.concat(parts, ", "))
     end
+    if hidden and hidden.kind then
+        notes[#notes + 1] =
+            string.format(L("Of the kinds you skip in Settings > Sniper: %d deals, not listed."), hidden.kind)
+    end
+    return notes[1] and table.concat(notes, " ")
 end
 
 -- A click on such a row: its page, with the row chosen there.
@@ -2443,12 +2563,29 @@ function UI.common.allEmptyText(now, hidden)
         .. (
             UI.common.hiddenNote(hidden)
             or string.format(
-                L("Active All limits   ·   maximum cost %s   ·   minimum Sure %s   ·   sparse sales hidden %s"),
+                L(
+                    "Active All limits   ·   maximum cost %s   ·   minimum sale chance %s   ·   sparse sales hidden %s"
+                ),
                 F.Rules.show("allMaxGold", F.Rules.unit(s, "allMaxGold"), tonumber(s.allMaxGold) or 0),
-                F.Rules.show("allMinSure", F.Rules.unit(s, "allMinSure"), tonumber(s.allMinSure) or 0),
+                F.Rules.show("allMinSaleChance", F.Rules.unit(s, "allMinSaleChance"), tonumber(s.allMinSaleChance) or 0),
                 s.allHideWeak and L("yes") or L("no")
             )
         )
+end
+
+-- Why the filters left the page of a strategy, or the bids, without a row; nil when they hid nothing.
+function UI.common.filteredText(hidden)
+    local note = UI.common.hiddenNote(hidden)
+    local only = note and next(hidden)
+    if only == "ready" and next(hidden, only) == nil then
+        return string.format(
+            L(
+                "Waiting for a check: %d. Use Check all to find what is ready to buy, or turn off Only deals ready to buy in Settings > Buying."
+            ),
+            hidden.ready
+        )
+    end
+    return note
 end
 
 -- Chips and the Check all button don't need a copy of the sorted results.
@@ -2508,9 +2645,7 @@ function UI.dealChipCounts(relayout, current, score, counts)
             local plan = UI.levelling and UI.levelling.plan
             return plan and #plan.steps or 0
         end,
-        bids = function()
-            return #F.Bids.current()
-        end,
+        bids = UI.common.bidCount,
         shop = function()
             return #F.Shopping.keys()
         end,
@@ -2538,8 +2673,8 @@ function UI.dealChipCounts(relayout, current, score, counts)
             elseif filter == "all" then
                 count, reviews = UI.dealCount(filter, score, false, counts)
             else
-                routes = routes or F.DealAll.countRoutes(current and UI.filter)
-                reviews = counts[filter] or F.Deals.appendReviews(filter)
+                routes = routes or F.DealAll.countRoutes(current and UI.filter, UI.common.allView())
+                reviews = counts[filter] or F.DealAll.reviewCount(UI.common.allView(), filter)
                 count = (routes[filter] or 0) + reviews
             end
             hasReviews = hasReviews or (reviews or 0) > 0
@@ -2560,14 +2695,25 @@ end
 
 -- Bids, Between houses, Crafting and Leveling share the menu with the strategies, and only the Deals page
 -- counts those as it draws: after a full scan the other pages kept the numbers of the scan before. They
--- count again when the scan or one of the two lists is another one, not on every redraw.
+-- count again when the scan, one of the two lists or a filter is another one, not on every redraw.
 local countedFor = {}
 function UI.recountChips()
     if UI.section == "deals" or UI.menuGroup ~= UI.groupOf("deals:all") then
         return
     end
-    local scan = F.Scan.last
-    local now = { F.Deals.list, #F.Deals.list, #F.Bids.current(), scan and scan.at or 0, F.Engine.scope() }
+    local scan, s = F.Scan.last, F.db.settings
+    local now = {
+        F.Deals.list,
+        #F.Deals.list,
+        #F.Deals.shown(),
+        UI.common.bidCount(),
+        scan and scan.at or 0,
+        F.Engine.scope(),
+        F.DealAll.readyOnly(),
+        s.allHideWeak == true,
+        s.allMinSaleChance or 0,
+        F.Market.goldLimit(s, "allMaxGold", F.Engine.wallet()) or 0,
+    }
     local same = not (UI.awaitingTransfer and not F.Advisor.housesJob)
     for i, value in ipairs(now) do
         same = same and countedFor[i] == value
@@ -2585,8 +2731,8 @@ local function sortDeals(view, vendor, now, estimate, score)
         countMemo.all = { key = countKey("all"), #list, counts.reviews, counts.checked, counts.ready, counts.info }
     end
     view.hasReviews = UI.dealChipCounts(true, list, score, counts)
-    view.hidden = counts.hidden
-    -- The vendor filter has its own columns (Cost instead of Est./day and Sure), so the page uses
+    view.hidden, view.unready = counts.hidden, counts.unready
+    -- The vendor filter has its own columns (Cost instead of Est./day and Sale chance), so the page uses
     -- one table at a time and the sort and window work on that one.
     UI.showDealTable()
     return UI.common.orderDeals(list, view, vendor, now, estimate, score)
@@ -2649,59 +2795,82 @@ function UI.common.dealSearchBox(bar, width)
     UI.tip(
         box,
         "Filter the list",
-        "Words are looked for in the item's name and in the kind of the deal, such as silk or vendor. Comparisons are set against the figures: >5g is the profit, and cost<10g, price<50s, roi>30, sure>70, day>2 and qty>=20 name theirs. A deal has to pass all of them.",
+        "Words are looked for in the item's name and in the kind of the deal, such as silk or vendor. Comparisons are set against the figures: >5g is the profit, and cost<10g, price<50s, roi>30, chance>70, day>2 and qty>=20 name theirs. A deal has to pass all of them.",
         "ANCHOR_TOP"
     )
     return box
 end
 
-local function filterDeals(list, vendor, estimate, score)
+local function filterDeals(list, vendor, estimate, score, unready)
     local filter = UI.common.dealFilter()
     if not filter then
         return
     end
-    local kept = 0
     leftDeals = {}
-    for _, d in ipairs(list) do
-        local offer = vendor and d.offer or d
+    local d, offer
+    local function about()
         local name = d.info and UI.common.infoName(d) or UI.shared.nameOf(d.key, d.link)
         local kind = d.info and INFO[d.info].label or d.mode == "flip" and "Resale" or MODE_LABELS[d.mode] or d.mode
-        local about = table.concat({ U.linkName(name) or name, kind, L(kind) }, " ")
-        local function figure(field)
-            if field == "profit" or field == "cost" or field == "qty" then
-                return offer[field]
-            elseif field == "each" then
-                return offer.cost and unitCost(offer)
-            elseif field == "roi" then
-                return offer.profit and offer.cost and offer.cost > 0 and offer.profit / offer.cost * 100
-            elseif field == "sure" then
-                local sure = score(d)
-                return sure and sure * 100
-            end
-            return estimate(d).perDay
+        return table.concat({ U.linkName(name) or name, kind, L(kind) }, " ")
+    end
+    local function figure(field)
+        if field == "profit" or field == "cost" or field == "qty" then
+            return offer[field]
+        elseif field == "each" then
+            return offer.cost and unitCost(offer)
+        elseif field == "roi" then
+            return offer.profit and offer.cost and offer.cost > 0 and offer.profit / offer.cost * 100
+        elseif field == "saleChance" then
+            local saleChance = score(d)
+            return saleChance and saleChance * 100
         end
-        if F.DealFilter.matches(filter, about, figure) then
-            kept = kept + 1
-            list[kept] = d
-            if not d.info and not d.review then
-                leftDeals[d.key] = true
+        return estimate(d).perDay
+    end
+    local function narrow(rows)
+        local kept = 0
+        for i = 1, #rows do
+            d = rows[i]
+            offer = vendor and d.offer or d
+            if F.DealFilter.matches(filter, about, figure) then
+                kept = kept + 1
+                rows[kept] = d
+                if not d.info and not d.review then
+                    leftDeals[d.key] = true
+                end
             end
+        end
+        for i = #rows, kept + 1, -1 do
+            rows[i] = nil
         end
     end
-    for i = #list, kept + 1, -1 do
-        list[i] = nil
+    narrow(list)
+    -- The offers that wait for a check are checked with the page (UI.statusTargets), so the text is about
+    -- them too.
+    if unready then
+        narrow(unready)
     end
 end
 
 function UI.common.orderDeals(list, view, vendor, now, estimate, score)
-    filterDeals(list, vendor, estimate, score)
+    filterDeals(list, vendor, estimate, score, view.unready)
     -- The figures the two layouts share. The general page keeps the columns it always had (Status,
     -- the last one, falls through to the state ranking below); the vendor page has one column fewer
     -- and its fifth is the collection cost, its sixth the profit of one unit (Sells at - Buy at).
+    local batch = F.Deals.batch
+    local inBatch = batch and batch.active and batch.scope == "deals:" .. UI.filter and batch.keySet
+    local sortField, descending = UI.dealSort, UI.dealDescending
+    local kept = not vendor and not inBatch and (sortField == 6 or sortField == 7) and #list > SORT_ROWS
+    UI.sortJob = nil
+    if kept and sortFigures(list, sortField, now, view.sortNow) and view.shownSort ~= sortField then
+        sortField, descending, kept = view.shownSort or 5, view.shownSort == nil or view.shownDescending, false
+    end
+    view.sortNow = nil
     local function sortValue(d)
-        local field = UI.dealSort
+        local field = sortField
         local offer = vendor and d.offer or d
-        if field == 1 then
+        if kept then
+            return figureOf(d)[field]
+        elseif field == 1 then
             local name = d.info and UI.common.infoName(d) or UI.shared.nameOf(d.key, d.link)
             return string.lower(U.linkName(name) or name)
         elseif field == 2 then
@@ -2711,8 +2880,8 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
         elseif field == 4 then
             return not d.info and unitExit(d) or d.exit
         elseif field == 5 then
-            -- The profit the column shows: sorting by the expected value (which counts the Sure) put a
-            -- 271g row above a 580g one, and the column looked unsorted. Sure has its own column.
+            -- The profit the column shows: sorting by the expected value (which counts the Sale chance) put a
+            -- 271g row above a 580g one, and the column looked unsorted. Sale chance has its own column.
             return vendor and offer.cost or d.profit
         elseif field == 6 then
             return vendor and (unitExit(d) - unitCost(offer)) or estimate(d).perDay
@@ -2733,8 +2902,7 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
         end
         return 4
     end
-    local batch = F.Deals.batch
-    if batch and batch.active and batch.scope == "deals:" .. UI.filter and batch.keySet then
+    if inBatch then
         list = UI.batchRows(list, batch.keySet)
     else
         local values = resetValues(view.sortValues)
@@ -2743,7 +2911,8 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
             -- Missing demand still belongs to the filtered list.
             values[d] = sortValue(d) or false
         end
-        local descending, reviewsLast = UI.dealDescending, not UI.classic
+        local reviewsLast = not UI.classic
+        view.shownSort, view.shownDescending = sortField, descending
         local function before(a, b)
             -- What can be bought here comes first, then the rows of other pages, then the reviews.
             if (not a.info) ~= not b.info then
@@ -2755,9 +2924,6 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
             end
             if reviewsLast and (not a.review) ~= not b.review then
                 return not a.review
-            end
-            if (not a.missed) ~= not b.missed then
-                return not a.missed
             end
             local av, bv = values[a], values[b]
             if av == bv then
@@ -2826,28 +2992,31 @@ function UI.common.dealReaders(history, now)
     -- Different routes for one item share a key but can differ in price and confidence.
     local scratch = UI.dealScratch or {}
     UI.dealScratch = scratch
-    local estimates, sures, approximate =
-        resetValues(scratch.estimates), resetValues(scratch.sures), resetValues(scratch.approximate)
-    scratch.estimates, scratch.sures, scratch.approximate = estimates, sures, approximate
+    local estimates, saleChances, approximate =
+        resetValues(scratch.estimates), resetValues(scratch.saleChances), resetValues(scratch.approximate)
+    scratch.estimates, scratch.saleChances, scratch.approximate = estimates, saleChances, approximate
     local function estimate(d)
         if not estimates[d] then
             estimates[d] = saleEstimate(d, history, now)
         end
         return estimates[d]
     end
+    local parts = resetValues(scratch.parts)
+    scratch.parts = parts
     local function score(d)
         -- Even a missing score has a boolean approximation flag.
         if approximate[d] == nil then
-            sures[d], approximate[d] = UI.dealSure(d, now)
+            saleChances[d], approximate[d], parts[d] = UI.dealSaleChance(d, now)
         end
-        return sures[d], approximate[d]
+        return saleChances[d], approximate[d], parts[d]
     end
     return estimate, score
 end
 
 function UI.common.releaseDealReaders()
-    UI.dealScratch, UI.dealReadersKept, UI.forecastJob = nil, nil, nil
+    UI.dealScratch, UI.dealReadersKept, UI.forecastJob, UI.sortJob = nil, nil, nil, nil
     forecasts = setmetatable({}, { __mode = "k" })
+    figures = {}
     for _, view in pairs({ UI.dealTable, UI.vendorTable }) do
         view.sortValues = nil
         for _, row in ipairs(view.rows) do
@@ -2871,7 +3040,7 @@ local function paintDealForecast(t)
         tiles[4]:set(
             known > 0 and U.tableMoney(ev) or "—",
             ev < 0 and rgb.red or nil,
-            UI.expectedCaption(t, vendor and "based on vendor prices" or "profit weighted by Sure")
+            UI.expectedCaption(t, vendor and "based on vendor prices" or "profit weighted by Sale chance")
         )
         tiles[4].note = UI.expectedNote(t)
     end
@@ -2910,12 +3079,12 @@ function UI.common.paintInfo(r, row, now, estimate)
         row.profit and rowMoney(math.floor(row.profit + 0.5), UI.classic and U.money) or UI.common.none()
     )
     setRowText(r.cols[5], UI.common.soldCell(estimate(row), row.route))
-    local sure, approx = UI.dealSure(row, now)
+    local saleChance, approx = UI.dealSaleChance(row, now)
     if UI.classic then
-        setRowText(r.cols[6], UI.dealSureText(row, now))
+        setRowText(r.cols[6], formatSaleChance(saleChance, approx))
         r.key, r.link = row.itemKey, row.link
     else
-        UI.showSure(r, 6, sure, approx)
+        UI.showSaleChance(r, 6, saleChance, approx)
         UI.bindRowItem(r, row.itemKey, row.link, nil, nil)
     end
     setRowText(r.cols[7], UI.C.info .. L(INFO[row.info].label) .. "|r")
@@ -2935,7 +3104,7 @@ function UI.refreshDeals(scrolled)
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local view = UI.dealView()
     -- A scroll keeps the figures of rows already on screen. Only rows entering the window
-    -- work out Est./day and Sure. Any change to the deals or a new second starts afresh.
+    -- work out Est./day and Sale chance. Any change to the deals or a new second starts afresh.
     local readers = UI.dealReadersKept
     if
         not readers
@@ -2955,7 +3124,7 @@ function UI.refreshDeals(scrolled)
     local estimate, score = readers.estimate, readers.score
     local vendor = view == UI.vendorTable
     local list = scrolled == view and UI.dealSorted or sortDeals(view, vendor, now, estimate, score)
-    local selectedDeal = UI.selected and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
+    local selectedDeal = UI.common.selectedDeal(now)
     UI.common.watchCheck(selectedDeal)
     if UI.selected and not selectedDeal then
         dropSelection()
@@ -3029,17 +3198,18 @@ function UI.refreshDeals(scrolled)
                     r.cols[6]:SetTextColor(tint[1], tint[2], tint[3])
                     setRowText(r.cols[6], rowMoney(o.profit or 0, U.money))
                     setRowText(r.cols[7], dealStatus(d))
-                    UI.bindDeal(r, d, o, score(d))
+                    local saleChance, approx = score(d)
+                    UI.bindDeal(r, d, o, saleChance, approx)
                 else
                     setRowText(r.cols[1], d.qty)
                     averageCell(r.cols[2], d)
                     sellsAtCell(r.cols[3], d, history)
                     setRowText(r.cols[4], rowMoney(d.profit))
                     setRowText(r.cols[5], estimateText(d, estimate(d), history[d.key], d.exit, now))
-                    local sure, approx = score(d)
-                    UI.showSure(r, 6, sure, approx, nil, F.Deals.stackSure(d, now))
+                    local saleChance, approx, parts = score(d)
+                    UI.showSaleChance(r, 6, saleChance, approx)
                     setRowText(r.cols[7], dealStatus(d))
-                    UI.bindDeal(r, d, nil, sure, approx, r.cols[5]:GetText(), estimate(d))
+                    UI.bindDeal(r, d, nil, saleChance, approx, r.cols[5]:GetText(), estimate(d), parts)
                 end
                 showRow(r, true, selected)
                 r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected =
@@ -3086,7 +3256,7 @@ function UI.refreshDeals(scrolled)
             end
         end
         local hiddenRows = 0
-        for _, count in pairs(UI.filter == "all" and view.hidden or {}) do
+        for _, count in pairs(view.hidden or {}) do
             hiddenRows = hiddenRows + count
         end
         tiles[1].label:SetText(UI.onlyReviews and L("For review") or "")
@@ -3107,7 +3277,12 @@ function UI.refreshDeals(scrolled)
     local empty = view.empty
     local reviewSettings = false
     if #list == 0 then
-        local why = UI.filter == "all" and UI.common.allEmptyText(now, view.hidden)
+        local why
+        if UI.filter == "all" then
+            why = UI.common.allEmptyText(now, view.hidden)
+        else
+            why = UI.common.filteredText(view.hidden)
+        end
         if UI.common.dealFilter() then
             view.explain(L("No deal on this page passes your filter."))
         elseif why then
@@ -3221,7 +3396,7 @@ function UI.refreshDeals(scrolled)
         end
         lines[#lines + 1] = line
         -- The box shows one line at a time: what the filters hide comes before the general advice.
-        local hidden = UI.filter == "all" and UI.common.hiddenNote(view.hidden)
+        local hidden = UI.common.hiddenNote(view.hidden)
         if hidden then
             table.insert(lines, 1, hidden)
         end

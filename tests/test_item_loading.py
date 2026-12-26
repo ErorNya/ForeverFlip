@@ -210,6 +210,27 @@ class ItemPumpTests(unittest.TestCase):
         assert(asked[5]==905 and A.queueStats().queued==0)
         """)
 
+    def test_the_trace_tells_how_long_items_waited_to_be_asked_for(self):
+        run("""local F = ForeverFlip
+        local A = F.AH
+        C_Item.IsItemDataCachedByID = function() return false end
+        C_Item.RequestLoadItemDataByID = function() end
+        F.Log.setDev(true)
+        F.Log.clearTrace()
+        local stats = F.db.traceStats
+        A.ITEM_BATCH = 1
+        A.requestItem(911); A.requestItem(912)
+        now = now + 1
+        A.pump(GetTime())
+        assert(stats['item.queue.ms'].n==1 and stats['item.queue.ms'].max==1000)
+        -- On the screen from now on: the second it waited unseen is not the player's.
+        A.beginVisible(); A.requestItem(912,true); A.endVisible()
+        now = now + 0.5
+        A.pump(GetTime())
+        assert(stats['item.queue.ms'].n==1)
+        assert(stats['item.queue.visible.ms'].n==1 and stats['item.queue.visible.ms'].max==500)
+        """)
+
     def test_precise_timer_does_not_split_a_visible_frame(self):
         run("""local A = ForeverFlip.AH
         local asked, t = {}, now

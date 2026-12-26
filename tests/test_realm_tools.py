@@ -79,9 +79,9 @@ class RealmTests(unittest.TestCase):
         alt.rates={['linen cloth']={sold=1,failed=1}}
         local rows=A.itemStats(true)
         assert(#rows==1 and rows[1].profit==50 and rows[1].days==1.5 and rows[1].rate==0.75)
-        local at=now-F.Market.SURE_HOURS*3600-5
+        local at=now-F.Market.MAX_LISTING_HOURS*3600-5
         for i=1,A.CALIBRATION_MIN do
-            D.log(me,{kind='post',key='c:10',qty=1,sure=0.8,at=at})
+            D.log(me,{kind='post',key='c:10',qty=1,saleChance=0.8,saleHours=F.Market.MAX_LISTING_HOURS,at=at})
         end
         sale(alt,at+1,200,100)
         local cal=A.calibration(now,true)

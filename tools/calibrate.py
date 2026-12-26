@@ -7,10 +7,10 @@ average sale price over weeks, for the whole region. Forever Flip itself never r
 reports where Forever Flip's own estimates disagree, to tune the formulas' parameters.
 
     python tools/calibrate.py [--save FILE] [--official Data.lua] [--prices prices.db]
-                              [--scope SCOPE] [--tsm FILE] [--csv FILE] [--forward]
+                              [--scope SCOPE] [--quantity N] [--tsm FILE] [--csv FILE] [--forward]
 
-Defaults to the first saved file and the installed official pack. TSM is opt-in. Use trusted
-local copies of SavedVariables, which the game rewrites at logout.
+Defaults to the first saved file and the installed official pack. TSM is opt-in.
+SavedVariables are read as data. The game rewrites them at logout.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import devflow  # noqa: E402
 import savedata  # noqa: E402
-from saved_literals import add_encoding  # noqa: E402
+from saved_literals import Reader, add_encoding  # noqa: E402
 
 ADDON = devflow.ROOT / "ForeverFlip"
 MOCK = devflow.ROOT / "tests" / "mock.lua"
@@ -78,13 +78,15 @@ def load_addon(save: pathlib.Path):
     migrated or trimmed; the history is opened from the strings a logout leaves)."""
     import lupa.lua51 as lupa
 
-    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    data = Reader(save).assignments(b"ForeverFlipData", b"ForeverFlipRaw")
+    if b"ForeverFlipData" not in data:
+        raise ValueError("the file holds no ForeverFlipData")
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True, register_eval=False, register_builtins=False)
     lua.execute(MOCK.read_text(encoding="utf-8"))
     add_encoding(lua)
-    # As bytes: the strings of the history hold lengths in bytes.
-    lua.execute(save.read_bytes().removeprefix(b"\xef\xbb\xbf"))
     for path in toc_files():
         lua.execute(path.read_text(encoding="utf-8"))
+    lua.globals().ForeverFlipData = lua.table_from(data[b"ForeverFlipData"], recursive=True)
     lua.execute("""
         local D = ForeverFlip.Data
         D.openChunks(ForeverFlipData)
@@ -93,8 +95,10 @@ def load_addon(save: pathlib.Path):
     return lua
 
 
-def addon_estimates(lua, scope: str | None, gear=False) -> tuple[str, list[dict]]:
-    """Include numeric gear variants only when the reference distinguishes them."""
+def addon_estimates(lua, scope: str | None, gear=False, quantity=1) -> tuple[str, list[dict]]:
+    """Estimate a listing at the usual price. Snapshots have no purchase or post to infer its size from."""
+    if type(quantity) is not int or quantity < 1:
+        raise ValueError("quantity must be a positive integer")
     data = lua.globals().ForeverFlipData
     markets = data and data.markets
     if not markets:
@@ -108,6 +112,17 @@ def addon_estimates(lua, scope: str | None, gear=False) -> tuple[str, list[dict]
     M, D = lua.globals().ForeverFlip.Market, lua.globals().ForeverFlip.Deals
     lua.globals().ForeverFlip.db = data
     lua.globals().ForeverFlip.Engine.scope = lambda: scope
+    # This offline client has no build string. Match the house family so Compat can
+    # choose the saved durations, falling back to the same defaults as in game.
+    lua.globals().GetBuildInfo = lambda: ("", "", "", 120107 if scope.endswith("-Server") else 16001)
+    # Each selected house can come from a different client in an archived file.
+    # Use a separate settings table for detection and leave the recorded profile intact.
+    selling = lua.execute("""
+        local F = ForeverFlip
+        local s = F.db.settings
+        F.Compat.readAuctionHours({auctionDurations = type(s) == 'table' and s.auctionDurations})
+        return F.Compat.maxAuctionHours()
+    """)
     rows = []
     for key in history.keys():
         key = str(key)
@@ -121,15 +136,16 @@ def addon_estimates(lua, scope: str | None, gear=False) -> tuple[str, list[dict]
         at = max(h.scan and h.scan.at or 0, h.sales and h.sales.at or 0, h.flow and h.flow.at or 0)
         sale = D.saleability(key, h, usual, at, history)  # Est./day as the pages show it
         lots = M.lotDemand(h, usual)
-        sure = M.confidence(h, usual, 1, at)
-        sure = sure[0] if isinstance(sure, tuple) else sure
+        chance = M.saleChance(h, usual, quantity, at, None, None, None, None, selling)
+        chance = chance[0] if isinstance(chance, tuple) else chance
         low = high = hours = None
         if lots:
             hours = float(lots.hours)
             low, high = M.rateRange(lots.sold, lots.hours, M.purchaseSize(h, usual))
         rows.append({
             "key": key,
-            "at": int(at), "scope": scope, "floor": 0.85 * usual, "sureOne": sure,
+            "at": int(at), "scope": scope, "floor": 0.85 * usual,
+            "saleChance": chance, "saleChanceQty": quantity, "saleChanceHours": selling,
             "stale": bool(sale.stale), "salesAt": sale.at,
             "source": ("community" if sale.priorCommunity else "peers" if sale.priorPeers else
                        "siblings" if sale.prior else "lots" if lots else "flow" if sale.known else "unknown"),
@@ -356,8 +372,12 @@ def _invoice_claims(events, invoices):
             for j, indices in grouped.items() if j not in ambiguous}
 
 
+def _hours(value):
+    return type(value) in (int, float) and 0 < value <= 365 * 24 and value == int(value)
+
+
 def _sale_end(post, sale):
-    return min(sale.at, post.at + post.hours * 3600) if post.hours else sale.at
+    return min(sale.at, post.at + post.hours * 3600) if _hours(post.hours) else sale.at
 
 
 def own_sales(data, scope, day):
@@ -368,6 +388,8 @@ def own_sales(data, scope, day):
     for char in (data.chars or {}).values():
         events = sorted((e for e in (char.journal or {}).values() if e.at and e.key), key=lambda e: e.at)
         posts = [e for e in events if e.kind == "post" and e.qty and e.qty > 0]
+        # A post without a recorded forecast still counts towards confirmed sales.
+        in_window = [0] * len(posts)
         invoices = list((char.invoices or {}).values())
         counts["invoices"] += sum(1 for i in invoices if i.at and i.at // DAY == day)
         claims = _invoice_claims(events, invoices)
@@ -409,8 +431,9 @@ def own_sales(data, scope, day):
                    or _sale_end(p, other) // DAY != latest // DAY for other in others):
                 continue
             stamp = invoice.at
-            if latest - p.at <= 2 * DAY:
-                sold[i] = sold.get(i, 0) + e.qty
+            sold[i] = sold.get(i, 0) + e.qty
+            if _hours(p.saleHours) and latest - p.at <= p.saleHours * 3600:
+                in_window[i] += e.qty
             if house == scope and p.at // DAY == latest // DAY == day:
                 counts["matched"] += 1
                 confirmed[i] = confirmed.get(i, 0) + e.qty
@@ -428,10 +451,11 @@ def own_sales(data, scope, day):
             if sold.get(i, 0) + returned.get(i, 0) != p.qty:
                 counts["unresolved"] += 1
                 continue
-            if p.sure is not None and p.hours and p.hours <= 48:
-                outcomes.append(dict(key=p.key, at=p.at, qty=p.qty, hours=p.hours, sure=p.sure,
-                                     target=1 if p.sureOne else p.qty,
-                                     hit=sold.get(i, 0) >= (1 if p.sureOne else p.qty), perDay=p.perDay,
+            if (_hours(p.hours) and _hours(p.saleHours) and type(p.saleChance) in (int, float)
+                    and 0 <= p.saleChance <= 1):
+                outcomes.append(dict(key=p.key, at=p.at, qty=p.qty, hours=p.hours, saleChance=p.saleChance,
+                                     saleHours=p.saleHours, target=p.qty,
+                                     hit=in_window[i] >= p.qty, perDay=p.perDay,
                                      sold=sold.get(i, 0), confirmed=confirmed.get(i, 0)))
     return totals, outcomes, counts
 
@@ -475,11 +499,12 @@ def scores(rows, reference, prediction="perDay"):
 
 
 def brier(outcomes):
-    """Brier score of the Sure posts carried, and its skill against saying the share sold for each."""
+    """Score only trials covering the forecast window, including both successes and failures."""
+    outcomes = [o for o in outcomes if "saleHours" not in o or o["hours"] >= o["saleHours"]]
     if not outcomes:
         return None
     rate = statistics.mean(bool(o["hit"]) for o in outcomes)
-    score = statistics.mean((o["sure"] - bool(o["hit"])) ** 2 for o in outcomes)
+    score = statistics.mean((o["saleChance"] - bool(o["hit"])) ** 2 for o in outcomes)
     plain = rate * (1 - rate)
     return dict(n=len(outcomes), sold=rate, brier=score, skill=1 - score / plain if plain > 0 else None)
 
@@ -523,10 +548,13 @@ def posted_forecasts(data, scope, prices=None):
         actual, outcomes, counts = own_sales(data, scope, day)
         resolved += outcomes
         print("Posted forecasts", dt.datetime.fromtimestamp(day * DAY, dt.timezone.utc).date(), counts)
-        for target, duration in sorted({(o["target"], o["hours"]) for o in outcomes}):
-            sample = [o for o in outcomes if o["target"] == target and o["hours"] == duration]
-            print("  Resolved posts (shorter exposures are not a full 48h trial)", duration, "h, target", target,
-                  "n", len(sample), "mean Sure", statistics.mean(o["sure"] for o in sample),
+        groups = {}
+        for o in outcomes:
+            groups.setdefault((o["saleHours"], o["hours"], o["target"]), []).append(o)
+        for (horizon, duration, target), sample in sorted(groups.items()):
+            print("  Sale chance", horizon, "h, posted for", duration, "h, target", target,
+                  "shorter than forecast, descriptive only" if duration < horizon else "full trial",
+                  "n", len(sample), "mean probability", statistics.mean(o["saleChance"] for o in sample),
                   "fraction sold", statistics.mean(o["hit"] for o in sample))
         # A partial selling day can only disprove a forecast below the confirmed personal volume.
         # All same-day invoice units for this item must come from this exact post.
@@ -541,8 +569,10 @@ def posted_forecasts(data, scope, prices=None):
                 for band in errors(unique, ref):
                     if band["n"]:
                         print("  Same-day post with seller invoice vs", ref, band)
-    if resolved:
-        print("Sure of all resolved posts", brier(resolved))
+    for horizon in sorted({o["saleHours"] for o in resolved}):
+        score = brier(o for o in resolved if o["saleHours"] == horizon)
+        if score:
+            print("Sale chance", horizon, "h", score)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -553,10 +583,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--prices", type=pathlib.Path, help="site/data/prices.db (read-only)")
     p.add_argument("--forward", action="store_true", help="evaluate up to 24h from the next UTC day's first snapshot")
     p.add_argument("--scope", help="auction house, e.g. Realm-Alliance (default: the one with most items)")
+    p.add_argument("--quantity", type=int, default=1, help="batch size for snapshot estimates, default 1")
     p.add_argument("--region", help="TSM region, inferred from the house when possible (legacy default Forever-EU)")
     p.add_argument("--top", type=int, default=15)
     p.add_argument("--csv", type=pathlib.Path)
     a = p.parse_args(argv)
+    if a.quantity < 1:
+        p.error("--quantity must be positive")
     save = a.save or default_save()
     if not save or not save.is_file():
         print("no Forever Flip saved data found; pass --save")
@@ -568,8 +601,12 @@ def main(argv: list[str] | None = None) -> int:
         pack = next((path for path in options if path.is_file()), None)
     if a.forward and not a.prices:
         p.error("--forward needs --prices")
-    lua = load_addon(save)
-    scope, all_rows = addon_estimates(lua, a.scope, gear=bool(pack) and not a.forward)
+    try:
+        lua = load_addon(save)
+    except ValueError as exc:
+        print("Could not read the saved data:", exc)
+        return 2
+    scope, all_rows = addon_estimates(lua, a.scope, gear=bool(pack) and not a.forward, quantity=a.quantity)
     as_of = max((r["at"] for r in all_rows), default=0)
     if not as_of:
         print("No dated estimates in this house")

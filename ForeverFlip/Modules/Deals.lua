@@ -270,22 +270,91 @@ end
 -- A route sells under every lot it leaves, so nothing cheaper waits in front of it.
 local BOUGHT_OUT = { ahead = 0 }
 D.BOUGHT_OUT = BOUGHT_OUT
-local function ctxSiteSure(price, qty, ctx)
-    return D.siteSure(ctx.site.key, price, qty, ctx.now, BOUGHT_OUT)
+local function ctxSiteChance(price, qty, ctx, queue, selling)
+    return D.siteChance(ctx.site.key, price, qty, ctx.now, queue and queue.ahead and queue or BOUGHT_OUT, selling)
 end
 
 -- What the row of a reset shows while its sales are not measured well.
-local function ctxSureEstimate(price, qty, ctx)
-    return (D.sureOf(ctx.site.key, price, qty, ctx.now, BOUGHT_OUT))
+local function ctxChanceEstimate(price, qty, ctx, selling)
+    return (D.saleChanceOf(ctx.site.key, price, qty, ctx.now, BOUGHT_OUT, selling))
+end
+
+-- `seq`: the lots the item's history keeps. `counts` (units by price) and `lots`: those it has no room for.
+local function addBook(ctx, books, seq, counts, lots)
+    local g = ctx.site
+    counts = counts or {}
+    for i = 1, #seq, 3 do
+        local price = seq[i]
+        counts[price] = (counts[price] or 0) + seq[i + 1]
+    end
+    local book = F.Market.saleBook(
+        ctx.scope,
+        g.key,
+        ctx.now,
+        ctx.history,
+        counts,
+        (lots or 0) + #seq / 3,
+        g.market,
+        ctx.trust,
+        ctx.rounds
+    )
+    book.id = g.id
+    D.freezeSaleRate(book, ctx.history)
+    books[g.key] = book
+    return book
+end
+
+-- A scan keeps books only for items that pass the checks set at that time. A looser profile lists more of
+-- them from the same scan, and without a book none of those had a Sale chance until the next full scan.
+-- The item's history still holds the lots of that scan, all of them when their units add up.
+local function scannedBook(ctx, last)
+    local h = ctx.history
+    if not (ctx.fromScan and h and h.lotsAt == last.at) then
+        return
+    end
+    local seq, units = F.Market.unpackLots(h.lots), 0
+    for i = 2, #seq, 3 do
+        units = units + seq[i]
+    end
+    return units == h.units and addBook(ctx, last.saleBooks, seq) or nil
+end
+
+-- A full scan builds this table, and a reprice of that scan adds to it. It stays private to the job until
+-- Scan.last changes. Exact checks use the accepted snapshot.
+local function saleBook(ctx)
+    if ctx.book ~= nil then
+        return ctx.book
+    end
+    local g, books = ctx.site, ctx.saleBooks
+    if not books then
+        local last = F.Scan.last
+        local scanned = last and last.scope == ctx.scope and last.saleBooks
+        ctx.book = scanned and (scanned[g.key] or scannedBook(ctx, last)) or false
+        if scanned and ctx.scope == D.scope then
+            local old = indexedDeal(g.key)
+            ctx.previousSale = D.route(old, "flip")
+            ctx.previousReset = D.route(old, "median")
+        end
+        if not ctx.book and (scanned or ctx.incomplete) then
+            -- Missing after a partial scan or save trimming. Keep a matching
+            -- saved result, but never substitute the lots from a price search.
+            ctx.book = { key = g.key, scope = ctx.scope, at = scanned and last.at or ctx.now, missing = true }
+        end
+        return ctx.book
+    end
+    ctx.book = books[g.key] or addBook(ctx, books, g.seq or {}, g.extraPrices, g.extraLots)
+    return ctx.book
 end
 
 local function evaluation(g, history, now, slice)
     local room, held = itemRoom(g.key)
     local saleCap, s = F.Market.saleCap(history), settings()
     local cap, neverSold = resaleCap(g.market, history, saleCap, s)
-    local duration = F.Market.duration(g.key, nil, cap, slice)
     return {
+        id = g.id,
         kind = g.kind,
+        personalHours = F.Trade.personalHours,
+        slice = slice,
         history = history,
         now = now or clock(),
         held = held,
@@ -297,15 +366,22 @@ local function evaluation(g, history, now, slice)
         trust = D.trust(g.key, now),
         rounds = F.Trade.rounds(g.key, now),
         depositVendor = F.AH.clientVendorPrice(g.id),
-        deposit = F.AH.depositFn(g.id, g.kind, duration),
-        duration = duration,
+        -- Unmeasured listing leads use the longest term. Measured exits
+        -- compare all three deposits independently of the Selling form.
+        deposit = F.AH.depositFn(g.id, g.kind, 3),
+        duration = 3,
         settings = s,
         -- One function each for every item, reading the item from the context passed back: a closure
         -- pair per item was 300 bytes of garbage for each of the scan's items.
         site = g,
+        scope = g.scope or D.scope or F.Engine.scope(),
+        saleBook = saleBook,
+        saleBooks = slice and slice.saleBooks,
+        fromScan = slice and slice.fromScan,
+        incomplete = slice and slice.incomplete,
         siteDemand = ctxSiteDemand,
-        siteSure = ctxSiteSure,
-        sureEstimate = ctxSureEstimate,
+        siteChance = ctxSiteChance,
+        chanceEstimate = ctxChanceEstimate,
     }
 end
 
@@ -448,7 +524,7 @@ local function finishRoute(d, g, vendor, now, rows, ctx)
     d.market, d.vendor, d.found = g.market, vendor, now or clock()
     d.carry = ctx and ctx.most
     if d.mode == "flip" and ctx and not ctx.deposit and not ctx.depositVendor and not F.AH.vendorKnown(g.id) then
-        d.pendingDeposit = ctx.duration
+        d.pendingDeposit = d.duration or ctx.duration
     end
     if d.mode == "vendor" then
         d.vendorHow = select(2, F.AH.vendorPrice(g.id))
@@ -563,11 +639,23 @@ function D.evaluate(g, vendor, history, now, slice)
         return nil, "blocked"
     end
     local ctx = evaluation(g, history, now, slice)
+    if
+        ctx.saleBooks
+        and (
+            slice.keepBook
+            or F.Disenchant.isMaterial(g.id)
+            or ctx.scope == D.scope and #D.list > 0 and indexedDeal(g.key)
+        )
+    then
+        -- A fresh verification can survive this scan even if the new lots
+        -- would fail the filters before we reached the resale calculation.
+        saleBook(ctx)
+    end
     ctx.vendor, ctx.vendorBudget = vendor, F.Engine.wallet()
     ctx.budget = D.budget()
     -- Use the same price and posting limit as Sell.
     ctx.usual = F.Market.usual(history) or g.market
-    ctx.limit, ctx.undercut = F.Trade.postLimit(ctx.usual), F.Trade.undercut
+    ctx.limit, ctx.undercut = F.Trade.postLimit(ctx.usual, history), F.Trade.undercut
     local rows, excludedUnit = F.Sellers.buyRows(g.rows, g.kind, g.scope)
     if #rows == 0 and excludedUnit then
         return nil, "blocked", "blocked"
@@ -587,6 +675,9 @@ function D.evaluate(g, vendor, history, now, slice)
         if why.resale == "collecting" then
             local preview = F.Market.listingLead(rows, ctx)
             if preview and not overCarry(preview, g, ctx) then
+                if ctx.saleBooks then
+                    saleBook(ctx)
+                end
                 finishRoute(preview, g, vendor, now, rows, ctx)
                 preview.lots = nil
                 reviews.flip[g.key] = preview
@@ -651,9 +742,38 @@ local function priceDeposit(d, clientPrice, vendor, slice)
         return d
     end
     local market = F.Market
-    local duration = d.pendingDeposit or market.duration(d.key, nil, d.market, slice)
-    local deposit = F.AH.depositFn(d.id, d.kind, duration)
-    local risk = market.depositRisk(d.kind, clientPrice, d.qty, deposit, duration)
+    local duration = d.pendingDeposit or d.duration or 3
+    local risk
+    if d.pendingDeposit and d.perDay and d.exit and d.forecast then
+        -- The client price arrived after the scan. Use the same batch
+        -- and the same book to compare the three newly known deposits.
+        local last = F.Scan.last
+        local book = last and last.saleBooks and last.saleBooks[d.key]
+        local ctx = {
+            kind = d.kind,
+            id = d.id,
+            site = d,
+            slice = slice,
+            now = d.found,
+            history = book and book.history or F.Data.market(F.db, d.scope or F.Engine.scope()).history[d.key],
+            held = math.max(0, (d.forecast.qty or d.qty) - d.qty),
+            personalHours = F.Trade.personalHours,
+            book = book,
+            saleBook = saleBook,
+            deposit = F.AH.depositFn(d.id, d.kind, 3),
+            depositVendor = clientPrice,
+            duration = 3,
+        }
+        local pairsSeen = d.scanPairs or d.quality and d.quality.pairs
+        duration, risk = market.dealTerm(ctx, d.exit, d.qty, d.perDay, pairsSeen, d.siteSales, d.exitNext)
+        if duration ~= d.duration then
+            d.duration = duration
+            D.dealSaleChance(d, clock())
+        end
+    else
+        local deposit = F.AH.depositFn(d.id, d.kind, duration)
+        risk = market.depositRisk(d.kind, clientPrice, d.qty, deposit, duration)
+    end
     local extraRisk = risk - d.risk
     local pending = d.pendingDeposit
     d.vendor, d.pendingDeposit = vendor, nil
@@ -667,9 +787,8 @@ local function priceDeposit(d, clientPrice, vendor, slice)
     d.risk, d.profit, d.verified = risk, d.profit - extraRisk, nil
     d.roi = d.profit / d.cost
     if d.ev then
-        d.ev = market.dealExpected(d, d.evSure, vendor)
+        d.ev = market.dealExpected(d, d.saleChance, vendor)
     end
-    d.missed = market.missed(d)
     local limits = market.thresholds(settings())
     local loses = d.strategy == "median" and market.check(settings(), "resetNeedsGain") and market.resetLoses(d, vendor)
     if d.profit > 0 and d.profit >= limits.minProfit and d.roi >= limits.minROI and not loses then
@@ -845,11 +964,6 @@ local function order(a, b)
     if (a.verified ~= nil) ~= (b.verified ~= nil) then
         return a.verified ~= nil
     end
-    -- An offer that only passes because the player loosened a check stands below the others: its profit
-    -- is the least proven one, and Buy next takes the list from the top.
-    if (a.missed ~= nil) ~= (b.missed ~= nil) then
-        return a.missed == nil
-    end
     if a.profit ~= b.profit then
         return a.profit > b.profit
     end
@@ -932,17 +1046,15 @@ function D.add(deal, scope)
     local _, old = indexedDeal(deal.key)
     -- `order` written out: called twice a row, it was a quarter of a quick scan's time.
     local previous, at, unsorted
-    local lastChecked, lastMissed, lastProfit
-    local newChecked, newMissed, newProfit = deal.verified ~= nil, deal.missed ~= nil, deal.profit
+    local lastChecked, lastProfit
+    local newChecked, newProfit = deal.verified ~= nil, deal.profit
     for i, d in ipairs(D.list) do
         if i ~= old then
-            local checked, missed, profit = d.verified ~= nil, d.missed ~= nil, d.profit
+            local checked, profit = d.verified ~= nil, d.profit
             if previous then
                 local before
                 if checked ~= lastChecked then
                     before = checked
-                elseif missed ~= lastMissed then
-                    before = not missed
                 elseif profit ~= lastProfit then
                     before = profit > lastProfit
                 else
@@ -957,8 +1069,6 @@ function D.add(deal, scope)
                 local before
                 if newChecked ~= checked then
                     before = newChecked
-                elseif newMissed ~= missed then
-                    before = not newMissed
                 elseif newProfit ~= profit then
                     before = newProfit > profit
                 else
@@ -968,7 +1078,7 @@ function D.add(deal, scope)
                     at = old and old < i and i - 1 or i
                 end
             end
-            previous, lastChecked, lastMissed, lastProfit = d, checked, missed, profit
+            previous, lastChecked, lastProfit = d, checked, profit
         end
     end
     if unsorted then
@@ -1123,15 +1233,19 @@ local function releaseHeld(t)
     return released
 end
 
--- The resets listed whose Sure is an estimate, asked again a slice a frame each time the estimates were
--- read anew (D.step): one judged before they were there stayed listed at 2% under a Least Sure of 30%.
+-- The resets listed whose Sale chance is an estimate, asked again a slice a frame each time the estimates were
+-- read anew (D.step): one judged before they were there stayed listed at 2% under a Least Sale chance of 30%.
 local guesses
 function D.guessResets()
     guesses = { at = 0 }
     for _, list in ipairs({ D.list, heldDeals() }) do
         for _, d in pairs(list) do
             local reset = D.route(d, "median")
-            if reset and (reset.guessedSure or not reset.wholeSure) then
+            if
+                reset
+                and not (reset.forecast and reset.forecast.at)
+                and (not reset.saleChance or reset.forecast and reset.forecast.approx)
+            then
                 guesses[#guesses + 1] = reset
             end
         end
@@ -1145,18 +1259,18 @@ local function stepGuesses()
         local reset = guesses[guesses.at]
         if not reset then
             if guesses.new then
-                table.sort(D.list, order) -- a reset that is less proven now goes under the others
-                indexDeals()
                 releaseHeld(F.Market.thresholds(settings()))
                 F.Engine.changed()
             end
             guesses = nil
             return
         elseif reset.key ~= selected then
-            local sure = D.sureOf(reset.key, reset.exit, D.sellQty(reset), nil, BOUGHT_OUT)
-            if sure and sure ~= reset.guessedSure then
-                reset.guessedSure, guesses.new = sure, true
-                reset.missed = F.Market.missed(reset)
+            local saleChance =
+                D.saleChanceOf(reset.key, reset.exit, D.sellQty(reset), nil, BOUGHT_OUT, F.Market.dealHours(reset))
+            if saleChance and saleChance ~= reset.saleChance then
+                F.Market.setSaleChance(reset, saleChance, nil, true, D.sellQty(reset))
+                reset.ev = F.Market.dealExpected(reset, saleChance)
+                guesses.new = true
             end
         end
     until limit and debugprofilestop() >= limit or not limit and guesses.at % 100 == 0
@@ -1189,7 +1303,7 @@ function D.meetsLimits(route, t)
         end
         return route.profit >= t.minProfit
             and route.profit / route.cost >= t.minROI
-            and not F.Market.missed(route, settings())
+            and F.Market.passes(route, settings())
     end
     return true
 end
@@ -1334,6 +1448,40 @@ function D.profileAllows(d, limits)
     return D.meetsLimits(d, limits)
 end
 
+-- Whether a page lists an item of this kind. One switched off in Settings, Sniper is on no page but
+-- Disenchant, which has nothing but gear. What the shopping list, an order or a trip asks for stays.
+-- A redraw asks about each deal five times, so the answers are kept for it: 4,500 deals took 9 ms more.
+local kindKept = {}
+function D.listsKind(d, page)
+    if page == "disenchant" or not F.Sniper.skipsKinds() then
+        return true
+    end
+    local version, round = F.Engine.version, F.DealAll.round
+    if kindKept.version ~= version or kindKept.round ~= round then
+        kindKept = { version = version, round = round, lists = {} }
+    end
+    local lists = kindKept.lists[d.key]
+    if lists == nil then
+        lists = not F.Sniper.skipsKind(d.key, d.id) or F.Shopping.entry(d.key) ~= nil
+        kindKept.lists[d.key] = lists
+    end
+    return lists
+end
+
+-- The deals without the kinds switched off, for what counts or buys them outside the pages.
+function D.shown()
+    if not F.Sniper.skipsKinds() then
+        return D.list
+    end
+    local out = {}
+    for _, d in ipairs(D.list) do
+        if D.listsKind(d) then
+            out[#out + 1] = d
+        end
+    end
+    return out
+end
+
 local function reviewAllowed(d)
     return d and d.review and not F.Shopping.blocked(d.key) and not U.otherLanguage(d.key) and F.Sellers.allowed(d)
 end
@@ -1424,6 +1572,7 @@ function D.review(key, mode)
             if
                 not (listed and D.route(listed, route))
                 and reviewAllowed(lead)
+                and D.listsKind(lead)
                 and D.profileAllows(lead)
                 and (not filter or filter(lead, clock(), nil, true))
             then
@@ -1443,7 +1592,7 @@ end
 -- Disenchant pages list, so its count is never below one of theirs (All read 6 beside To vendor 69).
 -- `enabled(route)`: whether All shows that strategy (Settings -> Deals -> Strategies in All).
 -- `allow`: the filters of All (DealAll.route). An item two strategies found is one row, the first that
--- passes them: a resale under Minimum Sure once took the place of the vendor offer behind it.
+-- passes them: a resale under Minimum Sale chance once took the place of the vendor offer behind it.
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
 -- Sets of keys rebuilt on every redraw of a Deals page (twice on All). Lua keeps a table's room
 -- after its keys are cleared, so one reused set costs nothing after the first redraw, where a new
@@ -1454,7 +1603,7 @@ local function clearSet(t)
         t[k] = nil
     end
 end
-local function appendAllReviews(out, enabled, counts, current, page, allow)
+local function appendAllReviews(out, enabled, counts, current, page, allow, counted)
     -- Taken out while in use: a nested call (an enabled() that counts) gets a set of its own.
     local listed, placed, n, now = listedScratch or {}, placedScratch or {}, 0, clock()
     listedScratch, placedScratch = nil, nil
@@ -1495,14 +1644,19 @@ local function appendAllReviews(out, enabled, counts, current, page, allow)
         for k, d in pairs(rows or {}) do
             local existing = listed[k]
             -- A deal by the same strategy stands for its review.
-            if not (existing and D.route(existing, mode)) and D.profileAllows(d, limits) and reviewAllowed(d) then
+            if
+                not (existing and D.route(existing, mode))
+                and D.profileAllows(d, limits)
+                and reviewAllowed(d)
+                and D.listsKind(d, mode)
+            then
                 if counts then
-                    total = total + 1
+                    total = total + ((not counted or counted(d, mode, now)) and 1 or 0)
                     if mode == current and page then
                         page[#page + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
                     end
                 end
-                if show then
+                if show and D.listsKind(d) then
                     place(k, d, existing)
                 end
             end
@@ -1517,13 +1671,15 @@ local function appendAllReviews(out, enabled, counts, current, page, allow)
     return n
 end
 
-function D.appendReviews(mode, out, enabled, counts, allow)
+-- `counted(d, page, now)`: whether the filters leave a review on the page of its strategy (DealAll.lua). It
+-- decides the numbers alone: `out` gets every review, and the page says what it hides.
+function D.appendReviews(mode, out, enabled, counts, allow, counted)
     if mode == "all" then
-        return appendAllReviews(out, enabled, counts, nil, nil, allow)
+        return appendAllReviews(out, enabled, counts, nil, nil, allow, counted)
     end
     if counts and (mode == "flip" or D.APPROVABLE[mode]) then
         counts.leads = {}
-        appendAllReviews(counts.leads, enabled, counts, mode, out, allow)
+        appendAllReviews(counts.leads, enabled, counts, mode, out, allow, counted)
         return counts[mode]
     end
     local rows = reviewRows(mode)
@@ -1537,10 +1693,10 @@ function D.appendReviews(mode, out, enabled, counts, allow)
             busy[d.key] = true
         end
     end
-    local limits = D.limitsNow()
+    local limits, now = D.limitsNow(), clock()
     for k, d in pairs(rows) do
-        if not busy[k] and D.profileAllows(d, limits) and reviewAllowed(d) then
-            n = n + 1
+        if not busy[k] and D.profileAllows(d, limits) and reviewAllowed(d) and D.listsKind(d, mode) then
+            n = n + ((not counted or counted(d, mode, now)) and 1 or 0)
             if out then
                 out[#out + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
             end
@@ -1557,7 +1713,7 @@ function D.visible(filter)
         -- Deals of the last scan stay listed until the next one; buying checks them first. A lot
         -- that pays both ways is listed on the Resale and the To vendor page, each with its route.
         local shown = filter == "all" and d or D.route(d, filter)
-        if shown and (filter == "all" or D.profileAllows(shown, limits)) then
+        if shown and D.listsKind(d, filter) and (filter == "all" or D.profileAllows(shown, limits)) then
             out[#out + 1] = shown
         end
     end
@@ -1793,14 +1949,15 @@ function D.testBuy(d)
 end
 
 -- The best deal the player can buy now (Buy next key): checked deals first, then by profit. Never one
--- the quick filter of the page on screen hides.
+-- the quick filter of the page on screen or the filters of Settings, Buying hide.
 function D.best(mode)
     local wallet = F.Engine.wallet()
     local filter = viewFilter(mode)
+    local allowed = not mode and D.view and F.DealAll.buyFilter(D.view)
     local only = F.Engine.screen().onlyDeals
     for _, entry in ipairs(D.list) do
         local d = viewed(entry, mode, filter)
-        if d and (not only or only[d.key]) then
+        if d and (not only or only[d.key]) and D.listsKind(entry, mode or D.view) and (not allowed or allowed(d)) then
             D.fitWallet(d)
             if d.cost <= wallet and not d.short and not d.over and not F.Trade.overLimit(d.cost) then
                 return d
@@ -2353,7 +2510,7 @@ local function searchFeedback(r, finished)
         end
     end
     if finished then
-        local previous = F.Engine.version
+        local previous = F.Engine.prices
         F.Engine.changed()
         F.Crafting.pricesPublished(previous)
     else
@@ -4411,7 +4568,8 @@ function D.step()
     end
     if settings().autoVerify then
         for _, d in ipairs(D.list) do
-            if (not d.verified or now - d.verified > D.FRESH) and now - (d.tried or 0) > 120 then
+            local due = (not d.verified or now - d.verified > D.FRESH) and now - (d.tried or 0) > 120
+            if due and D.listsKind(d, D.view) then
                 if D.verify(d.key, nil, "auto") then
                     d.tried = now
                 end
@@ -4513,7 +4671,7 @@ end
 
 function D.progress()
     local total, done = 0, 0
-    for _, d in ipairs(D.list) do
+    for _, d in ipairs(D.shown()) do
         total = total + 1
         if d.verified then
             done = done + 1

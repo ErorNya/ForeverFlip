@@ -30,10 +30,12 @@ Core\Util.lua
 Data\Suffixes.lua
 Data\NoDisenchant.lua
 Data\Supplies.lua
+Data\Merchants.lua
 Data\Orders.lua
 Data\RecipeBook.lua
 Data\Changes.lua
 Core\Compat.lua
+Core\Release38.lua
 Locale\Locale.lua
 Core\Log.lua
 Modules\Market.lua
@@ -47,7 +49,7 @@ Modules\Plans.lua
 Modules\AH.lua
 Modules\Scan.lua
 Modules\Deals.lua
-Modules\DealSure.lua
+Modules\DealChance.lua
 Modules\DealBatch.lua
 Modules\Sniper.lua
 Modules\Trade.lua

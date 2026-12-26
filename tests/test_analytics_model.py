@@ -1,6 +1,6 @@
 """T32: derived sales statistics rebuilt from the raw full scans (Scan.rebuildStep, Data.commitStats,
 Data.rollbackStats), the bias fixes (unknown-seller reprice, whole lots at half weight) and the
-sample quality functions (Market.quality, sureLimits, calibration)."""
+sample quality functions (Market.quality, chanceLimits, calibration)."""
 
 import unittest
 
@@ -162,12 +162,12 @@ class BiasTests(unittest.TestCase):
         n = M.trackSales(seq{{100,5,2},{150,1,3}}, seq{{100,5,3},{150,1,3}}, 900)
         assert(n == 0, n)''')
 
-    def test_a_whole_lot_counts_most_of_a_sale_in_est_per_day_and_half_in_sure(self):
+    def test_a_whole_lot_counts_more_for_est_per_day_than_for_sale_chance(self):
         run(BASE + '''local h = {}
         M.recordSales(h, {[100] = 4}, 3600, now, {[100] = 4})
         local d = M.lotDemand(h, 100)
         assert(d.units == 4 and math.abs(d.sold - 3.4) < 1e-9 and d.lots == 4, dump(d))
-        local _, parts = M.confidence(h, 100, 1, now)
+        local _, parts = M.saleChance(h, 100, 1, now)
         assert(parts.units == 4 and parts.real == 0.5, dump(parts))''')
 
 
@@ -196,12 +196,12 @@ class QualityTests(unittest.TestCase):
         run(BASE + '''local q = M.quality({ flow = { pairs = 5 } }, 100, now)
         assert(q.level == 'low' and q.reason == 'flow_only' and q.inferred)''')
 
-    def test_sure_limits_bracket_sure(self):
+    def test_chance_limits_bracket_the_sale_chance(self):
         run(BASE + '''local h = {}
         for i = 1, 8 do M.recordSales(h, {[100] = 2}, 900, now) end
-        local sure, parts = M.confidence(h, 100, 1, now)
-        local low, high = M.sureLimits(sure, parts)
-        assert(sure and low <= sure and sure <= high and low >= 0 and high <= 1, tostring(sure) .. ' ' .. tostring(low) .. ' ' .. tostring(high))''')
+        local saleChance, parts = M.saleChance(h, 100, 1, now)
+        local low, high = M.chanceLimits(saleChance, parts)
+        assert(saleChance and low <= saleChance and saleChance <= high and low >= 0 and high <= 1, tostring(saleChance) .. ' ' .. tostring(low) .. ' ' .. tostring(high))''')
 
     def test_calibration(self):
         run(BASE + '''local c = M.calibration({ { p = 0.9, ok = true }, { p = 0.9, ok = false }, { p = 0.1, ok = false } })

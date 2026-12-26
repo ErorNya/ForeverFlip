@@ -86,7 +86,7 @@ ForeverFlip.classicWindow(function()
                 { "Qty", 50 },
                 { "Best", 70, "LEFT" },
                 { "Sells at", 150 },
-                { "Sure", 60 },
+                { "Sale chance", 96 },
                 { "Note", 95, "LEFT" },
             },
             SELL_ROWS,
@@ -94,7 +94,7 @@ ForeverFlip.classicWindow(function()
                 UI.selectSell(row.item)
             end
         )
-        UI.tip(UI.sellTable.headers[5], "Sure", UI.common.SELL_SURE_TIP)
+        UI.tip(UI.sellTable.headers[5], "Sale chance", UI.common.SELL_CHANCE_TIP)
         local noteHeader = UI.sellTable.headers[6]
         UI.tip(
             noteHeader,
@@ -221,6 +221,7 @@ ForeverFlip.classicWindow(function()
             -- Typed by the player: kept as it is.
             if userInput or self:GetText() == "" then
                 UI.sellPriceAuto = nil
+                UI.sellManual = userInput and self:GetText() ~= "" or nil
             end
             F.Engine.changed()
         end)
@@ -232,6 +233,7 @@ ForeverFlip.classicWindow(function()
         UI.sellQty:SetPoint("LEFT", qtyLabel, "RIGHT", 10, 0)
         UI.sellQty:SetScript("OnTextChanged", function(self, userInput)
             if userInput then
+                F.Engine.changed()
                 self.suggested = false -- the player's own number stays (UI.common.followSuggested)
             end
         end)
@@ -250,68 +252,7 @@ ForeverFlip.classicWindow(function()
             b:SetPoint("LEFT", i == 1 and durationLabel or UI.durations[i - 1], "RIGHT", i == 1 and 8 or 2, 0)
             UI.durations[i] = b
         end
-        -- Auto explains itself: the deposits each duration is expected to lose for the selected item.
-        UI.durations[4]:SetScript("OnEnter", function(self)
-            if not GameTooltip then
-                return
-            end
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(L("Automatic duration"), 1, 0.82, 0)
-            GameTooltip:AddLine(
-                L(
-                    "The deposit comes back when the lot sells and is lost only when it expires. Auto picks the duration that loses the least deposit per sale; when two are close (or cost the same), the longer one."
-                ),
-                1,
-                1,
-                1,
-                true
-            )
-            local item = UI.sellSelected
-            local qty = item and tonumber(UI.sellQty:GetText())
-            local price = item and U.parseMoney(UI.sellPrice:GetText())
-            local costs, choice, hours, source, cuts = nil, nil, nil, nil, nil
-            if item then
-                costs, choice, hours, source, cuts = F.Trade.durationCosts(item.key, qty or 1, price)
-            end
-            if costs then
-                GameTooltip:AddLine(" ")
-                GameTooltip:AddLine(string.format(L("Expected to sell in about %.1f h."), hours), 0.8, 0.8, 0.8)
-                local from = source == "own posts" and L("From your own posts of it: sold against expired.")
-                    or source == "own sales" and L("From your own sales of it.")
-                    or L("From the market: the queue ahead of you and the sales an hour.")
-                GameTooltip:AddLine(from, 0.8, 0.8, 0.8, true)
-                if (cuts or 0) > 0 then
-                    GameTooltip:AddLine(string.format(L("Undercut about every %.1f h."), 1 / cuts), 0.8, 0.8, 0.8)
-                end
-                for d = 1, 3 do
-                    local lost = costs[d] == math.huge and "-" or U.money(math.floor(costs[d] + 0.5))
-                    UI.tipPair(
-                        GameTooltip,
-                        string.format(
-                            L("%d h: deposit %s, lost per sale"),
-                            F.Trade.DURATION_HOURS[d],
-                            U.money(F.Trade.depositFor(item.key, qty or 1, d) or 0)
-                        ),
-                        lost,
-                        d == choice and 0.25 or 1,
-                        d == choice and 1 or 1,
-                        d == choice and 0.25 or 1,
-                        1,
-                        1,
-                        1
-                    )
-                end
-            elseif item then
-                GameTooltip:AddLine(" ")
-                GameTooltip:AddLine(L("Sales of this item are not measured yet: 24 hours."), 0.8, 0.8, 0.8, true)
-            end
-            GameTooltip:Show()
-        end)
-        UI.durations[4]:SetScript("OnLeave", function()
-            if GameTooltip then
-                GameTooltip:Hide()
-            end
-        end)
+        UI.common.autoDurationTip(UI.durations[4])
         UI.postButton = button(bar, "Post", 100, function()
             local item = UI.sellSelected
             if not item then
@@ -393,7 +334,7 @@ ForeverFlip.classicWindow(function()
 
     -- An item of My items is picked: its price is checked and its selling details shown.
     function UI.selectSell(item)
-        UI.sellSelected = item
+        UI.sellSelected, UI.sellManual = item, nil
         UI.sellPrice:SetText("")
         if item and UI.sellView ~= "hidden" then
             -- An item a fresh full scan did not see has no lots: a search would get no answer.
@@ -419,6 +360,9 @@ ForeverFlip.classicWindow(function()
     local routePrice = UI.common.routePrice
     local priceText = UI.common.priceText
     local function sortPrice(w)
+        if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+            return w.plan.price
+        end
         if w.name == "undecided" then
             return math.max(routePrice(w, "auction") or -math.huge, routePrice(w, "vendor") or -math.huge)
         end
@@ -427,27 +371,8 @@ ForeverFlip.classicWindow(function()
 
     function UI.refreshSell()
         local hiddenView = UI.sellView == "hidden"
-        local way, sureOf = UI.common.saleWays()
+        local way, saleChanceOf = UI.common.saleWays()
         local shown, concealed = sellItems(hiddenView)
-        local items = UI.sellTable.sort(shown, function(item, column)
-            local p = item.position
-            local w = way(item)
-            if column == 3 then
-                return w.name
-            elseif column == 4 then
-                return sortPrice(w)
-            elseif column == 5 then
-                return (sureOf(item))
-            end
-            return ({
-                item.name or U.linkName(item.link) or nameOf(item.key),
-                item.count,
-                nil,
-                nil,
-                nil,
-                p and p.mode or nil,
-            })[column]
-        end)
         if UI.sellSelected then
             local found
             for _, it in ipairs(shown) do
@@ -464,6 +389,23 @@ ForeverFlip.classicWindow(function()
                 UI.common.followSuggested(UI.sellQty, found)
             end
         end
+        local items = UI.sellTable.sort(shown, function(item, column)
+            if column == 1 then
+                return item.name or U.linkName(item.link) or nameOf(item.key)
+            elseif column == 2 then
+                return item.count
+            elseif column == 6 then
+                return item.position and item.position.mode
+            end
+            local w = way(item)
+            if column == 3 then
+                return w.name
+            elseif column == 4 then
+                return sortPrice(w)
+            elseif column == 5 then
+                return (saleChanceOf(item))
+            end
+        end)
         local hiddenCount = #F.Trade.hiddenItems()
         -- The counts go on the views' entries in the menu.
         local kids = UI.menuKids or {}
@@ -493,15 +435,19 @@ ForeverFlip.classicWindow(function()
                 r.cols[1]:SetText(item.away and "-" or item.count)
                 local p = item.position
                 -- Best is the route alone, Sells at one unit's price on it (both routes while the
-                -- player has to choose); both explain themselves on hover. Sure is the route's: a vendor
+                -- player has to choose); both explain themselves on hover. Sale chance is the route's: a vendor
                 -- buys at once.
                 local w = way(item)
                 r.bestWay = w
                 r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
                 r.cols[2]:SetText(routeText(w))
                 r.cols[3]:SetText(priceText(w))
-                local sure, approx = sureOf(item)
-                r.cols[4]:SetText(not sure and "-" or approx and UI.sureEstimateText(sure) or UI.sureText(sure))
+                local saleChance, approx = saleChanceOf(item)
+                r.cols[4]:SetText(
+                    not saleChance and "-"
+                        or approx and UI.saleChanceEstimateText(saleChance)
+                        or UI.saleChanceText(saleChance)
+                )
                 if hiddenView then
                     r.cols[5]:SetText(item.away and L("not in the bags") or L("hidden"))
                 elseif w.name == "undecided" then
@@ -603,8 +549,17 @@ ForeverFlip.classicWindow(function()
         end
         UI.common.saleNotes(lines, item, w, price)
         if price then
-            UI.common.suggestPrice(math.max(price, floor or 0))
-            UI.common.priceLines(lines, item, price, floor, cheapest, why, passed, lowest)
+            UI.common.suggestPrice(w.plan and w.plan.price or math.max(price, floor or 0))
+            UI.common.priceLines(
+                lines,
+                item,
+                w.plan and not w.plan.manual and w.plan.price or price,
+                floor,
+                cheapest,
+                why,
+                passed,
+                lowest
+            )
         else
             lines[#lines + 1] = UI.common.noPriceLine(item)
         end
@@ -613,10 +568,11 @@ ForeverFlip.classicWindow(function()
         end
         UI.common.marketLines(lines, item, price, floor)
         UI.sellBox.set(lines, item.key)
-        UI.postButton.gate(UI.sellPrice:GetText() ~= "", true)
+        local qty = UI.common.sellQuantity(item)
+        UI.postButton.gate(qty ~= nil and UI.sellPrice:GetText() ~= "", true)
         UI.refreshPostNext()
         local wanted = U.parseMoney(UI.sellPrice:GetText())
-        local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
+        local caption, over = UI.common.postCaption(item, qty, wanted)
         UI.postButton:SetText(caption)
         UI.postButton.limits = over and UI.common.limitText(over, wanted) or nil
     end
@@ -815,9 +771,8 @@ ForeverFlip.classicWindow(function()
             end
             return {
                 head .. "  " .. string.format(
-                    L("expected %s  •  %s chance one sells, %s all, in the %s left"),
+                    L("expected %s  •  Sale chance %s in the %s left"),
                     value,
-                    percent(o.one),
                     percent(o.p),
                     UI.duration(a.timeLeft or 0)
                 ) .. advised,
@@ -846,7 +801,7 @@ ForeverFlip.classicWindow(function()
                 head
                     .. "  "
                     .. string.format(
-                        L("expected %s  •  %s chance to sell  •  %s a rival answers first"),
+                        L("expected %s  •  Sale chance %s  •  %s a rival answers first"),
                         value,
                         percent(o.p),
                         percent(o.answered)
@@ -896,7 +851,7 @@ ForeverFlip.classicWindow(function()
             return {
                 head
                     .. "  "
-                    .. string.format(L("expected %s  •  %s chance all sell in a day"), value, percent(o.p))
+                    .. string.format(L("expected %s  •  Sale chance %s in %d h"), value, percent(o.p), o.hours)
                     .. advised,
                 detail(
                     string.format(

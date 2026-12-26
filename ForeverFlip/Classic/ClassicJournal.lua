@@ -149,104 +149,6 @@ ForeverFlip.classicWindow(function()
         UI.journalList:SetPoint("BOTTOMRIGHT", UI.journalPage, "BOTTOMRIGHT", 0, 106)
     end
 
-    -- Each line is one observed movement, with the purchase's original intent kept on the buy.
-    -- Old aggregate totals are never presented as invented historical transactions.
-    local function lotEventLine(e, lot, chains, labels)
-        local label = L(labels[e.kind] or "Purchase")
-        if e.chain and e.chain ~= chains[#chains] then
-            chains[#chains + 1] = e.chain
-        end
-        if e.kind == "buy" and (e.source == "disenchant" or e.source == "craft") then
-            label = L(e.source == "disenchant" and "Made by disenchanting" or "Made by crafting")
-        elseif e.kind == "buy" then
-            label = L(e.source == "buyer_invoice" and "Purchase confirmed by mail" or e.bid and "Bid won" or "Buyout")
-                .. " • "
-                .. L(
-                    e.mode == "vendor" and "intended for vendor"
-                        or e.mode == "flip" and lot.strategy == "median" and "intended for a market reset"
-                        or e.mode == "flip" and lot.strategy == "transfer" and "intended for the other auction house"
-                        or e.mode == "flip" and "intended for resale"
-                        or e.mode == "disenchant" and "intended for disenchanting"
-                        or e.mode == "shop" and "from the shopping list"
-                        or "purchase intent unknown"
-                )
-        end
-        local detail = string.format(
-            "%s • %s • %d × • %s%s",
-            e.at and U.stamp(e.at) or "?",
-            label,
-            e.qty or 0,
-            e.estimated and "~" or "",
-            U.money(e.amount or 0)
-        )
-        if e.kind == "post" and e.deposit then
-            detail = detail .. " • " .. string.format(L("deposit %s (held)"), U.money(e.deposit))
-        elseif e.kind == "return" and e.accounted then
-            detail = detail .. " • " .. L("loss already recorded")
-        end
-        return detail
-    end
-
-    function UI.lotHistory(lot)
-        local lines = { nameOf(lot.key or "", nil, lot.name) }
-        if lot.historyIncomplete then
-            lines[#lines + 1] = L("History incomplete: older movements were not retained; totals may include them.")
-        end
-        local labels = {
-            sell = "Auction sale",
-            vendor = "Vendor sale",
-            post = "Listed",
-            cancel = "Cancelled",
-            expired = "Expired",
-            ["return"] = "Returned",
-            loss = "Holding loss",
-            disenchant = "Disenchanted",
-            craft = "Used in a craft",
-        }
-        local chains = {}
-        if lot.chain then
-            chains[1] = lot.chain
-        end
-        for _, e in ipairs(lot.events or {}) do
-            lines[#lines + 1] = lotEventLine(e, lot, chains, labels)
-        end
-        if lot.reconciled then
-            local label = lot.reconciled == "vendor" and "Vendor sold"
-                or lot.reconciled == "held" and "Still held"
-                or "Sold outside addon"
-            lines[#lines + 1] = L(label)
-        end
-        local c = F.Engine.char()
-        for _, id in ipairs(chains) do
-            lines[#lines + 1] = UI.chainSummary(c, id)
-        end
-        return lines
-    end
-
-    -- One purchase lot as the table shows it: profit only once every unit is sold (else what came
-    -- back so far), the money its sold units brought each.
-    function UI.lotRow(lot)
-        local soldEach = lot.sold > 0 and math.floor(lot.received / lot.sold + 0.5) or nil
-        local closed = lot.left <= 0
-        -- Units made into other items took their cost along to the chain's products.
-        local profit = closed and (lot.received + (lot.convertedCost or 0) - lot.cost - (lot.lost or 0)) or nil
-        return {
-            sold = string.format("%d/%d", lot.sold, lot.qty),
-            each = math.floor(lot.cost / math.max(lot.qty, 1) + 0.5),
-            soldEach = soldEach,
-            profit = profit,
-            closed = closed,
-        }
-    end
-
-    -- The way a lot came and is dealt, as the Journal's views name it: "craft" or "disenchant" (the
-    -- products of a chain, or stock bought to disenchant), "bid" (won with a bid), "median" (a
-    -- market reset), "vendor" (bought for a merchant) or "flip" (bought for resale; also purchases
-    -- made elsewhere).
-    function UI.lotKind(lot)
-        return F.Analytics.lotKind(lot)
-    end
-
     -- The lots the Journal page lists, for the view chosen under it (UI.lotKind). Shared with the Check all of that page, so both read the same rows.
     function UI.journalLots()
         local view = UI.journalFilter or "all"
@@ -271,7 +173,7 @@ ForeverFlip.classicWindow(function()
                 r.lotID = lot.id
                 r.icon:SetTexture(icon(item and item.id))
                 r.name:SetText(date("%d.%m ", lot.at or 0) .. nameOf(lot.key or "", nil, lot.name))
-                r.cols[1]:SetText(row.sold)
+                r.cols[1]:SetText(row.used and "-" or row.sold)
                 r.cols[2]:SetText(U.money(row.each))
                 r.cols[3]:SetText(U.money(lot.cost))
                 local evidence = F.Data.lossEvidence(c, lot.key)
@@ -280,10 +182,10 @@ ForeverFlip.classicWindow(function()
                     (lot.lost or 0) > 0 and (UI.C.warn .. (approximate and "~" or "") .. U.money(lot.lost) .. "|r")
                         or "-"
                 )
-                r.cols[5]:SetText(
-                    lot.sold > 0 and (U.money(lot.received) .. (row.soldEach and lot.sold > 1 and "" or "")) or "-"
-                )
-                if row.profit then
+                r.cols[5]:SetText(lot.sold > 0 and U.money(lot.received) or "-")
+                if row.used then
+                    r.cols[6]:SetText(UI.C.dim .. L("Used") .. "|r")
+                elseif row.profit then
                     r.cols[6]:SetText((approximate and (lot.lost or 0) > 0 and "~" or "") .. UI.signed(row.profit))
                 elseif lot.reconciled then
                     local label = lot.reconciled == "vendor" and "Vendor sold"

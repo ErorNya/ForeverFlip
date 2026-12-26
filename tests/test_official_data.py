@@ -149,7 +149,7 @@ class OfficialDataTests(unittest.TestCase):
         local h=m.history['c:10']
         assert(not m.history['c:11'] and h.shared.m==150 and not h.scan and not F.Deals.get('c:10'))
         assert(F.Deals.rateOf('c:10',h,150,now,1).perDay==7.2) -- 8 units left in a day
-        assert(F.Deals.sureAt('c:10',150,now)==nil)
+        assert(F.Deals.saleChanceAt('c:10',150,now)==nil)
         S.decodeSome=function() error('unchanged site pack decoded twice') end
         assert(R.importCommunity()==0)''')
 
@@ -285,22 +285,22 @@ class OfficialDataTests(unittest.TestCase):
         assert(row.buy == 100 and row.fresh and row.listed == 3 and row.perDay > 1)
         assert(F.Transfer.scannedAt(neutral) == now - 600)''')
 
-    def test_sure_reads_the_sites_sales_when_no_scan_pair_measured_the_item(self):
+    def test_sale_chance_uses_site_sales_when_no_scan_pair_measured_the_item(self):
         run(BASE + '''F.db.markets = {}
         local m = F.Data.market(F.db, F.Engine.scope())
         m.history['c:10'] = { scan = { at = now - 60, market = 100 }, community = { s = 400, h = 20 } }
         m.history['c:11'] = { scan = { at = now - 60, market = 100 } }
-        local sure, approx = F.Deals.sureOf('c:10', 100, 1, now)
-        assert(approx and sure and sure > 0.3 and sure <= F.Market.RATE_SURE_MAX, tostring(sure))
-        assert(F.Deals.sureOf('c:11', 100, 1, now) == nil, 'no site rate, no Sure')
-        -- Far above the usual price the site's units count less, and Sure falls.
-        local dear = F.Deals.sureOf('c:10', 100000, 1, now)
-        assert(dear and dear < sure, tostring(dear))
+        local saleChance, approx = F.Deals.saleChanceOf('c:10', 100, 1, now)
+        assert(approx and saleChance and saleChance > 0.3 and saleChance <= F.Market.RATE_CHANCE_MAX, tostring(saleChance))
+        assert(F.Deals.saleChanceOf('c:11', 100, 1, now) == nil, 'no site rate, no Sale chance')
+        -- Far above the usual price the site's units count less, and Sale chance falls.
+        local dear = F.Deals.saleChanceOf('c:10', 100000, 1, now)
+        assert(dear and dear < saleChance, tostring(dear))
         -- With the item's own sales measured, the site's rate is only their prior.
-        local quiet = { pairs = 1, hours = 2, at = now - 60, sure = 0, lots = 0, log = {} }
+        local quiet = { pairs = 1, hours = 2, at = now - 60, confirmedUnits = 0, lots = 0, log = {} }
         local h = { scan = { at = now - 60, market = 100 }, sales = quiet }
-        local alone = F.Market.confidence(h, 100, 1, now)
-        local helped = F.Market.confidence(h, 100, 1, now, 1, nil, nil, 20)
+        local alone = F.Market.saleChance(h, 100, 1, now)
+        local helped = F.Market.saleChance(h, 100, 1, now, 1, nil, nil, 20)
         assert(helped > alone, tostring(alone) .. ' ' .. tostring(helped))''')
 
     def test_the_source_is_named_blizzard(self):

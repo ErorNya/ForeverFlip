@@ -258,7 +258,7 @@ ForeverFlip.classicWindow(function()
         local chart = CreateFrame("Frame", nil, top)
         chart:SetPoint("TOPLEFT", top, "TOPLEFT", 20 + LEFT_W, -50)
         chart:SetPoint("BOTTOMRIGHT", top, "BOTTOMRIGHT", -8, 22)
-        -- How well Sure foretold the player's own posts (Analytics.calibration), under the chart.
+        -- How well Sale chance foretold the player's own posts (Analytics.calibration), under the chart.
         UI.calibrationText = text(top, "GameFontDisableSmall")
         UI.calibrationText:SetPoint("BOTTOMLEFT", top, "BOTTOMLEFT", 20 + LEFT_W, 6)
         UI.calibrationText:SetPoint("BOTTOMRIGHT", top, "BOTTOMRIGHT", -8, 6)
@@ -397,13 +397,13 @@ ForeverFlip.classicWindow(function()
             UI.calibrationText:SetText(
                 cal
                         and string.format(
-                            L("Sure check: %d%% of %d posts sold within 2 days, Sure predicted %d%%"),
+                            L("Sale chance check: %d%% of %d listings sold before expiry. Forecast: %d%%."),
                             UI.pct(cal.observed),
                             cal.n,
                             UI.pct(cal.predicted)
                         )
                     or string.format(
-                        L("Sure check: not enough posts yet (%d of %d)"),
+                        L("Sale chance check: not enough posts yet (%d of %d)"),
                         n or 0,
                         F.Analytics.CALIBRATION_MIN
                     )
@@ -471,11 +471,11 @@ ForeverFlip.classicWindow(function()
                     UI.compactMoney(r.stale, level)
                 )
             elseif r.sales == 0 and r.buys == 0 then
-                return L("Nothing bought yet: open Deals, pick a deal with a green Sure, Check price, then Buy.")
+                return L("Nothing bought yet: open Deals, pick a deal with a green Sale chance, Check price, then Buy.")
             elseif r.profit < 0 then
-                return L("You are losing money: buy only deals with a green Sure, and skip the red ones.")
+                return L("You are losing money: buy only deals with a green Sale chance, and skip the red ones.")
             end
-            return L("All good: keep buying deals with a green Sure and post them from Selling, My items.")
+            return L("All good: keep buying deals with a green Sale chance and post them from Selling, My items.")
         end
         local pairsText = {
             best = {

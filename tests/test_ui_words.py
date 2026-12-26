@@ -22,7 +22,7 @@ class WordTests(unittest.TestCase):
         assert(UI.sentence('ready')=='Ready' and UI.sentence('')=='')
         assert(UI.sentence('|cff00ff00ready now|r')=='|cff00ff00Ready now|r')
         assert(UI.sentence('є в сумках')=='Є в сумках', UI.sentence('є в сумках'))
-        assert(UI.sentence('100% sure')=='100% sure')
+        assert(UI.sentence('100% sale chance')=='100% sale chance')
         """)
         lua = classic()
         lua.execute("assert(UI.sentence('ready')=='ready')")

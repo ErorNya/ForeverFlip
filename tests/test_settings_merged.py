@@ -249,9 +249,9 @@ class MergedSettingsTests(unittest.TestCase):
         local limits = boxes()
         limits.spendLimit:SetText('0.25')
         UI.show('settings')
-        local sure, cost = limits.allMinSure, limits.allMaxGold
-        assert(sure:GetText() == '0%' and cost:GetText() == 'no limit')
-        sure:SetText('37%')
+        local saleChance, cost = limits.allMinSaleChance, limits.allMaxGold
+        assert(saleChance:GetText() == '0%' and cost:GetText() == 'no limit')
+        saleChance:SetText('37%')
         cost:SetText('1,5g')
         UI.show('settings:data')
         UI.show('settings:safety')
@@ -259,8 +259,8 @@ class MergedSettingsTests(unittest.TestCase):
         assert(limits.spendLimit:GetText() == '0.25' and cost:GetText() == '1,5g')
         UI.saveButton:Click()
         local s = F.db.settings
-        assert(s.spendLimit == .25 and s.allMaxGold == 1.5 and s.allMinSure == .37)
-        assert(cost:GetText() == '1g 50s' and sure:GetText() == '37%')
+        assert(s.spendLimit == .25 and s.allMaxGold == 1.5 and s.allMinSaleChance == .37)
+        assert(cost:GetText() == '1g 50s' and saleChance:GetText() == '37%')
         cost:SetText('bad')
         UI.saveButton:Click()
         assert(s.allMaxGold == 1.5 and cost:GetText() == 'bad')
@@ -270,12 +270,12 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_invalid_save_restores_optional_filters_that_were_missing(self):
         run(BASE + r'''UI.show('settings')
-        F.db.settings.allMinSure, F.db.settings.allMaxGold = nil, nil
+        F.db.settings.allMinSaleChance, F.db.settings.allMaxGold = nil, nil
         UI.loadSettings()
-        local sure, cost = boxes().allMinSure, boxes().allMaxGold
-        sure:SetText('37%'); cost:SetText('1,5g'); boxes().minROI:SetText('bad')
+        local saleChance, cost = boxes().allMinSaleChance, boxes().allMaxGold
+        saleChance:SetText('37%'); cost:SetText('1,5g'); boxes().minROI:SetText('bad')
         UI.saveButton:Click()
-        assert(F.db.settings.allMinSure == nil and F.db.settings.allMaxGold == nil, 'optional filters rolled back')
+        assert(F.db.settings.allMinSaleChance == nil and F.db.settings.allMaxGold == nil, 'optional filters rolled back')
         assert(F.Engine.message == 'not_number', tostring(F.Engine.message))''')
 
     def test_one_save_saves_every_box(self):

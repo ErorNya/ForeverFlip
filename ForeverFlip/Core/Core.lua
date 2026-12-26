@@ -116,7 +116,7 @@ end
 
 -- Hardcore realms have their own economy: their prices are kept apart (TSM does the same, with
 -- the same game rule check).
--- E.scope() is asked many times a frame (every deal's Sure, every refresh, every tooltip).
+-- E.scope() is asked many times a frame (every deal's Sale chance, every refresh, every tooltip).
 -- The realm's rules do not change while the game runs, so the answer of C_GameRules is kept for
 -- the same C_GameRules table, and the scope string is built again only when one of its parts
 -- (realm name, hardcore, open house, faction) differs. E.counts tells how often each was built.
@@ -371,9 +371,7 @@ function E.wireMarket()
         durationFor = function(key, qty, price, slice)
             return F.Trade and F.Trade.durationFor and F.Trade.durationFor(key, qty, price, slice)
         end,
-        durationHours = function(d)
-            return F.Trade.DURATION_HOURS and F.Trade.DURATION_HOURS[d]
-        end,
+        durationHours = F.Compat.auctionHours,
         durationSetting = function()
             return F.db and F.db.settings.duration
         end,
@@ -622,11 +620,15 @@ function E.notify(message)
 end
 
 -- E.version counts the changes: what is worked out from the data (a tooltip's lines) is kept
--- only while it stays the same.
-E.version = 0
-function E.changed()
+-- only while it stays the same. E.prices leaves out the changes of the bags and the gold alone (`unpriced`):
+-- what is made of prices and settings only, as the recipe rows, outlives those.
+E.version, E.prices = 0, 0
+function E.changed(unpriced)
     E.dirty = true
     E.version = E.version + 1
+    if not unpriced then
+        E.prices = E.prices + 1
+    end
 end
 
 -- Services tell the screen what happened (E.emit) instead of calling F.UI; the UI subscribes
@@ -811,6 +813,25 @@ E.BACKGROUND_MIN = 3
 E.BACKGROUND_FLOOR = 1 -- milliseconds, on a very fast screen
 E.paceMs = E.BACKGROUND_MS
 E.backgroundMs = E.BACKGROUND_MS
+-- A frame as long as the player's own frame rate limit is waiting, not work. With the game in the
+-- background at 8 frames a second an import got 3 ms of each 125 and took seven minutes, not one. Such a
+-- frame gives up to this share of itself.
+E.CAPPED_SHARE = 0.25
+E.CAPPED_FRAMES = 3 -- as many frames in a row have the limit's length
+local limits, atLimit = { at = -math.huge }, 0
+local function near(ms, fps)
+    return fps ~= nil and math.abs(ms - 1000 / fps) <= 40 / fps
+end
+local function onLimit(ms)
+    if ms <= 25 then
+        return false
+    end
+    local now = GetTime and GetTime() or E.clock()
+    if now - limits.at >= 5 or now < limits.at then
+        limits.at, limits.front, limits.back = now, F.Compat.frameLimits()
+    end
+    return near(ms, limits.front) or near(ms, limits.back)
+end
 local function frameShare(share)
     local ms = E.frameMs and math.max(E.BACKGROUND_FLOOR, E.frameMs * share) or E.BACKGROUND_MS
     return math.min(E.paceMs, ms)
@@ -821,14 +842,22 @@ function E.paceFrame(elapsed, addonMs)
     if ms <= 0 or ms > 1000 then
         return E.backgroundMs
     end
+    atLimit = onLimit(ms) and atLimit + 1 or 0
+    local capped = atLimit >= E.CAPPED_FRAMES
+    if E.capped and not capped then
+        E.frameMs = nil -- the long frames said nothing about the game's own part
+    end
+    E.capped = capped
     -- OnUpdate includes the previous update of this addon. Subtract that known part before
     -- adjusting the budget, so a long scan does not make the next frame give itself less work
     -- and then oscillate between two budgets. Keep a small floor for timer and input overhead.
-    local gameMs = ms - math.max(0, tonumber(addonMs) or 0)
+    local gameMs = E.capped and ms or ms - math.max(0, tonumber(addonMs) or 0)
     gameMs = math.max(1, math.min(ms, gameMs))
     E.frameMs = E.frameMs and E.frameMs * 0.75 + gameMs * 0.25 or gameMs
     local target = E.BACKGROUND_MS
-    if E.frameMs > 25 then
+    if E.capped then
+        target = math.max(E.BACKGROUND_MS, ms * E.CAPPED_SHARE)
+    elseif E.frameMs > 25 then
         target = math.max(E.BACKGROUND_MIN, E.BACKGROUND_MS * 25 / E.frameMs)
     end
     if target < E.paceMs then
@@ -843,9 +872,12 @@ end
 -- How far slow frames cut the work down, from 0.25 to 1. Item requests to the game follow it: they
 -- cost next to nothing here, so a fast screen does not ask for fewer.
 function E.pace()
-    return E.paceMs / E.BACKGROUND_MS
+    return math.min(1, E.paceMs / E.BACKGROUND_MS)
 end
 function E.workSlice(ms, soft)
+    if E.capped and E.paceMs > E.BACKGROUND_MS then
+        ms = ms * E.paceMs / E.BACKGROUND_MS
+    end
     if E.transitioning then
         ms = math.min(ms, 1)
     elseif F.Trade.busy() then
@@ -1301,8 +1333,8 @@ end
 -- name of each file added since the release of this version (test_startup_steps.py reads the list off its tag).
 local function filesMissing()
     local deals, trade, ui = F.Deals, F.Trade, F.UI
-    return not (F.Rules and F.Data.openChunks)
-        or not (deals.sure and deals.startBatch and F.DealAll)
+    return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.merchants)
+        or not (deals.dealSaleChance and deals.startBatch and F.DealAll)
         or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
         or not (ui.buildInsight and ui.createShop and ui.createBids)
 end
@@ -1362,6 +1394,12 @@ local function step(name, fn)
     end
 end
 
+local function readDurations(event)
+    step("Trade.readDurations", function()
+        F.Trade.readDurations(event)
+    end)
+end
+
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
@@ -1377,6 +1415,7 @@ local function addonLoaded(addon)
         F.db = ForeverFlipData
         -- Without the saved data nothing works, so it is opened plainly. Every step from here stands
         -- alone: a failing hook must not take the tooltips and the login tasks with it.
+        readDurations("ADDON_LOADED")
         step("Data.adoptEndings", function()
             F.Data.adoptEndings(F.db)
         end)
@@ -1448,6 +1487,8 @@ local function addonLoaded(addon)
         if F.UI and F.UI.tooltips then
             step("UI.tooltips", F.UI.tooltips)
         end
+    elseif F.db and addon == "Blizzard_AuctionHouseUI" then
+        readDurations(addon)
     end
     if F.UI and F.UI.awaitingHouse and AuctionHouseFrame then
         attachHouse()
@@ -1561,7 +1602,7 @@ local function openHouse()
     step("Engine.rehome", E.rehome) -- the rules or the region may not have been told at login
     step("rememberHomeScope", rememberHomeScope)
     step("AH.readPriceStep", F.AH.readPriceStep)
-    step("Trade.readDurations", F.Trade.readDurations)
+    readDurations("AUCTION_HOUSE_SHOW")
     step("Engine.detectHouse", function()
         E.house = E.detectHouse()
     end)
@@ -1644,7 +1685,7 @@ local function recordMoney(event, firstLogin)
         step("Crafting.saveProfile", F.Crafting.saveProfile)
         step("Trade.repairInvoices", F.Trade.repairInvoices)
         step("AH.readPriceStep", F.AH.readPriceStep) -- the Sell page prices posts before the auction house opens
-        step("Trade.readDurations", F.Trade.readDurations)
+        readDurations("PLAYER_ENTERING_WORLD")
         step("Log.entered", F.Log.entered)
         if F.UI and F.UI.enteredWorld then
             step("UI.enteredWorld", F.UI.enteredWorld)
@@ -1715,6 +1756,7 @@ local function logout()
     timed("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
     timed("Scan.save", F.Scan.save)
+    timed("Release38.save", F.Release38.save, F.db)
     F.Log.traceCensus("logout")
     -- Each house's item records as a few long strings: the file then keeps every item (D.chunkHistories).
     timed("Data.chunkHistories", F.Data.chunkHistories, F.db)
@@ -1819,6 +1861,14 @@ local function bagsChanged()
     end
 end
 
+local UNPRICED = {
+    BAG_UPDATE_DELAYED = true,
+    PLAYER_MONEY = true,
+    UNIT_SPELLCAST_START = true,
+    UNIT_SPELLCAST_SUCCEEDED = true,
+    UNIT_SPELLCAST_INTERRUPTED = true,
+    UNIT_SPELLCAST_FAILED = true,
+}
 function E.handle(event, ...)
     if F.Log.dev() and (event ~= "ADDON_LOADED" or ... == "ForeverFlip") then
         traceEvent(event, ...)
@@ -1932,8 +1982,10 @@ function E.handle(event, ...)
             return
         end
     elseif event == "CHAT_MSG_SYSTEM" then
-        F.Trade.onChat(...)
         F.Share.onSystem(...)
+        if not F.Trade.onChat(...) then
+            return -- a friend coming online redrew the page
+        end
     elseif event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         F.Trade.onNotice(...)
     elseif event == "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION" then
@@ -1996,6 +2048,7 @@ function E.handle(event, ...)
     elseif event == "BAG_UPDATE" then
         F.AH.invalidateBags()
         F.Advisor.bagUpdate(...)
+        return -- one for each bag: BAG_UPDATE_DELAYED follows the last of them
     elseif
         event == "UNIT_SPELLCAST_START"
         or event == "UNIT_SPELLCAST_SUCCEEDED"
@@ -2020,6 +2073,7 @@ function E.handle(event, ...)
             F.Merchant.watchBuyback(true)
             F.Merchant.learnBuyback()
             F.Merchant.learnLimited()
+            F.Merchant.learnSellers()
         else
             F.Merchant.settle(true)
         end
@@ -2027,7 +2081,7 @@ function E.handle(event, ...)
             F.UI.merchant(event == "MERCHANT_SHOW") -- the offers are part of it
         end
     end
-    E.changed()
+    E.changed(UNPRICED[event])
 end
 
 -- Errors are told once per message in a session, never once per frame; the saved entry counts the rest:
@@ -2140,7 +2194,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     F.Log.cpuNote("event", event, F.Log.ms() - first)
     if start then
         -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
-        -- than a rare slow one. The records it read back and the Sure it worked out are counted too.
+        -- than a rare slow one. The records it read back and the Sale chance it worked out are counted too.
         local duration = F.Log.ms() - start
         local kb = F.Log.kb() - kb0
         F.Log.stat("event." .. event .. ".ms", duration, kb)
@@ -2171,7 +2225,7 @@ end
 -- Each part of the frame update runs on its own: an error in one (reported once) does not stop the
 -- others, nor the window from being redrawn.
 -- A part slower than F.Log.SLOW_MS is traced (a frame the game waited for): its name and time.
--- In DEV mode each part also counts the item records it read back or packed and the Sure it worked
+-- In DEV mode each part also counts the item records it read back or packed and the Sale chance it worked
 -- out (Log.workSince): a slow refresh then says whether it reopened saved records.
 -- `waited`: the jobs (".step") the shared deadline turned away, and for how many frames in a row.
 -- `lateTurn`: the one that waited longest, which has its turn this frame even if the time is up.
@@ -2279,11 +2333,13 @@ function E.repackPass(db, budget, at, ms)
     return packed
 end
 
--- After a login or an import of new prices, away from the auction house: every record is compressed
--- now, not after its quarter of an hour unread (Data.FREEZE_AFTER), which left 67 MB in memory until
--- then. Opening the auction house ends the pass, because its pages read the records.
+-- After a login, an import of new prices or a visit to the auction house, away from it: every record
+-- is put into the save's strings now (Data.canSeal), not after its quarter of an hour unread
+-- (Data.FREEZE_AFTER). Till then a scan left 67 MB in memory and the whole house to a logout, which took
+-- 1.4 seconds. Opening the auction house ends the pass, because its pages read the records.
 local rest = { due = true }
 E.rest = rest
+E.REST_AFTER = 20 -- seconds since the auction house closed
 function E.restPass(db, ms)
     if not rest.on then
         rest.on = true
@@ -2292,6 +2348,8 @@ function E.restPass(db, ms)
     local packed = F.Data.repackStep(db, 400, nil, ms, true)
     if F.Data.repackDone() then
         rest.due, rest.on = false, false
+        local stats = F.Data.historyStats
+        F.Log.trace("rest.done", "%d records sealed this session, %d moved", stats.sealed, stats.moved)
         gc.asked = "rest"
     end
     return packed
@@ -2338,9 +2396,52 @@ end
 
 local function redraw(dev, gap, draw)
     local from = F.Log.ms()
+    -- One redraw of the Deals page asked 2,328 times which house this is.
+    E.hold(true)
     part(dev, "UI.refresh", draw)
+    E.hold(false)
     local pause = math.min(E.REDRAW_WAIT, (F.Log.ms() - from) * E.REDRAW_REST / 1000)
     paint = math.min(0, gap - pause)
+end
+
+-- A long frame in the trace, with what the game's profiler says it was spent on: freezes of up to six
+-- seconds allocated nothing here and fitted no job of ours. Frames at the player's own limit are
+-- counted apart, else a game in the background fills the figures with gaps of 125 ms.
+local function traceGap(elapsed, now)
+    if E.capped ~= E.cappedTraced then
+        E.cappedTraced = E.capped
+        F.Log.trace("frame.limit", "%s, frame %.0f ms", E.capped and "on" or "off", elapsed * 1000)
+    end
+    if E.capped then
+        F.Log.stat("frame.capped.ms", elapsed * 1000)
+        return
+    end
+    if elapsed < 0.1 and not (elapsed >= 0.08 and F.AH.isOpen()) then
+        return
+    end
+    F.Log.stat("frame.gap.ms", elapsed * 1000)
+    if E.gapTrace and now - E.gapTrace < 1 then
+        return
+    end
+    E.gapTrace = now
+    local screen = E.screen()
+    local own, addons, game, busiest = F.Compat.lastFrameCost()
+    local names = {}
+    for i, addon in ipairs(busiest or {}) do
+        names[i] = string.format("%s %.0f", addon[1], addon[2])
+    end
+    F.Log.trace(
+        "frame.gap",
+        "%.1f ms, %s, %d queued, %s; game %.0f, addons %.0f, Forever Flip %.0f; %s",
+        elapsed * 1000,
+        tostring(screen.housePage or screen.section),
+        #F.Deals.requests,
+        F.Deals.search and F.Deals.search.key or "-",
+        game or -1,
+        addons or -1,
+        own or -1,
+        #names > 0 and table.concat(names, ", ") or "-"
+    )
 end
 
 function E.update(elapsed)
@@ -2353,20 +2454,8 @@ function E.update(elapsed)
     if dev then
         E.watchTaint(now)
     end
-    if dev and (elapsed or 0) >= 0.08 and F.AH.isOpen() then
-        F.Log.stat("frame.gap.ms", elapsed * 1000)
-        if not E.gapTrace or now - E.gapTrace >= 1 then
-            E.gapTrace = now
-            local screen = E.screen()
-            F.Log.trace(
-                "frame.gap",
-                "%.1f ms, %s, %d queued, %s",
-                elapsed * 1000,
-                tostring(screen.housePage or screen.section),
-                #F.Deals.requests,
-                F.Deals.search and F.Deals.search.key or "-"
-            )
-        end
+    if dev then
+        traceGap(elapsed or 0, now)
     end
     if E.urgent and F.UI and F.UI.refresh then
         E.urgent, E.dirty = false, false
@@ -2390,7 +2479,9 @@ function E.update(elapsed)
     if F.Raw.job then
         rest.due, rest.on = true, false
     elseif open then
-        rest.due, rest.on = false, false
+        rest.due, rest.on, rest.visit = false, false, now
+    elseif rest.visit and (now - rest.visit >= E.REST_AFTER or now < rest.visit) then
+        rest.due, rest.visit = true, nil
     end
     local budget = E.backgroundMs
     local away = rest.due and not open and not onScreen()
@@ -2473,7 +2564,7 @@ function E.update(elapsed)
     end
     if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
         if not workUntil or debugprofilestop() < workUntil then
-            part(dev, "Data.repack", E.restPass, F.db, E.workSlice(2))
+            part(dev, "Data.repack", E.restPass, F.db, E.workSlice(E.capped and 5 or 2))
         end
     elseif
         not jobs
@@ -2497,6 +2588,9 @@ function E.update(elapsed)
         -- A step job: it keeps its own 1 ms budget and still gets a turn when a scan has used the
         -- frame's shared deadline, else the Expected tile waited for the scan to end.
         part(dev, "UI.forecast.step", F.UI.forecastStep)
+    end
+    if F.UI and F.UI.sortJob and not F.UI.pendingMenu then
+        part(dev, "UI.sort.step", F.UI.sortStep)
     end
     runDue(dev, F.DealAll.due and not navigating, "DealAll.step", F.DealAll.step)
     workUntil = nil
@@ -2873,7 +2967,7 @@ SlashCmdList.FOREVERFLIP = function(msg)
         if F.Scan.rebuilding() then
             say("Forever Flip: " .. L("The sales statistics are being rebuilt: try again once it ends."))
         elseif F.db and F.Data.rollbackStats(F.Data.market(F.db, E.scope())) then
-            F.Deals.sureCache = {}
+            F.Deals.chanceCache = {}
             say("Forever Flip: " .. L("Sales statistics of this auction house are back as before the rebuild."))
             E.changed()
         else

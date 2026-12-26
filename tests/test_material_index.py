@@ -71,7 +71,7 @@ class MaterialIndexTests(unittest.TestCase):
         C.kept=nil
         local rebuilt=C.profits()
         for i,row in ipairs(changed) do
-            for _,field in ipairs({'id','out','profit','cost','value','route','sure','perDay'}) do
+            for _,field in ipairs({'id','out','profit','cost','value','route','saleChance','perDay'}) do
                 assert(row[field]==rebuilt[i][field],i..' '..field)
             end
         end
@@ -192,7 +192,7 @@ class MaterialIndexTests(unittest.TestCase):
         C.materialRoutes(61)
         local rows = C.profits()
         function ipairs(t) if t == rows then reads = reads + 1 end return iterate(t) end
-        C.materialCache = nil
+        C.few = nil
         for id = 61,64 do C.materialRoutes(id) end
         ipairs = iterate
         assert(reads == 0, reads)

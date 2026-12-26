@@ -32,12 +32,12 @@ class CraftResultTests(unittest.TestCase):
         assert(bronze().qty == 5 and bronze().cost == 100, 'units ' .. bronze().qty)
         assert(bronze().name == 'Bronze Bar' and copper() == 9 and #c.chains == 1)''')
 
-    def test_crafts_in_a_row_are_booked_one_by_one(self):
+    def test_crafts_in_a_row_are_one_chain(self):
         run(RETAIL + r'''cast() cast() cast()
         result({ quantity = 2 }) result({ quantity = 4 }) result({ quantity = 2 })
         run(1)
         assert(bronze().qty == 8 and bronze().cost == 300 and copper() == 7, bronze().qty)
-        assert(#c.chains == 3 and c.chains[2].outputs[1].qty == 4 and c.chains[2].cost == 100)''')
+        assert(#c.chains == 1 and c.chains[1].outputs[1].qty == 8 and c.chains[1].cost == 300)''')
 
     def test_several_results_of_one_craft_spend_its_materials_once(self):
         run(RETAIL + r'''addItem(9000, 'Artisan Token', 0, 'item')
@@ -50,13 +50,13 @@ class CraftResultTests(unittest.TestCase):
         assert(#c.chains == 1 and #c.chains[1].outputs == 1 and not c.positions['i:9000'])
         result({ quantity = 2, operationID = 71 })
         run(1)
-        assert(bronze().qty == 5 and copper() == 8 and #c.chains == 2, 'the second craft still waited')''')
+        assert(bronze().qty == 5 and copper() == 8 and c.chains[1].cost == 200, 'the second craft still waited')''')
 
     def test_results_without_an_operation_are_crafts_of_their_own(self):
         run(RETAIL + r'''cast() cast()
         result({ operationID = 0 }) result({ operationID = 0 })
         run(1)
-        assert(bronze().qty == 4 and copper() == 8 and #c.chains == 2)''')
+        assert(bronze().qty == 4 and copper() == 8 and c.chains[1].inputs[1].qty == 2)''')
 
     def test_a_better_quality_is_booked_as_the_item_it_is(self):
         run(RETAIL + r'''addItem(2842, 'Fine Bronze Bar', 80, 'commodity')
@@ -117,6 +117,18 @@ class CraftResultTests(unittest.TestCase):
         result({ isEnchant = true })
         run(1)
         assert(bronze().qty == 0 and copper() == 10)''')
+
+    def test_an_enchant_put_on_an_item_uses_its_materials_up(self):
+        run(RETAIL + r'''local r = c.recipes[2659]
+        r.enchant = true -- its recipe also makes a scroll, the item it is saved with
+        cast()
+        result({ itemID = 10, isEnchant = true })
+        run(1)
+        assert(copper() == 9 and bronze().qty == 0 and #c.chains == 1 and #c.chains[1].outputs == 0)
+        cast()
+        result()
+        run(1)
+        assert(copper() == 8 and bronze().qty == 2, 'a scroll is stock')''')
 
     def test_a_craft_for_an_order_goes_to_the_customer(self):
         run(RETAIL + r'''local order = { orderID = 1, spellID = 2659 }

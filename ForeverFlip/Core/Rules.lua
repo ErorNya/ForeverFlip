@@ -279,8 +279,8 @@ R.FIELDS = {
         unit("money", HUGE, "Per deal in chat and banners"),
         { view = true }
     ),
-    allMinSure = field(
-        "Minimum Sure",
+    allMinSaleChance = field(
+        "Minimum sale chance",
         "percent",
         unit("percent", 0.9, "Confidence in the resale"),
         unit("points", 0.9, "Confidence points out of 100"),
@@ -449,8 +449,8 @@ R.FIELDS = {
         unit("count", 30, "Most units, in days of sales", 0.3),
         { fixed = true, none = NONE }
     ),
-    resetMinSure = field(
-        "Least Sure",
+    resetMinSaleChance = field(
+        "Least sale chance",
         "percent",
         unit("percent", 0.9, "That the whole reset sells · 0 off"),
         unit("points", 0.9, "Points out of 100 · 0 off"),
@@ -538,7 +538,7 @@ R.PROFILE = {
     "spendShare",
     "itemShare",
     "alertMinProfit",
-    "allMinSure",
+    "allMinSaleChance",
     "allMaxGold",
     "spendLimit",
     "medianItemGold",
@@ -558,7 +558,7 @@ R.PROFILE = {
     "resaleDays",
     "resaleNewUnits",
     "resetDays",
-    "resetMinSure",
+    "resetMinSaleChance",
     "resetMaxLots",
     "resetMaxCuts",
     "bidMinSales",
@@ -817,7 +817,7 @@ local EARLIER, EARLIER_NAMES = {
     alertMinProfit     = { 20,          100,           100 },
     allReadyOnly       = { false,       true,          true },
     allHideWeak        = { false,       true,          true },
-    allMinSure         = { 0.45,        0.8,           0.9 },
+    allMinSaleChance         = { 0.45,        0.8,           0.9 },
     allMaxGold         = { 0.5,         0.15,          25 },
     profileLimits      = { true,        true,          true },
     medianItemGold     = { 0.4,         0.1,           0.15 },
@@ -1156,6 +1156,7 @@ function R.import(input)
         elseif what == "name" and R.SLOTS[tonumber(key)] then
             pack.names[tonumber(key)] = R.profileName(line:match("^name %d (.+)$"))
         elseif what == "set" or R.SLOT_KEYS[what] then
+            key = F.Release38.setting(key)
             local mine
             if what ~= "set" then
                 mine = pack[what] or { units = {} }

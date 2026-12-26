@@ -142,33 +142,35 @@ local h=market.history[key]
 class SiteDemand(unittest.TestCase):
     def test_forecast_is_price_scope_and_snapshot_specific_and_zero_is_measured(self):
         run(SITE + '''
-        local function replace(rate, sure, revision)
-            ForeverFlipShared.scans[1]=text.."//fc."..S.enc(rate).."."..S.enc(sure)..".k/sh.0.4/0.2s"
+        local function replace(rate, revision)
+            ForeverFlipShared.scans[1]=text.."//fr."..S.enc(rate)..".k/sh.0.4/0.2s"
             ForeverFlipShared.revisions[scope]=revision
             assert(F.Raw.importCommunity()==1)
         end
-        replace(32500,825000,'ac.01')
+        replace(32500,'ac.01')
         local dear=D.rateOf(key,h,200,now).perDay
         assert(D.rateOf(key,h,100,now).perDay==3.25 and dear>0 and dear<=3.25/16, 'the fourth power of the price: '..dear)
         local demand=D.siteDemand(key,h,100,now)
         assert(demand and demand.perDay==3.25 and demand.hours==2 and demand.pairs==1)
         -- A minute old: the age takes less than a thousandth off.
         local function near(got,want) return got and got<=want and want-got<0.001 end
-        assert(near(D.sureOf(key,100,15,now),0.825) and near(D.sureOf(key,200,1,now,D.BOUGHT_OUT),0.4125))
-        assert(D.sureOf(key,200,1,now)<0.2, 'the site lists 5: two of them are cheaper and stay')
-        assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find(UI.C.good.."~82%",1,true))
+        local tail=M.rateChances(3.25,24)
+        assert(near(D.saleChanceOf(key,100,15,now),tail(15)))
+        assert(near(D.saleChanceOf(key,200,1,now,D.BOUGHT_OUT),M.rateChances(dear,24)(1)))
+        assert(D.saleChanceOf(key,200,1,now)<=D.saleChanceOf(key,200,1,now,D.BOUGHT_OUT))
+        assert(UI.dealSaleChanceText({key=key,mode="flip",exit=100,qty=15},now):find("~"..UI.pct(tail(15)).."%",1,true))
         assert(not D.rateOf('c:11',h,100,now).known)
-        assert(not D.rateOf(key,h,100,at-601).known and not D.siteSure(key,100,1,at+S.MAX_AGE+1))
+        assert(not D.rateOf(key,h,100,at-601).known and not D.siteChance(key,100,1,at+S.MAX_AGE+1))
         assert(not D.houseSales('Elsewhere-Neutral',key,100,now))
         local rate,chance,site=D.houseSales(scope,key,100,now)
-        assert(rate==3.25 and near(chance,0.825) and site)
+        assert(rate==3.25 and near(chance,tail(1)) and site)
         market.siteAt=at+1
-        assert(not D.rateOf(key,h,100,now).known and not D.siteSure(key,100,1,now))
+        assert(not D.rateOf(key,h,100,now).known and not D.siteChance(key,100,1,now))
         market.siteAt=at
-        replace(0,0,'ad.01')
-        assert(D.rateOf(key,h,100,now).perDay==0 and D.sureOf(key,100,2,now)==0)
-        assert(UI.dealSureText({key=key,mode="flip",exit=100},now):find("~0%",1,true))
-        replace(999990000,990000,'ae.01')
+        replace(0,'ad.01')
+        assert(D.rateOf(key,h,100,now).perDay==0 and D.saleChanceOf(key,100,2,now)==0)
+        assert(UI.dealSaleChanceText({key=key,mode="flip",exit=100},now):find("~0%",1,true))
+        replace(999990000,'ae.01')
         for i=1,32 do M.recordSales(h,{},900,now) end
         assert(M.quality(h,100,now).reliable)
         assert(D.rateOf(key,h,100,now).perDay==0)
@@ -176,19 +178,19 @@ class SiteDemand(unittest.TestCase):
 
     def test_the_forecast_stands_until_the_own_scans_have_watched_for_longer(self):
         run(SITE + '''
-        ForeverFlipShared.scans[1]=text.."//fc."..S.enc(32500).."."..S.enc(825000)..".k/sh.0.4/0.2s"
+        ForeverFlipShared.scans[1]=text.."//fr."..S.enc(32500)..".k/sh.0.4/0.2s"
         ForeverFlipShared.revisions[scope]='ac.01'
         assert(F.Raw.importCommunity()==1)
         M.recordSales(h,{},900,now) -- 15 minutes of the player's own, against two hours of the site
         local e=D.rateOf(key,h,100,now)
         assert(e.siteOnly and e.perDay==3.25, tostring(e.perDay))
-        local sure, approx=D.sureOf(key,100,1,now)
-        assert(approx and math.abs(sure-0.825)<0.001, tostring(sure))
+        local saleChance, approx=D.saleChanceOf(key,100,1,now)
+        assert(approx and math.abs(saleChance-M.rateChances(3.25,24)(1))<0.001, tostring(saleChance))
         assert(D.siteDemand(key,h,100,now).stands)
         for i=1,8 do M.recordSales(h,{},900,now) end
         e=D.rateOf(key,h,100,now)
         assert(not e.siteOnly and e.perDay<3.25, 'the longer sample is the own one now')
-        assert(not D.siteDemand(key,h,100,now).stands and not select(2,D.sureOf(key,100,1,now)))
+        assert(not D.siteDemand(key,h,100,now).stands and not select(2,D.saleChanceOf(key,100,1,now)))
         ''')
 
     def test_legacy_month_counts_covered_days_and_never_qualifies_an_unverified_buy(self):
@@ -199,8 +201,11 @@ class SiteDemand(unittest.TestCase):
         assert(F.Raw.importCommunity()==1)
         local e=D.rateOf(key,h,100,now)
         assert(e.known and e.siteOnly and e.perDay==2,tostring(e.perDay))
-        local sure, approx=D.sureOf(key,100,1,now)
-        assert(sure>0 and approx and not D.siteDemand(key,h,100,now))
+        local saleChance, approx=D.saleChanceOf(key,100,1,now)
+        assert(saleChance>0 and approx and not D.siteDemand(key,h,100,now))
+        local item={key=key,at=now,history={}}
+        D.freezeSaleRate(item,h)
+        assert(item.quote and item.quote.rate==2,'a full scan keeps it for the Sale chance of its deals')
         local points=M.salesPoints(h,now,"month")
         assert(#points==1 and points[1].v==6 and points[1].site)
         assert(#M.salesPoints(h,now,"week")==0 and #M.salesPoints(h,now,"hours")==0)
@@ -225,11 +230,11 @@ class SiteDemand(unittest.TestCase):
 
     def test_malformed_optional_records_cannot_supply_a_forecast_or_hourly_sale(self):
         run(SITE + '''
-        ForeverFlipShared.scans[1]=text.."//fc.2s.zzzz.0/sh.o.1/sh.1.0/0.2s"
+        ForeverFlipShared.scans[1]=text.."//fr.2s.0/sh.o.1/sh.1.0/0.2s"
         ForeverFlipShared.sales[scope]=""
         ForeverFlipShared.revisions[scope]="bd.02"
         assert(F.Raw.importCommunity()==1)
-        assert(not h.shared.sure and not h.siteSoldHours and not D.rateOf(key,h,100,now).known)
+        assert(not h.shared.perDay and not h.shared.hours and not h.siteSoldHours and not D.rateOf(key,h,100,now).known)
         assert(M.usual(h)==100)
         ''')
 
@@ -326,9 +331,9 @@ class SiteDemand(unittest.TestCase):
     def test_check_history_and_cards_share_the_same_estimate_without_inventing_sales(self):
         run(SITE + '''
         local sale=D.rateOf(key,h,100,now,2)
-        local sure,approx=D.sureOf(key,100,2,now)
-        local expected=M.rateConfidence(h,7.2,24,100,1,now,at,1)
-        assert(sale.perDay==7.2 and approx and sure==expected and not D.qualityAt(key,100,now).reliable)
+        local saleChance,approx=D.saleChanceOf(key,100,2,now)
+        local expected=M.rateSaleChance(h,7.2,24,100,2,now,at,1)
+        assert(sale.perDay==7.2 and approx and saleChance==expected and not D.qualityAt(key,100,now).reliable)
         assert(UI.rateSource(sale):find('Site',1,true),UI.rateSource(sale))
         UI.showHistory(key)
         local figures=UI.historyFrame.figures
@@ -347,6 +352,8 @@ class SiteDemand(unittest.TestCase):
             assert(v.metrics[3]:GetText()=='~4.4 d' and label=='Site',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,perDay=2},h,now)
             assert(v.metrics[3]:GetText()=='~1.0 d' and not label)
+            UI.fillInsight(v,{key=key,qty=10,perDay=5.3e-17},h,now)
+            assert(v.metrics[3]:GetText()=='>1 year',v.metrics[3]:GetText())
             UI.fillInsight(v,{key=key,qty=2,vendor=true},h,now)
             assert(v.metrics[3]:GetText()=='At once' and label=='merchant')
             UI.fillInsight(v,nil,nil,now)
@@ -366,7 +373,7 @@ class SiteHourProfile(unittest.TestCase):
         out = run(SITE + '''
         local f = {}
         for hour = 0, 23 do f[#f+1] = S.enc(hour == 3 and 800 or hour == 4 and 820 or hour == 15 and 1200 or hour == 16 and 1180 or 1000) end
-        ForeverFlipShared.scans[1]=text.."//fc.2s.k.k/hp.7."..table.concat(f, ".").."/0.2s"
+        ForeverFlipShared.scans[1]=text.."//fr.2s.k/hp.7."..table.concat(f, ".").."/0.2s"
         ForeverFlipShared.revisions[scope]='af.01'
         assert(F.Raw.importCommunity()==1)
         assert(h.hp and h.hp.n == 7 and M.hourFactors(h.hp)[3] == 0.8, 'the profile is kept')

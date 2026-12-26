@@ -30,7 +30,7 @@ ForeverFlip.classicWindow(function()
         local list = CreateFrame("Frame", nil, p)
         list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
         list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 120)
-        -- The columns every deal shares. A vendor deal is sure money and is read on its own figures:
+        -- The columns every deal shares. A vendor pays a fixed price and is read on its own figures:
         -- Qty and Cost are the whole offer on the shelf (an offer too dear to buy is still shown), Buy
         -- at and Sells at are prices of one unit, and Profit is what the deal brings once it is sold.
         local DEAL_COLUMNS = {
@@ -40,11 +40,11 @@ ForeverFlip.classicWindow(function()
             { "Sells at", 80 },
             { "Profit", 80 },
             { "Est./day", 66 },
-            { "Sure", 60 },
+            { "Sale chance", 96 },
             { "Status", 92, "LEFT" },
         }
         -- To vendor: the same figures without the resale ones (a vendor deal has no Est./day and no
-        -- Sure, it is paid at once) and with Cost, the money the whole lot asks for.
+        -- Sale chance, it is paid at once) and with Cost, the money the whole lot asks for.
         local VENDOR_COLUMNS = {
             { "Name" },
             { "Qty", 50 },
@@ -56,9 +56,9 @@ ForeverFlip.classicWindow(function()
         }
         -- A column click sorts by that column, a second click on the same one reverses it. Names start A
         -- to Z; the figures that mean "the bigger the better" start with the largest (Profit, Est./day
-        -- and Sure on the general page; Cost and Profit on the vendor page). Status starts with the
+        -- and Sale chance on the general page; Cost and Profit on the vendor page). Status starts with the
         -- actionable deals (its own order, see sortValue). The two layouts number their columns
-        -- differently (the vendor page has Cost where the other has Est./day and Sure), so the filter is
+        -- differently (the vendor page has Cost where the other has Est./day and Sale chance), so the filter is
         -- remembered with the index.
         local BIG_FIRST = { all = { 5, 6, 7 }, vendor = { 5, 6 } }
         local function onSort(index)
@@ -123,7 +123,7 @@ ForeverFlip.classicWindow(function()
         headerTip(
             UI.dealTable.headers[4],
             "Sells at",
-            "The price to sell one unit at: list it at this price on the auction house (a vendor deal: what a merchant pays for one). For a resale it is just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units as sell in a day at that price are bought. Profit counts the %d%% cut and the deposits. * means no sales were seen yet: the price is only the asking price (vendor deal: the price less the safety margin).",
+            "For resale, Best compares selling prices after your purchase. It weighs demand and the queue. Profit counts the %d%% cut and lost deposits. A star marks an estimate without observed sales. Vendor deals show what a merchant pays per unit.",
             function()
                 return UI.pct(F.Market.CUT)
             end
@@ -136,19 +136,19 @@ ForeverFlip.classicWindow(function()
         headerTip(
             UI.dealTable.headers[5],
             "Profit",
-            "What the deal earns once every unit sells at its Sells at price, after the cut and the deposits. Sorting by it puts the largest profit first; to weigh it by the chance of a sale, sort by Sure. The line under the table adds the expected sum."
+            "What the deal earns once every unit sells at its Sells at price, after the cut and the deposits. Sorting by it puts the largest profit first; to weigh it by the chance of a sale, sort by Sale chance. The line under the table adds the expected sum."
         )
         headerTip(
             UI.dealTable.headers[6],
             "Est./day",
-            "Units bought per day at 85% of the Sells at price or more, not a sale probability. Counted from lots seen bought between full scans: a lot that got smaller is a sure sale; a lot that vanished whole counts only when the next scan shows its seller did not post the item again. Expired/cancelled lots, reposts at any price, your own purchases and one-off sweeps (above three times the usual scan pair) are left out.\n\nThe site's count stands until your own scans have watched the item for longer; without it two usable full scans are required. Zero means none was bought; '-' means unknown. Orange: only whole lots were seen, no lot bought in part. Vendor deals need no auction-house resale.\n\nGrey estimates use data older than 3 hours. Checking a current price does not refresh sale history. Short observations are smoothed: one unit bought in 15 minutes counts as about 5-6 a day, not 96."
+            "Units bought per day at 85% of the Sells at price or more, not a sale probability. Counted from lots seen bought between full scans: a lot that got smaller confirms a partial sale; a lot that vanished whole counts only when the next scan shows its seller did not post the item again. Expired/cancelled lots, reposts at any price, your own purchases and one-off sweeps (above three times the usual scan pair) are left out.\n\nThe site's count stands until your own scans have watched the item for longer; without it two usable full scans are required. Zero means none was bought; '-' means unknown. Orange: only whole lots were seen, no lot bought in part. Vendor deals need no auction-house resale.\n\nGrey estimates use data older than 3 hours. Checking a current price does not refresh sale history. Short observations are smoothed: one unit bought in 15 minutes counts as about 5-6 a day, not 96."
         )
         headerTip(
             UI.dealTable.headers[7],
-            "Sure",
-            "How sure the deal is to pay back at its Sells at price: the chance that real buyers take a lot listed at that price within 2 days. It is about one unit, however many you buy. The chance that all of them sell, with those you hold, follows after a slash or stands in the deal's tooltip.\n\nIt counts the purchases seen at 85% of the price or more, and the cheaper lots that sell before yours. A whole lot that vanished counts half, because another reseller may have taken it. Until someone is seen paying the price, it stays at 50% or less, or 60% when the site counted sales. Stock of the item that did not sell lowers Sure. Old sales data lowers it slowly, by half in 30 days, so its age is shown beside it.\n\nGreen 70% and more, yellow 40%, red below. Vendor deals: 100% (a merchant pays at once). Disenchant deals: the chance that the materials are worth at least what you pay."
+            "Sale chance",
+            "For resale, the chance of selling the whole batch at the Best price within the Best duration. Includes your stock and cheaper listings left after you buy. Green starts at 70%, yellow at 40%. A vendor pays immediately. Disenchanting uses demand for the materials."
         )
-        -- The vendor page has its own headers (Cost in place of Est./day and Sure).
+        -- The vendor page has its own headers (Cost in place of Est./day and Sale chance).
         headerTip(
             UI.vendorTable.headers[5],
             "Cost",
@@ -425,9 +425,9 @@ ForeverFlip.classicWindow(function()
         UI.showDealTable()
         local view = UI.dealView()
         local vendor = view == UI.vendorTable
+        view.unready = counts.unready
         list = UI.common.orderDeals(list, view, vendor, now, estimate, score)
-        local selectedDeal = UI.selected
-            and (F.Deals.forPurchase(UI.selected) or F.Deals.review(UI.selected, UI.filter))
+        local selectedDeal = UI.common.selectedDeal(now)
         UI.common.watchCheck(selectedDeal)
         if UI.selected and not selectedDeal then
             dropSelection()
@@ -467,7 +467,7 @@ ForeverFlip.classicWindow(function()
                     sellsAtCell(r.cols[3], d, history)
                     setRowText(r.cols[4], U.money(d.profit))
                     setRowText(r.cols[5], estimateText(d, estimate(d), history[d.key], d.exit, now))
-                    setRowText(r.cols[6], UI.dealSureText(d, now, score))
+                    setRowText(r.cols[6], UI.dealSaleChanceText(d, now, score))
                     setRowText(r.cols[7], dealStatus(d))
                 end
                 showRow(r, true, d.key == UI.selected)
@@ -490,7 +490,12 @@ ForeverFlip.classicWindow(function()
         end
         UI.pageText:SetText(string.format(L("Deals: %d"), summary.qualified) .. totals)
         local empty = view.empty
-        local why = #list == 0 and UI.filter == "all" and UI.common.allEmptyText(now, counts.hidden)
+        local why
+        if #list == 0 and UI.filter == "all" then
+            why = UI.common.allEmptyText(now, counts.hidden)
+        elseif #list == 0 then
+            why = UI.common.filteredText(counts.hidden)
+        end
         if #list == 0 then
             if UI.common.dealFilter() then
                 empty:SetText(L("No deal on this page passes your filter."))
@@ -554,7 +559,7 @@ ForeverFlip.classicWindow(function()
             UI.dealBox.card = nil
             UI.dealBox.set({
                 L("Select a deal. Its price is checked on the auction house before you can buy."),
-                UI.filter == "all" and UI.common.hiddenNote(counts.hidden) or nil,
+                UI.common.hiddenNote(counts.hidden),
             }, "")
         end
         UI.checkButton:SetEnabled(
@@ -1055,7 +1060,7 @@ ForeverFlip.classicWindow(function()
                 { "Sells at", 80 },
                 { "Profit", 80 },
                 { "Est./day", 66 },
-                { "Sure", 60 },
+                { "Sale chance", 96 },
                 { "Status", 92, "LEFT" },
             },
             BID_ROWS,
@@ -1095,9 +1100,13 @@ ForeverFlip.classicWindow(function()
 
     function UI.refreshBids()
         local now = F.Engine.clock()
-        local list, figures = UI.common.bidRows(now)
+        local list, figures, hidden = UI.common.bidRows(now)
+        local filtered = UI.common.hiddenNote(hidden)
         local empty = UI.bidTable.empty
-        if #list == 0 then
+        if #list == 0 and filtered then
+            empty:SetText(UI.common.filteredText(hidden))
+            empty:Show()
+        elseif #list == 0 then
             -- Why the page is empty: no scan yet, or the bid auctions of the last one have ended.
             local last = F.Scan.last
             local age = last and last.at and UI.age(last.at)
@@ -1136,6 +1145,8 @@ ForeverFlip.classicWindow(function()
         local selectedBid = UI.bidSelected and bidOf(UI.bidSelected)
         if selectedBid and figures[selectedBid] then
             lines[1] = UI.quoteText(figures[selectedBid])
+        elseif filtered and #list > 0 then
+            table.insert(lines, 1, filtered)
         end
         UI.bidText:SetText(table.concat(lines, "\n"))
         local selected = UI.bidSelected

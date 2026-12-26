@@ -43,7 +43,7 @@ function UI.createBids(p)
             { "Sells at", 96.3, money = true },
             { "Profit", 140.1, money = true },
             { "Est./day", 94.5 },
-            { "Sure", 124.5 },
+            { "Sale chance", 124.5 },
             { "Status", 77.2 },
         },
         BID_ROWS,
@@ -57,7 +57,7 @@ function UI.createBids(p)
         nil,
         DEAL_SIZE
     )
-    UI.addSureBars(UI.bidTable, 6)
+    UI.addChanceBars(UI.bidTable, 6)
     UI.common.poolRows(UI.bidTable)
     UI.bidKpis = UI.tableFoot(list, { UI.bidTable }, dealFigures())
     local bar = UI.actionBar(p)
@@ -127,25 +127,17 @@ end
 
 function UI.common.bidRows(now)
     local history = F.Data.market(F.db, F.Engine.scope()).history
-    local candidates, figures, listed = {}, {}, {}
     local cost, profit, expected, known, checked, ready = 0, 0, 0, 0, 0, 0
-    -- One exact search returns the best current auction for this key. Several
-    -- scanned lots may point to it, but it can only be won once.
-    for _, c in ipairs(F.Bids.current()) do
-        if not listed[c.key] then
-            local row = F.Bids.figures(c)
-            listed[c.key] = row.offer
-            figures[c] = row
-            candidates[#candidates + 1] = c
-        end
-    end
+    local candidates, figures, hidden, unready = F.DealAll.bids(now, UI.bidSelected)
+    -- Check all asks for these too: a bid is ready only after its check.
+    UI.bidTable.unready = unready
     for _, c in ipairs(candidates) do
         local row = figures[c]
-        row.sure, row.approx = F.Bids.sure(c, now, row)
+        row.saleChance, row.approx = F.Bids.saleChance(c, now, row)
         cost = cost + row.cost
         profit = profit + row.profit
-        if U.finite(row.sure) then
-            local amount = F.Market.dealExpected(row, row.sure, F.AH.vendorPrice(c.id) or 0)
+        if U.finite(row.saleChance) then
+            local amount = F.Market.dealExpected(row, row.saleChance, F.AH.vendorPrice(c.id) or 0)
             expected = expected + math.max(0, amount or 0)
             known = known + 1
         end
@@ -174,7 +166,7 @@ function UI.common.bidRows(now)
         elseif column == 6 then
             return perDay(c) or -1
         elseif column == 7 then
-            return row.sure or -1
+            return row.saleChance or -1
         end
         return row.offer and 1 or F.Deals.pending(c.key) and 2 or 3
     end)
@@ -202,9 +194,12 @@ function UI.common.bidRows(now)
             local day = perDay(c)
             setRowText(r.cols[5], day and UI.dailyCell(day, row.sale) or UI.common.soldCell(nil, row.route))
             if UI.classic then
-                setRowText(r.cols[6], row.approx and UI.sureEstimateText(row.sure) or UI.sureText(row.sure))
+                setRowText(
+                    r.cols[6],
+                    row.approx and UI.saleChanceEstimateText(row.saleChance) or UI.saleChanceText(row.saleChance)
+                )
             else
-                UI.showSure(r, 6, row.sure, row.approx)
+                UI.showSaleChance(r, 6, row.saleChance, row.approx)
             end
             setRowText(
                 r.cols[7],
@@ -228,20 +223,27 @@ function UI.common.bidRows(now)
         local tiles, n = UI.bidKpis.tiles, #candidates
         tiles[1]:set(n, nil, string.format(L("%d checked • %d ready"), checked, ready))
         costAndProfit(tiles, cost, profit)
-        local label = known < n and string.format(L("Sure for %d/%d deals"), known, n) or L("profit weighted by Sure")
+        local label = known < n and string.format(L("Sale chance for %d/%d deals"), known, n)
+            or L("profit weighted by Sale chance")
         tiles[4]:set(
             known > 0 and U.tableMoney(math.floor(expected + 0.5)) or "—",
             expected < 0 and UI.theme.rgb.red or nil,
             label
         )
     end
-    return list, figures
+    return list, figures, hidden
+end
+
+-- The chip of the page counts its rows.
+function UI.common.bidCount()
+    return #F.DealAll.bids(F.Engine.clock(), UI.section == "bids" and UI.bidSelected or nil)
 end
 
 function UI.refreshBids()
     local now = F.Engine.clock()
-    local list, figures = UI.common.bidRows(now)
+    local list, figures, hidden = UI.common.bidRows(now)
     local open = F.Bids.open()
+    local filtered = UI.common.hiddenNote(hidden)
     local selectedBid = UI.bidSelected and bidOf(UI.bidSelected)
     local worth = L(
         "Worth: the vendor price, or the usual auction price after the cut for an item that sells. Another player can still outbid you; the money then comes back by mail."
@@ -264,7 +266,9 @@ function UI.refreshBids()
     )
     UI.layoutBidActions(UI.bidSelected ~= nil)
     local empty = UI.bidTable.empty
-    if #list == 0 then
+    if #list == 0 and filtered then
+        UI.bidTable.explain(UI.common.filteredText(hidden), UI.pageStep("Settings", "settings"))
+    elseif #list == 0 then
         -- Why the page is empty: no scan yet, or the bid auctions of the last one have ended.
         local last = F.Scan.last
         local age = last and last.at and UI.age(last.at)
@@ -285,6 +289,9 @@ function UI.refreshBids()
         empty:Hide()
     end
     local lines = { worth }
+    if filtered and #list > 0 and not selectedBid then
+        table.insert(lines, 1, filtered)
+    end
     if #open > 0 then
         -- A bid placed in the game's own window may have no name yet (its item data not loaded).
         local latest = open[1].name or open[1].key and nameOf(open[1].key) or "?"

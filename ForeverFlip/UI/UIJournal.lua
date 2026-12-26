@@ -309,6 +309,20 @@ function UI.placeJournalLines(ask)
     UI.journalList:SetPoint("BOTTOMRIGHT", UI.journalPage, "BOTTOMRIGHT", 0, 0)
 end
 
+-- What a chain made, by name: "" for an enchant, nil for a chain no longer kept.
+local function productNames(char, id)
+    local chain = type(char.chains) == "table" and char.chains[id]
+    if not chain then
+        return nil
+    end
+    local names = {}
+    for _, o in ipairs(chain.outputs or {}) do
+        local name = nameOf(o.key, nil, o.name)
+        names[#names + 1] = U.linkName(name) or name
+    end
+    return table.concat(names, ", ")
+end
+
 -- Each line is one observed movement, with the purchase's original intent kept on the buy.
 -- Old aggregate totals are never presented as invented historical transactions.
 function UI.lotHistory(lot)
@@ -330,14 +344,14 @@ function UI.lotHistory(lot)
         disenchant = "Disenchanted",
         craft = "Used in a craft",
     }
-    local chains = {}
-    if lot.chain then
-        chains[1] = lot.chain
-    end
+    local c = lot.characterData or F.Engine.char()
+    local chains = { lot.chain }
     for _, e in ipairs(lot.events or {}) do
         local label = L(labels[e.kind] or "Purchase")
-        if e.chain and e.chain ~= chains[#chains] then
+        if e.chain then
             chains[#chains + 1] = e.chain
+            local names = productNames(c, e.chain)
+            label = (names or "") ~= "" and label .. " (" .. names .. ")" or label
         end
         if e.kind == "buy" and (e.source == "disenchant" or e.source == "craft") then
             label = L(e.source == "disenchant" and "Made by disenchanting" or "Made by crafting")
@@ -375,21 +389,48 @@ function UI.lotHistory(lot)
             or "Sold outside addon"
         lines[#lines + 1] = L(label)
     end
-    local c = lot.characterData or F.Engine.char()
+    -- Cloth becomes a bolt and the bolt a bag: the list grows with every later chain it leads to.
+    local shown = {}
     for _, id in ipairs(chains) do
-        lines[#lines + 1] = UI.chainSummary(c, id, lot.characterLots)
+        if not shown[id] then
+            shown[id] = true
+            local line, following = UI.chainSummary(c, id, lot.characterLots)
+            lines[#lines + 1] = line
+            for _, later in ipairs(following) do
+                chains[#chains + 1] = later
+            end
+        end
     end
     return lines
 end
 
 -- One line on a chain purchase -> craft or disenchant -> sale: what the materials cost, what
--- the products brought so far and the profit (final once every product is sold).
+-- the products brought so far and the profit (final once every product is sold). Then the chains its
+-- products were used in.
 function UI.chainSummary(char, id, lots)
     local p = F.Data.chainProfit(char, id, lots)
     if not p then
-        return L("Chain no longer kept.")
+        return L("Chain no longer kept."), {}
     end
-    return string.format(
+    if not p.made then
+        return string.format(L("Chain (%s): cost %s, no item to sell"), L("craft"), U.money(p.cost)), {}
+    end
+    local later = {}
+    for _, one in ipairs(p.next) do
+        local names = productNames(char, one)
+        later[#later + 1] = not names and L("another craft") or names ~= "" and names or L("enchants")
+    end
+    later = table.concat(later, ", ")
+    if p.done and p.received == 0 and p.passed > 0 then
+        return string.format(
+            L("Chain (%s): cost %s, all of it used for %s"),
+            L(p.op == "disenchant" and "disenchant" or "craft"),
+            U.money(p.cost),
+            later
+        ),
+            p.next
+    end
+    local line = string.format(
         L(
             p.done and "Chain (%s): cost %s, products brought %s, profit %s"
                 or "Chain (%s): cost %s, products brought %s so far, profit %s (%d unsold)"
@@ -400,9 +441,21 @@ function UI.chainSummary(char, id, lots)
         U.money(p.profit),
         p.left
     )
+    if p.passed > 0 then
+        line = line .. " • " .. string.format(L("%s went into %s"), U.money(p.passed), later)
+    end
+    return line, p.next
+end
+
+-- Every unit became something else, and that is what is sold.
+local function usedUp(lot)
+    return lot.left <= 0 and lot.sold <= 0 and (lot.converted or 0) > 0
 end
 
 local function lotProfit(lot)
+    if usedUp(lot) then
+        return 0
+    end
     -- Converted units passed their cost to the chain's products.
     if lot.left <= 0 then
         return lot.received + (lot.convertedCost or 0) - lot.cost - (lot.lost or 0)
@@ -415,10 +468,12 @@ end
 
 function UI.lotRow(lot)
     return {
-        sold = string.format("%d/%d", lot.sold, lot.qty),
+        -- Units used in a craft are no longer for sale.
+        sold = string.format("%d/%d", lot.sold, lot.qty - (lot.converted or 0)),
         each = unitCost(lot),
         profit = lotProfit(lot),
         closed = lot.left <= 0,
+        used = usedUp(lot),
     }
 end
 
@@ -459,15 +514,30 @@ function UI.lotLine(lot)
     if house ~= "Unknown" then
         parts[1] = L(house)
     end
-    parts[#parts + 1] = string.format(L("Bought %d for %s"), lot.qty, U.money(lot.cost))
+    parts[#parts + 1] =
+        string.format(L(lot.chain and "Made %d at a cost of %s" or "Bought %d for %s"), lot.qty, U.money(lot.cost))
     if (lot.lost or 0) > 0 then
         parts[#parts + 1] = string.format(L("Deposits lost %s"), U.money(lot.lost))
     end
     if lot.sold > 0 then
         parts[#parts + 1] = string.format(L("Sold %d for %s"), lot.sold, U.money(lot.received))
     end
+    local used, order = {}, {}
+    for _, e in ipairs(lot.events or {}) do
+        if e.chain then
+            local names = productNames(lot.characterData or F.Engine.char(), e.chain) or L("another item")
+            if not used[names] then
+                order[#order + 1] = names
+            end
+            used[names] = (used[names] or 0) + (e.qty or 0)
+        end
+    end
+    for _, names in ipairs(order) do
+        parts[#parts + 1] = names ~= "" and string.format(L("%d made into %s"), used[names], names)
+            or string.format(L("%d used for enchants"), used[names])
+    end
     if lot.left > 0 then
-        parts[#parts + 1] = lot.sold > 0 and string.format(L("%d in stock"), lot.left) or L("Still in stock")
+        parts[#parts + 1] = lot.left < lot.qty and string.format(L("%d in stock"), lot.left) or L("Still in stock")
     end
     return table.concat(parts, " · ")
 end
@@ -665,8 +735,9 @@ function UI.refreshJournal()
         UI.lotTable,
         (UI.journalFilter or "all") .. (UI.journalHouse or ""),
         "Cost",
+        -- What was used counts with the item made of it.
         function(lot)
-            return lot.qty, lot.cost, lot.received
+            return lot.qty - (lot.converted or 0), lot.cost - (lot.convertedCost or 0), lot.received
         end,
         "Received"
     )
@@ -707,7 +778,7 @@ function UI.refreshJournal()
             r.name:SetText(nameOf(lot.key or "", nil, lot.name))
             local st = F.STRATEGY[UI.lotKind(lot)]
             r.cols[1]:SetText(st and L(st.label) or "—")
-            r.cols[2]:SetText(lot.sold == lot.qty and tostring(lot.sold) or row.sold)
+            r.cols[2]:SetText(row.used and "—" or row.closed and lot.sold > 0 and tostring(lot.sold) or row.sold)
             r.cols[3]:SetText(rowMoney(row.each))
             r.cols[4]:SetText(rowMoney(lot.cost))
             local personal = losses[lot.characterData or c]
@@ -719,7 +790,9 @@ function UI.refreshJournal()
                     or "—"
             )
             r.cols[6]:SetText(lot.sold > 0 and rowMoney(lot.received) or "—")
-            if row.profit then
+            if row.used then
+                r.cols[7]:SetText(UI.C.dim .. L("Used") .. "|r")
+            elseif row.profit then
                 r.cols[7]:SetText((approximate and (lot.lost or 0) > 0 and "~" or "") .. UI.signed(row.profit))
             elseif lot.reconciled then
                 local label = lot.reconciled == "vendor" and "Vendor sold"

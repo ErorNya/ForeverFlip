@@ -37,12 +37,12 @@ class PostLabelTests(unittest.TestCase):
         T.undercutsPerHour=function() return 3.1 end
         T.depositFor=function(_,q,d) return ({7,26,79})[d] end
         UI.refreshSell()
-        assert(UI.sellQtyGhost:GetText()=='7' and auto:GetText()=='Auto')
+        assert(UI.sellQtyGhost:GetText()=='7' and auto:GetText()=='Best')
         for i,v in ipairs({'0','1','49'}) do assert(UI.sellCoins[i].ghost:GetText()==v) end
         tooltipLines={}
         auto:GetScript('OnEnter')(auto)
         assert(table.concat(tooltipLines):find('176.7 h',1,true))
-        assert(table.concat(tooltipLines):find('Auto will post for 2 hours.',1,true))
+        assert(table.concat(tooltipLines):find('Best will post for 2 hours.',1,true))
         assert(#calls==0 and not F.Deals.search and #F.Deals.requests==0)
         assert(T.held['c:12'] and not T.held['c:13'] and not T.held['c:14'])
         UI.postNext:Click()
@@ -64,7 +64,7 @@ class PostLabelTests(unittest.TestCase):
         run(NEXT + """
         T.held['c:10'],T.held['c:15']=true,true
         UI.refreshSell()
-        assert(auto:GetText()=='Auto' and UI.sellQtyGhost:GetText()=='')
+        assert(auto:GetText()=='Best' and UI.sellQtyGhost:GetText()=='')
         for _,box in ipairs(UI.sellCoins) do assert(box.ghost:GetText()=='0') end
         assert(not T.held['c:14'] and #calls==0 and #F.Deals.requests==0)""")
 
@@ -75,7 +75,7 @@ class PostLabelTests(unittest.TestCase):
         UI.refreshSell()
         UI.durations[4]:SetText('Auto · 24')
         hiddenTab:Click()
-        assert(UI.durations[4]:GetText()=='Auto')
+        assert(UI.durations[4]:GetText()=='Best')
         UI.saleModes[2]:Click()
         UI.durations[2]:Click()
         assert(UI.saleModes[2].ffSlice.name=='seg-on' and UI.saleModes[1].ffSlice.name=='seg')
@@ -135,7 +135,7 @@ class PostLabelTests(unittest.TestCase):
         assert(H[1]==12 and H[2]==24 and H[3]==48,table.concat(H,','))
         assert(UI.durations[1]:GetText()=='12 h',UI.durations[1]:GetText())
         assert(UI.durations[3]:GetText()=='48 h',UI.durations[3]:GetText())
-        assert(UI.durations[4]:GetText():find('^Auto'),UI.durations[4]:GetText())""")
+        assert(UI.durations[4]:GetText():find('^Best'),UI.durations[4]:GetText())""")
 
 
 if __name__ == '__main__':

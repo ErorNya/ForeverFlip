@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 25 December 2026.
+Updated 26 December 2026.
 
 ## Releases
 
@@ -33,15 +33,88 @@ uses the same names as the welcome page and the Windows app.
 
 ## Not released yet
 
+- Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on
+  25 December; visited merchants in `F.db.sellers`). Not checked in the game: the pin and the map opening, the switch in both looks.
+- Selling: a picked item fills in all units though the listing cap has room for fewer. Not checked in the game.
+- Journal and profit follow materials into what was made of them (T173): used-up rows, one chain and one lot for a run of the same craft, enchants
+  without a product, supplies bought in the game's own merchant window (T174). Not checked in the game. Two things are still not followed:
+  materials mailed to a crafter on another character stay in the buyer's stock and cost the crafter nothing, and the site's private stock review
+  gets no crafts, because Sync does not send them.
+- The switches under Kinds of items (Settings, Sniper) also hold for Deals (T175), after a player's comment that weapons and armor stayed in All.
+  Not checked in the game.
 - Post waits until a click will post (T165). Buy, Bid and Cancel keep their earlier rule, because a grey Buy cost players deals.
 - Between houses shows its direction in the bottom bar with **Other direction** beside it (T166).
 - The Modern My auctions bar keeps only **Cancel auction** and **Relist cheaper**, so its sums fit (T167). Classic keeps its buttons.
-- Undercuts goes by the same sales as Deals, Est./day above the usual price follows the item's own past, Deals shows the chance of the whole
-  quantity beside Sure, and posts keep the Sure the page showed (T168). The [sales model](analytics-model.md#2-formulas) has the replay of ten
-  days. Sure of a deal above the usual price was left as it was, because the replay found it honest once the cheaper lots are bought.
+- Deals now shows one **Sale chance** for the quantity left to sell. Sorting, `chance>50` and Expected share
+  the forecast. Resales use Best for price and duration after the purchase. Selling follows the selected
+  mode or typed price, quantity and duration. Posts remember the time chosen for that listing. Wait
+  uses the time left. Est./day above the usual price follows the item's own past.
+- Sale chance after a change of profile (T197): on a copy of the maintainer's save, All Deals chosen after a scan on the saved profile left 4,139
+  of 4,324 resales without one. Now 144 have none, and 105 after a new scan: the other 39 have over 300 lots,
+  and the replay kept no books for them as the scan now does. Not checked in the game.
+- Less proven is gone (T198), after the maintainer asked why a list sorted by profit started over halfway: Est./day, Qty and the money checks say it
+  already. `Market.passes` keeps only the yes or no that listed resets and Buy next need.
+- Every resale and reset of the maintainer's scan has a Sale chance now (T198): the 116 resales without one, 105 without the site's prices, take it
+  from the source of Est./day. Not checked in the game.
+- Fake prices (T199): over 3 times the usual, 30-day or paid price a lot sets no price. On All Deals the listed resale
+  profit of the same scan went from about 65,000g to 20,059g and the resales from 4,198 to 4,006. An item whose only
+  lots ever seen were dear still has that as its usual price. Not checked in the game.
+- Filters for All became Filters for Deals (T201), as the maintainer asked: ready, limited data, Sale chance and cost hold on Resale, Market reset,
+  Bids, To vendor, Between houses and Disenchant too, not on Crafting and Levelling. The Shopping list stays unfiltered. Between houses ignores
+  "ready", or it could never start a trip. On Balanced (60%) Market reset lists far fewer resets, because its own Least sale chance is 10%. Not checked in the game.
+- Listed now, by price scrolls in both looks (T200). The rows went from 18 to 16 to make room for the note about red prices. Not checked in the game.
+- The [24-hour calibration](analytics-model.md#2-formulas) applies only to the tested EU Normal-Alliance
+  purchase. A replay of 45 scans through the addon's Lua reproduced 4,869 forecasts. Among 4,402 cases with a
+  known market outcome, the Brier score was 0.16482 for Sale chance and 0.19222 for the 0x38 forecast for one unit over 48 hours.
+  These measure market demand. Personal sell-through still needs invoice checks.
+- `Modules/DealChance.lua` provides `Deals.dealSaleChance` for deal rows and `Deals.saleChanceOf` for a
+  proposed listing. The tests cover [reusing a forecast](../tests/test_sale_chance.py) and
+  [selling the whole lot](../tests/test_stack_chances.py).
+- Sync requests the FF3 `fr` record with `estimates=2`. [The 0x38 adapter](saved-data.md#profiles-and-prices-from-0x38)
+  reads `fc`, translates settings and leaves older journal entries intact. The journal check uses only
+  `saleChance` and `saleHours` for the whole posted quantity. Check both versions with T195 and T196.
+- Reading 545 values through the deal forecast lookup in Lua 5.1 took 17.86 ms on the first pass and 0.49 ms
+  on a repeat, medians of 31 runs before the 0x38 compatibility code was separated. These times exclude building the scan inputs, choosing prices
+  and drawing the page. Test the first login, both layouts, filtering, listing times and frame times
+  in both games (T168, T193, T194).
 - The whole code was read on 25 December to see whether it needs rewriting. It does not. `Deals.lua`, `Trade.lua` and `UIDeals.lua` were split by
   subject, All got a module of its own, and Classic uses the rules of the Modern window for deals, Selling and tooltips (T169 to T172). The functions
   over 300 lines stay as they are and are split when a change touches them anyway.
+- The findings of the optimisation audit of 25 December are implemented (T176 to T181): records packed for the save while the player is away from
+  the auction house, remembered item kinds, background work under a frame limit, sorting by Sale chance in slices and Between houses by changed items.
+  Measured on a copy of the maintainer's save outside the game. In the game nothing is measured yet: a DEV trace of a full scan, a walk away and a
+  `/reload` should show `scan.waits`, `scan.waited`, `frame.limit`, `frame.gap`, `rest.done` and `houses.compare`. The gain of the remembered kinds is
+  the least certain one, because the game's own time to name items differs from the simulated one.
+- A chart opens on a longer period when the chosen one has fewer than two prices (T182). The maintainer saw an empty 24 H chart for Ornate Gauntlets
+  of the Elder. Neither saved state on the PC has that record. With the site pack loaded the item has eight or nine hourly prices, so the screenshot was most likely
+  taken with prices by day only. Not checked in the game.
+- The panel beside the profession window has an **Always open** switch at its foot (T184), after a player's comment of 26 December that they
+  found no way to turn it off. It is the saved `professionPanel`, which 0x38 has only under Settings, Tooltips. Not checked in the game.
+- The points of the Big O and memory reviews are measured in the [audit](../../docs/audits/optimization-audit-2026-12-25.md). Three were worth a change:
+  the levelling plan (T183), the gold chart and the records a shared scan kept after its text was written.
+- Findings 1 to 4 of the [twelve-point audit](../../docs/audits/twelve-point-audit-2026-12-26.md) are fixed (T185 to T188): tooltips work out only the
+  recipes of their item, Gathering prices a material once, the login waits for the item keys, and unrelated events no longer drop the caches. Tooltips,
+  costs to make, material routes and Gathering rows were compared on a copy of the maintainer's save and are the same. Not checked in the game.
+  Findings 5 and 6 were tried and left, the audit says why.
+- From the engineering review of 26 December three things are in: the Deals filter asks for Sale chance and Est./day last (T189), the first Est./day after a
+  login reads on from what the frames have begun (T190), and DEV traces count the wait of items before they are asked for and icons the game is late
+  with (T191). On a copy of the maintainer's save filtering 300 deals for over 70% and more than five units went from 14 to 5 ms with the same rows in the same order, and the
+  first Est./day two seconds after login from 127 to 21 ms. Before the frames have begun, about a second after login, it takes as long as before.
+  Left as they are: a delay while typing (a letter costs 5 ms), `bulkResults` (356 deals in four groups), sort and forecast jobs (they already
+  stop when the page, filter or house changes) and percentiles in the trace (each part over 50 ms is written down anyway). Request limits wait
+  for `item.queue.visible.ms` from the game.
+- The pauses in the maintainer's trace were read on 26 December. The longest ones at opening the auction house (594 ms) and at search
+  results (300 ms) came from builds of 25 December. On the 26th it opened in 26 to 117 ms and no search result reached 50 ms, so nothing was
+  changed there. Three long frames are DEV mode's own: the memory sample (132 ms), the count of items after an import (95 ms) and the one at logout.
+  A `DealAll.step` of 96 ms did not come back in a replay of the half-hour refresh. For sale takes 16 to 29 ms a redraw in the game: the Patient
+  price now reads only the median (T192), a tenth off the time and over a quarter off the memory. Keeping an item's daily sales for a redraw gave 7%
+  with 40 stacks and nothing with 11, so it was left out.
+- Of the review's other points: a click was drawn in 18 ms on average over 30 clicks, the longest 67 ms; one search of 12 was sent twice; events other than the
+  logout took 12 s in the saved figures, against 1,630 s in frames. Some 680 random orders of trading, page, filter, sort and closing steps with late answers
+  found no fault in the addon: the scans that came out short had lots the simulated house had already emptied. `test_action_order.py` and the recorded work counts already guard the rest.
+- On 26 December the maintainer saw empty squares in place of item icons for about two minutes after a `/reload`. The addon had given each row its icon, and
+  heavy timing runs were reading the same disk in those minutes. That is the likely cause and is not proven: `icon.late.ms` tells next time.
+- The released 0x38 reads a save written by this build with the same prices, so going back is possible.
 - After the release that holds the new files, `filesMissing` in `Core.lua` can be cut to the files added since that release.
 
 ## Released in 0x38, in-game checks open
@@ -70,13 +143,13 @@ merchant window's new layout, Sell junk, Alt-click to keep, and the game's close
 Written the same evening from the maintainer's eight points and not checked in the game yet (the changelog's Unreleased section, T103 to T106):
 the setup before the window after an update too, the full scan's wait counted from every request the addon can see, **Only with a profit**
 and the whole plan in Buy materials, merchant purchases by stacks without the stutter, the tooltip's frame beside other addons and at the
-auction house, and Sure on Craft and Disenchant rows and for a lot under all others.
+auction house, and Sale chance on Craft and Disenchant rows and for a lot under all others.
 
 Written on 24 December and not checked in the game yet (T107): less work for each redraw and for the marks on the game's Buy tab, and
 Settings, Data in the Classic look, which stopped with an error while an item was ignored. The same check of the whole code
 is described in the workspace's `docs/audits/ai-slop-audit-2026-12-24.md`.
 Written later that day after the workspace's `docs/audits/feature-audit-2026-12-24.md` and not checked in the game yet (T108): the quick
-check of found deals no longer asks about gear, the Buy tab's marks rest while Forever Flip covers them, a Sure is kept for up to 10
+check of found deals no longer asks about gear, the Buy tab's marks rest while Forever Flip covers them, the lookup for an item's sale probability is kept for up to 10
 minutes, and **Protect reserved stock** became Keep in bags at 0 (migration 16). Still waiting for the maintainer's word: the three settings
 with a small loss (`autoVerify`, `vendorMargin`, `shareAuto`), the two merges and the developer's slash commands.
 Written the same day for [issue 18](https://github.com/ErorNya/ForeverFlip/issues/18) and not checked in the game yet (T109): crafted stock
@@ -99,7 +172,7 @@ Stages 2 to 4 of the same plan are written after `v3.8.0-beta.2` and not checked
   CPU and memory (T135). On a copy of the maintainer's save the quick scan's work went from 5.7 to 1.9 seconds, because a gear row
   was judged against every known ending, and the memory held after a full scan from 195 to 159 MB. The deals of the full scan
   stayed the same. What is still held there: 28 MB of the scan's cheapest lots for five minutes, and a second, rounded copy of the packed history for the save, about 12 MB.
-- Sales, Est./day, Sure and the deals of a scan were checked against ten days of Blizzard's data for EU Normal, Alliance, and corrected in the addon and the site (T136).
+- Sales, Est./day, the 0x38 probability estimates and the deals of a scan were checked against ten days of Blizzard's data for EU Normal, Alliance, and corrected in the addon and the site (T136).
   The numbers are in `docs/audits/2026-12-24-sales-and-deals-audit.md` in the workspace. The site has the new rules
   since 24 December, 18:52 server time, and `site/recount.py` counts its history since 18 December again. In the game it is not checked yet.
 - The checks built into the search for deals are settings (`Market.CHECKS`, Settings → Deal checks, migration 18), because the maintainer asked
@@ -149,11 +222,11 @@ From the check of an update from 0x37 and of every setting on 25 December, fixed
 - Retail 12.1.7 has `Enum.ForeverExperiencePreset`, so the addon kept a house per faction there. `Compat.isRetail` goes by the interface number,
   and `Data.joinSides` joins what was saved. A real Retail save kept all of its 32,612 items, and Sync's check accepts its two scans under the new name.
   Joining two full houses took 0.7 s at the first login on a PC.
-- **Minimum Sure** works on All only, as intended. Market reset has its own **Least Sure**, and that one and `resetNeedsGain` ignored the estimated chance.
-  They now read the one the row shows (`guessedSure`), and `Deals.guessResets` asks again once the estimates are ready. On the maintainer's scan the list
+- Market reset uses **Least sale chance**, and since T201 **Minimum sale chance** as well. The reset threshold and `resetNeedsGain` used to ignore estimated probabilities.
+  Both use the displayed `saleChance`, and `Deals.guessResets` checks again once the estimates are ready. On the maintainer's scan the list
   went from 113 to 69 on Capital guard, 153 to 106 on Balanced, 176 to 117 on Opportunity, 136 to 90 on Vendor hunter and 950 to 866 on All Deals.
   All Deals keeps old rows until its next full scan and then lists about 444.
-- All 136 settings were frozen or switched one by one. Besides those checks, Minimum Sure missed Between houses in All, and References missed the
+- All 136 settings were frozen or switched one by one. Besides those checks, Minimum sale chance missed Between houses in All, and References missed the
   trend lines of the Modern tooltip. `tests/test_settings_effect.py` covers the settings no test had.
 
 From the maintainer's second check of the local 3.8.0 on 25 December, fixed and not checked in the game yet (T157 to T159):
@@ -170,7 +243,7 @@ From the maintainer's check of the local 3.8.0 on 25 December, written and not c
 - Shortcuts takes the mouse, the wheel and a gamepad, shows the held modifiers and says when the game refuses a binding.
 - The five profiles are one table (`PROFILES` in `Core/Data.lua`) in which each names every setting of Profile, Buying, Deal checks and Selling,
   and Lots kept. `tests/test_profiles.py` holds that. Capital guard and Vendor hunter listed nothing in All because of `allReadyOnly`, `allHideWeak` and
-  a Minimum Sure above 60%. On the maintainer's scan of 24 December, 18:02, with 1,000 gold, All now lists 1,191 deals on Balanced, 1,767 on Opportunity,
+  a Minimum sale chance above 60%. On the maintainer's scan of 24 December, 18:02, with 1,000 gold, All now lists 1,191 deals on Balanced, 1,767 on Opportunity,
   3,185 on All Deals, 713 on Capital guard and 1,000 on Vendor hunter, all before its vendor limits went.
 - Buy has the game's detail column (`AH.browseDetail`, `EXTRA_BROWSE_INFO_RECEIVED`).
 
@@ -202,7 +275,7 @@ On `main` of the addon and Sync since 25 December. Players get it only from a re
 
 - `Modules/Season.lua` holds the dates and the goods. The four goods are those nobody traded on 8 and 9 December, before the event. Small Egg and
   Snowball sell all year, so they are left out.
-- The resale hold starts on 31 December, two days before the event ends, because Sure looks two days ahead.
+- The resale hold starts on 31 December, two days before the event ends. This date is independent of the listing time.
 - The 2026 card works for 2026 only. The first release came out in November 2026, so the 60 days of daily records hold that whole year. A card for
   2027 needs totals kept by year from January 2027 on.
 - The data-broker icon named `Media/LogoMini`, a picture taken out of the addon earlier. It now uses the coin.
@@ -233,7 +306,7 @@ Use the [in-game checklist](testing.md) with a fresh start of the updated Foreve
 
 | Area | Evidence and remaining checks |
 |---|---|
-| A1 | [Sales calibration](how-it-works.md#sales-calibration-on-14-december-2026) compares historical hourly data, the official pack and confirmed invoices. One resolved post is insufficient to change Est./day or Sure. |
+| A1 | [Sales calibration](how-it-works.md#sales-calibration-on-14-december-2026) compares historical hourly data, the official pack and confirmed invoices. One resolved post is insufficient to adjust Est./day or Sale chance. |
 | A2–A4 | `test_auctionator.py` and `test_bid_seller_identity.py` cover local prices, seller exclusions and reviewed imports. Check faction keys, mixed sellers and neutral houses in game. |
 | A5–A7 | `test_realm_tools.py` checks both character scopes, row totals and the broker. Confirm the display in Titan Panel or ElvUI. |
 | C1–C2 | In the site checkout, `test_reports.py` exercises the private Sync path and deliveries to a local outbox. Upgrade the account service and worker before Sync, following `site/DEPLOYMENT.md`. |
@@ -272,7 +345,7 @@ The maintainer tried the build in the client on 22 December 2026 and chose again
 - Classic 3.5 is offered again, with the new settings pages.
 - The menu and the tabs show their counts.
 
-After a second round in the client on 23 December 2026 the maintainer took out Check Sure and asked for a shopping list in
+After a second round in the client on 23 December 2026 the maintainer removed the old forecast check and asked for a shopping list in
 Classic like the Modern one, a freely placed notice (**Manual**), the vanilla category clicks on Buy and a new order of
 the bar on Selling. Sellers, Review list, From Auctionator and Drafts stay Modern only.
 
@@ -383,11 +456,11 @@ The thirteen changes of `docs/research/formulas-clean-2026-12-23.md` and the mer
 and the site. `formulas-evidence-2026-12-23.md` beside it says how each was measured and what came out. All
 offline tests pass. Nothing of it has run in the game.
 
-- Sure rises for most items: 25% to 70% on average for the commodities of one house, where 72% sold. The limits that read it (Minimum
-  Sure 45 to 90% by profile, doubt under 50%, market reset from 10%) were left alone on purpose, because the
-  number now means what it says. More resales will pass them.
+- The 23 December comparison used one unit and 48 hours. In that test the average forecast rose
+  from 25% to 70% for commodities in one house where 72% sold. The [current model](analytics-model.md#2-formulas)
+  takes the full quantity and the listing time, so that comparison cannot predict how many deals pass the filters.
 - Gear is the least certain part. Blizzard's data shows no partial sales for it, only lots that left early. T90 compares it with own posts.
-- Sure is at most 50% while no purchase was seen at the price. Rarely listed items sold in 41 to 48% of such cases.
+- Without a purchase seen at the price, the local base forecast is capped at 50%.
 - `site/forecasts.py`, `site/destroy.py` and `site/engine.py` hold copies of the same formulas. Change both sides together:
   `test_forecasts.py` compares them with the addon's Lua.
 
@@ -460,7 +533,7 @@ setup after the update, which lists every change first. Classic 3.5 has no setup
   normal size, with prices and both tabs visible.
 - In Crafting and Levelling, change quantities, price allowance and order. Stop and resume.
   Compare the confirmed quantity and cost with the Journal.
-- Check **Est./day**, **Sure** and Sales separately. The chart can be empty even when the
+- Check **Est./day**, **Sale chance** and Sales separately. The chart can be empty even when the
   price panel shows estimated demand. A two-hour price window requires an hourly profile.
 - Compare a visible sale invoice with the Journal before and after collecting the money.
   Check that a material worth more in a learned recipe stays out of the merchant sale.

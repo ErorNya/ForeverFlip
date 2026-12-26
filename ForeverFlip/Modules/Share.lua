@@ -296,25 +296,18 @@ local function dayRecords(text, noSales, site, since, pool)
         while pos <= last do
             local after = text:find("/", pos, true) or last + 1
             local o, m, to = text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
-            if o == "fc" and pos == split + 2 and not noSales then
-                local rate, chance, tenths, finish =
-                    text:match("^fc%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
-                if finish == after and #rate <= 9 and #chance <= 4 and #tenths <= 5 then
-                    rate, chance, tenths = S.dec(rate), S.dec(chance), S.dec(tenths)
-                    if
-                        U.finite(rate)
-                        and rate <= 1e13
-                        and U.finite(chance)
-                        and chance <= 1e6
-                        and U.finite(tenths)
-                        and tenths > 0
-                        and tenths <= 1e7
-                    then
-                        -- Four digits, as the saved file keeps them (Data.round4): with more, most
-                        -- items held their packed text twice, once for the save.
+            if (o == "fr" or o == F.Release38.forecastTag) and pos == split + 2 and not noSales then
+                local rate, tenths, finish
+                if o == "fr" then
+                    rate, tenths, finish = text:match("^fr%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
+                else
+                    rate, tenths, finish = F.Release38.readRate(text, pos, S.dec)
+                end
+                if finish == after and #rate <= 9 and #tenths <= 5 then
+                    rate, tenths = S.dec(rate), S.dec(tenths)
+                    if U.finite(rate) and rate <= 1e13 and U.finite(tenths) and tenths > 0 and tenths <= 1e7 then
                         local round = F.Data.round4
-                        forecast =
-                            { perDay = round(rate / 1e4), sure = round(chance / 1e6), hours = round(tenths / 10) }
+                        forecast = { perDay = round(rate / 1e4), hours = round(tenths / 10) }
                     end
                 end
             elseif o == "hp" then
@@ -347,7 +340,7 @@ local function dayRecords(text, noSales, site, since, pool)
                     end
                     o, m, to = text:match("^/([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", after)
                     local ends = o and (to > last or text:byte(to) == 47) -- "/"
-                    if not ends or o == "fc" or o == "hp" or o == "sh" then
+                    if not ends or o == "fr" or o == F.Release38.forecastTag or o == "hp" or o == "sh" then
                         break
                     end
                     after = to
@@ -836,7 +829,7 @@ function S.decodeItem(block, key, h)
             if block.version == 3 and it.siteHistory then
                 local _, _, _, forecast = dayRecords(it.siteHistory, false, true)
                 if forecast then
-                    q.perDay, q.sure, q.hours = forecast.perDay, forecast.sure, forecast.hours
+                    q.perDay, q.hours = forecast.perDay, forecast.hours
                 end
             end
             return q
@@ -1008,6 +1001,8 @@ local function mergeItem(ctx, it, real, view)
             history[it.key] = h
             F.Scan.historyAdded(history)
             S.historyChanged(history, it.key)
+        elseif not snap.site then
+            S.noteChange(history, it.key)
         end
         if profile then
             profile.at = snap.at
@@ -1036,7 +1031,7 @@ local function mergeItem(ctx, it, real, view)
                 end
                 h.shared = { at = snap.at, m = current.m, min = current.min, n = current.n, from = from }
                 if forecast then
-                    h.shared.perDay, h.shared.sure, h.shared.hours = forecast.perDay, forecast.sure, forecast.hours
+                    h.shared.perDay, h.shared.hours = forecast.perDay, forecast.hours
                 end
             end
             S.mergeDay(h, day, current, ctx.own, snap.site)
@@ -1248,8 +1243,45 @@ end
 -- before using next again, and keep the requests waiting for the result. `key`: the one added or
 -- forgotten (Data.keyAdded).
 S.historyRevision = setmetatable({}, { __mode = "k" })
+
+-- The items of a house another player's scan or a new record changed, in order, for a list that works
+-- out only those again (Advisor.houses). Each reader remembers how far it has read. A log that grew
+-- past S.CHANGES starts over; a reader from before that has to work out everything.
+S.CHANGES = 3000
+local changeLogs = setmetatable({}, { __mode = "k" })
+function S.noteChange(history, key)
+    local log = changeLogs[history]
+    if not log or #log.keys >= S.CHANGES then
+        log = { base = log and log.base + #log.keys or 0, keys = {} }
+        changeLogs[history] = log
+    end
+    log.keys[#log.keys + 1] = key or false
+end
+-- How far the log of a house goes.
+function S.changeCount(history)
+    local log = changeLogs[history]
+    return log and log.base + #log.keys or 0
+end
+-- Adds the items changed after `from` to `out`. False when the log no longer tells.
+function S.changesSince(history, from, out)
+    local log = changeLogs[history]
+    if not log then
+        return from == 0
+    elseif from < log.base then
+        return false
+    end
+    for i = from - log.base + 1, #log.keys do
+        if not log.keys[i] then
+            return false
+        end
+        out[log.keys[i]] = true
+    end
+    return true
+end
+
 function S.historyChanged(history, key)
     S.historyRevision[history] = (S.historyRevision[history] or 0) + 1
+    S.noteChange(history, key)
     F.Data.keyAdded(history, key)
     local b = S.building
     if b and b.history == history and not b.group then
@@ -1388,6 +1420,8 @@ local function writeSome(b, plain, done)
         if not b.text then
             return false
         end
+        -- The text holds all of it, and the next steps take seconds: 7 MB for a house of 45,000 items.
+        b.records, b.keys = nil, nil
     end
     if not plain and not b.packed then
         b.packed = packSome(b, done)

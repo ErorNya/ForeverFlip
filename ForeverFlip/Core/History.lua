@@ -338,6 +338,9 @@ local function encodeValue(v, seen, depth, n, precise, book)
         out[n] = "{"
         local codes = book and book.codes
         for k, x in pairs(v) do
+            if k == "confirmedUnits" and v.pairs and v.lots then
+                k = F.Release38.counterKey()
+            end
             local code = codes and (codes[k] or type(k) == "string" and #k <= 32 and shortName(book, k))
             if code then
                 n = n + 1
@@ -916,6 +919,7 @@ local function openCold(h)
     end
     rawset(h, "z", nil)
     saveCold[h] = nil
+    F.Release38.sales(fields.sales)
     for k, v in pairs(fields) do
         if rawget(h, k) == nil then
             rawset(h, k, v)
@@ -1232,8 +1236,6 @@ local SITE_HEAD = "^"
     .. NUMBER
     .. "s6:perDay"
     .. NUMBER
-    .. "s4:sure"
-    .. NUMBER
     .. "}s2:hp{s2:at"
     .. NUMBER
     .. "s1:n"
@@ -1243,12 +1245,12 @@ local SITE_SALES = "^s9:community{s2:at" .. NUMBER .. "s1:h" .. NUMBER .. "s1:s"
 
 -- What the head of `text` holds, into `out`: its numbers as text, and where the rest begins.
 local function siteHead(text, out)
-    local at, hours, m, min, n, perDay, sure, seen, days, factors, rest = text:match(SITE_HEAD)
+    local at, hours, m, min, n, perDay, seen, days, factors, rest = text:match(SITE_HEAD)
     out.head = rest ~= nil
     if not rest then
         return false
     end
-    out.siteAt, out.hours, out.m, out.min, out.units, out.perDay, out.sure = at, hours, m, min, n, perDay, sure
+    out.siteAt, out.hours, out.m, out.min, out.units, out.perDay = at, hours, m, min, n, perDay
     out.hpAt, out.hpDays, out.hpFactors = seen, days, factors
     local soldAt, soldHours, sold, after = text:match(SITE_SALES, rest)
     out.soldAt, out.soldHours, out.sold, out.next = soldAt, soldHours, sold, after or rest
@@ -1267,7 +1269,6 @@ local function headField(out, k)
             n = asNumber(out.units),
             from = "community",
             perDay = asNumber(out.perDay),
-            sure = asNumber(out.sure),
             hours = asNumber(out.hours),
         }
     elseif k == "hp" then
@@ -1299,7 +1300,7 @@ local function fieldCount(t)
 end
 
 -- The head from its numbers as text (`sold`: the units sold with their hours and time, if any).
-local function headText(at, hours, m, min, n, perDay, sure, seen, days, factors, soldAt, soldHours, sold)
+local function headText(at, hours, m, min, n, perDay, seen, days, factors, soldAt, soldHours, sold)
     return COLD_PREFIX
         .. "s6:shared{s2:atn"
         .. at
@@ -1313,8 +1314,6 @@ local function headText(at, hours, m, min, n, perDay, sure, seen, days, factors,
         .. n
         .. ";s6:perDayn"
         .. perDay
-        .. ";s4:suren"
-        .. sure
         .. ";}s2:hp{s2:atn"
         .. seen
         .. ";s1:nn"
@@ -1333,7 +1332,7 @@ local function writeHead(shared, hp, community)
         type(shared) ~= "table"
         or type(hp) ~= "table"
         or shared.from ~= "community"
-        or fieldCount(shared) ~= 8
+        or fieldCount(shared) ~= 7
         or fieldCount(hp) ~= 3
         or type(hp.f) ~= "string"
         or not find(hp.f, "^[0-9A-Za-z.]+$")
@@ -1343,8 +1342,8 @@ local function writeHead(shared, hp, community)
     end
     local at, hours, m = headNumber(shared.at), headNumber(shared.hours), headNumber(shared.m)
     local min, n, perDay = headNumber(shared.min), headNumber(shared.n), headNumber(shared.perDay)
-    local sure, seen, days = headNumber(shared.sure), headNumber(hp.at), headNumber(hp.n)
-    if not (at and hours and m and min and n and perDay and sure and seen and days) then
+    local seen, days = headNumber(hp.at), headNumber(hp.n)
+    if not (at and hours and m and min and n and perDay and seen and days) then
         return nil
     end
     local soldAt, soldHours, sold
@@ -1354,7 +1353,7 @@ local function writeHead(shared, hp, community)
             return nil
         end
     end
-    return headText(at, hours, m, min, n, perDay, sure, seen, days, hp.f, soldAt, soldHours, sold)
+    return headText(at, hours, m, min, n, perDay, seen, days, hp.f, soldAt, soldHours, sold)
 end
 
 local function splitCold(z, out)
@@ -1631,6 +1630,9 @@ local viewMeta = {
                     value = D.decodeField(z, D.Z_VERSION, k)
                 end
             end
+            if k == "sales" then
+                F.Release38.sales(value)
+            end
             s.cold[k] = true
             rawset(v, k, value)
             return value
@@ -1802,9 +1804,9 @@ end
 function D.hourWrite(open, at, m, min, n, forecast, profile, sale, limit)
     local h, days = open.record, open.days
     local seen, price, low, units = headNumber(at), headNumber(m), headNumber(min), headNumber(n)
-    local perDay, sure, hours = headNumber(forecast.perDay), headNumber(forecast.sure), headNumber(forecast.hours)
+    local perDay, hours = headNumber(forecast.perDay), headNumber(forecast.hours)
     local counted = headNumber(profile.n)
-    if not (seen and price and low and units and perDay and sure and hours and counted) then
+    if not (seen and price and low and units and perDay and hours and counted) then
         return false
     end
     local soldAt, soldHours, sold = open.soldAt, open.soldHours, open.sold
@@ -1855,8 +1857,7 @@ function D.hourWrite(open, at, m, min, n, forecast, profile, sale, limit)
         end
         rawset(h, "dz", rows)
     end
-    local head =
-        headText(seen, hours, price, low, units, perDay, sure, seen, counted, profile.f, soldAt, soldHours, sold)
+    local head = headText(seen, hours, price, low, units, perDay, seen, counted, profile.f, soldAt, soldHours, sold)
     local text, saved = head .. rest, savedRest and head .. savedRest
     rawset(h, "z", text)
     saveCold[h] = saved ~= text and saved or nil
@@ -2042,6 +2043,9 @@ local function readCold(h, k)
     local v = s.cold[k]
     if v == nil then
         v = D.decodeField(packedField(h, "z"), D.Z_VERSION, k)
+        if k == "sales" then
+            F.Release38.sales(v)
+        end
         if v ~= nil then
             counted(s)
         else
@@ -2418,6 +2422,9 @@ local function openRecord(h, legacy)
     if h.scan then
         h.scan = U.namedScan(h.scan)
     end
+    if h.sales then
+        F.Release38.sales(h.sales)
+    end
     local cold = type(h.z) == "string"
     if cold then
         -- A field an older Forever Flip wrote while the string waited wins over the string.
@@ -2494,6 +2501,12 @@ D.HZ_VERSION = "3"
 -- The history is saved compressed where the client can, at most this share of its text.
 D.PACK_SAVE = true
 D.PACK_RATIO = 0.8
+
+-- 1 for commodities, 2 for plain items, 3 for gear and the rest.
+local function kindOf(key)
+    local kind = sub(key, 1, 2)
+    return kind == "c:" and 1 or kind == "i:" and 2 or 3
+end
 
 -- The names a chunk writes as one letter. With `packed`, the letters h.wz and h.sz use in memory.
 local function newBook(packed)
@@ -2603,16 +2616,23 @@ local function sealChunk(names, count, index, text, size)
     return U.concat(text)
 end
 
--- The records of `c` that were never read, back into the save. A chunk nobody touched goes in as
--- the string it came from, one that lost records is written again from the text of the others, and
--- few left are read, to join the new chunks. `moved`: the keys the returned string holds.
-local function carryChunk(c, history, moved)
+-- Records too few and too short for a string of their own.
+local function tooFew(count, bytes)
+    return count < D.SEAL_MIN and bytes < D.CHUNK_BYTES / 8
+end
+
+local function waitsIn(c, h, at)
+    return D.unread(h) and rawget(h, 1) == c.id * CHUNK_ROOM + at and next(h, 1) == nil
+end
+
+-- The records of `c` nobody read yet: their keys, where each starts in the text and how long it is,
+-- all their bytes, and whether they are the whole chunk.
+local function waitingRecords(c, history)
     local keys, starts, sizes, size = {}, {}, {}, 0
     local at, whole = c.first, true
     for key, bytes in string.gmatch((D.decodeNamed(c.saved, c.index)), "([^\n]*)\n([0-9]+)\n") do
-        local h = history[key]
         bytes = tonumber(bytes)
-        if D.unread(h) and rawget(h, 1) == c.id * CHUNK_ROOM + at and next(h, 1) == nil then
+        if waitsIn(c, history[key], at) then
             local n = #keys + 1
             keys[n], starts[n], sizes[n], size = key, at, bytes, size + bytes
         else
@@ -2620,8 +2640,34 @@ local function carryChunk(c, history, moved)
         end
         at = at + bytes
     end
+    return keys, starts, sizes, size, whole
+end
+
+-- Whether every record of `c` still waits under its own key; the keys are added to `keys` then.
+local function intact(c, history, keys)
+    local at, from = c.id * CHUNK_ROOM + c.first, #keys
+    local n = from
+    for key, bytes in string.gmatch((D.decodeNamed(c.saved, c.index)), "([^\n]*)\n([0-9]+)\n") do
+        local h = history[key]
+        if getmetatable(h) ~= UNREAD or rawget(h, 1) ~= at then
+            for i = n, from + 1, -1 do
+                keys[i] = nil
+            end
+            return false
+        end
+        n, at = n + 1, at + tonumber(bytes)
+        keys[n] = key
+    end
+    return true
+end
+
+-- The records of `c` that were never read, back into the save. A chunk nobody touched goes in as
+-- the string it came from, one that lost records is written again from the text of the others, and
+-- few left are read, to join the new chunks. `moved`: the keys the returned string holds.
+local function carryChunk(c, history, moved)
+    local keys, starts, sizes, size, whole = waitingRecords(c, history)
     local text = not whole and chunkText(c)
-    local few = text and #keys < D.CHUNK_ITEMS / 4 and size < D.CHUNK_BYTES / 4
+    local few = text and #keys < D.CHUNK_ITEMS / 4 and tooFew(#keys, size)
     local index, parts, bytes = {}, {}, 0
     for i, key in ipairs(keys) do
         if not few or not readRecord(history[key]) then
@@ -2639,16 +2685,60 @@ local function carryChunk(c, history, moved)
     end
 end
 
+-- The records the next visit to the auction house reads first: of the deals, the reviews and the
+-- sniper's list of the saved scan. Spread over the house they made it unpack all 165 strings of one,
+-- 132 ms as the auction house opened. They are saved in a string of their own.
+local function firstKeys(m)
+    local keys, last = {}, type(m.last) == "table" and m.last or {}
+    local function add(key)
+        if type(key) == "string" and type(m.history[key]) == "table" then
+            keys[key] = true
+        end
+    end
+    for _, g in pairs(type(last.deals) == "table" and last.deals or {}) do
+        add(type(g) == "table" and g.key)
+    end
+    for _, key in pairs(type(last.hot) == "table" and last.hot or {}) do
+        add(key)
+    end
+    for _, rows in pairs(type(last.reviews) == "table" and last.reviews or {}) do
+        for key in pairs(type(rows) == "table" and rows or {}) do
+            add(key)
+        end
+    end
+    return keys
+end
+
+-- Those of them still unread among other records are read, to be written together. A chunk that is
+-- mostly theirs and lost none stays as it is.
+local function gatherFirst(history, first)
+    local inChunk = {}
+    for key in pairs(first) do
+        local c = D.unread(history[key]) and chunkOf(history[key])
+        if c then
+            inChunk[c] = (inChunk[c] or 0) + 1
+        end
+    end
+    for key in pairs(first) do
+        local c = D.unread(history[key]) and chunkOf(history[key])
+        if c and (c.left < c.total or inChunk[c] < c.left / 2) then
+            readRecord(history[key])
+        end
+    end
+end
+
 local function chunkMarket(m, done)
     local history = m.history
+    local first = firstKeys(m)
+    gatherFirst(history, first)
     local waiting, known = {}, {}
     local total, warm = 0, 0
     for _, h in pairs(history) do
         total = total + 1
-        if D.unread(h) then
+        if getmetatable(h) == UNREAD then
             local c = chunkOf(h)
             if c then
-                waiting[c] = true
+                waiting[c] = (waiting[c] or 0) + (next(h, 1) == nil and 1 or 0)
             end
         elseif type(h) == "table" and (rawget(h, "wz") or rawget(h, "sz")) then
             warm = warm + 1
@@ -2660,10 +2750,15 @@ local function chunkMarket(m, done)
         end
     end
     local out, moved, last = {}, {}, {}
-    for c in pairs(waiting) do
+    local whole, wholeKeys = {}, {}
+    for c, unread in pairs(waiting) do
         done[c] = true
-        local list = c.bad and last or out
-        list[#list + 1] = carryChunk(c, history, moved)
+        if unread == c.count and not c.bad and intact(c, history, wholeKeys) then
+            whole[c], out[#out + 1] = true, c.saved
+        else
+            local list = c.bad and last or out
+            list[#list + 1] = carryChunk(c, history, moved)
+        end
     end
     -- A string no record stands for could not be read. It stays for a build that can, behind the
     -- others: of an item met twice the first record wins, and these are the older ones.
@@ -2683,18 +2778,26 @@ local function chunkMarket(m, done)
         out[#out + 1] = sealChunk(D.encodeValue(book.names), #parts, index, parts, bytes)
         index, parts, book, bytes = {}, {}, newBook(packed), 0
     end
-    -- Commodities first, then plain items, then gear: the estimates ask about all of one kind, and
-    -- then only its strings are unpacked.
-    local kinds = { {}, {}, {} }
+    -- After the first keys commodities, then plain items, then gear: the estimates ask about all of
+    -- one kind, and then only its strings are unpacked.
+    local kinds = { {}, {}, {}, {} }
     for key, h in pairs(history) do
         -- A key the index cannot hold leaves its record in the file as a table.
-        if type(h) == "table" and not carried[key] and type(key) == "string" and not find(key, "\n", 1, true) then
-            local kind = sub(key, 1, 2)
-            local list = kinds[kind == "c:" and 1 or kind == "i:" and 2 or 3]
+        if
+            type(h) == "table"
+            and not (getmetatable(h) == UNREAD and whole[chunkOf(h) or 0])
+            and not carried[key]
+            and type(key) == "string"
+            and not find(key, "\n", 1, true)
+        then
+            local list = kinds[first[key] and 1 or 1 + kindOf(key)]
             list[#list + 1] = key
         end
     end
-    for _, keys in ipairs(kinds) do
+    for i, keys in ipairs(kinds) do
+        if i == 2 and #parts > 0 then
+            flush()
+        end
         for _, key in ipairs(keys) do
             local h = history[key]
             if not thaw(h) and D.unread(h) then
@@ -2729,11 +2832,13 @@ local function chunkMarket(m, done)
         out[#out + 1] = text
     end
     -- Only now: an error above leaves the records and the old strings as they were.
-    for _, key in ipairs(moved) do
-        history[key] = nil
+    for _, keys in ipairs({ moved, wholeKeys }) do
+        for _, key in ipairs(keys) do
+            history[key] = nil
+        end
     end
     m.hz3 = out[1] and out or nil
-    return #moved
+    return #moved + #wholeKeys
 end
 
 -- At logout: every record into the strings of m.hz3. Returns how many.
@@ -2771,6 +2876,10 @@ local function chunkNames(chunk, i)
     end
     return codes, stop
 end
+
+-- The strings written in one session share their letters: one table of them serves all, and the text of
+-- the last string's is looked for first.
+local chunkBooks, lastSpelling = setmetatable({}, { __mode = "v" }), ""
 
 -- A record met twice: what the one in the history lacks comes from the other.
 local function joinRecord(have, rec)
@@ -2843,11 +2952,18 @@ local function listChunk(m, saved)
         return nil
     end
     c.names1 = i
-    c.names, i = chunkNames(saved, i)
+    local spelling = lastSpelling
+    if sub(saved, i, i + #spelling - 1) == spelling and spelling ~= "" then
+        i = i + #spelling
+    else
+        i = byte(saved, i) == 123 and skipValue(saved, i)
+        spelling = i and sub(saved, c.names1, i - 1)
+    end
+    c.names = spelling and (chunkBooks[spelling] or chunkNames(saved, c.names1))
     if not c.names then
         return nil
     end
-    c.names2 = i - 1
+    c.names2, chunkBooks[spelling], lastSpelling = i - 1, c.names, spelling
     size, i = decodeValue(saved, i)
     if type(size) ~= "number" or not i then
         return nil
@@ -2908,10 +3024,195 @@ local function listChunk(m, saved)
             history[key] = rec
         end
     end
+    c.total, c.count = c.left, n
     if c.left == 0 then
         chunks[c.id] = nil
     end
     return n
+end
+
+-- Sealed while idle
+-- Every record in use since the login was written into the save by the logout: 1.4 seconds of a
+-- /reload after a full scan. An idle record goes into a string of m.hz3 while the game runs instead,
+-- with others of its kind, and is unread again (D.repackStep). The logout then writes only what was
+-- read since. These strings are short: one record read out of a string means the logout writes the
+-- rest of it again. As at a logout, the numbers keep the file's four digits.
+D.SEAL_ITEMS = 125
+-- Fewer records than this get no string of their own, unless they are long ones.
+D.SEAL_MIN = 32
+D.historyStats.sealed, D.historyStats.moved = 0, 0
+
+function D.canSeal()
+    return D.PACK_SAVE and F.Compat.canCompress() and F.Compat.canUnpack()
+end
+
+-- A string of hz3 as a login lists it: the unread records by key, or nil when it is not whole.
+local function listAside(m, saved, count)
+    local aside = { history = {} }
+    if listChunk(aside, saved) ~= count then
+        return nil
+    end
+    local _, any = next(aside.history)
+    chunkOf(any).market = m
+    -- In front of the older strings: of an item met twice the first record wins, should this session
+    -- end without its logout steps.
+    m.hz3 = type(m.hz3) == "table" and m.hz3 or {}
+    table.insert(m.hz3, 1, saved)
+    return aside.history
+end
+
+-- The packed record's text for a string to come, and its fields as they were then. The work is on a
+-- copy, so the record stays as it is until its string is ready. False for a record that must stay,
+-- and a queue that is ready for its string.
+local function queueSeal(queue, key, h)
+    if type(key) ~= "string" or find(key, "\n", 1, true) or D.held(h) or not thaw(h) then
+        return false
+    end
+    packWarm(h)
+    if getmetatable(h) ~= D.HISTORY_MT then
+        return false
+    end
+    local fields, copy = {}, {}
+    for k, v in next, h do
+        if type(v) == "table" then
+            return false
+        end
+        fields[k], copy[k] = v, v
+    end
+    setmetatable(copy, D.HISTORY_MT)
+    saveDays[copy], saveCold[copy] = saveDays[h], saveCold[h]
+    D.packHistory(copy)
+    local kind = kindOf(key)
+    local q, ready = queue[kind], nil
+    -- The packed fields are written in the letters of now; a letter learned since needs another book.
+    if not q or q.letters ~= warmBook.next then
+        ready = q
+        q = {
+            book = newBook(true),
+            letters = warmBook.next,
+            bytes = 0,
+            keys = {},
+            records = {},
+            fields = {},
+            texts = {},
+        }
+        queue[kind] = q
+    end
+    local text = encodeRecord(copy, q.book, true)
+    if not text then
+        return false
+    end
+    local n = #q.keys + 1
+    q.keys[n], q.records[n], q.fields[n], q.texts[n] = key, h, fields, text
+    q.bytes = q.bytes + #text
+    if n >= D.SEAL_ITEMS or q.bytes >= D.CHUNK_BYTES / 4 then
+        queue[kind], ready = nil, q
+    end
+    return true, ready
+end
+
+local function unchanged(h, fields)
+    if getmetatable(h) ~= D.HISTORY_MT then
+        return false
+    end
+    for k, v in next, h do
+        if fields[k] ~= v then
+            return false
+        end
+    end
+    for k in next, fields do
+        if rawget(h, k) == nil then
+            return false
+        end
+    end
+    return true
+end
+
+-- The queued records nobody touched meanwhile, into one string. Returns how many.
+local function sealQueue(m, q)
+    local history, index, parts, kept, bytes = m.history, {}, {}, {}, 0
+    for i, key in ipairs(q.keys) do
+        local h, text = q.records[i], q.texts[i]
+        if history[key] == h and not D.held(h) and unchanged(h, q.fields[i]) then
+            local n = #index
+            index[n + 1], index[n + 2], index[n + 3], index[n + 4] = key, "\n", #text, "\n"
+            parts[#parts + 1], kept[#kept + 1], bytes = text, key, bytes + #text
+        end
+    end
+    local count = #kept
+    if count == 0 or tooFew(count, bytes) then
+        return 0
+    end
+    local records = listAside(m, sealChunk(D.encodeValue(q.book.names), count, index, parts, bytes), count)
+    if not records then
+        return 0
+    end
+    for _, key in ipairs(kept) do
+        history[key] = records[key]
+    end
+    D.historyStats.sealed = D.historyStats.sealed + count
+    return count
+end
+
+-- The next records of a string that lost some, into a short string of their own, by their text. The
+-- last few are read, to go with the loose ones. True when none is left to move.
+local function splitChunk(m, job)
+    local c, history = job.c, m.history
+    local text = chunks[c.id] == c and c.market == m and chunkText(c)
+    if not text then
+        return true
+    elseif not job.keys then
+        -- Unpacking a long string and listing its records is a slice of its own.
+        job.keys, job.starts, job.sizes = waitingRecords(c, history)
+        job.i = 1
+        return false
+    end
+    local index, parts, kept, bytes = {}, {}, {}, 0
+    while job.keys[job.i] and #parts < D.SEAL_ITEMS and bytes < D.CHUNK_BYTES / 4 do
+        local key, at, size = job.keys[job.i], job.starts[job.i], job.sizes[job.i]
+        if waitsIn(c, history[key], at) then
+            local n = #index
+            index[n + 1], index[n + 2], index[n + 3], index[n + 4] = key, "\n", size, "\n"
+            parts[#parts + 1], kept[#kept + 1], bytes = sub(text, at, at + size - 1), key, bytes + size
+        end
+        job.i = job.i + 1
+    end
+    local count = #kept
+    if tooFew(count, bytes) then
+        for _, key in ipairs(kept) do
+            readRecord(history[key])
+        end
+    else
+        local names = sub(c.saved, c.names1, c.names2)
+        local records = listAside(m, sealChunk(names, count, index, parts, bytes), count)
+        if not records then
+            c.total = c.left
+            return true
+        end
+        for _, key in ipairs(kept) do
+            rawset(history[key], 1, rawget(records[key], 1))
+        end
+        D.historyStats.moved = D.historyStats.moved + count
+        c.left = c.left - count
+        if c.left == 0 then
+            closeChunk(c)
+        end
+    end
+    if job.keys[job.i] then
+        return false
+    end
+    c.total = c.left
+    return true
+end
+
+local function damagedChunks(m)
+    local list = {}
+    for _, c in pairs(chunks) do
+        if c.market == m and not c.bad and c.left < c.total then
+            list[#list + 1] = { c = c }
+        end
+    end
+    return list
 end
 
 -- A build that wrote hz while hz2 waited has the newer measurements. As with ordinary
@@ -3193,7 +3494,49 @@ local function nextMarket(markets)
     end
     cursor.i = cursor.i + 1
     cursor.market, cursor.key = cursor.order[cursor.i], nil
-    return markets[cursor.market]
+    local m = markets[cursor.market]
+    cursor.seal, cursor.ending = nil, nil
+    if type(m) == "table" and type(m.history) == "table" and D.canSeal() then
+        cursor.seal, cursor.first, cursor.damaged = {}, firstKeys(m), damagedChunks(m)
+    end
+    return m
+end
+
+-- A packed record nobody reads: into a string of the save with others of its kind, or, when it stays
+-- (the auction house reads it first, or it has no company), compressed on its own.
+local function putAway(m, key, h)
+    if cursor.seal and not cursor.first[key] then
+        local queued, ready = queueSeal(cursor.seal, key, h)
+        if ready then
+            sealQueue(m, ready)
+        end
+        if queued then
+            return true
+        end
+    end
+    if rawget(h, "cz") == nil and freeze(h) then
+        compactRecord(m.history, key, h)
+        return true
+    end
+    return false
+end
+
+-- At the end of a house: what is queued, one string a call. True when nothing is.
+local function endSeal(m)
+    local kind, q = next(cursor.seal)
+    if not kind then
+        return true
+    end
+    cursor.seal[kind] = nil
+    if readingDepth == 0 and not D.held(m.history) and sealQueue(m, q) == 0 then
+        for i, key in ipairs(q.keys) do
+            local h = q.records[i]
+            if m.history[key] == h and freeze(h) then
+                compactRecord(m.history, key, h)
+            end
+        end
+    end
+    return false
 end
 
 local function repackSlice(db, budget, at, ms, resting)
@@ -3212,6 +3555,19 @@ local function repackSlice(db, budget, at, ms, resting)
     end
     local history, packed, seen = m.history, 0, 0
     local started = ms and F.Log and F.Log.ms()
+    if cursor.damaged and cursor.damaged[1] and not D.held(history) then
+        cursor.turn = (cursor.turn or 0) + 1
+        if splitChunk(m, cursor.damaged[#cursor.damaged]) then
+            cursor.damaged[#cursor.damaged] = nil
+        end
+        return 1
+    elseif cursor.ending then
+        cursor.turn = (cursor.turn or 0) + 1
+        if endSeal(m) then
+            cursor.market, cursor.key = nil, nil
+        end
+        return 1
+    end
     local key = cursor.key
     if key ~= nil and history[key] == nil then
         key = nil
@@ -3220,7 +3576,11 @@ local function repackSlice(db, budget, at, ms, resting)
         local h
         key, h = next(history, key)
         if key == nil then
-            cursor.market, cursor.key = nil, nil
+            cursor.ending = cursor.seal and next(cursor.seal) ~= nil
+            if not cursor.ending then
+                cursor.market = nil
+            end
+            cursor.key = nil
             return packed
         end
         seen = seen + 1
@@ -3239,24 +3599,27 @@ local function repackSlice(db, budget, at, ms, resting)
                 end
                 if done then
                     packed = packed + 1
-                    if resting and readingDepth == 0 then
-                        freeze(h)
+                    if not resting or readingDepth > 0 or not putAway(m, key, h) then
+                        compactRecord(history, key, h)
                     end
-                    compactRecord(history, key, h)
                 else
                     -- An unknown field stays as a table. Do not retry it on every idle pass.
                     opened[h] = at
                 end
             end
-        elseif type(h) == "table" and D.FREEZE and rawget(h, "cz") == nil and getmetatable(h) == D.HISTORY_MT then
-            -- Packed and unread: compressed once it has waited D.FREEZE_AFTER seconds more.
+        elseif
+            type(h) == "table"
+            and (D.FREEZE or cursor.seal)
+            and (rawget(h, "cz") == nil or resting and cursor.seal and not cursor.first[key])
+            and getmetatable(h) == D.HISTORY_MT
+        then
+            -- Packed and unread: put away once it has waited D.FREEZE_AFTER seconds more.
             local since = frostSeen[h]
             if since == nil and not resting then
                 frostSeen[h] = at
             elseif (resting or at - since >= D.FREEZE_AFTER) and readingDepth == 0 and not D.held(history) then
-                if freeze(h) then
+                if putAway(m, key, h) then
                     packed = packed + 1
-                    compactRecord(history, key, h)
                 else
                     -- Too small, or it does not compress: asked again after another wait.
                     frostSeen[h] = at
@@ -3290,7 +3653,7 @@ function D.repackStep(db, budget, at, ms, resting)
     if cursor.markets == db.markets and cursor.retryAt and at < cursor.retryAt then
         return 0
     end
-    local previous, market, key = cursor, cursor.market, cursor.key
+    local previous, market, key, turn = cursor, cursor.market, cursor.key, cursor.turn
     local ok, packed = pcall(repackSlice, db, budget, at, ms, resting)
     if not ok then
         cursor.retryAt = at + 5
@@ -3298,7 +3661,13 @@ function D.repackStep(db, budget, at, ms, resting)
         error(packed, 0)
     end
     cursor.retryAt = nil
-    if not cursor.market or cursor ~= previous or cursor.market ~= market or cursor.key ~= key then
+    if
+        not cursor.market
+        or cursor ~= previous
+        or cursor.market ~= market
+        or cursor.key ~= key
+        or cursor.turn ~= turn
+    then
         F.Engine.watchdogTouch(cursor, "repack", at)
     elseif F.Engine.watchdog(cursor, "repack", at, 5) then
         cursor.market, cursor.key = nil, nil

@@ -209,7 +209,7 @@ class LayoutTests(unittest.TestCase):
         text = tip('fullScan()')
         order = ['FOREVER FLIP: ALLIANCE AH', 'Selling', 'Vendor price', 'Lowest AH price',
                  'Median AH price', 'Recommendation', 'Demand', 'Your last scan', 'Estimated sales / day',
-                 'Recent sales', 'Sure = Sells at', 'References', 'Community data', '14-day median / mean',
+                 'Recent sales', 'Sale chance = ', 'References', 'Community data', '14-day median / mean',
                  'Trend 3d / 7d / 14d']
         at = [text.find(part) for part in order]
         self.assertNotIn(-1, at, text)
@@ -249,7 +249,7 @@ class LayoutTests(unittest.TestCase):
     def test_a_deal_now_is_in_selling_after_the_recommendation(self):
         text = tip('''fullScan(); local F = ForeverFlip
         F.Deals.get = function() return { key = 'c:10', mode = 'flip', qty = 2, cost = 100, exit = 75, profit = 30 } end
-        F.Deals.sure = function() return 0.5 end''')
+        F.Deals.dealSaleChance = function() return 0.5 end''')
         self.assertIn('Deal lots, price each = 50c', text)
         self.assertLess(text.find('Deal lots'), text.find('Demand'), text)
         self.assertLess(text.find('Deal lots'), text.find('Recommendation'), text)

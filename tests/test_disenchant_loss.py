@@ -233,9 +233,16 @@ local one = table.concat(UI.dealDetail(deal(1), nil, nil, now), ' | ')
 assert(one:find('Chance of a loss: ~40%', 1, true), one)
 local two = table.concat(UI.dealDetail(deal(2), nil, nil, now), ' | ')
 assert(two:find('Chance of a loss: ~48% for all 2, ~40% for a single one', 1, true), two)
-local sure, approx = UI.dealSure(deal(1), now)
-near(sure, 0.6, 'Sure is the chance to get the money back'); assert(approx == true)
-assert(UI.dealSureText(deal(1), now):find('~60%', 1, true))
+assert(UI.dealSaleChance(deal(1), now)==nil, 'a known cost risk is not a forecast of demand')
+local measured = F.Deals.saleChanceOf
+F.Deals.saleChanceOf = function(key, price, qty)
+    if key=='c:10940' then assert(qty==2) return .8 end
+    if key=='c:10938' then assert(qty==1) return .2 end
+end
+local saleChance, approx = UI.dealSaleChance(deal(1), now)
+near(saleChance, 0.5, 'the two materials contribute equally by value'); assert(approx == true)
+assert(UI.dealSaleChanceText(deal(1), now):find('~50%', 1, true))
+F.Deals.saleChanceOf = measured
 local card = UI.common.dealTip('x', deal(2), { brief = true, now = now })
 local rows = {}
 for _, r in ipairs(card.rows) do rows[#rows + 1] = table.concat({ tostring(r[1]), tostring(r[2]) }, '=') end
@@ -258,7 +265,7 @@ class ShownTests(unittest.TestCase):
         local d = { key = 'g:40', id = 40, kind = 'gear', mode = 'disenchant', qty = 1, cost = 100, exit = 200, profit = 100 }
         local text = table.concat(UI.dealDetail(d, nil, nil, now), ' | ')
         assert(text:find('average over many disenchants', 1, true) and not text:find('Chance of a loss', 1, true), text)
-        assert(UI.dealSure(d, now) == nil)''')
+        assert(UI.dealSaleChance(d, now) == nil)''')
 
 
 class SettingTests(unittest.TestCase):

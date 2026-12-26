@@ -304,7 +304,7 @@ ForeverFlip.classicWindow(function()
 
     local function dealRows()
         local out = {}
-        for _, d in ipairs(F.Deals.list) do
+        for _, d in ipairs(F.Deals.shown()) do
             out[#out + 1] = {
                 key = d.key,
                 link = d.link,
@@ -337,14 +337,14 @@ ForeverFlip.classicWindow(function()
     local function auctionRows()
         local out = {}
         for _, a in ipairs(F.Trade.owned or {}) do
-            local word, sure = UI.common.ownedWord(a)
+            local word, listedFirst = UI.common.ownedWord(a)
             out[#out + 1] = {
                 key = a.key or ("i:" .. a.id),
                 sold = a.sold,
                 link = a.link,
                 detail = string.format(L("%d at %s each"), a.qty, U.money(a.price or 0)),
                 value = L(word),
-                good = sure,
+                good = listedFirst,
             }
         end
         return out

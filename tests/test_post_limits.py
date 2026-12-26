@@ -67,6 +67,16 @@ class LimitTests(unittest.TestCase):
         assert(qty == 20, tostring(qty) .. ' ' .. tostring(F.Engine.message))
         """)
 
+    def test_a_picked_item_with_room_for_a_few_lots_still_offers_every_unit(self):
+        run(BASE + r"""
+        putBag(0, 1, 30, 1) putBag(0, 2, 30, 1) putBag(0, 3, 30, 1) fire('BAG_UPDATE_DELAYED')
+        F.Rules.apply(s, { listingCap = 2 }, { listingCap = 'exact' })
+        local item = F.AH.bagItems()[1]
+        assert(item.kind == 'item'); item.count = 3 -- the Sell list's row holds every slot
+        assert(UI.common.suggestQuantity(item) == '3', UI.common.suggestQuantity(item))
+        assert(T.postQuantity(item, 3, 3) < 3, 'Post next and Post all still keep the cap')
+        """)
+
     def test_a_typed_price_below_the_floor_warns_and_a_price_above_it_does_not(self):
         run(BASE + r"""
         UI.show('sell:sale')

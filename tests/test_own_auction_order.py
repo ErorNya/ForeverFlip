@@ -48,8 +48,8 @@ class AheadTests(unittest.TestCase):
     def test_a_shared_lowest_price_is_not_called_lowest(self):
         run(OWN + '''others(200,40)
         assert(T.ownedStatus(a)=='cheapest','nobody undercut it')
-        local word,sure=UI.common.ownedWord(a)
-        assert(word=='same price' and not sure,word)
+        local word,saleChance=UI.common.ownedWord(a)
+        assert(word=='same price' and not saleChance,word)
         others(201,40)
         assert(UI.common.ownedWord(a)=='cheapest')''')
 

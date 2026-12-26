@@ -148,7 +148,7 @@ class ReadingTests(unittest.TestCase):
         items[10].cached=true
         while S.busy() do run(0.05) end
         assert(h.lots=='60:20:3,60:7:3', h.lots)
-        assert((h.sales and h.sales.sure or 0)==0 and (M.demandAt(h,60).sold or 0)==0, 'nothing was sold')''')
+        assert((h.sales and h.sales.confirmedUnits or 0)==0 and (M.demandAt(h,60).sold or 0)==0, 'nothing was sold')''')
 
     def test_an_item_whose_rows_were_not_read_is_not_unlisted(self):
         run(SETUP + '''local F,S=ForeverFlip,ForeverFlip.Scan
@@ -298,7 +298,7 @@ class OwnPurchaseTests(unittest.TestCase):
         return run(OWN_BOUGHT + purchases + '''
         now=now+921; F.db.lastScan=0; fullScan()
         local h=F.Data.market(F.db,scope).history['c:10']
-        return h.sales and h.sales.sure or 0''')
+        return h.sales and h.sales.confirmedUnits or 0''')
 
     def test_purchases_at_other_houses_took_none_of_these_lots(self):
         self.assertEqual(self.sold("bought('OtherRealm-Alt')"), 8)

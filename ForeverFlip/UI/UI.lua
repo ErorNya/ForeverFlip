@@ -25,6 +25,10 @@ function UI.common.setRowIcon(row, texture)
         local at, bound = F.Engine.clock(), rawget(row, "ffIconAt")
         F.Log.cache("row-icons", same, nil, bound and at - bound)
         row.ffIconAt = same and bound or at
+        -- The game draws an icon once it has read the file; until then the square is empty.
+        if same and bound and row.icon:IsObjectLoaded() == false then
+            F.Log.stat("icon.late.ms", (at - bound) * 1000)
+        end
     end
     if not same then
         if not texture then
@@ -350,7 +354,7 @@ function UI.sentence(words)
     return code .. UI.theme.caps(first) .. rest:sub(#first + 1)
 end
 
--- A share as a whole percent, rounded half up: one rule for every ROI, Sure and return shown.
+-- A share as a whole percent, rounded half up: one rule for every ROI, Sale chance and return shown.
 function UI.pct(x)
     return F.Util.percent(x)
 end
@@ -2373,8 +2377,8 @@ local function tableRows(t, parent, columns, rows, onClick, size, cells)
             F.Log.action(what, clicked, self, mouse)
         end)
         -- Hovering a row shows the item with Forever Flip's own block, which already says the price,
-        -- profit, Est./day and Sure: the row's columns are not repeated under it (they were seven
-        -- extra lines: Qty, Buy at, Sells at, Profit, Est./day, Sure, Status). A row without an item
+        -- profit, Est./day and Sale chance: the row's columns are not repeated under it (they were seven
+        -- extra lines: Qty, Buy at, Sells at, Profit, Est./day, Sale chance, Status). A row without an item
         -- lists its columns in full, so text cut short in a narrow column can still be read.
         r:SetScript("OnEnter", function(self)
             if not GameTooltip then
@@ -3571,7 +3575,7 @@ function UI.menuBadges()
         return
     end
     local counts = {
-        Deals = { UI.dealCount and UI.dealCount("all") or #(F.Deals.list or {}) },
+        Deals = { UI.dealCount and UI.dealCount("all") or #F.Deals.shown() },
         ["Shopping list"] = { UI.shoppingMatches and UI.shoppingMatches() or 0 },
         Selling = { F.Trade.unanswered and F.Trade.unanswered() or 0, true },
     }
@@ -3812,36 +3816,6 @@ function UI.common.leastProfit(money)
         return money(copper)
     end
     return copper > 0 and money(copper) .. " / " .. share or share
-end
-
--- What a deal lacks that a new install asks for (Market.missed), by the check it does not pass.
-local MISSED = {
-    resaleMinSales = "sells less than %g a day",
-    resaleDays = "too many units for its sales",
-    resaleNewUnits = "measured only once",
-    resaleSeenOnly = "more units than buyers took",
-    resaleNeedsData = "no sales data",
-    skipNeverSold = "nobody seen buying it",
-    resetDays = "too many units for its sales",
-    resetMinSure = "all of it is less than %d%% Sure to sell",
-    resetNeedsGain = "loses gold on average",
-    resetMaxLots = "more than %g auctions",
-    resetMaxCuts = "others will likely post under it",
-    hideOverGold = "over your gold or limits",
-}
-function UI.common.missedLine(d)
-    if not d.missed then
-        return nil
-    end
-    local out = {}
-    for i, key in ipairs(d.missed) do
-        local value = F.Market.CHECKS[key]
-        out[i] = L(MISSED[key])
-        if type(value) == "number" then
-            out[i] = string.format(out[i], key == "resetMinSure" and UI.pct(value) or value)
-        end
-    end
-    return string.format(L("Less proven: %s (Settings > Deal checks)."), table.concat(out, ", "))
 end
 
 function UI.common.rejectionReasons(lines, counts, labels, median)
@@ -4106,14 +4080,14 @@ UI.shared.text = text
 UI.shared.button = button
 
 -- A Duration button's label: its hours on this client (Trade.DURATION_HOURS), or Auto.
--- The model's cells: "2 h", "8 h", "24 h", "Auto".
+-- The model's cells: "2 h", "8 h", "24 h", "Best".
 function UI.durationLabel(d)
-    return d == 0 and "Auto" or string.format(L("%d h"), F.Trade.DURATION_HOURS[d])
+    return d == 0 and "Best" or string.format(L("%d h"), F.Trade.DURATION_HOURS[d])
 end
 function UI.setDuration(d)
     if F.db.settings.duration ~= d then
         F.db.settings.duration = d
-        F.Scan.onSettings(true)
+        F.Engine.changed()
     end
 end
 UI.shared.editbox = editbox

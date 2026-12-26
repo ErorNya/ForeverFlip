@@ -251,7 +251,7 @@ class LevellingPageTests(unittest.TestCase):
 
     def test_the_route_shows_where_a_product_sells(self):
         run(self.PLAN + '''local t = UI.levelTable
-        assert(#t.headers >= 7 or t.headers[7], 'Sells at, Est./day and Sure columns')
+        assert(#t.headers >= 7 or t.headers[7], 'Sells at, Est./day and Sale chance columns')
         local r = t.rows[1]
         assert(r.cols[5]:GetText() and r.cols[6]:GetText() and r.cols[7]:GetText())''')
 

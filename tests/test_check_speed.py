@@ -1,4 +1,4 @@
-"""Check all as fast as it can go, and how sure a resale is to pay back (Sure)."""
+"""Check all as fast as it can go, and how likely a resale is to sell."""
 import unittest
 
 from test_addon import SETUP, run
@@ -111,9 +111,9 @@ class PacingTests(unittest.TestCase):
         for _, d in ipairs(D.list) do assert(asked[d.id], d.key) end''')
 
 
-SURE = SETUP + '''local F, M = ForeverFlip, ForeverFlip.Market
-local function history(units, hours, sure, lots, extra)
-    local h = { sales = { pairs = 4, hours = hours, at = now, b = {}, sure = sure or units, lots = lots or 0 } }
+CHANCE = SETUP + '''local F, M = ForeverFlip, ForeverFlip.Market
+local function history(units, hours, confirmedUnits, lots, extra)
+    local h = { sales = { pairs = 4, hours = hours, at = now, b = {}, confirmedUnits = confirmedUnits or units, lots = lots or 0 } }
     M.bucketAdd(h.sales.b, 1000, units)
     for k, v in pairs(extra or {}) do h.sales[k] = v end
     return h
@@ -121,76 +121,76 @@ end
 '''
 
 
-class SureTests(unittest.TestCase):
+class SaleChanceTests(unittest.TestCase):
     def test_few_sales_are_no_promise_however_fast(self):
-        run(SURE + '''local fast = M.confidence(history(4, 1), 1000, 1, now)
-        local steady = M.confidence(history(40, 24), 1000, 1, now)
+        run(CHANCE + '''local fast = M.saleChance(history(4, 1), 1000, 1, now)
+        local steady = M.saleChance(history(40, 24), 1000, 1, now)
         assert(steady > 0.9, 'forty sales in a day: ' .. steady)
         assert(fast < steady, fast .. ' vs ' .. steady)''')
 
     def test_one_buyer_of_four_is_not_four_buyers(self):
-        run(SURE + '''local one = history(4, 1); one.sales.log = { now .. ':1000:4:p' }
+        run(CHANCE + '''local one = history(4, 1); one.sales.log = { now .. ':1000:4:p' }
         local four = history(4, 1)
         four.sales.log = { now .. ':1000:1:p', now .. ':1000:1:p', now .. ':1000:1:p', now .. ':1000:1:p' }
-        local a, parts = M.confidence(one, 1000, 1, now)
-        local b = M.confidence(four, 1000, 1, now)
+        local a, parts = M.saleChance(one, 1000, 1, now)
+        local b = M.saleChance(four, 1000, 1, now)
         assert(parts.perBuy == 4 and a < b, a .. ' vs ' .. b)''')
 
     def test_before_lots_are_tracked_disappearances_give_a_capped_number(self):
-        run(SURE + '''fullScan()
+        run(CHANCE + '''fullScan()
         local d
         for _, x in ipairs(F.Deals.list) do if x.mode == 'flip' then d = x end end
         local h = F.Data.market(F.db, F.Engine.scope()).history[d and d.key or 'c:10']
         if d then h.sales = nil end
         local h2 = { flow = { pairs = 1, hours = 0.25, at = now, market = 1000, sold = { 1, 1, 1, 1, 1, 1, 1, 1 } } }
-        local sure, parts = M.confidence(h2, 1000, 1, now)
-        assert(sure and parts.flow and sure <= M.FLOW_SURE_MAX, tostring(sure))
-        local line = F.UI.sureSentence({ mode = 'flip', key = 'x', exit = 1000, qty = 1 }, now)
-        assert(line == nil or line:find('Sure'), 'no crash without history')''')
+        local saleChance, parts = M.saleChance(h2, 1000, 1, now)
+        assert(saleChance and parts.flow and saleChance <= M.FLOW_CHANCE_MAX, tostring(saleChance))
+        local line = F.UI.saleChanceSentence({ mode = 'flip', key = 'x', exit = 1000, qty = 1 }, now)
+        assert(line == nil or line:find('Sale chance'), 'no crash without history')''')
 
-    def test_more_units_are_less_sure(self):
-        run(SURE + '''local h = history(10, 24)
-        assert(M.confidence(h, 1000, 1, now) > M.confidence(h, 1000, 10, now))''')
+    def test_a_larger_batch_has_a_lower_sale_chance(self):
+        run(CHANCE + '''local h = history(10, 24)
+        assert(M.saleChance(h, 1000, 1, now) > M.saleChance(h, 1000, 10, now))''')
 
     def test_sales_below_the_price_do_not_count(self):
-        run(SURE + '''local h = history(40, 24)
-        local sure = M.confidence(h, 1200, 1, now)
-        assert(sure <= M.UNSEEN_SURE_MAX and sure < M.confidence(h, 1000, 1, now) / 2, 'nobody paid 1200: ' .. sure)''')
+        run(CHANCE + '''local h = history(40, 24)
+        local saleChance = M.saleChance(h, 1200, 1, now)
+        assert(saleChance <= M.UNSEEN_CHANCE_MAX and saleChance < M.saleChance(h, 1000, 1, now) / 2, 'nobody paid 1200: ' .. saleChance)''')
 
     def test_whole_lots_count_half(self):
-        run(SURE + '''local buyers = M.confidence(history(6, 24, 6, 0), 1000, 3, now)
-        local lots = M.confidence(history(6, 24, 0, 6), 1000, 3, now)
-        local _, parts = M.confidence(history(6, 24, 0, 6), 1000, 3, now)
+        run(CHANCE + '''local buyers = M.saleChance(history(6, 24, 6, 0), 1000, 3, now)
+        local lots = M.saleChance(history(6, 24, 0, 6), 1000, 3, now)
+        local _, parts = M.saleChance(history(6, 24, 0, 6), 1000, 3, now)
         assert(lots < buyers and parts.real == 0.5)''')
 
     def test_old_data_lowers_it_slowly_and_rivals_and_sweeps_do_not(self):
-        run(SURE + '''local base = M.confidence(history(20, 24), 1000, 5, now)
-        assert(M.confidence(history(20, 24, nil, nil, { sweeps = 4 }), 1000, 5, now) == base, 'sweeps')
-        assert(M.confidence(history(20, 24, nil, nil, { cuts = 24 }), 1000, 5, now) == base, 'a rival')
-        local old = M.confidence(history(20, 24), 1000, 5, now + 4 * 86400)
+        run(CHANCE + '''local base = M.saleChance(history(20, 24), 1000, 5, now)
+        assert(M.saleChance(history(20, 24, nil, nil, { sweeps = 4 }), 1000, 5, now) == base, 'sweeps')
+        assert(M.saleChance(history(20, 24, nil, nil, { cuts = 24 }), 1000, 5, now) == base, 'a rival')
+        local old = M.saleChance(history(20, 24), 1000, 5, now + 4 * 86400)
         assert(old < base and old > 0.85 * base, 'four days old: ' .. old .. ' of ' .. base)''')
 
-    def test_a_cheaper_price_is_surer_and_a_dearer_one_less(self):
+    def test_sale_chance_falls_as_price_rises(self):
         # Sales at 950-1100, and 12 units listed at 960-1040: under them a lot is first in line.
-        run(SURE + '''local h = history(0, 24)
+        run(CHANCE + '''local h = history(0, 24)
         M.bucketAdd(h.sales.b, 950, 10); M.bucketAdd(h.sales.b, 1100, 20)
-        h.sales.sure = 30
+        h.sales.confirmedUnits = 30
         h.lots = '960:4:0,1000:4:0,1040:4:0'; h.lotsAt = now
-        local low, lowParts = M.confidence(h, 955, 5, now)
-        local mid, midParts = M.confidence(h, 1010, 5, now)
-        local high = M.confidence(h, 1060, 5, now)
+        local low, lowParts = M.saleChance(h, 955, 5, now)
+        local mid, midParts = M.saleChance(h, 1010, 5, now)
+        local high = M.saleChance(h, 1060, 5, now)
         assert(lowParts.ahead == 0 and midParts.ahead == 8, midParts.ahead)
         assert(low > mid and mid > high, low .. ' / ' .. mid .. ' / ' .. high)
         -- Lots from a scan a day and more old are no queue.
         h.lotsAt = now - 2 * 86400
-        local _, old = M.confidence(h, 1010, 5, now)
+        local _, old = M.saleChance(h, 1010, 5, now)
         assert(old.ahead == 0)''')
 
-    def test_vendor_deals_are_sure_and_the_page_shows_it(self):
+    def test_vendor_deals_show_a_hundred_percent_sale_chance(self):
         run(SETUP + '''local F, UI = ForeverFlip, ForeverFlip.UI
         fullScan()
         local d = F.Deals.get('c:10')
-        assert(d.mode == 'vendor' and F.Deals.sure(d) == 1)
+        assert(d.mode == 'vendor' and F.Deals.dealSaleChance(d) == 1)
         UI.show('deals:all'); UI.refresh()
         local found
         for _, r in ipairs(UI.dealTable.rows) do
@@ -199,12 +199,12 @@ class SureTests(unittest.TestCase):
         assert(found and found:find('100%%'), tostring(found))''')
 
     def test_the_detail_explains_the_number(self):
-        run(SURE + '''local UI = F.UI
+        run(CHANCE + '''local UI = F.UI
         local d = { mode = 'flip', key = 'i:30', exit = 1000, qty = 2 }
         F.Data.market(F.db, F.Engine.scope()).history['i:30'] = history(20, 24)
-        local line = UI.sureSentence(d, now)
-        assert(line and line:find('chance of selling one lot'), tostring(line))
-        assert(select(2, line:gsub('%%', '')) == 3, 'Sure percentage is shown once')''')
+        local line = UI.saleChanceSentence(d, now)
+        assert(line and line:find('Sale chance') and line:find('for the whole batch in ' .. F.Compat.maxAuctionHours() .. ' h') and line:find('85%%'), tostring(line))
+        assert(select(2, line:gsub('%%', '')) == 2, 'one forecast and one reference threshold')''')
 
 
 

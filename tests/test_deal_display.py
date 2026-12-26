@@ -37,7 +37,7 @@ class DealDisplay(unittest.TestCase):
         local r=UI.vendorTable.rows[1]
         local tip=hover(r)
         assert(tip:find("17 units",1,true) and tip:find("Available to buy = 0 units",1,true),tip)
-        assert(tip:find("data out of date",1,true) and not tip:find("Sure =",1,true),tip)
+        assert(tip:find("data out of date",1,true) and not tip:find("Sale chance =",1,true),tip)
         now=now+D.FRESH+1
         tip=hover(r)
         assert(tip:find("data out of date",1,true) and not tip:find("17 units",1,true),tip)
@@ -59,7 +59,7 @@ class DealDisplay(unittest.TestCase):
         local tip=hover(row)
         assert(tip:find("Avg each = 7s 43c",1,true) and tip:find("173 units",1,true),tip)
         assert(tip:find("12g 85s 39c",1,true) and tip:find("Available to buy = (3 units)  22s 26c",1,true),tip)
-        assert(tip:find("Sells at = 7s 45c",1,true) and tip:find("Sure = 100%",1,true),tip)
+        assert(tip:find("Sells at = 7s 45c",1,true) and tip:find("Sale chance = 100%",1,true),tip)
         assert(tip:find("Lowest AH price",1,true) and tip:find("7s 41c",1,true),tip)
         assert(not tip:find("8s 50c",1,true),tip)
         v.offer.cost = 128540

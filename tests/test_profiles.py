@@ -64,8 +64,8 @@ class ProfileTests(unittest.TestCase):
             return (v == NO_LIMIT or v == 0 and (key == 'allMaxGold' or key == 'spendLimit' or key == 'listingCap')) and math.huge or v
         end
         -- What the number asks for: more of it is stricter, or less of it is.
-        local least = { 'minProfit', 'minROI', 'vendorMinDeal', 'vendorMinProfit', 'vendorMinROI', 'alertMinProfit', 'allMinSure',
-            'resaleMinSales', 'tripMinReturn', 'resetMinSure', 'bidMinSales', 'sellMinReturn', 'minPricePercent', 'reserveShare', 'relistGain' }
+        local least = { 'minProfit', 'minROI', 'vendorMinDeal', 'vendorMinProfit', 'vendorMinROI', 'alertMinProfit', 'allMinSaleChance',
+            'resaleMinSales', 'tripMinReturn', 'resetMinSaleChance', 'bidMinSales', 'sellMinReturn', 'minPricePercent', 'reserveShare', 'relistGain' }
         local most = { 'disenchantMaxLoss', 'spendShare', 'itemShare', 'allMaxGold', 'spendLimit', 'medianItemGold', 'medianDayGold',
             'medianShare', 'resaleDays', 'resaleNewUnits', 'resetDays', 'resetMaxLots', 'resetMaxCuts', 'bidTime', 'bidsKept', 'listingCap', 'scanRows' }
         local steps = { 'hardcore', 'balanced', 'aggressive', 'allDeals' }
@@ -80,7 +80,7 @@ class ProfileTests(unittest.TestCase):
         for _, name in ipairs(UI.PRESET_ORDER) do
             local p = P[name]
             assert(p.vendorMinDeal <= P.balanced.vendorMinDeal and p.vendorMinProfit <= P.balanced.vendorMinProfit
-                and p.vendorMinROI <= P.balanced.vendorMinROI, name .. ': a merchant pays for sure')
+                and p.vendorMinROI <= P.balanced.vendorMinROI, name .. ': a merchant pays for saleChance')
             assert(p.resetMaxLots == NO_LIMIT or p.scanRows >= p.resetMaxLots, name .. ' keeps the lots of its largest reset')
             assert(value(name, 'itemShare') <= value(name, 'allMaxGold') and value(name, 'allMaxGold') <= value(name, 'spendShare'), name)
             assert(value(name, 'spendShare') <= value(name, 'spendLimit') and value(name, 'medianItemGold') <= value(name, 'medianDayGold'), name)
@@ -103,19 +103,19 @@ CARDS_37 = r'''
 local PERCENT = { medianItemGold = 'percent', medianDayGold = 'percent', spendLimit = 'percent', allMaxGold = 'percent' }
 local CARDS = {
     aggressive = { minProfit = 50, minROI = .1, vendorMinDeal = 5, vendorMinProfit = 5, vendorMinROI = 0, spendShare = .85,
-        itemShare = .4, alertMinProfit = 20, allReadyOnly = false, allHideWeak = false, allMinSure = .45, allMaxGold = .5,
+        itemShare = .4, alertMinProfit = 20, allReadyOnly = false, allHideWeak = false, allMinSaleChance = .45, allMaxGold = .5,
         profileLimits = true, medianItemGold = .4, medianDayGold = .85, medianShare = .8, spendLimit = 1, vendorMargin = 0,
         leaveLots = 0, sellMinReturn = .08, minPricePercent = .85, belowMin = 'min', protectStock = false, reserveShare = .05,
         stackShare = 1, listingCap = 8, relistGain = .02, undercutPercent = .005, maxPricePercent = 2.5, matchLowest = true,
         sellHideNoHistory = false, sellHideBelowFloor = false },
     hardcore = { minProfit = 500, minROI = .4, vendorMinDeal = 1000, vendorMinProfit = 15, vendorMinROI = .05, spendShare = .25,
-        itemShare = .1, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSure = .8, allMaxGold = .15,
+        itemShare = .1, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSaleChance = .8, allMaxGold = .15,
         profileLimits = true, medianItemGold = .1, medianDayGold = .25, medianShare = .25, spendLimit = .25, vendorMargin = 10,
         leaveLots = 2, sellMinReturn = .25, minPricePercent = .95, belowMin = 'hold', protectStock = true, reserveShare = .25,
         stackShare = .5, listingCap = 2, relistGain = .12, undercutPercent = 0, maxPricePercent = 1.5, matchLowest = false,
         sellHideNoHistory = true, sellHideBelowFloor = true },
     vendorHunter = { minProfit = 500, minROI = .35, vendorMinDeal = 5, vendorMinProfit = 5, vendorMinROI = 0, spendShare = .5,
-        itemShare = .15, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSure = .9, allMaxGold = 25,
+        itemShare = .15, alertMinProfit = 100, allReadyOnly = true, allHideWeak = true, allMinSaleChance = .9, allMaxGold = 25,
         profileLimits = true, medianItemGold = .15, medianDayGold = .35, medianShare = .5, spendLimit = .5, vendorMargin = 0,
         leaveLots = 1, sellMinReturn = .15, minPricePercent = .9, belowMin = 'hold', protectStock = true, reserveShare = .15,
         stackShare = 1, listingCap = 3, relistGain = .05, undercutPercent = 0, maxPricePercent = 1.8, matchLowest = true,
@@ -152,12 +152,12 @@ class RenewedProfileTests(unittest.TestCase):
                     assert(db.settings[key] == value, name .. ' ' .. key)
                 end
             end
-            assert(db.settings.minProfit == 777 and db.settings.resetMinSure == F.Market.CHECKS.resetMinSure)
+            assert(db.settings.minProfit == 777 and db.settings.resetMinSaleChance == F.Market.CHECKS.resetMinSaleChance)
         end''')
 
     def test_a_setting_the_old_card_did_not_have_stays_the_players(self):
         run(BASE + CARDS_37 + r'''local db = D.open(saved('hardcore', { disenchantMaxLoss = .4, allBids = false }))
-        assert(db.profileMoved == 'hardcore' and db.settings.allMinSure == .6)
+        assert(db.profileMoved == 'hardcore' and db.settings.allMinSaleChance == .6)
         assert(db.settings.disenchantMaxLoss == .4 and db.settings.allBids == false)''')
 
     def test_the_other_profiles_are_left_alone(self):

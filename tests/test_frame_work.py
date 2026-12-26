@@ -1,6 +1,6 @@
 """T30: work repeated every frame or every refresh, measured by counters (Engine.counts).
 
-E.scope() names the auction house whose data a figure uses. It is asked for each deal's Sure, by
+E.scope() names the auction house whose data a figure uses. It is asked for each deal's Sale chance, by
 every page refresh and by every item tooltip; each answer used to call C_GameRules through pcall and
 build a new string of three parts. Now the rules' answer is kept for the same C_GameRules table and
 the string is built again only when the realm, the hardcore mark, the open house or the faction

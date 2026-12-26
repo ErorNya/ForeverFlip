@@ -441,11 +441,11 @@ ForeverFlip.classicWindow(function()
     end
     -- The order book beside the chart: what is listed, by price, from a check of the last five minutes
     -- or else the newest full scan. A click on a level puts the units up to it on the shopping list.
-    local BOOK_ROWS, BOOK_WIDTH = 18, 230
+    local BOOK_ROWS, BOOK_WIDTH, BAR_ROOM = 16, 230, 20
 
     local function createBook(w)
         local book = CreateFrame("Frame", nil, w)
-        book:SetSize(BOOK_WIDTH, 440)
+        book:SetSize(BOOK_WIDTH, 470)
         book:SetPoint("TOPLEFT", w, "TOPRIGHT", 2, 0)
         local bg = book:CreateTexture(nil, "BACKGROUND")
         bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
@@ -460,7 +460,7 @@ ForeverFlip.classicWindow(function()
         book.rows = {}
         for i = 1, BOOK_ROWS do
             local row = CreateFrame("Button", nil, book)
-            row:SetSize(BOOK_WIDTH - 16, 20)
+            row:SetHeight(20)
             row:SetPoint("TOPLEFT", book, "TOPLEFT", 8, -28 - (i - 1) * 20)
             row.bar = row:CreateTexture(nil, "BACKGROUND")
             row.bar:SetColorTexture(0.25, 0.55, 0.9, 0.35)
@@ -480,6 +480,28 @@ ForeverFlip.classicWindow(function()
             end)
             book.rows[i] = row
         end
+        local anchor = CreateFrame("Frame", nil, book)
+        anchor:SetSize(1, 1)
+        anchor:SetPoint("BOTTOMRIGHT", book, "TOPRIGHT", -26, -28)
+        F.scrollBook(book, anchor, BOOK_ROWS * 20, function(scrolls)
+            local width = BOOK_WIDTH - 16 - (scrolls and BAR_ROOM or 0)
+            for i, row in ipairs(book.rows) do
+                local level = book.levels[book.offset + i]
+                row.level = level
+                row:SetWidth(width)
+                row:SetShown(level ~= nil)
+                if level then
+                    if F.fakeLevel(book, level) then
+                        row.price:SetTextColor(1, 0.35, 0.3)
+                    else
+                        row.price:SetTextColor(1, 1, 1)
+                    end
+                    row.price:SetText(U.money(level.unit))
+                    row.units:SetText(level.qty .. "  " .. UI.C.dim .. level.total .. "|r")
+                    row.bar:SetWidth(math.max(1, width * level.total / book.most))
+                end
+            end
+        end)
         w.book = book
     end
 
@@ -487,39 +509,23 @@ ForeverFlip.classicWindow(function()
         if not rawget(w, "book") then
             createBook(w)
         end
-        local book, item = w.book, U.parseKey(key)
-        book.itemName = item and U.itemInfo(item.id) or nil
-        local lots, at = F.Trade.lotsSeen(key)
-        local levels = F.Market.levels(lots or {})
-        local most = 1
-        for i = 1, math.min(BOOK_ROWS, #levels) do
-            most = math.max(most, levels[i].total)
-        end
+        local book = w.book
+        local at = F.loadBook(book, key)
         book.title:SetText(L("Listed now, by price"))
-        for i, row in ipairs(book.rows) do
-            local level = levels[i]
-            row.level = level
-            if level then
-                row.price:SetText(U.money(level.unit))
-                row.units:SetText(level.qty .. "  " .. UI.C.dim .. level.total .. "|r")
-                row.bar:SetWidth(math.max(1, (BOOK_WIDTH - 16) * level.total / most))
-                row:Show()
-            else
-                row:Hide()
-            end
-        end
+        book.scroll(book.offset)
         book.note:SetText(
-            #levels == 0 and L("Nothing listed in the data at hand.")
+            #book.levels == 0 and L("Nothing listed in the data at hand.")
                 or string.format(
-                    L("Seen %s. Units at the price, then at or below it. Click: shop up to that price."),
-                    UI.age(at)
-                )
+                        L("Seen %s. Units at the price, then at or below it. Click: shop up to that price."),
+                        UI.age(at)
+                    )
+                    .. F.fakeNote(book)
         )
     end
 
     local function selectRange(w, id)
         local previous, current = w.ranges[w.range], w.ranges[id]
-        w.range = id
+        w.chosen, w.range = id, id
         UI.showHistory(w.key, w.link)
         if previous ~= current then
             -- The first range stands at the right edge.
@@ -549,7 +555,7 @@ ForeverFlip.classicWindow(function()
             end)
             w.close:SetPoint("TOPRIGHT", w, "TOPRIGHT", -6, -6)
             local right = w.close
-            w.range, w.ranges = "month", {}
+            w.chosen, w.ranges = "month", {}
             for index, option in ipairs({ { "month", "30 d" }, { "week", "7 d" }, { "hours", "24 h" } }) do
                 local id, label = option[1], option[2]
                 local b = button(w, label, 58, function()
@@ -596,6 +602,13 @@ ForeverFlip.classicWindow(function()
             UI.createPriceChart(w)
             UI.historyFrame = w
         end
+        local now, item = F.Engine.clock(), U.parseKey(key)
+        if w.key ~= key then
+            -- A period clicked for this item is shown even when it is empty.
+            w.range = F.Market.widerRange(w.chosen, function(range)
+                return #F.Market.rangePrices(h, now, range) > 1
+            end)
+        end
         w.key, w.link = key, link
         w.title:SetText(nameOf(key, link))
         for id, b in pairs(w.ranges) do
@@ -604,7 +617,6 @@ ForeverFlip.classicWindow(function()
         w.selectedRange:ClearAllPoints()
         w.selectedRange:SetPoint("BOTTOMLEFT", w.ranges[w.range], "BOTTOMLEFT", 8, 0)
         w.selectedRange:SetPoint("BOTTOMRIGHT", w.ranges[w.range], "BOTTOMRIGHT", -8, 0)
-        local now, item = F.Engine.clock(), U.parseKey(key)
         local scans = item and F.Raw.pricePoints(F.Engine.scope(), item.id, item.kind == "gear" and item.name or nil)
             or {}
         local days, slots, unit, first, count, top, most = F.historyBuckets(key, h, scans, now, w.range)

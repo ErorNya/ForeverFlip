@@ -92,7 +92,7 @@ class ButtonTipTests(unittest.TestCase):
         local said = hover()
         once(said)
         has(said, 'Buy = 178 × ~2s 44c', 'Estimated total = 4g 34s 18c', 'Sells at = 2s 96c each', 'Profit = +',
-            'Sure = ', 'Est./day = ', 'Merchant pays = ', 'Why 2s 96c', 'Seller uncertain.')
+            'Sale chance = ', 'Est./day = ', 'Merchant pays = ', 'Why 2s 96c', 'Seller uncertain.')
         assert(not said:find('Break-even', 1, true) and not said:find('Quantity', 1, true),
             'the arithmetic of the purchase stands on Buy: ' .. said)
         assert(not said:find('•', 1, true), 'one figure to a line: ' .. said)
@@ -112,7 +112,7 @@ class ButtonTipTests(unittest.TestCase):
 
     def test_a_deal_that_loses_on_average_says_so_in_words(self):
         run(DEALS + READ + self.RESALE + """
-        UI.dealSure = function() return 0.41 end
+        UI.dealSaleChance = function() return 0.41 end
         UI.dealExpected = function() return -10618 end
         local note = 'On average this loses money'
         local said = hover()

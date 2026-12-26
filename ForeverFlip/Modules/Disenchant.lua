@@ -526,18 +526,31 @@ function DE.lossOf(d)
     return loss
 end
 
--- Sure of the materials of one disenchanted item at the prices DE.value counts them at: each by its
--- share of the money, since a shard that drops in 5% says little of the sale. Always an estimate
--- (second value true); nil when no material has a Sure.
-function DE.sure(id)
+-- A disenchant has uncertain yields. Weight the estimated demand for each
+-- material by its share of the proceeds. The separate loss calculation above
+-- asks only whether the materials cover the purchase price.
+function DE.saleChance(id, count, selling, books)
     local outcomes = outcomesOf(id)
     local history = outcomes and F.Data.market(F.db, F.Engine.scope()).history
     local sum, money = 0, 0
     for _, o in ipairs(outcomes or {}) do
-        local price = DE.materialPrice(history, o[1])
-        local sure = U.finite(price) and F.Deals.sureOf(materialKey(history, o[1]), price, 1)
-        if U.finite(sure) then
-            sum, money = sum + sure * price * o[2], money + price * o[2]
+        local key = materialKey(history, o[1])
+        local units = math.max(1, math.ceil((count or 1) * o[2]))
+        local price, chance
+        if books then
+            local item = books[key]
+            if item and item.market then
+                price = item.market
+                chance = F.Market.saleFromScan(item, price, units, 0)
+            end
+        else
+            price = DE.materialPrice(history, o[1])
+            chance = U.finite(price) and F.Deals.saleChanceOf(key, price, units, nil, nil, selling)
+        end
+        if U.finite(chance) then
+            sum, money = sum + chance * price * o[2], money + price * o[2]
+        elseif o[2] >= 0.1 then
+            return nil, false
         end
     end
     if money <= 0 then

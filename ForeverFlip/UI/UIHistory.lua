@@ -40,6 +40,53 @@ function F.moveHistory(w, bookWidth)
     w:SetClampedToScreen(true)
 end
 
+-- The scrolling of the order book, in both windows: `paint` draws the levels after the first book.offset ones,
+-- and the bar shows only while some do not fit. `anchor` and `height` are the bar's.
+function F.scrollBook(book, anchor, height, paint)
+    function book.scroll(offset)
+        local levels, rows = #book.levels, #book.rows
+        book.offset = math.max(0, math.min(levels - rows, offset))
+        paint(levels > rows)
+        book.bar.update(book.offset, levels, rows)
+    end
+    local function wheel(_, delta)
+        book.scroll(book.offset - 3 * delta)
+    end
+    book.bar = UI.scrollBar(book, anchor, height, book.scroll, wheel)
+    book.bar.autoHide = true
+    book:EnableMouseWheel(true)
+    book:SetScript("OnMouseWheel", wheel)
+end
+
+-- What is listed of `key` by price, for the order book: another item starts from its cheapest level. Returns
+-- when it was seen and how many units were listed then.
+function F.loadBook(book, key)
+    local lots, at, units = F.Trade.lotsSeen(key)
+    local item = U.parseKey(key)
+    book.itemName = item and U.itemInfo(item.id) or nil
+    book.levels = F.Market.levels(lots or {})
+    book.fake = F.Market.fakeAbove(F.Data.market(F.db, F.Engine.scope()).history[key]) or false
+    book.offset = book.key == key and book.offset or 0
+    book.key = key
+    local last = book.levels[#book.levels]
+    book.most = last and last.total or 0
+    return at, units or book.most
+end
+
+function F.fakeLevel(book, level)
+    return book.fake and level.unit > book.fake
+end
+
+-- The line under the book that says why prices are red, empty when none is.
+function F.fakeNote(book)
+    local last = book.levels[#book.levels]
+    if not last or not F.fakeLevel(book, last) then
+        return ""
+    end
+    local note = L("Red prices are fake: buyers do not pay more than %s for it. Forever Flip ignores them.")
+    return "\n" .. UI.C.bad .. string.format(note, U.money(book.fake)) .. "|r"
+end
+
 -- Reuse the same ring buffers and local-over-site precedence as the Buy chart.
 -- Keep empty slots on the axis and build a display copy, never writing to history.
 function F.historyBuckets(key, h, scans, now, range, originalHistory)

@@ -1,5 +1,5 @@
 """The scan evaluates every item it reads: what that makes for each item stays small. The site
-demand and Sure readers are shared functions that take the context back, not two closures per item,
+demand and Sale chance readers are shared functions that take the context back, not two closures per item,
 and the own-outcome figures need no table."""
 import unittest
 
@@ -18,7 +18,7 @@ class ScanGarbageTests(unittest.TestCase):
         end
         fullScan()
         assert(#seen >= 2, 'the scan evaluated ' .. #seen)
-        assert(seen[1].siteDemand == seen[2].siteDemand and seen[1].siteSure == seen[2].siteSure,
+        assert(seen[1].siteDemand == seen[2].siteDemand and seen[1].siteChance == seen[2].siteChance,
             'one reader for every item')
         assert(seen[1].site ~= seen[2].site, 'each context names its own item')
         local demand = seen[1].siteDemand(100, seen[1])

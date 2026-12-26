@@ -58,6 +58,11 @@ ForeverFlip.classicWindow(function()
     local view = { rows = 8, start = "Buy materials" }
     UI.common.materialView = view
 
+    view.nameEnd = COL_NEED - 44
+    function view.nameY()
+        return 0
+    end
+
     function view.shell()
         local w = CreateFrame("Frame", "ForeverFlipMaterialPlan", UIParent, "InsetFrameTemplate")
         w:SetFrameStrata("DIALOG")

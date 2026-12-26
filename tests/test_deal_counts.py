@@ -7,7 +7,7 @@ from test_first_scan_leads import COLD
 from test_ready_only import BASE
 
 HIDDEN_RESALE = COLD.replace("fullScan()", "s.medianShare=0; fullScan()") + '''
-s.allFlip,s.allVendor,s.allMinSure=true,true,0.8
+s.allFlip,s.allVendor,s.allMinSaleChance=true,true,0.8
 s.allReadyOnly,s.allHideWeak,s.profileLimits=false,false,false
 '''
 VENDOR = SETUP + '''
@@ -31,7 +31,7 @@ class AllRowsTests(unittest.TestCase):
         assert(UI.dealCount('all')==1)''')
 
     def test_a_shown_resale_is_not_listed_twice(self):
-        run(HIDDEN_RESALE + '''s.allMinSure=0
+        run(HIDDEN_RESALE + '''s.allMinSaleChance=0
         local all=UI.dealsForView('all');local seen=0
         for _,d in ipairs(all) do if d.key==k then seen=seen+1 end end
         assert(seen==1 and all[1].mode=='flip', all[1].mode)''')
@@ -41,7 +41,7 @@ class AllRowsTests(unittest.TestCase):
         assert(#UI.dealsForView('all')==0 and UI.dealCount('all')==0)''')
 
     def test_a_lot_for_a_trip_is_a_resale_again_when_between_houses_is_off(self):
-        run(HIDDEN_RESALE + '''s.allMinSure=0
+        run(HIDDEN_RESALE + '''s.allMinSaleChance=0
         local flip=UI.dealsForView('all')[1]
         assert(flip.mode=='flip', flip.mode)
         local trip={key=k,mode='shop',transfer=true,cost=60,qty=1,others={flip}}

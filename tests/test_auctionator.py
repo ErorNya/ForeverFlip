@@ -89,7 +89,7 @@ class AuctionatorTests(unittest.TestCase):
         assert(text:find("No auction scan data") and text:find("Auctionator median low"),text)
         assert(text:find(F.Util.money(114),1,true))
         assert(not text:find("Recommendation") and not text:find("Median AH price"))
-        assert(not text:find("Sure") and not text:find("Est./day",1,true))
+        assert(not text:find("Sale chance") and not text:find("Est./day",1,true))
         F.db.settings.tooltipSelling=false
         assert(not hover():find("Auctionator"))
         F.db.settings.tooltipSelling=true
@@ -100,7 +100,7 @@ class AuctionatorTests(unittest.TestCase):
         local frame=UI.historyFrame
         assert(#frame.view.h.days==14 and frame.figures[1].label:GetText()=="Auctionator median low")
         assert(frame.reference:GetText():find("Auctionator"))
-        assert(not D.usualOf(key) and not D.sureOf(key,114,1,now))
+        assert(not D.usualOf(key) and not D.saleChanceOf(key,114,1,now))
         assert(not D.rateOf(key,nil,114,now,1).known)
         assert(not market.history[key] and not UI.scanDataAt() and not F.Scan.last)
         assert(not (F.db.errors and F.db.errors[1]))
@@ -116,7 +116,7 @@ class AuctionatorTests(unittest.TestCase):
         history[key]=h
         local text=hover()
         assert(text:find("Last auction scan data") and text:find("Auctionator median low"),text)
-        assert(not text:find("Recommendation") and not text:find("Sure"))
+        assert(not text:find("Recommendation") and not text:find("Sale chance"))
         UI.showHistory(key)
         assert(UI.historyFrame.reference:GetText():find("Auctionator"))
         assert(UI.localHistory(key,{days={},hr="",mo=""},now).reference==114)
@@ -126,7 +126,7 @@ class AuctionatorTests(unittest.TestCase):
         assert(UI.shopInsight.price:GetText()==F.Util.insightMoney(114))
         local month=F.Market.rangePrices(UI.shopInsight.h,now,"month")
         assert(#month==15 and month[1].v==300 and month[15].v==120)
-        assert(S.entry(key).max==0 and not D.usualOf(key) and not D.sureOf(key,114,1,now))
+        assert(S.entry(key).max==0 and not D.usualOf(key) and not D.saleChanceOf(key,114,1,now))
         assert(not D.rateOf(key,h,114,now,1).known and UI.staleData(now)==market.scannedAt)
         assert(#h.days==1 and h.days[1].m==300 and not h.scan)
         checkErrors()
@@ -141,7 +141,7 @@ class AuctionatorTests(unittest.TestCase):
         now=now+1
         local warning=hover()
         assert(warning:find("Last auction scan data") and warning:find("Auctionator median low"),warning)
-        assert(not warning:find("Recommendation") and not warning:find("Sure"))
+        assert(not warning:find("Recommendation") and not warning:find("Sale chance"))
         checkErrors()
         """)
 

@@ -40,13 +40,13 @@ class ClassicRules(unittest.TestCase):
         """)
         clean(lua)
 
-    def test_the_lines_of_a_market_reset_show_the_sure_of_its_row(self):
+    def test_market_reset_details_show_the_sale_chance_of_the_row(self):
         lua = classic()
         lua.execute(RESET + r"""
-            d.sure, d.ev = 0.9, 700
-            D.dealSure = function() return 0.42, false end
+            d.saleChance, d.ev = 0.9, 700
+            D.dealSaleChance = function() return 0.42, false end
             local text = table.concat(UI.dealDetail(d, nil, nil, now), '\n')
-            assert(UI.dealSureText(d, now):find('42%%') and text:find('Sure 42%%') and not text:find('90%%'), text)
+            assert(UI.dealSaleChanceText(d, now):find('42%%') and text:find('Sale chance 42%%') and not text:find('90%%'), text)
         """)
         clean(lua)
 

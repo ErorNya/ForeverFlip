@@ -38,7 +38,7 @@ UI.GUIDE = {
             "Sells at: the price you can list at once the cheap lots are bought.",
             "Median AH price: the middle asking price of the last scan. Asking is not selling.",
             "Est./day: how many units sold a day near that price on your realm.",
-            "Sure: the chance that the whole batch sells within two days if your listing stays the cheapest.",
+            "Sale chance shows how likely the whole batch is to sell at the listed price before the auction expires.",
         },
     },
     {
@@ -59,7 +59,7 @@ UI.GUIDE = {
     {
         "Before you buy",
         {
-            "Low Est./day and low Sure: your gold stays in stock for days.",
+            "Low Est./day and low sale chance: your gold stays in stock for days.",
             "Many cheap sellers left after your purchase: expect to be undercut.",
             "Items anyone gets for free and a merchant buys for a copper, like crates and grey drops: other sellers go down to the merchant price. Ignore item keeps them off the list.",
             "One deal, under Settings > Profile > Spending limits, sets how much of your gold a single purchase may take.",
@@ -483,7 +483,7 @@ function UI.updateBroker()
     end
     local last = F.Scan.last
     local age = last and last.at and UI.age(last.at, true) or UI.common.none()
-    local gold, deals = F.Engine.wallet(), #F.Deals.list
+    local gold, deals = F.Engine.wallet(), #F.Deals.shown()
     if
         broker.gold == gold
         and broker.deals == deals

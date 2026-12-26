@@ -22,7 +22,7 @@ class GuideTests(unittest.TestCase):
         for _, section in ipairs(UI.GUIDE) do
             assert(shown.value:find(section[1], 1, true), section[1])
         end
-        assert(shown.value:find('Sure: the chance', 1, true))
+        assert(shown.value:find('Sale chance', 1, true))
         shown = nil
         SlashCmdList.FOREVERFLIP('help')
         assert(shown, '/ff help opens it too')''')

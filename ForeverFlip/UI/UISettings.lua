@@ -27,7 +27,7 @@ local sectionIcons = {
     ["Vendor limits"] = "shopping-bag",
     ["Spending limits"] = "wallet",
     ["Trade alerts"] = "bell",
-    ["Filters for All"] = "filter",
+    ["Filters for Deals"] = "filter",
     ["Checks and buying"] = "check",
     ["Market reset"] = "refresh-cw",
     ["Strategies in All"] = "layers",
@@ -116,9 +116,9 @@ local PURPOSE = {
         "Advanced",
         "Use these limits when buying up cheap listings to resell at a higher price. The item cap limits one market, the day cap limits repeated attempts, and the wallet share protects your remaining gold.",
     },
-    ["Filters for All"] = {
+    ["Filters for Deals"] = {
         "Optional",
-        "Ready deals have already passed a check. Hide weak data or raise Sure to exclude less certain resales. Use the cost cap to hide expensive offers. These filters only change All.",
+        "Ready deals have already passed a check. Hide weak data or raise Sale chance to exclude less certain resales. Use the cost cap to hide expensive offers. These filters work on every page of Deals except Crafting and Levelling.",
     },
     ["Strategies in All"] = {
         "Optional",
@@ -134,7 +134,7 @@ local PURPOSE = {
     },
     ["Kinds of items"] = {
         "Optional",
-        "Skip the kinds you do not trade. The checks then go to the rest, and what is on the shopping list is still looked for.",
+        "Skip the kinds you do not trade. They leave the pages of Deals, and the checks go to the rest. What is on the shopping list is still looked for.",
     },
     ["Background work"] = {
         "Optional",
@@ -178,7 +178,7 @@ local PURPOSE = {
     },
     Demand = {
         "Optional",
-        "Show sales and Sure to judge how quickly an item might sell. The chart and references add price history. Show the faction if you compare houses, timing if you plan when to sell, and warnings if you want to see risks on hover.",
+        "Show sales and Sale chance to judge how quickly an item might sell. The chart and references add price history. Show the faction if you compare houses, timing if you plan when to sell, and warnings if you want to see risks on hover.",
     },
     ["Your data"] = {
         "Optional",
@@ -1173,7 +1173,7 @@ end
 -- Buying ------------------------------------------------------------------------------------
 function UI.createBuyingSettings(p)
     local route = "settings"
-    local filters = block(p, "Filters for All", 1, place("Deals", 1, "All"))
+    local filters = block(p, "Filters for Deals", 1, place("Deals", "shared"))
     choices(p, filters, "allReadyOnly", "allHideWeak")
     fields(filters, "filters", route)
     choices(p, block(p, "Checks and buying", 1, place("Deals", "shared")), "profileLimits", "reviewLeads")
@@ -2445,7 +2445,12 @@ function UI.createTooltipSettings(p)
     )
     option("tooltipRecommendation", "Recommendation", false, "Where the item brings the most")
     card = block(p, "Demand", 1)
-    option("tooltipDemand", "Demand", "Sales a day, recent sales and Sure", "Sales a day, recent sales and Sure")
+    option(
+        "tooltipDemand",
+        "Demand",
+        "Sales a day, recent sales and Sale chance",
+        "Sales a day, recent sales and Sale chance"
+    )
     option("tooltipChart", "Price history line", false, "The usual price of the last days")
     option(
         "tooltipHeading",

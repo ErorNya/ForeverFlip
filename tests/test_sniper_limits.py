@@ -1,8 +1,8 @@
-"""The sniper's own limits: the price of a unit, the units on sale and the kinds of items."""
+"""The limits of Settings, Sniper: the price of a unit, the units on sale and the kinds of items."""
 import unittest
 
 from test_addon import SETUP, run
-from test_classic_ui import classic
+from test_classic_ui import classic, clean
 
 LIMITS = '''local F = ForeverFlip
 local S, R, s = F.Sniper, F.Rules, F.db.settings
@@ -80,6 +80,121 @@ class SniperLimitTests(unittest.TestCase):
         assert(pack and pack.settings.sniperNoRecipes == true, 'the settings package carries them')'''
         run(SETUP + code)
         classic().execute(code)
+
+
+# The deals and reviews a full scan would leave: a sword to resell, a robe that also disenchants, an axe,
+# cloth, and reviews of a shield and of scrap to disenchant.
+DEALS = '''local F, UI, D, s = ForeverFlip, ForeverFlip.UI, ForeverFlip.Deals, ForeverFlip.db.settings
+s.allReadyOnly, s.allHideWeak, s.profileLimits, s.allMinSaleChance, s.allMaxGold = false, false, false, 0, 0
+s.allFlip, s.allVendor, s.allDisenchant, s.disenchantKnown = true, true, true, false
+money = 1000000
+local CLASS = { [21] = 2, [22] = 4, [23] = 7, [24] = 4, [25] = 4, [26] = 2 }
+F.Compat.itemClass = function(id) return CLASS[id], 0, '', true end
+F.Disenchant.active = function() return true end
+for id, class in pairs(CLASS) do addItem(id, 'Item ' .. id, 100, class == 7 and 'commodity' or 'gear') end
+local function deal(key, id, mode, profit, more)
+    local d = { key = key, id = id, mode = mode, qty = 1, cost = 100, profit = profit,
+        roi = profit / 100, exit = 100 + profit, kind = key:sub(1, 1) == 'c' and 'commodity' or 'gear', risk = 0,
+        verified = now, lots = { { unit = 100, qty = 1, auctionID = id } } }
+    for k, v in pairs(more or {}) do d[k] = v end
+    return d
+end
+local SWORD, ROBE, CLOTH, SHIELD = 'g:21:item 21', 'g:22:item 22', 'c:23', 'g:24:item 24'
+local SCRAP, AXE = 'g:25:item 25', 'i:26'
+D.replace({
+    deal(SWORD, 21, 'vendor', 900),
+    deal(ROBE, 22, 'flip', 800, { others = { deal(ROBE, 22, 'disenchant', 300) } }),
+    deal(AXE, 26, 'vendor', 700),
+    deal(CLOTH, 23, 'vendor', 50),
+}, F.Engine.scope())
+F.Scan.last = { at = now, scope = F.Engine.scope(), total = 1, read = 1, skipped = 0, own = 0,
+    stats = { items = 1, vendorKnown = 1, belowVendor = 1, collecting = 0 }, reviews = {
+    vendor = { [SHIELD] = deal(SHIELD, 24, 'vendor', 20, { review = true }) }, flip = {},
+    disenchant = { [SCRAP] = deal(SCRAP, 25, 'disenchant', 10, { review = true }) } } }
+local ALL = table.concat({ CLOTH, SWORD, ROBE, SHIELD, SCRAP, AXE }, ' ')
+local function on(filter)
+    local keys = {}
+    for _, d in ipairs(UI.dealsForView(filter)) do keys[#keys + 1] = d.key end
+    table.sort(keys)
+    return table.concat(keys, ' ')
+end
+'''
+
+
+class KindsInDealsTests(unittest.TestCase):
+    """A player skipped weapons and armor and still had them in Deals > All: only the sniper obeyed the switch."""
+
+    def test_a_kind_switched_off_leaves_all_and_the_strategy_pages(self):
+        run(SETUP + DEALS + '''assert(on('all') == ALL, on('all'))
+        assert(UI.dealCount('all') == 6)
+        UI.optionSet('sniperNoGear', true)
+        assert(on('all') == CLOTH, on('all'))
+        assert(on('vendor') == CLOTH, on('vendor'))
+        assert(on('flip') == '', on('flip'))
+        assert(UI.dealCount('all') == 1 and UI.dealCount('vendor') == 1 and UI.dealCount('flip') == 0)
+        assert(F.DealAll.countRoutes().vendor == 1 and F.DealAll.countRoutes().flip == nil)
+        assert(D.appendReviews('all') == 0 and D.appendReviews('vendor') == 0)
+        UI.optionSet('sniperNoGear', false)
+        assert(on('all') == ALL, 'all of them back, without a scan')''')
+
+    def test_the_disenchant_page_keeps_its_gear(self):
+        run(SETUP + DEALS + '''UI.optionSet('sniperNoGear', true)
+        assert(on('disenchant') == ROBE .. ' ' .. SCRAP, on('disenchant'))
+        assert(UI.dealCount('disenchant') == 2)
+        local counts = {}
+        UI.dealsForView('all', nil, nil, counts)
+        assert(counts.disenchant == 1 and counts.vendor == 0, 'the tabs count what their pages list')''')
+
+    def test_what_is_on_the_shopping_list_stays(self):
+        run(SETUP + DEALS + '''UI.optionSet('sniperNoGear', true)
+        assert(F.Shopping.add(SWORD, 50, 1, 'Item 21'))
+        assert(on('all') == CLOTH .. ' ' .. SWORD, on('all'))''')
+
+    def test_another_kind_leaves_gear_alone(self):
+        run(SETUP + DEALS + '''UI.optionSet('sniperNoMaterials', true)
+        assert(on('vendor') == table.concat({ SWORD, SHIELD, AXE }, ' '), on('vendor'))''')
+
+    def test_nothing_that_buys_or_checks_takes_a_skipped_item(self):
+        run(SETUP + DEALS + '''F.Trade.overLimit = function() return false end
+        assert(D.best('vendor').key == SWORD and #F.Trade.runTargets() == 3)
+        UI.optionSet('sniperNoGear', true)
+        assert(D.best('vendor').key == CLOTH, D.best('vendor').key)
+        assert(D.best('disenchant').key == ROBE, 'its page still has it')
+        local run = F.Trade.runTargets()
+        assert(#run == 1 and run[1].key == CLOTH, #run)
+        for _, d in ipairs(F.Advisor.fastDeals(9)) do assert(d.deal.key == CLOTH, d.deal.key) end
+        assert(select(2, D.progress()) == 1)
+        UI.optionSet('sniperNoMaterials', true)
+        assert(D.best('vendor') == nil and #F.Trade.runTargets() == 0)''')
+
+    def test_the_bids_of_a_skipped_kind_leave_all(self):
+        run(SETUP + DEALS + '''s.allBids = true
+        F.Bids.current = function() return { { key = SHIELD, id = 24 }, { key = CLOTH, id = 23 } } end
+        F.Bids.figures = function() return { qty = 1, cost = 10, exit = 100, profit = 90, route = 'vendor' } end
+        F.Engine.changed()
+        local before = #F.DealAll.info(UI.common.allView(), now)
+        UI.optionSet('sniperNoGear', true)
+        local left = F.DealAll.info(UI.common.allView(), now)
+        assert(before == 2 and #left == 1 and left[1].itemKey == CLOTH, before .. ' ' .. #left)''')
+
+    def test_both_windows_say_which_setting_hides_them(self):
+        code = DEALS + '''UI.optionSet('sniperNoGear', true)
+        local counts = {}
+        UI.dealsForView('all', nil, nil, counts)
+        local note = UI.common.hiddenNote(counts.hidden)
+        assert(note == 'Of the kinds you skip in Settings > Sniper: 3 deals, not listed.', tostring(note))
+        UI.show('deals:all'); UI.refresh()'''
+        run(SETUP + code)
+        lua = classic()
+        lua.execute(code)
+        clean(lua)
+
+    def test_lists_without_a_page_leave_them_out(self):
+        run(SETUP + DEALS + '''UI.optionSet('sniperNoGear', true)
+        local shown = D.shown()
+        assert(#shown == 1 and shown[1].key == CLOTH, #shown)
+        s.sniperNoGear = false
+        assert(D.shown() == D.list, 'no copy when nothing is skipped')''')
 
 
 if __name__ == '__main__':

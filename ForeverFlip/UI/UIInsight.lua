@@ -135,14 +135,15 @@ local function layChart(view, mode, off)
     repaint(view, button, off)
 end
 
--- The period under the charts, the same for every layer.
+-- The period under the charts, the same for every layer. A period clicked for this item is shown even
+-- when it is empty (view.asked, dropped with the item in UI.fillInsight).
 local function switchRange(view, range)
-    local choice = view.choice
-    local previous = choice.range
-    if previous == range then
+    local previous = view.range
+    view.asked = true
+    if previous == range and view.choice.range == range then
         return
     end
-    choice.range = range
+    view.choice.range = range
     local button, before, after
     for index, tab in ipairs(view.ranges) do
         if tab.range == range then
@@ -151,7 +152,7 @@ local function switchRange(view, range)
             before = index
         end
     end
-    repaint(view, button, before and after and after < before)
+    repaint(view, previous ~= range and button, before and after and after < before)
 end
 
 -- The detail under a table: the chart card with the item, its price and the chart, and the card of
@@ -565,10 +566,10 @@ function UI.buildInsight(p, bottom, size)
         b:SetPoint("TOPLEFT", chart, "TOPLEFT", 0, -plotTop - (i - 1) * (rangeHeight + rangeGap))
         b.range = v[1]
         b:SetScript("OnEnter", function(self)
-            self.mark(self.range == choice.range, true)
+            self.mark(self.range == view.range, true)
         end)
         b:SetScript("OnLeave", function(self)
-            self.mark(self.range == choice.range)
+            self.mark(self.range == view.range)
         end)
         b:SetScript("OnClick", function()
             switchRange(view, v[1])
@@ -1206,13 +1207,13 @@ function UI.buildInsight(p, bottom, size)
     spark:SetScript("OnLeave", stopHover)
     spark:SetScript("OnHide", stopHover)
     -- The prices of the chosen range (Market.rangePrices); the 14 days of the facts stay as they are.
-    local function pricePoints()
+    local function pricePoints(range)
         if not view.h then
             return view.points or {}, 86400
         end
-        return F.Market.rangePrices(view.h, view.now or 0, choice.range, view.site)
+        return F.Market.rangePrices(view.h, view.now or 0, range, view.site)
     end
-    local function salesPoints()
+    local function salesPoints(range)
         if not view.h then
             return view.points or {}, 86400
         end
@@ -1222,12 +1223,20 @@ function UI.buildInsight(p, bottom, size)
         -- same item's scan data.
         local points, unit, from, to
         for _, source in ipairs({ view.salesHistory or view.h, view.h }) do
-            points, unit, from, to = F.Market.salesPoints(source, view.now or 0, choice.range)
+            points, unit, from, to = F.Market.salesPoints(source, view.now or 0, range)
             if #points > 0 then
                 break
             end
         end
         return points, unit, from, to
+    end
+    -- One price is a dot and says less than a longer period does.
+    local function hasChart(range)
+        local on = view.layers()
+        return on.sales and #salesPoints(range) > 0 or (on.history or on.buy or on.sell) and #pricePoints(range) > 1
+    end
+    function view.fitRange()
+        view.range = view.asked and choice.range or F.Market.widerRange(choice.range, hasChart)
     end
     -- Draws every layer from the same period. Returns the points of the view chosen last, for the words
     -- under the item's name.
@@ -1237,10 +1246,10 @@ function UI.buildInsight(p, bottom, size)
         local points, sold = {}, {}
         local unit, from, to
         if on.sales then
-            sold, unit, from, to = salesPoints()
+            sold, unit, from, to = salesPoints(view.range)
         end
         if on.history or on.buy or on.sell then
-            points, unit, from, to = pricePoints()
+            points, unit, from, to = pricePoints(view.range)
         end
         view.unit = unit
         placePlot(on.history or layered, layered or not on.history)
@@ -1269,6 +1278,7 @@ function UI.buildInsight(p, bottom, size)
     -- Shows the views that are on: the curve of the days, the hourly or daily prices, the units sold.
     function view.paintView()
         local on = view.layers()
+        view.fitRange()
         -- The facts of the open views in violet, as the model's .stat.on.
         for i, caption in ipairs(metricCaptions) do
             local lit = on[METRIC_VIEWS[i]]
@@ -1288,7 +1298,7 @@ function UI.buildInsight(p, bottom, size)
         layoutChartTabs()
         hideTip()
         for _, b in ipairs(rangeTabs) do
-            b.mark(b.range == choice.range)
+            b.mark(b.range == view.range)
         end
         local mode, points, from, to, all = draw()
         layoutSparkGrid()
@@ -1348,8 +1358,8 @@ local function observedTiming(view, h, now)
     if not h or not F.Market.rangePrices or not F.Market.slot then
         return
     end
-    local range = (view and view.choice or UI.chartChoice.detail).range
-    local points, unit = F.Market.rangePrices(h, now, range, view and view.site)
+    local range = view.range
+    local points, unit = F.Market.rangePrices(h, now, range, view.site)
     local low, high, distinct = nil, nil, false
     for _, point in ipairs(points or {}) do
         if U.finite(point.v) and point.v > 0 then
@@ -1422,7 +1432,9 @@ function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
         setMetric(3, UI.sentence(L("at once")), L("merchant"))
     elseif U.finite(perDay) and perDay > 0 then
         local days = math.max(1, qty or 1) / perDay
-        local shown = days < 1 / 24 and L("<1 h")
+        -- Sales seen long ago only decay and never reach 0: such a rate names no real wait.
+        local shown = days > 365 and L(">1 year")
+            or days < 1 / 24 and L("<1 h")
             or days < 1 and string.format(L("~%d h"), math.floor(days * 24 + 0.5))
             or string.format(L("~%.1f d"), days)
         setMetric(3, shown, rateSource)
@@ -1497,7 +1509,7 @@ function UI.fillInsight(view, o, h, now)
         local parsed = U.parseKey(o.key)
         local id, seen = o.id or parsed and parsed.id, view.layerItem
         if seen and (seen.key and o.key and seen.key ~= o.key or seen.id ~= id) then
-            view.over = nil
+            view.over, view.asked = nil, nil
         end
         view.layerItem = { key = o.key, id = id }
     end
@@ -1574,6 +1586,7 @@ function UI.fillInsight(view, o, h, now)
     end
     local points = F.Market.dayPrices(h and h.days, now, 14, "m")
     view.points, view.h, view.now = points, display or h, now
+    view.fitRange()
     view.emptyText = not display and L("No prices in this range yet.") or nil
     -- A bid, spending limit or crafting cost is not a resale target. Only
     -- use an explicit sale price or the item's usual market price.

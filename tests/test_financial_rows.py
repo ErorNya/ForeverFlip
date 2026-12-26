@@ -188,7 +188,7 @@ class FinancialRows(unittest.TestCase):
         M.CUT=.15
         M.saleability=function() return {known=true,perDay=2} end
         M.unitDeposit=function() return 100 end
-        D.sureOf=function(_,price)
+        D.saleChanceOf=function(_,price)
             assert(price==10000,price)
             return .5,true
         end

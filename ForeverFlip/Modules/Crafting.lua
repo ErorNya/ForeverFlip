@@ -198,11 +198,18 @@ function C.learn()
     local saved, n, loading = recipes(), 0, false
     local c, now = F.Engine.char(), F.Engine.clock()
     c.cooldowns = c.cooldowns or {}
+    local enchants = Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Enchant
     for _, id in ipairs(ids) do
         if validID(id) then
             local got, s = pcall(T.GetRecipeSchematic, id, false)
+            local enchant = got and type(s) == "table" and s.recipeType ~= nil and s.recipeType == enchants or nil
             if not got or type(s) ~= "table" then
                 loading = true
+            elseif enchant and not validID(s.outputItemID) then
+                -- It makes no item, so no page lists it. A cast still uses its materials up (C.onCast).
+                local r, slots = ingredients(s)
+                c.enchants = c.enchants or {}
+                c.enchants[id] = r and { name = type(s.name) == "string" and s.name or nil, r = r, slots = slots }
             elseif validID(s.outputItemID) then
                 local r, slots = ingredients(s)
                 if r then
@@ -215,6 +222,7 @@ function C.learn()
                         learned = learned(id),
                         r = r,
                         slots = slots,
+                        enchant = enchant,
                     }
                     n = n + 1
                     if T.GetRecipeCooldown then
@@ -481,14 +489,32 @@ local function link(index, item, id)
     end
 end
 
+-- A spell can be learned unseen, so the spell book is asked again every five seconds. While it says the
+-- same the rows stay, for a minute at most, because the age of a price counts too.
+C.SPELLS_EVERY, C.ROWS_KEPT = 5, 60
+local function sameSpells(kept, now)
+    if now - (kept.spellsAt or kept.at) < C.SPELLS_EVERY then
+        return true
+    end
+    local known = C.learnedMap()
+    for id in pairs(kept.ctx.recipe) do
+        if known[id] ~= kept.ctx.learned[id] then
+            return false
+        end
+    end
+    kept.spellsAt = now
+    return true
+end
+
 local function current(kept, now, scope, market)
     return kept
-        and kept.version == F.Engine.version
+        and kept.version == F.Engine.prices
         and F.Data.sameMarket(kept, scope, market)
         and kept.owner == F.Engine.owner()
         and kept.ctx.saved == recipes()
         and now >= kept.at
-        and now - kept.at < 5
+        and now - kept.at < C.ROWS_KEPT
+        and sameSpells(kept, now)
 end
 
 -- A price can change the winning reagent. Index every alternative, even one
@@ -499,8 +525,12 @@ function C.context(learnedMap)
     if not learnedMap and current(kept, F.Engine.clock(), scope, F.db.markets[scope]) then
         return kept.ctx
     end
+    local few = C.few
+    if not learnedMap and current(few, F.Engine.clock(), scope, F.db.markets[scope]) then
+        return few.ctx
+    end
     learnedMap = learnedMap or C.learnedMap()
-    local previous = kept and kept.ctx
+    local previous = kept and kept.ctx or few and few.ctx
     local same, n = previous and previous.saved == saved, 0
     for id, r in pairs(saved) do
         same = same and previous.recipe[id] == r and previous.learned[id] == learnedMap[id]
@@ -649,16 +679,12 @@ local function consumers(ctx, id, affected, visited, depth)
     end
 end
 
-function C.priceChanged(id)
-    local kept = C.kept
-    if not kept or kept.version ~= F.Engine.version then
+local function markDirty(kept, id)
+    if not kept or kept.version ~= F.Engine.prices then
         return
     end
-    if type(id) == "string" then
-        id = U.keyID(id)
-    end
     local ctx = kept.ctx
-    if not id or not (ctx.users[id] or ctx.products[id]) then
+    if not (ctx.users[id] or ctx.products[id]) then
         return
     end
     kept.dirty = kept.dirty or {}
@@ -668,13 +694,26 @@ function C.priceChanged(id)
     end
 end
 
+function C.priceChanged(id)
+    if type(id) == "string" then
+        id = U.keyID(id)
+    end
+    if id then
+        markDirty(C.kept, id)
+        markDirty(C.few, id)
+    end
+end
+
 -- A price reply can also update the progress display and write a log entry.
 -- Reuse the other rows only if nothing changed before these notifications.
-function C.pricesPublished(previous)
-    local kept = C.kept
+local function published(kept, previous)
     if kept and kept.dirty and kept.version == previous then
-        kept.version = F.Engine.version
+        kept.version = F.Engine.prices
     end
+end
+function C.pricesPublished(previous)
+    published(C.kept, previous)
+    published(C.few, previous)
 end
 
 -- Every saved recipe with a known cost, best profit first: { id, name, out, n, cost, value, profit,
@@ -684,9 +723,8 @@ end
 -- of the toggle shows).
 function C.profits(countUnlearned)
     local now = F.Engine.clock()
-    -- Item tooltips ask for these rows twice each, and the page on every redraw; with some hundreds of
-    -- recipes one pass takes several milliseconds. The rows are kept while nothing changed (E.version),
-    -- the prices are the same table and at most 5 seconds have passed (the spell book changes unseen).
+    -- The page asks on every redraw, and with some hundreds of recipes one pass takes 70 milliseconds. The
+    -- rows are kept while no price or setting changed (E.prices) and the spell book knows the same recipes.
     local scope = F.Engine.scope()
     local market = F.Data.market(F.db, scope)
     local history = market.history
@@ -714,12 +752,11 @@ function C.profits(countUnlearned)
             profit, count = profit + row.profit, count + 1
         end
     end
-    C.materialCache = nil
     if not partial then
         C.canMakeCache = {}
     end
     C.kept = F.Data.stampMarket({
-        version = F.Engine.version,
+        version = F.Engine.prices,
         count = want,
         unlearned = unlearned,
         hide = hide,
@@ -772,36 +809,82 @@ local function clearIndexScratch(map)
     end
 end
 
-local function collectRows(kept, id, candidates, visited)
-    local rows, list = kept.rows, {}
-    consumers(kept.ctx, id, candidates, visited, 0)
+-- The recipes of one item. A tooltip or a row of Selling needs the few that make or use it, and with 692
+-- saved ones all of them took 70 ms at every new item under the pointer. Only learned recipes count
+-- here. Rows the page has already worked out are taken from it.
+local rowOf, betterProfit
+local function fewRecipes()
+    local now, scope = F.Engine.clock(), F.Engine.scope()
+    local market = F.Data.market(F.db, scope)
+    local few = C.few
+    if not few or few.page ~= C.kept or not current(few, now, scope, market) then
+        few = F.Data.stampMarket({
+            version = F.Engine.prices,
+            owner = F.Engine.owner(),
+            ctx = C.context(),
+            at = now,
+            page = C.kept,
+            rows = {},
+            prices = {},
+            routes = {},
+        }, scope, market)
+        few.shared = current(few.page, now, scope, market) and few.page.rows and few.page
+        C.few = few
+    elseif few.dirty then
+        for id in pairs(few.dirty) do
+            few.rows[id] = nil
+        end
+        few.prices, few.routes, few.dirty = {}, {}, nil
+    end
+    return few
+end
+
+local function rowFor(few, id)
+    local row = few.rows[id]
+    if row then
+        return row
+    end
+    local page = few.shared
+    local at = page and not (page.dirty and page.dirty[id]) and page.byID[id]
+    if at then
+        return page.rows[at]
+    end
+    local ctx = few.ctx
+    row = F.Data.reading(rowOf, id, ctx.recipe[id], ctx, few.history, F.Engine.clock(), few.prices)
+    row.learned = ctx.learned[id] ~= false
+    few.rows[id] = row
+    return row
+end
+
+local function collectRows(few, id, candidates, visited)
+    local list = {}
+    consumers(few.ctx, id, candidates, visited, 0)
     for recipe in pairs(candidates) do
-        local row = rows[kept.byID[recipe]]
-        if row and row.learned and not row.missing and uses(row, id) then
-            list[#list + 1] = row
+        if few.ctx.learned[recipe] ~= false then
+            local row = rowFor(few, recipe)
+            if row.learned and not row.missing and uses(row, id) then
+                list[#list + 1] = row
+            end
         end
     end
     if #list > 1 then
-        table.sort(list, function(a, b)
-            return kept.byID[a.id] < kept.byID[b.id]
-        end)
+        table.sort(list, betterProfit)
     end
     return list
 end
 
 -- Only return materials actually priced into the recipe, including those
 -- in cheaper subcrafts. A nested request must leave the outer walk intact.
-function C.rowsUsing(id, rows)
-    rows = rows or C.profits()
-    local kept, scratch = C.kept, rowsIndexScratch
-    if not kept or rows ~= kept.rows or not kept.ctx.users[id] then
+function C.rowsUsing(id)
+    local few, scratch = fewRecipes(), rowsIndexScratch
+    if not few.ctx.users[id] then
         return {}
     end
     if scratch.busy then
-        return collectRows(kept, id, {}, {})
+        return collectRows(few, id, {}, {})
     end
     scratch.busy = true
-    local ok, list = pcall(collectRows, kept, id, scratch.candidates, scratch.visited)
+    local ok, list = pcall(collectRows, few, id, scratch.candidates, scratch.visited)
     clearIndexScratch(scratch.candidates)
     clearIndexScratch(scratch.visited)
     scratch.busy = false
@@ -811,47 +894,17 @@ function C.rowsUsing(id, rows)
     return list
 end
 
-function C.materialRoutes(id, limit)
-    if not id then
-        return {}
-    end
-    local history = F.Data.market(F.db, F.Engine.scope()).history
-    local rows = C.profits()
-    -- Each entry holds the recipe rows it was worked out from. Once those rows are replaced every
-    -- entry is stale, and kept by item it held each old generation of rows (and their prices) for
-    -- good: the whole cache goes with its rows.
-    local cache = C.materialCache
-    if not cache or cache.rows ~= rows or cache.history ~= history or cache.version ~= F.Engine.version then
-        cache = { rows = rows, history = history, version = F.Engine.version, items = {} }
-        C.materialCache = cache
-    end
-    local kept = cache.items[id]
-    local function limited(list)
-        if not limit or limit >= #list then
-            return list
-        end
-        local out = {}
-        for i = 1, math.max(0, limit) do
-            out[i] = list[i]
-        end
-        return out
-    end
-    if kept then
-        return limited(kept)
-    end
-    local candidates = C.rowsUsing(id, rows)
-    if #candidates == 0 then
-        return {}
-    end
-    local unit = C.materialCost(history, id)
-    if not U.finite(unit) then
-        return {}
-    end
+local function routesOf(few, id)
     local list = {}
+    local candidates = C.rowsUsing(id)
+    local unit = candidates[1] and F.Data.reading(priced, few.history, id, few.ctx, 0, {}, nil, few.prices)
+    if not U.finite(unit) then
+        return list
+    end
     for _, row in ipairs(candidates) do
-        local value, uses = F.Market.craftValue(row, id, unit)
+        local value, count = F.Market.craftValue(row, id, unit)
         if value and value > 0 then
-            list[#list + 1] = { value = value, name = row.name, row = row, unit = unit, uses = uses }
+            list[#list + 1] = { value = value, name = row.name, row = row, unit = unit, uses = count }
         end
     end
     if #list > 1 then
@@ -859,16 +912,36 @@ function C.materialRoutes(id, limit)
             return a.value > b.value
         end)
     end
-    cache.items[id] = list
-    return limited(list)
+    return list
+end
+
+function C.materialRoutes(id, limit)
+    local few = id and fewRecipes()
+    if not few or not few.ctx.users[id] then
+        return {}
+    end
+    local list = few.routes[id]
+    if not list then
+        list = routesOf(few, id)
+        few.routes[id] = list
+    end
+    if not limit or limit >= #list then
+        return list
+    end
+    local out = {}
+    for i = 1, math.max(0, limit) do
+        out[i] = list[i]
+    end
+    return out
 end
 
 -- What one unit of the item costs to make by the cheapest recipe the character knows, and the profit
 -- of it (nil without a price to sell at); nil when nothing known makes it.
 function C.costToMake(id)
-    local each, profit
-    for _, row in ipairs(C.profits()) do
-        if row.out == id and row.learned and not row.missing then
+    local few, each, profit = fewRecipes(), nil, nil
+    for _, recipe in ipairs(few.ctx.products[id] or {}) do
+        local row = few.ctx.learned[recipe] ~= false and rowFor(few, recipe)
+        if row and row.learned and not row.missing then
             local n = math.max(1, row.n or 1)
             if not each or row.cost / n < each then
                 each, profit = row.cost / n, row.profit and row.profit / n
@@ -878,13 +951,13 @@ function C.costToMake(id)
     return each, profit
 end
 
--- Sure of a recipe's product on the route its row takes: 1 at a vendor. Returns sure, approx.
-function C.sureOf(e)
+-- Sale chance of a recipe's product on the route its row takes: 1 at a vendor. Returns saleChance, approx.
+function C.saleChanceOf(e)
     if e.route == "vendor" then
         return 1, false
     end
     if e.route then
-        return e.sure or e.approxSure, e.approx or not e.sure and e.approxSure ~= nil
+        return e.saleChance, e.approx or false
     end
 end
 
@@ -903,7 +976,7 @@ function C.unitsWanted(route)
     return math.max(0, crafts) * route.uses
 end
 
-local function betterProfit(a, b)
+function betterProfit(a, b)
     local x, y = a.profit or -math.huge, b.profit or -math.huge
     if x ~= y then
         return x > y
@@ -930,7 +1003,7 @@ local function mergePrices(previous, changed)
 end
 
 -- What one craft of the recipe costs and brings, as a row of the Crafting page.
-local function rowOf(id, r, ctx, history, now, prices)
+function rowOf(id, r, ctx, history, now, prices)
     local cost, missing = 0, nil
     local reagents, inputs = {}, nil
     local seen = r.out and { [r.out] = true } or {}
@@ -978,11 +1051,11 @@ local function rowOf(id, r, ctx, history, now, prices)
             local kind = key and U.parseKey(key)
             local left, _, paid = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
             auction, deposit = left, paid
-            -- Sure of selling one craft's products at the usual price (as Selling's).
-            row.sure, row.approx = F.Deals.sureOf(key, price, r.n, now)
+            -- Sale chance of selling one craft's products at the usual price (as Selling's).
+            row.saleChance, row.approx = F.Deals.saleChanceOf(key, price, r.n, now)
             -- Watched long enough and nobody bought one: its asking price earns nothing.
             if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
-                auction, row.sure, row.neverSold = nil, nil, true
+                auction, row.saleChance, row.neverSold = nil, nil, true
             end
         end
         local vendorValue = vendor and vendor * r.n or nil
@@ -1004,7 +1077,7 @@ local function rowOf(id, r, ctx, history, now, prices)
             }, n, F.db.settings)
             local quality = key and F.Deals.qualityAt(key, price, now)
             local verdict = F.Market.routeVerdict(routes, {
-                sure = row.sure,
+                saleChance = row.saleChance,
                 reliable = quality and quality.reliable,
             }, F.db.settings)
             if verdict then
@@ -1187,7 +1260,8 @@ end
 -- Books one craft of a saved recipe. Materials the player holds as positions (bought on the
 -- auction house) carry their cost to the products as a chain (F.Data.convert); materials not held
 -- are not counted. Nothing when no material is held. `used` ({ [itemID] = units }, C.watchCrafts): the
--- materials of a choice the craft was started with; a slot without one counts its first quality.
+-- materials of a choice the craft was started with; a slot without one counts its first quality. No
+-- `products` at all: an enchant put on an item.
 local function bookCraft(r, products, used)
     local char = F.Engine.char()
     local inputs = {}
@@ -1210,7 +1284,7 @@ local function bookCraft(r, products, used)
     for id, qty in pairs(used) do
         spend(id, qty)
     end
-    if #inputs > 0 and #products > 0 then
+    if #inputs > 0 then
         F.Data.convert(char, "craft", inputs, products, F.Engine.clock())
     end
 end
@@ -1237,7 +1311,7 @@ end
 -- makes. One craft can send several results: they share an operationID and are booked together
 -- C.RESULT_WAIT seconds after the first (the game's own list of results waits 0.35).
 C.RESULT_WAIT = 0.5
--- Seconds a cast waits for its result. Some never get one: an enchant put on an item makes no product.
+-- Seconds a cast waits for its result. Some never get one.
 C.CAST_KEEP = 10
 C.casts, C.results = {}, {}
 local chosenBy = {} -- [recipe] = the materials its last craft was started with
@@ -1277,15 +1351,26 @@ end
 
 -- A saved recipe was cast (a recipe's ID is its spell's).
 function C.onCast(spellID)
-    local r = spellID and recipes()[spellID]
-    if type(r) ~= "table" or type(r.r) ~= "table" or not r.out then
+    local enchants = F.Engine.char().enchants
+    local r = spellID and (recipes()[spellID] or enchants and enchants[spellID])
+    if type(r) ~= "table" or type(r.r) ~= "table" then
         return
     end
-    if F.AH.isRetail() then
-        local now, order = GetTime(), C_CraftingOrders.GetClaimedOrder()
+    local retail = F.AH.isRetail()
+    local order = retail and C_CraftingOrders.GetClaimedOrder()
+    -- What is made for a crafting order goes to the customer.
+    local ordered = order and order.spellID == spellID
+    -- WoW Forever has no scrolls: an enchant there is always put on an item.
+    if not r.out or r.enchant and not retail then
+        if not ordered then
+            bookCraft(r, nil, chosenBy[spellID])
+        end
+        return
+    end
+    if retail then
+        local now = GetTime()
         forgetCasts(now)
-        -- What is made for a crafting order goes to the customer.
-        if not order or order.spellID ~= spellID then
+        if not ordered then
             C.casts[#C.casts + 1] = { recipe = r, items = madeBy(spellID, r), used = chosenBy[spellID], at = now }
         end
         return
@@ -1296,15 +1381,10 @@ function C.onCast(spellID)
 end
 
 -- `data` is the event's CraftingItemResultData. Its quantity includes the units of a multicraft. The
--- reward for a first craft and an item enchanted in place are not products.
+-- reward for a first craft is not a product, nor is an item enchanted in place: that enchant only uses
+-- its materials up.
 function C.onResult(data)
-    if
-        not F.AH.isRetail()
-        or not validID(data.itemID)
-        or not validID(data.quantity)
-        or data.firstCraftReward
-        or data.isEnchant
-    then
+    if not F.AH.isRetail() or not validID(data.itemID) or not validID(data.quantity) or data.firstCraftReward then
         return
     end
     F.AH.keyFor(data.itemID, data.hyperlink) -- asks for an item not seen yet, so its kind is known when it is booked
@@ -1315,17 +1395,20 @@ function C.onResult(data)
         end
     end
     if not craft then
-        craft = { operation = operation, due = GetTime() + C.RESULT_WAIT }
+        craft = { operation = operation, due = GetTime() + C.RESULT_WAIT, enchant = data.isEnchant }
         C.results[#C.results + 1] = craft
     end
     craft[#craft + 1] = { id = data.itemID, qty = data.quantity, link = data.hyperlink }
 end
 
--- The oldest cast whose recipe makes one of the items.
+-- The oldest cast whose recipe makes one of the items, or of an enchant for an item enchanted in place.
 local function takeCast(craft)
     for i, cast in ipairs(C.casts) do
+        if craft.enchant and cast.recipe.enchant then
+            return table.remove(C.casts, i)
+        end
         for _, made in ipairs(craft) do
-            if cast.items[made.id] then
+            if not craft.enchant and cast.items[made.id] then
                 return table.remove(C.casts, i)
             end
         end
@@ -1350,7 +1433,7 @@ function C.settle(all)
                     addProduct(products, made.id, made.qty, made.link)
                 end
             end
-            bookCraft(cast.recipe, products, cast.used)
+            bookCraft(cast.recipe, not craft.enchant and products or nil, cast.used)
             F.Engine.changed()
         else
             F.Log.devTrace("craft.result", "item %d x%d fits no cast", craft[1].id, craft[1].qty)
@@ -1755,17 +1838,28 @@ function C.materialOrder(plan)
     return order
 end
 
+-- What one unit costs at each of the two, on a row both sell: the window offers the choice then.
+local function twoSources(row, history)
+    local auction = usual(history, row.id) or F.Engine.auxPrice(row.id)
+    local shop, estimated = C.merchantPrice(row.id)
+    if auction and shop and not estimated then
+        row.auctionUnit, row.shop = math.floor(auction + 0.5), shop
+    end
+    return row
+end
+
 -- Everything the plan takes, for the Buy materials window: what to buy at the auction house, and
 -- the rest, which only has to be known: units a merchant sells for less, units already held and
 -- units the player makes. An entry of the first list can have a part in the second kind too
 -- (`merchant`, `make`). `need` is the whole plan's.
 function C.materialList(plan)
     local buy, rest = {}, {}
+    local history = F.Data.market(F.db, F.Engine.scope()).history
     for _, mat in ipairs(plan and plan.all or {}) do
         local need, merchant = mat.needed or 0, mat.merchantBuy or 0
         if need > 0 then
             local row = {
-                key = mat.key or ("i:" .. mat.id),
+                key = mat.key or U.key(F.AH.kindOf(mat.id) or "item", mat.id),
                 id = mat.id,
                 name = mat.name,
                 need = need,
@@ -1775,6 +1869,9 @@ function C.materialList(plan)
                 merchantTotal = mat.merchantSpend,
                 guessed = mat.guessed,
             }
+            if mat.buy > 0 then
+                twoSources(row, history)
+            end
             if mat.buy > merchant then
                 row.qty, row.max = mat.buy - merchant, mat.auctionMax
                 row.total, row.tiers = mat.spend - mat.merchantSpend, mat.tiers
@@ -1798,32 +1895,37 @@ end
 
 -- Products that can be made at a profit from the lots, merchants and stock there are now, whatever
 -- the product sells a day (C.plan with anySales). Kept a few seconds a recipe: the page asks on
--- every redraw for each row in view.
+-- every redraw for each row in view. The rows outlive a change of the bags or the gold and this does not,
+-- so an entry holds how many of those there had been.
 C.canMakeCache = {}
 function C.canMake(row, now)
     if not row or row.missing or not row.value then
         return nil
     end
     now = now or F.Engine.clock()
-    local hit = C.canMakeCache[row.id]
-    if hit and hit.row == row and now - hit.at < 5 then
+    local hit, bags = C.canMakeCache[row.id], F.Engine.version - F.Engine.prices
+    if hit and hit.row == row and hit.bags == bags and now - hit.at < 5 then
         return hit.n
     end
     local plan = C.plan(row.id, row, nil, { anySales = true })
     local n = plan and plan.output or nil
-    C.canMakeCache[row.id] = { row = row, at = now, n = n }
+    C.canMakeCache[row.id] = { row = row, at = now, n = n, bags = bags }
     return n
 end
 
 -- C.needOrder in the two lists of C.materialList: to buy at the auction house, and at a merchant.
 function C.needList(needs)
     local buy, rest = {}, {}
+    local history = F.Data.market(F.db, F.Engine.scope()).history
     for _, w in ipairs(C.needOrder(needs)) do
         w.need = w.qty
+        twoSources(w, history)
         if w.source == "auction" then
             buy[#buy + 1] = w
         else
             rest[#rest + 1] = {
+                auctionUnit = w.auctionUnit,
+                shop = w.shop,
                 key = w.key,
                 id = w.id,
                 name = w.name,

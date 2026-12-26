@@ -1,4 +1,4 @@
-"""Modern Deals' optional ready-only view."""
+"""Modern Deals' optional ready-only view, on All and on the pages of the strategies."""
 
 import unittest
 
@@ -53,7 +53,7 @@ class ReadyOnlyTests(unittest.TestCase):
         assert(#UI.dealsForView("all") == 0, "an expired verification is not buy-ready")
         ''')
 
-    def test_ready_only_is_scoped_to_all_and_selected_rows_cannot_bypass_it(self):
+    def test_ready_only_holds_on_every_page_and_selected_rows_cannot_bypass_it(self):
         run(BASE + r'''
         UI.selected = stale.key
         assert(#UI.dealsForView("all") == 1 and UI.dealsForView("all")[1].key == ready.key,
@@ -62,7 +62,9 @@ class ReadyOnlyTests(unittest.TestCase):
         UI.refreshDeals()
         assert(UI.selected == nil, "a hidden selected row is dropped from the detail pane")
         local vendor = UI.dealsForView("vendor")
-        assert(#vendor == 2, "the dedicated strategy page still shows both deals")
+        assert(#vendor == 1 and vendor[1].key == ready.key, "the strategy page hides it too")
+        s.allReadyOnly = false
+        assert(#UI.dealsForView("vendor") == 2)
         ''')
 
     def test_empty_ready_only_state_explains_manual_refresh_without_starting_checks(self):

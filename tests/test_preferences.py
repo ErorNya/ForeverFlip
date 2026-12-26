@@ -87,7 +87,7 @@ class FieldTests(unittest.TestCase):
                     assert(got and near(got, 78), 'refused ' .. typed)
                 end
                 assert(R.read('alertDuration', 'exact', '6') == 6 and R.read('alertDuration', 'exact', '6s') == 6)
-                assert(R.read('allMinSure', 'exact', '50%%') == .5)
+                assert(R.read('allMinSaleChance', 'exact', '50%%') == .5)
                 assert(R.read('minProfit', 'exact', '5с') == 5, 'the Cyrillic letter of the same key')
                 for _, bad in ipairs({ '0.78y', 'x', '0.78xx', '78' }) do
                     assert(R.read('uiScalePercent', 'exact', bad) == nil, 'took ' .. bad)
@@ -708,7 +708,7 @@ class StrategyTests(unittest.TestCase):
         R.apply(s, { allMaxGold = .001 }, { allMaxGold = 'percent' })
         assert(select(2, shown()) == 7, 'a tenth of a percent of 100g is 10s')
         R.apply(s, { allMaxGold = 0 }, { allMaxGold = 'exact' })
-        s.allMinSure = .8
+        s.allMinSaleChance = .8
         local rows = shown()
         assert(not rows.flip and not rows.median, 'a market reset is a resale too')
         assert(not rows.transfer, 'the goods of a trip have to sell at the other house')
@@ -716,7 +716,7 @@ class StrategyTests(unittest.TestCase):
         F.Deals.houseSales = function() return 2, .9, false end
         F.Engine.changed()
         assert(shown().transfer, 'likely to sell there')
-        s.allMinSure = 0
+        s.allMinSaleChance = 0
         s.minProfit, s.profileLimits = 500, true
         rows = shown()
         assert(not rows.flip and not rows.bids and rows.vendor and rows.shop, 'the profile limits')''')
@@ -741,7 +741,7 @@ class StrategyTests(unittest.TestCase):
             with self.subTest(window=build.__name__):
                 build().execute(SETUP + TWO_HOUSES + r'''
                 local R, s = F.Rules, F.db.settings
-                s.profileLimits, s.allMinSure, s.allMaxGold = false, 0, 0
+                s.profileLimits, s.allMinSaleChance, s.allMaxGold = false, 0, 0
                 money = 100000
                 local markets = F.db.markets
                 markets[home] = markets[home] or { history = {} }
@@ -785,12 +785,12 @@ class StrategyTests(unittest.TestCase):
                 end
                 UI.refresh()
                 assert(not text:find('Hidden', 1, true), text)
-                s.allMinSure = .6
+                s.allMinSaleChance = .6
                 F.Engine.changed() UI.refresh()
-                assert(text:find('Hidden in All: 3 below Minimum Sure 60%', 1, true), text)
+                assert(text:find('Hidden by the filters: 3 below Minimum sale chance 60%', 1, true), text)
                 -- The Modern window shows one line of the box and a count that stays with a deal selected.
                 if not UI.classic then
-                    assert(first:find('Hidden in All', 1, true), first)
+                    assert(first:find('Hidden by the filters', 1, true), first)
                     assert(UI.kpis.tiles[1].sub:GetText():find('3 hidden', 1, true), UI.kpis.tiles[1].sub:GetText())
                 end
                 R.apply(s, { allMaxGold = .005 }, { allMaxGold = 'exact' })

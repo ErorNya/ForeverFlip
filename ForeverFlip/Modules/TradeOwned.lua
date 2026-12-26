@@ -217,8 +217,8 @@ function T.onAuctionCreated(auctionID)
             amount = l.price * l.qty,
             deposit = l.deposit,
             hours = l.hours,
-            sure = l.sure,
-            sureOne = l.sureOne,
+            saleChance = l.saleChance,
+            saleHours = l.saleHours,
             perDay = l.perDay,
         })
         F.Engine.notify("posted")

@@ -80,12 +80,19 @@ local function nameOf(key, id)
     return id and ("item:" .. id) or key
 end
 
+local function usualOf(key, history)
+    local h = key and history[key]
+    local usual = h and not U.otherLanguage(key) and F.Market.usual(h)
+    if U.finite(usual) and usual > 0 then
+        return usual, h
+    end
+end
+
 -- Usual price and Est./day (at the usual price) of an item, and its history; nil without a price.
 function A.estimate(key, history, job, over)
     history = history or historyOf()
-    local h = key and history[key]
-    local usual = h and not U.otherLanguage(key) and F.Market.usual(h)
-    if not U.finite(usual) or usual <= 0 then
+    local usual, h = usualOf(key, history)
+    if not usual then
         return nil
     end
     local sale = F.Deals.saleability(key, h, usual, job and job.now or clock(), history, job, over)
@@ -212,9 +219,14 @@ function A.capital()
     return { cash = cash, stock = stock, total = total, stockShare = total > 0 and stock / total or 0 }
 end
 
--- What a deal is expected to bring: a resale's profit weighed by its chance to sell
+-- What a deal is expected to bring: a resale's profit weighted by Sale chance
 -- and what is left when it does not (Market.expectedProfit); a merchant always pays.
 function A.gain(d)
+    if d.forecast and (d.mode == "flip" or d.mode == "median") then
+        local p = F.Deals.dealSaleChance(d)
+        -- A missing forecast cannot justify spending the projected profit.
+        return p and F.Market.dealExpected(d, p) or 0
+    end
     if d.mode ~= "vendor" and U.finite(d.ev) then
         return d.ev
     end
@@ -237,16 +249,17 @@ function A.turnover(d)
         end
         days = math.max(1, d.qty or 1) / per
     end
-    return A.gain(d) / d.cost / math.max(days, 1 / 24), days
+    local gain = A.gain(d)
+    return gain / d.cost / math.max(days, 1 / 24), days, gain
 end
 
 -- The deals found now, fastest money first (at most n).
 function A.fastDeals(n)
     local out = {}
-    for _, d in ipairs(F.Deals.list or {}) do
-        local t, days = A.turnover(d)
-        if t and not d.over and d.profit > 0 and A.gain(d) > 0 then
-            out[#out + 1] = { deal = d, turnover = t, days = days, gain = A.gain(d) }
+    for _, d in ipairs(F.Deals.shown()) do
+        local t, days, gain = A.turnover(d)
+        if t and not d.over and d.profit > 0 and gain > 0 then
+            out[#out + 1] = { deal = d, turnover = t, days = days, gain = gain }
         end
     end
     table.sort(out, function(a, b)
@@ -620,22 +633,33 @@ function A.processing(group)
         wanted[id] = true
     end
     local history = historyOf()
-    local out = {}
+    local out, prices = {}, {}
+    local function priceOf(id)
+        if prices[id] == nil then
+            prices[id] = usualOf(F.AH.keyFor(id) or U.key("commodity", id), history) or false
+        end
+        return prices[id]
+    end
+    local function materials(r)
+        local uses, mats = false, 0
+        for _, m in ipairs(r.r) do
+            uses = uses or wanted[m[1]] == true
+        end
+        for _, m in ipairs(uses and r.r or {}) do
+            local usual = priceOf(m[1])
+            if not usual then
+                return 0
+            end
+            mats = mats + usual * (m[2] or 1)
+        end
+        return mats
+    end
     for _, r in pairs(char().recipes or {}) do
         if type(r) == "table" and type(r.r) == "table" and r.out then
-            local uses, mats, ok = false, 0, true
-            for _, m in ipairs(r.r) do
-                uses = uses or wanted[m[1]] == true
-                local usual = A.estimate(F.AH.keyFor(m[1]) or U.key("commodity", m[1]), history)
-                if not usual then
-                    ok = false
-                    break
-                end
-                mats = mats + usual * (m[2] or 1)
-            end
-            local outKey = F.AH.keyFor(r.out) or U.key("commodity", r.out)
-            local product = ok and uses and A.estimate(outKey, history)
-            if product and mats > 0 then
+            local mats = materials(r)
+            local product = mats > 0 and priceOf(r.out)
+            if product then
+                local outKey = F.AH.keyFor(r.out) or U.key("commodity", r.out)
                 local item = U.parseKey(outKey)
                 local value = F.Market.unitNet(r.out, item.kind, outKey, product) * math.max(1, r.n or 1)
                 out[#out + 1] = { name = r.name, value = value, mats = mats, gain = (value - mats) / mats }
@@ -709,12 +733,15 @@ end
 -- without that: it would take 2.5 to 6.6 seconds of work every ten minutes in game and change nothing
 -- but which prices are a day old, and that is asked of the rows kept (judgeAge). The records are read in place
 -- (Data.reading).
+-- An item that joined a house or came in another player's scan is compared alone, and the other rows
+-- stay (Share.changesSince): with every item compared again, one new item cost five seconds of work,
+-- about 30 times in 25 minutes. The items of A.HOUSES_CATCH_UP seconds go together, for the chip those
+-- of A.HOUSES_COUNT_WAIT.
 A.HOUSES_SECONDS = 600
+A.HOUSES_CATCH_UP, A.HOUSES_COUNT_WAIT = 10, 60
 local function housesStamp()
     local parts = { tostring(F.Engine.house), tostring(F.Locale.current), tostring(U.itemRevision) }
     local live = F.Scan.last
-    local received = F.Share and F.Share.received and F.Share.received[1]
-    parts[#parts + 1] = tostring(received and received.got)
     local realm = F.Engine.realm()
     for scope, m in pairs(F.db.markets or {}) do
         if type(scope) == "string" and type(m) == "table" and scope:sub(1, #realm + 1) == realm .. "-" then
@@ -735,8 +762,6 @@ local function housesStamp()
                 .. tostring(m.siteBody)
                 .. "/"
                 .. tostring(m.siteSalesBody)
-                .. "/"
-                .. tostring(F.Share.historyRevision[m.history])
                 .. "/"
                 .. tostring(m.syncScanAt)
         end
@@ -840,7 +865,28 @@ local function houseScopes()
     return scopes
 end
 
-local function housesJob(stamp)
+-- How far the change log of each house goes.
+local function changesSeen(scopes)
+    local seen = {}
+    for _, scope in ipairs(scopes) do
+        seen[scope] = F.Share.changeCount(historyOf(scope))
+    end
+    return seen
+end
+
+-- The items changed since the comparison `c` kept: nil when none did, false when the logs do not tell.
+local function changedItems(c)
+    local keys = {}
+    for _, scope in ipairs(houseScopes()) do
+        if not F.Share.changesSince(historyOf(scope), c.seen[scope] or 0, keys) then
+            return false
+        end
+    end
+    return next(keys) ~= nil and keys or nil
+end
+
+-- `changed`: the only items to compare, for the rows of the comparison `kept`.
+local function housesJob(stamp, why, changed, kept)
     local scopes = houseScopes()
     local legs = {}
     for i, from in ipairs(scopes) do
@@ -848,7 +894,30 @@ local function housesJob(stamp)
             legs[#legs + 1] = { from = from, to = scopes[j] }
         end
     end
-    return { scopes = scopes, legs = legs, leg = 1, out = {}, here = F.Engine.scope(), now = clock(), stamp = stamp }
+    if why then
+        F.Log.trace("houses.compare", "%s", why)
+    end
+    return {
+        scopes = scopes,
+        legs = legs,
+        leg = 1,
+        out = {},
+        here = F.Engine.scope(),
+        now = clock(),
+        stamp = stamp,
+        seen = changesSeen(scopes),
+        changed = changed,
+        kept = kept,
+    }
+end
+
+local function changedKeys(job, fromHistory, toHistory)
+    job.keys, job.cursor = {}, 1
+    for key in pairs(job.changed) do
+        if fromHistory[key] and toHistory[key] then
+            job.keys[#job.keys + 1] = key
+        end
+    end
 end
 
 -- The items both houses know, listed before they are compared: a scan may add items between two
@@ -892,7 +961,9 @@ local function housesSome(job, over)
     while job.leg <= #job.legs do
         local leg = job.legs[job.leg]
         local fromHistory, toHistory = historyOf(leg.from), historyOf(leg.to)
-        if not job.keys and not sharedKeys(job, leg, fromHistory, toHistory, over) then
+        if not job.keys and job.changed then
+            changedKeys(job, fromHistory, toHistory)
+        elseif not job.keys and not sharedKeys(job, leg, fromHistory, toHistory, over) then
             return false
         end
         local cut, reverseCut = F.Engine.cutFor(leg.to), F.Engine.cutFor(leg.from)
@@ -915,6 +986,15 @@ local function housesSome(job, over)
             end
         end
         job.leg, job.keys = job.leg + 1, nil
+    end
+    if job.kept then
+        local rows = job.kept.result[1]
+        for _, row in ipairs(rows) do
+            if not job.changed[row.key] then
+                job.out[#job.out + 1] = row
+            end
+        end
+        job.out.judged = rows.judged
     end
     table.sort(job.out, function(a, b)
         if a.fresh ~= b.fresh then
@@ -975,14 +1055,26 @@ function A.houses(defer)
         return {}, #houseScopes()
     end
     local stamp = housesStamp()
+    local changed
     if ready and c.stamp == stamp and now >= c.at and (defer == "count" or now - c.at < A.HOUSES_SECONDS) then
-        judgeAge(c, now)
-        return unpack(c.result)
+        local wait = defer == "count" and A.HOUSES_COUNT_WAIT or A.HOUSES_CATCH_UP
+        if not A.housesJob and now - c.updated >= wait then
+            changed = changedItems(c)
+        end
+        if changed == nil then
+            judgeAge(c, now)
+            return unpack(c.result)
+        end
     end
     if ready or defer then
         local job = A.housesJob
         if not job or job.here ~= scope or job.stamp ~= stamp then
-            job = housesJob(stamp)
+            local why = changed and "changed items"
+                or changed == false and "more changes than the log keeps"
+                or not ready and "first"
+                or c.stamp ~= stamp and "new data: " .. c.stamp .. " -> " .. stamp
+                or "age"
+            job = housesJob(stamp, why, changed, changed and c)
             if not ready and #job.legs == 0 then
                 A.housesJob = nil
                 return {}, #job.scopes
@@ -996,8 +1088,9 @@ function A.houses(defer)
         return nil, #job.scopes
     end
     A.housesJob = nil
+    local seen = changesSeen(houseScopes())
     local result = { A.compareHouses() }
-    cache.houses = { scope = scope, at = now, result = result, stamp = stamp }
+    cache.houses = { scope = scope, at = now, updated = now, result = result, stamp = stamp, seen = seen }
     return unpack(result)
 end
 
@@ -1026,12 +1119,20 @@ function A.housesStep()
     if F.Data.reading(housesSlice, job) then
         local stamp = housesStamp()
         if job.stamp ~= stamp then
-            A.housesJob = housesJob(stamp)
+            A.housesJob = housesJob(stamp, "new data meanwhile: " .. job.stamp .. " -> " .. stamp)
             A.housesJob.waited = job.waited
             return
         end
         A.housesJob = nil
-        cache.houses = { scope = job.here, at = job.now, result = { job.out, #job.scopes }, stamp = job.stamp }
+        cache.houses = {
+            scope = job.here,
+            at = job.kept and job.kept.at or job.now, -- the age of the rows that stayed
+            updated = job.now,
+            judged = job.kept and job.kept.judged,
+            result = { job.out, #job.scopes },
+            stamp = job.stamp,
+            seen = job.seen,
+        }
         F.Engine.changed()
     end
 end
@@ -1334,7 +1435,7 @@ function A.flushBags()
         A.bagsDirty = nil
         cache.warehouse = nil
         c.stock.at = clock()
-        F.Engine.changed()
+        F.Engine.changed(true)
     else
         A.bagsDirty = nil
     end
@@ -1520,7 +1621,7 @@ function A.plan()
         end
     end
     local deals, dealGold, bought = 0, 0, {}
-    for _, d in ipairs(F.Deals.list or {}) do
+    for _, d in ipairs(F.Deals.shown()) do
         if not d.over and U.finite(d.profit) and d.profit > 0 and (d.qty or 0) > 0 then
             local gain = math.max(0, A.gain(d))
             deals, dealGold = deals + 1, dealGold + gain

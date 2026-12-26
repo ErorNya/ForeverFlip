@@ -36,20 +36,19 @@ class CraftingTests(unittest.TestCase):
     def test_material_routes_keep_only_the_current_rows(self):
         run(CRAFT + '''fire('TRADE_SKILL_SHOW')
         local C=F.Crafting
+        local row=C.profits()[1]
         local first=C.materialRoutes(10)
-        assert(#first==1 and first[1].row==C.profits()[1],'the recipe is a route for its material')
+        assert(#first==1 and first[1].row==row,'the recipe is a route for its material')
         assert(C.materialRoutes(10)[1]==first[1],'same rows: the routes are reused')
-        local rows=C.profits()
         for n=1,40 do
           F.Engine.changed()
           local list=C.materialRoutes(10)
           assert(#list==1 and list[1].value==first[1].value and list[1].name==first[1].name)
           C.materialRoutes(51)
         end
-        local cache=C.materialCache
-        assert(cache.rows==C.profits() and cache.rows~=rows,'only the newest rows are held')
+        assert(C.few.routes[10][1].row~=row,'only the newest rows are held')
         local n=0
-        for _ in pairs(cache.items) do n=n+1 end
+        for _ in pairs(C.few.routes) do n=n+1 end
         assert(n==1,'one entry per item of the current rows (51 has no route): '..n)''')
 
     def test_merchant_price_is_used_when_cheaper(self):
@@ -71,7 +70,7 @@ class CraftingTests(unittest.TestCase):
         local UI = F.UI
         UI.show('crafting')
         local loss = {id=9001, out=51, cost=900, value=800, profit=-100, route='auction'}
-        local gain = {id=9002, out=50, cost=100, value=350, profit=250, route='auction', sure=.25, risk=10}
+        local gain = {id=9002, out=50, cost=100, value=350, profit=250, route='auction', saleChance=.25, risk=10}
         F.Crafting.profits = function() return {loss, gain} end
         UI.refreshCrafting()
         local totals, money = UI.craftTotals, F.Util.tileMoney
@@ -83,9 +82,9 @@ class CraftingTests(unittest.TestCase):
         assert(tiles[1].value:GetText()=='2 items',tiles[1].value:GetText())
         assert(tiles[2].sub:GetText()=='Materials of one craft')
         assert(tiles[3].sub:GetText()=='after fees')
-        assert(tiles[4].sub:GetText()=='weighted by Sure')
+        assert(tiles[4].sub:GetText()=='weighted by Sale chance')
         assert(UI.craftTable.rows[1].cols[4]:GetText():find('-'..F.Util.money(100),1,true))
-        gain.sure = 0
+        gain.saleChance = 0
         UI.refreshCrafting()
         assert(tiles[4].value:GetText()==money(70)) -- 180 left - 10 deposit - 100
         gain.route, gain.risk = 'vendor', 0
@@ -163,22 +162,22 @@ class CraftingTests(unittest.TestCase):
         assert(key==nil and asset==123456,'an unknown market key must not hide a known item')
         assert(view.name:GetText()=='Bolt of Linen Cloth' and view.h==nil)''')
 
-    def test_every_sure_column_pairs_the_percentage_with_a_reusable_bar(self):
+    def test_every_sale_chance_column_pairs_the_percentage_with_a_reusable_bar(self):
         run(CRAFT + """
         fire('TRADE_SKILL_SHOW')
         local UI=F.UI
         UI.show('crafting')
         for _,list in ipairs({UI.craftTable,UI.dealTable,UI.sellTable,UI.bidTable}) do
-            for _,r in ipairs(list.rows) do assert(r.sureBar and r.sureBar.fill and r.sureBar.track) end
+            for _,r in ipairs(list.rows) do assert(r.chanceBar and r.chanceBar.fill and r.chanceBar.track) end
         end
         local row=UI.craftTable.rows[1]
         local data=assert(row.recipe)
         F.Crafting.profits=function() return {data} end
-        local bar=row.sureBar
+        local bar=row.chanceBar
         local w
         bar.fill.SetWidth=function(_,v) w=v end
-        local function check(route, sure, approx, text, width)
-            data.route,data.sure,data.approxSure=route,sure,approx
+        local function check(route, saleChance, approx, text, width)
+            data.route,data.saleChance,data.approx=route,saleChance,approx
             UI.refreshCrafting()
             assert(row.cols[7]:GetText():find(text,1,true), row.cols[7]:GetText())
             assert(bar.track:IsShown()==(width~=nil))
@@ -186,8 +185,8 @@ class CraftingTests(unittest.TestCase):
             if width and width>0 then assert(w==math.max(1,math.floor(width+.5)),w) end
         end
         check('auction',.04,nil,'4%',2)
-        check('auction',nil,.1,'~10%',4)
-        check('vendor',.1,nil,'100%',UI.SURE_BAR)
+        check('auction',.1,true,'~10%',4)
+        check('vendor',.1,nil,'100%',UI.CHANCE_BAR)
         check('auction',0,nil,'0%',0)
         check('auction',nil,nil,'—',nil)
         check(nil,nil,nil,'—',nil)

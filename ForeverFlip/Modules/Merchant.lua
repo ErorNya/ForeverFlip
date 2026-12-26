@@ -239,7 +239,7 @@ end
 local function bookPurchase(w, n)
     local c = F.Engine.char()
     local cost = math.ceil(w.unit * n)
-    local mode = w.shop and "shop" or "flip"
+    local mode = w.mode or w.shop and "shop" or "flip"
     F.Data.addPosition(c, w.key, w.name, n, cost, mode, w.exit, F.Engine.clock())
     F.Data.log(c, {
         at = F.Engine.clock(),
@@ -257,6 +257,22 @@ local function bookPurchase(w, n)
         F.Shopping.bought(w.key, n, nil, { shoppingRule = w.shop, cost = cost })
     end
     F.Engine.changed()
+end
+
+-- Books a purchase as its units reach the bags, counted from the `before` they held.
+local function awaitPurchase(w, id, qty, before)
+    V.track({
+        kind = "buy",
+        key = w.key,
+        qty = qty,
+        wait = V.BUY_WAIT,
+        seen = function()
+            return F.Crafting.have(id, true) - before
+        end,
+        onDone = function(n)
+            bookPurchase(w, n)
+        end,
+    })
 end
 
 -- Buys the suggested quantity of one offer (a click) and books it as stock for resale. In calls of at
@@ -289,22 +305,41 @@ function V.buy(offer)
         exit = offer.exit,
         shop = offer.shop,
     }
-    local before = F.Crafting.have(id, true)
-    V.track({
-        kind = "buy",
-        key = offer.key,
-        qty = qty,
-        wait = V.BUY_WAIT,
-        seen = function()
-            return F.Crafting.have(id, true) - before
-        end,
-        onDone = function(n)
-            bookPurchase(w, n)
-        end,
-    })
+    awaitPurchase(w, id, qty, F.Crafting.have(id, true))
+    V.sending = true
     send(offer.index, qty, stack, bundle)
+    V.sending = nil
     V.settle()
     return true, qty
+end
+
+-- What merchants sell for the professions: thread, vials, flux, dyes.
+local function supply(id)
+    return id and (F.Static.supplies[id] or F.Crafting.VENDOR_REAGENTS[id])
+end
+
+-- A supply bought any other way, in the game's own window or in the goods list, so that the crafts it
+-- goes into count its price. It is for the player's own use unless the item is held for something else.
+-- Runs after the game's BuyMerchantItem.
+function V.onBuy(index, quantity)
+    if V.sending then
+        return
+    end
+    local name, price, stack, _, _, extended = merchantInfo(index)
+    local link = GetMerchantItemLink(index)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local key = supply(id) and F.AH.keyFor(id, link)
+    if not key or extended or (price or 0) <= 0 then
+        return
+    end
+    stack = math.max(1, stack or 1)
+    local held = F.Engine.char().positions[key]
+    awaitPurchase({
+        key = key,
+        name = U.linkName(link) or name or key,
+        unit = price / stack,
+        mode = held and held.mode or "shop",
+    }, id, quantity or stack, F.Crafting.have(id, true) + underWay(key))
 end
 
 -- Refused by hand
@@ -350,6 +385,9 @@ end
 function V.hook()
     if not V.hooked then
         V.hooked = F.Compat.onUseBagItem(V.onUse)
+        if hooksecurefunc and BuyMerchantItem then
+            hooksecurefunc("BuyMerchantItem", V.onBuy)
+        end
     end
 end
 
@@ -536,6 +574,59 @@ function V.learnLimited(now)
             F.db.limited[id] = e
         end
     end
+end
+
+-- Who sells the supplies of the professions, and where the player stood at their window.
+-- F.db.sellers[itemID][name] = { map, x, y, at }.
+function V.learnSellers(now)
+    now = now or F.Engine.clock()
+    local npc = UnitName and UnitName("npc")
+    local map, x, y = F.Compat.playerSpot()
+    if not npc or not map then
+        return
+    end
+    for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
+        local _, price, _, available, _, extended = merchantInfo(i)
+        local link = GetMerchantItemLink and GetMerchantItemLink(i)
+        local id = link and tonumber(link:match("item:(%d+)"))
+        if supply(id) and not extended and (available or -1) < 0 and (price or 0) > 0 then
+            F.db.sellers = F.db.sellers or {}
+            F.db.sellers[id] = F.db.sellers[id] or {}
+            F.db.sellers[id][npc] = { map = map, x = x, y = y, at = now }
+        end
+    end
+end
+
+-- Where to buy `id` from a merchant: { name, map, x, y }. One the player visited before the built-in
+-- list, which is of WoW Forever; of each, one on the player's own map first.
+function V.seller(id)
+    local here = F.Compat.playerSpot()
+    local best
+    local function offer(name, s)
+        local near = s.map == here
+        local bestNear = best and best.map == here
+        local newer = best and (s.at or 0) > (best.at or 0)
+        if not best or near and not bestNear or near == bestNear and (newer or not s.at and name < best.name) then
+            best = { name = name, map = s.map, x = s.x, y = s.y, at = s.at }
+        end
+    end
+    for name, s in pairs(F.db.sellers and F.db.sellers[id] or {}) do
+        offer(name, s)
+    end
+    if best or F.AH.isRetail() then
+        return best
+    end
+    local side = UnitFactionGroup and UnitFactionGroup("player")
+    for _, m in ipairs(F.Static.merchants) do
+        if m.side == side then
+            for _, sold in ipairs(m.items) do
+                if sold == id then
+                    offer(m.name, m)
+                end
+            end
+        end
+    end
+    return best
 end
 
 function V.learnBuyback(now)

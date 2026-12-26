@@ -592,13 +592,19 @@ local function runPurchase(d)
 end
 
 -- The deals a run can buy, each as (deal, profit) to fn, in F.Deals.list order. One the page's quick
--- filter hides is never bought.
+-- filter or the filters of Settings, Buying hide is never bought.
 local function eachRunDeal(fn)
-    local only = F.Engine.screen().onlyDeals
+    local only, allowed = F.Engine.screen().onlyDeals, F.DealAll.buyFilter("vendor")
     for _, entry in ipairs(F.Deals.list) do
         -- A lot that pays both ways is bought here as its vendor deal (Deals.route).
         local d = F.Deals.route(entry, "vendor")
-        if d and not (T.run and T.run.skipped[d.key]) and (not only or only[d.key]) then
+        if
+            d
+            and not (T.run and T.run.skipped[d.key])
+            and (not only or only[d.key])
+            and F.Deals.listsKind(entry)
+            and (not allowed or allowed(d))
+        then
             local qty, cost = runFigures(d)
             if qty >= 1 then
                 fn(d, qty * d.exit - cost)
@@ -1242,6 +1248,7 @@ local CHAT_LINES = {
     { "ERR_AUCTION_SOLD_S", "sold" },
     { "ERR_AUCTION_EXPIRED_S", "expired" },
 }
+-- True when the line was about an auction.
 function T.onChat(msg)
     if U.secret(msg) or type(msg) ~= "string" then
         return
@@ -1251,7 +1258,7 @@ function T.onChat(msg)
         local text = pattern and msg:match(pattern)
         if text then
             tell("chat", line[2], text)
-            return
+            return true
         end
     end
 end
@@ -1494,14 +1501,13 @@ function T.post(item, qty, price, duration, bid)
         hours = T.DURATION_HOURS[duration], -- what the post went for (outcomeFigures)
         scope = F.Engine.scope(), -- the house whose own-auction list holds its auctions (T.onOwned)
     }
-    -- The Sure and Est./day the pages show at posting time, kept on the journal entry so Analytics can
-    -- set them against what sold. `sureOne` marks that Sure as one of the price alone: older entries
-    -- predicted the whole quantity.
-    local okSure, sure = pcall(F.Deals.sureOf, item.key, price, qty, listing.at)
-    if not okSure then
-        F.Engine.report("post Sure: " .. tostring(sure))
-    elseif U.finite(sure) then
-        listing.sure, listing.sureOne = math.floor(sure * 1000 + 0.5) / 1000, true
+    -- Keep the batch forecast and its own horizon, even if the player
+    -- changes the default duration before the sale reaches the journal.
+    local okChance, saleChance = pcall(F.Deals.saleChanceOf, item.key, price, qty, listing.at, nil, listing.hours)
+    if not okChance then
+        F.Engine.report("post Sale chance: " .. tostring(saleChance))
+    elseif U.finite(saleChance) then
+        listing.saleChance, listing.saleHours = math.floor(saleChance * 1000 + 0.5) / 1000, listing.hours
     end
     local record = F.Data.market(F.db, listing.scope).history[item.key]
     local okSale, sale = pcall(F.Deals.rateOf, item.key, record, price, listing.at, qty)
@@ -1700,7 +1706,7 @@ end
 -- posts no more than the player's units per post, and the item gets no more lots than its cap
 -- (Settings, Selling). Second value when that leaves none: "reserve" or "cap". `held`: the units
 -- in the bags, when the caller has counted them.
-function T.postQuantity(item, available, held)
+function T.postQuantity(item, available, held, anyLots)
     local s = F.db.settings
     available = math.max(0, available or 0)
     if (tonumber(s.reserveShare) or 0) <= 0 and (tonumber(s.listingCap) or 0) <= 0 and not M.postUnits(s, 2) then
@@ -1718,6 +1724,7 @@ function T.postQuantity(item, available, held)
     local commodity = item.kind == "commodity"
     local sellable = math.max(1, all - reserve)
     local cap = M.lotCap(s, commodity and math.ceil(sellable / (per or sellable)) or sellable)
+    cap = not anyLots and cap or nil
     if cap and lots >= cap then
         return 0, "cap"
     end
@@ -1730,8 +1737,9 @@ end
 
 -- The units one click posts of an item the player picked: what the limits let it take, and when the
 -- reserve or the cap leaves none, as many as one post takes of a stack or one of anything else.
-function T.approvedQuantity(item, available, held)
-    local qty = T.postQuantity(item, available, held)
+-- `anyLots`: the player picked the item, so the listing cap takes nothing off (the button warns).
+function T.approvedQuantity(item, available, held, anyLots)
+    local qty = T.postQuantity(item, available, held, anyLots)
     if qty >= 1 or (available or 0) < 1 then
         return qty
     elseif item.kind ~= "commodity" then
@@ -1868,16 +1876,17 @@ end
 
 T.readPrices = readAhead
 
--- The model's patient sale: the price sales of the item usually reach, its 14-day median
--- (Market.marketReference), at least a copper over the quick price. Nil without a median.
+-- The 14-day median is a possible patient price only when it
+-- represents an actual improvement over the competitive listing.
 function T.patientPrice(key, quick)
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
-    local ref = M.marketReference(type(h) == "table" and h or nil, clock())
-    local median = ref and ref.combined and ref.combined.median
+    local points = M.dayPrices(type(h) == "table" and h.days or nil, clock(), M.REF_DAYS, "m")
+    local median = M.priceStats(points).median
     if not U.finite(median) or median <= 0 then
         return nil
     end
-    return math.floor(math.max(median, (quick or 0) + 1) + 0.5)
+    local target = U.stepDown(math.floor(median + 0.5))
+    return target > (quick or 0) and target or nil
 end
 
 -- The post bar's Sale switch: "auto" (the default), "quick" or "patient".
@@ -1886,16 +1895,13 @@ function T.saleSetting()
     return (mode == "quick" or mode == "patient") and mode or "auto"
 end
 
--- Auto picks Patient only when waiting pays and the item sells often enough to go at the usual
--- price within an auction's time: the usual price at least T.AUTO_GAIN over the quick one, and
--- sales at that price that take the whole stack in T.AUTO_DAYS days. Otherwise it sells Quick.
+-- When no probability can be estimated but volume is measured, only
+-- wait for a gain of at least 10% with at most two days of stock.
 T.AUTO_GAIN = 0.10
 T.AUTO_DAYS = 2
 
--- Whether Auto would sell `key` Patient, and why: "gain" (it pays little more), "sales" (no sales
--- known at the usual price), "slow" (the stack would take too long) or "patient".
-function T.autoChoice(key, quick, qty)
-    local patient = U.finite(quick) and quick > 0 and T.patientPrice(key, quick)
+function T.autoChoice(key, quick, qty, patient)
+    patient = patient or U.finite(quick) and quick > 0 and T.patientPrice(key, quick)
     if not patient then
         return false, "sales"
     end
@@ -1904,7 +1910,7 @@ function T.autoChoice(key, quick, qty)
         return false, "gain", gain
     end
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
-    local s = M.saleability(type(h) == "table" and h or nil, patient, clock())
+    local s = F.Deals.rateOf(key, h, patient, clock(), qty)
     local perDay = s and s.known and U.finite(s.perDay) and s.perDay or nil
     if not perDay or perDay <= 0 then
         return false, "sales", gain
@@ -1915,19 +1921,122 @@ function T.autoChoice(key, quick, qty)
     return true, "patient", gain, perDay
 end
 
--- Whether `key` sells at the patient price as the Sale switch is set (Auto decides per item).
-function T.patientFor(key, quick, qty)
-    local mode = T.saleSetting()
-    if mode == "auto" then
-        return (T.autoChoice(key, quick, qty))
+-- Try the highest supported level first. If the remaining queue makes
+-- this batch unlikely to sell, step down to the next observed level.
+local function patientAt(plan, high, usual, paid, typical, now)
+    while high > plan.quick do
+        local p, approx = F.Deals.saleChanceOf(plan.key, high, plan.qty, now, nil, plan.horizon)
+        if not U.finite(p) or p >= M.SALE_UNLIKELY then
+            plan.patient, plan.patientChance, plan.patientApprox = high, p, approx
+            return
+        end
+        high = math.max(usual < high and usual or 0, paid < high and paid or 0, typical < high and typical or 0)
     end
-    return mode == "patient"
+end
+
+-- Rank prices over the same horizon. Only the winner needs a second
+-- probability if its selected term is shorter than that horizon.
+local function planAt(plan, price, now, slice)
+    local key, qty = plan.key, plan.qty
+    local chance, approx
+    if price == plan.patient then
+        chance, approx = plan.patientChance, plan.patientApprox
+    else
+        chance, approx = F.Deals.saleChanceOf(key, price, qty, now, nil, plan.horizon)
+    end
+    local d, risk, hours, cuts, score
+    if U.finite(chance) then
+        if plan.fixed then
+            d = plan.fixed
+            plan.risk = plan.risk or T.depositFor(key, qty, d) or 0
+            risk = plan.risk
+        else
+            d, risk, hours, cuts = T.planTerm(plan, price, slice)
+        end
+        score = M.listingValue(M.net(price, qty), 0, chance, plan.vendor, plan.worth, risk, hours, cuts, d)
+    end
+    if not plan.price or score and (not plan.score or score > plan.score) then
+        plan.price, plan.score, plan.duration = price, score, d
+        plan.chance, plan.approx = chance, approx
+    end
+end
+
+-- One calculation per row of this redraw. A typed price belongs only to
+-- the selected row. A manually chosen time still applies to every price.
+function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
+    local key, now = item.key, clock()
+    qty = math.max(1, math.floor(qty or item.count or 1))
+    local mode, setting = T.saleSetting(), F.db.settings.duration
+    local fixed = T.DURATION_HOURS[setting] and setting or nil
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    local usual = M.usual(h)
+    quick = quick and math.max(U.stepDown(quick), U.stepUp(floor or 0)) or 0
+    local plan = { key = key, qty = qty, quick = quick, fixed = fixed, horizon = T.DURATION_HOURS[fixed or 3] }
+    local cap, paid, typical
+    local a, b, c
+    if quick > 0 and not (priceOnly and mode == "quick") then
+        cap, paid, typical = M.saleLevels(h)
+        local target = (not cap or cap > quick) and (T.patientPrice(key, quick) or cap)
+        if target then
+            local limit = T.postLimit(usual, h, cap or 0)
+            local high = U.stepDown(math.min(target, cap or target, limit or target))
+            if high > quick then
+                a, b, c = U.stepDown(usual), U.stepDown(paid), U.stepDown(typical)
+                patientAt(plan, high, a, b, c, now)
+            end
+        end
+    end
+    if manual ~= nil then
+        plan.manual = true
+        local typed = U.stepDown(manual)
+        if typed > 0 then
+            plan.price = typed
+        end
+    elseif quick > 0 then
+        local upper = plan.patient or quick
+        if mode == "patient" then
+            plan.price = upper
+        elseif mode == "quick" or upper == quick then
+            plan.price = quick
+        else
+            plan.vendor = (item.id and F.AH.vendorPrice(item.id) or 0) * qty
+            plan.worth = M.net(math.min(usual or quick, paid or usual or quick), qty)
+            planAt(plan, quick, now, slice)
+            if plan.chance ~= nil then
+                -- Intermediate prices come from observed trades and offers.
+                -- Do not scan every copper between the two suggestions.
+                if a > quick and a < upper then
+                    planAt(plan, a, now, slice)
+                end
+                if b > quick and b < upper and b ~= a then
+                    planAt(plan, b, now, slice)
+                end
+                if c > quick and c < upper and c ~= a and c ~= b then
+                    planAt(plan, c, now, slice)
+                end
+                planAt(plan, upper, now, slice)
+            elseif T.autoChoice(key, quick, qty, upper) then
+                -- Only a daily rate is known. Keep the conservative volume gate.
+                plan.price = upper
+            end
+        end
+    end
+    if plan.price and not priceOnly then
+        plan.duration = plan.duration or T.durationFor(key, qty, plan.price, slice)
+        plan.hours = T.DURATION_HOURS[plan.duration]
+        if plan.price == plan.patient and plan.hours == plan.horizon then
+            plan.chance, plan.approx = plan.patientChance, plan.patientApprox
+        elseif not plan.score or plan.hours ~= plan.horizon then
+            plan.chance, plan.approx = F.Deals.saleChanceOf(key, plan.price, qty, now, nil, plan.hours)
+        end
+    end
+    return plan
 end
 
 -- The price a click of Post next or Post all posts the item at now, and why; nil when a click would
 -- not post it (no fresh price, a guess, or held below its floor). The one figure shown beside those
 -- buttons must be this one. `approved`: an item held below its floor has its price all the same.
-function T.clickPrice(item, approved)
+function T.clickPrice(item, approved, qty)
     -- Local scan data can price a click immediately; only network read-ahead waits.
     local check = T.prices[item.key]
     if not (check and clock() - check.at <= 300) then
@@ -1940,9 +2049,10 @@ function T.clickPrice(item, approved)
     if T.GUESSES[why] then
         return nil, why -- a guess needs the player's own look on the Sell page
     end
-    -- Patient (the Sale switch): the click posts at the price sales usually reach.
-    if price and T.patientFor(item.key, price, item.count) then
-        price = T.patientPrice(item.key, price) or price
+    if price then
+        local hold = F.db.settings.belowMin == "hold"
+        local plan = T.salePlan(item, qty, price, not hold and floor or nil, nil, nil, true)
+        price = plan.price
     end
     if price and floor and price < floor then
         if F.db.settings.belowMin ~= "hold" then
@@ -1972,10 +2082,11 @@ function T.limitedPost(queue, kept, only)
     end
     for _, list in ipairs({ queue, kept }) do
         for _, item in ipairs(list) do
-            local price = (not only or item.key == only) and T.clickPrice(item, true)
-            if price or list == kept and (not only or item.key == only) and not T.priceRead(item.key) then
-                local held = T.bagCount(item.key)
-                local qty = T.approvedQuantity(item, math.min(F.AH.postCount(item), item.unposted or held), held)
+            local match = not only or item.key == only
+            local held = match and T.bagCount(item.key)
+            local qty = match and T.approvedQuantity(item, math.min(F.AH.postCount(item), item.unposted or held), held)
+            local price = match and T.clickPrice(item, true, qty)
+            if price or list == kept and match and not T.priceRead(item.key) then
                 local over = T.overLimits(item, qty, price or nil, held)
                 if over then
                     return item, qty, price or nil, over
@@ -1995,7 +2106,8 @@ local function postFirst(list, quantity)
     local waiting = false
     for _, item in ipairs(list) do
         if not T.held[item.key] then
-            local price, why = T.clickPrice(item)
+            local qty = quantity(item)
+            local price, why = T.clickPrice(item, nil, qty)
             local check = T.prices[item.key]
             if not price and not (check and clock() - check.at <= 300) and not T.noSellers(item.key) then
                 waiting = true -- its search is on the way (readAhead)
@@ -2008,7 +2120,7 @@ local function postFirst(list, quantity)
                     tostring(F.Deals.pending(item.key) and true or false)
                 )
             else
-                local qty = price and quantity(item) or 0
+                qty = price and qty or 0
                 -- A price that follows a possible decoy is said once; the next click posts it.
                 local decoy = qty >= 1 and T.decoy(item)
                 if decoy and T.warned[item.key] ~= decoy then
@@ -2243,23 +2355,25 @@ function T.unitsFor(way, name, q, count)
     return 0
 end
 
--- Sure of an item on the way it is sold, for the Selling page: 1 at a vendor (paid at once), of what
+-- Sale chance of an item on the way it is sold, for the Selling page: 1 at a vendor (paid at once), of what
 -- it is made into (the product at the recipe's price) or gives when disenchanted (its materials), else
--- of `count` units at `post` on the auction house. Returns sure, approx; nil when it is not known.
-function T.waySure(way, key, id, post, count)
+-- of `count` units at `post` on the auction house. Returns saleChance, approx; nil when it is not known.
+function T.waySaleChance(way, key, id, post, count, selling)
     if way == "vendor" then
         return 1, false
     elseif way == "craft" then
         local route = T.craftRoute(id)
         local row = route and route.row
         if row then
-            return F.Crafting.sureOf(row)
+            return F.Crafting.saleChanceOf(row)
         end
         return nil, false
     elseif way == "disenchant" then
-        return F.Disenchant.sure(id)
+        return F.Disenchant.saleChance(id, count, selling)
     end
-    return F.Deals.sureOf(key, post, math.max(1, count or 1))
+    local qty = math.max(1, count or 1)
+    selling = selling or F.Compat.auctionHours(T.durationFor(key, qty, post))
+    return F.Deals.saleChanceOf(key, post, qty, nil, nil, selling)
 end
 
 -- The route the player chose for an item both routes pay for (F.db.routeChoice[key], "auction" or
@@ -2348,14 +2462,14 @@ function T.sellWay(key, id, count, slice, loose)
         -- when the player chose, so the page knows the choice settled a doubtful item.
         local post = q.belowFloor and q.marketPost or q.post
         local h = F.Data.market(F.db, F.Engine.scope()).history[key]
-        local sure = F.Deals.sureAt(key, post)
+        local saleChance = T.waySaleChance("auction", key, id, post, n)
         local quality = F.Deals.qualityAt(key, post, clock())
         verdict = M.routeVerdict(routes, {
-            sure = sure,
+            saleChance = saleChance,
             reliable = quality and quality.reliable,
             war = M.priceWar(h, clock(), T.rounds(key)) ~= nil,
         }, F.db.settings)
-        routes.verdict, routes.sure = verdict, sure
+        routes.verdict, routes.saleChance = verdict, saleChance
     end
     local held, strategy
     if not loose then

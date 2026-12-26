@@ -1,4 +1,4 @@
-"""Est./day and Sure of a gear ending with no sales data of its own, from the item's other endings."""
+"""Est./day and Sale chance of a gear ending with no sales data of its own, from the item's other endings."""
 
 import unittest
 
@@ -11,13 +11,11 @@ history['g:500:sword of the bear'] = { scan = { at = now, market = 20000 } }
 history['g:500:sword of the whale'] = { scan = { at = now, market = 30000 } }
 history['g:501:axe of the owl'] = { scan = { at = now, market = 50000 } }
 local perDay = { [10000] = 1, [20000] = 3, [30000] = 2 }
-local sure = { [10000] = 0.4, [20000] = 0.8, [30000] = 0.6 }
-F.Market.usual = function(h) return h.scan.market end
+F.Market.usual = function(h) return h and h.scan and h.scan.market end
 F.Market.saleability = function(h, price)
     if perDay[price] then return { known = true, perDay = perDay[price] } end
     return { known = false }
 end
-F.Market.confidence = function(h, price) return sure[price] end
 D.siblingCache = {}
 -- The login's merge of the site's prices runs in frames the tests do not run: finished here.
 while F.Raw.job do F.Raw.step() end
@@ -77,9 +75,9 @@ class SiblingEstimateTests(unittest.TestCase):
         assert(sale and parts == 4, parts)
         assert(sale.perDay == whole, tostring(sale.perDay) .. ' ' .. tostring(whole))''')
 
-    def test_a_new_ending_takes_the_average_demand_and_median_sure_of_the_others(self):
+    def test_a_new_ending_takes_the_average_demand_of_the_others(self):
         run(BASE + r'''local e = D.siblingEstimate('g:500:sword of the eagle', now)
-        assert(e and e.n == 3 and math.abs(e.perDay - 2) < 1e-9 and e.sure == 0.6, e and e.perDay)
+        assert(e and e.n == 3 and math.abs(e.perDay - 2) < 1e-9 and e.saleChance == nil, e and e.perDay)
         local own = D.siblingEstimate('g:500:sword of the owl', now)
         assert(own.n == 2, 'an ending does not count itself')
         assert(D.siblingEstimate('g:501:axe of the owl', now) == nil, 'no other ending: nothing')
@@ -88,17 +86,16 @@ class SiblingEstimateTests(unittest.TestCase):
     def test_gear_with_no_other_ending_takes_gear_of_about_its_price(self):
         run(BASE + r'''history['g:502:pauldrons of the champion'] = { scan = { at = now, market = 18000 } }
         local e = D.siblingEstimate('g:502:pauldrons of the champion', now)
-        assert(e and e.peers and e.n == 3 and e.sure == 0.6, e and e.n)
+        assert(e and e.peers and e.n == 3 and e.saleChance == nil, e and e.n)
         history['g:503:lonely'] = { scan = { at = now, market = 9000000 } }
         D.siblingCache = {}
         assert(D.siblingEstimate('g:503:lonely', now) == nil, 'nothing alike: nothing')''')
 
     def test_the_deals_page_shows_an_estimate_with_a_status_colour_and_tilde(self):
         run(BASE + r'''local d = { key = 'g:500:sword of the eagle', mode = 'flip', strategy = 'median', qty = 1, exit = 25000 }
-        F.Deals.sure = function() return nil end
-        local s, approx = UI.dealSure(d, now)
+        local s, approx = UI.dealSaleChance(d, now)
         assert(s == 0.6 and approx)
-        local text = UI.dealSureText(d, now)
+        local text = UI.dealSaleChanceText(d, now)
         assert(text:find('~60%', 1, true) and text:find(UI.C.warn, 1, true), text)''')
 
 
@@ -117,29 +114,39 @@ class TooltipTests(unittest.TestCase):
         self.assertIn('~2.0', out)
         self.assertIn('~60%', out)
 
-class BidSureTests(unittest.TestCase):
-    def test_a_bid_is_sure_from_the_vendor_its_sales_or_its_other_endings(self):
+class BidSaleChanceTests(unittest.TestCase):
+    def test_versions_that_never_sold_leave_it_to_the_items_own_listings(self):
+        run(BASE + r'''for price in pairs(perDay) do perDay[price] = 0 end
+        local key, falls = 'g:500:sword of the eagle', nil
+        history[key] = { scan = { at = now, market = 10000 } }
+        D.churnEstimate = function() return falls end
+        local e = D.otherEstimate(key, 10000, 1, now)
+        assert(e.perDay == 0 and e.n == 3 and e.saleChance == 0, tostring(e.saleChance))
+        falls = { perDay = .5, saleChance = .2, churn = true }
+        assert(D.otherEstimate(key, 10000, 1, now) == falls)''')
+
+    def test_bid_sale_chance_uses_vendor_sales_or_other_versions(self):
         run(BASE + r'''F.AH.vendorPrice = function(id) return id == 7 and 500 or nil end
-        local s, approx = F.Bids.sure({ key = 'i:7', id = 7, count = 2, value = 1000 }, now)
+        local s, approx = F.Bids.saleChance({ key = 'i:7', id = 7, count = 2, value = 1000 }, now)
         assert(s == 1 and not approx, 'a merchant pays the worth')
-        F.Deals.sureAt = function() return 0.7 end
-        s, approx = F.Bids.sure({ key = 'g:500:sword of the owl', id = 500, count = 1, value = 9000 }, now)
-        assert(s == 0.7 and not approx, 'its own Sure at the usual price')
-        F.Deals.sureAt = function() return nil end
-        s, approx = F.Bids.sure({ key = 'g:500:sword of the eagle', id = 500, count = 1, value = 9000 }, now)
+        F.Deals.saleChanceAt = function() return 0.7 end
+        s, approx = F.Bids.saleChance({ key = 'g:500:sword of the owl', id = 500, count = 1, value = 9000 }, now)
+        assert(s == 0.7 and not approx, 'its own Sale chance at the usual price')
+        F.Deals.saleChanceAt = function() return nil end
+        s, approx = F.Bids.saleChance({ key = 'g:500:sword of the eagle', id = 500, count = 1, value = 9000, route = 'auction', exit = 10000 }, now)
         assert(s == 0.6 and approx, 'the other endings, marked')''')
 
 
 
-class MyItemsSureTests(unittest.TestCase):
-    def test_my_items_shows_the_other_endings_sure_when_its_own_is_missing(self):
+class MyItemsSaleChanceTests(unittest.TestCase):
+    def test_my_items_uses_other_versions_when_sale_chance_is_missing(self):
         from test_hidden_items import HIDE
         run(HIDE + r'''F.db.settings.vendorMargin = 0
         F.Data.market(F.db, F.Engine.scope()).history['i:30'] = { scan = { at = now, market = 5000 } }
         T.prices['i:30'] = { rows = { { unit = 4500, qty = 1 } }, at = now }
         T.setRouteChoice('i:30', 'auction')
-        F.Deals.sureAt = function() return nil end
-        F.Deals.siblingEstimate = function() return { sure = 0.5, perDay = 1, n = 2 } end
+        F.Deals.saleChanceAt = function() return nil end
+        F.Deals.otherEstimate = function() return { saleChance = 0.5, perDay = 1, n = 2 } end
         UI.refresh()
         local text = row('i:30').cols[5]:GetText()
         assert(text:find('~50%', 1, true) and text:find(UI.C.warn, 1, true), text)''')

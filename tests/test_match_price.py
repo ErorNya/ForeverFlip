@@ -5,11 +5,11 @@ import unittest
 from test_addon import run
 from test_selling_rules import SELL
 
-# One other seller at 200, the usual price well above it and no stock cost: only the rule decides.
+# One other seller at 150, over the usual price of 60 but not a fake price, and no stock cost: only the rule decides.
 CHECKED = SELL + '''
 local s=F.db.settings
 local item={key='c:10',id=10,kind='commodity'}
-T.prices['c:10']={at=now,rows={{unit=200,qty=5,owner='Rival'}}}
+T.prices['c:10']={at=now,rows={{unit=150,qty=5,owner='Rival'}}}
 s.minPricePercent, s.maxPricePercent = 0, 0
 '''
 
@@ -18,14 +18,14 @@ class MatchPriceTests(unittest.TestCase):
     def test_undercutting_stays_the_default(self):
         run(CHECKED + '''assert(s.matchPrice==false)
         local price,_,_,why=T.suggest(item)
-        assert(price==199 and why=='undercut',tostring(price)..' '..tostring(why))''')
+        assert(price==149 and why=='undercut',tostring(price)..' '..tostring(why))''')
 
     def test_a_post_asks_the_cheapest_sellers_price(self):
         run(CHECKED + '''s.matchPrice=true
         s.undercutPercent=.1
         assert(T.undercut(200)==200,'Undercut by is not used')
         local price,_,_,why=T.suggest(item)
-        assert(price==200 and why=='same',tostring(price)..' '..tostring(why))
+        assert(price==150 and why=='same',tostring(price)..' '..tostring(why))
         local q=T.quote('c:10',10)
         assert(q.why=='same')
         assert(ForeverFlip.UI.quoteWhy(q):find('the cheapest seller',1,true),ForeverFlip.UI.quoteWhy(q))''')

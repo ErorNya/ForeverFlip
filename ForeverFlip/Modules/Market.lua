@@ -143,7 +143,7 @@ M.CHECKS = {
     resaleNeedsData = true, -- an item without measured sales is no resale
     skipNeverSold = true, -- nor is one watched for M.WATCHED_HOURS without a sale
     resetDays = 3, -- days of sales one market reset may buy
-    resetMinSure = 0.1, -- the least Sure of a whole reset, once its sales are measured well
+    resetMinSaleChance = 0.1, -- the least Sale chance of a whole reset, once its sales are measured well
     resetNeedsGain = true, -- a reset that loses money on average is left out
     resetMaxLots = 40, -- auctions of one reset: more is too much to buy in clicks
     resetMaxCuts = 1, -- undercuts expected before its units sell
@@ -439,8 +439,8 @@ end
 -- else "normal"; with the ratio and the long price. Nil until the long price is a week old: a
 -- younger one is little more than the usual price itself. A peak passes (the long price is where
 -- the market comes back to), so a resale that asks M.PEAK_HIGH times the long price or more is less
--- sure to sell: such posts sold in 9 of 10 cases Sure gave them, those under it as often as it said.
-M.LONG_MIN_DAYS, M.PEAK_RATIO, M.DIP_RATIO, M.PEAK_HIGH, M.PEAK_SURE = 7, 1.3, 0.75, 1.6, 0.9
+-- likely to sell. Sales at that price reached 90% of the predicted rate.
+M.LONG_MIN_DAYS, M.PEAK_RATIO, M.DIP_RATIO, M.PEAK_HIGH, M.PEAK_CHANCE = 7, 1.3, 0.75, 1.6, 0.9
 function M.longTrend(h, now)
     if type(h) ~= "table" or not U.finite(h.lp) or h.lp <= 0 or not U.finite(h.lpAt) then
         return nil
@@ -479,6 +479,18 @@ function M.gapPrice(rows)
         seen = seen + (r.qty or 0)
     end
     return nil
+end
+
+-- A listing above this asks a price nobody pays: a chestplate that goes for 1g stood at 90g, and a resale
+-- was to sell just under it. On one house 4.4% of the units listed asked over three times the usual price, and
+-- 0.6% of the units sold went for that. What the item long cost and what buyers paid count too. nil without a usual price.
+M.FAKE_RATIO = 3
+function M.fakeAbove(h, paidTop)
+    local usual = M.usual(h)
+    if not usual then
+        return nil
+    end
+    return M.FAKE_RATIO * math.max(usual, U.finite(h.lp) and h.lp or 0, paidTop or M.paidTop(h) or 0)
 end
 
 -- The most to pay for what is worth `value` once bought (money it brings: a merchant's price, the
@@ -1472,7 +1484,7 @@ end
 -- post it again later (the price and count come back as a new lot), and the time-left bands cannot
 -- tell that apart. A suspect is confirmed by the next scan of the item (up to M.CONFIRM_WITHIN
 -- later) when no new lot of the same price and count appeared there, or when the item is gone from
--- the house altogether. A lot that only got smaller is a sure sale at once: an auction can be
+-- the house altogether. A lot that shrank confirms a partial sale: an auction can be
 -- cancelled only as a whole. `fresh` is the new lots of that next scan (taken as they are used);
 -- adds the confirmed units to byPrice and returns how many lots turned out to be reposts.
 -- `sellers` (optional, { [owner tag] = lots } of that next scan's new lots): a suspect whose seller
@@ -1544,10 +1556,10 @@ function M.unpackLots(text)
 end
 
 -- Adds the sales seen between two scans to the item's decayed sale distribution h.sales =
--- { hours, pairs, at, b = price histogram of sold units, sure, lots, log, recent }. Returns the
+-- { hours, pairs, at, b = price histogram of sold units, confirmedUnits, lots, log, recent }. Returns the
 -- units added. `lots` (optional, { [price] = units }): the part of byPrice that are whole lots
--- confirmed gone; the rest are lots bought in part (sure sales). What each figure is made of:
---   sure / lots   decayed units of each kind, for the evidence shown with every estimate
+-- confirmed gone; the rest are lots bought in part (confirmed sales). What each figure is made of:
+--   confirmedUnits / lots   decayed units of each kind, for the evidence shown with every estimate
 --   log           the last M.SALE_LOG sales: "time:price:units:kind" (p = part of a lot, l = lot)
 --   recent        units seen per scan pair, the last 12 pairs
 --   watched       hours watched, not decayed; soldAt: when the last sale at each price was (below)
@@ -1641,7 +1653,7 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
         s.rates[#s.rates + 1] = total * scale / math.max(hours, 1 / 60)
         U.keepNewest(s.rates, 12)
     end
-    s.sure = (s.sure or 0) * decay
+    s.confirmedUnits = (s.confirmedUnits or 0) * decay
     s.lots = (s.lots or 0) * decay
     s.cuts = (s.cuts or 0) * decay + (dt > 0 and undercuts or 0)
     if dt > 0 then
@@ -1678,7 +1690,7 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
             if whole > 0 then
                 M.bucketAdd(s.bl, price, whole * scale)
             end
-            s.sure = s.sure + (units - whole) * scale
+            s.confirmedUnits = s.confirmedUnits + (units - whole) * scale
             if whole > 0 then
                 s.log[#s.log + 1] = string.format("%d:%.0f:%d:l", now, price, whole)
             end
@@ -1699,14 +1711,14 @@ function M.recordSales(h, byPrice, dt, now, lots, undercuts)
 end
 
 -- What the sales of an item rest on, for the evidence shown with Est./day and Sells at:
--- { units, sure, lots, hours, pairs, buys, low, median, high, sweeps, at } from the sales at or
+-- { units, confirmedUnits, lots, hours, pairs, buys, low, median, high, sweeps, at } from the sales at or
 -- above `floor` (all with nil); nil without any sale seen.
 function M.saleEvidence(h, floor)
     local s = type(h) == "table" and h.sales
     if type(s) ~= "table" or type(s.log) ~= "table" or not s.log[1] then
         return nil
     end
-    local prices, units, buys, sure, lots, at = {}, 0, 0, 0, 0, nil
+    local prices, units, buys, confirmedUnits, lots, at = {}, 0, 0, 0, 0, nil
     for _, entry in ipairs(s.log) do
         local t, price, n, kind = entry:match("^(%d+):([%d%.]+):(%d+):(%a)$")
         price, n = tonumber(price), tonumber(n)
@@ -1715,7 +1727,7 @@ function M.saleEvidence(h, floor)
             if kind == "l" then
                 lots = lots + n
             else
-                sure = sure + n
+                confirmedUnits = confirmedUnits + n
             end
             for _ = 1, math.min(n, 50) do
                 prices[#prices + 1] = price
@@ -1729,7 +1741,7 @@ function M.saleEvidence(h, floor)
     local median = wholeMedian(prices)
     return {
         units = units,
-        sure = sure,
+        confirmedUnits = confirmedUnits,
         lots = lots,
         buys = buys,
         hours = s.hours,
@@ -1762,14 +1774,17 @@ local function soldQuantile(h, share, need)
         table.sort(keys)
     end
     local seen = 0
-    local median
+    local median, upper
     for _, b in ipairs(keys) do
         seen = seen + s.b[b]
         if not median and seen >= total * 0.5 then
             median = math.floor(s.b[b + 1])
         end
+        if not upper and seen >= total * 0.75 then
+            upper = math.floor(s.b[b + 1])
+        end
         if seen >= total * share then
-            return math.floor(s.b[b + 1]), median
+            return math.floor(s.b[b + 1]), median, upper, total
         end
     end
 end
@@ -1857,8 +1872,8 @@ function M.postPrice(o)
 end
 
 -- Units of the sold-units histogram at or above `floor`, split into units bought out of a lot in
--- part (sure) and units of whole lots that vanished (inferred: M.LOT_WEIGHT). Saves without the
--- split (s.bl) count every unit as sure, as before.
+-- part (confirmed) and units of whole lots that vanished (inferred: M.LOT_WEIGHT). Saves without the
+-- split (s.bl) count every unit as confirmed, as before.
 local function soldAbove(s, floor)
     local all = qtyAbove(type(s.b) == "table" and s.b or {}, floor)
     local lots = type(s.bl) == "table" and math.min(all, qtyAbove(s.bl, floor)) or 0
@@ -1871,10 +1886,10 @@ M.soldAbove = soldAbove
 -- as the lots far behind them, which nobody buys: about 1 in 7 was taken down. At half a sale Est./day
 -- came to 57-79% of what sold in the next two days, at this share to 97-103%.
 M.LOT_WEIGHT = 0.85
--- The same for Sure, where buyers count and not units: whole lots go several at once to one of them.
-M.SURE_LOT_WEIGHT = 0.5
--- A sale at this share of a price or more counts as a sale at the price (Est./day and Sure alike). The
--- site's Sure counts from 95%: that is closer over days of sales, and worse over the few hours one
+-- The same for Sale chance, where buyers count and not units: whole lots go several at once to one of them.
+M.SALE_LOT_WEIGHT = 0.5
+-- A sale at this share of a price or more counts as a sale at the price (Est./day and Sale chance alike). The
+-- site's Sale chance counts from 95%: that is closer over days of sales, and worse over the few hours one
 -- player's scans watch.
 M.SOLD_FLOOR = 0.85
 
@@ -1886,13 +1901,13 @@ local function lotDemand(h, price)
     if type(s) ~= "table" or (s.pairs or 0) < 1 or not U.finite(s.hours) or s.hours <= 0 then
         return nil
     end
-    local sure, lots = soldAbove(s, M.SOLD_FLOOR * price)
-    local units = sure + M.LOT_WEIGHT * lots
+    local saleChance, lots = soldAbove(s, M.SOLD_FLOOR * price)
+    local units = saleChance + M.LOT_WEIGHT * lots
     return {
         pairs = s.pairs,
         perDay = units / (s.hours + M.PRIOR_HOURS) * 24,
         sold = units,
-        units = sure + lots,
+        units = saleChance + lots,
         lots = lots,
         hours = s.hours,
     }
@@ -1900,7 +1915,7 @@ end
 M.lotDemand = lotDemand
 
 -- Chances of sales
--- The negative binomial behind Sure and the anti-undercut plan (Trade.fightPlan): see the
+-- The negative binomial behind Sale chance and the anti-undercut plan (Trade.fightPlan): see the
 -- Anti-undercut comment in Trade.lua for the model.
 -- The error function (Abramowitz and Stegun 7.1.26), for the normal approximation of the chances
 -- of many units (M.saleChances).
@@ -2015,32 +2030,31 @@ function M.behind(atPrice, shelf, ahead)
     end
 end
 
--- How sure a resale is to pay back at its Sells at price: a number from 0 to 1, the chance that
--- buyers take the units at that price within M.SURE_HOURS.
+-- The probability that buyers take the whole batch at the asking price within the listing period.
 --   n     units seen bought at or above M.SOLD_FLOOR of the price (decayed, lot-tracked full
 --         scans), in h hours watched; the same sales as Est./day (M.lotDemand)
---   real  units bought out of a lot in part are sure purchases; a whole lot that vanished may be a
---         reseller clearing it (or a repost), and counts half (M.SURE_LOT_WEIGHT):
---         real = (sure + lots / 2) / (sure + lots)
+--   real  a decrease in a lot's size confirms a purchase; a whole lot that vanished may be a
+--         reseller clearing it (or a repost), and counts half (M.SALE_LOT_WEIGHT):
+--         real = (confirmedUnits + lots / 2) / (confirmedUnits + lots)
 --   trust own results of the item (stock that did not sell lowers it, Deals.trust)
 --   m     units per purchase at the price (the sale log: units / buys, at least 1): four units
 --         bought at once are one buyer, not four. Purchases are what is uncertain, so the chance
 --         is that of ceil(qty / m) purchases from n / m seen
 --   ahead units buyers take before yours: those listed below the price at the last scan
---         (M.listedBelow). So a lower price raises Sure twice (more buyers at 85% of it and up,
+--         (M.listedBelow). So a lower price raises Sale chance twice (more buyers at 85% of it and up,
 --         fewer units before it) and a higher one lowers it twice
 --   P     P(B >= ceil((qty + ahead) / m)) for B, the purchases in H hours, a negative binomial with
 --         a Gamma((n x real / m + 0.5) x trust, (h + 4) / 24 days) rate (M.saleChances)
---   sure  = P x the age of the data (M.freshness), at most M.UNSEEN_SURE_MAX while n is 0
+--   saleChance  = P x the age of the data (M.freshness), at most M.UNSEEN_CHANCE_MAX while n is 0
 -- Rivals, a price war and one buyer clearing the shelf take nothing off. The sales were counted
 -- while rivals undercut, and their cheaper lots are the queue: taking buyers away once more said
 -- 25% where 72% of 48,000 posts sold (docs/analytics-model.md).
--- Returns sure, and its parts for the explanation.
-M.SURE_HOURS = 48
-M.SURE_PRIOR, M.SURE_PRIOR_HOURS = 0.5, 4
--- The most Sure says while nobody was seen paying the price. Such lots sold in 56% of cases for items
+-- Returns saleChance, and its parts for the explanation.
+M.MAX_LISTING_HOURS = 48
+M.SALE_PRIOR, M.SALE_PRIOR_HOURS = 0.5, 4
+-- The most Sale chance says while nobody was seen paying the price. Such lots sold in 56% of cases for items
 -- listed most of the day and in 41 to 45% for the rarely listed ones.
-M.UNSEEN_SURE_MAX = 0.5
+M.UNSEEN_CHANCE_MAX = 0.5
 -- Lots of the last scan older than this say nothing of the queue in front of a new lot.
 M.LISTED_AGE = 24 * 3600
 
@@ -2075,7 +2089,7 @@ function M.listedBelow(h, price, now, queue)
     end
     return units
 end
--- Weight of sales data `age` seconds old: half after 30 days. Sure worked out from data 1 to 7 days
+-- Weight of sales data `age` seconds old: half after 30 days. Sale chance worked out from data 1 to 7 days
 -- old was right to within a tenth, so its age is shown beside it instead of taken off it.
 M.AGE_HALF_LIFE = 30 * 86400
 M.SHOW_AGE = 6 * 3600
@@ -2083,15 +2097,24 @@ function M.freshness(age)
     return 0.5 ^ (math.max(0, age or 0) / M.AGE_HALF_LIFE)
 end
 
--- What every Sure is made of, once its purchases are counted: `buys` purchases of `m` units each in
+-- What every Sale chance is made of, once its purchases are counted: `buys` purchases of `m` units each in
 -- `hours` watched, `ahead` units before yours. `start`: the purchases assumed before any is seen.
--- `top`: the most the evidence allows. Returns the Sure and its parts (`more` holds the rest).
-local function sureOf(buys, start, hours, m, qty, ahead, age, top, more)
-    local need = math.max(1, math.ceil(((qty or 1) + ahead) / m))
-    local p = M.saleChances(buys, hours, M.SURE_HOURS, start, M.SURE_PRIOR_HOURS)(need)
+-- `top`: the most the evidence allows. Returns the Sale chance and its parts (`more` holds the rest).
+local function batchProbability(buys, start, hours, m, qty, ahead, age, top, more, selling, asTail)
+    selling = selling or M.MAX_LISTING_HOURS
+    local tail = M.saleChances(buys, hours, selling, start, M.SALE_PRIOR_HOURS)
     local fresh = M.freshness(age)
+    if asTail then
+        -- Undercuts also values partial fills. One distribution supplies
+        -- both expected units and the chance of selling the entire lot.
+        return function(k)
+            return k <= 0 and 1 or math.min(top, tail(math.ceil((k + ahead) / m)) * fresh)
+        end
+    end
+    local need = math.max(1, math.ceil(((qty or 1) + ahead) / m))
+    local p = tail(need)
     more.p, more.buys, more.start, more.need, more.perBuy = p, buys, start, need, m
-    more.hours, more.selling, more.ahead = hours, M.SURE_HOURS, ahead
+    more.hours, more.selling, more.ahead = hours, selling, ahead
     more.age, more.fresh, more.top = age, fresh, top
     return math.min(top, p * fresh), more
 end
@@ -2104,9 +2127,9 @@ end
 -- Before lots were tracked over two scans, only the older measure is there: units that
 -- disappeared near the price (h.flow), which also counts expired, cancelled and reposted lots.
 -- It gives a number too, with every unit counted as a whole lot (real = 1/2), never above
--- M.FLOW_SURE_MAX: a disappearance is no purchase seen.
-M.FLOW_SURE_MAX = 0.5
-local function flowConfidence(h, price, qty, now, trust, queue)
+-- M.FLOW_CHANCE_MAX: a disappearance is no purchase seen.
+M.FLOW_CHANCE_MAX = 0.5
+local function flowSaleChance(h, price, qty, now, trust, queue, selling, asTail)
     local f = type(h) == "table" and h.flow
     if type(f) ~= "table" or (f.pairs or 0) < 1 or not U.finite(price) or price <= 0 then
         return nil
@@ -2119,27 +2142,29 @@ local function flowConfidence(h, price, qty, now, trust, queue)
     end
     trust = U.finite(trust) and math.max(0, trust) or 1
     local ahead = M.listedBelow(h, price, now, queue)
-    return sureOf(
-        d.sold * M.SURE_LOT_WEIGHT * trust,
-        M.SURE_PRIOR * trust,
+    return batchProbability(
+        d.sold * M.SALE_LOT_WEIGHT * trust,
+        M.SALE_PRIOR * trust,
         d.hours,
         1,
         qty,
         ahead,
         ageOf(now, f.at),
-        M.FLOW_SURE_MAX,
-        { units = d.sold, real = M.SURE_LOT_WEIGHT, flow = true }
+        M.FLOW_CHANCE_MAX,
+        { units = d.sold, real = M.SALE_LOT_WEIGHT, flow = true },
+        selling,
+        asTail
     )
 end
 
--- Sure from a sales rate measured elsewhere (the site's community scans, Deals.sureOf), when the
+-- Sale chance from a sales rate measured elsewhere (the site's community scans, Deals.saleChanceOf), when the
 -- item has no lots of its own compared over two scans: `perDay` units a day seen over `hours`
--- hours, `at` when the rate was measured. The same chance as M.confidence (the units listed below
--- the price are the queue, the data loses weight with age), never above M.RATE_SURE_MAX: units
+-- hours, `at` when the rate was measured. The same chance as M.saleChance (the units listed below
+-- the price are the queue, the data loses weight with age), never above M.RATE_CHANCE_MAX: units
 -- gone from the listings were not all bought, and the price they went at is not known. A rate of 0
--- gives a Sure only with `unsold`: the item was watched for days and none left (Deals.churnEstimate).
-M.RATE_SURE_MAX = 0.6
-function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue, unsold)
+-- gives a Sale chance only with `unsold`: the item was watched for days and none left (Deals.churnEstimate).
+M.RATE_CHANCE_MAX = 0.6
+function M.rateSaleChance(h, perDay, hours, price, qty, now, at, trust, queue, unsold, selling)
     if not U.finite(perDay) or perDay < 0 or perDay == 0 and not unsold or not U.finite(hours) or hours <= 0 then
         return nil
     end
@@ -2149,37 +2174,27 @@ function M.rateConfidence(h, perDay, hours, price, qty, now, at, trust, queue, u
     trust = U.finite(trust) and math.max(0, trust) or 1
     local sold = perDay * hours / 24
     -- The rate counts units of any price. On days gear cost 2 to 3 times its usual price it sold 0.4 times
-    -- as often as at it, and at 5 to 10 times 0.3 times at most, so Sure falls as the price rises above
+    -- as often as at it, and at 5 to 10 times 0.3 times at most, so Sale chance falls as the price rises above
     -- the usual price of today or of the last days, whichever is higher.
     local usual = math.max(M.usual(h) or 0, (M.medianTarget(h, now)) or 0)
-    local sure, parts = sureOf(
+    local saleChance, parts = batchProbability(
         sold * trust,
-        M.SURE_PRIOR * trust,
+        M.SALE_PRIOR * trust,
         hours,
         1,
         qty,
         M.listedBelow(h, price, now, queue),
         ageOf(now, at),
-        M.RATE_SURE_MAX,
-        { units = sold, real = 1, site = true }
+        M.RATE_CHANCE_MAX,
+        { units = sold, real = 1, site = true },
+        selling
     )
-    return usual > 0 and usual < price and sure * usual / price or sure, parts
-end
-
--- The chance that all `qty` units sell when one of them does with the chance `sure`, with tail(k) the
--- chances of k units (M.rateChances, M.behind). The tail says how fast the chance falls with the units,
--- raised where Sure of one unit is higher than its own.
-function M.stackSure(sure, tail, qty)
-    if qty <= 1 then
-        return sure
-    end
-    local one = tail(1)
-    return one > 0 and math.min(sure, tail(qty) * math.max(1, sure / one)) or 0
+    return usual > 0 and usual < price and saleChance * usual / price or saleChance, parts
 end
 
 -- A price war: the undercuts an hour of an item whose cheapest price was cut again and again in the
 -- last hours, or which the player undercut back often. It is said beside the item and makes a route
--- doubtful (M.routeVerdict); Sure does not change with it.
+-- doubtful (M.routeVerdict); Sale chance does not change with it.
 M.WAR_RATE = 1 / 4
 M.WAR_ROUNDS = 3
 M.WAR_WINDOW = 6 * 3600
@@ -2254,21 +2269,21 @@ local function boughtAbove(s, floor)
         return nil
     end
     local r = readLog(log)
-    local buys, sure, lots = 0, 0, 0
+    local buys, confirmedUnits, lots = 0, 0, 0
     for i = 1, r.n do
         if r.price[i] >= floor then
             buys = buys + 1
             if r.lot[i] then
                 lots = lots + r.qty[i]
             else
-                sure = sure + r.qty[i]
+                confirmedUnits = confirmedUnits + r.qty[i]
             end
         end
     end
     if buys == 0 then
         return nil
     end
-    return buys, sure + lots, sure, lots
+    return buys, confirmedUnits + lots, confirmedUnits, lots
 end
 
 -- Units in a usual purchase near `price`, at least 1: four units bought at once are one buyer.
@@ -2281,10 +2296,10 @@ function M.purchaseSize(h, price)
     return buys and math.max(1, units / buys) or 1
 end
 
-function M.confidence(h, price, qty, now, trust, queue, rounds, prior)
+function M.saleChance(h, price, qty, now, trust, queue, rounds, prior, selling, asTail)
     local s = type(h) == "table" and h.sales
     if type(s) ~= "table" or (s.pairs or 0) < 1 then
-        return flowConfidence(h, price, qty, now, trust, queue)
+        return flowSaleChance(h, price, qty, now, trust, queue, selling, asTail)
     end
     if not U.finite(price) or price <= 0 then
         return nil
@@ -2293,25 +2308,26 @@ function M.confidence(h, price, qty, now, trust, queue, rounds, prior)
     local partUnits, lotUnits = soldAbove(s, floor)
     local units = partUnits + lotUnits
     -- Sales at the price only, like n: purchases far below it say nothing of buyers at this price.
-    local seen, seenUnits, sure, lots = boughtAbove(s, floor)
+    local seen, seenUnits, confirmedUnits, lots = boughtAbove(s, floor)
     if not seen then
-        sure, lots = math.max(0, s.sure or 0), math.max(0, s.lots or 0)
+        confirmedUnits, lots = math.max(0, s.confirmedUnits or 0), math.max(0, s.lots or 0)
     end
-    local real = (sure + lots) > 0 and (sure + lots * M.SURE_LOT_WEIGHT) / (sure + lots) or 1
+    local real = (confirmedUnits + lots) > 0 and (confirmedUnits + lots * M.SALE_LOT_WEIGHT) / (confirmedUnits + lots)
+        or 1
     if type(s.bl) == "table" and units > 0 then
         -- The split by price is kept (s.bl): the share at this price exactly, not from the log.
-        real = (partUnits + lotUnits * M.SURE_LOT_WEIGHT) / units
+        real = (partUnits + lotUnits * M.SALE_LOT_WEIGHT) / units
     end
     trust = U.finite(trust) and math.max(0, trust) or 1
     local m = seen and math.max(1, seenUnits / seen) or 1
-    -- `prior`: units a day measured elsewhere (the site's scans, Deals.sureAt) stand in for the
+    -- `prior`: units a day measured elsewhere (the site's scans, Deals.saleChanceAt) stand in for the
     -- purchases assumed before the scans show sales; the item's own hours outweigh it as they add up.
-    local start = M.SURE_PRIOR * trust
+    local start = M.SALE_PRIOR * trust
     if U.finite(prior) and prior > 0 then
-        start = math.max(start, prior * M.SURE_PRIOR_HOURS / 24 * trust / m)
+        start = math.max(start, prior * M.SALE_PRIOR_HOURS / 24 * trust / m)
     end
     local cut = M.undercutRate(h)
-    return sureOf(
+    return batchProbability(
         units * real * trust / m,
         start,
         s.hours or 0,
@@ -2319,15 +2335,192 @@ function M.confidence(h, price, qty, now, trust, queue, rounds, prior)
         qty,
         M.listedBelow(h, price, now, queue),
         ageOf(now, s.at),
-        units > 0 and 1 or start > M.SURE_PRIOR * trust and M.RATE_SURE_MAX or M.UNSEEN_SURE_MAX,
+        units > 0 and 1 or start > M.SALE_PRIOR * trust and M.RATE_CHANCE_MAX or M.UNSEEN_CHANCE_MAX,
         {
             units = units,
             real = real,
             rival = cut and cut.perHour or 0,
             war = M.priceWar(h, now, rounds),
-            prior = start > M.SURE_PRIOR * trust and prior or nil,
-        }
+            prior = start > M.SALE_PRIOR * trust and prior or nil,
+        },
+        selling,
+        asTail
     )
+end
+
+-- The December 2026 holdout covers a purchase of all units below 90% of this
+-- scan's usual price. The outcome is demand for the batch, including the queue.
+-- The two fits use log odds, size, units needed, stock and listings. Commodities
+-- also use time watched and time since the last pair of scans.
+local fits = {
+    c = { -1.143462632, 0.245701664, -0.417932988, -0.030033296, 0.393064641, 0.222981844, 0.071283186, -0.085319945 },
+    i = { -0.958960339, 0.341761356, -0.306368304, 0, 0.358583498, 0.024938421 },
+}
+
+local function calibrated(item, price, qty, bought, ahead, p, parts)
+    if
+        not parts
+        or M.MAX_LISTING_HOURS ~= 24
+        or parts.selling ~= 24
+        or item.scope ~= "EU Normal-Alliance"
+        or price ~= item.market
+        or qty ~= bought
+        or bought ~= item.cheap
+        or bought < 1
+        or item.trust ~= 1
+        or parts.flow
+        or not U.finite(p)
+        or p < 0
+        or p > 1
+    then
+        return p
+    end
+    local b = fits[item.key:sub(1, 1)]
+    local s = item.history.sales
+    if
+        not b
+        or not s
+        or not U.finite(s.hours)
+        or s.hours < 0
+        or not U.finite(s.at)
+        or s.at > item.at
+        or item.units < qty + ahead
+        or item.lots < 1
+    then
+        return p
+    end
+    local log = math.log
+    local clipped = math.min(0.999, math.max(0.001, p))
+    local z = b[1]
+        + b[2] * log(clipped / (1 - clipped))
+        + b[3] * log(qty)
+        + b[4] * log(qty + ahead)
+        + b[5] * log(item.units)
+        + b[6] * log(item.lots)
+    if b[7] then
+        z = z + b[7] * log(1 + s.hours) + b[8] * log(1 + (item.at - s.at) / 3600)
+    end
+    parts.calibrated = true
+    return 1 / (1 + math.exp(-math.min(60, math.max(-60, z))))
+end
+
+-- Keep only the inputs a resale can ask for after the scan. The history is
+-- updated once by Scan.trackLots. A later search can write to the live record.
+function M.saleBook(scope, key, at, h, counts, lots, usual, trust, rounds)
+    local units, cheap = 0, 0
+    for p, n in pairs(counts) do
+        units = units + n
+        if usual and p < usual * 0.9 then
+            cheap = cheap + n
+        end
+    end
+    local s, history = h and h.sales, {}
+    if s and (s.pairs or 0) > 0 then
+        -- Skip the rolling rates, sweep counters and calendar history.
+        history.sales = {
+            at = s.at,
+            hours = s.hours,
+            pairs = s.pairs,
+            cuts = s.cuts,
+            cutAt = s.cutAt,
+            priorCutAt = s.priorCutAt,
+            b = U.copy(s.b),
+            bl = U.copy(s.bl),
+            log = U.copy(s.log),
+            confirmedUnits = s.confirmedUnits,
+            lots = s.lots,
+        }
+    elseif h then
+        history.flow = U.copy(h.flow)
+    end
+    return {
+        scope = scope,
+        key = key,
+        at = at,
+        history = history,
+        counts = counts,
+        market = usual,
+        cheap = cheap,
+        units = units,
+        lots = lots,
+        trust = trust or 1,
+        rounds = rounds,
+    }
+end
+
+-- Rates imported from the website describe demand per day. Use the
+-- listing time and the queue from this client, including partial hours.
+function M.rateTail(rate, shelf, ahead, selling, trust, age)
+    trust = math.min(1, trust or 1)
+    local tail = M.rateChances(rate * trust, selling)
+    if ahead > 0 then
+        tail = M.behind(tail, M.rateChances(shelf * trust, selling), ahead)
+    end
+    if not age or age <= 0 then
+        return tail
+    end
+    local fresh = M.freshness(age)
+    return function(k)
+        return k <= 0 and 1 or tail(k) * fresh
+    end
+end
+
+function M.saleFromScan(item, price, qty, bought, peak, selling)
+    selling = selling or M.MAX_LISTING_HOURS
+    if item.missing then
+        return nil
+    end
+    local below = 0
+    for p, n in pairs(item.counts) do
+        if p < price then
+            below = below + n
+        end
+    end
+    local ahead = math.max(0, below - bought)
+    local p, parts
+    local q = item.quote
+    if
+        not q
+        or (
+            not peak
+            and item.market == price
+            and item.cheap == bought
+            and qty == bought
+            and M.MAX_LISTING_HOURS == 24
+            and selling == 24
+            and item.scope == "EU Normal-Alliance"
+            and item.history.sales
+        )
+    then
+        p, parts =
+            M.saleChance(item.history, price, qty, item.at, item.trust, { ahead = ahead }, item.rounds, nil, selling)
+        if not peak then
+            p = calibrated(item, price, qty, bought, ahead, p, parts)
+        end
+    end
+    if q and not (parts and parts.calibrated) then
+        local rate = q.rate * M.shareAbove(q.history, q.usual, price, q.rate, item.at)
+        if q.hourly then
+            p = M.rateTail(rate, q.shelf, ahead, selling, item.trust, item.at - q.at)(qty)
+            parts = nil
+        else
+            p, parts = M.rateSaleChance(
+                q.history,
+                rate,
+                q.hours,
+                price,
+                qty,
+                item.at,
+                q.at,
+                item.trust,
+                { ahead = ahead },
+                nil,
+                selling
+            )
+        end
+        return p, parts, ahead, true
+    end
+    return p, parts, ahead
 end
 
 -- Undercuts of an item per hour: new lots posted below the cheapest lot, over the hours its lots
@@ -2370,7 +2563,7 @@ function M.undercutRate(h)
 end
 
 -- Sample quality and confidence limits
--- What an Est./day or a Sure rests on, so a page can show "no reliable data" instead of a number
+-- What an Est./day or a Sale chance rests on, so a page can show "no reliable data" instead of a number
 -- made of one scan pair, and limits around the number otherwise. See docs/analytics-model.md.
 M.RELIABLE_PAIRS = 4 -- scan pairs compared lot by lot (an hour of 15-minute scans)
 -- Hours of those pairs, not decayed: after 2 hours Est./day is off by 6.5 times, after 8 by 2.
@@ -2454,9 +2647,9 @@ function M.quality(h, price, now)
         q.age = math.max(0, now - s.at)
     end
     if U.finite(price) and price > 0 then
-        local sure, lots = soldAbove(s, M.SOLD_FLOOR * price)
-        q.partUnits, q.lotUnits = sure, lots
-        q.effective = sure + M.LOT_WEIGHT * lots
+        local confirmedUnits, lots = soldAbove(s, M.SOLD_FLOOR * price)
+        q.partUnits, q.lotUnits = confirmedUnits, lots
+        q.effective = confirmedUnits + M.LOT_WEIGHT * lots
         q.perDay = q.effective / (s.hours + M.PRIOR_HOURS) * 24
         q.perDayLow, q.perDayHigh = M.rateRange(q.effective, s.hours, M.purchaseSize(h, price))
     end
@@ -2474,23 +2667,23 @@ function M.quality(h, price, now)
     return q
 end
 
--- The 80% limits of a Sure from the parts M.confidence or M.rateConfidence gave with it: the chance at
--- the lower and the upper limit of the same purchase rate (Poisson at that rate over M.SURE_HOURS),
+-- The 80% limits of a Sale chance from the parts M.saleChance or M.rateSaleChance gave with it: the chance at
+-- the lower and the upper limit of the same purchase rate (Poisson at that rate over M.MAX_LISTING_HOURS),
 -- for the same queue, purchase size, age and top. Returns low, high.
-function M.sureLimits(sure, parts)
-    if not U.finite(sure) or type(parts) ~= "table" then
+function M.chanceLimits(saleChance, parts)
+    if not U.finite(saleChance) or type(parts) ~= "table" then
         return nil
     end
-    local days = M.SURE_HOURS / 24
-    local shape, watched = parts.buys + parts.start, (parts.hours + M.SURE_PRIOR_HOURS) / 24
+    local days = (parts.selling or M.MAX_LISTING_HOURS) / 24
+    local shape, watched = parts.buys + parts.start, (parts.hours + M.SALE_PRIOR_HOURS) / 24
     local function at(z)
         local rate = gammaQuantile(shape, z) / watched
         return math.min(parts.top, M.poissonTail(rate * days, parts.need) * parts.fresh)
     end
-    return math.min(at(-M.LIMIT_Z), sure), math.max(at(M.LIMIT_Z), sure)
+    return math.min(at(-M.LIMIT_Z), saleChance), math.max(at(M.LIMIT_Z), saleChance)
 end
 
--- Predictions against what happened. `records`: { { p = predicted chance (Sure), ok = sold within
+-- Predictions against what happened. `records`: { { p = predicted chance (Sale chance), ok = sold within
 -- the horizon }, ... }. Returns { n, brier, bins = { { from, to, n, predicted, observed }, ... } }
 -- (5 bins of 20%); nil without records.
 function M.calibration(records)
@@ -2594,7 +2787,7 @@ function M.cliff(rows, recent)
     end
 end
 
--- How many units to take to another house: what it sells in half a day (sure) to a day (at most),
+-- How many units to take to another house: what it sells in half a day (safeUnits) to a day (at most),
 -- less the more of it is listed there: none once two days' worth is listed.
 function M.carry(perDay, listed)
     if not U.finite(perDay) or perDay <= 0 then
@@ -2602,11 +2795,11 @@ function M.carry(perDay, listed)
     end
     local room = math.max(0, math.min(1, (2 * perDay - (listed or 0)) / perDay))
     local most = math.floor(perDay * room)
-    local sure = math.floor(perDay * room / 2)
-    if most >= 1 and sure < 1 then
-        sure = 1
+    local safeUnits = math.floor(perDay * room / 2)
+    if most >= 1 and safeUnits < 1 then
+        safeUnits = 1
     end
-    return sure, most
+    return safeUnits, most
 end
 
 -- What one unit of an item brings, the single sum every page shows (the tooltip, the Sell page and
@@ -2629,6 +2822,47 @@ M.UNSEEN_SALES = 0.5
 function M.postChance(sales, cuts, hours)
     local either = sales + cuts
     return either > 0 and sales / either * (1 - math.exp(-either * hours)) or 0
+end
+
+-- Each failed listing loses its deposit. Compare costs per successful sale
+-- so a long but frequently undercut auction cannot win just by sitting idle.
+M.DURATION_SLACK = 0.02
+function M.termLoss(hours, cuts, deposit, length, horizon)
+    local p = M.postChance(1 / math.max(hours, 0.01), cuts, length)
+    if not horizon then
+        return p <= 0.001 and math.huge or deposit * (1 - p) / p
+    end
+    -- For comparing prices, only charge attempts within the forecast horizon.
+    local attempts = math.max(1, math.floor(horizon / length))
+    if p < 1e-8 then
+        return deposit * attempts
+    end
+    return deposit * (1 - p) * (1 - (1 - p) ^ attempts) / p
+end
+
+function M.bestTerm(costs, hours, cuts, gross, short, middle, long, lengths)
+    local best = 1
+    for d = 1, 3 do
+        local deposit = d == 1 and short or d == 2 and middle or long
+        costs[d] = M.termLoss(hours, cuts, deposit, lengths and lengths[d] or M.env.durationHours(d))
+        if costs[d] < costs[best] then
+            best = d
+        end
+    end
+    local slack = math.max(1, M.DURATION_SLACK * gross)
+    for d = 3, best + 1, -1 do
+        if costs[d] <= costs[best] + slack then
+            return d, best
+        end
+    end
+    return best, best
+end
+
+-- A high asking price must not increase what unsold stock is worth.
+function M.listingValue(net, cost, chance, vendor, worth, risk, hours, cuts, duration)
+    local loss = hours and M.termLoss(hours, cuts, risk, M.env.durationHours(duration), M.MAX_LISTING_HOURS)
+        or (1 - chance) * risk
+    return M.expectedProfit(net, cost, 0, chance, vendor, worth) - loss
 end
 
 function M.advice(id, key, h, post, slice)
@@ -2766,17 +3000,17 @@ end
 --      ROUTE_GAIN of the vendor's profit (V), and at least the vendor's threshold -> vendor: not worth
 --      the wait;
 --   3. nothing makes the auction house doubtful -> auction;
---   4. something does (Sure under ROUTE_SURE, too few sales to trust the figures, a price war on
+--   4. something does (Sale chance under ROUTE_CHANCE, too few sales to trust the figures, a price war on
 --      the item) but a vendor pays under ROUTE_FAIR of A -> auction anyway: the vendor price is
 --      too poor to fall back on;
 --   5. otherwise -> undecided: the auction house likely pays more but may not, and a vendor pays
 --      a fair price. The player chooses.
--- E = M.expectedProfit of the auction house at Sure S. Without a Sure, E is the auction house's
--- profit and the chance is counted as a doubt. `info` = { sure, reliable, war }. Returns
--- { way = "vendor" | "auction" | "undecided", why, expected, gain, doubts = { "sure" | "sales" |
+-- E = M.expectedProfit of the auction house at Sale chance S. Without a Sale chance, E is the auction house's
+-- profit and the chance is counted as a doubt. `info` = { saleChance, reliable, war }. Returns
+-- { way = "vendor" | "auction" | "undecided", why, expected, gain, doubts = { "saleChance" | "sales" |
 -- "war" } }, or nil when the two routes do not both pay.
 M.ROUTE_GAIN = U.TUNING.routeGain
-M.ROUTE_SURE = U.TUNING.routeSure
+M.ROUTE_CHANCE = U.TUNING.routeChance
 M.ROUTE_FAIR = U.TUNING.routeFair
 
 function M.routeVerdict(routes, info, s)
@@ -2786,9 +3020,9 @@ function M.routeVerdict(routes, info, s)
     end
     info, s = info or {}, s or {}
     local out = { doubts = {} }
-    local sure = U.finite(info.sure) and info.sure or nil
-    if sure then
-        out.expected = M.expectedProfit(a.revenue - a.cut, a.cost, a.deposit, sure, v.revenue)
+    local saleChance = U.finite(info.saleChance) and info.saleChance or nil
+    if saleChance then
+        out.expected = M.expectedProfit(a.revenue - a.cut, a.cost, a.deposit, saleChance, v.revenue)
     else
         out.expected = a.profit
     end
@@ -2801,8 +3035,8 @@ function M.routeVerdict(routes, info, s)
         out.way, out.why = "vendor", "small_gain"
         return out
     end
-    if not sure or sure < M.ROUTE_SURE then
-        out.doubts[#out.doubts + 1] = "sure"
+    if not saleChance or saleChance < M.ROUTE_CHANCE then
+        out.doubts[#out.doubts + 1] = "saleChance"
     end
     if info.reliable == false then
         out.doubts[#out.doubts + 1] = "sales"
@@ -3030,14 +3264,14 @@ function M.seriesJoined(series, a, b)
 end
 
 -- The production chain of one unit of an item, for its tooltip. Four routes compared:
---   auction     net after the cut and the deposits expected lost (M.advice), with Sure
+--   auction     net after the cut and the deposits expected lost (M.advice), with Sale chance
 --   vendor      what a merchant pays
 --   disenchant  the expected value of the materials after the cut (Disenchant.value)
 --   craft       the item's worth as a material of the best recipe (M.craftValue)
--- `r`: { auction, sure, vendor, disenchant, craft = { value, name } } (nil: the route has no
--- figure). Returns { best = route, routes = { { route, value, sure, name }, ... } } with the routes
+-- `r`: { auction, saleChance, vendor, disenchant, craft = { value, name } } (nil: the route has no
+-- figure). Returns { best = route, routes = { { route, value, saleChance, name }, ... } } with the routes
 -- best first, or nil when no route has a figure.
-M.SURE_UNLIKELY = 0.1
+M.SALE_UNLIKELY = 0.1
 function M.chainRoutes(r)
     r = r or {}
     local routes = {}
@@ -3053,17 +3287,17 @@ function M.chainRoutes(r)
     -- The auction house is ranked by what it brings on average (M.expectedProfit; its net already
     -- counts the deposits), shown at its net. A vendor goes first unless that is M.ROUTE_GAIN better,
     -- as in M.routeVerdict, so the tooltip and My items send an item the same way. Below
-    -- M.SURE_UNLIKELY it is "unlikely to sell" and never recommended over another route.
-    local sure = U.finite(r.sure) and math.max(0, math.min(1, r.sure)) or nil
-    local score = sure and M.expectedProfit(r.auction, 0, 0, sure, r.vendor) or nil
+    -- M.SALE_UNLIKELY it is "unlikely to sell" and never recommended over another route.
+    local saleChance = U.finite(r.saleChance) and math.max(0, math.min(1, r.saleChance)) or nil
+    local score = saleChance and M.expectedProfit(r.auction, 0, 0, saleChance, r.vendor) or nil
     if score and U.finite(r.vendor) and score - r.vendor < M.ROUTE_GAIN * r.vendor then
         score = math.min(score, r.vendor - 1)
     end
     add("auction", r.auction, {
-        sure = r.sure,
+        saleChance = r.saleChance,
         post = r.post,
         score = score,
-        unlikely = sure ~= nil and sure < M.SURE_UNLIKELY or nil,
+        unlikely = saleChance ~= nil and saleChance < M.SALE_UNLIKELY or nil,
     })
     add("vendor", r.vendor)
     add("disenchant", r.disenchant)
@@ -3170,6 +3404,16 @@ M.RESET_PAID_SHARE = 0.9
 -- to sell are counted (M.CHECKS.resetMaxCuts) once this many were seen.
 M.RESET_CUTS_SEEN = 2
 
+-- Best needs all three levels. Sort the histogram once per item, even
+-- when the three prices differ. Apply the same spread and sample guards.
+function M.saleLevels(h)
+    local high, median, upper, units = soldQuantile(h, M.RESET_PAID_SHARE, 0.5)
+    if high and median then
+        local limit = math.floor(median * M.CAP_SPREAD)
+        return math.min(high, limit), math.min(upper, limit), units >= 3 and median or nil
+    end
+end
+
 -- The highest price a market reset may count on: what M.RESET_PAID_SHARE of the units seen sold
 -- reached, at most M.CAP_SPREAD times their median; nil before one sale is seen.
 function M.paidTop(h)
@@ -3177,29 +3421,29 @@ function M.paidTop(h)
 end
 
 -- What selling on the auction house is worth on average, everywhere the addon weighs a sale with its
--- chance: `net` after the cut when it sells (chance `sure`, the deposit comes back), and otherwise
+-- chance: `net` after the cut when it sells (chance `saleChance`, the deposit comes back), and otherwise
 -- what the stock still brings less the deposit of the post:
 --   left     = max(vendor price of the units, min(net, worth) / 2)
---   expected = sure x net + (1 - sure) x (left - deposit) - cost
+--   expected = saleChance x net + (1 - saleChance) x (left - deposit) - cost
 -- Half of the net price, because lots posted at the usual price that did not sell in 48 hours and
 -- were posted again brought 0.55 to 0.61 of it. `worth`: what the units bring after the cut at the
 -- price they normally sell for, when the price asked may be above it. Half of a price nobody pays is
 -- no money: without this a lot asked at twice its paid price looked better than one that sells.
--- `vendor`: what a vendor pays for all the units, or nil. Without a Sure, the profit with the deposit
+-- `vendor`: what a vendor pays for all the units, or nil. Without a Sale chance, the profit with the deposit
 -- lost.
 M.UNSOLD_SHARE = 0.5
-function M.expectedProfit(net, cost, deposit, sure, vendor, worth)
+function M.expectedProfit(net, cost, deposit, saleChance, vendor, worth)
     if not U.finite(net) or not U.finite(cost) then
         return nil
     end
     deposit = U.finite(deposit) and deposit or 0
-    if not U.finite(sure) then
+    if not U.finite(saleChance) then
         return net - deposit - cost
     end
-    sure = math.max(0, math.min(1, sure))
+    saleChance = math.max(0, math.min(1, saleChance))
     local usual = U.finite(worth) and math.min(net, worth) or net
     local left = math.max(U.finite(vendor) and vendor or 0, usual * M.UNSOLD_SHARE)
-    return sure * net + (1 - sure) * (left - deposit) - cost
+    return saleChance * net + (1 - saleChance) * (left - deposit) - cost
 end
 
 -- What a unit normally goes for, whatever is asked for it: the usual price, at most what buyers paid
@@ -3223,13 +3467,13 @@ end
 -- The same for a deal, a craft or a bid that carries its profit, cost, deposit (`risk`) and units
 -- (`qty`), with `worth` as above. `vendor`: what a vendor pays for one unit; without it the deal's own
 -- figure, else the item's.
-function M.dealExpected(d, sure, vendor)
+function M.dealExpected(d, saleChance, vendor)
     if type(d) ~= "table" or not U.finite(d.profit) or not U.finite(d.cost) then
         return nil
     end
     local risk = U.finite(d.risk) and d.risk or 0
     vendor = U.finite(vendor) and vendor or U.finite(d.vendor) and d.vendor or d.id and M.env.vendorPrice(d.id, true)
-    return M.expectedProfit(d.profit + d.cost + risk, d.cost, risk, sure, (vendor or 0) * (d.qty or 1), d.worth)
+    return M.expectedProfit(d.profit + d.cost + risk, d.cost, risk, saleChance, (vendor or 0) * (d.qty or 1), d.worth)
 end
 
 -- The return a day on the money a deal ties up: its expected profit against its cost, over the
@@ -3428,9 +3672,9 @@ end
 -- ctx: kind, history, now, market (the resale cap, resaleCap in Deals, or nil), held (units in stock),
 -- budget (copper this item may take: the smallest of the strategy's limits), trust, deposit,
 -- depositVendor, vendor (what a vendor pays for one), duration, settings {minProfit, minROI},
--- siteDemand and siteSure (the site's sales, for an item without scan pairs of its own).
+-- siteDemand and siteChance (the site's sales, for an item without scan pairs of its own).
 -- Returns the deal { mode = "flip", strategy = "median", qty, cost, exit, median, days, profit,
--- roi, maxUnit, lots, perDay, quality, sure, sureLow, sureHigh, weak } or nil and a reason:
+-- roi, maxUnit, lots, perDay, quality, saleChance, weak } or nil and a reason:
 -- "no_median" (too few days of prices), "sources_disagree"
 -- (own and shared medians far apart, M.sourcesDisagree), "no_gap",
 -- "budget", "enough_stock", "small", "too_much" (more on sale under the price than sells in a few
@@ -3439,14 +3683,136 @@ M.RESET_TRUST_HOURS = 2
 
 -- The site's sales near `price` when the player's own scans have no figure, or a shorter one than the
 -- site's forecast (`stands`, Deals.siteDemand); nil when the own scans are the figure.
-local function siteDemandFor(ctx, price, pairs)
-    local site = ctx.siteDemand and ctx.siteDemand(price, ctx)
+function M.leadingDemand(site, pairs)
     return site and (pairs < 1 or site.stands) and site or nil
 end
 
-local function siteSureFor(ctx, site, price, qty)
-    local sure = site and ctx.siteSure and ctx.siteSure(price, qty, ctx)
-    return U.finite(sure) and sure or nil
+local function siteDemandFor(ctx, price, pairs)
+    return M.leadingDemand(ctx.siteDemand and ctx.siteDemand(price, ctx), pairs)
+end
+
+-- A rate supported by fewer than two observations or an old local
+-- sample cannot distinguish the three listing durations reliably.
+function M.termHours(rate, pairsSeen, age, batch, ahead)
+    if rate and rate > 0 and (pairsSeen or 0) >= 2 and (age or 0) <= 3 * 3600 then
+        return 24 * (batch + ahead) / rate
+    end
+end
+
+-- The winner keeps the probability used to weigh its proceeds. A sale with
+-- no evidence has no percentage, even if a price cap lets the route through.
+function M.sameForecast(c, item, price, qty, bought, peak, selling)
+    return c
+        and c.at == item.at
+        and c.scope == item.scope
+        and c.key == item.key
+        and c.hours == (selling or M.MAX_LISTING_HOURS)
+        and c.price == price
+        and c.qty == qty
+        and c.bought == bought
+        and c.peak == (peak or nil)
+end
+
+local function batchChance(ctx, price, bought, queue, site, peak, selling)
+    local qty = bought + (ctx.held or 0)
+    local item = ctx.saleBook and ctx.saleBook(ctx)
+    local p, parts, approx
+    if item then
+        local cached = ctx.previousSale
+        if cached and M.sameForecast(cached.forecast, item, price, qty, bought, peak, selling) then
+            return cached.saleChance, cached.chanceParts, cached.forecast.approx
+        end
+        cached = ctx.previousReset
+        if cached and M.sameForecast(cached.forecast, item, price, qty, bought, peak, selling) then
+            return cached.saleChance, cached.chanceParts, cached.forecast.approx
+        end
+        local _
+        p, parts, _, approx = M.saleFromScan(item, price, qty, bought, peak, selling)
+    end
+    if not item and site and ctx.siteChance then
+        p = ctx.siteChance(price, qty, ctx, queue, selling)
+        approx = U.finite(p)
+    end
+    if not item and not p then
+        p, parts =
+            M.saleChance(ctx.history, price, qty, ctx.now, ctx.trust, queue, ctx.rounds, site and site.perDay, selling)
+    end
+    if not U.finite(p) then
+        return nil
+    end
+    p = math.max(0, math.min(1, p))
+    return peak and p * M.PEAK_CHANCE or p, parts, approx
+end
+
+function M.dealHours(d)
+    return d and d.duration and d.duration ~= 3 and M.env.durationHours(d.duration) or M.MAX_LISTING_HOURS
+end
+
+function M.setSaleChance(d, p, parts, approx, qty, item, peak)
+    d.saleChance, d.chanceParts = p, parts
+    d.forecast = {
+        price = d.exit,
+        qty = qty,
+        bought = d.qty,
+        hours = M.dealHours(d),
+        at = item and item.at,
+        scope = item and item.scope,
+        key = item and item.key,
+        approx = approx or nil,
+        peak = peak or nil,
+    }
+end
+
+-- The winning bid removes the cheap lots. Count only the queue left
+-- in front of this exit, plus stock the player still needs to sell.
+local termCosts = {}
+function M.dealTerm(ctx, price, qty, rate, pairsSeen, site, nextUnit)
+    local vendor = ctx.depositVendor or ctx.vendor
+    local long = M.depositRisk(ctx.kind, vendor, qty, ctx.deposit, ctx.duration or 3)
+    if not ctx.id then
+        return ctx.duration or 3, long
+    end
+    local h = ctx.history
+    local batch = qty + (ctx.held or 0)
+    if ctx.personalHours and ctx.ownBatch ~= batch then
+        ctx.ownBatch = batch
+        ctx.ownHours = ctx.personalHours(ctx.site.key, batch, ctx.slice)
+    end
+    local data = h and (h.sales or h.flow)
+    local age = not site and data and ageOf(ctx.now, data.at) or 0
+    local ahead = 0
+    if not ctx.ownHours and nextUnit and nextUnit < price then
+        local book = ctx.saleBook and ctx.saleBook(ctx)
+        if book and book.counts then
+            for unit, n in pairs(book.counts) do
+                if unit < price then
+                    ahead = ahead + n
+                end
+            end
+        else
+            for _, row in ipairs(ctx.buyRows or {}) do
+                if row.unit >= price then
+                    break
+                end
+                ahead = ahead + row.qty
+            end
+        end
+        ahead = math.max(0, ahead - qty)
+    end
+    local hours = ctx.ownHours or M.termHours(rate, pairsSeen, age, batch, ahead)
+    if not hours then
+        return 3, long
+    end
+    if ctx.shortDeposit == nil then
+        ctx.shortDeposit = M.env.depositFn(ctx.id, ctx.kind, 1) or false
+        ctx.middleDeposit = M.env.depositFn(ctx.id, ctx.kind, 2) or false
+        local cut = M.undercutRate(h)
+        ctx.cuts = cut and cut.perHour or 0
+    end
+    local short = M.depositRisk(ctx.kind, vendor, qty, ctx.shortDeposit, 1)
+    local mid = M.depositRisk(ctx.kind, vendor, qty, ctx.middleDeposit, 2)
+    local d = M.bestTerm(termCosts, hours, ctx.cuts, price * qty, short, mid, long)
+    return d, d == 1 and short or d == 2 and mid or long, hours
 end
 
 -- The most units of a reset with `days` of its sales allowed, stock included. A weak find keeps to
@@ -3466,13 +3832,12 @@ end
 
 -- Worth less than nothing on average: what a reset loses unsold outweighs what it earns sold.
 function M.resetLoses(d, vendor)
-    local ev = d.guessedSure and M.dealExpected(d, d.guessedSure, vendor) or d.ev
+    local ev = d.saleChance and M.dealExpected(d, d.saleChance, vendor) or d.ev
     return U.finite(ev) and ev <= 0
 end
 
 function M.evaluateMedian(rows, ctx)
     local s = ctx.settings or {}
-    local kind = ctx.kind
     local h = ctx.history
     local now = ctx.now or 0
     local median, medianDays, short = M.usualTarget(h, now)
@@ -3569,7 +3934,7 @@ function M.evaluateMedian(rows, ctx)
     if over and check(s, "hideOverGold") then
         return nil, "budget"
     end
-    local risk = M.depositRisk(kind, ctx.depositVendor, qty, ctx.deposit, ctx.duration)
+    local duration, risk = M.dealTerm(ctx, exit, qty, perDay, site and site.pairs or q.pairs, site)
     local net = M.net(exit, qty)
     local profit = net - cost - risk
     local roi = cost > 0 and profit / cost or 0
@@ -3580,6 +3945,7 @@ function M.evaluateMedian(rows, ctx)
     local best = {
         mode = "flip",
         strategy = "median",
+        duration = duration,
         qty = qty,
         cost = cost,
         exit = exit,
@@ -3599,95 +3965,63 @@ function M.evaluateMedian(rows, ctx)
         cuts = cuts,
     }
     best.quality, best.weak, best.siteSales = q, weak or nil, site and true or nil
-    local queue = queueAfterPurchase(h, now, rows, count)
-    local sure = siteSureFor(ctx, site, exit, best.qty + held)
-        or M.confidence(h, exit, best.qty + held, now, trust, queue, ctx.rounds, site and site.perDay)
+    local queue
+    if not (ctx.saleBook and ctx.saleBook(ctx)) then
+        queue = queueAfterPurchase(h, now, rows, count)
+    end
+    local selling = M.dealHours(best)
+    local saleChance, parts, approx = batchChance(ctx, exit, best.qty, queue, site, nil, selling)
+    if not saleChance and not ctx.book and ctx.chanceEstimate then
+        saleChance = ctx.chanceEstimate(exit, best.qty + held, ctx, selling)
+        approx = U.finite(saleChance)
+    end
+    M.setSaleChance(best, saleChance, parts, approx, best.qty + held, ctx.book)
     -- The median can stand far above today's price, and unsold stock brings half of today's.
     local trend, _, long = M.longTrend(h, now)
     local normal = normalPrice(M.usual(h), paidExit(ctx.saleCap), peakBand(trend, long))
     best.worth = normal and M.net(normal, qty) or nil
-    if U.finite(sure) then
-        best.evSure = sure
-        best.ev = M.expectedProfit(net, cost, risk, sure, (ctx.vendor or 0) * qty, best.worth)
+    if U.finite(saleChance) then
+        best.ev = M.expectedProfit(net, cost, risk, saleChance, (ctx.vendor or 0) * qty, best.worth)
     end
-    -- Sales not measured well: the row shows an estimate (Deals.sureOf), so its limits ask the same one.
-    if q.reliable or site and site.pairs >= 2 then
-        best.wholeSure = sure
-    elseif ctx.sureEstimate then
-        best.guessedSure = ctx.sureEstimate(exit, best.qty + held, ctx)
-    end
-    -- Unlikely to sell in its days: the profit is only on paper.
-    if (best.guessedSure or best.wholeSure or 1) < check(s, "resetMinSure") then
+    if (saleChance or 1) < check(s, "resetMinSaleChance") then
         return nil, "not_selling"
     end
     if check(s, "resetNeedsGain") and M.resetLoses(best, ctx.vendor) then
         return nil, "not_selling"
     end
-    -- The money above is judged on all its units; the Sure shown is the price's own (Deals.sureAt).
-    local parts
-    best.sure = siteSureFor(ctx, site, exit, 1)
-    if not best.sure then
-        best.sure, parts = M.confidence(h, exit, 1, now, trust, nil, ctx.rounds)
-    end
-    best.sureLow, best.sureHigh = M.sureLimits(best.sure, parts)
     best.lots, best.lotCount = lotPrefix(rows, count), count
-    best.missed = M.missed(best, nil, ctx.vendor)
     return best
 end
 
-local function add(out, key)
-    out = out or {}
-    out[#out + 1] = key
-    return out
-end
-
--- The checks of M.CHECKS a listed resale or reset does not pass with the settings `s`, in the order
--- they stand in Settings, or nil when it passes them all. Without `s` the values a check starts with
--- count: a player who loosened one still sees which offers pass only because of that (d.missed).
--- `vendor`: what a merchant pays, for a reset that has no item yet to ask it by.
-function M.missed(d, s, vendor)
-    local out
+-- Whether a listed resale or reset still passes the checks of M.CHECKS with the settings `s`.
+function M.passes(d, s)
     local rate, units = d.perDay or 0, (d.qty or 0) + (d.counted or 0)
     if d.strategy == "median" then
-        if units > resetMost(rate, checkMost(s, "resetDays"), d.weak, d.unsold) then
-            out = add(out, "resetDays")
-        end
-        if (d.guessedSure or d.wholeSure or 1) < check(s, "resetMinSure") then
-            out = add(out, "resetMinSure")
-        end
-        if check(s, "resetNeedsGain") and M.resetLoses(d, vendor) then
-            out = add(out, "resetNeedsGain")
-        end
-        if (d.lotCount or 0) > checkMost(s, "resetMaxLots") then
-            out = add(out, "resetMaxLots")
-        end
-        if (d.cuts or 0) > checkMost(s, "resetMaxCuts") then
-            out = add(out, "resetMaxCuts")
+        if
+            units > resetMost(rate, checkMost(s, "resetDays"), d.weak, d.unsold)
+            or (d.saleChance or 1) < check(s, "resetMinSaleChance")
+            or check(s, "resetNeedsGain") and M.resetLoses(d)
+            or (d.lotCount or 0) > checkMost(s, "resetMaxLots")
+            or (d.cuts or 0) > checkMost(s, "resetMaxCuts")
+        then
+            return false
         end
     elseif d.mode == "flip" and d.scanPairs then
         if d.scanPairs < 1 then
             if check(s, "resaleNeedsData") then
-                out = add(out, "resaleNeedsData")
+                return false
             end
-        elseif rate < check(s, "resaleMinSales") then
-            out = add(out, "resaleMinSales")
-        elseif units > resaleMost(rate, checkMost(s, "resaleDays")) then
-            out = add(out, "resaleDays")
+        elseif rate < check(s, "resaleMinSales") or units > resaleMost(rate, checkMost(s, "resaleDays")) then
+            return false
         end
-        if d.scanPairs < 2 and units > checkMost(s, "resaleNewUnits") then
-            out = add(out, "resaleNewUnits")
-        end
-        if d.seen and units > math.max(1, d.seen) and check(s, "resaleSeenOnly") then
-            out = add(out, "resaleSeenOnly")
+        if
+            d.scanPairs < 2 and units > checkMost(s, "resaleNewUnits")
+            or d.seen and units > math.max(1, d.seen) and check(s, "resaleSeenOnly")
+        then
+            return false
         end
     end
-    if d.neverSold and check(s, "skipNeverSold") then
-        out = add(out, "skipNeverSold")
-    end
-    if d.over and check(s, "hideOverGold") then
-        out = add(out, "hideOverGold")
-    end
-    return out
+    return not (d.neverSold and check(s, "skipNeverSold") or d.over and check(s, "hideOverGold"))
 end
 
 -- Market reference
@@ -3977,7 +4311,7 @@ function M.ringBefore(text, now, size, before)
 end
 
 -- Sales above the usual price
--- The site works Est./day and Sure out at an item's usual price. What sells above it is read from the
+-- The site works Est./day and Sale chance out at an item's usual price. What sells above it is read from the
 -- item's own past: the units sold in the hours of the last day and on the days before (two weeks, half
 -- the weight every 3 days) while the usual price stood that high, as a share of those sold while it stood
 -- at today's. An item with little past leans on what all items showed: at p times the usual price the
@@ -4176,6 +4510,18 @@ function M.rangePrices(h, now, range, site)
         end
     end
     return out, unit, top - size + 1, top
+end
+
+-- The chosen period of a chart, or the next longer one for which `has(range)` is true. Without site
+-- hours an item often has one price in the last 24 hours and two weeks of daily ones, and a chart left
+-- on 24 hours by the item before looked empty.
+local LONGER = { hours = "week", week = "month" }
+function M.widerRange(chosen, has)
+    local range = chosen
+    while range and not has(range) do
+        range = LONGER[range]
+    end
+    return range or chosen
 end
 
 -- A scan pair may appear in the log, the daily count and the website's scans.
@@ -4493,6 +4839,7 @@ function M.listingLead(rows, ctx)
     return {
         mode = "flip",
         review = "listings",
+        duration = ctx.duration or 3,
         qty = qty,
         cost = cost,
         exit = exit,
@@ -4570,7 +4917,7 @@ function M.evaluate(rows, ctx, why)
 
     local thresholds
     if U.finite(ctx.vendor) and ctx.vendor > 0 and rows[1] and rows[1].unit < ctx.vendor then
-        -- A vendor deal is sure money (a merchant pays at once). The offer is what the shelf holds
+        -- A merchant pays at once. The offer is what the shelf holds
         -- below the vendor price; `qty` and `cost` are the part the bags can pay for now
         -- (ctx.vendorBudget, else the ordinary budget of ctx.budget), and `offer` is every unit: a
         -- lot too dear for the purse is still worth seeing, so the table shows the whole offer with
@@ -4699,7 +5046,7 @@ function M.evaluate(rows, ctx, why)
     -- surer price wins when it brings more.
     local trend, trendRatio, long = M.longTrend(ctx.history, ctx.now)
     local peakTop = peakBand(trend, long)
-    local flip, flipCount, flipLastQty, queue
+    local flip, flipCount, flipLastQty, queue, bestRank, bestSite, bestPeak
     local qty, cost = 0, 0
     local post = { kind = kind }
     if U.finite(ctx.usual) then
@@ -4736,7 +5083,7 @@ function M.evaluate(rows, ctx, why)
         -- The prices this prefix may sell at: one step under the next lot left (the highest; within
         -- the player's maximum share of the usual price), and below it what buyers really paid
         -- (M.saleCap). The median is Market reset's price, not Resale's. Each is judged by the sales seen at it (Est./day caps
-        -- the units, Sure weighs the money): the one expected to bring the most wins, so Resale
+        -- the units, Sale chance weighs the money): the one expected to bring the most wins, so Resale
         -- sells where it is bought, and buys only what sells there.
         if i == 1 or post.cheapest ~= nextUnit then
             post.cheapest = nextUnit
@@ -4761,17 +5108,67 @@ function M.evaluate(rows, ctx, why)
                 priceCount = priceCount + 2
             end
         end
-        local risk = priceCount > 0
-            and M.depositRisk(kind, ctx.depositVendor or ctx.vendor, qty, ctx.deposit, ctx.duration)
+        -- The usual price is another possible exit for the purchase the
+        -- 24-hour fit covers. The same sales, stock and money checks follow.
+        local offer = ctx.site
+        local target = offer and offer.market
+        if
+            ctx.saleBook
+            and M.MAX_LISTING_HOURS == 24
+            and held == 0
+            and offer
+            and ctx.scope == "EU Normal-Alliance"
+            and target
+            and market
+            and target <= market
+            and target == U.stepDown(target)
+            and r.unit < target * 0.9
+            and (not nextUnit or nextUnit >= target * 0.9)
+            and target ~= top
+            and (not top or target >= top or target ~= saleExit and target ~= peakTop)
+            and (not ctx.limit or target <= ctx.limit)
+            and (not usualTop or target <= usualTop)
+            and (not peakTop or target <= peakTop)
+            and (not ctx.excludedUnit or ctx.excludedUnit >= target)
+            and fits[offer.key:sub(1, 1)]
+        then
+            local item = ctx.saleBook(ctx)
+            if item and item.cheap == qty and item.market == target and item.trust == 1 and item.history.sales then
+                prices[priceCount + 1], prices[priceCount + 2] = target, "usual"
+                priceCount = priceCount + 2
+            end
+        end
+        -- Try the normal price between the confirmed sale and the
+        -- next seller when the same purchase leaves room for both.
+        if
+            ctx.id
+            and priceCount > 0
+            and saleExit
+            and normal
+            and ctx.usual
+            and ctx.usual > saleExit
+            and ctx.usual < top
+        then
+            local middle = U.stepDown(ctx.usual)
+            if
+                middle > math.max(saleExit, r.unit)
+                and middle ~= peakTop
+                and prices[priceCount - 1] ~= middle
+                and (not ctx.limit or middle <= ctx.limit)
+                and (not ctx.excludedUnit or middle <= ctx.excludedUnit)
+            then
+                prices[priceCount + 1], prices[priceCount + 2] = middle, "usual"
+                priceCount = priceCount + 2
+            end
+        end
         local stop = false
         for n = 1, priceCount, 2 do
             local exit, exitWhy = prices[n], prices[n + 1]
             local net = M.net(exit, qty)
-            local profit = net - cost - risk
-            if profit > 0 then
+            if net > cost then
                 local d = M.demandAt(ctx.history, exit)
                 -- The site's hourly data is the sales figure until the own scans have watched the item
-                -- for longer, so the row has an Est./day and a Sure instead of waiting in review.
+                -- for longer, so the row has an Est./day and a Sale chance instead of waiting in review.
                 d = siteDemandFor(ctx, exit, d.pairs) or d
                 -- Own results: stock of this item that did not sell lowers the estimate.
                 d.perDay = d.perDay * (ctx.trust or 1)
@@ -4780,8 +5177,6 @@ function M.evaluate(rows, ctx, why)
                     reason, stop, vendorSmall = "collecting", true, false
                     break
                 end
-                local roi = profit / cost
-                thresholds = thresholds or M.thresholds(s)
                 -- An item nobody measured has no rate to hold it to: only the units on trust count.
                 local cap = unmeasured and math.huge or resaleMost(d.perDay, days)
                 local slow = not unmeasured and d.perDay < minSales
@@ -4796,7 +5191,14 @@ function M.evaluate(rows, ctx, why)
                 if seenOnly and seen and seen < cap then
                     cap, thin = math.max(1, seen), true
                 end
-                if slow or qty + counted > cap then
+                local duration, risk, hours, profit, roi
+                if not slow and qty + counted <= cap then
+                    duration, risk, hours = M.dealTerm(ctx, exit, qty, d.perDay, d.pairs, d.site, nextUnit)
+                    profit = net - cost - risk
+                    roi = profit / cost
+                    thresholds = thresholds or M.thresholds(s)
+                end
+                if not profit then
                     if reason ~= "small" then
                         -- "thin": it sells, but too few purchases were seen yet to buy this many.
                         reason = counted > 0 and not slow and "enough_stock"
@@ -4808,33 +5210,34 @@ function M.evaluate(rows, ctx, why)
                             }) and not (d.site and (d.hours or 0) >= M.WATCHED_HOURS) and "collecting"
                             or "not_selling"
                     end
-                elseif profit >= thresholds.minProfit and roi >= thresholds.minROI then
-                    -- Sure of selling them at the price: the money expected, not hoped for.
-                    queue = queueAfterPurchase(ctx.history, ctx.now, rows, i, take, queue)
-                    local sure = siteSureFor(ctx, d.site and d, exit, qty + held)
-                        or M.confidence(
-                            ctx.history,
-                            exit,
-                            qty + held,
-                            ctx.now,
-                            ctx.trust,
-                            queue,
-                            ctx.rounds,
-                            d.site and d.perDay or nil
-                        )
-                    if U.finite(sure) then
-                        sure = math.max(0, math.min(1, sure))
-                    else
-                        -- No Sure yet: only a price buyers were seen paying counts as safe.
-                        local paid = U.finite(ctx.saleCap) and ctx.saleCap > 0 and ctx.saleCap or nil
-                        sure = (not paid or exit <= paid) and 1 or 0
+                elseif profit > 0 and profit >= thresholds.minProfit and roi >= thresholds.minROI then
+                    if not (ctx.saleBook and ctx.saleBook(ctx)) then
+                        queue = queueAfterPurchase(ctx.history, ctx.now, rows, i, take, queue)
                     end
-                    if trend == "peak" and exit >= long * M.PEAK_HIGH then
-                        sure = sure * M.PEAK_SURE
+                    local peak = trend == "peak" and exit >= long * M.PEAK_HIGH
+                    local chance, parts, approx = batchChance(ctx, exit, qty, queue, d.site and d, peak)
+                    local saleChance = chance
+                    if not saleChance then
+                        local paid = U.finite(ctx.saleCap) and ctx.saleCap > 0 and ctx.saleCap or nil
+                        saleChance = (not paid or exit <= paid) and 1 or 0
+                        if peak then
+                            saleChance = saleChance * M.PEAK_CHANCE
+                        end
                     end
                     local worth = normal and M.net(normal, qty) or nil
-                    local ev = M.expectedProfit(net, cost, risk, sure, (ctx.vendor or 0) * qty, worth)
-                    if not flip or ev > flip.ev then
+                    local rank = M.listingValue(
+                        net,
+                        cost,
+                        saleChance,
+                        (ctx.vendor or 0) * qty,
+                        worth,
+                        risk,
+                        hours,
+                        ctx.cuts,
+                        duration
+                    )
+                    if not flip or rank > bestRank then
+                        bestRank, bestSite, bestPeak = rank, d.site and d, peak
                         flipCount, flipLastQty = i, take
                         flip = {
                             mode = "flip",
@@ -4846,15 +5249,14 @@ function M.evaluate(rows, ctx, why)
                             maxUnit = r.unit,
                             perDay = d.perDay,
                             siteSales = d.site or nil,
-                            -- What M.missed judges a listed resale by.
+                            -- What M.passes judges a listed resale by.
                             scanPairs = d.pairs,
                             seen = seen,
                             counted = counted > 0 and counted or nil,
                             neverSold = ctx.neverSold,
                             over = over or nil,
                             risk = risk,
-                            ev = ev,
-                            evSure = sure,
+                            duration = duration,
                             worth = worth,
                             -- Where the exit price came from (M.postPrice; the Resale panel and
                             -- the tooltip say why): the next lot left on sale, or what sells.
@@ -4864,6 +5266,7 @@ function M.evaluate(rows, ctx, why)
                             peak = trend == "peak" and trendRatio or nil,
                             long = trend == "peak" and long or nil,
                         }
+                        M.setSaleChance(flip, chance, parts, approx, qty + held, ctx.book, peak)
                     end
                 else
                     reason = "small"
@@ -4882,7 +5285,19 @@ function M.evaluate(rows, ctx, why)
     -- the Resale and To vendor lists each still show it.
     if flip then
         flip.lots = lotPrefix(rows, flipCount, flipLastQty)
-        flip.missed = M.missed(flip)
+        local selling = M.dealHours(flip)
+        if selling ~= M.MAX_LISTING_HOURS then
+            -- Only the winning price needs a second forecast. Later
+            -- candidates may have consumed more of the temporary queue.
+            if not ctx.book then
+                queue = queueAfterPurchase(ctx.history, ctx.now, rows, flipCount, flipLastQty)
+            end
+            local p, parts, approx = batchChance(ctx, flip.exit, flip.qty, queue, bestSite, bestPeak, selling)
+            M.setSaleChance(flip, p, parts, approx, flip.qty + held, ctx.book, bestPeak)
+        end
+        if flip.saleChance then
+            flip.ev = M.dealExpected(flip, flip.saleChance, ctx.vendor)
+        end
     elseif why then
         why.resale = reason
     end

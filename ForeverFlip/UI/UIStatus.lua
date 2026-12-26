@@ -842,7 +842,8 @@ local theme = UI.theme
 -- UITheme.lua is a file 3.4 did not have: half-loaded, this one still loads and the restart message shows.
 local rgb = theme and theme.rgb or {}
 local HISTORY_WIDTH, HISTORY_HEIGHT = 700.6, 618.1
-local BOOK_ROWS, BOOK_WIDTH, ROW_HEIGHT = 18, 235.3, 22.9
+local BOOK_ROWS, BOOK_WIDTH, ROW_HEIGHT = 16, 235.3, 22.9
+local BOOK_TOP, BAR_ROOM = 65.8, 18 -- the first price, and the room its scrollbar takes
 -- The cards of the window: the room round them, between them, and the width of the left ones.
 local CARD, CARD_WIDTH, INNER = UI.DIALOG_PAD, 428.5, 11.4
 local REFERENCE, PRICES = 258.1, 274
@@ -961,21 +962,26 @@ local function createBook(w)
     band:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -39.5)
     band:SetPoint("TOPRIGHT", book, "TOPRIGHT", -1, -39.5)
     band:SetHeight(26.3)
+    -- The captions and rows: narrower while the scrollbar shows.
+    local list = CreateFrame("Frame", nil, book)
+    list:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -39.5)
+    list:SetHeight(BOOK_TOP - 39.5 + ROW_HEIGHT * BOOK_ROWS)
     local headFont = theme.heading("ForeverFlipBookHead", 9.7, rgb.word)
     local function column(caption, side, inset)
         local heading = historyLabel(book, headFont, side)
-        heading:SetPoint(side, band, side, inset, theme.TEXT_LIFT)
+        heading:SetPoint(side, list, "TOP" .. side, inset, theme.TEXT_LIFT - 13.15)
         heading:SetText(theme.caps(L(caption)))
     end
     column("Price", "LEFT", INNER - 1)
     column("Qty", "RIGHT", 1 - 65.9)
     column("Total", "RIGHT", 1 - INNER)
-    divider(book, 65.8 + ROW_HEIGHT * BOOK_ROWS)
+    local foot = BOOK_TOP + ROW_HEIGHT * BOOK_ROWS
+    divider(book, foot)
     local noteFont = theme.text("ForeverFlipBookNote", 10.5, rgb.muted)
     book.age = historyLabel(book, noteFont)
-    book.age:SetPoint("LEFT", book, "TOPLEFT", INNER, -493 + theme.TEXT_LIFT)
+    book.age:SetPoint("LEFT", book, "TOPLEFT", INNER, -foot - 15 + theme.TEXT_LIFT)
     book.note = historyLabel(book, noteFont)
-    book.note:SetPoint("TOPLEFT", book, "TOPLEFT", INNER, -502.8)
+    book.note:SetPoint("TOPLEFT", book, "TOPLEFT", INNER, -foot - 24.8)
     book.note:SetWidth(BOOK_WIDTH - 2 * INNER)
     book.note:SetWordWrap(true)
     book.note:SetSpacing(2)
@@ -989,8 +995,8 @@ local function createBook(w)
     for i = 1, BOOK_ROWS do
         local row = CreateFrame("Button", nil, book)
         row:SetHeight(ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", book, "TOPLEFT", 1, -65.8 - (i - 1) * ROW_HEIGHT)
-        row:SetPoint("TOPRIGHT", book, "TOPRIGHT", -1, -65.8 - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 39.5 - BOOK_TOP - (i - 1) * ROW_HEIGHT)
+        row:SetPoint("TOPRIGHT", list, "TOPRIGHT", 0, 39.5 - BOOK_TOP - (i - 1) * ROW_HEIGHT)
         divider(row, 0, 0, rgb.rule)
         row.bar = theme.rect(row, "BACKGROUND", 0, rgb.accentSoft, 0.75)
         row.bar:SetPoint("LEFT", row, "LEFT", 0, 0)
@@ -998,10 +1004,10 @@ local function createBook(w)
         theme.hoverWash(row)
         row.price = historyLabel(row, levelFont)
         row.price:SetPoint("LEFT", row, "LEFT", INNER - 1, theme.TEXT_LIFT)
-        row.price:SetWidth(112.4)
         row.units = historyLabel(row, levelFont, "RIGHT")
         row.units:SetPoint("RIGHT", row, "RIGHT", 1 - 65.9, theme.TEXT_LIFT)
         row.units:SetWidth(42)
+        row.price:SetPoint("RIGHT", row.units, "LEFT", -2, 0)
         row.total = historyLabel(row, levelFont, "RIGHT")
         row.total:SetPoint("RIGHT", row, "RIGHT", 1 - INNER, theme.TEXT_LIFT)
         row.total:SetWidth(50)
@@ -1015,6 +1021,26 @@ local function createBook(w)
         end)
         book.rows[i] = row
     end
+    local anchor = CreateFrame("Frame", nil, book)
+    anchor:SetSize(1, 1)
+    anchor:SetPoint("BOTTOMRIGHT", book, "TOPRIGHT", -20, -BOOK_TOP - 3)
+    F.scrollBook(book, anchor, ROW_HEIGHT * BOOK_ROWS - 6, function(scrolls)
+        local width = BOOK_WIDTH - 2 - (scrolls and BAR_ROOM or 0)
+        list:SetWidth(width)
+        for i, row in ipairs(book.rows) do
+            local level = book.levels[book.offset + i]
+            row.level = level
+            row:SetShown(level ~= nil)
+            if level then
+                local color = F.fakeLevel(book, level) and rgb.red or rgb.white
+                row.price:SetTextColor(color[1], color[2], color[3])
+                row.price:SetText(U.tableMoney(level.unit))
+                row.units:SetText(tostring(level.qty))
+                row.total:SetText(tostring(level.total))
+                row.bar:SetWidth(math.max(1, width * level.total / book.most))
+            end
+        end
+    end)
     w.book = book
 end
 
@@ -1022,33 +1048,17 @@ function UI.fillBook(w, key)
     if not rawget(w, "book") then
         createBook(w)
     end
-    local book, item = w.book, U.parseKey(key)
-    book.itemName = item and U.itemInfo(item.id) or nil
-    local lots, at, units = F.Trade.lotsSeen(key)
-    local levels = F.Market.levels(lots or {})
-    local most = 1
-    for i = 1, math.min(BOOK_ROWS, #levels) do
-        most = math.max(most, levels[i].total)
-    end
-    book.empty:SetShown(#levels == 0)
-    for i, row in ipairs(book.rows) do
-        local level = levels[i]
-        row.level = level
-        if level then
-            row.price:SetText(U.tableMoney(level.unit))
-            row.units:SetText(tostring(level.qty))
-            row.total:SetText(tostring(level.total))
-            row.bar:SetWidth(math.max(1, (BOOK_WIDTH - 2) * level.total / most))
-            row:Show()
-        else
-            row:Hide()
-        end
-    end
-    local listed = units or levels[#levels] and levels[#levels].total or 0
+    local book = w.book
+    local at, listed = F.loadBook(book, key)
+    book.scroll(book.offset)
+    local any = #book.levels > 0
+    book.empty:SetShown(not any)
     book.age:SetText(
-        #levels > 0 and L("Last seen") .. " " .. UI.age(at) .. " · " .. string.format(L("%d listed"), listed) or ""
+        any and L("Last seen") .. " " .. UI.age(at) .. " · " .. string.format(L("%d listed"), listed) or ""
     )
-    book.note:SetText(#levels > 0 and L("Click a price to add all units at or below it to your shopping list.") or "")
+    book.note:SetText(
+        any and L("Click a price to add all units at or below it to your shopping list.") .. F.fakeNote(book) or ""
+    )
 end
 
 -- Resolve only items the player looks at. A full catalogue import at login

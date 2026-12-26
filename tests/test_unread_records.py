@@ -86,7 +86,8 @@ def compressed(save):
     return lua.execute(b"""local D = ForeverFlip.Data
         D.chunkHistories(ForeverFlipData)
         for _, m in pairs(ForeverFlipData.markets) do
-            assert(not next(m.history) and m.hz3[1]:find('Z', 1, true))
+            -- A deal's few records have a string of their own, too short to compress.
+            assert(not next(m.history) and m.hz3[#m.hz3]:find('Z', 1, true))
         end
         return savedText(ForeverFlipData)""")
 

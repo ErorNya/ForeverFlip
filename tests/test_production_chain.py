@@ -1,7 +1,7 @@
 """T31: the production chain of an item in its tooltip.
 
 The tooltip compares what one unit brings by each route: the auction house after the cut (with
-Sure), a vendor, disenchanting it into materials and crafting it into a learned recipe's product.
+Sale chance), a vendor, disenchanting it into materials and crafting it into a learned recipe's product.
 The best route is marked and the others follow in one short line each; with no figure for any
 route the tooltip says so. The comparison is kept per item until new scan data come."""
 
@@ -18,11 +18,11 @@ PURE = SETUP + '''local M = ForeverFlip.Market
 
 class RoutesTests(unittest.TestCase):
     def test_the_routes_best_first(self):
-        run(PURE + '''local c = M.chainRoutes({ auction = 900, sure = 0.7, vendor = 300, disenchant = 1200,
+        run(PURE + '''local c = M.chainRoutes({ auction = 900, saleChance = 0.7, vendor = 300, disenchant = 1200,
             craft = { value = 1000.4, name = 'Bolt' } })
         assert(c.best == 'disenchant' and #c.routes == 4)
         assert(c.routes[2].route == 'craft' and c.routes[2].value == 1000 and c.routes[2].name == 'Bolt')
-        assert(c.routes[3].route == 'auction' and c.routes[3].sure == 0.7)
+        assert(c.routes[3].route == 'auction' and c.routes[3].saleChance == 0.7)
         assert(c.routes[4].route == 'vendor')''')
 
     def test_no_figure_is_no_chain(self):
@@ -52,8 +52,8 @@ class TooltipTests(unittest.TestCase):
         UI.chainFor('c:10', 10, nil, F.Engine.clock())
         local c = UI.chainCache['c:10']
         assert(c and c.chain and c.chain.routes[1].route == 'craft')
-        local calls, profits = 0, F.Crafting.profits
-        F.Crafting.profits = function(...) calls = calls + 1 return profits(...) end
+        local calls, routes = 0, F.Crafting.materialRoutes
+        F.Crafting.materialRoutes = function(...) calls = calls + 1 return routes(...) end
         UI.chainFor('c:10', 10, nil, F.Engine.clock())
         assert(calls == 0, 'cached')
         F.Data.market(F.db, F.Engine.scope()).scannedAt = F.Engine.clock() + 1
@@ -64,7 +64,6 @@ class TooltipTests(unittest.TestCase):
         text = clean(run(SETUP + '''local F = ForeverFlip
         fullScan()
         F.Trade.quote = function() return nil end
-        F.Crafting.profits = function() return {} end
         local h = F.Data.market(F.db, F.Engine.scope()).history['c:10']
         assert(h, 'scanned')''' + TOOLTIP))
         self.assertNotIn('Recommendation', text)

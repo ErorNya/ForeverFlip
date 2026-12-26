@@ -94,7 +94,7 @@ class CalibrateToolTests(unittest.TestCase):
         band = next(b for b in result['bands'] if b['band'] == (10, 50))
         self.assertEqual((band['n'], band['zero']), (1, 0))
 
-    def test_whole_lots_smoothing_and_sure_use_the_original_observations(self):
+    def test_whole_lots_smoothing_and_sale_chance_use_the_original_observations(self):
         lua = self.cal.load_addon(self.save)
         lua.execute("""
         local sales = ForeverFlipData.markets['Realm-Alliance'].history['i:789'].sales
@@ -106,9 +106,35 @@ class CalibrateToolTests(unittest.TestCase):
         self.assertEqual((row["watched"], row["hours"], row["partial"], row["whole"]), (30, 20, 4, 4))
         self.assertEqual((row["localOnly"], row["wholeFull"], row["noPrior"]), (7.4, 8, 8.88))
         h = lua.globals().ForeverFlipData.markets["Realm-Alliance"].history["i:789"]
-        sure, parts = lua.globals().ForeverFlip.Market.confidence(h, 2000, 1, 1000)
-        self.assertEqual((row["sureOne"], parts.real), (sure, 0.75))
-        self.assertGreater(sure, 0)
+        p, parts = lua.globals().ForeverFlip.Market.saleChance(h, 2000, 1, 1000)
+        self.assertEqual((row["saleChance"], parts.real), (p, 0.75))
+        self.assertEqual((row["saleChanceQty"], row["saleChanceHours"]), (1, 24))
+        self.assertNotIn("sureOne", row)
+        self.assertGreater(p, 0)
+
+    def test_saved_data_is_read_as_literals(self):
+        self.save.write_text(SAVE + '\nerror("do not run this")', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.cal.load_addon(self.save)
+
+    def test_snapshot_uses_the_selected_batch_and_the_house_clock(self):
+        settings = 'settings = {auctionDurations={forever={6,18,36}}},'
+        self.save.write_text(SAVE.replace('markets =', settings + 'markets ='), encoding='utf-8')
+        lua = self.cal.load_addon(self.save)
+        lua.execute("""
+            local m = ForeverFlipData.markets
+            m['Realm-Server'] = m['Realm-Alliance']
+        """)
+        for side, expected in [('Alliance', 36), ('Server', 48)]:
+            with self.subTest(side=side):
+                scope, rows = self.cal.addon_estimates(lua, 'Realm-' + side, quantity=7)
+                row = next(r for r in rows if r["key"] == "i:789")
+                h = lua.globals().ForeverFlipData.markets[scope].history["i:789"]
+                p, parts = lua.globals().ForeverFlip.Market.saleChance(
+                    h, 2000, 7, 1000, None, None, None, None, expected)
+                self.assertEqual((row["saleChanceQty"], row["saleChanceHours"], row["saleChance"]),
+                                 (7, expected, p))
+                self.assertEqual(parts.selling, expected)
 
     def test_the_report_runs_from_the_command_line_and_writes_its_rows(self):
         self.tsm.write_text(APPDATA.replace("1794703501", "1010").replace("1794701746", "1001"), encoding='utf-8')
@@ -179,7 +205,7 @@ class CalibrateToolTests(unittest.TestCase):
         self.assertEqual((future[0]["dbFrom"], future[0]["dbTo"]), (90000, 176400))
         self.assertNotIn("dbHours", future[1])
 
-    def test_posted_sure_and_late_mail_settle_one_repost_only(self):
+    def test_release38_late_mail_confirms_sales_without_a_current_forecast(self):
         lua = self.cal.load_addon(self.save)
         lua.execute("""
         local scope = 'EU Normal-Alliance'
@@ -195,11 +221,42 @@ class CalibrateToolTests(unittest.TestCase):
         """)
         actual, outcomes, counts = self.cal.own_sales(lua.globals().ForeverFlipData, "EU Normal-Alliance", 0)
         self.assertEqual(actual["c:4"], dict(own=1, earliest=520, latest=530, mailRead=89700))
-        self.assertEqual((counts["cancelled"], len(outcomes)), (1, 1))
-        self.assertTrue(outcomes[0]["hit"])
-        self.assertEqual(outcomes[0]["sure"], 0.7)
+        self.assertEqual((counts["cancelled"], counts["matched"], outcomes), (1, 1, []))
+        self.assertIsNone(self.cal.brier(outcomes))
         self.assertFalse(self.cal.own_sales(lua.globals().ForeverFlipData, "EU Normal-Neutral", 0)[0])
         self.assertFalse(self.cal.own_sales(lua.globals().ForeverFlipData, "EU Normal-Alliance", 1)[0])
+
+    def test_sale_chance_uses_the_posted_batch_and_the_original_horizon(self):
+        lua = self.cal.load_addon(self.save)
+        data = lua.execute("""
+        local scope = 'EU Normal-Alliance'
+        return {chars={one={journal={
+          {at=10,kind='post',key='c:4',qty=2,amount=10,scope=scope,saleChance=.1,hours=2,saleHours=2},
+          {at=20,kind='sell',key='c:4',qty=1,amount=5,name='A',postedAt=10},
+          {at=7210,kind='expired',key='c:4',qty=1,postedAt=10},
+          {at=30,kind='post',key='c:5',qty=3,amount=15,scope=scope,saleChance=.8,hours=72,saleHours=72},
+          {at=259230,kind='sell',key='c:5',qty=3,amount=15,name='B',postedAt=30},
+          {at=40,kind='post',key='c:6',qty=2,amount=10,scope=scope,sure=.9,hours=2,sureOne=true},
+          {at=7240,kind='expired',key='c:6',qty=2,postedAt=40},
+          {at=50,kind='post',key='c:7',qty=2,amount=10,scope=scope,saleChance=.9,hours=2},
+          {at=7250,kind='expired',key='c:7',qty=2,postedAt=50},
+          {at=60,kind='post',key='c:8',qty=4,amount=20,scope=scope,saleChance=.6,hours=2,saleHours=8},
+          {at=7260,kind='expired',key='c:8',qty=4,postedAt=60},
+        },invoices={{at=3600,item='A',qty=1,net=5,cut=0},{at=260000,item='B',qty=3,net=15,cut=0}}}}}
+        """)
+        _, outcomes, counts = self.cal.own_sales(data, 'EU Normal-Alliance', 0)
+        self.assertEqual(counts["unresolved"], 0)
+        self.assertEqual([(o["target"], o["saleHours"], o["hit"]) for o in outcomes],
+                         [(2, 2, False), (3, 72, True), (4, 8, False)])
+        self.assertEqual(self.cal.brier(outcomes)["n"], 2)
+        self.assertAlmostEqual(self.cal.brier(outcomes)["brier"], .025)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.cal.posted_forecasts(data, 'EU Normal-Alliance')
+        self.assertIn('Sale chance 2 h', out.getvalue())
+        self.assertIn('Sale chance 72 h', out.getvalue())
+        self.assertNotIn('48 h', out.getvalue())
+        self.assertIn('shorter than forecast', out.getvalue())
 
     def test_one_invoice_cannot_prove_different_houses_posts_or_days(self):
         lua = self.cal.load_addon(self.save)
@@ -209,9 +266,9 @@ class CalibrateToolTests(unittest.TestCase):
                 data = lua.execute("""
                 local scope, other, at = ...
                 return {chars={one={journal={
-                  {at=10,kind='post',key='c:4',qty=1,amount=5,scope=scope,perDay=50,sure=.1,hours=2},
+                  {at=10,kind='post',key='c:4',qty=1,amount=5,scope=scope,perDay=50,saleChance=.1,hours=2,saleHours=2},
                   {at=20,kind='sell',key='c:4',qty=1,amount=5,name='Test',scope=scope,postedAt=10},
-                  {at=at,kind='post',key='c:4',qty=1,amount=5,scope=other,perDay=60,sure=.2,hours=2},
+                  {at=at,kind='post',key='c:4',qty=1,amount=5,scope=other,perDay=60,saleChance=.2,hours=2,saleHours=2},
                   {at=at+10,kind='sell',key='c:4',qty=1,amount=5,name='Test',scope=other,postedAt=at},
                 },invoices={{at=90000,item='Test',qty=1,net=5,cut=0}}}}}
                 """, scope, other, at)
@@ -224,9 +281,9 @@ class CalibrateToolTests(unittest.TestCase):
         data = lua.execute("""
         local scope = 'EU Normal-Alliance'
         return {chars={one={journal={
-          {at=10,kind='post',key='c:4',qty=2,amount=10,scope=scope,perDay=50,sure=.1,hours=2},
+          {at=10,kind='post',key='c:4',qty=2,amount=10,scope=scope,perDay=50,saleChance=.1,hours=2,saleHours=2},
           {at=20,kind='sell',key='c:4',qty=1,amount=5,name='Test',scope=scope,postedAt=10},
-          {at=30,kind='post',key='c:4',qty=1,amount=5,scope=scope,perDay=600,sure=.2,hours=2},
+          {at=30,kind='post',key='c:4',qty=1,amount=5,scope=scope,perDay=600,saleChance=.2,hours=2,saleHours=2},
           {at=7300,kind='expired',key='c:4',qty=1,scope=scope,postedAt=30},
         },invoices={{at=3600,item='Test',qty=1,net=5,cut=0}}}}}
         """)

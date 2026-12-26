@@ -1,4 +1,4 @@
-"""An item with no sale measured, its own or similar items', still gets Est./day and Sure."""
+"""An item with no sale measured, its own or similar items', still gets Est./day and Sale chance."""
 
 import unittest
 
@@ -6,7 +6,7 @@ from test_addon import QUIET_SETUP, run
 
 
 class ListingFalls(unittest.TestCase):
-    def test_falls_of_the_listed_count_give_an_approximate_rate_and_sure(self):
+    def test_falls_of_the_listed_count_give_an_approximate_rate_and_sale_chance(self):
         run(QUIET_SETUP + '''
         local D, M = F.Deals, F.Market
         local today = math.floor(now / 86400)
@@ -19,12 +19,12 @@ class ListingFalls(unittest.TestCase):
         F.Data.market(F.db, F.Engine.scope()).history['g:999:#0'] = h
         local e = D.rateOf('g:999:#0', h, 1000, now, 1)
         assert(e.known and e.perDay == D.CHURN_SHARE and e.sibling, tostring(e.perDay))
-        local sure, approx = D.sureOf('g:999:#0', 1000, 1, now)
-        assert(sure and sure > 0 and approx, tostring(sure))
+        local saleChance, approx = D.saleChanceOf('g:999:#0', 1000, 1, now)
+        assert(saleChance and saleChance > 0 and approx, tostring(saleChance))
         assert(M.listingFalls({ days = { { d = today, n = 4 } } }, now, 14) == nil, 'one day measures nothing')
         ''')
 
-    def test_a_count_that_never_fell_reads_as_no_sales_and_a_low_sure(self):
+    def test_a_constant_listing_count_means_no_sales_and_a_low_sale_chance(self):
         run(QUIET_SETUP + '''
         local D = F.Deals
         local today = math.floor(now / 86400)
@@ -35,10 +35,10 @@ class ListingFalls(unittest.TestCase):
         F.Data.market(F.db, F.Engine.scope()).history['c:999'] = h
         local e = D.rateOf('c:999', h, 1000, now, 1)
         assert(e.known and e.perDay == 0 and e.churn, tostring(e.perDay))
-        local sure, approx = D.sureOf('c:999', 1000, 1, now)
-        assert(sure and sure > 0 and sure < 0.15 and approx, tostring(sure))
-        local site = F.Market.rateConfidence(h, 0, 48, 1000, 1, now)
-        assert(site == nil, 'a rate of 0 measured elsewhere still gives no Sure')
+        local saleChance, approx = D.saleChanceOf('c:999', 1000, 1, now)
+        assert(saleChance and saleChance > 0 and saleChance < 0.15 and approx, tostring(saleChance))
+        local site = F.Market.rateSaleChance(h, 0, 48, 1000, 1, now)
+        assert(site == nil, 'a rate of 0 measured elsewhere still gives no Sale chance')
         ''')
 
 

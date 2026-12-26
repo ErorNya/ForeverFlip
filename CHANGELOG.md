@@ -9,19 +9,44 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Buy materials lets you choose the auction house or a merchant** for what both sell. It starts on the cheaper.
+- **A "?" names a merchant who sells the material.** A click puts a pin on the map. The addon knows one general supplier in each
+  capital and remembers the merchants you visit.
+- **Always open on the panel beside the profession window** turns the panel off where you see it. The switch was only under Settings, Tooltips,
+  where a player could not find it, and Settings opens only at the auction house. Turn it off and the panel stays closed from your next
+  visit on. Settings, Tooltips, Professions turns it back on.
+
 ### Changed
 
-- **Undercuts no longer says 0% for an item that sells well.** Wait went by the few hours your own scans had seen and left the cheaper units to
-  the buyers of your price alone, so a deal bought at a Sure of 80% could read 0% an hour later. It now uses the same sales as Deals and lets every
-  buyer clear the cheaper units. For a stack it shows the chance that one unit sells and the chance that all of them do. Over ten days of one auction house
-  every sixth lot it gave 0% sold a unit. Of those it gives 0% now, one in eighty does.
-- **Deals show the chance that the whole quantity sells.** Sure is about one unit, so it read the same for 5 units and for 500. In a row
-  `95% / 34%` means one sells almost surely and all of them in one case of three. In Classic the second figure is in the deal's tooltip.
+- **The filters for All now work on every page of Deals except Crafting and Levelling.** Only deals ready to buy, Hide resales with limited data,
+  Minimum sale chance and Maximum deal cost also hold on Resale, Market reset, Bids, To vendor, Between houses and Disenchant, because a deal you
+  did not want in All came back on its own page. The numbers in the menu, Buy first and Buy next follow them, and the line under the
+  table says what is hidden. Your shopping list is not filtered. A profile sets some of them, so a page can be shorter than
+  before: Balanced asks for a 60% Sale chance. Change them in Settings, Buying, **Filters for Deals**.
+- **Less proven is gone from Deals.** A deal your loosened checks let in stands in the list by its profit, so a list sorted by profit no longer
+  starts over halfway down. Est./day, Qty and Sale chance show what the label said. **Buy next** goes by the same order.
+  A deal over your gold or spending limits still says so, and Buy next skips it.
+- **A fake price no longer makes a deal.** Jouster's Chestplate sold for 1g, one lot stood at 90g, and Deals offered to buy six and sell
+  them just under 90g. A lot over 3 times the usual price is now ignored on Deals, the Sell page and in the tooltip, also with
+  **Ignore prices above** at 0. An item that long cost more, or that buyers paid more for, has a higher line. The Price history window shows such prices in red.
+- **Listed now, by price scrolls to the dearest lot.** The Price history window stopped at the 18th price. Use the mouse wheel or the scrollbar.
+- **Deals shows one Sale chance for everything you have to sell.** It counts the units you buy and any stock you already
+  hold at the proposed price. The cheaper lots you buy leave the queue. Sort by **Sale chance** or type `chance>50`
+  to keep deals above 50%. The Expected figure uses the same chance.
+- **Selling shows your price and Sale chance as you edit the listing.** Best can pick a price between Quick
+  and Patient. Type your own price to clear the price selection. Changing the duration keeps that price.
+- **The selected Selling row now matches its posting preview.** A Vendor route no longer leaves its vendor price
+  and 100% chance in the row while the bottom bar shows an auction price for the selected duration.
+- **Deals uses Best for both price and duration on resales.** Changing the Selling form leaves Deals alone.
+  In Undercuts, Wait uses the time left.
+- **Undercuts counts buyers who clear the cheaper lots.** The page shows the chance that the whole lot sells
+  and how many units you can expect to sell if only part of it goes.
 - **Est./day above the usual price is much lower.** It fell only in proportion to the price and said 5 to 20 times what sold. It now follows
   what the item sold while it stood that high. Resales above the usual price are offered in smaller quantities or not at all.
-- **Sure on the tooltip and on Selling counts the cheaper lots that stay on sale** above the usual price too. For a deal it stays as it was, because the
-  deal buys those lots.
-- **Each post remembers the Sure and Est./day you saw,** the site's estimates included, so the Sure check in Analytics can compare them with what sold.
+- **Each post remembers the chance of selling the whole lot and the time you listed it for.** Analytics uses that
+  time when it checks what sold. Your old journal entries keep their original forecasts.
 - **Post is on only when a click will post.** Right after the price check the auction house is not ready for the next message yet, and Post
   could already be pressed: the click was refused and you had to press again. Post now stays grey for that moment and turns on by itself. With the
   pointer on it Check all and the sniper wait for up to 10 seconds, so it does not go grey again before you click. This holds for Post,
@@ -30,16 +55,66 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   **Other direction** stands beside it and not behind the **…** button.
 - **The bottom bar of My auctions has room for its sums.** Refresh, Check prices and Search are gone from the Modern window, because they cut
   the line off. **Check all** over the table checks your auctions, and the list loads by itself once a minute and after each post or cancel.
+- **Logging out and `/reload` after a visit to the auction house take less time** once you have been away from it for about a minute, because the prices
+  the scan touched are now packed for the save file while you walk around. On a save with 69,000 prices the addon's part went from 1.8 to 0.2 seconds
+  outside the game. If you log out right at the auctioneer it takes as long as before. The first logout after this update can take
+  a little longer, once.
+- **The auction house opens with less of a hitch,** because the prices of the listed deals are kept together and nothing else has to be unpacked.
+- **A full scan asks the game about fewer items from the second one on.** The addon remembers which items are commodities or plain items until the
+  game is updated, so it reads those without waiting for the game to load them. Gear is still asked for.
+- **Between houses compares only the items that changed** when a new item turns up or another player's scan comes in. It compared
+  every item again each time.
+- **A levelling plan is worked out in about half the time.** A press on Plan stopped the game for up to a tenth of a second for
+  Leatherworking, Tailoring and Blacksmithing. The plans are the same.
+- **Moving the pointer from item to item no longer makes the game stutter when your recipes are many.** For its cost to make, the tooltip
+  worked out every recipe saved from your profession windows. With 692 recipes that took about 70 ms for each new item, measured outside the
+  game. It now works out only the recipes that make or use the item, in about 1 ms. Crafting and Selling keep their recipe figures
+  while no price changes. The costs and profits are the same.
+- **Advisor, Gathering is drawn about ten times faster,** because it prices each material once and only for recipes that use what you gather.
+- **A friend coming online or a looted item no longer makes the open page work everything out again.** The addon now ignores chat lines that are not
+  about an auction. Your bags, gold and casts still refresh the page, but they leave the recipe prices alone.
+- **One long frame right after login is gone.** The addon read the names of all saved prices at once there and now spreads them over frames.
+- **The filter over Deals answers faster when it asks for Sale chance or Est./day together with something else,** such as `day>2 qty>1`. It checks the
+  figures a deal already has first and works out Sale chance and Est./day only for the deals that are left. The order you type them in does not matter. The
+  list is the same.
+- **The first item you point at a second or two after login or `/reload` holds the game up less.** The addon was already reading the
+  prices for Est./day at that moment and started again from the beginning. It now reads on from where it was.
 
 ### Fixed
 
+- **A chart left on 24 H no longer looks empty for an item with prices by day only.** The 7 day prices of Sync have no hours, so such an item showed one
+  dot or nothing. Its chart now opens on 7 D, or on 30 D when the week has nothing either. Your choice stays for the next item, and a click on
+  24 H still shows the last day.
+- **A deal nobody was seen buying has a Sale chance too.** It showed a dash there while Est./day had a figure. It now goes by the same source: the site's
+  sales of the month, similar items or how often its listings go. The figure has a `~`, and 0% means that similar items did not sell either.
+- **Deals that appear when you switch to a looser profile show their Sale chance at once.** After a switch to All Deals most new rows had a dash
+  there until the next full scan, because the scan kept what the figure needs only for the deals your old profile let through.
+- **Sorting Deals by Sale chance or Est./day no longer freezes the game for a moment.** The figures of a long list are worked out over several
+  frames, and the rows keep their order until all of them are known.
+- **Work in the background is no longer three times slower with the game's frame limit on.** With the window in the background at 8 frames a
+  second the addon took each long frame for a slow computer and did almost nothing in it.
+- **Materials you made into something else no longer look unsold.** Cloth made into bolts stood in the Journal as 0 of 60 sold for good. Its row
+  now says **Used**, and choosing it tells what it became. The bolts carry what the cloth cost, with the deposits lost on it, so the profit
+  shows when they sell. This holds along a chain too, such as cloth, bolt, bag.
+- **A run of the same craft is one row.** Sixty bolts made in a row were sixty rows and sixty journal entries, and they pushed your trades out of
+  the journal. What you made before is joined into one row as well. The entries it left in the journal stay.
+- **An enchant put on an item uses its dust and shards up.** They stayed in your stock as if you could still sell them. Open your
+  Enchanting window once so that the addon learns those recipes.
+- **Thread, vials, flux and dyes count in the cost of a craft** wherever you buy them. Before, only a purchase with the addon's own Buy did.
+- **Profit by strategy leaves out materials you used.** They counted as sold at cost, which pulled the return of Resale toward zero.
+- **Skip weapons and armor keeps them out of Deals.** The switches under **Kinds of items** in **Settings → Sniper** told only the sniper and the
+  quick scan, so after a full scan the items were still in All and on the strategy pages. Now the lists, their counts, Check all, Buy next, Buy
+  first, the Simple window and the plan of the Advisor leave them out. Turn the switch off and they are back without a scan. Disenchant still
+  lists its gear, and what is on your shopping list stays.
+- **Picking an item to sell fills in all of it** when your listing cap has room for only some. The button asks you to approve.
+- **Sells in no longer shows an endless number of days** for an item with next to no sales. Past a year it says so.
 - **The Classic tooltip fits its lines to the font it is shown in.** With another font from ElvUI or a similar addon the line under
   the Forever Flip header was measured in the game's own font and came out too short or too long.
 - **Deals, All lists a lot of a Between houses trip once.** When the last full scan also had a lead for the item, All showed that
   lead as a second row beside the trip.
 - **A deal in Classic says when its numbers cannot be trusted yet.** Status and the lines of the selected deal now tell that the deposit is
   still unknown, that changed limits need a new check or that a check failed. Before, the old profit stayed on screen without a word. The selected
-  market reset also shows the same Sure as its row.
+  market reset also shows the same Sale chance as its row.
 - **Selling in Classic explains as much as in Modern.** It says what you bought the item for, why part of a stack stays in your bags and that your
   own lot is the cheapest. You can choose between the auction house and a vendor for an item bought for a strategy too, and it no
   longer calls an item a vendor deal once the auction house pays more.
@@ -49,7 +124,13 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
-- Three large files are split by subject: `Deals.lua` (`DealSure.lua`, `DealBatch.lua`), `Trade.lua` (`TradePrice.lua`, `TradeOwned.lua`,
+- DEV traces have new lines: `scan.waits` and `scan.waited` (which items a scan waited for), `frame.limit` and `frame.gap` (whether a long frame
+  was the game, other addons or Forever Flip), `rest.done` (records packed while idle) and `houses.compare` (why a comparison started).
+  `tooltip.ms` is the time of each tooltip worked out anew. `item.queue.visible.ms` and `item.queue.ms` are how long items on the screen and
+  the others waited before the addon asked the game for them, and `icon.late.ms` how long the game had not drawn an icon it was given.
+- The Patient price on For sale reads only the 14-day median. It worked out the whole market reference of an item several times a redraw, so
+  a redraw with 11 goods in the bags now allocates 402 KB where it took 566 KB, measured outside the game.
+- Three large files are split by subject: `Deals.lua` (`DealChance.lua`, `DealBatch.lua`), `Trade.lua` (`TradePrice.lua`, `TradeOwned.lua`,
   `TradeBooks.lua`, `TradeFight.lua`, `TradeVendor.lua`) and `UIDeals.lua` (`UIInsight.lua`, `UIShopList.lua`, `UIBids.lua`). The game
   has to be restarted once to load the new files. With `/reload` the addon says so and leaves the saved data alone.
 - What Deals, All shows is worked out in `DealAll.lua` (`F.DealAll`), without the window.

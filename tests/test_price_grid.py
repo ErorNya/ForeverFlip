@@ -51,6 +51,7 @@ class PriceGridTests(unittest.TestCase):
     def test_auto_posts_on_retail_stay_on_the_silver_grid(self):
         run(POST + RETAIL + """putBag(0,1,10,10)
         C_AuctionHouse.GetAvailablePostCount=function() return 10 end
+        F.Data.market(F.db,F.Engine.scope()).history['c:10'].shared={m=15100,at=now+1}
         T.prices['c:10']={at=now,rows={{unit=15050,qty=100}}}
         F.db.settings.maxPricePercent=0
         assert(T.postAll(true))

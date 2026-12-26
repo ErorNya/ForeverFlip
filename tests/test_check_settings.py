@@ -1,8 +1,8 @@
 """The checks a found offer must pass are settings (Market.CHECKS, Settings > Deal checks).
 
 They start with the values the rules had before they were settings. All Deals lifts every one but those
-marked Exclusive, the other profiles put them back, and an offer that passes only because a check was
-loosened says so and stands under the others."""
+marked Exclusive and the other profiles put them back. An offer a loosened check lets through is listed like
+any other."""
 
 import unittest
 
@@ -28,18 +28,24 @@ local function judge(settings, extra)
     for k, v in pairs(extra or {}) do ctx[k] = v end
     return M.evaluate(rows, ctx)
 end
-local function has(d, key)
-    for _, k in ipairs(d.missed or {}) do if k == key then return true end end
-    return false
+'''
+
+# Whether the deal passes the checks a new install has but for the one named.
+FAILS = '''
+local function fails(d, key)
+    local loose = false
+    if type(M.CHECKS[key]) == 'number' then loose = key:find('^resale[DN]') and M.NO_LIMIT or 0 end
+    return not M.passes(d, {}) and M.passes(d, { [key] = loose })
 end
 '''
+RESALE = RESALE + FAILS
 
 
 class ResaleCheckTests(unittest.TestCase):
     def test_without_settings_the_old_rules_count(self):
         run(RESALE + '''shelf(4)
         local d = assert(judge())
-        assert(d.qty == 4 and not d.missed, 'a day of sales')
+        assert(d.qty == 4 and M.passes(d, {}), 'a day of sales')
         shelf(5)
         assert(not judge(), 'more than a day of sales')
         demand = { perDay = 9, pairs = 1, sold = 9, known = true }
@@ -57,29 +63,29 @@ class ResaleCheckTests(unittest.TestCase):
     def test_each_number_moves_its_own_limit(self):
         run(RESALE + '''shelf(8)
         local d = assert(judge({ resaleDays = 2 }))
-        assert(d.qty == 8 and has(d, 'resaleDays') and #d.missed == 1, d.qty)
+        assert(d.qty == 8 and fails(d, 'resaleDays'), d.qty)
         assert(judge({ resaleDays = M.NO_LIMIT }).qty == 8)
         demand = { perDay = 0.4, pairs = 5, sold = 3, known = true }
         shelf(1)
         d = assert(judge({ resaleMinSales = 0.3 }))
-        assert(has(d, 'resaleMinSales') and #d.missed == 1)
+        assert(fails(d, 'resaleMinSales'))
         demand = { perDay = 9, pairs = 1, sold = 9, known = true }
         assert(not judge({ resaleNewUnits = 0 }), '0 waits for a second pair')
         shelf(5)
         d = assert(judge({ resaleNewUnits = 5 }))
-        assert(d.qty == 5 and has(d, 'resaleNewUnits') and #d.missed == 1, d.qty)''')
+        assert(d.qty == 5 and fails(d, 'resaleNewUnits'), d.qty)''')
 
     def test_the_units_seen_sold_and_the_missing_data(self):
         run(RESALE + '''demand = { perDay = 6, pairs = 5, sold = 3, known = true }
         shelf(6)
         assert(not judge(), 'no more than buyers took')
         local d = assert(judge({ resaleSeenOnly = false }))
-        assert(d.qty == 6 and has(d, 'resaleSeenOnly') and #d.missed == 1, d.qty)
+        assert(d.qty == 6 and fails(d, 'resaleSeenOnly'), d.qty)
         demand = { perDay = 0, pairs = 0, sold = 0, known = false }
         assert(not judge({ resaleNeedsData = false }), 'the units of a new item still count')
         shelf(2)
         d = assert(judge({ resaleNeedsData = false }))
-        assert(d.qty == 2 and has(d, 'resaleNeedsData') and #d.missed == 1, d.qty)''')
+        assert(d.qty == 2 and fails(d, 'resaleNeedsData'), d.qty)''')
 
     def test_the_stock_held_counts_only_with_its_switch(self):
         run(RESALE + '''shelf(4)
@@ -91,9 +97,9 @@ class ResaleCheckTests(unittest.TestCase):
         run(RESALE + '''shelf(4)
         assert(not judge({}, { budget = 12000 }))
         local d = assert(judge({ hideOverGold = false }, { budget = 12000 }))
-        assert(d.over and d.qty == 4 and d.cost == 20000 and has(d, 'hideOverGold') and #d.missed == 1, d.qty)
+        assert(d.over and d.qty == 4 and d.cost == 20000 and fails(d, 'hideOverGold'), d.qty)
         d = assert(judge({ hideOverGold = false }))
-        assert(not d.over and not d.missed, 'within the gold it is a deal like any other')
+        assert(not d.over and M.passes(d, {}), 'within the gold it is a deal like any other')
         rows = { { unit = 3000, qty = 1 }, { unit = 6000, qty = 3 }, { unit = 20000, qty = 50 } }
         d = assert(judge({ hideOverGold = false }, { budget = 12000, market = 20000 }))
         assert(d.qty == 1 and not d.over, 'what the gold covers goes first')''')
@@ -117,22 +123,25 @@ class ResetCheckTests(unittest.TestCase):
         end
         local h = history(8)
         local d = assert(judge(h))
-        assert(not d.missed and d.lotCount == 2 and d.lots, 'passes as before')
+        assert(M.passes(d, {}) and d.lotCount == 2 and d.lots, 'passes as before')
         local none, why = with(h, { resetMaxLots = 1 })
         assert(not none and why == 'too_much', tostring(why))
         local many = {}
         for i = 1, 41 do many[i] = { unit = 5000, qty = 1 } end
         rows = many
         d = assert(with(h, { resetMaxLots = M.NO_LIMIT, resetDays = M.NO_LIMIT, resetMaxCuts = M.NO_LIMIT,
-            resetMinSure = 0, resetNeedsGain = false }))
-        local missed = table.concat(d.missed, ' ')
-        assert(d.lotCount == 41 and missed:find('resetMaxLots', 1, true), missed)''')
+            resetMinSaleChance = 0, resetNeedsGain = false }))
+        assert(d.lotCount == 41)
+        local loose = { resetDays = M.NO_LIMIT, resetMaxCuts = M.NO_LIMIT, resetMinSaleChance = 0, resetNeedsGain = false }
+        assert(not M.passes(d, loose))
+        loose.resetMaxLots = M.NO_LIMIT
+        assert(M.passes(d, loose))''')
 
     def test_a_reset_over_its_gold_says_so(self):
         run(RESET + '''local none, why = judge(history(8), { budget = 100 })
         assert(not none and why == 'budget', tostring(why))
         local d = assert(judge(history(8), { budget = 100, settings = { minProfit = 100, minROI = 0.01, hideOverGold = false } }))
-        assert(d.over and d.missed[1] == 'hideOverGold')''')
+        assert(d.over and M.passes(d, { hideOverGold = false }) and not M.passes(d, {}))''')
 
 
 class ProfileTests(unittest.TestCase):
@@ -225,19 +234,18 @@ class DealListTests(unittest.TestCase):
         local d = { key = key, id = 10, kind = 'commodity', mode = 'flip', qty = 1, cost = 1000, exit = 5000,
             profit = profit, lots = { { unit = 1000, qty = 1 } }, found = at, perDay = 3, scanPairs = 4 }
         for k, v in pairs(extra or {}) do d[k] = v end
-        d.missed = M.missed(d)
         return d
     end
     '''
 
-    def test_a_less_proven_deal_stands_under_the_others(self):
+    def test_the_list_is_in_the_order_of_the_chosen_column(self):
         run(self.LIST + '''local list = { deal('c:10', 100), deal('c:11', 900, { perDay = 0.1 }), deal('c:12', 300) }
-        assert(list[2].missed[1] == 'resaleMinSales')
+        assert(not M.passes(list[2], {}))
         UI.show('deals')
         UI.dealSort, UI.dealDescending = 5, true
         local function none() return { perDay = 0 } end
         local sorted = UI.common.orderDeals(list, UI.dealView(), false, now, none, function() end)
-        assert(sorted[1].key == 'c:12' and sorted[2].key == 'c:10' and sorted[3].key == 'c:11',
+        assert(sorted[1].key == 'c:11' and sorted[2].key == 'c:12' and sorted[3].key == 'c:10',
             sorted[1].key .. sorted[2].key .. sorted[3].key)''')
 
     def test_a_deal_found_later_takes_the_same_place(self):
@@ -250,13 +258,13 @@ class DealListTests(unittest.TestCase):
         for _, d in ipairs({ deal('c:10', 100), deal('c:12', 50), deal('c:11', 80, { perDay = 0.1 }) }) do
             D.add(d, D.scope)
         end
-        assert(order() == 'c:10 c:12 c:11', order())
+        assert(order() == 'c:10 c:11 c:12', order())
         local sort, sorts = table.sort, 0
         table.sort = function(...) sorts = sorts + 1 return sort(...) end
         D.add(deal('c:13', 60), D.scope)
         D.add(deal('c:14', 90, { perDay = 0.1 }), D.scope)
         table.sort = sort
-        assert(order() == 'c:10 c:13 c:12 c:14 c:11', order())
+        assert(order() == 'c:10 c:14 c:11 c:13 c:12', order())
         assert(sorts == 0, 'the list was in order already')''')
 
     def test_buy_next_and_buy_leave_an_offer_over_the_gold(self):
@@ -267,20 +275,14 @@ class DealListTests(unittest.TestCase):
         local ok, why = F.Trade.buy('c:10')
         assert(not ok and why == 'spend_limit', tostring(why))''')
 
-    def test_both_looks_say_what_a_deal_misses(self):
+    def test_a_loosened_check_puts_no_label_on_a_deal(self):
         for load in (runtime, classic):
             with self.subTest(interface=load.__name__):
                 text = clean(load().execute(self.LIST + '''UI.show('deals')
-                local d = deal('c:10', 900, { perDay = 0.1, neverSold = true, over = true })
-                return table.concat(UI.dealDetail(d, nil, { days = {} }, now), ' ## ')'''))
-                self.assertIn('Less proven: sells less than 0.5 a day, nobody seen buying it, over your gold or limits', text)
-
-    def test_every_check_a_deal_can_miss_has_words(self):
-        run(self.LIST + '''for key in pairs(M.CHECKS) do
-            if key:find('^resale') or key:find('^reset') or key == 'skipNeverSold' or key == 'hideOverGold' then
-                assert(UI.common.missedLine({ missed = { key } }):find('^Less proven: .+ %(Settings > Deal checks%)'), key)
-            end
-        end''')
+                local d = deal('c:10', 900, { perDay = 0.1, neverSold = true })
+                return UI.dealStateText(d) .. ' ## ' .. table.concat(UI.dealDetail(d, nil, { days = {} }, now), ' ## ')'''))
+                self.assertIn('from scan', text)
+                self.assertNotIn('proven', text)
 
 
 class PageTests(unittest.TestCase):

@@ -38,6 +38,22 @@ end
 local kinds, guesses = {}, {}
 -- Items whose auction house data we asked for and still wait for (A.keyArrived).
 local keyAsked = {}
+-- Commodities and plain items keep their kind between sessions, for one client build
+-- (F.db.itemKinds): the rows of a full scan waited for item data only to learn it. Gear is left out,
+-- because the ending of each lot is in the link of the loaded item.
+local KIND_CODE = { commodity = "c", item = "i" }
+local CODE_KIND = { c = "commodity", i = "item" }
+local function keptKinds()
+    local book, build = F.db.itemKinds, C.clientBuild()
+    if type(book) ~= "table" or book.build ~= build or type(book.kinds) ~= "table" then
+        book = { build = build, kinds = {} }
+        F.db.itemKinds = book
+    end
+    return book.kinds
+end
+function A.keptKind(id)
+    return CODE_KIND[keptKinds()[id]]
+end
 -- "commodity", "gear" or "item"; nil while the game has not loaded the item.
 function A.kindOf(id)
     if kinds[id] then
@@ -321,6 +337,10 @@ A.ITEM_PRIORITY = 2000
 -- An item occupies one place even if it moves between the list and the background.
 -- Keep the links by item ID so promotion and removal never walk a large queue.
 local queued, nextPump, sentAt = {}, 0, {}
+-- When the wait of a queued item began: a row that comes on the screen starts it anew.
+local waitsSince = {}
+-- Requests sent, and those of items the client had already loaded once this session.
+local sentCount, againCount, loadedOnce = 0, 0, {}
 local queue, hot = { size = 0 }, { size = 0 }
 local before, after = {}, {}
 local function append(q, id)
@@ -505,7 +525,7 @@ function A.itemArrived(id)
         itemWaitMs = itemWaitMs + math.max(0, (t - sentAt[id]) * 1000)
         itemWaitSamples = itemWaitSamples + 1
         completed = completed + 1
-        sentAt[id] = nil
+        sentAt[id], loadedOnce[id] = nil, true
         inFlight = math.max(0, inFlight - 1)
         return true
     end
@@ -541,6 +561,8 @@ function A.queueStats()
         refused = refused,
         completed = completed,
         inFlight = inFlight,
+        sent = sentCount,
+        again = againCount,
         waitMs = itemWaitSamples > 0 and itemWaitMs / itemWaitSamples or 0,
         waitSamples = itemWaitSamples,
     }
@@ -579,7 +601,7 @@ function A.requestItem(id, visible)
             return
         end
         unlink(queue, id)
-        promoted = promoted + 1
+        promoted, waitsSince[id] = promoted + 1, t
     else
         if sentAt[id] and t - sentAt[id] < 5 then
             deduplicated = deduplicated + 1
@@ -598,7 +620,7 @@ function A.requestItem(id, visible)
             retried = retried + 1
             sentAt[id], inFlight = nil, inFlight - 1
         end
-        queued[id], enqueued = "queued", enqueued + 1
+        queued[id], waitsSince[id], enqueued = "queued", t, enqueued + 1
     end
     if visible and A.ITEM_PRIORITY > 0 then
         if hot.size >= A.ITEM_PRIORITY then
@@ -646,7 +668,10 @@ function A.pump(now)
         unlink(q, id)
         -- An early reply can be a failure, or the client may have evicted the item again.
         local loaded = queued[id] == "answered" and C.itemCached(id)
-        queued[id], hotSeen[id] = nil, nil
+        if F.Log.dev() then
+            F.Log.stat(hotSeen[id] and "item.queue.visible.ms" or "item.queue.ms", (now - waitsSince[id]) * 1000)
+        end
+        queued[id], hotSeen[id], waitsSince[id] = nil, nil, nil
         sent = sent + 1
         if loaded then
             completed = completed + 1
@@ -656,6 +681,7 @@ function A.pump(now)
             end
             sentAt[id] = now
             firstExpiry = firstExpiry or now + 5
+            sentCount, againCount = sentCount + 1, againCount + (loadedOnce[id] and 1 or 0)
             C.requestItem(id)
         end
     end
@@ -793,6 +819,16 @@ function A.vendorPrice(id, raw)
         end
     end
     return price, "client"
+end
+
+-- Keeps the kind of an item a full scan has just priced. Only once its vendor price is settled too:
+-- whether a merchant takes it at all is read from the tooltip of the loaded item (A.noSellLine).
+function A.keepKind(id)
+    local price = F.db.vendor[id]
+    local settled = price and (price <= 0 or A.sellLines[id] == true or A.merchantPaid(id))
+    if kinds[id] then
+        keptKinds()[id] = settled and KIND_CODE[kinds[id]] or nil
+    end
 end
 
 -- True when the vendor price is known, also when it is zero (the vendor does not buy the item).
@@ -1035,6 +1071,12 @@ local function replicateRead(i, raw, reuse, links)
     if not id then
         return nil
     end
+    -- A commodity or plain item of a known kind is read before its data loads. The seller tells the
+    -- player's own lots apart, so a row that does not name one yet waits as gear does.
+    local kept = not complete and owner and owner ~= "" and A.keptKind(id)
+    if kept then
+        complete, kinds[id] = true, kinds[id] or kept
+    end
     local band, link
     if complete or raw then
         if AH.GetReplicateItemTimeLeft then
@@ -1047,12 +1089,13 @@ local function replicateRead(i, raw, reuse, links)
         if kind == "commodity" or kind == "item" then
             link = links[id]
         end
-        if not link and AH.GetReplicateItemLink then
+        -- The link of an item not loaded yet has an empty name.
+        if not link and not kept and AH.GetReplicateItemLink then
             link = AH.GetReplicateItemLink(i)
         end
     end
     local row = reuse or {}
-    row.id, row.complete = id, complete and true or false
+    row.id, row.complete, row.kept = id, complete and true or false, kept and true or nil
     if complete then
         row.count, row.buyout = count or 1, buyout or 0
         row.owner, row.band, row.link = owner, band, link
@@ -2751,7 +2794,7 @@ end
 
 -- Items a merchant took back. Selling is the only way to learn them: item data
 -- gives a sell price for consumables such as poisons that can be made but not sold, so a merchant
--- deal on those looked as sure as any. Saved (db.refused): one sale is proof, and a reload must not
+-- deal on those looked as reliable as any. Saved (db.refused): one sale is proof, and a reload must not
 -- offer the item again. /ff refused clear forgets them.
 function A.refusedItems()
     return F.db and F.db.refused or {}

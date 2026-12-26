@@ -56,36 +56,36 @@ class PriceWar(unittest.TestCase):
         assert(not M.priceWar({},t,2) and M.priceWar({},t,3)>0)
         """)
 
-    def test_a_price_war_is_said_beside_the_deal_and_leaves_sure_alone(self):
+    def test_a_price_war_is_shown_without_changing_sale_chance(self):
         run(WAR + """
         observe(t-900,7)
         observe(t,6)
         local d=deal(10,"flip")
-        local sure,parts=D.sure(d,t)
+        local saleChance,_,parts=D.dealSaleChance(d,t)
         assert(parts.war)
-        assert(UI.sureSentence(d,t):find("Price war") and UI.warNote(parts)=="Price war")
-        local lo,hi=M.sureLimits(sure,parts)
-        assert(lo<=sure and hi>=sure and lo>=0 and hi<=1)
+        assert(UI.saleChanceSentence(d,t):find("Price war") and UI.warNote(parts)=="Price war")
+        local lo,hi=M.chanceLimits(saleChance,parts)
+        assert(lo<=saleChance and hi>=saleChance and lo>=0 and hi<=1)
         local v=deal(10,"vendor")
-        assert(D.sure(v,t)==1 and not UI.warNote(select(2,D.sure(v,t))))
-        assert(D.sureAt(key,d.exit,t)==sure)
+        assert(D.dealSaleChance(v,t)==1 and not UI.warNote(select(3,D.dealSaleChance(v,t))))
+        assert(D.saleChanceAt(key,d.exit,t)==saleChance)
         local _,_,_,war=UI.purchaseSummary(d)
         assert(war=="Price war")
         h.sales.priorCutAt=0
-        local calm,still=D.sure(d,t)
-        assert(not still.war and calm==sure)
+        local calm,_,still=D.dealSaleChance(d,t)
+        assert(not still.war and calm==saleChance)
         """)
 
     def test_fight_history_marks_and_clears_the_war_at_once(self):
         run(WAR + """
         observe(t-900,0)
         observe(t,0)
-        local before=D.sureAt(key,100,t)
+        local before=D.saleChanceAt(key,100,t)
         F.db.fights={[key]={t-86401,t-86400,t-1800,t-900,t+600}}
         assert(F.Trade.rounds(key,t)==3)
-        local sure,parts=D.sureAt(key,100,t)
-        assert(sure==before and parts.war)
-        local _,clear=D.sureAt(key,100,t+1)
+        local saleChance,parts=D.saleChanceAt(key,100,t)
+        assert(saleChance==before and parts.war)
+        local _,clear=D.saleChanceAt(key,100,t+1)
         assert(not clear.war)
         """)
 

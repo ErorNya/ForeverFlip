@@ -1,5 +1,5 @@
-"""T32 on the pages: sample quality next to Est./day and Sure (tooltip, deal detail),
-"No reliable data" and the reason below the thresholds, the prediction kept on a post, the Sure
+"""T32 on the pages: sample quality next to Est./day and Sale chance (tooltip, deal detail),
+"No reliable data" and the reason below the thresholds, the prediction kept on a post, the Sale chance
 check on Analytics, the log defaults, /ff stats rollback and the Scan button during a rebuild."""
 
 import unittest
@@ -14,7 +14,7 @@ local function sales(pairs)
     local h = { days = {} }
     for i = 1, pairs do M.recordSales(h, {[100] = 2}, 900, now) end
     market.history['c:10'] = h
-    D.sureCache = {}
+    D.chanceCache = {}
     return h
 end
 '''
@@ -40,9 +40,9 @@ class SampleTests(unittest.TestCase):
         return UI.noReliable(D.qualityAt('c:10', 100, now))'''))
         self.assertIn('measured by an older version; new scans will update it', text)
 
-    def test_sure_limits_text(self):
-        text = clean(run(BASE + 'return UI.sureLimitsText(0.64, 0.41, 0.8)'))
-        self.assertEqual(text, 'Sure 64%')
+    def test_sale_chance_label_shows_only_the_central_estimate(self):
+        text = clean(run(BASE + 'return UI.saleChanceLabel(0.64, 0.41, 0.8)'))
+        self.assertEqual(text, 'Sale chance 64%')
 
 
 class TooltipTests(unittest.TestCase):
@@ -50,19 +50,19 @@ class TooltipTests(unittest.TestCase):
     def test_few_pairs_in_the_tooltip_give_the_number_marked_and_the_reason(self):
         text = clean(run(BASE + '''fullScan()
         local h = market.history['c:10']
-        h.sales = nil; M.recordSales(h, {[100] = 2}, 900, now); D.sureCache = {}''' + TOOLTIP))
+        h.sales = nil; M.recordSales(h, {[100] = 2}, 900, now); D.chanceCache = {}''' + TOOLTIP))
         # The same Est./day as the Deals column, marked "~", and why it is thin.
         self.assertRegex(text, r'Estimated sales / day = ~[\d.]+')
         self.assertIn('too few scan pairs compared yet', text)
-        self.assertNotIn('Sure to sell one', text)
+        self.assertNotIn('Sale chance to sell one', text)
 
     def test_an_item_the_auction_house_never_takes_has_no_demand(self):
-        # A soulbound dungeon drop showed Est./day and Sure, though nobody can buy it there.
+        # A soulbound dungeon drop showed Est./day and Sale chance, though nobody can buy it there.
         tip = TOOLTIP.replace('for _, fn in ipairs(tooltipCalls) do fn(GameTooltip) end',
                                'for _, fn in ipairs(tooltipCalls) do fn(GameTooltip, data) end')
         setup = BASE + '''fullScan()
         local h = market.history['c:10']
-        h.sales = nil; M.recordSales(h, {[100] = 2}, 900, now); D.sureCache = {}
+        h.sales = nil; M.recordSales(h, {[100] = 2}, 900, now); D.chanceCache = {}
         '''
         free = clean(run(setup + 'local data = { lines = {} }' + tip))
         self.assertIn('Estimated sales / day', free)
@@ -81,7 +81,7 @@ class TooltipTests(unittest.TestCase):
 
 
 class PostJournalTests(unittest.TestCase):
-    def test_a_post_keeps_its_sure_and_est_per_day(self):
+    def test_a_post_keeps_its_sale_chance_and_est_per_day(self):
         run(SETUP + '''local F = ForeverFlip
         local c = F.Data.char(F.db, F.Engine.owner())
         F.Data.addPosition(c, 'i:30', 'Linen Bag', 1, 20000, 'flip', 29900)
@@ -94,7 +94,7 @@ class PostJournalTests(unittest.TestCase):
         assert(F.Trade.post(item, 1, 29900, 3))
         fire('AUCTION_HOUSE_AUCTION_CREATED', 777)
         local e = c.journal[#c.journal]
-        assert(e.kind == 'post' and e.sure and e.sure >= 0 and e.sure <= 1, tostring(e.sure))
+        assert(e.kind == 'post' and e.saleChance and e.saleChance >= 0 and e.saleChance <= 1, tostring(e.saleChance))
         assert(e.perDay and e.perDay > 0, tostring(e.perDay))''')
 
 
@@ -104,24 +104,24 @@ class CalibrationTests(unittest.TestCase):
         local c = F.Data.char(F.db, F.Engine.owner())
         c.journal = {}
         local old = now - 3 * 86400
-        for i = 1, 9 do c.journal[#c.journal+1] = { at = old + i, kind = 'post', key = 'c:' .. i, qty = 1, sure = 0.8 } end
+        for i = 1, 9 do c.journal[#c.journal+1] = { at = old + i, kind = 'post', saleHours = 24, key = 'c:' .. i, qty = 1, saleChance = 0.8 } end
         UI.show('analytics'); UI.refresh()
         local before = UI.calibrationText:GetText()
         assert(A.calibration(now) == nil)
-        c.journal[#c.journal+1] = { at = old + 10, kind = 'post', key = 'c:10', qty = 2, sure = 0.5 }
+        c.journal[#c.journal+1] = { at = old + 10, kind = 'post', saleHours = 24, key = 'c:10', qty = 2, saleChance = 0.5 }
         -- Four of the ten sell in time (c:10 needs both of its units), one only after 2 days.
         for i = 1, 3 do c.journal[#c.journal+1] = { at = old + 3600 + i, kind = 'sell', key = 'c:' .. i, qty = 1 } end
         c.journal[#c.journal+1] = { at = old + 7200, kind = 'sell', key = 'c:10', qty = 2 }
         c.journal[#c.journal+1] = { at = old + 2.5 * 86400, kind = 'sell', key = 'c:5', qty = 1 }
         -- A post younger than the horizon is not judged yet.
-        c.journal[#c.journal+1] = { at = now - 60, kind = 'post', key = 'c:6', qty = 1, sure = 0.9 }
+        c.journal[#c.journal+1] = { at = now - 60, kind = 'post', saleHours = 24, key = 'c:6', qty = 1, saleChance = 0.9 }
         local cal, n = A.calibration(now)
         assert(cal and n == 10 and cal.n == 10, tostring(n))
         assert(math.abs(cal.observed - 0.4) < 1e-9 and math.abs(cal.predicted - 0.77) < 1e-9, cal.observed .. ' ' .. cal.predicted)
         UI.refresh()
         return before .. ' ## ' .. UI.calibrationText:GetText()'''))
-        self.assertIn('Sure check: not enough posts yet (9 of 10)', text)
-        self.assertIn('Sure check: 40% of 10 posts sold within 2 days, Sure predicted 77%', text)
+        self.assertIn('Sale chance check: not enough posts yet (9 of 10)', text)
+        self.assertIn('Sale chance check: 40% of 10 listings sold before expiry. Forecast: 77%.', text)
 
 
 class SettingsAndCommandTests(unittest.TestCase):

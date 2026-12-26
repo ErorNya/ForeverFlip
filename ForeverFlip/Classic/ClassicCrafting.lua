@@ -30,7 +30,7 @@ ForeverFlip.classicWindow(function()
                 { "Product", 86 },
                 { "Profit", 86 },
                 { "Est./day", 66 },
-                { "Sure", 60 },
+                { "Sale chance", 96 },
                 { "Best", 70, "LEFT" },
             },
             CRAFT_ROWS,
@@ -125,8 +125,8 @@ ForeverFlip.classicWindow(function()
                     r.cols[3]:SetText("-")
                 end
                 r.cols[4]:SetText(e.perDay and string.format("~%.1f", e.perDay) or "-")
-                local sure, approx = UI.common.craftSure(e)
-                r.cols[5]:SetText(approx and UI.sureEstimateText(sure) or UI.sureText(sure))
+                local saleChance, approx = UI.common.craftChance(e)
+                r.cols[5]:SetText(approx and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance))
                 r.cols[6]:SetText(UI.routeLabel(e.route) or "")
                 if UI.craftSelected and UI.craftSelected.id == e.id then
                     r.selected:Show()
@@ -218,7 +218,7 @@ ForeverFlip.classicWindow(function()
         end
         local shown = F.Crafting.profitable(recipes, UI.craftSelected and UI.craftSelected.id)
         local rows = UI.craftTable.sort(shown, function(e, column)
-            return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftSure(e) or -1, e.route })[column]
+            return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftChance(e) or -1, e.route })[column]
         end)
         refreshCraftRows(rows, #recipes)
         UI.craftProfitTick:SetChecked(F.db.settings.craftProfitOnly == true)

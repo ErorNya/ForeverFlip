@@ -108,7 +108,7 @@ function UI.createLevelling(p)
             { "To learn", 118.1 },
             { "Sells at", 105.1, nil, "What the product sells for on the auction house.", money = true },
             { "Est./day", 94.4, nil, "Units a day of the product sold on the auction house." },
-            { "Sure", 124.5, nil, "The chance a lot of the product sells at that price." },
+            { "Sale chance", 124.5, nil, "The chance a lot of the product sells at that price." },
         },
         ROWS,
         function(row)
@@ -123,7 +123,7 @@ function UI.createLevelling(p)
         function() end,
         UI.CRAFT_SIZE
     )
-    UI.addSureBars(UI.levelTable, 7)
+    UI.addChanceBars(UI.levelTable, 7)
     UI.levelBuyTable = table_(
         state.buyFrame,
         {
@@ -463,7 +463,7 @@ local function fill(t, shown, draw)
 end
 
 -- What a step's product brings on the auction house: its sell price (Deals.sellPriceOf, after the
--- cut as every page reads it), Est./day and Sure there; nil for what is not sold there (gear,
+-- cut as every page reads it), Est./day and Sale chance there; nil for what is not sold there (gear,
 -- items with no price).
 local function productSale(id)
     local key = F.AH.keyFor(id)
@@ -476,8 +476,8 @@ local function productSale(id)
     end
     local now = F.Engine.clock()
     local sale = F.Deals.rateOf(key, h, sellPrice, now, 1)
-    local sure, approx = F.Deals.sureOf(key, sellPrice, 1, now)
-    return { price = sellPrice, perDay = sale.known and sale.perDay or nil, sure = sure, approx = approx }
+    local saleChance, approx = F.Deals.saleChanceOf(key, sellPrice, 1, now)
+    return { price = sellPrice, perDay = sale.known and sale.perDay or nil, saleChance = saleChance, approx = approx }
 end
 
 function UI.refreshLevelling()
@@ -586,7 +586,7 @@ function UI.refreshLevelling()
                 and productSale(s.recipe.item)
             setRowText(r.cols[5], sale and U.tableMoney(sale.price) or "—")
             setRowText(r.cols[6], UI.perDay(sale and sale.perDay))
-            UI.showSure(r, 7, sale and sale.sure, sale and sale.approx)
+            UI.showSaleChance(r, 7, sale and sale.saleChance, sale and sale.approx)
         end)
     else
         fill(UI.levelBuyTable, UI.levelBuyTable.sort(rows, materialValue), function(r, e)

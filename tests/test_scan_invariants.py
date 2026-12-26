@@ -60,7 +60,7 @@ class ScanInvariants(unittest.TestCase):
         for _,r in ipairs(market.rising) do add(r.key) add(r.market) add(r.cheap) end
         local k='c:10'
         local price=M.usual(history[k])
-        add(D.sureOf(k,price,1,now))
+        add(D.saleChanceOf(k,price,1,now))
         add(D.rateOf(k,history[k],price,now).perDay)
         add(F.Trade.estimatedDemand(k,history[k],price,1).perDay)
         local row=F.Crafting.profits()[1]
@@ -243,7 +243,7 @@ class ScanInvariants(unittest.TestCase):
         F.Data.market(F.db,scope).history[key]=h
         assert(M.dailySales(h,now).units==9)
         assert(D.rateOf(key,h,100,now).perDay==9)
-        assert(D.sureOf(key,100,1,now)>0)
+        assert(D.saleChanceOf(key,100,1,now)>0)
         local rate,chance=D.houseSales(scope,key,100,now)
         assert(rate==9 and chance>0)
         assert(not M.saleability({flow={}},100,now).known)

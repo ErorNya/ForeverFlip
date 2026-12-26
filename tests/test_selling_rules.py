@@ -77,12 +77,12 @@ class DurationTests(unittest.TestCase):
         end
         UI.sellPrice:SetText('9s 61c')
         UI.sellQty:SetText('1')
-        assert(auto:GetText()=='Auto')
+        assert(auto:GetText()=='Best')
         tooltipLines={}
         auto:GetScript('OnEnter')(auto)
-        assert(table.concat(tooltipLines):find('Auto will post for 24 hours.',1,true))
+        assert(table.concat(tooltipLines):find('Best will post for 24 hours.',1,true))
         UI.sellQty:SetText('11')
-        assert(auto:GetText()=='Auto',auto:GetText())
+        assert(auto:GetText()=='Best',auto:GetText())
         GameTooltip.itemLink=link(10)
         GameTooltip.HookScript=GameTooltip.SetScript
         UI.tipShow(GameTooltip,true)
@@ -91,7 +91,7 @@ class DurationTests(unittest.TestCase):
         auto:GetScript('OnEnter')(auto)
         assert(not GameTooltip.ffIcon:IsShown() and not GameTooltip.ffIconRim:IsShown())
         assert(table.concat(tooltipLines):find('176.7 h',1,true))
-        assert(table.concat(tooltipLines):find('Auto will post for 2 hours.',1,true))
+        assert(table.concat(tooltipLines):find('Best will post for 2 hours.',1,true))
         local posted=false
         T.post=function(it,q,p,d)
             assert(it==item and q==11 and p==961 and d==1)
@@ -101,7 +101,7 @@ class DurationTests(unittest.TestCase):
         UI.postButton:GetScript('OnClick')(UI.postButton)
         assert(posted)
         UI.sellQty:SetText('0')
-        assert(auto:GetText()=='Auto')
+        assert(auto:GetText()=='Best')
         """)
 
     def test_auto_tooltip_uses_the_clients_longest_duration_without_a_rate(self):

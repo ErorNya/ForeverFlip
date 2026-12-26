@@ -49,9 +49,10 @@ namespace, here written as `F`.
 | `Util.lua` | `F.Util` | Creates `ForeverFlip`, `F.version`, item keys, legal price steps, money formatting and parsing, safe `itemInfo`. |
 | `Data/*.lua` | `F.Static` | Generated tables: item suffixes, items that never disenchant, what merchants sell, recipes and recipe items, and what Waylaid Crates and Craftsman's Writs ask for (`Orders.lua`, by `tools/make_orders.py`). |
 | `Compat.lua` | `F.Compat` | **Client capabilities:** `caps` (fullScan, commodities, replicateCooldown, spellBook, item, container, tradeSkill, merchantFrame, addonMessages; read live) and the wrappers whose calls differ between clients (spells, item info, item count and icon, bags and the bag and bank numbers of the client, merchant items). The documented `C_*` function first, the bare deprecated global only when its namespace is missing. Never calls `C_AuctionHouse`, only asks whether its functions exist. |
+| `Release38.lua` | `F.Release38` | Reads 0x38 settings, profile keys, sales counters and FF3 rate records. Keeps a profile upgraded from 0x38 readable on rollback. |
 | `Locale.lua` | `F.Locale` | English is the code text; Ukrainian translation table; language selection. |
 | `Log.lua` | `F.Log` | Messages in the Forever Flip chat tab, and the **trace** (`Log.trace`, `Log.stat`, `Log.action`): searches, checks, slow frames and actions with their times and reasons, kept in `ForeverFlipData.trace` / `traceStats` / `traceSlow` (`/ff trace`, shown in a copy window). It also keeps a processor ledger without DEV mode (`Log.cpuNote`, `Log.frameEnd`: time by frame part and event, the heavy frames and what ran in them; `/ff trace cpu`). DEV mode (`settings.dev`, `/ff dev`) also traces every click, check box, page and event. |
-| `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, the Sure maths (`saleChances`, `expectedSold`). Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
+| `Market.lua` | `F.Market` | **Pure maths:** price histogram, usual price, sales between scans, demand, time-of-week pattern, deposit, cut, break-even, deal evaluation, Sale chance (`saleChance`, `saleBook`, `saleFromScan`) and expected units sold. Calls no game API and no game-facing module: what it needs from them (item kind, vendor price, deposit, sale rate, durations, disenchant value, clock) comes through `M.env`, which `Core` sets with `M.use` (`Engine.wireMarket`). Unwired, it answers with defaults. |
 | `Rules.lua` | `F.Rules` | The numbers of Settings: each field's unit, range, hint and how a typed text is read and shown, applying a profile in one step, the seven strategies of All, the checks of a deal and which of them are exclusive (`Rules.EXCLUSIVE`; their starting values are `Market.CHECKS`), and the settings package (`Rules.export`, `Rules.import`), which checks every line and never runs text. Calls no game API. |
 | `Data.lua` | `F.Data` | SavedVariables layout, ordered migrations in `Data.open`, positions, journal and item statistics. At logout `D.fitSave` rounds history estimates while counting Lua constants. |
 | `History.lua` | `F.Data` | The price history as it is held and saved: daily records packed into strings, cold, warm and frozen fields, a house's saved chunks, and the census of them. Loads after `Data.lua`. A file may hold 200 locals; `tests/test_local_limit.py` asks for a split before that. |
@@ -59,7 +60,7 @@ namespace, here written as `F`.
 | `AH.lua` | `F.AH` | **The only file that calls the auction house API** (`C_AuctionHouse`: full scan, browse and key queries, exact searches, buying, bidding, posting, deposits, own auctions; bags; item data). It also notes every auction house request, whoever sent it (`AH.hookRequests`, secure hooks), so a refused full scan can be told from a request of another add-on. Everything else goes through it. |
 | `Scan.lua` | `F.Scan` | Full scan job: request, paced reading, grouping, lot sequences, evaluation, sales tracking, history update, save and restore, hot list. |
 | `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification, automatic checks, learning from the player's searches, trust factor, alerts. |
-| `DealSure.lua` | `F.Deals` | Sure and Est./day of an item at a price for every page: own sales, the site's rates, and the estimate from similar items with the reading it needs. |
+| `DealChance.lua` | `F.Deals` | Sale chance and Est./day of an item at a price for every page: own sales, the site's rates, and the estimate from similar items with the reading it needs. |
 | `DealBatch.lua` | `F.Deals` | Check all and Check prices with the one price query they begin with, and the quick check of an old list. It takes the queue's functions from `Deals.shared`. |
 | `Sniper.lua` | `F.Sniper` | Fast sniper: browse rounds, key batches, candidate thresholds and queue. |
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), the material run, posting with its queue and rules, the way an item is sold, journal summary. The files below add to it and take its helpers from `Trade.shared`. |
@@ -83,8 +84,8 @@ namespace, here written as `F`.
 | `Raw.lua` | `F.Raw` | Full scans auction by auction for the Sync helper; import of community data, a slice a frame at login. |
 | `Report.lua` | `F.Report` | The bug report text: versions, house, changed settings, errors, last requests and messages; no character or account name. |
 | `Transfer.lua` | `F.Transfer` | Between houses: the trip from the faction's auction house to the neutral one and back (plan within money and bag slots, shopping entries at the buying house, stock held out of the posting queues until the selling house). |
-| `DealAll.lua` | `F.DealAll` | What All shows: the deals and leads of every strategy with the bids and trips of their own pages, after the switches and limits of Settings, Buying, and how long an answer is kept. The page hands in what it has chosen (`UI.common.allView`). |
-| `DealFilter.lua` | `F.DealFilter` | The words and rules typed into the Deals filter (`parse`, `matches`). Calls no game API. |
+| `DealAll.lua` | `F.DealAll` | What All and the page of each strategy show: the deals and leads with the bids and trips of their own pages, after the switches and limits of Settings, Buying, and how long an answer is kept. The page hands in what it has chosen (`UI.common.allView`). |
+| `DealFilter.lua` | `F.DealFilter` | The words and rules typed into the Deals filter (`parse`, `matches`). Sale chance and Est./day are asked last. Calls no game API. |
 | `Orders.lua` | `F.Orders` | What a crate's bundles or a writ's item cost, the cheapest first. WoW Forever's item numbers only. |
 | `Core.lua` | `F.Engine` | Wiring (`wireMarket`), events between services and UI (`emit`/`listen`, the `screen()` reader), event frame, event dispatch, the per-frame update loop, scope and cut, error reporting (login and each auction house visit run every step on its own, so one error stops no other step), key binding actions, `ForeverFlipAPI`, slash commands. |
 | `UI.lua` | `F.UI` | The window: widgets (`text`, `button`, `table_`, ...), main frame, menu, page switching, status messages; `UI.shared` holds the locals the page files use. |
@@ -144,7 +145,7 @@ the player's. A flag raised around `SetText` is down again when the event comes.
 The Classic 3.5 window opens for a profile that has `classicUI`. It loads after the Modern files. `Classic.lua` removes the Modern page copies that
 read only shared state and keeps the shared implementations in `UI.common`. Helpers that read Classic's
 own tables stay local to Classic. `tests/test_classic_keep.py` fails when a function Classic can still reach uses a
-removed name without asking for it first. Both layouts therefore use the same pricing, demand, Sure, tooltip and
+removed name without asking for it first. Both layouts therefore use the same pricing, demand, Sale chance, tooltip and
 key-binding rules while keeping their own frame geometry.
 
 What a deal, a sale or a tooltip says is written once, in the Modern file of the page: `UI.dealStateText`, `UI.dealDetail`, `UI.bestLines`,
@@ -189,7 +190,8 @@ OnUpdate (every frame, Engine.update)
   Share.step         delayed realm-channel answers, the next shared-scan message, the scan text and its sections built in slices
   Raw.step           import shared data
   Analytics.step     calculate market lists
-  Advisor.houses     the next Between houses comparison, in slices, while the last one shows
+  UI.sortStep        figures for sorting Deals by Sale chance or Est./day, 10 ms a frame, while the rows keep their order
+  Advisor.houses     the next Between houses comparison, in slices, while the last one shows; only changed items where Share.changesSince can name them
   Data.repack        pack again item records unused for 5 minutes, not in combat
   gc.assist          help the collector after a scan, import, Check all or house comparison, not in combat
   Advisor.tick       refresh bag advice when due
@@ -212,7 +214,13 @@ Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / 
 C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan
 ```
 
-`F.Engine.changed()` marks the UI dirty. `F.Engine.notify(key)` sets the status message, which the
+`F.Engine.changed()` marks the UI dirty and raises `E.version`, which drops the caches made from bags,
+gold and prices alike. It also raises `E.prices`, unless it is called as `changed(true)` for a change
+of the bags, the gold or a cast alone. The recipe rows (`Crafting.kept` for the page, `Crafting.few`
+for the recipes of single items) hold on to `E.prices`. A cache that reads the bags or the gold has
+to use `E.version`. A chat line that is not about an auction and a single `BAG_UPDATE` raise neither.
+
+`F.Engine.notify(key)` sets the status message, which the
 UI translates through `MESSAGES` and `F.Locale`. `F.Engine.emit(event, ...)` takes a snapshot of
 the listeners registered with `F.Engine.listen(event, fn)`. They run in registration order.
 One that fails is reported and does not keep the event from the others.
@@ -225,11 +233,31 @@ The engine releases pending review and post holds on close. A late creation even
 settle the original listing. Runtime holds never enter the journal or SavedVariables.
 
 Deals schedules a redraw for the first second after a check, a price or a scan expires.
-Each full redraw replaces the previous deadline. Sure reuses the costly sales calculation
-for 5 to 10 minutes. Each new calculation applies the age of the data. A change to the queue,
-the player's sale rate or the estimate from the site can force a new calculation sooner.
+Each full redraw replaces the previous deadline.
 
-`Data.open` fills defaults, then runs `D.migrate`: `db.schemaVersion` counts the applied
+`Compat.readAuctionHours` checks the saved triple for this client on login. A valid triple
+needs no game text. When the three auction duration labels are late, each remaining startup
+event, including the first auction house visit, can retry once. The fallback stays in memory.
+`Compat.auctionHours(index)` and `Trade.DURATION_HOURS` use the same table.
+`Compat.maxAuctionHours()` sets `Market.MAX_LISTING_HOURS` for Deals.
+
+A complete scan builds `saleBooks` on demand for candidates. `Scan.trackLots` processes the
+sales history once. The book copies the measured sales or the fallback flow and counts units
+by price, including lots beyond the 300 tracked for sales. The job publishes these inputs with
+`Scan.last`. A later price check can change a deal without overwriting its scan inputs.
+A changed profile prices the same scan again (`Scan.scheduleReprice`) and lists items that had no book. `scannedBook` in
+`Deals.lua` builds theirs from the lots of that scan in the item's history. The history keeps 300 lots, so the scan makes a book at once
+for an item with more. After a scan with unreadable rows no book is added.
+`Market.setSaleChance` keeps the winning probability and inputs on the deal. `Deals.dealSaleChance`
+checks item, house, scan time, price, units bought, units to sell and maximum duration before
+reuse. A book without sales falls back to `Deals.saleChanceOf`, kept once `Deals.estimatesDue` is false. Sorting, the `chance>50` filter, the displayed percentage and expected profit share that value.
+`Deals.saleChanceOf` takes the price, quantity, queue and duration for other pages. A post records
+`saleChance` and `saleHours` for the whole lot. `Analytics.calibration` needs both fields and waits
+until the recorded time has elapsed. Only books for saved deals and disenchanting materials survive a reload.
+If the file approaches the Lua constant limit, `Data.fitSave` drops those books first. The
+saved forecast still applies while its inputs match. A change then needs a new full scan.
+
+`Data.open` calls `Release38.open` before filling defaults, then runs `D.migrate`: `db.schemaVersion` counts the applied
 `D.MIGRATIONS`; each runs once, in order, and is idempotent. A fresh file gets the current version;
 a file from a newer Forever Flip keeps its data and version, with a warning in the log. The sales
 statistics keep their own `D.STATS_VERSION`. A change to the saved layout adds a migration at the
@@ -248,7 +276,9 @@ the frame (`Engine.BACKGROUND_SHARE`), so 1.6 ms at 160 FPS and 4.2 ms at 60. Wh
 read at the auction house, or the houses are compared for a page that has no rows yet (`Advisor.housesJob.waited`),
 the share is 1.5 (`Engine.WAITED_SHARE`). That comparison also runs before the scan's step, which would leave it no time. In combat the budget is at most
 2 ms. An import of prices gets a tenth (`Engine.AWAY_SHARE`) while the auction house and the window are closed. Over both stands a limit for slow frames: 12 ms at 40 FPS or more, half at 20 FPS, never
-under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. `AH.pump` scales its item
+under 3 ms. It drops in the first slow frame and climbs back 1 ms a frame. A frame that is long only because of the game's own frame limit
+(`Compat.frameLimits`, for example 8 FPS in the background) is not a slow one: after three such frames (`Engine.capped`) the
+budget is a quarter of what the limit leaves. `AH.pump` scales its item
 requests by that limit (`Engine.pace`). Once the budget is spent, other jobs wait for the next
 frame, except the one that has waited longest.
 
@@ -443,7 +473,10 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
    and every logout step bring them back first. A full scan's records are packed as soon as its deals are shown
    (`Scan.packLoose`, `Data.settle`), except those with a deal, which the list reads at every redraw. After a login or an import, away from the auction house,
-   `Engine.restPass` compresses all of them at once instead. Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
+   `Engine.restPass` compresses all of them at once instead, and `Data.repackStep` seals them into strings of `m.hz3`
+   (`Data.SEAL`, [when](saved-data.md#hz3)), so logout has little left to write. A sealed record is unread again, and `Data.historyStats` counts
+   `sealed` and `moved`. The pass also runs 20 seconds after a visit to the auction house (`Engine.REST_AFTER`). `tests/test_sealed_records.py` covers it.
+   Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
    A site pack merges into a packed record through `Data.mergeView(h, day, back)`, which holds
    only the daily rows of the last `back` days and decodes the other tables when they are asked
@@ -459,7 +492,7 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    damaged strings and a logout that fails.
    The exceptions for Sniper, Share, Scan and Raw are listed in `tests/test_architecture.py`.
    `tests/test_packed_equivalence.py` plays the same market with packed and open records
-   and compares deals, Sure, Est./day, prices and shared scans.
+   and compares deals, Sale chance, Est./day, prices and shared scans.
 
 ## Adding a feature
 

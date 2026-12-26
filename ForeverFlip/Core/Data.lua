@@ -41,9 +41,9 @@ D.DEFAULTS = {
     alertDuration = 4,
     alertRepeatMinutes = 10,
     allReadyOnly = false,
-    allHideWeak = false, -- Deals, All: resales with fewer than two measured sales intervals are left out
-    allMinSure = 0, -- Deals, All: resales, resets and trips below this chance are left out
-    allMaxGold = 0, -- Deals, All: gold of the dearest deal shown (0 = no limit)
+    allHideWeak = false, -- Deals: resales with fewer than two measured sales intervals are left out
+    allMinSaleChance = 0, -- Deals: resales, resets and trips below this chance are left out
+    allMaxGold = 0, -- Deals: gold of the dearest deal shown (0 = no limit)
     profileLimits = false, -- the lists leave out deals below the profile's limits (a profile turns it on)
     alertMinProfit = 50, -- copper: smaller deals are listed without a notice
     tooltipPrices = true, -- price history lines in item tooltips
@@ -265,7 +265,7 @@ end
 -- a limit gets looser from Capital guard over Balanced and Opportunity to All Deals; a profile only limits
 -- what is worth buying and never turns on a filter that hides the rest (Only deals ready to buy, limited
 -- data, no history, below the floor), because on three saved scans those alone left All empty; what a merchant
--- pays is sure, so no profile asks more of a vendor deal than Balanced does, and Vendor hunter asks nothing: it
+-- pays is fixed, so no profile asks more of a vendor deal than Balanced does, and Vendor hunter asks nothing: it
 -- never lists fewer of them than All Deals; the lots kept cover the largest reset the profile buys; a deal shown in All costs between One item and One deal.
 -- A number is in its field's own unit (Rules.FIELDS) unless PRESET_UNITS says otherwise.
 local NO_LIMIT = F.Market.NO_LIMIT
@@ -285,10 +285,10 @@ local PROFILES = {
     spendShare         = { 0.8,      0.85,        NO_LIMIT,  0.25,          0.5 },
     itemShare          = { 0.3,      0.4,         NO_LIMIT,  0.1,           0.15 },
     alertMinProfit     = { 50,       20,          0,         100,           100 },
-    -- Buying. Above 60% Sure an item needs days of scans, so more than that hides all but a few.
+    -- Buying. Above 60% Sale chance an item needs days of scans, so more than that hides all but a few.
     allReadyOnly       = { false,    false,       false,     false,         false },
     allHideWeak        = { false,    false,       false,     false,         false },
-    allMinSure         = { 0.6,      0.45,        0,         0.6,           0.6 },
+    allMinSaleChance         = { 0.6,      0.45,        0,         0.6,           0.6 },
     allMaxGold         = { 0.3,      0.5,         0,         0.15,          0.5 },
     profileLimits      = { true,     true,        false,     true,          true },
     reviewLeads        = { true,     true,        true,      true,          true },
@@ -319,7 +319,7 @@ local PROFILES = {
     tripMinReturn      = { 0.25,     0.15,        0,         0.4,           0.25 },
     disenchantKnown    = { true,     true,        true,      true,          true },
     resetDays          = { 3,        4,           NO_LIMIT,  2,             2 },
-    resetMinSure       = { 0.1,      0.05,        0,         0.3,           0.2 },
+    resetMinSaleChance       = { 0.1,      0.05,        0,         0.3,           0.2 },
     resetMaxLots       = { 40,       60,          NO_LIMIT,  20,            20 },
     resetMaxCuts       = { 1,        2,           NO_LIMIT,  0.5,           1 },
     resetNeedsGain     = { true,     true,        true,      true,          true },
@@ -472,6 +472,9 @@ function D.open(saved)
     local fresh = type(saved) ~= "table"
     local db = type(saved) == "table" and saved or {}
     db.settings = type(db.settings) == "table" and db.settings or {}
+    if not fresh and (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION then
+        F.Release38.open(db)
+    end
     -- The old sound switch also controlled the taskbar. Keep that choice on upgrade.
     if db.settings.alertFlash == nil then
         db.settings.alertFlash = db.settings.alertSound ~= false
@@ -522,9 +525,16 @@ function D.open(saved)
 end
 
 -- The settings of a new profile (Settings > Data > Reset settings): the defaults and the starting
--- profile. The language, the mode of this visit and whether the chat tab was made stay; My profile goes
--- with the rest.
-D.KEPT_SETTINGS = { language = true, logTabMade = true, classicUI = true, look = true, mode = true }
+-- profile. The language, the mode of this visit, the chat tab flag and the detected client
+-- durations stay. My profile goes with the rest.
+D.KEPT_SETTINGS = {
+    language = true,
+    logTabMade = true,
+    classicUI = true,
+    look = true,
+    mode = true,
+    auctionDurations = true,
+}
 function D.resetSettings(db)
     local fresh = D.open(nil).settings
     for k in pairs(db.settings) do
@@ -848,7 +858,7 @@ end
 --   observed  per item h.scan (usual price, listed units by level), h.days[].d/min/m/n, h.t, h.units,
 --             h.lots/lotsAt/lotOwners (the last scan's lots), the full scans in ForeverFlipRaw, and
 --             the journals, invoices and settings of every character (never touched here);
---   derived   h.sales (lot-tracked sales: Est./day, Sure, sale prices), h.flow (units that
+--   derived   h.sales (lot-tracked sales: Est./day, Sale chance, sale prices), h.flow (units that
 --             disappeared), h.days[].s (units seen sold per day), and the pending suspects.
 -- The derived tables carry the version of the formulas that built them (market.statsVersion). A
 -- newer version rebuilds them from the observations at load (F.Scan.rebuildStep): the raw full
@@ -1143,6 +1153,19 @@ function D.fitSave(db, raw, limit, target)
             uses[v], n = nil, n - 1
         else
             uses[v] = c
+        end
+    end
+    -- The displayed prediction survives without its optional repricing
+    -- inputs. Discard those before sacrificing any market history.
+    for _, m in pairs(db.markets) do
+        local last = type(m) == "table" and m.last
+        if type(last) == "table" and type(last.saleBooks) == "table" then
+            constants(last.saleBooks, drop, 0)
+            drop("saleBooks")
+            last.saleBooks = nil
+            if n <= limit then
+                return n, 0
+            end
         end
     end
     -- Records a D.chunkHistories that failed left unread. Each was counted as its number, and its text is
@@ -2033,8 +2056,21 @@ end
 -- Keep the purchase origin when trimming movements; mark any missing history explicitly.
 D.LOT_EVENTS = 300
 local pendingEvents = setmetatable({}, { __mode = "k" })
+local MADE = { craft = true, disenchant = true }
 local function appendEvent(lot, event)
     lot.events = lot.events or {}
+    local last = lot.events[#lot.events]
+    if
+        last
+        and (event.chain or MADE[event.source])
+        and last.kind == event.kind
+        and last.chain == event.chain
+        and last.source == event.source
+    then
+        -- A run of one craft (D.convert) is one movement of its lots.
+        last.qty, last.amount = last.qty + event.qty, last.amount + event.amount
+        return last
+    end
     lot.events[#lot.events + 1] = event
     while #lot.events > D.LOT_EVENTS do
         table.remove(lot.events, lot.events[1].kind == "buy" and 2 or 1)
@@ -2056,6 +2092,7 @@ local function movement(lot, e, qty, amount)
         estimated = e.estimated,
         deposit = e.deposit,
         accounted = e.accounted,
+        chain = e.chain,
     })
 end
 
@@ -2125,6 +2162,10 @@ local function joinLot(into, lot)
     into.left, into.sold = (into.left or 0) + (lot.left or 0), (into.sold or 0) + (lot.sold or 0)
     into.received, into.lost = (into.received or 0) + (lot.received or 0), (into.lost or 0) + (lot.lost or 0)
     into.soldAt = math.max(into.soldAt or 0, lot.soldAt or 0) > 0 and math.max(into.soldAt or 0, lot.soldAt or 0) or nil
+    if lot.converted then
+        into.converted = (into.converted or 0) + lot.converted
+        into.convertedCost = (into.convertedCost or 0) + (lot.convertedCost or 0)
+    end
     into.mode = into.mode or lot.mode
     for _, e in ipairs(lot.events or {}) do
         appendEvent(into, e)
@@ -2137,14 +2178,15 @@ local function lotKind(mode, bid)
 end
 
 -- Only purchases of the same kind join the item's last lot. The products of a craft or a
--- disenchant (`chain`) are a lot of their own, and nothing joins them.
+-- disenchant (`chain`) are a lot of their own, which only the same chain adds to.
 local function lotToJoin(lots, key, at, mode, bid, chain, strategy)
-    if chain then
-        return nil
-    end
     for i = #lots, 1, -1 do
         local lot = lots[i]
-        if lot.key == key then
+        if chain then
+            if lot.chain == chain and lot.key == key then
+                return lot
+            end
+        elseif lot.key == key then
             return at
                     and not lot.chain
                     and lot.at
@@ -2170,6 +2212,145 @@ local function joinSaved(char)
         end
     end
     char.lots, char.lotsJoined = out, 1
+end
+
+local function itemSet(items)
+    local keys, seen = {}, {}
+    for _, item in ipairs(items) do
+        if not seen[item.key] then
+            seen[item.key] = true
+            keys[#keys + 1] = item.key
+        end
+    end
+    table.sort(keys)
+    return table.concat(keys, " ")
+end
+
+-- The chain a craft adds to: the same items made of the same items, begun up to D.LOT_MERGE seconds
+-- before. Sixty bolts made in a row are one chain, one row and one journal entry, as a purchase made
+-- in several clicks is. One craft each, they pushed the trades out of the journal.
+D.CHAINS = 200
+local function chainToJoin(chains, last, craft)
+    if not craft.at or not craft.inputs or not craft.outputs then
+        return nil
+    end
+    for id = last, math.max(1, last - D.CHAINS), -1 do
+        local chain = chains[id]
+        if
+            chain
+            and chain.op == craft.op
+            and chain.at
+            and craft.at >= chain.at
+            and craft.at - chain.at <= D.LOT_MERGE
+            and itemSet(chain.inputs) == itemSet(craft.inputs)
+            and itemSet(chain.outputs) == itemSet(craft.outputs)
+        then
+            return chain
+        end
+    end
+end
+
+-- Adds the units and costs of `items` to the list a chain keeps, with the lots they came from.
+local function addItems(list, items)
+    for _, item in ipairs(items) do
+        local into
+        for _, have in ipairs(list) do
+            into = have.key == item.key and have or into
+        end
+        if not into then
+            into = { key = item.key, name = item.name, qty = 0, cost = 0, lots = item.lots and {} }
+            list[#list + 1] = into
+        end
+        into.qty, into.cost = into.qty + item.qty, into.cost + item.cost
+        for _, ref in ipairs(item.lots or {}) do
+            local known
+            for _, have in ipairs(into.lots) do
+                known = have.id == ref.id and have or known
+            end
+            if known then
+                known.qty, known.amount = known.qty + ref.qty, known.amount + ref.amount
+            else
+                into.lots[#into.lots + 1] = ref
+            end
+        end
+    end
+end
+
+-- Up to 0x38 every single craft was a chain, a lot and a row of its own. Those D.convert would book
+-- as one now become one, once. The journal keeps its entries.
+local function joinChains(char)
+    char.chainsJoined = 1
+    local chains, ids, into = type(char.chains) == "table" and char.chains or {}, {}, {}
+    for id in pairs(chains) do
+        ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local chain = chains[id]
+        local first = chainToJoin(chains, id - 1, chain)
+        if first then
+            into[id], chains[id] = first.id, nil
+            first.cost = first.cost + chain.cost
+            addItems(first.inputs, chain.inputs)
+            addItems(first.outputs, chain.outputs)
+        end
+    end
+    if not next(into) then
+        return
+    end
+    local lots, moved = {}, {}
+    for _, lot in ipairs(char.lots) do
+        lot.chain = into[lot.chain] or lot.chain
+        for _, e in ipairs(lot.events or {}) do
+            e.chain = into[e.chain] or e.chain
+        end
+        local first = lot.chain and lotToJoin(lots, lot.key, lot.at, nil, nil, lot.chain)
+        if first then
+            local events = lot.events or {}
+            lot.events = nil
+            joinLot(first, lot)
+            for _, e in ipairs(events) do
+                first.events[#first.events + 1] = e
+            end
+            moved[lot.id] = first.id
+        else
+            lots[#lots + 1] = lot
+        end
+    end
+    for _, lot in ipairs(lots) do
+        local events = lot.events
+        if events then
+            -- In the order they happened, so that each run becomes one movement.
+            local place = {}
+            for i, e in ipairs(events) do
+                place[e] = i
+            end
+            table.sort(events, function(a, b)
+                if (a.at or 0) ~= (b.at or 0) then
+                    return (a.at or 0) < (b.at or 0)
+                end
+                return place[a] < place[b]
+            end)
+            lot.events = {}
+            for _, e in ipairs(events) do
+                appendEvent(lot, e)
+            end
+        end
+    end
+    char.lots = lots
+    for _, e in ipairs(char.journal or {}) do
+        e.chain = into[e.chain] or e.chain
+        for _, ref in ipairs(type(e.lots) == "table" and e.lots or {}) do
+            ref.id = moved[ref.id] or ref.id
+        end
+    end
+    for _, chain in pairs(chains) do
+        for _, input in ipairs(chain.inputs or {}) do
+            for _, ref in ipairs(input.lots or {}) do
+                ref.id = moved[ref.id] or ref.id
+            end
+        end
+    end
 end
 
 local function shareLoss(lots, amount, qty, at, refs)
@@ -2260,6 +2441,9 @@ function D.lots(char)
         char.lotsJoined = 1
     elseif char.lotsJoined ~= 1 then
         joinSaved(char)
+    end
+    if char.chainsJoined ~= 1 then
+        joinChains(char)
     end
     -- The repairs below run once per lots table (the journal page asks for the lots on every
     -- refresh): a table built or joined above is a new one and is checked again.
@@ -2759,7 +2943,8 @@ end
 -- `strategy` (Deals): "median" for a market reset; it keeps its own lots, and the position
 -- remembers the way it was bought for (p.strategy, p.bought) so Selling keeps it (Trade.sellWay).
 -- `link`: kept with a lot of gear, whose key names its ending and not the item as the game shows it.
-function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link)
+-- `lotCost`: what the lot takes where it is not the position's cost (D.convert).
+function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link, lotCost)
     local p = char.positions[key]
     if not p then
         p = { qty = 0, cost = 0, name = name, since = at }
@@ -2770,10 +2955,11 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
             local s = D.itemStats(char, key, name)
             s.bought, s.spent = s.bought + qty, s.spent + cost
         end
+        local paid = lotCost or cost
         local lots = D.lots(char)
         local into = lotToJoin(lots, key, at, mode, bid, chain, strategy)
         if into then
-            into.qty, into.cost, into.left = into.qty + qty, into.cost + cost, into.left + qty
+            into.qty, into.cost, into.left = into.qty + qty, into.cost + paid, into.left + qty
             into.mode = into.mode or mode
         else
             char.lotSeq = (char.lotSeq or 0) + 1
@@ -2783,7 +2969,7 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
                 name = name,
                 at = at,
                 qty = qty,
-                cost = cost,
+                cost = paid,
                 mode = mode,
                 bid = bid,
                 left = qty,
@@ -2801,7 +2987,7 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
             into,
             { at = at, kind = "buy", mode = mode, bid = bid, source = source or (bid and "bid" or "buyout") },
             qty,
-            cost
+            paid
         )
         if not chain then
             remember(char, "buy", key, { { lot = into, event = event } }, at)
@@ -2873,94 +3059,144 @@ function D.takePosition(char, key, qty)
     return cost
 end
 
--- Chains. Held units made into other items: `op` "disenchant" or "craft", `inputs` and
--- `outputs` { { key, name, qty }, ... } (an output may carry `value`, its unit price, to share the
--- cost by worth; else by units). The inputs leave their positions and their oldest lots at the
--- positions' cost (lot.converted, lot.convertedCost and a movement of kind `op`); the outputs become
--- lots of their own (lot.chain) that carry that cost, so their sale shows what the chain earned.
--- Only held units count: none held, no chain (nil). Older entries and lots have no chain.
-D.CHAINS = 200
-function D.convert(char, op, inputs, outputs, at)
-    local id = (char.chainSeq or 0) + 1
-    local used, cost = {}, 0
-    for _, input in ipairs(inputs or {}) do
-        local p = input.key and char.positions[input.key]
-        local qty = p and math.min(input.qty or 0, p.qty) or 0
-        if qty > 0 then
-            local taken = D.takePosition(char, input.key, qty)
-            local left, allocated, refs = qty, 0, {}
-            for _, lot in ipairs(openLots(char, input.key)) do
-                if left <= 0 then
-                    break
-                end
-                local n = math.min(left, lot.left)
-                left = left - n
-                local share = left == 0 and taken - allocated or math.floor(taken * n / qty)
-                allocated = allocated + share
-                lot.left = lot.left - n
-                lot.converted = (lot.converted or 0) + n
-                lot.convertedCost = (lot.convertedCost or 0) + share
-                movement(lot, { kind = op, at = at }, n, share).chain = id
-                refs[#refs + 1] = { id = lot.id, qty = n, amount = share }
-            end
-            cost = cost + taken
-            used[#used + 1] = { key = input.key, name = input.name or p.name, qty = qty, cost = taken, lots = refs }
+-- Units of `key` leave their oldest lots for a chain. Each lot passes on what it cost with the deposits
+-- lost on it, and the units it sold keep their share, so a lot used up ends at a profit of zero. Units
+-- no lot covers go at the position's average cost. Returns the cost and the lots it came from.
+local function useLots(char, key, qty, average, chain, at)
+    local left, cost, refs = qty, 0, {}
+    for _, lot in ipairs(openLots(char, key)) do
+        local n = math.min(left, lot.left)
+        if n > 0 then
+            local open = lot.cost + (lot.lost or 0) - (lot.convertedCost or 0)
+            local share = math.max(0, math.floor(open * n / (lot.left + (lot.sold or 0)) + 0.5))
+            left, cost, lot.left = left - n, cost + share, lot.left - n
+            lot.converted, lot.convertedCost = (lot.converted or 0) + n, (lot.convertedCost or 0) + share
+            movement(lot, { kind = chain.op, at = at, chain = chain.id }, n, share)
+            refs[#refs + 1] = { id = lot.id, qty = n, amount = share }
         end
     end
-    local made = {}
+    return cost + math.floor(average * left / qty + 0.5), refs
+end
+
+-- The journal has one entry for a chain, which grows with it.
+local function logChain(char, chain, at)
+    local first = chain.inputs[1]
+    for i = #char.journal, 1, -1 do
+        local e = char.journal[i]
+        if e.chain == chain.id then
+            e.qty, e.amount = first.qty, chain.cost
+            return
+        elseif (e.at or 0) < chain.at then
+            break
+        end
+    end
+    D.log(char, {
+        at = at,
+        kind = chain.op,
+        key = first.key,
+        name = first.name,
+        qty = first.qty,
+        amount = chain.cost,
+        chain = chain.id,
+    })
+end
+
+-- Chains. Held units made into other items: `op` "disenchant" or "craft", `inputs` and
+-- `outputs` { { key, name, qty }, ... } (an output may carry `value`, its unit price, to share the
+-- cost by worth; else by units). The inputs leave their positions at the average cost and their oldest
+-- lots at the cost of those (lot.converted, lot.convertedCost and a movement of kind `op`). The outputs
+-- join the stock at the first and become a lot of their own (lot.chain) at the second, so their sale
+-- shows what the chain earned. No `outputs` at all: an enchant, which uses its materials up and makes no
+-- item. Only held units count: none held, no chain (nil).
+function D.convert(char, op, inputs, outputs, at)
+    local used, made = {}, {}
+    for _, input in ipairs(inputs or {}) do
+        local p = input.key and char.positions[input.key]
+        local item
+        for _, have in ipairs(used) do
+            item = have.key == input.key and have or item
+        end
+        local qty = p and math.min((item and item.qty or 0) + (input.qty or 0), p.qty) or 0
+        if item then
+            item.qty = qty
+        elseif qty > 0 then
+            used[#used + 1] = { key = input.key, name = input.name or p.name, qty = qty }
+        end
+    end
     for _, o in ipairs(outputs or {}) do
         if o.key and U.finite(o.qty) and o.qty > 0 then
             made[#made + 1] = o
         end
     end
-    if #used == 0 or #made == 0 then
+    if #used == 0 or outputs and #made == 0 then
         return nil
     end
-    char.chainSeq = id
+    D.lots(char) -- the chains saved before are put in order first
+    char.chains = type(char.chains) == "table" and char.chains or {}
+    local chain = chainToJoin(char.chains, char.chainSeq or 0, { op = op, at = at, inputs = used, outputs = made })
+    if not chain then
+        char.chainSeq = (char.chainSeq or 0) + 1
+        chain = { id = char.chainSeq, op = op, at = at, cost = 0, inputs = {}, outputs = {} }
+        char.chains[chain.id] = chain
+        char.chains[chain.id - D.CHAINS] = nil
+    end
+    local held, cost = 0, 0
+    for _, item in ipairs(used) do
+        local average = D.takePosition(char, item.key, item.qty)
+        item.cost, item.lots = useLots(char, item.key, item.qty, average, chain, at)
+        held, cost = held + average, cost + item.cost
+    end
+    chain.cost = chain.cost + cost
+    addItems(chain.inputs, used)
     local weights, total = {}, 0
     for i, o in ipairs(made) do
         weights[i] = (U.finite(o.value) and o.value > 0 and o.value or 1) * o.qty
         total = total + weights[i]
     end
-    local chain = { id = id, op = op, at = at, cost = cost, inputs = used, outputs = {} }
-    local allocated = 0
+    local heldLeft, costLeft, products = held, cost, {}
     for i, o in ipairs(made) do
-        local share = i == #made and cost - allocated or math.floor(cost * weights[i] / total)
-        allocated = allocated + share
-        D.addPosition(char, o.key, o.name, o.qty, share, "flip", nil, at, nil, op, id)
-        chain.outputs[#chain.outputs + 1] = { key = o.key, name = o.name, qty = o.qty, cost = share }
+        local last = i == #made
+        local average = last and heldLeft or math.floor(held * weights[i] / total)
+        local share = last and costLeft or math.floor(cost * weights[i] / total)
+        heldLeft, costLeft = heldLeft - average, costLeft - share
+        D.addPosition(char, o.key, o.name, o.qty, average, "flip", nil, at, nil, op, chain.id, nil, nil, share)
+        products[i] = { key = o.key, name = o.name, qty = o.qty, cost = share }
     end
-    char.chains = type(char.chains) == "table" and char.chains or {}
-    char.chains[id] = chain
-    char.chains[id - D.CHAINS] = nil
-    D.log(char, {
-        at = at,
-        kind = op,
-        key = used[1].key,
-        name = used[1].name,
-        qty = used[1].qty,
-        amount = cost,
-        chain = id,
-    })
+    addItems(chain.outputs, products)
+    logChain(char, chain, at)
     return chain
 end
 
--- What a chain brought so far: { cost, received, lost, left (output units unsold), profit, done }.
--- nil when the chain is not kept.
+-- What a chain brought so far: { cost, received, lost, left (output units unsold), passed (the cost its
+-- products took along into later chains, `next`), profit, done, made (whether it makes an item) }.
+-- nil when the chain or its products are not kept.
 function D.chainProfit(char, id, lots)
     local chain = id and type(char.chains) == "table" and char.chains[id]
     if not chain then
         return nil
     end
-    local out = { cost = chain.cost or 0, received = 0, lost = 0, left = 0, op = chain.op }
+    local out = { cost = chain.cost or 0, received = 0, lost = 0, left = 0, passed = 0, op = chain.op, next = {} }
+    out.made = not (chain.outputs and #chain.outputs == 0)
+    local found, seen = not out.made, {}
     for _, lot in ipairs(lots or D.lots(char)) do
         if lot.chain == id then
+            found = true
             out.received = out.received + (lot.received or 0)
             out.lost = out.lost + (lot.lost or 0)
             out.left = out.left + (lot.left or 0)
+            out.passed = out.passed + (lot.convertedCost or 0)
+            for _, e in ipairs(lot.events or {}) do
+                if e.chain and not seen[e.chain] then
+                    seen[e.chain] = true
+                    out.next[#out.next + 1] = e.chain
+                end
+            end
         end
     end
-    out.profit = out.received - out.lost - out.cost
+    if not found then
+        return nil
+    end
+    out.profit = out.received + out.passed - out.lost - out.cost
     out.done = out.left <= 0
     return out
 end

@@ -209,7 +209,7 @@ class HardenedSalesTests(unittest.TestCase):
         M.recordSales(h,{[100]=6,[120]=2},900,now,{[120]=2})
         M.recordSales(h,{[110]=3},900,now+900)
         local e=M.saleEvidence(h)
-        assert(e.units==11 and e.sure==9 and e.lots==2 and e.buys==3,e.units..' '..e.sure..' '..e.lots)
+        assert(e.units==11 and e.confirmedUnits==9 and e.lots==2 and e.buys==3,e.units..' '..e.confirmedUnits..' '..e.lots)
         assert(e.low==100 and e.high==120 and e.median==100,e.median)
         local above=M.saleEvidence(h,110)
         assert(above.units==5 and above.low==110)''')

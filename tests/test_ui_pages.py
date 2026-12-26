@@ -461,7 +461,7 @@ class DealsRepaintTests(unittest.TestCase):
             rates = rates + 1
             return {known = true, perDay = tonumber(key:sub(3))}
         end
-        UI.dealSure = function(d)
+        UI.dealSaleChance = function(d)
             scores = scores + 1
             if d.id == 640 then return replacement and .8 or .6, true end
             if d.id == 601 then return nil, false end
@@ -472,7 +472,7 @@ class DealsRepaintTests(unittest.TestCase):
             UI.dealSort, UI.dealDescending, UI.dealTable.offset = column, true, offset
             UI.refreshDeals()
             assert(rates == expectedRates, 'rate calculations: ' .. rates)
-            assert(scores == expectedScores, 'Sure calculations: ' .. scores)
+            assert(scores == expectedScores, 'Sale chance calculations: ' .. scores)
         end
         local count = UI.dealTable.size
         check(5, 0, count, count)
@@ -484,13 +484,13 @@ class DealsRepaintTests(unittest.TestCase):
         assert(UI.dealSorted[1].id == 640 and UI.dealSorted[40].id == 601)
         UI.selected = 'c:640'
         check(5, 4, count + 1, count)
-        F.db.settings.allMinSure = .1
+        F.db.settings.allMinSaleChance = .1
         UI.selected = nil
         check(7, 0, count, 40)
         assert(#UI.dealSorted == 39)
         ''')
 
-    def test_sure_is_worked_out_for_the_rows_in_view_unless_sorted_by_it(self):
+    def test_sale_chance_is_calculated_for_visible_rows_unless_used_for_sorting(self):
         run(BASE + r'''D.list = {}
         for n = 1, 40 do
             local id = 600 + n
@@ -498,8 +498,8 @@ class DealsRepaintTests(unittest.TestCase):
             D.list[n] = { key = 'c:' .. id, id = id, kind = 'commodity', mode = 'flip', qty = 1, cost = 100,
                 profit = 10 + n, maxUnit = 100, exit = 200, found = now }
         end
-        local asked, sure = {}, D.sure
-        D.sure = function(d, ...) asked[d.key] = true; return sure(d, ...) end
+        local asked, saleChance = {}, D.dealSaleChance
+        D.dealSaleChance = function(d, ...) asked[d.key] = true; return saleChance(d, ...) end
         local function counted()
             local n = 0
             for _ in pairs(asked) do n = n + 1 end
@@ -509,10 +509,10 @@ class DealsRepaintTests(unittest.TestCase):
         UI.show('deals:all'); asked = {}; UI.refreshDeals()
         assert(counted() == #UI.dealTable.rows, 'the rows in view')
         UI.dealSort = 7; UI.refreshDeals()
-        assert(counted() == 40, 'sorting by Sure needs every deal')''')
+        assert(counted() == 40, 'sorting by Sale chance needs every deal')''')
 
     def test_profit_sorts_by_the_profit_shown(self):
-        # Sorted by the expected value (profit times Sure), 271g stood above 580g and the column
+        # Sorted by the expected value (profit times Sale chance), 271g stood above 580g and the column
         # looked unsorted.
         run(BASE + r'''D.list = {}
         local profits, evs = { 1507, 2465, 271, 580 }, { 437, 419, 122, 104 }

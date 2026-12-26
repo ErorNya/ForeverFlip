@@ -6,10 +6,18 @@ from test_addon import SETUP, run
 from test_classic_ui import classic, clean
 
 PARSE = SETUP + '''local D=ForeverFlip.DealFilter
-local figures={profit=60000,cost=100000,each=5000,qty=20,roi=60,sure=53,day=3}
+local figures={profit=60000,cost=100000,each=5000,qty=20,roi=60,saleChance=53,day=3}
+local asked
 local function passes(text,name)
     local f=D.parse(text)
-    return f==nil or D.matches(f,name or 'Silk Cloth Resale',function(k) return figures[k] end)
+    asked=''
+    return f==nil or D.matches(f,function()
+        asked=asked..'name '
+        return name or 'Silk Cloth Resale'
+    end,function(k)
+        asked=asked..k..' '
+        return figures[k]
+    end)
 end
 '''
 
@@ -41,16 +49,24 @@ class ParseTests(unittest.TestCase):
         run(PARSE + '''assert(passes('>5g') and not passes('>6g') and passes('>=6g') and passes('<6g1s'))''')
 
     def test_named_figures(self):
-        run(PARSE + '''assert(passes('roi>30 sure>=53 qty<=20 day<4 cost<11g each<1g'))
-        assert(not passes('roi>30 sure>60') and passes('roi>30%'))''')
+        run(PARSE + '''assert(passes('roi>30 chance>=53 qty<=20 day<4 cost<11g each<1g'))
+        assert(not passes('roi>30 chance>60') and passes('roi>30%'))''')
 
     def test_ukrainian_names_and_coins(self):
         run(PARSE + '''assert(passes('прибуток>5з') and not passes('Сума<5з50с') and passes('шанс>50 ціна<51с'))''')
 
     def test_an_unknown_figure_never_passes_and_an_unreadable_one_is_a_word(self):
-        run(PARSE + '''figures.sure=nil
-        assert(not passes('sure<99'),'not known is not low')
+        run(PARSE + '''figures.saleChance=nil
+        assert(not passes('chance<99'),'not known is not low')
         assert(not passes('colour>3') and not passes('roi>many'))''')
+
+    def test_sale_chance_and_day_are_evaluated_after_the_other_filters(self):
+        run(PARSE + '''assert(not passes('day>2 chance>50 qty>90') and asked=='qty ',asked)
+        assert(not passes('chance>50 wool qty>1') and asked=='qty name ',asked)
+        assert(passes('day>2 silk qty>1') and asked=='qty name day ',asked)''')
+
+    def test_a_filter_of_figures_alone_asks_for_no_name(self):
+        run(PARSE + '''assert(passes('qty>1 >5g') and asked=='qty profit ',asked)''')
 
 
 class PageTests(unittest.TestCase):

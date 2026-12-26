@@ -35,8 +35,8 @@ local MODES = {
 local LIMITS = {
     { "spendShare", cap = true, of = "Of wallet" },
     { "itemShare", cap = true, of = "Incl. stock" },
-    { "allMinSure" },
-    { "allMaxGold", cap = true, of = "In All" },
+    { "allMinSaleChance" },
+    { "allMaxGold", cap = true, of = "Of wallet" },
     { "spendLimit", cap = true, of = "Starting gold" },
     { "sellMinReturn" },
     { "minPricePercent" },
@@ -611,7 +611,7 @@ end
 local SUMMARY = {
     { "Buying", "shopping-cart" },
     { "Resale return", key = "minROI" },
-    { "Minimum Sure", key = "allMinSure" },
+    { "Minimum sale chance", key = "allMinSaleChance" },
     { "Deal cap", key = "allMaxGold" },
     { "Visit budget", key = "spendLimit" },
     { "Selling", "coins" },
@@ -951,9 +951,9 @@ local function reviewStep(page)
     local trade = review("Balanced", "layers", TOP, "Edit limits", 3, {
         limit("One deal", "spendShare"),
         limit("One item", "itemShare"),
-        limit("Deal cap in All", "allMaxGold"),
+        limit("Deal cap", "allMaxGold"),
         limit("Visit budget", "spendLimit"),
-        limit("Minimum Sure", "allMinSure"),
+        limit("Minimum sale chance", "allMinSaleChance"),
         limit("Listing cap", "listingCap"),
         limit("Min. profit", "sellMinReturn"),
         limit("Price floor", "minPricePercent"),

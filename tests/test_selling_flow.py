@@ -58,14 +58,14 @@ class SellingTests(unittest.TestCase):
         UI.show('sell:sale')
         assert(holder == UI.sellFoot and UI.sellHide:GetText() == 'Hide')''')
 
-    def test_an_item_too_cheap_for_the_auction_house_still_has_its_sure(self):
+    def test_an_item_too_cheap_for_the_auction_house_still_has_its_sale_chance(self):
         run(self.SELL + '''
         local way = T.sellWay
         T.sellWay = function(key, ...)
             if key ~= 'c:10' then return way(key, ...) end
             return 'unknown', nil, { post = 1, net = 0, guess = false }
         end
-        F.Deals.sureOf = function() return 0.61, false end
+        F.Deals.saleChanceOf = function() return 0.61, false end
         F.Engine.changed(); UI.refresh()
         local row
         for _, r in ipairs(UI.sellTable.rows) do if r.key == 'c:10' then row = r end end
@@ -372,7 +372,7 @@ class UndercutModelTests(unittest.TestCase):
             for i = 0, k - 1 do below = below + term; term = term * m / (i + 1) end
             return 1 - below
         end
-        -- 4 units seen in 1 hour: a plain rate says 2 sales in 5 hours are near sure.
+        -- 4 units seen in 1 hour: a plain rate says 2 sales in 5 hours are nearly certain.
         local thin = M.saleChances(4, 1, 5)(2)
         local plain = atLeast(2, 4 / (1 + 4) * 5)
         assert(thin < plain - 0.05, thin .. ' vs ' .. plain)

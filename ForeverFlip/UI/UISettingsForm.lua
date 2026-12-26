@@ -28,7 +28,7 @@ Form.FIELDS = {
     vendor = { "vendorMinDeal", "vendorMinProfit", "vendorMinROI" },
     spending = { "spendShare", "itemShare" },
     alerts = { "alertMinProfit" },
-    filters = { "allMinSure", "allMaxGold" },
+    filters = { "allMinSaleChance", "allMaxGold" },
     reset = { "medianItemGold", "medianDayGold", "medianShare" },
     purchase = { "spendLimit" },
     safeguards = { "vendorMargin", "leaveLots" },
@@ -39,7 +39,7 @@ Form.FIELDS = {
     market = { "maxPricePercent" },
     sniper = { "sniperMinPrice", "sniperMaxPrice", "sniperMinUnits" },
     resaleChecks = { "resaleMinSales", "resaleDays", "resaleNewUnits" },
-    resetChecks = { "resetDays", "resetMinSure", "resetMaxLots", "resetMaxCuts" },
+    resetChecks = { "resetDays", "resetMinSaleChance", "resetMaxLots", "resetMaxCuts" },
     bidChecks = { "bidMinSales", "bidsKept" },
     otherChecks = { "tripMinReturn" },
     scan = { "scanRows" },
@@ -52,8 +52,8 @@ Form.HELP = {
     minProfit = "Also used for Disenchant and Bids.",
     disenchantMaxLoss = "The highest chance that a disenchant deal gives materials worth less than you pay. A deal stops before the lot that breaks it, and an item over it is only listed for review.",
     itemShare = "Counts the stock you already hold and the new purchase together.",
-    allMinSure = "Hides resales, market resets and Between houses rows below this chance in All only. Market reset has its own Least Sure in Deal checks.",
-    allMaxGold = "Hides dearer deals in All. The strategy pages keep them.",
+    allMinSaleChance = "Hides resales, market resets, bids and Between houses goods below this chance. Market reset has its own Least sale chance in Deal checks.",
+    allMaxGold = "Hides dearer deals, bids and Between houses goods on every page of Deals.",
     spendLimit = "Buying stops when the deals of one auction house visit reach it.",
     vendorMargin = "Vendor prices of deals count less by this safety margin.",
     leaveLots = "The dearest of the cheap units stay on the auction house for other buyers.",
@@ -67,13 +67,13 @@ Form.HELP = {
     sniperMaxPrice = "The sniper and the quick scan leave out what costs more a unit. The shopping list keeps its own prices.",
     sniperMinUnits = "Goods that stack need at least this many units on sale, so a single cheap herb does not take a check. Weapons, armor and other single items are not counted.",
     undercutPercent = "How far below the cheapest other seller your posts go. Used when you post and when Undercuts reposts. 0 = one price step.",
-    maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = always follow the cheapest seller.",
+    maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = only when they ask over 3 times the usual price.",
     alertRepeatMinutes = "The same deal is told again only after this time.",
     resaleMinSales = "An item that sells less often than this at the resale price is left out. The sniper uses it too.",
     resaleDays = "One resale buys at most the units that sell in this many days. One unit is always possible.",
     resaleNewUnits = "Only one pair of scans has measured the item so far, so its sales are a guess. 0 waits for the second pair.",
     resetDays = "A reset buys every auction under its price or none, so all its units must sell within this many days. With few sales data it is one day at most.",
-    resetMinSure = "A reset is left out when the chance that all of it sells is lower. Until its sales are measured, the estimate marked ~ counts.",
+    resetMinSaleChance = "A reset is left out if the sale chance for the whole purchase falls below this limit. A ~ marks an estimate from similar items or site data.",
     resetMaxLots = "Every auction is a purchase and a confirmation, so a larger reset is left out. A full scan keeps only the cheapest auctions of an item (Settings > Scanning).",
     resetMaxCuts = "How many times others may be expected to post under your price before the units sell, by how often your scans saw it happen.",
     bidMinSales = "An item that sells less often counts only at its vendor price, so the bid must be below that.",
@@ -119,12 +119,12 @@ Form.SWITCHES = {
     allReadyOnly = {
         "Only deals ready to buy",
         "Hide deals that still need a check",
-        "Check prices on a strategy tab to find more deals. This filter only affects All.",
+        "Check all on a strategy page or on Bids also checks the offers this hides, and they appear once they are ready. Between houses ignores this switch, because nothing is checked before a trip starts.",
     },
     allHideWeak = {
         "Hide resales with limited data",
         "Require two measured sales intervals",
-        "In All, hide resales with fewer than two measured sales intervals.",
+        "Hides resales, market resets and bids on items with fewer than two measured sales intervals.",
     },
     profileLimits = {
         "Only deals within profile limits",
@@ -189,7 +189,7 @@ Form.SWITCHES = {
     sniperNoGear = {
         "Skip weapons and armor",
         "The shopping list still includes them",
-        "The sniper and the quick scan skip weapons and armor, except those on the shopping list",
+        "Deals, the sniper and the quick scan leave out weapons and armor, except those on the shopping list. The Disenchant page still lists them.",
     },
     professionPanel = {
         "Panel beside the profession window",
@@ -199,22 +199,22 @@ Form.SWITCHES = {
     sniperNoMaterials = {
         "Skip materials",
         "Cloth, ore, herbs, gems, reagents",
-        "The sniper and the quick scan skip trade goods, gems and reagents, except those on the shopping list",
+        "Deals, the sniper and the quick scan leave out trade goods, gems and reagents, except those on the shopping list",
     },
     sniperNoConsumables = {
         "Skip consumables",
         "Potions, food, scrolls, ammunition",
-        "The sniper and the quick scan skip consumables and ammunition, except those on the shopping list",
+        "Deals, the sniper and the quick scan leave out consumables and ammunition, except those on the shopping list",
     },
     sniperNoRecipes = {
         "Skip recipes",
         "Patterns, plans, formulas",
-        "The sniper and the quick scan skip recipes, except those on the shopping list",
+        "Deals, the sniper and the quick scan leave out recipes, except those on the shopping list",
     },
     sniperNoOther = {
         "Skip everything else",
         "Bags, quest items and the rest",
-        "The sniper and the quick scan skip what is in none of the kinds above, except what is on the shopping list",
+        "Deals, the sniper and the quick scan leave out what is in none of the kinds above, except what is on the shopping list",
     },
     learnBrowsing = {
         "Learn from my searches",
@@ -259,7 +259,7 @@ Form.SWITCHES = {
     resaleNeedsData = {
         "Skip items without sales data",
         "No pair of scans has measured them",
-        "Such an item has no Est./day and no Sure yet. Off: it is listed, up to the units of a new item.",
+        "Such an item has no Est./day and no sale chance yet. Off: it is listed, up to the units of a new item.",
     },
     skipNeverSold = {
         "Skip items nobody buys",
@@ -268,7 +268,7 @@ Form.SWITCHES = {
     },
     resetNeedsGain = {
         "Skip resets that lose gold",
-        "On average, weighed with Sure",
+        "On average, weighed with Sale chance",
         "A reset can show a profit and still lose on average, because units that do not sell are worth less than you paid.",
     },
     hideOverGold = {
@@ -362,8 +362,9 @@ function UI.optionSet(setting, on)
         if setting == "safeColors" then
             (UI.theme and UI.theme.applyPreferences or UI.common.paintMeanings)()
         end
-        if setting:sub(1, 8) == "sniperNo" and on then
+        if setting:sub(1, 8) == "sniperNo" then
             F.Sniper.dropSkipped()
+            F.Engine.changed() -- the lists of Deals leave the kind out, or show it again
         end
         -- A check decides which offers of the last scan are deals: they are weighed again now.
         if F.Market.CHECKS[setting] ~= nil then
@@ -854,7 +855,7 @@ function Form.presetSummary(name)
     return string.format(L("%d%% ROI · %d%% per deal"), p.minROI * 100, p.spendShare * 100)
 end
 
--- The four numbers on a profile's card: the return, the share of the wallet, the least Sure of a
+-- The four numbers on a profile's card: the return, the share of the wallet, the least Sale chance of a
 -- resale and what a sale brings over the cost.
 function Form.presetLimits(name)
     local p = UI.PRESETS[name]
@@ -865,7 +866,7 @@ function Form.presetLimits(name)
         L("%d%% ROI · %d%% wallet · Buy %d%% · Sell +%d%%"),
         UI.pct(p.minROI),
         UI.pct(p.spendShare),
-        UI.pct(p.allMinSure),
+        UI.pct(p.allMinSaleChance),
         UI.pct(p.sellMinReturn)
     )
 end
@@ -973,7 +974,7 @@ local WHY_CARDS = {
     { "Vendor limits", Form.FIELDS.vendor },
     { "Spending limits", Form.FIELDS.spending },
     { "Trade alerts", Form.FIELDS.alerts },
-    { "Filters for All", Form.FIELDS.filters },
+    { "Filters for Deals", Form.FIELDS.filters },
     { "Market reset", Form.FIELDS.reset },
     { "Purchase limits", Form.FIELDS.purchase },
     { "Vendor safeguards", Form.FIELDS.safeguards },
@@ -1017,14 +1018,14 @@ function Form.why(name)
     add(
         "- "
             .. L(
-                "Sales forecasts missed the next day by a median of 57 units a day in 1,135 comparisons on one house, so Sure is an estimate."
+                "Sales forecasts missed the next day by a median of 57 units a day in 1,135 comparisons on one house, so Sale chance is an estimate."
             )
     )
     heading("Assumed")
     add(
         "- "
             .. L(
-                "The returns, spending shares, minimum Sure and selling limits are chosen by judgement. No test has shown which of them earn the most."
+                "The returns, spending shares, minimum sale chance and selling limits are chosen by judgement. No test has shown which of them earn the most."
             )
     )
     heading("Values")
@@ -1089,7 +1090,7 @@ function Form.why(name)
     add(
         "- "
             .. L(
-                "Sure = the chance that real buyers take the lot within 2 days, lowered for old data and cleared shelves"
+                "Sale chance estimates whether the entire quantity will sell before the listing expires. Older sales data and cheaper listings lower the estimate."
             )
     )
     add(

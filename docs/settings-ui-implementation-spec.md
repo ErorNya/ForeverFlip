@@ -94,7 +94,7 @@ Set these values to zero
 - `spendShare`
 - `itemShare`
 - `alertMinProfit`
-- Buying Sure threshold
+- Buying threshold for Sale chance
 - Buying maximum deal cost
 - visit budget
 - market reset item, day and wallet limits
@@ -171,10 +171,10 @@ Every field needs a precise hint with its denominator, unit, range and zero sema
 
 Cards must appear in Deals order
 
-1. Filters for All
+1. Filters for Deals, which hold on every page of Deals except Crafting and Levelling
    - `allReadyOnly`
    - `allHideWeak`
-   - `allMinSure`
+   - `allMinSaleChance`
    - `allMaxGold`
 2. Checks and buying
    - `profileLimits`
@@ -210,7 +210,7 @@ The current `UIDeals.lua` `allSwitch` table supports only part of the target. Ex
 
 Bids and transfer plan rows must never become buyable `F.Deals` rows. They must never be passed to Buy or Check all. They may open their dedicated page. Crafting and Levelling are dedicated pages and are outside the All filter set.
 
-All filters must apply consistently to list rows, counts, empty states and selected-row guards. `allReadyOnly`, `profileLimits`, `allMinSure` and `allMaxGold` must be applied after route selection and before display. Transfer rows must be classified once.
+All filters must apply consistently to list rows, counts, empty states and selected-row guards. `allReadyOnly`, `profileLimits`, `allMinSaleChance` and `allMaxGold` must be applied after route selection and before display. Transfer rows must be classified once.
 
 ## 7. Selling page
 

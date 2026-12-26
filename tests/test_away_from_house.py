@@ -94,6 +94,18 @@ class AwayFromHouseTests(unittest.TestCase):
         assert(frozen() == 0 and not E.rest.due, 'the visit ends the pass')
         """)
 
+    def test_the_records_of_a_visit_are_put_away_soon_after_it(self):
+        run(BASE + r"""
+        atHouse = true frames(5)
+        atHouse = false frames(math.floor((E.REST_AFTER - 1) * 50))
+        assert(frozen() == 0 and not E.rest.due, 'the player may be back at once')
+        frames(100)
+        assert(frozen() == 30 and not E.rest.due, frozen())
+        for _, h in pairs(history) do D.thaw(h) end
+        frames(50 * 60)
+        assert(frozen() == 0, 'one pass a visit')
+        """)
+
     def test_a_fight_or_a_failing_record_does_not_end_the_pass(self):
         run(BASE + r"""
         import() frames(1) F.Raw.job = nil

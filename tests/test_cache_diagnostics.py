@@ -64,8 +64,8 @@ class CacheDiagnostics(unittest.TestCase):
         run(SITE + """
         local L = F.Log
         L.setDev(true)
-        assert(D.siteSure(key,100,2,now))
-        assert(D.siteSure(key,100,2,now+2))
+        assert(D.siteChance(key,100,2,now))
+        assert(D.siteChance(key,100,2,now+2))
         D.otherEstimate(key,100,2,now)
         D.otherEstimate(key,100,2,now+2)
         local report = table.concat(L.memoryLines(),' ')
@@ -75,7 +75,7 @@ class CacheDiagnostics(unittest.TestCase):
             assert(c.lifetime==2 and c.samples==1,report)
             assert(report:find(name..': 1 hits, 1 misses, 1 entries, average age 2.0 s',1,true),report)
         end
-        D.siteSureCache, D.itemPeerCache = {}, {}
+        D.siteChanceCache, D.itemPeerCache = {}, {}
         L.memoryLines()
         assert(L.cacheStats.site.size==0 and L.cacheStats.peer.size==0)
         for _, counts in pairs(L.cacheStats) do
@@ -139,6 +139,26 @@ class CacheDiagnostics(unittest.TestCase):
                     C.setRowIcon(r,102)
                     assert(L.cacheStats['row-icons'].misses==1)
                 """)
+
+    def test_the_trace_tells_when_the_game_is_late_with_an_icon(self):
+        run(SETUP + """
+        local L,UI=ForeverFlip.Log,ForeverFlip.UI
+        UI.show('deals:all')
+        local r=UI.dealTable.rows[1]
+        local loaded=true
+        r.icon.IsObjectLoaded=function() return loaded end
+        L.setDev(true)
+        L.clearTrace()
+        UI.common.setRowIcon(r,100)
+        now=now+2
+        UI.common.setRowIcon(r,100)
+        assert(not ForeverFlipData.traceStats['icon.late.ms'],'it is drawn')
+        loaded=false
+        UI.common.setRowIcon(r,101)
+        now=now+30
+        UI.common.setRowIcon(r,101)
+        assert(ForeverFlipData.traceStats['icon.late.ms'].max==30000)
+        """)
 
     def test_owned_index_keeps_order_and_is_discarded_on_replacement(self):
         run(SETUP + """

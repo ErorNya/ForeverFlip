@@ -450,7 +450,7 @@ ForeverFlip.classicWindow(function()
     function UI.createBuyingSettings(p)
         local route = "settings"
         local left, right = column(p, 1), column(p, 2)
-        left.heading("Filters for All")
+        left.heading("Filters for Deals")
         left.switch("allReadyOnly")
         left.switch("allHideWeak")
         left.fields("filters", route)
@@ -542,7 +542,7 @@ ForeverFlip.classicWindow(function()
                 i == 4 and 50 or 34,
                 function()
                     F.db.settings.duration = period
-                    F.Scan.onSettings(true)
+                    F.Engine.changed()
                     UI.refreshGeneralSettings()
                     UI.refresh()
                 end,
@@ -554,7 +554,7 @@ ForeverFlip.classicWindow(function()
             hint(
                 UI.settingDurations[i],
                 "Auction duration, h",
-                "How long new posts stay up. Auto picks it from the item's sales. The Selling page has the same buttons."
+                "How long new posts stay up. Best picks it from the item's sales. The Selling page has the same buttons."
             )
         end
         left.heading("Market limits")
@@ -1166,7 +1166,7 @@ ForeverFlip.classicWindow(function()
         left.heading("Your data")
         option(left, "tooltipStock", "Your stock", "What you hold, sold and have on sale")
         right.heading("Demand")
-        option(right, "tooltipDemand", "Demand", "Sales a day, recent sales and Sure")
+        option(right, "tooltipDemand", "Demand", "Sales a day, recent sales and Sale chance")
         option(right, "tooltipHeading", "Faction heading", "The auction house the prices are from")
         option(right, "tooltipTimes", "Best and worst time", "Hours the item is cheap and dear")
         option(right, "tooltipReferences", "References", "Community price, 14-day median and trend")

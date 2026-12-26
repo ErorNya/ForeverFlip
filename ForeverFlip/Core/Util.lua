@@ -112,7 +112,7 @@ end
 
 -- The fixed judgements of the addon, in one place. They are not settings (the player never sees
 -- them), but each is a choice about money that could be one: change them here, never in a module.
---   routeGain, routeSure, routeFair: when held stock goes to a vendor instead of the auction house
+--   routeGain, routeChance, routeFair: when held stock goes to a vendor instead of the auction house
 --     (Market.routeVerdict);
 --   keepDays: how long stock bought for the auction house keeps that way (Trade.boughtWay);
 --   planReturn: the least return a crafting plan buys materials for (Crafting.plan);
@@ -120,7 +120,7 @@ end
 --   trendMove: Analytics counts a price as rising or falling past this change.
 U.TUNING = {
     routeGain = 0.1,
-    routeSure = 0.5,
+    routeChance = 0.5,
     routeFair = 0.5,
     keepDays = 14,
     planReturn = 0.05,

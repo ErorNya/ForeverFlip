@@ -67,7 +67,12 @@ ForeverFlip.classicWindow(function()
                 nil,
                 "Units a day sold at the house you sell in, at its price there; from the site while that house has no sales of its own.",
             },
-            { "Sure", 90, nil, "The chance a lot sells at that price at the house you sell in." },
+            {
+                "Sale chance",
+                90,
+                nil,
+                "The chance of selling the whole batch at the destination auction house in one listing of the maximum duration.",
+            },
         }, ROWS, function() end)
 
         local bar = footer(p, 80, "GameFontHighlightSmall")
@@ -162,8 +167,8 @@ ForeverFlip.classicWindow(function()
         end
         local t = state.table
         local shown = t.sort(list, function(e, column)
-            local perDay, sure = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock())
-            return ({ e.name, e.qty, e.max, e.sell, e.profit, perDay or e.perDay or -1, sure or -1 })[column]
+            local perDay, saleChance = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock(), e.qty)
+            return ({ e.name, e.qty, e.max, e.sell, e.profit, perDay or e.perDay or -1, saleChance or -1 })[column]
         end)
         for i, r in ipairs(t.rows) do
             local e = shown[i]
@@ -176,14 +181,15 @@ ForeverFlip.classicWindow(function()
                 r.cols[3]:SetText(U.tableMoney(e.sell))
                 local gainColor = e.profit < 0 and UI.C.bad or UI.C.good
                 r.cols[4]:SetText(gainColor .. U.tableMoney(e.profit) .. "|r")
-                local perDay, sure, site = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock())
+                local perDay, saleChance, site =
+                    F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock(), e.qty)
                 perDay = perDay or e.perDay
                 r.cols[5]:SetText(
                     site and perDay and UI.C.gold .. "~" .. string.format("%.1f", perDay) .. "|r"
                         or perDay and string.format("%.1f", perDay)
                         or "-"
                 )
-                r.cols[6]:SetText(site and UI.sureEstimateText(sure) or UI.sureText(sure))
+                r.cols[6]:SetText(site and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance))
                 r:Show()
             else
                 r:Hide()
@@ -243,12 +249,14 @@ ForeverFlip.classicWindow(function()
             else
                 help = L("Go to the house you buy in.")
             end
-            state.help:SetText(summary .. "\n" .. help)
+            local left = not trip and #list > 0 and UI.common.hiddenNote(plan.hidden)
+            state.help:SetText(summary .. "\n" .. help .. (left and "\n" .. left or ""))
         end
         local empty = t.empty
         if #list == 0 then
             empty:SetText(
                 comparing and L("Comparing auction houses…")
+                    or not trip and plan and UI.common.hiddenNote(plan.hidden)
                     or L(
                         "Nothing worth carrying. Both houses need a full scan: this one, and the other within the last day."
                     )

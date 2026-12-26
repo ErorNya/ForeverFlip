@@ -20,10 +20,10 @@ class DecoyAndCarryTests(unittest.TestCase):
 
     def test_carry(self):
         run(SETUP + """local M = ForeverFlip.Market
-        local sure, most = M.carry(10, 0)
-        assert(sure == 5 and most == 10)
-        sure, most = M.carry(10, 15)
-        assert(sure == 2 and most == 5)
+        local saleChance, most = M.carry(10, 0)
+        assert(saleChance == 5 and most == 10)
+        saleChance, most = M.carry(10, 15)
+        assert(saleChance == 2 and most == 5)
         assert(select(2, M.carry(10, 20)) == 0 and M.carry(1, 0) == 1 and M.carry(0, 0) == 0)""")
 
     def test_the_warning_follows_the_suggested_price(self):

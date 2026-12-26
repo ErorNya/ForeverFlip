@@ -633,7 +633,7 @@ for i,g in ipairs(goods) do
 end
 addItem(200,'Belt of the Whale',9000,'gear');addAuction(200,5000,1,'Seller','Belt of the Whale')
 addItem(201,'Glimmering Gloves',8800,'gear');addAuction(201,3000,1,'Seller','Glimmering Gloves')
--- Resale deals with sales seen, so Resale, Sure, Est./day and the chart have something to show: a few
+-- Resale deals with sales seen, so Resale, Sale chance, Est./day and the chart have something to show: a few
 -- cheap units under a wall that sells just below it every day.
 local resale={{301,'Heavy Hide',60,560,12,840,30,839,22},{302,'Wool Cloth',8,30,80,61,200,60,300},
     {303,'Iron Bar',50,280,20,410,40,409,40}}

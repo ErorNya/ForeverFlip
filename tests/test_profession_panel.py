@@ -73,6 +73,21 @@ class ProfessionPanelTests(unittest.TestCase):
         run(PANEL + self.WINDOW)
         classic().execute(PANEL + self.WINDOW)
 
+    ALWAYS = '''pick(2963); open()
+        local w = UI.common.professionPanel
+        assert(w.always:GetChecked(), 'on until the player says otherwise')
+        w.always:SetChecked(false); w.always:Click()
+        assert(F.db.settings.professionPanel == false, 'the same switch as in Settings')
+        pick(2963); assert(shown() and not w.always:GetChecked(), 'a click by mistake can be taken back')
+        close(); open(); assert(not shown(), 'gone from the next visit on')
+        pick(2963); assert(not shown())
+        F.db.settings.professionPanel = true
+        close(); open(); assert(shown() and w.always:GetChecked())'''
+
+    def test_the_panel_can_be_switched_off_where_it_stands(self):
+        run(PANEL + self.ALWAYS)
+        classic().execute(PANEL + self.ALWAYS)
+
     def test_the_switch_is_in_settings(self):
         code = '''UI.show('settings:tooltips')
         for _, b in ipairs(UI.settingFrames.tooltips.optionBoxes) do

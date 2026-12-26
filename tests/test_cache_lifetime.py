@@ -136,21 +136,21 @@ class CacheLifetimeTests(unittest.TestCase):
         T.packAt=0;T.packPrices(now+700)
         assert(rawget(check,'packedRows') and #check.rows==60)''')
 
-    def test_sure_of_hovered_items_does_not_pile_up(self):
+    def test_hovered_items_do_not_fill_the_sale_chance_cache(self):
         run(SETUP + '''local F,D=ForeverFlip,ForeverFlip.Deals
-        D.SURE_ITEMS=20
+        D.CHANCE_ITEMS=20
         for id=1,60 do addItem(5000+id,'Hovered '..id,100,'commodity') end
-        local function items() local n=0 for _ in pairs(D.sureCache) do n=n+1 end return n end
-        for id=1,15 do D.sureAt('c:'..(5000+id),200,now) end
+        local function items() local n=0 for _ in pairs(D.chanceCache) do n=n+1 end return n end
+        for id=1,15 do D.saleChanceAt('c:'..(5000+id),200,now) end
         assert(items()==15)
-        now=now+D.SURE_IDLE+1
-        for id=16,60 do now=now+1;D.sureAt('c:'..(5000+id),200,now) end
-        assert(items()<=D.SURE_IDLE+D.SURE_ITEMS,'items no longer asked for are dropped: '..items())
-        assert(not D.sureCache['c:5001'] and not D.sureCache['c:5020'])
-        assert(D.sureCache['c:5060'],'the newest stays')
-        local s1=D.sureAt('c:5060',200,now)
-        local computed=D.sureComputed
-        assert(D.sureAt('c:5060',200,now)==s1 and D.sureComputed==computed,'a kept Sure is read back')''')
+        now=now+D.CHANCE_IDLE+1
+        for id=16,60 do now=now+1;D.saleChanceAt('c:'..(5000+id),200,now) end
+        assert(items()<=D.CHANCE_IDLE+D.CHANCE_ITEMS,'items no longer asked for are dropped: '..items())
+        assert(not D.chanceCache['c:5001'] and not D.chanceCache['c:5020'])
+        assert(D.chanceCache['c:5060'],'the newest stays')
+        local s1=D.saleChanceAt('c:5060',200,now)
+        local computed=D.chanceComputed
+        assert(D.saleChanceAt('c:5060',200,now)==s1 and D.chanceComputed==computed,'a kept Sale chance is read back')''')
 
     def test_market_cache_refreshes_time_dependent_timing(self):
         run('''local F=ForeverFlip;local M=F.Market

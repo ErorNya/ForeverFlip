@@ -59,22 +59,20 @@ local function previewNext(queue)
     end
     for _, item in ipairs(U.inOrder(queue, UI.order("sell"))) do
         if not F.Trade.held[item.key] then
-            local price = F.Trade.clickPrice(item)
+            local qty = F.Trade.postQuantity(item, math.min(F.AH.postCount(item), item.unposted))
+            local price = qty >= 1 and F.Trade.clickPrice(item, nil, qty)
             if price then
-                local qty = F.Trade.postQuantity(item, math.min(F.AH.postCount(item), item.unposted))
-                if qty >= 1 then
-                    return item, qty, price
-                end
+                return item, qty, price
             end
         end
     end
 end
 
 -- The quantity suggested for an item picked under For sale: what Settings, Selling let one post of
--- it take. The box stays the player's to change. When the reserve or the cap leaves nothing, the
--- least a post takes stands there and the button reads "Approve once".
+-- it take, the listing cap aside. The box stays the player's to change. When the reserve leaves
+-- nothing, the least a post takes stands there and the button reads "Approve once".
 function UI.common.suggestQuantity(item)
-    local qty = F.Trade.approvedQuantity(item, item.count or 0, item.count)
+    local qty = F.Trade.approvedQuantity(item, item.count or 0, item.count, true)
     return qty >= 1 and tostring(qty) or ""
 end
 
@@ -267,7 +265,7 @@ end
 local nextItem, nextQty, nextPrice
 
 function UI.clearSellSelection()
-    UI.sellSelected = nil
+    UI.sellSelected, UI.sellManual = nil, nil
     if UI.sellPrice then
         UI.sellPrice:SetText("")
     end
@@ -276,11 +274,20 @@ function UI.clearSellSelection()
     end
 end
 
+-- A blank or oversized quantity cannot be posted. Keep the last
+-- quantity out of the row and both tooltips while the player edits it.
+function UI.common.sellQuantity(item)
+    local qty = tonumber(UI.sellQty:GetText())
+    if U.finite(qty) and qty >= 1 and qty % 1 == 0 and qty <= (item.count or 0) then
+        return qty
+    end
+end
+
 local function durationPreview()
     local item = UI.sellSelected
     if item then
-        local qty = tonumber(UI.sellQty:GetText())
-        if not U.finite(qty) or qty < 1 or qty % 1 ~= 0 or qty > (item.count or 0) then
+        local qty = UI.common.sellQuantity(item)
+        if not qty then
             return
         end
         return item, qty, U.parseMoney(UI.sellPrice:GetText())
@@ -288,7 +295,7 @@ local function durationPreview()
     return nextItem, nextQty, nextPrice
 end
 
-function UI.autoDurationTip(control, preview)
+function UI.common.autoDurationTip(control, preview)
     preview = preview or durationPreview
     control:SetScript("OnEnter", function(self)
         if not GameTooltip then
@@ -303,7 +310,7 @@ function UI.autoDurationTip(control, preview)
         end
         if choice then
             GameTooltip:AddLine(
-                string.format(L("Auto will post for %d hours."), F.Trade.DURATION_HOURS[choice]),
+                string.format(L("Best will post for %d hours."), F.Trade.DURATION_HOURS[choice]),
                 0.46,
                 1,
                 0.55,
@@ -316,7 +323,7 @@ function UI.autoDurationTip(control, preview)
         GameTooltip:AddLine(
             string.format(
                 L(
-                    "An auction that does not sell loses its deposit. Auto takes a longer duration when it adds at most %d%% of the price in lost deposits."
+                    "An auction that does not sell loses its deposit. Best takes a longer duration when it adds at most %d%% of the price in lost deposits."
                 ),
                 UI.pct(F.Trade.DURATION_SLACK)
             ),
@@ -355,7 +362,7 @@ function UI.autoDurationTip(control, preview)
             end
         elseif item then
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(L("No sales estimate yet. Auto uses the longest duration."), 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(L("No sales estimate yet. Best uses the longest duration."), 0.8, 0.8, 0.8, true)
         end
         UI.tipShow(GameTooltip)
     end)
@@ -366,8 +373,8 @@ function UI.autoDurationTip(control, preview)
     end)
 end
 
-UI.common.SELL_SURE_TIP =
-    "The chance one unit sells at that price within 2 days. For Craft it is the product's, for Disenchant the materials'. A vendor pays at once, so it is 100%."
+UI.common.SELL_CHANCE_TIP =
+    "The chance of selling this quantity at the price and duration shown. Craft uses the product, Disenchant uses the materials. A vendor pays immediately."
 
 function UI.createSell(p)
     local list = UI.pageList(p, 0, true, UI.PAGE_FOOT)
@@ -376,12 +383,12 @@ function UI.createSell(p)
         list,
         {
             { "Name" },
-            -- Sells at is the quick sale, Patient the price sales usually reach.
+            -- Sells at follows the form. Patient stays visible for comparison.
             { "Qty", 60.3 },
             { "Best", 95.1 },
             { "Sells at", 113.8, money = true },
             { "Patient", 113.8, money = true },
-            { "Sure", 158.2 },
+            { "Sale chance", 158.2 },
             { "Note", 155.7 },
         },
         SELL_ROWS,
@@ -391,15 +398,15 @@ function UI.createSell(p)
         nil,
         UI.PAGE_SIZE
     )
-    UI.addSureBars(UI.sellTable, 5)
+    UI.addChanceBars(UI.sellTable, 5)
     UI.sellInsight = UI.buildInsight(p)
     UI.sellFoot = UI.tableFoot(list, { UI.sellTable })
     UI.tip(
         UI.sellTable.headers[5],
         "Patient",
-        "The price this item usually sells for, over the last 14 days. It brings more than Sells at and takes longer. Choose Patient in the post bar to use it."
+        "The higher price Patient would use. A dash means there is no higher price to suggest."
     )
-    UI.tip(UI.sellTable.headers[6], "Sure", UI.common.SELL_SURE_TIP)
+    UI.tip(UI.sellTable.headers[6], "Sale chance", UI.common.SELL_CHANCE_TIP)
     local noteHeader = UI.sellTable.headers[7]
     UI.tip(
         noteHeader,
@@ -535,10 +542,11 @@ function UI.createSell(p)
         -- Typed by the player: kept as it is.
         if userInput or self:GetText() == "" then
             UI.sellPriceAuto = nil
+            UI.sellManual = userInput and self:GetText() ~= "" or nil
         end
         F.Engine.changed()
     end)
-    -- Auto, Quick and Patient, and the hours, are one field each with the choices inside it.
+    -- Best, Quick and Patient, and the hours, are one field each with the choices inside it.
     local SEG_EDGE, SEG_GAP = 3, 1.5
     local function group()
         local g = CreateFrame("Frame", nil, fields)
@@ -553,24 +561,33 @@ function UI.createSell(p)
         b:SetHeight(UI.PAGE_ROW - 2 * SEG_EDGE)
         return b
     end
-    -- The Sale switch: Auto stands first; Quick and Patient keep the first two places of the list.
+    -- The Sale switch: Best stands first; Quick and Patient keep the first two places of the list.
     UI.saleModes = {}
-    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Auto" } }) do
+    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Best" } }) do
         local b = option(modes, mode[2], function()
             F.db.settings.saleMode = mode[1]
-            UI.sellPriceAuto = UI.sellPrice:GetText() -- the suggestion follows the mode
+            UI.sellManual = nil
+            for _, box in ipairs(UI.sellCoins) do
+                box:ClearFocus()
+            end
+            UI.sellPrice:SetText("")
             F.Engine.changed()
             UI.refresh()
         end)
         b.mode = mode[1]
         UI.saleModes[i] = b
     end
-    UI.tip(UI.saleModes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(UI.saleModes[1], "Quick", "Posts at the Sells at price, so it sells soon.", "ANCHOR_TOP")
+    UI.tip(UI.saleModes[3], "Best", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
+    UI.tip(
+        UI.saleModes[1],
+        "Quick",
+        "Uses a competitive price to sell sooner. Your minimum still applies.",
+        "ANCHOR_TOP"
+    )
     UI.tip(
         UI.saleModes[2],
         "Patient",
-        "Posts at the price this item usually sells for. It brings more and takes longer.",
+        "Aims for a higher price supported by past sales. You may wait longer.",
         "ANCHOR_TOP"
     )
     UI.sellCoins = {}
@@ -580,10 +597,11 @@ function UI.createSell(p)
             g[i] = tonumber(box:GetText())
         end
         local empty = not g[1] and not g[2] and not g[3]
-        local copper = U.joinMoney(g[1], g[2], g[3])
+        local copper = U.stepDown(U.joinMoney(g[1], g[2], g[3]))
         UI.sellComposing = true
         UI.sellPrice:SetText(copper > 0 and U.plainMoney(copper) or "")
         UI.sellComposing = nil
+        UI.sellManual = not empty or nil
         if not empty then
             UI.sellPriceAuto = nil
             F.Engine.changed()
@@ -643,7 +661,7 @@ function UI.createSell(p)
         return hasFocus and hasFocus(self) or false
     end
     UI.sellQty = field(63.2, 7)
-    -- The stack Post takes when the box is empty.
+    -- Before selection the bar previews Post next.
     UI.sellQtyGhost = ghost(UI.sellQty, 8)
     UI.sellQty:SetScript("OnTextChanged", function(self, userInput)
         UI.sellQtyGhost:SetShown((self:GetText() or "") == "")
@@ -661,7 +679,7 @@ function UI.createSell(p)
         b.value = value
         UI.durations[i] = b
     end
-    UI.autoDurationTip(UI.durations[4])
+    UI.common.autoDurationTip(UI.durations[4])
     UI.postButton = button(fields, "Post", 88, function()
         local item = UI.sellSelected
         if not item then
@@ -769,10 +787,15 @@ function UI.createSell(p)
         local function segments(g, left, width, buttons)
             at(g, left, width)
             local each = (width - 2 * SEG_EDGE - (#buttons - 1) * SEG_GAP) / #buttons
+            -- The Ukrainian label for Best is longer than the hour labels.
+            local extra = buttons == UI.durations and F.Locale.current == "uk" and 12 or 0
+            local x0 = SEG_EDGE
             for i, b in ipairs(buttons) do
+                local cell = each + (i == #buttons and extra or -extra / (#buttons - 1))
                 b:ClearAllPoints()
-                b:SetPoint("LEFT", g, "LEFT", SEG_EDGE + (i - 1) * (each + SEG_GAP), 0)
-                b:SetWidth(each)
+                b:SetPoint("LEFT", g, "LEFT", x0, 0)
+                b:SetWidth(cell)
+                x0 = x0 + cell + SEG_GAP
                 if b.fitLabel then
                     b:fitLabel()
                 end
@@ -789,7 +812,8 @@ function UI.createSell(p)
         end
         at(UI.sellQty, x, QTY)
         stand(1, QTY)
-        local wide, coins = shared * 0.305, shared * 0.373
+        local hoursWidth = shared * 0.322 + (F.Locale.current == "uk" and 8 or 0)
+        local wide, coins = shared * 0.305, shared * 0.695 - hoursWidth
         segments(modes, x, wide, { UI.saleModes[3], UI.saleModes[1], UI.saleModes[2] })
         local coin, left = (coins - 2 * NEAR) / 3.28, x + wide + BESIDE
         for i, box in ipairs(UI.sellCoins) do
@@ -802,8 +826,8 @@ function UI.createSell(p)
         UI.sellCheck:SetPoint("LEFT", captions[2], "RIGHT", 5, -UI.theme.TEXT_LIFT)
         UI.sellPrice:ClearAllPoints()
         UI.sellPrice:SetPoint("LEFT", UI.sellCoins[1], "LEFT")
-        segments(hours, x, shared * 0.322, UI.durations)
-        stand(3, shared * 0.322)
+        segments(hours, x, hoursWidth, UI.durations)
+        stand(3, hoursWidth)
         at(receive, x, RECEIVE)
         stand(4, RECEIVE)
     end
@@ -844,7 +868,7 @@ function UI.selectSell(item)
     if F.Trade.pendingPost then
         F.Trade.dismissPostWarning()
     end
-    UI.sellSelected = item
+    UI.sellSelected, UI.sellManual = item, nil
     UI.sellPrice:SetText("")
     if item and UI.sellView ~= "hidden" then
         -- An item a fresh full scan did not see has no lots: a search would get no answer.
@@ -861,10 +885,10 @@ end
 -- the auction house is expected to bring once the chance it sells is counted.
 --   AH      n x post - cut - deposits expected lost - cost = profit
 --   Vendor  n x vendor price - cost = profit, at once
---   S       Sure of selling the n units at post within 48 h (Deals.sureAt)
+--   S       Sale chance of selling the n units at post during the chosen listing time (Trade.waySaleChance)
 --   E       Market.expectedProfit: S x AH revenue after the cut + (1 - S) x (what is left - deposit)
 --           - cost. Left is the vendor price or half of the AH revenue after the cut, whichever is
---           more: stock that did not sell in 48 hours brought that and a little over later
+--           more: stock that did not sell before expiry brought that and a little over later
 -- E above the vendor profit says the auction house pays for the wait; below it, the vendor.
 function UI.choiceLines(item, w)
     local r = w.routes
@@ -875,8 +899,13 @@ function UI.choiceLines(item, w)
     local function m(x)
         return U.money(math.floor(math.abs(x) + 0.5))
     end
-    local n = math.max(1, item.count or 1)
-    local q = w.quote or {}
+    local plan = w.plan
+    local n = plan and plan.qty or math.max(1, item.count or 1)
+    local q = w.display or w.quote or {}
+    if plan and plan.price and not q.belowFloor then
+        local listing = F.Market.sellRoutes(q, n, F.db.settings)
+        a, v = listing.auction or a, listing.vendor or v
+    end
     local post = q.belowFloor and q.marketPost or q.post or 0
     local lines = {}
     lines[#lines + 1] = gold("AH")
@@ -918,22 +947,27 @@ function UI.choiceLines(item, w)
                 q.floor and U.money(q.floor) or "—"
             )
     end
-    local sure = r.sure
-    if not r.both and post > 0 then
-        sure = F.Deals.sureAt(item.key, post)
+    local saleChance = r.saleChance
+    if plan and plan.price == post then
+        saleChance = plan.chance
+    elseif not r.both and post > 0 then
+        saleChance = F.Trade.waySaleChance("auction", item.key, item.id, post, n)
     end
-    if U.finite(sure) then
+    if U.finite(saleChance) then
         local deposit = a.deposit or a.lost
         local net = a.revenue - a.cut
         local left = math.max(v.revenue, net * F.Market.UNSOLD_SHARE)
-        local expected = F.Market.expectedProfit(net, a.cost, deposit, sure, v.revenue)
-        local pace = a.perDay and a.perDay > 0 and string.format(L("about %.1f days to sell %d"), n / a.perDay, n)
+        local expected = F.Market.expectedProfit(net, a.cost, deposit, saleChance, v.revenue)
+        local pace = a.perDay
+                and a.perDay > 0
+                and n / a.perDay <= 365
+                and string.format(L("about %.1f days to sell %d"), n / a.perDay, n)
             or L("sales not measured")
         lines[#lines + 1] = gold("Expected")
             .. " "
             .. string.format(
-                L("Sure %s x %s + (1 - Sure) x (%s left - %s deposit) - %s = %s%s (%s)"),
-                UI.sureText(sure),
+                L("Sale chance %s x %s + (1 - Sale chance) x (%s left - %s deposit) - %s = %s%s (%s)"),
+                UI.saleChanceText(saleChance),
                 m(net),
                 m(left),
                 m(deposit),
@@ -1081,6 +1115,13 @@ function UI.statusTargets(firstOnly)
             break
         end
     end
+    -- "Only deals ready to buy" hides an offer until its check, so the check has to reach the hidden ones.
+    local waiting = section == "deals" and UI.dealView().unready or section == "bids" and UI.bidTable.unready
+    for _, row in ipairs(waiting or {}) do
+        if section == "deals" or F.Sellers.status(row) ~= "blocked" then
+            add(row.key)
+        end
+    end
     return scope, keys, verify
 end
 
@@ -1165,19 +1206,29 @@ function UI.common.lowValue(w)
     local q = w.name == "unknown" and w.quote
     return q and not q.guess and U.finite(q.post) and q.post > 0 or false
 end
--- The routes whose Sure is the auction house's.
+-- The routes whose Sale chance is the auction house's.
 function UI.common.sellsOnAH(w)
     return w.name == "auction" or w.name == "undecided" or UI.common.lowValue(w)
 end
 
--- Sure of the route a row shows (Trade.waySure): of the product or the materials when it is crafted
+-- Sale chance of the route a row shows (Trade.waySaleChance): of the product or the materials when it is crafted
 -- or disenchanted. Nothing for a hidden item that left the bags.
-function UI.common.rowSure(item, w)
+function UI.common.rowSaleChance(item, w)
     if item.away then
         return nil, false
     end
+    if
+        w.plan
+        and (
+            w.plan.manual
+            or w.selected and w.name == "vendor" and not w.chosen
+            or UI.common.sellsOnAH(w) and w.name ~= "undecided"
+        )
+    then
+        return w.plan.chance, w.plan.approx
+    end
     local q = w.quote
-    return F.Trade.waySure(w.name, item.key, item.id, q and not q.guess and q.post, item.count)
+    return F.Trade.waySaleChance(w.name, item.key, item.id, q and not q.guess and q.post, item.count)
 end
 
 -- My items' Best column: the route alone (its price is in Sells at).
@@ -1210,6 +1261,9 @@ end
 -- What one unit sells for on a route: the auction house's price (the one the Price each box
 -- gets) or what a vendor pays. Nil when the route has no price.
 local function routePrice(w, way)
+    if w.plan and (way == "auction" or w.plan.manual and way == w.name) then
+        return w.plan.price
+    end
     local q = w.quote
     if not q then
         return nil
@@ -1227,6 +1281,9 @@ end
 -- The Sells at column: one unit's price on the chosen route, both when the player still has to
 -- choose; a guess (no auction price yet) greyed with "~". The profit is on hover and below.
 local function priceText(w)
+    if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+        return w.plan.price and U.money(w.plan.price) or "—"
+    end
     if w.name == "undecided" then
         local a, v = routePrice(w, "auction"), routePrice(w, "vendor")
         -- This is the only Sells at value that prints two prices in one cell. Use the
@@ -1244,6 +1301,9 @@ local function priceText(w)
     return x and U.money(x) or "—"
 end
 local function sortPrice(w)
+    if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+        return w.plan.price
+    end
     if w.name == "undecided" then
         return math.max(routePrice(w, "auction") or -math.huge, routePrice(w, "vendor") or -math.huge)
     end
@@ -1261,56 +1321,12 @@ for _, st in ipairs(F.STRATEGIES) do
     STRATEGY_NAME[st.id] = st.id == "bid" and "Bid" or st.label
 end
 
--- The model's two ways to sell: Quick at the Sells at price (it goes soon), Patient at the price
--- sales of the item usually reach, the median of its last 14 days (it takes longer). Auto, the
--- default, picks one of them for each item (Trade.autoChoice). UI.saleMode is the switch.
 function UI.saleMode()
     return F.Trade.saleSetting()
 end
 
 UI.AUTO_SALE_TIP =
-    "Picks Quick or Patient for each item. Patient when the usual price is at least 10% higher and your whole stack should sell there within 2 days. Otherwise Quick."
-
--- What Auto chose for `item` on the auction house and why, as a line of the post box; nil off it.
-function UI.autoReason(item, w)
-    w = w or {}
-    if w.name ~= "auction" then
-        return nil
-    end
-    local n = math.max(1, item.count or 1)
-    local patient, why, gain, perDay = F.Trade.autoChoice(item.key, routePrice(w, "auction"), n)
-    local pct = gain and UI.pct(gain)
-    local rate = perDay
-        and (perDay >= 10 and string.format("%d", math.floor(perDay + 0.5)) or string.format("%.1f", perDay))
-    if patient then
-        return string.format(
-            L("Auto: Patient. The usual price is %d%% higher and about %s sell a day there."),
-            pct,
-            rate
-        )
-    elseif why == "gain" then
-        return string.format(L("Auto: Quick. The usual price is only %d%% higher."), pct)
-    elseif why == "slow" then
-        return string.format(L("Auto: Quick. About %s sell a day at the usual price, too slow for %d."), rate, n)
-    end
-    return L("Auto: Quick. No sales seen at the usual price.")
-end
-
--- Whether `item` sells at its patient price as the switch stands (Auto decides per item).
-function UI.patientFor(item, w)
-    local quick = routePrice(w or {}, "auction")
-    return F.Trade.patientFor(item.key, quick, math.max(1, item.count or 1))
-end
-
--- The patient price of an item on the auction house: the 14-day median, at least a copper over the
--- quick price. Nil for an item a merchant takes or without prices.
-function UI.patientPrice(item, w)
-    w = w or {}
-    if not UI.common.sellsOnAH(w) then
-        return nil
-    end
-    return F.Trade.patientPrice(item.key, routePrice(w, "auction"))
-end
+    "Compares prices for this quantity and duration. Weighs sale chance and lost deposits against what you receive."
 
 -- All four selling pages share these chips, even when My auctions is
 -- opened directly. Count distinct item keys the same way the sale list
@@ -1344,21 +1360,41 @@ local function saleChips(saleCount)
     end
 end
 
--- The sale route of each item and the Sure of it, both worked out once for one drawing of the page: the
+-- The sale route of each item and the Sale chance of it, both worked out once for one drawing of the page: the
 -- rows are sorted by them and then written. `slice`: the drawing's own state, whose Post all takes the routes.
 function UI.common.saleWays(slice)
-    local ways, sures = {}, {}
+    local ways, saleChances = {}, {}
     local way
-    -- Sure of the row's route; a gear ending with no sales of its own takes the one of the item's
-    -- other endings (approx).
-    local approxSure = {}
-    local function sureOf(item)
-        if sures[item.key] == nil then
-            local sure, approx = UI.common.rowSure(item, way(item))
-            approxSure[item.key] = approx
-            sures[item.key] = U.finite(sure) and sure or false
+    -- The comparison with a vendor still uses the market price. A
+    -- different asking price belongs only to the posting preview.
+    local function preview(w, item)
+        local plan, q = w.plan, w.quote
+        if not plan or not plan.price or not q or q.post == plan.price or q.belowFloor then
+            return
         end
-        return sures[item.key] or nil, approxSure[item.key] or false
+        local deposit = F.Trade.depositFor(item.key, plan.qty, plan.duration) or 0
+        local lost = U.finite(plan.chance) and (1 - plan.chance) * deposit / plan.qty or 0
+        local net = F.Market.net(plan.price, 1) - math.floor(lost + 0.5)
+        w.display = setmetatable({
+            post = plan.price,
+            net = net,
+            value = net,
+            lost = lost,
+            deposit = deposit / plan.qty,
+            guess = false,
+            profit = q.cost and net - q.cost,
+        }, { __index = q })
+    end
+    -- Sale chance of the row's route; a gear ending with no sales of its own takes the one of the item's
+    -- other endings (approx).
+    local approximate = {}
+    local function saleChanceOf(item)
+        if saleChances[item.key] == nil then
+            local saleChance, approx = UI.common.rowSaleChance(item, way(item))
+            approximate[item.key] = approx
+            saleChances[item.key] = U.finite(saleChance) and saleChance or false
+        end
+        return saleChances[item.key] or nil, approximate[item.key] or false
     end
     function way(item)
         local w = ways[item.key]
@@ -1369,6 +1405,20 @@ function UI.common.saleWays(slice)
             local p = item.position
             w = { name = name, value = value, quote = quote, routes = routes, chosen = chosen, strategy = strategy }
             w.count = item.count
+            local selected = UI.sellSelected and UI.sellSelected.key == item.key and UI.sellView ~= "hidden"
+            local manual = selected and UI.sellManual and (U.parseMoney(UI.sellPrice:GetText()) or 0) or nil
+            w.selected = selected
+            if not item.away and (manual or quote and not quote.guess and (selected or UI.common.sellsOnAH(w))) then
+                local qty = selected and UI.common.sellQuantity(item)
+                local unit = quote and not quote.guess and (quote.market or quote.post) or nil
+                w.plan = F.Trade.salePlan(item, qty or item.count, unit, quote and quote.floor, manual, slice)
+                if selected and not qty then
+                    w.plan.chance = nil
+                end
+                if selected or UI.common.sellsOnAH(w) then
+                    preview(w, item)
+                end
+            end
             w.cost = p
                     and U.finite(p.cost)
                     and U.finite(p.qty)
@@ -1382,7 +1432,7 @@ function UI.common.saleWays(slice)
         end
         return w
     end
-    return way, sureOf
+    return way, saleChanceOf
 end
 
 -- Whether the player may still choose between the auction house and a merchant: both pay, the player chose
@@ -1415,7 +1465,7 @@ function UI.common.suggestPrice(amount)
     local suggested = U.plainMoney(amount)
     local typing = UI.sellPrice.HasFocus and UI.sellPrice:HasFocus()
     local shown = UI.sellPrice:GetText()
-    if not typing and (shown == "" or shown == UI.sellPriceAuto) and shown ~= suggested then
+    if not UI.sellManual and not typing and (shown == "" or shown == UI.sellPriceAuto) and shown ~= suggested then
         UI.sellPrice:SetText(suggested)
         UI.sellPriceAuto = suggested
     end
@@ -1506,7 +1556,9 @@ function UI.common.marketLines(lines, item, price, floor)
     -- What buyers really paid (sales seen between full scans), and how much sells a day at the price.
     local sale = h and F.Market.salePrice(h)
     local asking = U.parseMoney(UI.sellPrice:GetText()) or price
-    local demand = asking and h and F.Deals.rateOf(item.key, h, asking, F.Engine.clock())
+    local demand = asking
+        and h
+        and F.Deals.rateOf(item.key, h, asking, F.Engine.clock(), tonumber(UI.sellQty:GetText()))
     local market = {}
     if sale then
         market[#market + 1] = string.format(L("buyers paid about %s lately"), U.money(sale))
@@ -1545,31 +1597,9 @@ end
 
 local function refreshSell(slice)
     local hiddenView = UI.sellView == "hidden"
-    local way, sureOf = UI.common.saleWays(slice)
+    local way, saleChanceOf = UI.common.saleWays(slice)
     -- The bags are read once for the view shown (each read walks every bag slot).
     local shown, concealed = sellItems(hiddenView)
-    local items = UI.sellTable.sort(shown, function(item, column)
-        local p = item.position
-        local w = way(item)
-        if column == 3 then
-            return w.name
-        elseif column == 4 then
-            return sortPrice(w)
-        elseif column == 5 then
-            return UI.patientPrice(item, w)
-        elseif column == 6 then
-            return (sureOf(item))
-        end
-        return ({
-            item.name or U.linkName(item.link) or nameOf(item.key),
-            item.count,
-            nil,
-            nil,
-            nil,
-            nil,
-            p and p.mode or nil,
-        })[column]
-    end)
     if UI.sellSelected then
         local found
         for _, it in ipairs(shown) do
@@ -1587,6 +1617,25 @@ local function refreshSell(slice)
             UI.clearSellSelection()
         end
     end
+    local items = UI.sellTable.sort(shown, function(item, column)
+        if column == 1 then
+            return item.name or U.linkName(item.link) or nameOf(item.key)
+        elseif column == 2 then
+            return item.count
+        elseif column == 7 then
+            return item.position and item.position.mode
+        end
+        local w = way(item)
+        if column == 3 then
+            return w.name
+        elseif column == 4 then
+            return sortPrice(w)
+        elseif column == 5 then
+            return w.plan and w.plan.patient
+        elseif column == 6 then
+            return (saleChanceOf(item))
+        end
+    end)
     saleChips(not hiddenView and #shown)
     UI.sellHide:SetText(L(hiddenView and "Show again" or "Hide"))
     UI.routeReset:Hide()
@@ -1605,27 +1654,26 @@ local function refreshSell(slice)
             r.cols[1]:SetText(item.away and "—" or item.count)
             local p = item.position
             -- Best is the route alone, Sells at one unit's price on it (both routes while the
-            -- player has to choose); both explain themselves on hover. Sure is the route's: a vendor
+            -- player has to choose); both explain themselves on hover. Sale chance is the route's: a vendor
             -- buys at once.
             local w = way(item)
             r.bestWay = w
             r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
             r.cols[2]:SetText(routeText(w))
-            -- The price the post bar's Sale switch takes is green, the other one white.
-            local patientMode = UI.patientFor(item, w)
-            local quickText = priceText(w)
-            local patient = UI.patientPrice(item, w)
-            local quickMode = not (patientMode and patient) and routePrice(w, w.name)
-            r.cols[3]:SetText(quickMode and UI.C.good .. quickText .. "|r" or quickText)
-            local patientText = patient and U.money(patient) or "—"
-            r.cols[4]:SetText(patient and patientMode and UI.C.good .. patientText .. "|r" or patientText)
+            local price = priceText(w)
+            local patient = w.plan and w.plan.patient
+            local active = w.plan
+                and w.plan.price
+                and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen or UI.common.sellsOnAH(w))
+            r.cols[3]:SetText(active and UI.C.good .. price .. "|r" or price)
+            r.cols[4]:SetText(patient and U.money(patient) or "—")
             local ready = w.name == "vendor" and "Sell to vendor"
                 or w.name == "craft" and "Craft"
                 or w.name == "disenchant" and "Disenchant"
                 or routePrice(w, w.name) and "Ready"
                 or UI.common.lowValue(w) and "Low value"
                 or "No price"
-            UI.showSure(r, 5, sureOf(item))
+            UI.showSaleChance(r, 5, saleChanceOf(item))
             if hiddenView then
                 r.cols[6]:SetText(item.away and L("Not in the bags") or L("Hidden"))
             elseif w.name == "undecided" then
@@ -1678,7 +1726,7 @@ local function refreshSell(slice)
         UI.theme.variant(b, F.db.settings.duration == b.value and "seg-on" or "seg", true)
     end
     for _, b in ipairs(UI.saleModes) do
-        UI.theme.variant(b, UI.saleMode() == b.mode and "seg-on" or "seg", true)
+        UI.theme.variant(b, not UI.sellManual and UI.saleMode() == b.mode and "seg-on" or "seg", true)
     end
     local measured = UI.measure(UI.sellTable, UI.sellView, "Estimated gross", function(entry)
         if entry.away then
@@ -1686,9 +1734,6 @@ local function refreshSell(slice)
         end
         local w = way(entry)
         local unit = routePrice(w, w.name)
-        if w.name == "auction" and UI.patientFor(entry, w) then
-            unit = UI.patientPrice(entry, w) or unit
-        end
         return entry.count, unit and unit * entry.count
     end)
     if hiddenView then
@@ -1747,14 +1792,17 @@ local function refreshSell(slice)
     end
     UI.common.saleNotes(lines, item, w, price)
     if price then
-        -- Patient (the post bar's Sale switch): the price sales of the item usually reach.
-        local patient = UI.patientFor(item, way(item)) and UI.patientPrice(item, way(item))
-        local autoLine = UI.saleMode() == "auto" and UI.autoReason(item, way(item))
-        if autoLine then
-            lines[#lines + 1] = autoLine
-        end
-        UI.common.suggestPrice(math.max(patient or price, floor or 0))
-        UI.common.priceLines(lines, item, price, floor, cheapest, why, passed, lowest)
+        UI.common.suggestPrice(w.plan and w.plan.price or math.max(price, floor or 0))
+        UI.common.priceLines(
+            lines,
+            item,
+            w.plan and not w.plan.manual and w.plan.price or price,
+            floor,
+            cheapest,
+            why,
+            passed,
+            lowest
+        )
     else
         lines[#lines + 1] = UI.common.noPriceLine(item)
     end
@@ -1766,9 +1814,10 @@ local function refreshSell(slice)
         table.insert(lines, 1, measured)
     end
     UI.sellBox.set(lines, measured or item.key)
-    UI.postButton.gate(UI.sellPrice:GetText() ~= "", true)
+    local qty = UI.common.sellQuantity(item)
+    UI.postButton.gate(qty ~= nil and UI.sellPrice:GetText() ~= "", true)
     local wanted = U.parseMoney(UI.sellPrice:GetText())
-    local caption, over = UI.common.postCaption(item, tonumber(UI.sellQty:GetText()), wanted)
+    local caption, over = UI.common.postCaption(item, qty, wanted)
     UI.postButton:SetText(caption)
     UI.postButton.limits = over and UI.common.limitText(over, wanted) or nil
 end
@@ -1807,9 +1856,12 @@ function UI.common.postTip(b)
         end
         gap()
     end
-    local item, qty, price = UI.sellSelected, tonumber(UI.sellQty:GetText()), U.parseMoney(UI.sellPrice:GetText())
+    local item, price = UI.sellSelected, U.parseMoney(UI.sellPrice:GetText())
+    local qty = item and UI.common.sellQuantity(item)
     if item then
-        qty = qty or item.count
+        if not qty then
+            return card
+        end
     else
         item, qty, price = nextItem, nextQty, nextPrice
         if not item then
@@ -1839,7 +1891,13 @@ function UI.common.postTip(b)
     end
     add(string.format(L("Cut %d%%"), UI.pct(F.Market.CUT)), UI.common.minus() .. U.money(qty * price - net))
     add(L("You receive"), U.money(net))
-    local deposit = F.Trade.depositFor(item.key, qty, F.Trade.durationFor(item.key, qty, price))
+    local d = F.Trade.durationFor(item.key, qty, price)
+    add(L("Duration"), string.format(L("%d h"), F.Trade.DURATION_HOURS[d]))
+    local chance, approx = F.Deals.saleChanceOf(item.key, price, qty, now, nil, F.Trade.DURATION_HOURS[d])
+    if U.finite(chance) then
+        add(L("Sale chance"), (approx and "~" or "") .. UI.saleChanceText(chance))
+    end
+    local deposit = F.Trade.depositFor(item.key, qty, d)
     add(L("Deposit"), deposit and U.money(deposit))
     if U.finite(q.cost) and q.cost > 0 then
         local cost = math.floor(q.cost * qty + 0.5)
@@ -1873,7 +1931,6 @@ function UI.common.postTip(b)
         note(L("The price is a guess, because nobody sells the item now. Check it before you post."), "warn")
     end
     note(UI.common.quantityNote(item), "dim")
-    note(UI.saleMode() == "auto" and UI.autoReason(item, w) or nil, "dim")
     note(L("The deposit comes back only if the item sells."), "dim")
     return card
 end
@@ -1904,11 +1961,11 @@ function UI.refreshSell()
         UI.showSellPrice(U.finite(nextPrice) and nextPrice > 0 and nextPrice or 0)
     end
     if UI.sellQtyGhost then
-        local stack = item and item.count or nextQty or 0
+        local stack = not item and nextQty or 0
         UI.sellQtyGhost:SetText(stack > 0 and tostring(stack) or "")
         UI.sellQtyGhost:SetShown((UI.sellQty:GetText() or "") == "")
     end
-    local lot = tonumber(UI.sellQty:GetText()) or item and item.count or nextQty
+    local lot = item and UI.common.sellQuantity(item) or not item and nextQty or nil
     local each = item and U.parseMoney(UI.sellPrice:GetText()) or not item and nextPrice or nil
     local priced = U.finite(lot) and lot >= 1 and U.finite(each) and each > 0
     UI.sellReceive:SetText(priced and U.tableMoney(math.floor(F.Market.net(each, lot))) or "—")
@@ -1922,7 +1979,7 @@ function UI.refreshSell()
             link = shown.link,
             name = shown.name,
             source = source,
-            qty = count,
+            qty = lot or count,
             sellPrice = item and U.parseMoney(UI.sellPrice:GetText()) or nextItem and nextPrice or nil,
             preview = not item and not nextItem,
         }, history[shown.key], F.Engine.clock())
@@ -2333,17 +2390,7 @@ local function optionNote(plan, o)
         if o.unknown then
             return string.format(L("Keep your listing behind %d units. Sale chance unknown."), ahead)
         end
-        if a.qty > 1 then
-            return string.format(
-                L("One sells %s  •  all %d: %s  •  %.1f expected  •  %d units ahead"),
-                percent(o.one),
-                a.qty,
-                percent(o.p),
-                o.units,
-                ahead
-            )
-        end
-        return string.format(L("%s chance to sell  •  %d units ahead"), percent(o.p), ahead)
+        return string.format(L("Sale chance %s  •  %.1f expected  •  %d units ahead"), percent(o.p), o.units, ahead)
     elseif o.id == "undercut" then
         local action = string.format(L("Repost at %s for %d h"), U.money(plan.new), o.hours)
         if o.guess then
@@ -2351,7 +2398,7 @@ local function optionNote(plan, o)
         end
         return action
             .. "  •  "
-            .. string.format(L("Sell %s  •  Rival first %s"), percent(o.p), percent(o.answered))
+            .. string.format(L("Sale chance %s  •  Rival first %s"), percent(o.p), percent(o.answered))
             .. "  •  "
             .. string.format(L("%.1f/%d expected"), o.units, a.qty)
     elseif o.id == "buyout" then
@@ -2365,11 +2412,12 @@ local function optionNote(plan, o)
             .. string.format(L("%s on resale if sold"), plainSum(F.Market.net(price, o.units) - o.cost))
     elseif o.id == "raise" then
         return string.format(
-            L("Buy %d for %s, cancel and post all at %s  •  %s in 24 h  •  %.1f of %d expected"),
+            L("Buy %d for %s, cancel and post all at %s  •  Sale chance %s in %d h  •  %.1f of %d expected"),
             o.units,
             U.money(o.cost),
             U.money(o.target),
             percent(o.p),
+            o.hours,
             o.expect,
             a.qty + o.units
         )

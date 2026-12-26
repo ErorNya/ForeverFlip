@@ -494,23 +494,23 @@ function Log.kb()
 end
 
 -- Work the modules count as they go: item records read back from their saved strings and packed
--- again (Data.historyStats), and Sure worked out anew instead of taken from its cache
--- (Deals.sureComputed). Three numbers, so a measurement builds no table.
+-- again (Data.historyStats), and Sale chance worked out anew instead of taken from its cache
+-- (Deals.chanceComputed). Three numbers, so a measurement builds no table.
 function Log.work()
     local h = F.Data and F.Data.historyStats
-    local sure = F.Deals and F.Deals.sureComputed
-    return h and h.decoded or 0, h and h.packed or 0, sure or 0
+    local saleChance = F.Deals and F.Deals.chanceComputed
+    return h and h.decoded or 0, h and h.packed or 0, saleChance or 0
 end
 
 -- The work done since Log.work() answered d0, p0, s0: counted under `name` (records.<name>,
--- packed.<name>, sure.<name>) and returned as words for a trace line, "" when there was none.
+-- packed.<name>, saleChance.<name>) and returned as words for a trace line, "" when there was none.
 function Log.workSince(name, d0, p0, s0)
     if not d0 then
         return ""
     end
     local d1, p1, s1 = Log.work()
-    local read, packed, sure = d1 - d0, p1 - p0, s1 - s0
-    if read <= 0 and packed <= 0 and sure <= 0 then
+    local read, packed, saleChance = d1 - d0, p1 - p0, s1 - s0
+    if read <= 0 and packed <= 0 and saleChance <= 0 then
         return ""
     end
     local out = ""
@@ -522,9 +522,9 @@ function Log.workSince(name, d0, p0, s0)
         Log.stat("packed." .. name, packed)
         out = out .. string.format(", %d records packed", packed)
     end
-    if sure > 0 then
-        Log.stat("sure." .. name, sure)
-        out = out .. string.format(", %d Sure worked out", sure)
+    if saleChance > 0 then
+        Log.stat("saleChance." .. name, saleChance)
+        out = out .. string.format(", %d Sale chance worked out", saleChance)
     end
     return out
 end
@@ -797,7 +797,7 @@ end
 
 -- Counts of work (Log.workSince), not times: listed only when asked for by their prefix.
 local function workKind(kind)
-    return kind:sub(1, 8) == "records." or kind:sub(1, 7) == "packed." or kind:sub(1, 5) == "sure."
+    return kind:sub(1, 8) == "records." or kind:sub(1, 7) == "packed." or kind:sub(1, 11) == "saleChance."
 end
 
 -- The statistics as lines, the kind with the most of `by` first (total time, or "kb"); with
@@ -920,7 +920,7 @@ end
 -- n, total and KB per kind, its tables reused). The frame update is the sum of its parts and the
 -- drawn time of an action includes its handler, so both stay out of the lists; kinds in seconds
 -- too. Lines: the frames, the kinds by time, by memory, and the records read back, packed and the
--- Sure worked out, by whom.
+-- Sale chance worked out, by whom.
 Log.WINDOW_TOP = 6
 local windowBase, windowStats
 local function windowLines(stats)
@@ -946,7 +946,7 @@ local function windowLines(stats)
         if not first and n > 0 then
             if kind == "frame.update.ms" then
                 frames = { n = n, total = total, kb = kb }
-            elseif kind:find("^records%.") or kind:find("^packed%.") or kind:find("^sure%.") then
+            elseif kind:find("^records%.") or kind:find("^packed%.") or kind:find("^saleChance%.") then
                 work[#work + 1] = { kind = kind, total = total }
             elseif kind:sub(-3) == ".ms" and kind ~= "frame.gap.ms" and not kind:find("%.drawn%.ms$") then
                 rows[#rows + 1] = { kind = kind:sub(1, -4), n = n, total = total, kb = kb }
@@ -1068,7 +1068,7 @@ end
 -- during every lookup would turn a sweep over all prices into a nested walk.
 local function cacheSize(name, previous)
     if name == "site" or name == "peer" then
-        local slots = name == "site" and F.Deals.siteSureCache or F.Deals.itemPeerCache
+        local slots = name == "site" and F.Deals.siteChanceCache or F.Deals.itemPeerCache
         local count = 0
         for _, prices in pairs(slots) do
             count = count + countKeys(prices)
@@ -1082,8 +1082,8 @@ local function cacheSize(name, previous)
         return F.UI.common.iconCount()
     elseif name == "decoder" then
         return F.Data.scratchSize()
-    elseif name == "sure" then
-        return countKeys(F.Deals.sureCache)
+    elseif name == "saleChance" then
+        return countKeys(F.Deals.chanceCache)
     end
     return previous
 end
@@ -1271,9 +1271,9 @@ function Log.memoryLines(deep)
     end
     out[#out + 1] = string.format(L("Packed history: %d bytes."), bytes)
     out[#out + 1] = string.format(
-        L("Deals listed: %d. Sure kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."),
+        L("Deals listed: %d. Sale chance kept for %d items. Item versions: %d open, %d packed. Trace: %d lines."),
         F.Deals and #F.Deals.list or 0,
-        countKeys(F.Deals and F.Deals.sureCache),
+        countKeys(F.Deals and F.Deals.chanceCache),
         countKeys(type(F.db) == "table" and F.db.itemKeys),
         countKeys(type(F.db) == "table" and F.db.itemKeysZ),
         type(F.db) == "table" and type(F.db.trace) == "table" and #F.db.trace or 0
@@ -1379,8 +1379,8 @@ function Log.loadLines()
     for _, line in ipairs(Log.statLines("total", "records.", 10)) do
         out[#out + 1] = "  " .. line
     end
-    out[#out + 1] = L("Sure worked out anew, by process:")
-    for _, line in ipairs(Log.statLines("total", "sure.", 10)) do
+    out[#out + 1] = L("Sale chance worked out anew, by process:")
+    for _, line in ipairs(Log.statLines("total", "saleChance.", 10)) do
         out[#out + 1] = "  " .. line
     end
     for _, line in ipairs(Log.memoryLines()) do

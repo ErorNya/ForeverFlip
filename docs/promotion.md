@@ -136,8 +136,8 @@ Still to record in the game (GIFs under 5 MB so GitHub shows them):
 3. Screenshot: Analytics → By strategy after a week of play.
 4. Screenshot: Settings → Scanning with "N players share scans of this house" (after the next
    release).
-5. Screenshot: Professions with a profitable recipe on top, and Selling with a Sure above 0%: the
-   current ones show mostly losses and 0%, honest but not the best first impression.
+5. Show a profitable recipe in Professions and a lot in Selling with a measured Sale chance.
+   Include the price and quantity so readers know what the percentage covers.
 
 The README opens with `scan-deals.gif`, a ten-second simulation. Replace it with a real scan
 when the client version, layout, timing and result have been checked. Update its caption too.

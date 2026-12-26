@@ -340,8 +340,9 @@ end
 -- from local midnight): money spent, units sold of those bought, money back after the cut, deposits
 -- lost, the profit of the units that are gone (what they brought, less what they cost and the
 -- deposits), the money still in unsold units, and how long a lot took to sell out. The pages'
--- Profit and Sure are forecasts; this is what the purchases of each strategy turned into.
--- Shopping-list purchases (own use) are left out. A list in F.STRATEGIES order, strategies with a
+-- Profit and Sale chance are forecasts; this is what the purchases of each strategy turned into.
+-- Shopping-list purchases (own use) are left out, and so are the units made into other items: their cost
+-- counts with what was made of them. A list in F.STRATEGIES order, strategies with a
 -- purchase only: { id, label, lots, qty, sold, spent, received, lost, profit, held, roi, days,
 -- perDay (return a day on the money of the units gone) }.
 function A.strategies(days, now, scope)
@@ -366,7 +367,8 @@ function A.strategies(days, now, scope)
                 gone[lot.key] = gone[lot.key] - removed
             end
             local at = lot.at or 0
-            if at >= since and at < stop and lot.mode ~= "shop" and (lot.qty or 0) > 0 then
+            local qty = (lot.qty or 0) - (lot.converted or 0)
+            if at >= since and at < stop and lot.mode ~= "shop" and qty > 0 then
                 local id = A.lotKind(lot)
                 local s = by[id]
                 if not s then
@@ -374,15 +376,14 @@ function A.strategies(days, now, scope)
                     s.closedDays, s.closed = 0, 0
                     by[id] = s
                 end
-                local qty, left = lot.qty, math.max(0, lot.left or 0)
+                local left = math.max(0, lot.left or 0)
                 -- Round the removed share once per lot as in Data.takePosition. Keep the
                 -- remaining copper with the stock before combining different owners.
-                local cost = lot.cost or 0
+                local cost = (lot.cost or 0) - (lot.convertedCost or 0)
                 local used = math.floor(cost * (qty - left) / qty + 0.5)
                 s.lots, s.qty, s.sold = s.lots + 1, s.qty + qty, s.sold + (lot.sold or 0)
                 s.spent = s.spent + cost
-                -- Units made into other items took their share of the cost along.
-                s.received = s.received + (lot.received or 0) + (lot.convertedCost or 0)
+                s.received = s.received + (lot.received or 0)
                 s.lost = s.lost + (lot.lost or 0)
                 s.used = s.used + used
                 s.held = s.held + (left > 0 and math.floor((cost - used) * (left - removed) / left + 0.5) or 0)
@@ -832,9 +833,9 @@ end
 function A.goldDays(count, now)
     now = now or F.Engine.clock()
     local realm, today = F.Engine.realmName(), math.floor(now / DAY)
-    local out, from = {}, math.huge
+    local out, from, start = {}, math.huge, today - count + 1
     for i = 1, count do
-        out[i] = { day = today - count + i }
+        out[i] = { day = start + i - 1 }
     end
     local owners = {}
     for owner, days in pairs(F.db.gold or {}) do
@@ -847,13 +848,18 @@ function A.goldDays(count, now)
             owners[#owners + 1] = { days = days, first = first, last = last, data = F.db.chars[owner] or {} }
         end
     end
-    for _, e in ipairs(out) do
-        for _, o in ipairs(e.day >= from and owners or {}) do
-            e.gold = (e.gold or 0) + onDay(o.days, math.max(e.day, o.first))
+    for _, o in ipairs(owners) do
+        local kept = o.data.stockDays or {}
+        local gold, stock = onDay(o.days, math.max(start, o.first)), onDay(kept, start)
+        for _, e in ipairs(out) do
+            gold = o.days[e.day] or gold
             -- Since its last visit nothing of a character's stock changed.
-            local stock = onDay(o.data.stockDays or {}, e.day) or e.day >= o.last and stockCost(o.data)
-            if stock then
-                e.stock = (e.stock or 0) + stock
+            stock = kept[e.day] or stock or e.day >= o.last and stockCost(o.data)
+            if e.day >= from then
+                e.gold = (e.gold or 0) + gold
+                if stock then
+                    e.stock = (e.stock or 0) + stock
+                end
             end
         end
     end
@@ -893,20 +899,31 @@ function A.realm(back, now)
     return out
 end
 
--- Sure against what happened. Every post the journal holds with its Sure (Trade.post keeps it)
--- whose horizon (M.SURE_HOURS) has passed is a record: did sales of the item, booked by invoice,
+-- Score only posts with a recorded forecast and listing period.
+-- Did sales of the item, booked by invoice,
 -- reach the posted units within it? Sales of the item count for each post they follow, so posts of
 -- one item close together share them. Returns M.calibration's result plus `predicted` and
 -- `observed` (means over the records), or nil with fewer than A.CALIBRATION_MIN records.
 A.CALIBRATION_MIN = 10
 function A.calibration(now, scope)
     now = now or F.Engine.clock()
-    local horizon = F.Market.SURE_HOURS * 3600
     local records = {}
     for _, who in ipairs(A.characters(scope)) do
         local journal = who.data.journal or {}
         for i, e in ipairs(journal) do
-            if e.kind == "post" and U.finite(e.sure) and U.finite(e.at) and now - e.at >= horizon then
+            local horizon = U.finite(e.saleHours) and e.saleHours > 0 and e.saleHours * 3600
+            if
+                horizon
+                and e.kind == "post"
+                and U.finite(e.saleChance)
+                and e.saleChance >= 0
+                and e.saleChance <= 1
+                and U.finite(e.qty)
+                and e.qty > 0
+                and (e.hours == nil or U.finite(e.hours) and e.hours >= e.saleHours)
+                and U.finite(e.at)
+                and now - e.at >= horizon
+            then
                 local sold = 0
                 for j = i + 1, #journal do
                     local s = journal[j]
@@ -917,7 +934,7 @@ function A.calibration(now, scope)
                         sold = sold + (s.qty or 0)
                     end
                 end
-                records[#records + 1] = { p = e.sure, ok = sold >= (e.sureOne and 1 or e.qty or 1) }
+                records[#records + 1] = { p = e.saleChance, ok = sold >= e.qty }
             end
         end
     end

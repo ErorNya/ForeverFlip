@@ -11,10 +11,10 @@ putBag(0,1,30,1)
 local function hold(mode,strategy)
     return F.Data.addPosition(c,key,'Linen Bag',1,500,mode,5000,now,nil,'addon',nil,strategy)
 end
-local function market(price,sure)
+local function market(price,saleChance)
     T.prices[key]={at=now,rows={{unit=price,qty=1}}}
-    F.Deals.sureAt=function() return sure end
-    F.Deals.qualityAt=function() return {reliable=sure~=nil} end
+    F.Deals.saleChanceAt=function() return saleChance end
+    F.Deals.qualityAt=function() return {reliable=saleChance~=nil} end
 end
 local function check(way,chosen,strategy)
     local name,_,_,routes,manual,active=T.sellWay(key,30,1)

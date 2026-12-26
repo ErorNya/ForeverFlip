@@ -86,6 +86,7 @@ class PackedShareTests(unittest.TestCase):
         while not Sh.build() do
             most, calls, frames = math.max(most, calls), 0, frames + 1
             assert(frames < 20000)
+            assert(not (Sh.building.text and Sh.building.records), 'the records go once the text has them')
         end
         assert(most >= 1 and most <= 4, most .. ' blocks in one frame')
         assert(Sh.encode(Sh.decode(Sh.built.text)) == plain)''').encode())

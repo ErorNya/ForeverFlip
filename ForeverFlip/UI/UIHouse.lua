@@ -632,19 +632,19 @@ local function sell()
             x = x + wide + 4.4
         end
     end
-    local edited, checking, postStatus, autoQty, autoOf, initialStock, setPrice
+    local edited, checking, postStatus, autoQty, autoOf, initialStock, setPrice, qty
     line(form, SIDE, 90.4, mono, theme.caps(L("Sale")))
     local modes = {}
     for i, mode in ipairs({
-        { "auto", "Auto", UI.AUTO_SALE_TIP },
-        { "quick", "Quick", "Posts at the Sells at price, so it sells soon." },
-        { "patient", "Patient", "Posts at the price this item usually sells for. It brings more and takes longer." },
+        { "auto", "Best", UI.AUTO_SALE_TIP },
+        { "quick", "Quick", "Uses a competitive price to sell sooner. Your minimum still applies." },
+        { "patient", "Patient", "Aims for a higher price supported by past sales. You may wait longer." },
     }) do
         local b = option(mode[2], function()
             F.db.settings.saleMode = mode[1]
             if selected and not checking then
                 edited, postStatus = nil, nil
-                setPrice(T.clickPrice(selected, true) or 0)
+                setPrice(T.clickPrice(selected, true, tonumber(qty:GetText())) or 0)
             end
             F.Engine.changed()
             p.refresh()
@@ -679,7 +679,7 @@ local function sell()
     end
 
     local quantityCaption = line(form, SIDE, 213.2, mono, theme.caps(L("Quantity")))
-    local qty = box(9)
+    qty = box(9)
     qty:SetWidth(83.4)
     qty:SetPoint("TOPRIGHT", form, "TOPRIGHT", -SIDE, -199.2)
     -- The whole stack again, once another quantity was typed.
@@ -718,14 +718,16 @@ local function sell()
     for i, value in ipairs({ 1, 2, 3, 0 }) do
         local b = option(UI.durationLabel(value), function()
             UI.setDuration(value)
-            F.Engine.changed()
+            if selected and not edited then
+                setPrice(T.clickPrice(selected, true, tonumber(qty:GetText())) or 0)
+            end
             p.refresh()
         end)
         b.value = value
         durations[i] = b
     end
     stand(256.3, durations)
-    -- The hours the auction is posted for: the ones chosen, or the ones Auto works out for this item.
+    -- The hours the auction is posted for: the ones chosen, or the ones Best works out for this item.
     -- Working them out weighs every length, so the answer stands for as long as the form does.
     local hours, hoursFor, hoursAt
     local function period(n, price)
@@ -777,7 +779,7 @@ local function sell()
         end
         return tonumber(qty:GetText()) or 0, U.joinMoney(g, s, c)
     end
-    UI.autoDurationTip(durations[4], function()
+    UI.common.autoDurationTip(durations[4], function()
         local n, price = values()
         if selected and n >= 1 and n % 1 == 0 and n <= A.postCount(selected) then
             return selected, n, price
@@ -815,7 +817,7 @@ local function sell()
                 postStatus = L("No reply. Refresh or enter your own price.")
             elseif not edited then
                 -- Without a price the form asks for one for as long as the field says zero.
-                setPrice(T.clickPrice(v, true) or 0)
+                setPrice(T.clickPrice(v, true, tonumber(qty:GetText())) or 0)
             end
             p.refresh()
         end
@@ -841,11 +843,11 @@ local function sell()
         -- What the selling limits let one post take. When they leave nothing, or hold the price back,
         -- the form is filled all the same and its button reads "Approve once".
         autoOf, initialStock = A.postCount(v)
-        autoQty = T.approvedQuantity(v, autoOf)
+        autoQty = T.approvedQuantity(v, autoOf, nil, true)
         UI.common.put(qty, autoQty)
         UI.common.put(bidBox, "")
         shape(v)
-        local price = T.clickPrice(v, true)
+        local price = T.clickPrice(v, true, autoQty)
         setPrice(price or 0)
         note:SetText("")
         local live = T.prices[v.key]
@@ -1007,7 +1009,7 @@ local function sell()
                 and n == autoQty
                 and available > autoOf
             then
-                autoOf, autoQty, initialStock = available, T.approvedQuantity(item, available), totalHeld
+                autoOf, autoQty, initialStock = available, T.approvedQuantity(item, available, nil, true), totalHeld
                 n = autoQty
                 UI.common.put(qty, n)
             end
@@ -1040,7 +1042,7 @@ local function sell()
         end
         local mode, chosenHours = T.saleSetting(), F.db.settings.duration or 0
         for _, b in ipairs(modes) do
-            theme.variant(b, b.mode == mode and "option-on" or nil, true)
+            theme.variant(b, not edited and b.mode == mode and "option-on" or nil, true)
         end
         for _, b in ipairs(durations) do
             theme.variant(b, b.value == chosenHours and "option-on" or nil, true)
@@ -1150,6 +1152,9 @@ local function sell()
                 edited = true
             else
                 autoQty = nil
+                if selected and not edited then
+                    setPrice(T.clickPrice(selected, true, tonumber(qty:GetText())) or 0)
+                end
             end
             postStatus = nil
             if request and not T.postingNow() then

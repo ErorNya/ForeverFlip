@@ -1,7 +1,9 @@
 -- What All shows: the deals and leads of every strategy with the bids and trips of their own pages,
--- each once, after the switches and limits of Settings, Buying. The page says what it has chosen
--- through a `view` (UI.common.allView): `selected`, the deal chosen on a page of Deals; `chosen`, the
--- same on All; `direction` and `offers`, the trip Between houses plans.
+-- each once, after the switches and limits of Settings, Buying. The four filters of that page (ready to
+-- buy, limited data, Sale chance and cost) work on the page of every strategy too; the switches and the
+-- order of the strategies are about All only. The page says what it has chosen through a `view`
+-- (UI.common.allView): `page`, the page of Deals shown; `selected`, the deal chosen on it; `chosen`, the
+-- same on All; `opened`, the deal a banner opened; `direction` and `offers`, the trip Between houses plans.
 local F = ForeverFlip
 local U = F.Util
 local A = { round = 0 }
@@ -36,11 +38,15 @@ function A.readyOnly()
     return F.db.settings.allReadyOnly == true
 end
 
+local function leastChance()
+    return tonumber(F.db.settings.allMinSaleChance) or 0
+end
+
 -- The selected deal while its price is being checked, its quote waits for Confirm or its purchase
--- is on the way: a check clears the figures All filters by, and dropping the row would cancel it.
-local function inUse(d, view)
+-- is on the way: a check clears the figures the filters read, and dropping the row would cancel it.
+local function inUse(d, rules)
     local op = F.Trade.op
-    return view.chosen == d.key
+    return rules.chosen == d.key
         and not d.review
         and (op and op.key == d.key or F.Trade.quoteFor(d, op) or F.Deals.pending(d.key))
 end
@@ -67,6 +73,88 @@ local function thinData(key, exit, now)
     return not sale or not sale.known or (sale.pairs or 0) < 2
 end
 
+-- What an auction house sale has to show for a row that is not a deal: the data behind it and its
+-- Sale chance. Second value: the filter that hides it.
+local function saleAllowed(key, exit, now, chanceOf)
+    if thinData(key, exit, now) then
+        return false, "weak"
+    end
+    local minimum = leastChance()
+    if minimum <= 0 then
+        return true
+    end
+    local saleChance = chanceOf(now)
+    if U.finite(saleChance) and saleChance >= minimum then
+        return true
+    end
+    return false, "saleChance"
+end
+
+-- The rows of the Bids page: `figures` by candidate, `hidden` counts what each filter leaves out and
+-- `unready` has the bids that only wait for a check, for Check all. A check reads the bid, so that is
+-- what "ready" means here. `selected`: the bid chosen there, which stays while its check is on the way.
+-- The menu counts the bids on every redraw of a page of Deals, so the answers are kept as the rows of
+-- All are: until the next change, for a second at most.
+local bidsKept = {}
+function A.bids(now, selected)
+    local s, version, scope = F.db.settings, F.Engine.version, F.Engine.scope()
+    local kept, at, source = bidsKept, math.floor(now), F.Bids.current()
+    if
+        kept.version == version
+        and kept.scope == scope
+        and kept.at == at
+        and kept.selected == selected
+        and kept.source == source
+        and kept.count == #source
+        and kept.settings == s
+        and kept.round == A.round
+    then
+        return kept.list, kept.figures, kept.hidden, kept.unready
+    end
+    local list, figures, hidden, unready, listed = {}, {}, {}, {}, {}
+    local cap = costCap()
+    for _, c in ipairs(source) do
+        -- One exact search returns the best current auction for this key. Several scanned lots may point
+        -- to it, but it can only be won once.
+        if not listed[c.key] then
+            local row = F.Bids.figures(c)
+            listed[c.key] = row.offer
+            local shown, why = true, nil
+            if cap and row.cost and row.cost > cap then
+                shown, why = false, "cost"
+            elseif row.route == "auction" then
+                shown, why = saleAllowed(c.key, row.exit, now, function()
+                    return (F.Bids.saleChance(c, now, row))
+                end)
+            end
+            if shown and A.readyOnly() and not row.offer and not (selected == c.key and F.Deals.pending(c.key)) then
+                shown, why = false, "ready"
+                unready[#unready + 1] = c
+            end
+            if shown then
+                list[#list + 1], figures[c] = c, row
+            else
+                hidden[why] = (hidden[why] or 0) + 1
+            end
+        end
+    end
+    bidsKept = {
+        version = version,
+        scope = scope,
+        at = at,
+        selected = selected,
+        source = source,
+        count = #source,
+        settings = s,
+        round = A.round,
+        list = list,
+        figures = figures,
+        hidden = hidden,
+        unready = unready,
+    }
+    return list, figures, hidden, unready
+end
+
 -- The bids, as rows that open their page (see INFO in UIDeals.lua).
 local function bidInfo(out)
     local seen = {}
@@ -86,8 +174,8 @@ local function bidInfo(out)
                 profit = row.profit,
                 resale = row.route == "auction",
                 route = row.route,
-                sureOf = function(now)
-                    return F.Bids.sure(c, now, row)
+                saleChanceOf = function(now)
+                    return F.Bids.saleChance(c, now, row)
                 end,
                 rateOf = row.route == "auction" and function(now, history)
                     return F.Deals.rateOf(c.key, history[c.key], row.exit, now, row.qty)
@@ -98,20 +186,20 @@ local function bidInfo(out)
     end
 end
 
--- The house the goods of Between houses are carried to: Est./day and Sure are its own, as that page shows them.
+-- The house the goods of Between houses are carried to: Est./day and Sale chance are its own, as that page shows them.
 local function tripHouse(view)
     local trip = F.Transfer.trip()
     return trip and trip.to or select(2, F.Transfer.houses(view.direction))
 end
 
--- Whether a trip's goods are as likely to sell there as Minimum Sure asks.
-local function tripSells(to, key, price, now)
-    local minimum = tonumber(F.db.settings.allMinSure) or 0
+-- Whether a trip's goods are as likely to sell there as Minimum Sale chance asks.
+local function tripSells(to, key, price, now, qty)
+    local minimum = leastChance()
     if minimum <= 0 then
         return true
     end
-    local _, sure = F.Deals.houseSales(to, key, price, now)
-    return U.finite(sure) and sure >= minimum
+    local _, saleChance = F.Deals.houseSales(to, key, price, now, qty)
+    return U.finite(saleChance) and saleChance >= minimum
 end
 
 -- The lots of the trip Between houses offers or has under way, the ones its tab counts. A lot found
@@ -142,19 +230,23 @@ local function transferInfo(out, view)
             exit = sell,
             profit = e.profit,
             to = to,
-            sureOf = function(now)
-                local _, sure, site = F.Deals.houseSales(to, key, sell, now)
-                return sure, site
+            saleChanceOf = function(now)
+                local _, saleChance, site = F.Deals.houseSales(to, key, sell, now, e.qty)
+                return saleChance, site
             end,
             rateOf = function(now)
-                local perDay, _, site = F.Deals.houseSales(to, key, sell, now)
+                local perDay, _, site = F.Deals.houseSales(to, key, sell, now, e.qty)
                 perDay = perDay or rate
                 return { known = perDay ~= nil, perDay = perDay, siteAt = site and now or nil }
             end,
             target = key,
         }
     end
-    for _, line in ipairs(view.offers and view.offers() or {}) do
+    local lines, plan
+    if view.offers then
+        lines, plan = view.offers()
+    end
+    for _, line in ipairs(lines or {}) do
         if not line.bought or line.bought < line.qty then
             add(line.key, found[line.key] or line, line.name)
             found[line.key] = nil
@@ -163,6 +255,8 @@ local function transferInfo(out, view)
     for key, route in pairs(found) do
         add(key, route)
     end
+    -- What the filters kept out of the plan, by the filter (Transfer.plan).
+    return plan and plan.hidden
 end
 
 -- The rows as their pages have them, before the filters of All.
@@ -175,18 +269,19 @@ local function infoSource(now, view)
         kept = { version = version, scope = scope, direction = direction }
         kept.at, kept.rows = math.floor(now), {}
         bidInfo(kept.rows)
-        transferInfo(kept.rows, view)
+        kept.left = transferInfo(kept.rows, view)
         infoKept = kept
     end
-    return kept.rows
+    return kept.rows, kept.left
 end
 
 -- The same filters as a deal's: the strategy's switch, the profile's limits, the cost, and for what
--- is sold at the auction house the data behind it and its Sure. None of them is ready to buy here.
+-- is sold at the auction house the data behind it and its Sale chance. None of them is ready to buy here.
 -- Second value: the filter that hides the row (HIDDEN in UIDeals.lua), nil for a strategy switched off.
-local asResale = { mode = "flip" }
+local asResale, asKind = { mode = "flip" }, {}
 local function infoAllowed(row, now)
-    if not A.shows(row.info) then
+    asKind.key, asKind.id = row.itemKey, row.id
+    if not A.shows(row.info) or not F.Deals.listsKind(asKind) then
         return false
     elseif A.readyOnly() then
         return false, "ready"
@@ -202,28 +297,17 @@ local function infoAllowed(row, now)
         return false, "cost"
     end
     if row.info == "transfer" then
-        local sells = tripSells(row.to, row.target, row.exit, now)
-        return sells, not sells and "sure" or nil
+        local sells = tripSells(row.to, row.target, row.exit, now, row.qty)
+        return sells, not sells and "saleChance" or nil
     elseif not row.resale then
         return true
     end
-    if thinData(row.itemKey, row.exit, now) then
-        return false, "weak"
-    end
-    local minimum = tonumber(F.db.settings.allMinSure) or 0
-    if minimum <= 0 then
-        return true
-    end
-    local sure = row.sureOf(now)
-    if U.finite(sure) and sure >= minimum then
-        return true
-    end
-    return false, "sure"
+    return saleAllowed(row.itemKey, row.exit, now, row.saleChanceOf)
 end
 
-local function countHidden(hidden, why)
+local function countHidden(hidden, why, n)
     if hidden and why then
-        hidden[why] = (hidden[why] or 0) + 1
+        hidden[why] = (hidden[why] or 0) + (n or 1)
     end
 end
 
@@ -232,7 +316,8 @@ end
 function A.info(view, now, out, hidden)
     out = out or {}
     now = now or F.Engine.clock()
-    local rows = infoSource(now, view)
+    local rows, left = infoSource(now, view)
+    local count = #rows
     for _, row in ipairs(rows) do
         local shown, why = infoAllowed(row, now)
         if shown then
@@ -241,41 +326,70 @@ function A.info(view, now, out, hidden)
             countHidden(hidden, why)
         end
     end
-    return out, #rows
+    -- The goods the same filters keep out of the trip have no row to ask about.
+    for why, n in pairs(left or {}) do
+        count = count + n
+        if A.shows("transfer") then
+            countHidden(hidden, A.readyOnly() and "ready" or why, n)
+        end
+    end
+    return out, count
 end
 
--- What the settings ask of every row of All, read once for a walk of the whole list: with 4,500 deals
--- reading them again for each one was the largest part of a redraw.
-function A.rules(view)
+-- The pages of one strategy the four filters work on. Between houses and Bids ask for them on their own
+-- (Transfer.plan, A.bids); the shopping list, Crafting and Leveling have none.
+local FILTERED = { flip = true, median = true, vendor = true, disenchant = true }
+
+-- What the settings ask of every row of `page` (All when none is given), read once for a walk of the whole
+-- list: with 4,500 deals reading them again for each one was the largest part of a redraw.
+function A.rules(view, page)
+    page = page or "all"
+    local all = page == "all"
     local shows = {}
-    for route in pairs(allSwitch) do
-        shows[route] = A.shows(route)
+    if all then
+        for route in pairs(allSwitch) do
+            shows[route] = A.shows(route)
+        end
     end
-    local s, cap = F.db.settings, costCap()
-    local limits, readyOnly = F.Deals.limitsNow(), A.readyOnly()
-    local sale = s.allHideWeak or (tonumber(s.allMinSure) or 0) > 0
+    local filtered = all or FILTERED[page] or false
+    local cap, readyOnly = filtered and costCap() or nil, filtered and A.readyOnly()
+    local limits, kinds = F.Deals.limitsNow(), F.Sniper.skipsKinds()
+    local sale = filtered and (F.db.settings.allHideWeak or leastChance() > 0)
+    local filters = (readyOnly or cap or sale) and true or false
+    local here = not all and view.page == page
     return {
         view = view,
+        page = page,
+        -- The row in use on this page: see inUse.
+        chosen = all and view.chosen or here and view.selected or nil,
+        -- The player asked for this one by name, so its own page shows it whatever the filters say.
+        opened = not all and view.opened or nil,
         shows = shows,
         limits = limits,
+        kinds = kinds,
         readyOnly = readyOnly,
         cap = cap,
         sale = sale,
+        filters = filters,
         -- Only the strategy switches decide, so a deal's own route is enough to tell.
-        open = not (limits or readyOnly or cap or sale),
+        open = not (kinds or limits or filters),
     }
 end
 
-local function buyReady(d, view)
+local function buyReady(d, rules)
     if F.Trade.buyShown(d) then
         return true
     end
     -- The chosen row stays while its check is fresh: gear is bought from the last search only, and the
     -- sniper's next one took the row away from the player. Pointing at Buy asks its price again.
-    return inUse(d, view) or view.selected == d.key and F.Trade.canBuy(d)
+    -- The lot Buy first is about to buy stays too: the run checks it before it takes a click.
+    local run = F.Trade.run
+    return inUse(d, rules)
+        or rules.view.selected == d.key and F.Trade.canBuy(d)
+        or run ~= nil and run.key == d.key and d.mode == "vendor" and not d.review
 end
 
--- Whether a resale has the sales and the Sure All asks for, kept for each deal. Every redraw of any page
+-- Whether a resale has the sales and the Sale chance the filters ask for, kept for each deal. Every redraw of any page
 -- asks for every deal, for the count in the side menu. The answers run out after VERDICT_KEEP seconds (up
 -- to half less, by the price), at a new scan, with the site's new prices and with another record of the
 -- item. Asked again inside the redraw, 3,000 deals took 80 ms outside the game and more in it. So the
@@ -302,8 +416,8 @@ local function verdictBasis()
         }, "|")
     end
     basis.scan = last and last.at
-    if basis.used ~= basis.owner or basis.minimum ~= s.allMinSure or basis.weak ~= s.allHideWeak then
-        basis.used, basis.minimum, basis.weak = basis.owner, s.allMinSure, s.allHideWeak
+    if basis.used ~= basis.owner or basis.minimum ~= s.allMinSaleChance or basis.weak ~= s.allHideWeak then
+        basis.used, basis.minimum, basis.weak = basis.owner, s.allMinSaleChance, s.allHideWeak
         verdicts = setmetatable({}, { __mode = "k" })
         A.due = nil
     end
@@ -316,11 +430,11 @@ local function askVerdict(d, now, score)
     if thinData(d.key, d.exit, now) then
         shown, why = false, "weak"
     else
-        local minimum = tonumber(F.db.settings.allMinSure) or 0
+        local minimum = leastChance()
         if minimum > 0 then
-            local sure = (score or F.Deals.dealSure)(d, now)
-            if not (U.finite(sure) and sure >= minimum) then
-                shown, why = false, "sure"
+            local saleChance = (score or F.Deals.dealSaleChance)(d, now)
+            if not (U.finite(saleChance) and saleChance >= minimum) then
+                shown, why = false, "saleChance"
             end
         end
     end
@@ -328,6 +442,7 @@ local function askVerdict(d, now, score)
     local v = verdicts[d] or {}
     v.at, v.till = now, now + VERDICT_KEEP * (1 - (U.finite(d.exit) and d.exit or 0) % 97 / 194)
     v.prices, v.scan, v.waits = from.prices, from.scan, nil
+    v.hours, v.saleChance = F.Market.MAX_LISTING_HOURS, d.saleChance
     v.exit, v.qty, v.verified, v.checked = d.exit, d.qty, d.verified, d.checkedAt
     v.held, v.since, v.sold = p and p.qty, p and p.since, stats and stats.lastSale
     v.shown, v.why = shown, why
@@ -341,6 +456,9 @@ local function saleVerdict(d, now, score)
     local v = verdicts[d]
     if
         not v
+        or v.hours ~= F.Market.MAX_LISTING_HOURS
+        or v.saleChance ~= d.saleChance
+        or d.forecast and d.forecast.at and v.scan ~= from.scan
         or v.exit ~= d.exit
         or v.qty ~= d.qty
         or v.verified ~= d.verified
@@ -368,8 +486,8 @@ local function saleVerdict(d, now, score)
     return v.shown, v.why
 end
 
--- Asks again for the deals whose answer ran out, a slice a frame. The page is drawn again only when All
--- shows other deals than before.
+-- Asks again for the deals whose answer ran out, a slice a frame. The page is drawn again only when the
+-- filters leave other deals than before.
 function A.step()
     local job, now = A.due, F.Engine.clock()
     local done = F.Share.budget(1, 16, 4)
@@ -395,20 +513,9 @@ function A.step()
     end
 end
 
--- Whether All shows this route, and else the filter that hides it (HIDDEN in UIDeals.lua). A market reset is a
--- resale too: it has a Sure, and Minimum Sure is about every row that has to sell.
-local function matchesRoute(d, now, score, held, rules)
-    if rules.shows[F.Deals.routeOf(d)] == false then
-        return false
-    elseif rules.limits and not F.Deals.profileAllows(d, rules.limits) then
-        return false, "limits"
-    end
-    if rules.readyOnly and not buyReady(d, rules.view) then
-        return false, "ready"
-    end
-    if held and inUse(d, rules.view) then
-        return true
-    end
+-- The filters that are about the lot itself, not about its check. A market reset is a resale too: it has a
+-- Sale chance, and Minimum Sale chance is about every row that has to sell.
+local function worthShowing(d, now, score, rules)
     local cap, cost = rules.cap, d.offer and d.offer.cost or d.cost
     if cap and cost and cost > cap then
         return false, "cost"
@@ -419,6 +526,56 @@ local function matchesRoute(d, now, score, held, rules)
     return saleVerdict(d, now, score)
 end
 
+-- The four filters of Settings, Buying, the same on All and on the page of a strategy. Second value: the
+-- one that hides the row (HIDDEN in UIDeals.lua).
+local function passes(d, now, score, held, rules)
+    if rules.readyOnly and not buyReady(d, rules) then
+        return false, "ready"
+    end
+    if held and inUse(d, rules) then
+        return true
+    end
+    return worthShowing(d, now, score, rules)
+end
+
+-- Whether All shows this route, and else the filter that hides it.
+local function matchesRoute(d, now, score, held, rules)
+    if rules.shows[F.Deals.routeOf(d)] == false then
+        return false
+    elseif rules.limits and not F.Deals.profileAllows(d, rules.limits) then
+        return false, "limits"
+    end
+    return passes(d, now, score, held, rules)
+end
+
+-- Whether the page of its strategy shows this route: the filters alone, since the page has the kinds and
+-- the profile's limits from Deals.visible and Deals.appendReviews.
+local function onPage(d, now, score, rules)
+    if not rules.filters or rules.opened == d.key then
+        return true
+    end
+    return passes(d, now, score, true, rules)
+end
+
+-- Whether the filters hide `d` on the page of a strategy the player looks at.
+function A.hidesOnPage(view, d, now)
+    local route = FILTERED[view.page] and F.Deals.route(d, view.page)
+    return route and not onPage(route, now, nil, A.rules(view, view.page)) or false
+end
+
+-- For Buy first and Buy next on the page of a strategy: whether the filters leave a lot to them, nil when no
+-- filter is on. Both check a lot before they buy it, so "ready" is not asked of it.
+function A.buyFilter(page)
+    local rules = FILTERED[page] and A.rules({}, page)
+    if not rules or not (rules.cap or rules.sale) then
+        return nil
+    end
+    local now = F.Engine.clock()
+    return function(d)
+        return (worthShowing(d, now, nil, rules))
+    end
+end
+
 -- The deal All shows for `d`: its first route that passes every filter. A lot bought for a trip is
 -- one row of Between houses, so it is nil here while that strategy is on. Second value without a
 -- route: the filter that hides the lot. Third: it is such a trip. `ignoreSelection`: as if the deal
@@ -426,6 +583,8 @@ end
 function A.route(rules, d, now, score, ignoreSelection)
     if rules.open and not d.transfer and rules.shows[F.Deals.routeOf(d)] ~= false then
         return d
+    elseif rules.kinds and not F.Deals.listsKind(d) then
+        return nil, "kind"
     end
     local hiddenBy
     for route in F.Deals.eachRoute(d) do
@@ -435,7 +594,7 @@ function A.route(rules, d, now, score, ignoreSelection)
                 rules.shows.transfer ~= false
                 and not rules.readyOnly
                 and not (cap and route.cost and route.cost > cap)
-                and tripSells(tripHouse(rules.view), d.key, route.exit, now)
+                and tripSells(tripHouse(rules.view), d.key, route.exit, now, route.qty)
             then
                 return nil, nil, true
             end
@@ -457,20 +616,73 @@ local function routeByRules(rules)
     end
 end
 
--- The rows of a page of Deals. For All `counts` gets what stands among them: reviews, checked, ready,
--- the rows of other pages (info) and what each filter hides (hidden). `actionable`: deals only.
+-- The same for the reviews each strategy's page counts, by the page; nil when no filter is on.
+local function reviewsByRules(view)
+    if not A.rules(view, "flip").filters then
+        return nil
+    end
+    local rules = {}
+    return function(d, page, now)
+        rules[page] = rules[page] or A.rules(view, page)
+        return (onPage(d, now, nil, rules[page]))
+    end
+end
+
+-- How many reviews the page of a strategy lists.
+function A.reviewCount(view, filter)
+    return F.Deals.appendReviews(filter, nil, nil, nil, nil, reviewsByRules(view))
+end
+
+-- The rows of a strategy's page the filters leave, in place. `counts` gets what each filter hides, and the
+-- rows that only wait for a check (unready): Check all on that page is how they become ready.
+local function pageRows(list, score, rules, counts)
+    if not rules.filters then
+        return list
+    end
+    local now, kept, hidden, unready = F.Engine.clock(), 0, {}, {}
+    local size = #list
+    for i = 1, size do
+        local d = list[i]
+        local shown, why = onPage(d, now, score, rules)
+        if not shown and why == "ready" and counts then
+            local worth, other = worthShowing(d, now, score, rules)
+            if worth then
+                unready[#unready + 1] = d
+            else
+                why = other
+            end
+        end
+        if shown then
+            kept = kept + 1
+            list[kept] = d
+        else
+            countHidden(hidden, why)
+        end
+    end
+    for i = size, kept + 1, -1 do
+        list[i] = nil
+    end
+    if counts then
+        counts.hidden, counts.unready = hidden, unready
+    end
+    return list
+end
+
+-- The rows of a page of Deals. `counts` gets what each filter hides (hidden), and for All what stands
+-- among the rows: reviews, checked, ready and the rows of other pages (info). `actionable`: deals only.
 function A.list(view, filter, score, actionable, counts)
     local list = F.Deals.visible(filter)
     local offers = #list
     local rules = A.rules(view)
     if not actionable then
-        F.Deals.appendReviews(filter, list, A.shows, counts, routeByRules(rules))
+        F.Deals.appendReviews(filter, list, A.shows, counts, routeByRules(rules), reviewsByRules(view))
     end
     if filter ~= "all" then
-        return list
+        return pageRows(list, score, A.rules(view, filter), counts)
     end
     local now, kept, reviews, checked, ready = F.Engine.clock(), 0, 0, 0, 0
     local hidden = counts and {}
+    countHidden(hidden, #F.Deals.list > offers and "kind", #F.Deals.list - offers)
     -- Items whose hidden deal gave its row to another strategy's review: they are on the list.
     local replaced = counts and counts.replaced
     for i, d in ipairs(list) do
@@ -511,15 +723,17 @@ end
 -- of other pages (bids and trips), checked there.
 function A.count(view, filter, score, firstOnly, counts)
     local now, count, checked, ready = F.Engine.clock(), 0, 0, 0
-    local rules = A.rules(view)
+    local rules = A.rules(view, filter)
     for _, d in ipairs(F.Deals.list) do
         local route
         if filter == "all" then
             route = A.route(rules, d, now, score)
         else
             route = F.Deals.route(d, filter)
+            local listed = route and F.Deals.listsKind(d, filter) and F.Deals.profileAllows(route, rules.limits)
+            route = listed and onPage(route, now, score, rules) and route or nil
         end
-        if route and (filter == "all" or F.Deals.profileAllows(route, rules.limits)) then
+        if route then
             if firstOnly then
                 return 1
             end
@@ -538,7 +752,7 @@ function A.count(view, filter, score, firstOnly, counts)
         local leads = counts and counts.leads
         if not leads then
             leads = {}
-            F.Deals.appendReviews("all", leads, A.shows, counts, routeByRules(rules))
+            F.Deals.appendReviews("all", leads, A.shows, counts, routeByRules(rules), reviewsByRules(view))
         end
         for _, d in ipairs(leads) do
             if A.route(rules, d, now, score) then
@@ -549,28 +763,36 @@ function A.count(view, filter, score, firstOnly, counts)
         info = #A.info(view, now)
         count = count + info
     else
-        reviews = counts and counts[filter] or F.Deals.appendReviews(filter)
+        reviews = counts and counts[filter] or A.reviewCount(view, filter)
     end
     return count + reviews, reviews, checked, ready, info
 end
 
 -- Count the strategy badges in one pass. A lot can have several routes,
--- but each badge counts it once, using the same route as the table.
+-- but each badge counts it once, using the same route as the table. With a `view` the filters count too.
 local seenScratch = {}
-function A.countRoutes(skip)
+function A.countRoutes(skip, view)
     -- seen is cleared and kept (see Deals.lua, listedScratch); totals goes back to the caller.
     local totals, seen = {}, seenScratch
     for k in pairs(seen) do
         seen[k] = nil
     end
-    local D = F.Deals
+    local D, now = F.Deals, F.Engine.clock()
     local limits = D.limitsNow()
+    local rules = {}
+    local function counted(route, mode)
+        if not view then
+            return true
+        end
+        rules[mode] = rules[mode] or A.rules(view, mode)
+        return (onPage(route, now, nil, rules[mode]))
+    end
     for i, d in ipairs(D.list) do
         for route in D.eachRoute(d) do
             local mode = D.routeOf(route)
             if mode and mode ~= skip and seen[mode] ~= i and (route == d or D.route(d, mode) == route) then
                 seen[mode] = i
-                if not limits or D.profileAllows(route, limits) then
+                if D.listsKind(d, mode) and (not limits or D.profileAllows(route, limits)) and counted(route, mode) then
                     totals[mode] = (totals[mode] or 0) + 1
                 end
             end

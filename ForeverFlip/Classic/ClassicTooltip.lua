@@ -165,7 +165,7 @@ ForeverFlip.classicWindow(function()
         end
         local id = tonumber(link:match("item:(%d+)"))
         local key = id and F.AH.keyFor(id, link)
-        local row = UI.rowTip
+        local row, listing = UI.rowTip, nil
         if
             row
             and row.id == id
@@ -173,6 +173,7 @@ ForeverFlip.classicWindow(function()
             and (not tooltip.GetOwner or tooltip:GetOwner() == row.owner)
         then
             key = row.key
+            listing = row.owner and rawget(row.owner, "bestWay")
         end
         if not key then
             return
@@ -189,6 +190,7 @@ ForeverFlip.classicWindow(function()
         if
             kept
             and kept.classic
+            and kept.listing == listing
             and kept.link == link
             and kept.key == key
             and kept.stack == stack
@@ -264,10 +266,14 @@ ForeverFlip.classicWindow(function()
         local deal = sameHouse and F.Deals.get(key, "all") or nil
         -- One recommendation, with its reason.
         local flip = UI.common.tipResale(deal, key)
+        local plan = listing and listing.plan
+        if plan then
+            flip, advice = nil, listing.display or listing.quote
+        end
         local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
-        local sellQty = F.Deals.sellQty(flip, key)
+        local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
         local best, _, bestRoute, bestEntry, close =
-            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts))
+            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan))
         if selling and deal and U.finite(deal.cost) and (deal.qty or 0) > 0 then
             UI.common.tipDealLots(tooltip, deal, grey)
         end
@@ -287,9 +293,9 @@ ForeverFlip.classicWindow(function()
         if h and not bound and prefs.tooltipDemand ~= false then
             section("Demand")
             line("Your last scan", U.finite(market.scannedAt) and UI.age(market.scannedAt) or L("none yet"))
-            local at = chainAdvice and chainAdvice.net and chainAdvice.post or usual
+            local at = plan and plan.price or chainAdvice and chainAdvice.net and chainAdvice.post or usual
             if at then
-                UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
+                UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now, plan, flip)
             end
         end
         if h and not bound and prefs.tooltipReferences ~= false then
@@ -313,6 +319,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.tipCache = {
             classic = true,
+            listing = listing,
             link = link,
             key = key,
             stack = stack,

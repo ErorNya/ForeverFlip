@@ -495,7 +495,7 @@ local function openRows(j)
     j.groups, j.order, j.deferred, j.materials = {}, {}, {}, 0
     j.row, j.keys, j.ownerTags, j.links = {}, {}, {}, {}
     j.read, j.skipped, j.own, j.retainedRows = 0, 0, 0, 0
-    j.named, j.unreadable, j.missing, j.bids = nil, nil, nil, nil
+    j.named, j.unreadable, j.missing, j.bids, j.keptRows = nil, nil, nil, nil, nil
     j.waitBy, j.waitHead, j.waitTail, j.waitLeft = nil, nil, nil, nil
     -- Units of the player's own lots per item key; items with a row waiting for item data (ingest).
     j.ownUnits, j.held = {}, {}
@@ -564,6 +564,23 @@ local function beginReading(j, total)
         j.readAt - (j.at or j.readAt),
         early
     )
+end
+
+-- What the 15 seconds after the last auction are spent on: the rows still waiting, and how often the
+-- client had dropped an item it already loaded, so that it was asked for again.
+local function traceWait(j, name)
+    if F.Log.dev() then
+        local q = F.AH.queueStats()
+        F.Log.trace(
+            name,
+            "%d rows wait for item data, %d read by the kind kept; items asked %d, again %d, queued %d",
+            j.waitLeft or 0,
+            j.keptRows or 0,
+            q.sent,
+            q.again,
+            q.queued
+        )
+    end
 end
 
 -- Automatic full scan: as soon as the 15-minute cooldown ends while the auction house is open
@@ -825,28 +842,42 @@ local function prefetch(j)
         return
     end
     local history = F.Data.market(F.db, j.scope).history
-    local seen = j.prefetchSeen or {}
+    -- Items whose rows can be read without their data (F.AH.keptKind) are asked for last: it still
+    -- brings their names and current vendor prices.
+    local seen, late = j.prefetchSeen or {}, j.prefetchLate or {}
     local key = j.prefetchKey
     if key and history[key] == nil then
         key = nil
     end
     local done = budget(2, S.PREFETCH)
     for _ = 1, S.PREFETCH do
-        key = next(history, key)
-        if key == nil then
-            j.prefetched, j.prefetchSeen, j.prefetchKey = true, nil, nil
-            return
+        if not j.prefetchedKeys then
+            key = next(history, key)
+            j.prefetchedKeys = key == nil or nil
         end
-        local id = type(key) == "string" and tonumber(key:match("^[gci]:(%d+)"))
-        if id and not seen[id] then
-            seen[id] = true
+        if j.prefetchedKeys then
+            local id = table.remove(late)
+            if not id then
+                j.prefetched, j.prefetchSeen, j.prefetchLate, j.prefetchKey = true, nil, nil, nil
+                return
+            end
             F.AH.requestItem(id)
+        else
+            local id = type(key) == "string" and tonumber(key:match("^[gci]:(%d+)"))
+            if id and not seen[id] then
+                seen[id] = true
+                if F.AH.keptKind(id) then
+                    late[#late + 1] = id
+                else
+                    F.AH.requestItem(id)
+                end
+            end
         end
         if done() then
             break
         end
     end
-    j.prefetchSeen, j.prefetchKey = seen, key
+    j.prefetchSeen, j.prefetchLate, j.prefetchKey = seen, late, key
 end
 
 -- True when the game holds the item's data (else it is asked for, paced by F.AH.requestItem).
@@ -922,9 +953,22 @@ local function ingest(j, r, held, mine, name)
         if kind ~= "gear" and j.links and r.link and r.link ~= "" then
             j.links[r.id] = r.link
         end
+    elseif not g.link then
+        g.link = r.link -- its first lots were read before the item loaded
+    end
+    if r.kept then
+        j.keptRows = (j.keptRows or 0) + 1
     end
     local unit = r.buyout / r.count
     M.bucketAdd(g.buckets, unit, r.count)
+    -- Lot tracking retains a prefix. Keep price totals for the rest too
+    -- because every cheaper listing is in front of a resale.
+    if not (j.lots and r.band) or g.seq and #g.seq >= 3 * M.LOTS then
+        local p = math.floor(unit + 0.5)
+        local extra = g.extraPrices or {}
+        extra[p] = (extra[p] or 0) + r.count
+        g.extraPrices, g.extraLots = extra, (g.extraLots or 0) + 1
+    end
     if j.lots and r.band then
         -- Scan order is creation order: the sequence is what lot-by-lot sales tracking compares.
         local seq = g.seq or {}
@@ -991,10 +1035,10 @@ local function countReset(stats, reset, change)
     if (reset.perDay or 0) <= 0 then
         stats.resetNoSales = math.max(0, (stats.resetNoSales or 0) + change)
     end
-    if not U.finite(reset.sure) then
-        stats.resetNoSure = math.max(0, (stats.resetNoSure or 0) + change)
-    elseif reset.sure < M.SURE_UNLIKELY then
-        stats.resetLowSure = math.max(0, (stats.resetLowSure or 0) + change)
+    if not U.finite(reset.saleChance) then
+        stats.resetNoChance = math.max(0, (stats.resetNoChance or 0) + change)
+    elseif reset.saleChance < M.SALE_UNLIKELY then
+        stats.resetLowChance = math.max(0, (stats.resetLowChance or 0) + change)
     end
 end
 
@@ -1037,6 +1081,7 @@ local function scanVendor(j, id)
         j.stats.vendorLookups = (j.stats.vendorLookups or 0) + 1
     end
     local value = F.AH.vendorPrice(id)
+    F.AH.keepKind(id)
     if value then
         if prices then
             prices[id] = value
@@ -1115,6 +1160,21 @@ local function finish(j, done)
     local history = market.history
     local now = j.finishAt
     local deals, stats = j.deals, j.stats
+    if not j.saleBooks then
+        local previous = S.last and S.last.scope == j.scope and S.last.saleBooks
+        j.saleBooks = {}
+        if previous then
+            if (j.unreadable or 0) > 0 then
+                j.saleBooks = previous
+            elseif j.unread then
+                for key, book in pairs(previous) do
+                    if j.unread[book.id] then
+                        j.saleBooks[key] = book
+                    end
+                end
+            end
+        end
+    end
     local slice = { why = {}, reviews = j.reviews, waitGear = j.waitGear }
     local dayPool = j.compact and {}
     while j.cursor <= #j.order do
@@ -1131,7 +1191,7 @@ local function finish(j, done)
         local value = complete and M.bucketValue(g.buckets) or nil
         local h = history[key]
         -- Every item of the house gets a history, a single lot too: most gear is listed one at a
-        -- time, and without one it had no price, no sales and no Sure of its own (an empty
+        -- time, and without one it had no price, no sales and no Sale chance of its own (an empty
         -- tooltip). A rarely traded item keeps no daily records (below), and S.stale forgets it
         -- after 14 days unseen.
         if complete and not h and g.units >= 1 then
@@ -1197,7 +1257,7 @@ local function finish(j, done)
             h.mo = M.ringPut(h.mo, day, price, M.MONTH_KEPT)
         end
         -- Price checks keep rows for five minutes. The history already holds the packed lots.
-        g.market, g.buckets, g.seq, g.owners = value, nil, nil, nil
+        g.market, g.buckets, g.owners = value, nil, nil
         j.listed[key] = g.units or 1
         stats.items = stats.items + 1
         local vendor, vendorKnown = scanVendor(j, g.id)
@@ -1211,7 +1271,12 @@ local function finish(j, done)
         end
         g.scope = j.scope
         slice.reviews = complete and j.reviews or nil
+        slice.incomplete = not complete or (j.unreadable or 0) > 0
+        slice.saleBooks = not slice.incomplete and j.saleBooks or nil
+        -- The history keeps M.LOTS lots, so a later reprice could not count the ones past them.
+        slice.keepBook = j.lots and g.extraLots
         local deal, reason, medianWhy = F.Deals.evaluate(g, vendor, h, now, slice)
+        g.seq, g.extraPrices, g.extraLots = nil, nil, nil
         if vendor and low and low < vendor then
             vendorResult(stats, deal, reason, slice.why)
         end
@@ -1715,8 +1780,8 @@ local function beginFinish(j, now)
         depositDrops = 0,
         resetWeak = 0,
         resetNoSales = 0,
-        resetNoSure = 0,
-        resetLowSure = 0,
+        resetNoChance = 0,
+        resetLowChance = 0,
     }
     -- The history is written from here on: the request is over, so nothing reads the list again
     -- (S.resume after a reload) and books its sales a second time.
@@ -1879,7 +1944,8 @@ local function reprice()
     end
     local history = F.Data.market(F.db, last.scope).history
     local done = budget(2, 100)
-    local slice = { why = {} }
+    -- With unreadable rows no item is known to have all its lots.
+    local slice = { why = {}, fromScan = (last.unreadable or 0) == 0 }
     while true do
         local key, group = next(groups, work.cursor)
         if not key then
@@ -2778,10 +2844,12 @@ local function stepScan()
         end
         j.state, j.recoverUntil, j.recoverCap = "recovering", now + S.RECOVER, now + S.RECOVER_MAX
         j.recoverNews = now
+        traceWait(j, "scan.waits")
         return
     end
     if j.state == "recovering" then
         if recover(j, now) then
+            traceWait(j, "scan.waited")
             beginFinish(j, now)
         elseif j.recoverRows then
             -- Finish identifying the remaining rows before marking timed-out IDs unread.
@@ -2875,6 +2943,8 @@ local function stepScan()
             reviews = j.reviews,
             -- Units of every item listed in the scan, by key (kept in memory only).
             listed = j.listed,
+            saleBooks = j.saleBooks,
+            unreadable = j.unreadable,
             -- Items whose rows could not be read: `listed` tells nothing about them.
             unread = j.unread,
             -- Every item's cheapest lots, for 5 minutes: they stand for a price search of an item
@@ -3023,9 +3093,19 @@ function S.save()
             end
         end
     end
-    local deals = {}
+    -- Books are immutable. Keep only the ones behind saved deals, never the
+    -- scan's full listing cache or a reference to the mutable item history.
+    local deals, books = {}, {}
     for _, d in ipairs(F.Deals.list) do
         deals[#deals + 1] = saveRoute(d)
+        if last.saleBooks and last.saleBooks[d.key] then
+            books[d.key] = last.saleBooks[d.key]
+        end
+    end
+    for key, item in pairs(last.saleBooks or {}) do
+        if F.Disenchant.isMaterial(item.id) then
+            books[key] = item
+        end
     end
     F.Data.market(F.db, last.scope).last = {
         at = last.at,
@@ -3040,6 +3120,7 @@ function S.save()
         stats = U.copy(last.stats),
         reviews = U.copy(last.reviews),
         deals = deals,
+        saleBooks = books,
         pool = pool,
         hot = S.hot,
     }
@@ -3081,6 +3162,69 @@ local function recoverDealPrice(history, saved, deal, now)
     end
     h.scan = { at = at, market = deal.market, recovered = true }
     history[key] = h
+end
+
+local function savedBook(book, scope, key, at)
+    if
+        type(book) ~= "table"
+        or book.scope ~= scope
+        or book.key ~= key
+        or not U.finite(book.at)
+        or not U.finite(at)
+        or book.at > at
+        or type(book.counts) ~= "table"
+        or type(book.history) ~= "table"
+        or not U.finite(book.units)
+        or not U.finite(book.lots)
+        or not U.finite(book.trust)
+        or not U.finite(book.cheap)
+        or not U.finite(book.id)
+        or book.rounds and not U.finite(book.rounds)
+    then
+        return
+    end
+    local units = 0
+    for p, n in pairs(book.counts) do
+        if not U.finite(p) or p <= 0 or not U.finite(n) or n < 1 then
+            return
+        end
+        units = units + n
+    end
+    local q = book.quote
+    if
+        q
+        and (
+            type(q) ~= "table"
+            or not U.finite(q.rate)
+            or not U.finite(q.at)
+            or not U.finite(q.shelf)
+            or not U.finite(q.hours)
+            or type(q.history) ~= "table"
+        )
+    then
+        return
+    end
+    if units == book.units then
+        return book
+    end
+end
+
+local function restoreForecast(route)
+    if route.mode ~= "flip" and route.mode ~= "median" then
+        return
+    end
+    -- Earlier versions ranked a different quantity or listing period. Never
+    -- use that profit or percentage as a prediction for the restored route.
+    F.Release38.clearDeal(route)
+    local c, p = route.forecast, route.saleChance
+    if
+        type(c) ~= "table"
+        or not U.finite(c.at)
+        or c.key ~= route.key
+        or p ~= nil and (not U.finite(p) or p < 0 or p > 1)
+    then
+        route.forecast, route.saleChance, route.chanceParts, route.ev = nil, nil, nil, nil
+    end
 end
 
 function S.restore(scope)
@@ -3149,6 +3293,7 @@ function S.restore(scope)
     S.last = {
         at = saved.at,
         scope = scope,
+        saleBooks = {},
         total = saved.total or 0,
         partial = saved.partial,
         read = saved.read or 0,
@@ -3173,11 +3318,17 @@ function S.restore(scope)
         S.last.restoreReviews = { checked = {}, sellers = F.Sellers.revision or 0, gearOnly = gearOnly }
     end
     S.hot = type(saved.hot) == "table" and saved.hot or {}
+    if type(saved.saleBooks) == "table" then
+        for key, item in pairs(saved.saleBooks) do
+            S.last.saleBooks[key] = savedBook(item, scope, key, saved.at)
+        end
+    end
     local deals, now = {}, clock()
     for _, d in ipairs(saved.deals or {}) do
         recoverDealPrice(market.history, S.last, d, now)
         -- A check from an earlier session says nothing about the lots now.
         for route in F.Deals.eachRoute(d) do
+            restoreForecast(route)
             route.verified, route.tried, route.provisional, route.rows = nil, nil, nil, nil
         end
         deals[#deals + 1] = F.Deals.restoreAllowed(d)

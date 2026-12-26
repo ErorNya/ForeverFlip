@@ -122,7 +122,7 @@ end
 -- Forever Flip's tooltip block is replaced by a short warning once the house's scan data
 -- are a day old. Fresh data come either way, and either is enough: a complete full scan in the
 -- game (scannedAt; older saved data: peak.at) or a scan of the house brought by the Sync helper
--- (syncScanAt, Raw.importCommunity). Sync is optional. Prices, Sure, Est/day, analytics and advice
+-- (syncScanAt, Raw.importCommunity). Sync is optional. Prices, Sale chance, Est/day, analytics and advice
 -- all come from those data. The game's own lines and other addons' lines are left alone.
 UI.STALE_AFTER = 24 * 3600
 
@@ -750,7 +750,7 @@ function UI.disenchantLow(id, now)
     return math.floor(total)
 end
 
-function UI.chainFor(key, id, advice, now, qty, crafts)
+function UI.chainFor(key, id, advice, now, qty, crafts, plan)
     local c = chainEntry(key)
     local net = advice and (advice.belowFloor and advice.marketNet or advice.net)
     local vendor, post, disenchant = advice and advice.vendor, advice and advice.post, advice and advice.disenchant
@@ -763,6 +763,8 @@ function UI.chainFor(key, id, advice, now, qty, crafts)
         and c.net == net
         and c.qty == qty
         and c.post == post
+        and c.plan == plan
+        and c.duration == F.db.settings.duration
         and c.vendor == vendor
         and c.disenchant == disenchant
         and (not crafts or (c.craft == (craft and craft.value) and c.name == (craft and craft.name)))
@@ -772,17 +774,21 @@ function UI.chainFor(key, id, advice, now, qty, crafts)
     if not crafts then
         craft = UI.craftRoute(id)
     end
-    -- The one Sure of the item: the units to sell at the price to post (Deals.sellQty), as the
-    -- Demand line, the deal line and Selling -> My items.
-    local sure
-    if U.finite(post) then
-        sure = F.Deals.sureAt(key, post, now)
+    -- The Sale chance uses the whole quantity to post and the duration selected for that post.
+    local saleChance
+    local duration, hours
+    if plan then
+        saleChance = plan.chance
+    elseif U.finite(post) then
+        duration = F.Trade.durationFor(key, qty, post)
+        hours = duration and F.Compat.auctionHours(duration)
+        saleChance = F.Deals.saleChanceAt(key, post, now, qty, nil, hours)
     end
     -- A minimum above the market only lifts the price posted: the route is judged at the market
     -- (as Market.sellRoutes and the Best column), or a vendor item would read as an auction one.
     local chain = F.Market.chainRoutes({
         auction = net,
-        sure = sure,
+        saleChance = saleChance,
         post = post,
         vendor = vendor,
         disenchant = disenchant,
@@ -790,6 +796,7 @@ function UI.chainFor(key, id, advice, now, qty, crafts)
     })
     c.at, c.net, c.qty, c.chain = now, net, qty, chain
     c.post, c.vendor, c.disenchant = post, vendor, disenchant
+    c.plan, c.duration = plan, F.db.settings.duration
     c.craft, c.name = craft and craft.value, craft and craft.name
     return chain
 end
@@ -806,12 +813,12 @@ local function chainLabel(r)
     if r.route == "craft" and r.name then
         label = label .. ": " .. r.name
     elseif r.route == "auction" then
-        local sure = U.finite(r.sure) and string.format(L("Sure %d%%"), UI.pct(r.sure))
+        local saleChance = U.finite(r.saleChance) and string.format(L("Sale chance %d%%"), UI.pct(r.saleChance))
         if U.finite(r.post) then
             -- The price to post and, on the right, what it brings after the cut.
             label = string.format(L("Auction house at %s, after the cut"), U.money(r.post))
         end
-        label = label .. " (" .. (sure or L("Sure unknown")) .. ")"
+        label = label .. " (" .. (saleChance or L("Sale chance unknown")) .. ")"
     end
     return label
 end
@@ -1157,7 +1164,7 @@ function UI.common.tipAdvice(id, key, h, advice, flip)
     return chainAdvice, why
 end
 
--- The price of one unit of the lots a deal buys: its count and profit are on the row, and the one Sure is
+-- The price of one unit of the lots a deal buys: its count and profit are on the row, and the one Sale chance is
 -- under Demand.
 function UI.common.tipDealLots(tooltip, deal, grey)
     local each = math.floor(deal.cost / deal.qty + 0.5)
@@ -1174,9 +1181,9 @@ end
 
 function UI.common.unlikelyNote(entry)
     return string.format(
-        L("At %s the auction house is unlikely to sell (Sure %d%%): wait for buyers or a lower price."),
+        L("At %s the auction house is unlikely to sell (Sale chance %d%%): wait for buyers or a lower price."),
         U.money(entry.post or 0),
-        UI.pct(entry.sure or 0)
+        UI.pct(entry.saleChance or 0)
     )
 end
 
@@ -1185,10 +1192,10 @@ function UI.common.tipSold(line, h, at)
     line("Recent sales", e and string.format(L("%d (%d units)"), e.buys, math.floor(e.units + 0.5)) or L("none seen"))
 end
 
--- Units sold a day at a price, the purchases seen and the one Sure there.
-function UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
+-- Units sold a day at a price, the purchases seen and the Sale chance there.
+function UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now, plan, flip)
     local s = F.Deals.rateOf(key, h, at, now, sellQty)
-    -- The sample behind Est./day and Sure; below the thresholds the reason, not a number.
+    -- The sample behind Est./day and Sale chance; below the thresholds the reason, not a number.
     local q = F.Market.quality(h, at, now)
     -- The same number as the Deals column (UI.perDayText); "~" and the reason while it rests
     -- on too few scans.
@@ -1209,14 +1216,23 @@ function UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
         line("Estimated sales / day", L("not measured yet (needs two scans)"))
     end
     UI.common.tipSold(line, h, at)
-    -- The one Sure of the item at the recommended price (Deals.sureAt).
-    local sure, approx = F.Deals.sureOf(key, at, sellQty, now)
-    local text = L("Sure unknown")
-    if sure then
-        text = L("Sure") .. " " .. (approx and UI.sureEstimateText(sure) or UI.sureText(sure))
+    -- The whole Sale chance at the recommended price (Deals.saleChanceOf).
+    local saleChance, approx, parts
+    if plan then
+        saleChance, approx = plan.chance, plan.approx
+    elseif flip and flip.exit == at then
+        saleChance, approx, parts = F.Deals.dealSaleChance(flip, now)
+    else
+        local duration = F.Trade.durationFor(key, sellQty, at)
+        saleChance, approx, parts = F.Deals.saleChanceOf(key, at, sellQty, now, nil, F.Compat.auctionHours(duration))
     end
-    line("Sure", string.format(L("Sells at %s - %s"), U.money(at), text))
-    local _, parts = F.Deals.sureAt(key, at, now)
+    local text = L("Sale chance unknown")
+    if saleChance then
+        text = L("Sale chance")
+            .. " "
+            .. (approx and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance))
+    end
+    line("Sale chance", string.format(L("Sells at %s - %s"), U.money(at), text))
     local war = UI.warNote(parts)
     if war then
         tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
@@ -1416,12 +1432,13 @@ function UI.common.tipTrend(tooltip, h, now, ref, grey, line)
 end
 
 function UI.common.tipGearDemand(key, now, market, at, section, line)
-    -- Gear with no scan data of its own (one ending nobody sells now): Est./day and Sure of its
-    -- other endings, else of gear of about the same price, as My items shows them (~).
+    -- Gear with no scan data of its own uses one batch forecast from similar endings.
     local item = U.parseKey(key)
-    local other = item and item.kind == "gear" and F.Deals.siblingEstimate(key, now)
-    if not other and item and item.kind == "gear" and U.finite(at) and at > 0 then
-        other = F.Deals.peerEstimate(at, now)
+    local other
+    if item and item.kind == "gear" and U.finite(at) and at > 0 then
+        local hours = F.Compat.maxAuctionHours()
+        local qty = F.Deals.sellQty(nil, key)
+        other = F.Deals.otherEstimate(key, at, qty, now, nil, hours)
     end
     if other then
         section("Demand")
@@ -1431,11 +1448,12 @@ function UI.common.tipGearDemand(key, now, market, at, section, line)
         line("Estimated sales / day", "~" .. UI.perDayText(other.perDay or 0), from)
         if U.finite(at) then
             line(
-                "Sure",
+                "Sale chance",
                 string.format(
                     L("Sells at %s - %s"),
                     U.money(at),
-                    U.finite(other.sure) and (L("Sure") .. " ~" .. UI.pct(other.sure) .. "%") or L("Sure unknown")
+                    U.finite(other.saleChance) and (L("Sale chance") .. " ~" .. UI.pct(other.saleChance) .. "%")
+                        or L("Sale chance unknown")
                 ),
                 from
             )
@@ -1511,7 +1529,7 @@ end
 --   Selling      vendor, lowest and median auction prices, craft and disenchant values (and what
 --                they bring at the lowest prices now), the best and worst time to buy, and the
 --                recommendation (the production chain's best route), then a deal on the list now
---   Demand       the last scan, sales a day, purchases seen, Sure at the post price
+--   Demand       the last scan, sales a day, purchases seen, Sale chance at the post price
 --   References   community data, the 14-day median / mean, trends
 --   situational  your stock and auctions
 function UI.tooltipLines(tooltip, data)
@@ -1532,7 +1550,7 @@ function UI.tooltipLines(tooltip, data)
     end
     local id = tonumber(link:match("item:(%d+)"))
     local key = id and F.AH.keyFor(id, link)
-    local row, view = UI.rowTip, nil
+    local row, view, listing = UI.rowTip, nil, nil
     if
         row
         and row.id == id
@@ -1541,6 +1559,7 @@ function UI.tooltipLines(tooltip, data)
     then
         key = row.key
         view = rawget(row.owner, "dealView")
+        listing = rawget(row.owner, "bestWay")
         if view and view.listing and view.key == key then
             UI.listingTooltip(tooltip, view)
             return
@@ -1572,6 +1591,7 @@ function UI.tooltipLines(tooltip, data)
         and kept.owner == owner
         and (kept.version == version or UI.tipHolds(kept, moment))
         and kept.view == view
+        and kept.listing == listing
         and kept.deal == deal
         and kept.moneyStyle == prefs.moneyStyle
         and kept.check == F.Trade.prices[key]
@@ -1680,9 +1700,14 @@ function UI.tooltipLines(tooltip, data)
     else
         flip = UI.common.tipResale(deal, key)
     end
+    local plan = listing and listing.plan
+    if plan then
+        flip, advice = nil, listing.display or listing.quote
+    end
     local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
-    local sellQty = F.Deals.sellQty(flip, key)
-    local best, _, bestRoute, bestEntry, close = recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts))
+    local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
+    local best, _, bestRoute, bestEntry, close =
+        recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan))
     if view and U.finite(view.cost) and (view.qty or 0) > 0 then
         offerLines(view, section, line)
         if view.exit > 0 then
@@ -1695,13 +1720,13 @@ function UI.tooltipLines(tooltip, data)
             end
         end
         if not view.review and (view.mode == "vendor" or view.mode == "flip") then
-            line("Sure", view.approx and view.sure and UI.sureEstimateText(view.sure) or UI.sureText(view.sure))
+            local chance = view.saleChance
+            line(
+                "Sale chance",
+                view.approx and chance and UI.saleChanceEstimateText(chance) or UI.saleChanceText(chance)
+            )
             if view.mode == "flip" then
-                local all, units = F.Deals.stackSure(view.deal, now)
-                if all then
-                    line(string.format(L("Sure, all %d"), units), UI.sureText(all))
-                end
-                local _, parts = F.Deals.sureAt(key, view.exit, now)
+                local parts = view.chanceParts
                 local war = UI.warNote(parts)
                 if war then
                     tooltip:AddLine("  " .. UI.C.warn .. war .. "|r")
@@ -1724,9 +1749,12 @@ function UI.tooltipLines(tooltip, data)
     if h and not bound and prefs.tooltipDemand ~= false then
         section("Demand")
         line("Your last scan", U.finite(market.scannedAt) and UI.age(market.scannedAt) or L("none yet"))
-        local at = view and view.exit or chainAdvice and chainAdvice.net and chainAdvice.post or usual
+        local at = view and view.exit
+            or plan and plan.price
+            or chainAdvice and chainAdvice.net and chainAdvice.post
+            or usual
         if at and not view then
-            UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now)
+            UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now, plan, flip)
         elseif view and view.mode == "flip" and at and at > 0 then
             UI.common.tipSold(line, h, at)
         end
@@ -1769,6 +1797,7 @@ function UI.tooltipLines(tooltip, data)
         owner = owner,
         version = version,
         view = view,
+        listing = listing,
         deal = deal,
         moneyStyle = prefs.moneyStyle,
         check = F.Trade.prices[key],
@@ -1930,7 +1959,12 @@ function UI.tooltips()
             end
         end
         try(UI.readKeep, tooltip, data)
+        local kept, started = UI.tipCache, F.Log.dev() and F.Log.ms()
         try(F.Data.reading, UI.tooltipLines, tooltip, data)
+        -- The game redraws an open tooltip every second: only a block worked out anew is timed.
+        if started and UI.tipCache and UI.tipCache ~= kept then
+            F.Log.stat("tooltip.ms", F.Log.ms() - started)
+        end
         try(UI.writeKeep, tooltip)
     end
     if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then

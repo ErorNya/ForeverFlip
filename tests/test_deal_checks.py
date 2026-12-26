@@ -371,47 +371,47 @@ class VersionPriceTests(unittest.TestCase):
         assert(got and #got == 0, 'none of its versions listed: nobody sells it')""")
 
 
-class SureCacheTests(unittest.TestCase):
-    """V24-e: one Sure for an item and a price, kept between the tooltip's questions."""
+class ChanceCacheTests(unittest.TestCase):
+    """V24-e: one Sale chance for an item and a price, kept between the tooltip's questions."""
 
-    def test_each_price_keeps_one_entry_whatever_the_quantity(self):
+    def test_each_price_reuses_the_same_quantity_and_time(self):
         run(BASE + '''fullScan()
-        local n, conf = 0, F.Market.confidence
-        F.Market.confidence = function(...) n = n + 1; return conf(...) end
-        for _ = 1, 3 do D.sureAt('c:10', 100, now); D.sureAt('c:10', 100, now) end
+        local n, conf = 0, F.Market.saleChance
+        F.Market.saleChance = function(...) n = n + 1; return conf(...) end
+        for _ = 1, 3 do D.saleChanceAt('c:10', 100, now); D.saleChanceAt('c:10', 100, now) end
         assert(n == 1, n)
-        D.sureAt('c:10', 100, now + D.SURE_KEEP)
+        D.saleChanceAt('c:10', 100, now + D.CHANCE_KEEP)
         assert(n == 2, 'still expires')''')
 
-    def test_kept_sure_does_not_replay_the_sales_log(self):
+    def test_cached_sale_chance_does_not_replay_the_sales_log(self):
         run(BASE + '''local M, key, h = F.Market, 'c:10', {}
         F.Data.market(F.db, F.Engine.scope()).history[key] = h
         M.recordSales(h, {[90]=1, [100]=2, [120]=3}, 3600, now-21600)
         h.sales.log = {'0:90:1:p', '0:100:2:l', '0:120:3:p'}
-        local first, original = D.sureAt(key, 120, now)
-        local count = D.sureComputed
+        local first, original = D.saleChanceAt(key, 120, now)
+        local count = D.chanceComputed
         for i = 1, 10 do
-            local actual, detail = D.sureAt(key, 120, now+i)
+            local actual, detail = D.saleChanceAt(key, 120, now+i)
             assert(actual == first and detail == original)
         end
-        assert(D.sureComputed == count and original.age == 21600)
-        local refreshed = D.sureAt(key, 120, now + D.SURE_KEEP)
-        assert(D.sureComputed == count + 1 and refreshed < first)''')
+        assert(D.chanceComputed == count and original.age == 21600)
+        local refreshed = D.saleChanceAt(key, 120, now + D.CHANCE_KEEP)
+        assert(D.chanceComputed == count + 1 and refreshed < first)''')
 
     def test_queue_and_own_stock_expire_even_while_the_price_is_cached(self):
         run(BASE + '''local M, key, h = F.Market, 'c:10', {lots='80:4:1'}
         F.Data.market(F.db, F.Engine.scope()).history[key] = h
         h.lotsAt = now - M.LISTED_AGE
         M.recordSales(h, {[100]=3}, 3600, now)
-        local first = D.sureAt(key, 100, now)
-        local clear = D.sureAt(key, 100, now+1)
-        assert(clear > first and clear == M.confidence(h, 100, 1, now+1, 1))
+        local first = D.saleChanceAt(key, 100, now)
+        local clear = D.saleChanceAt(key, 100, now+1)
+        assert(clear > first and clear == M.saleChance(h, 100, 1, now+1, 1))
         local c = F.Engine.char()
         c.positions[key] = {qty=1, since=now+1-86400}
-        local held = D.sureAt(key, 100, now+2)
-        assert(held < clear and held == M.confidence(h, 100, 1, now+2, 0.5))
+        local held = D.saleChanceAt(key, 100, now+2)
+        assert(held < clear and held == M.saleChance(h, 100, 1, now+2, 0.5))
         c.stats[key] = {lastSale=now+2}
-        assert(math.abs(D.sureAt(key, 100, now+2) - clear) < 1e-6)''')
+        assert(math.abs(D.saleChanceAt(key, 100, now+2) - clear) < 1e-6)''')
 
     def test_the_site_rate_and_the_quantity_of_similar_items_can_change_between_draws(self):
         run(BASE + '''local M, key, h = F.Market, 'c:10', {}
@@ -419,41 +419,41 @@ class SureCacheTests(unittest.TestCase):
         m.history[key], m.siteAt = h, now - 7*3600
         h.lots, h.lotsAt = '80:3:1', now
         h.community = {at=m.siteAt, s=2, h=24}
-        local old = D.siteSure(key, 100, 1, now)
-        local current = D.siteSure(key, 100, 1, now+1)
-        assert(old == current, 'site Sure stays cached for its short keep')
+        local old = D.siteChance(key, 100, 1, now)
+        local current = D.siteChance(key, 100, 1, now+1)
+        assert(old == current, 'site Sale chance stays cached for its short keep')
         h.community.s, h.community.at, m.siteAt = 4, now, now
-        local changed = D.siteSure(key, 100, 1, now+1)
-        assert(changed ~= old and changed == M.rateConfidence(h, 4 * D.SITE_SHARE.c, 24, 100, 1, now+1, now, 1))
+        local changed = D.siteChance(key, 100, 1, now+1)
+        assert(changed ~= old and changed == M.rateSaleChance(h, 4 * D.SITE_SHARE.c, 24, 100, 1, now+1, now, 1))
         D.peerRate = function() return 2, 5 end
         local single = D.otherEstimate(key, 100, 1, now)
         local stack = D.otherEstimate(key, 100, 20, now)
-        assert(single.sure > stack.sure and single.perDay == stack.perDay)''')
+        assert(single.saleChance > stack.saleChance and single.perDay == stack.perDay)''')
 
     def test_prices_run_out_at_different_times_within_the_keep(self):
         run(BASE + '''fullScan()
-        local n, conf = 0, F.Market.confidence
-        F.Market.confidence = function(...) n = n + 1; return conf(...) end
+        local n, conf = 0, F.Market.saleChance
+        F.Market.saleChance = function(...) n = n + 1; return conf(...) end
         local life = {}
         for _, price in ipairs({100, 137, 251, 999}) do
-            D.sureCache = {}
+            D.chanceCache = {}
             n = 0
-            D.sureAt('c:10', price, now)
+            D.saleChanceAt('c:10', price, now)
             local t = 0
-            while n == 1 and t <= D.SURE_KEEP do t = t + 1; D.sureAt('c:10', price, now + t) end
-            assert(t >= D.SURE_KEEP * (1 - D.SURE_SPREAD) and t <= D.SURE_KEEP, price .. ' kept ' .. t)
+            while n == 1 and t <= D.CHANCE_KEEP do t = t + 1; D.saleChanceAt('c:10', price, now + t) end
+            assert(t >= D.CHANCE_KEEP * (1 - D.CHANCE_SPREAD) and t <= D.CHANCE_KEEP, price .. ' kept ' .. t)
             life[t] = true
         end
         local kinds = 0
         for _ in pairs(life) do kinds = kinds + 1 end
         assert(kinds > 1, 'a page of deals no longer runs out all at once')''')
 
-    def test_equal_time_corrections_and_clock_rollback_invalidate_cached_sure(self):
+    def test_equal_time_corrections_and_clock_rollback_invalidate_cached_sale_chance(self):
         run(BASE + '''local h = {sales = {pairs=2, at=now, watched=1}, lotsAt=now, lots="99:1:0"}
         F.Data.market(F.db, F.Engine.scope()).history["c:10"] = h
         local n = 0
-        F.Market.confidence = function() n = n + 1; return n/10 end
-        local function read(t) return D.sureAt("c:10",100,t or now) end
+        F.Market.saleChance = function() n = n + 1; return n/10 end
+        local function read(t) return D.saleChanceAt("c:10",100,t or now) end
         assert(read() == 0.1 and read() == 0.1)
         h.sales = {pairs=2, at=now, watched=1}
         assert(read() == 0.2)
@@ -462,9 +462,9 @@ class SureCacheTests(unittest.TestCase):
         h.sales.watched = 2
         assert(read() == 0.4)
         assert(read(now-1) == 0.5 and read() == 0.5)
-        assert(D.sureAt("c:10",nil,now) == nil)
+        assert(D.saleChanceAt("c:10",nil,now) == nil)
         D.clear()
-        assert(not next(D.sureCache))''')
+        assert(not next(D.chanceCache))''')
 
 
 class LearnTests(unittest.TestCase):

@@ -18,16 +18,12 @@ local function check(evaluate, remaining)
     local d = assert(evaluate(rows, ctx))
     assert(original == h.lots)
     local after = { sales = h.sales, flow = h.flow, lots = M.packLots(remaining), lotsAt = now }
-    local chance = M.confidence(after, d.exit, d.qty + (ctx.held or 0), now)
+    local chance = M.saleChance(after, d.exit, d.qty + (ctx.held or 0), now)
     local normal = math.min(ctx.usual, ctx.saleCap or ctx.usual)
     local ev = M.expectedProfit(M.net(d.exit, d.qty), d.cost, d.risk, chance, 0, M.net(normal, d.qty))
     assert(math.abs(d.ev - ev) < 1e-8, d.ev .. ' vs ' .. ev)
-    if d.strategy == 'median' then
-        local sure, parts = M.confidence(h, d.exit, 1, now)
-        local low, high = M.sureLimits(sure, parts)
-        assert(d.sure == sure and d.sureLow == low and d.sureHigh == high)
-    end
-    assert(d.evSure == chance)
+    assert(d.saleChance == chance and d.forecast.qty == d.qty + (ctx.held or 0))
+    assert(d.saleChance and d.forecast.hours == M.MAX_LISTING_HOURS and d.forecast.price == d.exit)
     return d
 end
 """
@@ -41,8 +37,8 @@ class PurchaseCompetitionTests(unittest.TestCase):
             for _, evaluate in ipairs({ M.evaluate, M.evaluateMedian }) do
                 local d = check(evaluate, { 10000, 1, 3 })
                 assert(d.qty == 3 and rows[1].qty == 3)
-                local before, p = M.confidence(h, d.exit, d.qty + held, now)
-                assert(p.ahead == 3 and d.evSure >= before)
+                local before, p = M.saleChance(h, d.exit, d.qty + held, now)
+                assert(p.ahead == 3 and d.saleChance >= before)
             end
         end
         """)
@@ -81,8 +77,8 @@ class PurchaseCompetitionTests(unittest.TestCase):
         h.sales = nil
         h.flow = { at = now, sold = { 3, 3, 3, 3 }, hours = 20, market = 10000, pairs = 2 }
         local d = check(M.evaluate, { 10000, 1, 3 })
-        local before, p = M.confidence(h, d.exit, d.qty, now)
-        assert(p.flow and p.ahead == 3 and d.evSure >= before)
+        local before, p = M.saleChance(h, d.exit, d.qty, now)
+        assert(p.flow and p.ahead == 3 and d.saleChance >= before)
         """)
 
     def test_expired_lots_do_not_influence_a_new_candidate(self):

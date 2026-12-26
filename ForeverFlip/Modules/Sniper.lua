@@ -482,27 +482,35 @@ local function limits(s)
     }
 end
 
+-- Whether the player switched off any kind of item, and whether the kind of this one is (Settings, Sniper).
+-- F.Deals.listsKind asks it for the pages of Deals.
+function S.skipsKinds()
+    local s = F.db.settings
+    return s.sniperNoGear or s.sniperNoMaterials or s.sniperNoConsumables or s.sniperNoRecipes or s.sniperNoOther
+end
+function S.skipsKind(key, id)
+    local s = F.db.settings
+    if key:sub(1, 2) == "g:" then
+        return s.sniperNoGear
+    elseif not S.skipsKinds() then
+        return false
+    end
+    local class = F.Compat.itemClass(id)
+    if class == 2 or class == 4 then
+        return s.sniperNoGear
+    end
+    return class and s[KINDS[class] or "sniperNoOther"]
+end
+
 -- What the player asked the sniper and the quick scan to leave out (Settings, Sniper): `price` of a
 -- unit and `qty`, the units on sale, are judged when known. What the shopping list or a buy-out order
 -- names is still looked for.
 local function skipped(key, id, price, qty, l)
-    local s = F.db.settings
-    local gear = key:sub(1, 2) == "g:"
-    local out = gear and s.sniperNoGear
-    if not out and price then
-        out = l.min and price < l.min or l.max and price > l.max
-    end
+    local out = price and (l.min and price < l.min or l.max and price > l.max)
     if not out and qty and l.units and key:sub(1, 2) == "c:" then
         out = qty < (l.ofStack and l.units * (tonumber((select(8, U.itemInfo(id)))) or 1) or l.units)
     end
-    if
-        not out
-        and not gear
-        and (s.sniperNoMaterials or s.sniperNoConsumables or s.sniperNoRecipes or s.sniperNoOther)
-    then
-        local class = F.Compat.itemClass(id)
-        out = class and class ~= 2 and class ~= 4 and s[KINDS[class] or "sniperNoOther"]
-    end
+    out = out or S.skipsKind(key, id)
     return out and not (F.Shopping and F.Shopping.entry(key)) or false
 end
 

@@ -18,15 +18,11 @@ end
 -- When another seller lists an item cheaper than the player's auction, every way out is priced and
 -- the player chooses. Each option's value is its expected money, from the item's measured sales.
 --
--- Sales. The figures are those of Deals: the site's while its hours lead the player's own scans
--- (Deals.siteLeads), else the units n sold at or above a price in the h hours the full scans watched,
--- (n + 1/2) / (h + M.PRIOR_HOURS) a day, else the estimate of similar items. The units sold in t
--- hours at such a rate follow M.rateChances: sales come in bursts, so the chances stay wide however
--- many were counted.
--- Buyers take the cheapest lots first, whatever the lot behind them asks. So a lot of qty units behind
--- k cheaper ones (other sellers' and the player's own) sells whole when buyers of any price take
--- k + qty units and buyers of its own price take qty: the smaller chance counts (M.behind). A stack
--- sells in part: E[units] is the sum of the chances of each (M.expectedSold).
+-- When scans measure the item, Market.saleChance supplies the distribution
+-- of units sold, including the cheaper queue. For imported rates Market.rateTail
+-- uses the shelf rate for that queue. Each option uses its own listing time.
+-- The chance for the whole lot is tail(qty). The expected number sold includes
+-- partial fills and determines the value of the remaining stock.
 --
 -- Deposits come back with a sale and are lost on expiry or cancel. Unsold units come back by mail
 -- and are worth what posting them again brings (F.Trade.quote), at least a merchant's price.
@@ -95,12 +91,16 @@ function T.estimatedDemand(key, h, price, qty)
         return nil
     end
     local source = e.siteAt and "site" or e.churn and "listings" or (e.sibling or e.peers) and "similar" or "scans"
-    return { perDay = e.perDay, estimated = source }
-end
-
--- Chances of the units bought in `t` hours at the demand `d` (M.demandAt, T.estimatedDemand).
-local function chances(d, t)
-    return M.rateChances(d.sold and (d.sold + 0.5) / (d.hours + M.PRIOR_HOURS) * 24 or d.perDay, t)
+    return {
+        perDay = e.perDay,
+        estimated = source,
+        -- Keep the source timestamp with the estimate. The common tail applies the
+        -- same freshness weight as Deals, including to a site-only forecast.
+        at = e.siteAt or e.at,
+        siteAt = e.siteAt,
+        hours = e.hours,
+        sold = e.sold,
+    }
 end
 
 function T.fightPlan(a)
@@ -187,11 +187,41 @@ function T.fightPlan(a)
     -- Buyers of whatever is cheapest: they clear the lots in front of this one.
     local shelf = known and demandAt(cheapest) or d
     if d.estimated == "site" then
-        shelf = { perDay = M.shelfRate(h, shelf.perDay, now) }
+        shelf = {
+            perDay = M.shelfRate(h, shelf.perDay, now),
+            estimated = "site",
+            at = shelf.at,
+        }
     end
-    -- Chances of a lot at the price of `demand` behind `before` units, for `t` hours.
-    local function lotChances(demand, before, t)
-        return M.behind(chances(demand, t), chances(shelf, t), before)
+    local trust = F.Deals.trust(a.key, now)
+    local function rateOf(demand)
+        if demand and U.finite(demand.sold) and U.finite(demand.hours) then
+            return (math.max(0, demand.sold) + 0.5) / (math.max(0, demand.hours) + M.PRIOR_HOURS) * 24
+        end
+        return demand and U.finite(demand.perDay) and math.max(0, demand.perDay) or 0
+    end
+    local function ageOf(demand)
+        local at = demand and (demand.at or demand.siteAt)
+        if not at then
+            local sample = h and (h.sales or h.flow)
+            at = sample and sample.at
+        end
+        return U.finite(at) and math.max(0, now - at) or 0
+    end
+    local function lotChances(at, demand, before, t, shelfDemand)
+        if demand and not demand.estimated then
+            local tail = M.saleChance(h, at, qty, now, trust, { ahead = before }, nil, nil, t, true)
+            if tail then
+                return tail
+            end
+        end
+        local rate = rateOf(demand)
+        local shelfAt = shelfDemand or shelf
+        local shelfRate = rateOf(shelfAt)
+        if shelfAt and shelfAt.estimated == "site" then
+            shelfRate = M.shelfRate(h, shelfRate, now)
+        end
+        return M.rateTail(rate, shelfRate, before, t, trust, ageOf(demand))
     end
     local c, seen = T.answerRate(a.key, h)
     local left = (a.timeLeft or 0) / 3600
@@ -231,12 +261,11 @@ function T.fightPlan(a)
     end
     -- Wait: behind the cheaper units and own cheaper lots until the auction ends.
     if known then
-        local tail = lotChances(d, ahead + ownAhead, left)
+        local tail = lotChances(price, d, ahead + ownAhead, left)
         local units = M.expectedSold(tail, 0, qty)
         add({
             id = "wait",
             p = tail(qty),
-            one = tail(1),
             units = units,
             ev = value(units, qty, price, deposit),
         })
@@ -248,10 +277,11 @@ function T.fightPlan(a)
         add({ id = "undercut", blocked = "floor" })
     else
         local dNew = T.durationFor(a.key, qty, new)
-        local hours = T.DURATION_HOURS[dNew] or 24
+        local hours = F.Compat.auctionHours(dNew)
         local newDeposit = depositFor(qty, new, dNew)
         if known then
-            local tail = lotChances(demandAt(new) or d, ownBelow(new), hours)
+            local newDemand = demandAt(new) or d
+            local tail = lotChances(new, newDemand, ownBelow(new), hours, newDemand)
             local units = M.expectedSold(tail, 0, qty)
             add({
                 id = "undercut",
@@ -271,14 +301,16 @@ function T.fightPlan(a)
     if gain > 0 and wait.ev and repost.ev and not repost.guess and repost.ev - wait.ev < gain then
         repost.blocked, plan.gain = "gain", gain
     end
-    -- Buy out the cheaper units: yours is first again, theirs follow at your price for a day.
+    -- Buy out the cheaper units: yours is first again, theirs follow for the new listing time.
     local budget = F.Deals.budget()
     if ahead > 0 and ahead <= T.BUYOUT_UNITS and buyCost <= budget then
         if known then
-            local tail = lotChances(d, ownAhead, left)
+            local tail = lotChances(price, d, ownAhead, left, d)
             local mine = M.expectedSold(tail, 0, qty)
-            local resell = depositFor(ahead, price)
-            local theirs = M.expectedSold(lotChances(d, ownAhead, 24), qty, ahead)
+            local duration = T.durationFor(a.key, ahead, price)
+            local resell = depositFor(ahead, price, duration)
+            local theirs =
+                M.expectedSold(lotChances(price, d, ownAhead, F.Compat.auctionHours(duration), d), qty, ahead)
             add({
                 id = "buyout",
                 cost = buyCost,
@@ -317,8 +349,11 @@ function T.fightPlan(a)
                 })
             else
                 local lot = qty + units
-                local tail = lotChances(demandAt(target) or { perDay = 0 }, ownBelow(target), 24)
-                local all = depositFor(lot, target)
+                local duration = T.durationFor(a.key, lot, target)
+                local hours = F.Compat.auctionHours(duration)
+                local targetDemand = demandAt(target) or { perDay = 0 }
+                local tail = lotChances(target, targetDemand, ownBelow(target), hours, targetDemand)
+                local all = depositFor(lot, target, duration)
                 local sold = M.expectedSold(tail, 0, lot)
                 add({
                     id = "raise",
@@ -326,6 +361,7 @@ function T.fightPlan(a)
                     units = units,
                     target = target,
                     expect = sold,
+                    hours = hours,
                     p = tail(lot),
                     ev = value(sold, lot, target, all) - all - fee - cost,
                 })

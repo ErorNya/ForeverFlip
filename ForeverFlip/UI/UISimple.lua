@@ -161,9 +161,9 @@ local function dealRow(d)
     return d.qty or 1, detail, value, profit == nil or profit >= 0
 end
 
-local function sellRow(item, counts)
+local function sellRow(item, counts, manual, qty)
     local count = counts[item.key] or 0
-    local price = F.Trade.clickPrice(item)
+    local price = manual or F.Trade.clickPrice(item, nil, qty or count)
     local quote = not price and F.Trade.quote(item.key, item.id)
     local guess = quote and U.finite(quote.post) and quote.post > 0 and "~ " .. U.largeMoney(quote.post)
     local vendor = F.Trade.sellWay(item.key, item.id, count) == "vendor"
@@ -192,8 +192,8 @@ function UI.common.ownedWord(a)
 end
 
 local function auctionRow(a)
-    local word, sure = UI.common.ownedWord(a)
-    local color = sure and UI.C.good or word == "undercut" and UI.C.bad or UI.C.gold
+    local word, listedFirst = UI.common.ownedWord(a)
+    local color = listedFirst and UI.C.good or word == "undercut" and UI.C.bad or UI.C.gold
     local detail = color .. L(word) .. "|r"
     return a.qty, detail, U.largeMoney(a.price or 0)
 end
@@ -339,7 +339,7 @@ end
 -- The units a click posts of the item when no quantity is typed.
 local function stackOf(item)
     local held = F.Trade.bagCount(item.key) or 0
-    return F.Trade.approvedQuantity(item, held, held)
+    return F.Trade.approvedQuantity(item, held, held, true)
 end
 
 -- What the post bar's boxes hold: the price typed in the coin boxes and the quantity, or nil.
@@ -386,7 +386,8 @@ local function primary()
         local item, chosen, approve = sellTarget()
         if item and (chosen or price or qty) then
             -- A chosen item or a typed price or quantity: this one item, as the player set it.
-            price = price or F.Trade.clickPrice(item, true)
+            qty = qty or stackOf(item)
+            price = price or F.Trade.clickPrice(item, true, qty)
             if not price then
                 if F.Trade.priceRead(item.key) then
                     say("price_unknown")
@@ -396,7 +397,6 @@ local function primary()
                 end
                 return
             end
-            qty = qty or stackOf(item)
             local ok, why = F.Trade.post(item, qty, price, F.Trade.durationFor(item.key, qty, price))
             say(why)
             if ok then
@@ -689,25 +689,28 @@ local function createPostBar(w)
         b.fitWidth, b.labelHeight, b.labelPad = nil, CELL_H, 8
         return b
     end
-    -- Sale: Auto, Quick and Patient across the width (Quick and Patient keep the first two places
+    -- Sale: Best, Quick and Patient across the width (Quick and Patient keep the first two places
     -- of the list).
     bar.modes = {}
     local third = (INNER - 2 * GAP) / 3
-    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Auto" } }) do
+    for i, mode in ipairs({ { "quick", "Quick" }, { "patient", "Patient" }, { "auto", "Best" } }) do
         local b = cell(mode[2], function()
             F.db.settings.saleMode = mode[1]
+            for _, box in ipairs(bar.coins) do
+                box:SetText("")
+            end
         end)
         b.mode = mode[1]
         stand(b, 1, (i % 3) * (third + GAP), third)
         bar.modes[i] = b
     end
     caption(1, "Sale")
-    UI.tip(bar.modes[3], "Auto", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(bar.modes[1], "Quick", "Posts at the Sells at price, so it sells soon.", "ANCHOR_TOP")
+    UI.tip(bar.modes[3], "Best", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
+    UI.tip(bar.modes[1], "Quick", "Uses a competitive price to sell sooner. Your minimum still applies.", "ANCHOR_TOP")
     UI.tip(
         bar.modes[2],
         "Patient",
-        "Posts at the price this item usually sells for. It brings more and takes longer.",
+        "Aims for a higher price supported by past sales. You may wait longer.",
         "ANCHOR_TOP"
     )
     -- Price per unit in gold, silver and copper, then Quantity: what is typed posts the item; the
@@ -723,8 +726,11 @@ local function createPostBar(w)
         ghost:SetJustifyH("RIGHT")
         ghost:SetPoint("RIGHT", -inset, 0)
         e.ghost = ghost
-        e:HookScript("OnTextChanged", function(self)
+        e:HookScript("OnTextChanged", function(self, userInput)
             ghost:SetShown((self:GetText() or "") == "")
+            if userInput then
+                F.Engine.changed()
+            end
         end)
         return e
     end
@@ -738,7 +744,7 @@ local function createPostBar(w)
     caption(2, "Price per unit")
     bar.qty = box(2, 3 * (quarter + GAP), quarter, 4, 8)
     caption(2, "Quantity", 3 * (quarter + GAP))
-    -- Duration: 2 h, 8 h, 24 h and Auto, as the settings' choice.
+    -- Duration: 2 h, 8 h, 24 h and Best, as the settings' choice.
     bar.durations = {}
     for i, value in ipairs({ 1, 2, 3, 0 }) do
         local b = cell(UI.durationLabel(value), function()
@@ -748,16 +754,17 @@ local function createPostBar(w)
         stand(b, 3, (i - 1) * (quarter + GAP), quarter)
         bar.durations[i] = b
     end
-    UI.autoDurationTip(bar.durations[4], function()
+    UI.common.autoDurationTip(bar.durations[4], function()
         local price, qty = typed(w)
         local item, selected = sellTarget()
         if item and (selected or price or qty) then
-            return item, qty or stackOf(item), price or F.Trade.clickPrice(item, true)
+            qty = qty or stackOf(item)
+            return item, qty, price or F.Trade.clickPrice(item, true, qty)
         end
         for _, candidate in ipairs(U.inOrder(F.Trade.toPostAll(true), UI.order("sell"))) do
             if not F.Trade.held[candidate.key] then
-                local unit = F.Trade.clickPrice(candidate)
-                local count = math.min(F.AH.postCount(candidate), F.Trade.bagCount(candidate.key))
+                local count = math.min(F.AH.postCount(candidate), stackOf(candidate))
+                local unit = F.Trade.clickPrice(candidate, nil, count)
                 if unit and count >= 1 then
                     return candidate, count, unit
                 end
@@ -780,9 +787,6 @@ local function refreshPostBar(w, list, kept)
         return
     end
     local th = UI.theme
-    for _, b in ipairs(bar.modes) do
-        th.variant(b, UI.saleMode() == b.mode and "option-on" or nil, true)
-    end
     local chosen = tonumber(F.db.settings.duration) or 0
     for _, b in ipairs(bar.durations) do
         b:SetText(L(UI.durationLabel(b.value)))
@@ -798,7 +802,12 @@ local function refreshPostBar(w, list, kept)
         end
         bar.qty:SetText("")
     end
-    local price = item and F.Trade.clickPrice(item, true)
+    local manual, qty = typed(w)
+    for _, b in ipairs(bar.modes) do
+        th.variant(b, not manual and UI.saleMode() == b.mode and "option-on" or nil, true)
+    end
+    local stack = item and stackOf(item) or 0
+    local price = manual or item and F.Trade.clickPrice(item, true, qty or stack)
     local copper = U.finite(price) and price > 0 and price or 0
     local parts = { U.splitMoney(copper) }
     for i, box in ipairs(bar.coins) do
@@ -806,7 +815,6 @@ local function refreshPostBar(w, list, kept)
         box.ghost:SetShown((box:GetText() or "") == "")
     end
     -- The ghost is what a click posts: the reserve and the units per post count.
-    local stack = item and stackOf(item) or 0
     bar.qty.ghost:SetText(stack > 0 and tostring(stack) or "")
     bar.qty.ghost:SetShown((bar.qty:GetText() or "") == "")
 end
@@ -1070,7 +1078,7 @@ function UI.refreshSimple()
     end
     readSellPrices(list)
     local tab = tabOf(state.tab)
-    local rows = list or (tab.id == "buy" and F.Deals.list) or F.Trade.owned or {}
+    local rows = list or (tab.id == "buy" and F.Deals.shown()) or F.Trade.owned or {}
     local batch = F.Deals.batch
     if
         batch
@@ -1145,7 +1153,8 @@ function UI.refreshSimple()
             local key = e.key or ("i:" .. e.id)
             local item = U.parseKey(key)
             if state.tab == "buy" then
-                UI.bindDeal(r, e, nil, UI.dealSure(e, F.Engine.clock()))
+                local chance, approx, parts = UI.dealSaleChance(e, F.Engine.clock())
+                UI.bindDeal(r, e, nil, chance, approx, nil, nil, parts)
             else
                 UI.bindRowItem(r, key, e.link)
             end
@@ -1153,7 +1162,12 @@ function UI.refreshSimple()
             local title = nameOf(key, e.link):gsub("|h%[(.-)%]|h", "|h%1|h")
             local qty, detail, value, good
             if list then
-                qty, detail, value, good = sellRow(e, counts)
+                local manual, units
+                if target == e and w.post and w.post.typedFor == key then
+                    manual, units = typed(w)
+                    units = units or stackOf(e)
+                end
+                qty, detail, value, good = sellRow(e, counts, manual, units)
             else
                 qty, detail, value, good = tab.format(e)
             end
@@ -1224,7 +1238,7 @@ function UI.refreshSimple()
     elseif state.tab == "sell" then
         -- Post for the chosen item, Post next for the next one.
         local price, qty = typed(w)
-        each = target and (price or F.Trade.clickPrice(target, true)) or nil
+        each = target and (price or F.Trade.clickPrice(target, true, qty or stackOf(target))) or nil
         local caption
         local posts = UI.common.nextPosts(approve, list)
         w.limits = nil

@@ -13,7 +13,7 @@ addAuction(10,7000,1)
 addAuction(10,12000,10)
 fullScan()
 local d = assert(D.get('c:10'))
-assert(d.strategy=='median' and d.weak and not d.sure and not d.ev)
+assert(d.strategy=='median' and d.weak and not d.saleChance and not d.ev)
 """
 
 
@@ -59,7 +59,7 @@ class ScanDiagnosticTests(unittest.TestCase):
         run(RESET + """
         local s=F.Scan.last.stats
         assert(s.resetDeals==1 and s.resetWeak==1 and s.resetNoSales==1)
-        assert(s.resetNoSure==1 and s.resetLowSure==0)
+        assert(s.resetNoChance==1 and s.resetLowChance==0)
         assert(s.resaleDeals==0 and s.resaleReasons.collecting==1)
         assert(not s.reasons.collecting)
         """)
@@ -82,7 +82,10 @@ class ExpectedProfitTests(unittest.TestCase):
         run(BASE + """
         local d=assert(judge(history(8)))
         d.key,d.qty,d.ev='c:10',1,456
-        assert(UI.dealExpected(d,now)==456)
+        local p=assert(D.saleChanceOf(d.key,d.exit,1,now,{ahead=0}))
+        local ev=UI.dealExpected(d,now)
+        assert(ev==M.dealExpected(d,p) and ev~=456)
+        assert(d.saleChance==p and d.ev==ev)
         """)
 
     def test_legacy_unpriced_reset_is_excluded_from_both_expected_totals(self):
@@ -94,21 +97,23 @@ class ExpectedProfitTests(unittest.TestCase):
         local v, label
         UI.kpis.tiles[4].set=function(_,text,_,note) v,label=text,note end
         UI.refreshDeals()
-        assert(v=='—' and label=='Sure for 0/1 deals',tostring(v)..' '..tostring(label))
+        assert(v=='—' and label=='Sale chance for 0/1 deals',tostring(v)..' '..tostring(label))
         UI.show('analytics')
         UI.analyticsKpis.tiles[4].set=function(_,text,_,note) v,label=text,note end
         UI.refreshAnalytics()
-        assert(v=='—' and label=='Sure for 0/1 deals',tostring(v)..' '..tostring(label))
+        assert(v=='—' and label=='Sale chance for 0/1 deals',tostring(v)..' '..tostring(label))
         """)
 
-    def test_approximate_sure_weights_the_reset_and_may_show_a_loss(self):
+    def test_approximate_sale_chance_weights_the_reset_and_may_show_a_loss(self):
         run(RESET + """
         d.profit,d.risk,d.ev=1000,100,1000
-        D.otherEstimate=function() return {sure=.03,perDay=.05,n=4,peers=true} end
-        local ev,sure,approx=UI.dealExpected(d,now)
-        assert(approx and sure==.03 and ev==F.Market.dealExpected(d,.03) and ev<0,tostring(ev))
+        D.otherEstimate=function() return {saleChance=.03,perDay=.05,n=4,peers=true} end
+        M.setSaleChance(d,.03,nil,true,d.qty,F.Scan.last.saleBooks[d.key])
+        d.ev=M.dealExpected(d,.03)
+        local ev,saleChance,approx=UI.dealExpected(d,now)
+        assert(approx and saleChance==.03 and ev==F.Market.dealExpected(d,.03) and ev<0,tostring(ev))
         local lines=table.concat(UI.dealDetail(d,{known=true,perDay=.05},nil,now),' ')
-        assert(lines:find('about Sure 3%',1,true) and lines:find('~'..UI.signed(math.floor(ev+.5)),1,true),lines)
+        assert(lines:find('about Sale chance 3%',1,true) and lines:find('~'..UI.signed(math.floor(ev+.5)),1,true),lines)
         local v
         UI.show('deals:median')
         UI.kpis.tiles[4].set=function(_,text) v=text end
@@ -123,7 +128,9 @@ class ExpectedProfitTests(unittest.TestCase):
     def test_expected_tooltips_explain_loss_and_keep_the_overview_link(self):
         run(RESET + """
         d.profit,d.risk,d.ev=1000,100,1000
-        D.otherEstimate=function() return {sure=.03,perDay=.05,n=4,peers=true} end
+        D.otherEstimate=function() return {saleChance=.03,perDay=.05,n=4,peers=true} end
+        M.setSaleChance(d,.03,nil,true,d.qty,F.Scan.last.saleBooks[d.key])
+        d.ev=M.dealExpected(d,.03)
         local function check(target)
             tooltipLines={}
             target.scripts.OnEnter(target)
@@ -185,17 +192,17 @@ class GearEstimateTests(unittest.TestCase):
         local h=market.history
         for i=1,40 do h['g:500:sample '..i]={scan={market=i}} end
         local count,t=0,0
-        M.saleability=function(_,p) return {known=true,perDay=p} end
-        M.confidence=function(_,p) count=count+1 return p/100 end
+        M.saleability=function(_,p) count=count+1 return {known=true,perDay=p} end
+        M.saleChance=function() error("median must not average probabilities") end
         debugprofilestop=function() t=t+3 return t end
         assert(not D.siblingEstimate('g:500:new',now))
         assert(count>0 and count<40)
         assert(not D.peerEstimate(20,now))
         for _=1,4 do D.step() end
         local e=assert(D.siblingEstimate('g:500:new',now))
-        assert(count==40 and e.n==40 and e.perDay==20.5 and math.abs(e.sure-.205)<1e-9,e.sure)
+        assert(count==40 and e.n==40 and e.perDay==20.5 and not e.saleChance,count)
         local p=assert(D.peerEstimate(16,now))
-        assert(p.n==25 and p.perDay==20 and p.sure==.2 and count==40)
+        assert(p.n==25 and p.perDay==20 and not p.saleChance and count==40)
         F.Scan.last={at=now+1}
         h['g:500:sample 41']={scan={market=41}}
         F.Share.historyChanged(h,'g:500:sample 41') -- as a scan does for each new item

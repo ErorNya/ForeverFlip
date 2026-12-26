@@ -239,7 +239,7 @@ end
 -- results, or on prices while there are none.
 function UI.itemCount()
     local trades = UI.showTrades ~= false and F.Analytics.itemCount(UI.characterScope) or 0
-    local prices = #F.Deals.list
+    local prices = #F.Deals.shown()
     if UI.showTrades or prices == 0 or trades > 0 then
         return trades
     end
@@ -249,7 +249,7 @@ end
 -- Compare the items on Deals without iterating the entire auction history on each redraw.
 -- Keep personal results and their sorting independent of the market price list.
 local function refreshPrices()
-    local deals = F.Deals.list
+    local deals = F.Deals.shown()
     if UI.showTrades == nil then
         UI.showTrades = F.Analytics.itemCount(UI.characterScope) > 0
     end
@@ -517,7 +517,7 @@ function UI.createAnalytics(p)
     UI.analyticsKpis:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
     UI.kpiProbe = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     UI.kpiProbe:Hide()
-    -- How well Sure has predicted the player's own posts: said in the hover of the forecast.
+    -- How well Sale chance has predicted the player's own posts: said in the hover of the forecast.
     local calibration = ""
     UI.calibrationText = {
         GetText = function()
@@ -1088,9 +1088,9 @@ local function strategyTotals(days, purchased)
             byId[id] = row
         end
     end
-    for _, offer in ipairs(F.Deals.list or {}) do
+    for _, offer in ipairs(F.Deals.list) do
         for deal in F.Deals.eachRoute(offer) do
-            if not deal.review then
+            if not deal.review and F.Deals.listsKind(offer, F.Deals.routeOf(deal)) then
                 add(F.Deals.routeOf(deal), deal.profit)
             end
         end
@@ -1505,12 +1505,12 @@ local function paintOverviewForecast(totals)
     tiles[4]:set(
         totals.known > 0 and U.tileMoney(ev) or "—",
         ev < 0 and rgb.red or nil,
-        UI.expectedCaption(totals, "weighted by Sure")
+        UI.expectedCaption(totals, "weighted by Sale chance")
     )
 end
 
 -- The four tiles over the page: what the period earned, what is listed now, how many of those
--- are undercut, and what the deals found are expected to bring (weighted by Sure).
+-- are undercut, and what the deals found are expected to bring (weighted by Sale chance).
 function UI.analyticsTiles(r, portfolio)
     local row = UI.analyticsKpis
     if not row then
@@ -1520,7 +1520,7 @@ function UI.analyticsTiles(r, portfolio)
     local rgb, tiles = UI.theme.rgb, row.tiles
     portfolio = portfolio or overviewPortfolio()
     local listed, under = portfolio.listed, portfolio.undercut
-    local totals = UI.dealTotals(F.Deals.list or {}, F.Engine.clock(), false, nil, paintOverviewForecast)
+    local totals = UI.dealTotals(F.Deals.shown(), F.Engine.clock(), false, nil, paintOverviewForecast)
     local tile = tiles[1]
     local cut = UI.pct(F.Market.CUT)
     local spent = r.spent or 0
@@ -1572,12 +1572,16 @@ function UI.refreshAnalytics()
     UI.calibrationText:SetText(
         cal
                 and string.format(
-                    L("Sure check: %d%% of %d posts sold within 2 days, Sure predicted %d%%"),
+                    L("Sale chance check: %d%% of %d listings sold before expiry. Forecast: %d%%."),
                     UI.pct(cal.observed),
                     cal.n,
                     UI.pct(cal.predicted)
                 )
-            or string.format(L("Sure check: not enough posts yet (%d of %d)"), n or 0, F.Analytics.CALIBRATION_MIN)
+            or string.format(
+                L("Sale chance check: not enough posts yet (%d of %d)"),
+                n or 0,
+                F.Analytics.CALIBRATION_MIN
+            )
     )
     local portfolio = overviewPortfolio()
     UI.analyticsTiles(r, portfolio)

@@ -103,12 +103,17 @@ class CostToMakeTests(unittest.TestCase):
 
     def test_the_cheapest_of_two_recipes_counts(self):
         run(CRAFT + '''fire('TRADE_SKILL_SHOW')
-        local rows = { { out = 5, n = 1, cost = 90, learned = true }, { out = 5, n = 5, cost = 200, profit = 10, learned = true },
-            { out = 5, n = 1, cost = 1, learned = false } }
-        F.Crafting.profits = function() return rows end
-        local each, profit = F.Crafting.costToMake(5)
-        assert(each == 40 and profit == 2, tostring(each))
-        assert(F.Crafting.costToMake(6) == nil)''')
+        local C = F.Crafting
+        C.rememberMerchantPrice(10, 10)
+        F.Engine.char().recipes = {
+            [1] = { name = 'Dear', out = 50, n = 1, r = { { 10, 9 } }, learned = true },
+            [2] = { name = 'Batch', out = 50, n = 5, r = { { 10, 20 } }, learned = true },
+            [3] = { name = 'Unknown', out = 50, n = 1, r = { { 10, 1 } }, learned = false },
+        }
+        F.Engine.changed()
+        local each, profit = C.costToMake(50)
+        assert(each == 40 and profit == C.rowByID(C.profits(), 2).profit / 5, tostring(each))
+        assert(C.costToMake(10) == nil)''')
 
 
 if __name__ == '__main__':

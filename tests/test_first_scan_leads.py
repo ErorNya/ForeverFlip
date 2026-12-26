@@ -141,7 +141,7 @@ class FirstScanLeadTests(unittest.TestCase):
         assert(D.route(D.get(k,'all'),'median'))
         assert(D.review(k,'vendor').profit==50)
         local resale=assert(D.review(k,'flip'))
-        assert(resale.exit<1500 and resale.profit>0 and not resale.sure and not resale.perDay)
+        assert(resale.exit<1500 and resale.profit>0 and not resale.saleChance and not resale.perDay)
         for _,mode in ipairs({'flip','vendor'}) do
             UI.show('deals:'..mode)
             assert(UI.dealCount(mode)==1 and #UI.dealSorted==1)
@@ -258,12 +258,12 @@ class FirstScanLeadTests(unittest.TestCase):
         local original=T.op
         assert(original and original.state=='quoted')
         UI.setDuration(s.duration==1 and 2 or 1)
-        assert(S.repricing and not alt.verified)
-        while S.repricing do S.step() end
+        assert(not S.repricing and alt.verified and not alt.limitsChanged)
         local live=assert(D.forPurchase(k,'vendor'))
         assert(live.verified==d.verified and live.verified and not live.limitsChanged)
         assert(T.op==original and T.matchesQuote(k,'vendor'))
         T.cancel()
+        assert(T.canBuy(alt))
         """)
 
     def test_review_rows_reprice_only_after_explicit_limits_and_require_fresh_checks(self):
@@ -293,7 +293,7 @@ class FirstScanLeadTests(unittest.TestCase):
         assert(not D.review(k,'vendor') and not D.review(k,'flip'))
         """)
 
-    def test_duration_changes_recalculate_deposits_from_each_control(self):
+    def test_selling_duration_cannot_make_an_unprofitable_best_deal_appear(self):
         for page, action in (
             ("sell", "UI.durations[3]:Click()"),
             ("simple", "UI.setMode('simple'); UI.simple.tabs.sell:Click(); UI.simple.post.durations[3]:Click()"),
@@ -301,12 +301,10 @@ class FirstScanLeadTests(unittest.TestCase):
             with self.subTest(page=page):
                 run(COLD.replace("fullScan()", "C_AuctionHouse.CalculateCommodityDeposit=nil\ns.duration=1\nfullScan()") + """
                 D.verifyCallback(k,{{unit=1000,qty=1},{unit=1500,qty=6},{unit=1550,qty=3}},true)
-                local d=assert(D.forPurchase(k,'median'))
-                assert(T.canBuy(d) and D.review(k,'flip'))
+                assert(not D.forPurchase(k,'median') and not D.review(k,'flip') and D.review(k,'vendor'))
                 UI.show('""" + page + """')
                 """ + action + """
-                assert(s.duration==3 and S.repricing and not T.canBuy(d))
-                while S.repricing do S.step() end
+                assert(s.duration==3 and not S.repricing)
                 assert(not D.forPurchase(k,'median') and not D.review(k,'flip') and D.review(k,'vendor'))
                 UI.setDuration(3)
                 assert(not S.repricing)
@@ -476,7 +474,7 @@ class FirstScanLeadTests(unittest.TestCase):
                 assert(not D.forPurchase(k,'median') and not D.review(k,'flip'))
                 assert(D.review(k,'vendor').profit==50 and not T.buy(k,'vendor'))
                 local stats=S.last.stats
-                assert(stats.resetDeals==0 and stats.resetNoSales==0 and stats.resetNoSure==0 and stats.resetWeak==0)
+                assert(stats.resetDeals==0 and stats.resetNoSales==0 and stats.resetNoChance==0 and stats.resetWeak==0)
                 assert(stats.medianReasons.deposit==1 and stats.depositDrops==1)
                 assert(stats.resaleReasons.collecting==1 and not stats.resaleReasons.deposit)
                 fire('ITEM_DATA_LOAD_RESULT',500,true)
@@ -552,7 +550,7 @@ class FirstScanLeadTests(unittest.TestCase):
         d.risk,d.profit,d.vendor,d.ev,d.verified=100,2000,nil,900,now
         D.priceDeposits(k,1050,1050,S.last,{})
         assert(d.risk==630 and d.profit==1470 and not d.verified)
-        assert(d.ev==F.Market.dealExpected(d,d.evSure,1050) and d.ev~=900)
+        assert(d.ev==F.Market.dealExpected(d,d.saleChance,1050) and d.ev~=900)
         assert(d.roi==d.profit/d.cost and D.forPurchase(k,'median')==d and D.review(k,'vendor'))
         D.priceDeposits(k,1050,1050,S.last,{})
         assert(d.profit==1470)

@@ -214,15 +214,16 @@ Restart WoW after the first download so it discovers the price addon. Use `/relo
 downloads. Sync detects your characters' markets, including the matching neutral auction house.
 The [public site download](community.md#site-prices) covers up to seven dates per item.
 **Site · 7/30 days** means the site has prices for seven dates in the selected 30-day window.
-Choose **7 D** for the last week or **24 H** for hourly prices. Local scans take priority where
+Choose **7 D** for the last week or **24 H** for hourly prices. An item with fewer than two prices in the chosen
+period opens on the next longer one that has them, until you click a period. Local scans take priority where
 the times overlap. An empty stretch means there was no recorded price for those dates.
 
 Hover over the item name for the website quote and its age. The large price is the latest local
 scan low when available, otherwise the market median when enough data exists. The preview shows
 the first item until you select a row. Forever Flip still checks the live auction house
-before it allows a purchase or post. `Sure` is the two-day probability at the proposed sale price and
-`Est./day` is the measured unit rate at that price. Thin or approximate histories are labelled in the row
-and in the details panel.
+before it allows a purchase or post. **Sale chance** estimates whether the whole quantity will sell at the
+proposed price within the listing time. **Est./day** estimates how many units sell per day at that price.
+The row and the details panel flag thin or approximate histories.
 
 ### Sniper
 
@@ -253,9 +254,11 @@ merchant is listed before the exact check.
 - **Lowest unit price** and **Highest unit price** leave out what costs less or more a unit.
 - **Least units on sale** leaves out goods that stack while fewer units than that are listed. Weapons, armor and other single
   items are not counted.
-- The switches under **Kinds of items** skip weapons and armor, materials, consumables, recipes and everything else.
+- The switches under **Kinds of items** skip weapons and armor, materials, consumables, recipes and everything else. They also take
+  those items off the pages of Deals. **Disenchant** still lists its gear.
 
-What is on your shopping list is still looked for, whatever these say. The full scan is not limited by them.
+What is on your shopping list is still looked for, whatever these say. The full scan reads everything, so a kind is back in Deals
+as soon as you turn its switch off.
 
 ## Deals pages
 
@@ -313,11 +316,29 @@ the strategy page explains common exclusions.
 | Item | Icon and name. Hover for the game tooltip; right-click for the price history. |
 | Qty | Units to buy. |
 | Buy at | The price of one unit (the average when the deal buys lots of different prices). Qty × Buy at is the whole cost; the total of the page is in the line under the table. |
-| Sells at | The price to sell one unit at: list it at this price (a vendor deal: what a merchant pays for one). For a resale it is worked out from the market: just below the next other seller, at most the usual price and at most what a quarter of the sales seen reached; only as many units are bought as sell in a day at that price, and your own unsold stock of the item lowers the estimate. `*` when no sales were seen yet (the price is then only the asking price), or for a vendor deal when the safety margin is set. |
+| Sells at | For a resale, the unit price Best picks after removing the lots you would buy. Est./day at that price and the stock you already hold limit how many to buy. A vendor deal shows what a merchant pays for one. `*` marks a price without observed sales or a vendor price with a safety margin. |
 | Profit | The whole deal's profit: what selling all the units brings after the 5% cut and the deposits, minus what buying them costs. For a shopping deal: the saving against your price. For a disenchant deal: the material value minus the cost. |
 | Est./day | For a resale: units per day that disappear near the Sells at price (how popular it is at that price). For other deals: the kind of deal. Hover the header for what it counts. |
-| Sure | How sure its Sells at price is: the chance that buyers take a lot listed at that price within 2 days. It is about one unit. When you buy or hold more, the chance that all of them sell follows after a slash (in Classic it is in the deal's tooltip): `95% / 34%` means one sells almost surely and the whole quantity in one case of three. It counts the sales your scans saw near that price or above and the cheaper units that have to sell first. Lots that vanished whole count half, and your own unsold stock lowers it. Until someone is seen paying the price it stays at 50% or less, or 60% when the site counted sales. Data older than 6 hours is named beside it, and so is a price war. Green from 70%, yellow from 40%, red below; vendor deals 100%. For a disenchant deal it is the chance that the materials are worth at least what you pay. Select a deal to see what the number is made of. |
+| Sale chance | The chance that buyers take the whole quantity at **Sells at** during the duration Best picks, including stock you already hold. Cheaper units left after your purchase sell first. Changes in Selling leave this forecast alone. Green starts at 70%, yellow at 40%, red below. A merchant pays at once (100%). For Disenchant it estimates demand for the materials. |
 | Status | See below. |
+
+Deals uses the longest listing time the game offers, normally 24 hours on WoW Forever and 48 hours on
+Retail. The addon remembers all three times the first time it can read them. Your choice on Selling
+does not change the time used to compare deals.
+
+For example, if you hold 5 pieces of cloth and buy 15 more, the chance covers all 20. A fresh **Full scan**
+updates the queue and sales for the local estimate. **Check price** still checks what you can buy.
+A different quantity or selling price can change the forecast. The estimate measures demand across
+the auction house. Other sellers can post under you before you sell.
+
+On EU Normal-Alliance, past demand helps correct the 24-hour estimate for one kind of resale.
+You buy every unit below 90% of the usual price and list that quantity at the usual price.
+The [sales model](analytics-model.md#2-formulas) describes when this correction applies.
+
+Type `chance>50` to see deals with a sale chance above 50%. To include 50%, use `chance>=50`.
+A deal with an unknown chance fails both filters. Combine rules to narrow the list, for example
+`chance>50 qty>5`.
+The filter, the column, its sort order and **Expected** all use the same estimate.
 
 Click a column header to sort by it, and click it again to reverse the order. Use **<** and **>** to
 change pages.
@@ -335,7 +356,6 @@ change pages.
 | **From scan** | Found by the full scan and not checked yet. |
 | **Quick** | Found by Quick scan and not checked yet. |
 | **Few sales** | Found by the scan with little sales history behind the estimate. |
-| **Less proven** | Listed only because you loosened a [deal check](#deal-checks). Select the deal to see which checks it misses. |
 | **Over limits** (red) | The deal costs more than your spending limits allow. |
 | **Old scan** | Found by a scan more than 20 minutes ago. The lots may be gone. |
 | **Review** | A lead below your limits or without sales. It needs a live check and stays out of the totals. |
@@ -495,9 +515,9 @@ out.
 |---|---|
 | Qty | Units in the bags. |
 | Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. **Craft (12)** means the product sells slowly, so only 12 of your units go into it for a day of sales. The hover of the item's price says where the rest goes. |
-| Sells at | The price of a quick sale. For **Craft** and **Disenchant**, what one unit is worth that way. |
-| Patient | The price sales usually reach. It takes longer. |
-| Sure | The chance one unit sells within 2 days at the Sells at price. A **Craft** row shows the chance of the product, a **Disenchant** row that of the materials (always an estimate, marked `~`), and **Vendor** is 100%. |
+| Sells at | The price per unit for the selected way to sell. For an auction, it follows your price mode. Type a price to preview that auction in the selected row. |
+| Patient | The higher price to try if you can wait. A dash means there is no higher suggestion. |
+| Sale chance | The chance of selling the whole quantity at the proposed price. A **Craft** row uses the product and a **Disenchant** row uses the materials (marked `~`). **Vendor** is 100%. When you post, the forecast uses the actual quantity, price and duration of that listing. |
 | Note | Whether the item was bought for resale or as a vendor deal, **Low value** for an item that brings almost nothing on the auction house, and other warnings. |
 
 **For sale** and **Hidden** above the table switch between the items for sale and the items you hid.
@@ -509,14 +529,17 @@ back. Hidden items that are no longer in your bags stay listed there.
 
 - **Quantity**, filled with the suggested number. It follows your bags, for example while you empty the mail,
   until you type your own.
-- **Price per unit** in gold, silver and copper boxes. **Quick** fills in the Sells at price, **Patient** the
-  price sales usually reach, and **Auto** picks between them for each item. The suggested price stands in the
-  boxes in grey until you type your own. The small **refresh** icon beside the caption reads the listings again
-  (**Check price**). A price stays fresh for 5 minutes.
-- **Duration**: 2, 8 or 24 hours on WoW Forever, or **Auto**. Hover **Auto** to see how long the selected
-  item will be listed. Auto compares expected deposit losses, allowing a slightly longer post when the cost
-  difference is small. It chooses 24 hours without a sales estimate. Your choice here is kept for the
-  next posts; Settings has no box for it.
+- **Price per unit** in gold, silver and copper boxes. **Quick** competes with the cheapest listings within
+  your selling rules. **Patient** tries for more, stepping down if the queue makes a sale unlikely.
+  **Best** weighs what you receive against the chance of selling and the deposits you may lose.
+  It can pick a price between the two. The modes can agree when only one price makes sense.
+  Type your own price to clear the highlight. Changing the quantity or duration keeps your price and
+  updates **Sale chance**. Pick a mode or another item to go back to suggestions.
+  **Check price** reads the listings again. A price stays fresh for 5 minutes.
+- **Duration** offers 2, 8 or 24 hours on WoW Forever and 12, 24 or 48 hours on Retail.
+  Hover **Best** to see how long the selected item will be listed. Best compares expected deposit
+  losses and picks a longer post when the difference is small. It picks the longest time without
+  a sales estimate. Your choice here is kept for the next posts.
 - **You receive**: the price times the quantity, less the auction house's cut.
 - **Post** creates the auction. It is grey while the auction house cannot take the post, about half a second after a
   price check, and turns on by itself. Hover it for what buyers paid lately, what the units cost you and the
@@ -645,14 +668,13 @@ waits a moment so a double click cannot answer it too. With no undercut auctions
 | **wait** | Keep the auction. | The units of yours expected to sell before it ends, behind the cheaper units and your own cheaper lots of the item, at your price after the cut, with the deposit back; unsold units come back and are worth posting again. |
 | **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from For sale. | The units expected to sell at the new price, less what cancelling costs and the new deposit. Not offered below the item's floor. |
 | **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from **Shopping list → My list**. | Yours and the bought units sold at your price, less what they cost. Not offered for more than 50 units or more money than one deal may use. |
-| **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. The lots go on the shopping list; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target in a day, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
+| **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. The lots go on the shopping list; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target during the new listing, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
 | **to a vendor** | Cancel and sell to a merchant (the item joins the merchant's Sell all). | The merchant's price less what cancelling costs. |
 
-The chances come from the same sales as Est./day and Sure in Deals: the site's while it has watched the item for longer than you, else those of your
-full scans. Buyers take the cheapest lots first, so every buyer of the item helps to clear the units ahead of yours, and then yours has to
-find buyers at its own price. For a stack **wait** shows the chance that one unit sells and the chance that all of them do, because a
-stack can sell in part, and the page says how many units are expected to sell. Without measured sales the chances are unknown: waiting stays the advice
-unless a merchant pays more.
+**Wait** uses the time left on your auction. Posting again uses the new listing time.
+Buyers take cheaper lots first, so every buyer helps clear the queue. Then your lot needs
+buyers at your price. **Sale chance** covers the whole lot. The expected number of units sold
+also counts partial sales. With no sales estimate, the page suggests waiting unless a merchant pays more.
 
 **Rivals.** Some sellers answer every undercut. How often the item is undercut between full scans
 (new lots posted below the cheapest) and how often you answered it in the last day give the rivals'
@@ -704,10 +726,11 @@ the realm. Four figures stand on top: **Earned** (completed sales of the period)
 figure comes from. Hover over **Deals expected** here or **Profit** under the Deals table to see which
 estimates count and how much the profitable and losing deals contribute. 
 
-The forecast weighs both ends with Sure: the sale after the cut, and what the stock is still worth when it does not sell. That is
-what a merchant pays, or half of its usual price after the cut if that is more, less the lost deposit.
-For example, you buy for 20s, a sale brings 31s after the cut and the deposit is 1s. With a Sure of 60% the forecast is
-**+4s 40c**: 18s 60c from the sale and 5s 80c from unsold stock, less the 20s. With a Sure of 10% it is **−3s 85c**. A low
+**Sale chance** sets how much weight to give the sale after the cut and how much to give the stock
+that comes back. Unsold stock counts at the merchant price or half the usual price after the cut,
+whichever is higher, less the lost deposit.
+For example, you buy for 20s, a sale brings 31s after the cut and the deposit is 1s. At 60% the forecast is
+**+4s 40c**, with 18s 60c from the sale and 5s 80c from unsold stock, less the 20s. At 10% it is **−3s 85c**. A low
 chance of selling can make the forecast negative even when a sale would be profitable. Review rows and deals without an estimate are excluded.
 
 Under the figures:
@@ -812,6 +835,9 @@ merged into one purchase lot.
   sold yet. It counts the daily totals, so a busy week is not cut short by the 500-entry journal.
 - Choose a purchase to read its own history in the same line: what it cost, the deposits lost, what sold
   and what is still in stock.
+- What you craft or disenchant takes the cost of its materials along. Materials used up say **Used** in the Profit column and make neither a profit nor
+  a loss of their own. Choose the row to see what they became, and the row of the product to see what it brought. Materials the addon
+  never saw you buy, such as gathered ones, cost nothing.
 - **Unknown purchases**, if any, with **It was bought** and **Not bought** to settle them.
 - The latest entries of the journal: purchases, auction sales, vendor sales, posts that came back
   unsold and failed purchases.
@@ -862,6 +888,11 @@ the chart period leaves this forecast unchanged.
 The card over the chart shows the cheapest price of your last scan, the usual price, sales a day, the days
 to buy and sell, how soon a unit sells and how far the price swings. **Listed now, by price** on the right
 is the order book of your newest price check or scan, with its age: click a price to add all units up to it to your shopping list.
+Scroll it with the mouse wheel or the bar beside it.
+
+A price in red is fake: over 3 times what the item usually costs, long cost or sold for. Almost nobody buys at such a price, so
+Deals and the Sell page do not go by it. The line under the list names the limit.
+
 Close the window with **X**.
 
 ## Advisor
@@ -932,14 +963,15 @@ one you meant. The field searches names and explanations, in Classic too.
   smallest profit worth an alert. **Every deal** sets a minimum profit and return across strategies.
   These two raise lower limits and stay in place when you switch profiles. Set either to zero to
   turn it off.
-- **Buying** chooses which [strategies and filters](#strategies-in-all) All uses, the Market reset
+- **Buying** chooses which [strategies](#strategies-in-all) All shows, the [filters for Deals](#filters-for-deals), the Market reset
   budgets, the [visit budget and vendor safeguards](#limits) and the review rows.
 - **Deal checks** holds what an offer must pass before it is listed as a deal. See [Deal checks](#deal-checks).
 - **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
 - **Scanning** controls full scans, how many auctions of an item they keep, the sniper, background checks and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
-- **Sniper** sets the prices, the units on sale and the kinds of items the [sniper and the quick scan](#quick-scan) look at.
+- **Sniper** sets the prices, the units on sale and the kinds of items the [sniper and the quick scan](#quick-scan) look at. The kinds hold for
+  Deals too.
 - **Alerts** controls the [deal banner](#alerts), sounds, taskbar flash and chat messages.
 - **Interface** controls appearance, opening behaviour, the setup window and window scale. **Pixel Perfect**
   uses one screen pixel per design pixel when the window fits. It scales down for a smaller
@@ -1002,7 +1034,7 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Profit for an alert | 50c | Smaller deals are listed without an alert. |
 | Undercut by | 0% | How far below the cheapest other seller to post. 0 means one legal price step. |
 | Price floor | 90% | A floor for every post, of the usual price. 0 turns it off. |
-| Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. |
+| Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. With 0 only a fake price, over 3 times the usual, is ignored. |
 | Search in the background | on | Off: the auction house is searched only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post. They also wait while another addon's auction page is open. |
 | Check deals automatically | off | Checks the best unchecked deals by itself when enabled; saved between logins. |
 | Repeat full scans | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
@@ -1034,7 +1066,7 @@ asks first. A new install and **Reset settings** start on **Balanced**; an updat
   three items were below it and 709 exactly at it. **Bids** also lists auctions you can win for less than a merchant pays.
 
 All seven strategies are on in every profile, and no profile turns on **Only deals ready to buy** or **Hide resales
-with limited data**, because both can leave All empty. **Minimum Sure** is 60% at most for the same reason.
+with limited data**, because both can leave Deals empty. **Minimum sale chance** is 60% at most for the same reason.
 
 **Why these values** lists every number of the profile and says which facts were measured and which
 values are assumptions to be checked against your own sales.
@@ -1061,7 +1093,7 @@ values are assumptions to be checked against your own sales.
 
 **Buying page**
 
-| Profile | Minimum Sure | Maximum deal cost | Visit budget | Reset per item | Reset per day | Per reset | Vendor price margin | Leave for others |
+| Profile | Minimum sale chance | Maximum deal cost | Visit budget | Reset per item | Reset per day | Per reset | Vendor price margin | Leave for others |
 |---|---|---|---|---|---|---|---|---|
 | Balanced | 60% | 30% | 80% | 30% | 60% | 50% | 0% | 0 |
 | Opportunity | 45% | 50% | 100% | 40% | 85% | 80% | 0% | 0 |
@@ -1091,7 +1123,7 @@ values are assumptions to be checked against your own sales.
 
 **Deal checks page: Market reset, and Lots kept on the Scanning page**
 
-| Profile | Reset days of sales | Least Sure | Auctions to buy | Undercuts expected | Lots kept |
+| Profile | Reset days of sales | Least sale chance | Auctions to buy | Undercuts expected | Lots kept |
 |---|---|---|---|---|---|
 | Balanced | 3 | 10% | 40 | 1 | 40 |
 | Opportunity | 4 | 5% | 60 | 2 | 60 |
@@ -1133,10 +1165,10 @@ start with the values below, so your list stays as it was until you change one o
 | Skip items without sales data | on | Leaves out resales that no pair of scans has measured. |
 | Skip items nobody buys | on | Leaves out resales and resets of an item watched for an hour or more without a sale. |
 | Market reset: Days of sales to buy | 3 | All units of the reset must sell in this many days. |
-| Market reset: Least Sure | 10% | The least chance that the whole reset sells. Counts an estimate marked `~` too. |
+| Market reset: Least sale chance | 10% | The least chance that the whole reset sells. Counts an estimate marked `~` too. |
 | Market reset: Auctions to buy | 40 | A reset of more auctions is left out. |
 | Market reset: Undercuts expected | 1 | How often others may be expected to post under you before the units sell. |
-| Skip resets that lose gold · Exclusive | on | Leaves out a reset that loses on average, weighed with Sure. |
+| Skip resets that lose gold · Exclusive | on | Leaves out a reset that loses on average, weighted by Sale chance. |
 | Usual price until a sale is seen · Exclusive | on | A resale price stays at the usual price until someone is seen paying more. |
 | Never above what buyers paid · Exclusive | on | Keeps the price to sell at within what buyers were seen paying. |
 | Stay under a price jump · Exclusive | on | A reset sells below a jump in the listed prices, unless buyers paid more. |
@@ -1155,9 +1187,9 @@ start with the values below, so your list stays as it was until you change one o
 **Exclusive** marks the checks every profile turns on, All Deals too. Without them the profit is not real,
 or you could not use what you buy. You can turn one off yourself, and choosing a profile turns it on again.
 
-A deal that is listed only because you loosened a check says **Less proven**, stands under the others and
-names the checks it misses. One over your gold says **Funds**, and one over your spending limits says
-**Over limits**. Alerts and the Buy next key skip both.
+A deal that is listed only because you loosened a check looks like any other and sorts with the rest: see its **Est./day**,
+**Qty** and **Sale chance** before you buy. One over your gold says **Funds**, and one over your spending
+limits says **Over limits**. Alerts and the Buy next key skip both.
 **Time left**, **Bids kept** and **Lots kept** work from the next full scan, the rest at once.
 
 ### Strategies in All
@@ -1167,20 +1199,27 @@ Market reset, Bids, To vendor, Between houses, Shopping list and Disenchant. The
 are shown. A switch only changes **Deals → All**. The strategy's own page stays, with everything on
 it. Crafting and Levelling have their own pages and are not listed in All.
 
-The filters beside it apply after the switches, to the rows, the counts and the messages alike:
+### Filters for Deals
 
-- **Only deals ready to buy** limits All to checked offers you can buy now. Open a strategy tab to check
-  other offers.
-- **Hide resales with limited data** needs two measured sales intervals.
-- **Minimum Sure** hides resales, market resets and **Between houses** rows less likely to sell. It works in All
-  only. The **Market reset** tab goes by its own **Least Sure** on the Deal checks page (30% on Capital guard), so it can list
-  many more than All shows. Vendor deals are not affected.
-- **Maximum deal cost** hides anything that costs more.
-- **Only deals within profile limits** hides offers below the profit and return of the Profile page,
-  the two **Every deal** limits included.
+**Settings → Buying → Filters for Deals** holds on every page of Deals: All, Resale, Market reset, Bids, To vendor, Between houses
+and Disenchant. Crafting, Levelling and your shopping list are not filtered. The numbers in the menu, **Buy first** and
+**Buy next** follow the filters too.
+
+- **Only deals ready to buy** leaves the checked offers you can buy now. **Check all** on a strategy page or on Bids
+  also checks the offers it hides, and they appear once they are ready. On All, Check all takes only the rows you see.
+  Between houses ignores this switch, because nothing is checked before a trip starts.
+- **Hide resales with limited data** needs two measured sales intervals. It holds for resales, market resets and bids on items you would resell.
+- **Minimum sale chance** hides resales, market resets, bids and **Between houses** goods less likely to sell. **Market reset** also has
+  its own **Least sale chance** on the Deal checks page (30% on Capital guard), and a deal has to pass both. Vendor deals are not affected.
+- **Maximum deal cost** hides anything that costs more. **Between houses** fills the bags with the next goods instead.
+
+A trip you have already started keeps all its goods. A deal you open from its banner is shown even when a filter would hide it.
+
+**Only deals within profile limits**, under **Checks and buying**, hides offers below the profit and return of the
+Profile page, the two **Every deal** limits included.
 
 When these filters hide rows, the line under the table says how many and which setting did it, for
-example "Hidden in All: 80 below Minimum Sure 60%". A strategy you switched off is not counted there.
+example "Hidden by the filters: 80 below Minimum sale chance 60%". A strategy you switched off is not counted there.
 
 ### Selling rules
 
@@ -1199,7 +1238,7 @@ next bought** and **Post all** do. A price or a quantity you type yourself is po
 | Undercut by, Match at the floor | How far below the cheapest seller to post. When that would go below your floor, **Match at the floor** posts at the seller's own price if your floor allows it. |
 | Match instead of undercutting | Posts at the cheapest seller's own price instead of under it. Players report that at an equal price the newest auction sells first. Off by default; while it is on, **Undercut by** is not used. |
 | Skip my own auctions | On: only other sellers count. Off: a new post joins your own cheapest auction at its price and never undercuts it. |
-| Ignore prices above | Sellers asking more than this are ignored. |
+| Ignore prices above | Sellers asking more than this are ignored. At 0 only fake prices are, over 3 times the usual price. |
 | Hide items without price history, Hide items below the floor | Leaves such items out of **For sale**, **Post next** and **Post all**. Stock you bought for a merchant stays in the list. |
 
 ### Settings package
@@ -1339,7 +1378,7 @@ stay.
 | **On sale by you** | Your auctions of the item now, and the lowest price among them. |
 | **Deal lots, price each** | What one unit of the lots in the item's current deal costs (the average, and the dearest when it differs). The count and the profit are on the deal's row. |
 | **Vendor pays** | What a merchant pays: the game's Sell Price, marked `*` only when the safety margin is set. |
-| **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first: (1 − s) / s, s = the chance one post sells (your own share of posts that sold, else from the units sold a day and how often rivals undercut over the post's duration; at most 20). Commodities pay the deposit of a stack of 20, per unit. The deposit is for the duration the item's post would go for (the Duration setting, or Auto's choice for the item). |
+| **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first. The number of posts comes from the Sale chance for the whole lot and the selected listing duration. Commodities pay the deposit of a stack of 20, per unit. The deposit uses the Duration setting or Best's choice for the item. |
 | **Disenchant** | The materials' value after the cut, for a character who can disenchant. |
 | **Cost to make** | For a product of a recipe this character has learned: what its materials cost now, and the profit or loss of one. |
 | **Best: …** | Which of these pays the most. |
@@ -1447,7 +1486,8 @@ A panel beside the window shows what the chosen recipe costs to make, what the p
 crafts and press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant
 sells, such as vials and thread, then stands under **Buy here** in the [merchant window](#merchant).
 **Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
-Close the panel for this visit, or switch it off under **Settings → Tooltips → Professions**.
+The cross closes the panel for this visit. Turn off **Always open** at its foot and it no longer opens from the next visit on.
+**Settings → Tooltips → Professions** has the same switch and turns it back on.
 
 ## Key bindings
 

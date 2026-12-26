@@ -76,9 +76,71 @@ local function adjusted(w, item)
     return copy
 end
 
+-- A row both sell, as the player chose to get all of it: "auction" or "merchant". Without a choice it
+-- stays as planned, and resolving a resolved row again changes nothing.
+local function resolved(w, item)
+    local choice = item.shop and w.source[item.key]
+    if not choice then
+        return item
+    end
+    local units = (item.qty or 0) + (item.merchant or 0)
+    local copy = {}
+    for k, v in pairs(item) do
+        copy[k] = v
+    end
+    copy.tiers, copy.cost = nil, nil
+    if choice == "merchant" then
+        copy.merchant, copy.merchantUnit, copy.merchantTotal = units, item.shop, units * item.shop
+        copy.qty, copy.max, copy.total = nil, nil, nil
+    else
+        local own = item.qty and (item.total or item.qty * (item.max or item.unit or item.auctionUnit)) or 0
+        copy.total = own + (item.merchant or 0) * item.auctionUnit
+        copy.max = math.max(item.qty and (item.max or item.unit) or 0, item.auctionUnit)
+        copy.qty, copy.merchant, copy.merchantUnit, copy.merchantTotal = units, nil, nil, nil
+    end
+    return copy
+end
+
+-- The caller's list (what the plan buys at the auction house) with the player's choices: rows sent to
+-- a merchant leave it, rows brought from the merchant's part join it.
+local function chosenList(w, list)
+    if not next(w.source) then
+        return list or {}
+    end
+    local out, seen = {}, {}
+    for _, item in ipairs(list or {}) do
+        local now = resolved(w, item)
+        seen[item.key] = true
+        if now.qty then
+            out[#out + 1] = now
+        end
+    end
+    for _, item in ipairs(w.items) do
+        if not seen[item.key] and w.source[item.key] == "auction" then
+            out[#out + 1] = item
+        end
+    end
+    return out
+end
+
+-- The plan's rows as chosen: w.items to buy at the auction house, w.rest to know of, w.display both
+-- in the plan's order, so a row stays where it is when its source changes.
+local function split(w)
+    w.items, w.rest, w.display, w.merchantCost = {}, {}, {}, 0
+    for _, part in ipairs(w.base) do
+        for _, item in ipairs(part) do
+            local now = resolved(w, item)
+            local list = now.qty and w.items or w.rest
+            list[#list + 1] = now
+            w.display[#w.display + 1] = now
+            w.merchantCost = w.merchantCost + (now.merchant and now.merchantTotal or 0)
+        end
+    end
+end
+
 local function applyChoices(w, list)
     local out = {}
-    for _, item in ipairs(list or {}) do
+    for _, item in ipairs(chosenList(w, list)) do
         local copy = item and item.key and adjusted(w, item)
         if copy then
             out[#out + 1] = copy
@@ -108,7 +170,7 @@ end
 -- sells, those the player makes, and those that lie in the bank or the mail.
 local function noteOf(item, held)
     local parts = {}
-    if item.merchant then
+    if item.merchant and not (item.shop and not item.qty) then
         parts[1] = item.qty and string.format(L("%d from a merchant"), item.merchant) or L("sold by a merchant")
     end
     if item.make then
@@ -138,6 +200,53 @@ local function paintPrice(w, r, item)
     w.view.price(w, r, copy and copy.max or item.max or item.unit, copy and copy.total, r.note)
 end
 
+-- On a row both sell, the switch of where it comes from; on a row a merchant sells, "?" naming one.
+local function sourceControls(w, r, item, busy)
+    if not rawget(r, "from") then
+        local function small(caption, width, click)
+            local b = button(r, caption, width, click)
+            b.fitWidth, b.labelHeight = nil, 15
+            b:SetSize(width, 15)
+            return b
+        end
+        r.from = small("", 58, function()
+            w.act.source(r)
+        end)
+        r.from:SetPoint("RIGHT", r, "LEFT", w.view.nameEnd, 8)
+        r.who = small("?", 16, function()
+            local s = r.seller
+            if s then
+                F.Compat.showSpot(s.map, s.x, s.y)
+            end
+        end)
+        r.who:SetPoint("RIGHT", r.from, "LEFT", -3, 0)
+        r.who:SetScript("OnEnter", function(self)
+            local s = r.seller
+            local map = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(s.map)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(string.format(L("Sold by %s"), s.name), 1, 0.82, 0, 1, true)
+            if map then
+                GameTooltip:AddLine(string.format("%s  %.1f, %.1f", map.name, s.x * 100, s.y * 100), 1, 1, 1)
+            end
+            GameTooltip:AddLine(L("Click to show on the map."), 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        r.who:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+    end
+    local switch = item.shop and not w.runItems
+    r.seller = (item.shop or item.merchant) and F.Merchant.seller(item.id) or false
+    r.from:SetShown(switch and true or false)
+    r.from:SetEnabled(not busy)
+    if switch then
+        r.from:SetText(not item.qty and L("Merchant") or item.merchant and L("Both") or L("Auction"))
+    end
+    r.who:SetShown(r.seller and true or false)
+    local taken = (switch or r.seller) and 80 or 0
+    r.name:SetPoint("RIGHT", r, "LEFT", w.view.nameEnd - taken, w.view.nameY())
+end
+
 -- What the window's controls do. The view makes the controls and hands them these.
 local function controls(w)
     local act = {}
@@ -153,6 +262,17 @@ local function controls(w)
             w.amount[r.item.key] = n and math.floor(n) or 0
             paintPrice(w, r, r.item)
             w.paintTotals()
+        end
+    end
+    -- Auction, then merchant, then auction; a row planned from both starts at the auction house.
+    function act.source(r)
+        local item = r.item
+        if item and item.shop and not w.running and not w.completed then
+            w.source[item.key] = item.qty and not item.merchant and "merchant" or "auction"
+            w.amount[item.key], w.skip[item.key] = nil, nil
+            split(w)
+            w.paintRows()
+            w.view.state(w)
         end
     end
     function act.all(on)
@@ -288,6 +408,7 @@ local function paintRows(w)
             r.pick:SetChecked(on)
             r.pick:SetEnabled(not plain and not busy)
             r.pick:SetShown(not plain)
+            sourceControls(w, r, item, busy)
             r.status:SetText(w.statusOf and w.statusOf(index, item) or "")
         end
     end
@@ -409,13 +530,17 @@ local function ensureMaterialPopup()
     w.view = view
     w.running, w.completed, w.positioned = false, false, false
     w.skip, w.amount, w.items, w.rest, w.offset, w.visible = {}, {}, {}, {}, 0, 0
+    w.source, w.display, w.base = {}, {}, { {}, {} }
     -- The plan stays in w.items; a run's own list, while it runs and once it completes.
     w.runItems, w.statusOf, w.rows = false, false, {}
     w.padSeg, w.orderSeg, w.most = false, false, false
     w.pad, w.order = popupSettings()
     -- What to buy at the auction house first, then the rest of the plan (Crafting.materialList).
     function w.rowList()
-        local list = w.runItems or w.items
+        if not w.runItems then
+            return w.display
+        end
+        local list = w.runItems
         if not w.rest[1] then
             return list
         end
@@ -457,7 +582,7 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     end
     if w.owner ~= owner or w.planKey ~= (options.title or "") then
         -- Another plan: its own switches.
-        w.skip, w.tallest = {}, 0
+        w.skip, w.source, w.tallest = {}, {}, 0
     end
     w.planKey, w.amount = options.title or "", {}
     local hasQuantity = options.quantity ~= nil
@@ -467,14 +592,9 @@ local function paintMaterialPopup(owner, items, options, onConfirm)
     w.title:SetText(options.title or L("Buy materials"))
     w.subtitle:SetText(options.subtitle or L("Review the materials, limits and total before buying."))
     w.product, w.warning = options.product or false, options.warning or false
-    w.items, w.rest, w.runItems = rows, options.rest or {}, false
-    w.merchantCost = 0
-    for _, part in ipairs({ rows, w.rest }) do
-        for _, item in ipairs(part) do
-            w.merchantCost = w.merchantCost + (item.merchant and item.merchantTotal or 0)
-        end
-    end
-    local count = #rows + #w.rest
+    w.base, w.runItems = { rows, options.rest or {} }, false
+    split(w)
+    local count = #w.display
     w.visible = math.min(count, w.view.rows)
     w.pad, w.order = popupSettings()
     w.most = options.most or false
@@ -625,7 +745,10 @@ local function words(parent, size, color, name)
     return fs
 end
 
-local view = { rows = ROWS, start = "Buy materials", plain = true, rise = HEIGHT / 2 }
+local view = { rows = ROWS, start = "Buy materials", plain = true, rise = HEIGHT / 2, nameEnd = NEED - 40 }
+function view.nameY()
+    return 6.8 + UI.theme.TEXT_LIFT
+end
 UI.common.materialView = view
 
 function view.shell()

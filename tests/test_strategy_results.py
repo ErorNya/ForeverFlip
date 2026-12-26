@@ -1,5 +1,5 @@
 """How the strategies earn: what each one's purchases really brought (Analytics -> By strategy), the
-deals ranked by what they are worth on average (profit times Sure), a market reset kept under the
+deals ranked by what they are worth on average (profit times Sale chance), a market reset kept under the
 prices buyers paid and away from items undercut all the time, and a thin Est./day of gear leaned on
 similar gear instead of on none."""
 
@@ -53,7 +53,7 @@ class ExpectedProfitTests(unittest.TestCase):
         assert(M.expectedProfit(1000, 600, 40, 0) == -140 and M.expectedProfit(1000, 600, 40, 0, 900) == 260,
             'a vendor pays more than half')
         assert(M.expectedProfit(1000, 600, 40, 0, 0, 300) == -490, 'asked at over three times its usual price')
-        assert(M.expectedProfit(1000, 600, 40, nil) == 360, 'no Sure: the profit less the deposit')
+        assert(M.expectedProfit(1000, 600, 40, nil) == 360, 'no Sale chance: the profit less the deposit')
         assert(M.expectedProfit(1000, 950, 40, 0.1) < 0, 'rarely sold and dear: a loss on average')
         local d = { profit = 360, cost = 600, risk = 40, qty = 2, vendor = 450 }
         assert(M.dealExpected(d, 0) == 260 and M.dealExpected(d, 0, 0) == -140, 'the vendor price is for one unit')

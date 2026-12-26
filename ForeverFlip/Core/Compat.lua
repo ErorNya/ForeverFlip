@@ -34,6 +34,109 @@ function C.isRetail()
     return type(interface) == "number" and interface >= C.RETAIL_INTERFACE, interface
 end
 
+-- The Sell frame uses three localized labels, in the same order as the posting API.
+-- Accept a whole number and one known unit only. A partial read must never become
+-- a permanent duration or change which of the three buttons the player chose.
+local function labelHours(text)
+    if type(text) ~= "string" or #text > 100 then
+        return nil
+    end
+    text = text:gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("[A-Z]", string.lower)
+    text = text:gsub("Ч", "ч"):gsub("Г", "г"):gsub("Д", "д"):gsub("С", "с")
+    local n, unit = text:match("^ *([0-9]+) *([^ 0-9.]+)%.? *$")
+    if not unit then
+        return nil
+    end
+    local hours = " h hr hrs hour hours ч час часа часов год година години годин heure heures"
+        .. " std stunde stunden hora horas ora ore 시간 小时 小時 "
+    local days = " d day days д день дня дней дні днів добу доби сутки суток jour jours"
+        .. " tag tage día días dia dias giorno giorni 일 天 "
+    local word = " " .. unit .. " "
+    if hours:find(word, 1, true) then
+        return tonumber(n)
+    elseif days:find(word, 1, true) then
+        return tonumber(n) * 24
+    end
+end
+
+local function validDurations(d)
+    if type(d) ~= "table" then
+        return false
+    end
+    local previous = 0
+    for i = 1, 3 do
+        local hours = d[i]
+        if not U.finite(hours) or hours <= previous or hours > 365 * 24 or math.floor(hours) ~= hours then
+            return false
+        end
+        previous = hours
+    end
+    return true
+end
+
+local function durationLabels()
+    local d = {}
+    for i, key in ipairs({ "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE" }) do
+        d[i] = labelHours(_G[key])
+    end
+    return d
+end
+
+local defaults = { forever = { 2, 8, 24 }, retail = { 12, 24, 48 } }
+local active, confirmed, tried = {}, nil, {}
+-- Called at setup and on a few lifecycle events if the client's labels loaded late.
+-- A saved result is per client family, survives a patch or locale change, and is
+-- independent of the player's preferred duration. Never save a fallback.
+function C.readAuctionHours(settings, event)
+    if settings and confirmed == settings then
+        return active
+    end
+    local retail, interface = C.isRetail()
+    local family = retail and "retail" or "forever"
+    local d = defaults[family]
+    if settings and U.finite(interface) and interface > 0 and interface == math.floor(interface) then
+        local slots = settings.auctionDurations
+        local saved = type(slots) == "table" and slots[family]
+        if validDurations(saved) then
+            d, confirmed = saved, settings
+        elseif not event or not tried[event] then
+            if event then
+                tried[event] = true
+            end
+            local ok, labels = pcall(durationLabels)
+            if ok and validDurations(labels) then
+                if type(slots) ~= "table" then
+                    slots = {}
+                    settings.auctionDurations = slots
+                end
+                slots[family] = labels
+                d, confirmed = labels, settings
+            end
+        end
+    end
+    active[1], active[2], active[3] = d[1], d[2], d[3]
+    return active
+end
+C.readAuctionHours()
+
+function C.auctionHours(index)
+    return active[index]
+end
+
+function C.maxAuctionHours()
+    return active[3]
+end
+
+-- The client's version and build, "1.16.1.65432": what is remembered about items holds for one build.
+local clientBuild
+function C.clientBuild()
+    if not clientBuild and GetBuildInfo then
+        local version, build = GetBuildInfo()
+        clientBuild = tostring(version) .. "." .. tostring(build)
+    end
+    return clientBuild or "?"
+end
+
 local function has(ns, ...)
     if type(ns) ~= "table" then
         return false
@@ -130,6 +233,41 @@ function C.frameRate()
             return fps
         end
     end
+end
+
+-- The frame rates the player limits the game to, in front and in the background; nil without a limit.
+function C.frameLimits()
+    local flag = documented(C_CVar, "GetCVarBool", GetCVarBool)
+    local read = documented(C_CVar, "GetCVar", GetCVar)
+    if type(flag) ~= "function" or type(read) ~= "function" then
+        return nil
+    end
+    local function limit(switch, name)
+        local okOn, on = pcall(flag, switch)
+        local ok, value = pcall(read, name)
+        if okOn and ok and not C.secret(on) and not C.secret(value) and on == true then
+            value = tonumber(value)
+            return value and value > 0 and value or nil
+        end
+    end
+    return limit("useMaxFPS", "maxFPS"), limit("useMaxFPSBk", "maxFPSBk")
+end
+
+-- What the last frame was spent on, by the game's own profiler, in milliseconds: this addon, all
+-- addons, the whole game, and the busiest addons as C.topAddons gives them. nil without a profiler.
+function C.lastFrameCost()
+    local P, M = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
+    if not (type(P) == "table" and M and M.LastTime) then
+        return nil
+    end
+    local function read(name, ...)
+        local ok, ms = pcall(P[name], ...)
+        return ok and U.finite(ms) and ms or nil
+    end
+    return read("GetAddOnMetric", F.addonName or "ForeverFlip", M.LastTime),
+        read("GetOverallMetric", M.LastTime),
+        read("GetApplicationMetric", M.LastTime),
+        C.topAddons("LastTime", 3)
 end
 
 -- The checkbox also works on clients without an accessibility CVar.
@@ -1331,4 +1469,31 @@ function C.unpackText(data)
     end
     local ok, out = pcall(decode, data)
     return ok and C.inflate(out) or nil
+end
+
+-- Where the player stands: the map and the spot on it (0-1). Nil inside instances.
+function F.Compat.playerSpot()
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local at = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+    if not at then
+        return nil
+    end
+    return map, at.x, at.y
+end
+
+-- The game's map pin on a spot, and the map opened there. Replaces the player's own pin.
+function F.Compat.showSpot(map, x, y)
+    if not (C_Map and C_Map.SetUserWaypoint and CreateVector2D) then
+        return
+    end
+    if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(map) then
+        return
+    end
+    C_Map.SetUserWaypoint({ uiMapID = map, position = CreateVector2D(x, y) })
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+    end
+    if C_Map.OpenWorldMap and not (InCombatLockdown and InCombatLockdown()) then
+        C_Map.OpenWorldMap(map)
+    end
 end

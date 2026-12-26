@@ -21,11 +21,11 @@ end
 local function near(a, b, by) return math.abs(a - b) < (by or 1e-9) end
 '''
 
-# The site counts c:10 at 130 a day and one unit of it as sure; the player's own scans saw 15 minutes
+# The site counts 130 sales of c:10 a day. The player's own scans saw 15 minutes
 # without a sale. `lot` puts 20 of the player's on sale behind `ahead` cheaper units.
 BEHIND = SITE + '''
 local T = F.Trade
-ForeverFlipShared.scans[1] = text .. "//fc." .. S.enc(1300000) .. "." .. S.enc(990000) .. ".k/sh.0.4/0.2s"
+ForeverFlipShared.scans[1] = text .. "//fr." .. S.enc(1300000) .. ".k/sh.0.4/0.2s"
 ForeverFlipShared.revisions[scope] = 'ac.01'
 assert(F.Raw.importCommunity() == 1)
 M.recordSales(h, {}, 900, now)
@@ -92,26 +92,25 @@ class ChanceTests(unittest.TestCase):
     def test_a_stack_never_beats_one_unit(self):
         run(PAST + '''
         local tail = M.rateChances(20, 48)
-        assert(M.stackSure(0.9, tail, 1) == 0.9)
-        local last = 0.9
+        local last = tail(1)
         for _, qty in ipairs({ 2, 10, 40, 200 }) do
-            local p = M.stackSure(0.9, tail, qty)
+            local p = tail(qty)
             assert(p < last, qty .. ': ' .. p)
             last = p
         end
-        assert(M.stackSure(0, tail, 5) == 0 and M.stackSure(0.5, M.rateChances(0, 48), 5) == 0)''')
+        assert(M.rateChances(0, 48)(5) == 0)''')
 
 
 class WaitTests(unittest.TestCase):
     def test_waiting_goes_by_the_sales_the_deal_was_bought_on(self):
         run(BEHIND + '''
-        assert(D.sureOf(key, 100, 1, now) > 0.95)
+        assert(D.saleChanceOf(key, 100, 1, now) > 0.9)
         assert(M.demandAt(h, 100).pairs == 1 and M.demandAt(h, 100).sold == 0, 'its own scans saw no sale')
         local plan = lot(100, 15)
         assert(plan.estimated == 'site' and plan.rate == 130 and not plan.thin)
         local w = plan.wait
-        assert(w.one > 0.6 and w.p > 0.4 and w.p < w.one and w.units > 5, w.one .. ' ' .. w.p)
-        assert(lot(100, 500).wait.one < w.one, 'more cheaper units, less chance')''')
+        assert(w.one == nil and w.p > 0.4 and w.units > 5, tostring(w.p))
+        assert(lot(100, 500).wait.p < w.p, 'more cheaper units, less chance')''')
 
     def test_waiting_above_the_usual_price_counts_the_cheaper_units_against_every_buyer(self):
         run(BEHIND + '''
@@ -120,14 +119,14 @@ class WaitTests(unittest.TestCase):
         assert(paying(50) < w.p, 'the 30 cheaper units are not left to those who pay 110')
         assert(w.p <= paying(20) and w.p > 0)''')
 
-    def test_the_page_says_the_chance_of_one_and_of_all(self):
+    def test_the_page_says_only_the_chance_of_the_whole_lot(self):
         for look in ("run", "classic"):
             with self.subTest(look=look):
                 code = BEHIND + '''
                 lot(100, 15)
                 UI.show('undercuts'); UI.undercutTable.rows[1]:Click()
                 local w, text = T.fightPlans()[1].wait, UI.fightBox.full()
-                assert(text:find(UI.pctText(w.one), 1, true) and text:find(UI.pctText(w.p), 1, true), text)
+                assert(not text:find('One sells', 1, true) and text:find(UI.pctText(w.p), 1, true), text)
                 '''
                 if look == "run":
                     run(code)
@@ -136,43 +135,42 @@ class WaitTests(unittest.TestCase):
                     classic(code)
 
 
-class StackSureTests(unittest.TestCase):
+class SaleChanceTests(unittest.TestCase):
     DEAL = BEHIND + '''
     local d = { key = key, id = 10, kind = 'commodity', mode = 'flip', exit = 100, qty = 300, cost = 21000 }
     '''
 
     def test_a_deal_tells_the_chance_of_its_whole_stack(self):
         run(self.DEAL + '''
-        local all, units = D.stackSure(d, now)
-        local one, approx = UI.dealSure(d, now)
-        assert(units == 300 and one > 0.95 and approx and all < 0.7 and all > 0.1, tostring(all))
+        local p, approx = UI.dealSaleChance(d, now)
+        assert(approx and math.abs(p-M.rateChances(130,24)(300))<0.001, p)
         d.qty = 1
-        assert(D.stackSure(d, now) == nil, 'one unit has the figure of Sure')
+        assert(UI.dealSaleChance(d, now) > p)
         d.qty, d.mode = 300, 'vendor'
-        assert(D.stackSure(d, now) == nil, 'a merchant takes them all')''')
+        assert(UI.dealSaleChance(d, now) == 1, 'a merchant takes them all')''')
 
     def test_the_cheaper_lots_a_deal_buys_do_not_stand_in_front_of_it(self):
         run(self.DEAL + '''
         d.exit = 110
         T.prices[key] = { rows = {{unit=70, qty=300}}, at = now }
-        local deal, held = UI.dealSure(d, now), D.sureOf(key, 110, 1, now)
-        assert(deal > 0.85 and held < deal, deal .. ' ' .. held)''')
+        local deal, held = UI.dealSaleChance(d, now), D.saleChanceOf(key, 110, d.qty, now)
+        assert(deal == D.siteChance(key, 110, d.qty, now, D.BOUGHT_OUT))
+        assert(held <= deal, deal .. ' ' .. held)''')
 
-    def test_the_row_and_the_tip_show_it(self):
+    def test_the_row_and_the_tip_show_one_probability(self):
         run(self.DEAL + '''
-        local all = D.stackSure(d, now)
+        local p = UI.dealSaleChance(d, now)
         local tip = UI.common.dealTip('x', d, { brief = true, history = h, now = now })
         local found
         for _, row in ipairs(tip.rows) do
-            if row[1] == 'Sure, all 300' then found = row[2] end
+            if row[1] == 'Sale chance' then found = row[2] end
+            assert(not tostring(row[1]):find('Sale chance, all',1,true))
         end
-        assert(found and found:find(UI.pct(all) .. '%', 1, true), tostring(found))
+        assert(found and found:find(UI.pct(p) .. '%', 1, true), tostring(found))
         local text
         local cell = { SetText = function(_, value) text = value end, GetText = function() return text end }
-        UI.showSure({ cols = { cell } }, 1, 0.95, false, nil, 0.4)
-        assert(text:find('95%%') and text:find('/ 40%', 1, true), text)
-        UI.showSure({ cols = { cell } }, 1, 0.95, false, nil, 0.951)
-        assert(not text:find('/', 1, true), 'the same figure is not said twice')''')
+        UI.showSaleChance({ cols = { cell } }, 1, p, false)
+        assert(text:find(UI.pct(p) .. '%',1,true) and not text:find('/',1,true), text)''')
 
 
 if __name__ == "__main__":

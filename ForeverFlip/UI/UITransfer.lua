@@ -53,7 +53,12 @@ function UI.createTransfer(p)
                 nil,
                 "Units a day sold at the house you sell in, at its price there; from the site while that house has no sales of its own.",
             },
-            { "Sure", 118, nil, "The chance a lot sells at that price at the house you sell in." },
+            {
+                "Sale chance",
+                118,
+                nil,
+                "The chance of selling the whole batch at the destination auction house in one listing of the maximum duration.",
+            },
             { "Status", 88, nil, "How old the buying price is. On a trip, what is left to buy." },
         },
         ROWS,
@@ -64,7 +69,7 @@ function UI.createTransfer(p)
         nil,
         UI.PAGE_SIZE
     )
-    UI.addSureBars(state.table, 6)
+    UI.addChanceBars(state.table, 6)
 
     state.summary = UI.strategySummary(area, { state.table }, { "Deals", "Cost", "Profit", "Sells there" }, {
         [2] = "purchase cost",
@@ -261,11 +266,11 @@ function UI.refreshTransfer()
         state.purchase = nil
     end
     local t = state.table
-    -- Est./day and Sure are those of the house the goods are sold in (plan.to), at its price there.
+    -- Est./day and Sale chance are those of the house the goods are sold in (plan.to), at its price there.
     local now, sells = F.Engine.clock(), {}
     for _, e in ipairs(list) do
-        local perDay, sure, site = F.Deals.houseSales(plan and plan.to, e.key, e.sell, now)
-        sells[e] = { perDay = perDay or e.perDay, sure = sure, site = site }
+        local perDay, saleChance, site = F.Deals.houseSales(plan and plan.to, e.key, e.sell, now, e.qty)
+        sells[e] = { perDay = perDay or e.perDay, saleChance = saleChance, site = site }
     end
     local shown = t.sort(list, function(e, column)
         local there = sells[e]
@@ -276,7 +281,7 @@ function UI.refreshTransfer()
             e.sell,
             e.profit,
             there.perDay or -1,
-            there.sure or -1,
+            there.saleChance or -1,
             (statusOf(e, plan, trip, now)),
         })[column]
     end)
@@ -315,7 +320,7 @@ function UI.refreshTransfer()
             local there = sells[e]
             local day = UI.perDay(there.perDay)
             r.cols[5]:SetText(there.site and there.perDay and UI.C.warn .. "~" .. day .. "|r" or day)
-            UI.showSure(r, 6, there.sure, there.site)
+            UI.showSaleChance(r, 6, there.saleChance, there.site)
             r.cols[7]:SetText((select(2, statusOf(e, plan, trip, now))))
             r:Show()
         else
@@ -372,6 +377,10 @@ function UI.refreshTransfer()
         local extra = trip and L("Trip under way.")
             or plan.slots == 1 and L("1 bag slot")
             or string.format(L("%d bag slots"), plan.slots)
+        local left = not trip and #list > 0 and UI.common.hiddenNote(plan.hidden)
+        if left then
+            help = help .. "\n" .. left
+        end
         local route = houseOf(plan.from) .. "  >  " .. houseOf(plan.to)
         state.about = function(title)
             local rows = {
@@ -393,7 +402,10 @@ function UI.refreshTransfer()
     local empty = t.empty
     if #list == 0 then
         local needsScans = plan and (not F.Transfer.scannedAt(plan.from) or not F.Transfer.scannedAt(plan.to))
-        if not comparing and needsScans then
+        local filtered = not trip and plan and UI.common.hiddenNote(plan.hidden)
+        if filtered then
+            t.explain(filtered, UI.pageStep("Settings", "settings"))
+        elseif not comparing and needsScans then
             t.explain(L("Scan both auction houses to compare prices."), UI.scanStep(true))
         else
             t.explain(

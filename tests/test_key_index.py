@@ -58,6 +58,17 @@ class KeyIndexTests(unittest.TestCase):
         assert(most < whole / 3, most .. ' thousand steps in one frame of ' .. whole)
         """)
 
+    def test_the_first_cells_of_a_login_wait_for_the_keys(self):
+        run(HOUSE + """
+        local whole = steps(D.keysOf, history)
+        D.keyAdded(history)
+        F.Deals.clearEstimates()
+        local first = steps(function() assert(F.Deals.readCellsAhead() == false, 'asked again in a second') end)
+        assert(first < whole / 10, first .. ' thousand steps in the login frame of ' .. whole)
+        frames(400)
+        assert(not D.keysDue() and F.Deals.readCellsAhead() == true)
+        """)
+
     def test_an_item_asked_about_before_the_reading_ends_still_gets_its_price(self):
         run(HOUSE + """
         F.db.gearEndings = { [81] = { [1] = 'axe of strength', [2] = 'axe of the owl' } }

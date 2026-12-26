@@ -370,7 +370,7 @@ local function bestReason(w, q, vendor, auction)
                 or L("it hardly sells")
             return string.format(
                 L(
-                    "at %s %s: about %d posts are expected to expire before one sells, and their lost deposits (%s) cost more than the auction house would gain over a vendor."
+                    "at %s %s: about %d posts are expected to expire before a sale, and their lost deposits (%s) cost more than the auction house would gain over a vendor."
                 ),
                 U.money(post),
                 pace,
@@ -416,7 +416,7 @@ end
 -- Why F.Market.routeVerdict sent stock both routes pay for one way, or left it to the player, in
 -- one sentence for `n` units (sums for all of them).
 local DOUBT = {
-    sure = "Sure of selling at that price is only %s",
+    saleChance = "Sale chance of selling at that price is only %s",
     sales = "too few sales were seen to trust the figures",
     war = "rivals answer undercuts often (a price war)",
 }
@@ -451,9 +451,9 @@ function UI.verdictReason(v, routes)
     end
     local doubts = {}
     for _, d in ipairs(v.doubts or {}) do
-        local sure = d == "sure" and routes.sure
-        doubts[#doubts + 1] = d == "sure" and not sure and L("its chance of selling is not known")
-            or string.format(L(DOUBT[d]), sure and UI.sureText(sure) or "")
+        local saleChance = d == "saleChance" and routes.saleChance
+        doubts[#doubts + 1] = d == "saleChance" and not saleChance and L("its chance of selling is not known")
+            or string.format(L(DOUBT[d]), saleChance and UI.saleChanceText(saleChance) or "")
     end
     local doubt = table.concat(doubts, "; ")
     if v.why == "vendor_poor" then
@@ -542,7 +542,7 @@ function UI.common.saleRoutes(w, q, vendor)
 end
 
 function UI.bestLines(w)
-    local q = w.quote or {}
+    local q = w.display or w.quote or {}
     local vendor = q.vendor and q.vendor > 0 and q.vendor or nil
     -- The route is chosen at the market price; a minimum above it only lifts the price posted.
     local auction = q.belowFloor and q.marketNet or q.net
@@ -696,7 +696,7 @@ function UI.bestTooltip(cell, w, name)
         return
     end
     GameTooltip:SetOwner(cell, "ANCHOR_TOP")
-    local q = w.quote or {}
+    local q = w.display or w.quote or {}
     local cut = UI.pct(F.Market.CUT)
     local both = w.routes and w.routes.both and w.name ~= "disenchant" and true or false
     GameTooltip:SetText(

@@ -1,4 +1,4 @@
-"""The money formulas: sale chances, deposits, bid returns, lot matching, Sure, sweep rates,
+"""The money formulas: sale chances, deposits, bid returns, lot matching, Sale chance, sweep rates,
 lost deposits, craft counts and Analytics days."""
 import unittest
 
@@ -48,30 +48,30 @@ class BidReturnTests(unittest.TestCase):
 class LotMatchingTests(unittest.TestCase):
     def test_another_sellers_smaller_lot_is_no_partial_sale(self):
         run(SETUP + '''local M = ForeverFlip.Market
-        -- Seller 111 left and seller 222 came: no sure sale, only a vanished lot that the next scan
+        -- Seller 111 left and seller 222 came: no confirmed sale, only a vanished lot that the next scan
         -- must confirm (the gone list), never 5 units read as bought out of one lot.
         local _, byPrice, gone = M.trackSales({ 100, 10, 3 }, { 100, 5, 3 }, 900, { 111 }, { 222 })
         local suspect = gone[2] or 0
-        assert((byPrice[100] or 0) - suspect == 0 and suspect == 10, 'sure sales: ' .. ((byPrice[100] or 0) - suspect))
+        assert((byPrice[100] or 0) - suspect == 0 and suspect == 10, 'confirmed sales: ' .. ((byPrice[100] or 0) - suspect))
         local sold = M.trackSales({ 100, 10, 3 }, { 100, 5, 3 }, 900, { 111 }, { 111 })
         assert(sold == 5, 'the same seller: 5 bought')''')
 
 
-class SureFilterTests(unittest.TestCase):
-    def test_purchases_at_another_price_do_not_raise_sure(self):
+class ChanceFilterTests(unittest.TestCase):
+    def test_purchases_at_another_price_do_not_raise_sale_chance(self):
         run(SETUP + '''local M = ForeverFlip.Market
         local function h(extra)
-            local x = { sales = { pairs = 4, hours = 24, at = now, b = {}, sure = 0, lots = 10, log = {} } }
+            local x = { sales = { pairs = 4, hours = 24, at = now, b = {}, confirmedUnits = 0, lots = 10, log = {} } }
             M.bucketAdd(x.sales.b, 1000, 10)
             for i = 1, 10 do x.sales.log[#x.sales.log + 1] = now .. ':1000:1:l' end
             if extra then
-                x.sales.sure = 100
+                x.sales.confirmedUnits = 100
                 for i = 1, 10 do table.insert(x.sales.log, 1, now .. ':1:10:p') end
             end
             return x
         end
-        local a = M.confidence(h(false), 1000, 5, now)
-        local b = M.confidence(h(true), 1000, 5, now)
+        local a = M.saleChance(h(false), 1000, 5, now)
+        local b = M.saleChance(h(true), 1000, 5, now)
         assert(math.abs(a - b) < 1e-9, a .. ' vs ' .. b)''')
 
 

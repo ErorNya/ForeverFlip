@@ -176,7 +176,7 @@ class SellingPagesAndHoverTests(unittest.TestCase):
         D.batch = nil''')
 
     def test_hovering_an_item_row_shows_the_item_tooltip_without_the_columns(self):
-        # T17: the columns are on screen already; repeating Qty, Buy at, Profit, Sure and Status
+        # T17: the columns are on screen already; repeating Qty, Buy at, Profit, Sale chance and Status
         # under the item tooltip only made it longer.
         run(SETUP + '''local F, D, UI = ForeverFlip, ForeverFlip.Deals, ForeverFlip.UI
         fullScan(); UI.show('deals'); UI.refresh()

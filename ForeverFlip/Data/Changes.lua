@@ -9,7 +9,7 @@ F.CHANGES = {
         version = "3.8.0",
         lines = {
             "Merry Christmas. Until 4 January the coin wears snow, and Analytics shows your 2026 in gold.",
-            "Deals appear sooner after a full scan, and Sure and Est./day were measured against real sales and corrected.",
+            "Deals appear sooner after a full scan. Sales estimates were checked against actual sales and corrected.",
             "Settings, Deal checks shows every check that decides which offers become deals. The five profiles were rebuilt and set them all.",
             "A panel beside the profession window shows what a recipe costs and earns, and keeps products in stock.",
             "Levelling plans Cooking and Mining too, and Advisor lists the recipes worth learning.",
@@ -36,8 +36,8 @@ F.CHANGES = {
         version = "3.8.0-beta.1",
         lines = {
             "Deals appear sooner after a full scan, because the auctions are read while they arrive.",
-            "Sure is no longer far too low, so more resales pass your Minimum Sure.",
-            "Filter Deals by a name or by a rule such as >5g, cost<20g or sure>80.",
+            "More resales pass your minimum because the sales estimates are more accurate.",
+            "Filter Deals by a name or by a rule such as >5g or cost<20g.",
             "Sell junk in the merchant window sells grey items, and Alt-click in your bags keeps an item.",
             "Item tooltips say which of your characters hold the item and what a Waylaid Crate costs to fill.",
             "Right-click an item in Analytics, By item when you no longer have it, and it leaves your stock.",
@@ -108,7 +108,7 @@ F.CHANGES = {
         lines = {
             "Journal and Analytics history saved by 3.4 comes back after the update.",
             "A preset changes the deals listed, even on an older scan.",
-            "Est./day and Sure show for gear and rarely sold items, marked with ~.",
+            "Sales estimates for gear and rarely sold items are marked with ~.",
             "Buy materials buys at the current price when the planned one is gone, and says so first.",
             "Game window on the merchant shows the merchant's own window again.",
             "Sync can install 7 days of prices without an account: Get 7 day prices [Beta].",
@@ -117,7 +117,7 @@ F.CHANGES = {
     {
         version = "3.6.0-beta.2",
         lines = {
-            "Sure uses the site's sales when your own scans have not measured an item yet, marked with ~.",
+            "Until your scans measure an item, estimates use the site's sales and carry a ~.",
             "The Shopping list suggests item names as you type, with their usual price.",
             "The chart's views are one bar with icons: History, Buy time, Sell time and Sales.",
             "The line under the deals table shows profit after the deposit, as the Profit column does.",

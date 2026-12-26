@@ -135,12 +135,14 @@ class ClassicUI(unittest.TestCase):
         ''')
         clean(lua)
 
-    def test_classic_approximate_sure_keeps_status_colour(self):
+    def test_classic_approximate_sale_chance_keeps_status_colour(self):
         lua = classic()
         lua.execute(r'''
-            F.Deals.sure = function() return nil end
-            F.Deals.sureOf = function() return 0.5, true end
-            local text = UI.dealSureText({key='g:500:sword of the eagle', mode='flip', exit=25000}, now)
+            F.Deals.saleChanceOf = function(key, price, qty)
+                assert(key == 'g:500:sword of the eagle' and price == 25000 and qty == 1)
+                return 0.5, true
+            end
+            local text = UI.dealSaleChanceText({key='g:500:sword of the eagle', mode='flip', exit=25000}, now)
             assert(text:find('~50%', 1, true) and text:find(UI.C.gold, 1, true), text)
         ''')
         clean(lua)
@@ -500,7 +502,7 @@ class ClassicUI(unittest.TestCase):
         """)
         clean(lua)
 
-    def test_undercuts_tell_the_chance_of_one_unit_and_of_all_from_the_site_sales(self):
+    def test_undercuts_show_one_batch_chance_from_site_sales(self):
         lua = classic()
         lua.execute("""
             local T = F.Trade
@@ -519,7 +521,8 @@ class ClassicUI(unittest.TestCase):
             end
             said = table.concat(said, ' ')
             local wait = T.fightPlans()[1].wait
-            assert(said:find(UI.pct(wait.one) .. '% chance one sells, ' .. UI.pct(wait.p) .. '% all', 1, true), said)
+            assert(wait.one == nil and said:find('Sale chance ' .. UI.pct(wait.p) .. '% in the ', 1, true), said)
+            assert(not said:find('chance one sells', 1, true), said)
             assert(said:find("from the site's sales", 1, true) and not said:find('few seen', 1, true), said)
         """)
         clean(lua)

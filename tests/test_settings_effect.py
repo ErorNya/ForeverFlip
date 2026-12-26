@@ -81,7 +81,7 @@ class ResetCheckTests(unittest.TestCase):
         local d = assert(with(history(32), { resetDays = M.NO_LIMIT }))
         local most = math.floor(d.perDay)
         rows = { { unit = 5000, qty = most * 2 } }
-        assert(with(history(32), { resetDays = 2 }), 'two days of sales')
+        assert(with(history(32), { resetDays = 2, resetNeedsGain = false, resetMinSaleChance = 0 }), 'two days of sales')
         local none, why = with(history(32), { resetDays = 1 })
         assert(not none and why == 'too_much', tostring(why))''')
 
@@ -95,7 +95,7 @@ class ResetCheckTests(unittest.TestCase):
 
     def test_the_price_stays_under_a_jump_and_within_what_buyers_paid(self):
         run(self.JUDGE + r'''rows = { { unit = 2000, qty = 10 }, { unit = 3000, qty = 5 }, { unit = 9000, qty = 3 }, { unit = 12000, qty = 5 } }
-        local loose = { capPaid = false, resetNeedsGain = false, resetMinSure = 0, resetDays = M.NO_LIMIT }
+        local loose = { capPaid = false, resetNeedsGain = false, resetMinSaleChance = 0, resetDays = M.NO_LIMIT }
         local h = history(0)
         loose.capGap = false
         assert(with(h, loose, { trust = 1 }).exit > 9000)
@@ -116,37 +116,36 @@ class ResetCheckTests(unittest.TestCase):
         assert(not none and why == 'sources_disagree', tostring(why))
         assert(with(history(32), { capSources = false }))''')
 
-    def test_least_sure_and_the_average_ask_the_estimate_the_row_shows(self):
+    def test_minimum_sale_chance_and_expected_profit_use_the_displayed_estimate(self):
         run(self.JUDGE + r'''local guess = .02
         rows = { { unit = 5000, qty = 1 } }
         local h = history(0)
-        local function ask(settings) return with(h, settings, { sureEstimate = function() return guess end }) end
-        local none, why = ask({ resetMinSure = .3, resetNeedsGain = false })
+        local function ask(settings) return with(h, settings, { chanceEstimate = function() return guess end }) end
+        local none, why = ask({ resetMinSaleChance = .3, resetNeedsGain = false })
         assert(not none and why == 'not_selling', tostring(why))
-        local d = assert(ask({ resetMinSure = 0, resetNeedsGain = false }))
-        assert(d.guessedSure == .02 and not d.wholeSure and not d.ev, 'an estimate never passes for a measured Sure')
-        local missed = table.concat(d.missed, ' ')
-        assert(missed:find('resetMinSure', 1, true) and missed:find('resetNeedsGain', 1, true), missed)
-        none, why = ask({ resetMinSure = 0 })
+        local d = assert(ask({ resetMinSaleChance = 0, resetNeedsGain = false }))
+        assert(d.saleChance == .02 and d.forecast.approx and d.ev < 0, 'an estimate never passes for a measured Sale chance')
+        assert(not M.passes(d, { resetNeedsGain = false }) and not M.passes(d, { resetMinSaleChance = 0 }))
+        assert(M.passes(d, { resetMinSaleChance = 0, resetNeedsGain = false }))
+        none, why = ask({ resetMinSaleChance = 0 })
         assert(not none and why == 'not_selling', 'loses gold on average')
         guess = .7
-        d = assert(ask({ resetMinSure = .3 }))
-        assert(not d.missed, 'likely enough')
+        d = assert(ask({ resetMinSaleChance = .3 }))
+        assert(M.passes(d, {}), 'likely enough')
         guess = nil
-        assert(ask({ resetMinSure = .3 }), 'without any figure it stays listed for the player to judge')''')
+        assert(ask({ resetMinSaleChance = .3 }), 'without any figure it stays listed for the player to judge')''')
 
-    def test_the_warning_counts_the_merchant_as_the_check_does(self):
+    def test_the_check_counts_what_a_merchant_takes_back(self):
         run(self.JUDGE + r'''rows = { { unit = 5000, qty = 1 } }
-        local d = assert(with(history(0), { resetMinSure = 0 }, { vendor = 4770, sureEstimate = function() return .05 end }))
-        assert(d.exit == 10000 and not M.resetLoses(d, 4770), 'a merchant takes back nearly all of it')
-        assert(table.concat(d.missed, ' ') == 'resetMinSure', table.concat(d.missed, ' '))''')
+        local d = assert(with(history(0), { resetMinSaleChance = 0 }, { vendor = 4770, chanceEstimate = function() return .05 end }))
+        assert(d.exit == 10000 and not M.resetLoses(d, 4770), 'a merchant takes back nearly all of it')''')
 
 
 GUESSED = RESET + r'''
 local s = F.db.settings
-s.allMinSure, s.allMaxGold, s.profileLimits, s.resetMinSure = 0, 0, true, .3
-local sure = .02
-D.sureOf = function() return sure, true end
+s.allMinSaleChance, s.allMaxGold, s.profileLimits, s.resetMinSaleChance = 0, 0, true, .3
+local saleChance = .02
+D.saleChanceOf = function() return saleChance, true end
 local reset = { key = 'c:10', id = 10, kind = 'commodity', link = link(10), mode = 'flip', strategy = 'median', qty = 1,
     cost = 5000, profit = 4500, roi = .9, risk = 0, exit = 10000, lotCount = 1, found = now, weak = true }
 D.list[1] = reset
@@ -155,36 +154,32 @@ local function rows() F.Engine.changed() return #UI.dealsForView('median') end
 '''
 
 
-class EstimatedSureTests(unittest.TestCase):
+class EstimatedSaleChanceTests(unittest.TestCase):
     def test_a_listed_reset_is_asked_again_when_the_estimates_are_read_anew(self):
         run(GUESSED + r'''assert(rows() == 1, 'saved by an earlier version, without a figure')
         D.guessResets()
         assert(D.stepDue(false), 'the next frame has work')
         step()
-        assert(reset.guessedSure == .02 and rows() == 0, 'below Least Sure')
-        s.resetMinSure = .01
+        assert(reset.saleChance == .02 and rows() == 0, 'below Least Sale chance')
+        s.resetMinSaleChance = .01
         s.resetNeedsGain = false
         assert(rows() == 1)
-        s.resetMinSure = .3
-        sure = .8
+        s.resetMinSaleChance = .3
+        saleChance = .8
         D.guessResets()
         step()
         assert(rows() == 1, 'likely again')''')
 
-    def test_the_warning_and_the_place_follow_the_new_sure(self):
-        run(GUESSED + r'''s.resetMinSure, s.resetNeedsGain = 0, false
+    def test_an_updated_sale_chance_does_not_move_a_reset_in_the_list(self):
+        run(GUESSED + r'''s.resetMinSaleChance, s.resetNeedsGain = 0, false
         local other = {}
         for k, v in pairs(reset) do other[k] = v end
-        other.key, other.profit, other.wholeSure = 'c:11', 10, .9
+        other.key, other.profit, other.saleChance = 'c:11', 10, .9
         D.list[2] = other
         D.guessResets()
         step()
-        assert(reset.guessedSure == .02 and reset.missed, 'listed with the warning')
-        assert(D.list[1] == other and D.get('c:10', 'all') == reset, 'the less proven one stands last')
-        sure = .8
-        D.guessResets()
-        step()
-        assert(not reset.missed and D.list[1] == reset)''')
+        assert(reset.saleChance == .02 and rows() == 1)
+        assert(D.list[1] == reset and D.list[2] == other, 'by profit')''')
 
     def test_a_held_reset_returns_when_it_is_likely_again(self):
         run(GUESSED + r'''s.resetNeedsGain = false
@@ -193,17 +188,17 @@ class EstimatedSureTests(unittest.TestCase):
         step()
         D.applyLimits()
         assert(not D.get('c:10', 'all') and D.heldByLimits.deals['c:10'], 'held back')
-        sure = .8
+        saleChance = .8
         D.guessResets()
         step()
         assert(D.get('c:10', 'all') == reset and not next(D.heldByLimits.deals))
         -- What was held back in another scan's list stays there.
-        sure = .02
+        saleChance = .02
         D.guessResets()
         step()
         D.applyLimits()
         F.Scan.last = { scope = D.scope, at = now + 5 }
-        sure = .8
+        saleChance = .8
         D.guessResets()
         step()
         assert(not D.get('c:10', 'all'))''')
@@ -213,7 +208,7 @@ class EstimatedSureTests(unittest.TestCase):
         UI.selected = 'c:10'
         D.guessResets()
         step()
-        assert(not reset.guessedSure and rows() == 1)''')
+        assert(not reset.saleChance and rows() == 1)''')
 
 
 class MoneyLimitTests(unittest.TestCase):
@@ -293,10 +288,10 @@ class SellingTests(unittest.TestCase):
         run(CHECKED + r'''F.Deals.usualOf = function() return 1000 end
         T.rate = function() return 1, { sold = 20, failed = 0 } end
         local price, _, _, why = T.suggest(item)
-        assert(price == 199 and why == 'undercut', tostring(price))
+        assert(price == 149 and why == 'undercut', tostring(price))
         s.adaptivePrice = true
         price, _, _, why = T.suggest(item)
-        assert(price > 200 and price <= 220 and why == 'adaptive', tostring(price))''')
+        assert(price > 150 and price <= 165 and why == 'adaptive', tostring(price))''')
 
 
 if __name__ == '__main__':

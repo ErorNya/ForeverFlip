@@ -44,7 +44,7 @@ class CraftShareTests(unittest.TestCase):
         rate, onAuction = 0, false; F.Engine.changed()
         assert(way() == 'craft' and select(3, way()).craftUnits == nil, 'a merchant takes any number')
         rate, onAuction = 0.4, true; F.Engine.changed()
-        assert(way() ~= 'craft', 'not one sells a day: the next best way')''')
+        assert(way() ~= 'craft', 'less than one sale a day: the next best way')''')
 
     def test_the_rest_is_posted_and_the_share_stays(self):
         run(SHARE + '''C.have = function() return 0 end

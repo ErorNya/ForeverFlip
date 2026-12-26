@@ -32,6 +32,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `vendor` | table | `vendor[itemID]` = the client's vendor sell price; `0` means vendors do not buy the item. Shared by all characters. |
 | `vendorSeen` | table | `vendorSeen[itemID]` = what a merchant really paid, from the buyback list: `{ p = copper each, t = when, c = the client's price then }`. Preferred over `vendor`. |
 | `sellable` | optional table | Older versions stored item IDs accepted for posting. Bag scans leave that table untouched and use the current game response. |
+| `itemKinds` | table, made by the first full scan | `{ build = client build, kinds = { [itemID] = "c" \| "i" } }`: which items are commodities (`c`) and which plain items (`i`), so a scan reads their rows without waiting for item data. Gear is never kept. Another client build empties it. |
 | `itemKeys` | table | Cached non-commodity key versions, learned from owned auctions and browse results: `itemKeys[itemID] = { at, list = { { l, s, n }, ... } }` (level, suffix, optional lower-case name). Entries not seen for 14 days are removed. |
 | `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units, got = { ["itemID:units"] = times } }`. `got` counts each result by its amount, two materials as `"id:units+id:units"`, for the chance of a loss. Results saved before it came are only in the units. `odd` counts the results with a material the item is not known to give (an Arcane Salvager nearby adds one), written the same way. They change no value. |
 | `lastScan` | number | Time of the last full-scan request (the 15-minute cooldown is per account). |
@@ -96,7 +97,7 @@ An exact amount is copper, except the gold limits that were always saved in gold
 `medianDayGold`, `allMaxGold`, `spendLimit`), units (`leaveLots`, `reserveShare`, `stackShare`,
 `listingCap`), seconds (`alertDuration`), minutes (`alertRepeatMinutes`) and the percent off the vendor
 price (`vendorMargin`, saved as `10` for 10%). An exact return (`minROI`, `vendorMinROI`, `dealMinROI`) and
-an exact Sure are the same fraction, shown as profit per 1g and as points. `-1` in `spendShare`,
+an exact sale chance are the same fraction, shown as profit per 1g and as points. `-1` in `spendShare`,
 `itemShare`, `medianItemGold`, `medianDayGold` and `medianShare` means no limit, because `0` there means
 spend nothing.
 
@@ -104,6 +105,7 @@ spend nothing.
 |---|---|---|
 | `language` | `nil` | `"en"`, `"uk"` or `nil` (follow the game client). |
 | `settingsUnits` | every field in its fallback unit | The unit of each number of Settings: `{ minProfit = "exact", spendShare = "percent", ... }`. |
+| `auctionDurations` | `nil` | Confirmed listing hours per client family, normally `{forever = {2, 8, 24}, retail = {12, 24, 48}}`. Each family is added when all three labels can be read in order. Reset settings keeps this table. Defaults used while waiting for the labels stay in memory. |
 | `vendorMinProfit` | `10` | Minimum profit of a vendor deal, per unit. |
 | `minProfit` | `100` | Minimum profit of a resale. |
 | `minROI` | `0.2` | Minimum resale return (profit / cost). |
@@ -111,7 +113,7 @@ spend nothing.
 | `tellAuctions` | `true` | Chat lines when an auction is undercut or a cancelled one is back in the bags. |
 | `sellMinReturn` | `0.05` | Minimum return on selling owned stock over actual cost, including lost deposits. |
 | `itemShare` | `0.3` | Share of the gold one item may hold (stock plus the new resale). |
-| `duration` | `0` | On Forever, `1` = 2 h, `2` = 8 h, `3` = 24 h, `0` = automatic. |
+| `duration` | `0` | `0` = Auto. Values 1 to 3 select a listing time from `auctionDurations` in ascending order. Changing this choice leaves the maximum used by Deals alone. |
 | `autoScan` | `false` | Automatic full scan every 15 minutes; enabled in Settings. |
 | `sniper` | `false` | Watch for deals between scans. |
 | `autoVerify` | `false` | Check discovered deals in the background; enabled in Settings. |
@@ -122,7 +124,7 @@ spend nothing.
 | `profileLimits` | `false` | Hide offers below the active thresholds. Each profile sets it. |
 | `allReadyOnly` | `false` | Show only offers ready to buy in All. |
 | `allHideWeak` | `false` | In All, hide resales with fewer than two measured sales intervals. |
-| `allMinSure` | `0` | In All, the least Sure of a resale or a market reset; `0` = off. |
+| `allMinSaleChance` | `0` | In All, the lowest Sale chance for resales, market resets and Between houses; `0` = off. |
 | `allMaxGold` | `0` | In All, the most a deal may cost; `0` = no limit. |
 | `allFlip` | `true` | Resale in All. |
 | `allMedian` | `true` | Market reset in All. |
@@ -161,7 +163,7 @@ spend nothing.
 | `shareReceive` | `false` | Merge full scans shared by guild and group members. |
 | `shareAuto` | `false` | Send each own full scan to the guild. |
 | `rawScans` | `false` | Keep full scans for the Forever Flip Sync helper. |
-| `sniperNoGear` | `false` | The sniper and the quick scan leave equipment out, except the shopping list's. |
+| `sniperNoGear` | `false` | Deals (all but the Disenchant page), the sniper and the quick scan leave equipment out, except the shopping list's. |
 | `sniperNoMaterials` | `false` | The same for trade goods, gems and reagents. |
 | `sniperNoConsumables` | `false` | The same for consumables, item enhancements and ammunition. |
 | `sniperNoRecipes` | `false` | The same for recipes. |
@@ -180,7 +182,7 @@ spend nothing.
 | `resaleNeedsData` | `true` | Leave out resales of items no pair of scans has measured. |
 | `skipNeverSold` | `true` | Leave out resales and resets of items watched for an hour without a sale. |
 | `resetDays` | `3` | All units of a reset must sell in this many days; `-1` = no limit. |
-| `resetMinSure` | `0.1` | Least chance that a whole reset sells; `0` = off. |
+| `resetMinSaleChance` | `0.1` | Least chance that a whole reset sells; `0` = off. |
 | `resetNeedsGain` | `true` | Leave out resets that lose on average. Exclusive. |
 | `resetMaxLots` | `40` | Most auctions of one reset; `-1` = no limit. |
 | `resetMaxCuts` | `1` | Most undercuts expected before a reset sells; `-1` = no limit. |
@@ -249,7 +251,7 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | `hz2` | Written by 0x37 and its betas and still read, all at once, at login. Up to 2,000 records and 1 MiB a string. Each string starts with `"2:"` and a `Data.encodeValue` table mapping single characters to repeated field names, small integers and timestamps. Each item key uses the ordinary encoding. Its record can use the short names too. |
 | `hz` | Earlier builds wrote `"1:"` and pairs of item keys and records using `Data.encodeValue`. `Data.openChunks` reads all three formats before the migrations. It keeps an unreadable string for recovery. |
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
-| `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows, `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
+| `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, saleBooks, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows. `saleBooks` keeps the last full scan's price counts and sales inputs for those deals and disenchanting materials. This optional cache is dropped first if the file exceeds its limit. The saved forecast remains valid for the same price, batch and duration. `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
 
 ### `hz3`
 
@@ -261,6 +263,11 @@ One string is `3:n<records>;<names>n<bytes>;s<length>:<index><T or Z><text>`.
 | `index` | `<item key>\n<bytes>\n` for each record, in the order of the text. |
 | `text` | The records one after another, `<bytes>` long in total. `T`: as they are. `Z`: Deflate, then Base64 (`C_EncodingUtil`), when that is at most 80% of the size and reads back the same. |
 
+The strings are also written during play. When a house has been left for 20 seconds, `Engine.restPass` puts its loose records into new
+strings of up to 125 records at the front of the list, and the records of a string that lost some of its own move into new ones too. Logout then writes
+only what changed since. Fewer than 32 records are left for logout, unless they fill an eighth of a string. The items of the last scan's deals,
+sniper list and reviews get a string of their own, so opening the auction house unpacks that one only.
+
 At login only the index is read. Each item in `history` is then a table with one number, its place in the text, until
 something asks for a field. A string leaves the list when its last record has been read. A string that cannot be read,
 or that this client cannot unpack, stays as it is. The numbers mean nothing outside the session: when the game saves
@@ -271,7 +278,7 @@ them because the logout steps failed, the next login drops them and takes the re
 `key` is an [item key](how-it-works.md#item-keys) such as `c:2589` or `g:15210:#1182`.
 
 The local Auctionator 359 fallback builds a separate series for the chart and tooltip on demand.
-The daily lows and quantities stay out of these records, sales estimates, Sure, raw scans and
+The daily lows and quantities stay out of these records, sales estimates, Sale chance, raw scans and
 Sync. TSM is an optional input to the offline calibration tool only.
 
 | Field | Meaning |
@@ -301,11 +308,16 @@ Sync. TSM is an optional input to the offline calibration tool only.
 |---|---|
 | `homeScope` | On WoW Forever, the region, ruleset (including ` (HC)` where applicable) and home faction saved on entering the world or opening an auction house. Sync uses it even if the last visit was to a neutral house. |
 | `positions[key]` | Stock bought and not sold: `{ qty, cost, name, since, mode = "vendor" \| "flip" \| "shop" \| "disenchant", exit, hidden }`. `cost` is the total cost of the remaining units. `hidden` = units the player removed by right-click in Stock review or By item; `Data.stockLeft` leaves them out, Settings → Data → Bring back clears it. |
+| `lots` | The purchases, the rows of the Journal page: `{ id, key, name, at, qty, cost, mode, bid, left, sold, received, lost, soldAt, events }`. A lot some units of which were made into other items has `converted` (units) and `convertedCost` (what they took along). `chain` = the craft or disenchant that made the lot. |
+| `chains` | The latest 200 crafts and disenchants of held materials: `{ id, op = "craft" \| "disenchant", at, cost, inputs, outputs }`, inputs and outputs `{ key, name, qty, cost }`. Inputs also name the lots they came from. No outputs: an enchant put on an item. A run of the same craft is one chain. |
+| `chainsJoined` | `1` once the crafts saved one by one were joined into runs. |
+| `enchants` | `enchants[recipeID]` = `{ name, r, slots }`: enchants that make no item, read from the Enchanting window. |
 | `journal` | Up to 500 entries, oldest first. Entries include `{ at, kind, key, name, qty, amount, profit }`. A buy or a post also keeps `mkt` (the usual price then) and `low` (the cheapest lot of the last scan), when that house has a record of the item. Buys, posts, cancels and sales with a known house carry `scope`. A sale by mail can lack a house if the original listing is ambiguous. Other kinds are `vendor`, `expired` and `return`. A return corrects a purchase that was actually a post coming back by mail. Expiries, cancels and returns record lost deposits and fees. A loss booked without stock has negative `profit`. |
+| `journal[].saleChance`, `journal[].saleHours` | A post with a forecast records Sale chance for the entire posted quantity as a fraction rounded to 0.001 and the posting duration in hours. Calibration requires both fields and waits for that duration to pass. Posts without them remain in the journal and are excluded from the score. |
 | `removed` | The latest 100 purchases the player took out of the journal, as they stood there, with `removedAt`. Nothing reads them back: they are kept to see what was removed. |
 | `purchaseLedger` | When an auction purchase leaves the journal, the character keeps `{ at, key, qty, scope }` for up to seven days from purchase. A ring with `first` and `count` holds up to 2,000 entries. Scans subtract these purchases from inferred sales. Merchant purchases and corrected returns stay out. |
 | `stats[key]` | Item totals: `{ name, bought, spent, sold, earned, profit, days, lastSale }`. `days` is the sum of days held per unit sold. `january` is the profit of 1 to 4 January 2027 whose entries have left the journal, which 2026 in gold leaves out. |
-| `listings` | Auctions posted through Forever Flip: price, quantity, auction IDs and scope, used to book sales. After 3 days a listing no longer counts as on sale, but it is kept up to 31 days while a sale or cancel booked from it waits for its mail. |
+| `listings` | Auctions posted through Forever Flip keep the price, quantity, auction IDs and scope used to book sales. A forecast adds `saleChance` and `saleHours`, copied into the journal when the post is confirmed. After 3 days a listing no longer counts as on sale, but it is kept up to 31 days while a sale or cancel booked from it waits for its mail. |
 | `ownedSnapshots[scope]` | Private buyouts for undercut alerts, one snapshot per character and house. Each update records `at` and increments `revision`. The table also holds `complete`, `rows`, optional `removed` and the last incremental cleanup time `pruned`. |
 | `cancels` | `cancels[auctionID]` = a cancel made with Forever Flip `{ at, scope, key, name, qty, lost, estimated, listed, back, booked }`; its loss is booked once the next list of your auctions or its mail confirms it. |
 | `booked[auctionID]` | Sold auctions already booked, so a sale is never counted twice. |
@@ -369,7 +381,30 @@ and the data repository refuse a scan whose lines no longer match it.
 Not saved by the game: a global set by the **ForeverFlip_Shared** addon, which the Sync helper writes.
 It contains `{ generated = <time>, scans = { "FF3|...", ... }, uploaded = {...}, status = {...}, latest = { version, beta, page } }` when those fields are provided by Sync. `FF1` and `FF2` remain readable as older summary formats; `latest` lets the addon announce a newer release without accessing the internet. Imported scans are merged at login.
 
+The linked Sync feed with `estimates=2` uses `fr.<rate>.<hours>` at the start of the FF3
+hourly section after `//`. Both values are base 36. Divide the first by 10,000 for units per day
+and the second by 10 for hours watched. A rate of zero is a measurement. Missing observations
+leave the rate unknown. The addon estimates Sale chance for the requested batch and listing time.
+
 ## Compatibility
+
+### Profiles and prices from 0x38
+
+[`Core/Release38.lua`](../ForeverFlip/Core/Release38.lua) translates the two saved thresholds
+before defaults are filled in. The same translation covers `settingsUnits`, the three saved profiles,
+their units and imported settings packages. On logout only upgraded profiles get copies of the
+old setting keys so 0x38 can read them. New profiles use the current names.
+
+The confirmed quantity from partial sales is `h.sales.confirmedUnits`. The reader converts the
+0x38 counter when the item opens, so an upgrade leaves unopened `hz3` records packed.
+Older journal entries keep their original fields. They contribute no forecasts to the new score.
+
+Sync requests `estimates=1` for a 3.8.0 installation whose TOC lacks `Modules/DealChance.lua`.
+Its FF3 tag is `fc.<rate>.<probability>.<hours>`. The new reader validates the middle field,
+then keeps only the rate and hours watched. Both tags carry the same units. The probability is
+compatibility data for 0x38 and is never used by the current Sale chance calculation.
+
+### Older history formats
 
 Going back to 0x37 can leave the price history looking empty because it cannot read `hz3`, and
 0x36 reads neither `hz3` nor `hz2`. Both keep those strings in the file. On returning to this build, the

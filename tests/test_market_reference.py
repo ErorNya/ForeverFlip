@@ -187,6 +187,19 @@ class TooltipTests(unittest.TestCase):
         F.Data.market(F.db, F.Engine.scope()).scannedAt = now + 1
         assert(F.UI.referenceFor('c:10', h, now) ~= a, 'new scan data: built again')''')
 
+    def test_the_patient_price_is_the_median_and_reads_the_days_once(self):
+        run(BASE + '''local T = F.Trade
+        local history = F.Data.market(F.db, F.Engine.scope()).history
+        history['c:10'] = { days = days(9, function(i) return 1000 + i * 37 end, true, true) }
+        history['c:10'].days[1].d = today - 20 -- older than the 14 days
+        local median = M.marketReference(history['c:10'], now).combined.median
+        local reads, real = 0, M.dayPrices
+        M.dayPrices = function(...) reads = reads + 1 return real(...) end
+        assert(T.patientPrice('c:10', 500) == median, 'the median the tooltip and the history show')
+        assert(T.patientPrice('c:10', median) == nil, 'do not invent a premium over the median')
+        assert(T.patientPrice('c:11', 500) == nil, 'an item without days has none')
+        assert(reads == 3, 'the page asks for every row of every redraw: ' .. reads)''')
+
     def test_the_history_window_shows_the_reference(self):
         text = clean(run(BASE + '''fullScan()
         F.UI.showHistory('c:10')

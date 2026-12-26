@@ -50,7 +50,7 @@ class OptimizedListTests(unittest.TestCase):
         UI.refreshDeals()
         assert(UI.dealSorted[60] == replacement and sorts == 3)
         UI.dealSort = 7
-        function UI.dealSure(d) return d.id % 3 ~= 0 and d.id / 100 or nil, false end
+        function UI.dealSaleChance(d) return d.id % 3 ~= 0 and d.id / 100 or nil, false end
         UI.refreshDeals()
         assert(UI.dealSorted[1].id == 1 and UI.dealSorted[40].id == 59)
         local expected = UI.dealSorted
@@ -65,31 +65,31 @@ class OptimizedListTests(unittest.TestCase):
 
     def test_scrolling_one_row_works_out_only_the_new_rows_figures(self):
         run(ROWS + """
-        local reads, sures = 0, 0
+        local reads, saleChances = 0, 0
         for _, d in ipairs(D.list) do d.mode = 'flip' end
         function D.rateOf(key)
             reads = reads + 1
             return {known=true, perDay=tonumber(key:sub(3))}
         end
-        local sure = UI.dealSure
-        function UI.dealSure(d, ...) sures = sures + 1 return sure(d, ...) end
+        local saleChance = UI.dealSaleChance
+        function UI.dealSaleChance(d, ...) saleChances = saleChances + 1 return saleChance(d, ...) end
         local t = UI.dealTable
         UI.refreshDeals()
         local size = t.size
-        assert(reads == size and sures == size, reads .. ' ' .. sures)
-        reads, sures = 0, 0
+        assert(reads == size and saleChances == size, reads .. ' ' .. saleChances)
+        reads, saleChances = 0, 0
         t.scroll(1)
         -- One wheel step moves the offset; only the rows it brings in are worked out.
         local step = t.offset
-        assert(step > 0 and reads == step and sures == step, 'new rows only: ' .. reads .. ' ' .. sures)
+        assert(step > 0 and reads == step and saleChances == step, 'new rows only: ' .. reads .. ' ' .. saleChances)
         assert(t.rows[size].key == UI.dealSorted[size + step].key)
-        reads, sures = 0, 0
+        reads, saleChances = 0, 0
         t.scroll(-1)
-        assert(reads == 0 and sures == 0, 'scrolling back reuses the figures')
+        assert(reads == 0 and saleChances == 0, 'scrolling back reuses the figures')
         assert(t.rows[1].key == UI.dealSorted[1].key)
         -- A change to the deals works everything out again.
         F.Engine.changed()
-        reads, sures = 0, 0
+        reads, saleChances = 0, 0
         UI.refreshDeals()
         assert(reads == size, reads)
         """)

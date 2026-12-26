@@ -54,7 +54,7 @@ local function sharePending(batch)
 end
 
 local function finishBatch(batch)
-    local previous = F.Engine.version
+    local previous = F.Engine.prices
     local held = batch.heldKeys and #batch.heldKeys > 0
     batch.active = batch.done < batch.total or held or false
     if not batch.active then
@@ -1041,7 +1041,7 @@ function D.quickCheck(now)
         D.quickDone = {}
     end
     local ids, idSet = {}, {}
-    for _, d in ipairs(D.list) do
+    for _, d in ipairs(D.shown()) do
         local item = U.parseKey(d.key)
         if item and item.kind ~= "gear" and not idSet[item.id] and not D.quickDone[item.id] then
             idSet[item.id] = true

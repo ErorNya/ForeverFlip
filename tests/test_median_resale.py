@@ -4,7 +4,7 @@ Every lot priced under an item's usual price (the median of the last 7 daily pri
 or nothing, to relist alone at that price. It has no switch (0 in its day gold or share is off), its
 own money limits (per item, per day, share of the money on hand), takes at most three days of sales
 (a day with few sales data) and resetMaxLots lots, says why its page is empty, and shows the profit
-after the cut and the deposits with the risk (Sure and its limits)."""
+after the cut and the deposits with the risk (Sale chance and its limits)."""
 
 import unittest
 
@@ -23,7 +23,7 @@ local function history(pairs, prices)
     end
     for _ = 1, pairs do M.recordSales(h, { [10000] = 3 }, 900, now) end
     market.history['c:10'] = h
-    D.sureCache = {}
+    D.chanceCache = {}
     return h
 end
 local rows = { { unit = 7000, qty = 3 }, { unit = 9000, qty = 5 }, { unit = 12000, qty = 10 } }
@@ -55,7 +55,8 @@ class EvaluateTests(unittest.TestCase):
         assert(d.qty == 8 and d.cost == 3 * 7000 + 5 * 9000, 'the 1g20s lots are above the median: ' .. d.qty)
         assert(d.profit == M.net(d.exit, 8) - d.cost, 'profit after the cut (no deposit here)')
         assert(d.quality and d.quality.reliable)
-        assert(d.sure and d.sureLow <= d.sure and d.sureHigh >= d.sure, 'the risk with its limits')''')
+        local lo,hi=M.chanceLimits(d.saleChance,d.chanceParts)
+        assert(lo<=d.saleChance and hi>=d.saleChance,'limits when requested')''')
 
     def test_the_deposit_is_counted_as_a_cost(self):
         run(BASE + '''local d = assert(judge(history(8), { deposit = function(q) return 100 * q end }))
@@ -65,17 +66,17 @@ class EvaluateTests(unittest.TestCase):
         # The median stands above today's usual price: half of the reset price was more than such stock brings.
         run(BASE + '''local h = history(8)
         h.scan = { at = now, market = 6000 }
-        local d = assert(judge(h, { trust = 0.2 }))
+        local d = assert(judge(h, { trust = 0.3 }))
         local net, normal = M.net(d.exit, d.qty), M.net(6000, d.qty)
-        assert(d.exit > 9000 and d.evSure > 0.5 and d.evSure < 0.95, d.exit .. ' ' .. d.evSure)
-        local expected = d.evSure * net + (1 - d.evSure) * (normal / 2 - d.risk) - d.cost
+        assert(d.exit > 9000 and d.saleChance > 0.5 and d.saleChance < 0.95, d.exit .. ' ' .. d.saleChance)
+        local expected = d.saleChance * net + (1 - d.saleChance) * (normal / 2 - d.risk) - d.cost
         assert(math.abs(d.ev - expected) < 1e-6, d.ev .. ' instead of ' .. expected)
         d.id, d.key, d.kind = 10, 'c:10', 'commodity'
-        assert(math.abs(M.dealExpected(d, d.evSure, 0) - expected) < 1e-6, 'the page counts the same')
+        assert(math.abs(M.dealExpected(d, d.saleChance, 0) - expected) < 1e-6, 'the page counts the same')
         -- Buyers paid less than the usual price: that is the normal price then, as for a resale.
-        d = assert(judge(h, { trust = 0.2, saleCap = 5000 }))
+        d = assert(judge(h, { trust = 0.3, saleCap = 5000 }))
         assert(d.worth == M.net(5000, d.qty), tostring(d.worth))
-        -- Sold in 8 of 10 cases it still loses money on average, so it is no deal.
+        -- A lower chance makes this reset lose money on average.
         local none, why = judge(h, { trust = 0.15 })
         assert(none == nil and why == 'not_selling', tostring(why))''')
 
@@ -91,11 +92,11 @@ class EvaluateTests(unittest.TestCase):
 
     def test_a_price_known_one_day_with_no_sale_measured_well_is_not_reset(self):
         # In game: 5g lots offered to relist at 990g, an asking price that never sold (Est./day 0,
-        # Sure 4%), because a price known for a day let one unit through on trust.
+        # Sale chance 4%), because a price known for a day let one unit through on trust.
         run(BASE + '''rows = { { unit = 7000, qty = 1 }, { unit = 12000, qty = 10 } }
         local h = { days = { { d = today, m = 10000, min = 10000, n = 10 } } }
         for _ = 1, 8 do M.recordSales(h, {}, 900, now) end
-        market.history['c:10'] = h; D.sureCache = {}
+        market.history['c:10'] = h; D.chanceCache = {}
         local q = M.quality(h, 9999, now)
         assert(q.watched == M.RESET_TRUST_HOURS and q.perDay == 0, 'two hours without a sale: ' .. tostring(q.reason))
         local d, why = judge(h)
@@ -211,7 +212,7 @@ class DealsTests(unittest.TestCase):
         self.assertIn('usual price of 5 days', text)
         self.assertIn('Market reset buys every lot', text)
         self.assertIn('after the 5% cut', text)
-        self.assertRegex(text, r'Risk Sure \d+%')
+        self.assertRegex(text, r'Sale chance.*?\d+%')
         self.assertNotIn('80%', text)
         self.assertIn('scan pairs', text)
 
@@ -254,10 +255,10 @@ class DealsTests(unittest.TestCase):
 
 class TwoStrategiesTests(unittest.TestCase):
     """Resale buys up to a lot and sells where buyers pay (under the next lot left, or at what they
-    paid, whichever Sure expects to bring more); Market reset buys every lot under the median and
+    paid, whichever Sale chance expects to bring more); Market reset buys every lot under the median and
     sells at the median. The two pages must not show the same deal."""
 
-    def test_the_reset_sells_at_the_median_and_the_resale_under_the_next_lot(self):
+    def test_best_resale_can_match_the_reset_or_pick_a_different_intermediate_price(self):
         run(DEALS + '''F.db.settings.median = true
         F.db.settings.medianItemGold, F.db.settings.medianDayGold, F.db.settings.medianShare = 100, 100, 1
         F.Market.saleCap = function() return 8000 end
@@ -267,8 +268,12 @@ class TwoStrategiesTests(unittest.TestCase):
         local d = assert(D.evaluate(g, nil, h, now))
         local flip = d.strategy ~= 'median' and d or nil
         assert(flip, 'a resale deal')
-        assert(flip.exit ~= m.exit, 'the two pages differ: ' .. flip.exit .. ' ' .. m.exit)
-        assert(flip.exitWhy == 'undercut' or flip.exitWhy == 'sales', flip.exitWhy)
+        assert(flip.exit == m.exit and flip.exitWhy == 'usual' and m.strategy == 'median')
+        assert(flip.qty == m.qty and flip.saleChance == m.saleChance and flip.duration == m.duration)
+        g.market = 9700
+        flip = assert(D.evaluate(g, nil, h, now))
+        assert(flip.exit == 9700 and flip.exitWhy == 'usual')
+        assert(D.evaluateMedian(g, h, now).exit == 10000, 'the reset still uses its median')
         assert(flip.qty <= 50, 'no more than a day of sales')''')
 
     def test_stock_of_a_reset_is_posted_at_the_median(self):
@@ -282,7 +287,7 @@ class TwoStrategiesTests(unittest.TestCase):
 
 
 class SiteSalesTests(unittest.TestCase):
-    def test_resale_without_own_sales_takes_est_day_and_sure_from_the_site(self):
+    def test_resale_without_own_sales_takes_est_day_and_sale_chance_from_the_site(self):
         run(BASE + '''local h = { days = {} }
         for i = 1, 5 do h.days[i] = { d = today - (5 - i), m = 10000, min = 10000, n = 10 } end
         local ctx = { kind = 'commodity', history = h, now = now, budget = 10000000, itemBudget = 10000000,
@@ -290,7 +295,7 @@ class SiteSalesTests(unittest.TestCase):
         local d, why = M.evaluate(rows, ctx)
         assert(not d and why == 'collecting', 'no sales of its own, no site: still learned ' .. tostring(why))
         ctx.siteDemand = function(price) return { pairs = 2, perDay = 12, sold = 12, hours = 24, site = true } end
-        ctx.siteSure = function() return 0.7 end
+        ctx.siteChance = function() return 0.7 end
         d = assert(M.evaluate(rows, ctx), 'the site sales make it a deal')
         assert(d.mode == 'flip' and d.siteSales and d.perDay == 12, tostring(d.perDay))
         assert(d.review == nil, 'a deal, not a review row')
@@ -299,7 +304,7 @@ class SiteSalesTests(unittest.TestCase):
         assert(not M.evaluate(rows, ctx), 'the own pair decides against a mere count')
         ctx.siteDemand = function() return { pairs = 2, perDay = 12, sold = 12, hours = 24, site = true, stands = true } end
         d = assert(M.evaluate(rows, ctx), 'the forecast still makes it a deal')
-        assert(d.siteSales and d.perDay == 12 and d.evSure == 0.7, tostring(d.evSure))
+        assert(d.siteSales and d.perDay == 12 and d.saleChance == 0.7, tostring(d.saleChance))
         ctx.trust = 0.25
         d = M.evaluate(rows, ctx)
         assert(d.perDay == 3, 'stock that did not sell lowers the site figure too')''')
@@ -308,9 +313,9 @@ class SiteSalesTests(unittest.TestCase):
         text = clean(run(BASE + '''local h = history(0)
         local ctx = { kind = 'commodity', history = h, now = now, budget = 10000000,
             deposit = function() return 0 end, settings = { minProfit = 100, minROI = 0.01 } }
-        local function site(perDay, pairs, sure)
+        local function site(perDay, pairs, saleChance)
             ctx.siteDemand = function() return { pairs = pairs, perDay = perDay, hours = 24, site = true } end
-            ctx.siteSure = function() return sure end
+            ctx.siteChance = function() return saleChance end
             return M.evaluateMedian(rows, ctx)
         end
         local units = 0
@@ -319,7 +324,7 @@ class SiteSalesTests(unittest.TestCase):
         assert(select(2, M.evaluateMedian(rows, ctx)) == 'too_much', 'one unit on trust without any sales')
         local d, why = site(units, 2, 0.9)
         assert(d, why)
-        assert(d.qty == units and d.sure == 0.9 and d.siteSales and not d.weak)
+        assert(d.qty == units and d.saleChance == 0.9 and d.siteSales and not d.weak)
         assert(site(units, 1, 0.9).weak, 'a few hours of site data are a weak find')
         assert(select(2, site(units / 4, 2, 0.9)) == 'too_much', 'more than three days of sales')
         assert(select(2, site(0, 2, 0.1)) == 'not_selling', 'watched for a day and nobody bought')

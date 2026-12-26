@@ -1,15 +1,15 @@
-"""The count of All with Minimum Sure set: a redraw keeps the answers it has, the frames renew them."""
+"""The count of All with Minimum Sale chance set: a redraw keeps the answers it has, the frames renew them."""
 
 import unittest
 
 from test_addon import QUIET_SETUP, run
 from test_classic_ui import classic
 
-# 400 resales with a Sure of 60%. `asked` counts how often it was worked out.
+# 400 resales with a Sale chance of 60%. `asked` counts how often it was worked out.
 RESALES = """
-UI.frame:Hide() -- a page on screen asks for the Sure of its own rows too
+UI.frame:Hide() -- a page on screen asks for the Sale chance of its own rows too
 local s = F.db.settings
-s.allMinSure, s.allFlip, s.allHideWeak, s.allReadyOnly, s.allMaxGold, s.profileLimits = 0.45, true, false, false, 0, false
+s.allMinSaleChance, s.allFlip, s.allHideWeak, s.allReadyOnly, s.allMaxGold, s.profileLimits = 0.45, true, false, false, 0, false
 D.list = {}
 for n = 1, 400 do
     local id = 1000 + n
@@ -17,8 +17,8 @@ for n = 1, 400 do
     D.list[n] = { key = 'c:' .. id, id = id, kind = 'commodity', mode = 'flip', qty = 1, cost = 100,
         profit = 10 + n, maxUnit = 100, exit = 200 + n, found = now }
 end
-local asked, sure = 0, {}
-D.sure = function(d) asked = asked + 1 return sure[d.key] or 0.6 end
+local asked, saleChance = 0, {}
+D.dealSaleChance = function(d) asked = asked + 1 return saleChance[d.key] or 0.6 end
 local function count()
     asked = 0
     F.DealAll.nextRound()
@@ -58,10 +58,10 @@ class RecountTests(unittest.TestCase):
         assert(most <= 100, most .. ' in one frame')
         """)
 
-    def test_a_sure_that_fell_takes_the_deal_out_and_draws_the_page_again(self):
+    def test_a_lower_sale_chance_removes_the_deal_and_redraws_the_page(self):
         run(SETUP + """
         now = now + 60
-        sure['c:1001'] = 0.3
+        saleChance['c:1001'] = 0.3
         assert(count() == 400, 'the redraw still has the old answer')
         F.Engine.dirty = false
         local version = F.Engine.version
@@ -106,12 +106,12 @@ class RecountTests(unittest.TestCase):
 
     def test_what_the_player_changes_counts_at_once(self):
         run(SETUP + """
-        sure['c:1001'] = 0.3
+        saleChance['c:1001'] = 0.3
         D.list[1].verified = now
         assert(count() == 399 and asked == 1, 'the deal checked again: ' .. asked)
-        s.allMinSure = 0.7
-        assert(count() == 0 and asked == 400, 'another Minimum Sure: ' .. asked)
-        s.allMinSure = 0
+        s.allMinSaleChance = 0.7
+        assert(count() == 0 and asked == 400, 'another Minimum Sale chance: ' .. asked)
+        s.allMinSaleChance = 0
         assert(count() == 400)
         """)
 
@@ -119,7 +119,7 @@ class RecountTests(unittest.TestCase):
         run(SETUP + """
         now = now + 60
         count()
-        s.allMinSure = 0.5
+        s.allMinSaleChance = 0.5
         frames(200)
         assert(asked == 0, 'the answers under the old setting were dropped: ' .. asked)
         assert(count() == 400)

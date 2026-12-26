@@ -33,7 +33,7 @@ class FullScanTests(unittest.TestCase):
         self.assertIn('data out of date, not shown', text)
         self.assertIn('Last auction scan data: 24 h ago.', text)
         self.assertIn('Run a Full scan, or Forever Flip Sync and then /reload.', text)
-        for gone in ('Median AH price', 'Sure', 'Recommendation', 'Lowest AH price', 'Deal lots'):
+        for gone in ('Median AH price', 'Sale chance', 'Recommendation', 'Lowest AH price', 'Deal lots'):
             self.assertNotIn(gone, text)
         self.assertIn('Linen Cloth from the game', text)
 
@@ -61,8 +61,8 @@ class FullScanTests(unittest.TestCase):
         self.assertIn('Median AH price', text)
 
 
-class OneSureTests(unittest.TestCase):
-    def test_the_deal_line_says_the_price_of_one_unit_and_no_second_sure(self):
+class OneSaleChanceTests(unittest.TestCase):
+    def test_the_deal_line_shows_the_unit_price_without_repeating_sale_chance(self):
         text = tip("""fullScan(); local F = ForeverFlip
         F.Deals.get = function()
             return { key = 'c:10', mode = 'flip', qty = 12, cost = 36, maxUnit = 4, exit = 75, profit = 180 }

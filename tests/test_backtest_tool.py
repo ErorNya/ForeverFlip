@@ -107,9 +107,9 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual({k: b['n'] for k, b in found.items()}, {'0.5-2': 2, '10-50': 1})
         self.assertAlmostEqual(found['0.5-2']['skill'], 0)
 
-    def test_a_sure_that_knows_more_than_the_average_has_skill(self):
-        good = [dict(sure=.9, hit=True)] * 5 + [dict(sure=.1, hit=False)] * 5
-        flat = [dict(sure=.5, hit=True)] * 5 + [dict(sure=.5, hit=False)] * 5
+    def test_sale_chance_has_skill_when_it_beats_the_average(self):
+        good = [dict(saleChance=.9, hit=True)] * 5 + [dict(saleChance=.1, hit=False)] * 5
+        flat = [dict(saleChance=.5, hit=True)] * 5 + [dict(saleChance=.5, hit=False)] * 5
         self.assertGreater(calibrate.brier(good)['skill'], .9)
         self.assertAlmostEqual(calibrate.brier(flat)['skill'], 0)
         self.assertIsNone(calibrate.brier([]))

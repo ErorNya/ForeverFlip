@@ -243,7 +243,7 @@ class StreamImportTests(unittest.TestCase):
         lua = runtime()
         lua.execute('''ForeverFlip.Engine.realmName=function() return "EU Normal" end''')
         at, home, other = lua.eval('now-60'), "EU Normal-Alliance", "EU Normal-Neutral"
-        records = [f"c:{n},2s,28,5,//fc.{ffscan.enc36(32500)}.{ffscan.enc36(825000)}.k" for n in range(1000, 1700)]
+        records = [f"c:{n},2s,28,5,//fr.{ffscan.enc36(32500)}.k" for n in range(1000, 1700)]
         prices = {
             home: (at, f"FF3|{home}|{ffscan.enc36(at)}|" + ";".join(records), None),
             other: (at, f"FF1|{other}|{ffscan.enc36(at)}|c:1699,5k,4f,1", None),
@@ -275,7 +275,7 @@ class StreamImportTests(unittest.TestCase):
             return old(ctx,...)
         end
         local q=R.siteQuote(home,"c:1699",h,now)
-        assert(q and q.perDay==3.25 and q.sure==0.825 and q.hours==2 and q.m==100)
+        assert(q and q.perDay==3.25 and q.hours==2 and q.m==100)
         assert(R.siteQuote(other,"c:1699",nil,now).m==200)
         for i=1,200 do assert(not R.siteQuote(home,"c:"..i,nil,now)) end
         assert(decoded==2 and not h.shared)
@@ -283,16 +283,16 @@ class StreamImportTests(unittest.TestCase):
         assert(F.Deals.rateOf("c:1699",h,100,now).perDay==q.perDay)
         assert(not history["c:1698"])
         local rate=F.Deals.rateOf("c:1698",nil,100,now)
-        local sure=F.Deals.siteSure("c:1698",100,1,now)
-        local daily,awaySure,site=F.Deals.houseSales(home,"c:1698",100,now)
+        local saleChance=F.Deals.siteChance("c:1698",100,1,now)
+        local daily,awayChance,site=F.Deals.houseSales(home,"c:1698",100,now)
         assert(rate.known and rate.siteOnly and rate.perDay==3.25)
-        assert(sure>0 and site and awaySure==sure and daily==3.25)
+        assert(awayChance>0 and site and awayChance==saleChance and daily==3.25)
         assert(not F.Deals.siteDemand("c:1698",nil,100,now) and not history["c:1698"])
         h.scan={market=20000,at=now}
         assert(not R.siteQuote(home,"c:1699",h,now))
         h.scan=nil
         while R.job do R.step() end
-        assert(not job.previews and h.shared.m==q.m and h.shared.sure==q.sure and h.shared.perDay==q.perDay)
+        assert(not job.previews and h.shared.m==q.m and h.shared.hours==q.hours and h.shared.perDay==q.perDay)
         ''')
 
     def test_sliced_import_finishes_home_before_earlier_away_slots(self):

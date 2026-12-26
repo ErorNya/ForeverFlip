@@ -129,6 +129,28 @@ class RecipeTests(unittest.TestCase):
         run(3);fire('TRADE_SKILL_LIST_UPDATE');assert(reads==3,'two seconds later it is read at once')''')
 
 
+class UnrelatedEventTests(unittest.TestCase):
+    def test_a_chat_line_of_no_auction_changes_nothing(self):
+        run(SETUP + '''local E=ForeverFlip.Engine
+        local version=E.version;E.dirty=false
+        fire('CHAT_MSG_SYSTEM','Somebody has come online.')
+        assert(E.version==version and not E.dirty,'the pages keep what they worked out')
+        fire('CHAT_MSG_SYSTEM',ERR_AUCTION_SOLD_S:format('Linen Cloth'))
+        assert(E.version>version and E.dirty,'a sale is news')''')
+
+    def test_the_bags_count_once_they_have_settled(self):
+        run(SETUP + '''local F=ForeverFlip;local E=F.Engine
+        local function held() return #F.AH.bagItems() end
+        local before=held()
+        local version=E.version;E.dirty=false
+        putBag(0,5,10,7)
+        for bag=0,4 do fire('BAG_UPDATE',bag) end
+        assert(E.version==version and not E.dirty,'one of several events of the same change')
+        assert(held()~=before,'whoever asks meanwhile reads the new stack')
+        fire('BAG_UPDATE_DELAYED')
+        assert(E.version==version+1 and E.dirty)''')
+
+
 class HouseChangeTests(unittest.TestCase):
     def test_price_checks_are_forgotten_when_another_house_opens(self):
         runtime().execute(SETUP + '''local F=ForeverFlip

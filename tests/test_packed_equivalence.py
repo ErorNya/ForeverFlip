@@ -1,6 +1,6 @@
 """Item records packed into strings (Data.packHistory) must give the player exactly what open records
 give. The same simulated market is played twice: once with every record packed before each look,
-once with packing switched off. Deals, their Sure, every item's prices, the shared scan text and
+once with packing switched off. Deals, their Sale chance, every item's prices, the shared scan text and
 every page drawn must not tell the two apart.
 
 Reading a packed record with pairs or rawget skips the fields stored in its strings.
@@ -52,12 +52,12 @@ end
 local function look()
     local out, now = {}, F.Engine.clock()
     local rows = {}
-    -- The scan already asked for the Sure of some deals. Packing lets go of what was kept then, and one
+    -- The scan already asked for the Sale chance of some deals. Packing lets go of what was kept then, and one
     -- worked out again is seconds newer.
-    F.Deals.sureCache = {}
+    F.Deals.chanceCache = {}
     for _, d in ipairs(F.Deals.list) do
         rows[#rows + 1] = table.concat({ d.key, d.mode, num(d.qty), num(d.exit), num(d.unit or d.price),
-            num(d.profit), num(F.Deals.sure(d, now)) }, '|')
+            num(d.profit), num(F.Deals.dealSaleChance(d, now)) }, '|')
     end
     table.sort(rows)
     out[#out + 1] = table.concat(rows, '\\n')
@@ -69,7 +69,7 @@ local function look()
         local usual = F.Market.usual(h)
         local sale = usual and F.Deals.rateOf(k, h, usual, now, 1)
         return table.concat({ k, num(usual), num(F.Market.salePrice(h)),
-            num(usual and F.Deals.sureAt(k, usual, now)), num(sale and sale.perDay) }, ',')
+            num(usual and F.Deals.saleChanceAt(k, usual, now)), num(sale and sale.perDay) }, ',')
     end
     D.reading(function()
         for _, k in ipairs(keys) do out[#out + 1] = 'in place ' .. prices(k, hist[k]) end

@@ -46,6 +46,14 @@ class GoldChartTests(unittest.TestCase):
         local s = A.goldDays(7, now)
         assert(s[4].gold == 800 and s[4].stock == nil and s[7].stock == 0)''')
 
+    def test_nothing_left_is_an_amount_too(self):
+        run(SETUP + BOOKS + '''me.positions['c:10'] = { qty = 2, cost = 300 }
+        me.stockDays = { [today - 2] = 0 }
+        F.db.gold = { [E.owner()] = { [today - 9] = 500, [today - 1] = 0 } }
+        local s = A.goldDays(7, now)
+        assert(s[1].gold == 500 and s[5].gold == 500 and s[6].gold == 0 and s[7].gold == 0)
+        assert(s[4].stock == nil and s[5].stock == 0 and s[7].stock == 0, tostring(s[7].stock))''')
+
     def test_old_days_and_own_use_are_left_out(self):
         run(SETUP + BOOKS + '''A.recordGold(now - 61 * 86400)
         me.positions['c:11'] = { qty = 5, cost = 900, mode = 'shop' }

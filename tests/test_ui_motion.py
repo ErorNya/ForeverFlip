@@ -130,7 +130,7 @@ class MotionTests(unittest.TestCase):
         runtime(False).execute(OPEN + ANIMATIONS + r"""
             local D = F.Deals
             local reads = 0
-            function UI.dealSure(d, at)
+            function UI.dealSaleChance(d, at)
                 reads = reads + 1
                 return .5, true
             end

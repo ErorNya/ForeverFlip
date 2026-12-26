@@ -188,21 +188,21 @@ class TableTests(unittest.TestCase):
         flip:SetChecked(true);flip:Click()
         local box=UI.common.form.byKey
         box.allMaxGold:SetText("0.02")
-        box.allMinSure:SetText("90")
+        box.allMinSaleChance:SetText("90")
         UI.show("settings:safety")
         assert(UI.saveButton:IsEnabled() and box.allMaxGold:GetText()=="0.02")
         UI.show("settings")
         assert(#UI.dealsForView("all")==3 and s.allMaxGold==0)
         UI.saveButton:Click()
-        assert(s.allMaxGold==0.02 and s.allMinSure==0.9 and not UI.saveButton:IsEnabled())
+        assert(s.allMaxGold==0.02 and s.allMinSaleChance==0.9 and not UI.saveButton:IsEnabled())
         assert(not UI.matchesAll(z,now) and UI.matchesAll(b,now))
-        s.allMinSure=0
+        s.allMinSaleChance=0
         assert(UI.matchesAll(a,now))
         s.allHideWeak=true
         assert(not UI.matchesAll(a,now) and UI.matchesAll(b,now))
         UI.resetSettings()
         -- The new profile's limits hold back what no longer meets them; the rest stays listed.
-        s.allMaxGold,s.allMinSure=0,0
+        s.allMaxGold,s.allMinSaleChance=0,0
         local held=0
         for _ in pairs(D.heldByLimits.deals) do held=held+1 end
         assert(#UI.dealsForView("all")+held==3 and flip:GetChecked())
@@ -223,25 +223,25 @@ class TableTests(unittest.TestCase):
         runtime().execute(DEALS + '''
         local t=UI.dealTable
         local first=t.rows[1]
-        local meter=first.sureBar.track
+        local meter=first.chanceBar.track
         local price=first.cols[2]
         local width,edge=t.headers[3].columnWidth,price.ffRight
-        local sure=first.cols[6]
-        local original=sure:GetSize()
+        local saleChance=first.cols[6]
+        local original=saleChance:GetSize()
         for i=1,3 do
             UI.show("deals:flip")
             assert(UI.dealView()==t and keys()=="c:20")
             -- Resale and All use the same seven-column table, so switching strategies must not
-            -- move the money columns or the Sure bar.
+            -- move the money columns or the Sale chance bar.
             assert(t.headers[3].columnWidth==width and price.ffRight==edge)
-            assert(sure:GetSize()==original)
-            assert(first.sureBar.track==meter)
+            assert(saleChance:GetSize()==original)
+            assert(first.chanceBar.track==meter)
             UI.show("deals:vendor")
             assert(UI.dealView()==UI.vendorTable and keys()=="c:10,c:30")
             UI.show("deals:all")
             assert(UI.dealView()==t and price.ffRight==edge)
-            assert(t.headers[3].columnWidth==width and sure:GetSize()==original)
-            assert(first.sureBar.track==meter and D.list[1]==z)
+            assert(t.headers[3].columnWidth==width and saleChance:GetSize()==original)
+            assert(first.chanceBar.track==meter and D.list[1]==z)
         end
         ''')
 

@@ -67,7 +67,7 @@ function UI.createCrafting(p)
                 "Products that can be made at a profit from the lots, merchants and stock there are now.",
             },
             { "Est./day", 80.2 },
-            { "Sure", 105.7 },
+            { "Sale chance", 105.7 },
             { "Best", 50.8 },
         },
         CRAFT_ROWS,
@@ -84,11 +84,11 @@ function UI.createCrafting(p)
         nil,
         UI.CRAFT_SIZE
     )
-    UI.addSureBars(UI.craftTable, 7)
+    UI.addChanceBars(UI.craftTable, 7)
     UI.craftTotals = UI.strategySummary(list, { UI.craftTable }, { "Recipes", "Cost", "Profit", "Expected" }, {
         [2] = "Materials of one craft",
         [3] = "after fees",
-        [4] = "weighted by Sure",
+        [4] = "weighted by Sale chance",
     }, 1)
     UI.craftTable.rowTooltip = function(row)
         if row.recipe then
@@ -432,8 +432,8 @@ function UI.craftStartRun()
     show(plan)
 end
 
-local craftSure = F.Crafting.sureOf
-UI.common.craftSure = craftSure
+local craftChance = F.Crafting.saleChanceOf
+UI.common.craftChance = craftChance
 
 function UI.refreshCrafting()
     local recipes = F.Crafting.profits()
@@ -458,7 +458,7 @@ function UI.refreshCrafting()
             e.profit,
             0,
             e.perDay,
-            craftSure(e) or -1,
+            craftChance(e) or -1,
             e.route,
         })[column]
     end)
@@ -486,7 +486,7 @@ function UI.refreshCrafting()
             local canMake = e.learned ~= false and F.Crafting.canMake(e, now) or nil
             setRowText(r.cols[5], canMake and tostring(canMake) or "—")
             setRowText(r.cols[6], UI.perDay(e.perDay))
-            UI.showSure(r, 7, craftSure(e))
+            UI.showSaleChance(r, 7, craftChance(e))
             setRowText(r.cols[8], ((UI.routeLabel(e.route) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
             r.selected:SetShown(UI.craftSelected == e)
             r:Show()
@@ -502,10 +502,10 @@ function UI.refreshCrafting()
         end
         if e.profit then
             profit = (profit or 0) + e.profit
-            local sure = craftSure(e)
-            if U.finite(sure) then
+            local saleChance = craftChance(e)
+            if U.finite(saleChance) then
                 local vendor = (F.AH.vendorPrice(e.out) or 0) * (e.n or 1)
-                local gain = F.Market.dealExpected(e, sure, vendor)
+                local gain = F.Market.dealExpected(e, saleChance, vendor)
                 expected = (expected or 0) + gain
             end
         end

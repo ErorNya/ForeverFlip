@@ -254,10 +254,8 @@ function scenarios.sync()
         .. home
         .. "|"
         .. S.enc(at)
-        .. "|c:10,2s,28,5,0.28.2s.5.4//fc."
+        .. "|c:10,2s,28,5,0.28.2s.5.4//fr."
         .. S.enc(32500)
-        .. "."
-        .. S.enc(825000)
         .. ".k/sh.0.4/0.2s"
     ForeverFlipShared = {
         generated = now,
@@ -266,14 +264,14 @@ function scenarios.sync()
         revisions = { [neutral] = "aa.01", [home] = "ab.01" },
     }
     settings.shareReceive = true
-    return { legacy = 10, current = 100, sold = 4, perDay = 3.25, sure = 0.825 }, function()
+    return { legacy = 10, current = 100, sold = 4, perDay = 3.25, saleChance = 0.635 }, function()
         F.Raw.startImport()
         while F.Raw.job do
             frame()
         end
         local old, new = F.db.markets[neutral].history["c:10"], F.db.markets[home].history["c:10"]
         check(old.shared.min == 9 and old.shared.n == 2, "Wrong FF1 listing")
-        check(not old.shared.sure and not old.shared.perDay, "FF1 invented a forecast")
+        check(not old.shared.hours and not old.shared.perDay, "FF1 invented a forecast")
         check(new.shared.min == 80 and new.shared.n == 5 and new.days[1].s == 4, "Wrong FF3 listing")
         local rate = Deals.rateOf("c:10", new, 100, now)
         check(rate.known and rate.perDay == new.shared.perDay, "Wrong sale estimate")
@@ -282,7 +280,7 @@ function scenarios.sync()
             current = new.shared.m,
             sold = new.days[1].s,
             perDay = rate.perDay,
-            sure = math.floor(Deals.sureOf("c:10", 100, 1, now) * 1000 + 0.5) / 1000, -- the scan is a minute old
+            saleChance = math.floor(Deals.saleChanceOf("c:10", 100, 1, now) * 1000 + 0.5) / 1000, -- the scan is a minute old
         }
     end
 end

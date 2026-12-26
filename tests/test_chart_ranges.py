@@ -80,6 +80,8 @@ class ChartRanges(unittest.TestCase):
             assert(v.source:GetText()=='Site · 7/7 days' and math.abs(v.xy[1].x-300*.5/7)<.0001)
             UI.chartChoice.detail.range='hours'
             v.paintView()
+            assert(v.source:GetText()=='Site · 7/7 days' and v.range=='week', 'one hour is no chart')
+            v.ranges[1]:Click()
             assert(v.source:GetText()=='Site · 1/24 h')
             assert(#v.drawn==1 and v.drawn[1].v==299999 and v.dot:IsShown() and not v.empty:IsShown())
             for _,line in ipairs(v.lines) do assert(not line:IsShown()) end
@@ -220,8 +222,7 @@ class ChartRanges(unittest.TestCase):
             right, UI.chartChoice.detail.range = 400, "month"
             view.paintView()
             assert(math.abs(view.xy[1].x - 300*24.5/30)<.0001 and view.xy[3].x == 295)
-            UI.chartChoice.detail.range = "hours"
-            view.paintView()
+            view.ranges[1]:Click()
             assert(not view.xy and not view.dot:IsShown() and view.empty:IsShown())
             for _, line in ipairs(view.lines) do assert(not line:IsShown()) end
             local hour = math.floor(view.now / 3600)

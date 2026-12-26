@@ -59,7 +59,7 @@ class BidSelectionTests(unittest.TestCase):
 
     def test_a_bid_in_all_has_the_sales_of_its_own_page(self):
         run(SETUP + RINGS + '''F.db.settings.allBids,F.db.settings.allReadyOnly=true,false
-        F.db.settings.allMinSure,F.db.settings.allHideWeak=0,false
+        F.db.settings.allMinSaleChance,F.db.settings.allHideWeak=0,false
         local figures=F.Bids.figures
         local way='auction'
         F.Bids.figures=function(c) local r=figures(c);r.route,r.exit=way,r.exit or 9000;return r end

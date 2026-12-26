@@ -89,9 +89,53 @@ local function candidatesOf(offers, from, to)
     return candidates
 end
 
+-- The filters of Settings, Buying hold for a trip too: the cost of a line, and its Sale chance at the house
+-- it is sold in. "Only deals ready to buy" is not asked, since nothing of a trip is checked before it
+-- starts and the page would never have a line.
+-- The menu counts the trip on every redraw, and 600 rows asked at once took 39 ms. So a chance is kept with
+-- its row, and one that is older than CHANCE_KEEP seconds is asked again a few rows a call.
+T.CHANCE_KEEP = 30
+T.CHANCE_ASKS = 15
+local function keptChance(row, qty, limits)
+    local kept, now = row.saleThere, limits.now
+    if kept and kept.qty == qty and kept.price == row.sell then
+        return kept, now >= kept.at and now - kept.at <= T.CHANCE_KEEP
+    end
+end
+local function unlikely(kept, limits)
+    return not (U.finite(kept.chance) and kept.chance >= limits.chance)
+end
+
+-- Whether a line that pays is over the cost or under the Sale chance the filters ask for: the filter's name.
+local function hiddenBy(row, to, qty, limits)
+    if limits.cap and row.buy * qty > limits.cap then
+        return "cost"
+    elseif limits.chance <= 0 then
+        return nil
+    end
+    local kept, fresh = keptChance(row, qty, limits)
+    if not kept or not fresh and limits.asks > 0 then
+        limits.asks = kept and limits.asks - 1 or limits.asks
+        local _, saleChance = F.Data.reading(F.Deals.houseSales, to, row.key, row.sell, limits.now, qty)
+        kept = { qty = qty, price = row.sell, at = limits.now, chance = saleChance }
+        row.saleThere = kept
+    end
+    return unlikely(kept, limits) and "saleChance" or nil
+end
+
+-- The line did pay when its chance was asked, so its deposit is not worked out only to leave it out again.
+local function knownUnlikely(row, qty, limits)
+    if limits.chance <= 0 or limits.cap and row.buy * qty > limits.cap then
+        return false
+    end
+    local kept, fresh = keptChance(row, qty, limits)
+    return kept and fresh and unlikely(kept, limits)
+end
+
 -- The trip worth taking now: { lines = { { key, name, qty, max, sell, net, cost, profit,
--- slots } }, cost, profit, slots, from, to }, best first, within the money one
--- deal may use of the gold on hand and the free bag slots.
+-- slots } }, cost, profit, slots, from, to, hidden }, best first, within the money one
+-- deal may use of the gold on hand and the free bag slots. `hidden` counts the goods each filter
+-- leaves out, nil when none does: the next ones take their place in the bags.
 local function planTrip(direction, budget, slots, countOnly, defer)
     local from, to = T.houses(direction)
     if not from then
@@ -115,7 +159,18 @@ local function planTrip(direction, budget, slots, countOnly, defer)
     slots = slots or F.AH.freeBagSlots()
     local candidates, least = candidatesOf(offers, from, to), minReturn()
     local lines = not countOnly and {}
-    local cost, gain, used, count = 0, 0, 0, 0
+    local cost, gain, used, count, hidden = 0, 0, 0, 0, nil
+    local limits = {
+        cap = F.Market.goldLimit(s, "allMaxGold", F.Engine.wallet()),
+        chance = tonumber(s.allMinSaleChance) or 0,
+        now = F.Engine.clock(),
+        asks = T.CHANCE_ASKS,
+    }
+    local floorProfit, floorROI = F.Market.floors(s)
+    local ownProfit = s.minProfit or 0
+    if F.Market.unit(s, "minProfit") == "percent" then
+        ownProfit, floorROI = 0, math.max(floorROI, F.Market.returnOf(ownProfit))
+    end
     -- A trip's own budget stands for the money on hand.
     local perItem = F.Market.goldLimit(s, "itemShare", budget, 0.3) or budget
     for _, row in ipairs(candidates) do
@@ -125,15 +180,20 @@ local function planTrip(direction, budget, slots, countOnly, defer)
         local stack = row.stack or 1
         local room = math.min(budget - cost, perItem)
         local qty = math.min(math.max(1, row.carry), math.floor(room / row.buy), (slots - used) * stack)
-        local proceeds = qty >= 1 and F.Advisor.tripNet(row, qty)
-        local profit = proceeds and proceeds - row.buy * qty
-        local floorProfit, floorROI = F.Market.floors(s)
-        local minProfit = s.minProfit or 0
-        if F.Market.unit(s, "minProfit") == "percent" then
-            minProfit, floorROI = 0, math.max(floorROI, F.Market.returnOf(minProfit))
+        local why, pays, profit, proceeds
+        if qty >= 1 and knownUnlikely(row, qty, limits) then
+            why = "saleChance"
+        else
+            proceeds = qty >= 1 and F.Advisor.tripNet(row, qty)
+            profit = proceeds and proceeds - row.buy * qty
+            local minProfit = math.max(ownProfit, floorProfit, row.buy * qty * math.max(least, floorROI))
+            pays = profit and profit >= minProfit
+            why = pays and hiddenBy(row, to, qty, limits)
         end
-        minProfit = math.max(minProfit, floorProfit, row.buy * qty * math.max(least, floorROI))
-        if profit and profit >= minProfit then
+        if why then
+            hidden = hidden or {}
+            hidden[why] = (hidden[why] or 0) + 1
+        elseif pays then
             local spend, space = row.buy * qty, math.ceil(qty / stack)
             cost, gain, used, count = cost + spend, gain + profit, used + space, count + 1
             if lines then
@@ -153,7 +213,10 @@ local function planTrip(direction, budget, slots, countOnly, defer)
             end
         end
     end
-    return countOnly and count or { lines = lines, cost = cost, profit = gain, slots = used, from = from, to = to }
+    if countOnly then
+        return count
+    end
+    return { lines = lines, cost = cost, profit = gain, slots = used, from = from, to = to, hidden = hidden }
 end
 
 function T.plan(direction, budget, slots, defer)

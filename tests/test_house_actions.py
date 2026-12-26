@@ -751,7 +751,7 @@ class AuctionPageTests(unittest.TestCase):
             return table.concat(lines, ' ## ')
         end
         local text = hover()
-        assert(text:find('Auto will post for 8 hours.', 1, true), text)
+        assert(text:find('Best will post for 8 hours.', 1, true), text)
         assert(asked[1] == 'c:10' and asked[2] == 3 and asked[3] == 40506, tostring(asked[2]) .. ' ' .. tostring(asked[3]))
         fields[1]:SetText('2')
         hover()

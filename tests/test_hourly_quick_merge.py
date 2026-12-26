@@ -57,7 +57,7 @@ local function pack(at, revision)
             for offset = 0, 23 do
                 if offset == 0 or rnd(6) > 0 then hours[#hours + 1] = enc(offset) .. '.' .. enc(near(it.price, 5)) end
             end
-            tail[#tail + 1] = 'fc.' .. enc(rnd(90000)) .. '.' .. enc(rnd(1000000)) .. '.' .. enc(1 + rnd(200))
+            tail[#tail + 1] = 'fr.' .. enc(rnd(90000)) .. '.' .. enc(1 + rnd(200))
             if it.sells then
                 local hp = {}
                 for h = 1, 24 do hp[h] = enc(850 + rnd(300)) end

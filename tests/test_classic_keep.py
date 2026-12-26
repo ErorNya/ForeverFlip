@@ -14,9 +14,9 @@ MODERN_ONLY = ('UITheme.lua', 'UIWindow.lua', 'UIScanCard.lua', 'UIHouseBuy.lua'
 # A new entry needs the same look at the code around it.
 NEVER_REACHED = {
     # Classic takes the other branch of `if UI.classic` right there.
-    'UI.common.bidRows': 'bindRowItem showSure theme',  # the theme: UI.bidKpis, tiles only Modern draws
+    'UI.common.bidRows': 'bindRowItem showSaleChance theme',  # the theme: UI.bidKpis, tiles only Modern draws
     'UI.common.myBidRows': 'bindRowItem pageStep',  # pageStep: only tables with `explain`, Modern's
-    'UI.common.paintInfo': 'bindRowItem showSure',
+    'UI.common.paintInfo': 'bindRowItem showSaleChance',
     'UI.common.shoppingRows': 'bindRowItem',
     'refreshProgress': 'theme',
     'shell': 'dialog DIALOG_TOP',
@@ -26,7 +26,6 @@ NEVER_REACHED = {
     'E.update': 'forecastStep',
     # Only a widget of the Modern window calls them.
     'UI.common.paintCrumb': 'theme',  # UI.crumb
-    'UI.common.postTip': 'autoReason saleMode',  # the hover of Modern's Post and Receive
     'UI.common.tableScroll': 'pageStart',  # t.turn, for the arrows of UIPageFoot.lua
     'costAndProfit': 'theme',  # its tiles
     'tableRows': 'listName rangeClick',  # the rows of Modern's table_

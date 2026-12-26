@@ -125,7 +125,7 @@ if __name__ == '__main__':
 
 
 class VendorOfferTests(unittest.TestCase):
-    """A vendor offer is sure money: it is listed whatever the purse holds, and bought in part."""
+    """A vendor offer guarantees a sale: it is listed whatever the purse holds, and bought in part."""
 
     OFFER = '''local F=ForeverFlip
 addItem(11,'Cheap Cloth',90000,'commodity')

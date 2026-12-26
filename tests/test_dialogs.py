@@ -120,10 +120,10 @@ class ConfirmTests(unittest.TestCase):
             local shown
             function StaticPopup_Show(which, text) shown = { which, text } end
             local went
-            assert(UI.common.ask('FOREVERFLIP_TEST', { title='Sure?', note='It is final.', accept='Go',
+            assert(UI.common.ask('FOREVERFLIP_TEST', { title='Sale chance?', note='It is final.', accept='Go',
                 item={ name='Bismuth', detail='5 units' }, onAccept=function() went=true end }))
             local d = StaticPopupDialogs.FOREVERFLIP_TEST
-            assert(shown[1]=='FOREVERFLIP_TEST' and shown[2]:find('Sure?',1,true) and shown[2]:find('Bismuth: 5 units',1,true))
+            assert(shown[1]=='FOREVERFLIP_TEST' and shown[2]:find('Sale chance?',1,true) and shown[2]:find('Bismuth: 5 units',1,true))
             assert(d.button1=='Go' and d.button2=='Cancel' and not UI.confirmFrame)
             d.OnAccept()
             assert(went)

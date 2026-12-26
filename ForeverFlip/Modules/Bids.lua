@@ -461,13 +461,13 @@ function B.figures(c)
     }
 end
 
-function B.sure(c, now, row)
+function B.saleChance(c, now, row)
     row = row or B.figures(c)
     if row.route == "vendor" then
         return 1, false
     end
     if row.route == "auction" then
-        return F.Deals.sureOf(c.key, row.exit, row.qty, now or F.Engine.clock())
+        return F.Deals.saleChanceOf(c.key, row.exit, row.qty, now or F.Engine.clock())
     end
     return nil, false
 end

@@ -29,14 +29,18 @@ You can leave Sync off.
 | Cost of the whole lot | 67s 20c | 24s |
 | Estimated profit on the whole lot | 27s 45c | 17s 60c |
 | Est./day | 18.9 | 257.1 |
-| Sure | 56% | 53% |
+| Old one-unit estimate in the screenshot | 56% | 53% |
 
 Heavy Hide offers 9s 85c more profit if everything sells at the suggested price. It also ties up
 43s 20c more gold. With only 50s to spend, you could afford the wool and still keep 26s.
 
 **Est./day** estimates how many units move near the proposed price across the auction house.
-**Sure** estimates the chance of a sale at that price within two days. A 53% chance does
-not mean 53% of your wool will sell. Look at both columns before deciding how much to buy.
+**Sale chance** estimates whether the whole quantity sells at that price. For example, 40% for
+80 wool means buyers take all 80 in about 40 out of 100 comparable cases. Some of the wool may
+still sell in the remaining cases. The forecast covers 24 hours on WoW Forever and 48 hours on Retail.
+
+The screenshot above shows the 0x38 one-unit estimate. The current addon uses the full quantity. Run **Full scan** to see the estimate for
+your quantity and the cheaper lots left after your purchase.
 Right-click an item to see its price history.
 
 ## Check the live price

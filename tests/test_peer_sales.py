@@ -59,6 +59,39 @@ class PeerRateTests(unittest.TestCase):
         local own = M.saleability(history['c:101'], 1000, now)
         assert(D.saleability('c:101', history['c:101'], 1000, now).perDay == own.perDay, 'unchanged')''')
 
+    # Forty-six items, a few of them read by the first frame after a login; `reads` counts the items.
+    LOGIN = BASE + r'''for id = 201, 240 do history['c:' .. id] = item(2) end
+        local t, reads, real = 0, 0, M.lotDemand
+        debugprofilestop = function() t = t + 100 return t end
+        M.lotDemand = function(...) reads = reads + 1 return real(...) end
+        F.Data.keyAdded(history)
+        F.Data.keysOf(history)
+        assert(D.readCellsAhead() and D.stepDue(true))
+        D.step()
+        assert(reads > 0 and reads < 46, 'the frame read a part: ' .. reads)
+        local function like(n, peer)
+            assert(n == 45 and near(peer, 4.8), 'each of the others once: ' .. tostring(n) .. ' ' .. tostring(peer))
+        end
+        '''
+
+    def test_an_item_asked_about_while_the_first_cells_are_read_takes_the_rest_of_them(self):
+        run(self.LOGIN + r'''local peer, n = D.peerRate('c:99', history['c:99'])
+        like(n, peer)
+        assert(reads == 46, 'none read twice: ' .. reads)
+        for _ = 1, 5 do D.step() end
+        assert(reads == 46 and not D.estimatesDue(), 'and the frames are done with them: ' .. reads)''')
+
+    def test_a_job_and_the_frames_read_the_first_cells_together(self):
+        run(self.LOGIN + r'''local job, slices = {}, 0
+        local peer, n, pending
+        repeat
+            peer, n, pending = D.peerRate('c:99', history['c:99'], history, job, function() return true end)
+            slices = slices + 1
+            D.step()
+        until not pending
+        like(n, peer)
+        assert(reads == 46 and slices < 20, reads .. ' items read in ' .. slices .. ' slices')''')
+
     def test_other_kinds_and_far_cells_are_not_similar(self):
         run(BASE + r'''local far = { scan = { at = now, market = 1000, above = { 500, 500, 400, 200 } },
             sales = { hours = 6, watched = 6, pairs = 24, at = now, b = {} } }

@@ -224,20 +224,20 @@ class TransferTests(unittest.TestCase):
 
 
 class BetweenHousesTests(unittest.TestCase):
-    def test_est_day_and_sure_are_those_of_the_house_sold_in(self):
+    def test_est_day_and_sale_chance_use_the_selling_house(self):
         run(SETUP + TWO_HOUSES + '''local D = F.Deals
         local there = F.Data.market(F.db, neutral)
         there.history['c:100'] = { days = { { d = math.floor(now / 86400), m = 260, min = 260, n = 50 } },
             community = { s = 40, h = 24 } }
         local here = F.Data.market(F.db, home)
         here.history['c:100'] = { days = { { d = math.floor(now / 86400), m = 100, min = 100, n = 50 } } }
-        local perDay, sure, site = D.houseSales(neutral, 'c:100', 260, now)
+        local perDay, saleChance, site = D.houseSales(neutral, 'c:100', 260, now)
         assert(perDay and perDay > 0 and site, 'the selling house has a site rate')
         assert(D.houseSales(home, 'c:100', 100, now) == nil, 'the buying house has no sales figure')
         UI.show('transfer'); UI.refresh()
         local r = UI.transferState.table.rows[1]
         assert(r.cols[5]:GetText():find(tostring(math.floor(perDay + 0.5)), 1, true), r.cols[5]:GetText())
-        assert(sure == nil or r.cols[6]:GetText() ~= '-', 'Sure is shown when the selling house has one')''')
+        assert(saleChance == nil or r.cols[6]:GetText() ~= '-', 'Sale chance is shown when the selling house has one')''')
 
     def test_the_status_says_how_old_the_price_is_and_what_the_trip_bought(self):
         run(SETUP + TWO_HOUSES + '''
@@ -255,17 +255,17 @@ class BetweenHousesTests(unittest.TestCase):
         UI.refresh()
         assert(r.cols[7]:GetText():find('Bought'), r.cols[7]:GetText())''')
 
-    def test_the_meter_of_sure_makes_room_for_the_sign_of_an_estimate(self):
+    def test_the_sale_chance_meter_leaves_room_for_the_estimate_marker(self):
         run(SETUP + TWO_HOUSES + '''
         UI.show('transfer'); UI.refresh()
         local r = UI.transferState.table.rows[1]
         local x
-        r.sureBar.track.SetPoint = function(_, _, _, _, to) x = to end
-        UI.showSure(r, 6, 1, true)
+        r.chanceBar.track.SetPoint = function(_, _, _, _, to) x = to end
+        UI.showSaleChance(r, 6, 1, true)
         local widest = x
-        UI.showSure(r, 6, .6, true)
+        UI.showSaleChance(r, 6, .6, true)
         local estimate = x
-        UI.showSure(r, 6, .6, false)
+        UI.showSaleChance(r, 6, .6, false)
         assert(widest < estimate and estimate < x, widest .. ' ' .. estimate .. ' ' .. x)''')
 
     def test_the_buying_limit_is_explained_with_the_chosen_return(self):

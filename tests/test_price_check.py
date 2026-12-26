@@ -1,5 +1,5 @@
 """My items: For sale and Hidden are the two views of Selling -> My items in the menu. No page has the
-Check Sure bar any more: Sure is shown at the price each row sells at."""
+Check Sale chance bar any more: Sale chance is shown at the price each row sells at."""
 
 import unittest
 
@@ -28,13 +28,13 @@ class MyItemsTests(unittest.TestCase):
 
 
 class NoPriceCheckBarTests(unittest.TestCase):
-    def test_no_page_of_either_window_has_the_check_sure_bar(self):
+    def test_no_page_of_either_window_has_a_separate_price_check_bar(self):
         code = """
         for _, id in ipairs({ 'deals:all', 'deals:flip', 'deals:median', 'deals:vendor', 'bids', 'sell:sale' }) do
             UI.show(id)
             for _, w in ipairs(widgets) do
                 local caption = w.kind == 'Button' and w.GetText and w:GetText()
-                assert(caption ~= 'Check Sure', id)
+                assert(caption ~= 'Check Sale chance', id)
             end
         end
         assert(not UI.checkDeal and not UI.checkBid and not UI.checkSell and not F.Deals.checkAt)

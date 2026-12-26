@@ -241,7 +241,7 @@ function T.freshCheapest(key)
 end
 
 -- Units the others list below `price` by a check up to 5 minutes old that is newer than the last
--- scan's lots, for the Sure of the price that check suggests: judged against the older lots, a price
+-- scan's lots, for the Sale chance of the price that check suggests: judged against the older lots, a price
 -- under everyone else read 0% while thousands of units sold since still stood in front of it.
 -- nil without such a check. The rows of a check do not change, and a busy commodity has thousands: the
 -- count is kept by price, because the pages ask for it on every sort.
@@ -329,10 +329,11 @@ local function reasonOf(why, price, cheapest)
     return why
 end
 
--- A cheapest seller above this is ignored when pricing (setting maxPricePercent of the usual price,
--- or a price typed in copper).
-function T.postLimit(usual)
-    return M.priceLimit(F.db.settings, "maxPricePercent", usual)
+-- A cheapest seller above this is ignored when pricing: the setting maxPricePercent (of the usual price, or
+-- typed in copper), and a fake price (Market.fakeAbove) without it too.
+function T.postLimit(usual, h, paidTop)
+    local limit, fake = M.priceLimit(F.db.settings, "maxPricePercent", usual), M.fakeAbove(h, paidTop)
+    return limit and fake and math.min(limit, fake) or limit or fake
 end
 
 -- Lowest price a post of `item` may use: break-even of the stock and the global minimum percent
@@ -459,7 +460,7 @@ function T.fallbackPrice(item)
     end
 end
 
--- Nobody else sells the item for sure: the last check found no lot, or the server did not answer
+-- There are no known competing sellers: the last check found no lot, or the server did not answer
 -- the check of an item the last full scan did not see, or a recent full scan did not see it at all.
 -- On WoW Forever an exact search for an item without any lot gets no answer.
 function T.noSellers(key)
@@ -487,7 +488,7 @@ function T.heldStrategy(key)
 end
 
 -- The highest price stock is posted at, under the cheapest other lot: what buyers paid
--- (M.saleCap); for Resale stock, also the price its deal chose by Sure and Est./day (the
+-- (M.saleCap); for Resale stock, also the price its deal chose by Sale chance and Est./day (the
 -- position's exit), so it is posted where it was expected to sell. Without sales seen there is no
 -- cap: the usual, normal or last price stands.
 function T.postCap(key, h, strategy)
@@ -552,7 +553,7 @@ function T.suggest(item)
     end
     local usual, h = F.Deals.usualOf(item.key)
     local normal = usual
-    local cap = T.postLimit(normal)
+    local cap = T.postLimit(normal, h)
     local cheapest, passed = T.priceLevel(item.key, check.rows)
     -- With skipOwn off the player's own auctions count too: a new post joins the cheapest of them at
     -- its price. It is never undercut, that would only take money off the player's own lot.
@@ -661,7 +662,7 @@ function T.quote(key, id, slice)
                 usual = normal,
                 cap = T.postCap(key, h, strategy),
                 cheapest = low,
-                limit = T.postLimit(normal),
+                limit = T.postLimit(normal, h),
                 undercut = T.undercut,
             })
         end
@@ -732,43 +733,18 @@ function T.quote(key, id, slice)
     return q
 end
 
--- Posting duration (1 = 2 h, 2 = 8 h, 3 = 24 h). Setting 0 = automatic. A longer post costs a
--- larger deposit, which comes back with the sale and is lost when the post expires or is cancelled;
--- a post that comes back is posted again at the same duration. So each duration costs, per sale,
--- the deposits expected to be lost before it sells:
---   lost(d) = deposit(d) x (1 - p) / p
---   p = a / (a + b) x (1 - exp(-(a + b) x hours(d)))   (the chance it sells before it is undercut
---                                                      or runs out)
--- where a = 1 / T, T the hours the lot is expected to take to sell, and b the undercuts an hour the
--- scans measured on the item (M.undercutRate): an undercut lot stops selling, so on a contested
--- item a long post mostly buys a longer wait behind a cheaper one, and a shorter, cheaper post wins.
--- The cheapest duration wins; when a longer one costs at most T.DURATION_SLACK of the sale more (or
--- the deposits are equal, as for items a merchant pays next to nothing for), the longer one wins: fewer
--- reposts, fewer chances to be undercut while relisting. T comes from, first found:
---   * your own posts of the item that came back resolved (outcomeFigures): units sold against units
---     that expired, over the hours they were posted for, once T.OUTCOMES_MIN units resolved;
---   * your own sales of the item, once 3 units were sold (days from purchase to sale, per unit);
---   * the market: the units ahead of yours in the queue (other sellers' lots at or below your
---     price, from a fresh check, else every unit the last scan listed) plus yours, over the units
---     measured bought per day near that price.
--- 24 hours when none is known: market sales not measured, measured from fewer than two pairs of
--- scans, or older than 3 hours. Deposits come from the game (commodities), from the last post of the
--- item at that duration, else from the vendor price (M.deposit). The Sell page's duration tooltip
--- shows the costs, T and the undercut rate.
--- Retail lists for 12, 24 and 48 hours instead of WoW Forever's 2, 8 and 24 (the same three
--- choices, other deposits). Read again on entering the world; the table is changed in
--- place, so whoever holds it sees the client's hours.
-T.DURATION_HOURS = { 2, 8, 24 }
-T.RETAIL_DURATION_HOURS = { 12, 24, 48 }
-T.FOREVER_DURATION_HOURS = { 2, 8, 24 }
-function T.readDurations()
-    local hours = F.AH.isRetail() and T.RETAIL_DURATION_HOURS or T.FOREVER_DURATION_HOURS
-    for d = 1, 3 do
-        T.DURATION_HOURS[d] = hours[d]
+-- The same three client periods price an actual post and a hypothetical resale.
+function T.readDurations(event)
+    local previous = M.MAX_LISTING_HOURS
+    T.DURATION_HOURS = F.Compat.readAuctionHours(F.db and F.db.settings, event)
+    M.MAX_LISTING_HOURS = F.Compat.maxAuctionHours()
+    if F.db and previous ~= M.MAX_LISTING_HOURS then
+        F.Deals.clearEstimates()
+        F.Engine.changed()
     end
 end
 T.readDurations()
-T.DURATION_SLACK = 0.02
+T.DURATION_SLACK = M.DURATION_SLACK
 T.OUTCOMES_MIN = 4 -- units of the item's own posts that sold or expired
 T.OUTCOMES_DAYS = 30
 
@@ -839,8 +815,7 @@ function T.failsInARow(key)
     return n, lost
 end
 
-function T.expectedHours(key, qty, price, slice)
-    qty = qty or 1
+function T.personalHours(key, qty, slice)
     local sold, expired, postHours, lot = outcomeFigures(key, slice)
     if sold + expired >= T.OUTCOMES_MIN and expired > 0 then
         -- The share of units that sold within their post (half a unit of prior each way) gives the
@@ -853,27 +828,46 @@ function T.expectedHours(key, qty, price, slice)
     if own and (own.sold or 0) >= 3 and U.finite(own.days) and own.days > 0 then
         return own.days / own.sold * 24 * qty, "own sales"
     end
+end
+
+function T.expectedHours(key, qty, price, slice, plan)
+    qty = qty or 1
+    if not plan or plan.ownHours == nil then
+        local own, source = T.personalHours(key, qty, slice)
+        if plan then
+            plan.ownHours, plan.source = own or false, source
+        end
+        if own then
+            return own, source
+        end
+    elseif plan.ownHours then
+        return plan.ownHours, plan.source
+    end
     local usual, h = F.Deals.usualOf(key)
     local at = price or usual
-    if not at or not h then
+    -- A bare price is common when valuing recipe materials. It cannot
+    -- supply a rate, so avoid starting the peer-estimate work for it.
+    if
+        not at
+        or not h
+        or not (h.sales or h.flow or h.shared or h.community or h.siteSoldDays or h.localSoldDays or h.days)
+    then
         return nil
     end
-    local s = M.saleability(h, at, clock())
-    if not s.known or s.stale or (s.pairs or 0) < 2 or not s.perDay or s.perDay <= 0 then
-        return nil
+    local now = clock()
+    -- Use the same observed units and leading site sample as a resale.
+    -- No sibling search is needed just to compare listing deposits.
+    local localRate = M.demandAt(h, at)
+    local site = M.leadingDemand(F.Deals.siteDemand(key, h, at, now), localRate.pairs)
+    local sample = site or localRate
+    local data = not site and (h.sales or h.flow)
+    local age = data and data.at and now - data.at or 0
+    local rate = sample.perDay * F.Deals.trust(key, now)
+    local ahead = T.unitsBelow(key, at, h, now) or M.listedBelow(h, at, now)
+    local hours = M.termHours(rate, sample.pairs, age, qty, ahead)
+    if hours then
+        return hours, "market"
     end
-    local ahead = 0
-    local check = T.prices[key]
-    if check and clock() - check.at <= 300 then
-        for _, r in ipairs(check.rows) do
-            if r.unit <= at then
-                ahead = ahead + (r.qty or 1)
-            end
-        end
-    else
-        ahead = U.finite(h.units) and h.units or 0
-    end
-    return (ahead + qty) / s.perDay * 24, "market"
 end
 
 -- Undercuts an hour on the item's house (M.undercutRate), 0 when not measured.
@@ -893,34 +887,26 @@ function T.depositFor(key, qty, d)
     return M.postDeposit(item.id, item.kind, qty, d)
 end
 
--- Expected deposits lost per sale for each duration: { [d] = copper }, the choice, T in hours,
--- where T came from ("own posts", "own sales", "market") and the undercuts an hour.
--- The deposit-at-risk of each duration, written into `costs`; the choice, the hours, their source
--- and the undercuts an hour.
-local function fillCosts(costs, key, qty, price, slice)
-    local hours, source = T.expectedHours(key, qty, price, slice)
+-- The preview needs all three costs. The price comparison only needs
+-- the chosen term. Share deposits across candidate prices of the same lot.
+local function fillCosts(costs, key, qty, price, slice, plan)
+    local hours, source = T.expectedHours(key, qty, price, slice, plan)
     if not hours then
         return nil, 3
     end
-    local a = 1 / math.max(hours, 0.01)
-    local b = T.undercutsPerHour(key)
-    local best = nil
-    for d = 1, 3 do
-        local deposit = T.depositFor(key, qty or 1, d) or 0
-        local p = M.postChance(a, b, T.DURATION_HOURS[d])
-        costs[d] = p <= 0.001 and math.huge or deposit * (1 - p) / p
-        if not best or costs[d] < costs[best] then
-            best = d
+    local b = plan and plan.cuts or T.undercutsPerHour(key)
+    local short, mid, long
+    if plan and plan.short then
+        short, mid, long = plan.short, plan.mid, plan.long
+    else
+        short = T.depositFor(key, qty or 1, 1) or 0
+        mid = T.depositFor(key, qty or 1, 2) or 0
+        long = T.depositFor(key, qty or 1, 3) or 0
+        if plan then
+            plan.short, plan.mid, plan.long, plan.cuts = short, mid, long, b
         end
     end
-    local slack = math.max(1, T.DURATION_SLACK * (price or 0) * (qty or 1))
-    local choice = best
-    for d = 3, best + 1, -1 do
-        if costs[d] <= costs[best] + slack then
-            choice = d
-            break
-        end
-    end
+    local choice, best = M.bestTerm(costs, hours, b, (price or 0) * (qty or 1), short, mid, long, T.DURATION_HOURS)
     return best, choice, hours, source, b
 end
 
@@ -935,7 +921,20 @@ end
 
 local costScratch = {}
 
+function T.planTerm(plan, price, slice)
+    local _, d, hours, _, cuts = fillCosts(costScratch, plan.key, plan.qty, price, slice, plan)
+    local risk = d == 1 and plan.short or d == 2 and plan.mid or plan.long
+    if not risk then
+        risk = T.depositFor(plan.key, plan.qty, d) or 0
+        plan.long = risk
+    end
+    return d, risk, hours, cuts
+end
+
 function T.durationFor(key, qty, price, slice)
+    if price then
+        price = U.stepDown(price)
+    end
     local d = F.db and F.db.settings.duration
     if d == 1 or d == 2 or d == 3 then
         return d

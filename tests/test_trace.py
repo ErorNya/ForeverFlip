@@ -311,21 +311,21 @@ class TraceTests(unittest.TestCase):
         Log.sampleLoad(1062)
         assert(has('load%.window time part%.Deals%.step 7 ms'), 'a cleared trace starts again from nothing')''')
 
-    def test_dev_counts_the_records_read_back_and_the_sure_worked_out(self):
+    def test_dev_counts_record_reads_and_sale_chance_calculations(self):
         run(TRACE + '''Log.setDev(true)
         local H=F.Data.historyStats
-        Log.action('click Deals', function() H.decoded=H.decoded+7; D.sureComputed=D.sureComputed+3 end)
-        assert(has('action click Deals %d+ ms, %d+ KB, 7 records read back, 3 Sure worked out'))
+        Log.action('click Deals', function() H.decoded=H.decoded+7; D.chanceComputed=D.chanceComputed+3 end)
+        assert(has('action click Deals %d+ ms, %d+ KB, 7 records read back, 3 Sale chance worked out'))
         assert(F.db.traceStats['records.action.click Deals'].total==7)
-        assert(F.db.traceStats['sure.action.click Deals'].total==3)
+        assert(F.db.traceStats['saleChance.action.click Deals'].total==3)
         local d0,p0,s0=Log.work()
         assert(Log.workSince('part.X', d0, p0, s0)=='', 'no work, no words')
         H.packed=H.packed+2
         assert(Log.workSince('part.X', d0, p0, s0)==', 2 records packed')
         F.UI.show('deals')
-        local sure=D.sureComputed
+        local saleChance=D.chanceComputed
         F.UI.refresh()
-        assert(D.sureComputed>=sure)
+        assert(D.chanceComputed>=saleChance)
         local text=table.concat(Log.traceCommand('load'),'\\n')
         assert(text:find('Item records read back, by process',1,true) and text:find('records.action.click Deals',1,true), text)''')
 
@@ -336,6 +336,16 @@ class TraceTests(unittest.TestCase):
         F.UI.show('deals')
         assert(has('ui%.time deals switch [%d%.]+ ms, %d+ KB, '), 'the switch with its memory')
         assert(F.db.traceStats['ui.switch.deals.ms'].kb > 0 and F.db.traceStats['ui.page.deals.ms'].kb)''')
+
+    def test_a_tooltip_worked_out_anew_is_timed(self):
+        run(TRACE + '''GameTooltip.GetItem=function() return 'Linen Cloth',link(10) end
+        local function hover() tooltipCalls[1](GameTooltip,{id=10,hyperlink=link(10)}) end
+        hover()
+        assert(not (F.db.traceStats or {})['tooltip.ms'],'only in DEV mode')
+        Log.setDev(true);F.Engine.changed();now=now+10
+        hover();hover()
+        local s=F.db.traceStats['tooltip.ms']
+        assert(s and s.n==1,'the second one was still kept')''')
 
     def test_the_memory_report_counts_open_and_packed_records(self):
         run(TRACE + '''Log.setDev(true)

@@ -67,8 +67,8 @@ checks that remain open.
   per item from the site, including neutral auctions. Your scans can cover a longer period.
 - **Free and on its own.** No subscription, no desktop app required, no other addon needed.
 - **Tells you what a deal is worth before you buy.** Profit after the auction cut and deposits,
-  how many sell a day (**Est./day**) and the chance it sells at your price (**Sure**), learned from
-  the sales on your own realm.
+  how many sell a day (**Est./day**) and the chance that the whole batch sells at your price
+  (**Sale chance**). For a resale, Deals picks the price and duration with **Best**.
 - **Checks every deal live.** Nothing can be bought from an old scan: an exact search confirms the
   price first.
 - **Gets better with every player.** Scans shared through [Forever Flip Sync](docs/community.md) fill
@@ -138,7 +138,7 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 - **Auctionator 359:** see local price history while building your own, or review shopping
   lists from **From Auctionator**, pasted exports and `i:ID` rows. Shopping imports keep
   minimum and maximum unit prices. The chart skips the neutral
-  house and ambiguous gear. Imported price history stays local and leaves Est./day and Sure unchanged.
+  house and ambiguous gear. Imported price history stays local and leaves Est./day and Sale chance unchanged.
 - **Ignore seller:** hide offers in Deals, Sniper and Bids when every owner is ignored.
   Restore sellers in Settings. Their prices still count when listing your own goods.
 - **Full scans:** Forever Flip reads the auction house in small batches. The server allows one full
@@ -167,8 +167,9 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 
 - **Selling safeguards:** undercut by a step or a percent, global minimum and maximum price limits,
   hold below the minimum when selected, and never post below your break-even.
-- **Post next bought / Post all:** all available units across bag stacks, one click per item, at the right price and the selected duration
-  (24 hours by default, or **Auto**).
+- Choose **Best**, **Quick** or **Patient** for the price. Set a duration or let **Best** pick it.
+  Type your own price to see how it changes **Sale chance** for the selected item.
+- **Post next bought / Post all** use the selected price mode and duration, one click per item.
 - **Cancel undercut:** cancels undercut auctions one by one, only when the repost still pays.
 - **One-click chores:** take all auction mail, sell all vendor deals at a merchant.
 
@@ -287,7 +288,7 @@ The Key Bindings window has six bindings (also set on **Settings → Shortcuts**
 |---|---|
 | [User guide](docs/user-guide.md) | Every page, button, status, setting and message |
 | [How it works](docs/how-it-works.md) | Scans, the sniper, sales tracking, deal maths, limits and safety rules |
-| [Sales model](docs/analytics-model.md) | What **Sure** and **Est./day** are made of |
+| [Sales model](docs/analytics-model.md) | How **Sale chance** and **Est./day** are calculated |
 | [Architecture](docs/architecture.md) | Modules, load order, events and data flow |
 | [Saved data](docs/saved-data.md) | Layout of the `ForeverFlipData` SavedVariables file |
 | [Community scans](docs/community.md) | The Forever Flip Sync helper and the community data repository |

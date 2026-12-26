@@ -54,7 +54,7 @@ ForeverFlip.classicWindow(function()
         return "      " .. UI.C.soft .. s:gsub("|r", "|r" .. UI.C.soft) .. "|r"
     end
 
-    -- A share as a whole percent, rounded half up: one rule for every ROI, Sure and return shown.
+    -- A share as a whole percent, rounded half up: one rule for every ROI, Sale chance and return shown.
     function UI.pct(x)
         return F.Util.percent(x)
     end
@@ -1080,8 +1080,8 @@ ForeverFlip.classicWindow(function()
                 F.Log.action(what, clicked, self, mouse)
             end)
             -- Hovering a row shows the item with ForeverFlip's own block, which already says the price,
-            -- profit, Est./day and Sure: the row's columns are not repeated under it (they were seven
-            -- extra lines: Qty, Buy at, Sells at, Profit, Est./day, Sure, Status). A row without an item
+            -- profit, Est./day and Sale chance: the row's columns are not repeated under it (they were seven
+            -- extra lines: Qty, Buy at, Sells at, Profit, Est./day, Sale chance, Status). A row without an item
             -- lists its columns in full, so text cut short in a narrow column can still be read.
             r:SetScript("OnEnter", function(self)
                 if not GameTooltip then
@@ -1742,7 +1742,7 @@ ForeverFlip.classicWindow(function()
 
     -- A Duration button's label: its hours on this client (Trade.DURATION_HOURS), or Auto.
     function UI.durationLabel(d)
-        return d == 0 and "Auto" or tostring(F.Trade.DURATION_HOURS[d])
+        return d == 0 and "Best" or tostring(F.Trade.DURATION_HOURS[d])
     end
     UI.shared.editbox = editbox
     UI.shared.place = place

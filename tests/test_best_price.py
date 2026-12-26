@@ -1,0 +1,335 @@
+"""One price, quantity and time for a listing, including manual edits."""
+import unittest
+
+from test_addon import run
+from test_classic_ui import classic, clean
+from test_selling_rules import SELL
+
+
+BOOK = SELL + """
+local UI,M,D,U=F.UI,F.Market,F.Deals,F.Util
+local now=F.Engine.clock()
+local s,k=F.db.settings,'c:10'
+local h=F.Data.market(F.db,F.Engine.scope()).history[k]
+local day=math.floor(now/86400)
+local item={key=k,id=10,kind='commodity',count=20}
+h.scan.market=1200
+h.days={{d=day,m=1500},{d=day-1,m=1500},{d=day-2,m=1500}}
+h.sales={at=now,hours=20,pairs=6,b={},cuts=0}
+M.bucketAdd(h.sales.b,1200,40)
+M.bucketAdd(h.sales.b,1500,8)
+s.minPricePercent,s.duration,s.saleMode=0,0,'auto'
+s.undercutPercent,s.matchPrice,s.maxPricePercent=0,false,2
+T.prices[k]={at=now,rows={{unit=1001,qty=5},{unit=1300,qty=40}}}
+"""
+
+FORM = BOOK + """
+putBag(0,1,10,20)
+T.checkPrice=function() end
+UI.show('sell')
+UI.selectSell(F.AH.bagItems()[1])
+local function row()
+    for _,r in ipairs(UI.sellTable.rows) do
+        if r.item and r.item.key==k and r:IsShown() then return r end
+    end
+    error('missing listing')
+end
+local function read(i)
+    return (row().cols[i]:GetText():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''))
+end
+local function edit(box,v)
+    box:SetText(v)
+    box:GetScript('OnTextChanged')(box,true)
+    UI.refreshSell()
+end
+"""
+
+
+class BestPriceTests(unittest.TestCase):
+    def test_intermediate_price_and_fixed_term(self):
+        run(BOOK + """
+        s.duration=2
+        D.saleChanceOf=function(key,p,q,at,queue,hours)
+            assert(key==k and q==20 and hours==8)
+            return p<=1200 and .95 or .01,false
+        end
+        local best=T.salePlan(item,20,1000)
+        assert(best.price==1200 and best.hours==8 and best.chance==.95,best.price)
+        assert(T.clickPrice(item)==best.price)
+        s.saleMode='quick'
+        assert(T.clickPrice(item)==1000)
+        s.saleMode='patient'
+        assert(T.clickPrice(item)==1200,'do not chase a one-percent sale')
+        """)
+
+    def test_form_follows_mode_manual_and_quantity(self):
+        run(FORM + """
+        D.saleChanceOf=function(key,p,q,at,queue,hours)
+            return math.min(.99,(hours or 24)/24*(1000/p)*(10/q)),false
+        end
+        UI.saleModes[1]:Click()
+        UI.durations[3]:Click()
+        assert(read(3)=='10s' and read(5)=='50%',read(3)..' '..read(5))
+        UI.saleModes[2]:Click()
+        assert(read(3)=='15s' and read(5)=='33%',read(3)..' '..read(5))
+        UI.saleModes[3]:Click()
+        assert(UI.saleModes[3]:GetText()=='Best' and UI.durations[4]:GetText()=='Best')
+        edit(UI.sellCoins[2],'20')
+        for _,b in ipairs(UI.saleModes) do assert(b.ffSlice.name=='seg') end
+        assert(read(3)=='20s' and read(5)=='25%',read(3)..' '..read(5))
+        UI.durations[2]:Click()
+        assert(read(3)=='20s' and read(5)=='8%',read(5))
+        edit(UI.sellQty,'5')
+        assert(read(5)=='33%',read(5))
+        UI.saleModes[1]:Click()
+        assert(U.parseMoney(UI.sellPrice:GetText())==1000 and read(3)=='10s')
+        assert(UI.saleModes[1].ffSlice.name=='seg-on')
+        assert(not lastCall('PostCommodity'))
+        """)
+
+    def test_selected_vendor_row_shows_the_auction_preview_for_fixed_duration(self):
+        run(FORM + """
+        local original=T.sellWay
+        T.sellWay=function(key,...)
+            if key==k then
+                return 'vendor',87,{post=1000,market=1000,net=950,vendor=87,floor=0,guess=false}
+            end
+            return original(key,...)
+        end
+        D.saleChanceOf=function() return .8,false end
+        UI.refreshSell()
+        UI.durations[3]:Click()
+        local w=row().bestWay
+        assert(w.selected and w.plan and w.plan.price,'selected vendor preview has a plan')
+        assert(read(3)==U.plainMoney(w.plan.price),read(3)..' ~= '..U.plainMoney(w.plan.price))
+        assert(read(5):find(string.format('%d%%',math.floor(w.plan.chance*100+0.5)),1,true),read(5))
+        assert(read(3)~='87c','the row no longer shows the vendor price as the auction preview')
+        """)
+
+    def test_real_book_prefers_middle_and_rewards_queue_position(self):
+        run(BOOK + """
+        local best=T.salePlan(item,20,1000)
+        s.saleMode='quick'
+        local quick=T.salePlan(item,20,1000)
+        s.saleMode='patient'
+        local patient=T.salePlan(item,20,1000)
+        assert(quick.price==1000 and best.price==1200 and patient.price==1200)
+        assert(quick.chance>patient.chance and patient.chance==best.chance)
+        assert(quick.chance==D.saleChanceOf(k,1000,20,now,nil,quick.hours))
+        assert(D.saleChanceOf(k,1500,20,now,nil,24)<M.SALE_UNLIKELY)
+        T.prices[k]={at=now,rows={{unit=1001,qty=5},{unit=1300,qty=1}}}
+        h.days=nil
+        local small=T.salePlan(item,5,1000)
+        assert(small.price==1500 and small.chance>=M.SALE_UNLIKELY and small.chance<quick.chance)
+        assert(T.salePlan(item,20,1000,0,1500).price==1500,'manual override')
+        assert(T.salePlan(item,20,nil,1100).price==nil,'the minimum is not a quote')
+        """)
+
+    def test_manual_post_matches_row_and_requires_click(self):
+        run(FORM + """
+        UI.durations[2]:Click()
+        edit(UI.sellQty,'5')
+        edit(UI.sellCoins[2],'20')
+        local plan=row().bestWay.plan
+        assert(plan.duration==2 and plan.price==2000 and plan.qty==5 and plan.manual)
+        assert(plan.chance==D.saleChanceOf(k,2000,5,now,nil,8))
+        assert(not lastCall('PostCommodity'))
+        UI.postButton:Click()
+        local a=assert(lastCall('PostCommodity'))
+        assert(a[3]==plan.duration and a[4]==plan.qty and a[5]==plan.price)
+        assert(not UI.sellSelected and not UI.sellManual)
+        """)
+
+    def test_bad_values_and_switching_items_do_not_keep_an_old_forecast(self):
+        run(FORM + """
+        edit(UI.sellCoins[2],'0')
+        assert(not row().bestWay.plan.price and not row().bestWay.plan.chance)
+        edit(UI.sellCoins[2],'22')
+        edit(UI.sellQty,'')
+        assert(not row().bestWay.plan.chance and not UI.postButton:IsEnabled())
+        assert(UI.sellReceive:GetText()=='—')
+        edit(UI.sellQty,'21')
+        assert(not row().bestWay.plan.chance and not UI.postButton:IsEnabled())
+        edit(UI.sellQty,'5')
+        assert(row().bestWay.plan.chance and UI.postButton:IsEnabled())
+        putBag(0,2,30,1)
+        F.AH.invalidateBags()
+        T.prices['i:30']={at=now,rows={{unit=30001,qty=1}}}
+        for _,it in ipairs(F.AH.bagItems()) do
+            if it.id==30 then UI.selectSell(it) end
+        end
+        assert(UI.sellSelected.id==30 and not UI.sellManual)
+        assert(not row().bestWay.plan.manual and read(3)~='22s')
+        assert(UI.saleModes[3].ffSlice.name=='seg-on')
+        assert(not lastCall('PostCommodity'))
+        """)
+
+    def test_retail_uses_real_terms_and_the_posting_grid(self):
+        run(FORM + """
+        GetBuildInfo=function() return '12.0.1','1','Nov 1 2026',120001 end
+        T.readDurations()
+        U.priceGrid=100
+        edit(UI.sellCoins[2],'17')
+        edit(UI.sellCoins[3],'49')
+        for d, length in ipairs({12,24,48}) do
+            UI.durations[d]:Click()
+            local plan=row().bestWay.plan
+            assert(plan.price==1700 and plan.hours==length)
+            assert(plan.chance==D.saleChanceOf(k,1700,20,now,nil,length))
+            assert(read(3)=='17s' and plan.manual)
+        end
+        """)
+
+    def test_term_cache_keeps_short_and_full_predictions_separate(self):
+        run(BOOK + """
+        local function chance(hours)
+            return D.saleChanceOf(k,1200,20,now,nil,hours)
+        end
+        local short,whole=chance(2),chance(24)
+        assert(short<whole)
+        local before=D.chanceComputed
+        for i=1,20 do assert(chance(2)==short and chance(24)==whole) end
+        assert(D.chanceComputed==before)
+        T.prices[k]={at=now+1,rows={{unit=800,qty=200}}}
+        now=now+1
+        assert(chance(24)<whole)
+        """)
+
+    def test_classic_manual_price_and_duration(self):
+        lua = classic()
+        lua.execute(BOOK + """
+        putBag(0,1,10,20)
+        T.checkPrice=function() end
+        UI.show('sell')
+        UI.selectSell(F.AH.bagItems()[1])
+        UI.sellPrice:SetText('20s')
+        UI.sellPrice:GetScript('OnTextChanged')(UI.sellPrice,true)
+        UI.durations[2]:Click()
+        local w=UI.sellTable.rows[1].bestWay
+        assert(w.plan.manual and w.plan.price==2000 and w.plan.hours==8)
+        assert(w.plan.chance==D.saleChanceOf(k,2000,20,now,nil,8))
+        UI.selectSell(UI.sellSelected)
+        assert(not UI.sellManual)
+        """)
+        clean(lua)
+
+    def test_classic_best_previews_retail_without_sales(self):
+        lua = classic()
+        lua.execute(BOOK + """
+        GetBuildInfo=function() return '12.0.1','1','Nov 1 2026',120001 end
+        T.readDurations()
+        T.expectedHours=function() return nil end
+        putBag(0,1,10,20)
+        T.checkPrice=function() end
+        UI.show('sell')
+        UI.selectSell(F.AH.bagItems()[1])
+        tooltipLines={}
+        local b=UI.durations[4]
+        b:GetScript('OnEnter')(b)
+        assert(table.concat(tooltipLines):find('Best will post for 48 hours.',1,true))
+        UI.sellQty:SetText('')
+        UI.sellQty:GetScript('OnTextChanged')(UI.sellQty,true)
+        UI.refreshSell()
+        assert(not UI.sellTable.rows[1].bestWay.plan.chance and not UI.postButton:IsEnabled())
+        """)
+        clean(lua)
+
+    def test_one_histogram_pass_matches_each_reference_price(self):
+        run(BOOK + """
+        local limit=T.postLimit(M.usual(h),h)
+        local high=M.paidTop
+        M.paidTop=function() error('Best already read the upper bound') end
+        assert(T.salePlan(item,20,1000).price==1200)
+        assert(T.postLimit(M.usual(h),h,M.saleLevels(h))==limit)
+        M.paidTop=high
+        for i=0,30 do
+            h.sales.b={}
+            for j=1,i do M.bucketAdd(h.sales.b,100+j*j*37,(i+j)%9+1) end
+            local top,cap,typical=M.saleLevels(h)
+            assert(top==M.paidTop(h) and cap==M.saleCap(h) and typical==M.salePrice(h))
+        end
+        """)
+
+    def test_best_shares_deposits_and_only_reforecasts_the_winner(self):
+        run(BOOK + """
+        local deposits,forecasts=0,{}
+        T.expectedHours=function() return 35,'market' end
+        T.undercutsPerHour=function() return 2 end
+        T.depositFor=function(_,qty,d)
+            deposits=deposits+1
+            return qty*({5,40,120})[d]
+        end
+        D.saleChanceOf=function(_,price,qty,at,queue,hours)
+            local key=price..'/'..hours
+            assert(not forecasts[key],'redundant prediction at '..key)
+            forecasts[key]=true
+            return price<=1200 and .9 or .2, false
+        end
+        local plan=T.salePlan(item,20,1000)
+        assert(plan.duration==1 and deposits==3)
+        assert(forecasts['1000/24'] and forecasts['1200/24'] and forecasts['1500/24'])
+        assert(forecasts[plan.price..'/2'])
+        """)
+
+    def test_queue_and_floor_and_unknown(self):
+        run(BOOK + """
+        s.duration=0
+        D.saleChanceOf=function() return nil,false end
+        h.sales=nil; h.flow=nil
+        local plan=T.salePlan(item,5,1000,1150)
+        assert(plan.price==1150 and plan.chance==nil and plan.duration==3)
+        U.priceGrid=100
+        plan=T.salePlan(item,5,1000,1150,1599)
+        assert(plan.price==1500 and plan.chance==nil)
+        """)
+
+    def test_best_deal_reprices_after_purchase_independent_of_form(self):
+        run(BOOK + """
+        s.minProfit,s.minROI,s.resaleMinSales,s.resaleDays=0,0,0,7
+        s.resaleSeenOnly=false
+        h.sales.cuts=100
+        local g={id=10,key=k,kind='commodity',market=1200,
+            rows={{unit=200,qty=4},{unit=1300,qty=40}},seq={200,4,0,1300,40,0}}
+        local function evaluate(mode,duration)
+            s.saleMode,s.duration=mode,duration
+            local books={}
+            local d=assert(D.route(D.evaluate(g,0,h,now,{saleBooks=books}),'flip'))
+            assert(d.duration and d.forecast.hours==T.DURATION_HOURS[d.duration])
+            local p=M.saleFromScan(books[k],d.exit,d.qty,d.qty,false,d.forecast.hours)
+            assert(p and p==d.saleChance and d.ev==M.dealExpected(d,p,0))
+            assert(d.chanceParts.ahead==0)
+            return d
+        end
+        local deposit=function(_,_,d) return function(n) return n*({8,42,110})[d] end end
+        M.env.depositFn=deposit
+        local d=evaluate('patient',3)
+        assert(d.duration==1 and d.risk==8*d.qty)
+        local e=evaluate('quick',2)
+        assert(d.exit==e.exit and d.saleChance==e.saleChance and d.duration==e.duration)
+        """)
+
+    def test_term_comparison_uses_one_horizon(self):
+        run(BOOK + """
+        local costs={}
+        local function pick(cuts)
+            return M.bestTerm(costs,40.5,cuts,240000,1000,4000,12000,T.DURATION_HOURS)
+        end
+        assert(pick(0)==3)
+        assert(pick(.2)==1)
+        assert(costs[1]<costs[3])
+        """)
+
+    def test_deals_choose_their_own_duration_and_keep_it(self):
+        run(BOOK + """
+        local book=M.saleBook(F.Engine.scope(),k,now,h,{[1000]=20},1,1200,1,0)
+        local d={mode='flip',key=k,qty=2,exit=1000,scope=book.scope,duration=2}
+        F.Scan.last={scope=book.scope,at=now,saleBooks={[k]=book}}
+        local p=M.saleFromScan(book,d.exit,d.qty,d.qty,false,8)
+        local full=M.saleFromScan(book,d.exit,d.qty,d.qty,false,24)
+        assert(p and full and p<full,'separate horizons')
+        s.duration=1; s.saleMode='patient'
+        assert(D.dealSaleChance(d,now)==p and d.forecast.hours==8)
+        s.duration=3; s.saleMode='quick'
+        assert(D.dealSaleChance(d,now)==p)
+        """)
+

@@ -49,7 +49,7 @@ class BenchmarkFixtures(unittest.TestCase):
         self.assertEqual(actual["quick"], {"rows": 500, "cost": 100954, "units": 1750})
         self.assertEqual(actual["check_all"], actual["quick"])
         self.assertEqual((rows["check_all"]["verified"], rows["check_all"]["provisional"]), (100, 400))
-        self.assertEqual(actual["sync"], {"legacy": 10, "current": 100, "sold": 4, "perDay": 3.25, "sure": .825})
+        self.assertEqual(actual["sync"], {"legacy": 10, "current": 100, "sold": 4, "perDay": 3.25, "saleChance": .635})
         self.assertEqual(actual["crafting"], {"recipes": 3, "cost": 30, "output": 2, "spend": 60, "ore": 6})
 
     def test_changed_material_quantity_fails_even_when_the_cost_is_correct(self):

@@ -66,16 +66,16 @@ local function resale(rows, d, o)
     end
     gap(rows)
     add(rows, L("Profit"), withShare(net - cost - risk, cost))
-    local sure, approx = UI.dealSure(d, now)
+    local saleChance, approx, parts = UI.dealSaleChance(d, now)
     local estimate = o.estimate
     local perDay = estimate and estimate.known and estimate.perDay or nil
     local loses = false
-    if U.finite(sure) then
+    if U.finite(saleChance) then
         -- The whole deal has the figure of its row; a part of it is worked out here.
         local row = cost == d.cost and qty == d.qty and UI.dealExpected(d, now)
         local vendor = F.AH.vendorPrice(d.id, true)
         local worth = d.worth and d.worth * qty / d.qty
-        local expected = row or M.expectedProfit(net, cost, risk, sure, (vendor or 0) * qty, worth)
+        local expected = row or M.expectedProfit(net, cost, risk, saleChance, (vendor or 0) * qty, worth)
         add(rows, L("Expected"), (approx and "~" or "") .. UI.signed(math.floor(expected + 0.5)))
         loses = expected < 0 and net - cost - risk > 0
         local daily = o.brief and M.dayReturn(expected, cost, qty, perDay)
@@ -88,14 +88,15 @@ local function resale(rows, d, o)
         end
     end
     gap(rows)
-    local _, parts = F.Deals.sure(d, now)
     local age = not approx and type(parts) == "table" and U.finite(parts.age) and parts.age or 0
     local old = age >= M.SHOW_AGE and "  ·  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
-    add(rows, L("Sure"), U.finite(sure) and UI.dealSureText(d, now) .. old or UI.common.none())
-    local all, units = F.Deals.stackSure(d, now)
-    if all then
-        add(rows, string.format(L("Sure, all %d"), units), UI.sureText(all))
-    end
+    add(
+        rows,
+        L("Sale chance"),
+        U.finite(saleChance)
+                and (approx and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance)) .. old
+            or UI.common.none()
+    )
     local quality = M.quality(o.history, d.exit, now)
     local from = o.brief and perDay and UI.rateSource(estimate, true)
     add(
@@ -135,7 +136,6 @@ local function resale(rows, d, o)
         )
     end
     note(rows, UI.warNote(parts), "warn")
-    note(rows, UI.common.missedLine(d), "warn")
     if d.weak and (not perDay or perDay <= 0) then
         note(rows, L("No sales seen near this price, so this resale is a gamble."), "warn")
     end
@@ -160,7 +160,7 @@ local function resale(rows, d, o)
     elseif estimate and estimate.siteAt then
         note(rows, UI.siteDemandNote(), "dim")
     end
-    if U.finite(sure) and not o.brief then
+    if U.finite(saleChance) and not o.brief then
         note(
             rows,
             L(
@@ -355,8 +355,13 @@ function UI.common.bidTip(c, row, now)
     add(rows, row.route == "vendor" and L("Merchant pays") or L("Sells at"), row.exit and U.money(row.exit))
     gap(rows)
     add(rows, L("Profit"), withShare(row.profit, row.cost))
-    local sure, approx = F.Bids.sure(c, now, row)
-    add(rows, L("Sure"), U.finite(sure) and (approx and UI.sureEstimateText(sure) or UI.sureText(sure)) or nil)
+    local saleChance, approx = F.Bids.saleChance(c, now, row)
+    add(
+        rows,
+        L("Sale chance"),
+        U.finite(saleChance) and (approx and UI.saleChanceEstimateText(saleChance) or UI.saleChanceText(saleChance))
+            or nil
+    )
     gap(rows)
     if not row.offer then
         note(rows, L("Check the price first: these figures are from the scan."), "warn")

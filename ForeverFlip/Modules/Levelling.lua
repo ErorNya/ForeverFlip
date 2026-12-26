@@ -390,16 +390,25 @@ local function recipeCosts(o)
     -- The cost of one unit when `need` are wanted: buying, or crafting when cheaper (or the only
     -- way). What the player has is free only when it covers all of `need`.
     local function unitCost(item, skill, depth, seen, need)
-        local key = item .. ":" .. need
-        if memo[key] then
-            return memo[key][1] or nil, memo[key][2]
+        -- Most materials can only be bought. A plan asks for them tens of thousands of times.
+        if not makers[item] then
+            return left(item) >= need and 0 or bought(item, need)
+        end
+        local costs = memo[item]
+        if not costs then
+            costs = {}
+            memo[item] = costs
+        end
+        local before = costs[need]
+        if before then
+            return before[1] or nil, before[2]
         end
         local best, via = bought(item, need), nil
         if left(item) >= need then
             best = 0
         end
         if best ~= 0 and depth < MAX_DEPTH then
-            for _, m in ipairs(makers[item] or {}) do
+            for _, m in ipairs(makers[item]) do
                 if available(m, skill) and not seen[m.spell] then
                     seen[m.spell] = true
                     local total = 0
@@ -418,14 +427,14 @@ local function recipeCosts(o)
                 end
             end
         end
-        memo[key] = { best or false, via }
+        costs[need] = { best or false, via }
         return best, via
     end
     local function craftCost(r, skill, perPoint)
-        local total = 0
+        local total, seen = 0, { [r.spell] = true }
         for _, reagent in ipairs(r.reagents) do
             local need = reagent[2] * (perPoint or 1)
-            local c = unitCost(reagent[1], skill, 1, { [r.spell] = true }, need)
+            local c = unitCost(reagent[1], skill, 1, seen, need)
             if c == 0 and perPoint and left(reagent[1]) < need then
                 c = bought(reagent[1], need)
             end
@@ -487,12 +496,19 @@ local function chooseRecipes(o, costs, target)
     -- what a merchant pays for the product. Auction sales of what is made are not counted: a route
     -- that "pays" by flooding the market costs gold in the end.
     local picks, skill, gap = {}, o.skill, nil
+    local recipes = costs.recipes
     while skill < target do
         costs.startStep()
+        -- The skill only rises, so a grey recipe gives no point from here on.
+        for i = #recipes, 1, -1 do
+            if skill >= recipes[i].grey then
+                table.remove(recipes, i)
+            end
+        end
         local best
         for pass = 1, 2 do
             local candidates = {}
-            for _, r in ipairs(costs.recipes) do
+            for _, r in ipairs(recipes) do
                 local chance = costs.available(r, skill, pass == 2) and P.chance(r, skill) or 0
                 if chance > 0 then
                     local p = chance * r.skillUps

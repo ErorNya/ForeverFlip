@@ -68,7 +68,7 @@ local function item(key, price)
         .. '/3.' .. enc(80) .. '.' .. enc(85) .. '.3.1'
         .. '/e.' .. enc(71) .. '.' .. enc(76) .. '.2.3'
         .. '/k.' .. enc(70) .. '.' .. enc(75) .. '.2.1'
-        .. '//fc.' .. enc(12345) .. '.' .. enc(500000) .. '.' .. enc(25)
+        .. '//fr.' .. enc(12345) .. '.' .. enc(25)
         .. '/' .. table.concat(hp, '.')
         .. '/sh.1.' .. enc(3)
         .. '/0.' .. enc(price) .. '/1.' .. enc(price + 1) .. '/5.' .. enc(price + 9)

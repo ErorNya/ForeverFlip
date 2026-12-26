@@ -145,10 +145,10 @@ def replay(scans: list[tuple[int, dict]], strategy, roi: float, cut: float, hour
                 if j - 1 == i:
                     prev = remove_units(prev, taken)
                 now = scans[j][1].get(key, [])
-                sure = surely_gone(prev, now, sell)
+                confirmed = surely_gone(prev, now, sell)
                 # New units at one price hide those gone at another, in the net count only.
-                left -= min(left, max(sure, gone_at(prev, now, sell)))
-                unsure -= min(unsure, sure)
+                left -= min(left, max(confirmed, gone_at(prev, now, sell)))
+                unsure -= min(unsure, confirmed)
                 if unsure == 0:
                     break
             gain, lost = sell * (1 - cut) - each, sell * deposit

@@ -7,7 +7,9 @@ local S = UI.shared
 local U, L = S.U, S.L
 
 local WIDTH, PAD, LINE = 262, 15, 21
-local panel, recipe, crafts, closed
+-- `stays`: switched off on the panel itself, which then waits for the window to close, so that a click
+-- by mistake can be taken back. Settings opens only at the auction house.
+local panel, recipe, crafts, closed, stays
 
 local ROWS = {
     { "cost", "Cost to make" },
@@ -98,7 +100,25 @@ local function build()
             F.Crafting.keep(recipe, tonumber(self:GetText()))
         end
     end)
-    w:SetHeight(y + 26 + PAD)
+    y = y + 32
+    local label = UI.common.smallLine(w, true)
+    label:SetPoint("LEFT", w, "TOPLEFT", PAD, -y - 11)
+    label:SetText(L("Always open"))
+    w.always = UI.common.switch(w, true)
+    w.always:SetPoint("RIGHT", w, "TOPRIGHT", -PAD, -y - 11)
+    UI.tip(
+        w.always,
+        "Panel beside the profession window",
+        "Open this panel with the game's profession window. Off: it stays closed the next time. Settings > Tooltips turns it back on.",
+        "ANCHOR_TOP"
+    )
+    w.always:SetScript("OnClick", function(self)
+        F.Engine.input()
+        stays = true
+        UI.optionSet("professionPanel", self:GetChecked() and true or false)
+        F.Engine.changed()
+    end)
+    w:SetHeight(y + 22 + PAD)
     w.close:HookScript("OnClick", function()
         closed = true
     end)
@@ -123,7 +143,8 @@ end
 
 function UI.common.refreshProfession()
     local window = ProfessionsFrame
-    local on = recipe and not closed and F.db and F.db.settings.professionPanel and window and window:IsShown()
+    local wanted = F.db and (F.db.settings.professionPanel or stays)
+    local on = recipe and not closed and wanted and window and window:IsShown()
     local row = on and F.Crafting.craftCard(recipe, math.max(1, crafts or 1))
     if not row then
         if panel then
@@ -146,6 +167,7 @@ function UI.common.refreshProfession()
         panel:Show()
     end
     panel.row = row
+    panel.always:SetChecked(F.db.settings.professionPanel)
     panel.title:SetText(U.itemInfo(row.out) or row.name or "")
     panel.values.cost:SetText(row.missing and "-" or U.money(row.cost))
     panel.values.price:SetText(row.exit and U.money(row.exit) or "-")
@@ -169,7 +191,7 @@ if EventRegistry then
         UI.common.refreshProfession()
     end, "ForeverFlip")
     EventRegistry:RegisterCallback("ProfessionsFrame.Hide", function()
-        closed = nil
+        closed, stays = nil, nil
         if panel then
             panel:Hide()
         end
