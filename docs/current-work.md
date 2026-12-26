@@ -36,8 +36,8 @@ uses the same names as the welcome page and the Windows app.
 
 ## In the 0x39 beta, not in a stable release
 
-The maintainer published the beta on 26 December with the checks named below still open. The site is not deployed with the matching
-change: until then the maintainer's linked Sync gets prices without the site's Est./day. The public Sync does not ask for it.
+The maintainer published the beta on 26 December with the checks named below still open. The site runs the matching change
+(`2f28b71`) since the same evening, so the maintainer's linked Sync gets the site's Est./day in the new format. The public Sync does not ask for it.
 
 - Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on
   25 December; visited merchants in `F.db.sellers`). Not checked in the game: the pin and the map opening, the switch in both looks.
