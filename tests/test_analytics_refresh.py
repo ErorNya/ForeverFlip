@@ -38,7 +38,7 @@ class AnalyticsRefreshTests(unittest.TestCase):
         assert(A.onFullScan(F.Engine.scope()))
         assert(A.build())
         local m = assert(A.market(now))
-        assert(m.items == 1 and A.lastCalculated() == now)
+        assert(m.items == 1 and A.status().at == now)
         """)
 
     def test_quick_changes_wait_for_a_baseline_and_exact_confirmation(self):

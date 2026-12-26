@@ -769,11 +769,6 @@ function A.onShared(scope, site)
     end
 end
 
-function A.lastCalculated()
-    local old = A.market()
-    return old and old.calculatedAt, old and old.reason
-end
-
 function A.status()
     local old, working = marketReport()
     return {
