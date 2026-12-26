@@ -6,6 +6,19 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.9.0-beta.1",
+        lines = {
+            "Deals shows one Sale chance for everything you have to sell, and Selling updates it as you change the price or duration.",
+            "A price far above the usual one no longer makes a deal, and Est./day above the usual price is much lower.",
+            "Deals clear 3 minutes after you leave the auction house. Settings, Scanning, Saved deals changes that.",
+            "Your scans go to other players only when you press Server, Guild, Group or Send in Settings, Scanning.",
+            "Market lists and Between houses are worked out after a full scan or when you press Update from history.",
+            "Filters for Deals hold on every page of Deals except Crafting and Levelling, so a page can be shorter than before.",
+            "Buy materials lets you choose a merchant or the auction house, and a ? puts a merchant who sells it on the map.",
+            "The Journal follows materials into what you made of them, so cloth made into bolts no longer looks unsold.",
+        },
+    },
+    {
         version = "3.8.0",
         lines = {
             "Merry Christmas. Until 4 January the coin wears snow, and Analytics shows your 2026 in gold.",

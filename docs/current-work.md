@@ -7,6 +7,9 @@ Updated 26 December 2026.
 The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
 In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
+The current beta is **Forever Flip 0x39b + Sync 0xAGb** (`v3.9.0-beta.1`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.9.0-beta.1.md) names what players should try.
+
 **Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
 `ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
 covers the changes since 0x37 and its two betas. The [English and Ukrainian announcement](../.github/announcements/3.8.0.md)
@@ -31,7 +34,10 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
-## Not released yet
+## In the 0x39 beta, not in a stable release
+
+The maintainer published the beta on 26 December with the checks named below still open. The site is not deployed with the matching
+change: until then the maintainer's linked Sync gets prices without the site's Est./day. The public Sync does not ask for it.
 
 - Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on
   25 December; visited merchants in `F.db.sellers`). Not checked in the game: the pin and the map opening, the switch in both looks.
