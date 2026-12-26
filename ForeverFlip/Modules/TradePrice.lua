@@ -910,19 +910,52 @@ local function fillCosts(costs, key, qty, price, slice, plan)
     return best, choice, hours, source, b
 end
 
+-- The Sale chance at every term, for comparing prices and for the tooltip. The term itself still comes from the
+-- deposits and the queue (fillCosts), so comparing prices never changes how long the player's lots stand.
+local function termChances(key, qty, price, hours, plan)
+    if not price or not hours or not F.Deals or not F.Deals.saleChanceOf then
+        return nil
+    end
+    local chances = {}
+    local approximates = {}
+    plan = plan or {}
+    plan.termChance = plan.termChance or {}
+    local cache = plan.termChance[price]
+    if not cache then
+        cache = {}
+        plan.termChance[price] = cache
+    end
+    for d = 1, 3 do
+        local cached = cache[d]
+        local chance, approx
+        if cached then
+            chance, approx = cached.chance, cached.approx
+        else
+            chance, approx = F.Deals.saleChanceOf(key, price, qty, nil, nil, T.DURATION_HOURS[d])
+            cache[d] = { chance = chance, approx = approx }
+        end
+        if U.finite(chance) then
+            chances[d] = chance
+            approximates[d] = approx or false
+        end
+    end
+    return chances, approximates
+end
+
 function T.durationCosts(key, qty, price, slice)
     local costs = {}
     local best, choice, hours, source, b = fillCosts(costs, key, qty, price, slice)
     if not best then
         return nil, 3
     end
-    return costs, choice, hours, source, b
+    return costs, choice, hours, source, b, termChances(key, qty or 1, price, hours)
 end
 
 local costScratch = {}
 
 function T.planTerm(plan, price, slice)
     local _, d, hours, _, cuts = fillCosts(costScratch, plan.key, plan.qty, price, slice, plan)
+    termChances(plan.key, plan.qty, price, hours, plan) -- planAt reads them from plan.termChance
     local risk = d == 1 and plan.short or d == 2 and plan.mid or plan.long
     if not risk then
         risk = T.depositFor(plan.key, plan.qty, d) or 0

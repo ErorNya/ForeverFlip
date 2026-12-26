@@ -250,7 +250,7 @@ class BestPriceTests(unittest.TestCase):
         end
         """)
 
-    def test_best_shares_deposits_and_only_reforecasts_the_winner(self):
+    def test_best_shares_deposits_and_forecasts_each_price_for_its_term(self):
         run(BOOK + """
         local deposits,forecasts=0,{}
         T.expectedHours=function() return 35,'market' end
@@ -267,8 +267,39 @@ class BestPriceTests(unittest.TestCase):
         end
         local plan=T.salePlan(item,20,1000)
         assert(plan.duration==1 and deposits==3)
-        assert(forecasts['1000/24'] and forecasts['1200/24'] and forecasts['1500/24'])
+        assert(forecasts['1500/8'])
+        assert(forecasts['1000/2'] and forecasts['1200/2'] and forecasts['1500/2'])
         assert(forecasts[plan.price..'/2'])
+        """)
+
+    def test_best_does_not_choose_a_price_that_only_sells_on_a_longer_term(self):
+        run(BOOK + """
+        T.expectedHours=function() return 35,'market' end
+        T.undercutsPerHour=function() return 2 end
+        T.depositFor=function(_,qty,d) return qty*({5,40,120})[d] end
+        D.saleChanceOf=function(_,price,qty,at,queue,hours)
+            if price >= 1500 then
+                return 0,false
+            end
+            return .81,false
+        end
+        local plan=T.salePlan(item,20,1000)
+        assert(plan.price == 1200 and plan.hours == 2 and plan.chance == .81,
+            tostring(plan.price)..' '..tostring(plan.hours)..' '..tostring(plan.chance))
+        """)
+
+    def test_duration_tooltip_costs_use_the_sale_chance_for_each_term(self):
+        run(BOOK + """
+        T.expectedHours=function() return 35,'market' end
+        T.undercutsPerHour=function() return 0 end
+        T.depositFor=function(_,qty,d) return qty*({10,20,40})[d] end
+        D.saleChanceOf=function(_,price,qty,at,queue,hours)
+            return ({[2]=.5,[8]=.8,[24]=.9})[hours],false
+        end
+        local costs,choice,_,_,_,chances=T.durationCosts(k,2,1000)
+        assert(choice==3 and chances[1]==.5 and chances[2]==.8 and chances[3]==.9)
+        assert(costs[1] > costs[2] and costs[2] > costs[3],
+            tostring(costs[1])..' '..tostring(costs[2])..' '..tostring(costs[3]))
         """)
 
     def test_queue_and_floor_and_unknown(self):

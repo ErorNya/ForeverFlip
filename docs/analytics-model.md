@@ -42,8 +42,8 @@ used for vanished items.
 market) while no lot pair exists.
 
 **Sale chance** is the probability of selling the whole quantity at the proposed price within
-the listing time. Best compares prices over a common period, normally 24 h on WoW Forever
-and 48 h on Retail. Deals shows the chance for the duration Best picked for the resale.
+the listing time. In Deals Best compares prices over a common period, normally 24 h on WoW Forever
+and 48 h on Retail, in Selling over the duration each price would be posted for. Deals shows the chance for the duration Best picked for the resale.
 Selling uses the selected listing time, including when you fix it before comparing prices.
 Waiting on an existing auction uses the time left. The estimate can be unknown.
 

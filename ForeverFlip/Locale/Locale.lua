@@ -1896,6 +1896,7 @@ local function ukrainian() return {
     ["From the market: the queue ahead of you and the sales an hour."] = "З ринку: черга перед вами та продажі за годину.",
     ["Undercut about every %.1f h."] = "Ціну збивають приблизно кожні %.1f год.",
     ["%d h: deposit %s, lost per sale"] = "%d год: застава %s, втрата на продаж",
+    ["%d h: Sale chance %s, deposit %s, lost per sale"] = "%d год: шанс продажу %s, застава %s, втрата на продаж",
     ["Stopped: no check, scan or sale is running now."] = "Зупинено: жодна перевірка, скан чи продаж зараз не виконуються.",
     ["Stop ends all running checks, the scan and the merchant sale."] = "Стоп зупиняє всі перевірки, скан і продаж торговцю.",
     ["profit each"] = "прибуток за шт.",

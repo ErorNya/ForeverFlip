@@ -62,6 +62,17 @@ uses the same names as the welcome page and the Windows app.
 - Filters for All became Filters for Deals (T201), as the maintainer asked: ready, limited data, Sale chance and cost hold on Resale, Market reset,
   Bids, To vendor, Between houses and Disenchant too, not on Crafting and Levelling. The Shopping list stays unfiltered. Between houses ignores
   "ready", or it could never start a trip. On Balanced (60%) Market reset lists far fewer resets, because its own Least sale chance is 10%. Not checked in the game.
+- Offers expire (T202): Deals, Bids and All are cleared 3 minutes after the auction house closes (`clearDealsMinutes`), on exit and on a change of house, each
+  with its own switch and all on by default. `Engine.offerTimers` keeps the closing time in `market.offersClosedAt`, so the character screen counts too. Placed
+  bids, posting prices and the history stay. Not checked in the game, above all the exit: the game has to tell it from a change of character.
+- Scans are sent only on a click (T203). `shareAuto` does nothing any more, and the realm channel offers a scan only after **Server**. A player who joins gets no
+  scan by themselves from this version, only from 0x38 and older. Not checked in the game.
+- The market report and Between houses are built after a full scan or **Update from history**, and a quick scan updates the prices it confirmed (T204). They do not
+  outlive a `/reload`. Not checked in the game.
+- No timer checks deals (T205). `autoVerify` does nothing any more. `Deals.quickCheck`, the check of an old list, and the `auto` source of a search have no caller
+  left but the tests, so they can go. Not checked in the game.
+- In Selling Best takes the Sale chance over the duration it would post each price for (T206), where it compared all prices over 24 hours. Deals still
+  compares over the longest listing. The tooltip of Best beside Duration lists the chance, deposit and expected loss of each duration. Not checked in the game.
 - Listed now, by price scrolls in both looks (T200). The rows went from 18 to 16 to make room for the note about red prices. Not checked in the game.
 - The [24-hour calibration](analytics-model.md#2-formulas) applies only to the tested EU Normal-Alliance
   purchase. A replay of 45 scans through the addon's Lua reproduced 4,869 forecasts. Among 4,402 cases with a
@@ -150,8 +161,8 @@ Settings, Data in the Classic look, which stopped with an error while an item wa
 is described in the workspace's `docs/audits/ai-slop-audit-2026-12-24.md`.
 Written later that day after the workspace's `docs/audits/feature-audit-2026-12-24.md` and not checked in the game yet (T108): the quick
 check of found deals no longer asks about gear, the Buy tab's marks rest while Forever Flip covers them, the lookup for an item's sale probability is kept for up to 10
-minutes, and **Protect reserved stock** became Keep in bags at 0 (migration 16). Still waiting for the maintainer's word: the three settings
-with a small loss (`autoVerify`, `vendorMargin`, `shareAuto`), the two merges and the developer's slash commands.
+minutes, and **Protect reserved stock** became Keep in bags at 0 (migration 16). Still waiting for the maintainer's word: `vendorMargin`,
+a setting with a small loss, the two merges and the developer's slash commands.
 Written the same day for [issue 18](https://github.com/ErorNya/ForeverFlip/issues/18) and not checked in the game yet (T109): crafted stock
 goes by its item's name, so a sale by mail finds it, and `Trade.repairCrafts` corrects what each character saved before.
 Written the same day and not checked in the Retail client yet (T110): on Retail a craft enters the stock from the table

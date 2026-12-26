@@ -246,13 +246,12 @@ Scanning owns all of these controls
 
 - `autoScan`
 - `backgroundSearch`
-- `autoVerify`
+- `clearDeals`, `clearDealsMinutes`, `clearDealsOnQuit`, `clearDealsOnSwitch`
 - `sniper`
 - `sniperNoGear`
 - `learnBrowsing`
 - `rawScans`
 - `shareReceive`
-- `shareAuto`
 - `shareChannel`
 
 Keep Sync status and manual history send/import controls in the same chapter. Do not create a second Sharing page or duplicate these rows.

@@ -2840,6 +2840,20 @@ function M.termLoss(hours, cuts, deposit, length, horizon)
     return deposit * (1 - p) * (1 - (1 - p) ^ attempts) / p
 end
 
+-- Expected deposits lost before the whole batch sells when one listing has the
+-- supplied Sale chance. A successful post returns its deposit, so the failed
+-- attempts form a geometric series. Unknown chances still use termLoss below.
+function M.chanceLoss(chance, deposit)
+    if not U.finite(chance) or not U.finite(deposit) then
+        return nil
+    end
+    chance = math.max(0, math.min(1, chance))
+    if chance <= 0 then
+        return deposit > 0 and math.huge or 0
+    end
+    return deposit * (1 - chance) / chance
+end
+
 function M.bestTerm(costs, hours, cuts, gross, short, middle, long, lengths)
     local best = 1
     for d = 1, 3 do

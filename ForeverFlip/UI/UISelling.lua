@@ -304,9 +304,9 @@ function UI.common.autoDurationTip(control, preview)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(L("Automatic duration"), 1, 0.82, 0)
         local item, qty, price = preview()
-        local costs, choice, hours, source, cuts = nil, nil, nil, nil, nil
+        local costs, choice, hours, source, cuts, chances, approximates = nil, nil, nil, nil, nil, nil, nil
         if item then
-            costs, choice, hours, source, cuts = F.Trade.durationCosts(item.key, qty, price)
+            costs, choice, hours, source, cuts, chances, approximates = F.Trade.durationCosts(item.key, qty, price)
         end
         if choice then
             GameTooltip:AddLine(
@@ -343,14 +343,25 @@ function UI.common.autoDurationTip(control, preview)
                 GameTooltip:AddLine(string.format(L("Undercut about every %.1f h."), 1 / cuts), 0.8, 0.8, 0.8)
             end
             for d = 1, 3 do
-                local lost = costs[d] == math.huge and "—" or U.money(math.floor(costs[d] + 0.5))
+                local deposit = F.Trade.depositFor(item.key, qty, d) or 0
+                local expectedLost = chances and chances[d] and F.Market.chanceLoss(chances[d], deposit)
+                local lostValue = expectedLost or costs[d]
+                local lost = lostValue == math.huge and "—" or U.money(math.floor(lostValue + 0.5))
+                local durationLine
+                if chances and chances[d] then
+                    durationLine = string.format(
+                        L("%d h: Sale chance %s, deposit %s, lost per sale"),
+                        F.Trade.DURATION_HOURS[d],
+                        (approximates and approximates[d] and "~" or "") .. UI.saleChanceText(chances[d]),
+                        U.money(deposit)
+                    )
+                else
+                    durationLine =
+                        string.format(L("%d h: deposit %s, lost per sale"), F.Trade.DURATION_HOURS[d], U.money(deposit))
+                end
                 UI.tipPair(
                     GameTooltip,
-                    string.format(
-                        L("%d h: deposit %s, lost per sale"),
-                        F.Trade.DURATION_HOURS[d],
-                        U.money(F.Trade.depositFor(item.key, qty, d) or 0)
-                    ),
+                    durationLine,
                     lost,
                     d == choice and 0.25 or 1,
                     1,

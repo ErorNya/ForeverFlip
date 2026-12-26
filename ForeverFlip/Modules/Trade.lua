@@ -1925,7 +1925,21 @@ end
 -- this batch unlikely to sell, step down to the next observed level.
 local function patientAt(plan, high, usual, paid, typical, now)
     while high > plan.quick do
-        local p, approx = F.Deals.saleChanceOf(plan.key, high, plan.qty, now, nil, plan.horizon)
+        -- Judge Patient at the duration that this price will actually use. A
+        -- 24-hour forecast must not make Best post the same price for two hours.
+        local duration = plan.fixed
+        if not duration then
+            duration = T.planTerm(plan, high)
+        end
+        local horizon = T.DURATION_HOURS[duration or 3] or plan.horizon
+        plan.termChance = plan.termChance or {}
+        plan.termChance[high] = plan.termChance[high] or {}
+        local cached = plan.termChance[high][duration or 3]
+        local p, approx = cached and cached.chance, cached and cached.approx
+        if not cached then
+            p, approx = F.Deals.saleChanceOf(plan.key, high, plan.qty, now, nil, horizon)
+            plan.termChance[high][duration or 3] = { chance = p, approx = approx }
+        end
         if not U.finite(p) or p >= M.SALE_UNLIKELY then
             plan.patient, plan.patientChance, plan.patientApprox = high, p, approx
             return
@@ -1934,25 +1948,30 @@ local function patientAt(plan, high, usual, paid, typical, now)
     end
 end
 
--- Rank prices over the same horizon. Only the winner needs a second
--- probability if its selected term is shorter than that horizon.
+-- Rank prices with the duration each one will use. A chance over 24 hours cannot
+-- score a price that Best will post for 2 hours, because its chance may be zero then.
 local function planAt(plan, price, now, slice)
     local key, qty = plan.key, plan.qty
+    local d, risk, hours, cuts
+    if plan.fixed then
+        d = plan.fixed
+        plan.risk = plan.risk or T.depositFor(key, qty, d) or 0
+        risk = plan.risk
+    else
+        d, risk, hours, cuts = T.planTerm(plan, price, slice)
+    end
+    local listingHours = T.DURATION_HOURS[d or 3] or plan.horizon
     local chance, approx
-    if price == plan.patient then
+    local cached = plan.termChance and plan.termChance[price] and plan.termChance[price][d or 3]
+    if cached then
+        chance, approx = cached.chance, cached.approx
+    elseif price == plan.patient and listingHours == plan.horizon and U.finite(plan.patientChance) then
         chance, approx = plan.patientChance, plan.patientApprox
     else
-        chance, approx = F.Deals.saleChanceOf(key, price, qty, now, nil, plan.horizon)
+        chance, approx = F.Deals.saleChanceOf(key, price, qty, now, nil, listingHours)
     end
-    local d, risk, hours, cuts, score
+    local score
     if U.finite(chance) then
-        if plan.fixed then
-            d = plan.fixed
-            plan.risk = plan.risk or T.depositFor(key, qty, d) or 0
-            risk = plan.risk
-        else
-            d, risk, hours, cuts = T.planTerm(plan, price, slice)
-        end
         score = M.listingValue(M.net(price, qty), 0, chance, plan.vendor, plan.worth, risk, hours, cuts, d)
     end
     if not plan.price or score and (not plan.score or score > plan.score) then
@@ -2024,9 +2043,7 @@ function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
     if plan.price and not priceOnly then
         plan.duration = plan.duration or T.durationFor(key, qty, plan.price, slice)
         plan.hours = T.DURATION_HOURS[plan.duration]
-        if plan.price == plan.patient and plan.hours == plan.horizon then
-            plan.chance, plan.approx = plan.patientChance, plan.patientApprox
-        elseif not plan.score or plan.hours ~= plan.horizon then
+        if not plan.score or not U.finite(plan.chance) then
             plan.chance, plan.approx = F.Deals.saleChanceOf(key, plan.price, qty, now, nil, plan.hours)
         end
     end

@@ -482,11 +482,12 @@ A resale has one probability for all the units left to sell. For example, a play
 buys 20 and lists at 50s. If 7 cheaper units are left, buyers must take those 7 and all 30 of
 the player's units. The sale price and quantity can change the chance even between scans.
 
-Best compares prices over the longest listing the client offers, usually 24 h on WoW Forever
+In Deals Best compares prices over the longest listing the client offers, usually 24 h on WoW Forever
 and 48 h on Retail. For each price, `Market.listingValue` weighs the proceeds after the cut and
 the value of any unsold stock against the cost and expected lost deposits over that period.
 If Best picks a shorter duration, the winning price gets a fresh forecast for that listing.
 Deals shows that chance and uses it for Expected. It ignores manual choices in Selling.
+In Selling Best picks a duration for each price first and takes the chance over it (`Trade.salePlan`).
 Fixing a duration in Selling compares all prices over just that one listing.
 On Undercuts, Wait uses the time left. A new listing
 uses the new duration. The addon reads the three times from the game's Sell window labels once

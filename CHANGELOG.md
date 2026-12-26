@@ -11,6 +11,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Added
 
+- **Deals clears itself after you leave the auction house,** because an old list held lots that had already sold. Offers stay for 3 minutes after you
+  close it, and reopening the same house in time keeps them. Quitting the game or opening another house clears them at once. `/reload` and
+  changing characters leave the timer running. Bids and All lose their offers too. My bids, your stock and the price history stay, and you can
+  still sell and send your scan. The minutes and a switch for each case are in Settings, Scanning, **Saved deals**.
+- **Update from history works out the market lists and Between houses from saved prices** without searching the auction house. The button is in Analytics,
+  By item, Market, in Advisor, Houses and in Between houses.
 - **Buy materials lets you choose the auction house or a merchant** for what both sell. It starts on the cheaper.
 - **A "?" names a merchant who sells the material.** A click puts a pin on the map. The addon knows one general supplier in each
   capital and remembers the merchants you visit.
@@ -20,6 +26,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Changed
 
+- **Your scans go to other players only when you click.** The switch that sent every full scan to the guild is gone, and a place in the realm channel
+  no longer offers your scans there. In Settings, Scanning press **Server**, **Guild** or **Group**, or type a player's name and press Send. Server
+  offers the scan once and sends it if somebody asks within seven seconds. You may get fewer scans from others too, because they also have to press it.
+- **Deals no longer searches the auction house on a timer.** The setting Check deals automatically is gone, and so is the check that asked about an old
+  list every two minutes. Select a deal or press **Check all**. Quick scan and the sniper still check what they find.
+- **The market lists and Between houses are worked out after a full scan and not when you open them.** Each page says when that was, and
+  "Update pending" when newer prices came from another player or from Sync. A quick scan updates the items whose prices it confirms. After login or
+  `/reload` the pages stay empty until a full scan or **Update from history**.
+- **A full scan takes less memory.** The addon keeps the lots of a scan in a shorter form and packs them once you close the auction house.
+- **DEV MODE stands on the left while detailed traces are on.** It stays through `/reload` and turns off when you quit the game.
 - **The filters for All now work on every page of Deals except Crafting and Levelling.** Only deals ready to buy, Hide resales with limited data,
   Minimum sale chance and Maximum deal cost also hold on Resale, Market reset, Bids, To vendor, Between houses and Disenchant, because a deal you
   did not want in All came back on its own page. The numbers in the menu, Buy first and Buy next follow them, and the line under the
@@ -37,6 +53,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   to keep deals above 50%. The Expected figure uses the same chance.
 - **Selling shows your price and Sale chance as you edit the listing.** Best can pick a price between Quick
   and Patient. Type your own price to clear the price selection. Changing the duration keeps that price.
+- **In Selling, Best judges each price by the time it would be listed for.** It compared prices by their chance over 24 hours and could then post one for 2 hours,
+  where that price hardly sells. Hover **Best** beside Duration to see the Sale chance, the deposit and the expected loss for each listing time.
 - **The selected Selling row now matches its posting preview.** A Vendor route no longer leaves its vendor price
   and 100% chance in the row while the bottom bar shows an auction price for the selected duration.
 - **Deals uses Best for both price and duration on resales.** Changing the Selling form leaves Deals alone.
@@ -62,8 +80,6 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The auction house opens with less of a hitch,** because the prices of the listed deals are kept together and nothing else has to be unpacked.
 - **A full scan asks the game about fewer items from the second one on.** The addon remembers which items are commodities or plain items until the
   game is updated, so it reads those without waiting for the game to load them. Gear is still asked for.
-- **Between houses compares only the items that changed** when a new item turns up or another player's scan comes in. It compared
-  every item again each time.
 - **A levelling plan is worked out in about half the time.** A press on Plan stopped the game for up to a tenth of a second for
   Leatherworking, Tailoring and Blacksmithing. The plans are the same.
 - **Moving the pointer from item to item no longer makes the game stutter when your recipes are many.** For its cost to make, the tooltip
@@ -124,6 +140,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `/ff trace stats` counts the wait for item data apart from reading the rows (`scan.items.s`) and has the whole wait from the click to the deals (`scan.total.s`).
+- `autoVerify` and `shareAuto` stay in the saved settings so older profiles load, but nothing acts on them.
 - DEV traces have new lines: `scan.waits` and `scan.waited` (which items a scan waited for), `frame.limit` and `frame.gap` (whether a long frame
   was the game, other addons or Forever Flip), `rest.done` (records packed while idle) and `houses.compare` (why a comparison started).
   `tooltip.ms` is the time of each tooltip worked out anew. `item.queue.visible.ms` and `item.queue.ms` are how long items on the screen and
