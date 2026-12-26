@@ -3465,8 +3465,8 @@ end
 -- In play: up to `budget` records a call and at most `ms` milliseconds of packing (one record takes
 -- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
 -- D.REPACK_AFTER seconds. Only the plain records marked at login bypass that first wait.
--- Newly created or reopened records still get the full grace period. `resting`: nobody reads the
--- records (E.restPass), so each packed one is compressed at once instead of after D.FREEZE_AFTER.
+-- After the window closes, E.restPass can pack the records of that visit sooner.
+-- Leave an item just opened by a tooltip alone until the next pass.
 local cursor = {}
 function D.repackRestart()
     cursor = {}
@@ -3592,7 +3592,8 @@ local function repackSlice(db, budget, at, ms, resting)
             if since == nil then
                 opened[h] = at
             end
-            if since == false or since and at - since >= D.REPACK_AFTER or resting and not open then
+            local idle = resting and readingDepth == 0 and (not open or not since or at - since >= F.Engine.REST_AFTER)
+            if since == false or since and at - since >= D.REPACK_AFTER or idle then
                 local done = open and D.packHistory(h, true)
                 if loose and packWarm(h) then
                     done = true

@@ -164,9 +164,24 @@ function B.consider(j, key, kind, r)
     end
 end
 
--- The candidates of the last scan of this auction house whose auctions can still be running, kept
--- in the saved data so a /reload keeps them. Every house (a neutral one too) has its own list, read
--- whenever the house differs from the one shown last.
+-- Candidates and their price checks belong to the scan. A bid the player placed
+-- belongs to the character and must still be matched with the auction mail.
+function B.expireCandidates(scope)
+    if type(F.db.bidCandidates) == "table" then
+        F.db.bidCandidates[scope] = nil
+    end
+    for key, offer in pairs(B.offers) do
+        if (offer.scope or B.scope) == scope then
+            B.offers[key] = nil
+        end
+    end
+    if B.scope == scope then
+        B.candidates, B.at = {}, nil
+    end
+    F.DealAll.expireBids(scope)
+end
+
+-- Each house keeps its own candidates across a reload until the offers expire.
 function B.current()
     local scope = F.Engine.scope()
     if B.scope ~= scope then

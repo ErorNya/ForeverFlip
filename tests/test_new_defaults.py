@@ -107,7 +107,7 @@ class SetupTests(unittest.TestCase):
         assert(w:IsShown() and w.changes:IsShown() and not w.pages[5]:IsShown(), 'the list comes first')
         local out, count = listed(w)
         assert(count == #D.START, count)
-        assert(out['Sniper between scans'] == 'On>Off' and out['Share with the whole realm'] == 'Off>On')
+        assert(out['Sniper between scans'] == 'On>Off' and out['Join the realm channel'] == 'Off>On')
         assert(out['Start in'] == 'Expert>Simple' and out['Start page'] == 'Shopping list>Last')
         assert(out['Expert starting tab'] == 'Buy>Forever Flip' and out.Position == 'Left side>Bottom')
         assert(out['Banner duration'] == '9 s>4 s', out['Banner duration'])

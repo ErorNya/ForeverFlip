@@ -90,9 +90,9 @@ uses the same names as the welcome page and the Windows app.
   taken with prices by day only. Not checked in the game.
 - The panel beside the profession window has an **Always open** switch at its foot (T184), after a player's comment of 26 December that they
   found no way to turn it off. It is the saved `professionPanel`, which 0x38 has only under Settings, Tooltips. Not checked in the game.
-- The points of the Big O and memory reviews are measured in the [audit](../../docs/audits/optimization-audit-2026-12-25.md). Three were worth a change:
+- The points of the Big O and memory reviews are measured in the workspace's `docs/audits/optimization-audit-2026-12-25.md`. Three were worth a change:
   the levelling plan (T183), the gold chart and the records a shared scan kept after its text was written.
-- Findings 1 to 4 of the [twelve-point audit](../../docs/audits/twelve-point-audit-2026-12-26.md) are fixed (T185 to T188): tooltips work out only the
+- Findings 1 to 4 of the workspace's `docs/audits/twelve-point-audit-2026-12-26.md` are fixed (T185 to T188): tooltips work out only the
   recipes of their item, Gathering prices a material once, the login waits for the item keys, and unrelated events no longer drop the caches. Tooltips,
   costs to make, material routes and Gathering rows were compared on a copy of the maintainer's save and are the same. Not checked in the game.
   Findings 5 and 6 were tried and left, the audit says why.

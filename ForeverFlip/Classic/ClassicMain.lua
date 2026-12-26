@@ -131,6 +131,9 @@ ForeverFlip.classicWindow(function()
         old = "The shared scan is more than 7 days old.",
         duplicate = "This scan is already in the history.",
         no_guild = "You are not in a guild.",
+        no_channel = "Join the realm channel in Scanning and try again.",
+        share_name = "Enter a player name. In WoW Forever include the surname.",
+        share_changed = "The scan changed. Try again to share the latest prices.",
         no_group = "You are not in a group.",
         no_scan = "Make a full scan first.",
         combat = "Key bindings cannot change in combat.",
@@ -1159,6 +1162,8 @@ ForeverFlip.classicWindow(function()
     end
 
     F.Engine.listen("input", UI.common.stopTransition)
+    F.Engine.listen("houseItemReady", UI.common.dealItemReady)
+    F.Engine.listen("dealsExpired", UI.common.expireDeals)
     function UI.create()
         local f = CreateFrame("Frame", "ForeverFlipFrame", AuctionHouseFrame or UIParent)
         UI.frame = f
@@ -1293,6 +1298,10 @@ ForeverFlip.classicWindow(function()
             UI.setMode("simple")
         end)
         UI.modeButton:SetPoint("BOTTOM", left, "BOTTOM", 0, 5)
+        UI.devWarning = text(left, "GameFontNormal")
+        UI.devWarning:SetPoint("BOTTOM", UI.modeButton, "TOP", 0, 2)
+        UI.devWarning:SetText("|cffffb347" .. L("DEV MODE") .. "|r")
+        UI.devWarning:SetShown(F.Log.dev())
         UI.summary = text(left, "GameFontHighlightSmall")
         UI.summary:SetSpacing(1)
         UI.summary:SetWordWrap(false)
@@ -1457,16 +1466,34 @@ ForeverFlip.classicWindow(function()
     -- The summary under the menu: the height of a line, and the room kept for the money at the bottom.
     UI.SUMMARY_LINE, UI.SUMMARY_BOTTOM = 14, 34
 
+    -- Leave room for DEV even when it is turned on with the longest menu open.
+    local function menuStep(group, id)
+        local height = UI.leftPanel:GetHeight()
+        if not height or height <= 0 then
+            height = 438 / UI.windowScale()
+        end
+        local rows = #UI.categories + #group.pages
+        for _, page in ipairs(group.pages) do
+            if page.kids and (page[1] == id or id:sub(1, #page[1] + 1) == page[1] .. ":") then
+                rows = rows + #page.kids
+            end
+        end
+        local search = group.label == "Settings" and 19 or 0
+        local room = height + NAV_Y - UI.SUMMARY_BOTTOM - UI.SUMMARY_LINE - search
+        return math.min(NAV_STEP, math.max(14, math.floor(room / rows)))
+    end
+
     function UI.layoutMenu(group, id)
         F.Log.phase("layoutPasses")
         UI.menuGroup, UI.menuId = group, id
         local left = UI.leftPanel
-        local y = NAV_Y
+        local y, step = NAV_Y, menuStep(group, id)
         local categoryRow, pageRow, last
         for _, c in ipairs(UI.categories) do
             c:ClearAllPoints()
+            c:SetHeight(step)
             c:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
-            y = y - NAV_STEP
+            y = y - step
             if c.group == group then
                 c.selected:Show()
                 categoryRow = c
@@ -1476,8 +1503,9 @@ ForeverFlip.classicWindow(function()
             for _, sub in ipairs(c.subs) do
                 if c.group == group then
                     sub:ClearAllPoints()
+                    sub:SetHeight(step)
                     sub:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
-                    y = y - NAV_STEP
+                    y = y - step
                     last = sub
                     -- A view ("journal:flip") opens its page's entry; a page id that only starts the same
                     -- way ("settings:keys" under "settings") is an entry of its own.
@@ -1492,8 +1520,9 @@ ForeverFlip.classicWindow(function()
                     for i, k in ipairs(sub.kids or {}) do
                         if open then
                             k:ClearAllPoints()
+                            k:SetHeight(step)
                             k:SetPoint("TOPLEFT", left, "TOPLEFT", NAV_X, y)
-                            y = y - NAV_STEP
+                            y = y - step
                             -- The page itself (no view chosen) is its first view.
                             if k.id == id or (i == 1 and id == sub.id) then
                                 k.selected:Show()
@@ -1530,8 +1559,10 @@ ForeverFlip.classicWindow(function()
     function UI.fitSummary()
         local left, top = UI.leftPanel, UI.summaryTop
         local height = left and top and left:GetHeight()
+        UI.devWarning:SetShown(F.Log.dev())
         if type(height) == "number" and height > 0 then
-            local lines = math.floor((height + top - UI.SUMMARY_BOTTOM) / UI.SUMMARY_LINE)
+            local extra = F.Log.dev() and UI.SUMMARY_LINE or 0
+            local lines = math.floor((height + top - UI.SUMMARY_BOTTOM - extra) / UI.SUMMARY_LINE)
             UI.summaryLines = math.max(0, lines)
             if lines >= 1 then
                 UI.summary:SetMaxLines(lines)

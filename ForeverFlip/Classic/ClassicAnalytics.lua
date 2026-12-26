@@ -338,7 +338,15 @@ ForeverFlip.classicWindow(function()
         )
         UI.marketText = text(p, "GameFontHighlightSmall")
         UI.marketText:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 8, 6)
-        UI.marketText:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -8, 6)
+        UI.marketRefresh = button(p, "Update from history", 140, UI.common.updateFromHistory)
+        UI.marketRefresh:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -8, 3)
+        UI.marketRefresh:SetHeight(24)
+        UI.tip(
+            UI.marketRefresh,
+            "Update from history",
+            "Recalculates market lists and Between houses from saved prices. It does not search the auction house."
+        )
+        UI.marketText:SetPoint("BOTTOMRIGHT", UI.marketRefresh, "BOTTOMLEFT", -8, 3)
     end
 
     local percent = UI.common.percent
@@ -517,6 +525,8 @@ ForeverFlip.classicWindow(function()
         for id, b in pairs(UI.viewButtons) do
             b:SetEnabled(id ~= UI.marketView)
         end
+        local analytics = F.Analytics.status()
+        UI.marketRefresh:SetEnabled(not analytics.working)
         if UI.marketView == "results" then
             UI.refreshResults(r)
             return
@@ -556,9 +566,8 @@ ForeverFlip.classicWindow(function()
         if #list == 0 then
             empty:SetText(
                 working and L("Working out the market lists...")
-                    or L(
-                        "No data yet. Market lists fill in after a few full scans; price moves need scans on two different days."
-                    )
+                    or analytics.calculated and L("No offers in the last calculation.")
+                    or L("No market calculation yet. Run a full scan or update from history.")
             )
             empty:Show()
         else
@@ -570,8 +579,15 @@ ForeverFlip.classicWindow(function()
                 about = L(v[3])
             end
         end
+        local updated = UI.common.reportAge(analytics, "Working out the market lists...")
         UI.marketText:SetText(
-            (about or "") .. "  " .. UI.C.dim .. string.format(L("(%d items watched)"), m.items or 0) .. "|r"
+            (about or "")
+                .. "  "
+                .. UI.C.dim
+                .. string.format(L("(%d items watched)"), m.items or 0)
+                .. " · "
+                .. updated
+                .. "|r"
         )
     end
 

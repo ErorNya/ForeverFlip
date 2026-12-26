@@ -36,7 +36,7 @@ addHistory(400, 7); fullScan(); Sh.BLOCK = 4096; Sh.BLOCK_PACKED = 4000
 Enum.SendAddonMessageResult = nil
 local plain = Sh.encode(Sh.snapshot())
 local parts = math.ceil(#plain / Sh.CHUNK)
-Sh.MAX_PARTS, Sh.built = 60, nil
+Sh.MAX_PARTS = 60
 assert(parts > 60, parts)
 '''
 
@@ -47,13 +47,14 @@ class PackedShareTests(unittest.TestCase):
         assert(Sh.send('GUILD'))
         run(6)  -- nobody says to read sections
         assert(sentMessages[1][2]:sub(1, 3) == '!V|')
-        local total = Sh.built.total
-        assert(total <= 60 and Sh.built.packed and Sh.built.text:sub(1, 4) == 'FF4|', total)
+        local total, packed = Sh.outbox[1].total, Sh.outbox[1].text
+        assert(total <= 60 and packed:sub(1, 4) == 'FF4|', total)
         assert(#Sh.outbox[1].text < #plain / 3)
         run(total + 5)
         table.remove(sentMessages, 1)
         assert(#sentMessages == total, #sentMessages .. '/' .. total)
-        local snap = Sh.decode(Sh.built.text)
+        assert(not Sh.built and not Sh.busy())
+        local snap = Sh.decode(packed)
         assert(snap.history and Sh.encode(snap) == plain, 'the same text comes out')
         local texts = {}
         for i, m in ipairs(sentMessages) do texts[i] = m[2] end
@@ -72,9 +73,9 @@ class PackedShareTests(unittest.TestCase):
 
     def test_a_history_that_fits_stays_readable_for_every_version(self):
         client().execute((LARGE + '''
-        Sh.MAX_PARTS, Sh.built = 5000, nil
+        Sh.MAX_PARTS = 5000
         assert(Sh.send('GUILD')); run(6)
-        assert(Sh.built.text == plain and not Sh.built.packed)''').encode())
+        assert(Sh.outbox[1].text == plain)''').encode())
 
     def test_it_is_built_a_slice_a_frame(self):
         client().execute((LARGE + '''
@@ -83,24 +84,26 @@ class PackedShareTests(unittest.TestCase):
         local clock = 0
         function debugprofilestop() clock = clock + 1.5 return clock end
         local most, frames = 0, 0
-        while not Sh.build() do
+        local built = Sh.build()
+        while not built do
             most, calls, frames = math.max(most, calls), 0, frames + 1
             assert(frames < 20000)
             assert(not (Sh.building.text and Sh.building.records), 'the records go once the text has them')
+            built = Sh.build()
         end
         assert(most >= 1 and most <= 4, most .. ' blocks in one frame')
-        assert(Sh.encode(Sh.decode(Sh.built.text)) == plain)''').encode())
+        assert(Sh.encode(Sh.decode(built.text)) == plain)''').encode())
 
     def test_only_a_player_who_reads_it_is_sent_it(self):
         client().execute((LARGE + '''
         joined(); Sh.join()
         local at = Sh.enc(F.Scan.last.at)
-        Sh.afterScan(); run(4)
+        assert(Sh.send('CHANNEL')); run(4)
         local offer = sent('!H|')
         assert(offer and offer[2] == '!H|Realm-Alliance|' .. at .. '|4|5', offer and offer[2])
-        request('Old-Realm'); run(8)
+        request('Old-Realm'); run(0.5)
         assert(data() == 0, 'a version before FF4 asked')
-        Sh.onMessage(Sh.PREFIX, '!R|Me|Realm-Alliance|' .. at .. '|4', 'CHANNEL', 'New-Realm'); run(8)
+        Sh.onMessage(Sh.PREFIX, '!R|Me|Realm-Alliance|' .. at .. '|4', 'CHANNEL', 'New-Realm'); run(14)
         assert(data() > 0)''').encode())
 
     def test_a_request_from_an_older_version_does_not_silence_the_others(self):

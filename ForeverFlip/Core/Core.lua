@@ -905,6 +905,19 @@ E.GC_MS = 1.5
 E.GC_STEP = 64
 local gc = {}
 E.gc = gc
+-- Give short frames and the player's next click priority over tidying up.
+-- The frame budget is shared with the other jobs, even when the window is closed.
+function E.maintenanceSlice(ms, away)
+    if E.interacting() or E.transitioning or F.Deals.foreground() then
+        return math.min(0.5, E.workSlice(ms))
+    end
+    local pace = E.pace()
+    if away and (E.capped or (E.frameMs or 25) < 20) then
+        ms = ms * 1.5
+    end
+    return math.min(E.workSlice(ms), ms * pace)
+end
+
 function E.collectStep(now, ms)
     if not (collectgarbage and debugprofilestop) then
         return false
@@ -925,6 +938,8 @@ function E.collectStep(now, ms)
         end
         gc.on, gc.from, gc.steps = now, count, 0
     end
+    -- A new release while a cycle is running shares that cycle.
+    gc.asked = nil
     local deadline = debugprofilestop() + (ms or E.GC_MS)
     repeat
         gc.steps = gc.steps + 1
@@ -1001,6 +1016,9 @@ local events = {
     "TRAINER_SHOW",
     "TRAINER_UPDATE",
     "UI_ERROR_MESSAGE",
+    "PLAYER_QUITING",
+    "PLAYER_CAMPING",
+    "LOGOUT_CANCEL",
     "PLAYER_LOGOUT",
     "PLAYER_MONEY",
     "CHAT_MSG_ADDON",
@@ -1400,6 +1418,45 @@ local function readDurations(event)
     end)
 end
 
+-- Store the close time, not seconds left. GetTime starts on another clock and
+-- the time spent choosing a character also counts. Walk only the markets when a
+-- deadline or setting changes. No scan of the item histories is needed here.
+function E.offerTimers(opened, quit)
+    local db, now = F.db, E.clock()
+    local s, previous = db.settings, db.lastOfferScope
+    local nextDue
+    for scope, market in pairs(db.markets) do
+        if type(market) == "table" then
+            local closed = market.offersClosedAt
+            local due = s.clearDeals and U.finite(closed) and closed + 60 * s.clearDealsMinutes
+            local switched = opened and previous == scope and scope ~= opened
+            if (quit and s.clearDealsOnQuit) or (switched and s.clearDealsOnSwitch) or (due and now >= due) then
+                market.offersClosedAt = nil
+                F.Scan.expireOffers(scope)
+            elseif not due or scope == opened then
+                market.offersClosedAt = nil
+            elseif not nextDue or due < nextDue then
+                nextDue = due
+            end
+        end
+    end
+    if opened then
+        db.lastOfferScope = opened
+        E.offersOpen = true
+    end
+    E.offerDeadline = nextDue
+end
+
+function E.closeOffers()
+    E.offersOpen = nil
+    local scope = E.openedScope
+    local market = scope and F.db.markets[scope]
+    if market and F.db.settings.clearDeals and not market.offersClosedAt then
+        market.offersClosedAt = E.clock()
+    end
+    E.offerTimers()
+end
+
 local function addonLoaded(addon)
     if addon == "ForeverFlip" then
         local listed = tocVersion()
@@ -1413,6 +1470,8 @@ local function addonLoaded(addon)
         E.noSavedData = type(ForeverFlipData) ~= "table"
         ForeverFlipData = F.Data.open(ForeverFlipData)
         F.db = ForeverFlipData
+        E.quitting, E.enteredWorld, E.offersOpen = nil, nil, nil
+        step("Engine.offerTimers", E.offerTimers)
         -- Without the saved data nothing works, so it is opened plainly. Every step from here stands
         -- alone: a failing hook must not take the tooltips and the login tasks with it.
         readDurations("ADDON_LOADED")
@@ -1614,6 +1673,7 @@ local function openHouse()
         step("Trade.forgetHouse", F.Trade.forgetHouse)
     end
     E.openedScope = scope
+    E.offerTimers(scope)
     step("Scan.restore", function()
         F.Scan.restore(scope)
     end)
@@ -1631,6 +1691,7 @@ local function openHouse()
 end
 
 local function closeHouse()
+    step("Engine.closeOffers", E.closeOffers)
     attachWait = nil
     if F.UI then
         F.UI.awaitingHouse = nil
@@ -1638,6 +1699,7 @@ local function closeHouse()
     step("AH.throttleReset", F.AH.throttleReset)
     step("AH.clearItemListeners", F.AH.clearItemListeners)
     step("Scan.stop", F.Scan.stop)
+    step("Scan.compactClosed", F.Scan.compactClosed)
     step("Trade.releasePost", F.Trade.releasePost)
     F.Trade.checkQueue = nil
     step("Trade.dismissPostWarning", F.Trade.dismissPostWarning)
@@ -1755,6 +1817,15 @@ local function logout()
     timed("Analytics.recordGold", F.Analytics.recordGold)
     timed("Advisor.logout", F.Advisor.logout)
     -- Saves checks and vendor deals found since the scan (SavedVariables are written next).
+    if E.offersOpen and not (E.quitting and F.db.settings.clearDealsOnQuit) then
+        timed("Engine.closeOffers", E.closeOffers)
+    end
+    if E.quitting then
+        timed("Engine.quitOffers", E.offerTimers, nil, true)
+        if F.Log.dev() then
+            F.Log.setDev(false)
+        end
+    end
     timed("Scan.save", F.Scan.save)
     timed("Release38.save", F.Release38.save, F.db)
     F.Log.traceCensus("logout")
@@ -2003,7 +2074,21 @@ function E.handle(event, ...)
             F.Log.makeTab(false)
         end
         return
+    elseif event == "PLAYER_QUITING" or event == "PLAYER_CAMPING" or event == "LOGOUT_CANCEL" then
+        -- A countdown can be cancelled. Commit the choice only at PLAYER_LOGOUT.
+        E.quitting = event == "PLAYER_QUITING"
+        return
     elseif event == "PLAYER_MONEY" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" and not E.enteredWorld then
+            E.enteredWorld = true
+            -- A client can also quit from the character screen, with no addon loaded.
+            if F.Compat.firstGameLogin(...) then
+                E.offerTimers(nil, true)
+                if F.Log.dev() then
+                    F.Log.setDev(false)
+                end
+            end
+        end
         recordMoney(event, ...)
     elseif event == "PLAYER_LOGOUT" then
         if logout() then
@@ -2451,6 +2536,9 @@ function E.update(elapsed)
     local now = GetTime and GetTime() or E.clock()
     local dev = F.Log.dev()
     E.paceFrame(elapsed, E.lastUpdateMs)
+    if E.offerDeadline and E.clock() >= E.offerDeadline then
+        E.offerTimers()
+    end
     if dev then
         E.watchTaint(now)
     end
@@ -2564,7 +2652,7 @@ function E.update(elapsed)
     end
     if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
         if not workUntil or debugprofilestop() < workUntil then
-            part(dev, "Data.repack", E.restPass, F.db, E.workSlice(E.capped and 5 or 2))
+            part(dev, "Data.repack", E.restPass, F.db, E.maintenanceSlice(E.capped and 5 or 2, true))
         end
     elseif
         not jobs
@@ -2573,7 +2661,7 @@ function E.update(elapsed)
         and (not workUntil or debugprofilestop() < workUntil)
     then
         E.repackAt = now
-        part(dev, "Data.repack", E.repackPass, F.db, 400, nil, E.workSlice(2))
+        part(dev, "Data.repack", E.repackPass, F.db, 400, nil, E.maintenanceSlice(2))
     end
     -- Not while a scan or an import makes its garbage: the collector keeps its own pace then.
     if
@@ -2582,7 +2670,8 @@ function E.update(elapsed)
         and (gc.on or now - (gc.checked or 0) >= 1)
         and (not workUntil or debugprofilestop() < workUntil)
     then
-        part(dev, "gc.assist", E.collectStep, now, E.workSlice(E.GC_MS))
+        local idle = not open and not onScreen()
+        part(dev, "gc.assist", E.collectStep, now, E.maintenanceSlice(E.GC_MS, idle))
     end
     if F.UI and F.UI.forecastJob and not F.UI.pendingMenu and not F.Trade.busy() and not F.Trade.postingNow() then
         -- A step job: it keeps its own 1 ms budget and still gets a turn when a scan has used the
@@ -2619,7 +2708,10 @@ function E.update(elapsed)
         if onScreen() then
             ticks = ticks + 1
             local woken = E.redrawAt ~= nil and E.clock() >= E.redrawAt
-            if E.lateDirty or woken or ticks >= E.SLOW_REDRAW or not (F.UI and F.UI.refreshTimers) then
+            -- Deal rows register their own price and status deadlines. Updating the
+            -- scan clock does not need to sort or price an unchanged list.
+            local periodic = ticks >= E.SLOW_REDRAW and F.UI and F.UI.section ~= "deals"
+            if E.lateDirty or woken or periodic or not (F.UI and F.UI.refreshTimers) then
                 -- A clock deadline or an item reply can change a cell without changing its market.
                 E.dirty, E.lateDirty, E.controlsDue, ticks = true, false, true, 0
             else

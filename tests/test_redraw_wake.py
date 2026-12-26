@@ -30,14 +30,14 @@ class RedrawWakeTests(unittest.TestCase):
         assert(E.redrawAt == nil, 'a stale check asks for nothing more')
         ''')
 
-    def test_the_slow_redraw_still_runs_without_a_wake(self):
+    def test_an_unchanged_deal_list_sleeps_until_a_wake(self):
         run(WAKE + '''
         d.verified, d.found = nil, nil
         F.UI.refresh()
         redraws = 0
         assert(E.redrawAt == nil)
         for _ = 1, E.SLOW_REDRAW + 1 do E.update(1) end
-        assert(redraws == 1, redraws)
+        assert(redraws == 0, redraws)
         ''')
 
     def test_price_only_and_old_scan_change_on_the_first_expired_second(self):

@@ -3786,6 +3786,20 @@ function D.clear()
     F.Engine.changed()
 end
 
+-- D.replace keeps freshly verified rows. An expired offer must disappear even
+-- when its last check finished just before the player closed the window.
+function D.expire(scope)
+    if D.scope ~= scope then
+        return
+    end
+    D.clear()
+    D.list, D.heldByLimits, guesses = {}, { deals = {} }, nil
+    D.versionSeen, D.quickAt, D.listAt = {}, nil, nil
+    D.selected, D.holdUntil = nil, nil
+    F.DealAll.due = nil
+    kindKept = {}
+end
+
 local function invalidateScanRows(key, id)
     local last = F.Scan.last
     if not last or last.scope ~= F.Engine.scope() then
@@ -4360,13 +4374,13 @@ function D.stepDue(open)
     if not open then
         return false
     end
-    if D.backgroundRetry or F.Sniper.quick or #D.list > 0 and (settings().autoVerify or D.quickDue(clock())) then
+    if D.backgroundRetry or F.Sniper.quick then
         return true
     end
     return settings().sniper and D.scope and #F.Sniper.candidates > 0 or false
 end
 
--- Timeouts, retries, and automatic verification of the best unverified deals.
+-- Continue searches and retries that already have a caller.
 function D.step()
     if D.estimatesDue() then
         D.estimatesStep()
@@ -4538,10 +4552,7 @@ function D.step()
     end
     r = D.backgroundRetry
     if r then
-        if
-            r.source == "sniper" and not settings().sniper and not F.Sniper.quick
-            or r.source == "auto" and not settings().autoVerify
-        then
+        if r.source == "sniper" and not settings().sniper and not F.Sniper.quick or r.source == "auto" then
             D.backgroundRetry = nil
             completeRequest(r, nil, false)
         elseif precise() >= r.readyAt then
@@ -4554,32 +4565,8 @@ function D.step()
             return
         end
     end
-    if F.Sniper.quick then
-        D.snipe()
-        return
-    end
-    if D.quickCheck(now) then
-        return
-    end
-    -- Prefer a new browse lead to optional rechecks of the old list.
-    local candidates = #F.Sniper.candidates > 0 and F.Sniper.active()
-    if candidates and D.snipe() then
-        return
-    end
-    if settings().autoVerify then
-        for _, d in ipairs(D.list) do
-            local due = (not d.verified or now - d.verified > D.FRESH) and now - (d.tried or 0) > 120
-            if due and D.listsKind(d, D.view) then
-                if D.verify(d.key, nil, "auto") then
-                    d.tried = now
-                end
-                return
-            end
-        end
-    end
-    if not candidates then
-        D.snipe()
-    end
+    -- Only a player-started scan or the sniper may ask for more prices here.
+    D.snipe()
 end
 
 -- Whether checking the item sends a browse (gear, and items found by name), which replaces the
@@ -4608,7 +4595,7 @@ function D.snipe()
         return false
     end
     local key = F.Sniper.next()
-    if key and D.request(key, D.verifyCallback, "sniper", true) then
+    if key and D.request(key, F.Sniper.verifyCandidate(), "sniper", true) then
         D.snipes = (D.snipes or 0) + 1
         return true
     end

@@ -328,6 +328,7 @@ ForeverFlip.classicWindow(function()
             UI.advisorButtons[id] = b
             return b
         end
+        add("history", "Update from history", 155, UI.common.updateFromHistory)
         -- Plan
         -- At the right end of the button row.
         add("hardcore", "Capital guard", 110, function()
@@ -572,7 +573,8 @@ ForeverFlip.classicWindow(function()
 
     function refresh.houses(t)
         local all, scopes = F.Advisor.houses("page")
-        local comparing = not all and F.Advisor.housesJob
+        local status = F.Advisor.housesStatus()
+        UI.advisorButtons.history:SetEnabled(not status.working)
         all = F.Advisor.visible("houses", all or {})
         local list = t.sort(all, function(e, column)
             return ({ column == 1 and nameOf(e.key), e.from, e.buy, e.to, e.sell, e.gain, e.perDay, e.carryMost, e.at })[column]
@@ -597,7 +599,8 @@ ForeverFlip.classicWindow(function()
             r.cols[8]:SetText(e.fresh and ago(e.at) or UI.C.dim .. ago(e.at) .. "|r")
         end)
         t.empty:SetText(
-            comparing and L("Comparing auction houses…")
+            status.working and L("Comparing auction houses…")
+                or not status.calculated and L("No market calculation yet. Run a full scan or update from history.")
                 or scopes < 2 and L(
                     "Only one auction house of this realm is scanned. Scan another (the neutral one in a goblin town) to compare."
                 )
@@ -606,6 +609,8 @@ ForeverFlip.classicWindow(function()
         t.empty:SetShown(#all == 0)
         UI.advisorText:SetText(
             string.format(L("Houses scanned on this realm: %d."), scopes)
+                .. "  ·  "
+                .. UI.common.reportAge(status, "Comparing auction houses…")
                 .. "\n"
                 .. UI.C.soft
                 .. L(
@@ -613,7 +618,7 @@ ForeverFlip.classicWindow(function()
                 )
                 .. "|r"
         )
-        showButtons({})
+        showButtons({ "history" })
     end
 
     function refresh.rivals(t)

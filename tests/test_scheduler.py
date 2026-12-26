@@ -123,7 +123,7 @@ class SchedulerTests(unittest.TestCase):
         ForeverFlip.db.settings.autoVerify=true;ForeverFlip.db.settings.sniper=true
         run(2);assert(not D.search and T.canBuy(D.get('c:10')),'background must leave time to click Buy')
         pointerAway=true -- over the window a checked deal keeps holding (D.dealHolding)
-        run(D.SELECTED_HOLD);assert(D.search,'background resumes: a deal only looked at does not stop it')''')
+        run(D.SELECTED_HOLD);assert(not D.search and not D.holding(),'an idle selection lets the sniper work without checking old deals')''')
 
     def test_replace_keeps_pending_foreground_requests(self):
         run(SETUP + '''fullScan();local D=ForeverFlip.Deals;throttleReady=false

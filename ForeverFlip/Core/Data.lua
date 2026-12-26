@@ -23,6 +23,10 @@ D.DEFAULTS = {
     spendShare = 0.8, -- share of the money on hand one deal may use
     -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
     duration = 0,
+    clearDeals = true,
+    clearDealsMinutes = 3,
+    clearDealsOnQuit = true,
+    clearDealsOnSwitch = true,
     autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans
@@ -60,9 +64,9 @@ D.DEFAULTS = {
 
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)
     shareReceive = false, -- merge full scans shared by guild and group members
-    shareAuto = false, -- send each own full scan to the guild
+    shareAuto = false, -- accepted from old profiles. Sending now requires a click
     rawScans = false, -- keep full scans for the Forever Flip Sync helper (community data)
-    shareChannel = true, -- share full scans with every Forever Flip user of the realm (hidden channel)
+    shareChannel = true, -- use the realm channel for requests and manual offers
     -- Percent off the client's vendor price until a merchant's real price is seen. 0: in game every
     -- merchant price checked so far matched the client's, and 20% removed nearly all vendor deals
     -- (74 items below the vendor price in one scan, 1 left at 20%). A price a merchant really paid
@@ -77,9 +81,8 @@ D.DEFAULTS = {
     medianItemGold = 50, -- gold one item may take
     medianDayGold = 200, -- gold the strategy may spend in a day
     medianShare = 0.5, -- share of the money on hand the strategy may use
-    autoVerify = false, -- check found deals in the background (the best ones first)
-    -- false: the auction house is searched only on the player's click. The quick check of the deal
-    -- list, the sniper, automatic checks and scans all wait (Deals.holding).
+    autoVerify = false, -- legacy profiles only. Checks now start with a click
+    -- Off pauses Sniper and repeated scans while the player uses the auction house.
     backgroundSearch = true,
     reviewLeads = true,
     hideUnlearned = false, -- Crafting: leave out recipes the character has not learned
@@ -149,10 +152,8 @@ D.START = {
     { "sniperNoGear", false },
     { "learnBrowsing", true },
     { "backgroundSearch", true },
-    { "autoVerify", false },
     { "rawScans", false },
     { "shareReceive", false },
-    { "shareAuto", false },
     { "shareChannel", true },
     { "tellAuctions", true },
     { "alerts", true },
@@ -227,6 +228,9 @@ function D.setStart(s, key, value)
             s.trace = false
         end
     elseif key == "dev" then
+        if s.dev and not value then
+            s.trace = false
+        end
         s.dev = value or nil
     elseif F.Rules.FIELDS[key] then
         F.Rules.apply(s, { [key] = value })
@@ -496,6 +500,16 @@ function D.open(saved)
             db.settings[k] = type(v) == "table" and U.copy(v) or v
         end
     end
+    if
+        ours
+        and (
+            db.settings.clearDealsMinutes < 1
+            or db.settings.clearDealsMinutes > F.Rules.OPTIONS.clearDealsMinutes.max
+            or db.settings.clearDealsMinutes % 1 ~= 0
+        )
+    then
+        db.settings.clearDealsMinutes = D.DEFAULTS.clearDealsMinutes
+    end
     if fresh then
         D.start(db.settings)
         db.startSet = D.START_SET
@@ -514,6 +528,16 @@ function D.open(saved)
     D.openItemKeys(db)
     D.migrate(db)
     if (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION then
+        -- Earlier saves could still hold bid candidates after their scan's offers expired.
+        if type(db.bidCandidates) == "table" then
+            for scope in pairs(db.bidCandidates) do
+                local market = db.markets[scope]
+                local last = type(market) == "table" and market.last
+                if type(last) == "table" and last.offersExpired then
+                    db.bidCandidates[scope] = nil
+                end
+            end
+        end
         local cutoff = (F.Engine and F.Engine.clock and F.Engine.clock() or 0) - D.PURCHASE_KEEP
         for _, char in pairs(db.chars) do
             if type(char) == "table" then

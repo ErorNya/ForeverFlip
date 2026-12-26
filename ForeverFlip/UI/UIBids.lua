@@ -126,7 +126,9 @@ function UI.common.keptOnPage(key, t, list)
 end
 
 function UI.common.bidRows(now)
-    local history = F.Data.market(F.db, F.Engine.scope()).history
+    local scope = F.Engine.scope()
+    UI.bidTable.offerScope = scope
+    local history = F.Data.market(F.db, scope).history
     local cost, profit, expected, known, checked, ready = 0, 0, 0, 0, 0, 0
     local candidates, figures, hidden, unready = F.DealAll.bids(now, UI.bidSelected)
     -- Check all asks for these too: a bid is ready only after its check.

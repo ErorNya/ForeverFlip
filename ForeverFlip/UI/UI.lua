@@ -647,6 +647,9 @@ local MESSAGES = {
     old = "The shared scan is more than 7 days old.",
     duplicate = "This scan is already in the history.",
     no_guild = "You are not in a guild.",
+    no_channel = "Join the realm channel in Scanning and try again.",
+    share_name = "Enter a player name. In WoW Forever include the surname.",
+    share_changed = "The scan changed. Try again to share the latest prices.",
     no_group = "You are not in a group.",
     no_scan = "Make a full scan first.",
     combat = "Key bindings cannot change in combat.",
@@ -4087,9 +4090,11 @@ end
 function UI.setDuration(d)
     if F.db.settings.duration ~= d then
         F.db.settings.duration = d
+        F.Advisor.onSettingsChanged()
         F.Engine.changed()
     end
 end
+UI.common.setDuration = UI.setDuration
 UI.shared.editbox = editbox
 UI.shared.hint = UI.tip
 UI.shared.icon = icon

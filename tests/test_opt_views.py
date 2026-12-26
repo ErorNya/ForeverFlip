@@ -138,6 +138,13 @@ class ViewWorkTests(unittest.TestCase):
         local from,to=F.Transfer.houses("out")
         for _,scope in ipairs({from,to}) do F.Data.market(F.db,scope).syncScanAt=now end
         UI.refreshTransfer()
+        assert(not s.take:IsEnabled() and s.table.empty:GetText():find("No market calculation yet"))
+        assert(not F.Advisor.housesJob and F.Transfer.offerCount("out")==nil)
+        s.history:Click()
+        assert(F.Advisor.housesJob and s.table.empty:GetText():find("Comparing auction houses"))
+        while F.Advisor.housesJob do F.Advisor.housesStep() end
+        UI.refreshTransfer()
+        assert(F.Transfer.offerCount("out")==0)
         assert(not s.take:IsEnabled() and s.table.empty:GetText():find("requirements"))
         F.Engine.homeSide=function() return nil end
         UI.refreshTransfer()

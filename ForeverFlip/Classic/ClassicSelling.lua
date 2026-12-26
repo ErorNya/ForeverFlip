@@ -244,8 +244,7 @@ ForeverFlip.classicWindow(function()
         local values = { 1, 2, 3, 0 }
         for i = 1, 4 do
             local b = button(bar, UI.durationLabel(values[i]), i == 4 and 50 or 34, function()
-                F.db.settings.duration = values[i]
-                F.Engine.changed()
+                UI.common.setDuration(values[i])
                 UI.refresh()
             end)
             b.value = values[i]

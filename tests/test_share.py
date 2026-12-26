@@ -2,7 +2,8 @@
 
 import unittest
 
-from test_addon import SETUP, run
+from test_addon import SETUP, run, runtime
+from test_classic_ui import classic
 
 SHARE = SETUP + '''local F=ForeverFlip
 local Sh=F.Share
@@ -112,9 +113,75 @@ class ShareTests(unittest.TestCase):
         run(SHARE + '''local text=Sh.encode({scope='Realm-Alliance',at=now+600,items={{key='i:30',m=31000,min=30000,n=3}}})
         assert(Sh.import(text));run(1);assert(Sh.received[1].items==1);local _,why=Sh.import('hello');assert(why=='share_invalid')''')
 
-    def test_auto_share_after_a_scan(self):
-        run(SHARE + '''F.db.settings.shareAuto=true;now=now+901;F.db.lastScan=0;fullScan()
-        assert((#Sh.outbox>0 and Sh.outbox[1].channel=='GUILD') or (sentMessages[1] and sentMessages[1][3]=='GUILD'))''')
+    def test_old_profile_does_not_prepare_guild_or_realm_history(self):
+        run(SHARE + '''F.db.settings.shareAuto=true
+        function GetChannelName() return 5 end
+        local count, build = 0, Sh.build
+        Sh.build = function(...) count = count + 1 return build(...) end
+        now=now+901; F.db.lastScan=0; fullScan()
+        local where = F.Engine.scope() .. '|' .. Sh.enc(F.Scan.last.at)
+        Sh.onMessage(Sh.PREFIX, '!Q|' .. F.Engine.scope() .. '|0', 'CHANNEL', 'Bob')
+        Sh.onMessage(Sh.PREFIX, '!R|Me|' .. where, 'CHANNEL', 'Bob')
+        run(15)
+        assert(count == 0 and not Sh.building and not Sh.built, 'no scan prepared')
+        for _, m in ipairs(sentMessages) do assert(m[2]:find('^!Q|'), m[2]) end''')
+
+    def test_four_destinations_require_a_click_in_both_layouts(self):
+        for start in (runtime, classic):
+            with self.subTest(layout=start.__name__):
+                start().execute(SHARE + '''
+                function GetChannelName() return 5 end
+                local UI = F.UI
+                UI.show('settings:scan')
+                local function first(button, channel, target)
+                    assert(button:IsVisible() and button:IsEnabled(), channel)
+                    button:Click()
+                    local m = Sh.outbox[1]
+                    assert(m and m.channel == channel and m.target == target, channel)
+                    UI.refresh()
+                    assert(not UI.shareGuild:IsEnabled() and not UI.shareServer:IsEnabled())
+                    run(15)
+                    UI.refresh()
+                    assert(not Sh.busy() and not Sh.built and not Sh.building, channel)
+                end
+                UI.shareName:SetText('   ')
+                UI.shareWhisper:Click()
+                assert(not Sh.busy() and not Sh.built and F.Engine.message == 'share_name', 'a blank name sends nothing')
+                UI.shareName:SetText('  Bob Stone  ')
+                first(UI.shareWhisper, 'WHISPER', 'Bob Stone')
+                first(UI.shareGuild, 'GUILD')
+                first(UI.shareGroup, 'PARTY')
+                function IsInRaid() return true end
+                first(UI.shareGroup, 'RAID')
+                first(UI.shareServer, 'CHANNEL', 5)
+                for _, box in ipairs(UI.settingFrames.scan.optionBoxes) do
+                    assert(box.setting ~= 'shareAuto', 'no automatic sending switch')
+                end''')
+
+    def test_incoming_scan_marks_analytics_pending_without_starting_work(self):
+        run(SETUP + '''local F=ForeverFlip
+        local scope=F.Engine.scope()
+        local snap={scope=scope,at=now-60,items={{key='c:10',m=10,min=9,n=3}}}
+        assert(F.Share.merge(snap,'text','import')==1)
+        local a,h=F.Analytics.status(),F.Advisor.housesStatus()
+        assert(a.pending and h.pending and not a.working and not h.working)''')
+
+    def test_expired_deals_keep_the_same_history_for_export_and_manual_sending(self):
+        run(SHARE + '''local scope = F.Engine.scope()
+        local expected = Sh.encode(Sh.snapshot())
+        F.Scan.expireOffers(scope)
+        assert(F.Scan.last.offersExpired)
+        local text
+        Sh.exportText(function(copy) text=copy end)
+        run(1)
+        assert(text:gsub('||','|')==expected)
+        assert(Sh.send('GUILD'))
+        run(10)
+        local parts={}
+        for _,m in ipairs(sentMessages) do
+            if m[3]=='GUILD' then parts[#parts+1]=m[2]:match('^%w+:%w+:%w+:(.*)$') end
+        end
+        assert(table.concat(parts)==expected and F.Scan.last.offersExpired)''')
 
     def test_sharing_tab(self):
         run(SHARE + '''local UI=F.UI;UI.show('settings');UI.show('settings:share')

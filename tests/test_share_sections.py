@@ -148,8 +148,12 @@ class SectionTests(unittest.TestCase):
         function debugprofilestop() clock = clock + 1.5 return clock end
         local calls, most, pack = 0, 0, F.Compat.deflate
         F.Compat.deflate = function(...) calls = calls + 1 return pack(...) end
-        while not Sh.build() do most, calls = math.max(most, calls), 0 end
-        assert(#Sh.built.sections > 10 and most >= 1 and most <= 2, most .. ' sections in one frame')''')
+        local built = Sh.build()
+        while not built do
+            most, calls = math.max(most, calls), 0
+            built = Sh.build()
+        end
+        assert(#built.sections > 10 and most >= 1 and most <= 2, most .. ' sections in one frame')''')
 
     def test_damaged_sections_bring_nothing_and_stop_nothing(self):
         realm = Realm()
@@ -215,11 +219,11 @@ class WhoGetsWhatTests(unittest.TestCase):
 
     def test_a_packed_text_is_left_out_when_someone_reads_sections(self):
         realm = Realm()
-        ann = realm.join('Ann', 'house(60) Sh.MAX_PARTS, Sh.built = 90, nil')
+        ann = realm.join('Ann', 'house(60) Sh.MAX_PARTS = 90')
         realm.join('Bob', 'knows(60)')
         ann.execute(b'assert(ForeverFlip.Share.send("GUILD"))')
         realm.run(400, ('Ann', 'not ForeverFlip.Share.busy()'))
-        self.assertTrue(ann.eval(b'ForeverFlip.Share.built.packed'))
+        self.assertTrue(ann.eval(b'not ForeverFlip.Share.built and not ForeverFlip.Share.building'))
         self.assertEqual(realm.copies('Ann'), ['sections'])
 
     def test_one_player_gets_the_copy_they_read(self):
@@ -243,6 +247,7 @@ class WhoGetsWhatTests(unittest.TestCase):
             realm.run(20, ('Ann', 'not ForeverFlip.Share.busy()'))
             self.assertEqual(realm.copies('Ann'), [])
             self.assertEqual(ann.eval(b'ForeverFlip.Engine.message'), b'share_declined')
+            self.assertTrue(ann.eval(b'not ForeverFlip.Share.built and not ForeverFlip.Share.building'))
 
     def test_the_realm_channel_serves_both_and_sections_go_first(self):
         realm = Realm()
@@ -251,13 +256,38 @@ class WhoGetsWhatTests(unittest.TestCase):
         realm.join('Bob', 'knows(60)' + channel)
         realm.join('Cid', 'knows(60)' + channel)
         realm.join('Old', 'knows(60)' + channel, packs=False)
-        ann.execute(b'ForeverFlip.Share.afterScan()')
+        ann.execute(b'assert(ForeverFlip.Share.send("CHANNEL"))')
         realm.run(400, ('Bob', '#ForeverFlip.Share.received == 1'))
         realm.run(900, ('Old', '#ForeverFlip.Share.received == 1'))
         self.assertEqual(realm.copies('Ann'), ['sections', 'text'])
 
 
 class BrokenTransferTests(unittest.TestCase):
+    def test_no_encoded_copy_survives_the_transfer_or_a_cancelled_offer(self):
+        realm = Realm()
+        ann = realm.join('Ann', 'house(20) F.db.settings.shareChannel=true')
+        realm.join('Bob', 'knows(20)')
+        ann.execute(b'''local S=ForeverFlip.Share
+        refs=setmetatable({},{__mode='v'})
+        local build=S.build
+        S.build=function(...)
+            local result=build(...)
+            if result then refs[1], refs[2]=result,result.sections end
+            return result
+        end
+        assert(S.send('WHISPER','Bob'))''')
+        realm.run(300, ('Bob','#ForeverFlip.Share.received==1'))
+        ann.execute(b'''local S=ForeverFlip.Share
+        assert(not S.busy())
+        collectgarbage('collect')
+        assert(next(refs)==nil)
+        assert(S.send('CHANNEL'))
+        run(1)
+        assert(refs[1] and refs[2] and S.busy())
+        S.leave()
+        collectgarbage('collect')
+        assert(next(refs)==nil and not S.busy())''')
+
     def test_what_arrived_stays_and_the_scan_can_come_again(self):
         realm = Realm()
         ann = realm.join('Ann', 'house(200)')
@@ -341,7 +371,8 @@ class WhisperPaceTests(unittest.TestCase):
         ann.execute(b'assert(ForeverFlip.Share.send(to, "Bob")) run(0)')
         took = realm.run(900, ('Bob', '#ForeverFlip.Share.received == 1'))
         self.assertEqual(realm.players['Bob'].eval(b'got()')[0], 800)
-        return took, ann.eval(b'ForeverFlip.Share.built.parts'), realm.refused
+        parts = sum(who == 'Ann' and text.startswith(b'!5') for who, text, _ in realm.log)
+        return took, parts, realm.refused
 
     def test_whispers_go_faster_where_the_client_lets_them(self):
         took, parts, refused = self.seconds(True)
@@ -381,8 +412,32 @@ class UnknownNameTests(unittest.TestCase):
         ann.execute(b'''local S = ForeverFlip.Share
         assert(S.send('WHISPER', ' bob '))
         for _ = 1, 80 do tick() end
-        assert(lines == 1 and not S.busy(), lines)
+        assert(lines == 1 and not S.busy() and not S.built and not S.building, lines)
         assert(ForeverFlip.Engine.message == 'share_no_player', ForeverFlip.Engine.message)''')
+
+    def test_refused_question_cannot_queue_the_full_history(self):
+        realm = Realm()
+        ann = realm.join('Ann', 'house(20)')
+        ann.execute(b'''local S = ForeverFlip.Share
+        attempts=0
+        C_ChatInfo.SendAddonMessage = function()
+            attempts=attempts+1
+            return 9
+        end
+        assert(S.send('WHISPER', 'Bob'))
+        run(20)
+        assert(attempts==1 and not S.busy() and ForeverFlip.Engine.message=='error')''')
+
+    def test_queued_question_waits_for_client_throttle_before_starting_reply_timer(self):
+        realm = Realm()
+        ann = realm.join('Ann', 'house(20)')
+        realm.join('Bob', 'F.db.settings.shareReceive=false')
+        ann.execute(b'''local S = ForeverFlip.Share
+        S.nextSend=GetTime()+10
+        assert(S.send('WHISPER', 'Bob'))''')
+        realm.run(20)
+        self.assertEqual(realm.copies('Ann'), [])
+        self.assertEqual(ann.eval(b'ForeverFlip.Engine.message'), b'share_declined')
 
     def test_a_player_who_left_ends_only_their_own_copy(self):
         ann = self.realm(packs=False)

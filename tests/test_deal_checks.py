@@ -228,7 +228,7 @@ class DroppedBrowseTests(unittest.TestCase):
 class InfoWaitTests(unittest.TestCase):
     """V20-a: the wait for an item's auction house data ends for automatic checks too."""
 
-    def test_an_automatic_check_goes_after_the_item_data_wait(self):
+    def test_no_automatic_check_after_the_item_data_wait(self):
         run(BASE + '''fullScan()
         local idx
         for i, d in ipairs(D.list) do if d.key == 'c:10' then idx = i end end
@@ -241,7 +241,7 @@ class InfoWaitTests(unittest.TestCase):
         for i = before + 1, #calls do
             if calls[i][1] == 'SendSearchQuery' and calls[i][2] == 10 then sent = sent + 1 end
         end
-        assert(sent >= 1, 'sent after 2 seconds of waiting')''')
+        assert(sent == 0, 'unloaded items must not start a search on their own')''')
 
 
 GEAR_VERSIONS = BASE + '''fullScan()

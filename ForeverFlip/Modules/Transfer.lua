@@ -142,15 +142,6 @@ local function planTrip(direction, budget, slots, countOnly, defer)
         return nil
     end
     local offers = F.Advisor.houses(countOnly and "count" or defer)
-    if not offers and defer then
-        local a, b = F.db.markets[from], F.db.markets[to]
-        -- A full scan or a shared import stops the comparison (Advisor.pauseHouses), so the page
-        -- must not say it is comparing until the job runs again.
-        local paused = not F.Advisor.housesJob
-        if paused or not (a and a.history and next(a.history) and b and b.history and next(b.history)) then
-            offers = {}
-        end
-    end
     if not offers then
         return nil
     end

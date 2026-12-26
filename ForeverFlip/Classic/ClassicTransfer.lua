@@ -77,6 +77,8 @@ ForeverFlip.classicWindow(function()
 
         local bar = footer(p, 80, "GameFontHighlightSmall")
         state.help = bar.text
+        state.history = button(bar, "Update from history", 155, UI.common.updateFromHistory)
+        state.history:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 6)
         state.take = button(bar, "Take this trip", 140, function()
             if F.Transfer.start(state.direction) then
                 -- Taking a trip starts the purchase flow on this page.  Keep the
@@ -222,14 +224,22 @@ ForeverFlip.classicWindow(function()
         )
         state.take:SetShown(not trip)
         state.take:SetEnabled(#list > 0)
-        local comparing = not plan and F.Transfer.houses(state.direction)
+        local from = F.Transfer.houses(state.direction)
+        local status = F.Advisor.housesStatus()
+        state.history:SetShown(not trip and from ~= nil)
+        state.history:SetEnabled(not status.working)
         if not plan then
-            state.route:SetText(comparing and "" or L("This server has one auction house."))
+            state.route:SetText(
+                from and UI.common.reportAge(status, "Comparing auction houses…")
+                    or L("This server has one auction house.")
+            )
             state.totals:SetText("")
             state.help:SetText("")
         else
             state.route:SetText(houseOf(plan.from) .. "  >  " .. houseOf(plan.to))
-            state.totals:SetText(ageOnly(plan.from) .. "  •  " .. ageOnly(plan.to))
+            local calculated = not trip and ("  •  " .. UI.common.reportAge(status, "Comparing auction houses…"))
+                or ""
+            state.totals:SetText(ageOnly(plan.from) .. "  •  " .. ageOnly(plan.to) .. calculated)
             local here = F.Engine.scope()
             local summary = trip and L("Trip under way.")
                 or string.format(
@@ -255,7 +265,9 @@ ForeverFlip.classicWindow(function()
         local empty = t.empty
         if #list == 0 then
             empty:SetText(
-                comparing and L("Comparing auction houses…")
+                not plan and status.working and L("Comparing auction houses…")
+                    or not plan and from and L("No market calculation yet. Run a full scan or update from history.")
+                    or not plan and L("No transfer route available.")
                     or not trip and plan and UI.common.hiddenNote(plan.hidden)
                     or L(
                         "Nothing worth carrying. Both houses need a full scan: this one, and the other within the last day."

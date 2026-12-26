@@ -416,19 +416,26 @@ end
 --   gaps:     today's cheapest far below the usual price, weighted by how much sells
 --   falling:  usual price dropped most against the 5-day average (possible buys)
 --   rising:   usual price rose most (possible sells of own stock)
--- A large history is worked out a slice per frame (A.step): 20 000 items took about 150 ms in one
--- go. Meanwhile the page shows the previous result (or "working out"); a small one is done at once.
-local cache, building
-A.SYNC = 200
+-- Only a scan or an explicit refresh starts a job. The previous report stays on
+-- screen until the next calculation finishes, even when shared prices arrive.
+local cache, building, pending, fullPending
 
 -- `lastAt`: the time of the last complete full scan, which every item it listed carries as
 -- h.scan.at (Market.recordFlow); nil when there is none to tell.
 local function rowOf(key, h, b)
     local market = type(h) == "table" and type(h.scan) == "table" and h.scan.market
     if U.finite(market) and market > 0 and not U.otherLanguage(key) then
-        b.items = b.items + 1
+        if not b.partial then
+            b.items = b.items + 1
+        end
         -- Count retained history, but only held stock can rank without a current listing.
+        local checked = b.changed and b.changed[key]
         local listed = not b.lastAt or h.scan.at == b.lastAt
+        if type(checked) == "table" and checked.at >= (h.scan.at or 0) then
+            listed = checked.low ~= nil
+        else
+            checked = nil
+        end
         if not listed and b.positions[key] == nil then
             return
         end
@@ -438,6 +445,9 @@ local function rowOf(key, h, b)
         local today = days[#days]
         -- The last daily record is an earlier day's while no scan has listed the item today.
         local cheap = today and today.d == math.floor(now / DAY) and today.min or nil
+        if checked then
+            cheap = checked.low
+        end
         local sum, n = 0, 0
         for i = math.max(1, #days - 5), #days - 1 do
             if U.finite(days[i].m) then
@@ -452,8 +462,7 @@ local function rowOf(key, h, b)
         if (perDay or 0) >= 0.5 or b.positions[key] ~= nil then
             timing = F.Market.timing(h, now)
         end
-        -- Reuse one transient state while scanning. Only the fifty rows of each view survive, so
-        -- materialize a result table lazily when a candidate actually enters a heap.
+        -- Reuse one row while scanning. Only a candidate that enters a heap needs its own table.
         local r = b.current or {}
         b.current = r
         r.row = nil
@@ -470,17 +479,20 @@ local function rowOf(key, h, b)
     end
 end
 
--- A bounded worst-first heap keeps only the fifty rows the page can show: sorting the whole
--- history six ways would make the final, unsliced build step the most expensive.
+-- Sorting the whole history six ways would make the last frame the most expensive.
 local VIEWS = { "liquid", "gaps", "falling", "rising", "cheapNow", "sellNow" }
 local function better(a, b)
     return a.value > b.value or a.value == b.value and a.row.key < b.row.key
 end
 
 local function materialize(state)
+    if state.retained then
+        return state
+    end
     local row = state.row
     if not row then
         row = {
+            retained = true,
             timing = state.timing,
             key = state.key,
             market = state.market,
@@ -516,8 +528,17 @@ local function ranked(heap, state, value)
     else
         -- Reuse the displaced entry. Most rows never enter a full heap.
         local worst = heap[1]
-        if not (value > worst.value or value == worst.value and state.key < worst.row.key) then
+        if not heap.reserve then
+            heap.overflow = true
+        end
+        if not (value > worst.value or value == worst.value and (state.key or state.row.key) < worst.row.key) then
+            if heap.reserve then
+                ranked(heap.reserve, state, value)
+            end
             return
+        end
+        if heap.reserve then
+            ranked(heap.reserve, worst, worst.value)
         end
         worst.row, worst.value = materialize(state), value
         local i = 1
@@ -549,34 +570,92 @@ local function collect(b, r)
     ranked(b.top.sellNow, r, r.timing and r.timing.now >= 1.07 and b.positions[r.key] ~= nil and r.timing.now)
 end
 
+-- Keep a second group of at most fifty candidates for each list. If an exact
+-- check rules out a winner, the next item can take its place without scanning
+-- every history again. Only the visible fifty need sorting.
 local function summarize(b)
-    local result = { stamp = b.stamp, scope = b.scope, items = b.items }
+    local result = { scope = b.scope, items = b.items, seen = b.seen, reserve = {} }
     for _, view in ipairs(VIEWS) do
         local heap, rows = b.top[view], {}
         table.sort(heap, better)
         for i, entry in ipairs(heap) do
             rows[i] = entry.row
         end
-        result[view] = rows
+        result[view], result.reserve[view] = rows, heap.reserve
+        if #rows < 50 and heap.reserve.overflow then
+            -- A quick scan used all the replacements. Flag the incomplete report
+            -- instead of starting another pass over the house on its own.
+            pending, fullPending = b.scope, b.scope
+        end
     end
     return result
 end
 
--- Works on the result being built until `done()`; true when it is ready. The records are read in
--- place (Data.reading): the lists read every item of the house and keep none of them.
+local function seed(b, base)
+    local seen = {}
+    local function retain(row)
+        if not b.changed[row.key] and not seen[row.key] then
+            seen[row.key] = true
+            collect(b, row)
+        end
+    end
+    for _, view in ipairs(VIEWS) do
+        b.top[view].reserve.overflow = base.reserve[view].overflow
+        for _, row in ipairs(base[view]) do
+            retain(row)
+        end
+        for _, entry in ipairs(base.reserve[view]) do
+            retain(entry.row)
+        end
+    end
+end
+
+-- Keep only a cursor, never a second list of all the keys in a busy house.
 local function buildSome(b, done)
-    local history = F.Data.market(F.db, b.scope).history
-    while b.i <= #b.keys do
-        local key = b.keys[b.i]
-        b.i = b.i + 1
-        local row = rowOf(key, history[key], b)
+    local source = b.changed or b.history
+    local key = next(source, b.cursor)
+    while key do
+        local row = rowOf(key, b.history[key], b)
         if row then
             collect(b, row)
         end
         if done and done() then
+            b.cursor = key
             return false
         end
+        key = next(source, key)
     end
+    return true
+end
+
+local function begin(reason, at, changed)
+    local scope = F.Engine.scope()
+    local market = F.Data.market(F.db, scope)
+    local history = market.history
+    local last = F.Scan.last
+    local top = {}
+    for _, view in ipairs(VIEWS) do
+        top[view] = { reserve = {} }
+    end
+    local b = {
+        scope = scope,
+        items = changed and cache.items or 0,
+        top = top,
+        now = at or F.Engine.clock(),
+        positions = char().positions,
+        partial = changed ~= nil,
+        changed = changed,
+        history = history,
+        revision = F.Share.historyRevision[history],
+        seen = F.Share.changeCount(history),
+        reason = reason,
+        -- A partial scan left items out that are still listed.
+        lastAt = last and last.scope == scope and not last.partial and last.at or nil,
+    }
+    if changed then
+        seed(b, cache)
+    end
+    building = b
     return true
 end
 
@@ -585,76 +664,126 @@ function A.build(done)
     if not b then
         return true
     end
+    if b.scope ~= F.Engine.scope() then
+        building = nil
+        return true
+    end
+    if
+        not b.changed
+        and (
+            b.revision ~= F.Share.historyRevision[b.history]
+            or b.cursor and not rawget(b.history, b.cursor)
+            or not F.db.markets[b.scope]
+            or b.history ~= F.db.markets[b.scope].history
+        )
+    then
+        -- A changed table can move the next key. Never publish a mixture of two scans.
+        building, pending = nil, b.scope
+        F.Engine.changed()
+        return true
+    end
     if not F.Data.borrowDays(buildSome, b, done) then
         return false
     end
     building = nil
     cache = summarize(b)
+    cache.calculatedAt, cache.reason = b.now, b.reason
+    if b.more then
+        A.onQuickConfirmed(b.scope, b.more, true)
+    end
     F.Engine.changed()
     return true
 end
 
 function A.stepDue()
-    return building ~= nil
+    return building ~= nil and not F.Scan.busy() and not F.Raw.importing()
 end
 
--- Use more of an idle frame while keeping scan and player work responsive.
 function A.step()
-    if building and F.Share and F.Share.budget then
-        local busy = F.Scan.busy() or F.Sniper.quick or #F.Sniper.backlog > 0
+    if A.stepDue() then
+        local busy = F.Sniper.quick or #F.Sniper.backlog > 0
         A.build(F.Share.budget(busy and 1 or 2, busy and 40 or 80, 4))
     end
 end
 
--- The market lists; nil while the first result is worked out (the second value is then true).
--- Built again when the data changes (a scan, a shared scan or the site's prices merged) and every
--- A.REBUILD_EVERY seconds for the hour of the day the timing lists read. Built every minute, the
--- page allocated about a gigabyte a minute on a house of 31,000 items.
-A.REBUILD_EVERY = 900
-function A.market(now)
-    now = now or F.Engine.clock()
+local function marketReport()
     local scope = F.Engine.scope()
-    local last = F.Scan.last
-    local market = F.Data.market(F.db, scope)
-    local received = F.Share and F.Share.received and F.Share.received[1]
-    local stamp = table.concat({
-        scope,
-        tostring(last and last.at),
-        tostring(market.siteAt),
-        tostring(received and received.got),
-        math.floor(now / A.REBUILD_EVERY),
-    }, ":")
-    if cache and cache.stamp == stamp then
-        return cache
-    end
-    if not building or building.stamp ~= stamp then
-        local keys = {}
-        for key in pairs(market.history) do
-            keys[#keys + 1] = key
-        end
-        local top = {}
-        for _, view in ipairs(VIEWS) do
-            top[view] = {}
-        end
-        building = {
-            stamp = stamp,
-            scope = scope,
-            keys = keys,
-            i = 1,
-            items = 0,
-            top = top,
-            now = now,
-            positions = char().positions,
-            -- A partial scan left items out that are still listed.
-            lastAt = last and last.scope == scope and not last.partial and last.at or nil,
-        }
-    end
-    if #building.keys <= A.SYNC then
-        A.build()
-        return cache
-    end
     local old = cache and cache.scope == scope and cache or nil
-    return old, true
+    return old, building ~= nil and building.scope == scope
+end
+
+A.market = marketReport
+
+function A.refresh(reason, at)
+    reason = reason or "manual"
+    pending, fullPending = nil, nil
+    F.Advisor.requestHouses(reason)
+    return begin(reason, at)
+end
+
+function A.onFullScan(scope)
+    if scope and scope ~= F.Engine.scope() then
+        return false
+    end
+    return A.refresh("full scan")
+end
+
+function A.onQuickConfirmed(scope, keys, replay)
+    if scope ~= F.Engine.scope() or type(keys) ~= "table" or not next(keys) then
+        return false
+    end
+    if not replay then
+        F.Advisor.requestHouses("quick scan", keys)
+    end
+    if building and building.scope == scope then
+        building.more = building.more or {}
+        for key, check in pairs(keys) do
+            building.more[key] = check
+        end
+        return true
+    end
+    if not cache or cache.scope ~= scope then
+        pending = scope
+        return false
+    end
+    local changed = {}
+    local history = F.Data.market(F.db, scope).history
+    if not F.Share.changesSince(history, cache.seen, changed) then
+        pending, fullPending = scope, scope
+    elseif next(changed) and fullPending ~= scope then
+        pending = nil
+    end
+    for key, check in pairs(keys) do
+        changed[key] = check
+    end
+    return begin("quick scan", nil, changed)
+end
+
+function A.onShared(scope, site)
+    if scope == F.Engine.scope() then
+        pending = scope
+        -- A site snapshot can change existing records without naming them in the change log.
+        if site then
+            fullPending = scope
+        end
+    end
+end
+
+function A.lastCalculated()
+    local old = A.market()
+    return old and old.calculatedAt, old and old.reason
+end
+
+function A.status()
+    local old, working = marketReport()
+    return {
+        calculated = old ~= nil,
+        working = working,
+        pending = pending == F.Engine.scope(),
+        at = old and old.calculatedAt,
+        reason = old and old.reason,
+        items = old and old.items,
+    }
 end
 
 -- Lifetime rows. Weight time by units and sale rate by posts, never by character.
@@ -951,9 +1080,7 @@ function A.calibration(now, scope)
 end
 
 function A.invalidate()
-    -- The previous result stays on screen until the new one is ready (A.market).
     if cache then
-        cache.stamp = nil
+        pending = F.Engine.scope()
     end
-    building = nil
 end

@@ -304,8 +304,8 @@ class ShareChannelTests(unittest.TestCase):
     local function drain() for _ = 1, 400 do run(0.1) end end
     '''
 
-    def test_a_new_scan_is_announced_and_sent_when_asked(self):
-        run(SETUP + self.CHANNEL + '''fullScan(); drain()
+    def test_a_manual_realm_offer_is_sent_when_asked(self):
+        run(SETUP + self.CHANNEL + '''fullScan(); assert(S.send('CHANNEL')); run(1)
         local h = sent('!H'); assert(h and h[3] == 'CHANNEL' and h[4] == 5, 'the new scan is announced')
         sentMessages = {}
         local at = ForeverFlip.Scan.last.at
@@ -315,13 +315,13 @@ class ShareChannelTests(unittest.TestCase):
         for _, m in ipairs(sentMessages) do if m[2]:sub(1, 1) ~= '!' then data = data + 1 end end
         assert(data > 0, 'the scan goes out on the channel')''')
 
-    def test_a_question_is_answered_by_one_player(self):
+    def test_questions_are_ignored_even_if_we_hold_the_newest_scan(self):
         run(SETUP + self.CHANNEL + '''fullScan(); drain(); sentMessages = {}
         S.onMessage('ForeverFlip', '!Q|Realm-Alliance|0', 'CHANNEL', 'Other-Realm')
         drain()
-        assert(sent('!H'), 'an older scan is asked for: we have a newer one')
+        assert(not sent('!H') and not S.built, 'no offer without a click')
         sentMessages = {}
-        S.heard['Realm-Alliance'] = ForeverFlip.Scan.last.at + 1
+        S.onMessage('ForeverFlip', '!H|Realm-Alliance|' .. S.enc(ForeverFlip.Scan.last.at + 1), 'CHANNEL', 'Peer-Realm')
         S.onMessage('ForeverFlip', '!Q|Realm-Alliance|0', 'CHANNEL', 'Other-Realm')
         drain()
         assert(not sent('!H'), 'someone already announced a newer scan')''')
@@ -786,11 +786,12 @@ class ReviewTests(unittest.TestCase):
             SendAddonMessage = function(_, text, ch) sentMessages[#sentMessages + 1] = text end }
         function GetChannelName() return 5 end
         local S = ForeverFlip.Share
-        fullScan()
+        fullScan(); assert(S.send('CHANNEL')); run(1)
         local at = ForeverFlip.Scan.last.at
         S.onMessage('ForeverFlip', '!R|' .. UnitName('player') .. '-' .. GetRealmName() .. '|Realm-Alliance|' .. S.enc(at),
             'CHANNEL', 'Other-Realm')
-        assert(#S.outbox > 0, 'the scan is sent')''')
+        run(15)
+        assert(sentMessages[2] and sentMessages[2]:match('^%w+:'), 'the scan is sent')''')
 
     def test_the_newest_scan_held_counts_merged_scans_after_a_reload(self):
         run(SETUP + '''local S = ForeverFlip.Share

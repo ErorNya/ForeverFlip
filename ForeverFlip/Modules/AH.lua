@@ -62,7 +62,9 @@ function A.kindOf(id)
     local ok, info = pcall(AH.GetItemKeyInfo, plainKey(id))
     if not ok or type(info) ~= "table" then
         keyAsked[id] = true
-        A.requestItem(id)
+        if not A.itemPending(id) then
+            A.requestItem(id)
+        end
         return guesses[id]
     end
     local kind = info.isCommodity and "commodity" or info.isEquipment and "gear" or "item"
@@ -548,6 +550,17 @@ end
 -- away go back to the end of the ordinary queue, so they still load.
 local hotSeen, hotAt, visibleBatch = {}, nil, false
 local promoted, demoted, refused = 0, 0, 0
+-- Raw capture and the scan read the same auction. An unanswered request is worth trying again
+-- after the same five seconds as in A.requestItem.
+function A.itemPending(id)
+    return queued[id] or sentAt[id] and (GetTime and GetTime() or 0) - sentAt[id] < 5
+end
+
+function A.prefetchRoom()
+    -- Let the next batch wait in the queue while the previous batch is in flight.
+    return math.min(A.ITEM_QUEUE, A.ITEM_IN_FLIGHT) - hot.size - queue.size
+end
+
 function A.queueStats()
     return {
         queued = queue.size + hot.size,

@@ -53,8 +53,8 @@ class ScanInvariants(unittest.TestCase):
         end
         local out={}
         local function add(v) out[#out+1]=tostring(assert(v)) end
-        local _,pending=A.market(now)
-        assert(pending and A.build())
+        assert(A.refresh("manual"))
+        while A.stepDue() do A.step() end
         local market=A.market(now)
         assert(market.items==target and #market.rising==50,market.items)
         for _,r in ipairs(market.rising) do add(r.key) add(r.market) add(r.cheap) end
@@ -270,8 +270,12 @@ class ScanInvariants(unittest.TestCase):
         assert(F.Sniper.gearFor(30)[1]==key)
         local value,kind=T.fallbackPrice(item)
         assert(value==99 and kind=='similar')
-        local result=A.houses()
+        A.requestHouses('manual')
+        while A.housesJob do A.housesStep() end
+        local result=assert(A.houses())
         market.siteRevision=(market.siteRevision or 0)+1
+        assert(A.houses()==result and not A.housesJob)
+        A.requestHouses('manual')
         assert(A.houses()==result and A.housesJob)
         while A.housesJob do A.housesStep() end
         assert(A.houses()~=result)

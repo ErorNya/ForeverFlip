@@ -333,22 +333,69 @@ class FullScanPipelineTests(unittest.TestCase):
 
     def test_prefetch_has_a_frame_bound_and_tolerates_a_removed_cursor(self):
         run(BASE + """
-        for i=1,30 do
-            history['g:'..i..':first']={}
-            history['g:'..i..':second']={}
-        end
-        local asked,n={},0
-        A.requestItem=function(id)
-            assert(not asked[id])
-            asked[id],n=true,n+1
-        end
-        S.PREFETCH=7
+        for i=1,30 do history['g:'..i..':first']={scan={at=now-1000}} end
+        replicateIgnored=true
         assert(S.start())
         S.step()
-        assert(n>0 and n<=7 and not S.job.prefetched and S.job.prefetchKey)
-        history[S.job.prefetchKey]=nil
-        for i=1,12 do S.step() end
-        assert(S.job.prefetched and n==30)
+        assert(S.job.prefetched and A.queueStats().queued==0,
+            'history records are not mass-prefetched while the answer is pending')
+        """)
+
+    def test_gear_from_the_last_scan_loads_before_older_vendor_items(self):
+        run(BASE + """
+        S.last={scope=scope,at=now-900,listed={['g:78:first']=1}}
+        assert(S.start())
+        S.step()
+        assert(S.job.prefetched and A.queueStats().queued==1)
+        """)
+
+    def test_only_the_first_row_of_an_uncached_item_enters_the_load_queue(self):
+        run(BASE + """
+        addItem(40,'Wool',1,'commodity')
+        for i=1,400 do addAuction(40,150,2) end
+        items[40].cached=false
+        local before=A.queueStats()
+        begin()
+        local stats=A.queueStats()
+        assert(stats.enqueued==before.enqueued+1 and stats.deduplicated==before.deduplicated)
+        assert(S.job.waitLeft==400)
+        A.pump(GetTime())
+        assert(requestedItems[#requestedItems]==40)
+        now=now+5
+        S.step()
+        A.pump(GetTime())
+        assert(A.queueStats().retried==before.retried+1)
+        items[40].cached=true
+        fire('ITEM_DATA_LOAD_RESULT',40,true)
+        finish()
+        assert(S.last.skipped==0 and S.listedUnits('c:40')==800)
+        """)
+
+    def test_item_wait_and_deal_publication_are_counted_separately(self):
+        run(BASE + """
+        addItem(40,'Wool',100,'commodity')
+        addAuction(40,40,2)
+        items[40].cached=false
+        assert(S.start())
+        now=now+13
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        now=now+3
+        S.step()
+        assert(S.job.state=='recovering')
+        now=now+4
+        items[40].cached=true
+        S.step()
+        assert(S.job.state=='finishing')
+        local replace=F.Deals.replace
+        F.Deals.replace=function(...)
+            now=now+2
+            return replace(...)
+        end
+        now=now+5
+        finish()
+        local t=S.last.stats.timing
+        assert(t.answer==13 and t.read==3 and t.items==4 and t.evaluate==7 and t.total==27)
+        assert(F.Deals.get('c:40').profit==120)
         """)
 
     def test_equal_lots_confirm_suspected_sales_without_matching_again(self):

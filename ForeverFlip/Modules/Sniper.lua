@@ -100,6 +100,8 @@ function S.startQuick()
         found = S.found,
         after = S.query,
         generation = S.quickGeneration,
+        scope = F.Engine.scope(),
+        confirmed = {},
     }
     -- Deals check candidates for the house of its list; with no saved scan here there is none
     -- yet, and the candidates would wait until the quick scan gave up.
@@ -121,6 +123,30 @@ function S.quickProgress()
     return S.items - q.items, S.found - q.found, q.done and #S.candidates or nil
 end
 
+-- Only an exact answer can replace the saved low. An empty answer means the item
+-- disappeared. A late reply still verifies its deal but belongs to the old round.
+function S.verifyCandidate()
+    local q = S.quick
+    local verify = F.Deals.verifyCallback
+    if not q then
+        return verify
+    end
+    return function(key, rows, complete)
+        if q.confirmed and rows and complete and q.scope == F.Engine.scope() then
+            local low = rows[1] and rows[1].unit
+            if not rows[1] or U.finite(low) and low > 0 then
+                q.confirmed[key] = { low = low, at = F.Engine.clock() }
+                -- The quick round can finish before its exact check returns. Keep that
+                -- confirmation useful instead of dropping it with S.quick.
+                if q ~= S.quick then
+                    F.Analytics.onQuickConfirmed(q.scope, { [key] = q.confirmed[key] })
+                end
+            end
+        end
+        return verify(key, rows, complete)
+    end
+end
+
 local function endQuick(message)
     local q = S.quick
     if not q then
@@ -139,6 +165,9 @@ local function endQuick(message)
         S.backlogContext = nil
         F.AH.releaseQuery(S.query)
         S.query, S.candidates = nil, {}
+    end
+    if q.confirmed and next(q.confirmed) then
+        F.Analytics.onQuickConfirmed(q.scope, q.confirmed)
     end
     F.Engine.notify(message)
 end

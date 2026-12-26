@@ -377,7 +377,7 @@ end
 function UI.refreshStats()
     UI.statsScope:SetText(UI.scopeLabel())
     UI.statsScope.fitWidth()
-    UI.marketMeasure = nil
+    UI.marketMeasure, UI.marketAge = nil, nil
     refreshPrices()
     if UI.marketPanel and UI.marketPanel:IsShown() then
         refreshMarket(UI.analyticsDays or 7)
@@ -408,6 +408,7 @@ function UI.refreshStats()
     local sum = F.Analytics.summary(7, scope)
     UI.statsText:SetText(
         measured
+            or UI.marketAge
             or string.format(
                 L("7 days · Closed sales %s · In stock %s · Stale items (3+ days) %d"),
                 UI.signed(sum.profit),
@@ -530,6 +531,20 @@ function UI.createAnalytics(p)
     UI.buildOverview(p)
 end
 
+-- Both windows can refresh the two reports together without a new auction query.
+function UI.common.updateFromHistory()
+    F.Analytics.refresh("manual")
+    F.UI.refresh()
+end
+
+function UI.common.reportAge(status, working)
+    if status.working then
+        return L(working)
+    end
+    local age = status.at and string.format(L("Last calculated %s"), F.UI.age(status.at)) or L("Not calculated yet")
+    return status.pending and age .. "  ·  " .. L("Update pending") or age
+end
+
 -- By item owns the market panel. Opening Overview must not start a house-wide sweep.
 createMarket = function(host)
     UI.marketView = "gaps"
@@ -552,8 +567,18 @@ createMarket = function(host)
             return about
         end,
     }
+    UI.marketRefresh = button(market, "Update from history", 138, UI.common.updateFromHistory)
+    UI.marketRefresh.fitWidth = nil
+    UI.marketRefresh:SetWidth(138)
+    UI.marketRefresh:SetPoint("TOPRIGHT", market, "TOPRIGHT", -8, -8)
+    UI.marketRefresh:SetHeight(UI.LEDGER_ROW)
+    UI.tip(
+        UI.marketRefresh,
+        "Update from history",
+        "Recalculates market lists and Between houses from saved prices. It does not search the auction house."
+    )
     UI.viewButtons = {}
-    local each, gap = 112.5, 3.5
+    local each, gap = 94.5, 3.5
     for i, v in ipairs(MARKET_VIEWS) do
         local b = button(market, v[2], each, function()
             UI.marketView = v[1]
@@ -1592,6 +1617,8 @@ refreshMarket = function(days)
     for id, b in pairs(UI.viewButtons) do
         b.choose(id == UI.marketView)
     end
+    local analytics = F.Analytics.status()
+    UI.marketRefresh:SetEnabled(not analytics.working)
     if UI.marketView == "results" then
         UI.refreshResults(F.Analytics.results(days, nil, UI.characterScope))
         return
@@ -1637,12 +1664,9 @@ refreshMarket = function(days)
         if working then
             UI.marketTable.explain(L("Working out the market lists..."))
         else
-            UI.marketTable.explain(
-                L(
-                    "No data yet. Market lists fill in after a few full scans; price moves need scans on two different days."
-                ),
-                UI.scanStep(true)
-            )
+            local emptyText = analytics.calculated and L("No offers in the last calculation.")
+                or L("No market calculation yet. Run a full scan or update from history.")
+            UI.marketTable.explain(emptyText)
         end
     else
         empty:Hide()
@@ -1662,8 +1686,16 @@ refreshMarket = function(days)
         end
     )
     UI.marketMeasure = measured
+    local updated = UI.common.reportAge(analytics, "Working out the market lists...")
+    UI.marketAge = updated
     UI.marketText:SetText(
-        (about or "") .. "  " .. UI.C.dim .. string.format(L("(%d items watched)"), m.items or 0) .. "|r"
+        (about or "")
+            .. "  "
+            .. UI.C.dim
+            .. string.format(L("(%d items watched)"), m.items or 0)
+            .. " · "
+            .. updated
+            .. "|r"
     )
 end
 

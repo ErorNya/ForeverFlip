@@ -6,7 +6,7 @@ ForeverFlip.classicWindow(function()
     local UI = ForeverFlip.UI
     local S = UI.shared
     local setRowText = UI.common.setRowText
-    local setRowIcon, showRow = UI.common.setRowIcon, UI.common.showRow
+    local showRow = UI.common.showRow
     local F = S.F
     local U = S.U
     local L = S.L
@@ -14,7 +14,6 @@ ForeverFlip.classicWindow(function()
     local button = S.button
     local editbox = S.editbox
     local hint = S.hint
-    local icon = S.icon
     local nameOf = S.nameOf
     local table_ = S.table_
     local dropSelection = S.dropSelection
@@ -438,17 +437,11 @@ ForeverFlip.classicWindow(function()
             local info = d and d.info and d or nil
             r.ffInfo = info
             if info then
+                r.ffItemToken = nil
                 UI.common.paintInfo(r, d, now, estimate)
             elseif d then
                 r.key, r.link = d.key, d.link
-                setRowIcon(r, icon(d.id))
-                local name = nameOf(d.key, d.link)
-                -- All lists a lot that pays both ways once, by its better route: the other one is named
-                -- beside it (the Resale and To vendor pages each list it with its own figures).
-                if (UI.filter or "all") == "all" and d.alt then
-                    name = name .. " " .. UI.C.good .. L(d.alt.mode == "vendor" and "+ vendor" or "+ resale") .. "|r"
-                end
-                setRowText(r.name, name)
+                UI.common.paintDealItem(r, d)
                 if vendor then
                     -- The whole offer on the shelf, its price a unit, and the money it asks for: a deal
                     -- too dear for the purse is still read here (the money of the click is in Cost).
@@ -472,7 +465,7 @@ ForeverFlip.classicWindow(function()
                 end
                 showRow(r, true, d.key == UI.selected)
             else
-                r.key, r.link = nil, nil
+                r.key, r.link, r.ffItemToken = nil, nil, nil
                 showRow(r, false)
             end
         end

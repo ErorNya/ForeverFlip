@@ -541,8 +541,7 @@ ForeverFlip.classicWindow(function()
                 UI.durationLabel(period),
                 i == 4 and 50 or 34,
                 function()
-                    F.db.settings.duration = period
-                    F.Engine.changed()
+                    UI.common.setDuration(period)
                     UI.refreshGeneralSettings()
                     UI.refresh()
                 end,
@@ -593,11 +592,17 @@ ForeverFlip.classicWindow(function()
         left.fields("scan", "settings:scan")
         left.heading("Background work")
         left.switch("backgroundSearch")
-        left.switch("autoVerify")
-        right.heading("Automatic sharing")
+        left.heading("Saved deals")
+        left.switch("clearDeals")
+        left.label("Keep for (minutes)")
+        local minutes = editbox(p, 62)
+        minutes:SetPoint("TOPRIGHT", p, "TOPLEFT", left.x + 270, left.next())
+        Form.dealMinutes(minutes)
+        left.switch("clearDealsOnQuit")
+        left.switch("clearDealsOnSwitch")
+        right.heading("Scan sharing")
         right.switch("rawScans")
         right.switch("shareReceive")
-        right.switch("shareAuto")
         right.switch("shareChannel")
 
         local send = right.heading("Send my price history")
@@ -609,32 +614,36 @@ ForeverFlip.classicWindow(function()
             "Send my price history",
             "What is shared is your price history of the last 7 days (every full scan of those days, by day: cheapest and usual price, units listed and seen sold) and the prices of your last scan. Received history fills the other player's days and sales data and gives a fresh usual price when theirs is older. It never creates deals by itself, and the other player needs Forever Flip too."
         )
-        local to = right.buttons("Send to:", {
+        local to = right.buttons("Send to", {
+            {
+                "Server",
+                72,
+                function()
+                    Form.sendScan("CHANNEL")
+                end,
+            },
             {
                 "Guild",
-                80,
+                68,
                 function()
-                    local _, why = F.Share.send("GUILD")
-                    F.Engine.notify(why)
+                    Form.sendScan("GUILD")
                 end,
             },
             {
                 "Group",
-                80,
+                68,
                 function()
-                    local _, why = F.Share.send((IsInRaid and IsInRaid()) and "RAID" or "PARTY")
-                    F.Engine.notify(why)
+                    Form.sendScan((IsInRaid and IsInRaid()) and "RAID" or "PARTY")
                 end,
             },
         })
-        UI.shareGuild, UI.shareGroup = to[1], to[2]
+        UI.shareServer, UI.shareGuild, UI.shareGroup = to[1], to[2], to[3]
         local name = right.buttons("Player:", {
             {
                 "Send",
                 80,
                 function()
-                    local _, why = F.Share.send("WHISPER", UI.shareName:GetText())
-                    F.Engine.notify(why)
+                    Form.sendScan("WHISPER", UI.shareName:GetText())
                 end,
             },
         })
@@ -715,12 +724,8 @@ ForeverFlip.classicWindow(function()
             row.value:Hide()
         end
         UI.shareStatus = table.concat(plain, "\n")
-        local ready = not F.Share.busy() and F.Scan.last ~= nil
         UI.shareSave:SetEnabled(UI.common.scanWaits())
-        UI.shareGuild:SetEnabled(ready)
-        UI.shareGroup:SetEnabled(ready)
-        UI.shareWhisper:SetEnabled(ready)
-        UI.shareExport:SetEnabled(F.Scan.last ~= nil)
+        Form.refreshSend()
     end
 
     function UI.createMessageSettings(p)
@@ -854,11 +859,7 @@ ForeverFlip.classicWindow(function()
             "Saves what each search and Check all waited for and every moment the game waited for ForeverFlip. /ff trace shows it; the whole trace is in the saved file.",
             F.Log.tracing(),
             function(self)
-                if self:GetChecked() then
-                    F.db.settings.trace = nil
-                else
-                    F.db.settings.trace = false
-                end
+                F.Log.setTracing(self:GetChecked())
                 UI.refreshMessages()
             end
         )
@@ -870,10 +871,7 @@ ForeverFlip.classicWindow(function()
             "Also saves every game event, click, opened page and the time of each part of a frame. For finding a freeze; the trace keeps the last 5000 lines.",
             F.Log.dev(),
             function(self)
-                F.db.settings.dev = self:GetChecked() and true or nil
-                if F.db.settings.dev then
-                    F.db.settings.trace = nil
-                end
+                F.Log.setDev(self:GetChecked())
                 UI.refreshMessages()
             end
         )

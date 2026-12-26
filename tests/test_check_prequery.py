@@ -57,7 +57,7 @@ class PreQueryTests(unittest.TestCase):
 
 
 class QuickCheckTests(unittest.TestCase):
-    """The deals listed are old: one query takes out the stale ones before Check all or a scan."""
+    """Exercise the price query directly. An old list no longer starts it on its own."""
 
     def test_old_deals_nobody_sells_leave_first(self):
         run(BASE + r'''local gone = 10
@@ -69,6 +69,7 @@ class QuickCheckTests(unittest.TestCase):
         run(1)
         assert(count('SearchForItemKeys') == 0, 'a fresh list is not asked about')
         now = now + D.QUICK_AGE
+        assert(D.quickCheck(now))
         run(0.1)
         assert(count('SearchForItemKeys') == 1 and D.preFlight(), 'an old list: one query')
         browseAnswer(); run(0.1)
@@ -92,6 +93,7 @@ class QuickCheckTests(unittest.TestCase):
             return rows()
         end
         now = now + D.QUICK_AGE
+        assert(D.quickCheck(now))
         run(0.1)
         browseAnswer(); run(0.1)
         assert(not D.preFlight() and D.get('c:10') and #D.list == kept)''')
@@ -101,6 +103,7 @@ class QuickCheckTests(unittest.TestCase):
             if a.item == 10 then a.buyout = a.count * 5000 end
         end
         now = now + D.QUICK_AGE
+        assert(D.quickCheck(now))
         run(0.1)
         browseAnswer(); run(0.1)
         assert(not D.get('c:10') and #D.list > 0)''')
@@ -108,6 +111,7 @@ class QuickCheckTests(unittest.TestCase):
     def test_no_whole_answer_removes_nothing(self):
         run(BASE + r'''local kept = #D.list
         now = now + D.QUICK_AGE
+        assert(D.quickCheck(now))
         run(0.1)
         assert(D.preFlight())
         run(D.PRE_WAIT + 1)
@@ -115,6 +119,7 @@ class QuickCheckTests(unittest.TestCase):
 
     def test_a_click_does_not_wait_for_it(self):
         run(BASE + r'''now = now + D.QUICK_AGE
+        assert(D.quickCheck(now))
         run(0.1)
         assert(D.preFlight())
         D.verify(keys[1], nil, 'manual')

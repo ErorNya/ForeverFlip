@@ -168,6 +168,7 @@ class AnalyticsInFramesTests(unittest.TestCase):
         local history = F.Data.market(F.db, F.Engine.scope()).history
         for i = 1, 3000 do history['i:' .. (6000 + i)] = { scan = { at = now, market = 1000 + i } } end
         A.invalidate()
+        A.refresh("manual")
         local m, working = A.market()
         assert(working, 'not worked out in the call itself')
         local frames = 0
@@ -175,7 +176,7 @@ class AnalyticsInFramesTests(unittest.TestCase):
         assert(not working and m.items >= 3000 and frames > 1, 'ready after ' .. frames .. ' frames')
         A.invalidate()
         local old, again = A.market()
-        assert(again and old and old.items >= 3000, 'the previous lists stay on screen meanwhile')''')
+        assert(not again and A.status().pending and old and old.items >= 3000, 'the previous lists stay on screen meanwhile')''')
 
 
 if __name__ == "__main__":

@@ -147,6 +147,9 @@ one, or back. The footer shows the route and the bag slots it needs. **Other dir
 reverses the route before you start a trip, and **Houses** opens the Advisor's comparison. Scan both houses first,
 unless shared data newer than your scans covers them.
 
+**Update from history** here and in **Advisor → Houses** compares saved prices without asking
+the auction house for new ones. The comparison lasts until you log out or reload the interface.
+
 1. **Add to list.** The trip's items become shopping deals at the house you buy in.
 2. There, press **Check prices** and buy the deals.
 3. Walk to the other house and post from **Selling**. Until you are there, **Post next** and
@@ -380,8 +383,8 @@ Under the table, the selected deal is explained in one or two sentences:
 again until you remove it on **Shopping list → Hidden**. **Ignore seller** does the same for a seller's lots.
 A row shows its dimmed name and the word **Ignored** until the page is drawn again.
 
-With **Check deals automatically** on (Settings), Forever Flip checks the best unchecked deals
-by itself.
+Select an offer to check its price or press **Check all** for the list. An old list can contain
+lots that have already sold because Forever Flip no longer checks it on a timer.
 
 ## Buying
 
@@ -469,6 +472,9 @@ it become a deal again.
 Items (not stackable goods) can carry a bid. **Deals → Bids** lists auctions found by the last full
 scan that end within 2 hours (**Settings → Deal checks → Time left**) and whose next bid is well below what the item is worth. An item's
 worth is its vendor price, or its usual auction price after the cut if it sells.
+
+When Deals clears, these auctions disappear from **Bids** and **All**. Bids you placed stay in
+**Shopping list → My bids**. Run another **Full Scan** to find new offers.
 
 1. Click a row. The auction is read with an exact search (**Check price**), and the status turns
    **Ready** when a bid is still worth placing.
@@ -744,8 +750,10 @@ Under the figures:
 - **Profit by strategy**: **Current deals** shows what the offers of each strategy would bring now,
   **Purchased lots** what the lots you bought in the period turned into. Click a strategy to open it.
 
-**The market** of the current auction house, from the saved scans, is behind **Analytics → By item →
-Market**. Hover a list's name for what to do with it:
+Open **Analytics → By item → Market** for the current auction house. A full scan builds the lists
+and a quick scan updates items whose prices it confirms. After logging in or reloading the interface,
+press **Update from history** to build the lists from saved prices without a new scan.
+Hover a list's name to see what you can do with it.
 
 | List | Shows |
 |---|---|
@@ -968,8 +976,13 @@ one you meant. The field searches names and explanations, in Classic too.
 - **Deal checks** holds what an offer must pass before it is listed as a deal. See [Deal checks](#deal-checks).
 - **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
-- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, background checks and learning from your searches.
+- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, repeat scans and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
+  **Clear deals after closing** keeps offers for 3 minutes by default. Change the number of minutes
+  here. Reopening the same auction house in time stops the timer. Changing characters or using
+  `/reload` leaves it running. **Clear deals on exit** and **Clear deals when switching houses**
+  work independently. All three are on by default. They clear offers from **Bids** and **All**
+  along with the other deals. **My bids** and the price history used by Selling stay available.
 - **Sniper** sets the prices, the units on sale and the kinds of items the [sniper and the quick scan](#quick-scan) look at. The kinds hold for
   Deals too.
 - **Alerts** controls the [deal banner](#alerts), sounds, taskbar flash and chat messages.
@@ -985,7 +998,8 @@ one you meant. The field searches names and explanations, in Classic too.
   and reset options. Open **Diagnostics** to see how long each part of a full scan took and why
   offers were rejected. Use **Slow searches** to see what delayed a check. Turn on **DEV**
   to trace clicks, game events and frame timings while reproducing a problem. DEV keeps the
-  last 5,000 lines. Turn DEV off afterwards. **Show trace** and **Clear trace** let you review
+  last 5,000 lines. **DEV MODE** on the left stays through `/reload`. It turns off when you quit
+  the game. **Show trace** and **Clear trace** let you review
   and clear the log.
 
 Classic 3.5 has the same eleven pages in the same order, with the opening mode, starting tab and start page
@@ -1035,8 +1049,10 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Undercut by | 0% | How far below the cheapest other seller to post. 0 means one legal price step. |
 | Price floor | 90% | A floor for every post, of the usual price. 0 turns it off. |
 | Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. With 0 only a fake price, over 3 times the usual, is ignored. |
-| Search in the background | on | Off: the auction house is searched only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post. They also wait while another addon's auction page is open. |
-| Check deals automatically | off | Checks the best unchecked deals by itself when enabled; saved between logins. |
+| Search in the background | on | Off: repeated full scans and Sniper wait for a player action. Deal checks are started by a click, Check all, Quick Scan or Sniper. |
+| Clear deals after closing | on, 3 minutes | Offers expire while the auction house is closed. |
+| Clear deals on exit | on | Quitting the game clears offers from all houses. |
+| Clear deals when switching houses | on | Opening a different house clears offers from the previous one. |
 | Repeat full scans | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
 | Sniper between scans | on | See [Sniper](#sniper). |
 | Deal banner, Deal sound | on | See [Alerts](#alerts). |
@@ -1286,13 +1302,14 @@ On the **Settings → Scanning** page:
 
 | Control | What it does |
 |---|---|
-| Accept scans from guild and group | Off by default. Scans from other Forever Flip users of your realm are added to your history. |
-| Send my scans to the guild | Off by default. Each of your full scans is sent to the guild in the background. |
-| Send my price history: Guild / Group | Sends your price history once: per item the daily records of the last 7 days (cheapest and usual price, units listed, units seen sold), which hold every full scan of those days, and the prices of your last scan. Sending each scan would not fit: an addon message holds 255 characters and one scan already takes minutes. The addon asks first who reads the shorter form of 0x38 and sends the longer one only if somebody may have an older version. |
-| Player + Send | Sends it to one player. In WoW Forever write the name and the surname (whisper channel; they need Forever Flip and must accept shared scans). If they have the scan already or accept none, a message says it was not sent. It also says when nobody online has that name. |
+| Accept scans from other players | Off by default. Add scans sent by guild and group members or by whisper to your price history. Join the realm channel to receive scans there too. |
+| Join the realm channel | On by default. The hidden channel `ForeverFlipPrices` receives offers and requests. Joining, finishing a scan or hearing another player's request sends none of your prices. |
+| Send my price history | Choose a destination to send the latest full scan and seven days of prices, units listed and units seen sold. An older guild setting no longer sends scans for you. You can still send your history after Deals expires. |
+| Server | Offers your scan once on the realm channel. Forever Flip waits seven seconds for requests, then sends one copy in each format requested. If nobody asks, the offer ends. |
+| Guild / Group | Sends your history once to your guild or your current party or raid. Forever Flip asks who can read the shorter form and sends a longer copy if a player might need it. |
+| Player + Send | Enter one player's name and click Send. Include the surname in WoW Forever. The player needs Forever Flip and must accept scans. A message tells you if they already have the scan, decline it or are offline. |
 | Export as text / Import text | The price history as a text you can send anywhere, for example in Discord, and import on another account or by a friend. The import window does not show the pasted text, only how many characters came. After **Import** the prices are read while you play, and a message says when they are in. The text of a very large house is packed, and the other player needs 0x38 or newer to read it. |
 | Keep scans for Forever Flip Sync | Off by default; turn it on if you upload scans with Sync. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. Turned off, it drops the kept scans at the next login. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
-| Share with the whole realm | On by default. A hidden chat channel (`ForeverFlipPrices`, never shown in chat): after logging in Forever Flip asks who has a newer scan, one player answers and sends it, and everyone who is behind keeps it. Your new scans are offered the same way. |
 
 **Sync status** on the page shows the community data the Sync helper wrote, the newest scan of this
 house, how many of your scans wait for Sync and what you received.
@@ -1525,7 +1542,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | `/ff trace on` · `/ff trace off` · `/ff trace clear` | Enables/disables diagnostics or erases the stored trace and measurements. These three answer in the chat; every other `/ff trace` report opens the copy window. |
 | `/ff trace load` · `/ff trace actions` · `/ff trace memory` | Shows the game's current FPS with the addon's memory and time per frame, your last clicks and page changes with their times, or the item records each house holds open in memory. |
 | `/ff client` | Tries the newer game calls the addon uses once and lists which work, with the time to compress saved history. It also sends 30 whispers to your own character, which only the addon sees, and tells how many came back and how fast. The report opens within 40 seconds. |
-| `/ff dev` | Toggles detailed developer traces for actions and events; the basic trace remains separate. |
+| `/ff dev` | Toggles detailed traces of actions and events. Turning off DEV stops tracing. Use `/ff trace on` for the basic trace. |
 | `/ff stats rollback` | Restores the prior derived sales statistics for the current house, if a rebuild backup exists and is not still rebuilding. |
 | `/ff reset` | Opens a confirmation to clear saved addon data while preserving settings. |
 | `/ff look` | Prints UI layer/anchor diagnostics for the auction house category button. |

@@ -40,6 +40,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `scanLog` | list | The last 20 full-scan requests: `{ at, ended, outcome, count, other }`; outcome is read, no answer, list kept changing, dropped by the server, empty list, closed while waiting or closed while reading. |
 | `markets` | table | `markets[scope]`, one per auction house, where scope = `<realm>-Alliance`, `<realm>-Horde`, `<realm>-Neutral` (WoW Forever), or `<realm>-Server` (Retail). Hardcore realms add ` (HC)` to the realm. Connected realms resolve to the player's house scope. On Retail 12.1.7, 3.7.0 and the 3.8.0 betas saved a house per faction. At login those are joined under `-Server` (`Data.joinSides`), with the raw scans. |
 | `chars` | table | `chars[owner]`, one per character, where owner = `<realm>-<character>`. |
+| `bidCandidates` | optional table | `bidCandidates[scope] = { at, list }` holds offers from the last full scan for Bids and All. Clearing deals removes the entry for that house. The character keeps placed bids, their limits and plans in `chars[owner].bids`. |
 | `profileMoved` | string | The profile migration 19 moved. Cleared once the chat has said so. |
 | `ui` | table | `ui.section`: the last opened page. |
 | `cuts` | table | `cuts[scope]` = the auction cut learned from invoices (for example `0.05` or `0.15`). |
@@ -116,8 +117,12 @@ spend nothing.
 | `duration` | `0` | `0` = Auto. Values 1 to 3 select a listing time from `auctionDurations` in ascending order. Changing this choice leaves the maximum used by Deals alone. |
 | `autoScan` | `false` | Automatic full scan every 15 minutes; enabled in Settings. |
 | `sniper` | `false` | Watch for deals between scans. |
-| `autoVerify` | `false` | Check discovered deals in the background; enabled in Settings. |
-| `backgroundSearch` | `true` | `false`: the auction house is searched only on the player's click; the quick check, the sniper, automatic checks and scans wait. They also wait while another addon's auction page is open. |
+| `autoVerify` | `false` | Legacy value retained for older profiles. Deal checks now run from a click, Check all, Quick Scan or Sniper. |
+| `backgroundSearch` | `true` | `false`: repeated scans and Sniper wait for a player action. Deal checks never run as a periodic timer. |
+| `clearDeals` | `true` | Start the timer for Deals, including Bids, when the auction window closes. |
+| `clearDealsMinutes` | `3` | Minutes Deals remain available after closing. |
+| `clearDealsOnQuit` | `true` | Clear Deals on a confirmed full exit. Reload and character switching keep the deadline. |
+| `clearDealsOnSwitch` | `true` | Clear the previous auction house's Deals when switching houses. |
 | `reviewLeads` | `true` | Show review rows on Resale and To vendor. |
 | `alerts` | `true` | Show the deal banner. When disabled, notices stay in Forever Flip chat. |
 | `myProfile` | `nil` | The numbers, `units` and switches saved by Remember. Use mine reapplies them. An older profile of eight numbers still works. |
@@ -161,7 +166,7 @@ spend nothing.
 | `merchantBuyable` | `false` | Forever Flip's merchant window lists only goods in stock that the player can pay for. |
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
 | `shareReceive` | `false` | Merge full scans shared by guild and group members. |
-| `shareAuto` | `false` | Send each own full scan to the guild. |
+| `shareAuto` | `false` | Legacy value retained for older profiles. Outgoing scans are sent only after a manual button click. |
 | `rawScans` | `false` | Keep full scans for the Forever Flip Sync helper. |
 | `sniperNoGear` | `false` | Deals (all but the Disenchant page), the sniper and the quick scan leave equipment out, except the shopping list's. |
 | `sniperNoMaterials` | `false` | The same for trade goods, gems and reagents. |
@@ -171,7 +176,7 @@ spend nothing.
 | `sniperMinPrice` | `0` | The least a unit may cost for the sniper and the quick scan, in copper; `0` = off. |
 | `sniperMaxPrice` | `0` | The most a unit may cost for them; `0` = no limit. |
 | `sniperMinUnits` | `0` | The least units on sale of goods that stack, or a share of a full stack; `0` = off. |
-| `shareChannel` | `true` | Share full scans with every Forever Flip user of the realm over a hidden channel. |
+| `shareChannel` | `true` | Join the realm channel for receiving and manually offering scans. Joining never sends a scan by itself. |
 | `vendorMargin` | `0` | Percent off the client's vendor price while a merchant has not confirmed it (the old default of 20 is reset once, `vendorMarginReset`). |
 | `spendLimit` | `0` | Gold one auction house visit may spend on deals; `0` = no limit. |
 | `leaveLots` | `0` | Cheap units of a vendor deal left for other buyers. |
@@ -236,7 +241,7 @@ spend nothing.
 | `dealMinROI` | `0` | The least return any deal must bring; raises each kind's lower limit. `0` = off. |
 | `adaptivePrice` | `false` | Posts of an item that nearly always sells go up to 10% above the cheapest seller (Advisor -> Plan). |
 | `trace` | enabled unless `false` | Collect bounded trace records. A fresh install sets this to `false`. `/ff trace on` enables; `/ff trace off` disables. |
-| `dev` | off unless `true` | Include detailed actions, events, pages and frame timings in the trace. `/ff dev` toggles this mode. |
+| `dev` | off unless `true` | `/ff dev` toggles detailed actions, events, pages and frame timings. It stays on through a reload and is cleared on game exit. |
 
 The [tooltip controls](user-guide.md#item-tooltips) also save optional switches for individual
 lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendation`, `tooltipDemand`,
@@ -251,6 +256,8 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | `hz2` | Written by 0x37 and its betas and still read, all at once, at login. Up to 2,000 records and 1 MiB a string. Each string starts with `"2:"` and a `Data.encodeValue` table mapping single characters to repeated field names, small integers and timestamps. Each item key uses the ordinary encoding. Its record can use the short names too. |
 | `hz` | Earlier builds wrote `"1:"` and pairs of item keys and records using `Data.encodeValue`. `Data.openChunks` reads all three formats before the migrations. It keeps an unreadable string for recovery. |
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
+| `offersClosedAt` | Time the house closed. The timer includes time on the character screen. Reopening this house before expiry clears the timestamp. `lastOfferScope` on the account identifies the previous house even after a reload. |
+| `last.offersExpired` | Prevents rebuilding expired offers from saved prices. At login, `Data.open` drops any leftover `bidCandidates[scope]` for this house. The scan time, statistics, posting prices and history survive expiry. |
 | `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, saleBooks, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows. `saleBooks` keeps the last full scan's price counts and sales inputs for those deals and disenchanting materials. This optional cache is dropped first if the file exceeds its limit. The saved forecast remains valid for the same price, batch and duration. `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
 
 ### `hz3`

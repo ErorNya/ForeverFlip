@@ -1224,6 +1224,28 @@ local function packNumber(v)
     return string.format("%.17g", v)
 end
 
+-- The scan already holds triples of price, units and seller. Write the same text as packRows
+-- without making a table per lot. Only the last price can have sellers past the scan depth.
+function U.packScanLots(lots)
+    local out, n = {}, 0
+    for i = 1, #lots, 3 do
+        local unit, qty, owner = packNumber(lots[i]), packNumber(lots[i + 1]), lots[i + 2]
+        if not (unit and qty and plainName(owner)) then
+            return nil
+        end
+        n = n + 1
+        out[n] = unit .. FIELD_SEP .. qty .. FIELD_SEP .. FIELD_SEP .. FIELD_SEP .. (owner or "") .. FIELD_SEP
+    end
+    if lots.owners or lots.priceOwners then
+        local names = packNames(lots.owners or lots.priceOwners.owners)
+        if not names then
+            return nil
+        end
+        out[n] = out[n] .. (lots.owners and "c" or "p") .. NAME_SEP .. names
+    end
+    return table.concat(out, ROW_SEP)
+end
+
 function U.packRows(rows)
     if type(rows) ~= "table" then
         return nil

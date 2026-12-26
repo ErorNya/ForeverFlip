@@ -585,7 +585,7 @@ function UI.refresh()
             UI.standardAuctionButton:SetEnabled(UI.canShowStandardAuction())
         elseif UI.settingsTab == "keys" then
             UI.refreshKeys()
-        elseif UI.settingsTab == "share" then
+        elseif UI.settingsTab == "scan" then
             UI.refreshShare()
         elseif UI.settingsTab == "messages" then
             UI.refreshMessages()

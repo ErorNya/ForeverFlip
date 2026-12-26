@@ -20,7 +20,7 @@ S.RECOVER_MAX = 300 -- the longest the deferred rows are waited for, however slo
 -- progress stood at 271810 / 271839 for the whole S.RECOVER. Such rows count as unread.
 S.RECOVER_FEW = 100
 S.RECOVER_FEW_IDLE = 5
-S.PREFETCH = 400 -- item ids queued for loading per frame while the answer of a full scan is awaited
+S.PREFETCH = 400
 -- The most milliseconds a frame for reading the full scan's list, within the share of the frame it
 -- may use (E.WAITED_SHARE): 6 read 200 000 auctions in about a minute at 60 frames a second.
 -- While the player clicks or a price check is waited for, READ_SOFT_MS (a purchase: 2).
@@ -543,7 +543,7 @@ local function beginReading(j, total)
     end
     j.state, j.total = "reading", total
     F.Engine.dirty = true
-    j.prefetchSeen, j.prefetchKey = nil, nil
+    j.prefetch = nil
     -- Every caller holds a part back (S.isShort): what is read here is the whole list.
     local early = j.index or 0
     if early > total or early > 0 and rowsMoved(j) then
@@ -832,52 +832,64 @@ local function giveUp(j, id, rows)
     j.missing[id] = true
 end
 
--- While the answer of a full scan is awaited (2 to 10 minutes), the data of the items this house
--- listed before is asked for, a slice of S.PREFETCH ids a frame. Rows of uncached items wait for
--- their data during reading; most of it is now in the client when the list arrives. These are item
--- data requests (F.AH.requestItem, paced by F.AH.pump), not auction house messages: the auction
--- house throttle is not touched, and cached items are not asked for again.
+-- On a cold client some items would arrive seconds after the last row. Give the last scan the
+-- first free places during the server wait. Do not open the whole saved history just to warm the
+-- cache. Rows of a new item still request their ID when ingest reaches them.
 local function prefetch(j)
-    if j.prefetched then
+    if j.prefetched or j.index then
         return
     end
-    local history = F.Data.market(F.db, j.scope).history
-    -- Items whose rows can be read without their data (F.AH.keptKind) are asked for last: it still
-    -- brings their names and current vendor prices.
-    local seen, late = j.prefetchSeen or {}, j.prefetchLate or {}
-    local key = j.prefetchKey
-    if key and history[key] == nil then
-        key = nil
+    local room = F.AH.prefetchRoom()
+    if room <= 0 then
+        return
+    end
+    local p = j.prefetch
+    if not p then
+        local last = S.last
+        local since = clock() - S.PEAK_AGE
+        local listed = last and last.scope == j.scope and (last.at or 0) >= since and last.listed
+        if not listed then
+            j.prefetched = true
+            return
+        end
+        p = { listed = listed, seen = {}, known = {} }
+        j.prefetch = p
     end
     local done = budget(2, S.PREFETCH)
     for _ = 1, S.PREFETCH do
-        if not j.prefetchedKeys then
-            key = next(history, key)
-            j.prefetchedKeys = key == nil or nil
-        end
-        if j.prefetchedKeys then
-            local id = table.remove(late)
+        local id
+        if not p.listed then
+            id = table.remove(p.known)
             if not id then
-                j.prefetched, j.prefetchSeen, j.prefetchLate, j.prefetchKey = true, nil, nil, nil
+                j.prefetched, j.prefetch = true, nil
                 return
             end
-            F.AH.requestItem(id)
         else
-            local id = type(key) == "string" and tonumber(key:match("^[gci]:(%d+)"))
-            if id and not seen[id] then
-                seen[id] = true
-                if F.AH.keptKind(id) then
-                    late[#late + 1] = id
-                else
-                    F.AH.requestItem(id)
+            local source = p.listed
+            local key = next(source, p.key and source[p.key] and p.key or nil)
+            p.key = key
+            if key == nil then
+                p.listed, p.seen = nil, nil
+            else
+                local item = type(key) == "string" and tonumber(key:match("^[gci]:(%d+)"))
+                if item and not p.seen[item] then
+                    p.seen[item] = true
+                    if F.AH.keptKind(item) then
+                        p.known[#p.known + 1] = item
+                    else
+                        id = item
+                    end
                 end
             end
         end
-        if done() then
-            break
+        if id then
+            F.AH.requestItem(id)
+            room = room - 1
+        end
+        if room <= 0 or done() then
+            return
         end
     end
-    j.prefetchSeen, j.prefetchLate, j.prefetchKey = seen, late, key
 end
 
 -- True when the game holds the item's data (else it is asked for, paced by F.AH.requestItem).
@@ -905,8 +917,13 @@ local function ingest(j, r, held, mine, name)
             giveUp(j, r.id, 1)
             return true
         end
-        F.AH.requestItem(r.id)
-        held[r.id] = true
+        -- One item can have thousands of lots. Recovery retries the ID if its answer is late.
+        if not held[r.id] then
+            if not F.AH.itemPending(r.id) then
+                F.AH.requestItem(r.id)
+            end
+            held[r.id] = true
+        end
         return false
     end
     if held[r.id] then
@@ -941,7 +958,10 @@ local function ingest(j, r, held, mine, name)
     end
     local g = j.groups[key]
     if not g then
-        g = { key = key, kind = kind, id = r.id, link = r.link, rows = {}, buckets = {}, units = 0 }
+        g = { key = key, kind = kind, id = r.id, link = r.link, lots = {}, buckets = {}, units = 0 }
+        if r.kept and not F.AH.itemPending(r.id) then
+            F.AH.requestItem(r.id) -- refresh the name and vendor price without holding up this lot
+        end
         j.groups[key] = g
         j.order[#j.order + 1] = key
         -- Record this scan's material prices before valuing gear, even if the server sent
@@ -982,24 +1002,27 @@ local function ingest(j, r, held, mine, name)
         end
     end
     g.units = g.units + r.count
-    local rows = g.rows
-    if #rows < j.keepRows then
-        rows[#rows + 1] = { unit = unit, qty = r.count, owner = r.owner }
+    -- Keep the exact price, units and seller together. The false seller keeps the array dense
+    -- even when the game gave no name. The order of ties matters to individual auctions.
+    local lots = g.lots
+    local n = #lots
+    if n < j.keepRows * 3 then
+        lots[n + 1], lots[n + 2], lots[n + 3] = unit, r.count, r.owner or false
         j.retainedRows = (j.retainedRows or 0) + 1
     else
         if not g.worst then
             local w, at = -1, nil
-            for n, v in ipairs(rows) do
-                if v.unit > w then
-                    w, at = v.unit, n
+            for i = 1, n, 3 do
+                if lots[i] > w then
+                    w, at = lots[i], i
                 end
             end
             g.worst, g.worstUnit = at, w
         end
         if unit < g.worstUnit then
-            local row = rows[g.worst]
-            F.Sellers.overflow(g, row.unit, row.owner, row.qty)
-            row.unit, row.qty, row.owner = unit, r.count, r.owner
+            local i = g.worst
+            F.Sellers.overflow(g, lots[i], lots[i + 2], lots[i + 1])
+            lots[i], lots[i + 1], lots[i + 2] = unit, r.count, r.owner or false
             g.worst = nil
         elseif unit == g.worstUnit then
             F.Sellers.overflow(g, unit, r.owner, r.count)
@@ -1108,10 +1131,44 @@ S.COMPACT_AT = 512
 S.ROW_SOFT_BYTES = 1024 * 1024
 local ESTIMATED_ROW_BYTES = 128
 
+-- Only the current item's rows are needed for sorting and evaluation. The scratch rows belong
+-- to one frame. Deals keep their own lots and seller lists, and other readers get fresh rows.
+local function lotRows(lots, scratch)
+    local rows = scratch or {}
+    local n = 0
+    for i = 1, #lots, 3 do
+        n = n + 1
+        local row = rows[n]
+        if not row then
+            row = {}
+            rows[n] = row
+        end
+        row.unit, row.qty, row.owner = lots[i], lots[i + 1], lots[i + 2] or nil
+    end
+    if lots.owners then
+        rows[n].owners = lots.owners
+    elseif lots.priceOwners then
+        rows[n].priceOwners = lots.priceOwners
+    end
+    return rows
+end
+
+local function clearScratch(rows)
+    for i = 1, #rows do
+        local r = rows[i]
+        r.unit, r.qty, r.owner, r.owners, r.priceOwners = nil, nil, nil, nil, nil
+    end
+end
+
+local function groupRows(g)
+    return g.lots and lotRows(g.lots) or U.unpackRows(g.packedRows)
+end
+
 local function openGroup(g, k)
     if k == "rows" then
-        local rows = U.unpackRows(g.packedRows)
+        local rows = groupRows(g)
         setmetatable(g, nil)
+        g.lots = nil
         g.rows, g.packedRows, g.keptUnits, g.keptLow = rows, nil, nil, nil
         return rows
     end
@@ -1119,9 +1176,27 @@ end
 
 local liveGroup = { __index = openGroup }
 
-local function compactGroup(g)
+local function compactGroup(g, single)
+    if g.packedRows then
+        return
+    end
+    if g.lots then
+        local lots = g.lots
+        local packed = U.packScanLots(lots)
+        if packed then
+            local n, units = #lots / 3, 0
+            for i = 1, #lots, 3 do
+                units = units + lots[i + 1]
+            end
+            g.keptUnits, g.keptLow = units, lots[1]
+            g.packedRows, g.lots = packed, nil
+            setmetatable(g, liveGroup)
+            return n
+        end
+        return
+    end
     local rows = g.rows
-    if #rows < 2 then
+    if not rows or #rows == 0 or #rows == 1 and not single then
         return
     end
     local packed = U.packRows(rows)
@@ -1177,10 +1252,20 @@ local function finish(j, done)
     end
     local slice = { why = {}, reviews = j.reviews, waitGear = j.waitGear }
     local dayPool = j.compact and {}
+    local scratch = {}
     while j.cursor <= #j.order do
         local key = j.order[j.cursor]
         j.cursor = j.cursor + 1
         local g = j.groups[key]
+        local lots = g.lots
+        local keepFlat = (j.compact or j.denseRows) and #lots > 3
+        if keepFlat then
+            for i = #scratch, #lots / 3 + 1, -1 do
+                scratch[i] = nil
+            end
+        end
+        g.rows, g.lots = lotRows(lots, keepFlat and scratch), nil
+        g.worst, g.worstUnit = nil, nil
         if #g.rows > 1 then
             table.sort(g.rows, cheaper)
         end
@@ -1346,10 +1431,24 @@ local function finish(j, done)
                 dayPool = {}
             end
         end
-        if j.compact and vendorKnown then
-            j.wide[#j.wide + 1] = g -- its lots are packed with the sales tables (packLoose)
-        elseif j.denseRows then
-            j.packedRows = j.packedRows + (compactGroup(g) or 0)
+        if keepFlat then
+            local units = 0
+            for i, row in ipairs(scratch) do
+                local k = i * 3
+                lots[k - 2], lots[k - 1], lots[k] = row.unit, row.qty, row.owner or false
+                units = units + row.qty
+            end
+            local tail = scratch[#scratch]
+            lots.owners, lots.priceOwners = tail.owners, tail.priceOwners
+            g.lots, g.rows = lots, nil
+            g.keptUnits, g.keptLow = units, low
+            setmetatable(g, liveGroup)
+            clearScratch(scratch)
+            if j.compact and vendorKnown then
+                j.wide[#j.wide + 1] = g
+            elseif j.denseRows then
+                j.packedRows = j.packedRows + (compactGroup(g) or 0)
+            end
         end
         if done() then
             return false
@@ -1820,6 +1919,9 @@ end
 -- Reuse recent rows after a wallet or preset change. Keep live checks and
 -- purchases made since the scan intact.
 function S.scheduleReprice(last, settingsChanged, forceOld)
+    if last.offersExpired then
+        return
+    end
     local listed = {}
     for _, d in ipairs(F.Deals.list) do
         listed[d.key] = d
@@ -1841,7 +1943,10 @@ end
 -- next scan or /reload. True without a scan of this house too, when there is nothing to miss.
 function S.canReprice()
     local last = S.last
-    return S.job ~= nil or not last or last.scope ~= F.Engine.scope() or (last.groups or last.profileGroups) ~= nil
+    return S.job ~= nil
+        or not last
+        or last.scope ~= F.Engine.scope()
+        or not last.offersExpired and (last.groups or last.profileGroups) ~= nil
 end
 
 function S.onSettings(keepVendor, forceOld)
@@ -1852,6 +1957,7 @@ function S.onSettings(keepVendor, forceOld)
     local loaded = not S.job
         and last
         and last.scope == F.Engine.scope()
+        and not last.offersExpired
         and (last.groups or forceOld and last.profileGroups)
     local fresh = loaded and clock() - last.at <= 300
     for _, d in ipairs(F.Deals.list) do
@@ -2528,16 +2634,16 @@ end
 -- A row with anything but its price, units and sellers is kept as it was.
 -- A kept group as the scan left it: its rows read back when packed.
 function S.unpackGroup(g)
-    if not g.packedRows then
+    if not g.packedRows and not g.lots then
         return g
     end
     local out = {}
     for k, v in pairs(g) do
-        if k ~= "packedRows" then
+        if k ~= "packedRows" and k ~= "lots" then
             out[k] = v
         end
     end
-    out.rows = U.unpackRows(g.packedRows)
+    out.rows = groupRows(g)
     return out
 end
 
@@ -2553,7 +2659,7 @@ end
 
 function S.packProfile(g)
     -- Other consumers may still hold the live group and need its lazy rows.
-    local packed = rawget(g, "packedRows") or U.packRows(rawget(g, "rows"))
+    local packed = g.packedRows or g.lots and U.packScanLots(g.lots) or U.packRows(rawget(g, "rows"))
     if not packed then
         return g
     end
@@ -2664,6 +2770,7 @@ local function readArriving(j)
     if not j.index then
         openRows(j)
     end
+    j.firstReadAt, j.prefetch = j.firstReadAt or j.readAt or clock(), nil
     readRows(j, ready, true)
 end
 
@@ -2672,6 +2779,53 @@ local function endWait(j)
     F.AH.releaseQuery(j)
     releaseGroups(j)
     S.job = nil
+end
+
+-- A price check or a visit to Selling can open the rows again. After closing, pack those too,
+-- including single lots. Keep the five-minute posting prices and the profile index independent.
+local groupLists = { "groups", "checkedGroups", "profileGroups" }
+function S.compactClosed()
+    local last = S.last
+    if
+        last
+        and not last.closedPack
+        and (last.groups or last.checkedGroups or last.profileGroups and not last.packed)
+    then
+        last.closedPack = { list = 1 }
+    end
+end
+
+local function packClosed(last)
+    if F.AH.isOpen() then
+        last.closedPack = nil
+        return
+    end
+    if InCombatLockdown and InCombatLockdown() or F.Trade.busy() or F.Trade.postingNow() then
+        return
+    end
+    local p, done = last.closedPack, budget(2, 50, 1)
+    while groupLists[p.list] do
+        local groups = last[groupLists[p.list]]
+        if groups and F.Data.held(groups) then
+            return
+        end
+        local key = groups and next(groups, p.key and groups[p.key] and p.key or nil)
+        if key then
+            local g = groups[key]
+            if F.Data.held(g) then
+                return
+            end
+            compactGroup(g, true)
+            p.key = key
+            if done() then
+                return
+            end
+        else
+            p.list, p.key = p.list + 1, nil
+        end
+    end
+    last.closedPack = nil
+    F.Engine.gc.asked = "rest"
 end
 
 -- A closed house may still have a list to finish or pack, or a saved review to restore.
@@ -2686,7 +2840,7 @@ function S.stepDue()
     if not last then
         return false
     end
-    if last.restoreReviews or last.checkDeposits and last.scope == F.Engine.scope() then
+    if last.closedPack or last.restoreReviews or last.checkDeposits and last.scope == F.Engine.scope() then
         return true
     end
     if last.groups or last.checkedGroups or last.profileGroups and not last.packed then
@@ -2769,6 +2923,8 @@ local function stepScan()
         reprice()
         if S.loose and not S.repricing then
             packLoose()
+        elseif last and last.closedPack and not S.repricing then
+            packClosed(last)
         end
         return
     end
@@ -2843,7 +2999,7 @@ local function stepScan()
             return
         end
         j.state, j.recoverUntil, j.recoverCap = "recovering", now + S.RECOVER, now + S.RECOVER_MAX
-        j.recoverNews = now
+        j.recoverNews, j.readDone = now, now
         traceWait(j, "scan.waits")
         return
     end
@@ -2918,16 +3074,6 @@ local function stepScan()
             j.packedRows,
             F.Log.kb()
         )
-        local readAt = j.readAt or j.finishAt
-        j.stats.timing = {
-            queue = j.queued or 0,
-            answer = math.max(0, readAt - (j.at or readAt)),
-            read = math.max(0, j.finishAt - readAt),
-            evaluate = math.max(0, clock() - j.finishAt),
-        }
-        for phase, seconds in pairs(j.stats.timing) do
-            F.Log.stat("scan." .. phase .. ".s", seconds)
-        end
         S.last = {
             at = j.finishAt,
             wallet = F.Engine.wallet(),
@@ -2976,6 +3122,22 @@ local function stepScan()
             F.Analytics.invalidate()
         end
         F.Log.action("scan.end.deals", F.Deals.replace, j.deals, j.scope, j.unread)
+        -- Count the wait from the click through publishing the deals. A growing list may already
+        -- be read while the server is sending it, so count that time only once.
+        local ready = clock()
+        local readAt = j.firstReadAt or j.readAt or j.finishAt
+        local readDone = j.readDone or j.finishAt
+        j.stats.timing = {
+            queue = j.queued or 0,
+            answer = math.max(0, readAt - (j.at or readAt)),
+            read = math.max(0, readDone - readAt),
+            items = math.max(0, j.finishAt - readDone),
+            evaluate = math.max(0, ready - j.finishAt),
+            total = (j.queued or 0) + math.max(0, ready - (j.at or readAt)),
+        }
+        for phase, seconds in pairs(j.stats.timing) do
+            F.Log.stat("scan." .. phase .. ".s", seconds)
+        end
         trackDeposits(S.last)
         if j.limitsChanged then
             S.scheduleReprice(S.last, true, true)
@@ -2984,13 +3146,21 @@ local function stepScan()
         -- The scan is put into the saved data on logout and when another house opens (S.save), not
         -- here: the game writes saved data only then, and copying it is the costliest end step.
         F.Engine.notify("scan_done")
+        if not j.discardOffers then
+            F.Log.action("scan.end.analytics", F.Analytics.onFullScan, j.scope)
+        end
         if F.Trade.afterScan then
             local ok, err = pcall(F.Log.action, "scan.end.trade", F.Trade.afterScan)
             if not ok then
                 F.Engine.report("scan.end.trade: " .. tostring(err))
             end
         end
-        F.Log.action("scan.end.share", F.Share.afterScan)
+        if j.discardOffers then
+            S.expireOffers(j.scope)
+        end
+        if not F.AH.isOpen() then
+            S.compactClosed()
+        end
         -- Finished after its house closed (S.stop) and another one opened meanwhile, which then
         -- could not restore its own scan (S.restore waits for a running job): it does so now.
         if F.AH.isOpen() and j.scope ~= F.Engine.scope() then
@@ -3072,6 +3242,36 @@ local function saveRoute(route)
     return copy
 end
 
+-- Keep the market snapshot for Selling, sales comparisons and manual sharing.
+-- In particular, the five-minute price cache can outlive a three-minute deal.
+function S.expireOffers(scope)
+    local market = F.db.markets[scope]
+    local saved = market and market.last
+    if type(saved) == "table" then
+        saved.deals, saved.pool, saved.reviews, saved.saleBooks, saved.hot = nil, nil, nil, nil, nil
+        saved.offersExpired = true
+    end
+    if S.job and S.job.scope == scope then
+        S.job.discardOffers = true
+    end
+    local last = S.last
+    if last and last.scope == scope then
+        stopReprice()
+        last.offersExpired, last.restoreReviews, last.resumeLimits = true, nil, nil
+        last.waitVendor, last.waitGear, last.profileGroups = {}, nil, nil
+        last.pendingDeposits, last.checkDeposits, last.purchased = nil, nil, nil
+        last.reviews, last.saleBooks = F.Deals.reviewIndex(), {}
+        S.hot = {}
+    end
+    if beforeScan and beforeScan.scope == scope then
+        beforeScan = nil
+    end
+    F.Bids.expireCandidates(scope)
+    F.Deals.expire(scope)
+    F.Engine.emit("dealsExpired", scope)
+    F.Engine.gc.asked = "rest"
+end
+
 function S.save()
     local last = S.last
     if not last or not F.db then
@@ -3119,6 +3319,7 @@ function S.save()
         ownUnits = last.ownUnits,
         stats = U.copy(last.stats),
         reviews = U.copy(last.reviews),
+        offersExpired = last.offersExpired,
         deals = deals,
         saleBooks = books,
         pool = pool,
@@ -3245,6 +3446,9 @@ function S.restore(scope)
         S.save()
         S.last, S.hot = nil, {}
         F.Deals.replace({}, scope)
+    elseif F.Deals.scope and F.Deals.scope ~= scope then
+        -- A Quick Scan can have a list before the first full scan.
+        F.Deals.replace({}, scope)
     end
     local market = F.Data.market(F.db, scope)
     local saved = market.last
@@ -3303,11 +3507,13 @@ function S.restore(scope)
         ownersKnown = saved.ownersKnown == true,
         ownUnits = type(saved.ownUnits) == "table" and saved.ownUnits or {},
         stats = saved.stats,
+        offersExpired = saved.offersExpired,
         reviews = reviews or F.Deals.reviewIndex(),
         waitVendor = waitVendor,
     }
     if
         (not reviews or gearOnly)
+        and not saved.offersExpired
         and not saved.partial
         and U.finite(saved.at)
         and saved.at <= clock()

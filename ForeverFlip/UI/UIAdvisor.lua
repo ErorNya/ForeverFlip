@@ -585,6 +585,7 @@ function UI.createAdvisor(p)
     local bar = UI.actionBar(p)
     UI.advisorBar = bar
     UI.advisorButtons = {}
+    UI.advisorButtons.history = button(bar, "Update from history", 155, UI.common.updateFromHistory)
     -- The page where the row chosen is traded.
     UI.advisorGo = button(bar, "For sale", 118, function()
         local go = GO[UI.advisorView]
@@ -640,17 +641,23 @@ local function layoutPage()
     local plan = view == "plan"
     local guard = plan and F.Advisor.hardcore()
     UI.advisorFoot:SetShown(not plan)
+    UI.advisorFoot.note:SetText("")
     UI.advisorInsight.frame:SetShown(not plan)
     UI.advisorBar:SetShown(not plan or guard)
     UI.advisorGo:SetShown(not plan)
     UI.advisorGo:SetText(L(GO[view] and GO[view][1] or "For sale"))
     UI.advisorButtons.hardcore:SetShown(guard)
+    UI.advisorButtons.history:SetShown(view == "houses")
     UI.advisorButtons.sellers:SetShown(view == "rivals")
     UI.advisorKind:SetShown(view == "gather" or view == "stock")
     if view == "gather" or view == "stock" then
         UI.advisorKind.show()
     end
-    UI.barButtons(UI.advisorBar, { UI.advisorKind }, { UI.advisorMore, UI.advisorButtons.hardcore, UI.advisorGo })
+    UI.barButtons(
+        UI.advisorBar,
+        { UI.advisorKind, UI.advisorButtons.history },
+        { UI.advisorMore, UI.advisorButtons.hardcore, UI.advisorGo }
+    )
     list.footerHeight = plan and 0 or UI.TABLE_FOOT
     list.roomHeight = nil
     if not plan then
@@ -901,9 +908,12 @@ end
 
 function refresh.houses(t)
     local all, scopes = F.Advisor.houses("page")
-    local comparing = not all and F.Advisor.housesJob
+    local status = F.Advisor.housesStatus()
+    UI.advisorButtons.history:SetEnabled(not status.working)
     all = F.Advisor.visible("houses", all or {})
     local note = string.format(L("Houses scanned on this realm: %d."), scopes)
+        .. "  ·  "
+        .. UI.common.reportAge(status, "Comparing auction houses…")
         .. "\n"
         .. L(
             "A faction house and the neutral one can be used by one character: buy in one, carry it, post in the other. The neutral house takes 15%, a faction house 5%."
@@ -936,10 +946,16 @@ function refresh.houses(t)
         r.cols[7]:SetText(math.max(0, e.carryMost))
         r.cols[8]:SetText(e.fresh and ago(e.at) or UI.C.dim .. ago(e.at) .. "|r")
     end, note)
+    UI.advisorFoot.note:SetText(UI.common.reportAge(status, "Comparing auction houses…"))
+    if not status.calculated then
+        UI.advisorFoot.tiles[1]:set("—", nil, note)
+    end
     if #all > 0 then
         t.empty:Hide()
-    elseif comparing then
+    elseif status.working then
         t.explain(L("Comparing auction houses…"))
+    elseif not status.calculated then
+        t.explain(L("No market calculation yet. Run a full scan or update from history."))
     else
         t.explain(
             scopes < 2
@@ -1173,12 +1189,12 @@ function UI.refreshAdvisor()
     end
     -- Compared in the background: at once it stopped the game for two to three seconds on the first
     -- visit. The count joins the menu once the rows are there (Advisor.housesStep redraws the page).
-    if view ~= "houses" and not UI.advisorCounts.houses then
+    if view ~= "houses" then
         local rows = F.Advisor.houses("count")
         UI.advisorCounts.houses = rows and #rows
     end
     UI.advisorCounts[view] = view == "plan" and UI.advisorPlanCount or t.count
-    if view == "houses" and F.Advisor.housesJob and t.count == 0 then
+    if view == "houses" and not F.Advisor.housesStatus().calculated then
         UI.advisorCounts.houses = nil -- still comparing: no count yet, not a count of none
     end
     if UI.theme and UI.theme.chipCount then

@@ -37,13 +37,12 @@ class IdleDispatchTests(unittest.TestCase):
 
     def test_callbacks_reschedule_the_first_wait_and_wake_a_later_service_this_frame(self):
         run(START + """
-        A.SYNC=0
         F.Data.market(F.db,E.scope()).history['c:10'] = {}
         local calls={}
         Sh.later(8,function() calls[#calls+1]='last' end)
         Sh.later(2,function()
             calls[#calls+1]='first'
-            A.market()
+            A.refresh('manual')
             Sh.later(1,function() calls[#calls+1]='next' end)
         end)
         now=now+1
@@ -52,7 +51,9 @@ class IdleDispatchTests(unittest.TestCase):
         now=now+1
         E.update(.01)
         assert(table.concat(calls)== 'first')
-        assert(not A.stepDue() and F.db.traceStats['part.Analytics.step.ms'].n==1)
+        assert(F.db.traceStats['part.Analytics.step.ms'].n==1)
+        while A.stepDue() do A.step() end
+        assert(A.market())
         now=now+1
         E.update(.01)
         assert(table.concat(calls)=='firstnext')
@@ -92,18 +93,16 @@ class IdleDispatchTests(unittest.TestCase):
         assert(not S.stepDue())
         """)
 
-    def test_house_quick_check_and_sniper_wake_on_their_own_deadlines(self):
+    def test_only_the_sniper_wakes_while_deals_age(self):
         run(START + """
         enableBrowse(50)
         fullScan()
         now = D.listAt + D.QUICK_AGE - 1
         assert(not D.stepDue(true))
         now=now+1
-        assert(D.stepDue(true))
+        assert(not D.stepDue(true))
         E.update(.01)
-        assert(D.pre and D.pre.quick)
-        browseAnswer()
-        E.update(.01)
+        assert(not D.pre and not D.search)
         F.db.settings.sniper=true
         F.Sniper.nextRound, F.Sniper.lastKeys=GetTime()+.25, GetTime()
         E.update(.01)

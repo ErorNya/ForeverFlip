@@ -43,8 +43,9 @@ assert(c.bids[88] and not c.bids[88].key, 'no key before the item is loaded')
 
 
 class CandidateTests(unittest.TestCase):
-    def test_each_house_lists_its_own_candidates(self):
+    def test_each_house_lists_its_own_candidates_when_retention_is_enabled(self):
         run(BIDS + '''assert(#B.current() == 1)
+        F.db.settings.clearDeals, F.db.settings.clearDealsOnSwitch = false, false
         fire('AUCTION_HOUSE_CLOSED'); now = now + 600
         function GetSubZoneText() return 'Gadgetzan' end
         fire('AUCTION_HOUSE_SHOW')

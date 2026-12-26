@@ -283,6 +283,8 @@ class HouseTests(unittest.TestCase):
         for _ = 1, 40 do M.recordSales(nh, { [300] = 1 }, 3600, now) end
         nh.scan = { at = now, market = 300, above = { 0, 0, 0, 0 } }
         neutral.history['c:10'] = nh
+        A.requestHouses('manual')
+        while A.housesJob do A.housesStep() end
         local list, scopes = A.houses()
         assert(scopes == 2, scopes)
         local row = list[1]
@@ -632,19 +634,25 @@ class AuditTests(unittest.TestCase):
         local calls = 0
         local real = A.compareHouses
         A.compareHouses = function() calls = calls + 1 return real() end
-        local first = A.houses(); A.houses()
-        assert(calls == 1, 'once within the cache time')
+        assert(not A.houses() and not A.housesJob, 'a read cannot start the first comparison')
+        A.requestHouses('manual')
+        while A.housesJob do A.housesStep() end
+        local first = assert(A.houses())
+        assert(calls == 0, 'the first calculation runs in slices')
         now = now + A.CACHE_SECONDS + 1
         assert(A.houses() == first and not A.housesJob, 'kept while no house has new data: a page redraw no longer builds it again')
         F.Data.market(F.db, F.Engine.scope()).siteAt = now
+        assert(A.houses() == first and not A.housesJob)
+        A.requestHouses('manual')
         assert(A.houses() == first and A.housesJob, 'new prices: the last list is shown while the next is built')
-        assert(calls == 1, 'in frame slices, not at once')
+        assert(calls == 0, 'in frame slices, not at once')
         local steps = 0
         while A.housesJob and steps < 400 do A.housesStep(); steps = steps + 1 end
         local second = A.houses()
         assert(second ~= first and not A.housesJob, 'the new list once it is done')
         now = now + A.HOUSES_SECONDS + 1
-        assert(A.houses() == second and A.housesJob, 'and again once it is old, for the age of its prices')
+        assert(A.houses() == second and not A.housesJob, 'time alone never restarts it')
+        A.requestHouses('manual')
         while A.housesJob do A.housesStep() end
         local third = A.houses()
         assert(third ~= second)

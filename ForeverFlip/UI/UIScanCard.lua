@@ -182,6 +182,7 @@ function UI.common.paintScanCard()
     local C, last = UI.theme.rgb, F.Scan.last
     local all, _, checked, ready, info = UI.dealCount("all")
     local set = UI.common.setRowText
+    set(card.title, F.Log.dev() and "|cffffb347" .. L("DEV MODE") .. "|r" or L("Last scan"))
     set(card.age, F.Scan.busy() and L("running…") or last and UI.age(last.at, true) or L("Not scanned"))
     set(card.figures[1], grouped(last and last.total))
     set(card.figures[2], grouped(last and last.stats and last.stats.items))

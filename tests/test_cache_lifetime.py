@@ -157,11 +157,15 @@ class CacheLifetimeTests(unittest.TestCase):
         local h={scan={at=now,market=1000},flow={hours=24,sold={2,2,2,2},pairs=3,at=now,market=1000},
           t={w={1,1,1,1,1,1,1},wn={1,1,1,1,1,1,1},p={0.8,1,1.2,1},pn={2,2,2,2}}}
         F.Data.market(F.db,F.Engine.scope()).history['c:10']=h
+        F.Analytics.refresh("manual"); F.Analytics.build()
         local first=F.Analytics.market(now)
         assert(F.Analytics.market(now+1)==first,'same-minute reads reuse the cache')
         local later=F.Analytics.market(now+6*3600)
-        assert(later.liquid[1].timing.now==M.timing(h,now+6*3600).now,'timing follows current time')
-        assert(later.liquid[1].timing.now~=first.liquid[1].timing.now,'a new timing slot is recalculated')''')
+        assert(later==first,'clock reads do not rebuild market lists')
+        assert(later.liquid[1].timing.now==first.liquid[1].timing.now,'timing waits for an explicit update')
+        F.Analytics.refresh("manual", now+6*3600); F.Analytics.build()
+        local refreshed=F.Analytics.market(now+6*3600)
+        assert(refreshed.liquid[1].timing.now==M.timing(h,now+6*3600).now,'manual timing update uses the requested time')''')
 
 
 if __name__ == '__main__':

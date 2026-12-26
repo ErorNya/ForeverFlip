@@ -57,10 +57,8 @@ local START_PAGES = {
         { "sniperNoGear" },
         { "learnBrowsing" },
         { "backgroundSearch" },
-        { "autoVerify" },
         { "rawScans" },
         { "shareReceive" },
-        { "shareAuto" },
         { "shareChannel" },
     },
     {
@@ -870,7 +868,6 @@ end
 local function scanStep(page)
     local work = panel(page, "Background work", "refresh-cw", 72.9, 29.9, 43)
     switchRow(work, "backgroundSearch", "Search in the background", "Turn off to search only when you click")
-    switchRow(work, "autoVerify", "Check deals automatically", "One search per second", true)
     switchRow(
         work,
         "autoScan",
@@ -986,7 +983,6 @@ local function reviewStep(page)
     })
     review("Scanning", "search", 350.3, "Edit", 4, {
         switched("Background", "backgroundSearch"),
-        switched("Deal checks", "autoVerify", true),
         switched("Repeat scans", "autoScan", true),
         switched("Sniper", "sniper", true),
         switched("Learn prices", "learnBrowsing"),
@@ -1518,7 +1514,7 @@ local function applyStart()
     end
 end
 
-local SWITCHES = { "backgroundSearch", "autoVerify", "autoScan", "sniper", "learnBrowsing", "rawScans", "alerts" }
+local SWITCHES = { "backgroundSearch", "autoScan", "sniper", "learnBrowsing", "rawScans", "alerts" }
 local function applyDraft()
     local s, d = F.db.settings, w.draft
     applyRules()

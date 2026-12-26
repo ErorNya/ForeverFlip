@@ -139,7 +139,6 @@ class ScanTextTests(unittest.TestCase):
     def test_a_scan_still_being_written_opens_when_it_is_ready(self):
         run(MANY + BOX + '''
         addHistory(3000, 7); fullScan()
-        Sh.built = nil
         local t = 0
         debugprofilestop = function() t = t + 0.05 return t end
         UI.exportScan()
@@ -147,10 +146,13 @@ class ScanTextTests(unittest.TestCase):
         local frames = 0
         while not UI.exportFrame and frames < 5000 do frames = frames + 1 run(0.05) end
         assert(frames < 5000 and copied(UI.exportFrame.box) == Sh.encode(Sh.snapshot()))
-        F.Data.market(F.db, F.Engine.scope()).history, F.Engine.message, Sh.built = {}, nil, nil
+        assert(not Sh.built and not Sh.building)
+        UI.exportFrame:GetScript('OnHide')(UI.exportFrame)
+        assert(UI.exportFrame.box:GetText() == '')
+        F.Data.market(F.db, F.Engine.scope()).history, F.Engine.message = {}, nil
         UI.exportScan(); run(1)
         assert(F.Engine.message == 'no_scan', 'a scan without items is said too')
-        F.Scan.last, F.Engine.message, Sh.built = nil, nil, nil
+        F.Scan.last, F.Engine.message = nil, nil
         UI.exportScan()
         assert(F.Engine.message == 'no_scan')
         ''')

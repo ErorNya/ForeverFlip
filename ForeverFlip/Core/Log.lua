@@ -466,6 +466,7 @@ function Log.setDev(on)
         s.trace = nil
         F.Engine.freezeConstants()
     else
+        s.trace = false
         Log.waiting, Log.loadAt = nil, nil
     end
 end
@@ -475,7 +476,7 @@ function Log.setTracing(on)
     if on then
         s.trace = nil
     else
-        s.trace, s.dev = false, nil
+        Log.setDev(false)
     end
 end
 

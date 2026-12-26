@@ -106,14 +106,13 @@ class SendingTests(unittest.TestCase):
         local oldSort=table.sort
         table.sort=function(rows,...) assert(#rows<2000); return oldSort(rows,...) end
         Sh.MAX_PARTS=1
-        Sh.built=nil
         local built=Sh.build()
         table.sort=oldSort
         assert(built and not built.text and built.total>Sh.MAX_PARTS and built.items<5)
         assert(F.Data.historyStats.inPlace-before==built.items)
         local ok,why=Sh.send('GUILD')
         assert(not ok and why=='share_too_large' and not Sh.building and #Sh.outbox==0)
-        assert(Sh.build(true)==built and F.Data.historyStats.inPlace-before==built.items)
+        assert(not Sh.built and not Sh.building)
         for _,h in pairs(market.history) do assert(h.dz and not rawget(h,'days')) end''')
 
     def test_payload_limit_includes_header_separators_and_escaped_bytes(self):
@@ -134,11 +133,9 @@ class SendingTests(unittest.TestCase):
         assert(Sh.encode(Sh.snapshot())==expected)
         Sh.MAX_PARTS=1
         Sh.CHUNK=#expected
-        Sh.built=nil
         local fit=Sh.build(true)
         assert(fit.text==expected and fit.total==1 and fit.items==4)
         Sh.CHUNK=Sh.CHUNK-1
-        Sh.built=nil
         local over=Sh.build(true)
         assert(not over.text and over.total==2 and #Sh.outbox==0)
         assert(Sh.encode(Sh.snapshot())==expected)''')
@@ -150,7 +147,6 @@ class SendingTests(unittest.TestCase):
         market.history={}
         addHistory(2000,1)
         market.history[false]={}
-        Sh.built=nil
         local oldNext,oldPairs,count=next,pairs,0
         function next(t,k)
             if t==market.history then count=count+1 end
@@ -161,11 +157,10 @@ class SendingTests(unittest.TestCase):
             return oldPairs(t)
         end
         debugprofilestop=nil
-        assert(not Sh.build() and count==400,count)
+        local calls=0
+        assert(Sh.exportText(function() calls=calls+1 end)=='share_writing' and count==400,count)
         next,pairs=oldNext,oldPairs
         local first=Sh.building
-        local calls=0
-        first.after[1]=function() calls=calls+1 end
         local incoming={}
         for i=1,2500 do incoming[i]={key='c:'..(5000+i),m=200,min=100,n=5} end
         assert(Sh.merge({scope=scope,at=now-1200,items=incoming},'Other','import')==2500)
@@ -179,7 +174,7 @@ class SendingTests(unittest.TestCase):
         assert(built.items==2000 or built.items==1999)''')
 
     def test_build_holds_history_only_while_the_async_job_is_alive(self):
-        run(SHARE + '''fullScan(); addHistory(2000,1); Sh.built=nil
+        run(SHARE + '''fullScan(); addHistory(2000,1)
         debugprofilestop=nil
         assert(not Sh.build() and Sh.building)
         local first,history=Sh.building,Sh.building.history
@@ -209,7 +204,6 @@ class SendingTests(unittest.TestCase):
         end
         local expected=Sh.encode(Sh.snapshot())
         for _,h in pairs(market.history) do F.Data.packHistory(h) end
-        Sh.built=nil
         local built=Sh.build()
         assert(not built and Sh.building)
         while not built do built=Sh.build() end
@@ -227,7 +221,6 @@ class SendingTests(unittest.TestCase):
         end
         local expected=Sh.encode(Sh.snapshot())
         for _,reverse in ipairs({false,true}) do
-            Sh.built=nil
             local sort=table.sort
             local flipped=false
             table.sort=function(rows,cmp)
@@ -293,7 +286,7 @@ class SendingTests(unittest.TestCase):
         assert(Sh.send('GUILD')); local total = Sh.messagesLeft(); assert(total > 4, total)
         run(total + 5)
         assert(#Sh.outbox == 0 and calls == 3, 'no part after the refused one: ' .. calls)
-        assert(F.Engine.message == 'error', F.Engine.message)
+        assert(F.Engine.message == 'error' and not Sh.built, F.Engine.message)
         -- Older clients return true (or nothing) for a message sent.
         C_ChatInfo.SendAddonMessage = function() return true end
         assert(Sh.send('GUILD')); run(total + 5)
@@ -302,7 +295,7 @@ class SendingTests(unittest.TestCase):
     def test_control_messages_do_not_report_a_sent_scan(self):
         # V17-b
         run(SHARE + '''joined(); fullScan(); run(1)
-        assert(sent('!H'), 'the new scan is announced')
+        assert(not sent('!H'), 'a scan alone says nothing')
         assert(F.Engine.message == 'scan_done', F.Engine.message)
         F.Engine.notify('no_deal')
         Sh.onMessage(Sh.PREFIX, '!Q|' .. F.Engine.scope() .. '|0', 'CHANNEL', 'Peer-Realm'); run(6)
@@ -388,29 +381,26 @@ class ChannelTests(unittest.TestCase):
         # V17-f
         run(SHARE + '''joined(); fullScan(); run(1)
         local scope = F.Engine.scope()
-        local function answered(who)
-            sentMessages = {}
-            Sh.onMessage(Sh.PREFIX, '!Q|' .. scope .. '|0', 'CHANNEL', who); run(6)
-            return sent('!H') ~= nil
-        end
-        assert(answered('Peer1-Realm'))
         sentMessages = {}
         Sh.onMessage(Sh.PREFIX, '!H|' .. scope .. '|zzzzzzzz', 'CHANNEL', 'Evil-Realm')
         Sh.onMessage(Sh.PREFIX, '!H|' .. scope .. '|' .. Sh.enc(now + 3600), 'CHANNEL', 'Ahead-Realm')
         Sh.onMessage(Sh.PREFIX, '!H|Realm-Anything|' .. Sh.enc(now), 'CHANNEL', 'Evil-Realm')
         run(3)
-        assert(Sh.heard[scope] == nil and Sh.heard['Realm-Anything'] == nil and not sent('!R'))
-        assert(answered('Peer2-Realm'), 'newcomers are still answered')''')
+        assert(not sent('!R') and not Sh.busy())''')
 
-    def test_with_receiving_off_the_channel_is_still_served(self):
-        # V23-e: only asking needs shareReceive.
+    def test_receive_off_still_allows_one_manual_send(self):
         run(SHARE + '''F.db.settings.shareReceive = false; joined(); fullScan(); run(2)
-        assert(sent('!H'), 'the new scan is announced')
-        sentMessages = {}; request('Other-Realm'); run(3)
-        assert(data() > 0, 'and sent when asked')
+        assert(not sent('!H'))
+        request('Other-Realm'); run(3)
+        assert(data() == 0 and not Sh.built, 'no scan on request')
+        assert(Sh.send('CHANNEL')); run(1)
+        assert(sent('!H'))
+        request('Other-Realm'); run(12)
+        assert(data() > 0 and not Sh.busy() and not Sh.built, 'the manual send ends')
         sentMessages = {}
+        request('Late-Realm')
         Sh.onMessage(Sh.PREFIX, '!Q|' .. F.Engine.scope() .. '|0', 'CHANNEL', 'Newcomer-Realm'); run(6)
-        assert(sent('!H'), 'a newcomer is answered')
+        assert(not sent('!H') and data() == 0 and not Sh.built, 'no automatic replies')
         sentMessages = {}; now = now + 1200
         Sh.onMessage(Sh.PREFIX, '!H|' .. F.Engine.scope() .. '|' .. Sh.enc(now - 60), 'CHANNEL', 'Holder-Realm')
         Sh.ask(); run(4)
@@ -419,27 +409,97 @@ class ChannelTests(unittest.TestCase):
     def test_one_copy_is_sent_at_a_time(self):
         # V17-d: a copy longer than the 120 s between two requests is not queued again.
         run(SHARE + '''fullScan(); addHistory(900, 7); joined()
-        request('Peer1-Realm'); run(0.5)
+        assert(Sh.send('CHANNEL')); run(1)
+        request('Peer1-Realm'); run(10)
         local first = Sh.messagesLeft(); assert(first > 400, first)
         run(121); local left = Sh.messagesLeft()
         request('Peer2-Realm'); run(0.5)
         assert(Sh.messagesLeft() <= left, Sh.messagesLeft() .. ' > ' .. left)''')
 
-    def test_the_text_is_built_in_slices_once_per_scan(self):
-        # V24-a: no snapshot and encode of the whole history inside the request event, nor per request.
-        run(SHARE + '''fullScan(); addHistory(900, 1); joined(); sentMessages = {}
-        request('Peer1-Realm')
-        assert(#Sh.outbox == 0, 'built a slice per frame')
-        run(0.5); local parts = Sh.messagesLeft() + data(); assert(parts > 1, parts)
-        local frames = 0
-        while #Sh.outbox > 0 do run(0.5); frames = frames + 1; assert(frames < 2000) end
-        now = now + 121
-        request('Peer2-Realm')
-        assert(Sh.messagesLeft() == parts, 'the text built before is sent at once: ' .. Sh.messagesLeft())''')
+    def test_realm_send_builds_in_slices_and_times_out_without_readers(self):
+        run(SHARE + '''fullScan(); addHistory(900, 1); joined()
+        assert(Sh.send('CHANNEL'))
+        assert(Sh.building and #Sh.outbox == 0 and Sh.busy(), 'built a slice per frame')
+        run(3); assert(sent('!H') and Sh.busy())
+        run(20)
+        assert(not Sh.busy() and not Sh.building and not Sh.built and data() == 0)
+        request('Peer-Realm'); run(10)
+        assert(data() == 0 and not Sh.busy() and not Sh.built)''')
+
+    def test_leaving_the_channel_drops_the_manual_offer_and_queued_parts(self):
+        run(SHARE + '''fullScan(); addHistory(900, 1); joined()
+        assert(Sh.send('CHANNEL')); run(2)
+        Sh.leave(); request('Other-Realm'); run(12)
+        assert(data()==0 and not Sh.busy() and not Sh.built)
+        assert(Sh.send('CHANNEL')); run(2)
+        request('Peer-Realm'); run(10)
+        assert(Sh.messagesLeft()>5 and data()>0)
+        Sh.leave()
+        assert(not Sh.busy() and not Sh.built and Sh.messagesLeft()==0)''')
+
+    def test_cancel_during_build_releases_history_and_cannot_restart_a_send(self):
+        run(SHARE + '''fullScan(); addHistory(2000,7); joined()
+        local history=F.Data.market(F.db,F.Engine.scope()).history
+        assert(Sh.send('CHANNEL'))
+        assert(F.Data.held(history) and Sh.building)
+        Sh.cancelBuild()
+        run(15); request('Late-Realm'); run(10)
+        assert(not F.Data.held(history) and not Sh.busy() and not Sh.building)
+        assert(not Sh.built and not sent('!H') and data()==0)''')
+
+    def test_leaving_during_build_drops_only_the_realm_destination(self):
+        run(SHARE + '''fullScan(); addHistory(2000,7); joined()
+        local history=F.Data.market(F.db,F.Engine.scope()).history
+        assert(Sh.send('CHANNEL') and Sh.building)
+        Sh.leave()
+        assert(not F.Data.held(history) and not Sh.busy())
+        assert(Sh.send('GUILD') and Sh.building)
+        Sh.leave()
+        run(2)
+        assert(not sent('!H') and Sh.busy() and Sh.outbox[1].channel=='GUILD')''')
+
+    def test_a_whisper_or_the_wrong_scan_cannot_select_a_realm_copy(self):
+        run(SHARE + '''fullScan(); joined()
+        assert(Sh.send('CHANNEL'))
+        request('Early-Realm')
+        run(1)
+        local prefix = '!R|Me|' .. F.Engine.scope() .. '|'
+        Sh.onMessage(Sh.PREFIX, prefix .. Sh.enc(F.Scan.last.at), 'WHISPER', 'Peer-Realm')
+        Sh.onMessage(Sh.PREFIX, prefix .. Sh.enc(F.Scan.last.at-1), 'CHANNEL', 'Peer-Realm')
+        run(12)
+        assert(sent('!H') and data()==0 and not Sh.busy())''')
+
+    def test_realm_reception_follows_both_switches(self):
+        run(SHARE + '''joined()
+        local source = '!H|Realm-Alliance|' .. Sh.enc(now-300)
+        Sh.onMessage(Sh.PREFIX, source, 'CHANNEL', 'Holder-Realm')
+        F.db.settings.shareReceive=false
+        run(10); assert(not sent('!R'), 'the scheduled request was cancelled')
+        F.db.settings.shareReceive,F.db.settings.shareChannel=true,false
+        Sh.onMessage(Sh.PREFIX, 'x:1:1:example', 'CHANNEL', 'Holder-Realm')
+        assert(#Sh.pending==0)
+        Sh.onMessage(Sh.PREFIX, 'x:1:1:example', 'PARTY', 'Holder-Realm')
+        assert(#Sh.pending==1)''')
+
+    def test_new_scan_during_build_cannot_replace_the_history_chosen_by_click(self):
+        run(SHARE + '''fullScan(); addHistory(2000,7); joined()
+        assert(Sh.send('CHANNEL'))
+        F.Scan.last.at=F.Scan.last.at+901
+        run(15)
+        assert(not Sh.busy() and not Sh.building and not Sh.built and not sent('!H'))
+        assert(F.Engine.message=='share_changed', F.Engine.message)''')
+
+    def test_realm_channel_must_be_enabled_and_available_before_build(self):
+        run(SHARE + '''fullScan()
+        assert(not Sh.send('CHANNEL'))
+        joined(); F.db.settings.shareChannel=false
+        assert(not Sh.send('CHANNEL'))
+        assert(not Sh.busy() and not Sh.building and not Sh.built)''')
 
     def test_a_scan_receivers_cannot_take_is_neither_offered_nor_sent(self):
         # V24-a: the limit is what a receiver takes (S.MAX_PARTS), on both sides.
         run(SHARE + '''Sh.MAX_PARTS = 5; addHistory(30, 7); joined(); fullScan(); run(2)
+        assert(not Sh.send('CHANNEL')); run(2)
         assert(not sent('!H'), 'not announced')
         request('Peer-Realm'); run(3)
         assert(data() == 0, 'not sent on request')
@@ -475,6 +535,7 @@ class OlderRequestTests(unittest.TestCase):
                         Sh.onMessage(Sh.PREFIX, table.concat({ '!R|Me', F.Engine.scope(), Sh.enc(F.Scan.last.at),
                             reads == 3 and '' or Sh.enc(reads) }, '|'), 'CHANNEL', who)
                     end
+                    assert(Sh.send('CHANNEL')); run(1)
                     ask('Old', first); run(pause); ask('New', second)
                     run(20)
                     assert(data() == 3, data() .. ' parts')''')

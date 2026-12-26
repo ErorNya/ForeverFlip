@@ -130,7 +130,7 @@ class AnalyticsListTests(unittest.TestCase):
         assert(not find(m.gaps) and not find(m.liquid) and not find(m.falling) and not find(m.rising))''')
 
     def test_cheapest_today_is_not_an_earlier_days_price(self):
-        run(self.MARKET + '''now=now+86400;A.invalidate();m=A.market(now)
+        run(self.MARKET + '''now=now+86400;A.refresh('manual');A.build();m=A.market(now)
         assert(not find(m.gaps),'no scan today: no cheapest today')
         assert(find(m.liquid) and find(m.liquid).cheap==nil,'still listed by the last scan')''')
 

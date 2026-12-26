@@ -2708,6 +2708,7 @@ function UI.recountChips()
         #F.Deals.shown(),
         UI.common.bidCount(),
         scan and scan.at or 0,
+        F.Advisor.housesRevision,
         F.Engine.scope(),
         F.DealAll.readyOnly(),
         s.allHideWeak == true,
@@ -2959,6 +2960,8 @@ function UI.common.orderDeals(list, view, vendor, now, estimate, score)
         resetValues(values)
     end
     view.setSort(UI.dealSort, UI.dealDescending)
+    view.offerScope = F.Engine.scope()
+    UI.dealSortedScope = view.offerScope
     UI.dealSorted = list -- Check all goes down the page as sorted (UI.order)
     -- Buy first takes the top row of the To vendor table as it is sorted now (F.Trade.runTargets).
     -- The same table is cleared and filled again: a new one for 400 deals was 20 KB of garbage on
@@ -3013,7 +3016,96 @@ function UI.common.dealReaders(history, now)
     return estimate, score
 end
 
+-- Remember only the visible rows' item identities. Many gear variants share an
+-- ID, so one reply must also repaint the other rows for that ID.
+local itemTokens, token, slots = {}, 0, 0
+function UI.common.dealItemReady(id)
+    if id and itemTokens[id] then
+        itemTokens[id] = nil
+        F.Engine.lateDirty = true
+    end
+end
+F.Engine.listen("houseItemReady", UI.common.dealItemReady)
+
+function UI.common.paintDealItem(row, d)
+    local current = itemTokens[d.id]
+    local alt = (UI.filter or "all") == "all" and d.alt and d.alt.mode or false
+    if
+        current
+        and rawget(row, "ffItemToken") == current
+        and row.ffItemKey == d.key
+        and rawget(row, "ffItemLink") == d.link
+        and row.ffItemAlt == alt
+        and row.ffItemLocale == F.Locale.current
+        and row.ffItemColor == UI.C.good
+    then
+        return
+    end
+    if d.id and not current then
+        if slots >= 64 then
+            itemTokens, slots = {}, 0
+        end
+        slots, token = slots + 1, token + 1
+        current = token
+        itemTokens[d.id] = current
+    end
+    row.ffItemToken, row.ffItemKey, row.ffItemLink = current, d.key, d.link
+    row.ffItemAlt, row.ffItemLocale, row.ffItemColor = alt, F.Locale.current, UI.C.good
+    setRowIcon(row, icon(d.id))
+    local name = nameOf(d.key, d.link)
+    if alt then
+        name = name .. " " .. UI.C.good .. L(alt == "vendor" and "+ vendor" or "+ resale") .. "|r"
+    end
+    setRowText(row.name, name)
+end
+
+function UI.common.expireDeals(scope)
+    -- A timer can end while the player is viewing a different auction house.
+    if UI.dealSortedScope == scope or F.Deals.scope == scope then
+        UI.common.releaseDealReaders()
+        UI.dealSorted, UI.dealSortedScope, UI.selected, UI.vendorOrder, UI.revealDeal = nil, nil, nil, nil, nil
+        UI.openedDeal, UI.dealSelection = nil, nil
+        countedFor, countMemo = {}, {}
+    end
+    local simple = UI.simpleState
+    if F.Deals.scope == scope and simple and simple.tab == "buy" then
+        simple.visible, simple.selected, simple.hover, simple.asked, simple.offset = nil, nil, nil, nil, 0
+        if UI.simple then
+            for _, row in ipairs(UI.simple.rows) do
+                row.key, row.link, row.dealView = nil, nil, nil
+                row:Hide()
+            end
+        end
+    end
+    if UI.bidTable and UI.bidTable.offerScope == scope then
+        UI.bidSelected = nil
+    end
+    for _, view in pairs({ UI.dealTable, UI.vendorTable, UI.bidTable }) do
+        if view.offerScope == scope then
+            view.offerScope, view.total, view.offset = nil, 0, 0
+            view.visibleRows, view.unready, view.hidden = nil, nil, nil
+            view.sorted, view.sortSource, view.sortKeys, view.permutation = nil, nil, nil, nil
+            for _, row in ipairs(view.rows) do
+                local owner = rawget(row, "iconTip") or row
+                owner.dealView, row.ffItemToken, row.ffItemLink, row.ffItemKey = nil, nil, nil, nil
+                row.key, row.link, row.ffInfo, row.dealView, row.ffDealKey = nil, nil, nil, nil, nil
+                showRow(row, false)
+            end
+        end
+    end
+end
+F.Engine.listen("dealsExpired", UI.common.expireDeals)
+
 function UI.common.releaseDealReaders()
+    itemTokens, slots = {}, 0
+    -- Both tooltips close over the estimates of the entire list.
+    UI.dealAbout = nil
+    if UI.dealBox then
+        UI.dealBox.card = nil
+    end
+    if UI.dealInsight and UI.releaseDealInsight then
+        UI.releaseDealInsight()
+    end
     UI.dealScratch, UI.dealReadersKept, UI.forecastJob, UI.sortJob = nil, nil, nil, nil
     forecasts = setmetatable({}, { __mode = "k" })
     figures = {}
@@ -3157,6 +3249,7 @@ function UI.refreshDeals(scrolled)
         local info = d and d.info and d or nil
         r.ffInfo = info
         if info then
+            r.ffItemToken = nil
             UI.common.paintInfo(r, d, now, estimate)
             r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected = nil, nil, nil, nil
         elseif d then
@@ -3173,14 +3266,7 @@ function UI.refreshDeals(scrolled)
             if keep then
                 showRow(r, true, selected)
             else
-                setRowIcon(r, icon(d.id))
-                local name = nameOf(d.key, d.link)
-                -- All lists a lot that pays both ways once, by its better route: the other one is named
-                -- beside it (the Resale and To vendor pages each list it with its own figures).
-                if (UI.filter or "all") == "all" and d.alt then
-                    name = name .. " " .. UI.C.good .. L(d.alt.mode == "vendor" and "+ vendor" or "+ resale") .. "|r"
-                end
-                setRowText(r.name, name)
+                UI.common.paintDealItem(r, d)
                 if vendor then
                     -- The whole offer on the shelf, its price a unit, and the money it asks for: a deal
                     -- too dear for the purse is still read here (the money of the click is in Cost).
@@ -3217,6 +3303,7 @@ function UI.refreshDeals(scrolled)
             end
         else
             UI.bindRowItem(r)
+            r.ffItemToken = nil
             r.ffDealKey, r.ffDealVersion, r.ffDealReaders, r.ffDealSelected = nil, nil, nil, nil
             showRow(r, false)
         end

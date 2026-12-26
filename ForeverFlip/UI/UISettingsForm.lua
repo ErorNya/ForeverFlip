@@ -224,12 +224,22 @@ Form.SWITCHES = {
     backgroundSearch = {
         "Search in the background",
         "Turn off to search only when you click",
-        "Off: Forever Flip searches the auction house only when you click. The quick check of found deals, the sniper, automatic checks and repeated scans wait, so other addons can post without waiting for our searches.",
+        "Turn off to pause repeated scans and Sniper.",
     },
-    autoVerify = {
-        "Check deals automatically",
-        "One search per second",
-        "Check found deals on the auction house automatically (one search per second)",
+    clearDeals = {
+        "Clear deals after closing",
+        "The timer starts when the auction house closes",
+        "Reopen the same auction house in time to keep offers in Deals, including Bids. My bids and price history stay.",
+    },
+    clearDealsOnQuit = {
+        "Clear deals on exit",
+        "Only when you quit the game",
+        "Changing characters or reloading the interface keeps the timer running.",
+    },
+    clearDealsOnSwitch = {
+        "Clear deals when switching houses",
+        "Remove the previous house’s offers",
+        "Switching auction houses clears the previous list immediately, even if the timer is off.",
     },
     rawScans = {
         "Keep scans for Forever Flip Sync",
@@ -237,19 +247,14 @@ Form.SWITCHES = {
         "Keep full scans for Forever Flip Sync (community data)",
     },
     shareReceive = {
-        "Accept scans from guild and group",
+        "Accept scans from other players",
         "Their history fills the days you missed",
-        "Accept full scans shared by guild and group members",
-    },
-    shareAuto = {
-        "Send my scans to the guild",
-        "After each full scan",
-        "Send my full scans to the guild after each scan",
+        "Accept scans from your guild, group and whispers. Join the realm channel to receive scans there too.",
     },
     shareChannel = {
-        "Share with the whole realm",
-        "With every Forever Flip user of the realm",
-        "Share full scans with every Forever Flip user of the realm",
+        "Join the realm channel",
+        "Use the hidden Forever Flip channel",
+        "Click Server to offer your scan once. Joining the channel alone sends no scans.",
     },
     resaleSeenOnly = {
         "No more than buyers took",
@@ -347,6 +352,9 @@ function UI.optionSet(setting, on)
         F.db.settings.belowMin = on and "hold" or "min"
     else
         F.db.settings[setting] = on
+        if setting == "clearDeals" then
+            F.Engine.offerTimers()
+        end
         if setting == "shareChannel" then
             F.Share[on and "join" or "leave"]()
         end
@@ -653,7 +661,39 @@ function Form.refresh()
     UI.updateSave()
 end
 
+-- Minutes have one unit and belong to this account, independent of the trading preset.
+function Form.dealMinutes(box)
+    UI.dealMinutes = box
+    box:SetMaxLetters(6)
+    box:SetJustifyH("RIGHT")
+    local function restore()
+        box:SetText(tostring(F.db.settings.clearDealsMinutes))
+    end
+    local function commit()
+        local value = tonumber(box:GetText())
+        local limits = R.OPTIONS.clearDealsMinutes
+        if value and value >= limits.min and value <= limits.max and value % 1 == 0 then
+            F.db.settings.clearDealsMinutes = value
+            F.Engine.offerTimers()
+        end
+        restore()
+    end
+    box:SetScript("OnEnterPressed", function()
+        commit()
+        box:ClearFocus()
+    end)
+    box:SetScript("OnEscapePressed", function()
+        restore()
+        box:ClearFocus()
+    end)
+    box:SetScript("OnEditFocusLost", commit)
+    restore()
+end
+
 function UI.loadSettings(only)
+    if UI.dealMinutes and not only then
+        UI.dealMinutes:SetText(tostring(F.db.settings.clearDealsMinutes))
+    end
     for _, e in ipairs(Form.boxes) do
         if not only or only[e.field[1]] ~= nil then
             Form.load(e)
@@ -1109,6 +1149,7 @@ end
 -- Settings package --------------------------------------------------------------------------
 -- What follows a change of many settings at once (a package, Reset settings).
 function Form.applied()
+    F.Engine.offerTimers()
     UI.tipCache = nil
     if UI.theme and UI.theme.applyPreferences then
         UI.theme.applyPreferences()
@@ -1287,6 +1328,22 @@ function Form.dataFacts()
         )
     end
     return rows, notes
+end
+
+function Form.sendScan(channel, name)
+    local _, why = F.Share.send(channel, name)
+    F.Engine.notify(why)
+end
+
+function Form.refreshSend()
+    local last = F.Scan.last
+    local scanned = last ~= nil and last.at ~= nil and not last.partial
+    local ready = scanned and not F.Share.busy()
+    UI.shareServer:SetEnabled(ready)
+    UI.shareGuild:SetEnabled(ready)
+    UI.shareGroup:SetEnabled(ready)
+    UI.shareWhisper:SetEnabled(ready)
+    UI.shareExport:SetEnabled(scanned and not F.Share.building)
 end
 
 -- What sharing did: groups of a name and its facts, for the Sync status of the Scanning page.

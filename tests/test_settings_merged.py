@@ -56,8 +56,8 @@ class MergedSettingsTests(unittest.TestCase):
         UI.show('settings:scan')
         assert(F.db.settings.allReadyOnly and not ready:IsVisible())
         local found = options('scan')
-        for _, key in ipairs({'sniper','autoScan','learnBrowsing','backgroundSearch','autoVerify',
-                'rawScans','shareReceive','shareAuto','shareChannel'}) do
+        for _, key in ipairs({'sniper','autoScan','learnBrowsing','backgroundSearch','clearDeals','clearDealsOnQuit','clearDealsOnSwitch',
+                'rawScans','shareReceive','shareChannel'}) do
             assert(found[key]:IsVisible(), key)
         end
         assert(boxes().scanRows:IsVisible() and UI.saveButton:IsVisible() and not UI.saveButton:IsEnabled())

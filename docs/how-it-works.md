@@ -61,8 +61,9 @@ A successful read or a confirmed empty list resets the extra delay.
    number of rows received, reading progress and evaluation progress. **Settings → Data → Diagnostics**
    shows how long each phase took in the last scan. While the server answers, bulk
    checks and background queries pause. A direct click can still request an individual check.
-   The addon also preloads item data from this house's history, scanning up to 400 keys in 2 ms
-   per frame. Items whose kind an earlier scan has saved (`itemKinds`) are asked for after the others, because their rows are read
+   While waiting, the addon preloads only the items listed in this house's last scan, up to 400 keys
+   in 2 ms per frame. Without a list from this session less than a day old it waits for the auction
+   rows. Items whose kind an earlier scan has saved (`itemKinds`) are asked for after the others, because their rows are read
    without that data. The item queue sends up to 100 requests every 0.1 seconds with a 4 ms budget and
    400 outstanding slots. These requests use the item cache, leaving the auction channel free.
 
@@ -120,12 +121,11 @@ Items that have not appeared in a full scan for 14 days are removed from the sav
 rest of the scan, this pass over the history (and the sweep of vanished items) runs a slice per
 frame, so the end of a scan does not stall the game on a large history.
 
-Other large passes work the same way, in at most a quarter of a frame together: a scan another player
-shares is decoded and merged up to 4 ms a frame (`Share.work`), and the Analytics market lists of a history of more than 2 000 items are
-worked out a slice per frame (`Analytics.step`), showing the previous lists until the new ones are
-ready. Between houses has no previous rows after the first scan of a session, so while its page is open the comparison goes
-first and gets the share of a full scan. An item that joins a house or comes in a shared scan is compared alone and the other rows stay. A page
-gathers such items for 10 seconds, the count on the tab for 60. A new scan, new site prices or rows older than 10 minutes mean every item again.
+Analytics and Between houses build their lists a slice per frame after a full scan or **Update from
+history**. The previous lists stay on screen until the new ones are ready. A quick scan updates an
+existing report with prices confirmed by exact searches. It can also include changes that a shared
+scan named. A site import without a list of changes waits for the next full update. Opening a page
+or reading its count starts no comparison. The reports last until logout or reload.
 
 If another addon requests a full scan, Forever Flip reads the same result and treats the 15-minute
 window as used. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
@@ -688,7 +688,7 @@ percent limit and the two **Every deal** limits count there too (`Deals.profileA
 with them, using the same rules.
 
 - While the mouse is over a Selling page (My items, My auctions, Undercuts), or over the Deals page with a selected deal that is ready (its check is fresh, `D.FRESH`), the
-  sniper and the automatic checks wait (`Deals.holding`): a purchase or a post sent while their
+  sniper waits (`Deals.holding`): a purchase or a post sent while its
   messages are in flight is often thrown away by the server.
 - Buy (and Post) is enabled only while no search waits for its answer and the server is ready: the
   game queues a message behind an unanswered one, and on WoW Forever some are never answered, so a
@@ -711,7 +711,7 @@ with them, using the same rules.
 - Searches run **one at a time**. Individual clicks take priority over batches. Repeated requests
   for the same key share the search. New searches are limited to 200 starts per rolling minute.
   Minimum spacing is 0.2 seconds for manual and fast checks, 0.4 seconds for new sniper candidates
-  and 1 second for ordinary background checks. The server throttle can delay any of them.
+  and 1 second for Sniper candidates. The server throttle can delay any of them.
 - An unanswered step times out after 10 seconds, or 5 seconds for fast checks such as Check all.
   A plain item may retry by name (`Deals.byName`). A later gear version can retry once while
   keeping the rows already read. A dropped search waits 2 seconds before retrying, up to three
@@ -734,14 +734,9 @@ with them, using the same rules.
 - The throttle check (`IsThrottledMessageSystemReady`) can stay "not ready" for good after a message
   the server never answered. It is watched every frame; after 5 seconds of "not ready" one message
   goes through.
-- **Automatic checks** (setting off by default): when nothing else runs, the best deal that has not
-  been checked in 5 minutes is checked. The same deal is not retried within 2 minutes. Automatic
-  checks pause while the selected deal is freshly checked, to leave you time to click Buy.
-- A separate idle check (`D.quickCheck`) removes deals whose lowest price no longer leaves a profit. One
-  query reads the lowest prices of up to 100 commodities and other plain items. It becomes due after 2 minutes and yields to
-  [Quick Scan](#quick-scan). Gear is not asked about: an item ID names no version of it, so the server
-  answers with an empty row (price 0, quantity 0) while the item is on sale. An empty row removes no
-  deal of another item either, because the exact search of such offers still found lots.
+- Selecting an offer, **Check all**, [Quick Scan](#quick-scan) and Sniper can request live prices.
+  Age alone never starts a search. Closing the house cancels queued checks. The offers expire after
+  the time set in **Settings → Scanning**. Their price history stays available for Selling.
 
 When a check confirms a deal, it is re-added with the live numbers and may raise an
 [alert](user-guide.md#alerts). When it no longer holds, the deal is removed.
@@ -1153,7 +1148,8 @@ Saved shopping rules keep their prices and quantities.
 2. **Worth** of a unit: the vendor price, or `net(usual price) − deposit` for an item that sells 0.5+
    units a day (`bidMinSales`), whichever is higher.
 3. **Selection.** Candidates whose worth exceeds the next bid by at least the minimum resale profit
-   are kept, the best 100 (`bidsKept`).
+   are kept, the best 100 (`bidsKept`). When Deals clears for this auction house, the candidates
+   disappear from Bids and All. My bids still tracks the bids the player placed.
 4. **Check.** An exact search reads the item's auctions with a bid (`minBid`) and keeps the most
    profitable one for 60 seconds.
 5. **Place bid** calls `PlaceBid(auctionID, minBid)` from a click and records the bid.

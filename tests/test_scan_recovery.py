@@ -138,16 +138,18 @@ class MissingItemTests(unittest.TestCase):
 
 
 class PrefetchTests(unittest.TestCase):
-    """While the full scan's answer is awaited, items this house listed before are loaded."""
+    """A cold client can ask for the last scan without walking all history."""
 
-    def test_known_items_are_asked_for_during_the_wait(self):
+    def test_a_waiting_scan_loads_the_last_scan_but_leaves_old_history_out_of_the_queue(self):
         run(SETUP + '''local F, S = ForeverFlip, ForeverFlip.Scan
         addItem(40, 'Wool Cloth', 33, 'commodity'); addItem(41, 'Silk Cloth', 150, 'commodity')
         items[40].cached, items[41].cached = false, true
         local history = F.Data.market(F.db, F.Engine.scope()).history
         history['c:40'], history['c:41'], history['i:42'] = {}, {}, {}
         for id = 1000, 1999 do history['i:' .. id] = {} end
-        S.PREFETCH, F.AH.ITEM_IN_FLIGHT = 300, 5000 -- the mock never answers: no cap on unanswered requests
+        S.last = {scope=F.Engine.scope(), at=now-1200, listed={['c:40']=2}}
+        history['i:43']={scan={at=now-2400}}
+        history['i:44']={scan={at=now-172800}}
         for k in pairs(requestedItems) do requestedItems[k] = nil end
         replicateIgnored = true -- the answer is still on its way
         assert(S.start())
@@ -156,9 +158,9 @@ class PrefetchTests(unittest.TestCase):
         assert(S.job and S.job.state == 'waiting', 'still waiting for the answer')
         local asked = {}
         for _, id in ipairs(requestedItems) do asked[id] = (asked[id] or 0) + 1 end
-        assert(asked[40] == 1 and asked[42] == 1 and asked[1999] == 1, 'uncached items asked for once')
-        assert(not asked[41], 'a cached item is not asked for')
-        assert(S.job.prefetched, 'the whole list went in a few frames')''')
+        assert(asked[40]==1,'the last scan loads first')
+        assert(not asked[41] and not asked[42] and not asked[43] and not asked[44] and not asked[1999],
+               'old and shared prices alone must not trigger item loads')''')
 
 
 class ItemRequestTests(unittest.TestCase):

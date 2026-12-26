@@ -35,6 +35,18 @@ end
 
 
 class KeptKindTests(unittest.TestCase):
+    def test_an_immediate_reply_refreshes_known_kinds_once_without_holding_rows(self):
+        run(BASE + '''scan(); run(5); unload()
+        F.db.lastScan=0
+        local before=F.AH.queueStats()
+        assert(S.start()); fire('REPLICATE_ITEM_LIST_UPDATE')
+        while S.job.state=='reading' do S.step() end
+        local after=F.AH.queueStats()
+        assert(after.enqueued-before.enqueued==3,'ask only for the three IDs read')
+        assert(S.job.waitBy[20] and not S.job.waitBy[10] and not S.job.waitBy[30])
+        assert(S.job.keptRows==5)
+        ''')
+
     def test_only_gear_waits_once_the_kinds_are_known(self):
         run(BASE + '''scan()
         local kinds = F.db.itemKinds.kinds

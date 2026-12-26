@@ -33,6 +33,8 @@ class DealsRepaintCostTests(unittest.TestCase):
         run(HOUSES + """
         A.compareHouses = function() error("a page blocked on both houses") end
         UI.show("analytics")
+        assert(not A.housesJob and UI.transferCount() == nil)
+        A.requestHouses("manual")
         local job=assert(A.housesJob)
         UI.show("advisor:plan")
         assert(A.housesJob==job and not UI.advisorCounts.houses, "the first visit waits for no comparison")
@@ -53,41 +55,42 @@ class DealsRepaintCostTests(unittest.TestCase):
     def test_house_comparison_waits_for_a_real_shared_import(self):
         run(HOUSES + """
         local S = F.Share
-        A.houses(true)
-        assert(A.housesJob, 'the badge starts a baseline comparison before import')
+        A.requestHouses('manual')
+        assert(A.housesJob)
         ForeverFlipShared = { scans = { 'FF1|' .. home .. '|' .. S.enc(now - 300) .. '|c:10,' .. S.enc(100) .. ',' .. S.enc(90) .. ',5' } }
         F.Raw.startImport()
         assert(F.Raw.importing() and F.Raw.job)
-        assert(A.houses(true) == nil and not A.housesJob, 'the transfer badge releases a competing sweep')
+        A.housesStep()
+        assert(A.houses('count') == nil and not A.housesJob, 'the import releases a competing sweep')
         while F.Raw.job do F.Raw.step() end
         assert(not F.Raw.importing())
-        A.houses(true)
-        assert(A.housesJob, 'the comparison resumes after import')
+        assert(not A.houses('count') and not A.housesJob, 'the import waits for an eligible refresh')
+        assert(A.housesStatus().pending)
+        assert(A.requestHouses('manual') and A.housesJob)
         """)
 
     def test_house_comparison_is_released_while_a_full_scan_runs(self):
         run(HOUSES + """
-        A.houses(true)
-        assert(A.housesJob, 'the badge starts a baseline comparison')
+        assert(A.requestHouses('manual'))
         local job = A.housesJob
         assert(F.Scan.start())
-        assert(A.houses(true) == nil and not A.housesJob, 'the badge releases a competing scan sweep')
-        A.housesJob = job
+        assert(A.houses('count') == nil)
         E.update(0.016)
         assert(F.Scan.busy() and not A.housesJob, 'the frame loop releases the existing comparison')
         local list, count = A.houses()
-        assert(#list == 0 and count == 2 and not A.housesJob, 'the direct view stays usable while waiting')
+        assert(not list and count == 2 and not A.housesJob, 'no result while waiting')
         local plan = F.Transfer.plan('out', nil, nil, true)
-        assert(plan and #plan.lines == 0 and not A.housesJob, 'a paused comparison is not shown as running')
+        assert(not plan and not A.housesJob, 'a paused comparison has no count yet')
         fire('REPLICATE_ITEM_LIST_UPDATE')
         while F.Scan.busy() do F.Scan.step() end
-        A.houses(true)
         assert(A.housesJob and A.housesJob ~= job, 'the comparison resumes after the scan')
         while A.housesJob do A.housesStep() end
         local cached = A.houses()
         assert(cached and not A.housesJob)
         F.Scan.last.at = F.Scan.last.at + 1
-        assert(A.houses(true) == cached and A.housesJob, 'a new local scan refreshes the comparison before logout')
+        assert(A.houses('count') == cached and not A.housesJob, 'the badge only reads the last comparison')
+        F.Analytics.onFullScan(home)
+        assert(A.houses('count') == cached and A.housesJob, 'a successful scan starts the next comparison')
         """)
 
     def test_an_open_page_gets_its_rows_while_the_scan_is_still_packed(self):
@@ -95,6 +98,7 @@ class DealsRepaintCostTests(unittest.TestCase):
         run(HOUSES + """
         F.Scan.stepDue = function() return true end
         F.Scan.step = function() t = t + 1000 end
+        A.requestHouses('manual')
         UI.show('transfer')
         assert(A.housesJob)
         for _ = 1, 2000 do
@@ -116,13 +120,15 @@ class DealsRepaintCostTests(unittest.TestCase):
             return given
         end
         UI.show('deals:all')
-        assert(A.housesJob, 'the count of the chip')
+        assert(not A.housesJob)
+        A.requestHouses('manual')
+        assert(not A.housesJob.waited)
         local count = frame()
         UI.show('transfer')
         assert(frame() > 3 * count, given .. ' against ' .. count)
         """)
 
-    def test_first_badge_slices_both_peer_sets_and_both_directions(self):
+    def test_explicit_comparison_slices_both_peer_sets_and_both_directions(self):
         run(HOUSES + """
         local synchronous, compare = 0, A.compareHouses
         A.compareHouses = function()
@@ -130,6 +136,8 @@ class DealsRepaintCostTests(unittest.TestCase):
             return compare()
         end
         UI.show('deals:all')
+        assert(not A.housesJob)
+        A.requestHouses('manual')
         local job = assert(A.housesJob)
         assert(UI.transferCount() == nil and not A.cache.houses)
         UI.refresh()
@@ -152,17 +160,21 @@ class DealsRepaintCostTests(unittest.TestCase):
         assert(#result == #expected)
         """)
 
-    def test_pending_badge_restarts_after_new_data_and_direct_requests_work(self):
+    def test_pending_badge_does_not_restart_when_new_data_arrives(self):
         run(HOUSES + """
-        assert(UI.transferCount() == nil)
-        local job = A.housesJob
+        assert(UI.transferCount() == nil and not A.housesJob)
+        A.requestHouses('manual')
+        local job = assert(A.housesJob)
         A.housesStep()
         b.siteAt = now + 1
-        assert(UI.transferCount() == nil and job ~= A.housesJob)
+        assert(UI.transferCount() == nil and job == A.housesJob)
+        A.requestHouses('manual')
+        while A.housesJob do A.housesStep() end
         local available = assert(F.Transfer.plan('out', 100000, 20))
         assert(#available.lines == 1 and not A.housesJob)
         b.siteAt = now + 2
-        assert(UI.transferCount() == 1 and A.housesJob)
+        assert(UI.transferCount() == 1 and not A.housesJob)
+        A.requestHouses('manual')
         E.house = 'Neutral'
         A.housesStep()
         assert(not A.housesJob and UI.transferCount() == nil)
@@ -175,7 +187,8 @@ class DealsRepaintCostTests(unittest.TestCase):
         for _, chip in ipairs(UI.chips) do
             if chip.row.id == 'transfer' then badge = chip.row end
         end
-        assert(badge and rawget(badge, 'count') == nil and A.housesJob)
+        assert(badge and rawget(badge, 'count') == nil and not A.housesJob)
+        assert(A.requestHouses('manual'))
         while A.housesJob do A.housesStep() end
         UI.refresh()
         assert(badge.count == 1 and not UI.awaitingTransfer)

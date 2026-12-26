@@ -116,7 +116,10 @@ class AnalyticsWorkTests(unittest.TestCase):
         local history = F.Data.market(F.db, F.Engine.scope()).history
         for i=1,1000 do history['c:'..i]={scan={at=now,market=1000}} end
         local result, pending = F.Analytics.market(now)
-        assert(not result and pending, 'opening the page must not compute a medium history synchronously')
+        assert(not result and not pending and not F.Analytics.stepDue(), 'opening the page starts no work')
+        F.Analytics.refresh('manual')
+        result, pending = F.Analytics.market(now)
+        assert(not result and pending, 'a refresh builds a medium history in slices')
         for i=1,20 do F.Analytics.step() end
         result, pending = F.Analytics.market(now)
         assert(result and result.items==1000 and not pending, 'the local job completes between frames')''')
@@ -130,13 +133,14 @@ class AnalyticsWorkTests(unittest.TestCase):
         end
         local largest, sort = 0, table.sort
         table.sort = function(rows, ...) largest=math.max(largest,#rows); return sort(rows, ...) end
+        F.Analytics.refresh('manual'); F.Analytics.build()
         local result = F.Analytics.market(now)
         table.sort = sort
         assert(result.items==100 and #result.liquid==50)
         assert(result.liquid[1].key=='c:100' and result.liquid[50].key=='c:051')
         assert(largest<=50, 'ranking sorted '..largest..' rows just to show fifty')
         for _, h in pairs(history) do h.flow.sold={1,1,1,1} end
-        F.Analytics.invalidate(); result=F.Analytics.market(now)
+        F.Analytics.refresh('manual'); F.Analytics.build(); result=F.Analytics.market(now)
         assert(result.liquid[1].key=='c:001' and result.liquid[50].key=='c:050', 'stable ties')''')
 
 

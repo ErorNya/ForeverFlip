@@ -1459,6 +1459,13 @@ end
 -- deals), the other pages theirs (17 KB). The range pills repaint the chart themselves
 -- (switchRange).
 local insightDrawn = setmetatable({}, { __mode = "k" })
+function UI.releaseDealInsight()
+    local view = UI.dealInsight
+    insightDrawn[view] = nil
+    view.siteDemand, view.salesHistory, view.h, view.timing, view.site = nil, nil, nil, nil, nil
+    view.points = {}
+end
+
 -- The icon and name the panel shows for an item, as fillInsight reads them.
 local function insightFace(key, link, id, name)
     if not id and key then

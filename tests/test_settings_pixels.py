@@ -368,5 +368,5 @@ class SettingsFitTests(unittest.TestCase):
             with self.subTest(language=language):
                 # The window's own row of scan buttons and the house's name stand outside its body, and
                 # the game's 26 px check boxes stand on rows of 24 px.
-                self.assertEqual([line for line in self.problems(True, language, [""])
+                self.assertEqual([line for line in self.problems(True, language, ["", "ForeverFlip.Log.setDev(true)"])
                                   if "outside the window" not in line and "26x2: CheckButton" not in line], [])

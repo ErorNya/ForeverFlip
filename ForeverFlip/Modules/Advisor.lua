@@ -34,6 +34,9 @@ end
 A.CACHE_SECONDS = 30
 local cache = {}
 A.cache = cache
+-- Between-houses is also event driven.  A page may use the last completed rows, but it does not
+-- start a realm-wide comparison merely because it was opened or a price-age timer elapsed.
+local housesPending
 local function cached(name, fn, seconds)
     local scope, now = F.Engine.scope(), clock()
     local owner = F.Engine.owner()
@@ -726,19 +729,9 @@ function A.lowest(key)
     return price or lowOf(F.Data.market(F.db, F.Engine.scope()).history[key])
 end
 
--- Between houses reads every item of every house of the realm: 2 seconds and 290 MB on two houses
--- of 31,000 and 7,000 items. So it is built when a house's data changes (its scan, the site's prices, a
--- shared scan, the house the player stands at), and for a page that lists the rows also every
--- A.HOUSES_SECONDS, for the age of its prices. The count on the Deals page's chip ("count") does
--- without that: it would take 2.5 to 6.6 seconds of work every ten minutes in game and change nothing
--- but which prices are a day old, and that is asked of the rows kept (judgeAge). The records are read in place
--- (Data.reading).
--- An item that joined a house or came in another player's scan is compared alone, and the other rows
--- stay (Share.changesSince): with every item compared again, one new item cost five seconds of work,
--- about 30 times in 25 minutes. The items of A.HOUSES_CATCH_UP seconds go together, for the chip those
--- of A.HOUSES_COUNT_WAIT.
+-- A comparison can take several seconds on two busy houses. Only an explicit refresh or
+-- confirmed scan requests it. During redraws we can age the rows already on screen.
 A.HOUSES_SECONDS = 600
-A.HOUSES_CATCH_UP, A.HOUSES_COUNT_WAIT = 10, 60
 local function housesStamp()
     local parts = { tostring(F.Engine.house), tostring(F.Locale.current), tostring(U.itemRevision) }
     local live = F.Scan.last
@@ -808,6 +801,10 @@ local function compareItem(job, from, to, toHistory, cut, key, h, over)
     local buy, at
     if U.finite(price) and price > 0 then
         buy, at = lowOf(h)
+        local checked = from == here and job.changed and job.changed[key]
+        if type(checked) == "table" and checked.at >= (at or 0) then
+            buy, at = checked.low, checked.at
+        end
     end
     local usual, perDay
     if buy and (price * (1 - cut) - buy) / buy >= A.HOUSE_GAIN then
@@ -1018,12 +1015,87 @@ end
 A.HOUSES_MS = 3
 A.HOUSES_WAITED_MS = 12 -- while a page has no rows to show until it ends (job.waited)
 A.housesJob = nil
+A.housesRevision = 0
 function A.pauseHouses()
     if F.Scan.busy() or F.Raw.importing() then
+        if A.housesJob then
+            housesPending = { scope = A.housesJob.here }
+        end
         A.housesJob = nil
         return true
     end
     return false
+end
+
+-- The change log covers saved prices that arrived since the previous result. A Quick Scan
+-- cannot replace a missing baseline or a log that no longer names all the changed items.
+function A.requestHouses(reason, keys)
+    local scope = F.Engine.scope()
+    local c = cache.houses
+    local kept, changed
+    if reason == "quick scan" then
+        local job = A.housesJob
+        if job and job.here == scope then
+            job.more = job.more or {}
+            for key, check in pairs(keys) do
+                job.more[key] = check
+            end
+            return true
+        end
+        if not (c and c.scope == scope) then
+            housesPending = { scope = scope }
+            return false
+        end
+        kept, changed = c, changedItems(c)
+        if changed == false or c.stamp ~= housesStamp() then
+            -- A Sync import may replace a whole price history without listing its keys.
+            housesPending = { scope = scope, full = true }
+        elseif changed and not (housesPending and housesPending.full) then
+            housesPending = nil
+        end
+        changed = changed or {}
+        for key, value in pairs(keys) do
+            changed[key] = value
+        end
+    else
+        housesPending = nil
+    end
+    if A.pauseHouses() then
+        housesPending = { scope = scope }
+        return false
+    end
+    A.housesJob = housesJob(housesStamp(), reason or "manual", changed, kept)
+    return true
+end
+
+function A.onShared(scope, site)
+    local realm = F.Engine.realm() .. "-"
+    if not scope or scope:sub(1, #realm) == realm then
+        local here = F.Engine.scope()
+        local full = site or housesPending and housesPending.scope == here and housesPending.full
+        housesPending = { scope = here, full = full }
+    end
+end
+
+function A.onSettingsChanged()
+    if A.housesJob or cache.houses and cache.houses.scope == F.Engine.scope() then
+        return A.requestHouses("settings")
+    end
+end
+
+function A.housesStatus()
+    local scope = F.Engine.scope()
+    local c = cache.houses
+    if c and c.scope ~= scope then
+        c = nil
+    end
+    return {
+        calculated = c ~= nil,
+        working = A.housesJob ~= nil and A.housesJob.here == scope,
+        pending = housesPending ~= nil and housesPending.scope == scope,
+        at = c and c.updated,
+        rows = c and #c.result[1],
+    }
 end
 
 -- A price seen over a day ago may be gone (A.HOUSE_FRESH): asked again of rows kept for longer.
@@ -1038,60 +1110,20 @@ local function judgeAge(c, now)
     end
 end
 
--- The rows and the number of houses. `defer`: nil rows while the first comparison runs in the
--- background, instead of the whole of it in this frame. "count": rows of any age will do. "page": the
--- page has nothing else to show, so the comparison goes first (Engine.update).
+-- The page can give an existing comparison priority while it has no rows. Neither it
+-- nor the menu count requests work. Nil means there is no completed comparison yet.
 function A.houses(defer)
-    local scope, now = F.Engine.scope(), clock()
-    local c = cache.houses
-    local ready = c and c.scope == scope
-    if A.pauseHouses() then
-        if ready and now - c.at < A.HOUSES_SECONDS then
-            return unpack(c.result)
-        end
-        if defer then
-            return nil, #houseScopes()
-        end
-        return {}, #houseScopes()
+    local scope, c = F.Engine.scope(), cache.houses
+    if c and c.scope == scope then
+        judgeAge(c, clock())
+        return unpack(c.result)
     end
-    local stamp = housesStamp()
-    local changed
-    if ready and c.stamp == stamp and now >= c.at and (defer == "count" or now - c.at < A.HOUSES_SECONDS) then
-        local wait = defer == "count" and A.HOUSES_COUNT_WAIT or A.HOUSES_CATCH_UP
-        if not A.housesJob and now - c.updated >= wait then
-            changed = changedItems(c)
-        end
-        if changed == nil then
-            judgeAge(c, now)
-            return unpack(c.result)
-        end
-    end
-    if ready or defer then
-        local job = A.housesJob
-        if not job or job.here ~= scope or job.stamp ~= stamp then
-            local why = changed and "changed items"
-                or changed == false and "more changes than the log keeps"
-                or not ready and "first"
-                or c.stamp ~= stamp and "new data: " .. c.stamp .. " -> " .. stamp
-                or "age"
-            job = housesJob(stamp, why, changed, changed and c)
-            if not ready and #job.legs == 0 then
-                A.housesJob = nil
-                return {}, #job.scopes
-            end
-            A.housesJob = job
-        end
-        if ready then
-            return unpack(c.result)
-        end
+    local job = A.housesJob
+    if job and job.here == scope then
         job.waited = job.waited or defer == "page"
         return nil, #job.scopes
     end
-    A.housesJob = nil
-    local seen = changesSeen(houseScopes())
-    local result = { A.compareHouses() }
-    cache.houses = { scope = scope, at = now, updated = now, result = result, stamp = stamp, seen = seen }
-    return unpack(result)
+    return nil, #houseScopes()
 end
 
 local function housesSlice(job)
@@ -1113,17 +1145,21 @@ function A.housesStep()
         return
     end
     if job.here ~= F.Engine.scope() then
-        A.housesJob = nil -- another house in use: its list is built when asked for
+        A.housesJob = nil
         return
     end
     if F.Data.reading(housesSlice, job) then
         local stamp = housesStamp()
         if job.stamp ~= stamp then
-            A.housesJob = housesJob(stamp, "new data meanwhile: " .. job.stamp .. " -> " .. stamp)
-            A.housesJob.waited = job.waited
+            -- A Sync import may finish between slices. Keep the last complete rows until
+            -- the next scan or the player's next update.
+            A.housesJob = nil
+            housesPending = { scope = job.here }
+            F.Engine.changed()
             return
         end
         A.housesJob = nil
+        A.housesRevision = A.housesRevision + 1
         cache.houses = {
             scope = job.here,
             at = job.kept and job.kept.at or job.now, -- the age of the rows that stayed
@@ -1133,6 +1169,9 @@ function A.housesStep()
             stamp = job.stamp,
             seen = job.seen,
         }
+        if job.more then
+            A.requestHouses("quick scan", job.more)
+        end
         F.Engine.changed()
     end
 end

@@ -23,6 +23,105 @@ end
 
 
 class ScanMemoryTests(unittest.TestCase):
+    def test_packed_scan_lots_match_exact_rows_with_both_kinds_of_pooled_sellers(self):
+        run(BASE + """
+        local names={'Second',false,'Third'}
+        local lots={31/3,3,false,100000000000033,2,'Second'}
+        local rows={{unit=31/3,qty=3},{unit=100000000000033,qty=2,owner='Second'}}
+        assert(U.packScanLots,'the final pass should not rebuild a table per lot to write a string')
+        for _,field in ipairs({'owners','priceOwners'}) do
+            lots[field]=field=='owners' and names or {owners=names}
+            rows[2][field]=lots[field]
+            assert(U.packScanLots(lots)==U.packRows(rows))
+            lots[field],rows[2][field]=nil,nil
+        end
+        lots[6]='bad'..string.char(1)..'name'
+        assert(not U.packScanLots(lots))
+        """)
+
+    def test_scans_release_row_tables_before_deals_and_keep_every_lot_at_the_cutoff(self):
+        run(BASE + """
+        F.db.settings.scanRows=100
+        for id=99,101 do
+            addItem(id,'Cloth '..id,200,'commodity')
+            for n=1,id do addAuction(id,75,1,'Seller'..n) end
+        end
+        addItem(102,'Bag',200,'item')
+        for n=1,101 do addAuction(102,90,1,'Bag'..n) end
+        addAuction(102,12,3,'Cheap').buyout=31
+        assert(S.start())
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        while S.job and S.job.state=='reading' do S.step() end
+        local group=S.job.groups['i:102']
+        assert(not rawget(group,'rows') or type(group.rows[1])~='table',
+               'deep stacks kept a table per lot throughout the read')
+        while S.job do S.step() end
+        assert(S.packing() and not rawget(group,'rows'),'the evaluated lots stay compact')
+        local lots=S.unpackGroup(group).rows
+        assert(#lots==100 and lots[1].owner=='Cheap' and lots[1].unit==31/3)
+        assert(lots[100].qty==1 and lots[100].priceOwners)
+        local prices=U.packRows(lots)
+        for id=99,101 do
+            local key='c:'..id
+            local deal=assert(D.get(key))
+            local rows=S.unpackGroup(S.last.groups[key]).rows
+            assert(#rows==math.min(id,100) and rows[#rows].qty==(id==101 and 2 or 1))
+            assert(deal.qty==id and deal.cost==id*75 and deal.profit==id*125)
+            assert(#F.Sellers.details(deal)==id)
+        end
+        while S.packing() do S.step() end
+        assert(prices and U.packRows(S.unpackGroup(group).rows)==prices)
+        assert(U.packRows(lots)==prices,'a previously returned list changed during packing')
+        """)
+
+    def test_close_packs_held_live_and_checked_groups_in_slices_without_losing_selling(self):
+        run(BASE + """
+        for id=1000,1300 do
+            addItem(id,'Bag '..id,200,'item')
+            addAuction(id,50,1,'Seller'..id)
+        end
+        scan()
+        local last=S.last
+        D.verifyCallback('c:10',{{unit=31,qty=5,owner='Checked'}},true)
+        local checked=last.checkedGroups['c:10']
+        local old=checked.rows
+        local live=last.groups['c:10'].rows
+        local hold=Data.acquire(last.groups,'test')
+        AuctionHouseFrame:Hide()
+        assert(S.compactClosed,'the auction close has no packing pass')
+        S.compactClosed()
+        assert(S.stepDue())
+        S.step()
+        assert(rawget(last.groups['c:10'],'rows')==live)
+        Data.release(hold,'test')
+        InCombatLockdown=function() return true end
+        S.step()
+        InCombatLockdown=function() return false end
+        local function open()
+            local n=0
+            for _,g in pairs(last.groups) do if rawget(g,'rows') then n=n+1 end end
+            return n
+        end
+        local n=open()
+        assert(n>=302,'close must wait through combat')
+        S.step()
+        assert(open()>0 and open()<n,'a close has to yield')
+        AuctionHouseFrame:Show()
+        n=open()
+        for i=1,30 do S.step() end
+        assert(open()==n,'packing continued after the house reopened')
+        AuctionHouseFrame:Hide()
+        S.compactClosed()
+        for i=1,100 do if S.stepDue() then S.step() end end
+        assert(open()==0 and checked.packedRows and not rawget(checked,'rows'))
+        assert(old[1].owner=='Checked' and live[1].unit==60,'packing changed another reader')
+        AuctionHouseFrame:Show()
+        now=last.at+299
+        assert(T.scanPrice('c:10').rows[1].unit==31 and T.scanPrice('i:1300').rows[1].unit==50)
+        now=last.at+301
+        assert(not T.scanPrice('i:1300'))
+        """)
+
     def test_packed_cold_reads_are_cached_and_rollback_opens_them(self):
         run(BASE + """
         local h={shared={m=42}}

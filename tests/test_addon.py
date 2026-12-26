@@ -360,11 +360,11 @@ class TradeTests(unittest.TestCase):
         ok,why=T.post(item,1,29900,3,10000);assert(ok and why=='post_sent',why)
         local call=lastCall('PostItem');assert(call[5]==10000 and call[6]==29900,tostring(call[5]))''')
 
-    def test_automatic_verification_keeps_the_short_pace(self):
+    def test_old_auto_verification_flag_does_not_start_a_search(self):
         run(SETUP + '''ForeverFlip.db.settings.autoVerify=true;fullScan()
-        run(0.5);local D=ForeverFlip.Deals;assert(D.search);local t1=D.lastRequest;answer()
-        while not D.search do run(0.05) end;local gap=D.lastRequest-t1
-        assert(gap>=ForeverFlip.Deals.GAP-1e-9 and gap<0.9,gap)''')
+        run(2);local D=ForeverFlip.Deals;assert(not D.search)
+        D.verify('c:10');run(.1);assert(D.search);answer()
+        assert(D.get('c:10').verified)''')
 
     def test_post_and_sale_are_booked_with_profit(self):
         run(SETUP + '''local c=ForeverFlip.Data.char(ForeverFlip.db,ForeverFlip.Engine.owner())
@@ -476,8 +476,9 @@ class UITests(unittest.TestCase):
         run('''assert(GetItemInfo==nil);addItem(5,'Thing',123,'item')
         assert(ForeverFlip.AH.vendorPrice(5)==123 and ForeverFlip.db.vendor[5]==123)''')
 
-    def test_scan_and_deals_survive_a_reload_until_the_next_scan(self):
+    def test_scan_and_deals_survive_a_long_reload_with_timer_off(self):
         run(SETUP + '''fullScan()
+        ForeverFlip.db.settings.clearDeals=false
         local D,S=ForeverFlip.Deals,ForeverFlip.Scan
         D.remove('i:30');S.last.waitVendor[30]={{key='i:30',kind='item',id=30,rows={{unit=100,qty=1}}}}
         D.verify('c:10');answer();assert(D.get('c:10').verified)
@@ -732,6 +733,7 @@ class AnalyticsTests(unittest.TestCase):
           days={{d=day-2,m=1500,min=1400},{d=day-1,m=1500,min=1300},{d=day,m=1000,min=500}},units=40}
         h['c:2']={scan={at=now,market=500},flow={hours=20,sold={2,2,2,2},pairs=3,at=now,market=500},
           days={{d=day-1,m=400,min=400},{d=day,m=500,min=480}},units=10}
+        ForeverFlip.Analytics.refresh("manual"); ForeverFlip.Analytics.build()
         local m=ForeverFlip.Analytics.market(now)
         assert(m.items==2 and m.liquid[1].key=='c:1' and m.gaps[1].key=='c:1' and m.gaps[1].gap==450)
         assert(m.falling[1].key=='c:1' and m.rising[1].key=='c:2' and math.abs(m.rising[1].change-0.25)<1e-9)''')
@@ -746,11 +748,11 @@ class AnalyticsTests(unittest.TestCase):
 
 
 class DealTabTests(unittest.TestCase):
-    def test_found_deals_are_checked_at_the_faster_pace(self):
+    def test_legacy_profile_leaves_multiple_new_offers_unchecked(self):
         run(SETUP + '''addItem(11,'A',100,'commodity');addItem(12,'B',100,'commodity');addAuction(11,50,5);addAuction(12,50,5)
         fullScan();ForeverFlip.db.settings.autoVerify=true;local seen={}
         for _=1,30 do run(0.1);local s=ForeverFlip.Deals.search;if s and not seen[s.key] then seen[s.key]=true;answer() end end
-        local n=0;for _ in pairs(seen) do n=n+1 end;assert(n>=3,n)''')
+        assert(not next(seen) and #ForeverFlip.Deals.list>=3)''')
 
     def test_status_shows_money_and_old_scan_and_detail_shows_return(self):
         run(SETUP + '''fullScan();local UI=ForeverFlip.UI;local D=ForeverFlip.Deals
@@ -804,7 +806,7 @@ class TimingTests(unittest.TestCase):
         local t={b=1000,w={1,1,1,1,1,1,1},wn={3,3,3,3,3,3,3},p={1,1,1,1},pn={3,3,3,3}}
         t.w[w]=0.8;t.w[(w%7)+1]=1.3
         h['c:10']={scan={at=now,market=1000},flow={hours=20,sold={24,24,24,24},pairs=3,at=now,market=1000},t=t,units=40}
-        ForeverFlip.Analytics.invalidate();local m=ForeverFlip.Analytics.market(now)
+        ForeverFlip.Analytics.invalidate();ForeverFlip.Analytics.refresh("manual"); ForeverFlip.Analytics.build();local m=ForeverFlip.Analytics.market(now)
         assert(m.cheapNow[1] and m.cheapNow[1].key=='c:10')
         local UI=ForeverFlip.UI;UI.show('stats');UI.setMarketPanel(true);UI.viewButtons.cheapNow:Click()
         assert(UI.marketTable.rows[1].cols[3]:GetText()=='−20%')

@@ -40,11 +40,11 @@ local sectionIcons = {
     ["Market limits"] = "filter",
     Visibility = "eye",
     Scanning = "search",
-    ["Background work"] = "refresh-cw",
+    ["Saved deals"] = "clock",
     ["Prices and units"] = "coins",
     Professions = "book-open",
     ["Kinds of items"] = "filter",
-    ["Automatic sharing"] = "upload",
+    ["Scan sharing"] = "upload",
     ["Send my price history"] = "download",
     ["Sync status"] = "database",
     ["Chat tab"] = "chat",
@@ -136,9 +136,9 @@ local PURPOSE = {
         "Optional",
         "Skip the kinds you do not trade. They leave the pages of Deals, and the checks go to the rest. What is on the shopping list is still looked for.",
     },
-    ["Background work"] = {
+    ["Saved deals"] = {
         "Optional",
-        "Background searches let full scans repeat, Sniper run and deals refresh automatically. Enable automatic checks if you want fewer manual price checks. Leave both off if you prefer to search on demand.",
+        "Clearing deals removes offers from Bids and All too. You keep My bids, price history and stock.",
     },
     ["Chat tab"] = {
         "Optional",
@@ -188,13 +188,13 @@ local PURPOSE = {
         "Optional",
         "Bind only actions you repeat often. Buying, posting and cancelling still need a separate key press for each action.",
     },
-    ["Automatic sharing"] = {
+    ["Scan sharing"] = {
         "Optional",
-        "Keep full scans if you use Forever Flip Sync. Receiving scans gives you more price history. Guild and realm sharing send prices to other players, never your name or gold. Leave sending off to keep your scans private.",
+        "Keep full scans for Forever Flip Sync if you use it. Accept scans from other players to fill gaps in your price history.",
     },
     ["Send my price history"] = {
         "Optional",
-        "Send a one-off copy to a player, group or guild, or use text to exchange scans manually. Skip this if you keep your own price history.",
+        "Choose Server, Guild or Group to send your prices once. To send them to one player, enter their name and click Send.",
     },
     ["Settings package"] = {
         "Service",
@@ -1117,8 +1117,8 @@ end
 -- What the preview words shorter than Form.SWITCHES: the name, the grey line (false for none).
 local WORDS = {
     autoScan = { "Repeat full scans while the auction house is open", false },
-    shareReceive = { "Accept scans from guild and group", false },
-    shareChannel = { "Share with the whole realm", false },
+    shareReceive = { "Accept scans from other players", false },
+    shareChannel = { "Join the realm channel", false },
 }
 -- A switch of one saved setting; its words are Form.SWITCHES unless given here.
 local function choice(p, c, key, label, about, hintText)
@@ -1956,23 +1956,29 @@ function UI.createScanSettings(p)
     local scanning = block(p, "Scanning", 1)
     choices(p, scanning, "autoScan", "sniper", "learnBrowsing")
     fields(scanning, "scan", "settings:scan")
-    scanning.hint("Turn off learning to keep manual searches out of your history.")
-    local background = block(p, "Background work", 1)
-    choices(p, background, "backgroundSearch", "autoVerify")
-    background.hint("Background off pauses automatic checks, repeated scans and Sniper.")
-    choices(p, block(p, "Automatic sharing", 2), "rawScans", "shareReceive", "shareAuto", "shareChannel")
+    choice(p, scanning, "backgroundSearch")
+    local expiry = block(p, "Saved deals", 1)
+    choice(p, expiry, "clearDeals")
+    local minutes = editbox(expiry, 78)
+    minutes:SetSize(78, 25.5)
+    minutes:SetTextInsets(6, 7, 0, 0)
+    minutes:SetFontObject(T.mono("ForeverFlipSettingValue", 11.4, C.word))
+    expiry.row("Keep for (minutes)").put(minutes)
+    Form.dealMinutes(minutes)
+    choices(p, expiry, "clearDealsOnQuit", "clearDealsOnSwitch")
+    choices(p, block(p, "Scan sharing", 2), "rawScans", "shareReceive", "shareChannel")
 
     local send = block(p, "Send my price history", 2)
-    local function sendTo(channel, name)
-        local _, why = F.Share.send(channel, name)
-        F.Engine.notify(why)
-    end
+    local sendTo = Form.sendScan
     local to = send.row("Send to", "Last seven days and the latest scan")
     UI.shareGroup = to.put(rowButton(send, "Group", function()
         sendTo((IsInRaid and IsInRaid()) and "RAID" or "PARTY")
     end))
     UI.shareGuild = to.put(rowButton(send, "Guild", function()
         sendTo("GUILD")
+    end))
+    UI.shareServer = to.put(rowButton(send, "Server", function()
+        sendTo("CHANNEL")
     end))
     -- What is sent, in the row's tooltip instead of a paragraph on the page.
     UI.hoverOnly(to.note)
@@ -1985,8 +1991,8 @@ function UI.createScanSettings(p)
     UI.shareWhisper = player.put(rowButton(send, "Send", function()
         sendTo("WHISPER", UI.shareName:GetText())
     end))
-    local name = editbox(send, 78.1)
-    name:SetSize(78.1, 25.5)
+    local name = editbox(send, 170)
+    name:SetSize(170, 25.5)
     local surface = rawget(name, "ffField")
     if surface then
         surface.m:ClearAllPoints()
@@ -1995,7 +2001,7 @@ function UI.createScanSettings(p)
     name:SetTextInsets(6, 7, 0, 0)
     name:SetJustifyH("RIGHT")
     name:SetFontObject(T.mono("ForeverFlipSettingPlayer", 11.4, C.word))
-    local ghost = words(name, T.mono("ForeverFlipSettingPlayerGhost", 11.4, C.muted), L("Name"))
+    local ghost = words(name, T.mono("ForeverFlipSettingPlayerGhost", 11.4, C.muted), L("Player name"))
     ghost:SetPoint("RIGHT", -7, T.TEXT_LIFT)
     name:SetScript("OnTextChanged", function(self)
         ghost:SetShown((self:GetText() or "") == "")
@@ -2062,11 +2068,7 @@ end
 
 function UI.refreshShare()
     showShare(Form.shareGroups())
-    local busy, scanned = F.Share.busy(), F.Scan.last ~= nil
-    UI.shareGuild:SetEnabled(not busy and scanned)
-    UI.shareGroup:SetEnabled(not busy and scanned)
-    UI.shareWhisper:SetEnabled(not busy and scanned)
-    UI.shareExport:SetEnabled(scanned)
+    Form.refreshSend()
 end
 
 -- A settings page shown again, or the settings changed as a whole: every switch and every box

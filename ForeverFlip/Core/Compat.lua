@@ -13,6 +13,12 @@ F.Compat = C
 -- The server allows one full scan per 15 minutes and 20 seconds on WoW Forever (see Scan.lua).
 C.REPLICATE_COOLDOWN = 920
 
+-- A first character login alone also fires when switching characters.
+function C.firstGameLogin(initial, reload)
+    local glue = _G.C_Glue
+    return initial == true and not reload and glue and glue.IsFirstLoadThisSession and glue.IsFirstLoadThisSession()
+end
+
 -- The bare deprecated globals are used only when their namespace is missing: a client with the
 -- namespace answers from it or not at all (CLAUDE.md, documented C_* APIs).
 local function documented(namespace, name, bare)

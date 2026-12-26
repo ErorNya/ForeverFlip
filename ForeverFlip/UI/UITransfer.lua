@@ -82,6 +82,7 @@ function UI.createTransfer(p)
     state.houses = button(bar, "Houses", 87, function()
         UI.show("houses")
     end)
+    state.history = button(bar, "Update from history", 155, UI.common.updateFromHistory)
     state.swap = button(bar, "Other direction", 150, function()
         if not F.Transfer.trip() then
             state.direction = state.direction == "out" and "back" or "out"
@@ -138,6 +139,7 @@ function UI.createTransfer(p)
         UI.refresh()
     end)
     UI.barButton(state.houses)
+    UI.barButton(state.history)
     UI.barButton(state.swap)
     UI.barButton(state.cancel)
     UI.barButton(state.take, true)
@@ -248,7 +250,7 @@ function UI.transferCount()
         return count
     end
     if not canPlan() then
-        return 0
+        return F.Advisor.housesStatus().calculated and 0 or nil
     end
     return F.Transfer.offerCount(state.direction)
 end
@@ -295,7 +297,15 @@ function UI.refreshTransfer()
         profit = profit + rowProfit
         sale = sale + e.sell * e.qty
     end
-    state.summary(#list, cost, profit, sale)
+    local status = F.Advisor.housesStatus()
+    if plan then
+        state.summary(#list, cost, profit, sale)
+    else
+        for _, tile in ipairs(t.foot.tiles) do
+            tile:set("—")
+        end
+    end
+    t.foot.note:SetText(not trip and UI.common.reportAge(status, "Comparing auction houses…") or "")
     UI.previewMarket(
         state.insight,
         preview and preview.key,
@@ -355,11 +365,17 @@ function UI.refreshTransfer()
     )
     state.take:SetShown(not trip)
     state.take:SetEnabled(#list > 0)
-    UI.barButtons(state.bar, { state.houses, state.swap }, { state.cancel, state.check, state.take })
-    local comparing = not plan and F.Transfer.houses(state.direction)
+    local fromScope, toScope = F.Transfer.houses(state.direction)
+    local comparing = not plan and status.working
+    state.history:SetShown(not trip and fromScope ~= nil)
+    state.history:SetEnabled(not status.working)
+    UI.barButtons(state.bar, { state.houses, state.swap, state.history }, { state.cancel, state.check, state.take })
     state.about = nil
     if not plan then
-        state.bar.say(comparing and "" or L("This server has one auction house."))
+        state.bar.say(
+            fromScope and UI.common.reportAge(status, "Comparing auction houses…")
+                or L("This server has one auction house.")
+        )
     else
         local here = F.Engine.scope()
         local help
@@ -401,18 +417,20 @@ function UI.refreshTransfer()
     end
     local empty = t.empty
     if #list == 0 then
-        local needsScans = plan and (not F.Transfer.scannedAt(plan.from) or not F.Transfer.scannedAt(plan.to))
+        local needsScans = fromScope
+            and toScope
+            and (not F.Transfer.scannedAt(fromScope) or not F.Transfer.scannedAt(toScope))
         local filtered = not trip and plan and UI.common.hiddenNote(plan.hidden)
         if filtered then
             t.explain(filtered, UI.pageStep("Settings", "settings"))
-        elseif not comparing and needsScans then
+        elseif comparing then
+            t.explain(L("Comparing auction houses…"))
+        elseif needsScans then
             t.explain(L("Scan both auction houses to compare prices."), UI.scanStep(true))
+        elseif not plan and fromScope then
+            t.explain(L("No market calculation yet. Run a full scan or update from history."))
         else
-            t.explain(
-                comparing and L("Comparing auction houses…")
-                    or not plan and L("No transfer route available.")
-                    or L("No items meet the trip requirements.")
-            )
+            t.explain(not plan and L("No transfer route available.") or L("No items meet the trip requirements."))
         end
     else
         empty:Hide()

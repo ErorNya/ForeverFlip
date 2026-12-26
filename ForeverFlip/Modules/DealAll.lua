@@ -261,6 +261,16 @@ end
 
 -- The rows as their pages have them, before the filters of All.
 local infoKept = {}
+-- All keeps a function for each candidate's sale chance, even while the page is hidden.
+function A.expireBids(scope)
+    if bidsKept.scope == scope then
+        bidsKept = {}
+    end
+    if infoKept.scope == scope then
+        infoKept = {}
+    end
+end
+
 local function infoSource(now, view)
     local version, scope = F.Engine.version, F.Engine.scope()
     local direction = view.direction

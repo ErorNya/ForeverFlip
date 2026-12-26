@@ -59,9 +59,9 @@ namespace, here written as `F`.
 | `Shopping.lua` | `F.Shopping` | Shopping list, ignored items, shopping deals. Looks an item up by link, ID or name, the last through an auction house search. |
 | `AH.lua` | `F.AH` | **The only file that calls the auction house API** (`C_AuctionHouse`: full scan, browse and key queries, exact searches, buying, bidding, posting, deposits, own auctions; bags; item data). It also notes every auction house request, whoever sent it (`AH.hookRequests`, secure hooks), so a refused full scan can be told from a request of another add-on. Everything else goes through it. |
 | `Scan.lua` | `F.Scan` | Full scan job: request, paced reading, grouping, lot sequences, evaluation, sales tracking, history update, save and restore, hot list. |
-| `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification, automatic checks, learning from the player's searches, trust factor, alerts. |
+| `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification started by player actions or scans, learning from the player's searches, trust factor, alerts. |
 | `DealChance.lua` | `F.Deals` | Sale chance and Est./day of an item at a price for every page: own sales, the site's rates, and the estimate from similar items with the reading it needs. |
-| `DealBatch.lua` | `F.Deals` | Check all and Check prices with the one price query they begin with, and the quick check of an old list. It takes the queue's functions from `Deals.shared`. |
+| `DealBatch.lua` | `F.Deals` | Check all and Check prices with the one price query they begin with. It takes the queue's functions from `Deals.shared`. |
 | `Sniper.lua` | `F.Sniper` | Fast sniper: browse rounds, key batches, candidate thresholds and queue. |
 | `Trade.lua` | `F.Trade` | Buying (quotes, confirmations, outcomes), the material run, posting with its queue and rules, the way an item is sold, journal summary. The files below add to it and take its helpers from `Trade.shared`. |
 | `TradePrice.lua` | `F.Trade` | Prices of the last searches, the floor and the cap of a post, the suggestion of the Sell page and the duration of a post. |
@@ -183,7 +183,7 @@ OnUpdate (every frame, Engine.update)
   Scan.auto          start a full scan when allowed
   Scan.step          poll and prefetch / read and capture / recover / evaluate
   Shopping.step      imports and item lookups
-  Deals.step         batch prechecks, timeouts, queued requests, retries and background checks
+  Deals.step         batch prechecks, timeouts, queued requests and retries already started
   Sniper.step        process browse rows, advance Quick Scan, browse rounds and key batches
   Trade.step         purchase timeouts and own-auction price checks (Trade.stepChecks); ten times a second when none runs
   Mail.step          paced mail looting
@@ -308,8 +308,15 @@ timeout check waits until the oldest request can expire.
 Only one exact search is in flight at a time (`F.Deals.search`). `Deals.step` gives individual
 clicks priority over batches. Requests normally remain FIFO within each priority class. Clicking
 a queued batch key promotes it and shares its result across distinct callbacks. Once queued work
-clears, `D.backgroundRetry` gets the next slot. An active Quick Scan then takes precedence over
-the idle stale-list check, optional automatic verification and regular sniper candidates.
+clears, `D.backgroundRetry` gets the next slot. Quick Scan and Sniper can then check their
+candidates. A stale list alone never starts a search.
+
+Closing the auction house records the time in `market.offersClosedAt`. The frame loop checks only
+the nearest deadline. `Scan.expireOffers` retires the saved and live offers and cancels work that
+could restore them. `Bids.expireCandidates` clears the same house's candidates and quotes before
+`dealsExpired` tells both layouts to release rows, sorting data and tooltip readers. Placed bids
+belong to the character and stay in My bids.
+Selling can still use the scan's prices for five minutes and the saved history afterwards.
 
 `D.sent` limits new search starts to 200 per rolling minute. The minimum interval is 0.2 s for
 manual or fast work, 0.4 s for new sniper candidates and 1 s for ordinary background work.
@@ -394,14 +401,16 @@ confirmation. Each purchase still needs a player click.
 Tooltips find the recipes that use a material through `Crafting.rowsUsing`, an index built in
 one pass over the rows of `Crafting.profits` and replaced with those rows.
 
+Only a manual send can start an outgoing scan. A server offer takes requests for seven seconds.
 Sharing reads the history in slices, including the first pass through the keys. If an import
 adds keys during that pass, it starts again and keeps the waiting requests.
 It queues the completed scan text once per destination and builds the next message when
 it can be sent. A throttle leaves the cursor on that part. A permanent refusal ends that
 transfer. `Share.messagesLeft` counts unsent parts and channel control messages.
 
-Analytics builds bounded top-50 heaps alongside its incremental rows and sorts only those small
-heaps at completion.
+Full Scan and **Update from history** start the market and house reports. Quick Scan supplies
+confirmed changes to an existing report. Each market ranking keeps its best 50 rows and up to
+50 replacements so it can update without reading every item again. Only the visible 50 are sorted.
 
 ## Design rules
 
