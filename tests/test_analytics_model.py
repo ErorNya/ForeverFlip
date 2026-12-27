@@ -154,6 +154,59 @@ class RebuildTests(unittest.TestCase):
         S.trackLots = trackLots
         assert(market.history['c:10'].sales.pairs == 99 and market.statsError and market.statsVersion == nil)''')
 
+    # The replay is over: the results of c:10 and thirty items no raw scan covers wait to go in place.
+    REPLAYED = BASE + '''for i = 31, 60 do market.history['i:' .. i] = { sales = { pairs = i, hours = 9, b = {}, at = now } } end
+        ForeverFlipRaw = { format = R.FORMAT, scans = standard() }
+        S.rebuild, S.rebuildChecked = nil, nil
+        S.planRebuild(now)
+        while not S.rebuild.commit do S.rebuildStep(function() return false end) end
+        local function step() S.rebuildStep(function() return true end) end
+        local function marked()
+            local n = 0
+            for i = 31, 60 do
+                local h = market.history['i:' .. i]
+                if h and h.sales.legacy then n = n + 1 end
+            end
+            return n
+        end
+        local function whole()
+            local b = market.statsBackup
+            return market.statsVersion == D.STATS_VERSION and b and #b.legacy == 30 and b.items['c:10'].sales.pairs == 99
+        end
+        '''
+
+    def test_the_results_go_in_place_a_part_a_frame(self):
+        run(self.REPLAYED + '''for _ = 1, 3 do step() end
+        assert(marked() > 0 and marked() < 30, 'a part of them: ' .. marked())
+        assert(market.statsVersion == nil and not market.statsBackup, 'the house is not done')
+        local ok, why = S.canStart(); assert(not ok and why == 'rebuilding')
+        local n = 3
+        while S.rebuild do step(); n = n + 1; assert(n < 100, 'the rebuild never ends') end
+        assert(n > 30, 'one item a step here: ' .. n)
+        assert(whole() and marked() == 30 and market.history['c:10'].sales.pairs == 2)
+        assert(D.rollbackStats(market) and marked() == 0 and market.history['c:10'].sales.pairs == 99)''')
+
+    def test_items_added_and_forgotten_between_the_parts(self):
+        run(self.REPLAYED + '''step()
+        market.history['i:99'] = { sales = { pairs = 4 } }
+        for i = 31, 60 do
+            if not market.history['i:' .. i].sales.legacy then market.history['i:' .. i] = nil break end
+        end
+        while S.rebuild do step() end
+        assert(market.statsVersion == D.STATS_VERSION and not market.statsError, tostring(market.statsError))
+        assert(marked() == 29 and not market.history['i:99'].sales.legacy)''')
+
+    def test_a_scan_or_a_logout_between_the_parts_finds_all_of_them(self):
+        for event in ("S.job = { state = 'waiting', at = now, scope = scope }; S.step()", "fire('PLAYER_LOGOUT')"):
+            with self.subTest(event=event):
+                run(self.REPLAYED + "step(); step(); assert(not whole()); " + event + "; assert(whole())")
+
+    def test_a_history_replaced_between_the_parts_is_replayed_and_keeps_the_first_backup(self):
+        run(self.REPLAYED + '''while market.history['c:10'].sales.pairs == 99 do step() end
+        market.history = F.Util.copy(market.history)
+        while S.rebuild do step() end
+        assert(whole() and marked() == 30 and market.history['c:10'].sales.pairs == 2 and not market.statsError)''')
+
 
 class BiasTests(unittest.TestCase):
     def test_a_new_lot_of_an_unknown_seller_hides_a_sale_only_at_the_same_price(self):

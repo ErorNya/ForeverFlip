@@ -216,8 +216,10 @@ From a player's reports of 25 December on 0x38b2, not checked in the game yet (T
   8.5 by whisper. Tested with simulated clients, among them the released 3.7.0 and 3.8.0-beta.2. T151 needs two game clients.
   `/ff client` proved the rest on 25 December in the maintainer's client (T152, 1.60.1 build 71619): 30 whispers of all bytes from 1 to 255 came
   back unchanged in 9.4 s, the game did not slow them down, and an answer reaches the sender of the message. Inside a dungeon it was not tried.
-- Found beside it and left as it is: `Data.commitStats` puts the recounted sales in place in one frame, 415 ms outside the game for one save. It
-  happens once, on the first login after an update that changes `STATS_VERSION`, and only with raw scans kept.
+- Found beside it: `Data.commitStats` put the recounted sales in place in one frame, 415 ms outside the game for one save. It
+  happens once, on the first login after an update that changes `STATS_VERSION`, and only with raw scans kept. A player's
+  trace had it as `slowframe Scan.step 2404 ms` in the game, about a minute after a login, for a house with three kept scans. It now takes a
+  slice a frame like the replay before it. The change itself is not checked in the game.
 
 From the comparison with large addons on 25 December (`docs/research/engineering-techniques-2026-12-25.md` in the workspace), written and
 not checked in the game (T160):

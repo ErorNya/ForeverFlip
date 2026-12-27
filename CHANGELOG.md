@@ -40,6 +40,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   the game. The scan itself works about half a second longer.
 - **The Buy list of Simple mode costs less while nothing changes.** Its countdowns move every second, and every second all offers went through
   the filters again. Now that happens after a change and every ten seconds. With 5,300 offers a quiet minute took 0.26 seconds of work instead of 0.67.
+- **The game no longer freezes some time after the first login with a new version.** It stood still for 2.4 seconds for one player. When an
+  update counts sales in a new way, the addon works them out again from the full scans it kept for Sync. It did that a little in each frame,
+  but then put all the results in place in one. Now that is spread over frames as well.
 
 ### Development
 

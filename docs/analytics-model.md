@@ -187,9 +187,11 @@ after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,
   (a 4 ms slice per frame, full scans blocked meanwhile: `canStart`/`start` return "busy",
   `auto` waits) replays `R.scansFor(scope)` oldest first, deduplicated by time, through
   `S.trackLots` and `M.recordFlow` into separate shadow tables, only for items the history knows.
-- A complete replay is committed at once (`D.commitStats`): `h.sales`, `h.flow`, `h.days[].s`
-  replaced; the last lots and suspects only when the replay saw a newer scan. If a live scan of the
-  house finished meanwhile, the house is replayed again. An error leaves the old tables and
+- A complete replay replaces `h.sales`, `h.flow` and `h.days[].s`, a slice a frame too
+  (`D.startCommit`, `D.commitStats`); the last lots and suspects only when the replay saw a newer
+  scan. The house gets its version and its backup with the last item. A scan or a logout that comes
+  between puts the rest in place first (`S.settleRebuild`). If a live scan of the
+  house finished during the replay, the house is replayed again. An error leaves the old tables and
   `market.statsError`; the next login tries again.
 - Not touched: raw scans, prices, listed units, daily min/median, journals, invoices, settings
   (`test_rebuild_measures_from_raw_and_leaves_raw_journals_and_settings_alone`). Replaying twice

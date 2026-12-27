@@ -906,15 +906,43 @@ function D.statsCurrent(market)
         and ((tonumber(market.statsVersion) or 0) >= D.STATS_VERSION or market.statsHold == D.STATS_VERSION)
 end
 
--- Replaces the derived tables of `market` with the rebuilt ones. `shadows`: { [key] = { sales,
--- flow, daySold = { [day] = units }, lots, lotsAt, ... } } for the items the raw scans covered; an
--- item without one keeps its tables, marked legacy (h.sales.legacy: built by older formulas, see
--- M.quality), so no measurement is lost. `info` is kept as market.statsBuilt. The tables replaced
--- are kept in market.statsBackup (one generation). Returns the number of items rebuilt.
-function D.commitStats(market, shadows, now, info)
-    local backup = { version = tonumber(market.statsVersion) or 0, at = now, items = {}, legacy = {}, localDays = true }
-    local built = 0
-    for key, h in pairs(market.history) do
+-- Replaces the derived tables of `market` with the rebuilt ones (D.commitStats). `shadows`: { [key] =
+-- { sales, flow, daySold = { [day] = units }, lots, lotsAt, ... } } for the items the raw scans
+-- covered; an item without one keeps its tables, marked legacy (h.sales.legacy: built by older
+-- formulas, see M.quality), so no measurement is lost. `info` is kept as market.statsBuilt. The
+-- tables replaced are kept in market.statsBackup (one generation). `backup`: of a commit that has to
+-- start over, so the tables it already replaced are not lost.
+function D.startCommit(market, shadows, now, info, backup)
+    -- A copy of the keys: one added during a walk that spans frames would break it.
+    local keys = {}
+    for key in pairs(market.history) do
+        keys[#keys + 1] = key
+    end
+    return {
+        market = market,
+        history = market.history,
+        shadows = shadows,
+        now = now,
+        info = info,
+        keys = keys,
+        cursor = 1,
+        built = 0,
+        backup = backup
+            or { version = tonumber(market.statsVersion) or 0, at = now, items = {}, legacy = {}, localDays = true },
+    }
+end
+
+-- Puts the rebuilt tables in place, all of them or until `done()`: every record of the house is read
+-- for it, which held one frame for 2.4 seconds in the game. An item is whole after each step, and the
+-- house gets its version and its backup with the last one. True then.
+function D.commitStats(c, done)
+    local market, shadows, now, backup = c.market, c.shadows, c.now, c.backup
+    local keys = c.keys
+    local count = #keys
+    while c.cursor <= count do
+        local key = keys[c.cursor]
+        c.cursor = c.cursor + 1
+        local h = c.history[key]
         -- Covered: the replay compared at least one pair of scans of the item.
         local w = shadows[key]
         if w and not w.sales then
@@ -941,10 +969,10 @@ function D.commitStats(market, shadows, now, info)
                     h[f] = w[f]
                 end
             end
-            backup.items[key] = old
+            backup.items[key] = backup.items[key] or old
             h.sales, h.flow = w.sales, w.flow
             if h.sales then
-                built = built + 1
+                c.built = c.built + 1
             end
             for _, d in ipairs(type(h.days) == "table" and h.days or {}) do
                 if type(d) == "table" then
@@ -953,15 +981,18 @@ function D.commitStats(market, shadows, now, info)
                 end
             end
         end
+        if done and done() then
+            return false
+        end
     end
     market.statsBackup = backup
     market.statsVersion = D.STATS_VERSION
-    market.statsBuilt = info or { at = now }
+    market.statsBuilt = c.info or { at = now }
     if market.statsBuilt.items == nil then
-        market.statsBuilt.items = built
+        market.statsBuilt.items = c.built
     end
     market.statsError = nil
-    return built
+    return true
 end
 
 -- Puts back the derived tables a rebuild replaced, and keeps that version from being rebuilt again
