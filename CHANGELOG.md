@@ -21,6 +21,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   you made from the item in between keep the cost they had.
 - **Buy here, sell on the auction house offers whole lots.** A merchant sells some goods five at a time, and the button could say Buy 7.
   Less than one lot for a day of sales is not offered.
+- **The Buy list of Simple mode follows your settings in Settings → Buying.** It also listed offers from the strategies you had switched
+  off under Strategies in All and offers that Filters for Deals hides. The Buy next key now passes over the hidden offers there too. Check all also
+  checks the offers that Only deals ready to buy hides, and an empty list names the filter that hides the rest.
 - **On Retail the tooltip shows what disenchanting brings at the lowest price of the materials now.** The line AH lower price under Disenchant never
   appeared there.
 - **Auction mail says Won bid for an auction without a buyout.** It said Bought. The addon remembers a bid for two days, so a letter you open
