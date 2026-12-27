@@ -500,11 +500,41 @@ function D.peerEstimate(price, now)
     return data and data.bands[math.floor(math.log(price) / LOG_TWO + 0.5)] or nil
 end
 
+-- The sample of D.churnShare: the falls of the listed count and the units sold of the first
+-- D.CHURN_SAMPLE commodities of few listings that have both.
+local function newChurn(at)
+    return { at = at, sold = 0, falls = 0, n = 0 }
+end
+local function addChurn(sample, h)
+    local scan = sample.n < D.CHURN_SAMPLE and type(h) == "table" and type(h.scan) == "table" and h.scan
+    local listed = scan and type(scan.above) == "table" and scan.above[1]
+    if U.finite(listed) and listed <= D.CHURN_LISTED then
+        local fell, _, perDay = F.Market.listingFalls(h, sample.at, 14)
+        if fell and fell > 0 and perDay then
+            sample.sold, sample.falls, sample.n = sample.sold + perDay, sample.falls + fell, sample.n + 1
+        end
+    end
+end
+local churnBy = setmetatable({}, { __mode = "k" })
+local function keepChurn(history, sample)
+    local share = sample.n >= 20 and math.max(0.1, math.min(1, sample.sold / sample.falls)) or D.CHURN_SHARE
+    churnBy[history] = { at = sample.at, value = share }
+    return share
+end
+
 -- Plain items and commodities: the cells of Market.peerCell over the house's history, built once
 -- per scan. cells[type .. price band .. ":" .. listed band] = { sum, n } of Market.peerValue at
--- each item's usual price; own[key] = the item's own value, left out of its similar items.
+-- each item's usual price; own[key] = the item's own value, left out of its similar items. The
+-- sample of D.churnShare is taken on the way, so no tooltip has to read the commodities again.
+local function newCells(stamp, revision)
+    return { stamp = stamp, revision = revision, cells = {}, own = {}, churn = newChurn(clock()) }
+end
 local function addPeerCell(built, k, h)
     local tag = type(k) == "string" and k:sub(1, 2)
+    -- None once the cells are kept: a key added before the frames put the pass away still comes here.
+    if tag == "c:" and built.churn then
+        addChurn(built.churn, h)
+    end
     if tag == "c:" or tag == "i:" then
         local M = F.Market
         local usual = M.usual(h)
@@ -530,12 +560,19 @@ end
 -- One per house: Between houses asks for both, and with one kept they were built in turn, the
 -- 31,000 items of a house read again each time.
 local peerCellsBy = setmetatable({}, { __mode = "k" })
+local function keepCells(history, built)
+    peerCellsBy[history] = built
+    if built.churn then
+        keepChurn(history, built.churn)
+        built.churn = nil
+    end
+end
 local function peerPass(history, stamp, revision)
     return {
         history = history,
         keys = F.Data.keysOf(history).plain,
         cursor = 1,
-        built = { stamp = stamp, revision = revision, cells = {}, own = {} },
+        built = newCells(stamp, revision),
     }
 end
 -- The cells are means over thousands of items: a few that joined or left change none of them, and each
@@ -575,7 +612,7 @@ local function readCells()
         -- The first cells of a session (D.readCellsAhead) change nothing a page has drawn.
         local earlier = peerCellsBy[pass.history]
         cellPass = nil
-        peerCellsBy[pass.history] = pass.built
+        keepCells(pass.history, pass.built)
         estimates = nil -- what was worked out from the earlier cells (itemPeerEstimate)
         return earlier ~= nil
     end
@@ -616,10 +653,10 @@ local function itemPeerCells(history, job, over)
         end
         built = begun.built
     else
-        built = { stamp = stamp, revision = revision, cells = {}, own = {} }
+        built = newCells(stamp, revision)
         F.Data.reading(buildPeerCells, history, built)
     end
-    peerCellsBy[history] = built
+    keepCells(history, built)
     return built.cells, built.own
 end
 
@@ -957,38 +994,27 @@ end
 -- 1; with too few such commodities it is D.CHURN_SHARE. A count that never fell reads as 0 a day. Two weeks
 -- of falls hardly move in an hour, so it is worked out once in D.CHURN_KEEP seconds.
 D.CHURN_SHARE, D.CHURN_SAMPLE, D.CHURN_LISTED, D.CHURN_KEEP = 0.5, 400, 50, 3600
--- Read in place (Data.reading): the commodities of the house, none kept unpacked.
-local function churnSample(history, now)
-    local sold, falls, n = 0, 0, 0
+-- The first cells of a session and those after a scan bring it (keepCells). It is read here only when
+-- somebody asks before them, or an hour later without a new scan. In place (Data.reading): the
+-- commodities of the house, none kept unpacked.
+local function readChurn(history, sample)
     for _, key in ipairs(F.Data.sampleKeys(history, "c:")) do
-        local h = history[key]
-        if type(h) == "table" then
-            local scan = type(h.scan) == "table" and h.scan
-            local listed = scan and type(scan.above) == "table" and scan.above[1]
-            if U.finite(listed) and listed <= D.CHURN_LISTED then
-                local fell, _, perDay = F.Market.listingFalls(h, now, 14)
-                if fell and fell > 0 and perDay then
-                    sold, falls, n = sold + perDay, falls + fell, n + 1
-                    if n >= D.CHURN_SAMPLE then
-                        return sold, falls, n
-                    end
-                end
-            end
+        addChurn(sample, history[key])
+        if sample.n >= D.CHURN_SAMPLE then
+            return
         end
     end
-    return sold, falls, n
 end
 
-local churnBy = setmetatable({}, { __mode = "k" })
 function D.churnShare(history, now)
     now = now or clock()
     local state = churnBy[history]
-    if not state or now - state.at >= D.CHURN_KEEP or now < state.at then
-        local sold, falls, n = F.Data.reading(churnSample, history, now)
-        state = { at = now, value = n >= 20 and math.max(0.1, math.min(1, sold / falls)) or D.CHURN_SHARE }
-        churnBy[history] = state
+    if state and now - state.at < D.CHURN_KEEP and now >= state.at then
+        return state.value
     end
-    return state.value
+    local sample = newChurn(now)
+    F.Data.reading(readChurn, history, sample)
+    return keepChurn(history, sample)
 end
 
 function D.churnEstimate(key, price, qty, now, queue, selling)

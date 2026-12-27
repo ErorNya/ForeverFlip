@@ -92,6 +92,32 @@ class PeerRateTests(unittest.TestCase):
         like(n, peer)
         assert(reads == 46 and slices < 20, reads .. ' items read in ' .. slices .. ' slices')''')
 
+    def test_the_first_cells_bring_the_share_of_falls_that_were_sales(self):
+        run(BASE + r'''local today = math.floor(now / 86400)
+        for id = 301, 330 do
+            local h = item(2)
+            -- Four units a day left the listings and one was sold.
+            h.days = { { d = today - 2, n = 18 }, { d = today - 1, n = 14, s = 1 }, { d = today, n = 10 } }
+            history['c:' .. id] = h
+        end
+        F.Data.keyAdded(history)
+        F.Data.keysOf(history)
+        assert(D.readCellsAhead())
+        for _ = 1, 20 do D.step() end
+        assert(not D.estimatesDue(), 'the frames are done')
+        local visits, falls = 0, M.listingFalls
+        M.listingFalls = function(...) visits = visits + 1 return falls(...) end
+        assert(near(D.churnShare(history, now), 0.25), D.churnShare(history, now))
+        assert(visits == 0, 'no item is read again: ' .. visits)
+        assert(near(D.churnShare(history, now + D.CHURN_KEEP), 0.25) and visits >= 30, 'an hour later: ' .. visits)''')
+
+    def test_an_item_added_after_the_rest_was_read_at_once_breaks_nothing(self):
+        run(self.LOGIN + r'''D.peerRate('c:99', history['c:99'])
+        history['c:500'] = item(2)
+        F.Data.keyAdded(history, 'c:500')
+        for _ = 1, 5 do D.step() end
+        assert(not D.estimatesDue() and reads == 47, 'the new one is read: ' .. reads)''')
+
     def test_other_kinds_and_far_cells_are_not_similar(self):
         run(BASE + r'''local far = { scan = { at = now, market = 1000, above = { 500, 500, 400, 200 } },
             sales = { hours = 6, watched = 6, pairs = 24, at = now, b = {} } }

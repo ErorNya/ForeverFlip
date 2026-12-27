@@ -38,6 +38,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The addon holds less memory while you stay at the auction house after a full scan.** A minute after the scan it packs the item records away, which
   it used to do only once you left. On a house of 243,000 auctions it held 158 MB 17 minutes after the scan where it held 281 MB, measured outside
   the game. The scan itself works about half a second longer.
+- **The first item without sales you point at holds the game up less.** Its Est./day needs to know how many of the auctions that
+  disappear were sold, and the addon read the commodities of the whole auction house for that at once: 62 ms for one player. It now learns it
+  from the prices it already reads a little in each frame after login and after a scan.
 - **The Buy list of Simple mode costs less while nothing changes.** Its countdowns move every second, and every second all offers went through
   the filters again. Now that happens after a change and every ten seconds. With 5,300 offers a quiet minute took 0.26 seconds of work instead of 0.67.
 
