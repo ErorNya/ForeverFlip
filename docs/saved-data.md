@@ -258,7 +258,7 @@ lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendatio
 | `peak` | Largest complete scan in the last day, `{ total, at }`, used to reject partial server answers. |
 | `offersClosedAt` | Time the house closed. The timer includes time on the character screen. Reopening this house before expiry clears the timestamp. `lastOfferScope` on the account identifies the previous house even after a reload. |
 | `last.offersExpired` | Prevents rebuilding expired offers from saved prices. At login, `Data.open` drops any leftover `bidCandidates[scope]` for this house. The scan time, statistics, posting prices and history survive expiry. |
-| `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, saleBooks, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows. `saleBooks` keeps the last full scan's price counts and sales inputs for those deals and disenchanting materials. This optional cache is dropped first if the file exceeds its limit. The saved forecast remains valid for the same price, batch and duration. `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
+| `last` | The last scan, written on logout and when another house opens, kept until the next scan: `{ at, total, read, skipped, partial, unread, own, stats, deals, saleBooks, reviews, pool, hot, ownersKnown, ownUnits }`. `reviews` holds separate read-only vendor and resale candidates. `deals` are saved deals without their live rows. `saleBooks` keeps the last full scan's price counts and sales inputs for those deals and disenchanting materials. In its `quote.history` the daily prices are one string, `dz` (`Data.encodeDays`); up to 3.9.0-beta.1 they were a `days` table, which still loads. This optional cache is dropped first if the file exceeds its limit. The saved forecast remains valid for the same price, batch and duration. `pool` holds items still waiting for a vendor price (up to 6000), `hot` is the sniper list, `ownersKnown` whether the scan named sellers, `ownUnits[key]` the units of your own lots at the time of the scan. |
 
 ### `hz3`
 
@@ -270,7 +270,7 @@ One string is `3:n<records>;<names>n<bytes>;s<length>:<index><T or Z><text>`.
 | `index` | `<item key>\n<bytes>\n` for each record, in the order of the text. |
 | `text` | The records one after another, `<bytes>` long in total. `T`: as they are. `Z`: Deflate, then Base64 (`C_EncodingUtil`), when that is at most 80% of the size and reads back the same. |
 
-The strings are also written during play. When a house has been left for 20 seconds, `Engine.restPass` puts its loose records into new
+The strings are also written during play. When a house has been left for 20 seconds, or a minute after a full scan while it is open, `Engine.restPass` puts its loose records into new
 strings of up to 125 records at the front of the list, and the records of a string that lost some of its own move into new ones too. Logout then writes
 only what changed since. Fewer than 32 records are left for logout, unless they fill an eighth of a string. The items of the last scan's deals,
 sniper list and reviews get a string of their own, so opening the auction house unpacks that one only.

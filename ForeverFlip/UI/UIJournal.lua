@@ -1240,7 +1240,7 @@ function UI.showText(title, value, onImport)
     w.pasted = false
     UI.common.collectPaste(w.box, title == "scan" and function(pasted)
         w.pasted = pasted
-        w.ghost:SetText((pasted:sub(1, 60):gsub("|", "||")) .. "…")
+        w.ghost:SetText((U.cut(pasted, 60):gsub("|", "||")) .. "…")
         w.status:SetText(UI.common.pastedNote(pasted))
     end, onImport)
     w.box:SetText(value or "")

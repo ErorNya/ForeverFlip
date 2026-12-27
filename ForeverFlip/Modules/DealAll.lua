@@ -4,6 +4,8 @@
 -- order of the strategies are about All only. The page says what it has chosen through a `view`
 -- (UI.common.allView): `page`, the page of Deals shown; `selected`, the deal chosen on it; `chosen`, the
 -- same on All; `opened`, the deal a banner opened; `direction` and `offers`, the trip Between houses plans.
+-- Simple mode's Buy list hands in its own (UI.common.simpleDeals), with `trips`: it has no rows of other
+-- pages, so a lot found for a trip is listed itself.
 local F = ForeverFlip
 local U = F.Util
 local A = { round = 0 }
@@ -523,6 +525,19 @@ function A.step()
     end
 end
 
+-- Forgets the queue of A.step with the page it was for, so it does not hold the deals of a scan. A deal
+-- still marked as waiting was never asked about again and kept its old answer until the next check.
+function A.dropDue()
+    local job = A.due
+    A.due = nil
+    for i = job and job.next or 1, job and #job or 0 do
+        local v = verdicts[job[i]]
+        if v then
+            v.waits = nil
+        end
+    end
+end
+
 -- The filters that are about the lot itself, not about its check. A market reset is a resale too: it has a
 -- Sale chance, and Minimum Sale chance is about every row that has to sell.
 local function worthShowing(d, now, score, rules)
@@ -537,15 +552,16 @@ local function worthShowing(d, now, score, rules)
 end
 
 -- The four filters of Settings, Buying, the same on All and on the page of a strategy. Second value: the
--- one that hides the row (HIDDEN in UIDeals.lua).
+-- one that hides the row (HIDDEN in UIDeals.lua). Third: the row is left only because it is in use.
 local function passes(d, now, score, held, rules)
     if rules.readyOnly and not buyReady(d, rules) then
         return false, "ready"
     end
-    if held and inUse(d, rules) then
-        return true
+    local shown, why = worthShowing(d, now, score, rules)
+    if not shown and held and inUse(d, rules) then
+        return true, nil, true
     end
-    return worthShowing(d, now, score, rules)
+    return shown, why
 end
 
 -- Whether All shows this route, and else the filter that hides it.
@@ -587,16 +603,20 @@ function A.buyFilter(page)
 end
 
 -- The deal All shows for `d`: its first route that passes every filter. A lot bought for a trip is
--- one row of Between houses, so it is nil here while that strategy is on. Second value without a
--- route: the filter that hides the lot. Third: it is such a trip. `ignoreSelection`: as if the deal
--- were not the chosen one.
+-- one row of Between houses, so it is nil here while that strategy is on (Simple mode lists it: see
+-- `trips` above). Second value without a route: the filter that hides the lot. Third: it is such a trip.
+-- `ignoreSelection`: as if the deal were not the chosen one.
+-- A chosen deal keeps the route its quote is for, then the one that passes without being in use: the row
+-- of a vendor offer turned into the resale hidden behind it, and Confirm cancelled the purchase.
 function A.route(rules, d, now, score, ignoreSelection)
     if rules.open and not d.transfer and rules.shows[F.Deals.routeOf(d)] ~= false then
         return d
     elseif rules.kinds and not F.Deals.listsKind(d) then
         return nil, "kind"
     end
-    local hiddenBy
+    local op = not ignoreSelection and rules.chosen == d.key and F.Trade.op or nil
+    local quoted = op and op.key == d.key and op.route or nil
+    local hiddenBy, passing, kept
     for route in F.Deals.eachRoute(d) do
         if route.transfer then
             local cap = rules.cap
@@ -606,17 +626,26 @@ function A.route(rules, d, now, score, ignoreSelection)
                 and not (cap and route.cost and route.cost > cap)
                 and tripSells(tripHouse(rules.view), d.key, route.exit, now, route.qty)
             then
+                if rules.view.trips then
+                    return route
+                end
                 return nil, nil, true
             end
         else
-            local shown, why = matchesRoute(route, now, score, not ignoreSelection, rules)
-            if shown then
+            local shown, why, held = matchesRoute(route, now, score, not ignoreSelection, rules)
+            if not shown then
+                hiddenBy = hiddenBy or why
+            elseif quoted and quoted == F.Deals.routeOf(route) or not quoted and not held then
                 return route
+            elseif held then
+                kept = kept or route
+            else
+                passing = passing or route
             end
-            hiddenBy = hiddenBy or why
         end
     end
-    return nil, hiddenBy
+    local route = passing or kept
+    return route, not route and hiddenBy or nil
 end
 
 -- A.route for a walk that asks about many deals (Deals.appendReviews), with the settings read once.
@@ -679,7 +708,9 @@ local function pageRows(list, score, rules, counts)
 end
 
 -- The rows of a page of Deals. `counts` gets what each filter hides (hidden), and for All what stands
--- among the rows: reviews, checked, ready and the rows of other pages (info). `actionable`: deals only.
+-- among the rows: reviews, checked, ready and the rows of other pages (info). `actionable`: deals only, as
+-- Simple mode lists them. It has no strategy pages to check a hidden deal on, so `counts` also gets the
+-- deals that only wait for a check (unready).
 function A.list(view, filter, score, actionable, counts)
     local list = F.Deals.visible(filter)
     local offers = #list
@@ -693,11 +724,23 @@ function A.list(view, filter, score, actionable, counts)
     local now, kept, reviews, checked, ready = F.Engine.clock(), 0, 0, 0, 0
     local hidden = counts and {}
     countHidden(hidden, #F.Deals.list > offers and "kind", #F.Deals.list - offers)
+    local unready, checkable
+    if counts and actionable and rules.readyOnly then
+        unready, checkable = {}, A.rules(view)
+        checkable.readyOnly = nil
+    end
     -- Items whose hidden deal gave its row to another strategy's review: they are on the list.
     local replaced = counts and counts.replaced
     for i, d in ipairs(list) do
         local route, why = A.route(rules, d, now, score)
         if not route then
+            if unready then
+                local waiting, other = A.route(checkable, d, now, score)
+                why = other
+                if waiting and not waiting.transfer then
+                    unready[#unready + 1], why = waiting, "ready"
+                end
+            end
             if not (replaced and replaced[d.key]) then
                 countHidden(hidden, why)
             end
@@ -715,6 +758,7 @@ function A.list(view, filter, score, actionable, counts)
     end
     if counts then
         counts.reviews, counts.checked, counts.ready, counts.hidden = reviews, checked, ready, hidden
+        counts.unready = unready
     end
     for i = #list, kept + 1, -1 do
         list[i] = nil

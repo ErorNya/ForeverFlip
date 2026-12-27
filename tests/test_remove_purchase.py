@@ -23,6 +23,9 @@ local function lose(c, key, qty, amount, at)
     D.addCost(c, key, amount, t0 + at, qty)
     D.log(c, { at = t0 + at, kind = 'expired', key = key, name = key, qty = qty, amount = amount })
 end
+local function craft(c, from, qty, into, made, at)
+    D.convert(c, 'craft', { { key = from, qty = qty } }, { { key = into, name = into, qty = made } }, t0 + at)
+end
 local function books(c)
     local out = {}
     for key, p in pairs(c.positions) do out[#out + 1] = key .. ' stock ' .. p.qty .. ' ' .. p.cost end
@@ -32,13 +35,16 @@ local function books(c)
         end
     end
     for day, d in pairs(D.daily(c)) do
-        if d.buys > 0 or d.sales > 0 then
+        if d.buys > 0 or d.sales > 0 or d.profit ~= 0 then
             out[#out + 1] = 'day ' .. table.concat({ day, d.spent, d.buys, d.earned, d.profit, d.cost, d.sales, d.wins, d.auction }, ' ')
         end
     end
-    local left, sold, received = 0, 0, 0
-    for _, lot in ipairs(D.lots(c)) do left, sold, received = left + lot.left, sold + lot.sold, received + lot.received end
-    out[#out + 1] = 'lots ' .. left .. ' ' .. sold .. ' ' .. received .. ' journal ' .. #c.journal
+    for _, lot in ipairs(D.lots(c)) do
+        local sales = 0
+        for _, event in ipairs(lot.events) do sales = sales + (event.kind == 'sell' and 1 or 0) end
+        out[#out + 1] = 'lot ' .. table.concat({ lot.key, lot.at - t0, lot.left, lot.sold, lot.received, sales }, ' ')
+    end
+    out[#out + 1] = 'journal ' .. #c.journal
     table.sort(out)
     return table.concat(out, '; ')
 end
@@ -77,6 +83,107 @@ class RemovePurchaseTests(unittest.TestCase):
         assert(#a.lots == 0, 'no row of 10 sold out of 0 bought')
         assert(a.journal[1].profit == 800 and books(a) == books(b), books(a) .. ' | ' .. books(b))''')
 
+    def test_a_sale_does_not_move_to_a_purchase_made_after_it(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        for _, c in ipairs({ a, b }) do
+            sell(c, 'c:10', 10, 5000, 1000); buy(c, 'c:10', 10, 2000, 9000)
+        end
+        assert(D.removePurchase(a, wrong.id, t0 + 10000))
+        assert(books(a) == books(b), books(a) .. ' | ' .. books(b))
+        sell(a, 'c:10', 10, 3000, 12000)
+        assert(a.lots[1].left == 0 and a.lots[1].received == 3000 and a.lots[1].soldAt == t0 + 12000)''')
+
+    def test_each_sale_moves_to_what_was_in_stock_then(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        for _, c in ipairs({ a, b }) do
+            buy(c, 'c:10', 10, 1000, 2000); sell(c, 'c:10', 10, 5000, 4000)
+            buy(c, 'c:10', 10, 2000, 6000); sell(c, 'c:10', 10, 3000, 8000)
+        end
+        assert(D.removePurchase(a, wrong.id, t0 + 10000))
+        assert(books(a) == books(b), books(a) .. ' | ' .. books(b))
+        assert(a.lots[1].soldAt == t0 + 4000 and a.lots[2].soldAt == t0 + 8000)
+        assert(a.journal[2].lots[1].id == a.lots[1].id and a.journal[4].lots[1].id == a.lots[2].id)''')
+
+    def test_a_deposit_lost_with_nothing_else_in_stock_counts_on_its_day(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 23, 80, 0)
+        for _, c in ipairs({ a, b }) do lose(c, 'c:10', 23, 493, 100) end
+        assert(D.removePurchase(a, wrong.id, t0 + 200))
+        assert(a.journal[1].profit == -493 and books(a) == books(b), books(a) .. ' | ' .. books(b))''')
+
+    def test_a_deposit_lost_before_found_items_sold_counts_on_its_day(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 13, 2263, 0)
+        for _, c in ipairs({ a, b }) do lose(c, 'c:10', 13, 196, 1000); sell(c, 'c:10', 23, 7544, 5000) end
+        assert(D.removePurchase(a, wrong.id, t0 + 6000))
+        assert(a.journal[1].profit == -196 and a.journal[2].profit == 7544, a.journal[2].profit)
+        assert(books(a) == books(b), books(a) .. ' | ' .. books(b))''')
+
+    def test_units_crafted_after_it_stay_in_stock(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        for _, c in ipairs({ a, b }) do
+            sell(c, 'c:10', 10, 5000, 1000); buy(c, 'c:12', 5, 500, 2000); craft(c, 'c:12', 5, 'c:10', 4, 9000)
+        end
+        assert(D.removePurchase(a, wrong.id, t0 + 10000))
+        assert(a.positions['c:10'] and a.positions['c:10'].qty == 4, 'the 4 made')
+        assert(books(a) == books(b), books(a) .. ' | ' .. books(b))''')
+
+    def test_units_crafted_and_used_up_again_leave_the_rest_in_stock(self):
+        run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        for _, c in ipairs({ a, b }) do
+            sell(c, 'c:10', 10, 5000, 1000); buy(c, 'c:12', 5, 500, 2000)
+            craft(c, 'c:12', 5, 'c:10', 10, 9000); craft(c, 'c:10', 8, 'c:13', 1, 12000); sell(c, 'c:10', 1, 90, 15000)
+        end
+        assert(D.removePurchase(a, wrong.id, t0 + 20000))
+        assert(books(a) == books(b), books(a) .. ' | ' .. books(b))''')
+
+    def test_units_a_craft_used_do_not_keep_its_price_in_the_stock_left(self):
+        run(SETUP + BOOKS + '''local a = fresh()
+        buy(a, 'c:10', 10, 100, 0)
+        local wrong = buy(a, 'c:10', 10, 9000, 3000)
+        craft(a, 'c:10', 5, 'c:13', 1, 6000)
+        assert(D.removePurchase(a, wrong.id, t0 + 9000))
+        local p = a.positions['c:10']
+        assert(p.qty == 5 and p.cost == 50, p.qty .. ' for ' .. p.cost)
+        assert(#a.lots == 2 and a.lots[1].left == 5 and a.lots[1].converted == 5 and a.lots[1].convertedCost == 50)''')
+
+    def test_a_craft_moves_to_what_was_in_stock_then(self):
+        # Without the wrong ten, the sale took the first purchase and the craft the second.
+        run(SETUP + BOOKS + '''local a = fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        buy(a, 'c:10', 10, 1000, 2000); sell(a, 'c:10', 10, 5000, 4000)
+        buy(a, 'c:10', 5, 600, 6000); craft(a, 'c:10', 5, 'c:13', 1, 8000); buy(a, 'c:10', 3, 300, 10000)
+        assert(D.removePurchase(a, wrong.id, t0 + 12000))
+        local first, second, last = a.lots[1], a.lots[2], a.lots[4]
+        assert(first.sold == 10 and first.left == 0 and first.converted == 0, first.converted)
+        assert(second.converted == 5 and second.left == 0 and last.left == 3, second.left)
+        assert(a.positions['c:10'].qty == 3 and a.positions['c:10'].cost == 300, a.positions['c:10'].cost)''')
+
+    def test_crafts_saved_before_their_stock_cost_was_kept_lose_no_units(self):
+        run(SETUP + BOOKS + '''local a = fresh()
+        buy(a, 'c:10', 10, 100, 0)
+        local wrong = buy(a, 'c:10', 10, 9000, 3000)
+        craft(a, 'c:10', 5, 'c:13', 1, 6000); buy(a, 'c:12', 5, 500, 7000); craft(a, 'c:12', 5, 'c:10', 4, 9000)
+        for _, lot in ipairs(a.lots) do for _, e in ipairs(lot.events) do e.average = nil end end
+        assert(D.removePurchase(a, wrong.id, t0 + 9000))
+        assert(a.positions['c:10'].qty == 9, a.positions['c:10'].qty)''')
+
+    def test_sales_an_older_version_moved_are_not_taken_back_twice(self):
+        # It moved the units to the next purchase and left the sale naming the first one.
+        run(SETUP + BOOKS + '''local a = fresh()
+        local wrong = buy(a, 'c:10', 10, 9000, 0)
+        buy(a, 'c:10', 10, 1000, 2000); buy(a, 'c:10', 10, 1000, 4000); sell(a, 'c:10', 10, 5000, 6000)
+        local first, second = a.lots[1], a.lots[2]
+        second.left, second.sold, second.received = 0, 10, 5000
+        first.left, first.sold, first.received = 10, 0, 0
+        assert(D.removePurchase(a, wrong.id, t0 + 10000))
+        assert(#a.lots == 2 and a.lots[1].left + a.lots[2].left == a.positions['c:10'].qty, 'the 10 in stock')
+        assert(a.lots[1].sold == 10 and a.lots[2].sold == 0, a.lots[2].sold)''')
+
     def test_a_deposit_lost_on_it_stays_with_the_item(self):
         run(SETUP + BOOKS + '''local a = fresh()
         local wrong = buy(a, 'c:10', 10, 9000, 0)
@@ -109,8 +216,7 @@ class RemovePurchaseTests(unittest.TestCase):
         assert(#a.removed == 100 and a.removed[100].amount == 110 and next(a.positions) == nil)''')
 
     def test_any_history_ends_as_if_it_was_never_booked(self):
-        """Units of a sale are given to the lots in turn, so only the sums are compared."""
-        for seed in range(25):
+        for seed in range(60):
             rng = random.Random(seed)
             code, held, wrong = [], 0, rng.randrange(6)
             for i in range(6):
@@ -121,10 +227,18 @@ class RemovePurchaseTests(unittest.TestCase):
                 else:
                     held += qty
                     code += [line % 'a', line % 'b']
-                if held and rng.random() < 0.7:
-                    n = rng.randint(1, held)
-                    held -= n
+                if rng.random() < 0.7:
+                    n = rng.randint(1, held + 3)  # more than is held: found items
+                    held = max(0, held - n)
                     line = f"sell(%s, 'c:10', {n}, {rng.randint(10, 9000)}, {i * 3000 + 1000})"
+                    code += [line % 'a', line % 'b']
+                if rng.random() < 0.3:
+                    n = rng.randint(1, 9)
+                    held += n
+                    line = f"buy(%s, 'c:12', 3, {rng.randint(3, 900)}, {i * 3000 + 1500}); craft(%s, 'c:12', 2, 'c:10', {n}, {i * 3000 + 1700})"
+                    code += [line.replace('%s', 'a'), line.replace('%s', 'b')]
+                if rng.random() < 0.5:
+                    line = f"lose(%s, 'c:10', {rng.randint(1, 20)}, {rng.randint(1, 600)}, {i * 3000 + 2000})"
                     code += [line % 'a', line % 'b']
             with self.subTest(seed=seed):
                 run(SETUP + BOOKS + 'local a, b, wrong = fresh(), fresh()\n' + '\n'.join(code) + '''

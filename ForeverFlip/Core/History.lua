@@ -3465,7 +3465,7 @@ end
 -- In play: up to `budget` records a call and at most `ms` milliseconds of packing (one record takes
 -- about 0.15 ms: 200 at once held a frame 30 ms), one house at a time, pack the records not read for
 -- D.REPACK_AFTER seconds. Only the plain records marked at login bypass that first wait.
--- After the window closes, E.restPass can pack the records of that visit sooner.
+-- After the window closes, or a minute after a full scan, E.restPass can pack the records of that visit sooner.
 -- Leave an item just opened by a tooltip alone until the next pass.
 local cursor = {}
 function D.repackRestart()

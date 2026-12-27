@@ -699,6 +699,20 @@ local function wonBid(name, paid)
     return found, foundBid
 end
 
+-- Whether an invoice of `paid` is for a bid of this character: one still open, or one already booked as won.
+function B.paid(name, paid)
+    if wonBid(name, paid) then
+        return true
+    end
+    local c, lower = char(), string.lower(name)
+    for _, b in ipairs(type(c.bidLog) == "table" and c.bidLog or {}) do
+        if b.outcome == "won" and b.amount == paid and string.lower(b.name or "") == lower then
+            return true
+        end
+    end
+    return false
+end
+
 -- The bid on an auction the game names; without its ID, the one `find` makes out by name and amount.
 local function namedBid(find, name, paid, auctionID)
     if auctionID then

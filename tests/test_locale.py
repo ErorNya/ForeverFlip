@@ -4,7 +4,7 @@ import re
 import unittest
 
 from test_addon import ADDON, runtime, source
-CALL = re.compile(r'\bL\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+CALL = re.compile(r'\b(?:L|Locale\.text)\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 ESCAPES = {'\\n': '\n', '\\"': '"', '\\\\': '\\'}
 
 

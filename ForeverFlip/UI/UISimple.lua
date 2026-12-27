@@ -54,6 +54,9 @@ end
 local function hideSimple()
     if UI.simple then
         UI.simple:Hide()
+        if UI.common.releaseSimpleRows then
+            UI.common.releaseSimpleRows()
+        end
         UI.win.shiftFor(0)
         UI.win.refreshMode()
     end
@@ -77,6 +80,9 @@ function UI.setMode(mode)
         return
     end
     hideSimple()
+    if UI.common.releaseDealView then
+        UI.common.releaseDealView()
+    end
     if F.AH.isOpen() then
         UI.win.show("codex")
     end
@@ -129,7 +135,6 @@ end
 
 function UI.auctionHouseClosed()
     UI.common.stopTabChecks()
-    UI.common.releaseDealReaders()
     UI.common.clearMaterialRun()
     UI.awaitingHouse = nil
     local setup = UI.win.veiled and UI.welcomeFrame
@@ -240,8 +245,60 @@ function UI.simpleScreen(screen)
     screen.section = current.tab == "buy" and "deals" or current.tab == "sell" and "sell" or "auctions"
     screen.filter, screen.selected, screen.selectedAt = "all", current.selected, current.selectedAt
     screen.buyHoverKey, screen.vendorOrder, screen.order = current.hover, nil, nil
+    screen.allRoute = current.tab == "buy" and UI.common.simpleRoute or nil
     screen.pointer = w.IsMouseOver and w:IsMouseOver() and true or false
     return true
+end
+
+-- What the Buy list has chosen, for the filters of Settings, Buying (DealAll.rules). The page of Expert
+-- mode has a choice of its own (UI.common.allView), so a row clicked here was not kept during its check.
+local simpleView = { page = "all", trips = true }
+local function buyView()
+    local current = UI.simpleState
+    simpleView.selected, simpleView.chosen = current.selected, current.selected
+    simpleView.direction = UI.transferState and UI.transferState.direction
+    return simpleView
+end
+
+-- The rows of the Buy list, and what each filter hides with the deals that only wait for a check. `tick`: a
+-- second passed and nothing else happened (UI.refreshTimers), so the list drawn last still stands. It is
+-- filtered again after LIST_KEEP seconds, because a Sale chance runs out by itself. An offer ready to buy
+-- depends on the way to the server, and a purchase moves on without a change: both are asked every second.
+local LIST_KEEP = 10
+function UI.common.simpleDeals(tick)
+    local current, now = UI.simpleState, F.Engine.clock()
+    local kept = tick and current.deals
+    if
+        not kept
+        or kept.version ~= F.Engine.version
+        or kept.selected ~= current.selected
+        or now < kept.at
+        or now - kept.at >= LIST_KEEP
+        or F.DealAll.readyOnly()
+        or F.Trade.op
+        or F.Trade.run
+    then
+        kept = { version = F.Engine.version, selected = current.selected, at = now, counts = {} }
+        kept.rows = F.DealAll.list(buyView(), "all", nil, true, kept.counts)
+        current.deals = kept
+    end
+    return kept.rows, kept.counts
+end
+
+-- The route a row shows (Engine.screen's allRoute), so Buy and the Buy next key buy what the list says.
+function UI.common.simpleRoute(d, now, score, ignoreSelection)
+    return F.DealAll.route(F.DealAll.rules(buyView()), d, now, score, ignoreSelection)
+end
+
+-- Why the Buy list is empty: nothing was found, or the filters hide it all.
+function UI.common.simpleEmptyText(tab, counts)
+    if not counts or #F.Deals.list == 0 then
+        return L(tab.empty)
+    elseif not F.DealAll.anyShown() then
+        return L("Every strategy is off for All. Turn one on in Settings > Buying.")
+    end
+    return UI.common.filteredText(counts.hidden)
+        or L("No deals match the filters for All. Choose a strategy or adjust Settings.")
 end
 
 function UI.common.simpleControls(tabs, selection)
@@ -305,6 +362,25 @@ function UI.common.simpleControls(tabs, selection)
         end)
     end
     return tabOf, select_, readSellPrices, bindTab
+end
+
+-- Check all only needs stable keys, and they outlive the offers they came from (UI.common.simpleDeals
+-- drops those with the Buy list).
+-- An auction the game has not named yet is told by its ID, as on the Auctions page: a key made up from it
+-- is wrong for a commodity or gear, and its price was kept where the auction never looks.
+-- `unready`: the deals "Only deals ready to buy" hides until their check, which this check is.
+function UI.common.simpleKeys(rows, unready)
+    local keys = {}
+    for _, row in ipairs(rows or {}) do
+        local key = row.key or row.id
+        if key and not row.sold then
+            keys[#keys + 1] = key
+        end
+    end
+    for _, d in ipairs(unready or {}) do
+        keys[#keys + 1] = d.key
+    end
+    return keys
 end
 
 local tabOf, select_, readSellPrices, bindTab = UI.common.simpleControls(TABS, state)
@@ -433,12 +509,9 @@ function UI.common.checkSimple(state)
         UI.refresh()
         return
     end
-    local keys = {}
-    for _, row in ipairs(state.visible or {}) do
-        if row.key and not row.sold then
-            keys[#keys + 1] = row.key
-        end
-    end
+    -- startBatch takes a snapshot synchronously, so the key-only view can be
+    -- passed directly without another list allocation.
+    local keys = state.visible or {}
     if #keys > 0 then
         local scope = state.tab == "buy" and "deals:all" or state.tab
         UI.checkBatch(scope, keys, state.tab == "buy")
@@ -953,6 +1026,11 @@ local function createSimple()
     w:HookScript("OnHide", function()
         w.releaseWheel()
         state.hover, state.asked = nil, nil
+        if UI.common.releaseSimpleRows then
+            UI.common.releaseSimpleRows()
+        else
+            state.visible = nil
+        end
         select_(nil)
         UI.win.fitSimple()
         UI.win.refreshMode()
@@ -996,7 +1074,8 @@ local function advice(rows)
     elseif not last then
         return L("Start with a full scan.")
     elseif rows == 0 then
-        return L("Nothing to do here right now.")
+        -- With deals waiting for a check the list itself says to press Check all.
+        return not state.visible[1] and L("Nothing to do here right now.") or nil
     elseif state.tab == "buy" then
         return state.selected and L("Press Buy when it is ready.") or L("Pick a deal in the list.")
     elseif state.tab == "sell" then
@@ -1065,7 +1144,8 @@ local function footLine(w, each, total, sentence_)
     w.say:SetText(sentence_ or each and L("Each") .. " " .. U.exactMoney(each) or "")
 end
 
-function UI.refreshSimple()
+-- `tick`: only the clock moved since the last redraw.
+function UI.refreshSimple(tick)
     local w = UI.simple
     if not (w and w:IsShown()) then
         return
@@ -1078,7 +1158,16 @@ function UI.refreshSimple()
     end
     readSellPrices(list)
     local tab = tabOf(state.tab)
-    local rows = list or (tab.id == "buy" and F.Deals.shown()) or F.Trade.owned or {}
+    -- Simple Buy must use the same Buying filters as Expert's All page.  Reading
+    -- Deals.shown() here bypassed Sale chance, cost, profile and ready-only
+    -- settings and left every scan result in the temporary view.
+    local offers, buying
+    if tab.id == "buy" then
+        offers, buying = UI.common.simpleDeals(tick)
+    else
+        state.deals = nil
+    end
+    local rows = list or offers or F.Trade.owned or {}
     local batch = F.Deals.batch
     if
         batch
@@ -1100,7 +1189,7 @@ function UI.refreshSimple()
             end
         end
     end
-    state.visible = rows
+    state.visible = UI.common.simpleKeys(rows, buying and buying.unready)
     local counts = list and F.Trade.bagCounts()
     local visibleRows = fitRows(w, #rows)
     state.offset = math.max(0, math.min(state.offset, #rows - visibleRows))
@@ -1204,13 +1293,15 @@ function UI.refreshSimple()
     w.amount:SetText(tab.count(#(list or rows)))
     local last = F.Scan.last
     w.age:SetText(last and " · " .. UI.age(last.at, true) or "")
-    w.empty:SetText(L(tab.empty))
+    w.empty:SetText(UI.common.simpleEmptyText(tab, buying))
     w.empty:SetShown(#rows == 0)
 
     local stop = F.Deals.stoppingWork()
     UI.checkAllCaption(w.second, stop)
     w.second:SetEnabled(
-        stop and true or #rows > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true or false
+        stop and true
+            or #state.visible > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true
+            or false
     )
     -- The figures of what the button would do; the last message (notice) goes before them,
     -- and what to do next stands there while nothing is chosen.
@@ -1220,7 +1311,7 @@ function UI.refreshSimple()
         w.main.gate(nil)
     end
     if state.tab == "buy" then
-        local deal = state.selected and F.Deals.get(state.selected, "all")
+        local deal = state.selected and F.Deals.forPurchase(state.selected, "all")
         local caption, ready = UI.buyState(deal)
         local op = F.Trade.op
         local summary, _, previous, war = UI.purchaseSummary(deal, op)

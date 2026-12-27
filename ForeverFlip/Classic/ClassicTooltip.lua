@@ -98,7 +98,7 @@ ForeverFlip.classicWindow(function()
     end
 
     function UI.fitTipRules(layout, width)
-        local name = UI.C.gold .. "FOREVER FLIP:|r |cff" .. (layout.colour or "ffffff") .. layout.house:upper() .. "|r"
+        local name = UI.C.gold .. "FOREVER FLIP:|r |cff" .. (layout.colour or "ffffff") .. U.caps(layout.house) .. "|r"
         local head = " " .. name .. " "
         local foot = UI.C.gold .. " X |r"
         local title, ending = UI.tipTextWidth(head), UI.tipTextWidth(foot)

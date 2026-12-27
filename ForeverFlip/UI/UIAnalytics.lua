@@ -1427,24 +1427,15 @@ end
 -- probe font string of ours); without that answer it is estimated from the letters.
 function UI.textWidth(fs, line)
     local probe = UI.kpiProbe
-    if probe and fs.GetFont and probe.SetFont then
-        local font, size, flags = fs:GetFont()
-        if font and size then
-            UI.common.setFont(probe, font, size, flags)
-        end
-    end
-    if probe and probe.GetUnboundedStringWidth then
+    if probe then
+        UI.common.copyFont(probe, fs)
         probe:SetText(line)
         local w = probe:GetUnboundedStringWidth()
         if type(w) == "number" and w > 0 then
             return w
         end
     end
-    local size = 12
-    if fs.GetFont then
-        local _, s = fs:GetFont()
-        size = tonumber(s) or size
-    end
+    local _, size = fs:GetFont()
     local plain = tostring(line):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     local icons = 0
     plain = plain:gsub("|T.-|t", function()
@@ -1459,24 +1450,13 @@ end
 -- `rows` for text allowed to wrap). When even the shortest is too wide, the font goes down a
 -- point at a time to 8, unless `sameSize` keeps the font (lines that sit beside others of the same
 -- size, cut at their last row instead). Returns the levels used, for a test.
-local baseFonts = setmetatable({}, { __mode = "k" })
 function UI.fitText(fs, build, width, rows, levels, sameSize)
     levels, rows = levels or 3, rows or 1
-    if fs.GetFont and not baseFonts[fs] then
-        local font, size, flags = fs:GetFont()
-        if font and size then
-            baseFonts[fs] = { font, size, flags }
-        end
-    end
-    local base = baseFonts[fs]
-    if base then
-        UI.common.setFont(fs, base[1], base[2], base[3])
-    end
     local built = {}
     for level = 1, levels do
         built[level] = build(level)
     end
-    local out, used, tooWide = {}, {}, false
+    local out, used, widest = {}, {}, 0
     for i = 1, #built[1] do
         local chosen
         for level = 1, levels do
@@ -1486,24 +1466,17 @@ function UI.fitText(fs, build, width, rows, levels, sameSize)
             end
         end
         if not chosen then
-            chosen, tooWide = levels, true
+            chosen = levels
+            widest = math.max(widest, UI.textWidth(fs, built[levels][i]))
         end
         out[i], used[i] = built[chosen][i], chosen
     end
-    if tooWide and base and not sameSize then
-        local size = base[2]
-        while size > 8 do
-            size = size - 1
-            UI.common.setFont(fs, base[1], size, base[3])
-            local fits = true
-            for i = 1, #out do
-                fits = fits and UI.textWidth(fs, out[i]) <= width * rows
-            end
-            if fits then
-                break
-            end
-        end
+    local _, size = fs:GetFont()
+    local shown = size
+    while not sameSize and shown > 8 and widest * shown / size > width * rows do
+        shown = shown - 1
     end
+    fs:SetTextScale(shown / size) -- a smaller size by SetFont would cost the letters (copyFont)
     fs:SetText(table.concat(out, "\n"))
     return used
 end

@@ -768,7 +768,7 @@ function GetInboxInvoiceInfo(i)
             inv.item,
             inv.player or "Buyer",
             inv.bid,
-            inv.bid,
+            inv.buyout or inv.bid,
             inv.deposit or 0,
             inv.cut or 0,
             0,

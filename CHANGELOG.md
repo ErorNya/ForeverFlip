@@ -9,6 +9,40 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Remove purchase no longer marks stock you bought later as sold.** If you had sold the item before you bought more of it, the later purchase took
+  over that sale: the journal showed it as sold out while its units were in your bags, and their real sale was missing from the row. A sale now
+  goes only to units you had by then.
+- **A deposit lost on a purchase you remove counts on the day you lost it.** The item's profit had it and no day did, so the days in Analytics
+  added up to more than the items.
+- **Remove purchase keeps what you crafted or disenchanted later.** If you made more of the same item after that purchase, those units could vanish
+  from your stock. The units a craft used up count too, so the price of the removed purchase no longer stays on the ones you have left. Things
+  you made from the item in between keep the cost they had.
+- **Buy here, sell on the auction house offers whole lots.** A merchant sells some goods five at a time, and the button could say Buy 7.
+  Less than one lot for a day of sales is not offered.
+- **On Retail the tooltip shows what disenchanting brings at the lowest price of the materials now.** The line AH lower price under Disenchant never
+  appeared there.
+- **Auction mail says Won bid for an auction without a buyout.** It said Bought. The addon remembers a bid for two days, so a letter you open
+  later than that still says Bought.
+- **Two messages about a character's saved records are in Ukrainian.** They came in English.
+- **The tooltip title shows the auction house's name in Ukrainian.** On an English client every letter of it was an empty square, because the title
+  was drawn with only the English part of the game's font. Results on the Analytics page of Classic had the same squares.
+- **Classic writes the auction house's name in capitals in Ukrainian too.** Only its first letters were large.
+
+### Changed
+
+- **The addon holds less memory while you stay at the auction house after a full scan.** A minute after the scan it packs the item records away, which
+  it used to do only once you left. On a house of 243,000 auctions it held 158 MB 17 minutes after the scan where it held 281 MB, measured outside
+  the game. The scan itself works about half a second longer.
+- **The Buy list of Simple mode costs less while nothing changes.** Its countdowns move every second, and every second all offers went through
+  the filters again. Now that happens after a change and every ten seconds. With 5,300 offers a quiet minute took 0.26 seconds of work instead of 0.67.
+
+### Development
+
+- A scan keeps the daily prices behind a Sale chance (`saleBooks`, `quote.history`) as one string for each item. They were 94,000 small tables,
+  36 MB of the saving above. Books saved earlier still load.
+
 ## [3.9.0-beta.1] - 2026-12-26
 
 ### Added

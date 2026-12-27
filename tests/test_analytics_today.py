@@ -277,12 +277,12 @@ class FitTests(unittest.TestCase):
 
     def test_the_font_shrinks_when_no_abbreviation_is_enough(self):
         run(BASE + '''local fs = UI.frame:CreateFontString()
-        local size = 14
-        rawset(fs, 'GetFont', function() return 'Fonts\\\\FRIZQT__.TTF', size, '' end)
-        rawset(fs, 'SetFont', function(_, _, s) size = s end)
+        local size
+        fs:SetFont('Fonts\\\\FRIZQT__.TTF', 14)
+        rawset(fs, 'SetTextScale', function(_, scale) size = 14 * scale end)
         local long = string.rep('x', 40)          -- 40 letters: 280 px at 14, 200 px at 10
         local used = UI.fitText(fs, function() return { long } end, 200)
-        assert(used[1] == 3 and size == 10, 'shrunk to ' .. size)
+        assert(used[1] == 3 and math.abs(size - 10) < 1e-9, 'shrunk to ' .. size)
         UI.fitText(fs, function() return { 'short' } end, 200)
         assert(size == 14, 'the font comes back when the text fits again')''')
 

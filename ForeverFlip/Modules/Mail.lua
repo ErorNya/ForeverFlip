@@ -416,7 +416,9 @@ local function outcome(snap)
         if inv.kind == "buyer" and F.AH.isPlayer(inv.player) then
             return "cancelled", inv.item, inv.count
         elseif inv.kind == "buyer" then
-            return inv.buyout > inv.bid and "won" or "bought", inv.item, inv.count
+            -- An auction without a buyout names none, and neither may a purchase: the bid tells them apart.
+            local won = inv.buyout > inv.bid or inv.buyout <= 0 and F.Bids.paid(inv.item, inv.bid)
+            return won and "won" or "bought", inv.item, inv.count
         end
         return "sold", inv.item, inv.count
     end

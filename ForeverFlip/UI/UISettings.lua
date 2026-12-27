@@ -118,11 +118,11 @@ local PURPOSE = {
     },
     ["Filters for Deals"] = {
         "Optional",
-        "Ready deals have already passed a check. Hide weak data or raise Sale chance to exclude less certain resales. Use the cost cap to hide expensive offers. These filters work on every page of Deals except Crafting and Levelling.",
+        "Ready deals have already passed a check. Hide weak data or raise Sale chance to exclude less certain resales. Use the cost cap to hide expensive offers. These filters work in Simple mode and on every page of Deals except Crafting and Levelling.",
     },
     ["Strategies in All"] = {
         "Optional",
-        "Choose which strategies appear on All. These switches filter the All list only, while each strategy keeps its own page and actions.",
+        "Choose which strategies appear on All and in Simple mode. Each strategy keeps its own page and actions in Expert mode.",
     },
     Scanning = {
         "Optional",

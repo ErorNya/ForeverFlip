@@ -328,6 +328,23 @@ class OfferExpiryTests(unittest.TestCase):
             assert(not (F.db.errors and F.db.errors[1]))
             """)
 
+    def test_switching_to_simple_releases_expert_deal_views(self):
+        for layout in (runtime, classic):
+            with self.subTest(layout=layout.__name__):
+                lua = layout()
+                lua.execute(SCAN + r'''
+                local UI=F.UI
+                UI.show("deals:all")
+                run(3)
+                assert(#D.list>0)
+                UI.setMode("simple")
+                assert(not UI.dealSorted and not UI.dealReadersKept and not UI.dealScratch)
+                assert(UI.simple and UI.simple:IsShown())
+                assert(type(UI.simpleState.visible[1]) == "string")
+                UI.setMode("expert")
+                assert(not UI.simpleState.visible)
+                ''')
+
     def test_idle_maintenance_spares_active_rows_and_scales_to_the_frame(self):
         run(RECORD + """
         local E=ForeverFlip.Engine

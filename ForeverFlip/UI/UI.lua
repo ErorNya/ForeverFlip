@@ -290,12 +290,19 @@ end
 function UI.common.minus()
     return UI.theme and UI.theme.minus() or "-"
 end
--- A font of a string measured or fitted here. The Classic window has no theme to choose one.
-function UI.common.setFont(fs, file, size, flags)
-    if UI.theme then
-        return UI.theme.useFont(fs, file, size, flags)
+-- The font of `from`. A game font brings a file for every alphabet and GetFont names only the one for the
+-- client's language: set by that file, Ukrainian on an English client was drawn as empty squares.
+function UI.common.copyFont(to, from)
+    local file, size, flags = from:GetFont()
+    local object = from:GetFontObject()
+    if object then
+        local own, height, style = object:GetFont()
+        if own == file and math.abs(height - size) < 0.1 and (style or "") == (flags or "") then
+            to:SetFontObject(object)
+            return true
+        end
     end
-    return fs:SetFont(file, size, flags or "")
+    return to:SetFont(file, size, flags or "")
 end
 -- What stands for a figure nobody has.
 function UI.common.none()

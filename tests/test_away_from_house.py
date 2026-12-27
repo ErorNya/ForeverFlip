@@ -1,5 +1,6 @@
 """Away from the auction house the import of new prices takes less of a frame, and once it ends every
-record is compressed at once (Engine.restPass) instead of after a quarter of an hour unread."""
+record is compressed at once (Engine.restPass) instead of after a quarter of an hour unread. At the open
+auction house the same pass runs a minute after a full scan."""
 
 import unittest
 
@@ -138,6 +139,91 @@ class AwayFromHouseTests(unittest.TestCase):
         assert(steps == 0, 'no growth, nothing asked')
         import() frames(1) F.Raw.job = nil frames(200)
         assert(steps == 3, 'one cycle, got ' .. steps)
+        """)
+
+
+SCANNED = BASE + r"""
+atHouse = true frames(5)
+local function scanned() F.Scan.last = { at = E.clock(), scope = E.scope(), saleBooks = {} } end
+local function later(seconds) now = now + seconds frames(100) end
+"""
+
+
+class AfterAScanTests(unittest.TestCase):
+    """A player who stays at the auction house kept every record of the scan in memory till they left."""
+
+    def test_the_records_are_put_away_a_minute_after_each_scan(self):
+        run(SCANNED + r"""
+        local before = {}
+        for k, h in pairs(history) do before[k] = texts(h) end
+        scanned() later(E.REST_SCAN - 1)
+        assert(frozen() == 0 and not E.rest.due, 'the player is reading the new list')
+        later(1)
+        assert(frozen() == 30 and not E.rest.due, frozen())
+        for k, h in pairs(history) do
+            D.thaw(h)
+            for _, f in ipairs(FIELDS) do assert(rawget(h, f) == before[k][f], k .. f) end
+        end
+        later(5 * 60)
+        assert(frozen() == 0, 'one pass a scan')
+        scanned() later(E.REST_SCAN)
+        assert(frozen() == 30, 'the next scan has a pass of its own')
+        """)
+
+    def test_a_scan_from_before_this_visit_starts_no_pass(self):
+        run(SCANNED + r"""
+        scanned()
+        F.Scan.last.at = F.Scan.last.at - 3600
+        later(E.REST_SCAN)
+        assert(frozen() == 0 and not E.rest.due, 'its records were put away when that visit ended')
+        """)
+
+    def test_a_short_walk_away_does_not_lose_the_pass(self):
+        run(SCANNED + r"""
+        scanned() later(10)
+        atHouse = false frames(50) atHouse = true
+        later(E.REST_SCAN)
+        assert(frozen() == 30, frozen())
+        """)
+
+    def test_another_scan_or_a_trade_comes_first(self):
+        run(SCANNED + r"""
+        local busy, trading, seal = true, false, D.repackStep
+        F.Scan.busy, F.Trade.busy = function() return busy end, function() return trading end
+        scanned() later(E.REST_SCAN)
+        assert(frozen() == 0 and not E.rest.due)
+        busy, trading = false, true frames(20)
+        assert(frozen() == 0 and E.rest.due, 'a purchase only holds it')
+        trading = false
+        D.repackStep = function(db, _, at, ms, resting) return seal(db, 7, at, ms, resting) end
+        frames(1)
+        assert(frozen() == 7, frozen())
+        busy = true frames(20)
+        assert(frozen() == 7 and not E.rest.due, 'the new scan reads the records')
+        busy = false frames(50)
+        assert(frozen() == 30, 'a scan that was stopped leaves them to be put away')
+        """)
+
+    def test_it_takes_no_more_of_a_frame_than_other_upkeep(self):
+        run(SCANNED + r"""
+        local seal, longest, share = D.repackStep, 0
+        D.repackStep = function(db, budget, at, ms, resting)
+            if resting then longest, share = math.max(longest, ms), E.workSlice(100, 100) end
+            return seal(db, budget, at, ms, resting)
+        end
+        scanned() later(E.REST_SCAN)
+        assert(longest > 0 and longest <= 2, longest)
+        assert(share == E.backgroundMs, 'the share of an idle game is for the time away')
+        """)
+
+    def test_leaving_in_the_middle_of_it_does_not_stop_it(self):
+        run(SCANNED + r"""
+        local seal = D.repackStep
+        D.repackStep = function(db, _, at, ms, resting) return seal(db, 7, at, ms, resting) end
+        scanned() now = now + E.REST_SCAN frames(1)
+        assert(frozen() == 7, frozen())
+        atHouse = false frames(20)
+        assert(frozen() == 30, frozen())
         """)
 
 

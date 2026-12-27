@@ -364,6 +364,91 @@ class SiteDemand(unittest.TestCase):
         ''')
 
 
+# A scan whose Sale chances go by the site: the player has watched the item for less time than it has.
+QUOTED = SITE + '''
+local s=F.db.settings
+s.minProfit,s.minROI,s.resaleMinSales,s.resaleSeenOnly,s.capPaid,s.skipNeverSold=1,0,0,false,false,false
+s.resaleDays=3
+ForeverFlipShared.scans[1]=text.."//fr."..S.enc(32500)..".k/sh.0.4/0.2s"
+ForeverFlipShared.revisions[scope]='ac.01'
+assert(F.Raw.importCommunity()==1)
+local day=math.floor(now/86400)
+for back=6,1,-1 do S.mergeDay(h,day-back,{m=(back==3 and 200 or 100)+back,min=80,n=200,s=10+back},false,true) end
+auctions={}
+addAuction(10,20,60)
+addAuction(10,100,300)
+local function scan() now=now+901 F.db.lastScan=0 fullScan() return F.Scan.last.saleBooks[key] end
+scan()
+M.recordSales(h,{[100]=3},900,now)
+local U=F.Util
+-- What the book says with its days written out as rows, as every version up to 3.9.0-beta.1 kept them.
+local function written(book)
+    local old=U.copy(book)
+    old.quote.history.days, old.quote.history.dz=U.copy(h.days), nil
+    return old
+end
+local function same(book, old)
+    local differ
+    for _, hourly in ipairs({true,false}) do
+        book.quote.hourly, old.quote.hourly=hourly, hourly
+        for _, price in ipairs({60,90,120,200,400}) do
+            for _, qty in ipairs({1,10,120}) do
+                local got, want=M.saleFromScan(book,price,qty,60), M.saleFromScan(old,price,qty,60)
+                assert(got==want, price..' x'..qty..': '..tostring(got)..' and not '..tostring(want))
+                differ=differ or price>100 and want>0 and want<1
+            end
+        end
+    end
+    assert(differ, 'no price above the usual one was compared')
+end
+'''
+
+
+class QuotedDays(unittest.TestCase):
+    """The daily prices behind a Sale chance were most of the tables a full scan left in memory."""
+
+    def test_a_scan_keeps_them_as_one_string_with_the_same_sale_chances(self):
+        for size in (512, 1):
+            with self.subTest(compact_at=size):
+                run(QUOTED + f'''
+                F.Scan.COMPACT_AT={size}
+                local book=scan()
+                local kept=book.quote.history
+                assert(type(kept.dz)=='string' and kept.days==nil, 'rows were kept')
+                assert(#F.Data.decodeDays(kept.dz)==#h.days and #h.days==7)
+                same(book, written(book))
+                ''')
+
+    def test_they_outlive_a_reload_and_the_rows_of_an_older_save_still_count(self):
+        run(QUOTED + '''
+        local book=scan()
+        local old=written(book)
+        local function reload()
+            F.Scan.last=nil
+            D.replace({},scope)
+            assert(F.Scan.restore(scope))
+            return assert(F.Scan.last.saleBooks[key])
+        end
+        F.Scan.save()
+        local restored=reload()
+        assert(type(restored.quote.history.dz)=='string')
+        same(restored, written(book))
+        market.last.saleBooks[key]=old
+        restored=reload()
+        assert(#restored.quote.history.days==7)
+        same(restored, book)
+        ''')
+
+    def test_a_day_with_a_field_of_a_later_version_stays_a_table(self):
+        run(QUOTED + '''
+        h.days[2].later=1
+        local book=scan()
+        local kept=book.quote.history
+        assert(not kept.dz and #kept.days==7 and kept.days[2].later==1)
+        same(book, written(book))
+        ''')
+
+
 if __name__ == '__main__':
     unittest.main()
 

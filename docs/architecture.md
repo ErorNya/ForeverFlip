@@ -248,6 +248,9 @@ by price, including lots beyond the 300 tracked for sales. The job publishes the
 A changed profile prices the same scan again (`Scan.scheduleReprice`) and lists items that had no book. `scannedBook` in
 `Deals.lua` builds theirs from the lots of that scan in the item's history. The history keeps 300 lots, so the scan makes a book at once
 for an item with more. After a scan with unreadable rows no book is added.
+Where the site's rate leads, the book keeps it as `quote` (`Deals.freezeSaleRate`) with the item's daily prices in one string
+(`quote.history.dz`). `Market.saleFromScan` reads it back. Books saved by 3.9.0-beta.1 and earlier hold the rows as tables, and so does
+a book whose days have a field this version does not know.
 `Market.setSaleChance` keeps the winning probability and inputs on the deal. `Deals.dealSaleChance`
 checks item, house, scan time, price, units bought, units to sell and maximum duration before
 reuse. A book without sales falls back to `Deals.saleChanceOf`, kept once `Deals.estimatesDue` is false. Sorting, the `chance>50` filter, the displayed percentage and expected profit share that value.
@@ -460,6 +463,10 @@ confirmed changes to an existing report. Each market ranking keeps its best 50 r
 Full-scan working groups expire after five minutes; the lightweight listed-unit snapshot remains
 available for its twenty-minute no-seller check. Market analytics refreshes its cache each minute.
 
+Every second `UI.refreshTimers` redraws Simple mode's window for its countdowns with `UI.refreshSimple(true)`. The Buy list
+is filtered again then only after a change (`Engine.version`), another choice or ten seconds, with **Only deals ready to buy** on,
+or while a purchase is under way (`UI.common.simpleDeals`). `UI.common.releaseSimpleRows` drops the kept list with the window.
+
 7. **Bulk actions start with the visible sort order.** Tables keep their sorted rows (`t.sorted`).
    Services read the rank through `Engine.screen().order` and sort with `U.inOrder`. Price
    screening groups repeated item IDs to avoid requesting the same gear variants twice.
@@ -485,7 +492,8 @@ available for its twenty-minute no-seller check. Market analytics refreshes its 
    `Engine.restPass` compresses all of them at once instead, and `Data.repackStep` seals them into strings of `m.hz3`
    (`Data.SEAL`, [when](saved-data.md#hz3)), so logout has little left to write. A sealed record is unread again, and `Data.historyStats` counts
    `sealed` and `moved`. The pass also runs 20 seconds after a visit to the auction house (`Engine.REST_AFTER`). `tests/test_sealed_records.py` covers it.
-   Opening the auction house ends that pass. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
+   Opening the auction house ends that pass. While the player stays there it runs once for each full scan of the visit, a minute after it
+   (`Engine.REST_SCAN`), in the 2 ms slices of other upkeep (`tests/test_away_from_house.py`). A record read later stays open as before. Code that reads `h.dz`, `h.z`, `h.wz` or `h.sz`
    with `rawget` must call `Data.thaw(h)` before it.
    A site pack merges into a packed record through `Data.mergeView(h, day, back)`, which holds
    only the daily rows of the last `back` days and decodes the other tables when they are asked

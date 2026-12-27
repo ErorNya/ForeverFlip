@@ -853,7 +853,8 @@ merged into one purchase lot.
   spreadsheet. `/ff export` does the same.
 
 **Remove purchase** takes a purchase you never made out of the books. Choose it in the table; in Modern the button is behind **…**. The addon
-asks first. The units leave your stock, and what you sold since gets its real cost and profit. A purchase older than the
+asks first. The units leave your stock, and what you sold since gets its real cost and profit. Things you crafted from the item since
+keep the cost they had. A purchase older than the
 journal, or one that went into a craft or a disenchant, cannot be taken out. Sync does not remove it from the website's journal.
 
 **Next character** and **All houses** choose whose trades and which auction houses are listed.
@@ -1212,17 +1213,18 @@ limits says **Over limits**. Alerts and the Buy next key skip both.
 
 **Settings → Buying → Strategies in All** has a switch for each of the seven strategies: Resale,
 Market reset, Bids, To vendor, Between houses, Shopping list and Disenchant. The title counts how many
-are shown. A switch only changes **Deals → All**. The strategy's own page stays, with everything on
-it. Crafting and Levelling have their own pages and are not listed in All.
+are shown. A switch changes **Deals → All** and the **Buy** list of Simple mode. The strategy's own page
+stays, with everything on it. Crafting and Levelling have their own pages and are not listed in All.
 
 ### Filters for Deals
 
 **Settings → Buying → Filters for Deals** holds on every page of Deals: All, Resale, Market reset, Bids, To vendor, Between houses
-and Disenchant. Crafting, Levelling and your shopping list are not filtered. The numbers in the menu, **Buy first** and
-**Buy next** follow the filters too.
+and Disenchant, and on **Buy** in Simple mode. Crafting, Levelling and your shopping list are not filtered.
+The numbers in the menu, **Buy first** and **Buy next** follow the filters too.
 
 - **Only deals ready to buy** leaves the checked offers you can buy now. **Check all** on a strategy page or on Bids
-  also checks the offers it hides, and they appear once they are ready. On All, Check all takes only the rows you see.
+  also checks the offers it hides, and they appear once they are ready. In Simple mode it does the same.
+  On All, Check all takes only the rows you see.
   Between houses ignores this switch, because nothing is checked before a trip starts.
 - **Hide resales with limited data** needs two measured sales intervals. It holds for resales, market resets and bids on items you would resell.
 - **Minimum sale chance** hides resales, market resets, bids and **Between houses** goods less likely to sell. **Market reset** also has
@@ -1486,7 +1488,8 @@ merchant's name in the header. The buttons under the list repair your gear and s
   measured sales per day, and on the right **Buy N** with the cost of the purchase under it. Four
   rows show at a time, best first; with more offers the title shows which (for example `1-4 / 9`)
   and the mouse wheel over the list scrolls it. **Buy N** purchases the suggested
-  quantity (no more than about one day of sales, within your budget and what your bags hold), one
+  quantity (no more than about one day of sales, within your budget and what your bags hold, and in whole
+  lots when the merchant sells several at once), one
   stack per purchase, so items that do not stack are bought one by one. They are booked as stock for
   resale once they reach your bags: units the merchant did not sell (no room, sold out) are not
   booked.

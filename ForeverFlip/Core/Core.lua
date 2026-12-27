@@ -350,6 +350,9 @@ function E.wireMarket()
         ownDays = function(h)
             return F.Data.ownDays(h)
         end,
+        decodeDays = function(text)
+            return F.Data.decodeDays(text)
+        end,
         kindOf = function(id)
             return F.AH and F.AH.kindOf and F.AH.kindOf(id)
         end,
@@ -1237,7 +1240,7 @@ local function traceArgs(event, ...)
         if type(v) == "table" then
             text = "table"
         end
-        out[#out + 1] = string.sub(text, 1, 60)
+        out[#out + 1] = F.Util.cut(text, 60)
     end
     return table.concat(out, " ")
 end
@@ -2421,10 +2424,13 @@ end
 -- After a login, an import of new prices or a visit to the auction house, away from it: every record
 -- is put into the save's strings now (Data.canSeal), not after its quarter of an hour unread
 -- (Data.FREEZE_AFTER). Till then a scan left 67 MB in memory and the whole house to a logout, which took
--- 1.4 seconds. Opening the auction house ends the pass, because its pages read the records.
+-- 1.4 seconds. Opening the auction house ends the pass, because its pages read the records. A player who
+-- stays there after a full scan has them put away a minute later (restAtHouse): the lists are drawn by
+-- then, and the records stood at 90 MB for as long as the visit went on.
 local rest = { due = true }
 E.rest = rest
 E.REST_AFTER = 20 -- seconds since the auction house closed
+E.REST_SCAN = 60 -- seconds since the last full scan, the auction house still open
 function E.restPass(db, ms)
     if not rest.on then
         rest.on = true
@@ -2433,11 +2439,26 @@ function E.restPass(db, ms)
     local packed = F.Data.repackStep(db, 400, nil, ms, true)
     if F.Data.repackDone() then
         rest.due, rest.on = false, false
+        rest.scan = F.Scan.last and F.Scan.last.at
         local stats = F.Data.historyStats
         F.Log.trace("rest.done", "%d records sealed this session, %d moved", stats.sealed, stats.moved)
         gc.asked = "rest"
     end
     return packed
+end
+
+-- Whether the open auction house has a full scan of this visit to put away: once for each scan, and not
+-- while the next one reads the records.
+local function restAtHouse(now)
+    rest.opened = rest.visit and rest.opened or E.clock()
+    rest.visit = now
+    local at = F.Scan.last and F.Scan.last.at
+    rest.due = at ~= nil
+        and at ~= rest.scan
+        and at >= rest.opened
+        and E.clock() - at >= E.REST_SCAN
+        and not (F.Scan.busy() or F.Scan.packing() or F.Scan.rebuilding())
+    rest.on = rest.due and rest.on
 end
 
 -- Read each queue just before its turn, since earlier jobs can wake later ones in the same frame.
@@ -2567,7 +2588,7 @@ function E.update(elapsed)
     if F.Raw.job then
         rest.due, rest.on = true, false
     elseif open then
-        rest.due, rest.on, rest.visit = false, false, now
+        restAtHouse(now)
     elseif rest.visit and (now - rest.visit >= E.REST_AFTER or now < rest.visit) then
         rest.due, rest.visit = true, nil
     end
@@ -2650,9 +2671,9 @@ function E.update(elapsed)
     then
         gc.asked = gc.asked or true
     end
-    if away and not jobs and not fighting and not loginTasks[loginTaskHead] then
+    if (away or open and rest.due) and not jobs and not fighting and not loginTasks[loginTaskHead] then
         if not workUntil or debugprofilestop() < workUntil then
-            part(dev, "Data.repack", E.restPass, F.db, E.maintenanceSlice(E.capped and 5 or 2, true))
+            part(dev, "Data.repack", E.restPass, F.db, E.maintenanceSlice(E.capped and 5 or 2, away))
         end
     elseif
         not jobs

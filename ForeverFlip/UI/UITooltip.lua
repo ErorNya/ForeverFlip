@@ -242,8 +242,8 @@ local function useFontOf(tooltip)
         return
     end
     local id = font .. ":" .. size .. ":" .. tostring(flags or "")
-    if UI.tipFont ~= id and UI.common.setFont(meter(), font, size, flags) ~= false then
-        UI.tipFont, UI.tipFontSize, UI.tipFace = id, size, { font, size, flags }
+    if UI.tipFont ~= id and UI.common.copyFont(meter(), line) ~= false then
+        UI.tipFont, UI.tipFontSize = id, size
     end
 end
 
@@ -446,9 +446,8 @@ local function placeBand(tooltip, band, words, line)
     band.bar:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
     band.bar:SetPoint("BOTTOMLEFT", line, "BOTTOMLEFT", 0, 0)
     band.bar:SetPoint("RIGHT", tooltip, "RIGHT", -TIP_MARGIN, 0)
-    local face = UI.tipFace
-    if face and band.font ~= UI.tipFont then
-        UI.common.setFont(band.words, face[1], face[2], face[3])
+    if band.font ~= UI.tipFont then
+        UI.common.copyFont(band.words, meter())
         band.font = UI.tipFont
     end
     band.words:SetText(words)
@@ -732,8 +731,8 @@ end
 -- What disenchanting one brings with each material at its lowest auction house price now (after
 -- the cut); nil when it cannot be disenchanted or a likely material has no lowest price.
 function UI.disenchantLow(id, now)
-    local _, _, quality, level, _, _, _, _, _, _, _, classID = U.itemInfo(id)
-    local outcomes = F.Disenchant.outcomes(quality, level, classID)
+    local _, _, quality, level, _, _, _, _, _, _, _, classID, _, _, expansion = U.itemInfo(id)
+    local outcomes = F.Disenchant.outcomes(quality, level, classID, expansion)
     if not outcomes then
         return nil
     end

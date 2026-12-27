@@ -37,6 +37,15 @@ class MidnightDisenchantTests(unittest.TestCase):
         DE.canDisenchant = function() return true end
         assert(DE.status(true) == nil, 'Midnight reagents priced: deals can be found')''')
 
+    def test_the_tooltip_values_the_materials_at_their_lowest_price(self):
+        run(RETAIL + '''gear[50] = { 2, 197, 4, 11 }
+        for _, id in ipairs({ 243599, 243600 }) do
+            addItem(id, 'Dust ' .. id, 0, 'commodity')
+            F.Trade.prices['c:' .. id] = { rows = { { unit = 4000, qty = 50 } }, at = now }
+        end
+        local low = F.UI.disenchantLow(50, now)
+        assert(low == math.floor(F.Market.net(4000, 1) * 1.8), tostring(low))''')
+
     def test_older_expansions_are_not_guessed_from_the_classic_table(self):
         # Retail squished item levels: a level 25 green of an older expansion is not Classic's band.
         run(RETAIL + '''gear[60] = { 2, 25, 2, 0 }

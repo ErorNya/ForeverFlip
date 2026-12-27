@@ -806,7 +806,7 @@ function S.parseEntry(piece)
     for field in (piece .. ";"):gmatch("([^;]*);") do
         if first then
             first = false
-            e.name = clean(field:sub(1, 100):gsub('^%s*"(.*)"%s*$', "%1"))
+            e.name = clean(U.cut(field, 100):gsub('^%s*"(.*)"%s*$', "%1"))
         else
             local k, v = field:match("^%s*(%a+)%s*=%s*(.-)%s*$")
             k = k and k:lower()

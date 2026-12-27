@@ -653,7 +653,7 @@ function UI.refreshTimers()
         UI.refreshHousePage()
     end
     if UI.refreshSimple then
-        UI.refreshSimple()
+        UI.refreshSimple(true)
     end
     local f = UI.frame
     local visible = f and f.IsVisible and f:IsVisible()

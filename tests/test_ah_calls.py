@@ -390,6 +390,17 @@ class MerchantTests(unittest.TestCase):
         -- stock unsold for two days halves the 48 a day; the 10 held count
         assert(o and o.qty == 14, tostring(o and o.qty))''')
 
+    def test_goods_sold_several_at_once_are_resold_in_whole_lots(self):
+        run(MERCHANT + '''merchantItems[1] = { id = 60, price = 500, quantity = 5 }
+        local o = F.Merchant.offers(now)[1]
+        assert(o and o.qty == 45 and o.profit == math.floor(o.each * 45), '48 a day: ' .. tostring(o and o.qty))
+        o.qty = 7 -- an offer worked out before the merchant changed
+        assert(F.Merchant.buy(o))
+        for _, call in ipairs(merchantBought) do assert(call[2] % 5 == 0, 'asked for ' .. call[2]) end
+        assert(merchantReceived[60] == 5 and c.positions['c:60'].qty == 5)''')
+        run(MERCHANT + '''merchantItems[1] = { id = 60, price = 500, quantity = 50 }
+        assert(#F.Merchant.offers(now) == 0, 'one lot is more than a day of sales')''')
+
     def test_a_merchant_purchase_is_logged_as_a_resale(self):
         run(MERCHANT + '''assert(F.Merchant.buy(F.Merchant.offers(now)[1]))
         local e = c.journal[#c.journal]

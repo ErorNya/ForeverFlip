@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 26 December 2026.
+Updated 27 December 2026.
 
 ## Releases
 
@@ -79,6 +79,9 @@ The maintainer published the beta on 26 December with the checks named below sti
   left but the tests, so they can go. Not checked in the game.
 - In Selling Best takes the Sale chance over the duration it would post each price for (T206), where it compared all prices over 24 hours. Deals still
   compares over the longest listing. The tooltip of Best beside Duration lists the chance, deposit and expected loss of each duration. Not checked in the game.
+- Memory and idle work at the auction house (T207): `docs/audits/memory-audit-2026-12-27.md` in the workspace has the figures. The item records are sealed a minute
+  after a full scan with the house still open, the sale books keep daily prices as one string, and Simple mode's Buy list is not filtered every second.
+  On the maintainer's save the addon held 158 MB 17 minutes after a scan, down from 281 MB, with the same offers. Not checked in the game.
 - Listed now, by price scrolls in both looks (T200). The rows went from 18 to 16 to make room for the note about red prices. Not checked in the game.
 - The [24-hour calibration](analytics-model.md#2-formulas) applies only to the tested EU Normal-Alliance
   purchase. A replay of 45 scans through the addon's Lua reproduced 4,869 forecasts. Among 4,402 cases with a

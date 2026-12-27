@@ -299,7 +299,7 @@ local function addBook(ctx, books, seq, counts, lots)
         ctx.rounds
     )
     book.id = g.id
-    D.freezeSaleRate(book, ctx.history)
+    D.freezeSaleRate(book, ctx.history, ctx.slice and ctx.slice.dayPrefix)
     books[g.key] = book
     return book
 end
@@ -1389,9 +1389,15 @@ end
 -- UI), so selecting, checking and buying on the To vendor page act on the vendor deal. A lot
 -- without that route returns its deal as it is.
 D.view = nil
-local function viewFilter(mode)
+-- `asShown`: the caller acts on the row itself (a purchase, Buy next). Simple mode names "all" in those
+-- calls, and the filters choose its rows as they do on All: without them a key bought a deal the list hid,
+-- and Buy took another route than the row showed. D.get("all") still answers with the whole entry.
+local function viewFilter(mode, asShown)
     if not mode and D.view == "all" then
         return F.Engine.screen().allRoute
+    elseif mode == "all" and asShown then
+        local screen = F.Engine.screen()
+        return screen.simple and screen.allRoute or nil
     end
 end
 
@@ -1405,7 +1411,7 @@ end
 local function lookup(key, mode, strict)
     local d = key and indexedDeal(key)
     if d then
-        local route = viewed(d, mode, viewFilter(mode))
+        local route = viewed(d, mode, viewFilter(mode, strict))
         if route or strict then
             return route
         end
@@ -1562,7 +1568,9 @@ function D.review(key, mode)
     if mode == "all" then
         -- All has no reviews of its own. Match the first visible strategy,
         -- in the same order used to build the table.
-        local listed, filter = indexedDeal(key), F.Engine.screen().allRoute
+        local listed, screen = indexedDeal(key), F.Engine.screen()
+        -- Simple mode lists no reviews, so its filters never put one in the place of a deal.
+        local filter = not screen.simple and screen.allRoute or nil
         if listed and not (filter and hiddenDeal(listed, filter, clock())) then
             return nil
         end
@@ -1952,7 +1960,7 @@ end
 -- the quick filter of the page on screen or the filters of Settings, Buying hide.
 function D.best(mode)
     local wallet = F.Engine.wallet()
-    local filter = viewFilter(mode)
+    local filter = viewFilter(mode, true)
     local allowed = not mode and D.view and F.DealAll.buyFilter(D.view)
     local only = F.Engine.screen().onlyDeals
     for _, entry in ipairs(D.list) do

@@ -759,8 +759,10 @@ function siteStands(h, forecast, hours)
 end
 
 -- A site import during a scan or a later price check must not move a
--- published deal. Copy the rate and price history only when that rate leads.
-function D.freezeSaleRate(item, h)
+-- published deal. Copy the rate and price history only when that rate leads. The daily prices are kept as
+-- one string: as rows they were 94,000 tables after a scan of 240,000 auctions. `prefix`: the text of all
+-- of them but the last, when the scan has it (Data.scanDayPrefix).
+function D.freezeSaleRate(item, h, prefix)
     local M = F.Market
     local rate, at, hours, hourly, source = importedRate(item.key, h, nil, item.at, nil, item.scope)
     if not rate or not source or not U.finite(hours) or hours <= 0 then
@@ -770,6 +772,7 @@ function D.freezeSaleRate(item, h)
         return
     end
     local usual = source.m or M.usual(h)
+    local dz = F.Data.encodeDays(h.days, true, prefix)
     item.quote = {
         rate = rate,
         at = at or item.at,
@@ -778,7 +781,8 @@ function D.freezeSaleRate(item, h)
         shelf = M.shelfRate(h, rate, item.at),
         usual = usual,
         history = {
-            days = U.copy(h.days),
+            dz = dz,
+            days = not dz and U.copy(h.days) or nil,
             siteHours = U.copy(h.siteHours),
             siteSoldHours = U.copy(h.siteSoldHours),
             scan = U.copy(h.scan),

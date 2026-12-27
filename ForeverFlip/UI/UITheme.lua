@@ -153,11 +153,6 @@ T.code = {
     white = code(C.white),
 }
 
--- The one place a font file is given to a font string of ours: the page modules name the string
--- and the size, never the call. Returns what SetFont does (nil in the client, false on failure).
-function T.useFont(fs, file, size, flags)
-    return fs:SetFont(file, size, flags or "")
-end
 local function try(fn, ...)
     local ok, err = pcall(fn, ...)
     return ok, err
@@ -2984,42 +2979,7 @@ function T.buttonIcon(button, name, color, offset)
     return icon
 end
 
--- Lua 5.1's string.upper uses the host locale on each byte, including UTF-8 continuation bytes.
--- The capitals of the languages the addon speaks: the ASCII letters and the Cyrillic ones.
-local capitals = {}
-for byte = string.byte("a"), string.byte("z") do
-    capitals[string.char(byte)] = string.char(byte - 32)
-end
-for i = 0, 31 do
-    -- U+0430..U+044F over U+0410..U+042F.
-    local small = i < 16 and string.char(208, 176 + i) or string.char(209, 112 + i)
-    capitals[small] = string.char(208, 144 + i)
-end
-for small, capital in pairs({ ["і"] = "І", ["ї"] = "Ї", ["є"] = "Є", ["ґ"] = "Ґ" }) do
-    capitals[small] = capital
-end
-local function raised(text)
-    return (text:gsub("[a-z]", capitals):gsub("[\208-\210][\128-\191]", capitals))
-end
-function T.caps(text)
-    if type(text) ~= "string" or not text:find("[a-z\208-\210]") then
-        return text
-    end
-    if not text:find("|", 1, true) then
-        return raised(text)
-    end
-    local keep = {}
-    local function hold(x)
-        keep[#keep + 1] = x
-        return "\1" .. #keep .. "\2"
-    end
-    text = text:gsub("|T.-|t", hold):gsub("|A.-|a", hold):gsub("|H.-|h", hold)
-    text = text:gsub("|c%x%x%x%x%x%x%x%x", hold):gsub("|cn[%w_]+:", hold):gsub("|[rhn]", hold)
-    text = raised(text)
-    return (text:gsub("\1(%d+)\2", function(i)
-        return keep[tonumber(i)]
-    end))
-end
+T.caps = F.Util.caps
 
 -- A column header of a results table: monospaced muted text on the head grey, as on the site.
 function T.header(h, sharedBand)

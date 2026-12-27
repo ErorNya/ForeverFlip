@@ -34,6 +34,7 @@ M.env = {
     durationSetting = unknown, -- the duration setting
     canDisenchant = unknown, -- Disenchant.canDisenchant()
     disenchantValue = unknown, -- Disenchant.value(id)
+    decodeDays = unknown, -- Data.decodeDays(text): daily rows kept as one string
     clock = function()
         return 0
     end,
@@ -2465,6 +2466,27 @@ function M.rateTail(rate, shelf, ahead, selling, trust, age)
     end
 end
 
+-- The price history of a quote, its daily rows read back from their string (Deals.freezeSaleRate). The last
+-- one stays open, because an item is asked about at several prices in a row. A save of 3.9.0-beta.1 or
+-- earlier has the rows themselves.
+local opened = {}
+local function quoteHistory(q)
+    local kept = q.history
+    if not kept.dz then
+        return kept
+    end
+    if opened.quote ~= q then
+        opened.quote = q
+        opened.history = {
+            days = M.env.decodeDays(kept.dz),
+            siteHours = kept.siteHours,
+            siteSoldHours = kept.siteSoldHours,
+            scan = kept.scan,
+        }
+    end
+    return opened.history
+end
+
 function M.saleFromScan(item, price, qty, bought, peak, selling)
     selling = selling or M.MAX_LISTING_HOURS
     if item.missing then
@@ -2499,13 +2521,14 @@ function M.saleFromScan(item, price, qty, bought, peak, selling)
         end
     end
     if q and not (parts and parts.calibrated) then
-        local rate = q.rate * M.shareAbove(q.history, q.usual, price, q.rate, item.at)
+        local h = quoteHistory(q)
+        local rate = q.rate * M.shareAbove(h, q.usual, price, q.rate, item.at)
         if q.hourly then
             p = M.rateTail(rate, q.shelf, ahead, selling, item.trust, item.at - q.at)(qty)
             parts = nil
         else
             p, parts = M.rateSaleChance(
-                q.history,
+                h,
                 rate,
                 q.hours,
                 price,

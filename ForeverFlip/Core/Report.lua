@@ -33,12 +33,7 @@ local function clip(text, limit)
     if #text <= limit then
         return text
     end
-    -- Never in the middle of a UTF-8 character.
-    local cut = limit
-    while cut > 0 and (text:byte(cut + 1) or 0) >= 128 and text:byte(cut + 1) < 192 do
-        cut = cut - 1
-    end
-    return text:sub(1, cut) .. "…"
+    return U.cut(text, limit) .. "…"
 end
 
 local function changedSettings()

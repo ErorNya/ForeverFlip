@@ -3069,13 +3069,8 @@ function UI.common.expireDeals(scope)
     end
     local simple = UI.simpleState
     if F.Deals.scope == scope and simple and simple.tab == "buy" then
-        simple.visible, simple.selected, simple.hover, simple.asked, simple.offset = nil, nil, nil, nil, 0
-        if UI.simple then
-            for _, row in ipairs(UI.simple.rows) do
-                row.key, row.link, row.dealView = nil, nil, nil
-                row:Hide()
-            end
-        end
+        UI.common.releaseSimpleRows()
+        simple.offset = 0
     end
     if UI.bidTable and UI.bidTable.offerScope == scope then
         UI.bidSelected = nil
@@ -3096,6 +3091,30 @@ function UI.common.expireDeals(scope)
 end
 F.Engine.listen("dealsExpired", UI.common.expireDeals)
 
+-- Simple keeps the filtered offers between two ticks, a temporary key list for Check all and row bindings
+-- for the visible page. None should survive the window being hidden while a quote or tooltip can still refer to the old rows.
+-- The scroll position is only a number and stays for the next time the window opens.
+function UI.common.releaseSimpleRows()
+    local simple = UI.simpleState
+    if simple then
+        simple.visible, simple.selected, simple.hover, simple.asked, simple.deals = nil, nil, nil, nil, nil
+    end
+    -- The item tooltip cache may hold the deal view of a hovered Simple row.
+    -- It is cheap to rebuild on the next hover and must not outlive the row.
+    UI.rowTip, UI.tipCache, UI.tipHeldBack = nil, nil, nil
+    if UI.simple then
+        for _, row in ipairs(UI.simple.rows or {}) do
+            if UI.bindRowItem then
+                UI.bindRowItem(row)
+            else
+                row.key, row.link, row.dealView = nil, nil, nil
+            end
+            row.tipCount = nil
+            row:Hide()
+        end
+    end
+end
+
 function UI.common.releaseDealReaders()
     itemTokens, slots = {}, 0
     -- Both tooltips close over the estimates of the entire list.
@@ -3113,6 +3132,34 @@ function UI.common.releaseDealReaders()
         view.sortValues = nil
         for _, row in ipairs(view.rows) do
             row.ffDealReaders = nil
+        end
+    end
+end
+
+-- The Deals page can be hidden while its data remains useful to Simple mode, Buy or Selling.
+-- Drop the page-only order, readers and row bindings at that boundary so a hidden page does not
+-- retain another complete set of deal references. The chosen deal, the chosen bid and the scroll
+-- position are keys and numbers: they stay, so a look at the Buy tab does not lose the player's place.
+-- The house they belong to (dealSortedScope, offerScope) stays with them, for expireDeals.
+function UI.common.releaseDealView()
+    UI.common.releaseDealReaders()
+    -- Sale-chance refreshes are queued as deal objects.  Cancel a pending
+    -- page refresh when leaving Deals so that it cannot keep the whole scan
+    -- alive behind Simple mode or a hidden window.
+    F.DealAll.dropDue()
+    UI.dealSorted, UI.vendorOrder = nil, nil
+    countedFor, countMemo = {}, {}
+    for _, view in pairs({ UI.dealTable, UI.vendorTable, UI.bidTable }) do
+        if view then
+            view.total = 0
+            view.visibleRows, view.unready, view.hidden = nil, nil, nil
+            view.sorted, view.sortSource, view.sortKeys, view.permutation = nil, nil, nil, nil
+            for _, row in ipairs(view.rows or {}) do
+                local owner = rawget(row, "iconTip") or row
+                owner.dealView, row.ffItemToken, row.ffItemLink, row.ffItemKey = nil, nil, nil, nil
+                row.key, row.link, row.ffInfo, row.dealView, row.ffDealKey = nil, nil, nil, nil, nil
+                showRow(row, false)
+            end
         end
     end
 end

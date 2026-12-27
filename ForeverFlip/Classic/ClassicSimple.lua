@@ -127,15 +127,29 @@ ForeverFlip.classicWindow(function()
     function UI.setMode(mode)
         F.db.settings.mode = mode == "expert" and "expert" or "simple"
         if UI.simpleMode() then
+            if UI.common.releaseDealView then
+                UI.common.releaseDealView()
+            end
             showBuyTab()
             -- Away from the auction house the choice is only kept: the window comes with the house.
             if F.AH.isOpen() then
                 UI.showSimple()
+                -- Classic's Buy-tab switch can redraw the hidden Deals page once more. Release the
+                -- page-only order after that redraw as well.
+                if UI.common.releaseDealView then
+                    UI.common.releaseDealView()
+                end
             end
             return
         end
         if UI.simple then
             UI.simple:Hide()
+        end
+        if UI.common.releaseSimpleRows then
+            UI.common.releaseSimpleRows()
+        end
+        if UI.common.releaseDealView then
+            UI.common.releaseDealView()
         end
         if F.AH.isOpen() then
             UI.openFromButton()
@@ -288,10 +302,17 @@ ForeverFlip.classicWindow(function()
 
     function UI.auctionHouseClosed()
         UI.common.stopTabChecks()
-        UI.common.releaseDealReaders()
+        if UI.common.releaseDealView then
+            UI.common.releaseDealView()
+        else
+            UI.common.releaseDealReaders()
+        end
         UI.common.clearMaterialRun()
         if UI.simple then
             UI.simple:Hide()
+        end
+        if UI.common.releaseSimpleRows then
+            UI.common.releaseSimpleRows()
         end
         if UI.welcomeFrame then
             UI.welcomeFrame:Hide()
@@ -302,18 +323,11 @@ ForeverFlip.classicWindow(function()
     local state = { tab = "buy", offset = 0 }
     UI.simpleState = state
 
-    local function dealRows()
-        local out = {}
-        for _, d in ipairs(F.Deals.shown()) do
-            out[#out + 1] = {
-                key = d.key,
-                link = d.link,
-                detail = string.format(L("Buy %d for %s"), d.qty or 1, U.money(d.cost or 0)),
-                value = U.finite(d.profit) and "+" .. U.money(d.profit) or "",
-                good = true,
-            }
-        end
-        return out
+    local function dealRows(tick)
+        -- DealAll applies the same Buying filters as Expert's All page.  Formatting
+        -- is deferred to the visible rows in refreshRows so a large scan does not
+        -- create one table and several strings for every hidden deal.
+        return UI.common.simpleDeals(tick)
     end
 
     local function sellRows(list)
@@ -664,6 +678,11 @@ ForeverFlip.classicWindow(function()
         w:SetScript("OnHide", function()
             w.releaseWheel()
             state.hover, state.asked = nil, nil
+            if UI.common.releaseSimpleRows then
+                UI.common.releaseSimpleRows()
+            else
+                state.visible = nil
+            end
             select_(nil)
         end)
         UI.simple = w
@@ -684,7 +703,8 @@ ForeverFlip.classicWindow(function()
         elseif not last then
             return L("Start with a full scan.")
         elseif rows == 0 then
-            return L("Nothing to do here right now.")
+            -- With deals waiting for a check the list itself says to press Check all.
+            return not state.visible[1] and L("Nothing to do here right now.") or ""
         elseif state.tab == "buy" then
             return state.selected and L("Press Buy when it is ready.") or L("Pick a deal below.")
         elseif state.tab == "sell" then
@@ -711,8 +731,16 @@ ForeverFlip.classicWindow(function()
                 r.key, r.link = e.key, e.link
                 r.icon:SetTexture(icon(item.id))
                 r.name:SetText((nameOf(e.key, e.link):gsub("|h%[(.-)%]|h", "|h%1|h")))
-                r.detail:SetText(e.detail)
-                r.value:SetText((e.good and UI.C.good or UI.C.gold) .. e.value .. "|r")
+                local detail = e.detail
+                local value = e.value
+                local good = e.good
+                if state.tab == "buy" then
+                    detail = string.format(L("Buy %d for %s"), e.qty or 1, U.money(e.cost or 0))
+                    value = U.finite(e.profit) and "+" .. U.money(e.profit) or ""
+                    good = true
+                end
+                r.detail:SetText(detail)
+                r.value:SetText((good and UI.C.good or UI.C.gold) .. value .. "|r")
                 r.mark:SetShown(e.key == state.selected)
                 r:Show()
             else
@@ -734,19 +762,19 @@ ForeverFlip.classicWindow(function()
         )
     end
 
-    local function refreshActions(w, rows, list)
+    local function refreshActions(w, list)
         local stop = F.Deals.stoppingWork()
         w.second:SetText(L(stop and "Stop" or "Check all"))
         w.second:SetEnabled(
             stop and true
-                or #rows > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true
+                or #state.visible > 0 and F.AH.isOpen() and not F.Trade.busy() and not F.Scan.blocking() and true
                 or false
         )
         if state.tab ~= "sell" then
             w.main.gate(nil)
         end
         if state.tab == "buy" then
-            local caption, ready = UI.buyState(state.selected and F.Deals.get(state.selected, "all"))
+            local caption, ready = UI.buyState(state.selected and F.Deals.forPurchase(state.selected, "all"))
             w.main:SetText(caption)
             w.main:SetEnabled(ready)
         elseif state.tab == "sell" then
@@ -764,7 +792,7 @@ ForeverFlip.classicWindow(function()
         end
     end
 
-    function UI.refreshSimple()
+    function UI.refreshSimple(tick)
         local w = UI.simple
         if not (w and w:IsShown()) then
             return
@@ -787,8 +815,17 @@ ForeverFlip.classicWindow(function()
         end
         readSellPrices(all)
         local tab = tabOf(state.tab)
-        local rows = all and sellRows(all) or tab.rows()
-        state.visible = rows
+        if tab.id ~= "buy" then
+            state.deals = nil
+        end
+        local rows, buying
+        if all then
+            rows = sellRows(all)
+        else
+            rows, buying = tab.rows(tick)
+        end
+        -- The rows of My auctions carry a key made for their icon and name, so Check all reads the auctions.
+        state.visible = UI.common.simpleKeys(tab.id == "auctions" and F.Trade.owned or rows, buying and buying.unready)
         w.say:SetText(advice(#rows))
         w.sub:SetText(UI.houseName())
         refreshProgress(w)
@@ -799,7 +836,7 @@ ForeverFlip.classicWindow(function()
         end
         refreshRows(w, rows)
         w.amount:SetText(L(tab.amount))
-        w.empty:SetText(L(tab.empty))
+        w.empty:SetText(UI.common.simpleEmptyText(tab, buying))
         w.empty:SetShown(#rows == 0)
         local message = F.Engine.message
         if message and F.Engine.clock() - (F.Engine.messageAt or 0) < 20 then
@@ -808,6 +845,6 @@ ForeverFlip.classicWindow(function()
             w.message:SetText("")
         end
 
-        refreshActions(w, rows, list)
+        refreshActions(w, list)
     end
 end)

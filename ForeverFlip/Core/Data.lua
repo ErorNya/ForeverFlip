@@ -2081,6 +2081,7 @@ end
 D.LOT_EVENTS = 300
 local pendingEvents = setmetatable({}, { __mode = "k" })
 local MADE = { craft = true, disenchant = true }
+local TAKES = { sell = true, vendor = true, craft = true, disenchant = true }
 local function appendEvent(lot, event)
     lot.events = lot.events or {}
     local last = lot.events[#lot.events]
@@ -2092,6 +2093,9 @@ local function appendEvent(lot, event)
         and last.source == event.source
     then
         -- A run of one craft (D.convert) is one movement of its lots.
+        if last.average or event.average then
+            last.average = (last.average or last.amount) + (event.average or event.amount)
+        end
         last.qty, last.amount = last.qty + event.qty, last.amount + event.amount
         return last
     end
@@ -2103,6 +2107,7 @@ local function appendEvent(lot, event)
     return event
 end
 
+-- `average`: what a craft took from or brought to the stock's cost, where that is not the lot's own `amount`.
 local function movement(lot, e, qty, amount)
     return appendEvent(lot, {
         at = e.at,
@@ -2117,6 +2122,7 @@ local function movement(lot, e, qty, amount)
         deposit = e.deposit,
         accounted = e.accounted,
         chain = e.chain,
+        average = e.average ~= amount and e.average or nil,
     })
 end
 
@@ -2750,22 +2756,155 @@ local function unbookLot(char, e)
     end
 end
 
--- Takes the returns of `key` still booked as purchases out of the books. Every movement after the
--- first of them is still in the journal (it drops its oldest entries): the item's stock before it
--- is worked back from today's, and those movements are booked again without the returns, so the
--- sales since get their real cost. Losses stay where they were booked.
-local function unbookReturns(char, key, from)
-    local journal, entries = char.journal, {}
-    for i = from, #journal do
-        if journal[i].key == key then
-            entries[#entries + 1] = journal[i]
+-- The item's lots by id, or nil when they do not hold the whole `stock` (some is older than the lots) or do
+-- not follow from `entries`: a purchase or a sale does not name its lots, or names one that is no longer
+-- kept or holds fewer sales (versions before this one moved them).
+local function lotsById(char, key, stock, entries)
+    local byId, sold = {}, {}
+    for _, lot in ipairs(type(char.lots) == "table" and char.lots or {}) do
+        if lot.key == key then
+            byId[lot.id], stock = lot, stock - (lot.left or 0)
         end
     end
+    if stock ~= 0 then
+        return nil
+    end
+    for _, e in ipairs(entries) do
+        if e.kind == "buy" or e.kind == "sell" or e.kind == "vendor" then
+            if type(e.lots) ~= "table" then
+                return nil
+            end
+            for _, ref in ipairs(e.lots) do
+                local lot = byId[ref.id]
+                sold[ref.id] = (sold[ref.id] or 0) + (e.kind == "buy" and 0 or ref.qty)
+                if not lot or sold[ref.id] > lot.sold then
+                    return nil
+                end
+            end
+        end
+    end
+    return byId
+end
+
+-- Units a sale or a craft takes from a lot. Negative: given back.
+local function takeUnits(lot, e, qty, amount)
+    lot.left = lot.left - qty
+    if MADE[e.kind] then
+        lot.converted, lot.convertedCost = (lot.converted or 0) + qty, (lot.convertedCost or 0) + amount
+    else
+        lot.sold, lot.received = lot.sold + qty, lot.received + amount
+    end
+end
+
+-- Gives the units of a sale or a craft back to the lots it took them from.
+local function giveBack(e, byId)
+    for _, ref in ipairs(e.lots) do
+        local lot = byId[ref.id]
+        takeUnits(lot, e, -ref.qty, -ref.amount)
+        if lot.sold <= 0 then
+            lot.soldAt = nil
+        end
+        for i = #lot.events, 1, -1 do
+            local event = lot.events[i]
+            if event.kind == e.kind and event.qty == ref.qty and event.amount == ref.amount then
+                table.remove(lot.events, i)
+                break
+            end
+        end
+    end
+end
+
+-- Books the sales and crafts of `entries` into the item's lots again (as D.sale does), each from what
+-- had been bought by then: the units bought later are in `coming` until their purchase is reached.
+local function takeAgain(char, entries, byId)
+    local coming = {}
+    for _, e in ipairs(entries) do
+        for _, ref in ipairs(e.kind == "buy" and e.lots or {}) do
+            coming[ref.id] = (coming[ref.id] or 0) + ref.qty
+        end
+    end
+    for _, e in ipairs(entries) do
+        if e.kind == "buy" then
+            for _, ref in ipairs(e.lots) do
+                coming[ref.id] = coming[ref.id] - ref.qty
+            end
+        elseif TAKES[e.kind] then
+            local left, allocated, total, average = e.qty or 0, 0, e.amount or 0, e.average
+            e.lots = {}
+            for _, lot in ipairs(char.lots) do
+                local held = byId[lot.id] and (lot.at or 0) <= (e.at or 0) and lot.left - (coming[lot.id] or 0) or 0
+                local take = math.min(left, held)
+                if take > 0 then
+                    local share = left == take and total - allocated or math.floor(total * take / e.qty)
+                    if average then
+                        e.average = left == take and average or math.floor(average * take / left)
+                        average = average - e.average
+                    else
+                        lot.soldAt = math.max(lot.soldAt or 0, e.at or 0)
+                    end
+                    left, allocated = left - take, allocated + share
+                    takeUnits(lot, e, take, share)
+                    movement(lot, e, take, share)
+                    local events, i = lot.events, #lot.events
+                    while i > 1 and (events[i - 1].at or 0) > (e.at or 0) do
+                        events[i], events[i - 1], i = events[i - 1], events[i], i - 1
+                    end
+                    e.lots[#e.lots + 1] = { id = lot.id, qty = take, amount = share }
+                end
+            end
+        end
+    end
+end
+
+-- The item's movements from journal entry `from` on. Units made or used up by crafts and disenchants come
+-- from the events of its lots: the journal names a craft by its first material only. A made one reads as a
+-- purchase at what it brought to the stock's cost, a used one holds what left that cost in `average`.
+local function movementsFrom(char, key, from)
+    local journal, out = char.journal, {}
+    for i = from, #journal do
+        if journal[i].key == key and not MADE[journal[i].kind] then
+            out[#out + 1] = journal[i]
+        end
+    end
+    for _, lot in ipairs(type(char.lots) == "table" and char.lots or {}) do
+        for _, event in ipairs(lot.key == key and lot.events or {}) do
+            local made = event.kind == "buy" and MADE[event.source]
+            if (made or MADE[event.kind]) and (event.at or 0) >= (journal[from].at or 0) then
+                local average, place = event.average or event.amount, #out + 1
+                while place > 1 and (out[place - 1].at or 0) > (event.at or 0) do
+                    place = place - 1
+                end
+                table.insert(out, place, {
+                    at = event.at,
+                    kind = event.kind,
+                    qty = event.qty,
+                    amount = made and average or event.amount,
+                    average = not made and average or nil,
+                    chain = event.chain,
+                    lots = { { id = lot.id, qty = event.qty, amount = event.amount } },
+                })
+            end
+        end
+    end
+    return out
+end
+
+-- Takes the returns of `key` still booked as purchases out of the books. Every movement after the
+-- first of them is still known (the journal drops its oldest entries): the item's stock before it
+-- is worked back from today's, and those movements are booked again without the returns, so the
+-- sales since get their real cost. Products made meanwhile keep the cost they were booked at.
+local function unbookReturns(char, key, from)
+    local entries = movementsFrom(char, key, from)
     local function returned(e)
         return e.kind == "return" and e.booked and e.posted
     end
+    -- A deposit that joined the stock's cost. An estimate for a returned post may have joined only in part.
+    local function joined(e)
+        return (e.kind == "expired" or e.kind == "cancel") and not e.profit and (e.amount or 0) > 0
+    end
     local p, s = char.positions[key], D.itemStats(char, key)
     local qty, cost, units, price, known = p and p.qty or 0, p and p.cost or 0, 0, 0, true
+    local byId = lotsById(char, key, qty, entries)
     for i = #entries, 1, -1 do
         local e = entries[i]
         if returned(e) then
@@ -2774,36 +2913,53 @@ local function unbookReturns(char, key, from)
             qty, cost = qty - (e.qty or 0), cost - (e.amount or 0)
         elseif e.kind == "sell" or e.kind == "vendor" then
             known = known and e.profit ~= nil
-            qty, cost = qty + (e.qty or 0), cost + (e.amount or 0) - (e.profit or 0)
+            local n = byId and 0 or e.qty or 0
+            for _, ref in ipairs(byId and e.lots or {}) do
+                n = n + ref.qty -- the rest were found items
+            end
+            qty, cost = qty + n, cost + (e.amount or 0) - (e.profit or 0)
+        elseif MADE[e.kind] then
+            qty, cost = qty + e.qty, cost + e.average
+        elseif joined(e) then
+            cost = cost - e.amount
         end
     end
-    if known and qty >= 0 and cost >= 0 then
+    known = known and qty >= 0 and cost >= 0
+    if known then
         for _, e in ipairs(entries) do
             if e.kind == "buy" then
                 qty, cost = qty + (e.qty or 0), cost + (e.amount or 0)
-            elseif e.kind == "sell" or e.kind == "vendor" then
+            elseif TAKES[e.kind] then
                 local n = math.min(e.qty or 0, qty)
                 local taken = n > 0 and math.floor(cost * n / qty + 0.5) or 0
                 qty, cost = qty - n, cost - taken
-                reprofit(char, s, e, (e.amount or 0) - taken)
+                if MADE[e.kind] then
+                    e.average = taken
+                else
+                    reprofit(char, s, e, (e.amount or 0) - taken)
+                end
+            elseif joined(e) and qty > 0 then
+                cost = cost + e.amount
+            elseif joined(e) then
+                -- Lost on the returned units alone: a loss of its own day, as D.addCost books one without stock.
+                e.profit, s.profit = -e.amount, s.profit - e.amount
+                local d = type(char.daily) == "table" and char.daily[math.floor((e.at or 0) / 86400)]
+                if d then
+                    d.profit = d.profit - e.amount
+                end
             end
         end
         if qty <= 0 then
-            -- Cost left without stock (a loss booked on the returned units) belongs to the sales.
+            -- Cost left without stock (a loss the journal does not hold) belongs to the sales.
             s.profit = s.profit - cost
         end
-    else
-        -- Today's stock does not follow from the journal: the returned units leave it at its
-        -- average cost, and the sales keep their profits.
-        qty = (p and p.qty or 0) - units
-        cost = qty > 0 and math.floor(p.cost * qty / p.qty + 0.5) or 0
-    end
-    if p and qty > 0 then
-        p.qty, p.cost = qty, cost
-    elseif p then
-        char.positions[key] = nil
     end
     s.bought, s.spent = math.max(0, s.bought - units), math.max(0, s.spent - price)
+    for _, e in ipairs(byId and entries or {}) do
+        if TAKES[e.kind] then
+            giveBack(e, byId)
+        end
+    end
     for _, e in ipairs(entries) do
         if returned(e) then
             local d = type(char.daily) == "table" and char.daily[math.floor((e.at or 0) / 86400)]
@@ -2815,6 +2971,23 @@ local function unbookReturns(char, key, from)
             end
             e.booked = nil
         end
+    end
+    if byId then
+        takeAgain(char, entries, byId)
+    end
+    if not known then
+        -- Today's stock does not follow from the movements: the returned units leave it at its
+        -- average cost, and the sales keep their profits.
+        qty = byId and 0 or (p and p.qty or 0) - units
+        for _, lot in pairs(byId or {}) do
+            qty = qty + lot.left
+        end
+        cost = p and math.floor(p.cost * qty / p.qty + 0.5) or 0
+    end
+    if p and qty > 0 then
+        p.qty, p.cost = qty, cost
+    elseif p then
+        char.positions[key] = nil
     end
 end
 
@@ -3007,9 +3180,10 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
             }
             lots[#lots + 1] = into
         end
+        source = source or (bid and "bid" or "buyout")
         local event = movement(
             into,
-            { at = at, kind = "buy", mode = mode, bid = bid, source = source or (bid and "bid" or "buyout") },
+            { at = at, kind = "buy", mode = mode, bid = bid, source = source, average = cost },
             qty,
             paid
         )
@@ -3087,15 +3261,16 @@ end
 -- lost on it, and the units it sold keep their share, so a lot used up ends at a profit of zero. Units
 -- no lot covers go at the position's average cost. Returns the cost and the lots it came from.
 local function useLots(char, key, qty, average, chain, at)
-    local left, cost, refs = qty, 0, {}
+    local left, cost, refs, averageLeft = qty, 0, {}, average
     for _, lot in ipairs(openLots(char, key)) do
         local n = math.min(left, lot.left)
         if n > 0 then
             local open = lot.cost + (lot.lost or 0) - (lot.convertedCost or 0)
             local share = math.max(0, math.floor(open * n / (lot.left + (lot.sold or 0)) + 0.5))
-            left, cost, lot.left = left - n, cost + share, lot.left - n
+            local part = left == n and averageLeft or math.floor(averageLeft * n / left)
+            left, averageLeft, cost, lot.left = left - n, averageLeft - part, cost + share, lot.left - n
             lot.converted, lot.convertedCost = (lot.converted or 0) + n, (lot.convertedCost or 0) + share
-            movement(lot, { kind = chain.op, at = at, chain = chain.id }, n, share)
+            movement(lot, { kind = chain.op, at = at, chain = chain.id, average = part }, n, share)
             refs[#refs + 1] = { id = lot.id, qty = n, amount = share }
         end
     end

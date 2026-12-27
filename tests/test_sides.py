@@ -244,6 +244,7 @@ class HeaderTests(unittest.TestCase):
         GameTooltip.NumLines = function() return 2 end
         GameTooltipTextLeft2 = { IsShown = function() return false end, GetText = function() return '' end,
             GetStringWidth = function() return 0 end,
+            GetFontObject = function() end,
             GetFont = function() return 'Fonts\\\\FRIZQT__.TTF', 13, '' end }
         ForeverFlip.UI.tipTextWidth('')
         ForeverFlip.UI.tipMeter.SetFont = function(_, font, size) used = font .. size end

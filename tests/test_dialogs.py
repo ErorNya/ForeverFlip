@@ -143,6 +143,29 @@ MAIL = BASE + """
 
 
 class MailWindowTests(unittest.TestCase):
+    def test_an_auction_without_a_buyout_is_won_by_a_bid_of_yours(self):
+        run(MAIL + """
+        local c = F.Engine.char()
+        local function letters(...)
+            inbox = {}
+            for _, inv in ipairs({ ... }) do
+                inv.kind, inv.item, inv.count = 'buyer', 'Green Hat', 1
+                letter('Auction won: Green Hat', { items=1, invoice=inv })
+            end
+            fire('MAIL_INBOX_UPDATE')
+            local got = {}
+            for i, r in ipairs(F.Mail.list()) do got[i] = r.status end
+            return table.concat(got, ' ')
+        end
+        assert(letters({ bid=500, buyout=900 }, { bid=900, buyout=900 }) == 'won bought')
+        c.bids = { [77] = { key='i:30', name='Green Hat', qty=1, amount=500, at=now } }
+        assert(letters({ bid=500, buyout=0 }, { bid=700, buyout=0 }) == 'won bought', 'the bid was 500')
+        assert(F.Bids.won('Green Hat', true, 500) and not c.bids[77])
+        assert(letters({ bid=500, buyout=0 }) == 'won', 'and once its mail is booked')
+        c.bidLog[1].outcome = 'lost'
+        assert(letters({ bid=500, buyout=0 }) == 'bought')
+        """)
+
     def test_every_letter_says_what_became_of_the_auction(self):
         run(MAIL + """
         letter('Auction successful: Bismuth', { money=500, invoice={ kind='seller', item='Bismuth', bid=600, count=5 } })

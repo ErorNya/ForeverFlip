@@ -660,6 +660,8 @@ price, rounded up.
 **Settings → Buying → Strategies in All** apply first, then the ready, profile, data, Sale chance and cost filters. An
 item with a route switched off shows its next route, never the one that is off. A lot of a trip is
 listed as Between houses and leaves its resale route out while that switch is on.
+Simple mode's **Buy** list goes through the same switches and filters (`UI.common.simpleDeals`). It has no rows of
+other pages, so a lot of a trip is listed itself. **Buy** and the Buy next key take the route its row shows.
 
 The four settings of **Settings → Buying → Filters for Deals** (ready, limited data, Sale chance and cost) also hold on
 the page of every strategy. Crafting and Levelling have none, and neither does the Shopping list.
@@ -669,7 +671,7 @@ the page of every strategy. Crafting and Levelling have none, and neither does t
   off a hidden lot. Neither asks for "ready", because both check a lot before they buy it.
 - A row being checked or bought stays on its page, because a check clears the figures the filters read. A deal opened from its banner
   stays while it is selected.
-- **Check all** on these pages and on Bids also checks the offers that only wait for a check (`unready`). On All it checks the visible rows.
+- **Check all** on these pages, on Bids and in Simple mode also checks the offers that only wait for a check (`unready`). On All it checks the visible rows.
 - Bids asks `DealAll.bids`. A bid is ready when a check has just read it. Only a bid to resell has data and a Sale chance to ask about.
 - Between houses leaves goods over the cost or under the Sale chance out of the plan (`Transfer.plan`), and the next ones take
   their place in the bags. "Ready" is not asked there, because nothing is checked before a trip starts. A trip under way is never filtered.
@@ -992,7 +994,10 @@ with it. The chat line is still read for a client that sends it. A notice told b
   (`Data.daily`, 60 days) feed Analytics, so a busy week is not cut short by the 500-entry limit.
 - **Remove purchase** (`Data.removePurchase`): the item's stock before the purchase is worked back from today's, and every movement since is
   booked again without it, so later sales, the item's totals and the days get their real figures. That is how a returned post booked as a
-  purchase leaves the books (`unbookReturns`). Sales nothing else covers count as sales of found items, with no cost. A
+  purchase leaves the books (`unbookReturns`). A sale or a craft moves only to units held by then (`takeAgain`). Sales nothing else covers count as
+  sales of found items, with no cost, and a deposit lost while nothing else was in stock is a loss of its own day. Units crafts and
+  disenchants made or used come from the events of the item's lots (`movementsFrom`). A run of one craft counts from its start, and the products made
+  from the item keep the cost they were booked at. A
   purchase is refused when one of its entries left the journal or its units went into a craft or a disenchant.
 - **Gold and stock by day** (`Analytics.goldDays`): a day without a visit keeps the amounts of the day before. A character first seen on a
   later day counts with its first amount from the start, so it does not look like a gain.
@@ -1082,7 +1087,8 @@ currency) is compared with its auction history:
 - **exit price:** one step below the lower of the usual price and today's cheapest;
 - **profit per unit:** `net(exit) − merchant price − deposit per unit`;
 - **quantity:** about one day of measured sales times the item's [trust factor](#accounting), less
-  the units already held, limited by the merchant's stock and your [budget](#money-limits).
+  the units already held, limited by the merchant's stock and your [budget](#money-limits), in whole lots
+  of the merchant's. Less than one lot is not offered.
 
 Only items with measured sales and a positive profit are listed, highest total profit first. Above them stand the goods an entry of
 the shopping list wants at this price (`Shopping.atPrice`), in whole lots of the merchant's. They are booked with mode `shop` and count

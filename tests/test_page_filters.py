@@ -43,6 +43,23 @@ end
 
 
 class PageTests(unittest.TestCase):
+    def test_simple_buy_uses_the_same_buying_filters_as_all(self):
+        for build in WINDOWS:
+            with self.subTest(window=build.__name__):
+                build().execute(BASE + r'''
+                deal(1, 'flip'); deal(2, 'flip', { cost = 90000 }); deal(3, 'flip')
+                chance['c:3'] = .2
+                cap(5); s.allMinSaleChance = .6
+                UI.showSimple(); UI.refreshSimple()
+                assert(#UI.simpleState.visible == 1 and UI.simpleState.visible[1] == 'c:1',
+                    'Simple ignored cost or Sale chance')
+                assert(UI.simple.rows[1].key == 'c:1' and not (UI.simple.rows[2] and UI.simple.rows[2]:IsShown()))
+                s.allMinSaleChance = .1
+                F.Engine.changed(); UI.refreshSimple()
+                local seen = {}
+                for _, key in ipairs(UI.simpleState.visible) do seen[key] = true end
+                assert(seen['c:1'] and seen['c:3'] and not seen['c:2'], 'Simple did not refresh filters')''')
+
     def test_the_cost_and_the_sale_chance_hold_on_every_strategy(self):
         for build in WINDOWS:
             with self.subTest(window=build.__name__):

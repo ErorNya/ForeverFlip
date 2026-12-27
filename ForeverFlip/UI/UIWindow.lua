@@ -1377,6 +1377,9 @@ function W.show(view, tab, opening)
     local changed = previous ~= target or showing
     if W.view == "codex" and target ~= W.view then
         UI.clearPageFocus()
+        if UI.common.releaseDealView then
+            UI.common.releaseDealView()
+        end
     end
     if target == "other" and type(tab) == "table" and tab.Click then
         W.otherTabName = tabLabel(tab) or (tab == W.otherTab and W.otherTabName)
@@ -1502,6 +1505,9 @@ function W.hide()
     UI.forecastJob = nil
     UI.cancelNavigation()
     UI.clearPageFocus()
+    if UI.common.releaseDealView then
+        UI.common.releaseDealView()
+    end
     stopTransition()
     W.veiled = nil
     if W.menu then

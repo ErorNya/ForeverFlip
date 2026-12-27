@@ -1360,6 +1360,7 @@ local function finish(j, done)
         slice.saleBooks = not slice.incomplete and j.saleBooks or nil
         -- The history keeps M.LOTS lots, so a later reprice could not count the ones past them.
         slice.keepBook = j.lots and g.extraLots
+        slice.dayPrefix = prefix
         local deal, reason, medianWhy = F.Deals.evaluate(g, vendor, h, now, slice)
         g.seq, g.extraPrices, g.extraLots = nil, nil, nil
         if vendor and low and low < vendor then

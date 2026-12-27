@@ -107,7 +107,8 @@ local function offers(now)
                     if (available or -1) >= 0 then
                         qty = math.min(qty, available * quantity)
                     end
-                    qty = math.min(qty, math.floor(budget / unit))
+                    -- The merchant sells whole lots only, and one more would be over a day of sales.
+                    qty = math.floor(math.min(qty, math.floor(budget / unit)) / quantity) * quantity
                     if qty >= 1 then
                         out[#out + 1] = {
                             index = i,
@@ -288,7 +289,7 @@ function V.buy(offer)
         return false
     end
     local stack = stackOf(offer.index, id)
-    local bundle = offer.shop and offer.stack or 1
+    local bundle = offer.stack or 1
     local qty = math.floor(math.min(offer.qty, F.AH.freeBagSlots() * stack) / bundle) * bundle
     if qty < 1 then
         return false, "bags_full"
