@@ -990,6 +990,11 @@ with it. The chat line is still read for a client that sends it. A notice told b
   it changes; a new entry of an item in stock is booked as a vendor sale at the price paid. Sales of
   the Sell to vendor button are booked by it and only matched. Purchases from a merchant are booked
   as their units reach the bags ([Merchant offers](#merchant-offers)).
+- **Items bought back from a merchant** (`Merchant.onBuyback`, a post-hook of `BuybackItem`): the clicked row says what comes back. Once the units are
+  in the bags, `Data.unsell` takes that many off the item's newest merchant sales at that price, else off the newest others. The stock gets
+  them with the cost and the lost deposits they left with, their lots have them again, and the item's totals, the day and the journal no longer
+  count them as sold. What this needs is in the sale's `held`. It is dropped when a merchant opens and no longer offers the item back. Units
+  that were never in the stock stay out of it.
 - **Sell junk** (`Trade.junkList`): grey items (quality 0) a merchant pays for, sold through the same paced queue as Sell to
   vendor. Kept items, items the player sends to the auction house, unopened boxes and stock of another route stay.
 - **Quests and equipment sets at a merchant** (`keeper` in `TradeVendor.lua`): the three sale lists leave a slot the game counts to an equipment

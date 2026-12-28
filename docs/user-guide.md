@@ -1478,6 +1478,7 @@ merchant's name in the header. The buttons under the list repair your gear and s
 - **Only what I can buy** hides goods that are sold out or that you cannot pay for. Goods with a red icon stay: you can buy
   them, but this character cannot use them. The choice is kept for the next merchant.
 - **Ctrl-click an item** to see it in the dressing room, and Shift-click it to link it in the chat.
+- **Buy back** returns the item to your stock with the price you paid, and its sale leaves the journal. It works the same in the game's own window.
 - **Always open** on the Forever Flip tab is the setting **Forever Flip merchant window**.
 - **Sell junk (N)** sells every grey item in your bags. Hover it for the list and the money. Items you keep, send to the
   auction house or bought to resell stay, and so do boxes you have not opened.

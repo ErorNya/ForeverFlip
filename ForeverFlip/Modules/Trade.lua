@@ -218,15 +218,13 @@ end
 -- Whether a button that needs the way is shown pressable. Background searches (Check all, the
 -- sniper) turn the throttle off and on every half second, and Cancel and Bid blinked with
 -- it. Their clicks go through T.wayFree, which makes the background work rest: such a button stays
--- on while only background work holds the way. A search the player asked for still turns it off.
+-- on while only background work holds the way. A search the player asked for turns it off until it is over:
+-- gear is read version by version, the way is free for one frame between two of them, and Post flashed there.
 function T.wayShown()
-    if not F.AH.isOpen() or F.AH.restricted() or T.busy() or T.postingNow() then
+    if not F.AH.isOpen() or F.AH.restricted() or T.busy() or T.postingNow() or F.Deals.asking() then
         return false
     end
-    if T.wayReady(true) then
-        return true
-    end
-    return not F.Deals.foreground()
+    return T.wayReady(true) or not F.Deals.foreground()
 end
 
 -- Whether Post is shown pressable: a click on it would go through now. A refused one had to be pressed

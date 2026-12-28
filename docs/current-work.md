@@ -79,7 +79,10 @@ The maintainer published the first beta on 26 December and the second on 28 Dece
   materials, the shopping list and the tooltip compare a merchant with the auction house (T222). The first came from the maintainer and the others
   from a player's comment, both on 28 December. The discount is read from prices at merchants, because sources disagree on what a
   rank of Bartering gives. Not checked in the game.
-- Open: buying an item back from a merchant does not return it to the stock, so You hold counts too few and the journal keeps the sale.
+- Post stays grey for the whole price check of gear (T224). A player's recording of 28 December showed it red for one frame ten times in 19 seconds.
+  Not checked in the game.
+- An item bought back from a merchant returns to the stock at its old price, and its sale leaves the journal (T223). Not checked in the game. Units
+  bought back before this change stay out of the stock, because the save cannot tell them from found ones.
 - The minimum price no longer counts deposits already lost, after the maintainer's Silithid Chitin stood at 18s 8c in a market of 11s on 28 December.
   Schema 20 also corrects the lost deposits of stock sold in part before, or Paid/each showed 8s 10c for units bought at 9s 90c. Not checked in the game.
 - Three optional rows of the same list, asked for by the maintainer on 28 December: sounds for an undercut and an unsold auction (T215), several names

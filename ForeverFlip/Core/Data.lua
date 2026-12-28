@@ -2000,15 +2000,17 @@ local function dayOf(char, at)
 end
 
 -- One journal entry booked into a record of totals: a day of D.daily, or the Today view and its
--- hours in Analytics.
-function D.addEntry(d, e)
+-- hours in Analytics. `sign` -1 takes a sale out again.
+function D.addEntry(d, e, sign)
+    sign = sign or 1
     if e.kind == "buy" then
         d.spent, d.buys = d.spent + (e.amount or 0), d.buys + 1
     elseif e.kind == "sell" or e.kind == "vendor" then
-        local profit = e.profit or 0
-        d.earned, d.profit, d.sales = d.earned + (e.amount or 0), d.profit + profit, d.sales + 1
-        d.cost = d.cost + ((e.amount or 0) - profit)
-        d.wins = d.wins + (profit > 0 and 1 or 0)
+        local profit = sign * (e.profit or 0)
+        local amount = sign * (e.amount or 0)
+        d.earned, d.profit, d.sales = d.earned + amount, d.profit + profit, d.sales + sign
+        d.cost = d.cost + (amount - profit)
+        d.wins = d.wins + ((e.profit or 0) > 0 and sign or 0)
         if e.kind == "vendor" then
             d.vendor = d.vendor + profit
         else
@@ -2258,6 +2260,7 @@ function D.logLotEvent(char, e)
             event.scope = e.scope or event.scope
             e.lots[#e.lots + 1] = { id = ref.lot.id, qty = event.qty, amount = event.amount }
         end
+        e.held = e.kind == "vendor" and p.held or nil
         if (p.written or 0) > 0 then
             -- D.addCost found no stock: the loss left the item's profit, so the day counts it.
             e.profit = -p.written
@@ -2901,21 +2904,28 @@ local function takeUnits(lot, e, qty, amount)
     end
 end
 
+-- `qty` of the units the sale or craft `e` took from the lot (`ref`) return to it, `amount` of its money with them.
+local function giveBackRef(lot, e, ref, qty, amount)
+    takeUnits(lot, e, -qty, -amount)
+    if lot.sold <= 0 then
+        lot.soldAt = nil
+    end
+    for i = #lot.events, 1, -1 do
+        local event = lot.events[i]
+        if event.kind == e.kind and event.qty == ref.qty and event.amount == ref.amount then
+            event.qty, event.amount = event.qty - qty, event.amount - amount
+            if event.qty <= 0 then
+                table.remove(lot.events, i)
+            end
+            break
+        end
+    end
+end
+
 -- Gives the units of a sale or a craft back to the lots it took them from.
 local function giveBack(e, byId)
     for _, ref in ipairs(e.lots) do
-        local lot = byId[ref.id]
-        takeUnits(lot, e, -ref.qty, -ref.amount)
-        if lot.sold <= 0 then
-            lot.soldAt = nil
-        end
-        for i = #lot.events, 1, -1 do
-            local event = lot.events[i]
-            if event.kind == e.kind and event.qty == ref.qty and event.amount == ref.amount then
-                table.remove(lot.events, i)
-                break
-            end
-        end
+        giveBackRef(byId[ref.id], e, ref, ref.qty, ref.amount)
     end
 end
 
@@ -3321,8 +3331,23 @@ end
 
 -- A sale of `qty` units for `amount` (after the cut) at time `at`; returns the units' cost.
 function D.sale(char, key, name, qty, amount, at)
-    local since = char.positions[key] and char.positions[key].since
-    local cost = D.takePosition(char, key, qty)
+    local p = char.positions[key]
+    local since = p and p.since
+    local s = D.itemStats(char, key, name)
+    -- What D.unsell needs to put the units back as they were.
+    local held = p
+        and {
+            since = since,
+            mode = p.mode,
+            exit = p.exit,
+            strategy = p.strategy,
+            bought = p.bought,
+            lastSale = s.lastSale,
+        }
+    local cost, lost = D.takePosition(char, key, qty)
+    if held and lost > 0 then
+        held.lost = lost
+    end
     -- The oldest lots of the item sold first; the money is shared by units.
     local left, allocated, refs = qty, 0, {}
     for _, lot in ipairs(openLots(char, key)) do
@@ -3338,14 +3363,127 @@ function D.sale(char, key, name, qty, amount, at)
         left = left - take
         refs[#refs + 1] = { lot = lot, event = movement(lot, { kind = "sell", at = at }, take, share) }
     end
-    remember(char, "sale", key, refs, at)
-    local s = D.itemStats(char, key, name)
+    remember(char, "sale", key, refs, at).held = held
     s.sold, s.earned, s.profit = s.sold + qty, s.earned + amount, s.profit + amount - cost
     if since and at then
         s.days = s.days + (at - since) / 86400 * qty
     end
     s.lastSale = math.max(s.lastSale or 0, at)
     return cost
+end
+
+local function part(amount, qty, of)
+    return qty == of and amount or math.floor(amount * qty / of + 0.5)
+end
+
+-- `n` units of the sale `e` return to the lots they came from; the money they had brought. Units of the
+-- stock no lot covered were the last to be sold.
+local function unsellLots(char, e, n)
+    local byId, over, rest = {}, e.qty, e.amount
+    for _, lot in ipairs(D.lots(char)) do
+        byId[lot.id] = lot
+    end
+    for _, ref in ipairs(e.lots) do
+        over, rest = over - ref.qty, rest - ref.amount
+    end
+    local take = math.min(n, over)
+    local amount = take > 0 and part(rest, take, over) or 0
+    n = n - take
+    for i = #e.lots, 1, -1 do
+        if n <= 0 then
+            break
+        end
+        local ref = e.lots[i]
+        take = math.min(n, ref.qty)
+        local share = part(ref.amount, take, ref.qty)
+        if byId[ref.id] then
+            giveBackRef(byId[ref.id], e, ref, take, share)
+        end
+        ref.qty, ref.amount = ref.qty - take, ref.amount - share
+        if ref.qty <= 0 then
+            table.remove(e.lots, i)
+        end
+        n, amount = n - take, amount + share
+    end
+    return amount
+end
+
+-- `n` units of the sale to a merchant at journal[i] were bought back: the stock has them again as they left
+-- it, and the item's totals, its lots, the day and the journal no longer count them as sold.
+local function unsellEntry(char, i, n)
+    local e = char.journal[i]
+    local key, held, sold = e.key, e.held, e.qty
+    local s, total = D.itemStats(char, key, e.name), e.amount - (e.profit or 0)
+    local cost, lost = part(total, n, sold), part(held.lost or 0, n, sold)
+    local day = dayOf(char, e.at)
+    D.addEntry(day, e, -1)
+    local amount = unsellLots(char, e, n)
+    local p = char.positions[key]
+    if not p then
+        p = {
+            qty = 0,
+            cost = 0,
+            name = e.name,
+            since = held.since,
+            mode = held.mode,
+            exit = held.exit,
+            strategy = held.strategy,
+            bought = held.bought,
+        }
+        char.positions[key] = p
+    elseif held.since then
+        p.since = math.min(p.since or held.since, held.since)
+    end
+    p.qty, p.cost = p.qty + n, p.cost + cost
+    if lost > 0 then
+        p.lost = (p.lost or 0) + lost
+    end
+    s.sold, s.earned, s.profit = s.sold - n, s.earned - amount, s.profit - (amount - cost)
+    if held.since then
+        s.days = math.max(0, s.days - (e.at - held.since) / 86400 * n)
+    end
+    if n == sold then
+        if s.lastSale == e.at then
+            s.lastSale = held.lastSale
+        end
+        table.remove(char.journal, i)
+        return
+    end
+    e.qty, e.amount = sold - n, e.amount - amount
+    e.profit = e.amount - (total - cost)
+    held.lost = lost > 0 and held.lost - lost or held.lost
+    D.addEntry(day, e)
+end
+
+-- `qty` units of `key` were bought back from a merchant for `each`. The newest sales at that price return
+-- first (damaged gear sells for less than the same piece in good repair), then the newest others. Units that
+-- were never in the stock (found ones) stay out of it. Returns how many came back.
+function D.unsell(char, key, qty, each)
+    D.daily(char) -- built before an entry leaves the journal
+    local left = qty
+    for _, any in ipairs({ false, true }) do
+        for i = #char.journal, 1, -1 do
+            local e = char.journal[i]
+            if left <= 0 then
+                break
+            end
+            if e.held and e.key == key and (any or math.floor(e.amount / e.qty) == each) then
+                local n = math.min(left, e.qty)
+                unsellEntry(char, i, n)
+                left = left - n
+            end
+        end
+    end
+    return qty - left
+end
+
+-- A sale whose item the merchant no longer offers back (`offered` has its keys) stays a sale.
+function D.settleSales(char, offered)
+    for _, e in ipairs(char.journal) do
+        if e.held and not offered[e.key] then
+            e.held = nil
+        end
+    end
 end
 
 -- What a unit of the stock `p` was bought for, without the deposits its posts lost.

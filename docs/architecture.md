@@ -72,7 +72,7 @@ namespace, here written as `F`.
 | `Mail.lua` | `F.Mail` | Paced looting of auction house mail; reading every auction mail once for the books; filling the letter the player writes with stock to sell (`Mail.attach`, never sends). |
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
-| `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, what merchants really pay (buyback list). |
+| `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, items bought back, what merchants really pay (buyback list). |
 | `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
 | `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices and the recipes worth learning now. |
@@ -344,7 +344,8 @@ consuming it during rendering. Preparation callbacks never replay protected purc
 
 `Trade.postShown` does the same for Post, and `UI.common.gatePost` asks it every frame while the button is
 visible. It stays on beside searches that go on by themselves (`Deals.resting`), or it would blink with each
-of them. The pointer on a button that would post sets `Deals.holdUntil`, for `POST_HOLD` seconds at most.
+of them. A search the player asked for keeps Post, Cancel, Bid and Buy off until it is over (`Deals.asking`), also between two versions of gear,
+where the way is free for one frame. The pointer on a button that would post sets `Deals.holdUntil`, for `POST_HOLD` seconds at most.
 
 An already sent query cannot be cancelled by clearing a Lua field: its reply must still be
 drained, or time out, before another request owns the connection. Only an unsent gear-version

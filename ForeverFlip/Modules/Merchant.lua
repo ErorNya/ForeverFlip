@@ -194,7 +194,7 @@ end
 -- Merchant transactions
 -- Sales and purchases sent to a merchant are booked when the bags show them, never at the click:
 -- the merchant may refuse a call (no room, sold out) or its answer may come late. A transaction
--- { kind = "sell" | "buy", qty, wait, seen(), onDone(n), onGiveUp(left, closing) } tells through
+-- { kind = "sell" | "buy" | "buyback", qty, wait, seen(), onDone(n), onGiveUp(left, closing) } tells through
 -- seen() how many of its units the bags show done; V.settle books the new ones (onDone) and gives up
 -- on the rest after `wait` seconds (onGiveUp). A closing merchant ends the sales at once; purchases
 -- still arrive after the window closed, so they keep their wait. V.settle runs on every bag change
@@ -389,6 +389,9 @@ function V.hook()
         if hooksecurefunc and BuyMerchantItem then
             hooksecurefunc("BuyMerchantItem", V.onBuy)
         end
+        if hooksecurefunc and BuybackItem then
+            hooksecurefunc("BuybackItem", V.onBuyback)
+        end
     end
 end
 
@@ -432,8 +435,14 @@ local function buybackEntries()
         local id = link and tonumber(link:match("item:(%d+)"))
         local price, quantity = buybackInfo(i)
         if id and U.finite(price) and U.finite(quantity) and quantity >= 1 then
-            list[#list + 1] =
-                { id = id, link = link, price = price, qty = quantity, sig = link .. "|" .. price .. "|" .. quantity }
+            list[#list + 1] = {
+                index = i,
+                id = id,
+                link = link,
+                price = price,
+                qty = quantity,
+                sig = link .. "|" .. price .. "|" .. quantity,
+            }
         end
     end
     return list
@@ -449,11 +458,56 @@ local function bagSnapshot()
     return counts
 end
 
+-- What the merchant still offers back, by key: any other sale is final (D.settleSales).
+local function settleSales(list)
+    local offered = {}
+    for _, e in ipairs(list) do
+        local key = F.AH.keyFor(e.id, e.link)
+        if not key then
+            return -- its data is still loading
+        end
+        offered[key] = true
+    end
+    F.Data.settleSales(F.Engine.char(), offered)
+end
+
+-- An item bought back, in the game's own window or in ours: its units return to the stock once they are in
+-- the bags, and their sale leaves the journal. Runs after the game's BuybackItem, whose list may have moved
+-- up already, so the row is taken from the list seen before the click.
+function V.onBuyback(index)
+    local row
+    for _, e in ipairs(V.buyback or {}) do
+        row = e.index == index and e or row
+    end
+    local key = row and F.AH.keyFor(row.id, row.link)
+    if not key then
+        return
+    end
+    local before, at = F.Crafting.have(row.id, true) + underWay(key), preciseNow()
+    V.track({
+        kind = "buyback",
+        key = key,
+        qty = row.qty,
+        wait = V.BUY_WAIT,
+        seen = function()
+            -- The merchant may have refused (no money, no room). Units that come later are others.
+            return preciseNow() - at < V.BUY_WAIT and F.Crafting.have(row.id, true) - before or 0
+        end,
+        onDone = function(n)
+            F.Data.unsell(F.Engine.char(), key, n, math.floor(row.price / row.qty))
+            -- V.watchBuyback finds sales a full list hides by the money they brought: this was no sale.
+            V.knownMoney = (V.knownMoney or 0) - math.floor(row.price * n / row.qty)
+            F.Engine.changed()
+        end,
+    })
+end
+
 -- MERCHANT_SHOW establishes the baseline; only later changes are booked.
 function V.watchBuyback(first)
     local list, bags, money = buybackEntries(), bagSnapshot(), GetMoney and GetMoney()
     local now = F.Engine.clock()
     if first or not V.buyback then
+        settleSales(list)
         V.buyback, V.expected, V.inferred, V.pendingAt = list, {}, {}, nil
         V.bags, V.money, V.knownQty, V.knownMoney = bags, money, {}, 0
         return 0

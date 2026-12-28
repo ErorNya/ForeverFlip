@@ -2064,6 +2064,13 @@ function D.foreground()
     end
 end
 
+-- Whether such a search holds the way or takes it as soon as it is free. One that waits behind a full scan
+-- (isClick) sends nothing until the scan has its answer.
+function D.asking()
+    local r = D.foreground()
+    return r ~= nil and (isClick(r) or not (F.Scan.blocking() or F.Scan.wanted))
+end
+
 function D.checkProgress(key)
     if not key then
         return nil, 0

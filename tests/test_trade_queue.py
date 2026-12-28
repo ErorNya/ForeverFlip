@@ -179,6 +179,81 @@ class PostButtonTests(unittest.TestCase):
         b:Click()
         assert(lastCall('PostItem') and F.Engine.message == 'post_sent', tostring(F.Engine.message))''')
 
+    # Gear of five versions, each a search of its own. The way is free from the moment the auction house takes
+    # the next message until the addon's own frame sends it.
+    GEAR = QUIET_SETUP + '''fullScan()
+    local list = {}
+    for i = 1, 5 do list[i] = { l = 10 + i, s = 1 } end
+    F.db.itemKeys = { [20] = { at = now, list = list } }
+    putBag(0, 1, 20, 1, 'Northern Shortsword of Healing')
+    UI.frame:Show(); UI.show('sell')
+    local b, lit, steps = UI.postButton, 0, 0
+    local function frame()
+        b:GetScript('OnUpdate')(b, 0.05)
+        lit = lit + (b:IsEnabled() and 1 or 0)
+    end
+    local function step()
+        throttleReady = false
+        fire('ITEM_SEARCH_RESULTS_UPDATED', D.search.keys[D.search.keyIndex])
+        for _ = 1, 10 do frame(); run(0.05) end
+        assert(D.search and D.search.waitKey, 'the next version waits for the auction house')
+        throttleReady = true
+        frame()
+        steps = steps + 1
+    end
+    '''
+
+    def test_post_does_not_flash_between_the_steps_of_a_gear_check(self):
+        # A player's recording: Post turned red for one frame ten times during a check of 19 seconds.
+        run(self.GEAR + '''for _, row in ipairs(UI.sellTable.rows) do
+            if row.key and row.key:find('^g:20') then row:Click(); break end
+        end
+        run(0.1); UI.refresh()
+        assert(D.search and D.search.phase == 'keys' and not D.search.waitKey, 'the first version is sent')
+        assert(UI.sellPrice:GetText() ~= '' and UI.common.sellQuantity(UI.sellSelected), 'ready to post but for the check')
+        while D.search and D.search.keyIndex < #D.search.keys do
+            step(); run(0.05)
+        end
+        assert(steps == 4 and lit == 0, 'Post lit up ' .. lit .. ' times in ' .. steps .. ' steps')
+        fire('ITEM_SEARCH_RESULTS_UPDATED', D.search.keys[D.search.keyIndex])
+        run(0.1); UI.refresh(); frame()
+        assert(not D.search and b:IsEnabled(), 'the check is over')''')
+
+    def test_post_does_not_light_up_before_a_dropped_check_is_asked_again(self):
+        run(SELL_SETUP + '''answer(); UI.refresh(); frame()
+        assert(b:IsEnabled())
+        now = now + 60; F.Engine.input(); T.checkPrice('i:30'); run(0.1); frame()
+        assert(D.search and not b:IsEnabled())
+        fire('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED'); frame()
+        assert(not D.search and D.pending('i:30') and T.wayReady(), 'asked again in two seconds')
+        assert(not b:IsEnabled(), 'it is still the same check')
+        run(3); answer(); UI.refresh(); frame()
+        assert(not D.pending('i:30') and b:IsEnabled())''')
+
+    def test_cancel_stays_off_between_the_steps_too(self):
+        run(self.GEAR + '''owned = { { auctionID = 6, itemKey = { itemID = 10 }, quantity = 20, buyoutAmount = 150, status = 0, timeLeftSeconds = 7200 } }
+        fire('OWNED_AUCTIONS_UPDATED')
+        UI.show('auctions'); UI.auctionTable.rows[1]:Click()
+        run(1); UI.refresh()
+        assert(UI.cancelAuction:IsEnabled())
+        T.checkPrice(F.Util.key('gear', 20, 'Northern Shortsword of Healing')); run(0.1)
+        step(); UI.refresh()
+        assert(T.wayReady(), 'free for a frame')
+        assert(not UI.cancelAuction:IsEnabled(), 'the check goes on')''')
+
+    def test_a_check_the_full_scan_holds_back_leaves_post_on(self):
+        run(self.GEAR + '''for _, row in ipairs(UI.sellTable.rows) do
+            if row.key and row.key:find('^g:20') then row:Click(); break end
+        end
+        run(0.1); UI.refresh()
+        step()
+        D.search.click = nil -- asked for by the page, not by a click
+        assert(not b:IsEnabled())
+        now = now + 1000; replicateDeferred = true
+        assert(F.Scan.start() and F.Scan.blocking())
+        run(1); UI.refresh(); frame()
+        assert(D.foreground() and b:IsEnabled(), 'nothing is sent until the scan has its answer')''')
+
     def test_the_pointer_on_post_rests_the_background(self):
         run(SELL_SETUP + '''answer(); UI.refresh(); run(1.1)
         assert(D.startBatch('deals', { 'c:10', 'c:901', 'c:902' }), 'Check all runs')

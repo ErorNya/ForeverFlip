@@ -47,6 +47,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   and the merchant window did not offer the item.
 - **You hold in the item tooltip shows the lost deposits of the units you still have.** After you sold some, it kept the sum for all of them. Stock you
   already hold is corrected once at login.
+- **An item you buy back from a merchant is in your stock again.** It comes back with the price you paid, and its sale leaves the journal and the
+  results. Before, the units stayed sold: You hold and Paid/each counted too few, and a loss you had undone stayed in the profit. This works for sales
+  made after the update. What you bought back earlier stays out of the stock.
+- **Post no longer flashes while the price of gear is being checked.** Gear is read in several steps, and Post lit up for a moment between two of them. A
+  long check made it blink again and again. Now it stays grey until the check is over. Cancel, Bid and Buy follow the same rule.
 - **A sales recount no longer writes every item in one frame.** After a change to the sales formulas, the addon uses saved full scans
   to count sales again. One player saw the game freeze for 2.4 seconds about a minute after login. The addon now saves the results
   a few items at a time and puts the old figures back if the write fails.
