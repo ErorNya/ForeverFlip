@@ -9,6 +9,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A sales recount no longer writes every item in one frame.** After a change to the sales formulas, the addon uses saved full scans
+  to count sales again. One player saw the game freeze for 2.4 seconds about a minute after login. The addon now saves the results
+  a few items at a time and puts the old figures back if the write fails.
+
 ## [3.9.0-beta.2] - 2026-12-28
 
 ### Added

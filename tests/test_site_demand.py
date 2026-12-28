@@ -49,7 +49,7 @@ class SharedDaySales(unittest.TestCase):
         site(3)
         local d=rec().days[#rec().days]
         assert(d.s==3 and exported().days[1].s==2)
-        D.commitStats(market,{['c:10']={sales={},daySold={[day]=1}}},now)
+        D.commitStats(D.startCommit(market,{['c:10']={sales={},daySold={[day]=1}}},now))
         assert(d.s==3 and exported().days[1].s==1)
         assert(D.rollbackStats(market))
         assert(d.s==3 and exported().days[1].s==2)
@@ -57,7 +57,7 @@ class SharedDaySales(unittest.TestCase):
         -- Five minutes after it was read the item is packed again (Data.repackStep): read it anew.
         d=rec().days[#rec().days]
         assert(d.s==4)
-        D.commitStats(market,{['c:10']={sales={},daySold={[day]=1}}},now)
+        D.commitStats(D.startCommit(market,{['c:10']={sales={},daySold={[day]=1}}},now))
         assert(d.s==3 and exported().days[1].s==1)
         assert(D.rollbackStats(market))
         assert(d.s==4 and exported().days[1].s==4)

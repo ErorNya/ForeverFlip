@@ -154,6 +154,123 @@ class RebuildTests(unittest.TestCase):
         S.trackLots = trackLots
         assert(market.history['c:10'].sales.pairs == 99 and market.statsError and market.statsVersion == nil)''')
 
+    # The replay is over: the results of c:10 and thirty items no raw scan covers wait to go in place.
+    REPLAYED = BASE + '''for i = 31, 60 do market.history['i:' .. i] = { sales = { pairs = i, hours = 9, b = {}, at = now } } end
+        ForeverFlipRaw = { format = R.FORMAT, scans = standard() }
+        S.rebuild, S.rebuildChecked = nil, nil
+        S.planRebuild(now)
+        local steps = 0
+        local function step()
+            steps = steps + 1
+            assert(steps < 200, 'the rebuild never ends')
+            S.rebuildStep(function() return true end)
+        end
+        for i = 1, 100 do
+            if not S.rebuild or S.rebuild.commit then break end
+            S.rebuildStep(function() return false end)
+        end
+        assert(S.rebuild and S.rebuild.commit, market.statsError or 'the replay never finished')
+        -- Put a measured item and an unmeasured one first, whatever order pairs used.
+        local keys = S.rebuild.commit.keys
+        for i, key in ipairs(keys) do
+            if key == 'c:10' then keys[1], keys[i] = key, keys[1]; break end
+        end
+        local function marked()
+            local n = 0
+            for i = 31, 60 do
+                local h = market.history['i:' .. i]
+                if h and h.sales.legacy then n = n + 1 end
+            end
+            return n
+        end
+        local function whole()
+            local b = market.statsBackup
+            return market.statsVersion == D.STATS_VERSION and b and #b.legacy == 30 and b.items['c:10'].sales.pairs == 99
+        end
+        '''
+
+    def test_the_results_go_in_place_a_part_a_frame(self):
+        run(self.REPLAYED + '''for _ = 1, 3 do step() end
+        assert(marked() > 0 and marked() < 30, 'a part of them: ' .. marked())
+        assert(market.statsVersion == nil and not market.statsBackup, 'the house is not done')
+        local ok, why = S.canStart(); assert(not ok and why == 'rebuilding')
+        local n = 3
+        while S.rebuild do step(); n = n + 1; assert(n < 100, 'the rebuild never ends') end
+        assert(n > 30, 'one item a step here: ' .. n)
+        assert(whole() and marked() == 30 and market.history['c:10'].sales.pairs == 2)
+        assert(D.rollbackStats(market) and marked() == 0 and market.history['c:10'].sales.pairs == 99)''')
+
+    def test_items_added_and_forgotten_between_the_parts(self):
+        run(self.REPLAYED + '''step()
+        market.history['i:99'] = { sales = { pairs = 4 } }
+        for i = 31, 60 do
+            if not market.history['i:' .. i].sales.legacy then market.history['i:' .. i] = nil break end
+        end
+        while S.rebuild do step() end
+        assert(market.statsVersion == D.STATS_VERSION and not market.statsError, tostring(market.statsError))
+        assert(marked() == 29 and not market.history['i:99'].sales.legacy)''')
+
+    def test_a_scan_or_a_logout_between_the_parts_finds_all_of_them(self):
+        for event in ("S.job = { state = 'waiting', at = now, scope = scope }; S.step()", "fire('PLAYER_LOGOUT')"):
+            with self.subTest(event=event):
+                run(self.REPLAYED + "step(); step(); assert(not whole()); " + event + "; assert(whole())")
+
+    def test_a_history_replaced_between_the_parts_is_replayed_and_keeps_the_first_backup(self):
+        run(self.REPLAYED + '''step(); step()
+        market.history = F.Util.copy(market.history)
+        while S.rebuild do step() end
+        assert(whole() and marked() == 30 and market.history['c:10'].sales.pairs == 2 and not market.statsError)
+        assert(D.rollbackStats(market) and marked() == 0 and market.history['c:10'].sales.pairs == 99)''')
+
+    def test_a_failed_write_restores_earlier_items_and_keeps_the_previous_backup(self):
+        run(self.REPLAYED + '''local h = market.history['c:10']
+        h.flow, h.lots, h.lotsAt, h.pending = { pairs = 8 }, { 42, 7, 3 }, t0 - 1, { at = t0 - 2 }
+        local before = dump(market.history)
+        local backup, built = { version = 0, items = {} }, { at = t0 - 10 }
+        market.statsBackup, market.statsBuilt, market.statsVersion = backup, built, 1
+        step(); step()
+        assert(h.sales.pairs == 2 and marked() == 1 and h.lotsAt > t0)
+        S.rebuildStep(function() error('interrupted write') end)
+        assert(market.statsError and market.statsError:find('interrupted write'))
+        assert(dump(market.history) == before, 'a partial write survived the error')
+        assert(market.statsVersion == 1 and not market.statsHold and not D.held(market.history))
+        assert(market.statsBackup == backup and market.statsBuilt == built)
+        rebuild()
+        assert(whole() and not market.statsError and D.rollbackStats(market))
+        assert(dump(market.history) == before)''')
+
+    def test_logout_after_history_replacement_saves_no_partial_write(self):
+        run(self.REPLAYED + '''step(); step()
+        assert(marked() == 1 and market.history['c:10'].sales.pairs == 2)
+        local old = market.history
+        market.history = F.Util.copy(old)
+        fire('PLAYER_LOGOUT')
+        D.openChunks(F.db)
+        local h = market.history['c:10']
+        assert(h.sales.pairs == 99 and h.days[1].s == 77 and marked() == 0, 'saved a partial write')
+        assert(not D.held(old) and not market.statsVersion and not market.statsBackup)
+        assert(not D.statsCurrent(market), 'the next login must retry')''')
+
+    def test_bad_shared_sales_cannot_break_the_write_and_its_recovery(self):
+        run(self.REPLAYED + '''local d = market.history['c:10'].days[1]
+        d.ls, d.cm, d.cs = 77, 20, 'bad'
+        local before = dump(market.history)
+        while S.rebuild do step() end
+        assert(market.statsError and not market.statsVersion and not market.statsBackup)
+        assert(not D.held(market.history) and dump(market.history) == before)''')
+
+    def test_an_error_during_recovery_stops_the_write_and_keeps_a_rollback(self):
+        run(self.REPLAYED + '''local before = dump(market.history)
+        step(); step()
+        local restore = D.restoreStats
+        D.restoreStats = function() error('cannot restore') end
+        S.rebuildStep(function() error('cannot write') end)
+        D.restoreStats = restore
+        while S.rebuild do step() end
+        assert(market.statsError:find('cannot write') and market.statsError:find('cannot restore'))
+        assert(not market.statsVersion and not D.held(market.history))
+        assert(D.rollbackStats(market) and dump(market.history) == before)''')
+
 
 class BiasTests(unittest.TestCase):
     def test_a_new_lot_of_an_unknown_seller_hides_a_sale_only_at_the_same_price(self):

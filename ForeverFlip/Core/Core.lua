@@ -1797,6 +1797,7 @@ local function logout()
     F.Trade.releasePost()
     F.Deals.clearReview()
     F.AH.releaseQuery(F.Deals.search)
+    F.Scan.settleRebuild() -- before the reads it holds are let go
     F.Scan.releaseReads()
     if F.resetPending then
         -- The player asked for a clean start (F.resetAll): only the settings are written.

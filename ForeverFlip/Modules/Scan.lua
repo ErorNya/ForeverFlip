@@ -2316,16 +2316,55 @@ local function noteSold(w, at, sold)
     end
 end
 
+-- The new history may be a copy made halfway through a write. Undo it before a logout can save it.
+local function undoWrite(job)
+    if job.commit then
+        F.Data.restoreStats(job.market.history, job.commit.backup)
+        job.commit = nil
+    end
+end
+
+local function restartHouse(job)
+    undoWrite(job)
+    releaseRebuild(job)
+    job.at, job.scope = job.at - 1, nil
+end
+
+local function commitRebuild(job, done)
+    local c = job.commit
+    if job.market.history ~= c.history then
+        restartHouse(job)
+    elseif F.Data.commitStats(c, done) then
+        job.commit, job.scope = nil, nil
+        releaseRebuild(job)
+    end
+end
+
+-- Some items of a house have their rebuilt statistics and the others not yet. A scan would add its
+-- sales to both and a logout would save them so: the rest follows at once.
+function S.settleRebuild()
+    if S.rebuild and S.rebuild.commit then
+        S.rebuildStep(function()
+            return false
+        end)
+    end
+end
+
 -- One slice of the rebuild. `done` (optional): the frame's budget, as S.step's.
 function S.rebuildStep(done)
     local job = S.rebuild
     if not job or not F.db then
         return
     end
-    done = done or budget(S.REBUILD_MS, 2000)
+    -- Putting an item in place can unpack a string of the save first: the time is looked at after each.
+    done = done or budget(S.REBUILD_MS, 2000, job.commit and 1)
     local ok, err = pcall(function()
         if not job.scope then
             nextHouse(job)
+            return
+        end
+        if job.commit then
+            commitRebuild(job, done)
             return
         end
         local s = job.scan
@@ -2340,17 +2379,15 @@ function S.rebuildStep(done)
                 -- Replayed: replace the old tables, unless a live scan of the house finished
                 -- meanwhile (its sales went into the old ones): then the house starts over.
                 if job.market.scannedAt ~= job.scannedAt or job.market.history ~= job.hold.record then
-                    job.at = job.at - 1
+                    restartHouse(job)
                 else
-                    F.Data.commitStats(job.market, job.shadows, clock(), {
+                    job.commit = F.Data.startCommit(job.market, job.shadows, clock(), {
                         at = clock(),
                         scans = #job.scans,
                         from = job.scans[1] and job.scans[1].at or nil,
                         to = job.scans[#job.scans] and job.scans[#job.scans].at or nil,
                     })
                 end
-                releaseRebuild(job)
-                job.scope = nil
                 return
             end
             job.scan = {
@@ -2423,7 +2460,13 @@ function S.rebuildStep(done)
         job.lines, job.scan = s.lines, nil
     end)
     if not ok then
-        -- The old tables stay as they are; the next login tries again.
+        local restored, why = pcall(undoWrite, job)
+        if not restored then
+            -- Even a failed restore must let logout finish. Keep the originals for /ff stats rollback.
+            job.market.statsBackup = job.commit.backup
+            job.commit = nil
+            err = tostring(err) .. " (restore failed: " .. tostring(why) .. ")"
+        end
         releaseRebuild(job)
         if job.market then
             job.market.statsError = tostring(err)
@@ -2868,6 +2911,8 @@ local function stepScan()
     end
     if S.rebuild and not S.job then
         S.rebuildStep()
+    elseif S.job then
+        S.settleRebuild()
     end
     local last = S.last
     if expired(last) then

@@ -909,15 +909,41 @@ function D.statsCurrent(market)
         and ((tonumber(market.statsVersion) or 0) >= D.STATS_VERSION or market.statsHold == D.STATS_VERSION)
 end
 
--- Replaces the derived tables of `market` with the rebuilt ones. `shadows`: { [key] = { sales,
--- flow, daySold = { [day] = units }, lots, lotsAt, ... } } for the items the raw scans covered; an
--- item without one keeps its tables, marked legacy (h.sales.legacy: built by older formulas, see
--- M.quality), so no measurement is lost. `info` is kept as market.statsBuilt. The tables replaced
--- are kept in market.statsBackup (one generation). Returns the number of items rebuilt.
-function D.commitStats(market, shadows, now, info)
-    local backup = { version = tonumber(market.statsVersion) or 0, at = now, items = {}, legacy = {}, localDays = true }
-    local built = 0
-    for key, h in pairs(market.history) do
+-- Replaces the derived tables of `market` with the rebuilt ones (D.commitStats). `shadows`: { [key] =
+-- { sales, flow, daySold = { [day] = units }, lots, lotsAt, ... } } for the items the raw scans
+-- covered; an item without one keeps its tables, marked legacy (h.sales.legacy: built by older
+-- formulas, see M.quality), so no measurement is lost. The house gets `info` and the backup only
+-- after the last item, so a failed rebuild leaves the previous backup available.
+function D.startCommit(market, shadows, now, info)
+    -- A copy of the keys: one added during a walk that spans frames would break it.
+    local keys = {}
+    for key in pairs(market.history) do
+        keys[#keys + 1] = key
+    end
+    return {
+        market = market,
+        history = market.history,
+        shadows = shadows,
+        now = now,
+        info = info,
+        keys = keys,
+        cursor = 1,
+        built = 0,
+        backup = { version = tonumber(market.statsVersion) or 0, at = now, items = {}, legacy = {}, localDays = true },
+    }
+end
+
+-- Puts the rebuilt tables in place, all of them or until `done()`: every record of the house is read
+-- for it, which held one frame for 2.4 seconds in the game. An item is whole after each step, and the
+-- house gets its version and its backup with the last one. True then.
+function D.commitStats(c, done)
+    local market, shadows, now, backup = c.market, c.shadows, c.now, c.backup
+    local keys = c.keys
+    local count = #keys
+    while c.cursor <= count do
+        local key = keys[c.cursor]
+        c.cursor = c.cursor + 1
+        local h = c.history[key]
         -- Covered: the replay compared at least one pair of scans of the item.
         local w = shadows[key]
         if w and not w.sales then
@@ -931,23 +957,33 @@ function D.commitStats(market, shadows, now, info)
         elseif type(h) == "table" then
             local old = { sales = h.sales, flow = h.flow, s = {} }
             for _, d in ipairs(type(h.days) == "table" and h.days or {}) do
-                local own = type(d) == "table" and D.daySales(d)
-                if own then
-                    old.s[#old.s + 1] = d.d
-                    old.s[#old.s + 1] = own
+                if type(d) == "table" then
+                    -- Rollback would have to compare the same counts, so check before changing this item.
+                    local own, shared = D.daySales(d)
+                    if (own and (not U.finite(own) or not U.finite(d.d))) or (shared and not U.finite(shared)) then
+                        error("invalid daily sales", 0)
+                    end
+                    if own then
+                        old.s[#old.s + 1] = d.d
+                        old.s[#old.s + 1] = own
+                    end
                 end
             end
             if (w.lotsAt or 0) > (h.lotsAt or 0) then
                 old.carry = true
                 for _, f in ipairs(D.CARRY) do
                     old[f] = h[f]
-                    h[f] = w[f]
                 end
             end
             backup.items[key] = old
+            if old.carry then
+                for _, f in ipairs(D.CARRY) do
+                    h[f] = w[f]
+                end
+            end
             h.sales, h.flow = w.sales, w.flow
             if h.sales then
-                built = built + 1
+                c.built = c.built + 1
             end
             for _, d in ipairs(type(h.days) == "table" and h.days or {}) do
                 if type(d) == "table" then
@@ -956,26 +992,24 @@ function D.commitStats(market, shadows, now, info)
                 end
             end
         end
+        if c.cursor <= count and done and done() then
+            return false
+        end
     end
     market.statsBackup = backup
     market.statsVersion = D.STATS_VERSION
-    market.statsBuilt = info or { at = now }
+    market.statsBuilt = c.info or { at = now }
     if market.statsBuilt.items == nil then
-        market.statsBuilt.items = built
+        market.statsBuilt.items = c.built
     end
     market.statsError = nil
-    return built
+    return true
 end
 
--- Puts back the derived tables a rebuild replaced, and keeps that version from being rebuilt again
--- (market.statsHold) until the formulas change once more. False without a backup.
-function D.rollbackStats(market)
-    local b = type(market) == "table" and market.statsBackup
-    if type(b) ~= "table" or type(b.items) ~= "table" then
-        return false
-    end
+-- A failed write uses the same backup as /ff stats rollback, but the next login must try again.
+function D.restoreStats(history, b)
     for key, old in pairs(b.items) do
-        local h = market.history[key]
+        local h = history[key]
         if type(h) == "table" then
             -- The rebuilt values are kept in the backup even when the history was packed between
             -- the rebuild and a rollback. Open the packed cold fields before replacing them so a
@@ -1005,11 +1039,20 @@ function D.rollbackStats(market)
         end
     end
     for _, key in ipairs(b.legacy or {}) do
-        local h = market.history[key]
+        local h = history[key]
         if type(h) == "table" and type(h.sales) == "table" then
             h.sales.legacy, h.sales.newPairs = nil, nil
         end
     end
+end
+
+-- A player who rolled back keeps the earlier sales until the formulas change again.
+function D.rollbackStats(market)
+    local b = type(market) == "table" and market.statsBackup
+    if type(b) ~= "table" or type(b.items) ~= "table" then
+        return false
+    end
+    D.restoreStats(market.history, b)
     market.statsHold = market.statsVersion
     market.statsVersion = b.version
     market.statsBackup, market.statsBuilt = nil, nil

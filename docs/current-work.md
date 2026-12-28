@@ -34,6 +34,17 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
+## After 0x39b2, unreleased
+
+- [#19](https://github.com/ErorNya/ForeverFlip/pull/19). A change to the sales formulas triggers one recount per house with saved raw scans.
+  The final write took 415 ms on one save outside the game. A player recorded a 2,404 ms frame in the game. The write now shares the
+  replay's 4 ms frame budget. A failed write restores the previous figures so the next login can try again.
+
+| Client | Checks still open on this build |
+|---|---|
+| WoW Forever | Time the first recount, reload midway through the write and check the saved sales and `/ff stats rollback` on a test profile. |
+| Retail | Time the first recount, reload midway through the write and check the saved sales and `/ff stats rollback` on a test profile. |
+
 ## In the 0x39 beta, not in a stable release
 
 The maintainer published the first beta on 26 December and the second on 28 December with the checks named below still open. The site runs the matching change
@@ -242,8 +253,6 @@ From a player's reports of 25 December on 0x38b2, not checked in the game yet (T
   8.5 by whisper. Tested with simulated clients, among them the released 3.7.0 and 3.8.0-beta.2. T151 needs two game clients.
   `/ff client` proved the rest on 25 December in the maintainer's client (T152, 1.60.1 build 71619): 30 whispers of all bytes from 1 to 255 came
   back unchanged in 9.4 s, the game did not slow them down, and an answer reaches the sender of the message. Inside a dungeon it was not tried.
-- Found beside it and left as it is: `Data.commitStats` puts the recounted sales in place in one frame, 415 ms outside the game for one save. It
-  happens once, on the first login after an update that changes `STATS_VERSION`, and only with raw scans kept.
 
 From the comparison with large addons on 25 December (`docs/research/engineering-techniques-2026-12-25.md` in the workspace), written and
 not checked in the game (T160):

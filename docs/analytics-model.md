@@ -184,16 +184,21 @@ after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,
 
 - `D.STATS_VERSION` = 2; each house carries `statsVersion`. A new house starts current.
 - On the first frame with data `S.planRebuild` lists houses below the version. `S.rebuildStep`
-  (a 4 ms slice per frame, full scans blocked meanwhile: `canStart`/`start` return "busy",
-  `auto` waits) replays `R.scansFor(scope)` oldest first, deduplicated by time, through
+  uses a 4 ms budget per frame. Full scans wait (`canStart` and `start` return "rebuilding").
+  It replays `R.scansFor(scope)` oldest first, deduplicated by time, through
   `S.trackLots` and `M.recordFlow` into separate shadow tables, only for items the history knows.
-- A complete replay is committed at once (`D.commitStats`): `h.sales`, `h.flow`, `h.days[].s`
-  replaced; the last lots and suspects only when the replay saw a newer scan. If a live scan of the
-  house finished meanwhile, the house is replayed again. An error leaves the old tables and
-  `market.statsError`; the next login tries again.
+- After replay, `D.startCommit` lists the items. Each frame `D.commitStats` replaces sales, flow
+  and daily local counts for as many items as the budget allows. It replaces the last lots and
+  suspects only if it saw a newer scan. Each item reads as a whole, so during the write a page
+  can show old figures for one item and new figures for another. The house gets its version and
+  backup with the last item. A scan job or logout finishes the write first (`S.settleRebuild`).
+- If the history changes under the write, `D.restoreStats` undoes the partial write before the
+  replay starts over. A write error also restores the original figures and keeps the previous
+  backup. If the restore itself fails, the partial write's backup stays available for
+  `/ff stats rollback`. The house records `market.statsError` and tries again on the next login.
 - Not touched: raw scans, prices, listed units, daily min/median, journals, invoices, settings
   (`test_rebuild_measures_from_raw_and_leaves_raw_journals_and_settings_alone`). Replaying twice
   gives the same tables (`test_rebuild_is_idempotent`).
-- An item no raw scan covers starts from no data (`no_data`) until new scans measure it.
+- An item no raw scan covers keeps its earlier sales marked `legacy` until new scans measure it.
 - Rollback: `market.statsBackup` keeps the replaced tables for 7 days; `D.rollbackStats(market)`
   puts them back and sets `statsHold`, so the same version is not rebuilt again.
