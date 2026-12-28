@@ -162,7 +162,7 @@ class OpenTests(unittest.TestCase):
         assert(not D.pending('c:40') and UI.selected == 'c:40' and not UI.common.dealNote(),
             'no answer proves nothing')
         gone()
-        assert(D.verify('c:40', nil, 'auto')); run(0.1); answer(); UI.refresh()
+        assert(D.verify('c:40')); run(0.1); answer(); UI.refresh()
         assert(UI.selected == nil and UI.status:GetText():find('Gone at that price', 1, true), UI.status:GetText())
         checkErrors()
         """)

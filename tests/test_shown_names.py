@@ -86,6 +86,40 @@ class ShownNameTests(unittest.TestCase):
                     named(function() return UI.advisorTables.merchants end, "advisor:merchants")
                 ''')
 
+    def test_saved_gear_keeps_its_ending_its_capitals_and_its_quality_colour(self):
+        # A bid sent before the game had loaded its item kept the small letters of the item's key, and
+        # a gear name saved with its ending was written without the quality colour.
+        for build in (runtime, classic):
+            with self.subTest(layout=build.__name__):
+                build().execute(r'''
+                    local F, UI = ForeverFlip, ForeverFlip.UI
+                    local nameOf = UI.shared.nameOf
+                    addItem(712,"Holy Leggings",60,"gear")
+                    local plain, owl = "g:712:holy leggings", "g:712:holy leggings of the owl"
+                    items[712].cached = false
+                    requestedItems = {}
+                    assert(nameOf(owl,nil,"Holy Leggings of the Owl")=="Holy Leggings of the Owl")
+                    F.AH.pump(1)
+                    assert(requestedItems[1]==712, "the item is asked for, its colour comes with it")
+                    assert(nameOf(plain,nil,"holy leggings")=="holy leggings", nameOf(plain,nil,"holy leggings"))
+                    items[712].cached = true
+                    local colored = link(712,"Holy Leggings of the Owl")
+                    assert(nameOf(owl,nil,"Holy Leggings of the Owl")==colored, nameOf(owl,nil,"Holy Leggings of the Owl"))
+                    assert(nameOf(owl,nil,"holy leggings of the owl")==colored)
+                    assert(nameOf(owl)==colored, "the ending is in the key")
+                    assert(nameOf(plain,nil,"holy leggings")==link(712))
+                    assert(nameOf(owl,nil,"100% Leggings")==link(712,"100% Leggings"))
+                    local c = F.Data.char(F.db, F.Engine.owner())
+                    c.bids = {[77]={key=plain,name="holy leggings",qty=1,amount=500,at=now-60}}
+                    UI.show("mybids"); UI.refresh()
+                    local shown = UI.myBidTable.rows[1].name:GetText()
+                    assert(shown:find("Holy Leggings",1,true) and shown:find("|cff",1,true), shown)
+                    F.Trade.hide("i:712","Holy Leggings")
+                    UI.show("sell:hidden"); UI.refresh()
+                    shown = UI.sellTable.rows[1].name:GetText()
+                    assert(shown:find("Holy Leggings",1,true) and shown:find("|cff",1,true), shown)
+                ''')
+
     def test_missing_and_late_item_info_do_not_replace_gear_endings(self):
         for build in (runtime, classic):
             with self.subTest(layout=build.__name__):

@@ -267,16 +267,15 @@ class ScanMemoryTests(unittest.TestCase):
 
     def test_sales_tables_are_packed_after_the_deals_are_shown(self):
         run(self.WITH_SALES + """
-        F.db.settings.rawScans=true
         toDeals()
         assert(S.last and S.last.stats.items>=300 and open()==300)
         assert(S.packing() and S.stepDue() and not S.busy() and not S.reading())
-        assert(F.Raw.unsaved and not F.UI.common.scanWaits(),'no reload is offered before the records are packed')
+        assert(F.Raw.fresh and not F.UI.common.canSendScan(),'no reload is offered before the records are packed')
         S.step()
         local left=open()
         assert(left>0 and left<300,'a slice a frame: '..left)
         for i=1,20 do if S.packing() then S.step() end end
-        assert(not S.packing() and open()==0 and F.UI.common.scanWaits())
+        assert(not S.packing() and open()==0 and F.UI.common.canSendScan())
         for i=1,300 do
             local h=history['c:'..(1000+i)]
             assert(h.shared.m==i/7 and h.sales.hours==i/3)

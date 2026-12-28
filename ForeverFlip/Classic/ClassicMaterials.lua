@@ -367,14 +367,14 @@ ForeverFlip.classicWindow(function()
         else
             w.summary:SetText(
                 string.format(
-                    L("%d of %d materials  ·  up to %s"),
+                    L("%d of %d materials  •  up to %s"),
                     #sum.chosen,
                     #w.items,
                     U.money(math.floor(sum.total + 0.5))
                 )
                     .. (
                         w.merchantCost > 0
-                            and ("  ·  " .. string.format(L("Plus %s at a merchant."), U.money(w.merchantCost)))
+                            and ("  •  " .. string.format(L("Plus %s at a merchant."), U.money(w.merchantCost)))
                         or ""
                     )
             )
@@ -382,7 +382,7 @@ ForeverFlip.classicWindow(function()
         w.wallet:SetText(
             (w.short and UI.C.bad or "")
                 .. string.format(L("Your gold: %s"), U.money(sum.gold))
-                .. (w.short and ("  ·  " .. L("not enough for all of it")) or "")
+                .. (w.short and ("  •  " .. L("not enough for all of it")) or "")
                 .. (w.short and "|r" or "")
         )
     end

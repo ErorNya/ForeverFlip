@@ -249,6 +249,80 @@ class LevellingPageTests(unittest.TestCase):
         UI.levelStop:Click(); UI.refresh()
         assert(not UI.materialRun and UI.levelPlan:IsShown())''')
 
+    def test_a_material_names_the_reserve_beside_its_recipes(self):
+        run(self.PLAN + '''UI.levelTo:SetText('90'); UI.levelPlan:Click()
+        UI.common.switchLevelView()
+        local rows = P.shopping(state.plan, P.have, P.price, P.listed)
+        local asked, reserves = 0, 0
+        for _, row in ipairs(rows) do
+            local lines, total, reserve = nil, 0, nil
+            local fill = state.detail.fillUses
+            state.detail.fillUses = function(note, uses, id) lines = uses; return fill(note, uses, id) end
+            state.material = row.item
+            UI.refresh()
+            state.detail.fillUses = fill
+            for i, line in ipairs(lines) do
+                total = total + line.need
+                if line.name == 'Reserve for unlucky crafts' then
+                    assert(i == #lines and line.need > 0 and not line.pick)
+                    assert(line.cost == (row.unit and row.unit * line.need))
+                    reserve = line.need
+                end
+            end
+            assert(total == row.need or total > row.need and not reserve, total .. ' of ' .. row.need)
+            asked, reserves = asked + 1, reserves + (reserve and 1 or 0)
+        end
+        assert(asked == #rows and reserves > 0, reserves .. ' of ' .. asked)''')
+
+    BADGE = PLAN + '''
+    local function badge(id)
+        for _, chip in ipairs(UI.chips) do
+            if chip.row.id == id then return tonumber(chip.row.ffBadge.text:GetText()) end
+        end
+    end
+    '''
+
+    def test_the_tab_counts_the_steps_of_the_plan_on_the_page(self):
+        run(self.BADGE + '''local seen = {}
+        for _, target in ipairs({ '30', '90', '60' }) do
+            UI.levelTo:SetText(target)
+            UI.levelPlan:Click()
+            local steps = #state.plan.steps
+            assert(badge('levelling') == steps, target .. ': ' .. tostring(badge('levelling')) .. ' of ' .. steps)
+            seen[steps] = true
+        end
+        assert(seen[badge('levelling')] and next(seen, next(seen)), 'the plans have different lengths')
+        UI.levelRoute.pick('fastest')
+        assert(not state.plan and badge('levelling') == 0, 'another route starts without a plan')''')
+
+    def test_the_crafting_tab_counts_with_its_own_filters(self):
+        run(self.BADGE + '''F.Crafting.visibleCount = function()
+            return F.db.settings.craftProfitOnly and 3 or F.db.settings.hideUnlearned and 17 or 692
+        end
+        UI.show('crafting')
+        for _, case in ipairs({ { true, true, 3 }, { true, false, 17 }, { false, false, 692 } }) do
+            F.db.settings.hideUnlearned, F.db.settings.craftProfitOnly = case[1], case[2]
+            UI.refresh()
+            assert(badge('crafting') == case[3], tostring(badge('crafting')) .. ' of ' .. case[3])
+        end''')
+
+    def test_the_hint_of_a_choice_does_not_cover_its_list(self):
+        run(self.PLAN + '''local field = UI.levelRoute
+        for _, frame in ipairs({ UIParent, field }) do frame.GetEffectiveScale = function() return 1 end end
+        local function enter() field:GetScript('OnEnter')(field) end
+        GameTooltip:Hide()
+        enter()
+        assert(GameTooltip:IsShown(), 'the hint is there before the list')
+        field:Click()
+        assert(UI.popup:IsShown() and UI.popup.rows[3].label:GetText() == 'Fastest')
+        assert(not GameTooltip:IsShown(), 'the hint stands where the list opens')
+        enter()
+        assert(not GameTooltip:IsShown(), 'also when the pointer comes back to the field')
+        UI.popup.rows[3]:Click()
+        assert(state.route == 'fastest' and not UI.popup:IsShown())
+        enter()
+        assert(GameTooltip:IsShown())''')
+
     def test_the_route_shows_where_a_product_sells(self):
         run(self.PLAN + '''local t = UI.levelTable
         assert(#t.headers >= 7 or t.headers[7], 'Sells at, Est./day and Sale chance columns')

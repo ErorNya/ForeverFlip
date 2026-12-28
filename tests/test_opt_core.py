@@ -77,7 +77,6 @@ class IdleDispatchTests(unittest.TestCase):
                 calls[key]=(calls[key] or 0)+1
             end
         end
-        F.Scan.auto=function() calls.scan=true end
         run(1)
         assert(not next(calls),"idle dispatch")
         F.Raw.job,F.Shopping.lookup,F.Mail.job,F.Advisor.bagsDirty={},{},{},now
@@ -85,7 +84,7 @@ class IdleDispatchTests(unittest.TestCase):
         assert(calls.Raw==1 and calls.Shopping==1 and calls.Mail==1 and calls.Advisor==1)
         F.Shopping.lookup,F.Shopping.importing=nil,{}
         F.Engine.update(.01)
-        assert(calls.Shopping==2 and not calls.scan)
+        assert(calls.Shopping==2)
         """)
 
 

@@ -36,9 +36,9 @@ function UI.quoteText(op)
         return L("Check the current listings to update this offer.")
     end
     local avg = UI.averageCost(op)
-    local line = string.format(L("%d units  ·  Avg each %s  ·  Total %s"), op.qty, avg, U.tradeMoney(op.cost))
+    local line = string.format(L("%d units  •  Avg each %s  •  Total %s"), op.qty, avg, U.tradeMoney(op.cost))
     if op.estimate and op.estimate ~= op.cost then
-        line = line .. string.format(L("  ·  Previous total %s"), U.tradeMoney(op.estimate))
+        line = line .. string.format(L("  •  Previous total %s"), U.tradeMoney(op.estimate))
     end
     return line
 end
@@ -77,7 +77,7 @@ function UI.purchaseSummary(d, op)
     elseif buy.qty == 1 then
         qty = L("1 unit")
     end
-    local each = qty .. "  ·  " .. L("Avg each") .. " " .. UI.averageCost(buy)
+    local each = qty .. "  •  " .. L("Avg each") .. " " .. UI.averageCost(buy)
     local total = (quoted and L("Final total") or L("Estimated total")) .. " " .. U.tradeMoney(buy.cost)
     local previous = quoted
         and op.estimate ~= op.cost
@@ -276,7 +276,7 @@ function UI.common.approveTip(owner, d)
         for _, l in ipairs(limits) do
             GameTooltip:AddDoubleLine(
                 L(l.label),
-                string.format(L("set %s  ·  here %s"), l.now, l.this),
+                string.format(L("set %s  •  here %s"), l.now, l.this),
                 1,
                 0.82,
                 0,
@@ -605,7 +605,7 @@ function UI.common.allRows(deals, reviews, others)
     if others > 0 then
         parts[#parts + 1] = string.format(L("%d on other pages"), others)
     end
-    return table.concat(parts, " · ")
+    return table.concat(parts, " • ")
 end
 
 local function dealFigures()
@@ -2564,7 +2564,7 @@ function UI.common.allEmptyText(now, hidden)
             UI.common.hiddenNote(hidden)
             or string.format(
                 L(
-                    "Active All limits   ·   maximum cost %s   ·   minimum sale chance %s   ·   sparse sales hidden %s"
+                    "Active All limits   •   maximum cost %s   •   minimum sale chance %s   •   sparse sales hidden %s"
                 ),
                 F.Rules.show("allMaxGold", F.Rules.unit(s, "allMaxGold"), tonumber(s.allMaxGold) or 0),
                 F.Rules.show("allMinSaleChance", F.Rules.unit(s, "allMinSaleChance"), tonumber(s.allMinSaleChance) or 0),
@@ -2605,6 +2605,31 @@ local function countKey(filter)
     }, "|")
 end
 
+local function keepCount(filter, key, ...)
+    local last = F.Scan.last
+    countMemo[filter] = {
+        key = key,
+        at = F.Engine.uptime(),
+        deals = #F.Deals.list,
+        scan = last and last.at,
+        scope = F.Engine.scope(),
+        ...,
+    }
+end
+
+-- The menu and the scan card show the count of All on every page. Counting took most of a redraw of
+-- Settings, so outside Deals it is kept for this many seconds. The toolbar asks again every second, so a
+-- change shows in about two. A new scan, a deal that left and another house are counted at once.
+local COUNT_KEPT = 1.5
+local function stillCounts(kept)
+    local last = F.Scan.last
+    return UI.section ~= "deals"
+        and F.Engine.uptime() - kept.at < COUNT_KEPT
+        and kept.deals == #F.Deals.list
+        and kept.scan == (last and last.at)
+        and kept.scope == F.Engine.scope()
+end
+
 function UI.dealCount(filter, score, firstOnly, counts)
     local All, view = F.DealAll, UI.common.allView()
     if firstOnly or filter ~= "all" or score and not counts then
@@ -2612,12 +2637,17 @@ function UI.dealCount(filter, score, firstOnly, counts)
     end
     local key = countKey(filter)
     local kept = countMemo[filter]
-    if UI.reuseCounts and kept and kept.key == key then
+    if UI.reuseCounts and kept and (kept.key == key or stillCounts(kept)) then
         return kept[1], kept[2], kept[3], kept[4], kept[5]
     end
     local count, reviews, checked, ready, info = All.count(view, filter, score, false, counts)
-    countMemo[filter] = { key = key, count, reviews, checked, ready, info }
+    keepCount(filter, key, count, reviews, checked, ready, info)
     return count, reviews, checked, ready, info
+end
+
+local function levelSteps()
+    local plan = UI.levelling and UI.levelling.plan
+    return plan and #plan.steps or 0
 end
 
 function UI.dealChipCounts(relayout, current, score, counts)
@@ -2641,10 +2671,7 @@ function UI.dealChipCounts(relayout, current, score, counts)
         crafting = function()
             return F.Scan.last and F.Crafting.visibleCount() or nil
         end,
-        levelling = function()
-            local plan = UI.levelling and UI.levelling.plan
-            return plan and #plan.steps or 0
-        end,
+        levelling = levelSteps,
         bids = UI.common.bidCount,
         shop = function()
             return #F.Shopping.keys()
@@ -2695,7 +2722,8 @@ end
 
 -- Bids, Between houses, Crafting and Leveling share the menu with the strategies, and only the Deals page
 -- counts those as it draws: after a full scan the other pages kept the numbers of the scan before. They
--- count again when the scan, one of the two lists or a filter is another one, not on every redraw.
+-- count again when the scan, one of the lists, the levelling plan or a filter is another one, not on every
+-- redraw.
 local countedFor = {}
 function UI.recountChips()
     if UI.section == "deals" or UI.menuGroup ~= UI.groupOf("deals:all") then
@@ -2714,6 +2742,9 @@ function UI.recountChips()
         s.allHideWeak == true,
         s.allMinSaleChance or 0,
         F.Market.goldLimit(s, "allMaxGold", F.Engine.wallet()) or 0,
+        levelSteps(),
+        s.craftProfitOnly == true,
+        s.hideUnlearned == true,
     }
     local same = not (UI.awaitingTransfer and not F.Advisor.housesJob)
     for i, value in ipairs(now) do
@@ -2729,7 +2760,7 @@ local function sortDeals(view, vendor, now, estimate, score)
     local counts = {}
     local list = UI.dealsForView(UI.filter, score, false, counts)
     if UI.filter == "all" then
-        countMemo.all = { key = countKey("all"), #list, counts.reviews, counts.checked, counts.ready, counts.info }
+        keepCount("all", countKey("all"), #list, counts.reviews, counts.checked, counts.ready, counts.info)
     end
     view.hasReviews = UI.dealChipCounts(true, list, score, counts)
     view.hidden, view.unready = counts.hidden, counts.unready
@@ -3516,7 +3547,7 @@ function UI.refreshDeals(scrolled)
         local line
         if UI.filter == "all" and view.hasReviews then
             line = L("Select an item")
-                .. "  ·  "
+                .. "  •  "
                 .. L("All lists each item once. Open Resale and To vendor to see additional offers for review.")
         elseif reviews == 0 then
             line = L("Select a deal. Its price is checked on the auction house before you can buy.")
@@ -3525,7 +3556,7 @@ function UI.refreshDeals(scrolled)
         else
             line = L("Profit is based on asking prices. Review rows are excluded from totals and buying.")
             if #lines == 0 then
-                line = L("Select an item") .. "  ·  " .. line
+                line = L("Select an item") .. "  •  " .. line
             end
         end
         lines[#lines + 1] = line
@@ -3561,8 +3592,8 @@ function UI.refreshDeals(scrolled)
         not price:IsShown() and (not d or falling or d.checkFailed or d.review) and true or false
     )
     if each then
-        price.total:SetText(UI.C.gold .. total .. "|r" .. (previous and "  ·  " .. previous or ""))
-        price.each:SetText((war and UI.C.warn .. L("Price war") .. "|r  ·  " or "") .. each)
+        price.total:SetText(UI.C.gold .. total .. "|r" .. (previous and "  •  " .. previous or ""))
+        price.each:SetText((war and UI.C.warn .. L("Price war") .. "|r  •  " or "") .. each)
     end
     local vendorReview = vendor and d and d.review
     -- A disenchant review on the Disenchant page can be approved once too (a player could not get

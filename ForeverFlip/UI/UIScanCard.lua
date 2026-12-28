@@ -57,7 +57,7 @@ function UI.common.createScanCard(left)
             return
         end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L("Last scan"), 1, 0.82, 0, 1, true)
+        GameTooltip:SetText(L("Last full scan of this auction house"), 1, 0.82, 0, 1, true)
         for text in ((UI.summary:GetText() or "") .. "\n"):gmatch("(.-)\n") do
             local name, value = text:match("^(.-):%s+(.+)$")
             if name then
@@ -107,20 +107,6 @@ function UI.common.createScanCard(left)
     card.sniper:SetPoint("LEFT", card, "BOTTOMLEFT", PAD + 13.1, 20.9)
     card.sniper:SetPoint("RIGHT", card, "BOTTOMRIGHT", -PAD, 20.9)
     UI.sniperDot = dot
-    -- Beside the sniper's state while a kept full scan waits for the file Sync reads.
-    local save = CreateFrame("Button", nil, card)
-    save:SetSize(22, 22)
-    save:SetPoint("CENTER", card, "BOTTOMRIGHT", -PAD - 5, 20.9)
-    local mark = save:CreateTexture(nil, "ARTWORK")
-    mark.ff = true
-    th.asset(mark, "icon-upload", 14)
-    mark:SetPoint("CENTER")
-    mark:SetVertexColor(C.word[1], C.word[2], C.word[3])
-    th.hoverWash(save)
-    save:SetScript("OnClick", UI.common.saveScan)
-    UI.tip(save, "Save the scan for Sync", UI.common.saveScanHint, "ANCHOR_TOP")
-    save:Hide()
-    card.save = save
 
     local row = CreateFrame("Frame", nil, left)
     row:SetPoint("BOTTOMLEFT", left, "BOTTOMLEFT", 0, 0)
@@ -190,9 +176,6 @@ function UI.common.paintScanCard()
     set(card.figures[3], string.format(L("%d of %d"), checked or 0, (all or 0) - (info or 0)))
     set(card.figures[4], grouped(ready))
     set(card.sniper, sniperLine())
-    local waits = UI.common.scanWaits()
-    card.save:SetShown(waits)
-    card.sniper:SetPoint("RIGHT", card, "BOTTOMRIGHT", waits and -PAD - 20 or -PAD, 20.9)
     local tint = F.db.settings.sniper and (F.Sniper.paused() and C.amber or C.green) or C.muted
     UI.sniperDot:SetVertexColor(tint[1], tint[2], tint[3])
 end

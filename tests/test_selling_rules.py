@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import SETUP, run
+from test_classic_ui import classic
 
 SELL = SETUP + '''local F=ForeverFlip
 local T=F.Trade
@@ -36,6 +37,20 @@ class RuleTests(unittest.TestCase):
 
 
 class UndercutTests(unittest.TestCase):
+    TWO = SELL + '''owned={{auctionID=5,itemKey={itemID=10},quantity=20,buyoutAmount=150,status=0,timeLeftSeconds=7200},
+          {auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=29900,status=0}}
+        fire('OWNED_AUCTIONS_UPDATED')
+        T.prices['c:10']={rows={{unit=100,qty=20}},at=now}
+        T.prices['i:30']={rows={{unit=20000,qty=1}},at=now}
+        local function left()
+            local out={}
+            for _,a in ipairs(T.undercutList()) do out[#out+1]=a.auctionID end
+            return table.concat(out,' ')
+        end
+        assert(left()=='5 6',left())
+        local all=T.fightCount()
+        '''
+
     def test_cancel_next_undercut_auction(self):
         run(SELL + '''owned={{auctionID=5,itemKey={itemID=10},quantity=20,buyoutAmount=150,status=0,timeLeftSeconds=7200},
           {auctionID=6,itemKey={itemID=30},quantity=1,buyoutAmount=25000,status=0}}
@@ -48,6 +63,41 @@ class UndercutTests(unittest.TestCase):
         owned={{auctionID=5,itemKey={itemID=10},quantity=20,buyoutAmount=150,status=0}}
         fire('OWNED_AUCTIONS_UPDATED');T.checkOwned();run(0.1);answer()
         assert(#T.undercutList()==0,'reposting at 59c would lose money')''')
+
+    def test_an_auction_of_a_kept_item_is_left_to_the_player(self):
+        run(self.TWO + '''T.hide('c:10','Linen Cloth')
+        assert(left()=='6','no queue would post it again: '..left())
+        assert(all==1 and T.fightCount()==0 and #T.fightPlans()==2,'the page still lists it')
+        assert(not T.fightNext() and not lastCall('CancelAuction'),'Answer next leaves it on sale')
+        assert(T.cancelNextUndercut() and lastCall('CancelAuction')[2]==6)
+        T.unhide('c:10')
+        assert(left()=='5' and T.fightCount()==1)''')
+
+    ROW = '''local UI=F.UI
+        local function advice()
+            UI.show('undercuts');UI.refresh()
+            for _,r in ipairs(UI.undercutTable.rows) do
+                if r.plan and r.plan.key=='c:10' then return (r.cols[5]:GetText():gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')) end
+            end
+        end
+        T.hide('c:10','Linen Cloth')
+        assert(advice()=='kept',advice())
+        T.unhide('c:10');F.db.ignored['c:10']='Linen Cloth'
+        assert(advice()=='ignored',advice())
+        F.db.ignored['c:10']=nil
+        assert(advice():lower()=='to a vendor',advice())'''
+
+    def test_the_row_says_why_answer_next_passes_it_over(self):
+        run(self.TWO + self.ROW)
+
+    def test_the_classic_row_says_it_too(self):
+        classic().execute(self.TWO + self.ROW)
+
+    def test_an_ignored_item_is_left_too_unless_it_was_bought_to_resell(self):
+        run(self.TWO + '''F.db.ignored['c:10']='Linen Cloth'
+        assert(left()=='6' and T.fightCount()==0,left())
+        F.Data.addPosition(c,'c:10','Linen Cloth',20,20,'flip',150,now)
+        assert(left()=='5 6','Post next bought puts it back on sale: '..left())''')
 
 
 class DurationTests(unittest.TestCase):

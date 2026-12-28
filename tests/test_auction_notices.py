@@ -63,11 +63,11 @@ class SaleTests(unittest.TestCase):
         notice(N.AuctionSold)
         assert(sounds() == 'sold' and T.ownedDue == 0)""")
 
-    def test_an_expired_auction_refreshes_the_list_without_a_sound(self):
+    def test_an_expired_auction_sounds_and_refreshes_the_list(self):
         for line in ("notice(N.AuctionExpired, 'Linen Cloth', 77)", "chat('Your auction of Linen Cloth has expired.')"):
             with self.subTest(line=line):
                 run(BASE + "T.ownedDue = now + 50\n" + line + """
-                assert(T.ownedDue == 0 and sounds() == '', sounds())""")
+                assert(T.ownedDue == 0 and sounds() == 'expired', sounds())""")
 
     def test_other_notices_and_secret_values_do_nothing(self):
         run(BASE + """T.ownedDue = now + 50

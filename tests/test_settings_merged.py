@@ -56,8 +56,8 @@ class MergedSettingsTests(unittest.TestCase):
         UI.show('settings:scan')
         assert(F.db.settings.allReadyOnly and not ready:IsVisible())
         local found = options('scan')
-        for _, key in ipairs({'sniper','autoScan','learnBrowsing','backgroundSearch','clearDeals','clearDealsOnQuit','clearDealsOnSwitch',
-                'rawScans','shareReceive','shareChannel'}) do
+        for _, key in ipairs({'sniper','learnBrowsing','backgroundSearch','clearDeals','clearDealsOnQuit','clearDealsOnSwitch',
+                'shareReceive','shareChannel'}) do
             assert(found[key]:IsVisible(), key)
         end
         assert(boxes().scanRows:IsVisible() and UI.saveButton:IsVisible() and not UI.saveButton:IsEnabled())
@@ -402,7 +402,7 @@ class MergedSettingsTests(unittest.TestCase):
     def test_reset_settings_keeps_the_language_and_the_data(self):
         run(BASE + r'''local s = F.db.settings
         s.myProfile = F.Rules.capture(s)
-        s.language = 'uk'; s.minROI = 0.9; s.autoScan = true; s.belowMin = 'hold'; s.medianDayGold = 1
+        s.language = 'uk'; s.minROI = 0.9; s.belowMin = 'hold'; s.medianDayGold = 1
         F.Deals.setSniper(true)
         F.db.markets.keep = { marker = true }
         UI.show('settings:data')
@@ -410,10 +410,10 @@ class MergedSettingsTests(unittest.TestCase):
         s = F.db.settings
         local balanced = F.Data.PRESETS.balanced
         assert(s.language == 'uk', 'the language stays')
-        assert(s.minROI == balanced.minROI and s.autoScan == false and s.belowMin == 'min')
+        assert(s.minROI == balanced.minROI and s.belowMin == 'min')
         assert(UI.currentPreset() == 'balanced' and s.myProfile == nil, 'the saved profile of the player is cleared')
         assert(s.medianDayGold == .6 and s.settingsUnits.medianDayGold == 'percent')
-        assert(s.sniper == false and s.openSimple and s.rawScans == false, 'as a new profile starts')
+        assert(s.sniper == false and s.openSimple, 'as a new profile starts')
         assert(s.mode == 'expert' and not UI.simpleMode(), 'the visit goes on in the window that is open')
         assert(F.db.markets.keep and F.db.markets.keep.marker, 'the data stays')
         local box = boxes()

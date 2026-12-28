@@ -192,6 +192,7 @@ local function scanLots(h)
     end
     return rows, units
 end
+T.scanLots = scanLots
 
 -- The price level of the last full scan's lots, when they are of today; nil without them.
 local function scanLevel(key, h)

@@ -327,7 +327,7 @@ class BulkCheckTests(unittest.TestCase):
         """)
 
     def test_shop_bounds_are_inclusive_across_all_routes(self):
-        for mode in ("bulk", "quick", "exact"):
+        for mode in ("bulk", "exact"):
             with self.subTest(mode=mode):
                 run(BULK + """
                 local mode='""" + mode + """'
@@ -343,11 +343,6 @@ class BulkCheckTests(unittest.TestCase):
                     begin(keys)
                     finish()
                     assert(D.lastBatch.provisional==3 and D.lastBatch.settled==1)
-                elseif mode=="quick" then
-                    now=now+D.QUICK_AGE+1
-                    assert(D.quickCheck(now))
-                    browseAnswer()
-                    D.step()
                 else
                     D.startBatch("deals:all",keys,true)
                     browseAnswer()

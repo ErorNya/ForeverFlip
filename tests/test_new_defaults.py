@@ -10,10 +10,11 @@ WANTED = """
 local function wanted(F)
     local s, Log = F.db.settings, F.Log
     for key, value in pairs({
-        autoScan = false, sniper = false, sniperNoGear = false, learnBrowsing = true, backgroundSearch = true,
-        autoVerify = false, rawScans = false, shareReceive = false, shareAuto = false, shareChannel = true,
+        sniper = false, sniperNoGear = false, learnBrowsing = true, backgroundSearch = true,
+        autoVerify = false, shareReceive = false, shareAuto = false, shareChannel = true,
         tellAuctions = true, alerts = true, alertSound = true, alertFlash = true, alertPosition = 'BOTTOM',
         alertDuration = 4, alertRepeatMinutes = 10, soundSold = true, soundOutbid = true, logSound = true,
+        soundUndercut = true, soundExpired = true,
         openSimple = true, startTab = 'codex', tooltipPrices = true, tooltipShift = false,
     }) do
         assert(s[key] == value, key .. ' ' .. tostring(s[key]))
@@ -75,11 +76,11 @@ class NewProfileTests(unittest.TestCase):
         assert(not (Log.traceCommand('100')[1] or ''):find('/ff trace on', 1, true))""")
 
     def test_an_update_alone_changes_nothing(self):
-        load("""ForeverFlipData={introSeen=true, settings={sniper=true, rawScans=true, shareReceive=true,
+        load("""ForeverFlipData={introSeen=true, settings={sniper=true, shareReceive=true,
             shareChannel=false, tooltipShift=true, logEcho={error=true, deal=true}}}""").execute("""
         local F = ForeverFlip
         local s = F.db.settings
-        assert(s.sniper and s.rawScans and s.shareReceive and not s.shareChannel and s.tooltipShift)
+        assert(s.sniper and s.shareReceive and not s.shareChannel and s.tooltipShift)
         assert(F.Log.echoes('deal') and F.Log.tracing() and s.openSimple == nil)
         assert(F.db.startSet == nil, 'still to be asked')""")
 
@@ -112,7 +113,7 @@ class SetupTests(unittest.TestCase):
         assert(out['Expert starting tab'] == 'Buy>Forever Flip' and out.Position == 'Left side>Bottom')
         assert(out['Banner duration'] == '9 s>4 s', out['Banner duration'])
         assert(out['Repeat after'] == '25 min>10 min', out['Repeat after'])
-        assert(out['Chat channels · Deals'] == 'On>Off' and out['Forever Flip lines'] == 'Only with Shift>Always')
+        assert(out['Chat channels • Deals'] == 'On>Off' and out['Forever Flip lines'] == 'Only with Shift>Always')
         assert(out['DEV mode'] == 'On>Off')
         for key, value in pairs(before) do
             assert(type(value) == 'table' or s[key] == value, 'nothing applied yet: ' .. key)
@@ -126,7 +127,7 @@ class SetupTests(unittest.TestCase):
 
     def test_a_list_opened_on_the_first_step_is_enough(self):
         run(OLD + """s.sniper, F.db.startSet = true, nil
-        s.openSimple, s.rawScans, s.shareReceive, s.trace = true, false, false, false
+        s.openSimple, s.shareReceive, s.trace = true, false, false
         local w = update()
         assert(w.changeNote.line:GetText():find(': 1 of yours', 1, true), w.changeNote.line:GetText())
         w.changeButton:Click()
@@ -141,20 +142,20 @@ class SetupTests(unittest.TestCase):
         assert(not w:IsShown() and not s.sniper)""")
 
     def test_what_the_player_puts_back_in_the_setup_stays(self):
-        run(OLD + """s.sniper, s.rawScans, F.db.startSet = true, true, nil
+        run(OLD + """s.sniper, s.learnBrowsing, F.db.startSet = true, false, nil
         s.openSimple, s.shareReceive, s.trace = true, false, false
         local w = update()
         w.go(4)
-        assert(not w.switches.sniper:GetChecked() and not w.switches.rawScans:GetChecked())
-        for _, key in ipairs({ 'sniper', 'rawScans' }) do
-            w.switches[key]:SetChecked(true)
+        assert(not w.switches.sniper:GetChecked() and w.switches.learnBrowsing:GetChecked())
+        for _, key in ipairs({ 'sniper', 'learnBrowsing' }) do
+            w.switches[key]:SetChecked(key == 'sniper')
             w.switches[key]:Click()
         end
         w.go(1)
         assert(not w.changeNote:IsShown(), 'nothing of theirs changes any more')
         w.go(5)
         w.nextButton:Click()
-        assert(not w:IsShown() and s.sniper and s.rawScans)""")
+        assert(not w:IsShown() and s.sniper and not s.learnBrowsing)""")
 
     def test_keep_settings_keeps_them_and_is_the_answer(self):
         run(OLD + """turn()

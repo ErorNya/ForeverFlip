@@ -52,12 +52,10 @@ end
 local START_PAGES = {
     {
         "Scanning",
-        { "autoScan" },
         { "sniper" },
         { "sniperNoGear" },
         { "learnBrowsing" },
         { "backgroundSearch" },
-        { "rawScans" },
         { "shareReceive" },
         { "shareChannel" },
     },
@@ -76,6 +74,8 @@ local START_PAGES = {
         { "echo.scan", "Scan", "Chat channels" },
         { "soundSold", "Sound for a sale" },
         { "soundOutbid", "Sound when outbid" },
+        { "soundUndercut", "Sound for an undercut" },
+        { "soundExpired", "Sound for an unsold auction" },
         { "logSound", "Sound for errors" },
     },
     {
@@ -401,9 +401,9 @@ local function field(p, key)
         end
         local worth = limit.of and e.unit == "percent" and Form.worth(e)
         if worth then
-            return L(limit.of) .. " · " .. worth
+            return L(limit.of) .. " • " .. worth
         end
-        return (Form.note(e):gsub(" · .*$", ""))
+        return (Form.note(e):gsub(" • .*$", ""))
     end
     local function say(bad)
         r.say(bad and R.range(key, e.unit) or hintText(), bad and C.red or C.muted)
@@ -411,7 +411,12 @@ local function field(p, key)
             local values, units = defaults()
             local moved = not bad and changed(key)
             default:SetText(
-                moved and L("Default") .. " · " .. shown(key, units and units[key] or R.field(key).native, values[key])
+                moved
+                        and L("Default") .. " • " .. shown(
+                            key,
+                            units and units[key] or R.field(key).native,
+                            values[key]
+                        )
                     or ""
             )
         end
@@ -857,29 +862,21 @@ local function limitStep(page)
         tint(symbol, C.word)
         name:SetText(Form.presetName(plan))
         ink(name, plan == "allDeals" and DANGER.ink or C.white)
-        status:SetText("· " .. L(custom and "Custom limits" or "Defaults"))
+        status:SetText("• " .. L(custom and "Custom limits" or "Defaults"))
     end
     function page.refresh()
-        wallet:SetText(L("Wallet") .. " · " .. Form.noteMoney(F.Engine.wallet()))
+        wallet:SetText(L("Wallet") .. " • " .. Form.noteMoney(F.Engine.wallet()))
         w.limitStatus()
     end
 end
 
 local function scanStep(page)
-    local work = panel(page, "Background work", "refresh-cw", 72.9, 29.9, 43)
+    local work = panel(page, "Background work", "refresh-cw", TOP, 29.9, 43)
     switchRow(work, "backgroundSearch", "Search in the background", "Turn off to search only when you click")
-    switchRow(
-        work,
-        "autoScan",
-        "Repeat full scans while the auction house is open",
-        "Refresh prices between visits to Deals",
-        true
-    )
     switchRow(work, "sniper", "Sniper between scans", "Recheck items close to a deal", true)
-    local history = panel(page, "Price history", "database", 285.3, 29.9, 43)
+    local history = panel(page, "Price history", "database", 202.8, 29.9, 43)
     switchRow(history, "learnBrowsing", "Learn from my searches", "Use manual Buy-tab searches to update prices")
-    switchRow(history, "rawScans", "Keep scans for Forever Flip Sync", "Keep full scans for community data")
-    local notices = panel(page, "Auction notices", "bell", 411.8, 29.9, 43)
+    local notices = panel(page, "Auction notices", "bell", 286.2, 29.9, 43)
     switchRow(notices, "alerts", "Deal notifications", "Banner, sound and chat entry")
 end
 
@@ -960,7 +957,7 @@ local function reviewStep(page)
             "Layout",
             function()
                 local space = w.draft.openSimple and "Simple" or "Expert"
-                return L(LOOK_WORDS[w.choice.style or UI.common.interfaceStyle()]) .. " · " .. L(space)
+                return L(LOOK_WORDS[w.choice.style or UI.common.interfaceStyle()]) .. " • " .. L(space)
             end,
         },
         chosen("Money", "moneyStyle", MONEY_WORDS, "coins"),
@@ -983,16 +980,14 @@ local function reviewStep(page)
     })
     review("Scanning", "search", 350.3, "Edit", 4, {
         switched("Background", "backgroundSearch"),
-        switched("Repeat scans", "autoScan", true),
         switched("Sniper", "sniper", true),
         switched("Learn prices", "learnBrowsing"),
-        switched("Keep scans", "rawScans"),
         switched("Deal alerts", "alerts"),
     })
     function page.refresh()
         local title = w.choice.plan and Form.presetName(w.choice.plan) or L("Custom")
         if w.choice.plan and limitsChanged() then
-            title = title .. " · " .. L("Custom")
+            title = title .. " • " .. L("Custom")
         end
         trade.title:SetText(T.caps(title))
         for _, read in ipairs(readers) do
@@ -1038,7 +1033,7 @@ local function changesPage()
         for i = 2, #page do
             local key, name, card = unpack(page[i])
             name = name or Form.SWITCHES[key] and Form.SWITCHES[key][1] or R.field(key).label
-            names[key] = card and L(card) .. " · " .. L(name) or L(name)
+            names[key] = card and L(card) .. " • " .. L(name) or L(name)
         end
     end
     w.changes, w.changeLines = p, {}
@@ -1514,7 +1509,7 @@ local function applyStart()
     end
 end
 
-local SWITCHES = { "backgroundSearch", "autoScan", "sniper", "learnBrowsing", "rawScans", "alerts" }
+local SWITCHES = { "backgroundSearch", "sniper", "learnBrowsing", "alerts" }
 local function applyDraft()
     local s, d = F.db.settings, w.draft
     applyRules()
@@ -1721,7 +1716,7 @@ local function fill(mode)
     local entries = F.changesSince(mode == "update" and F.db.seenVersion or nil, 2)
     local first = entries[1] and entries[1].lines[1]
     w.news:SetShown(mode ~= "first" and first ~= nil)
-    w.news.line:SetText(first and U.brand(F.version) .. " · " .. L(first) or "")
+    w.news.line:SetText(first and U.brand(F.version) .. " • " .. L(first) or "")
     w.fillNotes(entries)
     w.pages[1].layout()
     w.step = nil

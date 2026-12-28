@@ -6,7 +6,7 @@ import unittest
 from test_addon import run
 
 BASE = '''local F=ForeverFlip;local T,UI=F.Trade,F.UI
-F.db.settings.autoScan=false;F.db.settings.sniper=false;F.db.settings.autoVerify=false
+F.db.settings.sniper=false;F.db.settings.autoVerify=false
 F.db.settings.vendorMargin=0
 addItem(2930,'Instant Poison',28,'commodity')
 putBag(0,1,2930,20)

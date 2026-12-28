@@ -44,7 +44,11 @@ jobs:
           path: sync
           persist-credentials: false
 
-      - name: Check both versions before signing
+      - name: Install locked addon and Sync test and build dependencies
+        working-directory: sync
+        run: python -m pip install --require-hashes -r requirements-lock.txt
+
+      - name: Check both versions and run the addon tests before signing
         working-directory: addon
         run: |
           $toc = Get-Content ForeverFlip/ForeverFlip.toc | Select-String '^## Version: *(\S+)$'
@@ -57,11 +61,7 @@ jobs:
             python tools/preview_release.py --check
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          python tools/build.py --output "$env:RUNNER_TEMP/package" --skip-tests
-
-      - name: Install Sync test and build dependencies
-        working-directory: sync
-        run: python -m pip install --require-hashes -r requirements-lock.txt
+          python tools/build.py --output "$env:RUNNER_TEMP/package"
 
       - name: Test Sync
         working-directory: sync
@@ -265,7 +265,7 @@ jobs:
             exit 1
           fi
 
-      # The tagged commit is tested already: by the commit hook of devflow.py release and by CI on main.
+      # The helper job ran the addon suite on this tag with the matching Sync checkout.
       - name: Package
         run: python tools/build.py --output dist --skip-tests
 

@@ -155,10 +155,10 @@ A folder that is a developer's checkout (a link or a `.git` folder inside) is ne
 
 ### Contributing your scans
 
-1. In game, turn on **Settings → Scanning → Keep scans for Forever Flip Sync**. It is off by default. Up to
-   three full scans are retained until the helper acknowledges them, so `/reload` within 45 minutes
-   of scanning. They occupy several megabytes each and are written when the game saves, including
-   `/reload` and logout.
+1. In game, make a full scan. **Settings → Scanning → Send my scan to the community** then lights up. Press
+   **Send**, and after your consent the interface reloads: that writes the scan, several megabytes of it, to
+   the file Sync reads. A scan you do not send never leaves the game and is gone after the next `/reload`
+   or logout. Up to three sent scans wait for the helper.
 2. In the helper, choose **Data sources → GitHub → Sign in**. It shows a short code, copies it and opens
    github.com/login/device: enter the code there and approve the **Forever Flip Sync** app. Sharing
    needs a GitHub account at least seven days old. The app may only create gists of your account
@@ -167,15 +167,16 @@ A folder that is a developer's checkout (a link or a `.git` folder inside) is ne
    user (DPAPI) in the [profile folder](#installation-and-profiles). **Sign out** removes it. To revoke the access on
    GitHub too, see **Settings → Applications → Authorized GitHub Apps**. In a console, `--login` and `--logout` do
    the same.
-3. **Share my full scans publicly** turns on when you sign in through the helper. Each new scan is
+3. **Share my full scans publicly** turns on when you sign in through the helper. Sync picks up each scan you
+   sent by itself: it is
    checked, uploaded to a secret gist of your account, and announced by a **Scan upload: ...**
    issue in the data repository. The repository checks it again and archives it within minutes;
    the helper shows its answer and deletes the gist.
 4. In game, after `/reload`: **Settings → Scanning** shows **Shared by the helper: N of your scans**
    with the age of the newest one, and how many full scans still wait for the helper. Shared scans
    are dropped from the saved file at login. Under **This house** it also shows how many players'
-   scans the published prices rest on (`uploaders` in the market's `status.json`); while full
-   scans are off it adds a line inviting the player to add theirs.
+   scans the published prices rest on (`uploaders` in the market's `status.json`); with a scan
+   ready to send it adds a line inviting the player to add theirs.
 
 A sign-in of the [GitHub CLI](https://cli.github.com) (`gh auth login`), `FF_GITHUB_TOKEN` or a
 `token` in `config.json` also works. The window shows the source and keeps the token hidden.

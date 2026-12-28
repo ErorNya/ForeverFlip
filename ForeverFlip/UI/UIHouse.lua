@@ -635,11 +635,7 @@ local function sell()
     local edited, checking, postStatus, autoQty, autoOf, initialStock, setPrice, qty
     line(form, SIDE, 90.4, mono, theme.caps(L("Sale")))
     local modes = {}
-    for i, mode in ipairs({
-        { "auto", "Best", UI.AUTO_SALE_TIP },
-        { "quick", "Quick", "Uses a competitive price to sell sooner. Your minimum still applies." },
-        { "patient", "Patient", "Aims for a higher price supported by past sales. You may wait longer." },
-    }) do
+    for i, mode in ipairs({ { "auto", "Best" }, { "quick", "Quick" }, { "patient", "Patient" } }) do
         local b = option(mode[2], function()
             F.db.settings.saleMode = mode[1]
             if selected and not checking then
@@ -650,7 +646,9 @@ local function sell()
             p.refresh()
         end)
         b.mode = mode[1]
-        UI.tip(b, mode[2], mode[3], "ANCHOR_TOP")
+        UI.tip(b, mode[2], function()
+            return UI.common.modeTip(mode[1], selected, tonumber(qty:GetText()))
+        end, "ANCHOR_TOP")
         modes[i] = b
     end
     stand(101.8, modes)
@@ -1068,8 +1066,8 @@ local function sell()
         if selected then
             held = totalHeld
                     and totalHeld > available
-                    and string.format(L("In bags %d  ·  Available %d"), totalHeld, available)
-                or string.format(L("In your bags · %d"), available)
+                    and string.format(L("In bags %d  •  Available %d"), totalHeld, available)
+                or string.format(L("In your bags • %d"), available)
         end
         max:SetShown(item ~= nil and item.kind == "commodity" and n ~= available and available > 0 and not posting)
         max.text:SetText(L("Max") .. " " .. available)
@@ -1548,6 +1546,10 @@ function UI.housePage(key)
             p.frame:Hide()
         end
     end
+    -- Without a key the window closes. The server forgets the search, and prices do not wait for the next visit.
+    if not key and pages.buy then
+        pages.buy.forget()
+    end
     if not builders[key] then
         return
     end
@@ -1571,18 +1573,19 @@ F.Engine.listen("houseList", function(isBids)
         pages.mine.arrived(isBids)
     end
 end)
+-- Also while another tab is open: the answer to a search is there when the player comes back.
 F.Engine.listen("houseBrowse", function(rows, first, bidOnly)
-    if pages.buy and UI.win.view == "buy" then
+    if pages.buy then
         pages.buy.browse(rows, first, bidOnly)
     end
 end)
 F.Engine.listen("houseBrowseFailure", function()
-    if pages.buy and UI.win.view == "buy" then
+    if pages.buy then
         pages.buy.failed()
     end
 end)
 F.Engine.listen("houseItemReady", function(id, ok)
-    if pages.buy and UI.win.view == "buy" then
+    if pages.buy then
         pages.buy.itemReady(id, ok)
     end
 end)

@@ -35,20 +35,6 @@ class CheckAllGearTests(unittest.TestCase):
         assert(D.search and D.search.key==target(101))
         ''')
 
-    def test_the_quick_check_does_not_ask_about_gear(self):
-        # An item ID alone names no version of gear, so the server's row for it is empty while the
-        # item is on sale: 14 of 16 queries in a session of 24 December asked for nothing else.
-        run(GEAR + '''
-        local asked
-        C.SearchForItemKeys=function(keys) asked=keys end
-        D.list={{key=target(101),id=20,kind='gear',mode='vendor',exit=10000}}
-        now=now+D.QUICK_AGE+1
-        assert(not D.quickCheck(now) and not asked and D.quickAt==now,'only gear: nothing to ask')
-        D.list[2]={key='c:10',id=10,kind='commodity',mode='vendor',exit=100}
-        now=now+D.QUICK_AGE+1
-        assert(D.quickCheck(now) and #asked==1 and asked[1].itemID==10)
-        ''')
-
     def test_bulk_queries_live_gear_keys_and_does_not_cache_empty_aggregate(self):
         run(GEAR + '''
         D.BULK_MIN=2

@@ -12,6 +12,7 @@
 --   logSound   a sound for an error (default: on), at most once in SOUND_GAP seconds
 --   soundSold  a coin sound when the game says one of the player's auctions sold (default: on)
 --   soundOutbid an alarm when the player is outbid (default: on)
+--   soundUndercut, soundExpired  a check or a scan found an own auction undercut; one ended unsold (default: on)
 --   logTabMade the tab was made once: a tab the player closed is not made again by itself (/ff log
 --              or Settings, Messages makes it again)
 -- A line repeated within REPEAT_GAP seconds counts up (x2, x3) on its entry instead of adding one,
@@ -146,6 +147,9 @@ Log.EVENT_SOUNDS = {
     deal = { setting = "alerts", kit = "AUCTION_WINDOW_OPEN", id = 5274, gap = 0 },
     sold = { setting = "soundSold", kit = "LOOT_WINDOW_COIN_SOUND", id = 120 },
     outbid = { setting = "soundOutbid", kit = "ALARM_CLOCK_WARNING_3", id = 12889 },
+    -- Check prices reads one own item a second, so its undercuts come one after another: one sound for them all.
+    undercut = { setting = "soundUndercut", kit = "MAP_PING", id = 3175, gap = 60 },
+    expired = { setting = "soundExpired", kit = "AUCTION_WINDOW_CLOSE", id = 5275 },
 }
 -- Several sales a second (a stack sold in parts) make one sound; each deal has its own (Deals.alert
 -- already keeps one deal from sounding again).

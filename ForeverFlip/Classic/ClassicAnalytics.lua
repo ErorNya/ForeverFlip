@@ -585,7 +585,7 @@ ForeverFlip.classicWindow(function()
                 .. "  "
                 .. UI.C.dim
                 .. string.format(L("(%d items watched)"), m.items or 0)
-                .. " · "
+                .. " • "
                 .. updated
                 .. "|r"
         )

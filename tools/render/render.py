@@ -623,7 +623,7 @@ class Painter:
 # Auctions for the simulated house: cheap commodities, some gear: a full scan finds deals in them.
 DATA = """
 local s=ForeverFlip.db.settings
-s.autoVerify=false;s.autoScan=false;s.vendorMinDeal=0;s.vendorMinROI=0
+s.autoVerify=false;s.vendorMinDeal=0;s.vendorMinROI=0
 local goods={{'Raw Tooth',695,13,28},{'Rich Oil',13,498,898},{'Garden Stone',10,1566,1999},
  {'Copper Slime',21,100,159},{'Magnetite',173,106,124},{'Swiftthistle',4,345,939},{'Minor Potion',138,68,88},
  {'Thick Hide',32,248,328},{'Linen Cloth',90,60,100},{'Silk Cloth',44,380,520}}

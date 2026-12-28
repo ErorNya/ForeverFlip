@@ -116,10 +116,10 @@ class ProgressTests(unittest.TestCase):
         begin(4096); run(2.5)
         local key, _, _, share=S.progress()
         assert(key=='scan_waiting' and math.abs(share-4096/5000)<.001, tostring(share))
-        local text=string.format(L('Receiving auctions · %d received · %d read'),4096,4096)
-        assert(text=='Receiving auctions · 4096 received · 4096 read')
+        local text=string.format(L('Receiving auctions • %d received • %d read'),4096,4096)
+        assert(text=='Receiving auctions • 4096 received • 4096 read')
         F.Locale.current='uk'
-        assert(L('Receiving auctions · %d received · %d read')=='Отримуємо лоти · отримано %d · прочитано %d')''')
+        assert(L('Receiving auctions • %d received • %d read')=='Отримуємо лоти • отримано %d • прочитано %d')''')
 
 
 class HeldFactsTests(unittest.TestCase):

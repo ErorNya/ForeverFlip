@@ -479,6 +479,11 @@ ForeverFlip.classicWindow(function()
             local prev = view.sellNote:GetText() or ""
             view.sellNote:SetText(prev ~= "" and (prev .. " " .. note) or note)
         end
+        local kept = UI.common.heldNote(" ")
+        if kept then
+            local prev = view.sellNote:GetText() or ""
+            view.sellNote:SetText(prev ~= "" and (prev .. " " .. kept) or kept)
+        end
         view.sellAll:SetText(
             busy(#list > 0 and string.format(L("Sell all (%d): %s"), #list, U.money(total)) or L("Sell all"))
         )

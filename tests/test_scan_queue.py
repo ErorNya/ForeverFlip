@@ -105,9 +105,9 @@ class CheckAllQueueTests(unittest.TestCase):
         assert(outer and outer[1].itemID==30 and outer[1].itemLevel==5)
         ''')
 
-    def test_price_rejections_and_automatic_checks_survive_wallet_gains(self):
-        for automatic, present in [(False, True), (True, True), (True, False)]:
-            with self.subTest(automatic=automatic, present=present):
+    def test_price_rejections_survive_wallet_gains(self):
+        for present in (True, False):
+            with self.subTest(present=present):
                 run(BASE + '''
                 fullScan()
                 local key, last = 'c:10', F.Scan.last
@@ -115,8 +115,7 @@ class CheckAllQueueTests(unittest.TestCase):
                 last.waitVendor[10] = {last.groups[key]}
                 auctions = {}
                 ''' + ('addAuction(10,5000,8)' if present else '') + '''
-                ''' + ('now=now+D.QUICK_AGE+1; assert(D.quickCheck(now))' if automatic else
-                       "assert(D.startBatch('deals:all',{key,'i:30'},true)==2)") + '''
+                assert(D.startBatch('deals:all',{key,'i:30'},true)==2)
                 browseAnswer()
                 D.step()
                 assert(not D.get(key) and not F.Trade.scanPrice(key))
@@ -451,7 +450,7 @@ class CheckAllQueueTests(unittest.TestCase):
         assert(S.startQuick())
         D.step()
         assert(not D.search)
-        now = now + D.QUICK_AGE
+        now = now + 120
         D.step()
         assert(not D.search and not D.preFlight())
         S.quick.done = true

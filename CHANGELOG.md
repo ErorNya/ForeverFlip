@@ -9,8 +9,44 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Send my scan to the community, in Settings → Scanning.** The button lights up after a full scan. It asks first, then reloads the interface,
+  because the game writes files only then. Forever Flip Sync takes the scan from there and puts it on GitHub under your account. This replaces Keep scans
+  for Forever Flip Sync: nothing is saved for Sync until you press the button. Scans the old setting kept are still shared.
+- **A merchant no longer gets what a quest or an equipment set needs.** Sell to vendor, Sell junk and Gear I can't use sold such things with the
+  rest. Now they leave the pieces of your equipment sets and as many units as the quests in your log ask for. The merchant window says how many items
+  stay and names them on hover. To sell one of them all the same, choose Vendor for it on Selling → For sale.
+- **Search for several items at once on Buy.** Type their names with ; between them, such as copper ore; tin ore. All of them come into one list. The
+  auction house takes one name at a time, so each name adds about a second, and the line under the list counts them.
+- **Buy remembers your last 8 searches.** They open under the search line when you click into it, and a click repeats one. Clear forgets them.
+- **A sound when somebody undercuts you and one when your auction ends unsold.** The game does not tell about an undercut, so that sound comes when Check
+  prices, Check all or a scan finds it, once a minute at most. Items you keep or ignore make none. Both sounds are on, also after an update, and each has
+  a switch in Settings → Alerts.
+- **The buttons Quick, Best and Patient tell their price.** Hover one in Selling, Sell or Simple mode to see what it would ask for the
+  selected item now, how likely that sells and in how many hours, or on how many of the last days the item was at that price.
+
 ### Fixed
 
+- **A full scan starts only when you press the button.** The setting Repeat full scans while the auction house is open is gone with
+  all it did. A scan it started could end up without an answer, because the server allows one in 15 minutes for the whole account.
+- **The Full scan button counts down after another addon's scan too.** It shows the time that is left and offers Quick scan meanwhile,
+  and its hint names the addon. Forever Flip used to join such a scan and read it as its own, so a scan seemed to start by itself and stop
+  halfway. Now it leaves it alone.
+- **Stop scan ends the scan for good.** It could go on when you opened the auction house again.
+- **Quick, Best and Patient ask different prices when there is a reason to.** Patient was judged by what sells within one listing of a day at most, so for
+  most items it had no higher price to offer, and Best looked at three or four prices only. Now Quick wants the money soon and goes in front of
+  a small cheap lot when that sells sooner. Best brings the most from one listing and often stands just under a higher seller.
+  Patient asks a price that likely sells if you post again for three days, or one the item was at on half of the last 14 days. When
+  nothing backs a higher price the modes still agree, and the hint says so.
+- **The word for Best fits its button in Ukrainian.** The price row on Selling cut it off.
+- **You can paste a scan again after a broken import.** An empty scan could count as received and keep out the complete one.
+  A repeated message can no longer join missing parts. A section with a different auction house or the wrong item count
+  cannot complete a shared scan.
+- **Cancel undercut and Answer next pass over items you keep or ignore.** They cancelled such an auction and you lost the deposit, though Post next and
+  Post all would not put the item up again. The auction stays on Undercuts with the word kept or ignored, and you can still answer it there
+  yourself. An ignored item you bought to resell is answered as before.
+- **Sell junk leaves grey boxes you have not opened.** Only Sell to vendor did.
 - **Remove purchase no longer marks stock you bought later as sold.** If you had sold the item before you bought more of it, the later purchase took
   over that sale: the journal showed it as sold out while its units were in your bags, and their real sale was missing from the row. A sale now
   goes only to units you had by then.
@@ -32,19 +68,54 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The tooltip title shows the auction house's name in Ukrainian.** On an English client every letter of it was an empty square, because the title
   was drawn with only the English part of the game's font. Results on the Analytics page of Classic had the same squares.
 - **Classic writes the auction house's name in capitals in Ukrainian too.** Only its first letters were large.
+- **The dots between values are dots in Ukrainian.** The game's Cyrillic font has no such sign, so the line of a running scan and other texts in
+  Classic showed empty squares, and so did the arrows in four messages. The dots are a little larger now, in Modern too.
+- **Between houses names its items in Classic.** After a login or `/reload` the rows had only an icon, because the page did not ask for a name again
+  once the game had loaded the item.
+- **Gear shows its proper name and the colour of its quality.** My bids could list "sacred cloth leggings" in small white letters, because the bid was
+  sent before the game had loaded the item. Gear in My list, the journal and the hidden items was white too.
+- **Buy keeps the prices you searched for while you look at another tab.** After a visit to Auctions the list went back to your last full scan: a
+  scroll found at 2s 10c stood there for 2s 46c, and some items were gone. An answer that arrives behind another tab is kept now too. Before a search
+  the line under the list says that these are saved prices.
+- **An item found by a full scan is listed on Buy at its lowest price.** Offers from Deals stood there at the average of all their lots.
+- **The number beside a category on Buy says when it is not the whole number.** The auction house sends its list page by page, so Ammo could say 1
+  where the category held 22. Such a count has a + until you scroll down to the last page.
+- **The large icon of an item tooltip no longer covers the Available column on Buy.** Beside a row it stands above the tooltip now.
+- **The numbers on the Levelling and Crafting tabs follow the page.** Levelling still said 30 steps after you planned a route of 37.
+- **The hint of a setting no longer covers its open list.** On Levelling the hint of Route hid the choice Fastest.
+- **Materials on Levelling name the reserve.** The recipes under a material added up to less than Need, because the plan buys some more for crafts
+  that give no skill point. That part has a line of its own.
+- **Last full scan in Settings → Data is the scan of this auction house.** It showed when your account last asked for a scan anywhere, so it could say 22
+  hours where the menu said 25.
+- **More messages are in Ukrainian.** The note about offers hidden by Minimum sale chance and five other texts came in English.
+- **A few messages say what happened.** After the auction house threw a request away, or in Classic after you cancelled a queued scan, you saw a word
+  such as scan_cancelled.
 
 ### Changed
 
+- **A full scan takes more memory until the next one or a `/reload`,** about 8 to 11 MB for a large house, because any scan can be sent to the
+  community now.
 - **The addon holds less memory while you stay at the auction house after a full scan.** A minute after the scan it packs the item records away, which
   it used to do only once you left. On a house of 243,000 auctions it held 158 MB 17 minutes after the scan where it held 281 MB, measured outside
   the game. The scan itself works about half a second longer.
 - **The Buy list of Simple mode costs less while nothing changes.** Its countdowns move every second, and every second all offers went through
   the filters again. Now that happens after a change and every ten seconds. With 5,300 offers a quiet minute took 0.26 seconds of work instead of 0.67.
+- **The item tooltip in Classic has one line beside its title and its X.** It had two.
 
 ### Development
 
+- **Developer builds can run checks in the game with `/ff qa on` and `/ff qa run all`.**
+  Copy the session with `/ff qa export` before a reload. The release build leaves QA off.
+- **The release job runs the addon tests on the tag before building Sync.** The simulated auction house now waits for
+  the request hook before returning another addon's scan, so the hook can read the previous list.
 - A scan keeps the daily prices behind a Sale chance (`saleBooks`, `quote.history`) as one string for each item. They were 94,000 small tables,
   36 MB of the saving above. Books saved earlier still load.
+- A redraw checks the figures of a market reset once and asks the cheap limits first, and a scan writes the daily prices without a call for each number.
+  In the simulated client a redraw takes 6 to 8% less and a full scan 6% less, with the same deals and saved file.
+- Outside Deals the number beside Deals can be about two seconds old, because counting every deal took most of a redraw of Settings. A new scan, a deal
+  that left and a change of auction house still show at once.
+- The check of an old list (`Deals.quickCheck`) and the `auto` source of a search are gone, because nothing started them any more. So are 28 translations
+  of texts the addon no longer shows.
 
 ## [3.9.0-beta.1] - 2026-12-26
 

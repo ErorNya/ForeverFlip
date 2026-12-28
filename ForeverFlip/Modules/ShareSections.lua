@@ -184,11 +184,14 @@ function S.sectionBegin(data)
     end
     local ctx = { snap = scan.snap, text = text, left = S.dec(items), id = 0, from = {}, to = {} }
     for size in sizes:gmatch("[^,]+") do
+        if #ctx.to == COLUMNS then
+            return nil
+        end
         ctx.from[#ctx.from + 1] = pos
         pos = pos + S.dec(size)
         ctx.to[#ctx.to + 1] = pos - 1
     end
-    return #ctx.to == COLUMNS and pos == #text + 1 and ctx or nil
+    return ctx.left > 0 and #ctx.to == COLUMNS and pos == #text + 1 and ctx or nil
 end
 
 local function take(ctx, column)
@@ -244,6 +247,12 @@ function S.sectionSome(ctx, done)
         end
         if done and done() then
             return nil
+        end
+    end
+    -- An understated item count would mark a partial scan complete and block a retry.
+    for column = 1, COLUMNS do
+        if ctx.from[column] ~= ctx.to[column] + 1 then
+            return false
         end
     end
     return true

@@ -233,12 +233,12 @@ function F.observedTimes(series)
         local unit = series.unit
         local at = math.floor(point.t / unit) * unit
         local when = date(unit == 3600 and "%d.%m %H:%M" or "!%d.%m", at)
-        return when .. "  ·  " .. U.exactMoney(point.v)
+        return when .. "  •  " .. U.exactMoney(point.v)
     end
     -- With only lows available, compare lows to lows and say which series was used.
-    local source = usual and "" or (imported and "Auctionator" or L("Cheapest")) .. "  ·  "
+    local source = usual and "" or (imported and "Auctionator" or L("Cheapest")) .. "  •  "
     if #points == 1 then
-        return source .. L("Only one price") .. "  ·  " .. observed(points[1])
+        return source .. L("Only one price") .. "  •  " .. observed(points[1])
     end
     local low, high = points[1], points[1]
     for i = 2, #points do
@@ -251,20 +251,20 @@ function F.observedTimes(series)
         end
     end
     if high.v == low.v then
-        return source .. L("Same price") .. "  ·  " .. U.exactMoney(low.v)
+        return source .. L("Same price") .. "  •  " .. U.exactMoney(low.v)
     end
     return L("Best time to buy")
-        .. "  ·  "
+        .. "  •  "
         .. source
         .. L("Observed low")
-        .. "  ·  "
+        .. "  •  "
         .. observed(low)
         .. "\n"
         .. L("Best time to sell")
-        .. "  ·  "
+        .. "  •  "
         .. source
         .. L("Observed high")
-        .. "  ·  "
+        .. "  •  "
         .. observed(high)
 end
 
@@ -277,7 +277,7 @@ function F.historySummary(key, h, now, series, top, imported, most)
     end
     if imported and series.auctionator and #series.usual == 0 and #series.cheap == 0 then
         if sales then
-            return L("Auctionator daily lows") .. "  ·  " .. green
+            return L("Auctionator daily lows") .. "  •  " .. green
         end
         return L("Auctionator daily lows. Sales and demand are unknown.")
     end

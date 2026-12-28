@@ -274,6 +274,7 @@ end
 -- The pack lists both newest first, so the reading stops at the first older one. The text is read in
 -- place: cutting it into records made about 5 KB of garbage an item, 200 MB at a login. The patterns
 -- name the characters: %w and %d ask the C library about each one, up to twenty times slower.
+local DAY_ROW = "^([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()"
 local function dayRecords(text, noSales, site, since, pool)
     local days = pool and pool.days or {}
     if pool then
@@ -379,8 +380,7 @@ local function dayRecords(text, noSales, site, since, pool)
                 after = stop + 1
             end
         end
-        local o, min, m, n, s, to =
-            text:match("^([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", pos)
+        local o, min, m, n, s, to = text:match(DAY_ROW, pos)
         local offset = to == after and S.dec(o)
         if newDays and U.finite(offset) and offset >= F.Scan.DAYS + newDays then
             break
@@ -484,8 +484,26 @@ local scanRow = {
     end,
 }
 
-local ITEM = "^([^,]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+)()"
-local ITEM_DAYS = "^([^,]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z./]*)()"
+local ITEM = "^([^,;]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+)()"
+local ITEM_DAYS = "^([^,;]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z]+),([0-9A-Za-z./]*)()"
+local function completeDays(text)
+    if not text or text == "" then
+        return true
+    end
+    local pos = 1
+    while pos <= #text do
+        local nextRow = select(6, text:match(DAY_ROW, pos))
+        if nextRow == #text + 1 then
+            return true
+        end
+        if not nextRow or text:byte(nextRow) ~= 47 then
+            return false
+        end
+        pos = nextRow + 1
+    end
+    return false
+end
+
 function S.decodeSome(ctx, done, limit)
     local body = ctx.body
     while ctx.pos <= #body do
@@ -502,7 +520,12 @@ function S.decodeSome(ctx, done, limit)
             key, m, min, n, days = nil
         end
         key = key and unesc(key)
-        if key and canonical(key) then
+        local valid = key and canonical(key)
+        if ctx.strict and (not valid or stop == #body or not completeDays(days)) then
+            ctx.damaged = true
+            return true
+        end
+        if valid then
             key = U.currentKey(key)
             local items = ctx.snap.items
             local i = #items + 1
@@ -1814,6 +1837,9 @@ local function stepOutbox(now)
         local text = m.total and nextPart(m) or m.text
         how = outcome(pcall(C_ChatInfo.SendAddonMessage, S.PREFIX, text, m.channel, target))
     end
+    if F.qaSession then
+        F.qaSession.sent(how)
+    end
     if how == "wait" then
         S.allowance, S.nextSend = 0, now + S.PACE
         S.slowUntil = whisper and now + S.SLOW or S.slowUntil
@@ -2053,7 +2079,7 @@ function S.onMessage(prefix, text, channel, sender)
     end
     local stream = r.stream
     if r.held and not (stream and (stream.broken or stream.left > 0 and not stream.refused)) then
-        r.last, r.parts = now, {}
+        r.last, r.parts, r.got = now, {}, 0
         return
     end
     if not r.parts[seq] then
@@ -2106,7 +2132,7 @@ local function mergeSection(stream, snap)
         end
         return merge
     end
-    if ownScope(snap.scope) ~= merge.snap.scope or snap.at ~= merge.snap.at then
+    if not house(snap.scope) or ownScope(snap.scope) ~= merge.snap.scope or snap.at ~= merge.snap.at then
         return nil
     end
     snap.scope = merge.snap.scope
@@ -2173,7 +2199,17 @@ function S.work()
     end
     if w.stage == "decode" then
         -- The days of an item stay text until it is merged: as tables they held 57 MB for one house.
+        w.ctx.strict = true
         if not S.decodeSome(w.ctx, done, math.huge) then
+            return
+        end
+        if w.ctx.damaged or #w.ctx.snap.items == 0 then
+            -- A paste reserves its time at the click. Let the player paste the whole scan again.
+            if w.merge then
+                unread(w.merge)
+                F.Engine.notify("share_invalid")
+            end
+            S.working = nil
             return
         end
         w.merge = w.merge or S.mergeBegin(w.ctx.snap, w.from, w.how)
@@ -2219,13 +2255,16 @@ end
 -- Import of a pasted text. Returns true when it is a scan the history lacks, or nil and a reason. Its
 -- items are then read a slice per frame (S.work): the 34,000 of one house took seconds in one go.
 function S.import(text)
+    if type(text) ~= "string" or U.secret(text) then
+        return nil, "share_invalid"
+    end
     text = mendTime((text:gsub("||", "|")))
     local packed = S.unpackBegin(text)
     if packed then
         text = S.unpackSome(packed)
     end
     local ctx = S.decodeBegin(text)
-    if not ctx then
+    if not ctx or ctx.pos > #ctx.body then
         return nil, "share_invalid"
     end
     local merge, why = S.mergeBegin(ctx.snap, "text", "import")

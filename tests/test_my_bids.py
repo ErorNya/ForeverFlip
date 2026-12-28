@@ -159,6 +159,16 @@ class MyBidsTests(unittest.TestCase):
         live(700, 650, 'Player-1')
         assert(c.bids[77] and c.bids[77].key == 'i:30' and c.bids[77].native)''')
 
+    def test_the_live_list_corrects_a_name_taken_from_the_items_key(self):
+        run(BIDS + '''c.bids[77].key, c.bids[77].name = 'g:30:linen bag', 'linen bag'
+        myBids = { { auctionID = 77, itemKey = { itemID = 30 }, itemLink = link(30, 'Linen Bag'), minBid = 650,
+            bidAmount = 500, buyoutAmount = 0, timeLeft = 1, bidder = 'Player-1' } }
+        fire('BIDS_UPDATED')
+        assert(c.bids[77].name == 'Linen Bag', c.bids[77].name)
+        myBids[1].itemLink = link(30, '')
+        fire('BIDS_UPDATED')
+        assert(c.bids[77].name == 'Linen Bag', 'a link without its name changes nothing')''')
+
     def test_the_page_lists_the_bids_and_answers_the_selected(self):
         run(BIDS + '''live(700, 650, 'Player-2')
         UI.show('mybids'); UI.refresh()

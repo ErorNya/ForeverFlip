@@ -194,15 +194,26 @@ class GearSearchTests(unittest.TestCase):
 
 
 class FullScanTests(unittest.TestCase):
-    def test_a_full_scan_another_addon_starts_is_caught_by_the_call(self):
-        run(SETUP + REAL_HOOKS + '''local S = ForeverFlip.Scan
+    def test_a_full_scan_another_addon_starts_counts_down_on_the_button(self):
+        run(SETUP + REAL_HOOKS + '''local F = ForeverFlip
+        local S, UI = F.Scan, F.UI
+        enableBrowse()
+        UI.show('deals')
         C_AuctionHouse.ReplicateItems()
-        assert(S.busy() and ForeverFlip.Engine.message == 'scan_other')
-        assert(S.cooldown() > 800, 'the account window is used')
-        fire('REPLICATE_ITEM_LIST_UPDATE')
-        local n = 0
-        while S.busy() do run(0.05); n = n + 1; assert(n < 20000) end
-        assert(ForeverFlip.Deals.get('c:10'))''')
+        assert(not S.busy() and F.Engine.message == 'scan_other')
+        assert(S.cooldown() == S.COOLDOWN, 'the window of the account is used')
+        now = now + 20
+        UI.refreshStatus()
+        assert(UI.scanCaption() == 'Quick scan (full 15:00)', UI.scanCaption())
+        assert(UI.scanReady())
+        assert(UI.common.scanHint():find('started the last full scan.', 1, true), UI.common.scanHint())
+        calls = {}
+        UI.scanClick()
+        assert(F.Sniper.quick and not lastCall('ReplicateItems'), 'a click is a quick scan meanwhile')
+        now = now + S.COOLDOWN
+        F.Sniper.quick = nil
+        assert(UI.scanCaption() == 'Full scan')
+        assert(S.start() and not F.db.scanOther, 'and then a scan of our own')''')
 
     def test_our_own_scan_is_not_taken_for_another_addons(self):
         run(SETUP + REAL_HOOKS + '''ForeverFlip.Engine.message = nil

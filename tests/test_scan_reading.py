@@ -4,7 +4,7 @@ import unittest
 
 from test_addon import SETUP, run, runtime
 
-BASE = '''ForeverFlip.db.settings.autoVerify=false;ForeverFlip.db.settings.autoScan=false
+BASE = '''ForeverFlip.db.settings.autoVerify=false
 ForeverFlip.db.settings.sniper=false
 local F,S,M,U=ForeverFlip,ForeverFlip.Scan,ForeverFlip.Market,ForeverFlip.Util
 '''
@@ -111,16 +111,6 @@ class WaitingTests(unittest.TestCase):
         while S.busy() do run(0.05) end
         assert(not (S.last and S.last.scope==neutral), 'the Alliance list is not the neutral house')
         assert(not F.Data.market(F.db,neutral).history['c:10'])''')
-
-    def test_the_automatic_scan_starts_while_the_throttle_is_stuck(self):
-        run(SETUP + '''local F=ForeverFlip
-        F.db.settings.autoScan=true
-        throttleReady=false -- the client's throttle stuck on "not ready"
-        calls={}
-        run(21)
-        local n=0
-        for _,c in ipairs(calls) do if c[1]=='ReplicateItems' then n=n+1 end end
-        assert(n==1, 'the stuck allowance goes to the scan itself: '..n)''')
 
 
 class ReadingTests(unittest.TestCase):
@@ -315,7 +305,6 @@ class RawTests(unittest.TestCase):
         lua = runtime()
         lua.execute(SETUP + '''enableTimeLeft()
         local F,S=ForeverFlip,ForeverFlip.Scan
-        F.db.settings.rawScans=true
         F.Raw.SLICE=%d
         for i=1,13 do addAuction(10,60+i,1) end
         assert(S.start()); fire('REPLICATE_ITEM_LIST_UPDATE')
@@ -324,7 +313,7 @@ class RawTests(unittest.TestCase):
             if S.job.raw then most=math.max(most,#S.job.raw) end
             run(0.05)
         end''' % slice_lines)
-        s = lua.eval('ForeverFlipRaw.scans[1]')
+        s = lua.eval('ForeverFlip.Raw.fresh')
         return lua.eval('most'), (s.count, s.seal, s.rows)
 
     def test_lines_are_joined_in_slices_while_read(self):

@@ -142,8 +142,8 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 - **Ignore seller:** hide offers in Deals, Sniper and Bids when every owner is ignored.
   Restore sellers in Settings. Their prices still count when listing your own goods.
 - **Full scans:** Forever Flip reads the auction house in small batches. The server allows one full
-  scan every 15 minutes. You can repeat scans automatically while the auction house is open.
-  Forever Flip can also read scans requested by other addons.
+  scan every 15 minutes, and each one starts with your click. If another addon used it, the button
+  counts down the rest of that time and offers **Quick scan** meanwhile.
 - **Fast sniper:** browse rounds read the lowest price of every item in seconds; hot items and your
   shopping list are re-read 100 at a time; every suspicious price is checked at once. Equipment can
   be left out.
@@ -167,7 +167,8 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 
 - **Selling safeguards:** undercut by a step or a percent, global minimum and maximum price limits,
   hold below the minimum when selected, and never post below your break-even.
-- Choose **Best**, **Quick** or **Patient** for the price. Set a duration or let **Best** pick it.
+- **Quick**, **Best** or **Patient**: sell soon, earn the most from one listing, or hold out for
+  a higher price over three days. The hint of each button shows its price and chance. Set a duration or let **Best** pick it.
   Type your own price to see how it changes **Sale chance** for the selected item.
 - **Post next bought / Post all** use the selected price mode and duration, one click per item.
 - **Cancel undercut:** cancels undercut auctions one by one, only when the repost still pays.

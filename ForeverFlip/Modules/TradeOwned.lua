@@ -661,6 +661,17 @@ local function worthRelisting(a)
     return kept.worth
 end
 
+-- Why no posting queue would put the item back on sale, nil when one would: the player keeps it, or ignores it and
+-- did not buy it to resell. The buttons that take the next auction pass over it, since a cancel would only lose
+-- the deposit.
+function T.noRepost(key)
+    if T.hidden(key) then
+        return "kept"
+    end
+    local p = char().positions[key]
+    return F.Shopping.blocked(key) and not (p and (p.qty or 0) > 0) and "ignored" or nil
+end
+
 -- Undercut own auctions worth reposting: the repost price would still reach the item's floor.
 function T.undercutList()
     local out = {}
@@ -669,7 +680,7 @@ function T.undercutList()
         if T.cancelSent(a.auctionID) then
             status = nil -- cancelled, until a list shows the cancel refused
         end
-        local item = status == "undercut" and U.parseKey(a.key)
+        local item = status == "undercut" and not T.noRepost(a.key) and U.parseKey(a.key)
         if item then
             local floor = T.floorFor({ key = a.key, kind = item.kind })
             if (not floor or T.answerPrice(cheapest, floor) >= floor) and worthRelisting(a) then
@@ -839,7 +850,8 @@ function T.silentChecks()
     return n
 end
 
--- A chat line for each own auction a check or a scan shows undercut, once per item and price.
+-- A chat line for each own auction a check or a scan shows undercut, once per item and price. They sound too,
+-- except an item no posting queue would put up again: there is nothing to answer.
 -- `key` (optional): that item's only.
 T.toldUndercut = {}
 local function noticeNamed()
@@ -862,6 +874,9 @@ function T.noticeUndercuts(key)
                     F.AH.onItemInfo(U.parseKey(a.key).id, noticeNamed)
                 else
                     T.toldUndercut[told] = true
+                    if not T.noRepost(a.key) then
+                        F.Log.sound("undercut")
+                    end
                     tell(
                         string.format(
                             F.Locale.text("Undercut: %s. Yours %s, another seller %s."),

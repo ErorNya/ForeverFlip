@@ -6,6 +6,21 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.9.0-beta.2",
+        lines = {
+            "A full scan starts only when you press the button, and the button counts down after another addon's scan too.",
+            "Send my scan to the community in Settings, Scanning hands a full scan to Sync. Before that nothing is saved for it.",
+            "Quick, Best and Patient ask different prices when there is a reason to. Hover one to see its price and chance.",
+            "Selling to a merchant leaves what your quests and equipment sets need.",
+            "Buy searches for several items at once when you type ; between their names, and it remembers your last 8 searches.",
+            "Buy keeps the prices you searched for while you look at another tab.",
+            "A sound tells you when a check or a scan finds you undercut, and another when an auction ends unsold. Settings, Alerts has both.",
+            "Cancel undercut and Answer next pass over items you keep or ignore.",
+            "Remove purchase no longer changes stock you bought or crafted later.",
+            "The addon holds less memory while you stay at the auction house after a full scan.",
+        },
+    },
+    {
         version = "3.9.0-beta.1",
         lines = {
             "Deals shows one Sale chance for everything you have to sell, and Selling updates it as you change the price or duration.",

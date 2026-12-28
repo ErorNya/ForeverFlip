@@ -333,7 +333,7 @@ The canonical field-level contract remains `docs/settings-ui-implementation-spec
 The visible Settings order is `Profile`, `Buying`, `Selling`, `Scanning`, `Alerts`, `Interface`, `Tooltips`, `Shortcuts`, `Data`.
 
 - Profile shows Balanced, Opportunity, All Deals, Capital guard and Vendor hunter. Safe start is hidden but its legacy key remains readable. Hardcore is displayed as Capital guard while the stable key remains `hardcore`.
-- All Deals is a red card with the text `Very High Risk`, `No limits · All strategies`, all seven strategies enabled and every safety limit disabled or explicitly unlimited according to the Rules contract.
+- All Deals is a red card with the text `Very High Risk`, `No limits • All strategies`, all seven strategies enabled and every safety limit disabled or explicitly unlimited according to the Rules contract.
 - Buying contains the filters for Deals, checks, Market reset, Strategies in All, purchase limits and vendor safeguards.
 - Selling contains price protection, inventory reserve, My auctions, Undercuts, market limits and visibility.
 - Scanning contains scan, verify, sniper, learning, raw scan and Sharing controls.

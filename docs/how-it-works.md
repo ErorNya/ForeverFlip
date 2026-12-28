@@ -127,8 +127,8 @@ existing report with prices confirmed by exact searches. It can also include cha
 scan named. A site import without a list of changes waits for the next full update. Opening a page
 or reading its count starts no comparison. The reports last until logout or reload.
 
-If another addon requests a full scan, Forever Flip reads the same result and treats the 15-minute
-window as used. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
+If another addon requests a full scan, Forever Flip counts the 15-minute window from that request and
+leaves the result to that addon. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
 event that announces the answer is not always sent.
 
 ## Auction houses and the cut
@@ -622,7 +622,7 @@ are booked with mode `disenchant` and are kept out of Post next bought.
 ### Ignored items
 
 An ignored item (Ignore item, kept in `F.db.ignored`) never becomes a deal, a sniper candidate, a bid
-candidate or part of Post all.
+candidate or part of Post all. Cancel undercut and Answer next pass over its auctions unless it is in stock to resell (`T.noRepost`).
 
 ### Between houses
 
@@ -911,12 +911,22 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   its cap. The queues use it and the Sell page fills it in; a typed quantity is posted as typed.
 - **Hidden from the queues** (`T.concealed`): items without a usual price or below their floor, when the
   switches ask for it. Stock bought for a merchant is never hidden.
-- **Price per unit** (`T.salePlan`) starts at the competitive price for Quick. Patient tries the
-  14-day median or the upper range of past sales, within the price limits. If the estimated chance
-  is below 10%, it tries lower observed levels down to Quick. Best compares the distinct prices
-  between Quick and Patient, including the usual price and the median and upper quartile of sales.
-  When only Est./day is available, waiting must add at least 10% and the quantity must fit within
-  two days of demand. A typed price replaces the choice for just this item.
+- **Price per unit** (`T.salePlan`). All three modes start from the competitive price and never go below the
+  floor or what a merchant pays.
+  - **Quick** brings the most money expected within the middle duration (8 hours on WoW Forever, 24 on Retail) or the one
+    chosen. It compares the competitive price with a step under each cheaper lot the competitive
+    price passes over, except single decoys far below the usual price.
+  - **Best** brings the most money expected from one listing: price × Sale chance, less the lost deposits, plus what unsold
+    stock is still worth. It compares the competitive price, the usual price, the median and the upper
+    quartile of sales, and up to five prices one step under listed lots. It asks at most what buyers have
+    paid, or without sales the 14-day median. When only Est./day is available, waiting must add at least
+    10% and the quantity must fit within two days of demand.
+  - **Patient** is the highest price above Best with a Sale chance of at least 50% within 72 hours of posting again, or
+    the 14-day median when the item was at that price or higher on at least half of the known days and still
+    was within the last three. At least five days must be known, and the price must bring more than
+    Best after the deposits of all the posts it takes. Without such a price Patient asks what Best asks.
+
+  A typed price replaces the choice for just this item. `T.modePlan` gives all three for the hints of the buttons.
 - **Duration** (`T.durationFor`) uses the chosen listing time, normally 2, 8 or 24 hours on
   WoW Forever and 12, 24 or 48 hours on Retail. **Best** compares the deposits expected to be
   lost before a sale at each duration. It uses the player's posting or sale history when available.
@@ -933,7 +943,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
 - **Cancel undercut** (`T.undercutList`, `T.cancelNextUndercut`): an undercut auction is offered for
   cancelling only if its repost price (the undercut of the cheapest other seller) still reaches the
   item's floor, and with `relistGain` set only if a new post is expected to bring that much more than
-  waiting. Each click cancels one. The deposit and fee a cancel loses are booked once the next
+  waiting. Items no posting queue would put up again are passed over (`T.noRepost`: kept ones, and ignored ones without stock to resell). Each
+  click cancels one. The deposit and fee a cancel loses are booked once the next
   list of your auctions no longer shows it (or its mail comes); a cancel the server refused or dropped
   books nothing and the auction can be cancelled again. The list of your auctions is refreshed even
   while checks wait in the queue.
@@ -980,7 +991,11 @@ with it. The chat line is still read for a client that sends it. A notice told b
   the Sell to vendor button are booked by it and only matched. Purchases from a merchant are booked
   as their units reach the bags ([Merchant offers](#merchant-offers)).
 - **Sell junk** (`Trade.junkList`): grey items (quality 0) a merchant pays for, sold through the same paced queue as Sell to
-  vendor. Kept items, items the player sends to the auction house and stock of another route stay.
+  vendor. Kept items, items the player sends to the auction house, unopened boxes and stock of another route stay.
+- **Quests and equipment sets at a merchant** (`keeper` in `TradeVendor.lua`): the three sale lists leave a slot the game counts to an equipment
+  set (`Compat.inEquipmentSet`) and the units the quest log asks for (`Compat.questItems`). The game gives an objective's item only as text, so it is
+  matched by name. An objective already filled counts too, because the quest still takes the items. The route Vendor and stock bought for a merchant
+  go first. `Trade.heldNames` lists what stayed.
 - **Alt + Left-click in the bags** (`Compat.onBagClick`, `Engine.keepClick`): a post-hook of `HandleModifiedItemClick` that reads
   the slot of the clicked item and adds its key to the kept items, or takes it off. The click is the setting `keepClick`. The
   default one is left alone at the auction house or a mailbox when a loaded addon uses it there (`Compat.altClickTaken`,

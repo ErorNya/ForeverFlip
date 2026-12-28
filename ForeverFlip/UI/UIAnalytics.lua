@@ -410,7 +410,7 @@ function UI.refreshStats()
         measured
             or UI.marketAge
             or string.format(
-                L("7 days · Closed sales %s · In stock %s · Stale items (3+ days) %d"),
+                L("7 days • Closed sales %s • In stock %s • Stale items (3+ days) %d"),
                 UI.signed(sum.profit),
                 U.money(sum.held),
                 stale
@@ -542,7 +542,7 @@ function UI.common.reportAge(status, working)
         return L(working)
     end
     local age = status.at and string.format(L("Last calculated %s"), F.UI.age(status.at)) or L("Not calculated yet")
-    return status.pending and age .. "  ·  " .. L("Update pending") or age
+    return status.pending and age .. "  •  " .. L("Update pending") or age
 end
 
 -- By item owns the market panel. Opening Overview must not start a house-wide sweep.
@@ -1270,7 +1270,7 @@ local function paintHours(o, r)
     end
     o.hourReadout:SetText(
         hour and hourSummary(hour, counts[hour] or 0)
-            or best and string.format(L("Best hour · %02d:00 · %d sold"), best, most)
+            or best and string.format(L("Best hour • %02d:00 • %d sold"), best, most)
             or ""
     )
     local card = tonumber((o.hoursCard:GetWidth())) or 0
@@ -1530,7 +1530,7 @@ function UI.analyticsTiles(r, portfolio)
         U.tileMoney(r.profit),
         r.profit < 0 and rgb.red or nil,
         (sales == 1 and L("1 sale") or string.format(L("%d sales"), sales))
-            .. " · "
+            .. " • "
             .. L(days == 1 and "today" or days == 7 and "7 days" or "30 days")
     )
     tiles[2]:set(listed > 0 and U.tileMoney(portfolio.onSale) or "—", nil, string.format(L("%d auctions"), listed))
@@ -1666,7 +1666,7 @@ refreshMarket = function(days)
             .. "  "
             .. UI.C.dim
             .. string.format(L("(%d items watched)"), m.items or 0)
-            .. " · "
+            .. " • "
             .. updated
             .. "|r"
     )

@@ -5,7 +5,7 @@ from test_addon import runtime
 
 SETUP = '''
 local F, D, UI = ForeverFlip, ForeverFlip.Deals, ForeverFlip.UI
-F.db.settings.autoVerify=false;F.db.settings.autoScan=false;F.db.settings.sniper=false
+F.db.settings.autoVerify=false;F.db.settings.sniper=false
 local function deal(id, mode)
     addItem(id,'Item '..id,100,'commodity')
     return {key='c:'..id,id=id,kind='commodity',link=link(id),mode=mode or 'vendor',

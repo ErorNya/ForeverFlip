@@ -60,6 +60,71 @@ function T.keepsTool(key, id, kept)
     return true
 end
 
+-- What the player needs stays out of a sale made with one click: a piece of an equipment set, and as many units as
+-- the quests in the log ask for. A stack goes whole, so one that would take a needed unit stays. An item the
+-- player sends to a merchant goes all the same. This makes the check for one list: true, the stack stays.
+-- `items`: the bags. `stock`: stacks bought for a merchant, which leave whatever the quests ask for.
+local held = {} -- list -> the names it left in the bags (T.heldNames)
+-- The quest log is read once a frame: the merchant page makes three lists at each unit bought.
+local questFrame, questItems
+local function questsAsk()
+    local t = GetTime and GetTime()
+    if not t or t ~= questFrame then
+        questFrame, questItems = t, F.Compat.questItems()
+    end
+    return questItems
+end
+local function keeper(what, items, stock)
+    local asked, spare, names, told = nil, {}, {}, {}
+    held[what] = names
+    -- Units of the item in the bags beyond what the quests take.
+    local function beyond(key, need)
+        local units = -need
+        for _, b in ipairs(items) do
+            if b.key == key and not (stock and stock[b]) then
+                units = units + b.count
+            end
+        end
+        return units
+    end
+    return function(b)
+        if T.routeChoice(b.key) == "vendor" then
+            return false
+        end
+        local name = U.itemInfo(b.id) or U.linkName(b.link)
+        local stays = F.Compat.inEquipmentSet(b.bag, b.slot)
+        if not stays then
+            asked = asked or questsAsk()
+            local need = name and asked[name]
+            if need then
+                spare[b.key] = spare[b.key] or beyond(b.key, need)
+                stays = spare[b.key] < b.count
+                if not stays then
+                    spare[b.key] = spare[b.key] - b.count
+                end
+            end
+        end
+        if stays and name and not told[name] then
+            told[name], names[#names + 1] = true, name
+        end
+        return stays
+    end
+end
+
+-- The names the last lists left in the bags, each once.
+function T.heldNames()
+    local out, told = {}, {}
+    for _, names in pairs(held) do
+        for _, name in ipairs(names) do
+            if not told[name] then
+                told[name], out[#out + 1] = true, name
+            end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
 local function saleRow(b, price)
     return {
         bag = b.bag,
@@ -116,6 +181,7 @@ function T.vendorSellList(items, again)
         end
     end
     local out, refused, names, told = {}, 0, {}, {}
+    local needed = keeper("all", items, stock)
     local counts, slice, spare = bagCounts(items), {}, {}
     local function toVendor(b, loose)
         local cache = loose and vendorWays.loose or vendorWays.whole
@@ -162,7 +228,10 @@ function T.vendorSellList(items, again)
                             p and p.mode == "vendor"
                         ))
             end
-            if eligible and (stock[b] or T.routeChoice(b.key) == "vendor" or not F.AH.unopened(b)) then
+            if
+                eligible
+                and (stock[b] or T.routeChoice(b.key) == "vendor" or not F.AH.unopened(b) and not needed(b))
+            then
                 out[#out + 1] = saleRow(b, price)
             end
         elseif not F.AH.accepts(b) and (F.AH.clientVendorPrice(b.id) or 0) > 0 then
@@ -181,11 +250,13 @@ function T.vendorSellList(items, again)
 end
 
 -- Every grey item in the bags, as the Sell All Junk button of the game's merchant window takes them:
--- that button went out of sight with the game's window. Left in the bags: what the player keeps or
--- sends to the auction house, and stock bought for another use than a merchant.
+-- that button went out of sight with the game's window. Left in the bags: what the player keeps, needs or
+-- sends to the auction house, a closed box, and stock bought for another use than a merchant.
 function T.junkList(items)
     local c, out = char(), {}
-    for _, b in ipairs(items or F.AH.merchantItems()) do
+    items = items or F.AH.merchantItems()
+    local needed = keeper("junk", items)
+    for _, b in ipairs(items) do
         if (b.quality or select(3, U.itemInfo(b.link or b.id))) == 0 and not b.locked and not b.hasNoValue then
             local price = F.AH.vendorPrice(b.id, true)
             local p = c.positions[b.key]
@@ -197,6 +268,8 @@ function T.junkList(items)
                 and not F.Transfer.carrying(b.key)
                 and T.routeChoice(b.key) ~= "auction"
                 and not (p and p.qty > 0 and p.mode ~= "vendor")
+                and (T.routeChoice(b.key) == "vendor" or not F.AH.unopened(b))
+                and not needed(b)
             then
                 out[#out + 1] = saleRow(b, price)
             end
@@ -207,7 +280,7 @@ function T.junkList(items)
 end
 
 -- Equipment in the bags the class can never use (AH.unusableGear), to sell to a merchant: bound
--- pieces, and pieces the auction house would not pay more for. Hidden items and resale stock stay.
+-- pieces, and pieces the auction house would not pay more for. Hidden items, resale stock and what a quest asks for stay.
 -- { bag, slot, key, id, count, price, link }, dearest first. Second, the pieces whose materials bring
 -- more than the merchant (`disenchant`), for a character who can disenchant them.
 function T.unusableGearList()
@@ -216,6 +289,7 @@ function T.unusableGearList()
     if not F.Compat.caps.container then
         return out, better
     end
+    local needed = keeper("gear", F.AH.merchantItems())
     for bag = 0, 4 do
         for slot = 1, F.Compat.bagSlots(bag) do
             local info = F.Compat.bagItem(bag, slot)
@@ -239,7 +313,7 @@ function T.unusableGearList()
                     local count = info.stackCount or 1
                     local disenchant = F.Disenchant.beats(id, price)
                     local list = disenchant and better or out
-                    list[#list + 1] = {
+                    local row = {
                         bag = bag,
                         slot = slot,
                         disenchant = disenchant,
@@ -251,6 +325,9 @@ function T.unusableGearList()
                         guid = info.itemGUID,
                         price = price * count,
                     }
+                    if not needed(row) then
+                        list[#list + 1] = row
+                    end
                 end
             end
         end

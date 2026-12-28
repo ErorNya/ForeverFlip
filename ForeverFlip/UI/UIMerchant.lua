@@ -49,7 +49,7 @@ local function line(parent, font, justify)
     return fs
 end
 
--- "you have 7 · 3 left": the parts that have something to say.
+-- "you have 7 • 3 left": the parts that have something to say.
 local function joined(...)
     local shown = {}
     for _, part in ipairs({ ... }) do
@@ -57,7 +57,7 @@ local function joined(...)
             shown[#shown + 1] = part
         end
     end
-    return table.concat(shown, " · ")
+    return table.concat(shown, " • ")
 end
 
 local function rowPanel(parent, y)
@@ -1456,7 +1456,7 @@ local function refreshSales(view, sale, kept, selling)
     view.sellGear:SetEnabled(#gear > 0 and not selling)
     -- The sum alone where a translation's buttons leave no room for the word before it.
     view.sellTotal:SetPoint("RIGHT", #gear > 0 and view.sellGear or view.sellAll, "LEFT", -8, UI.theme.TEXT_LIFT)
-    fitLine(view.sellTotal, L("Total") .. " · " .. U.wallet(total), U.wallet(total))
+    fitLine(view.sellTotal, L("Total") .. " • " .. U.wallet(total), U.wallet(total))
     return shown, totals
 end
 
@@ -1465,8 +1465,24 @@ function UI.common.offersTitle(offers)
     return offers[1] and offers[1].shop and "Buy here" or "Buy here, sell on the auction house"
 end
 function UI.common.listOffer(o)
-    return L("Vendor") .. " " .. U.money(o.unit) .. " · " .. L("Limit") .. " " .. U.money(o.max),
+    return L("Vendor") .. " " .. U.money(o.unit) .. " • " .. L("Limit") .. " " .. U.money(o.max),
         L("Cost") .. " " .. U.money(math.ceil(o.unit * o.qty))
+end
+
+-- What the player needs and the lists left in the bags (Trade.heldNames), as one text; nil with nothing left.
+function UI.common.heldNote(gap)
+    local names = F.Trade.heldNames()
+    if #names == 0 then
+        return nil, 0
+    end
+    local more = #names > 6 and ", …" or ""
+    return L("Left in your bags for a quest or an equipment set:") .. gap .. table.concat(
+        names,
+        ", ",
+        1,
+        math.min(6, #names)
+    ) .. more,
+        #names
 end
 
 local function refreshOffers(view, offers)
@@ -1488,7 +1504,7 @@ local function refreshOffers(view, offers)
                 local unit, exit = U.noteMoney(o.unit), U.noteMoney(o.exit)
                 fitLine(
                     row.prices,
-                    L("Vendor") .. " " .. unit .. " · " .. L("AH") .. " " .. exit,
+                    L("Vendor") .. " " .. unit .. " • " .. L("AH") .. " " .. exit,
                     unit .. " " .. UI.C.dim .. "->|r " .. exit
                 )
                 row.gain:SetText("+" .. U.money(math.floor(o.each)) .. " " .. L("each"))
@@ -1496,7 +1512,7 @@ local function refreshOffers(view, offers)
                     UI.perDay(o.perDay, true)
                         .. "/"
                         .. L("day")
-                        .. " · "
+                        .. " • "
                         .. L("Cost")
                         .. " "
                         .. U.noteMoney(math.ceil(o.unit * o.qty))
@@ -1624,7 +1640,12 @@ function UI.merchant(open, again)
             MW.refusedNote = MW.refusedNote .. "\n" .. table.concat(names, ", ", 1, math.min(6, #names)) .. more
         end
     end
-    view.refused:SetText(refused > 0 and not view.keptMode and string.format(L("%d not sellable"), refused) or "")
+    local note, held = UI.common.heldNote("\n")
+    if note then
+        MW.refusedNote = (MW.refusedNote and MW.refusedNote .. "\n\n" or "") .. note
+    end
+    local left = held > 0 and L("%d stay in your bags") or L("%d not sellable")
+    view.refused:SetText(refused + held > 0 and not view.keptMode and string.format(left, refused + held) or "")
     if MW.view == "codex" then
         MW.note = L("Profit per unit after the auction cut.")
         footLine(MW.note)

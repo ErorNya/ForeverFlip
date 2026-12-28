@@ -48,7 +48,7 @@ sim.seed(%d)
 sim.setup(8, 4, 3)
 sim.list(400)
 local s = ForeverFlip.db.settings
-s.autoVerify, s.autoScan, s.sniper, s.vendorMargin = true, false, true, 0
+s.autoVerify, s.sniper, s.vendorMargin = true, true, 0
 -- Resales need a price history first.
 for _ = 1, 4 do sim.list(80); sim.buy(60); now = now + 1000; fullScan() end
 sim.scanned = now

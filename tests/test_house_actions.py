@@ -79,15 +79,15 @@ class SellFormTests(unittest.TestCase):
         end
         assert(grid and grid.clicks[2]=='RightButtonUp')
         grid.scripts.OnClick(grid, 'RightButton')
-        assert(held('In bags 35  ·  Available 15') and quantity:GetText()=='15')
+        assert(held('In bags 35  •  Available 15') and quantity:GetText()=='15')
         bags[0][1].isLocked=false
         fire('ITEM_LOCK_CHANGED',0,1)
         UI.refreshHousePage()
-        assert(held('In your bags · 35') and quantity:GetText()=='35')
+        assert(held('In your bags • 35') and quantity:GetText()=='35')
         quantity:SetText('9')
         C_AuctionHouse.GetAvailablePostCount=function() return 12 end
         UI.refreshHousePage()
-        assert(held('In bags 35  ·  Available 12') and quantity:GetText()=='9')
+        assert(held('In bags 35  •  Available 12') and quantity:GetText()=='9')
         local cell={GetBagID=function() return 1 end,GetID=function() return 2 end}
         modified=true
         ContainerFrameItemButton_OnClick(cell,'RightButton')
@@ -118,7 +118,7 @@ class SellFormTests(unittest.TestCase):
         bags[0][1].isLocked=false
         fire('ITEM_LOCK_CHANGED',0,1)
         UI.refreshHousePage()
-        assert(held('In your bags · 35') and not lastCall('PostCommodity'))
+        assert(held('In your bags • 35') and not lastCall('PostCommodity'))
         UI.win.show('buy')
         house:SetPostItem(loc)
         assert(house.CommoditiesSellFrame.item==loc)

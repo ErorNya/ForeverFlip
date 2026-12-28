@@ -182,7 +182,7 @@ local function noteOf(item, held)
     elseif #parts == 0 and not item.qty then
         parts[1] = L("in your bags")
     end
-    return table.concat(parts, "  ·  ")
+    return table.concat(parts, "  •  ")
 end
 
 local function paintPrice(w, r, item)
@@ -678,8 +678,8 @@ function UI.common.reviewNeeds(owner, needs, options)
     end
     options.rest = rest
     options.subtitle = options.subtitle
-        .. "  ·  "
-        .. string.format(L("%d materials  ·  total %s"), #items + #rest, U.money(math.floor(cost + 0.5)))
+        .. "  •  "
+        .. string.format(L("%d materials  •  total %s"), #items + #rest, U.money(math.floor(cost + 0.5)))
     UI.showMaterialPopup(owner, items, options, function(apply)
         UI.startMaterialRun(owner, apply(items))
         UI.refresh()
@@ -697,7 +697,7 @@ end
 function UI.common.materialDetail(unit, note)
     local price = unit ~= false and string.format(L("%s each"), unit and U.money(unit) or "?") or nil
     note = note ~= "" and note or nil
-    return price and note and price .. "  ·  " .. note or price or note or ""
+    return price and note and price .. "  •  " .. note or price or note or ""
 end
 
 -- The Modern window ------------------------------------------------------------------------------
@@ -996,17 +996,17 @@ function view.totals(w, sum)
     if w.completed then
         line = string.format(L("Bought %d of %d materials"), #sum.chosen, #w.items)
         if w.merchantCost > 0 then
-            line = line .. " · " .. L("a merchant sells the rest")
+            line = line .. " • " .. L("a merchant sells the rest")
         end
     elseif current then
         local cost = priceNow(current)
         line = current.name or U.itemInfo(current.id) or "?"
         if #run.items > 1 then
-            line = string.format("%d / %d · ", run.i, #run.items) .. line
+            line = string.format("%d / %d • ", run.i, #run.items) .. line
         end
         if cost and current.budget and cost > current.budget then
             line = line
-                .. " · "
+                .. " • "
                 .. UI.C.warn
                 .. string.format(L("now %s, planned %s"), U.money(cost), U.money(current.budget))
                 .. "|r"

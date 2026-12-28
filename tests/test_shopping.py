@@ -652,7 +652,7 @@ class PurchasePlannerTests(unittest.TestCase):
         end
         local p = Sh.saved('c:10').plan
         p.spent, p.today, p.day = 12500, 1, math.floor(F.Engine.clock() / 86400)
-        assert(note('c:10') == U.money(12500) .. ' / ' .. U.money(50000) .. '  ·  1/3 today', note('c:10'))
+        assert(note('c:10') == U.money(12500) .. ' / ' .. U.money(50000) .. '  •  1/3 today', note('c:10'))
         assert(note('c:11') == nil, 'an item without a plan has one line')
         p.day = p.day - 1
         assert(note('c:10'):find('0/3 today', 1, true), 'yesterday does not count')

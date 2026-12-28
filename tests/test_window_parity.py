@@ -70,7 +70,7 @@ class WindowParityTests(unittest.TestCase):
                 row:Click()
                 assert(inserted==link(71), "the chat line receives the item link")
                 assert(not visible("Back") and not F.db.settings.favorites["c:71"])
-                assert(visible("Right click items to favorite them · Shift click a row to link it"))
+                assert(visible("Right click items to favorite them • Shift click a row to link it"))
                 shifted, inserted = false, nil
                 row:Click()
                 assert(visible("Back") and not inserted)

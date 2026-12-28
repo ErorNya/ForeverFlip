@@ -148,7 +148,14 @@ function sim.expire()
                 addToBags(a.item, a.count, items[a.item].commodity and nil or a.name)
                 local subject =
                     AUCTION_EXPIRED_MAIL_SUBJECT:format(a.name .. (a.count > 1 and (" (" .. a.count .. ")") or ""))
-                inbox[#inbox + 1] = { sender = "Auction House", subject = subject, money = 0, items = 1, back = a.name, units = a.count }
+                inbox[#inbox + 1] = {
+                    sender = "Auction House",
+                    subject = subject,
+                    money = 0,
+                    items = 1,
+                    back = a.name,
+                    units = a.count,
+                }
                 sim.expired = sim.expired + a.count
             end
         end
@@ -600,19 +607,19 @@ function sim.chaos()
     end
 end
 
--- A full scan another addon starts (Forever Flip reads it as its own, Scan.onOtherScan).
+-- A full scan another addon starts. Forever Flip leaves it alone and counts its 15 minutes (Scan.onOtherScan).
 function sim.otherScan()
     if not sim.kinds.otherScan or ForeverFlip.Scan.cooldown() > 0 or ForeverFlip.Scan.busy() then
         return false
     end
+    -- The hook reads the old list when the request leaves. The reply comes after the hook.
+    replicateDeferred = true
     C_AuctionHouse.ReplicateItems()
+    replicateDeferred = nil
+    replicateAnswer()
     fire("REPLICATE_ITEM_LIST_UPDATE")
-    local n = 0
-    while ForeverFlip.Scan.busy() do
-        run(0.05)
-        n = n + 1
-        assert(n < 100000, "the other addon's scan never ends")
-    end
+    run(0.5)
+    assert(not ForeverFlip.Scan.busy() and ForeverFlip.Scan.cooldown() > 0, "the other addon's scan is not ours")
     sim.events.otherScans = sim.events.otherScans + 1
     return true
 end

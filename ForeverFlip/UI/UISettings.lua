@@ -126,7 +126,7 @@ local PURPOSE = {
     },
     Scanning = {
         "Optional",
-        "Repeat full scans for a broad refresh. Use Sniper for items close to a deal. Turn off learning if your manual searches should leave price history alone.",
+        "Full scans start only when you press Full scan. Use Sniper for items close to a deal. Turn off learning if your manual searches should leave price history alone.",
     },
     ["Prices and units"] = {
         "Optional",
@@ -154,7 +154,7 @@ local PURPOSE = {
     },
     Sound = {
         "Optional",
-        "Use a sale sound when waiting for gold, an outbid sound when you plan to bid again, or an error sound when you might miss chat. You can mute all three.",
+        "Use a sale sound when waiting for gold, an outbid sound when you plan to bid again, an undercut or unsold sound when you want to post again soon, or an error sound when you might miss chat. You can mute each of them.",
     },
     Appearance = {
         "Optional",
@@ -190,7 +190,7 @@ local PURPOSE = {
     },
     ["Scan sharing"] = {
         "Optional",
-        "Keep full scans for Forever Flip Sync if you use it. Accept scans from other players to fill gaps in your price history.",
+        "Send a full scan to the community if you use Forever Flip Sync. Accept scans from other players to fill gaps in your price history.",
     },
     ["Send my price history"] = {
         "Optional",
@@ -562,7 +562,7 @@ local function block(p, title, side, note)
             if r.paused ~= on then
                 r.paused = on
                 local ink = on and C.muted or C.white
-                r.name:SetText(L(label) .. (on and UI.C.warn .. " · " .. L("Paused") .. "|r" or ""))
+                r.name:SetText(L(label) .. (on and UI.C.warn .. " • " .. L("Paused") .. "|r" or ""))
                 r.name:SetTextColor(ink[1], ink[2], ink[3])
             end
         end
@@ -658,7 +658,7 @@ local function field(c, key, route)
     Form.add(e, key, route)
     local group, units = unitGroup(c, e, UNIT, function(note)
         local worth = Form.worth(e)
-        r.say(note .. (worth and " · " .. worth or ""))
+        r.say(note .. (worth and " • " .. worth or ""))
     end)
     r.put(e)
     r.put(group, 6 * K)
@@ -1108,7 +1108,7 @@ function UI.createProfileSettings(p)
     UI.walletNote = spending.subtitle
     fields(block(p, "Vendor limits", 2), "vendor", route)
     p:SetScript("OnShow", function()
-        UI.walletNote:SetText(L("Wallet") .. " · " .. Form.noteMoney(F.Engine.wallet()))
+        UI.walletNote:SetText(L("Wallet") .. " • " .. Form.noteMoney(F.Engine.wallet()))
         UI.refreshPreset()
     end)
 end
@@ -1116,7 +1116,6 @@ end
 -- Switches ----------------------------------------------------------------------------------
 -- What the preview words shorter than Form.SWITCHES: the name, the grey line (false for none).
 local WORDS = {
-    autoScan = { "Repeat full scans while the auction house is open", false },
     shareReceive = { "Accept scans from other players", false },
     shareChannel = { "Join the realm channel", false },
 }
@@ -1160,14 +1159,14 @@ function UI.syncOptions(page)
     end
 end
 
--- Where the settings of a card work: "Deals · 1 · All".
+-- Where the settings of a card work: "Deals • 1 • All".
 local function place(...)
     local out = {}
     for i = 1, select("#", ...) do
         local part = select(i, ...)
         out[i] = type(part) == "number" and tostring(part) or L(part)
     end
-    return table.concat(out, " · ")
+    return table.concat(out, " • ")
 end
 
 -- Buying ------------------------------------------------------------------------------------
@@ -1256,7 +1255,7 @@ function UI.refreshStrategySwitches()
     for key, b in pairs(UI.strategySwitches) do
         b:SetChecked(F.db.settings[key] ~= false)
     end
-    UI.strategyCount:SetText(Form.strategyCount() .. " · " .. place("Deals", 1, "All"))
+    UI.strategyCount:SetText(Form.strategyCount() .. " • " .. place("Deals", 1, "All"))
 end
 
 -- Selling -----------------------------------------------------------------------------------
@@ -1365,6 +1364,22 @@ function UI.createMessageSettings(p)
     local sound = block(p, "Sound", 2)
     choice(p, sound, "soundSold", "Sound for a sale", false, "A coin sound when the game says an auction sold")
     choice(p, sound, "soundOutbid", "Sound when outbid", false, "Review the auction in My bids.")
+    choice(
+        p,
+        sound,
+        "soundUndercut",
+        "Sound for an undercut",
+        false,
+        "When a check or a scan finds another seller below you"
+    )
+    choice(
+        p,
+        sound,
+        "soundExpired",
+        "Sound for an unsold auction",
+        false,
+        "When the game says your auction ended without a buyer"
+    )
     UI.logSoundBox = cardCheck(sound, "Sound for errors", nil, F.Log.soundOn(), function(self)
         F.db.settings.logSound = self:GetChecked() and true or false
     end)
@@ -1487,13 +1502,13 @@ function UI.createDeveloperSettings(p)
         { "Resets with zero or unknown sales", "resetNoSales" },
     })
     facts(block(p, "Rejected offers", 2), {
-        { "Vendor · profit per unit too low", "unit" },
-        { "Vendor · units left for others", "leave" },
-        { "Vendor · total profit too low", "total" },
-        { "Vendor · return too low", "roi" },
-        { "Resale · no price gap", "no_gap" },
-        { "Resale · insufficient sales", "sales" },
-        { "Resale and reset · deposit increased", "depositDrops" },
+        { "Vendor • profit per unit too low", "unit" },
+        { "Vendor • units left for others", "leave" },
+        { "Vendor • total profit too low", "total" },
+        { "Vendor • return too low", "roi" },
+        { "Resale • no price gap", "no_gap" },
+        { "Resale • insufficient sales", "sales" },
+        { "Resale and reset • deposit increased", "depositDrops" },
     })
     p:SetScript("OnShow", function()
         UI.refreshMessages()
@@ -1954,7 +1969,7 @@ end
 -- Scans, what runs between them, and sharing their history with other players.
 function UI.createScanSettings(p)
     local scanning = block(p, "Scanning", 1)
-    choices(p, scanning, "autoScan", "sniper", "learnBrowsing")
+    choices(p, scanning, "sniper", "learnBrowsing")
     fields(scanning, "scan", "settings:scan")
     choice(p, scanning, "backgroundSearch")
     local expiry = block(p, "Saved deals", 1)
@@ -1966,7 +1981,12 @@ function UI.createScanSettings(p)
     expiry.row("Keep for (minutes)").put(minutes)
     Form.dealMinutes(minutes)
     choices(p, expiry, "clearDealsOnQuit", "clearDealsOnSwitch")
-    choices(p, block(p, "Scan sharing", 2), "rawScans", "shareReceive", "shareChannel")
+    local sharing = block(p, "Scan sharing", 2)
+    UI.shareCommunityRow = sharing.row("Send my scan to the community", "")
+    UI.shareCommunity = UI.shareCommunityRow.put(rowButton(sharing, "Send", UI.common.sendScan))
+    UI.shareCommunity:SetMotionScriptsWhileDisabled(true)
+    UI.tip(UI.shareCommunity, "Send my scan to the community", Form.communityHint, "ANCHOR_TOP")
+    choices(p, sharing, "shareReceive", "shareChannel")
 
     local send = block(p, "Send my price history", 2)
     local sendTo = Form.sendScan
@@ -2062,7 +2082,7 @@ local function showShare(list)
             end
         end)
     end
-    local busy = facts.Update or facts.Sending and L("Sending") .. " · " .. facts.Sending
+    local busy = facts.Update or facts.Sending and L("Sending") .. " • " .. facts.Sending
     UI.shareStatusPage.subtitle:SetText(busy or "")
 end
 
@@ -2272,9 +2292,9 @@ function UI.createDisplaySettings(p)
                 and string.format("%d × %d px", math.floor(w * ratio + 0.5), math.floor(h * ratio + 0.5))
             or string.format("%d%%", percent)
         if mode then
-            UI.scaleBox.row.say(L(mode) .. " · " .. UI.scaleBox.now)
+            UI.scaleBox.row.say(L(mode) .. " • " .. UI.scaleBox.now)
         elseif UI.uiScaleLimit() < 130 and percent >= UI.uiScaleLimit() then
-            UI.scaleBox.row.say(L("Maximum size for this screen") .. " · " .. UI.scaleBox.now)
+            UI.scaleBox.row.say(L("Maximum size for this screen") .. " • " .. UI.scaleBox.now)
         end
     end
     syncs[#syncs + 1] = UI.syncUIScale

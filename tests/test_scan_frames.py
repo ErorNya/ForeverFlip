@@ -65,20 +65,21 @@ class ScanPartsTests(unittest.TestCase):
         assert(not S.isShort(F.Engine.scope(), 70), 'after a break the house may have changed more')
         assert(S.isShort(F.Engine.scope(), 40), 'but not to under half')''')
 
-    def test_a_part_of_another_addons_scan_waits_for_the_rest(self):
+    def test_a_list_nobody_asked_for_starts_the_wait_once(self):
         run(QUIET_SETUP + '''local S = F.Scan
         for i = 1, 60 do addAuction(10, 100 + i, 1) end
         fullScan()
-        local full = S.last.total
-        now = now + 901
-        local real = C_AuctionHouse.GetNumReplicateItems
+        local full = S.last
+        now = now + S.COOLDOWN + 1
+        assert(S.cooldown() == 0)
         C_AuctionHouse.GetNumReplicateItems = function() return 1024 end
         fire('REPLICATE_ITEM_LIST_UPDATE')
-        assert(S.job and S.job.state == 'waiting', 'a part is not read')
-        C_AuctionHouse.GetNumReplicateItems = real
-        local n = 0
-        while S.busy() do run(1); n = n + 1; assert(n < 900) end
-        assert(S.last.total == full)''')
+        assert(not S.busy() and S.cooldown() == S.COOLDOWN and S.last == full)
+        local at = F.db.lastScan
+        now = now + 10
+        C_AuctionHouse.GetNumReplicateItems = function() return 2048 end
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        assert(F.db.lastScan == at, 'its next part is the same scan')''')
 
     def test_a_partial_answer_does_not_lower_the_measure_of_the_next(self):
         run(QUIET_SETUP + '''local S = F.Scan

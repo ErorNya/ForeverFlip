@@ -86,7 +86,7 @@ Form.HELP = {
 Form.EXCLUSIVE_TIP =
     "Exclusive: every profile turns this on, All Deals too, because without it the profit is not real or you could not use the purchase. Only you can turn it off, here."
 function Form.exclusive(key)
-    return R.EXCLUSIVE[key] and " · " .. UI.C.gold .. L("Exclusive") .. "|r" or ""
+    return R.EXCLUSIVE[key] and " • " .. UI.C.gold .. L("Exclusive") .. "|r" or ""
 end
 
 -- The tooltip of a setting with the exclusive note under it, in the player's language.
@@ -176,11 +176,6 @@ Form.SWITCHES = {
         "Leave them out of For sale until prices recover",
         "For sale, Post next and Post all leave out items whose market price is below your floor.",
     },
-    autoScan = {
-        "Repeat full scans",
-        "While the auction house is open",
-        "Waits for the scan cooldown and any pending searches or trades.",
-    },
     sniper = {
         "Sniper between scans",
         "Recheck items close to a deal",
@@ -224,7 +219,7 @@ Form.SWITCHES = {
     backgroundSearch = {
         "Search in the background",
         "Turn off to search only when you click",
-        "Turn off to pause repeated scans and Sniper.",
+        "Turn off to pause Sniper.",
     },
     clearDeals = {
         "Clear deals after closing",
@@ -240,11 +235,6 @@ Form.SWITCHES = {
         "Clear deals when switching houses",
         "Remove the previous house’s offers",
         "Switching auction houses clears the previous list immediately, even if the timer is off.",
-    },
-    rawScans = {
-        "Keep scans for Forever Flip Sync",
-        "Keep full scans for community data",
-        "Keep full scans for Forever Flip Sync (community data)",
     },
     shareReceive = {
         "Accept scans from other players",
@@ -521,7 +511,7 @@ local UNITS = { percent = "Percent", exact = "Exact" }
 function Form.unitTip(e, unit)
     local lines = { R.hint(e.field[1], unit) .. "." }
     lines[2] = e.unit == unit and L("This unit is in use.") or L("Click to type the number in this unit.")
-    return L(e.field[2]) .. " · " .. L(UNITS[unit]), table.concat(lines, "\n")
+    return L(e.field[2]) .. " • " .. L(UNITS[unit]), table.concat(lines, "\n")
 end
 
 -- Every box goes through here. `route`: the page it stands on, opened when Save finds a number it
@@ -636,7 +626,7 @@ end
 function Form.status()
     local count, problem = Form.changes()
     if problem then
-        return UI.C.bad .. L(problem.field[2]) .. " · " .. R.range(problem.field[1], problem.unit) .. "|r", count
+        return UI.C.bad .. L(problem.field[2]) .. " • " .. R.range(problem.field[1], problem.unit) .. "|r", count
     elseif count > 0 then
         return UI.C.warn .. string.format(L("Unsaved settings: %d"), count) .. "|r", count
     end
@@ -890,9 +880,9 @@ end
 function Form.presetSummary(name)
     local p = UI.PRESETS[name]
     if name == "allDeals" then
-        return L("No limits · All strategies")
+        return L("No limits • All strategies")
     end
-    return string.format(L("%d%% ROI · %d%% per deal"), p.minROI * 100, p.spendShare * 100)
+    return string.format(L("%d%% ROI • %d%% per deal"), p.minROI * 100, p.spendShare * 100)
 end
 
 -- The four numbers on a profile's card: the return, the share of the wallet, the least Sale chance of a
@@ -900,10 +890,10 @@ end
 function Form.presetLimits(name)
     local p = UI.PRESETS[name]
     if name == "allDeals" then
-        return L("No limits · All strategies")
+        return L("No limits • All strategies")
     end
     return string.format(
-        L("%d%% ROI · %d%% wallet · Buy %d%% · Sell +%d%%"),
+        L("%d%% ROI • %d%% wallet • Buy %d%% • Sell +%d%%"),
         UI.pct(p.minROI),
         UI.pct(p.spendShare),
         UI.pct(p.allMinSaleChance),
@@ -921,7 +911,7 @@ function Form.slotSummary(slot)
     local function show(key)
         return R.show(key, units[key], values[key])
     end
-    return string.format(L("%s return · %s per deal"), show("minROI"), show("spendShare")),
+    return string.format(L("%s return • %s per deal"), show("minROI"), show("spendShare")),
         string.format(L("Vendor floor %s"), show("vendorMinProfit"))
 end
 
@@ -1047,7 +1037,7 @@ function Form.why(name)
         add("")
         add(L(title))
     end
-    add(Form.presetName(name) .. (spec and " · " .. L(spec.risk) or ""))
+    add(Form.presetName(name) .. (spec and " • " .. L(spec.risk) or ""))
     if spec then
         add(L(spec.why))
     end
@@ -1074,7 +1064,7 @@ function Form.why(name)
             local unit = units and units[key] or R.field(key).native
             if values[key] ~= nil then
                 add(
-                    ("- %s · %s: %s (%s)"):format(
+                    ("- %s • %s: %s (%s)"):format(
                         L(card[1]),
                         L(R.field(key).label),
                         R.show(key, unit, values[key]),
@@ -1087,7 +1077,7 @@ function Form.why(name)
     for _, key in ipairs(R.SWITCHES) do
         local value = values[key]
         if key == "bidTime" and value then
-            add(("- %s · %s: %s"):format(L("Bid checks"), L(Form.BID_TIME[1]), Form.bidTime(value)))
+            add(("- %s • %s: %s"):format(L("Bid checks"), L(Form.BID_TIME[1]), Form.bidTime(value)))
         elseif value ~= nil and Form.SWITCHES[key] then
             local on = value == true or value == "hold"
             add("- " .. L(Form.SWITCHES[key][1]) .. ": " .. L(on and "on" or "off"))
@@ -1295,8 +1285,10 @@ function Form.dataFacts()
     row("Items in stock", size(c.positions))
     row("Vendor prices confirmed", size(F.db.vendorSeen))
     row("Disenchant bands learned", learned)
-    local last = tonumber(F.db.lastScan)
-    row("Last full scan", last and last > 0 and UI.age(last) or L("No scans"))
+    -- The scan these prices are from, as beside the menu. F.db.lastScan is when the account last asked for
+    -- one, also at another auction house, and only counts the 15 minutes.
+    local last = F.Scan.last
+    row("Last full scan", last and last.at and UI.age(last.at) or L("No scans"))
     if houses > 1 then
         notes[#notes + 1] = string.format(L("Items with prices on all %d houses: %s."), houses, grouped(all))
     end
@@ -1344,6 +1336,29 @@ function Form.refreshSend()
     UI.shareGroup:SetEnabled(ready)
     UI.shareWhisper:SetEnabled(ready)
     UI.shareExport:SetEnabled(scanned and not F.Share.building)
+    UI.shareCommunity:SetEnabled(UI.common.canSendScan())
+    if UI.shareCommunityRow then
+        UI.shareCommunityRow.say(Form.communityState())
+    end
+end
+
+-- Where the player's last full scan stands on its way to the community.
+function Form.communityState()
+    local fresh, saved = F.Raw.fresh, #F.Raw.saved()
+    if fresh then
+        return UI.common.scanFacts(fresh)
+    elseif F.Raw.unsaved then
+        return L("Reload the interface to send it")
+    elseif saved > 0 then
+        return string.format(L("%d waiting for Sync"), saved)
+    end
+    return L("Make a full scan first")
+end
+
+function Form.communityHint()
+    return L(
+        "After a full scan you can send it here. The interface reloads, then Forever Flip Sync takes the scan and puts it on GitHub, where it improves everyone's prices. Nothing is sent without your click."
+    ) .. "\n\n" .. Form.communityState()
 end
 
 -- What sharing did: groups of a name and its facts, for the Sync status of the Scanning page.
@@ -1394,8 +1409,8 @@ function Form.shareGroups()
         -- How many players' scans the community price rests on: each one more makes it better.
         if here and here.sharers and here.sharers > 0 then
             houseFacts[#houseFacts + 1] = string.format(L("%d players share scans of this house"), here.sharers)
-            if not F.db.settings.rawScans then
-                houseFacts[#houseFacts + 1] = grey(L("Add yours: turn on Keep scans for Forever Flip Sync"))
+            if F.Raw.fresh then
+                houseFacts[#houseFacts + 1] = grey(L("Add yours: Send my scan to the community"))
             end
         end
         groups[#groups + 1] = { "This house", houseFacts }
@@ -1404,19 +1419,12 @@ function Form.shareGroups()
     end
     -- What the helper did with the player's own scans (it lists the ones it shared, read at /reload).
     local shared, newest = F.Raw.sharedSummary()
-    local own = {}
+    local own = { Form.communityState() }
     if shared > 0 then
         own[#own + 1] =
             string.format(L("Shared by the helper: %d of your scans, the newest %s"), shared, UI.age(newest))
     end
-    if F.db.settings.rawScans then
-        local saved = F.Raw.saved()
-        own[#own + 1] = #saved > 0 and string.format(L("Full scans waiting for the helper: %d"), #saved)
-            or L("all are shared")
-    end
-    if #own > 0 then
-        groups[#groups + 1] = { "My scans", own }
-    end
+    groups[#groups + 1] = { "My scans", own }
     if #F.Share.received > 0 then
         local got = {}
         for i = 1, math.min(3, #F.Share.received) do
@@ -1439,19 +1447,16 @@ function Form.shareCells()
     if official then
         whole = UI.age(official)
     elseif community and community.generated then
-        whole = string.format(L("%d scans"), community.scans) .. " · " .. UI.age(community.generated)
+        whole = string.format(L("%d scans"), community.scans) .. " • " .. UI.age(community.generated)
     end
     local house = L("No scans yet")
     if here and (here.scans or 0) > 0 then
         local others = here.scans - here.own
-        house = others > 0 and string.format(L("%d scans"), others) .. " · " .. string.format(L("%d new"), here.merged)
+        house = others > 0
+                and string.format(L("%d scans"), others) .. " • " .. string.format(L("%d new"), here.merged)
             or L("Only your scans")
     end
-    local mine = L("Saving is off")
-    if F.db.settings.rawScans then
-        local waiting = #F.Raw.saved()
-        mine = waiting > 0 and string.format(L("%d waiting for Sync"), waiting) or L("All shared")
-    end
+    local mine = F.Raw.fresh and L("Ready to send") or Form.communityState()
     local last = F.Share.received[1]
     return {
         { official and "Blizzard" or "Community", whole },
@@ -1459,7 +1464,7 @@ function Form.shareCells()
         { "My scans", mine },
         {
             "Received",
-            last and string.format(L("%d items"), last.items) .. " · " .. UI.age(last.at) or L("Nothing yet"),
+            last and string.format(L("%d items"), last.items) .. " • " .. UI.age(last.at) or L("Nothing yet"),
         },
     }
 end

@@ -411,7 +411,7 @@ ForeverFlip.classicWindow(function()
             about:SetJustifyH("LEFT")
             about:SetJustifyV("TOP")
             local tone = name == "allDeals" and UI.C.bad or UI.C.soft
-            about:SetText(tone .. L(spec.about) .. "|r\n" .. Form.presetSummary(name):gsub(" · ", "\n"))
+            about:SetText(tone .. L(spec.about) .. "|r\n" .. Form.presetSummary(name):gsub(" • ", "\n"))
             -- The tick says which profile is in use without the colour.
             b.tick = p:CreateTexture(nil, "OVERLAY")
             b.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
@@ -422,7 +422,7 @@ ForeverFlip.classicWindow(function()
         end
         function UI.refreshPreset()
             local current = UI.currentPreset()
-            UI.profileStatus:SetText(string.format(L("Active · %s"), L(UI.PRESET_LABELS[current] or "Custom")))
+            UI.profileStatus:SetText(string.format(L("Active • %s"), L(UI.PRESET_LABELS[current] or "Custom")))
             for name, b in pairs(UI.presetButtons) do
                 b.selected = name == current
                 b.tick:SetShown(b.selected)
@@ -586,7 +586,6 @@ ForeverFlip.classicWindow(function()
     function UI.createScanSettings(p)
         local left, right = column(p, 1), column(p, 2)
         left.heading("Scanning")
-        left.switch("autoScan")
         UI.sniperBox = left.switch("sniper")
         left.switch("learnBrowsing")
         left.fields("scan", "settings:scan")
@@ -601,7 +600,9 @@ ForeverFlip.classicWindow(function()
         left.switch("clearDealsOnQuit")
         left.switch("clearDealsOnSwitch")
         right.heading("Scan sharing")
-        right.switch("rawScans")
+        UI.shareCommunity = right.buttons(nil, { { "Send my scan to the community", 286, UI.common.sendScan } })[1]
+        UI.shareCommunity:SetMotionScriptsWhileDisabled(true)
+        UI.tip(UI.shareCommunity, "Send my scan to the community", Form.communityHint, "ANCHOR_TOP")
         right.switch("shareReceive")
         right.switch("shareChannel")
 
@@ -663,8 +664,6 @@ ForeverFlip.classicWindow(function()
             },
         })
         UI.shareExport, UI.shareImport = textButtons[1], textButtons[2]
-        UI.shareSave = right.buttons(nil, { { "Save the scan for Sync", 286, UI.common.saveScan } })[1]
-        UI.tip(UI.shareSave, "Save the scan for Sync", UI.common.saveScanHint, "ANCHOR_TOP")
         local below = math.min(left.y, right.y) - 6
         heading(p, "Sync status", 12, below)
         UI.shareStatusPage, UI.shareTop = p, below - HEAD
@@ -710,7 +709,7 @@ ForeverFlip.classicWindow(function()
         for n, group in ipairs(groups) do
             local row = shareLine(n)
             row.label:SetText(L(group[1]))
-            row.value:SetText(table.concat(group[2], UI.C.dim .. " · |r"))
+            row.value:SetText(table.concat(group[2], UI.C.dim .. " • |r"))
             UI.tip(row.value, group[1], table.concat(group[2], "\n"), "ANCHOR_TOP")
             row.band:SetShown(n % 2 == 1)
             row.label:Show()
@@ -724,7 +723,6 @@ ForeverFlip.classicWindow(function()
             row.value:Hide()
         end
         UI.shareStatus = table.concat(plain, "\n")
-        UI.shareSave:SetEnabled(UI.common.scanWaits())
         Form.refreshSend()
     end
 
@@ -789,6 +787,25 @@ ForeverFlip.classicWindow(function()
             "Play a coin sound when the game says one of your auctions sold."
         )
         setting(left, "soundOutbidBox", "soundOutbid", "Sound when outbid", "Play an alarm when someone outbids you.")
+        -- Two in a row, because the page has no room for one more line.
+        for i, sound in ipairs({
+            { "soundUndercut", "Undercut", "When a check or a scan finds another seller below you" },
+            { "soundExpired", "Expired", "When the game says your auction ended without a buyer" },
+        }) do
+            local key = sound[1]
+            UI[key .. "Box"] = checkRow(
+                p,
+                i == 1 and 14 or 162,
+                left.y,
+                sound[2],
+                sound[3],
+                F.db.settings[key] ~= false,
+                function(self)
+                    F.db.settings[key] = self:GetChecked() and true or false
+                end
+            )
+        end
+        left.next(CHECK)
         UI.logSoundBox = left.check("Sound for errors", nil, F.Log.soundOn(), function(self)
             F.db.settings.logSound = self:GetChecked() and true or false
         end)
@@ -937,6 +954,8 @@ ForeverFlip.classicWindow(function()
         UI.tellAuctionsBox:SetChecked(s.tellAuctions ~= false)
         UI.soundSoldBox:SetChecked(s.soundSold ~= false)
         UI.soundOutbidBox:SetChecked(s.soundOutbid ~= false)
+        UI.soundUndercutBox:SetChecked(s.soundUndercut ~= false)
+        UI.soundExpiredBox:SetChecked(s.soundExpired ~= false)
         for place, b in pairs(UI.alertPositionButtons) do
             b:SetEnabled(place == "MANUAL" or place ~= (s.alertPosition or "BOTTOM"))
         end

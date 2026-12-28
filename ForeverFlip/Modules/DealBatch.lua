@@ -1,5 +1,5 @@
--- Checks of many deals at once: Check all and Check prices, the one price query they begin with and the
--- quick check of an old list. Adds to F.Deals and loads after Deals.lua, whose queue sends the searches.
+-- Checks of many deals at once: Check all and Check prices, and the one price query they begin with.
+-- Adds to F.Deals and loads after Deals.lua, whose queue sends the searches.
 local F = ForeverFlip
 local U = F.Util
 local D = F.Deals
@@ -10,7 +10,6 @@ local settings = S.settings
 local routeOf = S.routeOf
 local regroup = S.regroup
 local order = S.order
-local awaited = S.awaited
 local reviewRows = S.reviewRows
 local precise = S.precise
 local deferred = S.deferred
@@ -68,9 +67,6 @@ local function finishBatch(batch)
         if not D.clearing then
             if batch.failed > 0 and not batch.bulk then
                 D.reportUnanswered(batch)
-            end
-            if batch.bulk then
-                D.quickDone, D.quickAt = nil, clock()
             end
             D.reportBatchTime(batch)
         end
@@ -517,10 +513,6 @@ local function screening(batch, key)
 end
 
 function D.startPre(batch, first)
-    if D.pre and D.pre.quick then
-        closePre()
-        D.quickDone = nil
-    end
     if D.pre or D.search or D.foreground() or browseForeign(nil) or F.Shopping.lookup then
         if batch.bulk then
             batch.nextFirst = first
@@ -769,6 +761,9 @@ function D.startLive(batch)
     end
 end
 
+-- Whether the first query proves nothing about an item. It knows an item by its ID alone, and WoW Forever
+-- answers that with an empty row (price 0, quantity 0) for gear on sale under its own level and ending. On 16
+-- and 17 December all four other offers with an empty row were still for sale too.
 local function uncertain(pre, low, item)
     if not low or pre.rejected and pre.rejected.ids[item.id] then
         return true
@@ -1009,121 +1004,6 @@ function D.preStep(batch)
     return true
 end
 
--- Whether the list is old enough for the quick check (D.QUICK_AGE).
-function D.quickDue(now)
-    return D.quickDone or now - math.max(D.listAt or 0, D.quickAt or 0) >= D.QUICK_AGE
-end
-
--- Starts the quick check (D.QUICK_AGE) when it is due and nothing else waits. More than
--- D.PRE_IDS items need another query in the next idle frame (D.quickDone holds the IDs asked).
-function D.quickCheck(now)
-    if not D.quickDue(now) then
-        return false
-    end
-    if
-        D.pre
-        or D.search
-        or #D.list == 0
-        or F.AH.queryHeld("browse", 2)
-        or (D.batch and D.batch.active)
-        or not F.AH.canSearchKeys()
-        or browseForeign(nil)
-        -- Peeked: the one message a stuck throttle lets through is not spent on background work.
-        or not F.AH.ready(true)
-        or F.Scan.blocking()
-        or F.Trade.busy()
-        or F.Sniper.inFlight()
-        or (F.AH.nativeShown and F.AH.nativeShown())
-    then
-        return false
-    end
-    if not D.quickDone then
-        D.quickDone = {}
-    end
-    local ids, idSet = {}, {}
-    for _, d in ipairs(D.shown()) do
-        local item = U.parseKey(d.key)
-        if item and item.kind ~= "gear" and not idSet[item.id] and not D.quickDone[item.id] then
-            idSet[item.id] = true
-            ids[#ids + 1] = item.id
-            if #ids >= D.PRE_IDS then
-                break
-            end
-        end
-    end
-    if #ids == 0 then
-        D.quickDone, D.quickAt = nil, now
-        return false
-    end
-    for _, id in ipairs(ids) do
-        D.quickDone[id] = true
-    end
-    F.Sniper.yield()
-    local pre = { quick = true, ids = ids, idSet = idSet, rows = {}, pages = 0, at = now }
-    D.pre = pre
-    F.AH.claimQuery(pre, "browse", "quickCheck", 2)
-    if not pcall(F.AH.searchKeys, ids) then
-        F.AH.releaseQuery(pre)
-        D.pre, D.quickDone, D.quickAt = nil, nil, now
-        return false
-    end
-    F.Log.trace("quick.check", "%d items asked", #ids)
-    return true
-end
-
--- Every frame while the quick check waits: once answered (or D.PRE_WAIT passed), the deals the
--- answer proves stale leave the list. An answer not whole, or another query's, removes nothing.
-function D.quickStep()
-    local pre = D.pre
-    if not F.AH.isOpen() then
-        F.AH.releaseQuery(pre)
-        D.pre, D.quickDone = nil, nil
-        return
-    end
-    if preWaiting(pre) then
-        return
-    end
-    closePre()
-    local low = pre.full and not pre.foreign and not pre.failed and lowestOf(pre)
-    if not low then
-        D.quickDone, D.quickAt = nil, clock()
-        F.Log.trace("quick.check", "no whole answer: nothing removed")
-        return
-    end
-    local removed = 0
-    for i = #D.list, 1, -1 do
-        local d = D.list[i]
-        local item = U.parseKey(d.key)
-        local price = item and low[item.id]
-        local fresh = (d.verified or 0) >= pre.at or (d.found or 0) >= pre.at
-        local stale = false
-        if item and pre.idSet[item.id] and not fresh and not uncertain(pre, low, item) and not awaited(d.key) then
-            if not price then
-                stale = true
-            elseif item.kind == "commodity" then
-                -- A commodity's browse price is one unit's (an item stack's is not).
-                stale = above(d.key, price, d)
-            end
-        end
-        if stale then
-            invalidateScanRows(d.key, item.id)
-            table.remove(D.list, i)
-            removed = removed + 1
-        end
-    end
-    F.Log.trace("quick.check", "%d items answered, %d deals removed", #pre.ids, removed)
-    if removed > 0 then
-        F.Log.add(
-            "scan",
-            string.format(
-                F.Locale.text("Quick check: %d deals nobody sells any more or without profit removed."),
-                removed
-            )
-        )
-        F.Engine.changed()
-    end
-end
-
 -- How long Check all took, in the log: the measure the 30 seconds are judged by in the game.
 function D.reportBatchTime(batch)
     if batch.timeReported or not batch.startAt then
@@ -1194,9 +1074,7 @@ end
 
 function D.batchRetry()
     local batch = D.batch
-    if D.pre and D.pre.quick then
-        D.quickStep()
-    elseif D.pre and (D.pre.batch ~= batch or not F.AH.isOpen()) then
+    if D.pre and (D.pre.batch ~= batch or not F.AH.isOpen()) then
         F.AH.releaseQuery(D.pre)
         D.pre = nil -- its batch ended or was cancelled: nothing waits for the answer
     end

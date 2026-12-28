@@ -242,7 +242,7 @@ class BrowseReplies(unittest.TestCase):
         range(30,30)
         AH.GetItemKeySampleLink=nil
         reply(row(73,30))
-        assert(visible('Cloth vest · View variants'))
+        assert(visible('Cloth vest • View variants'))
         """)
 
     def test_level_from_an_identified_sample_takes_precedence_over_the_base_item(self):

@@ -50,7 +50,7 @@ class BestPriceTests(unittest.TestCase):
         run(BOOK + """
         s.duration=2
         D.saleChanceOf=function(key,p,q,at,queue,hours)
-            assert(key==k and q==20 and hours==8)
+            assert(key==k and q==20 and (hours==8 or hours==T.PATIENT_HOURS))
             return p<=1200 and .95 or .01,false
         end
         local best=T.salePlan(item,20,1000)
@@ -113,16 +113,85 @@ class BestPriceTests(unittest.TestCase):
         local quick=T.salePlan(item,20,1000)
         s.saleMode='patient'
         local patient=T.salePlan(item,20,1000)
-        assert(quick.price==1000 and best.price==1200 and patient.price==1200)
+        assert(quick.price==1000 and best.price==1299 and patient.price==1299,'just under the big lot at 1300')
         assert(quick.chance>patient.chance and patient.chance==best.chance)
         assert(quick.chance==D.saleChanceOf(k,1000,20,now,nil,quick.hours))
         assert(D.saleChanceOf(k,1500,20,now,nil,24)<M.SALE_UNLIKELY)
         T.prices[k]={at=now,rows={{unit=1001,qty=5},{unit=1300,qty=1}}}
         h.days=nil
         local small=T.salePlan(item,5,1000)
-        assert(small.price==1500 and small.chance>=M.SALE_UNLIKELY and small.chance<quick.chance)
+        assert(small.best==1299 and small.price==1500 and small.chance>=M.SALE_UNLIKELY and small.chance<quick.chance)
         assert(T.salePlan(item,20,1000,0,1500).price==1500,'manual override')
         assert(T.salePlan(item,20,nil,1100).price==nil,'the minimum is not a quote')
+        """)
+
+    def test_the_three_modes_ask_what_their_hints_say(self):
+        run(BOOK + """
+        -- a small lot far enough under the rest: the competitive price passes it
+        local rows={{unit=900,qty=5},{unit=1101,qty=30},{unit=1200,qty=400},{unit=1400,qty=50}}
+        T.prices[k]={at=now,rows=rows}
+        local early,late={},{}
+        D.saleChanceOf=function(_,p,q,at,queue,hours)
+            if hours<=8 then return early[p] or .1,false end
+            if hours>24 then return late[p] or 0,false end
+            return p<=1100 and .9 or p<=1199 and .85 or .05,false
+        end
+        local function prices(mode)
+            s.saleMode=mode
+            local p=T.salePlan(item,20,1100)
+            assert(T.salePlan(item,20,1100,nil,nil,nil,true).price==p.price,'the click posts what is shown')
+            return p.price,p
+        end
+        early[899],early[1100]=.8,.2
+        assert(prices('quick')==899,'in front of the small lot: it sells hours sooner')
+        early[1100]=.75
+        assert(prices('quick')==1100,'not for less money: '..prices('quick'))
+        assert(prices('auto')==1199,'under the big lot at 1200')
+        h.days={}
+        for i=0,9 do h.days[i+1]={d=day-9+i,m=i%2==0 and 1000 or 1450} end
+        local price,p=prices('patient')
+        assert(price==1225 and p.patientDays==5 and p.patientKnown==10,price)
+        for i=8,10 do h.days[i].m=1000 end -- the price is gone for three days
+        price,p=prices('patient')
+        assert(price==1199 and not p.patient,'no higher price holds: the one of Best')
+        late[1399]=.6
+        price,p=prices('patient')
+        assert(price==1399 and not p.patientDays,'likely within three days')
+        T.depositFor=function() return 5000 end
+        assert(not select(2,prices('patient')).patient,'the deposits of three posts cost more than it brings')
+        """)
+
+    def test_each_button_tells_its_price_for_the_item(self):
+        run(FORM + """
+        D.saleChanceOf=function(_,p,q,at,queue,hours) return p<=1299 and (hours<=8 and .5 or .8) or 0,false end
+        local function tip(i)
+            tooltipLines={}
+            UI.saleModes[i]:GetScript('OnEnter')(UI.saleModes[i])
+            return (table.concat(tooltipLines,'\\n'):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''))
+        end
+        local quick,patient,best=tip(1),tip(2),tip(3)
+        assert(quick:find('Now: 10s each • Sale chance 50% in 8 h',1,true),quick)
+        assert(best:find('Now: 12s 99c each • Sale chance 80% in 24 h',1,true),best)
+        assert(patient:find('asks the same as Best',1,true),patient)
+        for i=3,7 do h.days[i]={d=day-i+1,m=1500} end
+        patient=tip(2)
+        assert(patient:find('Now: 15s each • at this price or higher on 7 of 7 days',1,true),patient)
+        UI.sellSelected=nil
+        assert(not tip(3):find('Now:',1,true))
+        """)
+
+    def test_quick_does_not_follow_a_decoy_or_go_under_a_merchant_or_the_minimum(self):
+        run(BOOK + """
+        s.saleMode='quick'
+        D.saleChanceOf=function(_,p) return p<1100 and .9 or .1,false end
+        T.prices[k]={at=now,rows={{unit=900,qty=5},{unit=1101,qty=30}}}
+        assert(T.salePlan(item,20,1100).price==899)
+        assert(T.salePlan(item,20,1100,1000).price==1000,'the least the player allows')
+        F.AH.vendorPrice=function() return 870 end
+        assert(T.salePlan(item,20,1100).price==1100,'a merchant pays more than 899 after the cut')
+        F.AH.vendorPrice=function() end
+        T.prices[k]={at=now,rows={{unit=100,qty=1},{unit=1101,qty=30}}}
+        assert(T.salePlan(item,20,1100).price==1100,'one unit at a tenth of the price')
         """)
 
     def test_manual_post_matches_row_and_requires_click(self):
@@ -239,7 +308,7 @@ class BestPriceTests(unittest.TestCase):
         local limit=T.postLimit(M.usual(h),h)
         local high=M.paidTop
         M.paidTop=function() error('Best already read the upper bound') end
-        assert(T.salePlan(item,20,1000).price==1200)
+        assert(T.salePlan(item,20,1000).price==1299)
         assert(T.postLimit(M.usual(h),h,M.saleLevels(h))==limit)
         M.paidTop=high
         for i=0,30 do
@@ -284,7 +353,7 @@ class BestPriceTests(unittest.TestCase):
             return .81,false
         end
         local plan=T.salePlan(item,20,1000)
-        assert(plan.price == 1200 and plan.hours == 2 and plan.chance == .81,
+        assert(plan.price == 1299 and plan.hours == 2 and plan.chance == .81,
             tostring(plan.price)..' '..tostring(plan.hours)..' '..tostring(plan.chance))
         """)
 

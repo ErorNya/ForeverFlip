@@ -50,18 +50,18 @@ local function scanWork()
     local key, done, total, early = F.Scan.progress()
     if not key then
         if F.Scan.wanted then
-            return L("Full scan queued · waiting for the current request"), 0
+            return L("Full scan queued • waiting for the current request"), 0
         end
         return nil
     end
     if key == "scan_waiting" then
         local seen, read = F.Scan.job.seen or 0, F.Scan.job.index
         if read then
-            return string.format(L("Receiving auctions · %d received · %d read"), seen, read), early
+            return string.format(L("Receiving auctions • %d received • %d read"), seen, read), early
         elseif seen > 0 then
-            return string.format(L("Receiving auctions · %d received · %d s elapsed"), seen, done), 0
+            return string.format(L("Receiving auctions • %d received • %d s elapsed"), seen, done), 0
         end
-        return string.format(L("Full scan requested · waiting for server · %d s elapsed"), done), 0
+        return string.format(L("Full scan requested • waiting for server • %d s elapsed"), done), 0
     end
     local line = string.format(L(PROGRESS[key]), done, total)
     return line, total > 0 and done / total or 0
@@ -162,6 +162,26 @@ function UI.scanCaption()
         or L("Full scan")
 end
 
+-- Why the scan button counts down, for its tip: the 15 minutes are the account's, so another addon's
+-- full scan uses them up too.
+function UI.common.scanHint()
+    local left = math.floor(F.Scan.cooldown())
+    if left <= 0 then
+        return L("Reads every auction of this auction house. It starts only when you press it.")
+    end
+    local by = F.db.scanOther
+    local who = type(by) == "string" and string.format(L("%s started the last full scan."), by)
+        or by and L("Another addon started the last full scan.")
+    return (who and who .. " " or "")
+        .. string.format(
+            L("The server gives an account one full scan per 15 minutes. The next is possible in %d:%02d."),
+            math.floor(left / 60),
+            left % 60
+        )
+        .. " "
+        .. L("Quick scan reads the lowest prices meanwhile.")
+end
+
 -- Whether a press of the scan button does something now.
 function UI.scanReady()
     if F.Scan.wanted then
@@ -246,7 +266,7 @@ function UI.refreshStatus()
     local op = F.Trade.op
     if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") then
         UI.status:SetText(
-            op.state == "quoted" and L("Confirm") .. "  ·  " .. UI.quoteText(op)
+            op.state == "quoted" and L("Confirm") .. "  •  " .. UI.quoteText(op)
                 or op.state == "quote" and L("Asking the auction house for the price of the purchase...")
                 or L("Buying: waiting for the auction house...")
         )
@@ -933,7 +953,7 @@ function UI.postTimeText(h, now)
     end
     local line = label .. (best.part and L(TIME_PARTS[best.part]) or L("Any time"))
     if best.preliminary then
-        return line .. " · " .. L("Site estimate")
+        return line .. " • " .. L("Site estimate")
     end
     if best.listed then
         local change = string.format("%+d%%", UI.pct(best.listed - 1))
@@ -1054,7 +1074,7 @@ function UI.fillBook(w, key)
     local any = #book.levels > 0
     book.empty:SetShown(not any)
     book.age:SetText(
-        any and L("Last seen") .. " " .. UI.age(at) .. " · " .. string.format(L("%d listed"), listed) or ""
+        any and L("Last seen") .. " " .. UI.age(at) .. " • " .. string.format(L("%d listed"), listed) or ""
     )
     book.note:SetText(
         any and L("Click a price to add all units at or below it to your shopping list.") .. F.fakeNote(book) or ""
@@ -1294,7 +1314,7 @@ local function fillFigures(w, key, h, now, imported)
         local share = change and UI.pct(math.abs(change)) or 0
         if share > 0 then
             local signed = (change < 0 and theme.minus() or "+") .. share .. "%"
-            cheapest = cheapest .. " · " .. string.format(L("%s vs. usual"), signed)
+            cheapest = cheapest .. " • " .. string.format(L("%s vs. usual"), signed)
         end
     end
     local sale = usual and F.Deals.rateOf(key, h, usual, now) or {}

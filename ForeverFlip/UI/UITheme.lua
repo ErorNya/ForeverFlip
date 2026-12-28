@@ -3250,6 +3250,9 @@ end
 
 -- The item's large icon beside an item tooltip, as in the concept: our own texture on the tooltip's
 -- outer left edge; the game's lines are not moved. It goes when the tooltip is cleared or hidden.
+-- A tooltip to the right of its row has the table on that side, and the icon hid a number of another
+-- row. There it stands on top of the tooltip: the right side is where the game compares equipped gear.
+local RIGHT_OF_OWNER = { ANCHOR_RIGHT = true, ANCHOR_BOTTOMRIGHT = true }
 function T.tooltipIcon(tip, surface)
     local link = tip.GetItem and select(2, tip:GetItem())
     if F.Compat.secret(link) or type(link) ~= "string" then
@@ -3264,7 +3267,6 @@ function T.tooltipIcon(tip, surface)
     if not icon then
         icon = tip:CreateTexture(nil, "ARTWORK")
         icon:SetSize(40, 40)
-        icon:SetPoint("TOPRIGHT", tip, "TOPLEFT", -3, -1)
         icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         local rim = picture(tip, "OVERLAY", 1, "item-rim")
         rim:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
@@ -3273,6 +3275,12 @@ function T.tooltipIcon(tip, surface)
         surface.extra = { icon, rim }
     end
     icon:SetTexture(file)
+    icon:ClearAllPoints()
+    if RIGHT_OF_OWNER[tip:GetAnchorType()] then
+        icon:SetPoint("BOTTOMLEFT", tip, "TOPLEFT", 1, 3)
+    else
+        icon:SetPoint("TOPRIGHT", tip, "TOPLEFT", -3, -1)
+    end
     icon:Show()
     tip.ffIconRim:Show()
 end

@@ -181,9 +181,8 @@ function D.saleChanceAt(key, price, now, qty, queue, selling)
             prior = daily.perDay
         end
     end
-    -- Best compares the longest horizon, then displays the winning
-    -- listing term. Keep both forecasts without evicting each other.
-    local slot = selling == F.Market.MAX_LISTING_HOURS and price or -price
+    -- The price modes compare a price over several listing times: one forecast each (the fraction).
+    local slot = price + selling / 1024
     local c = slots.prices[slot]
     queue = queue or checkedQueue(key, price, h, now)
     local ahead = queue and queue.ahead
@@ -1143,8 +1142,8 @@ function D.siteChance(key, price, qty, now, queue, selling)
         slots = {}
         D.siteChanceCache[source] = slots
     end
-    -- A shorter listing has its own forecast even at the same price.
-    local slot = selling == F.Market.MAX_LISTING_HOURS and price or -price
+    -- Each listing time has its own forecast even at the same price.
+    local slot = price + selling / 1024
     local hit = slots[slot]
     local reuse = kept(hit, now, price)
         and hit.rate == rate

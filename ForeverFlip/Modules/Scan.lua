@@ -102,31 +102,42 @@ function S.log(outcome, count)
         ended = clock(),
         outcome = outcome,
         count = count or F.AH.replicateCount(),
-        other = p and p.other or nil,
     })
     while #F.db.scanLog > 20 do
         table.remove(F.db.scanLog)
     end
 end
 
+-- Somebody else's request started the account's 15 minutes at this moment. `by`: the addon that sent
+-- it, when known. F.db.scanOther tells the button why it waits.
+local function othersWindow(by)
+    F.db.lastScan = math.max(F.db.lastScan or 0, clock())
+    F.db.scanOther = by or true
+    F.Engine.changed()
+end
+
 -- The client has no call that says whether the server would answer a full scan now: the wait is
 -- counted from the last request. A list in the client that no request known here explains came from
 -- one this addon did not see (it was switched off, or another addon kept the function from before
 -- our hook). When it was sent is unknown, so the whole wait counts from now. After a request that was
--- not read to the end, a list of another size can be its late answer.
+-- not read to the end, a list of another size can be its late answer. So can one after another
+-- addon's request that was seen: S.known is empty then.
 local function countUnseen()
+    if S.cooldown() > 0 then
+        return
+    end
     local count = F.AH.replicateCount()
     local last = type(F.db.scanLog) == "table" and F.db.scanLog[1]
     local known = S.known or last and last.count
     if
-        S.cooldown() <= 0
-        and U.finite(count)
+        U.finite(count)
         and count > 0
         and count ~= known
         and not (last and last.outcome ~= "read")
+        and (S.known or not F.db.scanOther)
     then
         F.Log.trace("scan.unseen", "%d auctions in the client, %s known", count, tostring(known))
-        F.db.lastScan = clock()
+        othersWindow()
     end
     S.known = count
 end
@@ -152,7 +163,6 @@ local function remember(j)
         scope = j.scope,
         base = j.base,
         baseMark = j.baseMark,
-        other = j.other,
         queued = j.queued,
     }
 end
@@ -274,7 +284,7 @@ function S.start(queued)
     }
     local before, pending = F.db.lastScan, F.db.scanPending
     F.db.lastScan = clock()
-    S.refused = nil
+    S.late = nil
     S.job.requests = F.AH.requestCount()
     F.AH.claimQuery(S.job, "replicate", "full", 1)
     remember(S.job)
@@ -287,43 +297,21 @@ function S.start(queued)
         S.job = nil
         return false, "error"
     end
+    F.db.scanOther = nil
     F.Engine.changed()
     return true
 end
 
--- Waits for the answer to a full scan another addon asked for at `at`, over the list of `base`
--- auctions the client held then.
-local function awaitOther(at, base, baseMark)
-    S.job = {
-        state = "waiting",
-        at = at,
-        scope = F.Engine.scope(),
-        base = base,
-        baseMark = baseMark,
-        last = -1,
-        other = true,
-    }
-    F.AH.claimQuery(S.job, "replicate", "external", 1)
-    remember(S.job)
-    F.Engine.notify("scan_other")
-    return true
-end
-
--- The call another addon sent while the auction house was opening, before its window was there.
-local function awaitEarly()
-    local early = S.early
-    S.early = nil
-    return early ~= nil and clock() - early.at <= 5 and awaitOther(early.at, early.base, early.mark)
-end
-
--- The auction house opened again (also after /reload): a request sent before, not answered or not
--- read yet, is waited for again. An answer that came meanwhile is in the client's list.
+-- The auction house opened again (also after /reload): the player's request sent before, not answered
+-- or not read yet, is waited for again. An answer that came meanwhile is in the client's list. A scan
+-- the player stopped is not taken up, nor one another addon sent (0x38 waited for those too).
 function S.resume(scope)
     local p = F.db.scanPending
-    if S.job then
+    if S.job or type(p) ~= "table" then
         return false
-    elseif type(p) ~= "table" then
-        return awaitEarly()
+    elseif p.other then
+        settle("closed while waiting")
+        return false
     end
     local age = clock() - (p.at or 0)
     if p.scope ~= scope or age > S.ANSWER_WAIT + (p.answered and 600 or 0) or age < 0 then
@@ -332,7 +320,7 @@ function S.resume(scope)
             S.foreign = { scope = p.scope, at = p.at }
         end
         settle(p.answered and "closed while reading" or "closed while waiting")
-        return awaitEarly()
+        return false
     end
     S.job = {
         state = "waiting",
@@ -348,7 +336,6 @@ function S.resume(scope)
         -- An answer that already arrived is read at once (any list differs from this mark).
         baseMark = p.answered and "resumed" or p.baseMark,
         last = -1,
-        other = p.other,
         resumed = true,
     }
     F.AH.claimQuery(S.job, "replicate", "full", 1)
@@ -583,33 +570,11 @@ local function traceWait(j, name)
     end
 end
 
--- Automatic full scan: as soon as the 15-minute cooldown ends while the auction house is open
--- and nothing else talks to it. Regular scans are what measures sales for resale. The throttle is
--- only watched here (AH.available): S.start spends the one allowance of a throttle stuck on "not
--- ready" (AH.ready), and spending it here first left S.start "throttled" every time.
-function S.auto()
-    if
-        F.db.settings.autoScan
-        and not S.job
-        and not S.rebuild
-        and F.AH.isOpen()
-        and S.cooldown() <= 0
-        and not F.Trade.busy()
-        and not F.Trade.postingNow()
-        and not F.Deals.holding()
-        and not F.Deals.pending()
-        and not F.Deals.searching()
-        and not (F.Sniper and F.Sniper.query)
-        and F.AH.available()
-    then
-        S.start()
-    end
-end
-
 -- The auction house closed: the scan stops, but its request stays remembered (S.resume). A list
 -- already read is finished all the same: that is local work, and its request is settled already
--- (beginFinish), so nothing would read it again.
-function S.stop()
+-- (beginFinish), so nothing would read it again. `clicked`: the player stopped it, so it is over and
+-- does not go on by itself when the auction house opens again.
+function S.stop(clicked)
     if S.repricing then
         if S.repricing.settingsChanged then
             S.repricing.last.resumeLimits = true
@@ -624,17 +589,22 @@ function S.stop()
     if not j or j.state == "finishing" then
         return
     end
-    F.Engine.notify(j.state == "waiting" and "scan_paused" or "scan_paused_reading")
     F.AH.releaseQuery(j)
     releaseGroups(j)
     S.job = nil
+    if clicked then
+        settle("stopped")
+        F.Engine.notify("scan_stopped")
+    else
+        F.Engine.notify(j.state == "waiting" and "scan_paused" or "scan_paused_reading")
+    end
 end
 
 -- AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED right after our own request: the server threw the request
 -- away, so nothing will answer it. The next try is allowed in 10 seconds.
 function S.onDropped()
     local j = S.job
-    if j and j.state == "waiting" and not j.other and clock() - (j.at or 0) <= 3 then
+    if j and j.state == "waiting" and clock() - (j.at or 0) <= 3 then
         -- The event has no request id. Keep the operation evidence for diagnostics
         -- and allow a retry without treating a foreign drop as a confirmed answer.
         S.ambiguous = { at = clock(), scope = j.scope, token = j.at }
@@ -656,7 +626,7 @@ function S.onError(code)
     if not (j and codes and codes.DatabaseError and code == codes.DatabaseError) then
         return
     end
-    if j.state ~= "waiting" or j.other or j.resumed or (j.seen or 0) > 0 then
+    if j.state ~= "waiting" or j.resumed or (j.seen or 0) > 0 then
         return
     end
     if clock() - (j.at or 0) > S.REFUSE_WAIT or j.requests ~= F.AH.requestCount() then
@@ -664,30 +634,37 @@ function S.onError(code)
     end
     F.AH.releaseQuery(j)
     S.job = nil
-    S.refused = clock()
+    S.late = j.at
     settle("refused by the server", 0)
     F.Engine.notify("scan_refused")
 end
 
--- Another addon called ReplicateItems (Core: E.hookReplicate). The answer comes later, and the
--- event may never come: the scan waits for the number of auctions to change and settle.
-function S.onOtherScan()
-    -- Each call starts the server's 15 minutes again, also one made while a scan of ours runs or
-    -- before the auction house window shows (addons that scan on their own send it from the opening
-    -- event): our next call waits for the window counted from this one.
-    local previous = F.db.lastScan or 0
-    F.db.lastScan = math.max(previous, clock())
-    -- A call inside the window counted from the call before is not answered: no wait for it, which
-    -- would hold searches back for 10 minutes. An answer that comes all the same is read (S.onReplicate).
-    if S.job or clock() - previous < S.COOLDOWN then
+-- Another addon called ReplicateItems (Core: E.hookReplicate); `by` is its name when the client tells.
+-- Its list is not read: a full scan runs here only after a click on Full scan. Each call starts the
+-- server's 15 minutes again, also one made while a scan of ours runs or before the auction house
+-- window shows (addons that scan on their own send it from the opening event), so the button counts
+-- down from this one.
+function S.onOtherScan(by)
+    local answered = clock() - (F.db.lastScan or 0) >= S.COOLDOWN
+    F.Log.trace("scan.other", "%s", tostring(by or "?"))
+    othersWindow(by)
+    S.late = nil
+    if S.job then
         return
     end
-    local base, mark = F.AH.replicateCount(), F.AH.replicateMark()
-    if F.AH.isOpen() then
-        awaitOther(clock(), base, mark)
-    else
-        S.early = { at = clock(), base = base, mark = mark } -- S.resume waits for its answer
+    S.known = nil
+    -- A call inside the window counted from the call before is not answered: nothing to rest for.
+    if answered then
+        S.otherAt = clock()
+        F.Engine.notify("scan_other")
     end
+end
+
+-- Another addon's full scan is on its way. The sniper rests meanwhile, because the answer did not come
+-- at all while it searched (S.blocking); what the player clicks goes on.
+S.OTHER_WAIT = 60
+function S.othersTurn()
+    return S.otherAt ~= nil and clock() - S.otherAt < S.OTHER_WAIT
 end
 
 -- Seconds until the server gives another full scan, when the last one was surely answered: that wait
@@ -707,8 +684,6 @@ function S.onReplicate()
     end
     local total = F.AH.replicateCount()
     if not j then
-        -- Another addon (Auctionator, TSM, ...) asked for a full scan: use it too. The
-        -- server allows one per 15 minutes for the account, so ours waits for the next window.
         -- A late event for the scan just read (it was taken by polling) is not a new scan.
         local last = S.last
         if last and last.total == total and clock() - (S.finishedAt or 0) < 300 then
@@ -720,29 +695,32 @@ function S.onReplicate()
         if foreign and foreign.scope ~= F.Engine.scope() and clock() - (foreign.at or 0) <= S.GROW_WAIT then
             return
         end
-        if F.AH.isOpen() and U.finite(total) and total > 0 then
-            F.db.lastScan = clock()
-            if S.isShort(F.Engine.scope(), total) then
-                -- A part of another addon's scan: the rest is waited for like our own.
-                S.job = {
-                    state = "waiting",
-                    at = clock(),
-                    scope = F.Engine.scope(),
-                    baseMark = -1,
-                    last = total,
-                    seen = total,
-                    other = true,
-                }
-                F.AH.claimQuery(S.job, "replicate", "external", 1)
+        if not U.finite(total) or total <= 0 then
+            return
+        end
+        if S.late and clock() - S.late <= S.GROW_WAIT and F.AH.isOpen() then
+            -- The player's own scan, which the server seemed to refuse or to leave unanswered.
+            S.job = { state = "waiting", at = S.late, waitFrom = clock(), scope = F.Engine.scope() }
+            S.late = nil
+            if S.isShort(S.job.scope, total) then
+                S.job.baseMark, S.job.last, S.job.seen = -1, total, total
+                F.AH.claimQuery(S.job, "replicate", "full", 1)
                 remember(S.job)
             else
-                S.job = { state = "waiting", at = clock(), scope = F.Engine.scope() }
                 beginReading(S.job, total)
             end
-            -- The late list of a scan the server seemed to refuse is our own.
-            if not (S.refused and clock() - S.refused <= S.GROW_WAIT) then
-                F.Engine.notify("scan_other")
-            end
+            return
+        end
+        -- Another addon's list, or one of a scan the player stopped. Only the time counts. The server
+        -- gives one list per window, so with no request known in the last minutes this one was sent
+        -- without our hook seeing it.
+        if clock() - (F.db.lastScan or 0) > S.GROW_WAIT then
+            othersWindow()
+            F.Engine.notify("scan_other")
+        end
+        S.known = total
+        if not S.isPart(total) then
+            S.otherAt = nil
         end
         return
     end
@@ -2721,22 +2699,15 @@ local function readRows(j, total, arriving)
     while j.index < total do
         local i = j.index
         local r, mine, name
-        if j.raw then
-            -- The raw line and the row from one read of the auction (F.AH.replicateRaw).
-            local ok, fields, row = pcall(F.AH.replicateRaw, i, j.row, j.links)
-            if ok and fields then
-                F.Raw.capture(j, fields, true)
-                r, mine, name = row, fields.own, fields.name
-            elseif arriving then
-                return false
-            else
-                F.Raw.capture(j, nil)
-            end
+        -- The raw line and the row from one read of the auction (F.AH.replicateRaw).
+        local ok, fields, row = pcall(F.AH.replicateRaw, i, j.row, j.links)
+        if ok and fields then
+            F.Raw.capture(j, fields, true)
+            r, mine, name = row, fields.own, fields.name
+        elseif arriving then
+            return false
         else
-            r = readRow(i, j.row, j.links)
-            if not r and arriving then
-                return false
-            end
+            F.Raw.capture(j, nil)
         end
         if arriving and i % S.ANCHOR == 0 then
             local n = i / S.ANCHOR + 1
@@ -2881,7 +2852,7 @@ local function packLoose()
     end
     S.loose = nil
     F.Engine.gc.asked = "rest"
-    F.Engine.changed() -- the scan can be saved for Sync now (UI.common.scanWaits)
+    F.Engine.changed() -- the scan can be sent to the community now (UI.common.canSendScan)
     F.Log.devTrace("scan.packed", "%d histories, %d rows, %.0f KB Lua", p.items, p.rows, F.Log.kb())
 end
 
@@ -2983,6 +2954,7 @@ local function stepScan()
             -- again and keeps the answer away. Whether the server sent nothing or a list that kept
             -- changing tells the two cases apart.
             endWait(j)
+            S.late = F.db.lastScan == j.at and j.at or nil
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             local seen = j.seen or 0
             settle(seen > 0 and "list kept changing" or "no answer", seen)

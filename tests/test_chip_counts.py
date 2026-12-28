@@ -10,7 +10,7 @@ from test_addon import run
 CHIPS = """
 local F, UI = ForeverFlip, ForeverFlip.UI
 local T = UI.theme
-F.db.settings.autoVerify, F.db.settings.autoScan, F.db.settings.sniper = false, false, false
+F.db.settings.autoVerify, F.db.settings.sniper = false, false
 measureText = true
 local room = 1013
 function UI.chipBar:GetWidth() return room end

@@ -161,7 +161,8 @@ ForeverFlip.classicWindow(function()
         scan_paused = "The auction house closed while waiting for the full scan: the wait goes on when you open it again.",
         scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
         scan_resumed = "Waiting again for the full scan sent before.",
-        scan_other = "Another addon requested a full scan: Forever Flip reads it too.",
+        scan_other = "Another addon started a full scan, so the next one is possible in 15 minutes. Quick scan works meanwhile.",
+        scan_stopped = "Full scan stopped. The server allows the next one 15 minutes after this one started.",
         quote_ready = "Price confirmed. Press Confirm purchase.",
         price_changed = "The price changed. The deal is checked again.",
         quote_expired = "The price offer expired. Press Buy again.",
@@ -1182,6 +1183,7 @@ ForeverFlip.classicWindow(function()
         -- Top bar: scan, sniper and bulk check buttons, status text.
         UI.scanButton = button(f, "Full scan", 150, UI.scanClick)
         UI.scanButton:SetPoint("TOPLEFT", f, "TOPLEFT", 82, 35)
+        UI.tip(UI.scanButton, "Full scan", UI.common.scanHint, "ANCHOR_BOTTOM")
         UI.sniperButton = button(f, "Sniper: ON", 116, function()
             F.Deals.setSniper(not F.db.settings.sniper)
             UI.refresh()
@@ -1762,6 +1764,8 @@ ForeverFlip.classicWindow(function()
         return table_(list, columns, rows, onClick), footer(p, bottom - 4, "GameFontHighlightSmall")
     end
 
+    -- A message Classic has no words of its own for reads as in the Modern look, not as its code.
+    setmetatable(MESSAGES, { __index = UI.common.messages })
     -- Locals the page files (UI*.lua, loaded after this file) share.
     UI.shared = {}
     UI.shared.F = F

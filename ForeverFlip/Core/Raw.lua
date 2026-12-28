@@ -1,7 +1,8 @@
--- Full scans as they came from the server, for the Forever Flip Sync helper. With the setting on,
--- every auction of a full scan is kept in scan order (which is the order the auctions were created),
--- one line per auction, and the last scans are saved in ForeverFlipRaw. The helper uploads them to
--- the community data repository, where they are archived unchanged and summarised for everyone.
+-- Full scans as they came from the server, for the Forever Flip Sync helper. Every auction of a full
+-- scan is kept in scan order (which is the order the auctions were created), one line per auction.
+-- The last scan stays in memory (R.fresh) until the player sends it (Settings, Scanning): R.send puts
+-- it into ForeverFlipRaw and the reload writes the file. The helper uploads it to the community data
+-- repository, where it is archived unchanged and summarised for everyone.
 --
 -- Line format (decimal numbers, empty when unknown):
 --   itemID,count,buyout,minBid,bid,timeLeftBand,own,kind,name
@@ -14,10 +15,12 @@ local R = {}
 F.Raw = R
 
 R.FORMAT = "FFR1"
--- Full scans kept for the helper until it uploaded them (each one is several megabytes, and the game
--- writes them only at /reload or logout): 45 minutes of scans every 15 minutes. Eight of them were
--- 62 of a 114 MB saved file, read at every login and written at every logout.
+-- Sent scans that wait for the helper, for a player who sends from several houses while it is not
+-- running. Each one is several megabytes, read at every login and written at every logout: eight of
+-- them were 62 of a 114 MB saved file.
 R.KEEP = 3
+-- The helper and the data repository refuse an older scan (ffscan.py, check).
+R.SEND_AGE = 7 * 86400
 
 -- Checksum of a scan ("seal"): the helper and the data repository recompute it and refuse a scan
 -- whose lines were changed after the game read them. sync/ffscan.py computes the same numbers.
@@ -84,8 +87,11 @@ end
 -- scope, so that last step is taken back and made again; a seal that did not match stays wrong.
 function R.rehome(rename)
     local moved = false
-    local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
-    for _, s in ipairs(type(scans) == "table" and scans or {}) do
+    local scans = { R.fresh }
+    for _, s in ipairs(R.saved()) do
+        scans[#scans + 1] = s
+    end
+    for _, s in ipairs(scans) do
         local new = type(s) == "table" and rename(s.scope)
         if new then
             if s.seal and s.at and s.count then
@@ -100,13 +106,9 @@ function R.rehome(rename)
     return moved
 end
 
-function R.active()
-    return F.db and F.db.settings.rawScans or false
-end
-
--- The lines of a scan start empty (with Keep scans off there are none).
+-- The lines of a scan start empty.
 function R.open(j)
-    j.raw = R.active() and {} or nil
+    j.raw = {}
     j.rawParts, j.rawLines, j.rawSeal, j.rawWait, j.rawOpen, j.rawPrevious = nil, nil, nil, nil, nil, nil
 end
 
@@ -351,42 +353,6 @@ function R.clearParsedCache()
     parsed = nil
 end
 
-function R.finish(j)
-    R.pack(j)
-    if not j.rawText then
-        return
-    end
-    R.clearParsedCache()
-    local realm, faction = j.scope:match("^(.*)%-([^%-]+)$")
-    local count = j.rawLines
-    ForeverFlipRaw = type(ForeverFlipRaw) == "table" and ForeverFlipRaw or {}
-    ForeverFlipRaw.format = R.FORMAT
-    ForeverFlipRaw.scans = type(ForeverFlipRaw.scans) == "table" and ForeverFlipRaw.scans or {}
-    table.insert(ForeverFlipRaw.scans, 1, {
-        scope = j.scope,
-        realm = realm,
-        faction = faction,
-        at = j.finishAt,
-        count = count,
-        addon = F.version,
-        seal = R.chain(j.rawSeal or 0, j.scope .. "|" .. j.finishAt .. "|" .. count),
-        rows = j.rawText,
-    })
-    local sent = R.uploaded()
-    for i = #ForeverFlipRaw.scans, 2, -1 do
-        local s = ForeverFlipRaw.scans[i]
-        if type(s) == "table" and sent[tostring(s.scope) .. "@" .. tostring(s.at)] then
-            table.remove(ForeverFlipRaw.scans, i)
-        end
-    end
-    while #ForeverFlipRaw.scans > R.KEEP do
-        table.remove(ForeverFlipRaw.scans)
-    end
-    j.rawText, j.rawSeal, j.rawLines = nil, nil, nil
-    -- In memory only until the next /reload or logout writes the file Sync reads.
-    R.unsaved = true
-end
-
 -- True while a house's sales statistics wait to be rebuilt from the kept scans (Scan.planRebuild).
 local function rebuildWaits()
     for _, m in pairs(F.db and type(F.db.markets) == "table" and F.db.markets or {}) do
@@ -397,31 +363,66 @@ local function rebuildWaits()
     return false
 end
 
--- Scans the helper reports shared are dropped at login, not only after the next full scan: each
--- holds several megabytes, and the Sharing page counted them as still waiting for the helper. Those
--- over R.KEEP (saved by an earlier version) go too, once no rebuild is waiting to read them. With
--- Keep scans off none is kept: one house's scan was 11 MB, in memory and in the saved file, that no
--- later scan replaced. The helper reads the file the last logout wrote, so it still had its turn.
-function R.prune()
-    R.clearParsedCache()
-    local scans = type(ForeverFlipRaw) == "table" and ForeverFlipRaw.scans
-    if type(scans) ~= "table" then
-        return 0
-    end
-    local sent, dropped = R.uploaded(), 0
-    for i = #scans, 1, -1 do
+-- Takes out of `scans` (the newest first) what the helper reports shared, and past `keep` or the age
+-- it accepts the rest; how many went. math.huge: a rebuild still reads them, only shared ones go.
+local function dropDone(scans, keep)
+    local shared, oldest, before = R.uploaded(), F.Engine.clock() - R.SEND_AGE, #scans
+    for i = before, 1, -1 do
         local s = scans[i]
-        if type(s) == "table" and sent[tostring(s.scope) .. "@" .. tostring(s.at)] then
+        local old = type(s) ~= "table" or (tonumber(s.at) or 0) < oldest
+        if type(s) == "table" and shared[tostring(s.scope) .. "@" .. tostring(s.at)] or old and keep < math.huge then
             table.remove(scans, i)
-            dropped = dropped + 1
         end
     end
-    local keep = R.active() and R.KEEP or 0
-    while #scans > keep and not rebuildWaits() do
-        table.remove(scans) -- the newest are first
-        dropped = dropped + 1
+    while #scans > keep do
+        table.remove(scans)
     end
-    return dropped
+    return before - #scans
+end
+
+-- The full scan is worked out: it can be sent now, in place of the one before.
+function R.finish(j)
+    R.pack(j)
+    if not j.rawText then
+        return
+    end
+    local realm, faction = j.scope:match("^(.*)%-([^%-]+)$")
+    local count = j.rawLines
+    R.fresh = {
+        scope = j.scope,
+        realm = realm,
+        faction = faction,
+        at = j.finishAt,
+        count = count,
+        addon = F.version,
+        seal = R.chain(j.rawSeal or 0, j.scope .. "|" .. j.finishAt .. "|" .. count),
+        rows = j.rawText,
+    }
+    j.rawText, j.rawSeal, j.rawLines = nil, nil, nil
+end
+
+-- The player sends the last full scan to the community: it goes into the saved data, and the reload
+-- that follows writes the file the helper reads. R.unsaved: a scan sent waits for that reload.
+function R.send()
+    if not R.fresh then
+        return R.unsaved == true
+    end
+    R.clearParsedCache()
+    local scans = R.saved()
+    ForeverFlipRaw = type(ForeverFlipRaw) == "table" and ForeverFlipRaw or {}
+    ForeverFlipRaw.format, ForeverFlipRaw.scans = R.FORMAT, scans
+    table.insert(scans, 1, R.fresh)
+    R.fresh, R.unsaved = nil, true
+    dropDone(scans, R.KEEP)
+    return true
+end
+
+-- Scans the helper reports shared are dropped at login: each holds several megabytes, in memory and
+-- in the saved file, and the Sharing page counted them as still waiting for the helper. Those over
+-- R.KEEP and those too old to share go too, once no rebuild is waiting to read them.
+function R.prune()
+    R.clearParsedCache()
+    return dropDone(R.saved(), rebuildWaits() and math.huge or R.KEEP)
 end
 
 -- What the helper reports shared: how many scans, and when the newest of them was taken.

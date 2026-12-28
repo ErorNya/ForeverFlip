@@ -480,6 +480,24 @@ class BesideOtherAddonsTests(unittest.TestCase):
         lua.execute(self.CHECK.replace('+ 36', '+ 54'))
         lua_clean(lua)
 
+    def test_classic_draws_one_line_on_each_side_of_the_words(self):
+        # It drew two, like the "=" signs of version 3.5, and wrote those signs where the art is refused.
+        from test_classic_ui import classic, clean as lua_clean
+
+        lua = classic()
+        lua.execute(READABLE + r'''
+        draw()
+        for _, band in pairs(GameTooltip.ffBands) do
+            assert(#band.parts == 3, 'the words and a line on both sides: ' .. #band.parts)
+        end
+        GameTooltip.NumLines = function() error('secret') end
+        local lines = draw()
+        for _, text in ipairs({ lines[2], lines[4] }) do
+            local _, strokes = text:gsub('|T[^|]*|t', '')
+            assert(strokes == 2 and not text:find('=', 1, true), text)
+        end''')
+        lua_clean(lua)
+
     def test_a_tooltip_that_refuses_gets_them_as_text(self):
         for refusal in ('GameTooltip.HookScript = function() error("no such script") end',
                         'GameTooltip.NumLines = function() error("secret") end',

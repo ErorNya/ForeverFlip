@@ -1,6 +1,6 @@
 ForeverFlip = ForeverFlip or {}
 local F = ForeverFlip
-F.version = "3.9.0-beta.1"
+F.version = "3.9.0-beta.2"
 
 -- The ways stock is bought and sold, in the one order every page lists them (Deals, Journal and
 -- profit, the Selling note). `id` is the saved name (positions, lots, the log: old names kept, so
@@ -226,7 +226,7 @@ end
 -- The scan calls this for every field of every item (a fifth of a full scan's time went into the
 -- call to U.secret): the secret check runs only on a client that has secret values, and asks it
 -- without the protected call, because a number is something it always answers about.
-local huge = math.huge
+local type, huge, lowest = type, math.huge, -math.huge
 function U.finite(n)
     if type(n) ~= "number" then
         return false
@@ -235,7 +235,7 @@ function U.finite(n)
     if hidden ~= nil and hidden(n) then
         return false
     end
-    return n == n and n ~= huge and n ~= -huge
+    return n > lowest and n < huge -- false for what is not a number (0/0) too
 end
 
 function U.clamp(n, lo, hi)

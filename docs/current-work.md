@@ -1,14 +1,14 @@
 # Current development status
 
-Updated 27 December 2026.
+Updated 28 December 2026.
 
 ## Releases
 
 The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
 In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x39b + Sync 0xAGb** (`v3.9.0-beta.1`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.9.0-beta.1.md) names what players should try.
+The current beta is **Forever Flip 0x39b2 + Sync 0xAGb2** (`v3.9.0-beta.2`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.9.0-beta.2.md) names what players should try.
 
 **Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
 `ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
@@ -36,7 +36,7 @@ uses the same names as the welcome page and the Windows app.
 
 ## In the 0x39 beta, not in a stable release
 
-The maintainer published the beta on 26 December with the checks named below still open. The site runs the matching change
+The maintainer published the first beta on 26 December and the second on 28 December with the checks named below still open. The site runs the matching change
 (`2f28b71`) since the same evening, so the maintainer's linked Sync gets the site's Est./day in the new format. The public Sync does not ask for it.
 
 - Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on
@@ -48,6 +48,18 @@ The maintainer published the beta on 26 December with the checks named below sti
   gets no crafts, because Sync does not send them.
 - The switches under Kinds of items (Settings, Sniper) also hold for Deals (T175), after a player's comment that weapons and armor stayed in All.
   Not checked in the game.
+- Full scans start only by a click, one of another addon only starts the countdown, and **Send my scan to the community** replaces
+  the kept scans (T210, T211). Asked for by the maintainer on 28 December. Not checked in the game. A scan now takes 8 to 11 MB
+  more memory until the next scan or `/reload`, because any scan may be sent. `Raw.capture` seals it while reading.
+- Merchant sales leave quest items and pieces of equipment sets (T213), and Cancel undercut and Answer next pass over kept and ignored items
+  (T214). They came out of the workspace's
+  `docs/research/forever-profiteer-lines-2026-12-28.md`. Not checked in the game.
+- Three optional rows of the same list, asked for by the maintainer on 28 December: sounds for an undercut and an unsold auction (T215), several names
+  with ; in the search line of Buy and the last 8 searches (T216). The searches are in the Modern Buy tab only, because Classic uses the game's own.
+  The 24 December plan had left the sound of an unsold auction out. Not checked in the game.
+- Quick, Best and Patient each have an aim of their own (T212). On a copy of the maintainer's prices (2,632 items) Patient had a
+  higher price for 22% of them and now has one for 37%. For 42% all three still agree, because nothing backs a higher price or the
+  extra money would go into deposits. Not checked in the game.
 - Post waits until a click will post (T165). Buy, Bid and Cancel keep their earlier rule, because a grey Buy cost players deals.
 - Between houses shows its direction in the bottom bar with **Other direction** beside it (T166).
 - The Modern My auctions bar keeps only **Cancel auction** and **Relist cheaper**, so its sums fit (T167). Classic keeps its buttons.
@@ -75,13 +87,27 @@ The maintainer published the beta on 26 December with the checks named below sti
   scan by themselves from this version, only from 0x38 and older. Not checked in the game.
 - The market report and Between houses are built after a full scan or **Update from history**, and a quick scan updates the prices it confirmed (T204). They do not
   outlive a `/reload`. Not checked in the game.
-- No timer checks deals (T205). `autoVerify` does nothing any more. `Deals.quickCheck`, the check of an old list, and the `auto` source of a search have no caller
-  left but the tests, so they can go. Not checked in the game.
+- No timer checks deals (T205). `autoVerify` does nothing any more. The check of an old list (`Deals.quickCheck`) and the `auto` source of a search are gone
+  since 28 December, because only tests still called them. Not checked in the game.
 - In Selling Best takes the Sale chance over the duration it would post each price for (T206), where it compared all prices over 24 hours. Deals still
   compares over the longest listing. The tooltip of Best beside Duration lists the chance, deposit and expected loss of each duration. Not checked in the game.
 - Memory and idle work at the auction house (T207): `docs/audits/memory-audit-2026-12-27.md` in the workspace has the figures. The item records are sealed a minute
   after a full scan with the house still open, the sale books keep daily prices as one string, and Simple mode's Buy list is not filtered every second.
   On the maintainer's save the addon held 158 MB 17 minutes after a scan, down from 281 MB, with the same offers. Not checked in the game.
+- Texts use only signs of the game's Cyrillic font, so "•" and not "·" or "→"; `tests/test_ukrainian_letters.py` holds its character list. `nameOf` in
+  `UI/UI.lua` gives saved gear its capitals, ending and quality colour, and the Classic tooltip has one line (T208). Not checked in the game.
+- The live QA run of 28 December (272 checks in Forever, `tmp/wow-ah-qa` in the workspace) is worked off (T209): Buy keeps its live answer behind another tab, partial
+  category counts have a +, the tooltip icon leaves the table clear, the Levelling and Crafting tabs count with the page, a hint does not cover its open list,
+  the reserve of a levelling plan has a line and Settings shows the age of this house's scan. `tests/test_locale.py` now also reads texts chosen with `and`/`or`
+  and those kept in tables of messages. The run's own reproduction passes. A marked developer copy (`bc055f7e`) is in the maintainer's Forever client since 28 December, with the
+  files and saves from before in `ForeverFlip Back/before-optimized-build-20261228-111320`. Retail still has the older build. In Forever `/ff qa run all` passed
+  its 31 checks (from `/ff qa results`, so without the build, client and counters of the export). The steps of T209 by hand are open.
+- Optimization of 28 December: `docs/audits/optimization-audit-2026-12-28.md` in the workspace has the figures and what waits for a decision. A redraw takes 6 to 8% less
+  and a full scan 6% less in the simulated client, with the same deals and the same saved file to the byte. Outside Deals the count of All (beside Deals in the
+  menu, on the scan card and in the status line) is kept for up to about two seconds, as the maintainer chose: `UI.dealCount`. The developer copy
+  `bc055f7e` has these changes. Not checked in the game.
+- The Linux locks in the workspace's `setup/linux` name the versions the requirements ask for (Lupa 2.9, Pillow 13.0.0, certifi and truststore for Sync).
+  Both environments were installed from them on 28 December, and Sync's 560 tests pass on Fedora with 9 skips.
 - Listed now, by price scrolls in both looks (T200). The rows went from 18 to 16 to make room for the note about red prices. Not checked in the game.
 - The [24-hour calibration](analytics-model.md#2-formulas) applies only to the tested EU Normal-Alliance
   purchase. A replay of 45 scans through the addon's Lua reproduced 4,869 forecasts. Among 4,402 cases with a
@@ -541,8 +567,8 @@ cheaper auction) and T63 (the Auto button on the game's Sell form) in the [check
 setup after the update, which lists every change first. Classic 3.5 has no setup after an update and keeps its settings.
 
 - T61 is still to be checked in the client.
-- **Keep scans for Forever Flip Sync** is off in this set, so fewer players will upload community scans. Watch the number of
-  uploads after the release.
+- Keep scans for Forever Flip Sync was off in this set. Since 28 December a player sends each scan with a button instead (below),
+  so watch the number of uploads after the release.
 - Raise `Data.START_SET` when `Data.START` changes and everyone should be asked again.
 
 ## Checks carried over from 0x36

@@ -36,6 +36,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `itemKeys` | table | Cached non-commodity key versions, learned from owned auctions and browse results: `itemKeys[itemID] = { at, list = { { l, s, n }, ... } }` (level, suffix, optional lower-case name). Entries not seen for 14 days are removed. |
 | `deSeen` | table | `deSeen[band]` = your own disenchant results per item band (`"2:w:25"` = green weapons up to item level 25): `{ n = disenchants, [itemID] = units, got = { ["itemID:units"] = times } }`. `got` counts each result by its amount, two materials as `"id:units+id:units"`, for the chance of a loss. Results saved before it came are only in the units. `odd` counts the results with a material the item is not known to give (an Arcane Salvager nearby adds one), written the same way. They change no value. |
 | `lastScan` | number | Time of the last full-scan request (the 15-minute cooldown is per account). |
+| `scanOther` | string or `true`, optional | The addon whose full scan started the wait, `true` when its name is not known. Cleared by the next scan of Forever Flip. |
 | `scanPending` | table | The full-scan request still waiting for (or in the middle of) its answer: `{ at, scope, base, baseMark, other, answered }`. Kept over closing the auction house and `/reload`; cleared when the scan is read or given up. |
 | `scanLog` | list | The last 20 full-scan requests: `{ at, ended, outcome, count, other }`; outcome is read, no answer, list kept changing, dropped by the server, empty list, closed while waiting or closed while reading. |
 | `markets` | table | `markets[scope]`, one per auction house, where scope = `<realm>-Alliance`, `<realm>-Horde`, `<realm>-Neutral` (WoW Forever), or `<realm>-Server` (Retail). Hardcore realms add ` (HC)` to the realm. Connected realms resolve to the player's house scope. On Retail 12.1.7, 3.7.0 and the 3.8.0 betas saved a house per faction. At login those are joined under `-Server` (`Data.joinSides`), with the raw scans. |
@@ -56,6 +57,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `shopping` | table | `shopping[key]` contains `name`, a unit price cap (`max` in copper or `percent` of the usual price), optional lower limit `min` in copper, remaining quantity `qty` and optional resale target `resell`. Both ends of the price range are inclusive. Absent `qty` allows any quantity. Per-item selling rules are no longer stored. |
 | `hiddenShopping` | table | Saved rules for ignored items. Restoring a rule keeps its price range, quantity and resale target if no newer rule exists. |
 | `ignored` | table | Ignored items: `ignored[key]` = name. |
+| `recentSearches` | list, made when first needed | The last 8 texts searched for on the Buy tab, newest first. **Clear** in their list empties it. |
 | `ignoredSellers` | table | `ignoredSellers[scope][normalizedNameRealm]` holds the display name `Character-Realm`. Only buying suggestions are filtered. A group with multiple owners is excluded only when every owner is known and ignored. |
 | `refused` | table | `refused[itemID]` = true: a merchant did not take it in three tries. `/ff refused clear` empties it. |
 | `blockedActions` | list | The last game reports of "Forever Flip has been blocked from an action" (time, version, event, function, what the addon was doing), newest first, bounded. `/ff diag` shows them. Until schema 5 both lived in one `blocked` table; migration 5 split it. |
@@ -115,10 +117,9 @@ spend nothing.
 | `sellMinReturn` | `0.05` | Minimum return on selling owned stock over actual cost, including lost deposits. |
 | `itemShare` | `0.3` | Share of the gold one item may hold (stock plus the new resale). |
 | `duration` | `0` | `0` = Auto. Values 1 to 3 select a listing time from `auctionDurations` in ascending order. Changing this choice leaves the maximum used by Deals alone. |
-| `autoScan` | `false` | Automatic full scan every 15 minutes; enabled in Settings. |
 | `sniper` | `false` | Watch for deals between scans. |
 | `autoVerify` | `false` | Legacy value retained for older profiles. Deal checks now run from a click, Check all, Quick Scan or Sniper. |
-| `backgroundSearch` | `true` | `false`: repeated scans and Sniper wait for a player action. Deal checks never run as a periodic timer. |
+| `backgroundSearch` | `true` | `false`: Sniper waits for a player action. Deal checks never run as a periodic timer. |
 | `clearDeals` | `true` | Start the timer for Deals, including Bids, when the auction window closes. |
 | `clearDealsMinutes` | `3` | Minutes Deals remain available after closing. |
 | `clearDealsOnQuit` | `true` | Clear Deals on a confirmed full exit. Reload and character switching keep the deadline. |
@@ -167,7 +168,6 @@ spend nothing.
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
 | `shareReceive` | `false` | Merge full scans shared by guild and group members. |
 | `shareAuto` | `false` | Legacy value retained for older profiles. Outgoing scans are sent only after a manual button click. |
-| `rawScans` | `false` | Keep full scans for the Forever Flip Sync helper. |
 | `sniperNoGear` | `false` | Deals (all but the Disenchant page), the sniper and the quick scan leave equipment out, except the shopping list's. |
 | `sniperNoMaterials` | `false` | The same for trade goods, gems and reagents. |
 | `sniperNoConsumables` | `false` | The same for consumables, item enhancements and ammunition. |
@@ -217,6 +217,8 @@ spend nothing.
 | `logSound` | `true` | Play an alert on an error. |
 | `soundSold` | `true` | Play a sound on a confirmed sold auction. |
 | `soundOutbid` | `true` | Play a sound when outbid. |
+| `soundUndercut` | `true` | Play a sound when a check or a scan finds an own auction undercut, once a minute at most. Kept and ignored items make none. |
+| `soundExpired` | `true` | Play a sound when an own auction ended unsold. |
 | `uiScalePercent` | `100` | Manual zoom relative to the fitted window, set under Settings → Interface. |
 | `pixelPerfect` | `false` | Match physical pixels when the window fits. Retains the saved manual scale. |
 | `reduceMotion` | `false` | Skip the auction window and page animations and keep toolbar icons still. |
@@ -363,8 +365,9 @@ separately from the private journal. The community feed contains neither of thes
 
 ## `ForeverFlipRaw`
 
-A second SavedVariables table in the same file, written only with **Keep scans for
-Forever Flip Sync** on. With it off, the scans kept earlier are dropped at the next login:
+A second SavedVariables table in the same file. It holds the full scans the player sent with **Send my scan to
+the community**. The last scan is only in memory until then. Entries leave at login once Sync has shared them
+or after 7 days:
 
 ```lua
 ForeverFlipRaw = {

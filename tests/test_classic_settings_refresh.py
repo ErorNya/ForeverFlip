@@ -82,7 +82,7 @@ class ClassicSettingsRefreshTests(unittest.TestCase):
             UI.show("settings:scan")
             local found = {}
             for _, box in ipairs(UI.settingFrames.scan.optionBoxes) do found[box.setting] = true end
-            assert(not found.soundSold and not found.alertSound and not found.tellAuctions and found.autoScan)
+            assert(not found.soundSold and not found.alertSound and not found.tellAuctions and found.sniper)
             '''
         )
         clean(lua)

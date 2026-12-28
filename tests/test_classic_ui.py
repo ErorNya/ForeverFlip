@@ -167,6 +167,36 @@ class ClassicUI(unittest.TestCase):
         ''')
         clean(lua)
 
+    def test_classic_transfer_names_an_item_the_game_loads_after_the_trip_was_worked_out(self):
+        # The trip has no name for an item the client had not loaded yet, and its row stayed without one.
+        lua = classic()
+        lua.execute(r'''
+            F.Transfer.scannedAt = function() return now - 60 end
+            F.Transfer.plan = function()
+                return {from='Me-Realm-Alliance', to='Me-Realm-Neutral', cost=100, profit=50, slots=1,
+                    lines={{key='c:10', qty=2, max=40, sell=100, profit=20}}}
+            end
+            local info, loaded = F.Compat.itemInfo, false
+            F.Compat.itemInfo = function(id) if id ~= 10 or loaded then return info(id) end end
+            local asked
+            F.AH.requestItem = function(id) asked = id end
+            local name = info(10)
+            UI.show('transfer'); UI.refresh()
+            local row = UI.transferState.table.rows[1]
+            assert(row.name:GetText() == 'item:10' and asked == 10, row.name:GetText())
+            loaded = true
+            UI.refresh()
+            assert(row.name:GetText():find(name, 1, true), row.name:GetText())
+            -- The same on a trip under way.
+            F.Transfer.trip = function()
+                return {from='Me-Realm-Alliance', to='Me-Realm-Neutral',
+                    items={['c:10']={qty=2, bought=0, max=40, sell=100, net=50}}}
+            end
+            UI.refresh()
+            assert(row.name:GetText():find(name, 1, true), row.name:GetText())
+        ''')
+        clean(lua)
+
     def test_advisor_formatting_is_shared_with_the_modern_window(self):
         lua = classic()
         lua.execute(r'''
@@ -732,7 +762,7 @@ class ClassicUI(unittest.TestCase):
                         tooltipLines={}
                         tooltipCalls[1](GameTooltip)
                         local top,bottom=tooltipLines[1],tooltipLines[#tooltipLines]
-                        assert(top:find("===.*FOREVER FLIP") and bottom:find(" X "))
+                        assert(top:find("^|T.*FOREVER FLIP.*|t$") and bottom:find("^|T.* X .*|t$"))
                         assert(UI.tipTextWidth(top)<=420 and UI.tipTextWidth(bottom)<=420)
                         assert(math.abs(UI.tipTextWidth(top)-UI.tipTextWidth(bottom))<=6)
                         local tip=table.concat(tooltipLines," | ")
@@ -776,26 +806,25 @@ class ClassicUI(unittest.TestCase):
         clean(lua)
 
     def test_classic_tooltip_rules_reach_the_widest_line_and_end_together(self):
-        # The header and the X line stopped a sign or two short of the lines: they were fitted from
-        # below and the header was then cut down to the X line. "=" is 9 px here, a space 3, a letter 7.
+        # The header and the X line stopped short of the lines: they were fitted from below and the
+        # header was then cut down to the X line. A space is 3 px here, a letter 7.
         lua = classic()
         lua.execute(r"""
-            UI.tipTextWidth = function(text)
-                local plain = tostring(text or ''):gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
-                local _, signs = plain:gsub('=', '')
-                local _, spaces = plain:gsub(' ', '')
-                local _, letters = plain:gsub('[^= \128-\191]', '')
-                return signs * 9 + spaces * 3 + letters * 7
+            UI.tipTextWidth('')
+            UI.tipMeter.GetUnboundedStringWidth = function(self)
+                local _, spaces = self:GetText():gsub(' ', '')
+                local _, letters = self:GetText():gsub('[^ \128-\191]', '')
+                return spaces * 3 + letters * 7
             end
             for _, house in ipairs({ 'Alliance AH', 'Horde AH', 'Neutral AH, 15% cut' }) do
-                -- A header is never narrower than its words and 54 px of signs.
+                -- A header is never narrower than its words and 54 px of line.
                 local least = UI.tipTextWidth(' FOREVER FLIP: ' .. house:upper() .. ' ') + 54
                 for width = 250, 400, 7 do
                     local layout = { house = house, colour = 'ffffff' }
                     UI.fitTipRules(layout, width)
                     local top, bottom = UI.tipTextWidth(layout.head), UI.tipTextWidth(layout.bottom)
                     local target = math.max(width, least)
-                    assert(top >= target and top < target + 9, house .. ' ' .. width .. ': header ' .. top)
+                    assert(math.abs(top - target) < 2, house .. ' ' .. width .. ': header ' .. top)
                     assert(math.abs(top - bottom) <= 2, house .. ' ' .. width .. ': ' .. top .. ' / ' .. bottom)
                     assert(layout.bottom:find(' X ', 1, true) and layout.head:find('FOREVER FLIP', 1, true))
                 end
@@ -827,7 +856,9 @@ class ClassicUI(unittest.TestCase):
                 UI.tipBlock(out,rec.calls,"Neutral AH")
                 assert(#out.calls==3 and out.calls[1][2]:find("NEUTRAL AH"))
                 for _,line in ipairs({out.calls[1][2],out.calls[3][2]}) do
-                    assert(select(2,line:gsub("=",""))<=66)
+                    local drawn=0
+                    for w in line:gmatch("|T[^:]*:%d+:(%d+):") do drawn=drawn+tonumber(w) end
+                    assert(drawn>0 and drawn<=420,drawn)
                 end
             end
         """)
@@ -846,7 +877,6 @@ class ClassicUI(unittest.TestCase):
             UI.showHistory(key,link(10))
             local w=UI.historyFrame
             assert(w.summary:GetText():find('(Site)',1,true),w.summary:GetText())
-            F.db.settings.autoScan=false
             F.db.settings.autoVerify=false
             putBag(0,1,10,2)
             F.AH.invalidateBags()

@@ -163,7 +163,7 @@ function UI.common.fillPlan(f)
     end
     local waits, opens = F.Shopping.waiting(key)
     lines[#lines + 1] = waits and UI.shopWaitText(waits, opens) or UI.C.good .. L("may be bought now") .. "|r"
-    f.state:SetText(table.concat(lines, "   ·   "))
+    f.state:SetText(table.concat(lines, "   •   "))
 end
 
 -- Under a listed item's name: the budget of its plan and the purchases a day, nil without either.
@@ -181,7 +181,7 @@ function UI.common.planNote(key)
         local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
         parts[#parts + 1] = string.format(L("%d/%d today"), today, p.perDay)
     end
-    return parts[1] and table.concat(parts, "  ·  ") or nil
+    return parts[1] and table.concat(parts, "  •  ") or nil
 end
 
 -- Shopping list page
@@ -603,7 +603,7 @@ function UI.refreshShop()
             name = row.name,
             price = row.cheap,
             preview = UI.shopSelected ~= row.key,
-            source = L(UI.shopSelected and "Hidden" or "First hidden") .. " · " .. row.origin,
+            source = L(UI.shopSelected and "Hidden" or "First hidden") .. " • " .. row.origin,
         }, row and history[row.key], F.Engine.clock())
         return
     end
@@ -618,7 +618,7 @@ function UI.refreshShop()
         local plain = max and max > 0 and U.plainMoney(max):gsub(" ", "") or "-"
         local limit = max and max > 0 and U.money(max) or UI.common.none()
         local source = string.format(
-            L(UI.shopSelected and "On your list · %s up to %s" or "First on the list · %s up to %s"),
+            L(UI.shopSelected and "On your list • %s up to %s" or "First on the list • %s up to %s"),
             qty,
             limit
         )

@@ -1215,6 +1215,7 @@ function notices.sold()
 end
 function notices.expired()
     T.ownedDue = 0
+    F.Log.sound("expired")
 end
 
 -- The current client sends these as events and writes the line in the chat window itself; a client
@@ -1921,30 +1922,160 @@ function T.autoChoice(key, quick, qty, patient)
     return true, "patient", gain, perDay
 end
 
--- Try the highest supported level first. If the remaining queue makes
--- this batch unlikely to sell, step down to the next observed level.
-local function patientAt(plan, high, usual, paid, typical, now)
-    while high > plan.quick do
-        -- Judge Patient at the duration that this price will actually use. A
-        -- 24-hour forecast must not make Best post the same price for two hours.
-        local duration = plan.fixed
-        if not duration then
-            duration = T.planTerm(plan, high)
+-- What the three modes aim at (T.salePlan):
+--   Quick     the most money expected within hours: in front of the cheapest seller where that sells
+--             sooner, even of one with a few units, which the competitive price passes
+--   Best      the most money expected from one listing, with what unsold stock is still worth
+--   Patient   the highest price that likely sells within T.PATIENT_HOURS of posting it again, or that
+--             the item was at on half of the last 14 days and still on one of the last three
+T.PATIENT_HOURS, T.PATIENT_CHANCE, T.PATIENT_DAYS = 72, 0.5, 5
+-- Besides the competitive price, a step under a few of the listed prices is compared: behind a small lot
+-- an item often sells as soon as in front of it.
+T.OFFERS, T.OFFER_STEP = 5, 0.03
+
+-- The others' lots known now, cheapest first: a price check, or all lots of today's full scan (a price
+-- read from the scan holds only the cheapest). The rows of a scan are unpacked once.
+local scanRows = setmetatable({}, { __mode = "k" })
+local function listedRows(key, h, now)
+    local check = T.prices[key]
+    check = check and now - check.at <= 300 and check or nil
+    if check and not check.scan or not (h and h.lots and U.finite(h.lotsAt) and now - h.lotsAt < 86400) then
+        return check and check.rows or {}
+    end
+    local kept = scanRows[h]
+    if not kept or kept.lots ~= h.lots then
+        kept = { lots = h.lots, rows = T.scanLots(h) }
+        table.sort(kept.rows, function(a, b)
+            return a.unit < b.unit
+        end)
+        scanRows[h] = kept
+    end
+    return kept.rows
+end
+
+-- `price` on the grid, and in front of a seller who asks the same.
+local function inFront(rows, price)
+    price = U.stepDown(price)
+    for _, r in ipairs(rows) do
+        if r.unit == price then
+            return T.undercut(price)
+        elseif r.unit > price then
+            break
         end
-        local horizon = T.DURATION_HOURS[duration or 3] or plan.horizon
-        plan.termChance = plan.termChance or {}
-        plan.termChance[high] = plan.termChance[high] or {}
-        local cached = plan.termChance[high][duration or 3]
-        local p, approx = cached and cached.chance, cached and cached.approx
-        if not cached then
-            p, approx = F.Deals.saleChanceOf(plan.key, high, plan.qty, now, nil, horizon)
-            plan.termChance[high][duration or 3] = { chance = p, approx = approx }
+    end
+    return price
+end
+
+-- The prices over the competitive one, up to `top`, in order: the known ones and the steps under listed
+-- prices, spread over the whole way.
+local function offers(rows, quick, top, known)
+    local out, seen, last = {}, {}, quick
+    local function add(price)
+        if price > quick and price <= top and not seen[price] then
+            out[#out + 1], seen[price] = price, true
         end
-        if not U.finite(p) or p >= M.SALE_UNLIKELY then
-            plan.patient, plan.patientChance, plan.patientApprox = high, p, approx
-            return
+    end
+    local step = 1 + math.max(T.OFFER_STEP, (top / quick) ^ (1 / (T.OFFERS + 1)) - 1)
+    for _, r in ipairs(top > quick and rows or {}) do
+        local price = r.unit > last * step and T.undercut(r.unit) or 0
+        if price > top then
+            break
+        elseif price >= last * step then
+            add(price)
+            last = price
         end
-        high = math.max(usual < high and usual or 0, paid < high and paid or 0, typical < high and typical or 0)
+    end
+    for _, price in pairs(known) do
+        add(inFront(rows, price))
+    end
+    table.sort(out)
+    return out
+end
+
+-- The Sale chance of a price within listing length `term` (1 to 3), asked once a plan.
+local function chanceIn(plan, price, term, now)
+    plan.termChance = plan.termChance or {}
+    local byTerm = plan.termChance[price] or {}
+    plan.termChance[price] = byTerm
+    if not byTerm[term] then
+        local p, approx =
+            F.Deals.saleChanceOf(plan.key, price, plan.qty, now, nil, T.DURATION_HOURS[term] or plan.horizon)
+        byTerm[term] = { chance = p, approx = approx }
+    end
+    return byTerm[term].chance, byTerm[term].approx
+end
+
+-- Quick. A decoy far below everyone else is not followed, and neither is a price a merchant beats.
+local function soonest(plan, rows, usual, floor, now)
+    local quick, first = plan.quick, rows[1]
+    if not first or M.cliff(rows, usual) then
+        return quick
+    end
+    local front = math.max(T.undercut(first.unit), U.stepUp(floor or 0))
+    if front >= quick or M.net(front, plan.qty) <= plan.vendor then
+        return quick
+    end
+    for term = plan.fixed or 2, plan.fixed or 3 do
+        local ahead, behind = chanceIn(plan, front, term, now), chanceIn(plan, quick, term, now)
+        if not U.finite(ahead) or not U.finite(behind) then
+            return quick
+        elseif math.max(ahead, behind) >= 0.01 then
+            return ahead * front > behind * quick and front or quick
+        end
+    end
+    return quick
+end
+
+-- The price the days back, at most `target` (their median): not over what the item reached in the last
+-- three, because a price that is gone may not come back. Also on how many of the known days it was at
+-- that price or higher. nil with too few days.
+local function daysPrice(h, rows, target, now)
+    local points = M.dayPrices(type(h) == "table" and h.days or nil, now, M.REF_DAYS, "m")
+    if #points < T.PATIENT_DAYS then
+        return nil
+    end
+    local recent, n = 0, 0
+    for _, p in ipairs(points) do
+        if p.d > math.floor(now / 86400) - T.PATIENT_HOURS / 24 then
+            recent = math.max(recent, p.v)
+        end
+    end
+    local price = inFront(rows, math.min(target, recent))
+    for _, p in ipairs(points) do
+        n = n + (p.v >= price and 1 or 0)
+    end
+    return price, n, #points
+end
+
+-- Patient, over the Best price: it has to bring more after the deposits of the posts it takes.
+local function patientAt(plan, h, rows, prices, target, now)
+    local top, best = prices[#prices], plan.best
+    if not top or not best or top <= best then
+        return
+    end
+    local posts = math.ceil(T.PATIENT_HOURS / plan.horizon)
+    local least = M.net(best, plan.qty)
+        + (posts - 1) * (plan.fixed and plan.risk or plan.long or T.depositFor(plan.key, plan.qty, 3) or 0)
+    local function pays(price)
+        return price and price > best and M.net(price, plan.qty) > least
+    end
+    local backed, days, known
+    if target then
+        backed, days, known = daysPrice(h, rows, target, now)
+    end
+    if pays(backed) then
+        plan.patient, plan.patientDays, plan.patientKnown = backed, days, known
+    end
+    for i = #prices, 1, -1 do
+        local price = prices[i]
+        if not pays(price) or plan.patient and price <= plan.patient then
+            break
+        end
+        local p = F.Deals.saleChanceOf(plan.key, price, plan.qty, now, nil, T.PATIENT_HOURS)
+        if U.finite(p) and p >= T.PATIENT_CHANCE or p == nil and price == target then
+            plan.patient, plan.patientDays, plan.patientKnown = price, nil, nil
+            break
+        end
     end
 end
 
@@ -1960,16 +2091,7 @@ local function planAt(plan, price, now, slice)
     else
         d, risk, hours, cuts = T.planTerm(plan, price, slice)
     end
-    local listingHours = T.DURATION_HOURS[d or 3] or plan.horizon
-    local chance, approx
-    local cached = plan.termChance and plan.termChance[price] and plan.termChance[price][d or 3]
-    if cached then
-        chance, approx = cached.chance, cached.approx
-    elseif price == plan.patient and listingHours == plan.horizon and U.finite(plan.patientChance) then
-        chance, approx = plan.patientChance, plan.patientApprox
-    else
-        chance, approx = F.Deals.saleChanceOf(key, price, qty, now, nil, listingHours)
-    end
+    local chance, approx = chanceIn(plan, price, d or 3, now)
     local score
     if U.finite(chance) then
         score = M.listingValue(M.net(price, qty), 0, chance, plan.vendor, plan.worth, risk, hours, cuts, d)
@@ -1982,6 +2104,8 @@ end
 
 -- One calculation per row of this redraw. A typed price belongs only to
 -- the selected row. A manually chosen time still applies to every price.
+-- plan.soon, plan.best and plan.patient (nil when nothing over Best holds) are what Quick, Best and
+-- Patient ask; plan.price is the one in use. `priceOnly`: only that one is worked out.
 function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
     local key, now = item.key, clock()
     qty = math.max(1, math.floor(qty or item.count or 1))
@@ -1991,54 +2115,51 @@ function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
     local usual = M.usual(h)
     quick = quick and math.max(U.stepDown(quick), U.stepUp(floor or 0)) or 0
     local plan = { key = key, qty = qty, quick = quick, fixed = fixed, horizon = T.DURATION_HOURS[fixed or 3] }
-    local cap, paid, typical
-    local a, b, c
-    if quick > 0 and not (priceOnly and mode == "quick") then
-        cap, paid, typical = M.saleLevels(h)
-        local target = (not cap or cap > quick) and (T.patientPrice(key, quick) or cap)
-        if target then
-            local limit = T.postLimit(usual, h, cap or 0)
-            local high = U.stepDown(math.min(target, cap or target, limit or target))
-            if high > quick then
-                a, b, c = U.stepDown(usual), U.stepDown(paid), U.stepDown(typical)
-                patientAt(plan, high, a, b, c, now)
+    if quick > 0 then
+        plan.vendor = (item.id and F.AH.vendorPrice(item.id) or 0) * qty
+        local rows = listedRows(key, h, now)
+        plan.soon = soonest(plan, rows, usual, floor, now)
+        if not (priceOnly and mode == "quick") then
+            local cap, paid, typical = M.saleLevels(h)
+            plan.worth = M.net(math.min(usual or quick, paid or usual or quick), qty)
+            -- Best asks at most what buyers paid, or without sales seen the 14-day median. Patient may ask
+            -- as much more as still counts as a sale at the price (M.SOLD_FLOOR).
+            local median = T.patientPrice(key, quick)
+            local limit = T.postLimit(usual, h, cap or 0) or math.huge
+            local most = U.stepDown(math.min(cap or median or 0, limit))
+            local top = U.stepDown(math.min(cap and cap / M.SOLD_FLOOR or median or 0, limit))
+            local target = median and inFront(rows, math.min(median, top))
+            local prices = offers(rows, quick, top, { usual or 0, paid or 0, typical or 0, target or 0, most })
+            planAt(plan, quick, now, slice)
+            if plan.chance ~= nil then
+                if plan.soon < quick then
+                    planAt(plan, plan.soon, now, slice)
+                end
+                for _, price in ipairs(prices) do
+                    if price <= most then
+                        planAt(plan, price, now, slice)
+                    end
+                end
+            elseif target and T.autoChoice(key, quick, qty, target) then
+                -- Only a daily rate is known. Keep the conservative volume gate.
+                plan.price = target
             end
+            plan.best = plan.price
+            patientAt(plan, h, rows, prices, target, now)
         end
     end
+    local price = plan.best
     if manual ~= nil then
         plan.manual = true
         local typed = U.stepDown(manual)
-        if typed > 0 then
-            plan.price = typed
-        end
-    elseif quick > 0 then
-        local upper = plan.patient or quick
-        if mode == "patient" then
-            plan.price = upper
-        elseif mode == "quick" or upper == quick then
-            plan.price = quick
-        else
-            plan.vendor = (item.id and F.AH.vendorPrice(item.id) or 0) * qty
-            plan.worth = M.net(math.min(usual or quick, paid or usual or quick), qty)
-            planAt(plan, quick, now, slice)
-            if plan.chance ~= nil then
-                -- Intermediate prices come from observed trades and offers.
-                -- Do not scan every copper between the two suggestions.
-                if a > quick and a < upper then
-                    planAt(plan, a, now, slice)
-                end
-                if b > quick and b < upper and b ~= a then
-                    planAt(plan, b, now, slice)
-                end
-                if c > quick and c < upper and c ~= a and c ~= b then
-                    planAt(plan, c, now, slice)
-                end
-                planAt(plan, upper, now, slice)
-            elseif T.autoChoice(key, quick, qty, upper) then
-                -- Only a daily rate is known. Keep the conservative volume gate.
-                plan.price = upper
-            end
-        end
+        price = typed > 0 and typed or nil
+    elseif mode == "quick" then
+        price = plan.soon
+    elseif mode == "patient" then
+        price = plan.patient or price
+    end
+    if price ~= plan.price then
+        plan.price, plan.score, plan.duration, plan.chance, plan.approx = price, nil, nil, nil, nil
     end
     if plan.price and not priceOnly then
         plan.duration = plan.duration or T.durationFor(key, qty, plan.price, slice)
@@ -2048,6 +2169,16 @@ function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
         end
     end
     return plan
+end
+
+-- What each of the three modes asks for the item now (plan.soon, plan.best, plan.patient), for the hints of
+-- their buttons; nil without a price to start from.
+function T.modePlan(item, qty)
+    local price, floor, _, why = T.suggest(item)
+    if not price or T.GUESSES[why] then
+        return nil
+    end
+    return T.salePlan(item, qty, price, F.db.settings.belowMin ~= "hold" and floor or nil)
 end
 
 -- The price a click of Post next or Post all posts the item at now, and why; nil when a click would

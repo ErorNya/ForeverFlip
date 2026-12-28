@@ -321,13 +321,13 @@ function UI.craftStartRun()
         local title = string.format(L("Buy materials for %s"), recipeName(s))
         local function subtitle(count, selected)
             local label = string.format(
-                L("%d products  ·  %d crafts  ·  total %s"),
+                L("%d products  •  %d crafts  •  total %s"),
                 count,
                 selected.crafts,
                 U.money(math.floor(selected.spend + 0.5))
             )
             if count > selected.profitable then
-                label = label .. "  ·  " .. string.format(L("only %d profitable now"), selected.profitable)
+                label = label .. "  •  " .. string.format(L("only %d profitable now"), selected.profitable)
             end
             return label
         end
@@ -745,7 +745,7 @@ function UI.craftPlanLines(s, plan)
         lines[#lines + 1] = gold("Plan")
             .. "  "
             .. string.format(L("%d crafts"), plan.crafts)
-            .. (plan.output and string.format(L("  ·  Output %d"), plan.output) or "")
+            .. (plan.output and string.format(L("  •  Output %d"), plan.output) or "")
             .. "    "
             .. (plan.crafts == 0 and UI.C.warn or UI.C.dim)
             .. reason

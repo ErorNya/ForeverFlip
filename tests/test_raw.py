@@ -10,25 +10,23 @@ from test_addon import SETUP, run
 class KeptScanTests(unittest.TestCase):
     def test_scans_over_the_limit_go_at_login_unless_a_rebuild_needs_them(self):
         run(SETUP + '''local F=ForeverFlip
-        F.db.settings.rawScans=true
-        local function fill() ForeverFlipRaw={scans={}};for i=1,8 do ForeverFlipRaw.scans[i]={scope='x',at=100-i} end end
+        local function fill() ForeverFlipRaw={scans={}};for i=1,8 do ForeverFlipRaw.scans[i]={scope='x',at=now-i} end end
         F.db.markets={x={history={},statsVersion=0}}
         fill();assert(F.Raw.prune()==0 and #ForeverFlipRaw.scans==8)
         F.db.markets.x.statsVersion=F.Data.STATS_VERSION
-        assert(F.Raw.prune()==5 and #ForeverFlipRaw.scans==3 and ForeverFlipRaw.scans[1].at==99)''')
+        assert(F.Raw.prune()==5 and #ForeverFlipRaw.scans==3 and ForeverFlipRaw.scans[1].at==now-1)''')
 
-    def test_with_keep_scans_off_none_is_kept_unless_a_rebuild_needs_it(self):
+    def test_a_scan_too_old_to_share_goes_unless_a_rebuild_needs_it(self):
         run(SETUP + '''local F=ForeverFlip
-        F.db.settings.rawScans=false
-        ForeverFlipRaw={format='FFR1',scans={{scope='x',at=99,rows='1'},{scope='x',at=98,rows='1'}}}
+        local old=now-F.Raw.SEND_AGE-1
+        ForeverFlipRaw={format='FFR1',scans={{scope='x',at=now-9,rows='1'},{scope='x',at=old,rows='1'}}}
         F.db.markets={x={history={},statsVersion=0}}
         assert(F.Raw.prune()==0 and #ForeverFlipRaw.scans==2, 'the sales are counted from them first')
         F.db.markets.x.statsVersion=F.Data.STATS_VERSION
-        assert(F.Raw.prune()==2 and #ForeverFlipRaw.scans==0 and ForeverFlipRaw.format=='FFR1')''')
+        assert(F.Raw.prune()==1 and #ForeverFlipRaw.scans==1 and ForeverFlipRaw.format=='FFR1')''')
 
 
 BASE = SETUP + '''local F, R, UI = ForeverFlip, ForeverFlip.Raw, ForeverFlip.UI
-F.db.settings.rawScans = true
 local scope = F.Engine.scope()
 ForeverFlipRaw = { format = R.FORMAT, scans = {
     { scope = scope, at = 3000, count = 1, rows = 'x' },
@@ -170,7 +168,6 @@ class HistoryCacheTests(unittest.TestCase):
         addItem(21, 'Healing Potion', 25, 'commodity')
         addAuction(21, 87, 5) addAuction(21, 79, 2) addAuction(21, 87, 1)
         enableTimeLeft()
-        F.db.settings.rawScans = false
         fullScan()
         local at = F.Scan.last.at
         assert(not next(F.Raw.lots(F.Engine.scope(), 21)), 'nothing exported')
@@ -207,7 +204,6 @@ class HistoryCacheTests(unittest.TestCase):
         for i = 1, F.Market.LOTS do addAuction(21, 60, 1) end
         addAuction(21, 49, 7)
         enableTimeLeft()
-        F.db.settings.rawScans = false
         fullScan()
         local rows, at, units = F.Trade.lotsSeen('c:21')
         assert(rows[1].unit == 49 and rows[1].qty == 7 and at == F.Scan.last.at and units == F.Market.LOTS + 7)
@@ -219,24 +215,28 @@ class HistoryCacheTests(unittest.TestCase):
         ''')
 
 
+# The three scans of BASE are of 1970: young enough to share here.
+SHARED = BASE + 'R.SEND_AGE = now\n'
+
+
 class SharedScanTests(unittest.TestCase):
     def test_shared_scans_are_dropped_at_login(self):
-        run(BASE + '''ForeverFlipShared = { generated = now, uploaded = { [scope .. '@2000'] = true, [scope .. '@1000'] = true } }
+        run(SHARED + '''ForeverFlipShared = { generated = now, uploaded = { [scope .. '@2000'] = true, [scope .. '@1000'] = true } }
         assert(R.prune() == 2)
         assert(#R.saved() == 1 and R.saved()[1].at == 3000, 'only the scan not shared yet is kept')''')
 
     def test_the_sharing_page_tells_what_the_helper_shared(self):
-        run(BASE + '''ForeverFlipShared = { generated = now, scans = {}, uploaded = { [scope .. '@2000'] = true } }
+        run(SHARED + '''ForeverFlipShared = { generated = now, scans = {}, uploaded = { [scope .. '@2000'] = true } }
         R.prune()
         local count, newest = R.sharedSummary()
         assert(count == 1 and newest == 2000)
         UI.show('settings:share'); UI.refreshShare()
         local text = UI.shareStatus
         assert(text:find('Shared by the helper: 1 of your scans', 1, true), text)
-        assert(text:find('Full scans waiting for the helper: 2', 1, true), text)
+        assert(text:find('2 waiting for Sync', 1, true), text)
         ForeverFlipShared.uploaded[scope .. '@3000'] = true; ForeverFlipShared.uploaded[scope .. '@1000'] = true
         R.prune(); UI.refreshShare()
-        assert(UI.shareStatus:find('all are shared', 1, true), UI.shareStatus)''')
+        assert(UI.shareStatus:find('Make a full scan first', 1, true), UI.shareStatus)''')
 
 
 if __name__ == '__main__':

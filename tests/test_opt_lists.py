@@ -8,7 +8,7 @@ from test_classic_ui import classic
 ROWS = """
 local F, UI = ForeverFlip, ForeverFlip.UI
 local D, T = F.Deals, F.Trade
-F.db.settings.autoVerify, F.db.settings.autoScan = false, false
+F.db.settings.autoVerify = false
 for id = 1, 60 do
     addItem(id, 'Ore '..id, 500, 'commodity')
     D.list[id] = {key='c:'..id, id=id, kind='commodity', link=link(id), mode='vendor',

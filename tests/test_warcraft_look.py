@@ -121,7 +121,7 @@ class WarcraftLookTests(unittest.TestCase):
         w.go(5)
         local said = false
         for _, t in ipairs(widgets) do
-            said = said or t:IsVisible() and t:GetText() == 'Classic 3.5 · Expert'
+            said = said or t:IsVisible() and t:GetText() == 'Classic 3.5 • Expert'
         end
         assert(said, 'the review names it')
         assert(F.db.settings.classicUI == nil, 'the last step applies it')

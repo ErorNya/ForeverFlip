@@ -97,7 +97,7 @@ class IdleDispatchTests(unittest.TestCase):
         run(START + """
         enableBrowse(50)
         fullScan()
-        now = D.listAt + D.QUICK_AGE - 1
+        now = now + 119
         assert(not D.stepDue(true))
         now=now+1
         assert(not D.stepDue(true))

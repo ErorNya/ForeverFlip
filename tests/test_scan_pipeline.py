@@ -29,9 +29,14 @@ end
 """
 
 PARTIAL_REPLICATE = """
-local original=A.replicateRow
-A.replicateRow=function(i,reuse)
-    local row=original(i,reuse)
+local rawRow,plainRow=A.replicateRaw,A.replicateRow
+A.replicateRaw=function(i,...)
+    local fields,row=rawRow(i,...)
+    if i==1 then row.complete=false end
+    return fields,row
+end
+A.replicateRow=function(i,...) -- the second look at a row that was not complete
+    local row=plainRow(i,...)
     if i==1 then row.complete=false end
     return row
 end
@@ -64,7 +69,6 @@ class FullScanPipelineTests(unittest.TestCase):
 
     def test_recovery_rotates_large_item_buckets_without_reordering_their_lots(self):
         run(BASE + """
-        F.db.settings.rawScans=false
         for id=40,41 do
             addItem(id,'Waiting '..id,2,'commodity')
             items[id].cached=false
@@ -74,12 +78,12 @@ class FullScanPipelineTests(unittest.TestCase):
             addAuction(41,200+i,1)
         end
         begin()
-        local read,seen=A.replicateRow,{[40]=0,[41]=0}
-        A.replicateRow=function(i,...)
-            local r=read(i,...)
+        local read,seen=A.replicateRaw,{[40]=0,[41]=0}
+        A.replicateRaw=function(i,...)
+            local fields,r=read(i,...)
             seen[r.id]=seen[r.id]+1
             assert(r.buyout==(r.id==40 and 100 or 200)+seen[r.id])
-            return r
+            return fields,r
         end
         items[40].cached,items[41].cached=true,true
         local bucket=S.job.waitBy[40]
@@ -111,7 +115,6 @@ class FullScanPipelineTests(unittest.TestCase):
 
     def test_partial_group_does_not_discard_an_older_unverified_lead(self):
         run(BASE + """
-        F.db.settings.rawScans=false
         addItem(40,'Wool',100,'commodity')
         addAuction(40,200,3)
         addAuction(40,5,7)
@@ -129,7 +132,6 @@ class FullScanPipelineTests(unittest.TestCase):
 
     def test_partial_item_does_not_replace_complete_lots_or_record_sales(self):
         run(BASE + """
-        F.db.settings.rawScans=false
         enableTimeLeft()
         addItem(40,'Wool',1,'commodity')
         addAuction(40,20,3)
@@ -171,7 +173,6 @@ class FullScanPipelineTests(unittest.TestCase):
             with self.subTest(chunk=chunk):
                 run(BASE + f"F.Raw.SLICE={chunk}\n" + r"""
                 local R=F.Raw
-                F.db.settings.rawScans=true
                 enableTimeLeft()
                 addItem(40,'Ring',1,'gear')
                 addItem(50,'Cloth',1,'commodity')
@@ -210,7 +211,7 @@ class FullScanPipelineTests(unittest.TestCase):
                 S.step()
                 items[40].cached=true
                 finish()
-                local s=R.saved()[1]
+                local s=R.fresh
                 assert(s.count==9 and calls==13)
                 assert(S.last.skipped==0 and S.last.read==8 and S.last.own==1)
                 -- Every link of the mock carries one ending number: the name read first takes it.
@@ -232,7 +233,6 @@ class FullScanPipelineTests(unittest.TestCase):
     def test_raw_recovery_keeps_original_prices_and_unconfirmed_identity(self):
         run(BASE + r"""
         F.Raw.SLICE=2
-        F.db.settings.rawScans=true
         addItem(40,'Ring',1,'gear')
         addItem(41,'Cloth',1,'commodity')
         addItem(42,'Shoes',1,'item')
@@ -258,7 +258,7 @@ class FullScanPipelineTests(unittest.TestCase):
         items[40].cached=true
         now=now+S.RECOVER_MAX+1
         finish()
-        local s=F.Raw.saved()[1]
+        local s=F.Raw.fresh
         local lines={'40,1,100,0,0,,0,,','40,1,220,0,0,,0,,','40,1,320,0,0,,0,,',
                      '40,1,420,0,0,,0,,','40,1,520,0,0,,0,,','42,4,2440,0,0,,0,,'}
         local seal=0
@@ -301,35 +301,32 @@ class FullScanPipelineTests(unittest.TestCase):
         """)
 
     def test_scan_row_storage_is_reused_and_gear_names_stay_distinct(self):
-        for raw in ('true', 'false'):
-            with self.subTest(raw=raw):
-                run(BASE + 'F.db.settings.rawScans=' + raw + """
-                addItem(80,'Club',10,'gear')
-                addItem(81,'Wool',1,'commodity')
-                local a=addAuction(80,400,1,'Smith','Club of Power')
-                a.minBid=2
-                addAuction(80,400,1,'Smith','Club of Power')
-                addAuction(81,20,5,'Trader')
-                addAuction(80,300,1,'Sam','Club of Speed')
-                addAuction(80,200,1,'Me','Club of Speed')
-                enableTimeLeft()
-                a.timeLeft=1
-                local method=F.db.settings.rawScans and 'replicateRaw' or 'replicateRow'
-                local original,seen,reads=A[method],nil,0
-                A[method]=function(i,reuse)
-                    assert(reuse and (not seen or reuse==seen))
-                    seen,reads=reuse,reads+1
-                    return original(i,reuse)
-                end
-                begin()
-                assert(seen and reads==5 and #S.job.bids==1 and S.job.bids.owner[1]=='Smith')
-                finish()
-                local power=S.last.groups['g:80:#14323'] -- the number of every link here
-                local speed=S.last.groups['g:80:club of speed']
-                assert(power.units==2 and power.rows[2].owner=='Smith')
-                assert(speed.units==1 and speed.rows[1].owner=='Sam')
-                assert(S.last.ownUnits[speed.key]==1 and S.last.groups['c:81'].units==5)
-                """)
+        run(BASE + """
+        addItem(80,'Club',10,'gear')
+        addItem(81,'Wool',1,'commodity')
+        local a=addAuction(80,400,1,'Smith','Club of Power')
+        a.minBid=2
+        addAuction(80,400,1,'Smith','Club of Power')
+        addAuction(81,20,5,'Trader')
+        addAuction(80,300,1,'Sam','Club of Speed')
+        addAuction(80,200,1,'Me','Club of Speed')
+        enableTimeLeft()
+        a.timeLeft=1
+        local original,seen,reads=A.replicateRaw,nil,0
+        A.replicateRaw=function(i,reuse)
+            assert(reuse and (not seen or reuse==seen))
+            seen,reads=reuse,reads+1
+            return original(i,reuse)
+        end
+        begin()
+        assert(seen and reads==5 and #S.job.bids==1 and S.job.bids.owner[1]=='Smith')
+        finish()
+        local power=S.last.groups['g:80:#14323'] -- the number of every link here
+        local speed=S.last.groups['g:80:club of speed']
+        assert(power.units==2 and power.rows[2].owner=='Smith')
+        assert(speed.units==1 and speed.rows[1].owner=='Sam')
+        assert(S.last.ownUnits[speed.key]==1 and S.last.groups['c:81'].units==5)
+        """)
 
     def test_prefetch_has_a_frame_bound_and_tolerates_a_removed_cursor(self):
         run(BASE + """

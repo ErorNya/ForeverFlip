@@ -52,6 +52,13 @@ function squares()
 end
 '''
 
+# What the client's own Cyrillic font draws (Fonts/FRIZQT___CYR.TTF, build 71619). A text with Ukrainian letters in
+# a game font is drawn with this file alone, so a middle dot or an arrow in it came out as an empty square.
+CLIENT_LETTERS = {code for first, last in (
+    (0x20, 0x7E), (0xA0, 0xB6), (0xB8, 0xFF), (0x401, 0x44F), (0x451, 0x45F), (0x490, 0x491), (0x2013, 0x2014),
+    (0x2018, 0x201A), (0x201C, 0x201E), (0x2020, 0x2022), (0x2026, 0x2026), (0x2030, 0x2030), (0x2039, 0x203A),
+    (0x20AC, 0x20AC), (0x2116, 0x2116), (0x2122, 0x2122)) for code in range(first, last + 1)}
+
 TOOLTIP = SITE[len(SETUP):] + r'''
     measureText = true
     GameTooltip.GetName = function() return 'GameTooltip' end
@@ -108,6 +115,17 @@ def letters(path):
     return out
 
 
+def texts():
+    """The characters of the quoted texts in each file of the addon, without those in comments."""
+    out = {}
+    for path in ADDON.rglob('*.lua'):
+        if 'Libs' not in path.parts:
+            code = re.sub(r'^\s*--.*$', '', path.read_text(encoding='utf-8'), flags=re.M)
+            found = ''.join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', code))
+            out[path.name] = {c for c in found if ' ' <= c < '\u3000'}  # over it: words read from Asian clients
+    return out
+
+
 class UkrainianLettersTests(unittest.TestCase):
     LOOKS = {'modern': '', 'warcraft': "look = 'warcraft'", 'classic': 'classicUI = true'}
 
@@ -127,13 +145,16 @@ class UkrainianLettersTests(unittest.TestCase):
                 for _, page in ipairs(UI.win and { 'buy', 'sell', 'mine' } or {}) do UI.win.show(page) end
                 assert(squares() == '', squares())''')
 
+    def test_the_games_font_has_every_character_of_the_texts(self):
+        missing = {(name, c) for name, used in texts().items() for c in used if ord(c) not in CLIENT_LETTERS}
+        # Util.lua holds the letters of other languages for names, and the long minus (T.minus) is for the
+        # addon's own fonts.
+        self.assertEqual({(name, c) for name, c in missing if not (name == 'Util.lua' and c.isalpha())},
+                         {('UITheme.lua', '−')})
+
     def test_the_addons_fonts_have_every_character_of_its_texts(self):
-        used = set('\u00a0')
-        for path in ADDON.rglob('*.lua'):
-            if 'Libs' not in path.parts:
-                for text in re.findall(r'"((?:[^"\\\n]|\\.)*)"', path.read_text(encoding='utf-8')):
-                    used.update(c for c in text if ' ' <= c < '\u3000')  # over it: words read from Asian clients
-        self.assertTrue({'ґ', 'Є', 'ї', '→', '−'} <= used)
+        used = set('\u00a0').union(*texts().values())
+        self.assertTrue({'ґ', 'Є', 'ї', '•', '−'} <= used)
         for path in sorted((ADDON / 'Media').glob('*.ttf')):
             with self.subTest(font=path.name):
                 have = letters(path)

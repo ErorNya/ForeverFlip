@@ -17,7 +17,6 @@ local F = ForeverFlip
 reported = {}
 F.Engine.report = function(err) reported[#reported + 1] = tostring(err) end
 F.db.settings.autoVerify = true
-F.db.settings.autoScan = false
 F.db.settings.sniper = true
 F.db.settings.vendorMargin = 0
 enableBrowse(200)
@@ -106,6 +105,26 @@ class SimulationTests(unittest.TestCase):
     def test_session_with_the_player_and_other_addons_meanwhile(self):
         summary = self.run_seed(6, chaos=0.05)
         self.assertNotIn('other addon scans 0', summary, 'another addon scanned')
+
+    def test_another_addons_scan_changes_no_price_and_starts_the_wait(self):
+        from test_addon import QUIET_SETUP
+        from test_forever12 import REAL_HOOKS
+
+        lua = runtime()
+        load_lua(lua, HERE / 'sim.lua')
+        lua.execute(QUIET_SETUP + REAL_HOOKS + '''
+        fullScan()
+        local S = F.Scan
+        local previous = S.last
+        now = now + S.COOLDOWN + 1
+        auctions = { auctions[1], auctions[2] }
+        local scans = #F.db.scanLog
+        assert(sim.otherScan())
+        assert(#F.db.scanLog == scans and S.last == previous and not F.db.scanMisses)
+        local can, why = S.canStart()
+        assert(not can and why == 'cooldown', tostring(why))
+        now = now + S.COOLDOWN + 1
+        assert(S.canStart())''')
 
     def test_session_seed_3_busy_market(self):
         self.run_seed(3, ticks=8, per_tick=200, buyers=150, start=1500)
@@ -197,7 +216,7 @@ class ReloadAndHouseTests(unittest.TestCase):
 class LargeScanTests(unittest.TestCase):
     def test_a_scan_of_100000_auctions_is_read_in_small_frames(self):
         lua = runtime()
-        lua.execute("""ForeverFlip.db.settings.autoScan=false;ForeverFlip.db.settings.sniper=false
+        lua.execute("""ForeverFlip.db.settings.sniper=false
         ForeverFlip.db.settings.autoVerify=false
         for id = 1000, 1999 do addItem(id, 'Ware ' .. id, 50 + id % 300, id % 3 == 0 and 'item' or 'commodity') end
         for i = 1, 100000 do addAuction(1000 + i % 1000, 100 + (i * 7) % 900, 1 + i % 20) end""")

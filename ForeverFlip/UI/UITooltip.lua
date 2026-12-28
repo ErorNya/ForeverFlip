@@ -336,10 +336,11 @@ end
 
 -- Rule widths are already expressed in pixels. Fitting them to a guessed
 -- number of '=' glyphs magnified any inaccurate or missing font measurement.
-local function flank(width, plain)
+local function flank(width, plain, rule)
     local half = math.max(0, math.floor((width - plain) * 0.5))
-    return half > 0 and UI.theme.tipRule(half) or "", plain + 2 * half
+    return half > 0 and rule(half) or "", plain + 2 * half
 end
+UI.common.tipFlank = flank
 
 local function fitBlock(calls, house, colour, showHeading)
     local layout = {
@@ -378,8 +379,8 @@ function UI.fitTipRules(layout, width)
     else
         local skew = UI.tipSkew()
         width = math.min(UI.TIP_WIDTH_MAX, math.max(width, title + 36))
-        local topRule, headWidth = flank(width, title)
-        local bottomRule, footWidth = flank(math.min(UI.TIP_WIDTH_MAX, width - skew), foot)
+        local topRule, headWidth = flank(width, title, UI.theme.tipRule)
+        local bottomRule, footWidth = flank(math.min(UI.TIP_WIDTH_MAX, width - skew), foot, UI.theme.tipRule)
         layout.head = topRule .. heading .. topRule
         layout.bottom = bottomRule .. TIP_GOLD .. " X |r" .. bottomRule
         layout.fit = { head = headWidth, foot = footWidth, skew = skew }

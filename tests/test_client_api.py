@@ -91,6 +91,18 @@ class ClientApiTests(unittest.TestCase):
     def test_every_game_function_exists_in_a_client(self):
         self.assertEqual(self.used['calls'] - self.calls - UNDOCUMENTED - OWN, set(), RUN)
 
+    def test_native_qa_contracts_are_documented_on_each_target(self):
+        events = {'AUCTION_HOUSE_SHOW', 'AUCTION_HOUSE_CLOSED', 'PLAYER_LOGOUT', 'CHAT_MSG_ADDON',
+                  'ADDON_ACTION_BLOCKED', 'ADDON_ACTION_FORBIDDEN'}
+        calls = {'C_AuctionHouse.ReplicateItems', 'C_AuctionHouse.GetNumReplicateItems',
+                 'C_AuctionHouse.GetReplicateItemInfo', 'C_ChatInfo.SendAddonMessage',
+                 'C_EncodingUtil.CompressString', 'C_EncodingUtil.DecompressString',
+                 'C_EncodingUtil.EncodeBase64', 'C_EncodingUtil.DecodeBase64'}
+        for target in ('forever', 'retail'):
+            with self.subTest(target=target, build=API[target]['build']):
+                self.assertEqual(events - set(API[target]['events']), set(), RUN)
+                self.assertEqual(calls - set(API[target]['calls']), set(), RUN)
+
     def test_the_undocumented_list_has_no_leftovers(self):
         self.assertEqual((UNDOCUMENTED | OWN) - self.used['calls'], set())
 

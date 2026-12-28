@@ -629,6 +629,10 @@ function UI.popupList(owner, items, current, choose)
     popup:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 3)
     popup.owner, popup.choose = owner, choose
     popup:Show()
+    -- The owner's hint stands where the list opens and covered its lowest choices.
+    if GameTooltip then
+        GameTooltip:Hide()
+    end
     pcall(popup.RegisterEvent, popup, "GLOBAL_MOUSE_DOWN")
 end
 

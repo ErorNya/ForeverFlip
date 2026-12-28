@@ -47,7 +47,7 @@ class ScanAggregationTests(unittest.TestCase):
         assert(j.raw==nextRows and #j.raw==1)
         R.recover(j,3,row)
         R.finish(j)
-        local saved=R.saved()[1]
+        local saved=R.fresh
         local expected,seal={},0
         for i=1,10 do
             expected[i]=i<=6 and line or ''
@@ -112,9 +112,9 @@ class ScanAggregationTests(unittest.TestCase):
         assert(not j.raw and j.rawText==table.concat(lines,'\n') and not ForeverFlipRaw)
         R.finish(j)
         R.finish(j)
-        assert(#R.saved()==1)
+        assert(R.fresh and #R.saved()==0 and not ForeverFlipRaw,'nothing is saved unasked')
         chain(j.scope..'|'..now..'|'..#lines)
-        local saved=R.saved()[1]
+        local saved=R.fresh
         assert(saved.rows==table.concat(lines,'\n') and saved.count==#lines and saved.seal==seal)
         assert(not j.rawPrevious)
         ''')
@@ -147,7 +147,7 @@ class ScanAggregationTests(unittest.TestCase):
         end
         assert(steps>20 and not j.rawWait and j.rawSeal==seal)
         R.finish(j)
-        local entry=R.saved()[1]
+        local entry=R.fresh
         assert(entry.count==n and entry.seal==R.chain(seal,j.scope..'|'..now..'|'..n))
         assert(not entry.rows:find(',g,',1,true))
         """)

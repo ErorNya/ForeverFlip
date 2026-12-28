@@ -8,7 +8,6 @@ from test_deal_display import TIP
 BUY = """
 local F = ForeverFlip
 local A, UI, T = F.AH, F.UI, F.Trade
-F.db.settings.autoScan = false
 F.db.settings.autoVerify = false
 Enum.AuctionHouseFilter = {
     UncollectedOnly=1, UsableOnly=2, PoorQuality=6, CommonQuality=7,
@@ -1230,6 +1229,191 @@ class CountAfterBackTests(unittest.TestCase):
         open(10)
         button('Back'):Click()
         assert(count()==nil and visible('Plans: Copper Chain Vest')==nil)
+        """)
+
+
+class KeptAnswerTests(unittest.TestCase):
+    """AH-01 of 28 December 2026: a look at another tab brought back the last scan's prices."""
+
+    # The auction house has 226 scrolls from 210 copper; the deal found earlier takes 225 of them for 246 each.
+    SCROLL = """
+    F.db.settings.sniper=false
+    addItem(71,'Scroll of Agility II',350,'commodity')
+    addAuction(71,210,45); addAuction(71,255,180); addAuction(71,450,1)
+    for id=72,75 do addItem(id,'Sample '..id,2,'commodity'); addAuction(id,400+id,9) end
+    F.Deals.replace({},F.Engine.scope())
+    fire('COMMODITY_SEARCH_RESULTS_UPDATED',71)
+    assert(#F.Deals.list==1 and F.Deals.list[1].qty==225 and F.Deals.list[1].cost==55350)
+    local function saved()
+        for _,w in ipairs(widgets) do
+            local text=w.kind=='FontString' and w:IsVisible() and w:GetText()
+            if text and text:find('Saved prices • press Search to see live ones',1,true) then return true end
+        end
+        return false
+    end
+    local function rows()
+        local out={}
+        for _,w in ipairs(widgets) do
+            local e=rawget(w,'entry')
+            if e and e.values and w:IsVisible() and not e.lot then out[#out+1]=e.id..'='..e.price..'/'..e.count end
+        end
+        table.sort(out)
+        return table.concat(out,' ')
+    end
+    local function away(key)
+        UI.win.show(key or 'mine')
+        run(1)
+    end
+    local function back()
+        UI.win.show('buy')
+        run(1)
+    end
+    """
+    ALL = SCROLL + """
+    search:Click(); browseAnswer(); run(1)
+    assert(rows()=='71=210/226 72=472/9',rows())
+    """
+
+    def test_a_look_at_another_tab_keeps_the_live_prices(self):
+        for text, shown in (("Scroll of Agility II", "71=210/226"), ("", "71=210/226 72=472/9")):
+            with self.subTest(search=text):
+                run(BUY + self.SCROLL + f"local text,shown='{text}','{shown}'" + """
+                input:SetText(text)
+                search:Click(); browseAnswer(); run(1)
+                assert(rows()==shown,rows())
+                local before=A.browseSerial
+                for _,key in ipairs({'mine','sell','codex'}) do
+                    away(key); back()
+                    assert(rows()==shown,key..': '..rows())
+                    assert(not saved())
+                end
+                assert(A.browseSerial==before,'and asks nothing again')
+                """)
+
+    def test_a_count_of_the_pages_loaded_so_far_says_so(self):
+        run(BUY + self.SCROLL + """
+        local class=A.browseClass
+        A.browseClass=function(id) return id>=71 and id<=75 and 0 or class(id) end
+        local function counts()
+            local out={}
+            for _,w in ipairs(widgets) do
+                local text=w.kind=='FontString' and w:IsVisible() and w:GetText()
+                if type(text)=='string' and text:find('^%d+%+?$') and rawget(w,'width')==30 then
+                    out[#out+1]=text
+                end
+            end
+            return table.concat(out,' ')
+        end
+        local function hint()
+            for _,w in ipairs(widgets) do
+                local text=w.kind=='FontString' and w:IsVisible() and w:GetText()
+                if type(text)=='string' and text:find('scroll down to load the rest',1,true) then return true end
+            end
+            return false
+        end
+        search:Click(); browseAnswer(); run(1)
+        assert(counts()=='2+',counts()); assert(hint())
+        away(); back()
+        assert(counts()=='2+',counts())
+        for i=1,2 do
+            for _,w in ipairs(widgets) do
+                local e=rawget(w,'entry')
+                if e and e.id==71 and w:IsVisible() then w.parent:GetScript('OnMouseWheel')(w.parent,-1); break end
+            end
+            if browsePendingNow() then browseAnswer() end
+            run(1)
+        end
+        assert(A.browseFull() and counts()=='5',counts()); assert(not hint())
+        """)
+
+    def test_the_rest_of_the_pages_still_loads_after_another_tab(self):
+        run(BUY + self.ALL + """
+        away(); back()
+        for _,w in ipairs(widgets) do
+            local e=rawget(w,'entry')
+            if e and e.id==71 and w:IsVisible() then w.parent:GetScript('OnMouseWheel')(w.parent,-1); break end
+        end
+        assert(browsePendingNow(),'the next page is asked for')
+        away()
+        browseAnswer()
+        back()
+        assert(rows()=='71=210/226 72=472/9 73=473/9 74=474/9',rows())
+        """)
+
+    def test_an_answer_that_comes_while_another_tab_is_open_is_not_lost(self):
+        run(BUY + self.SCROLL + """
+        search:Click()
+        away()
+        browseAnswer()
+        back()
+        assert(rows()=='71=210/226 72=472/9' and not saved(),rows())
+        """)
+
+    def test_a_search_that_failed_behind_another_tab_says_so(self):
+        run(BUY + self.SCROLL + """
+        search:Click()
+        away()
+        fire('AUCTION_HOUSE_BROWSE_FAILURE')
+        back()
+        assert(visible('The auction house is busy. Try again in a moment.'))
+        """)
+
+    def test_a_hidden_page_asks_for_nothing(self):
+        run(BUY + self.ALL + """
+        away()
+        local before=#calls
+        fire('AUCTION_HOUSE_BROWSE_RESULTS_ADDED',{})
+        run(3)
+        for i=before+1,#calls do
+            assert(calls[i][1]~='SendBrowseQuery' and calls[i][1]~='RequestMoreBrowseResults',calls[i][1])
+        end
+        """)
+
+    def test_saved_prices_are_named_as_such(self):
+        run(BUY + self.SCROLL + """
+        UI.housePage('buy')
+        assert(rows()=='71=210/225' and saved(),'the lowest price of the deal, not its average: '..rows())
+        search:Click(); browseAnswer(); run(1)
+        assert(not saved())
+        -- The text was changed and not searched for: the answer belongs to another search.
+        input:SetText('Scroll')
+        away(); back()
+        assert(saved())
+        """)
+
+    def test_leaving_the_auction_house_drops_the_answer(self):
+        for leave in ("away(); fire('AUCTION_HOUSE_CLOSED')", "fire('AUCTION_HOUSE_CLOSED')", "UI.win.hide()"):
+            with self.subTest(leave=leave):
+                run(BUY + self.ALL + leave + """
+                run(1)
+                fire('AUCTION_HOUSE_SHOW')
+                run(1); back()
+                assert(rows()~='71=210/226 72=472/9',rows())
+                assert(not browsePendingNow())
+                """)
+
+    def test_a_lookup_from_simple_does_not_pass_its_answer_to_the_earlier_filters(self):
+        run(BUY + self.SCROLL + """
+        input:SetText('Scroll of Agility II')
+        label('Weapons').parent:Click()
+        browseAnswer(); run(1)
+        UI.searchHouseItem('Scroll of Agility II')
+        browseAnswer(); run(1)
+        assert(rows()=='71=210/226',rows())
+        away(); back()
+        assert(rows()~='71=210/226','weapons are chosen again, and this answer had no filter')
+        """)
+
+    def test_a_filter_changed_just_before_leaving_is_searched_for_on_return(self):
+        run(BUY + self.ALL + """
+        button('Filter'):Click()
+        toggle('Usable Only')
+        local before=A.browseSerial
+        away()
+        settle()
+        assert(A.browseSerial==before)
+        back()
+        assert(A.browseSerial==before+1 and #query().filters>0)
         """)
 
 

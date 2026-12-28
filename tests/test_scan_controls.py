@@ -41,36 +41,47 @@ class ScanControlTests(unittest.TestCase):
         local function sent() local n = 0; for _, c in ipairs(calls) do if c[1] == 'ReplicateItems' then n = n + 1 end end return n end
         enableHooks(); F.Engine.replicateHooked = nil; F.Engine.hookReplicate()
         fire('AUCTION_HOUSE_CLOSED'); AuctionHouseFrame:Hide()
-        F.db.settings.autoScan, F.db.lastScan = true, nil
+        F.db.lastScan = nil
         local list = C_AuctionHouse.GetNumReplicateItems
         C_AuctionHouse.GetNumReplicateItems = function() return 0 end -- the answer takes its time
         C_AuctionHouse.ReplicateItems() -- from its handler of the opening event, before the window shows
         assert(F.db.lastScan == time() and S.cooldown() > 0, tostring(F.db.lastScan))
+        local at = F.db.lastScan
         AuctionHouseFrame:Show(); fire('AUCTION_HOUSE_SHOW')
-        assert(S.job and S.job.other, 'its answer is read')
+        assert(not S.busy() and S.othersTurn(), 'it is left to the addon that asked')
+        run(15)
         C_AuctionHouse.GetNumReplicateItems = list
-        local n = 0
-        while S.busy() do run(1); n = n + 1; assert(n < 200) end
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        assert(not S.busy() and not S.othersTurn() and F.db.lastScan == at, 'its answer is no second scan')
         run(30)
-        assert(sent() == 1, 'none of ours inside its 15 minutes')
-        assert(F.db.scanLog[1].outcome == 'read' and F.db.scanLog[1].other)''')
+        assert(sent() == 1 and not F.db.scanLog, 'none of ours')
+        fire('AUCTION_HOUSE_CLOSED'); fire('AUCTION_HOUSE_SHOW'); run(5)
+        assert(F.db.lastScan == at and sent() == 1, 'reopening counts nothing twice')''')
 
     def test_a_scan_nobody_told_of_starts_the_wait_too(self):
         run(SETUP + '''local F, S = ForeverFlip, ForeverFlip.Scan
-        local function sent() local n = 0; for _, c in ipairs(calls) do if c[1] == 'ReplicateItems' then n = n + 1 end end return n end
         fullScan()
         now = now + 3600
         assert(S.canStart(), 'the list in the client is the one we read')
-        F.db.settings.autoScan = false
         addAuction(10, 65, 5) -- a scan by an addon that kept the function from before our hook
         F.AH.replicating = true; C_AuctionHouse.ReplicateItems(); F.AH.replicating = false
         local ok, why = S.canStart()
         assert(not ok and why == 'cooldown', tostring(why))
-        F.db.settings.autoScan = true
-        run(S.COOLDOWN - 20)
-        assert(sent() == 2, 'Repeat scans waits as well')
-        run(40)
-        assert(sent() == 3, 'and goes on after the wait')''')
+        assert(F.UI.scanCaption():find('15:', 1, true), F.UI.scanCaption())
+        now = now + S.COOLDOWN + 1
+        assert(S.canStart(), 'and a scan is possible after it')''')
+
+    def test_stop_ends_the_scan_and_closing_the_house_does_not(self):
+        run(SETUP + '''local F, S = ForeverFlip, ForeverFlip.Scan
+        assert(S.start())
+        fire('AUCTION_HOUSE_CLOSED'); run(5); fire('AUCTION_HOUSE_SHOW')
+        assert(S.busy(), 'the scan the player asked for goes on')
+        F.UI.scanClick()
+        assert(not S.busy() and not F.db.scanPending and F.Engine.message == 'scan_stopped')
+        assert(S.cooldown() > 0)
+        fire('REPLICATE_ITEM_LIST_UPDATE')
+        fire('AUCTION_HOUSE_CLOSED'); run(5); fire('AUCTION_HOUSE_SHOW'); run(5)
+        assert(not S.busy() and not S.last, 'stopped for good')''')
 
     def test_rescan_does_not_lift_a_wait_the_server_surely_keeps(self):
         run(SETUP + '''local F, S = ForeverFlip, ForeverFlip.Scan
@@ -84,7 +95,7 @@ class ScanControlTests(unittest.TestCase):
 
     def test_queued_click_starts_at_first_opportunity_and_cannot_extend_deadline(self):
         run(BASE + """
-        D.search = {source="auto", key="c:10"}
+        D.search = {source="sniper", key="c:10"}
         UI.scanClick()
         local untilAt = S.wanted
         assert(untilAt and not lastCall("ReplicateItems"))

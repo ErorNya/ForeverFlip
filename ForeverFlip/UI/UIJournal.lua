@@ -539,7 +539,7 @@ function UI.lotLine(lot)
     if lot.left > 0 then
         parts[#parts + 1] = lot.left < lot.qty and string.format(L("%d in stock"), lot.left) or L("Still in stock")
     end
-    return table.concat(parts, " · ")
+    return table.concat(parts, " • ")
 end
 
 -- Check all uses the same filter. Only the page needs counts and bag reconciliation.
@@ -656,7 +656,7 @@ function UI.refreshJournal()
     UI.journalHouseButton.fitWidth()
     local s = F.Analytics.summary(7, scope)
     local summary = string.format(
-        L("7 days · Spent %s · Received %s · Profit on closed sales %s · In stock %s"),
+        L("7 days • Spent %s • Received %s • Profit on closed sales %s • In stock %s"),
         U.noteMoney(s.spent),
         U.noteMoney(s.earned),
         UI.signed(s.profit),
@@ -722,7 +722,7 @@ function UI.refreshJournal()
         summary = L("Filtered by purchase house. CSV uses the house recorded on each event.")
             .. (
                 #lots > 0
-                    and " · " .. date("%Y-%m-%d", lots[#lots].at or 0) .. " – " .. date("%Y-%m-%d", lots[1].at or 0)
+                    and " • " .. date("%Y-%m-%d", lots[#lots].at or 0) .. " – " .. date("%Y-%m-%d", lots[1].at or 0)
                 or ""
             )
     end

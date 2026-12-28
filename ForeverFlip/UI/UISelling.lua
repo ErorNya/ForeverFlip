@@ -587,20 +587,11 @@ function UI.createSell(p)
         end)
         b.mode = mode[1]
         UI.saleModes[i] = b
+        UI.tip(b, mode[2], function()
+            local item = UI.sellSelected
+            return UI.common.modeTip(mode[1], item, item and UI.common.sellQuantity(item))
+        end, "ANCHOR_TOP")
     end
-    UI.tip(UI.saleModes[3], "Best", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(
-        UI.saleModes[1],
-        "Quick",
-        "Uses a competitive price to sell sooner. Your minimum still applies.",
-        "ANCHOR_TOP"
-    )
-    UI.tip(
-        UI.saleModes[2],
-        "Patient",
-        "Aims for a higher price supported by past sales. You may wait longer.",
-        "ANCHOR_TOP"
-    )
     UI.sellCoins = {}
     local function compose()
         local g = {}
@@ -798,11 +789,13 @@ function UI.createSell(p)
         local function segments(g, left, width, buttons)
             at(g, left, width)
             local each = (width - 2 * SEG_EDGE - (#buttons - 1) * SEG_GAP) / #buttons
-            -- The Ukrainian label for Best is longer than the hour labels.
-            local extra = buttons == UI.durations and F.Locale.current == "uk" and 12 or 0
+            -- The Ukrainian label for Best is longer than the labels beside it.
+            local extra = F.Locale.current ~= "uk" and {}
+                or buttons == UI.durations and { -4, -4, -4, 12 }
+                or { 3, -7, 4 }
             local x0 = SEG_EDGE
             for i, b in ipairs(buttons) do
-                local cell = each + (i == #buttons and extra or -extra / (#buttons - 1))
+                local cell = each + (extra[i] or 0)
                 b:ClearAllPoints()
                 b:SetPoint("LEFT", g, "LEFT", x0, 0)
                 b:SetWidth(cell)
@@ -1336,8 +1329,44 @@ function UI.saleMode()
     return F.Trade.saleSetting()
 end
 
-UI.AUTO_SALE_TIP =
-    "Compares prices for this quantity and duration. Weighs sale chance and lost deposits against what you receive."
+-- The hint of a price mode (quick, auto or patient): what it aims at, and what it asks now for the item in
+-- the post row.
+local MODE_TIPS = {
+    quick = "The most money if it has to sell soon. Goes in front of the cheapest seller when that sells sooner. Your minimum still applies.",
+    auto = "The most money for one listing. Compares the prices between the other sellers by Sale chance, lost deposits and what unsold stock is still worth.",
+    patient = "The highest price likely to sell if you post again for 3 days, or one the item was at on half of the last 14 days.",
+}
+function UI.common.modeTip(mode, item, qty)
+    local text = L(MODE_TIPS[mode])
+    local plan = item and F.Trade.modePlan(item, qty)
+    if not plan then
+        return text
+    end
+    local price, hours = plan.best, plan.horizon
+    if mode == "quick" then
+        price, hours = plan.soon, F.Trade.DURATION_HOURS[plan.fixed or 2]
+    elseif mode == "patient" then
+        price, hours = plan.patient, F.Trade.PATIENT_HOURS
+        if not price then
+            return text .. "\n\n" .. L("No higher price holds for this item now, so it asks the same as Best.")
+        end
+    end
+    local now = string.format(L("Now: %s each"), U.money(price))
+    if mode == "patient" and plan.patientDays then
+        now = now
+            .. " • "
+            .. string.format(L("at this price or higher on %d of %d days"), plan.patientDays, plan.patientKnown)
+    else
+        local chance = F.Deals.saleChanceOf(plan.key, price, plan.qty, nil, nil, hours)
+        if U.finite(chance) then
+            now = now .. " • " .. string.format(L("Sale chance %s in %d h"), UI.pctText(chance), hours)
+        end
+    end
+    if mode == "quick" and price == plan.best then
+        now = now .. "\n" .. L("Best asks the same now.")
+    end
+    return text .. "\n\n" .. now
+end
 
 -- All four selling pages share these chips, even when My auctions is
 -- opened directly. Count distinct item keys the same way the sale list
@@ -1660,8 +1689,7 @@ local function refreshSell(slice)
             r.icon:SetTexture(icon(item.id))
             -- nameOf: a bag link named "[]" (the item not loaded, as during a scan) showed as "|...".
             local linked = item.link and U.linkName(item.link) ~= "" and item.link
-            local named = type(item.name) == "string" and item.name ~= "" and item.name
-            r.name:SetText(linked or named or nameOf(item.key, item.link))
+            r.name:SetText(linked or nameOf(item.key, nil, item.name))
             r.cols[1]:SetText(item.away and "—" or item.count)
             local p = item.position
             -- Best is the route alone, Sells at one unit's price on it (both routes while the
@@ -1982,7 +2010,7 @@ function UI.refreshSell()
     UI.sellReceive:SetText(priced and U.tableMoney(math.floor(F.Market.net(each, lot))) or "—")
     if shown and shown.key then
         local count = shown.count or 0
-        local source = string.format(L(nextItem and "Next to post · %d in bags" or "In your bags · %d"), count)
+        local source = string.format(L(nextItem and "Next to post • %d in bags" or "In your bags • %d"), count)
         local history = F.Data.market(F.db, F.Engine.scope()).history
         UI.fillInsight(UI.sellInsight, {
             key = shown.key,
@@ -2673,8 +2701,10 @@ function UI.refreshUndercuts()
             -- by Answer next until its prices change: it says so instead of its advice.
             local left = F.Trade.waiting and F.Trade.waiting[a.auctionID] == plan.cheapest
             local bought = left and F.Trade.waitWhy and F.Trade.waitWhy[a.auctionID] == "bought"
+            local off = F.Trade.noRepost(plan.key)
             r.cols[5]:SetText(
                 plan.ordering and (UI.C.info .. L("buy out running") .. "|r")
+                    or off and (UI.C.dim .. L(off) .. "|r")
                     or bought and (UI.C.dim .. L("bought") .. "|r")
                     or left and (UI.C.dim .. L(ADVICE.wait[2]) .. "|r")
                     or (UI.C[v[1]] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
@@ -2721,7 +2751,7 @@ function UI.refreshUndercuts()
         local affected = wars == 1 and nameOf(first.key or first.auction.key, first.auction.link)
             or string.format(L("%d auctions"), wars)
         bar.text:SetText(
-            string.format(L("%s  ·  Rivals repost quickly. Waiting may save you another deposit."), affected)
+            string.format(L("%s  •  Rivals repost quickly. Waiting may save you another deposit."), affected)
         )
     else
         bar.tag:SetText(UI.theme.caps(L("Undercuts")))
@@ -2988,7 +3018,7 @@ function UI.refreshAuctions()
     local shown = selected or UI.auctionTable.sorted and UI.auctionTable.sorted[1]
     if shown and shown.key then
         local source = string.format(
-            L(selected and "Your auction · %s at %s" or "First auction · %s at %s"),
+            L(selected and "Your auction • %s at %s" or "First auction • %s at %s"),
             tostring(shown.qty or 1),
             U.plainMoney(shown.price or 0)
         )

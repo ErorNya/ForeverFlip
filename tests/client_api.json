@@ -1,6 +1,6 @@
 {
  "forever": {
-  "build": "1.60.1.71542",
+  "build": "1.60.1.71619",
   "calls": [
    "C_AddOnProfiler.MeasureCall",
    "C_AddOns.GetAddOnInfo",
@@ -62,6 +62,7 @@
    "C_ChatInfo.RegisterAddonMessagePrefix",
    "C_ChatInfo.SendAddonMessage",
    "C_ChatInfo.SwapChatChannelsByChannelIndex",
+   "C_Container.GetContainerItemEquipmentSetInfo",
    "C_Container.GetContainerItemInfo",
    "C_Container.GetContainerNumFreeSlots",
    "C_Container.GetContainerNumSlots",
@@ -257,6 +258,7 @@
    "C_ChatInfo.RegisterAddonMessagePrefix",
    "C_ChatInfo.SendAddonMessage",
    "C_ChatInfo.SwapChatChannelsByChannelIndex",
+   "C_Container.GetContainerItemEquipmentSetInfo",
    "C_Container.GetContainerItemInfo",
    "C_Container.GetContainerNumFreeSlots",
    "C_Container.GetContainerNumSlots",

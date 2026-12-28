@@ -812,7 +812,7 @@ ForeverFlip.classicWindow(function()
         local parts = { nameOf(key, nil, e.name) }
         parts[2] = string.format(L("%s up to %s"), e.qty or L("any"), max and max > 0 and U.money(max) or "-")
         parts[3] = UI.common.planNote(key)
-        return table.concat(parts, "  ·  ")
+        return table.concat(parts, "  •  ")
     end
 
     function UI.refreshShop()

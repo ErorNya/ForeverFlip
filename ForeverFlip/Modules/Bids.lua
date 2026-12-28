@@ -812,16 +812,6 @@ function B.step()
     end
 end
 
--- The name of a Bids list row: its link's, else the item's (a link reads "[]" before the item is
--- loaded).
-local function rowName(r)
-    local name = U.linkName(r.link)
-    if not name or name == "" then
-        name = r.id and U.itemInfo(r.id)
-    end
-    return name
-end
-
 function B.onLive()
     local ok, list = pcall(F.AH.bids)
     if not ok or type(list) ~= "table" then
@@ -850,8 +840,13 @@ function B.onLive()
             if not b.key and r.id then
                 b.key, b.id, b.link = F.AH.keyFor(r.id, r.link), r.id, r.link
             end
-            if not U.realName(b.name, b.key) then
-                b.name = rowName(r) or b.key
+            -- A bid sent before its item was loaded has its name from the key, in small letters. The
+            -- list's link has the real one, or reads "[]" until then.
+            local linked = U.linkName(r.link)
+            if linked and linked ~= "" then
+                b.name = linked
+            elseif not U.realName(b.name, b.key) then
+                b.name = r.id and U.itemInfo(r.id) or b.key
             end
             -- A rebid sent from My bids counts once the list shows it: the highest bid reached its
             -- amount, or the server names the player as the highest bidder. Not shown in time, or

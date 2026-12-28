@@ -9,7 +9,7 @@ from test_addon import run
 ROWS = """
 local F, UI = ForeverFlip, ForeverFlip.UI
 local D = F.Deals
-F.db.settings.autoVerify, F.db.settings.autoScan = false, false
+F.db.settings.autoVerify = false
 for id = 1, 30 do
     addItem(id, 'Ore '..id, 500, 'commodity')
     D.list[id] = {key='c:'..id, id=id, kind='commodity', link=link(id), mode='vendor',

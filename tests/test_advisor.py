@@ -413,11 +413,11 @@ class ImprovementTests(unittest.TestCase):
         A.snapshot(false)
         UI.advisorStock = 'chars'; UI.show('advisor:stock'); UI.refresh()
         local row = UI.advisorTables.chars.rows[1]
-        assert(row.cols[1]:GetText() == 'Me · 5', row.cols[1]:GetText())
+        assert(row.cols[1]:GetText() == 'Me • 5', row.cols[1]:GetText())
         F.Data.char(F.db, F.Engine.realm() .. '-Alt').stock = { bags = { [10] = 3 } }
         A.cache.warehouse = nil
         UI.refresh()
-        assert(row.cols[1]:GetText() == 'Alt · 3 / Me · 5', row.cols[1]:GetText())''')
+        assert(row.cols[1]:GetText() == 'Alt • 3 / Me • 5', row.cols[1]:GetText())''')
 
     def test_a_rival_row_names_the_item_and_opens_it(self):
         run(ADVISOR + """

@@ -33,13 +33,13 @@ class ChartRanges(unittest.TestCase):
             end
             UI.dealInsight.ranges[3]:Click()
             for _,v in ipairs(UI.insights) do
-                assert(v.source:GetText()=='Site · 30/30 days', v.source:GetText())
+                assert(v.source:GetText()=='Site • 30/30 days', v.source:GetText())
                 assert(#v.drawn==30 and v.drawn[1].v==471 and v.drawn[30].v==500)
                 assert(v.xy[1].x==5 and v.xy[30].x==295, 'each price in the middle of its day')
             end
             UI.dealInsight.ranges[1]:Click()
             for _,v in ipairs(UI.insights) do
-                assert(v.source:GetText()=='Site · 24/24 h', v.source:GetText())
+                assert(v.source:GetText()=='Site • 24/24 h', v.source:GetText())
                 assert(#v.drawn==24 and v.drawn[1].v==277 and v.drawn[24].v==500)
             end
             UI.dealInsight.ranges[2]:Click()
@@ -65,7 +65,7 @@ class ChartRanges(unittest.TestCase):
             v.spark.GetHeight=function() return 70 end
             UI.chartChoice.detail.range='month'
             UI.previewMarket(v, key, nil, true, 10164, 'Templar Chestplate')
-            assert(v.itemTip:IsShown() and v.source:GetText()=='Site · 7/30 days', v.source:GetText())
+            assert(v.itemTip:IsShown() and v.source:GetText()=='Site • 7/30 days', v.source:GetText())
             assert(#v.drawn==7 and math.abs(v.xy[1].x - 300*23.5/30)<.0001 and v.xy[7].x==295)
             assert(v.site.m==299999 and v.median==186663)
             assert(v.price:GetText():find('18g',1,true) and v.change:GetText():find('+20.0%',1,true))
@@ -77,17 +77,17 @@ class ChartRanges(unittest.TestCase):
             assert(lines:find('7/30 days',1,true) and lines:find('up to 30 days',1,true))
             UI.chartChoice.detail.range='week'
             v.paintView()
-            assert(v.source:GetText()=='Site · 7/7 days' and math.abs(v.xy[1].x-300*.5/7)<.0001)
+            assert(v.source:GetText()=='Site • 7/7 days' and math.abs(v.xy[1].x-300*.5/7)<.0001)
             UI.chartChoice.detail.range='hours'
             v.paintView()
-            assert(v.source:GetText()=='Site · 7/7 days' and v.range=='week', 'one hour is no chart')
+            assert(v.source:GetText()=='Site • 7/7 days' and v.range=='week', 'one hour is no chart')
             v.ranges[1]:Click()
-            assert(v.source:GetText()=='Site · 1/24 h')
+            assert(v.source:GetText()=='Site • 1/24 h')
             assert(#v.drawn==1 and v.drawn[1].v==299999 and v.dot:IsShown() and not v.empty:IsShown())
             for _,line in ipairs(v.lines) do assert(not line:IsShown()) end
             UI.chartChoice.detail.mode='sell'
             v.paintView()
-            assert(v.source:GetText()=='Site · 1/24 h' and v.coverage=='1/24 h' and not v.dot:IsShown())
+            assert(v.source:GetText()=='Site • 1/24 h' and v.coverage=='1/24 h' and not v.dot:IsShown())
             assert(not v.extreme and #v.drawn==1 and not v.empty:IsShown())
             UI.chartChoice.detail.mode='history'
             UI.previewMarket(v,nil)
@@ -115,7 +115,7 @@ class ChartRanges(unittest.TestCase):
             h.shared.from='community'
             UI.chartChoice.detail.range='hours'
             UI.previewMarket(v,key,nil,false)
-            assert(v.site and not v.median and v.localLow==175 and v.source:GetText()=='FF + Site · 1/24 h')
+            assert(v.site and not v.median and v.localLow==175 and v.source:GetText()=='FF + Site • 1/24 h')
             assert(#v.drawn==1 and v.drawn[1].v==200 and not v.drawn[1].site)
             h.shared.at,market.siteAt=now-3600,now-3600
             UI.fillInsight(v,{key=key,source='In your bags'},h,now)

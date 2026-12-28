@@ -209,14 +209,14 @@ R.FIELDS = {
     dealMinProfit = field(
         "Minimum profit",
         "exact",
-        unit("percent", 0.95, "Of net sale proceeds · 0 off"),
-        unit("money", HUGE, "Per deal after fees · 0 off")
+        unit("percent", 0.95, "Of net sale proceeds • 0 off"),
+        unit("money", HUGE, "Per deal after fees • 0 off")
     ),
     dealMinROI = field(
         "Return on cost",
         "percent",
         unit("percent", 10, "Of purchase cost"),
-        unit("rate", 10, "Profit per 1g spent · 0 off"),
+        unit("rate", 10, "Profit per 1g spent • 0 off"),
         { fixed = true }
     ),
     minProfit = field(
@@ -289,15 +289,15 @@ R.FIELDS = {
     allMaxGold = field(
         "Maximum deal cost",
         "exact",
-        unit("percent", 1, "Of wallet · 0 unlimited"),
-        unit("gold", 1e6, "Gold per deal · 0 unlimited"),
+        unit("percent", 1, "Of wallet • 0 unlimited"),
+        unit("gold", 1e6, "Gold per deal • 0 unlimited"),
         { gold = "wallet", none = 0, view = true }
     ),
     spendLimit = field(
         "Visit budget",
         "exact",
-        unit("percent", 1, "Of starting gold · 0 unlimited"),
-        unit("gold", 1e6, "Gold per visit · 0 unlimited"),
+        unit("percent", 1, "Of starting gold • 0 unlimited"),
+        unit("gold", 1e6, "Gold per visit • 0 unlimited"),
         { gold = "visit", none = 0 }
     ),
     medianItemGold = field(
@@ -310,15 +310,15 @@ R.FIELDS = {
     medianDayGold = field(
         "Per day",
         "exact",
-        unit("percent", 1, "Of starting gold · 0 off"),
-        unit("gold", 1e6, "Daily gold limit · 0 off"),
+        unit("percent", 1, "Of starting gold • 0 off"),
+        unit("gold", 1e6, "Daily gold limit • 0 off"),
         { gold = "day", none = NONE }
     ),
     medianShare = field(
         "Per reset",
         "percent",
-        unit("percent", 1, "Of remaining gold · 0 off"),
-        unit("budget", HUGE, "Gold per reset · 0 off"),
+        unit("percent", 1, "Of remaining gold • 0 off"),
+        unit("budget", HUGE, "Gold per reset • 0 off"),
         { gold = "wallet", none = NONE }
     ),
     vendorMargin = field(
@@ -342,8 +342,8 @@ R.FIELDS = {
     minPricePercent = field(
         "Price floor",
         "percent",
-        unit("percent", 10, "Of usual price · 0 off"),
-        unit("money", HUGE, "Minimum per unit · 0 off")
+        unit("percent", 10, "Of usual price • 0 off"),
+        unit("money", HUGE, "Minimum per unit • 0 off")
     ),
     reserveShare = field(
         "Keep in bags",
@@ -362,8 +362,8 @@ R.FIELDS = {
     listingCap = field(
         "Active listing cap",
         "exact",
-        unit("percent", 1, "Of sellable lots · 0 unlimited"),
-        unit("units", 100000, "Lots per item · 0 unlimited"),
+        unit("percent", 1, "Of sellable lots • 0 unlimited"),
+        unit("units", 100000, "Lots per item • 0 unlimited"),
         { none = 0, view = true }
     ),
     relistGain = field(
@@ -376,34 +376,34 @@ R.FIELDS = {
     undercutPercent = field(
         "Undercut by",
         "percent",
-        unit("percent", 1, "Of lowest price · 0 for 1c"),
-        unit("money", HUGE, "Per unit · 0 for 1c")
+        unit("percent", 1, "Of lowest price • 0 for 1c"),
+        unit("money", HUGE, "Per unit • 0 for 1c")
     ),
     maxPricePercent = field(
         "Ignore prices above",
         "percent",
-        unit("percent", 10, "Of usual price · 0 off"),
-        unit("money", HUGE, "Maximum per unit · 0 off")
+        unit("percent", 10, "Of usual price • 0 off"),
+        unit("money", HUGE, "Maximum per unit • 0 off")
     ),
     sniperMinPrice = field(
         "Lowest unit price",
         "exact",
-        unit("percent", 1, "Of wallet · 0 off"),
-        unit("money", HUGE, "Per unit · 0 off"),
+        unit("percent", 1, "Of wallet • 0 off"),
+        unit("money", HUGE, "Per unit • 0 off"),
         { gold = "wallet", none = 0, view = true }
     ),
     sniperMaxPrice = field(
         "Highest unit price",
         "exact",
-        unit("percent", 1, "Of wallet · 0 unlimited"),
-        unit("money", HUGE, "Per unit · 0 unlimited"),
+        unit("percent", 1, "Of wallet • 0 unlimited"),
+        unit("money", HUGE, "Per unit • 0 unlimited"),
         { gold = "wallet", none = 0, view = true }
     ),
     sniperMinUnits = field(
         "Least units on sale",
         "exact",
-        unit("percent", 10, "Of a full stack · 0 off"),
-        unit("units", 100000, "Units on sale now · 0 off"),
+        unit("percent", 10, "Of a full stack • 0 off"),
+        unit("units", 100000, "Units on sale now • 0 off"),
         { view = true }
     ),
     alertDuration = field(
@@ -424,8 +424,8 @@ R.FIELDS = {
     resaleMinSales = field(
         "Sales a day",
         "exact",
-        unit("percent", 100, "Of one sale a day · 0 off"),
-        unit("count", 100, "Least at the resale price · 0 off"),
+        unit("percent", 100, "Of one sale a day • 0 off"),
+        unit("count", 100, "Least at the resale price • 0 off"),
         { fixed = true }
     ),
     resaleDays = field(
@@ -452,8 +452,8 @@ R.FIELDS = {
     resetMinSaleChance = field(
         "Least sale chance",
         "percent",
-        unit("percent", 0.9, "That the whole reset sells · 0 off"),
-        unit("points", 0.9, "Points out of 100 · 0 off"),
+        unit("percent", 0.9, "That the whole reset sells • 0 off"),
+        unit("points", 0.9, "Points out of 100 • 0 off"),
         { fixed = true }
     ),
     resetMaxLots = field(
@@ -473,8 +473,8 @@ R.FIELDS = {
     bidMinSales = field(
         "Sales a day",
         "exact",
-        unit("percent", 100, "Of one sale a day · 0 off"),
-        unit("count", 100, "Else at the vendor price · 0 off"),
+        unit("percent", 100, "Of one sale a day • 0 off"),
+        unit("count", 100, "Else at the vendor price • 0 off"),
         { fixed = true }
     ),
     bidsKept = field(
@@ -487,8 +487,8 @@ R.FIELDS = {
     tripMinReturn = field(
         "Return of a trip",
         "percent",
-        unit("percent", 10, "Of purchase cost · 0 off"),
-        unit("rate", 10, "Profit per 1g spent · 0 off"),
+        unit("percent", 10, "Of purchase cost • 0 off"),
+        unit("rate", 10, "Profit per 1g spent • 0 off"),
         { fixed = true }
     ),
     scanRows = field(
@@ -505,8 +505,8 @@ R.FIELDS = {
 local SCALE = field(
     "Window scale",
     "percent",
-    unit("whole", 130, "Of default size · 70–130%", 70),
-    unit("factor", 130, "Scale factor · 0.7–1.3×", 70),
+    unit("whole", 130, "Of default size • 70–130%", 70),
+    unit("factor", 130, "Scale factor • 0.7–1.3×", 70),
     { fixed = true, view = true }
 )
 local function fieldOf(key)
@@ -990,7 +990,6 @@ R.OPTIONS = {
     clearDealsMinutes = { min = 1, max = 999999 },
     clearDealsOnQuit = BOOLEAN,
     clearDealsOnSwitch = BOOLEAN,
-    autoScan = BOOLEAN,
     backgroundSearch = BOOLEAN,
     autoVerify = BOOLEAN,
     sniper = BOOLEAN,
@@ -1008,6 +1007,8 @@ R.OPTIONS = {
     tellAuctions = BOOLEAN,
     soundSold = BOOLEAN,
     soundOutbid = BOOLEAN,
+    soundUndercut = BOOLEAN,
+    soundExpired = BOOLEAN,
     logSound = BOOLEAN,
     accent = { "violet", "emerald", "amber", "cyan", "rose" },
     moneyStyle = { "coins", "letters", "short" },
@@ -1191,7 +1192,7 @@ function R.import(input)
                 end
             elseif key == "protectStock" and (value == "true" or value == "false") then
                 (mine or pack.settings).protectStock = value == "true"
-            else
+            elseif key ~= "autoScan" then -- the automatic scan of 0x38 and before is gone
                 pack.unknown = pack.unknown + 1
             end
         elseif what ~= "addon" then

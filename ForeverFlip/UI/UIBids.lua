@@ -723,7 +723,7 @@ function UI.refreshMyBids()
     local b = selected or list[1]
     if b and b.key then
         local source = string.format(
-            L(selected and "Your bid · %s at %s" or "First bid · %s at %s"),
+            L(selected and "Your bid • %s at %s" or "First bid • %s at %s"),
             tostring(b.qty or 1),
             b.mine and U.money(b.mine) or UI.common.none()
         )

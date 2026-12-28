@@ -86,6 +86,9 @@ checks and purchase confirmation.
 
 - **Buy.** Pick a category from the list on the left or type a name and press **Search**. Shift-click an
   item in your bags, a chat link or a list to search for it; if you are typing in chat, the link goes there.
+  To search for several items at once, type their names with **;** between them, such as `copper ore; tin ore`. The auction house takes one name
+  at a time, so each adds about a second. Names before the last load up to four pages each; a longer list keeps its **+**.
+  A click into the search line opens your last 8 searches: click one to repeat it, or **Clear** to forget them.
   A category opens its subcategories; a second click on the chosen one leaves it, up to **All**.
   **Filter** sets the level range, the rarity, usable items and the least units available. Each change is kept and
   searched for by itself, and a click outside the panel closes it. Weapons, Armor and Consumables show a **Level** column
@@ -93,11 +96,14 @@ checks and purchase confirmation.
   of weapons and armor is the item level. Click an item to open its listings, choose
   a lot and press **Buyout**, or **Buy** for a commodity after you type the quantity. The prices that quantity
   buys from are lit, and the last one is dimmer when you buy only a part of it. **Back** returns to the results. Right-click an item to keep it among your favorites.
+  The results stay while you look at another tab, until you search again or close the auction house. Before a search the list holds the prices
+  of your last full scan, and the line under it says so. The number beside a category counts the items loaded so far. A **+** means that
+  the auction house has more: scroll down to load them.
 - **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
   the quantity, the price and the duration, and press **Post auction**. Past your [selling
   rules](#selling-rules) the button reads **Approve once**; hover it to see which limit. The page shows the total, the
-  deposit and the auction cut before you post, and the sellers you compete with beside it. **Quick sale**
-  and **Patient sale** fill in the price for you.
+  deposit and the auction cut before you post, and the sellers you compete with beside it. **Best**, **Quick**
+  and **Patient** fill in the price for you.
 - **Auctions.** Your active auctions and your active bids. **Cancel auction** cancels the chosen one.
   **Bid again** places the next bid on an auction where you were outbid. **Refresh** is behind the **…**
   button.
@@ -178,11 +184,12 @@ the auction house for new ones. The comparison lasts until you log out or reload
    use the changes since the last complete scan.
 
 The server allows **one full scan per 15 minutes per account**. Forever Flip adds 20 seconds
-to that interval and extends it after unanswered requests. **Repeat full scans while the auction house is open**
-in **Settings → Scanning** starts the next eligible scan while the auction house is open. It is off by default.
+to that interval and extends it after unanswered requests. A full scan starts only when you press the button.
+**Stop scan** ends it for good. If you close the auction house during a scan, it goes on when you open it again.
 
-If another addon (Auctionator, TSM, auxForever, ...) requests a full scan, Forever Flip reads the
-result too and says so in the status line. Its request starts the 15 minutes as well. The game does not tell addons whether
+If another addon (Auctionator, TSM, auxForever, ...) requests a full scan, its request uses up the 15 minutes.
+Forever Flip leaves that scan alone, counts the time that is left on its own button and offers **Quick scan**
+meanwhile. Hover the button to see whose scan it was. The game does not tell addons whether
 the server would answer now, so the wait is counted from every request Forever Flip can see. If the game holds a
 scan nobody told it of, the whole wait counts from that moment.
 
@@ -216,7 +223,7 @@ In public Sync, choose **Auction prices → Get 7 day prices [Beta]**. No sign-i
 Restart WoW after the first download so it discovers the price addon. Use `/reload` for later
 downloads. Sync detects your characters' markets, including the matching neutral auction house.
 The [public site download](community.md#site-prices) covers up to seven dates per item.
-**Site · 7/30 days** means the site has prices for seven dates in the selected 30-day window.
+**Site • 7/30 days** means the site has prices for seven dates in the selected 30-day window.
 Choose **7 D** for the last week or **24 H** for hourly prices. An item with fewer than two prices in the chosen
 period opens on the next longer one that has them, until you click a period. Local scans take priority where
 the times overlap. An empty stretch means there was no recorded price for those dates.
@@ -522,7 +529,7 @@ out.
 | Qty | Units in the bags. |
 | Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. **Craft (12)** means the product sells slowly, so only 12 of your units go into it for a day of sales. The hover of the item's price says where the rest goes. |
 | Sells at | The price per unit for the selected way to sell. For an auction, it follows your price mode. Type a price to preview that auction in the selected row. |
-| Patient | The higher price to try if you can wait. A dash means there is no higher suggestion. |
+| Patient | The higher price to try if you can post again for three days. A dash means that nothing backs a higher price now. |
 | Sale chance | The chance of selling the whole quantity at the proposed price. A **Craft** row uses the product and a **Disenchant** row uses the materials (marked `~`). **Vendor** is 100%. When you post, the forecast uses the actual quantity, price and duration of that listing. |
 | Note | Whether the item was bought for resale or as a vendor deal, **Low value** for an item that brings almost nothing on the auction house, and other warnings. |
 
@@ -535,10 +542,12 @@ back. Hidden items that are no longer in your bags stay listed there.
 
 - **Quantity**, filled with the suggested number. It follows your bags, for example while you empty the mail,
   until you type your own.
-- **Price per unit** in gold, silver and copper boxes. **Quick** competes with the cheapest listings within
-  your selling rules. **Patient** tries for more, stepping down if the queue makes a sale unlikely.
-  **Best** weighs what you receive against the chance of selling and the deposits you may lose.
-  It can pick a price between the two. The modes can agree when only one price makes sense.
+- **Price per unit** in gold, silver and copper boxes. **Quick** wants the money soon and
+  goes in front of the cheapest seller when that sells sooner, within your selling rules.
+  **Best** brings the most from one listing. It weighs what you receive against the chance of selling and the
+  deposits you may lose, and often stands just under a higher seller. **Patient** asks more: a price that likely sells if you post
+  again for three days, or one the item was at on half of the last 14 days. Hover a button for its price now and
+  the reason. The modes agree when only one price makes sense, and the hint says so.
   Type your own price to clear the highlight. Changing the quantity or duration keeps your price and
   updates **Sale chance**. Pick a mode or another item to go back to suggestions.
   **Check price** reads the listings again. A price stays fresh for 5 minutes.
@@ -650,7 +659,8 @@ Buttons:
   would still pay. It cancels that auction; post the item again when the mail brings it back.
 - **Cancel undercut** (Classic, Simple mode and a [key](#key-bindings)) cancels the next undercut auction on each click. It only counts auctions
   whose repost price would still reach the item's floor; an auction that could only be reposted
-  below its floor is left alone, and so is one that would not bring the **Gain to relist** you set.
+  below its floor is left alone, and so is one that would not bring the **Gain to relist** you set. Items you keep are left alone too, and
+  ignored ones you did not buy to resell, because **Post next** and **Post all** would not put them up again.
   Each cancel still costs the deposit. When the items are back from
   the mail, post them again with **Post next** or **Post all**.
 
@@ -688,7 +698,8 @@ answer rate; the page shows it when it is notable. It is not taken off the expec
 others undercut.
 
 - **Answer next** answers the next auction whose advice is to act (undercut or to a vendor), one
-  auction per click.
+  auction per click. It passes over a row that says **kept** or **ignored** instead of an advice. The buttons under the card still
+  work for it.
 - A **!** after the advice marks a price war: you answered three times in a day, or rivals answer
   every 4 hours or sooner. Each round costs a deposit.
 - After each full scan your auctions are checked against it without searches (when the scan names
@@ -827,6 +838,8 @@ number to plan for a character that is further on. It lists what to craft for ea
 way and what the materials cost at today's prices. **Materials** shows what you need.
 **Buy materials** opens the same [purchase window](#crafting) for the whole plan.
 Crafts are averages. The number in brackets is enough 49 times in 50.
+The materials are counted the same way: choose one under **Materials** in the Modern look to see the recipes that use it and the
+**Reserve for unlucky crafts** the plan adds.
 Cooking and Mining are there too. Mining ore raises the skill as well, so you may need fewer bars than the plan says.
 Open a trainer's window once and the plan uses that trainer's price and name, for all your characters of the faction.
 Transmutes, Mooncloth and other recipes with a cooldown are never steps, because you cannot make them in a row.
@@ -977,7 +990,7 @@ one you meant. The field searches names and explanations, in Classic too.
 - **Deal checks** holds what an offer must pass before it is listed as a deal. See [Deal checks](#deal-checks).
 - **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
-- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, repeat scans and learning from your searches.
+- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, sending a scan to the community and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
   **Clear deals after closing** keeps offers for 3 minutes by default. Change the number of minutes
   here. Reopening the same auction house in time stops the timer. Changing characters or using
@@ -1050,11 +1063,10 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Undercut by | 0% | How far below the cheapest other seller to post. 0 means one legal price step. |
 | Price floor | 90% | A floor for every post, of the usual price. 0 turns it off. |
 | Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. With 0 only a fake price, over 3 times the usual, is ignored. |
-| Search in the background | on | Off: repeated full scans and Sniper wait for a player action. Deal checks are started by a click, Check all, Quick Scan or Sniper. |
+| Search in the background | on | Off: Sniper waits for a player action. Deal checks are started by a click, Check all, Quick Scan or Sniper. |
 | Clear deals after closing | on, 3 minutes | Offers expire while the auction house is closed. |
 | Clear deals on exit | on | Quitting the game clears offers from all houses. |
 | Clear deals when switching houses | on | Opening a different house clears offers from the previous one. |
-| Repeat full scans | off | Starts a full scan whenever the cooldown ends and the auction house is open. |
 | Sniper between scans | on | See [Sniper](#sniper). |
 | Deal banner, Deal sound | on | See [Alerts](#alerts). |
 | Forever Flip lines in item tooltips | on | See [Item tooltips](#item-tooltips). |
@@ -1311,7 +1323,7 @@ On the **Settings → Scanning** page:
 | Guild / Group | Sends your history once to your guild or your current party or raid. Forever Flip asks who can read the shorter form and sends a longer copy if a player might need it. |
 | Player + Send | Enter one player's name and click Send. Include the surname in WoW Forever. The player needs Forever Flip and must accept scans. A message tells you if they already have the scan, decline it or are offline. |
 | Export as text / Import text | The price history as a text you can send anywhere, for example in Discord, and import on another account or by a friend. The import window does not show the pasted text, only how many characters came. After **Import** the prices are read while you play, and a message says when they are in. The text of a very large house is packed, and the other player needs 0x38 or newer to read it. |
-| Keep scans for Forever Flip Sync | Off by default; turn it on if you upload scans with Sync. Keeps every full scan auction by auction for the [community sharing](community.md) through GitHub: up to 3 scans (45 minutes) until the helper has uploaded them; uploaded older scans are dropped. Turned off, it drops the kept scans at the next login. The game writes them only at `/reload` or logout, so reload now and then in a long session. A partial answer is not kept. |
+| Send my scan to the community | **Send** lights up after a full scan. After your consent the interface reloads, because the game writes files only then, and Forever Flip Sync puts the scan on GitHub for the [community prices](community.md). Sync has to be running, signed in to GitHub and with its sharing switch on. A scan you do not send is not saved for Sync. A partial answer cannot be sent. |
 
 **Sync status** on the page shows the community data the Sync helper wrote, the newest scan of this
 house, how many of your scans wait for Sync and what you received.
@@ -1364,6 +1376,8 @@ Under **Settings → Alerts → Auction notices**, choose a side, top or bottom 
 from 1 to 60 seconds. **Manual** shows a sample notice: drag it where you want the notices and press **Done**
 (**Own position** in Classic). **Deal sound** and **Flash the taskbar** work independently. Turn off
 **Deal banner** for chat only. **Repeat after** sets the interval for the same item, up to a day.
+Other sounds have switches of their own under **Sound**: a sale, an outbid, an undercut, an auction that ended unsold and an error. The game does not
+tell about an undercut, so its sound comes when a price check or a scan finds one, once a minute at most. Items you keep or ignore make none.
 The default is 10 minutes. A profit increase of more than 20% triggers an earlier notice.
 
 ### Item tooltips
@@ -1454,7 +1468,10 @@ merchant's name in the header. The buttons under the list repair your gear and s
 - **Ctrl-click an item** to see it in the dressing room, and Shift-click it to link it in the chat.
 - **Always open** on the Forever Flip tab is the setting **Forever Flip merchant window**.
 - **Sell junk (N)** sells every grey item in your bags. Hover it for the list and the money. Items you keep, send to the
-  auction house or bought to resell stay.
+  auction house or bought to resell stay, and so do boxes you have not opened.
+- **Quests and equipment sets.** Sell to vendor, Sell junk and Gear I can't use leave the pieces of your equipment sets and as many units as
+  the quests in your log ask for. A stack is sold whole, so one that holds a needed unit stays. The window says how many items stay in your bags and
+  names them on hover. Choose **Vendor** for an item on Selling → For sale to sell it all the same. Stock you bought for a merchant is sold too.
 - **Alt + Left-click an item in your bags** to keep it, also at the auction house and a mailbox. Sell to vendor, Sell junk and
   posting then leave it alone. Click it the same way again to undo. The last lines of its tooltip say **Selling and posting:
   ALLOWED** or **FORBIDDEN**, and what the click changes. The click also works on the rows of Forever Flip's own lists.
@@ -1623,8 +1640,8 @@ The result of `/ff diag` helps too.
 
 ## A typical session
 
-1. Open the auction house and start a full scan. If enabled in Settings, automatic scans start when
-   the cooldown allows, and the sniper watches the house between scans.
+1. Open the auction house and start a full scan. The sniper, if it is on, watches the house until the
+   next one.
 2. Buy the **ready** vendor deals and react to alerts (bind the Buy key to be quick).
 3. Check the **Resale** page after a few scans. Buy deals with a good return and a good Est./day.
 4. Use **Selling → For sale → Post next** (or Post all) to list your purchases.

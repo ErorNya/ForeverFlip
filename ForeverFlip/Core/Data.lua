@@ -5,6 +5,7 @@
 --   deSeen[band]      own disenchant results per item band: { n = disenchants, [itemID] = units, got =
 --                     { ["itemID:units"] = times }, odd = the same for results outside the item's table }
 --   lastScan          time of the last full scan request (one per 15 minutes for the account)
+--   scanOther         that request was another addon's: its name, or true when it is not known
 --   markets[scope]    per auction house: history[key] = { scan = {...}, flow = {...} }, stats
 --   chars[owner]      per character: positions, journal, pending purchases, listings
 local F = ForeverFlip
@@ -27,7 +28,6 @@ D.DEFAULTS = {
     clearDealsMinutes = 3,
     clearDealsOnQuit = true,
     clearDealsOnSwitch = true,
-    autoScan = false, -- full scan every 15 minutes while the auction house is open
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans
     professionPanel = true, -- cost, profit and what is missing beside the game's profession window
@@ -65,7 +65,6 @@ D.DEFAULTS = {
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)
     shareReceive = false, -- merge full scans shared by guild and group members
     shareAuto = false, -- accepted from old profiles. Sending now requires a click
-    rawScans = false, -- keep full scans for the Forever Flip Sync helper (community data)
     shareChannel = true, -- use the realm channel for requests and manual offers
     -- Percent off the client's vendor price until a merchant's real price is seen. 0: in game every
     -- merchant price checked so far matched the client's, and 20% removed nearly all vendor deals
@@ -92,6 +91,8 @@ D.DEFAULTS = {
     logSound = true, -- a sound for an error
     soundSold = true, -- a coin sound when one of the player's auctions sold
     soundOutbid = true, -- an alarm when another player outbids the player
+    soundUndercut = true, -- a sound when a check or a scan finds an own auction undercut
+    soundExpired = true, -- a sound when an own auction ended unsold
     mode = "expert",
     tellAuctions = true, -- chat lines: an auction undercut, a cancelled one back in the bags
     uiScalePercent = 100, -- relative to the original, automatically fitted windows
@@ -147,12 +148,10 @@ end
 -- is not in DEFAULTS where a missing value already means something else to an older file: no trace is
 -- a trace that runs, no openSimple is a player who never chose.
 D.START = {
-    { "autoScan", false },
     { "sniper", false },
     { "sniperNoGear", false },
     { "learnBrowsing", true },
     { "backgroundSearch", true },
-    { "rawScans", false },
     { "shareReceive", false },
     { "shareChannel", true },
     { "tellAuctions", true },
@@ -168,6 +167,8 @@ D.START = {
     { "echo.scan", false },
     { "soundSold", true },
     { "soundOutbid", true },
+    { "soundUndercut", true },
+    { "soundExpired", true },
     { "logSound", true },
     { "openSimple", true },
     { "startTab", "codex" },
@@ -479,6 +480,8 @@ function D.open(saved)
     if not fresh and (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION then
         F.Release38.open(db)
     end
+    -- Switches of 0x38: a full scan starts only with a click, and so does sending one to the community.
+    db.settings.autoScan, db.settings.rawScans = nil, nil
     -- The old sound switch also controlled the taskbar. Keep that choice on upgrade.
     if db.settings.alertFlash == nil then
         db.settings.alertFlash = db.settings.alertSound ~= false

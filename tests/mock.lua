@@ -1,4 +1,5 @@
 -- A small WoW client with a simulated WoW Forever auction house.
+FOREVERFLIP_SIMULATION = true
 now = 1800000000
 function time()
     return math.floor(now)
@@ -281,6 +282,10 @@ function methods:RegisterEvent(e)
     self.events = rawget(self, "events") or {}
     self.events[e] = true
 end
+function methods:IsEventRegistered(e)
+    local events = rawget(self, "events")
+    return events ~= nil and events[e] == true
+end
 function methods:UnregisterEvent(e)
     if rawget(self, "events") then
         self.events[e] = nil
@@ -436,6 +441,13 @@ function lastCall(name)
     end
 end
 local replicated = {}
+function replicateAnswer()
+    replicated = {}
+    for i, a in ipairs(auctions) do
+        replicated[i - 1] = a
+    end
+    replicatedCount = #auctions
+end
 throttleReady = true
 C_AuctionHouse = {
     -- WoW Forever takes copper commodity prices; Retail answers false.
@@ -454,14 +466,10 @@ C_AuctionHouse = {
     end,
     ReplicateItems = function()
         call("ReplicateItems")
-        if replicateIgnored then
+        if replicateIgnored or replicateDeferred then
             return
         end
-        replicated = {}
-        for i, a in ipairs(auctions) do
-            replicated[i - 1] = a
-        end
-        replicatedCount = #auctions
+        replicateAnswer()
         if replicateEventInside then
             fire("REPLICATE_ITEM_LIST_UPDATE")
         end

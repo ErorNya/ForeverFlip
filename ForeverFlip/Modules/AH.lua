@@ -1341,9 +1341,14 @@ function A.requestCount()
     return A.requests
 end
 
+-- callback(name) after every full scan request, with the addon that sent it, or nil when the client
+-- does not tell.
 function A.onReplicate(callback)
     if hooksecurefunc and AH and AH.ReplicateItems then
-        hooksecurefunc(AH, "ReplicateItems", callback)
+        hooksecurefunc(AH, "ReplicateItems", function()
+            local name = caller()
+            callback(name ~= "?" and name ~= "ForeverFlip" and name or nil)
+        end)
         return true
     end
 end

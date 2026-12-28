@@ -776,16 +776,11 @@ local function createPostBar(w)
         b.mode = mode[1]
         stand(b, 1, (i % 3) * (third + GAP), third)
         bar.modes[i] = b
+        UI.tip(b, mode[2], function()
+            return UI.common.modeTip(mode[1], bar.item, bar.item and (select(2, typed(w)) or stackOf(bar.item)))
+        end, "ANCHOR_TOP")
     end
     caption(1, "Sale")
-    UI.tip(bar.modes[3], "Best", UI.AUTO_SALE_TIP, "ANCHOR_TOP")
-    UI.tip(bar.modes[1], "Quick", "Uses a competitive price to sell sooner. Your minimum still applies.", "ANCHOR_TOP")
-    UI.tip(
-        bar.modes[2],
-        "Patient",
-        "Aims for a higher price supported by past sales. You may wait longer.",
-        "ANCHOR_TOP"
-    )
     -- Price per unit in gold, silver and copper, then Quantity: what is typed posts the item; the
     -- grey hints say what Post would post without it.
     local figures = th.mono("ForeverFlipPostField", 12.3, C.white)
@@ -866,6 +861,7 @@ local function refreshPostBar(w, list, kept)
         th.variant(b, chosen == b.value and "option-on" or nil, true)
     end
     local item = sellTarget(list, kept)
+    bar.item = item
     -- Another item: what was typed for the last one goes, as the model's bar forgets it.
     local key = item and item.key
     if bar.typedFor ~= key then
@@ -928,6 +924,7 @@ local function createSimple()
     end)
     th.variant(w.scan, "primary", true)
     w.scan:SetPoint("TOPLEFT", PAD, -98.3)
+    UI.tip(w.scan, "Full scan", UI.common.scanHint, "ANCHOR_BOTTOM")
     w.second = tool("Check all", "check", secondary)
     UI.checkAllTip(w.second, "ANCHOR_TOP")
     w.second:SetPoint("LEFT", w.scan, "RIGHT", 7, 0)
@@ -1292,7 +1289,7 @@ function UI.refreshSimple(tick)
     end
     w.amount:SetText(tab.count(#(list or rows)))
     local last = F.Scan.last
-    w.age:SetText(last and " · " .. UI.age(last.at, true) or "")
+    w.age:SetText(last and " • " .. UI.age(last.at, true) or "")
     w.empty:SetText(UI.common.simpleEmptyText(tab, buying))
     w.empty:SetShown(#rows == 0)
 

@@ -25,6 +25,10 @@ Questions and beta feedback are welcome in the [Forever Flip Discord](https://di
 
 ## Development setup
 
+Follow the [QA protocol](docs/qa/QA_PROTOCOL.md) and [quality gates](docs/qa/QUALITY_GATES.md).
+The [native checklist](docs/qa/WOW_RUNTIME_TESTING.md) explains how to collect evidence in each game.
+For a release also use the [release checklist](docs/qa/RELEASE_CHECKLIST.md).
+
 You need Python 3.12 and, for formatting, [StyLua](https://github.com/JohnnyMorganz/StyLua) 2.6 or newer. To check the Lua code install
 [luacheck](https://github.com/lunarmodules/luacheck) 1.2; its settings, with the game's names the addon may read, are in `.luacheckrc`.
 

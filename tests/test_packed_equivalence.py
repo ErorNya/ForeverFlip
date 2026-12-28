@@ -15,7 +15,6 @@ local F, D = ForeverFlip, ForeverFlip.Data
 reported = {}
 F.Engine.report = function(err) reported[#reported + 1] = tostring(err) end
 F.db.settings.autoVerify = true
-F.db.settings.autoScan = false
 F.db.settings.sniper = true
 F.db.settings.vendorMargin = 0
 enableBrowse(200)

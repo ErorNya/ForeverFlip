@@ -461,6 +461,7 @@ function T.fightCount(plans)
             and not (job and job.auctionID == plan.auction.auctionID)
             and plan[plan.verdict]
             and not plan[plan.verdict].blocked
+            and not T.noRepost(plan.key)
         then
             n = n + 1
         end
@@ -628,6 +629,7 @@ function T.fightNext()
             and not plan.ordering -- its buy-out already runs: not another undercut to answer
             and plan[plan.verdict]
             and not plan[plan.verdict].blocked
+            and not T.noRepost(plan.key)
         then
             local ok, why = T.fight(plan)
             return ok, why or (ok and (plan.verdict == "wait" and "fight_wait" or "cancelled") or "post_busy")

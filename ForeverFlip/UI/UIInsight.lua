@@ -235,16 +235,22 @@ function UI.buildInsight(p, bottom, size)
             end
             if view.site then
                 GameTooltip:AddLine(
-                    string.format(L("Website price · %s · %s"), U.money(view.site.m), UI.age(view.site.at, true)),
+                    string.format(L("Website price • %s • %s"), U.money(view.site.m), UI.age(view.site.at, true)),
                     0.8,
                     0.8,
                     1,
                     true
                 )
                 if view.median then
-                    GameTooltip:AddLine(string.format(L("Displayed median · %s"), U.money(view.median)), 1, 1, 1, true)
+                    GameTooltip:AddLine(
+                        string.format(L("Displayed median • %s"), U.money(view.median)),
+                        1,
+                        1,
+                        1,
+                        true
+                    )
                 elseif view.localLow then
-                    GameTooltip:AddLine(string.format(L("Last scan low · %s"), U.money(view.localLow)), 1, 1, 1, true)
+                    GameTooltip:AddLine(string.format(L("Last scan low • %s"), U.money(view.localLow)), 1, 1, 1, true)
                 end
             end
             if view.coverage then
@@ -349,7 +355,7 @@ function UI.buildInsight(p, bottom, size)
                     if timing.preliminary then
                         GameTooltip:AddLine(
                             string.format(
-                                L("Site history · %d days · %d hourly prices"),
+                                L("Site history • %d days • %d hourly prices"),
                                 timing.model.dates,
                                 timing.model.hours
                             ),
@@ -364,7 +370,7 @@ function UI.buildInsight(p, bottom, size)
                         or timing.preliminary and L(
                             "~ is a preliminary estimate. Weekdays use completed UTC days. Local time bands use the last 24 hours. Your own scans take priority in matching slots."
                         )
-                        or timing.low and timing.low.from and L("Site history · two-week price by hour of day")
+                        or timing.low and timing.low.from and L("Site history • two-week price by hour of day")
                         or L("Based on scans at different times of the week.")
                     GameTooltip:AddLine(note, 0.9, 0.9, 0.9, true)
                     UI.tipShow(GameTooltip)
@@ -382,10 +388,10 @@ function UI.buildInsight(p, bottom, size)
                         GameTooltip:SetOwner(self, "ANCHOR_TOP")
                         GameTooltip:SetText(L("Sells in"), 1, 0.82, 0, 1, true)
                         if not sale.siteOnly and sale.at then
-                            GameTooltip:AddLine("FF · " .. UI.age(sale.at, true), 0.8, 0.8, 1, true)
+                            GameTooltip:AddLine("FF • " .. UI.age(sale.at, true), 0.8, 0.8, 1, true)
                         end
                         if sale.siteAt then
-                            GameTooltip:AddLine(L("Site") .. " · " .. UI.age(sale.siteAt, true), 0.8, 0.8, 1, true)
+                            GameTooltip:AddLine(L("Site") .. " • " .. UI.age(sale.siteAt, true), 0.8, 0.8, 1, true)
                         end
                         GameTooltip:AddLine(UI.siteDemandNote(), 0.9, 0.9, 0.9, true)
                         GameTooltip:AddLine(L("Click to see observed sales quantity over time."), 0.9, 0.9, 0.9, true)
@@ -816,7 +822,7 @@ function UI.buildInsight(p, bottom, size)
         end
         return slots, lo, hi
     end
-    -- What a view found, in words: "Observed low · Sat 5:00 · 2s 90c". `dated`: with its day.
+    -- What a view found, in words: "Observed low, Sat 5:00, 2s 90c". `dated`: with its day.
     local function finding(mode, points, best, dated)
         local count = mode == "sales"
         if #points == 0 then
@@ -829,10 +835,10 @@ function UI.buildInsight(p, bottom, size)
             or mode == "sell" and L("Observed high")
             or L("Observed low")
         local shown = best or points[#points]
-        local at = dated and (best or #points == 1) and UI.slotDay(shown.d, view.unit) .. " · " or ""
+        local at = dated and (best or #points == 1) and UI.slotDay(shown.d, view.unit) .. ", " or ""
         local value = count and string.format(L("%d units"), math.floor(shown.v + 0.5))
             or (mode == "sell" and UI.C.warn or UI.C.good) .. U.exactMoney(shown.v) .. "|r"
-        return label .. " · " .. at .. value
+        return label .. ", " .. at .. value
     end
     -- The bars of the views in `on`: hourly or daily prices with the cheapest and the dearest marked,
     -- and the units sold. `layered`: more than one view is on, so the prices keep the scale of the
@@ -1102,18 +1108,18 @@ function UI.buildInsight(p, bottom, size)
             local p = view.slots ~= view.sold and view.slots[d]
             local external = p and p.auctionator
                 or not on.sales and view.unit == 86400 and view.h.externalDays and view.h.externalDays[d]
-            local source = external and "Auctionator · " or (p or s) and (p or s).site and L("Site") .. " · " or ""
+            local source = external and "Auctionator • " or (p or s) and (p or s).site and L("Site") .. " • " or ""
             local shown = p and U.exactMoney(p.v)
             if s then
                 local units = string.format(L("%d units sold"), math.floor(s.v + 0.5))
-                shown = shown and shown .. " · " .. units or units
+                shown = shown and shown .. " • " .. units or units
             end
             local py
             for i, point in ipairs(p and on.history and view.xy and view.drawn or {}) do
                 py = point.d == d and view.xy[i].y or py
             end
             return step * (index + 0.5),
-                source .. UI.slotDay(d, view.unit) .. " · " .. (shown or L("No observation")),
+                source .. UI.slotDay(d, view.unit) .. " • " .. (shown or L("No observation")),
                 step,
                 py
         end
@@ -1137,9 +1143,9 @@ function UI.buildInsight(p, bottom, size)
         end
         local external = points[best].auctionator
             or view.h and view.h.externalDays and view.unit == 86400 and view.h.externalDays[points[best].d]
-        local source = external and "Auctionator · " or points[best].site and L("Site") .. " · " or ""
+        local source = external and "Auctionator • " or points[best].site and L("Site") .. " • " or ""
         return xy[best].x,
-            source .. UI.slotDay(points[best].d, view.unit) .. " · " .. U.money(points[best].v),
+            source .. UI.slotDay(points[best].d, view.unit) .. " • " .. U.money(points[best].v),
             step or curveState.width / #xy,
             xy[best].y
     end
@@ -1312,9 +1318,9 @@ function UI.buildInsight(p, bottom, size)
                 for _, point in ipairs(points) do
                     own, site = own or not point.site, site or point.site
                 end
-                source = (site and (own and L("FF + Site") or L("Site")) or "FF") .. " · " .. view.coverage
+                source = (site and (own and L("FF + Site") or L("Site")) or "FF") .. " • " .. view.coverage
             elseif view.siteLabel then
-                source = view.siteLabel .. " · " .. view.coverage
+                source = view.siteLabel .. " • " .. view.coverage
             end
         end
         if all == 0 then
@@ -1649,7 +1655,7 @@ function UI.previewMarket(view, key, price, preview, id, name)
         price = price,
         preview = preview,
         market = true,
-        source = preview and L("Preview · market") or L("Market reference"),
+        source = preview and L("Preview • market") or L("Market reference"),
     }, h, now)
 end
 
@@ -1672,10 +1678,10 @@ function UI.updateDealInsight(d, estimate, h, now, preview)
     local known = reference.current and U.finite(reference.current.price)
         or reference.combined and U.finite(reference.combined.median)
     -- No period in the name: the range pills beside it choose 24 hours, 7 or 30 days.
-    local source = preview and "Preview · market" or "Market reference"
+    local source = preview and "Preview • market" or "Market reference"
     if not known then
-        source = d.mode == "vendor" and (preview and "Preview · vendor price" or "Vendor price")
-            or (preview and "Preview · sell price" or "Suggested sell price")
+        source = d.mode == "vendor" and (preview and "Preview • vendor price" or "Vendor price")
+            or (preview and "Preview • sell price" or "Suggested sell price")
     end
     UI.fillInsight(view, {
         key = d.key,

@@ -12,7 +12,7 @@ RULES = r'''
 local F = ForeverFlip
 local M, R, D, UI = F.Market, F.Rules, F.Deals, F.UI
 local s = F.db.settings
-s.autoVerify, s.autoScan, s.sniper = false, false, false
+s.autoVerify, s.sniper = false, false
 local function near(a, b) return math.abs(a - b) < 1e-9 end
 '''
 FORM = RULES + r'''if UI.classic then UI.show('settings') else UI.ensurePage('settings') end
@@ -459,7 +459,7 @@ class FormTests(unittest.TestCase):
         for _, strategy in ipairs(R.STRATEGIES) do assert(s[strategy[1]], strategy[1]) end
         assert(D.itemBudget() == math.huge and D.visitLimit() == nil and D.budget() == F.Engine.wallet())
         assert(box.spendShare:GetText() == 'no limit' and box.allMaxGold:GetText() == 'no limit')
-        assert(Form.presetSummary('allDeals') == 'No limits · All strategies')
+        assert(Form.presetSummary('allDeals') == 'No limits • All strategies')
         assert(UI.currentPreset() == 'allDeals' and UI.profileStatus:GetText():find('All Deals', 1, true))
         UI.presetButtons.balanced:Click()
         assert(s.profileLimits and UI.currentPreset() == 'balanced')''')
@@ -480,9 +480,9 @@ class FormTests(unittest.TestCase):
 
     def test_every_control_says_its_unit_and_switches_have_words(self):
         run(FORM + r'''local title, body = Form.unitTip(box.minProfit, 'percent')
-        assert(title == 'Resale profit · Percent' and body:find('Click to type', 1, true), title)
+        assert(title == 'Resale profit • Percent' and body:find('Click to type', 1, true), title)
         title, body = Form.unitTip(box.minProfit, 'exact')
-        assert(title == 'Resale profit · Exact' and body:find('This unit is in use.', 1, true))
+        assert(title == 'Resale profit • Exact' and body:find('This unit is in use.', 1, true))
         for key, words in pairs(Form.SWITCHES) do
             assert(#words == 3 and #words[1] > 5 and #words[2] > 5 and #words[3] > 5, key)
             assert(F.Data.DEFAULTS[key] ~= nil, key .. ' is not a setting')
@@ -653,7 +653,7 @@ class StrategyTests(unittest.TestCase):
         local rows, n = shown()
         assert(n == 7, n)
         for _, strategy in ipairs(R.STRATEGIES) do assert(rows[strategy[3]], strategy[3]) end
-        assert(UI.strategyCount:GetText() == '7 of 7 shown · Deals · 1 · All', UI.strategyCount:GetText())
+        assert(UI.strategyCount:GetText() == '7 of 7 shown • Deals • 1 • All', UI.strategyCount:GetText())
         for _, strategy in ipairs(R.STRATEGIES) do
             local b = UI.strategySwitches[strategy[1]]
             b:SetChecked(false); b:Click()

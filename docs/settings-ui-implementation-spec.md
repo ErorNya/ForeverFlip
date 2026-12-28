@@ -79,7 +79,7 @@ Cards must auto-size to their content. Two columns are allowed only when both co
 - Subtitle `Very High Risk`.
 - Red card border, red tinted surface and red icon.
 - The card is placed in the middle of the five-card row.
-- Summary text is exactly `No limits · All strategies`.
+- Summary text is exactly `No limits • All strategies`.
 - The card must not promise profit, safety or probability of sale.
 
 Set these values to zero
@@ -244,13 +244,12 @@ No Copper Ore example or empty illustrative card belongs in Settings.
 
 Scanning owns all of these controls
 
-- `autoScan`
 - `backgroundSearch`
 - `clearDeals`, `clearDealsMinutes`, `clearDealsOnQuit`, `clearDealsOnSwitch`
 - `sniper`
 - `sniperNoGear`
 - `learnBrowsing`
-- `rawScans`
+- Send my scan to the community (a button, no setting)
 - `shareReceive`
 - `shareChannel`
 

@@ -44,6 +44,65 @@ class EventSoundTests(unittest.TestCase):
         fire('CHAT_MSG_SYSTEM', 'You have been outbid on Linen Bag.')
         assert(sounds == before + 1, 'turned off')''')
 
+    UNDERCUT = r'''local T = F.Trade
+        T.owned = { { auctionID = 7, qty = 2, key = 'c:10', name = 'Linen Cloth', price = 100 },
+            { auctionID = 8, qty = 1, key = 'i:30', name = 'Linen Bag', price = 900 } }
+        local function undercut(key, unit)
+            T.prices[key] = { at = F.Engine.clock(), rows = { { unit = unit, qty = 1 } } }
+            T.noticeUndercuts()
+        end
+        local before = sounds
+        '''
+
+    def test_undercuts_found_by_one_check_make_one_sound(self):
+        run(BASE + self.UNDERCUT + r'''undercut('c:10', 80)
+        assert(sounds == before + 1, 'an undercut sounds')
+        T.noticeUndercuts(); now = now + 5; undercut('i:30', 800)
+        assert(sounds == before + 1, 'Check prices finds them one after another')
+        now = now + 61; T.noticeUndercuts()
+        assert(sounds == before + 1, 'the same undercuts are not news')
+        undercut('c:10', 70)
+        assert(sounds == before + 2, 'a lower price is')
+        F.db.settings.soundUndercut = false; now = now + 61; undercut('c:10', 60)
+        assert(sounds == before + 2, 'turned off')''')
+
+    def test_an_undercut_sounds_without_its_chat_line_too(self):
+        run(BASE + self.UNDERCUT + r'''F.db.settings.tellAuctions = false
+        undercut('c:10', 80)
+        assert(sounds == before + 1)''')
+
+    def test_a_kept_or_ignored_item_makes_no_undercut_sound(self):
+        run(BASE + self.UNDERCUT + r'''T.hide('c:10', 'Linen Cloth'); F.db.ignored = { ['i:30'] = 'Linen Bag' }
+        undercut('c:10', 80); undercut('i:30', 800)
+        assert(sounds == before, 'nothing puts them up again, so there is nothing to answer')''')
+
+    def test_an_expired_auction_sounds_unless_it_is_off(self):
+        run(BASE + r'''ERR_AUCTION_EXPIRED_S = 'Your auction of %s has expired.'
+        local before = sounds
+        fire('CHAT_MSG_SYSTEM', 'Your auction of Linen Cloth has expired.')
+        assert(sounds == before + 1)
+        F.db.settings.soundExpired = false; now = now + 10
+        fire('CHAT_MSG_SYSTEM', 'Your auction of Linen Bag has expired.')
+        assert(sounds == before + 1, 'turned off')''')
+
+    def test_the_new_sounds_have_switches_in_both_looks(self):
+        run(BASE + r'''UI.show('settings:messages')
+        for _, key in ipairs({ 'soundUndercut', 'soundExpired' }) do
+            local b = assert(box('messages', key), key)
+            assert(b:GetChecked(), 'on for a new profile')
+            b:SetChecked(false); b:Click()
+            assert(F.db.settings[key] == false, key)
+        end''')
+        classic().execute(BASE + r'''UI.show('settings:messages')
+        for _, key in ipairs({ 'soundUndercut', 'soundExpired' }) do
+            local b = assert(UI[key .. 'Box'], key)
+            assert(b:GetChecked(), 'on for a new profile')
+            b:SetChecked(false); b:Click()
+            assert(F.db.settings[key] == false, key)
+            F.db.settings[key] = true; UI.refreshMessages()
+            assert(b:GetChecked(), key .. ' follows the setting')
+        end''')
+
     def test_the_alerts_page_switches_them(self):
         run(BASE + r'''UI.show('settings:messages')
         local sold, outbid = box('messages', 'soundSold'), box('messages', 'soundOutbid')
@@ -74,12 +133,14 @@ class DataSummaryTests(unittest.TestCase):
     def test_the_data_page_says_what_is_saved(self):
         run(BASE + r'''fullScan()
         F.db.fitDropped = { at = now, items = 42, constants = 1 }
-        F.db.lastScan = F.Engine.clock() - 7200
+        -- The account's last request can be of another auction house: it says nothing about these prices.
+        F.db.lastScan, F.Scan.last.at = F.Engine.clock(), F.Engine.clock() - 7200
         UI.show('settings:data')
         local rows = {}
         for _, row in ipairs((UI.common.form.dataFacts())) do rows[row[1]] = row[2] end
         assert(rows['Items with price history'] == '4', rows['Items with price history'])
         assert(rows['Last full scan'] == '2 h ago', rows['Last full scan'])
+        assert(rows['Last full scan'] == UI.age(F.Scan.last.at, true), 'the time beside the menu')
         local _, notes = UI.common.form.dataFacts()
         assert(UI.safetyText:GetText() == 'Notes: 1', UI.safetyText:GetText())
         assert(#notes == 1 and notes[1]:find('At the last logout 42 items', 1, true), notes[1])''')

@@ -329,11 +329,12 @@ end
 
 -- A material of the whole plan: the recipes that use it.
 local function showMaterial(row, plan)
-    local uses = {}
+    local uses, reserve = {}, row.need
     for _, step in ipairs(plan.steps) do
         for _, reagent in ipairs(step.materials or {}) do
             if reagent[1] == row.item then
                 local count = reagent[2]
+                reserve = reserve - count
                 uses[#uses + 1] = {
                     id = step.recipe.item,
                     name = stepName(step),
@@ -352,6 +353,18 @@ local function showMaterial(row, plan)
                 }
             end
         end
+    end
+    -- What the plan adds so the material is enough 49 times in 50: without it the lines fall short of Need.
+    if reserve > 0 then
+        uses[#uses + 1] = {
+            name = L("Reserve for unlucky crafts"),
+            texture = icon(row.item),
+            skill = "",
+            crafts = "",
+            need = reserve,
+            each = row.unit,
+            cost = row.unit and row.unit * reserve,
+        }
     end
     state.detail.fillUses(
         itemName(row.item)

@@ -72,6 +72,8 @@ def read_toc() -> tuple[str, list[str]]:
 
 
 def check_sources(version: str, files: list[str]) -> None:
+    if b'local BUILD = "unmarked"' not in (ADDON / "Core" / "QA.lua").read_bytes().splitlines():
+        fail("The QA developer build cannot be packaged for release.")
     for name in files:
         if not (ADDON / name).is_file():
             fail(f"the TOC lists {name}, which does not exist")

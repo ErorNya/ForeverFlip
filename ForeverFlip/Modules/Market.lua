@@ -3469,18 +3469,24 @@ end
 -- `vendor`: what a vendor pays for all the units, or nil. Without a Sale chance, the profit with the deposit
 -- lost.
 M.UNSOLD_SHARE = 0.5
-function M.expectedProfit(net, cost, deposit, saleChance, vendor, worth)
-    if not U.finite(net) or not U.finite(cost) then
-        return nil
-    end
-    deposit = U.finite(deposit) and deposit or 0
+-- `net`, `cost`, `deposit` and `vendor` are checked by the callers: every redraw asks this about each
+-- market reset, and checking each figure twice took a tenth of the redraw.
+local function expectedOf(net, cost, deposit, saleChance, vendor, worth)
     if not U.finite(saleChance) then
         return net - deposit - cost
     end
     saleChance = math.max(0, math.min(1, saleChance))
     local usual = U.finite(worth) and math.min(net, worth) or net
-    local left = math.max(U.finite(vendor) and vendor or 0, usual * M.UNSOLD_SHARE)
+    local left = math.max(vendor, usual * M.UNSOLD_SHARE)
     return saleChance * net + (1 - saleChance) * (left - deposit) - cost
+end
+
+function M.expectedProfit(net, cost, deposit, saleChance, vendor, worth)
+    if not U.finite(net) or not U.finite(cost) then
+        return nil
+    end
+    deposit = U.finite(deposit) and deposit or 0
+    return expectedOf(net, cost, deposit, saleChance, U.finite(vendor) and vendor or 0, worth)
 end
 
 -- What a unit normally goes for, whatever is asked for it: the usual price, at most what buyers paid
@@ -3510,7 +3516,7 @@ function M.dealExpected(d, saleChance, vendor)
     end
     local risk = U.finite(d.risk) and d.risk or 0
     vendor = U.finite(vendor) and vendor or U.finite(d.vendor) and d.vendor or d.id and M.env.vendorPrice(d.id, true)
-    return M.expectedProfit(d.profit + d.cost + risk, d.cost, risk, saleChance, (vendor or 0) * (d.qty or 1), d.worth)
+    return expectedOf(d.profit + d.cost + risk, d.cost, risk, saleChance, (vendor or 0) * (d.qty or 1), d.worth)
 end
 
 -- The return a day on the money a deal ties up: its expected profit against its cost, over the
@@ -4037,9 +4043,9 @@ function M.passes(d, s)
         if
             units > resetMost(rate, checkMost(s, "resetDays"), d.weak, d.unsold)
             or (d.saleChance or 1) < check(s, "resetMinSaleChance")
-            or check(s, "resetNeedsGain") and M.resetLoses(d)
             or (d.lotCount or 0) > checkMost(s, "resetMaxLots")
             or (d.cuts or 0) > checkMost(s, "resetMaxCuts")
+            or check(s, "resetNeedsGain") and M.resetLoses(d) -- the dearest question, so it comes last
         then
             return false
         end

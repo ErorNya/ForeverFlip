@@ -548,7 +548,7 @@ class CraftPlanTests(unittest.TestCase):
 
 class MaterialListTests(unittest.TestCase):
     LUTE = """local F = ForeverFlip; local C, UI = F.Crafting, F.UI
-        F.db.settings.autoScan = false; F.db.settings.sniper = false; F.db.settings.autoVerify = false
+        F.db.settings.sniper = false; F.db.settings.autoVerify = false
         addItem(4470, 'Simple Wood', 2, 'commodity'); addItem(10940, 'Strange Dust', 1, 'commodity')
         addItem(90, 'Enchanted Lute', 9000, 'item'); addAuction(10940, 100, 500); addAuction(90, 20000, 1)
         fullScan()

@@ -556,7 +556,7 @@ function UI.bestLines(w)
     elseif w.name == "auction" then
         verdict = L("AH") .. " " .. string.format(L("brings %s each"), q.net and U.money(q.net) or UI.common.none())
         if vendor then
-            verdict = verdict .. "  ·  " .. L("Vendor") .. " " .. U.money(vendor)
+            verdict = verdict .. "  •  " .. L("Vendor") .. " " .. U.money(vendor)
         end
     elseif w.name == "undecided" then
         verdict = L("not decided: both the auction house and a vendor pay.")

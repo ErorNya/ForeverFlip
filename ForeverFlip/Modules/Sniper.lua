@@ -899,6 +899,7 @@ local function idle()
         and #S.backlog == 0
         -- A quick scan on its own checks nothing until its round is read (D.snipe): waiting here
         -- for candidates other queries left (Check all's) held it at 0 items for good.
+        and (S.quick or not F.Scan.othersTurn())
         and (S.quick or #S.candidates == 0 or S.roundAt ~= nil and now() - S.roundAt >= S.BETWEEN)
         and not D.holding()
         -- The game's own Buy or Sell page is shown: a browse now would replace what it shows
@@ -975,6 +976,7 @@ local PAUSED = {
     off = "Sniper paused: background searches are off in Settings",
     selling = "Sniper paused while your mouse is on a Selling page",
     deal = "Sniper paused while your mouse is on the Buy bar of a checked deal",
+    scan = "Sniper paused: another addon's full scan is coming in",
 }
 local QUICK_PAUSED = {
     purchase = "paused: a purchase page is open",
@@ -995,6 +997,9 @@ local function pauseKey()
     local why = F.AH.playerUse and F.AH.playerUse()
     if why and PAUSED[why] then
         return why
+    end
+    if not S.quick and F.Scan.othersTurn() then
+        return "scan"
     end
     -- It rests while the pointer is over a Selling page too (Deals.holding): said, or it looks broken.
     return F.Deals.sellHolding() and "selling" or F.Deals.dealHolding() and "deal" or nil

@@ -170,14 +170,22 @@ ForeverFlip.classicWindow(function()
         local t = state.table
         local shown = t.sort(list, function(e, column)
             local perDay, saleChance = F.Deals.houseSales(plan and plan.to, e.key, e.sell, F.Engine.clock(), e.qty)
-            return ({ e.name, e.qty, e.max, e.sell, e.profit, perDay or e.perDay or -1, saleChance or -1 })[column]
+            return ({
+                S.nameOf(e.key, nil, e.name),
+                e.qty,
+                e.max,
+                e.sell,
+                e.profit,
+                perDay or e.perDay or -1,
+                saleChance or -1,
+            })[column]
         end)
         for i, r in ipairs(t.rows) do
             local e = shown[i]
             if e then
                 local item = U.parseKey(e.key)
                 r.icon:SetTexture(icon(item.id))
-                r.name:SetText(e.name)
+                r.name:SetText(S.nameOf(e.key, nil, e.name))
                 r.cols[1]:SetText(trip and e.bought .. " / " .. e.qty or tostring(e.qty))
                 r.cols[2]:SetText(U.tableMoney(e.max))
                 r.cols[3]:SetText(U.tableMoney(e.sell))

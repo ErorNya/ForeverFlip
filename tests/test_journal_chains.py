@@ -228,9 +228,9 @@ class UsedTests(unittest.TestCase):
         self.assertIn('Used in a craft (Bolt of Linen Cloth) • 4 ×', history)
         self.assertIn('Chain (craft): cost 4s, all of it used for Linen Bag', history)
         self.assertIn('Chain (craft): cost 4s, products brought 9s so far', history)
-        self.assertIn('Bought 4 for 4s · 4 made into Bolt of Linen Cloth', cloth)
-        self.assertIn('Made 2 at a cost of 4s · 2 made into Linen Bag', bolt)
-        self.assertIn('Made 2 at a cost of 4s · Sold 1 for 9s · 1 in stock', bag)
+        self.assertIn('Bought 4 for 4s • 4 made into Bolt of Linen Cloth', cloth)
+        self.assertIn('Made 2 at a cost of 4s • 2 made into Linen Bag', bolt)
+        self.assertIn('Made 2 at a cost of 4s • Sold 1 for 9s • 1 in stock', bag)
         self.assertNotIn('Still in stock', cloth + bolt)
 
     def test_the_page_says_used_and_not_unsold(self):

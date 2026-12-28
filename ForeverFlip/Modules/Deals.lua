@@ -76,14 +76,6 @@ D.BULK_MIN = 40
 D.BULK_LIVE = 10
 D.BULK_ALL = 100
 D.BULK_RECOVERY = 40
--- The quick check: the deals listed are D.QUICK_AGE seconds old or more (a scan of an hour ago, the
--- auction house opened again) and nothing else is going on: the same one query for the lowest price
--- of every item takes out the deals whose lowest price leaves no profit.
--- Gear is not asked about: the query knows an item by its ID alone, and WoW Forever answers that
--- with an empty row (price 0, quantity 0) for gear on sale under its own level and ending. An empty
--- row proves nothing for other items either: on 16 and 17 December all four such offers Check all
--- searched again were still for sale. So a deal with an empty row stays (`uncertain`).
-D.QUICK_AGE = 120
 -- Checking the bags (Check all on My items): a full scan up to this old stands for the searches of
 -- the items it did not see, and one item's search gets at most D.BAG_SEARCH_TIME seconds of waiting
 -- (a gear item with many remembered versions nobody sells waited 5 s for each, up to 30 s).
@@ -1008,7 +1000,6 @@ function D.replace(deals, scope, unread)
     end
     D.list = {}
     indexedList, indexedSize, positions = nil, nil, nil
-    D.listAt, D.quickDone = now, nil
     if D.pre and D.pre.batch then
         local pre = D.pre
         for i = pre.first, pre.last do
@@ -2140,7 +2131,7 @@ local function newRequest(key, callback, source, identity, fast, inspect)
     local r = { key = key, item = item, source = source or "manual", callbacks = {}, readyAt = now, fast = fast }
     r.createdAt, r.inspect = now, inspect
     r.priority = priority(r)
-    r.dealPages = source == "auto" or source == "sniper"
+    r.dealPages = source == "sniper"
     addCallback(r, callback, identity)
     return r
 end
@@ -2458,8 +2449,7 @@ local function refusal(r, now)
         return "clearing"
     elseif D.search then
         return "another_search"
-    -- The quick check gives way to the player's searches (it is asked again later).
-    elseif D.pre and priority(r) > (D.pre.quick and 1 or 0) then
+    elseif D.pre and priority(r) > 0 then
         return "pre_query"
     elseif (priority(r) > 0 or r.selectedAt and r ~= selection) and D.buyHolding(r.key) then
         return "buy_hold"
@@ -2572,12 +2562,11 @@ local function startRequest(r, index)
         return false
     end
     if D.pre then
-        if not D.pre.quick and not D.pre.full then
+        if not D.pre.full then
             D.pre.interrupted = D.pre.batch and D.pre.batch.bulk and not D.pre.foreign
             D.pre.foreign = true
         end
         closePre()
-        D.quickDone = nil
     end
     -- An item the client has no auction house data for yet: asked for, and the search waits up to
     -- two seconds for it (the server often ignores the search of such an item).
@@ -3748,7 +3737,7 @@ function D.stopAll()
         F.Trade.runStop()
     end
     if F.Scan.job then
-        F.Scan.stop()
+        F.Scan.stop(true)
     end
     if F.Sniper.reset then
         F.Sniper.reset()
@@ -3767,7 +3756,6 @@ function D.clear()
     D.clearing = true
     local active, requests, background = D.search, D.requests, D.backgroundRetry
     closePre()
-    D.quickDone = nil
     if active and (active.phase == "browse" or active.phase == "prices") then
         browseLeft(active) -- its answer may still come, as after a timeout
     elseif active and not active.waitKey then
@@ -3802,7 +3790,7 @@ function D.expire(scope)
     end
     D.clear()
     D.list, D.heldByLimits, guesses = {}, { deals = {} }, nil
-    D.versionSeen, D.quickAt, D.listAt = {}, nil, nil
+    D.versionSeen = {}
     D.selected, D.holdUntil = nil, nil
     F.DealAll.due = nil
     kindKept = {}
@@ -3922,23 +3910,14 @@ end
 function D.verify(key, callback, source)
     local batch = D.batch
     local purpose = source == "selection" and "selection" or "verify"
-    if
-        not callback
-        and source ~= "auto"
-        and batch
-        and batch.verifyDeals
-        and (batch.pending[key] or deferred(batch, key))
-    then
+    if not callback and batch and batch.verifyDeals and (batch.pending[key] or deferred(batch, key)) then
         return D.enqueue(key, nil, nil, nil, nil, nil, purpose)
     end
     local done = function(k, rows, complete)
-        if source ~= "auto" and not (rows and complete) then
+        if not (rows and complete) then
             D.checkFailed(k)
         end
         D.verifyCallback(k, rows, complete, callback)
-    end
-    if source == "auto" then
-        return D.request(key, done, source, true)
     end
     return D.enqueue(key, done, callback or D.verifyCallback, nil, nil, nil, purpose)
 end
@@ -4443,7 +4422,7 @@ function D.step()
             why = "posting"
         elseif priority(s) ~= 0 and D.buyHolding(s.key) then
             why = "buy_hold"
-        elseif (s.source == "sniper" or s.source == "auto") and (D.sellHolding() or D.dealHolding()) then
+        elseif s.source == "sniper" and (D.sellHolding() or D.dealHolding()) then
             -- A gear check begun before the player opened a Selling page sends no more versions:
             -- each one closed the way to a Post or Cancel click for a moment, for ten seconds.
             why = "selling_page"
@@ -4560,7 +4539,7 @@ function D.step()
     end
     r = D.backgroundRetry
     if r then
-        if r.source == "sniper" and not settings().sniper and not F.Sniper.quick or r.source == "auto" then
+        if r.source == "sniper" and not settings().sniper and not F.Sniper.quick then
             D.backgroundRetry = nil
             completeRequest(r, nil, false)
         elseif precise() >= r.readyAt then
@@ -4683,7 +4662,6 @@ D.shared = {
     routeOf = routeOf,
     regroup = regroup,
     order = order,
-    awaited = awaited,
     reviewRows = reviewRows,
     precise = precise,
     deferred = deferred,

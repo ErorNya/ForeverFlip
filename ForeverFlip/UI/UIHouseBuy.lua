@@ -58,6 +58,21 @@ end
 local function known(v)
     return U.linkName(v.link) or v.name or U.itemInfo(v.id)
 end
+-- The names in the search line, with ; between them. The auction house takes one a query, so each has its own.
+local function namesIn(text)
+    if not text:find(";", 1, true) then
+        return { text }
+    end
+    local out, told = {}, {}
+    for part in text:gmatch("[^;]+") do
+        local one = part:match("^%s*(.-)%s*$")
+        local folded = U.fold(one)
+        if one ~= "" and not told[folded] then
+            told[folded], out[#out + 1] = true, one
+        end
+    end
+    return #out > 0 and out or { "" }
+end
 local function name(v)
     return known(v) or L("Loading item data…")
 end
@@ -66,7 +81,7 @@ local function setTitle(v)
     local title = name(v)
     v.unnamed = not known(v)
     if v.version then
-        title = title .. " · " .. L("View variants")
+        title = title .. " • " .. L("View variants")
     end
     v.title, v.values[2] = title, title
     v[2] = title .. (v.favorite and ("    " .. theme.iconText("favorite", 10, colors.coin)) or "")
@@ -531,8 +546,11 @@ local function browseCategories(p)
                 totals[class] = (totals[class] or 0) + 1
             end
         end
+        -- The server answers page by page, so until the last page a count is only of the items loaded.
+        local more = p.live and not p.live.full and "+" or ""
         for i, group in ipairs(groups) do
-            rows[i].count:SetText(totals[group.class] or "")
+            local total = totals[group.class]
+            rows[i].count:SetText(total and total .. more or "")
         end
         p.layoutCategories()
     end
@@ -781,6 +799,119 @@ local function browseFilters(p)
             edit:ClearFocus()
         end
     end)
+    return box
+end
+
+-- The last searches, under the search line while the cursor is in it. A click repeats one. Typing, Escape and a click
+-- anywhere else close the list.
+local RECENT, RECENT_ROW = 8, 26
+local function recentSearches(p, q)
+    local box = panel(p.frame, 286, 48, 340, 40)
+    box:SetFrameStrata("DIALOG")
+    box:EnableMouse(true)
+    box:Hide()
+    label(box, 12, 6, 230, theme.caps(L("Recent searches"))):SetFontObject(
+        theme.tracked("ForeverFlipGroup", 9, colors.dim)
+    )
+    local function saved()
+        local out, list = {}, F.db.recentSearches
+        for _, text in ipairs(type(list) == "table" and list or {}) do
+            if type(text) == "string" then
+                out[#out + 1] = text
+            end
+        end
+        return out
+    end
+    local rows = {}
+    local function row(i)
+        local b = at(CreateFrame("Button", nil, box), 1, 30 + (i - 1) * RECENT_ROW)
+        b:SetSize(338, RECENT_ROW)
+        b.caption = label(b, 11, 2, 316)
+        b.caption:SetWordWrap(false)
+        theme.rect(b, "HIGHLIGHT", 0, colors.white, 0.05):SetAllPoints()
+        b:SetScript("OnClick", function(self)
+            F.Engine.input()
+            q:SetText(self.search)
+            q:ClearFocus()
+            p.stars = false
+            p.newSearch()
+        end)
+        rows[i] = b
+        return b
+    end
+    local function open()
+        local now, n = U.fold(q:GetText() or ""), 0
+        for _, text in ipairs(saved()) do
+            if U.fold(text) ~= now then
+                n = n + 1
+                local b = rows[n] or row(n)
+                b.search = text
+                b.caption:SetText(text)
+                b:Show()
+            end
+        end
+        for i = n + 1, #rows do
+            rows[i]:Hide()
+        end
+        box:SetHeight(35 + n * RECENT_ROW)
+        box:SetShown(n > 0)
+    end
+    local clear = at(CreateFrame("Button", nil, box), 250, 5)
+    clear:SetSize(78, 24)
+    local word = clear:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    word:SetFontObject(theme.text("ForeverFlipBrowseHint", 11, colors.dim))
+    word:SetPoint("RIGHT")
+    clear:SetFontString(word)
+    clear:SetText(L("Clear"))
+    clear:SetScript("OnClick", function()
+        F.Engine.input()
+        F.db.recentSearches = {}
+        box:Hide()
+    end)
+    box:SetScript("OnShow", function(self)
+        pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN")
+    end)
+    box:SetScript("OnHide", function(self)
+        self:UnregisterAllEvents()
+        self:Hide()
+    end)
+    box:SetScript("OnEvent", function(self)
+        if not self:IsMouseOver() and not q:IsMouseOver() then
+            self:Hide()
+        end
+    end)
+    q:HookScript("OnEditFocusGained", open)
+    q:HookScript("OnEditFocusLost", function()
+        -- A click on a row takes the cursor away before it counts as a click.
+        if not box:IsMouseOver() then
+            box:Hide()
+        end
+    end)
+    q:HookScript("OnEscapePressed", function()
+        box:Hide()
+    end)
+    q:HookScript("OnTextChanged", function(self, typed)
+        if typed and self:GetText() == "" then
+            open()
+        elseif typed then
+            box:Hide()
+        end
+    end)
+    -- A search was sent: it goes to the top of the list.
+    function p.remember(text)
+        box:Hide()
+        text = text:match("^%s*(.-)%s*$")
+        if text == "" then
+            return
+        end
+        local list = { text }
+        for _, old in ipairs(saved()) do
+            if #list < RECENT and U.fold(old) ~= U.fold(text) then
+                list[#list + 1] = old
+            end
+        end
+        F.db.recentSearches = list
+    end
     return box
 end
 
@@ -1257,8 +1388,10 @@ local function buyListings(p, fav, close)
     return view
 end
 
+-- How many pages of a name load by themselves while others wait for their turn.
+local NAME_PAGES = 4
 local function browseReplies(p, sameSearch, currentQuery, expired, clear)
-    local function collect(groups, key, id, link, title, unit, count, version, itemKey)
+    local function collect(groups, key, id, link, title, unit, count, version, itemKey, part)
         local g = groups[key]
         if not g then
             -- A previous scan can supply the original case and link for a
@@ -1271,7 +1404,40 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
             g = { id = id, link = link, name = title, version = version, itemKey = version or itemKey, rows = {} }
             groups[key] = g
         end
-        g.rows[#g.rows + 1] = { unit = unit, qty = count }
+        g.rows[#g.rows + 1] = { unit = unit, qty = count, part = part }
+    end
+    -- Two names can find the same item: only the first one counts it.
+    local function counted(r, row)
+        local k = row.itemKey
+        if not k then
+            return false
+        end
+        local index = table.concat({ row.id, k.itemLevel or 0, k.itemSuffix or 0, k.battlePetSpeciesID or 0 }, ":")
+        r.seen[index] = r.seen[index] or r.part
+        return r.seen[index] ~= r.part
+    end
+    -- The answer to the name of this turn is told again from its first row: the other names keep theirs.
+    local function dropPart(r)
+        for key, g in pairs(r.groups) do
+            for i = #g.rows, 1, -1 do
+                if g.rows[i].part == r.part then
+                    table.remove(g.rows, i)
+                end
+            end
+            if #g.rows == 0 then
+                r.groups[key] = nil
+            end
+        end
+        for id, rows in pairs(r.waiting) do
+            for i = #rows, 1, -1 do
+                if rows[i].part == r.part then
+                    table.remove(rows, i)
+                end
+            end
+            if #rows == 0 then
+                r.waiting[id] = nil
+            end
+        end
     end
     local function receive(live, row)
         if not A.matchesBrowse(row.id, p.spec, true, row.itemKey) then
@@ -1279,11 +1445,11 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
         end
         local key, link, title = A.browseIdentity(row)
         if key then
-            collect(live.groups, key, row.id, link, title, row.minPrice, row.qty, nil, row.itemKey)
+            collect(live.groups, key, row.id, link, title, row.minPrice, row.qty, nil, row.itemKey, row.part)
         elseif title and row.itemKey then
             local k = row.itemKey
             local index = "version:" .. row.id .. ":" .. (k.itemLevel or 0) .. ":" .. (k.itemSuffix or 0)
-            collect(live.groups, index, row.id, nil, title, row.minPrice, row.qty, k)
+            collect(live.groups, index, row.id, nil, title, row.minPrice, row.qty, k, nil, row.part)
         else
             if not next(live.waiting) then
                 live.waitingAt = F.Engine.clock()
@@ -1370,10 +1536,11 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
         if A.displacedBrowse(rows, r.replacedSpec, p.spec) then
             return true
         end
-        if not r.replaced or r.text == "" or #rows == 0 then
+        local text = r.names[r.part]
+        if not r.replaced or text == "" or #rows == 0 then
             return false
         end
-        local before, now = U.fold(r.replaced), U.fold(r.text)
+        local before, now = U.fold(r.replaced), U.fold(text)
         if before == now then
             return false
         end
@@ -1388,6 +1555,15 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
             end
         end
         return true
+    end
+    -- The next name's turn, or the end of the search. `whole`: every page of this name is here.
+    function p.turn(r, whole)
+        r.partial = r.partial or not whole
+        if r.part < #r.names then
+            r.part, r.pages, r.received, r.wantMore, r.queued = r.part + 1, nil, nil, nil, true
+        else
+            p.request, r.full = nil, not r.partial
+        end
     end
     -- Keep browse results separate from the scan. A purchase always checks
     -- the exact item and quantity again through the trade module.
@@ -1404,8 +1580,12 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
             if displaced(r, rows) then
                 return
             end
-            p.sent, r.replaced, r.replacedSpec, r.unavailable = nil, nil, nil, nil
-            r.groups, r.waiting, p.inspecting = {}, {}, nil
+            p.sent, r.replaced, r.replacedSpec = nil, nil, nil
+            if r.part == 1 then
+                r.groups, r.waiting, r.seen, r.unavailable, p.inspecting = {}, {}, {}, nil, nil
+            else
+                dropPart(r)
+            end
             p.live = r
         end
         if not p.live then
@@ -1416,23 +1596,34 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
         local added = #rows + (bidOnly and #bidOnly or 0)
         local received = first and added or (r.received or 0) + added
         local stalled = r.received and received <= r.received and r.at
+        local top = first and r.part == 1
         r.at, r.wantMore, r.received = nil, nil, received
+        r.pages = (r.pages or 0) + 1
         for _, row in ipairs(rows) do
-            receive(r, row)
+            row.part = r.part
+            if not counted(r, row) then
+                receive(r, row)
+            end
         end
         for _, row in ipairs(bidOnly or {}) do
             if A.kindOf(row.id) ~= "commodity" then
                 A.rememberKey(row.itemKey)
-                receive(r, row)
+                row.part = r.part
+                if not counted(r, row) then
+                    receive(r, row)
+                end
             end
         end
-        if A.browseFull() then
-            p.request = nil
+        local whole = A.browseFull()
+        if whole or r.part < #r.names and r.pages >= NAME_PAGES then
+            p.turn(r, whole)
         elseif stalled then
             p.request = nil
             p.failure = L("The auction house is busy. Try again in a moment.")
         end
-        p.search(false, not first, true)
+        if p.frame:IsShown() then
+            p.search(false, not top, true)
+        end
     end
 end
 
@@ -1466,7 +1657,7 @@ function UI.houseBuyPage()
         669,
         681,
         L(
-            linking and "Right click items to favorite them · Shift click a row to link it"
+            linking and "Right click items to favorite them • Shift click a row to link it"
                 or "Right click items to favorite them"
         )
     )
@@ -1566,29 +1757,26 @@ function UI.houseBuyPage()
         end
         return v.detail
     end
-    local filters
-    -- Its rows stay on the page while the search line does. Another browse (the sniper's, another addon's)
-    -- ends only what the server can still be asked for: the rest of its pages.
+    local filters, recent
+    -- Its rows stay on the page while the search line does, also through a look at another tab. Another browse
+    -- (the sniper's, another addon's) ends only what the server can still be asked for: the rest of its pages.
     local function sameSearch(request)
-        return request
-            and request.text == (q:GetText() or "")
-            and request.scope == F.Engine.scope()
-            and p.frame:IsShown()
-            and UI.win.frame:IsShown()
+        return request and request.text == (q:GetText() or "") and request.scope == F.Engine.scope()
     end
     local function currentQuery(request)
-        return sameSearch(request) and request.serial == A.browseSerial
+        -- A next name still to be sent has nothing to lose to another browse.
+        return sameSearch(request) and (request.serial == A.browseSerial or request.queued and request.part > 1)
     end
     local function send(r)
         r.queued = nil
-        local previous = p.sent
-        if A.playerBrowse(r.text, p.spec) then
+        local previous, text = p.sent, r.names[r.part]
+        if A.playerBrowse(text, p.spec) then
             r.serial, r.at = A.browseSerial, F.Engine.clock()
             if previous and r.at - previous.at <= F.Shopping.LOOKUP_TIMEOUT then
                 r.replaced = previous.text
                 r.replacedSpec = previous.spec
             end
-            p.sent = { text = r.text, at = r.at, spec = A.browseSpec(p.spec) }
+            p.sent = { text = text, at = r.at, spec = A.browseSpec(p.spec) }
         else
             p.request = nil
             p.failure = L("Filters unavailable")
@@ -1603,14 +1791,28 @@ function UI.houseBuyPage()
         if not r then
             return
         end
+        if chosen then
+            r.wantMore = nil -- the next page waits for Back, and that is not the server's delay
+        end
         if not currentQuery(r) then
             p.request = nil
+            if sameSearch(r) and r.part < #r.names then
+                p.failure = L("The auction house is busy. Try again in a moment.")
+            end
         elseif expired(r) then
             p.request = nil
             p.failure = L("The auction house is busy. Try again in a moment.")
-        elseif r.queued and not chosen and not F.Shopping.lookup and T.wayReady() and T.wayFree() then
-            send(r)
+        elseif r.queued then
+            if not chosen and not F.Shopping.lookup and T.wayReady() and T.wayFree() then
+                send(r)
+            end
+        elseif r == p.live and r.part < #r.names then
+            p.more(true)
         end
+    end
+    local function searching()
+        local r = p.request
+        return L("Search") .. "…" .. (r and #r.names > 1 and " " .. r.part .. "/" .. #r.names or "")
     end
     function p.refresh()
         if p.soon and p.soon.due and not chosen then
@@ -1662,10 +1864,10 @@ function UI.houseBuyPage()
             -- entire server page. No scrollbar is available in an empty list.
             if not waiting and #data == 0 and p.request and p.live == p.request and (not p.stars or next(fav)) then
                 p.more(true)
-                waiting = p.request and (p.request.at or p.request.wantMore)
+                waiting = p.request and (p.request.at or p.request.wantMore or p.request.queued)
             end
             info:SetText(
-                waiting and (L("Search") .. "…")
+                waiting and searching()
                     or p.failure
                     or p.live and p.live.unavailable and L("Item data unavailable. Try searching again.")
                     or p.empty
@@ -1673,12 +1875,20 @@ function UI.houseBuyPage()
             )
             return
         end
-        if p.request and not p.live then
-            info:SetText(L("Search") .. "…") -- until the answer these rows are the last full scan's
+        local r = p.request
+        if r and (not p.live or #r.names > 1 and (r.queued or r.at or r.part < #r.names)) then
+            info:SetText(searching()) -- until the answer these rows are the last full scan's
             return
         end
         info:SetText(
-            UI.C.dim .. L(p.stars and "Favorites · select an item to buy it" or "Select an item to buy") .. "|r"
+            UI.C.dim
+                .. L(
+                    not p.live and A.canBrowse() and "Saved prices • press Search to see live ones"
+                        or p.stars and "Favorites • select an item to buy it"
+                        or p.live and p.live == p.request and "Select an item to buy • scroll down to load the rest of the counts with +"
+                        or "Select an item to buy"
+                )
+                .. "|r"
         )
     end
     function p.search(online, append, reply)
@@ -1697,7 +1907,20 @@ function UI.houseBuyPage()
         else
             p.live = nil
         end
-        local query = U.searchText(q:GetText())
+        local wanted = {}
+        for i, one in ipairs(namesIn(q:GetText() or "")) do
+            wanted[i] = U.searchText(one)
+        end
+        local query = table.concat(wanted)
+        local function named(title)
+            title = U.searchText(title or "")
+            for _, one in ipairs(wanted) do
+                if title:find(one, 1, true) then
+                    return true
+                end
+            end
+            return false
+        end
         local unknown, kept = false, false
         -- Gear saved by name can acquire a numbered key at the next login.
         -- Only expose an unresolved group for inspection, never for purchase.
@@ -1738,7 +1961,7 @@ function UI.houseBuyPage()
                 kept = true
                 return
             end
-            if not p.live and query ~= "" and not string.find(U.searchText(known(g) or ""), query, 1, true) then
+            if not p.live and not named(known(g)) then
                 return
             end
             local v = {
@@ -1775,15 +1998,23 @@ function UI.houseBuyPage()
         end
         for _, d in ipairs(D.list) do
             if not p.live and not groups[d.key] and d.qty > 0 then
-                add(d.key, d, math.ceil(d.cost / d.qty), d.qty)
+                -- The column shows the lowest price, as an answer does, and not the average of the deal.
+                local low
+                for _, lot in ipairs(d.lots or {}) do
+                    low = math.min(low or lot.unit, lot.unit)
+                end
+                add(d.key, d, low or math.ceil(d.cost / d.qty), d.qty)
             end
         end
         if chosen and not kept then
             clear()
         end
         if online and A.canBrowse() and (not p.spec.rarities or next(p.spec.rarities)) then
+            local text = q:GetText() or ""
             p.request = {
-                text = q:GetText() or "",
+                text = text,
+                names = namesIn(text),
+                part = 1,
                 scope = F.Engine.scope(),
                 serial = A.browseSerial,
                 at = F.Engine.clock(),
@@ -1815,6 +2046,7 @@ function UI.houseBuyPage()
         if filters and not keepFilters then
             filters:Hide()
         end
+        p.remember(q:GetText() or "")
         p.request, p.live, p.failure, p.read = nil, nil, nil, {}
         p.search(true)
     end
@@ -1836,11 +2068,12 @@ function UI.houseBuyPage()
     end
     function p.more(automatic)
         local r = p.request
-        if not currentQuery(r) or r ~= p.live or r.at or chosen or p.inspecting then
+        if not currentQuery(r) or r ~= p.live or r.at or r.queued or chosen or p.inspecting then
             return
         end
         if A.browseFull() then
-            p.request = nil
+            p.turn(r, true)
+            r.redraw = true
             return
         end
         if automatic then
@@ -1858,7 +2091,9 @@ function UI.houseBuyPage()
         if currentQuery(r) and r.at and not r.queued then
             p.request, p.sent = nil, nil
             p.failure = L("The auction house is busy. Try again in a moment.")
-            p.refresh()
+            if p.frame:IsShown() then
+                p.refresh()
+            end
         end
     end
     browseReplies(p, sameSearch, currentQuery, expired, clear)
@@ -1881,6 +2116,7 @@ function UI.houseBuyPage()
     search:SetSize(66, 33)
     theme.variant(search, "primary", true)
     theme.searchControl(search, "search")
+    UI.tip(search, nil, "To search for several items at once, type their names with ; between them.")
     q:SetScript("OnEnterPressed", function()
         q:ClearFocus()
         p.stars = false
@@ -1912,6 +2148,7 @@ function UI.houseBuyPage()
         p.newSearch()
     end)
     filters = browseFilters(p)
+    recent = recentSearches(p, q)
     -- Simple's explicit item lookup needs a clean search. Remember the previous
     -- Buy view until the player chooses a category or applies different filters.
     function p.findItem(text)
@@ -1929,14 +2166,23 @@ function UI.houseBuyPage()
         q:ClearFocus()
         p.newSearch()
     end
+    function p.forget()
+        p.soon, p.request, p.live, p.failure, p.read = nil, nil, nil, nil, {}
+    end
+    -- Another tab opens. The answer stays for the way back: without it the page showed the last scan and the
+    -- average price of a found deal as if they were on sale now.
     function p.reset()
-        p.soon = nil
         clear()
         filters:Hide()
-        p.request, p.live, p.failure, p.read = nil, nil, nil, {}
+        recent:Hide()
+        p.failure = nil
+        if not p.live then
+            p.read = {}
+        end
         local previous = p.beforeLookup
         p.beforeLookup = nil
         if previous and not p.stars then
+            p.forget() -- a lookup asks without the filters that come back here
             previous.restoreCategories()
             p.spec, p.minimum, p.stars = previous.spec, previous.minimum, previous.stars
             p.updateFilterIndicator()

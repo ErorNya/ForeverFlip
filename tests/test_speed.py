@@ -96,16 +96,16 @@ class CheckAllGivesWayTests(unittest.TestCase):
 
 
 class NewPlayerDefaultsTests(unittest.TestCase):
-    def test_nothing_runs_by_itself_and_no_scans_are_kept(self):
+    def test_nothing_runs_by_itself(self):
         load('ForeverFlipData=nil').execute('''local s = ForeverFlip.db.settings
-        assert(not s.autoScan and not s.sniper and not s.autoVerify and not s.shareAuto)
-        assert(not s.rawScans, 'scans are kept once the player wants them for Sync')''')
+        assert(not s.sniper and not s.autoVerify and not s.shareAuto)''')
 
     def test_a_player_choice_is_kept(self):
         lua = runtime()
         lua.execute('''local D = ForeverFlip.Data
-        local db = D.open({ settings = { autoScan = true, sniper = true, rawScans = false } })
-        assert(db.settings.autoScan and db.settings.sniper and not db.settings.rawScans)''')
+        local db = D.open({ settings = { autoScan = true, sniper = true, rawScans = true } })
+        assert(db.settings.sniper)
+        assert(db.settings.autoScan == nil and db.settings.rawScans == nil, 'both settings are gone')''')
 
 
 class BidCandidateTests(unittest.TestCase):

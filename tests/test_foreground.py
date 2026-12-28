@@ -49,7 +49,7 @@ class ForegroundTests(unittest.TestCase):
         assert(a == 1 and b == 1, 'shared result completes both callers exactly once')''')
 
     def test_click_does_not_discard_background_request_already_on_the_wire(self):
-        run(BASE + '''D.request('i:30', function() end, 'auto', true)
+        run(BASE + '''D.request('i:30', function() end, 'sniper', true)
         local first = D.search
         T.checkPrice('c:10')
         assert(D.search == first and not D.backgroundRetry, 'retain ownership until reply')

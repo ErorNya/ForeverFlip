@@ -609,7 +609,7 @@ ForeverFlip.classicWindow(function()
         t.empty:SetShown(#all == 0)
         UI.advisorText:SetText(
             string.format(L("Houses scanned on this realm: %d."), scopes)
-                .. "  ·  "
+                .. "  •  "
                 .. UI.common.reportAge(status, "Comparing auction houses…")
                 .. "\n"
                 .. UI.C.soft

@@ -870,6 +870,40 @@ function C.bagItem(bag, slot)
     return C_Container and C_Container.GetContainerItemInfo(bag, slot)
 end
 
+-- Whether the slot holds a piece of an equipment set the player saved.
+function C.inEquipmentSet(bag, slot)
+    local ask = C_Container and C_Container.GetContainerItemEquipmentSetInfo
+    if not ask then
+        return false
+    end
+    local ok, inSet = pcall(ask, bag, slot)
+    return ok and not C.secret(inSet) and inSet == true
+end
+
+-- What the quests in the log ask to bring: item name -> units. An objective names its item in the text only,
+-- as "0/10 Boar Meat" or "Boar Meat: 0/10". One already filled counts too, because the quest still takes the items.
+function C.questItems()
+    local out, log = {}, C_QuestLog
+    if not (log and log.GetNumQuestLogEntries and log.GetInfo and log.GetQuestObjectives) then
+        return out
+    end
+    local ok = pcall(function()
+        for i = 1, log.GetNumQuestLogEntries() do
+            local quest = log.GetInfo(i)
+            local shown = quest and quest.questID and not quest.isHeader and not quest.isHidden
+            for _, o in ipairs(shown and log.GetQuestObjectives(quest.questID) or {}) do
+                if o.type == "item" and U.finite(o.numRequired) and not C.secret(o.text) then
+                    local name = o.text:gsub("%d+%s*/%s*%d+", "", 1):gsub("^[%s:]+", ""):gsub("[%s:]+$", "")
+                    if name ~= "" then
+                        out[name] = (out[name] or 0) + o.numRequired
+                    end
+                end
+            end
+        end
+    end)
+    return ok and out or {}
+end
+
 function C.currentGuid(bag, slot, info, location)
     if not location and ItemLocation and ItemLocation.CreateFromBagAndSlot then
         local ok, value = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)

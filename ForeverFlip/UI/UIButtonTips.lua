@@ -89,7 +89,7 @@ local function resale(rows, d, o)
     end
     gap(rows)
     local age = not approx and type(parts) == "table" and U.finite(parts.age) and parts.age or 0
-    local old = age >= M.SHOW_AGE and "  ·  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
+    local old = age >= M.SHOW_AGE and "  •  " .. string.format(L("sales data %d h old"), math.floor(age / 3600)) or ""
     add(
         rows,
         L("Sale chance"),
@@ -102,7 +102,7 @@ local function resale(rows, d, o)
     add(
         rows,
         L("Est./day"),
-        perDay and UI.perDayText(perDay, quality, estimate) .. (from and "  ·  " .. from or "") or UI.common.none()
+        perDay and UI.perDayText(perDay, quality, estimate) .. (from and "  •  " .. from or "") or UI.common.none()
     )
     if perDay and perDay > 0 then
         add(rows, L("Time to sell"), UI.duration(qty / perDay * 86400))
@@ -218,7 +218,7 @@ local function disenchant(rows, d, o)
     add(rows, L("Profit"), withShare(o.qty * d.exit - o.cost, o.cost))
     local all, single, color = UI.common.lossChance(d)
     if single then
-        all = string.format(L("%s  ·  a single one %s"), all, single)
+        all = string.format(L("%s  •  a single one %s"), all, single)
     end
     add(rows, L("Chance of a loss"), all and color .. all .. "|r")
     gap(rows)
@@ -275,7 +275,7 @@ function UI.common.dealTip(title, d, o)
     if d.review then
         note(rows, L("Review only") .. ": " .. L("this offer is outside your limits or not proven yet."), "warn")
         for _, limit in ipairs(UI.common.reviewLimits(d)) do
-            add(rows, L(limit.label), string.format(L("set %s  ·  here %s"), limit.now, limit.this))
+            add(rows, L(limit.label), string.format(L("set %s  •  here %s"), limit.now, limit.this))
         end
         gap(rows)
     end

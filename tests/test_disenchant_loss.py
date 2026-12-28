@@ -247,7 +247,7 @@ local card = UI.common.dealTip('x', deal(2), { brief = true, now = now })
 local rows = {}
 for _, r in ipairs(card.rows) do rows[#rows + 1] = table.concat({ tostring(r[1]), tostring(r[2]) }, '=') end
 rows = table.concat(rows, ' | ')
-assert(rows:find('Chance of a loss=.-~48%%  ·  a single one ~40%%'), rows)
+assert(rows:find('Chance of a loss=.-~48%%  •  a single one ~40%%'), rows)
 '''
 
 

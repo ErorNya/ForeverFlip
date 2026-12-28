@@ -73,7 +73,7 @@ class PostLabelTests(unittest.TestCase):
         F.db.settings.duration=0
         F.db.settings.saleMode='quick'
         UI.refreshSell()
-        UI.durations[4]:SetText('Auto · 24')
+        UI.durations[4]:SetText('Auto • 24')
         hiddenTab:Click()
         assert(UI.durations[4]:GetText()=='Best')
         UI.saleModes[2]:Click()

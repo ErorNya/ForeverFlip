@@ -246,7 +246,6 @@ class SiteDemand(unittest.TestCase):
         local tip=table.concat(tooltipLines, ' | ')
         assert(tip:find('shared by Site',1,true),tip)
         assert(tip:find('Estimated sales / day',1,true) and tip:find(UI.siteDemandNote(),1,true),tip)
-        F.db.settings.autoScan=false
         F.db.settings.autoVerify=false
         putBag(0,1,10,2)
         F.AH.invalidateBags()
@@ -288,7 +287,7 @@ class SiteDemand(unittest.TestCase):
         tooltipLines={}
         t.scripts.OnEnter(t)
         local tip=table.concat(tooltipLines,' | ')
-        assert(tip:find('FF · just now',1,true) and tip:find('Site · 1 min ago',1,true),tip)
+        assert(tip:find('FF • just now',1,true) and tip:find('Site • 1 min ago',1,true),tip)
         assert(tip:find(UI.siteDemandNote(),1,true),tip)
         t.scripts.OnLeave(t)
         ''')

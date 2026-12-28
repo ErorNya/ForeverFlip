@@ -87,9 +87,9 @@ def runtime(open_ah=True):
     # prices has its own tests (test_forever12.py).
     lua.execute("ForeverFlip.db.settings.vendorMargin=0")
     lua.execute(EXISTING)
-    # Such a player also has Expert, the trace, scans for Sync and scans from the guild until they apply the
+    # Such a player also has Expert, the trace and scans from the guild until they apply the
     # new defaults in the setup (test_new_defaults.py).
-    lua.execute("local s=ForeverFlip.db.settings;s.openSimple=nil;s.trace=nil;s.rawScans=true;s.shareReceive=true")
+    lua.execute("local s=ForeverFlip.db.settings;s.openSimple=nil;s.trace=nil;s.shareReceive=true")
     # The tests were written before the whole-deal vendor minimum and with the sniper off on a new
     # profile; both have their own tests (test_advisor.py).
     lua.execute("local s=ForeverFlip.db.settings;s.vendorMinDeal=0;s.vendorMinROI=0;s.sniper=false;s.mode='expert'")
@@ -166,7 +166,7 @@ return table.concat(tooltipLines, ' ## ')'''
 
 
 SETUP = '''
-ForeverFlip.db.settings.autoVerify=false;ForeverFlip.db.settings.autoScan=false
+ForeverFlip.db.settings.autoVerify=false
 ForeverFlip.db.settings.sniper=false
 addItem(10,'Linen Cloth',100,'commodity')
 addItem(20,'Northern Shortsword',1070,'gear')
@@ -188,7 +188,7 @@ F.db.settings.autoVerify = false; F.db.settings.sniper = false
 
 # Shared quiet state for tests that exercise an individual Deals/Trade check.
 CHECK_SETUP = SETUP + '''local F=ForeverFlip;local D,T=F.Deals,F.Trade
-F.db.settings.autoScan=false;F.db.settings.sniper=false;F.db.settings.autoVerify=false
+F.db.settings.sniper=false;F.db.settings.autoVerify=false
 '''
 
 # A merchant's axe (no stack), for merchant purchases; axeOffer(qty) is the offer to buy it.
@@ -491,11 +491,13 @@ class UITests(unittest.TestCase):
 
 
 class ToolsTests(unittest.TestCase):
-    def test_full_scan_starts_by_itself_every_15_minutes(self):
-        run('''ForeverFlip.db.settings.autoScan=true;ForeverFlip.db.lastScan=now-919;run(0.5);assert(not ForeverFlip.Scan.busy())
-        now=now+2;run(0.1);assert(ForeverFlip.Scan.busy() and lastCall('ReplicateItems'))
-        ForeverFlip.Scan.stop();ForeverFlip.db.settings.autoScan=false;ForeverFlip.db.lastScan=now-921
-        run(0.5);assert(not ForeverFlip.Scan.busy())''')
+    def test_a_full_scan_never_starts_by_itself(self):
+        run('''local F=ForeverFlip
+        F.db.settings.autoScan=true;F.db.lastScan=now-921 -- the setting of 0x38 and before
+        calls={};run(30)
+        assert(not F.Scan.busy() and not lastCall('ReplicateItems'))
+        fire('AUCTION_HOUSE_CLOSED');fire('AUCTION_HOUSE_SHOW');run(30)
+        assert(not F.Scan.busy() and not lastCall('ReplicateItems'))''')
 
     def test_resale_profit_counts_the_deposit_and_stock_in_hand(self):
         run('''local M=ForeverFlip.Market
@@ -556,7 +558,7 @@ class EarlyObservationTests(unittest.TestCase):
 
 
 SNIPE = '''
-ForeverFlip.db.settings.autoVerify=false;ForeverFlip.db.settings.autoScan=false
+ForeverFlip.db.settings.autoVerify=false
 ForeverFlip.db.settings.sniper=false
 addItem(10,'Linen Cloth',100,'commodity')
 addItem(40,'Wool Cloth',300,'commodity')
@@ -630,10 +632,11 @@ class ScanAnswerTests(unittest.TestCase):
         ForeverFlip.db.scanMisses=1;ForeverFlip.db.lastScan=0;fullScan()
         assert(ForeverFlip.db.scanMisses==nil and S.window()==S.COOLDOWN)''')
 
-    def test_a_full_scan_of_another_addon_is_read_too(self):
-        run(SETUP + '''C_AuctionHouse.ReplicateItems();fire('REPLICATE_ITEM_LIST_UPDATE')
-        assert(ForeverFlip.Scan.busy() and ForeverFlip.Scan.cooldown()>800)
-        while ForeverFlip.Scan.busy() do run(0.05) end;assert(ForeverFlip.Deals.get('c:10'))''')
+    def test_a_full_scan_of_another_addon_only_starts_the_wait(self):
+        run(SETUP + '''local F=ForeverFlip
+        C_AuctionHouse.ReplicateItems();fire('REPLICATE_ITEM_LIST_UPDATE')
+        assert(not F.Scan.busy() and F.Scan.cooldown()>800)
+        run(5);assert(not F.Scan.last and not F.Scan.busy())''')
 
 
 class FeatureTests(unittest.TestCase):
@@ -699,7 +702,7 @@ class FeatureTests(unittest.TestCase):
 
 
     def test_items_a_vendor_does_not_buy_never_wait_for_a_vendor_price(self):
-        run('''ForeverFlip.db.settings.autoVerify=false;ForeverFlip.db.settings.autoScan=false
+        run('''ForeverFlip.db.settings.autoVerify=false
         addItem(50,'Quest Thing',0,'item');addAuction(50,100,1)
         fullScan();assert(not ForeverFlip.Scan.last.waitVendor[50])''')
 

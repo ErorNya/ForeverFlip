@@ -169,7 +169,7 @@ class TestBuyTests(unittest.TestCase):
         run(TRY + code)
         lua = classic()
         lua.execute(TRY.replace(CHECK_SETUP, '''local F=ForeverFlip;local D,T=F.Deals,F.Trade
-        F.db.settings.autoScan=false;F.db.settings.sniper=false;F.db.settings.autoVerify=false
+        F.db.settings.sniper=false;F.db.settings.autoVerify=false
         ''') + code)
 
     def test_the_page_suggests_one_unit_until_a_merchant_has_paid(self):

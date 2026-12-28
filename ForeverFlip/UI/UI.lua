@@ -156,23 +156,48 @@ function UI.common.reload()
     ReloadUI()
 end
 
--- The kept full scan reaches Sync with the next reload: whether one waits, and the click for it. Not
--- in the first seconds after a scan, while its item records are packed: a reload then packs the rest
--- in one go, with the game frozen.
-function UI.common.scanWaits()
-    return F.Raw.unsaved == true and F.Raw.active() and not F.Scan.packing()
+-- Whether the last full scan can be sent to the community now. Not in the first seconds after a scan,
+-- while its item records are packed: a reload then packs the rest in one go, with the game frozen.
+function UI.common.canSendScan()
+    return (F.Raw.fresh ~= nil or F.Raw.unsaved == true) and not F.Scan.busy() and not F.Scan.packing()
 end
 
-function UI.common.saveScan()
-    if F.Scan.busy() or F.Trade.busy() or F.Mail.job then
+-- Settings, Scanning: the scan leaves the game only from here, after the player agreed to the reload
+-- that writes the file Forever Flip Sync reads.
+function UI.common.sendScan()
+    local function blocked()
+        if UI.common.canSendScan() and not F.Trade.busy() and not F.Mail.job then
+            return false
+        end
         F.Engine.notify("reload_busy")
+        return true
+    end
+    if blocked() then
         return
     end
-    UI.common.reload()
+    local scan = F.Raw.fresh or F.Raw.saved()[1]
+    UI.common.ask("FOREVERFLIP_SEND_SCAN", {
+        title = L("Send your full scan to the community?"),
+        item = {
+            glyph = "upload",
+            name = scan.scope,
+            detail = UI.common.scanFacts(scan),
+        },
+        note = L(
+            "The interface reloads now. Forever Flip Sync then takes the scan and puts it on GitHub under your account, where everyone can see it. Sync has to be running and signed in to GitHub."
+        ),
+        accept = "Reload and send",
+        onAccept = function()
+            if not blocked() and F.Raw.send() then
+                UI.common.reload()
+            end
+        end,
+    })
 end
 
-UI.common.saveScanHint =
-    "The game writes your full scan to disk only when you log out or the interface reloads. This reloads the interface, so Forever Flip Sync can send the scan now."
+function UI.common.scanFacts(scan)
+    return string.format(L("%s auctions"), UI.common.grouped(scan.count)) .. " • " .. UI.age(scan.at)
+end
 
 -- Imported site plans are refreshed from Sync, so Advisor removals are local hides keyed by the
 -- site's stable plan and item IDs. The confirmation keeps a row click from changing the plan by
@@ -419,10 +444,9 @@ F.Engine.screenReader = function()
 end
 
 -- The scan button of both windows. It stops a scan it started: it reads Stop scan while one runs.
--- Scan.stop says what became of the request (the answer may still come and be read on reopening).
 function UI.scanClick()
     if F.Scan.busy() or F.Scan.wanted then
-        F.Scan.stop()
+        F.Scan.stop(true)
         UI.refresh()
         return
     end
@@ -685,7 +709,8 @@ local MESSAGES = {
     scan_paused = "The auction house closed while waiting for the full scan: the wait goes on when you open it again.",
     scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
     scan_resumed = "Waiting again for the full scan sent before.",
-    scan_other = "Another addon requested a full scan: Forever Flip reads it too.",
+    scan_other = "Another addon started a full scan, so the next one is possible in 15 minutes. Quick scan works meanwhile.",
+    scan_stopped = "Full scan stopped. The server allows the next one 15 minutes after this one started.",
     quote_ready = "Price confirmed. Press Confirm purchase.",
     price_changed = "The price changed. The deal is checked again.",
     quote_expired = "The price offer expired. Press Buy again.",
@@ -697,6 +722,7 @@ local MESSAGES = {
     bought_more = "Bought one lot. The resale price counts on the other cheap lots too: press Buy again.",
     buy_failed = "The auction house reported a purchase failure. The deal is checked again.",
     buy_failed_paid = "The auction house reported a failure, but the money is gone. Check your mail before buying again; the purchase waits in the Journal.",
+    buy_ambiguous = "The auction house threw a request away, perhaps this purchase. Wait for its answer before buying again.",
     buy_unknown = "No answer from the auction house. Settle the purchase in the Journal.",
     buy_busy = "The auction house takes about two requests a second and is busy with one. You will see here when to press Buy again.",
     buy_recheck = "Another item was searched since this lot was read, and the auction house would not sell it: reading it again. Press Buy once more.",
@@ -728,6 +754,7 @@ local MESSAGES = {
     busy = "Wait for the current action.",
     scan_queued = "The full scan starts as soon as the current check ends.",
     scan_cancelled = "Queued full scan cancelled.",
+    scan_ambiguous = "The auction house threw a request away, perhaps the full scan. Waiting for its answer.",
     rebuilding = "Forever Flip is rebuilding its sales statistics from the kept scans: a full scan waits until it ends.",
     closed = "Open the auction house.",
     cooldown = "A full scan is allowed once per 15 minutes.",
@@ -958,9 +985,11 @@ local function tipText(v)
     return L(type(v) == "function" and v() or v)
 end
 UI.common.tipText = tipText
+
 function UI.tip(frame, title, body, anchor)
     frame:SetScript("OnEnter", function(self)
-        if GameTooltip then
+        local list = UI.popup -- open on this field, its choices would be under the hint
+        if GameTooltip and not (list and list.owner == self and list:IsShown()) then
             GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
             if title then
                 GameTooltip:SetText(tipText(title), 1, 0.82, 0, 1, true)
@@ -1370,6 +1399,25 @@ local function rememberName(key, name)
 end
 UI.common.rememberName = rememberName
 
+-- The words of a gear row without its own link: the item's name alone drops the ending ("of the Eagle").
+-- The key holds the whole name in small letters, and some saved names were taken from it.
+local function gearWords(item, name, stored)
+    if stored and stored ~= item.name then
+        return stored
+    end
+    local small = U.keyName(name)
+    if item.name:sub(1, #small) ~= small then
+        return stored or name
+    end
+    local ending = item.name:sub(#small + 1)
+    if ending:find("^ of ") then
+        ending = ending:gsub("[a-z]+", function(word)
+            return word ~= "of" and word ~= "the" and word:gsub("^%l", string.upper) or word
+        end)
+    end
+    return name .. ending
+end
+
 -- Names come from the client, in its language: a link or a name saved by an earlier session (the
 -- journal, the shopping list, recipes) may be in another one, and showed Russian names on an English
 -- client. `stored` is used only while the client has not loaded the item.
@@ -1385,13 +1433,16 @@ local function nameOf(key, link, stored)
     local item = U.parseKey(key)
     if item then
         stored = U.realName(stored, key)
-        -- A gear name saved with its suffix ("of the Eagle") is kept: the item's own name drops it.
-        if stored and item.kind == "gear" then
-            return stored
-        end
         local name, itemLink = U.itemInfo(item.id)
         local found = itemLink or name
         if found and U.linkName(found) ~= "" then
+            if item.kind == "gear" then
+                local words = gearWords(item, name, stored)
+                -- The item's link brings the colour of its quality.
+                found = found:gsub("|h%[.-%]|h", function()
+                    return "|h[" .. words .. "]|h"
+                end)
+            end
             return rememberName(key, found)
         end
         -- Not loaded yet (Between houses lists items never seen here): asked for, the next
@@ -2898,6 +2949,7 @@ function UI.create(deferPage)
     -- Top bar: scan, sniper and bulk check buttons, status text.
     UI.scanButton = button(toolbar, "Full scan", 144, UI.scanClick)
     UI.scanButton:SetPoint("LEFT", toolbar, "LEFT", 0, 0)
+    UI.tip(UI.scanButton, "Full scan", UI.common.scanHint, "ANCHOR_BOTTOM")
     UI.sniperButton = button(toolbar, "Sniper", 112.4, function()
         F.Deals.setSniper(not F.db.settings.sniper)
         UI.refresh()
@@ -3911,7 +3963,7 @@ end
 local function vendorLines(stats)
     stats = stats or {}
     local header = string.format(
-        L("Last full scan   ·   %s below vendor price   ·   %s vendor deals"),
+        L("Last full scan   •   %s below vendor price   •   %s vendor deals"),
         stats.belowVendor or "—",
         stats.vendorDeals or "—"
     )
@@ -3929,7 +3981,7 @@ local function vendorLines(stats)
     -- Set as a share, the least profit per unit differs with every item's vendor price.
     local share = F.Market.unit(s, "vendorMinProfit") == "percent"
     lines[#lines + 1] = string.format(
-        L("Current minimums   ·   %s per unit   ·   %s total   ·   %s%% return"),
+        L("Current minimums   •   %s per unit   •   %s total   •   %s%% return"),
         share and F.Rules.show("vendorMinProfit", "percent", s.vendorMinProfit)
             or U.plainMoney(math.max(1, t.vendorMinProfit)),
         U.plainMoney(t.vendorMinDeal),
@@ -3949,7 +4001,7 @@ end
 local function resaleLines(stats)
     stats = stats or {}
     local header = string.format(
-        L("Last full scan   ·   %s with sales data   ·   %s resale deals"),
+        L("Last full scan   •   %s with sales data   •   %s resale deals"),
         stats.salesReady or "—",
         stats.resaleDeals or "—"
     )
@@ -3975,12 +4027,12 @@ local function resaleLines(stats)
     end
     local t = F.Market.thresholds(F.db.settings)
     lines[#lines + 1] = string.format(
-        L("Current minimums   ·   %s profit   ·   %s%% return"),
+        L("Current minimums   •   %s profit   •   %s%% return"),
         UI.common.leastProfit(U.plainMoney),
         string.format("%.14g", t.minROI * 100)
     )
     lines[#lines + 1] = string.format(
-        L("Budget   ·   %s per deal   ·   %s per item including stock"),
+        L("Budget   •   %s per deal   •   %s per item including stock"),
         U.plainMoney(F.Deals.budget()),
         limitMoney(F.Deals.itemBudget(), U.plainMoney)
     )
@@ -4006,7 +4058,7 @@ function UI.reviewLines(vendor)
     table.insert(
         lines,
         1,
-        L("Select an item") .. "  ·  " .. UI.paint("white", L("Last full scan")) .. "  ·  " .. reason
+        L("Select an item") .. "  •  " .. UI.paint("white", L("Last full scan")) .. "  •  " .. reason
     )
     return lines
 end
@@ -4086,6 +4138,7 @@ UI.shared.F = F
 UI.shared.U = U
 UI.shared.L = L
 UI.shared.MESSAGES = MESSAGES
+UI.common.messages = MESSAGES -- Classic falls back on them (ClassicMain.lua)
 UI.shared.text = text
 UI.shared.button = button
 

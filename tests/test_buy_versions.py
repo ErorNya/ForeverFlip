@@ -74,7 +74,7 @@ local function expand(low,high,skip)
     if skip then toggle(skip) end
     search:Click()
     browseAnswer()
-    local entry=label('Northern Shortsword · View variants').parent
+    local entry=label('Northern Shortsword • View variants').parent
     entry.scripts.OnClick(entry,'LeftButton')
 end
 """
@@ -169,7 +169,7 @@ class BuyVersions(unittest.TestCase):
 
     def test_favorite_inside_a_bucket_remains_inspectable_but_has_no_order_key(self):
         run(GEAR + STARS + """
-        local bucket='Northern Shortsword · View variants'
+        local bucket='Northern Shortsword • View variants'
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
@@ -252,7 +252,7 @@ class BuyVersions(unittest.TestCase):
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
-        local pick=label('Northern Shortsword · View variants').parent
+        local pick=label('Northern Shortsword • View variants').parent
         pick.scripts.OnClick(pick,'LeftButton')
         answer()
         assert(label('Northern Shortsword of Healing').parent.entry.price==400)
@@ -326,7 +326,7 @@ class BuyVersions(unittest.TestCase):
         show({gear(22,11,420,1),gear(23,11,820,2),gear(24,11,1,1)})
         assert(row(healing).price==420 and row(nature).price==820)
         assert(not visible('Linen Bag') and not visible('Northern Shortsword','FontString'))
-        assert(row('Northern Shortsword · View variants').price==1)
+        assert(row('Northern Shortsword • View variants').price==1)
         noPurchase()
         """)
 
@@ -335,7 +335,7 @@ class BuyVersions(unittest.TestCase):
         input:SetText('Northern Shortsword')
         search:Click()
         browseAnswer()
-        local entry=label('Northern Shortsword · View variants').parent
+        local entry=label('Northern Shortsword • View variants').parent
         assert(not lastCall('SendSearchQuery'))
         entry.scripts.OnClick(entry,'RightButton')
         assert(not next(F.db.settings.favorites) and not lastCall('SendSearchQuery'))
@@ -345,7 +345,7 @@ class BuyVersions(unittest.TestCase):
         answer()
         assert(row(healing).price==400 and row(healing).count==2)
         assert(row(nature).price==800 and row(nature).count==2)
-        assert(not visible('Northern Shortsword · View variants'))
+        assert(not visible('Northern Shortsword • View variants'))
         label(nature).parent:Click()
         assert(visible('Back') and not next(F.Shopping.orders))
         assert(not visible('QUANTITY') and visible('CURRENT BID'))
@@ -381,7 +381,7 @@ class BuyVersions(unittest.TestCase):
     def test_late_version_results_cannot_replace_a_new_query(self):
         run(GEAR + """
         show({gear(20,133,400,2)})
-        local entry=label('Northern Shortsword · View variants').parent
+        local entry=label('Northern Shortsword • View variants').parent
         entry.scripts.OnClick(entry,'LeftButton')
         assert(F.Deals.search.keys[1].itemSuffix==133 and F.Deals.search.keys[1].itemLevel==20)
         input:SetText('Linen')

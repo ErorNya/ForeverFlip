@@ -87,6 +87,7 @@ namespace, here written as `F`.
 | `DealAll.lua` | `F.DealAll` | What All and the page of each strategy show: the deals and leads with the bids and trips of their own pages, after the switches and limits of Settings, Buying, and how long an answer is kept. The page hands in what it has chosen (`UI.common.allView`). |
 | `DealFilter.lua` | `F.DealFilter` | The words and rules typed into the Deals filter (`parse`, `matches`). Sale chance and Est./day are asked last. Calls no game API. |
 | `Orders.lua` | `F.Orders` | What a crate's bundles or a writ's item cost, the cheapest first. WoW Forever's item numbers only. |
+| `QA.lua` and `QACases.lua` | `F.QA` | Developer commands, the recorder, isolated assertions and a JSON report. `tools/qa_report.py` stages the marked copy and checks an exported report. |
 | `Core.lua` | `F.Engine` | Wiring (`wireMarket`), events between services and UI (`emit`/`listen`, the `screen()` reader), event frame, event dispatch, the per-frame update loop, scope and cut, error reporting (login and each auction house visit run every step on its own, so one error stops no other step), key binding actions, `ForeverFlipAPI`, slash commands. |
 | `UI.lua` | `F.UI` | The window: widgets (`text`, `button`, `table_`, ...), main frame, menu, page switching, status messages; `UI.shared` holds the locals the page files use. |
 | `UITheme.lua` | `F.UI.theme` | The Forever Flip look: palette, fonts, flat buttons, boxes, windows and the side menu, and the recolouring of the game's auction house (textures and fonts only). `UI.skin` falls back to it. |
@@ -120,7 +121,7 @@ namespace, here written as `F`.
 | `UITab.lua` | `F.UI` | Auction house tab and attach (through the embedded LibAHTab), best-price text, mailbox button, age text. |
 | `UIWindow.lua` | `F.UI.win` | The Modern window: header, tabs, scale, position, and the game's auction house frame kept open off screen. |
 | `UIBrowseCategories.lua` | `F.UI` | The categories of the Buy page, after the game's own list. |
-| `UIHouseBuy.lua` | `F.UI` | The Buy page of the header: search, filter, results and listings. |
+| `UIHouseBuy.lua` | `F.UI` | The Buy page of the header: search, filter, results and listings. Its live answer (`p.live`) outlives a look at another tab and goes when the window closes (`p.forget`). |
 | `UIHouse.lua` | `F.UI` | The Sell and Auctions pages of the header; it opens the page the player chose of the three. |
 | `UITooltip.lua` | `F.UI` | Item tooltips and the post price reasons. |
 | `UINotice.lua` | `F.UI` | The banner over the game when a deal reaches the player's limits. |
@@ -167,6 +168,11 @@ on the `keep` list.
 
 ## Runtime flow
 
+In a [developer build](qa/WOW_RUNTIME_TESTING.md), `/ff qa on` starts an in-memory observer.
+The existing event frame reports dispatch time, scan transitions and frame intervals. The sharing queue reports
+send outcomes. A frame advances at most one QA case or stress slice. The observer stops on an internal fault.
+No new SavedVariables, event registrations, timers or game hooks are needed.
+
 ```
 ADDON_LOADED ──► Data.open(ForeverFlipData) ─► Locale.apply (UI.noSavedData when nothing was read)
              ─► Engine.hookReplicate ─► AH.hookBrowse/hookRequests ─► Engine.rehome/applyCut
@@ -180,7 +186,6 @@ OnUpdate (every frame, Engine.update)
   UI.refresh         urgent input feedback when requested
   AH.pump            up to 100 item requests per 0.1 s, 4 ms budget, 400 outstanding slots
   AH.ready(peek)     watch the throttle, so a stuck "not ready" is noticed
-  Scan.auto          start a full scan when allowed
   Scan.step          poll and prefetch / read and capture / recover / evaluate
   Shopping.step      imports and item lookups
   Deals.step         batch prechecks, timeouts, queued requests and retries already started
@@ -211,7 +216,7 @@ Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / 
   UNIT_SPELLCAST_START / LOOT_OPENED: Disenchant.onCast / onLoot (own disenchant results)
   UNIT_SPELLCAST_SUCCEEDED: Crafting.onCast (books the craft on WoW Forever)
   TRADE_SKILL_ITEM_CRAFTED_RESULT: Crafting.onResult (Retail, what the craft gave)
-C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan
+C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan (starts the wait, reads nothing)
 ```
 
 `F.Engine.changed()` marks the UI dirty and raises `E.version`, which drops the caches made from bags,
@@ -354,6 +359,9 @@ longer starts price requests for bag contents; explicit checks and posting queue
   `Scan.last.stats.timing` separates queue, server, reading and evaluation times. Only the
   server wait sets `Scan.blocking()`. During that wait, new exact
   searches require a direct player click. Local reading and evaluation can overlap searches.
+  Only a click starts a scan. One of another addon is never read: `Scan.onOtherScan` starts the
+  window and `F.db.scanOther` tells the button whose it is. A list in the client that no call explains
+  (`Scan.canStart`) starts it too. **Stop scan** ends the job for good, closing the house does not.
   Recovery keeps a cursor over item IDs and a row position per ID to preserve lot order. Its
   idle limit is 30 s, reduced to 5 s for at most 100 remaining rows, with a 300 s absolute cap.
   Live scans and raw replay skip sales updates for incomplete items. Saved scans retain unread

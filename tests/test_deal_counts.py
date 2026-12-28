@@ -90,9 +90,9 @@ class AllRowsTests(unittest.TestCase):
     def test_the_foot_names_every_group_of_rows(self):
         run(SETUP + '''local rows=ForeverFlip.UI.common.allRows
         assert(rows(11,0,0)==nil)
-        assert(rows(11,0,9)=='11 deals · 9 on other pages', rows(11,0,9))
-        assert(rows(1,2,3)=='1 deal · 2 to review · 3 on other pages')
-        assert(rows(0,2,0)=='0 deals · 2 to review')''')
+        assert(rows(11,0,9)=='11 deals • 9 on other pages', rows(11,0,9))
+        assert(rows(1,2,3)=='1 deal • 2 to review • 3 on other pages')
+        assert(rows(0,2,0)=='0 deals • 2 to review')''')
 
     def test_the_foot_adds_up_to_the_tab_and_sums_the_deals_only(self):
         run(BASE + '''s.allReadyOnly,s.allBids=false,true
@@ -104,7 +104,7 @@ class AllRowsTests(unittest.TestCase):
         UI.show('deals:all');UI.refresh()
         local foot=UI.dealTable.foot.tiles
         assert(#UI.dealSorted==3, #UI.dealSorted)
-        assert(foot[1].value:GetText()=='2 deals · 1 on other pages', foot[1].value:GetText())
+        assert(foot[1].value:GetText()=='2 deals • 1 on other pages', foot[1].value:GetText())
         assert(foot[2].value:GetText()==F.Util.tableMoney(200), foot[2].value:GetText())''')
 
 
@@ -201,6 +201,58 @@ class CheckAllTests(unittest.TestCase):
         UI.dealChipCounts=function(...) counted=counted+1 return count(...) end
         UI.refresh();UI.refresh()
         assert(counted==0,'nothing changed: '..counted)''')
+
+
+class KeptCountTests(unittest.TestCase):
+    """Outside Deals the number beside Deals may be about two seconds old, because counting every deal
+    took half of each redraw there."""
+
+    OPEN = VENDOR.split('UI.bulkButton:Click()')[0] + '''
+    UI.show('settings');run(3)
+    local counted,count=0,F.DealAll.count
+    F.DealAll.count=function(view,filter,...)
+        if filter=='all' then counted=counted+1 end
+        return count(view,filter,...)
+    end
+    local function badge()
+        for _,c in ipairs(UI.categories) do
+            if c.group.label=='Deals' then return tonumber(c.ffBadge.text:IsShown() and c.ffBadge.text:GetText() or 0) end
+        end
+    end
+    local function real() return (count(UI.common.allView(),'all')) end
+    assert(badge()==real() and badge()>1,badge())
+    '''
+
+    def test_changes_in_a_row_count_the_deals_once(self):
+        run(self.OPEN + '''F.Engine.changed();UI.refresh();counted=0
+        for _=1,4 do F.Engine.changed();UI.refresh() end
+        assert(counted==0,'four redraws at one moment: '..counted)
+        for _=1,40 do F.Engine.changed();run(.25) end
+        assert(counted>=4 and counted<=10,'ten seconds of changes: '..counted)''')
+
+    def test_a_filter_shows_in_the_number_within_seconds(self):
+        run(self.OPEN + '''F.Engine.changed();UI.refresh()
+        local before=badge()
+        F.db.settings.allVendor=false
+        F.Engine.changed();UI.refresh()
+        run(3)
+        assert(real()<before and badge()==real(),badge()..' of '..real())''')
+
+    def test_a_deal_that_left_and_a_new_scan_count_at_once(self):
+        run(self.OPEN + '''F.Engine.changed();UI.refresh()
+        local before=badge()
+        F.Deals.remove(F.Deals.list[1].key);UI.refresh()
+        assert(badge()==before-1 and badge()==real(),badge())
+        for i=600,604 do addItem(i,'Cloth '..i,100,'commodity');addAuction(i,60,15) end
+        now=now+1000
+        fullScan();UI.refresh()
+        assert(badge()==real() and badge()>before,badge()..' of '..real())''')
+
+    def test_the_deals_page_counts_on_every_redraw(self):
+        run(self.OPEN + '''UI.show('deals:vendor');UI.refresh()
+        F.db.settings.allVendor=false
+        F.Engine.changed();UI.refresh()
+        assert(badge()==real(),badge()..' of '..real())''')
 
 
 if __name__ == '__main__':

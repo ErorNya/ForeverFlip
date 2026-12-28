@@ -80,7 +80,7 @@ local function encodeNumber(v, precise, index)
     if saved then
         return saved
     end
-    if v == math.floor(v) and v > -1e14 and v < 1e14 then
+    if v % 1 == 0 and v > -1e14 and v < 1e14 then
         return tostring(v)
     end
     saved = tostring(D.round4(v))
@@ -121,7 +121,8 @@ function D.encodeDays(days, precise, prefix)
     if type(days) ~= "table" then
         return nil
     end
-    local out, n = buffer, 1
+    -- What U.finite asks, without a call for every field: a scan writes some 2 million of them.
+    local out, n, keys, hidden = buffer, 1, D.DAY_KEYS, issecretvalue
     out[1] = prefix or D.DZ_VERSION .. ":"
     local rows = #days
     for i = prefix and rows or 1, rows do
@@ -130,7 +131,7 @@ function D.encodeDays(days, precise, prefix)
         if type(d) == "table" and getmetatable(d) == nil then
             for k, v in pairs(d) do
                 local at = DAY_INDEX[k]
-                if not at or type(v) ~= "number" or not U.finite(v) then
+                if not at or type(v) ~= "number" or hidden and hidden(v) or v - v ~= 0 then
                     last = -1
                     break
                 end
@@ -154,10 +155,15 @@ function D.encodeDays(days, precise, prefix)
                 n = n + 1
                 out[n] = ","
             end
-            local v = d[D.DAY_KEYS[j]]
+            local v = d[keys[j]]
             if v ~= nil then
                 n = n + 1
-                out[n] = encodeNumber(v, precise, n)
+                -- table.concat spells a whole number as tostring does.
+                if v % 1 == 0 and v >= 100 and v < 1e14 then
+                    out[n] = v
+                else
+                    out[n] = exact[v] or encodeNumber(v, precise, n)
+                end
             end
         end
     end

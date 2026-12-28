@@ -550,7 +550,7 @@ local function overview(source, key)
         local cost = source.craft and U.noteMoney(math.ceil(source.craft)) or "?"
         parts[#parts + 1] = L("Craft") .. " ~" .. cost .. " = (" .. table.concat(terms, " + ") .. ")" .. yield
     end
-    return table.concat(parts, "  ·  ")
+    return table.concat(parts, "  •  ")
 end
 
 local function shoppingProgress(key)
@@ -570,7 +570,7 @@ local function shoppingProgress(key)
     else
         status = L("Checking live prices")
     end
-    return elapsed > 0 and status .. "  ·  " .. string.format(L("%d s"), elapsed) or status
+    return elapsed > 0 and status .. "  •  " .. string.format(L("%d s"), elapsed) or status
 end
 
 function UI.refreshShoppingActions(key, history, ctx)
@@ -606,12 +606,12 @@ function UI.refreshShoppingActions(key, history, ctx)
     local summary = matching and UI.quoteText(op)
         or progress
         or waits and UI.shopWaitText(waits, opens)
-        or first and first .. "  ·  " .. total
+        or first and first .. "  •  " .. total
         or L("No current offer within your limits.")
     local detail = overview(source, key)
     local name = UI.shared.nameOf(key, nil, e.name)
     if not UI.classic and name then
-        detail = detail == "" and name or name .. "  ·  " .. detail
+        detail = detail == "" and name or name .. "  •  " .. detail
     end
     if not UI.classic then
         UI.shopAbout = d
@@ -749,7 +749,7 @@ local function page(o)
     w.page:SetText(
         o.status
             or string.format(L("Page %d of %d"), offset / size + 1, pages)
-                .. " · "
+                .. " • "
                 .. string.format(L("%d rows"), #rows)
     )
     w.prev:SetShown(paged)
@@ -805,7 +805,7 @@ function UI.showSellers(names)
             offset = offset,
             search = { text = wanted, changed = changed },
             status = string.format(L("%d ignored"), ignored)
-                .. " · "
+                .. " • "
                 .. string.format(L("%d allowed"), #all - ignored),
             empty = names and L("No known sellers.") or L("No sellers ignored here."),
             help = L("Select a deal with a known seller, then choose Ignore seller."),
@@ -984,7 +984,7 @@ function UI.previewShopping(p, offset)
         kind = "review",
         name = "Review",
         title = p.error and L(reasonText[p.error]) or L("Review shopping list"),
-        count = string.format(L("%d ready"), c.ready) .. " · " .. string.format(L("%d drafts"), #p.rows - c.ready),
+        count = string.format(L("%d ready"), c.ready) .. " • " .. string.format(L("%d drafts"), #p.rows - c.ready),
         rows = p.rows,
         offset = offset,
         render = render,
@@ -1246,7 +1246,7 @@ local function paintEntry()
             end
         end
         panel.info:SetText(
-            parts[1] and UI.sentence(table.concat(parts, " · "))
+            parts[1] and UI.sentence(table.concat(parts, " • "))
                 or not e and L("Looked up on the auction house when you add it.")
                 or L("No price seen yet.")
         )
@@ -1275,7 +1275,7 @@ local function paintPicker()
         rows[i] = {
             icon = icon(e.id),
             name = e.name,
-            info = table.concat(parts, " · "),
+            info = table.concat(parts, " • "),
             picked = e.name == typed or i == picker.cursor,
             pick = function()
                 UI.shopSuggestChoose(e)

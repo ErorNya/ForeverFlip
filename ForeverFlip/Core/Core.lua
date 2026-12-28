@@ -1355,6 +1355,7 @@ end
 local function filesMissing()
     local deals, trade, ui = F.Deals, F.Trade, F.UI
     return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.merchants)
+        or not (F.QA and F.QA.command and F.QA.cases)
         or not (deals.dealSaleChance and deals.startBatch and F.DealAll)
         or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
         or not (ui.buildInsight and ui.createShop and ui.createBids)
@@ -2180,6 +2181,9 @@ E.ERROR_BURST = 10
 local reported, burst = {}, { at = 0, n = 0 }
 local function report(err)
     err = tostring(err)
+    if F.QA and F.QA.capture then
+        F.QA.capture(err)
+    end
     local now = E.clock()
     local entry = reported[err]
     if entry then
@@ -2279,7 +2283,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
         d0, p0, s0 = F.Log.work()
     end
     local ok, err = dispatch(event, ...)
-    F.Log.cpuNote("event", event, F.Log.ms() - first)
+    local elapsed = F.Log.ms() - first
+    F.Log.cpuNote("event", event, elapsed)
+    if F.qaSession then
+        F.qaSession.event(event, elapsed, ...)
+    end
     if start then
         -- Every event is counted in DEV mode with its memory: a frequent quick one can cost more
         -- than a rare slow one. The records it read back and the Sale chance it worked out are counted too.
@@ -2297,15 +2305,15 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 -- A full scan another addon starts (Auctionator, TSM, auxForever ...) uses the account's 15-minute
--- window: it is read too. WoW Forever does not always send REPLICATE_ITEM_LIST_UPDATE, so the call
--- itself is watched (TSM hooks it the same way).
+-- window: the Full scan button counts down from it. WoW Forever does not always send
+-- REPLICATE_ITEM_LIST_UPDATE, so the call itself is watched (TSM hooks it the same way).
 function E.hookReplicate()
     if E.replicateHooked then
         return
     end
-    E.replicateHooked = F.AH.onReplicate(function()
+    E.replicateHooked = F.AH.onReplicate(function(by)
         if not F.AH.replicating then
-            F.Scan.onOtherScan()
+            F.Scan.onOtherScan(by)
         end
     end)
 end
@@ -2580,7 +2588,6 @@ function E.update(elapsed)
     local open = F.AH.isOpen()
     if open then
         F.AH.ready(true) -- watched every frame, so a stuck "not ready" is noticed
-        runDue(dev, F.db.settings.autoScan and not F.Scan.busy() and not F.Scan.rebuilding(), "Scan.auto", F.Scan.auto)
     end
     -- Local jobs, pending trades and bag snapshots can outlive the auction window.
     local navigating = E.transitioning or F.UI and F.UI.pendingMenu
@@ -2794,6 +2801,9 @@ frame:SetScript("OnUpdate", function(_, elapsed)
         F.Log.stat("frame.update.ms", F.Log.ms() - t0, F.Log.kb() - kb0)
         F.Log.settle(E.dirty)
         F.Log.sampleLoad(GetTime and GetTime() or E.clock(), true)
+    end
+    if F.qaSession then
+        F.qaSession.tick(elapsed, E.lastUpdateMs)
     end
 end)
 
@@ -3276,6 +3286,15 @@ SlashCmdList.FOREVERFLIP = function(msg)
                 #F.Deals.list
             )
         )
+        if F.db.scanOther and F.Scan.cooldown() > 0 then
+            local by = F.db.scanOther
+            say(
+                string.format(
+                    "  the 15 minutes count from a scan of %s",
+                    type(by) == "string" and by or "another addon"
+                )
+            )
+        end
         -- The last full scan requests and how each ended.
         for i, e in ipairs(F.db.scanLog or {}) do
             if i > 5 then
@@ -3395,6 +3414,10 @@ local slash = SlashCmdList.FOREVERFLIP
 SlashCmdList.FOREVERFLIP = function(msg, ...)
     if E.restartFirst() then
         return
+    end
+    local command = type(msg) == "string" and msg:lower():match("^%s*(.-)%s*$")
+    if command and (command == "qa" or command:match("^qa%s")) then
+        return F.QA.command(command:sub(3):match("^%s*(.*)"))
     end
     return F.Log.action("slash /ff " .. tostring(msg), slash, msg, ...)
 end

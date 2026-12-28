@@ -386,12 +386,12 @@ local function createSide(p)
     UI.advisorBudget, UI.advisorStockCard = budget, stock
 end
 
--- A limit with the share it stands for: "Visit budget · 80%".
+-- A limit with the share it stands for: "Visit budget • 80%".
 local function limitName(key, name)
     local s = F.db.settings
     local unit = F.Rules.unit(s, key)
     local share = unit == "percent" and tonumber(s[key])
-    return share and share >= 0 and L(name) .. " · " .. F.Rules.show(key, unit, share) or L(name)
+    return share and share >= 0 and L(name) .. " • " .. F.Rules.show(key, unit, share) or L(name)
 end
 
 local function refreshSide(shown)
@@ -912,7 +912,7 @@ function refresh.houses(t)
     UI.advisorButtons.history:SetEnabled(not status.working)
     all = F.Advisor.visible("houses", all or {})
     local note = string.format(L("Houses scanned on this realm: %d."), scopes)
-        .. "  ·  "
+        .. "  •  "
         .. UI.common.reportAge(status, "Comparing auction houses…")
         .. "\n"
         .. L(
@@ -1035,11 +1035,11 @@ function UI.common.holders(e)
     return table.concat(names, ", ")
 end
 
--- Who holds it and how many each: "Lasqa · 16 / Mira · 24".
+-- Who holds it and how many each: "Lasqa • 16 / Mira • 24".
 local function holdersText(e)
     local names = {}
     for who, count in pairs(e.owners) do
-        names[#names + 1] = who .. " · " .. count
+        names[#names + 1] = who .. " • " .. count
     end
     table.sort(names)
     return table.concat(names, " / ")

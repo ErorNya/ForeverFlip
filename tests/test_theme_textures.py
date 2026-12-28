@@ -161,6 +161,36 @@ class ThemeTextureTests(unittest.TestCase):
         assert(not tip.ffIcon:IsShown() and not tip.ffIconRim:IsShown())
         """)
 
+    def test_the_icon_of_a_tooltip_beside_a_row_leaves_the_table_clear(self):
+        run("""
+        local UI = ForeverFlip.UI
+        local tip = CreateFrame("GameTooltip")
+        tip.HookScript = tip.SetScript
+        local anchor
+        function tip:GetItem() return "Item", "item:71" end
+        function tip:GetAnchorType() return anchor end
+        local function corner(kind)
+            anchor = kind
+            UI.tipShow(tip, true) -- the first one makes the icon
+            local points = {}
+            function tip.ffIcon:ClearAllPoints() points = {} end
+            function tip.ffIcon:SetPoint(point, to, other)
+                assert(to == tip)
+                points[#points + 1] = point .. " " .. other
+            end
+            UI.tipShow(tip, true)
+            assert(tip.ffIcon:IsShown())
+            return table.concat(points, ", ")
+        end
+        -- The tooltip starts where the row ends: left of it is the table's last column.
+        for _, kind in ipairs({ "ANCHOR_RIGHT", "ANCHOR_BOTTOMRIGHT", "ANCHOR_RIGHT" }) do
+            assert(corner(kind) == "BOTTOMLEFT TOPLEFT", corner(kind))
+        end
+        for _, kind in ipairs({ "ANCHOR_LEFT", "ANCHOR_NONE", "ANCHOR_TOP" }) do
+            assert(corner(kind) == "TOPRIGHT TOPLEFT", corner(kind))
+        end
+        """)
+
     def test_shared_tooltip_restores_the_game_art_after_use(self):
         run("""
         local theme = ForeverFlip.UI.theme

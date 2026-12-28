@@ -59,14 +59,6 @@ class InputWorkTests(unittest.TestCase):
         F.Engine.update(0.001)
         assert(paints == 1, 'a click must not wait for the normal 250ms paint interval')''')
 
-    def test_auto_scan_does_not_start_while_a_ready_purchase_is_selected(self):
-        run(SETUP + '''fullScan(); local F = ForeverFlip
-        F.db.lastScan = 0; F.db.settings.autoScan = true
-        F.Deals.get('c:10').verified = now
-        F.UI.show('deals'); F.UI.selectDeal('c:10')
-        F.Scan.auto()
-        assert(not F.Scan.job, 'do not occupy the server just before the player buys')''')
-
 
 class AnalyticsWorkTests(unittest.TestCase):
     def test_journal_day_blocks_are_reused_and_rebuilt_after_append(self):

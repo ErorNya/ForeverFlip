@@ -2,7 +2,7 @@
 local F = ForeverFlip
 local Data, Deals, UI = F.Data, F.Deals, F.UI
 local settings = F.db.settings
-settings.autoVerify, settings.autoScan, settings.sniper = false, false, false
+settings.autoVerify, settings.sniper = false, false
 local metrics = { logical_frames = 0, semantic_assertions = 0 }
 local function check(condition, message, key)
     if not condition then

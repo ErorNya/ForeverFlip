@@ -429,8 +429,7 @@ ForeverFlip.classicWindow(function()
                 r.icon:SetTexture(icon(item.id))
                 -- nameOf: a bag link named "[]" (the item not loaded, as during a scan) showed as "|...".
                 local linked = item.link and U.linkName(item.link) ~= "" and item.link
-                local named = type(item.name) == "string" and item.name ~= "" and item.name
-                r.name:SetText(linked or named or nameOf(item.key, item.link))
+                r.name:SetText(linked or nameOf(item.key, nil, item.name))
                 r.cols[1]:SetText(item.away and "-" or item.count)
                 local p = item.position
                 -- Best is the route alone, Sells at one unit's price on it (both routes while the
@@ -974,8 +973,10 @@ ForeverFlip.classicWindow(function()
                 -- by Answer next until its prices change: it says so instead of its advice.
                 local left = F.Trade.waiting and F.Trade.waiting[a.auctionID] == plan.cheapest
                 local bought = left and F.Trade.waitWhy and F.Trade.waitWhy[a.auctionID] == "bought"
+                local off = F.Trade.noRepost(plan.key)
                 r.cols[5]:SetText(
                     plan.ordering and (UI.C.info .. L("buy out running") .. "|r")
+                        or off and (UI.C.dim .. L(off) .. "|r")
                         or bought and (UI.C.dim .. L("bought") .. "|r")
                         or left and (UI.C.dim .. L(OPTION.wait[2]) .. "|r")
                         or (UI.C[v[1]] .. L(v[2]) .. "|r" .. (plan.war and " " .. UI.C.bad .. "!|r" or ""))
