@@ -11,6 +11,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Sell to vendor offers what Selling calls Vendor, also after lost deposits.** If you bought an item for a merchant, tried it on the auction house and
+  lost deposits there, they counted as part of its price. It then seemed to sell at a loss, so the button left it out without a word. Those deposits
+  are gone either way and no longer count here. Choosing Vendor on Selling now works for such stock too.
+- **Selling says Auction for stock bought for a merchant that cost more than he pays, if the auction house brings more.** It said Vendor for two weeks,
+  and the merchant window did not offer the item.
+- **You hold in the item tooltip shows the lost deposits of the units you still have.** After you sold some, it kept the sum for all of them.
 - **A sales recount no longer writes every item in one frame.** After a change to the sales formulas, the addon uses saved full scans
   to count sales again. One player saw the game freeze for 2.4 seconds about a minute after login. The addon now saves the results
   a few items at a time and puts the old figures back if the write fails.

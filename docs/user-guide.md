@@ -1480,8 +1480,9 @@ merchant's name in the header. The buttons under the list repair your gear and s
 - An amount above one stack is bought stack by stack. When the bags have less room, only what fits is bought and the chat
   says how much. Nothing is bought when your gold does not cover the whole amount.
 - **Sell to vendor (N)** empties N bag slots; hover it for the stacks and what you receive. It sells, in one click, everything a merchant
-  pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**, and the
-  stock bought as vendor deals (never at a loss; those sales are booked in the journal). Left out:
+  pays the most for: every bag item whose **Best** on Selling → For sale is **Vendor**. Stock bought as a vendor deal is sold
+  too, unless it cost more than the merchant pays and the auction house brings more. Deposits you lost on it do not count here, because they
+  are gone either way. Sales of stock are booked in the journal. Left out:
   **Hidden** items, items without an auction price yet, stock bought
   for resale (it goes to the auction house), lockboxes and other containers you have not opened (unless
   bought as a vendor deal), and items a merchant has been seen to refuse (a

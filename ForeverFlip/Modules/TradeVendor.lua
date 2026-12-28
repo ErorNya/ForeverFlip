@@ -32,12 +32,12 @@ local function vendorMarked(key)
     return false
 end
 
--- Everything to sell at a merchant, stack by stack: vendor-deal stock (never at a loss), and every
--- bag item whose Best is "vendor" (Selling page: a merchant pays at least what the auction house
--- leaves), resale stock included: once its resale no longer pays, the merchant is the better way
--- and the sale closes the position. Left out: hidden items, and vendor-deal
--- stock a merchant would pay less for than it cost. { bag, slot, key, id, count, price, link },
--- dearest first.
+-- Everything to sell at a merchant, stack by stack: every bag item whose Best is "vendor" (Selling page:
+-- a merchant pays at least what the auction house leaves, or it was bought for one), resale stock
+-- included: once its resale no longer pays, the merchant is the better way and the sale closes the
+-- position. Left out: hidden items. What the stock cost decides the way (T.boughtWay) and is not asked
+-- again here: with deposits lost on the auction house in it, Selling said Vendor and this list kept the
+-- item back. { bag, slot, key, id, count, price, link }, dearest first.
 --
 -- T.vendorRefusedCount is how many stacks the last call left out because a merchant was seen to
 -- refuse them (the item data prices them all the same), counted from that call's own bag read: the
@@ -213,7 +213,7 @@ function T.vendorSellList(items, again)
             local p = c.positions[b.key]
             local eligible
             if stock[b] then
-                eligible = price * p.qty >= p.cost and toVendor(b)
+                eligible = toVendor(b)
             elseif p and p.mode == "shop" then
                 eligible = false
             elseif p and p.mode == "disenchant" then

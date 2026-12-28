@@ -124,6 +124,61 @@ if __name__ == '__main__':
     unittest.main()
 
 
+CHITIN = '''local F=ForeverFlip;local T,UI=F.Trade,F.UI
+F.db.settings.sniper=false;F.db.settings.autoVerify=false
+addItem(20498,'Silithid Chitin',1000,'commodity');putBag(0,1,20498,6);putBag(0,2,20498,20)
+local key='c:20498';local c=F.Data.char(F.db,F.Engine.owner())
+local function bought(each)
+    F.Data.addPosition(c,key,'Silithid Chitin',26,26*each,'vendor',1000,now,nil,'vendor')
+end
+local function auctionPrice(unit)
+    F.Data.market(F.db,F.Engine.scope()).history[key]={scan={at=now,market=unit}}
+    T.prices[key]={rows={{unit=unit,qty=100}},at=now}
+end
+local function units()
+    local n=0
+    for _,s in ipairs(T.vendorSellList()) do n=n+s.count end
+    return n
+end
+'''
+
+
+class BoughtForAMerchantTests(unittest.TestCase):
+    """What Selling calls Vendor, the merchant window offers, also for stock bought for a merchant."""
+
+    def test_deposits_lost_on_the_auction_house_do_not_keep_it_in_the_bags(self):
+        # A player's 26 Silithid Chitin, bought at 9s 90c for a merchant who pays 10s, lost 1g 56s of deposits on
+        # the auction house. Selling said Vendor and Sell to vendor was grey.
+        run(CHITIN + '''bought(990);auctionPrice(1300)
+        assert(units()==26)
+        F.Data.addCost(c,key,15600,now,26)
+        assert(c.positions[key].cost==41340)
+        assert(T.sellWay(key,20498)=='vendor')
+        assert(units()==26,'offered: '..units())
+        fire('AUCTION_HOUSE_CLOSED');MerchantFrame:Show();fire('MERCHANT_SHOW')
+        assert(UI.merchantButton:IsEnabled() and UI.merchantButton:GetText():find('(2)',1,true),UI.merchantButton:GetText())''')
+
+    def test_units_that_leave_take_their_share_of_the_lost_deposits(self):
+        # Else the other half would seem bought for 390 each, and at 1500 each it would still pass for a bargain.
+        run(CHITIN + '''bought(990)
+        F.Data.addCost(c,key,15600,now,26)
+        F.Data.sale(c,key,'Silithid Chitin',13,13000,now)
+        local p=c.positions[key]
+        assert(p.qty==13 and p.cost==20670 and p.lost==7800,p.lost)''')
+
+    def test_stock_that_cost_more_than_a_merchant_pays_goes_where_it_brings_more(self):
+        for price, way in ((900, 'vendor'), (1400, 'auction')):
+            with self.subTest(price=price):
+                run(CHITIN + f'''bought(1500);auctionPrice({price})
+                assert(T.sellWay(key,20498)=='{way}',(T.sellWay(key,20498)))
+                assert(units()=={26 if way == 'vendor' else 0},units())''')
+
+    def test_a_player_who_chose_vendor_is_obeyed(self):
+        run(CHITIN + '''bought(1500);auctionPrice(1400)
+        T.setRouteChoice(key,'vendor')
+        assert(T.sellWay(key,20498)=='vendor' and units()==26,units())''')
+
+
 class VendorOfferTests(unittest.TestCase):
     """A vendor offer guarantees a sale: it is listed whatever the purse holds, and bought in part."""
 

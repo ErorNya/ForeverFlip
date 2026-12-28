@@ -3296,6 +3296,9 @@ function D.takePosition(char, key, qty)
     end
     qty = math.min(qty, p.qty)
     local cost = math.floor(p.cost * qty / p.qty + 0.5)
+    if p.lost then
+        p.lost = p.lost - math.floor(p.lost * qty / p.qty + 0.5)
+    end
     p.qty, p.cost = p.qty - qty, p.cost - cost
     if p.qty <= 0 then
         char.positions[key] = nil

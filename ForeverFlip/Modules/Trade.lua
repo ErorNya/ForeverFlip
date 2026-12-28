@@ -2562,6 +2562,10 @@ function T.boughtWay(key, routes, q)
         end
         return nil
     end
+    if way == "vendor" and q and U.finite(q.vendor) and q.vendor * p.qty < p.cost - (p.lost or 0) then
+        -- The units cost more than a merchant pays. Deposits lost since are gone either way and do not count.
+        return nil
+    end
     local route = routes and routes[way]
     local old = clock() - (p.bought or p.since or clock()) > T.KEEP_DAYS * 86400
     if old and not (route and route.pass) then
