@@ -604,7 +604,7 @@ function UI.bestLines(w)
 end
 
 function UI.common.craftShareLine(w)
-    if UI.common.craftShare(w) == "" then
+    if w.name ~= "craft" or UI.common.craftShare(w) == "" then
         return nil
     end
     local rest = UI.routeLabel(w.quote.nextWay) or L("no price yet")

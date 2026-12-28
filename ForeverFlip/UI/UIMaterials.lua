@@ -13,6 +13,9 @@ local PADS = { { 0, "Plan price" }, { 0.1, "+10%" }, { 0.25, "+25%" } }
 local ORDERS = { { "list", "Plan order" }, { "cheap", "Cheapest first" }, { "dear", "Dearest first" } }
 UI.common.MATERIAL_PADS, UI.common.MATERIAL_ORDERS = PADS, ORDERS
 
+UI.common.COMPARE_TIP =
+    "Says whether a merchant or the auction house sells an item for less, with the discount your character gets from merchants. Shown in Buy materials, on the shopping list and in item tooltips."
+
 -- What is saved --------------------------------------------------------------------------------
 local function popupSettings()
     if UI.common.materialView.plain then
@@ -166,6 +169,27 @@ local function priceNow(item)
     return op and op.state == "quoted" and op.cost or item.deal and item.deal.cost
 end
 
+-- On a row both sell: what the other of the two asks, and a warning when that is less than here. While
+-- the run is under way, the price just read counts.
+local function rivalOf(item)
+    if not item.shop then
+        return nil
+    end
+    local live = priceNow(item)
+    local units = item.op and item.op.qty or item.deal and item.deal.qty
+    local auction = live and live / math.max(1, units or 1) or item.auctionUnit
+    local where, _, shop = F.Crafting.cheaperSource(item.id, auction)
+    if not where or where == "same" or item.qty and item.merchant then
+        return nil
+    elseif item.qty then
+        return where == "merchant" and UI.C.warn .. string.format(L("cheaper at a merchant: %s"), U.money(shop)) .. "|r"
+            or string.format(L("a merchant asks %s"), U.money(shop))
+    end
+    auction = U.money(math.floor(auction + 0.5))
+    return where == "auction" and UI.C.warn .. string.format(L("cheaper on the auction house: %s"), auction) .. "|r"
+        or string.format(L("the auction house asks %s"), auction)
+end
+
 -- What the row of a material says of its units that are not for the auction house: those a merchant
 -- sells, those the player makes, and those that lie in the bank or the mail.
 local function noteOf(item, held)
@@ -173,6 +197,7 @@ local function noteOf(item, held)
     if item.merchant and not (item.shop and not item.qty) then
         parts[1] = item.qty and string.format(L("%d from a merchant"), item.merchant) or L("sold by a merchant")
     end
+    parts[#parts + 1] = rivalOf(item)
     if item.make then
         parts[#parts + 1] = string.format(L("make %d"), item.make)
     end

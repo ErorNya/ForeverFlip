@@ -598,6 +598,29 @@ function V.learnSellers(now)
     end
 end
 
+-- What this merchant takes off the full price for the character at the window. The dearest stack tells it
+-- best, because the game rounds the price of a stack to whole copper. The full prices are WoW Forever's.
+function V.learnDiscount(now)
+    local npc = UnitName and UnitName("npc")
+    if not npc or F.AH.isRetail() then
+        return
+    end
+    local full, paid = 0, nil
+    for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
+        local _, price, quantity, _, _, extended = merchantInfo(i)
+        local link = GetMerchantItemLink and GetMerchantItemLink(i)
+        local id = link and tonumber(link:match("item:(%d+)"))
+        local listed = (id and F.Static.supplies[id] or 0) * math.max(1, quantity or 1)
+        if listed > full and not extended and (price or 0) > 0 then
+            full, paid = listed, price
+        end
+    end
+    if paid then
+        local off = math.max(0, math.floor((1 - paid / full) * 100 + 0.5))
+        F.Crafting.rememberDiscount(npc, off, now or F.Engine.clock())
+    end
+end
+
 -- Where to buy `id` from a merchant: { name, map, x, y }. One the player visited before the built-in
 -- list, which is of WoW Forever; of each, one on the player's own map first.
 function V.seller(id)

@@ -73,6 +73,14 @@ The maintainer published the first beta on 26 December and the second on 28 Dece
   `docs/research/forever-profiteer-lines-2026-12-28.md`. Not checked in the game.
 - After the second beta: Sell to vendor left out stock bought for a merchant once deposits lost on the auction house were in its cost, while Selling said
   Vendor (T217, from the maintainer's screenshots of 28 December). Not checked in the game.
+- The tooltip follows Best on Selling for items in the bags, and an open choice between the auction house and a merchant is named in the tooltip
+  and at the merchant (T218). Sales rates name their price, and the sale modes say when the minimum decides (T219). Not checked in the game.
+- Paid/each on Selling follows crafts and disenchants (T220), Crafting filters by profession and leaves out recipes on cooldown (T221), and Buy
+  materials, the shopping list and the tooltip compare a merchant with the auction house (T222). The first came from the maintainer and the others
+  from a player's comment, both on 28 December. The discount is read from prices at merchants, because sources disagree on what a
+  rank of Bartering gives. Not checked in the game.
+- Open: buying an item back from a merchant does not return it to the stock, so You hold counts too few and the journal keeps the sale.
+- Open: the minimum price counts deposits already lost, so each failed post raises it. Whether it should is the maintainer's decision.
 - Three optional rows of the same list, asked for by the maintainer on 28 December: sounds for an undercut and an unsold auction (T215), several names
   with ; in the search line of Buy and the last 8 searches (T216). The searches are in the Modern Buy tab only, because Classic uses the game's own.
   The 24 December plan had left the sound of an unsold auction out. Not checked in the game.

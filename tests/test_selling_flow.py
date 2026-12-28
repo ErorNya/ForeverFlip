@@ -69,9 +69,9 @@ class SellingTests(unittest.TestCase):
         F.Engine.changed(); UI.refresh()
         local row
         for _, r in ipairs(UI.sellTable.rows) do if r.key == 'c:10' then row = r end end
-        assert(row.cols[2]:GetText():find('AH?', 1, true), row.cols[2]:GetText())
-        assert(row.cols[5]:GetText():find('61%', 1, true), row.cols[5]:GetText())
-        assert(row.cols[6]:GetText() == 'Low value', row.cols[6]:GetText())''')
+        assert(row.cols[3]:GetText():find('AH?', 1, true), row.cols[3]:GetText())
+        assert(row.cols[6]:GetText():find('61%', 1, true), row.cols[6]:GetText())
+        assert(row.cols[7]:GetText() == 'Low value', row.cols[7]:GetText())''')
 
     def test_a_second_post_waits_for_the_first(self):
         run(self.SELL + '''T.lastPost = { ids = {}, auctions = 1, at = now, qty = 1, open = 1 }

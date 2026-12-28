@@ -83,19 +83,20 @@ ForeverFlip.classicWindow(function()
             list,
             {
                 { "Name" },
-                { "Qty", 50 },
+                { "Qty", 44 },
+                { "Paid/each", 74, nil, UI.common.PAID_TIP },
                 { "Best", 70, "LEFT" },
-                { "Sells at", 150 },
-                { "Sale chance", 96 },
-                { "Note", 95, "LEFT" },
+                { "Sells at", 136 },
+                { "Sale chance", 84 },
+                { "Note", 80, "LEFT" },
             },
             SELL_ROWS,
             function(row)
                 UI.selectSell(row.item)
             end
         )
-        UI.tip(UI.sellTable.headers[5], "Sale chance", UI.common.SELL_CHANCE_TIP)
-        local noteHeader = UI.sellTable.headers[6]
+        UI.tip(UI.sellTable.headers[6], "Sale chance", UI.common.SELL_CHANCE_TIP)
+        local noteHeader = UI.sellTable.headers[7]
         UI.tip(
             noteHeader,
             "Note",
@@ -110,7 +111,8 @@ ForeverFlip.classicWindow(function()
             end
         end
         for _, row in ipairs(UI.sellTable.rows) do
-            for _, cell in ipairs({ row.cols[2], row.cols[3] }) do
+            UI.common.paidHover(row, row.cols[2])
+            for _, cell in ipairs({ row.cols[3], row.cols[4] }) do
                 UI.hoverOnly(cell)
                 cell:SetScript("OnEnter", function(self)
                     if row.bestWay then
@@ -119,30 +121,10 @@ ForeverFlip.classicWindow(function()
                 end)
                 cell:SetScript("OnLeave", hide)
             end
-            local note = row.cols[5]
+            local note = row.cols[6]
             UI.hoverOnly(note)
             note:SetScript("OnEnter", function(self)
-                if GameTooltip and row.bestWay and row.bestWay.name == "undecided" then
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    GameTooltip:SetText(L("Choose a route"), 1, 0.38, 0.38, 1, true)
-                    GameTooltip:AddLine(
-                        L(
-                            "The auction house and a vendor both pay, and neither is clearly better. Select the item and press Choose AH or Choose vendor."
-                        ),
-                        1,
-                        1,
-                        1,
-                        true
-                    )
-                    GameTooltip:AddLine(
-                        L("Until a route is chosen, the item is not offered at a vendor and Post AH-worthy skips it."),
-                        1,
-                        0.82,
-                        0,
-                        true
-                    )
-                    GameTooltip:Show()
-                end
+                UI.common.choiceTip(self, row.bestWay)
             end)
             note:SetScript("OnLeave", hide)
         end
@@ -353,6 +335,8 @@ ForeverFlip.classicWindow(function()
         local label = UI.routeLabel(w.name)
         if label and w.name == "craft" and w.quote and w.quote.craftName then
             label = label .. ": " .. tostring(w.quote.craftName) .. UI.common.craftShare(w)
+        elseif label then
+            label = label .. UI.common.craftShare(w)
         end
         return label or UI.common.routeText(w)
     end
@@ -393,15 +377,17 @@ ForeverFlip.classicWindow(function()
                 return item.name or U.linkName(item.link) or nameOf(item.key)
             elseif column == 2 then
                 return item.count
-            elseif column == 6 then
+            elseif column == 3 then
+                return UI.common.paidPrice(item)
+            elseif column == 7 then
                 return item.position and item.position.mode
             end
             local w = way(item)
-            if column == 3 then
+            if column == 4 then
                 return w.name
-            elseif column == 4 then
-                return sortPrice(w)
             elseif column == 5 then
+                return sortPrice(w)
+            elseif column == 6 then
                 return (saleChanceOf(item))
             end
         end)
@@ -438,25 +424,26 @@ ForeverFlip.classicWindow(function()
                 local w = way(item)
                 r.bestWay = w
                 r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
-                r.cols[2]:SetText(routeText(w))
-                r.cols[3]:SetText(priceText(w))
+                r.cols[2]:SetText(UI.common.paidText(item, U.tableMoney))
+                r.cols[3]:SetText(routeText(w))
+                r.cols[4]:SetText(priceText(w))
                 local saleChance, approx = saleChanceOf(item)
-                r.cols[4]:SetText(
+                r.cols[5]:SetText(
                     not saleChance and "-"
                         or approx and UI.saleChanceEstimateText(saleChance)
                         or UI.saleChanceText(saleChance)
                 )
                 if hiddenView then
-                    r.cols[5]:SetText(item.away and L("not in the bags") or L("hidden"))
-                elseif w.name == "undecided" then
-                    r.cols[5]:SetText(UI.C.bad .. L("Choose") .. "|r")
+                    r.cols[6]:SetText(item.away and L("not in the bags") or L("hidden"))
+                elseif UI.common.choiceOpen(w) then
+                    r.cols[6]:SetText(UI.C.bad .. L("Choose") .. "|r")
                 elseif w.chosen then
-                    r.cols[5]:SetText(UI.C.info .. L("your choice") .. "|r")
+                    r.cols[6]:SetText(UI.C.info .. L("your choice") .. "|r")
                 else
                     -- The Deals strategy it was bought for (it holds the route, Trade.boughtWay), else
                     -- how it came; the header's tooltip says what each means.
                     local s = w.strategy or p and p.mode
-                    r.cols[5]:SetText(
+                    r.cols[6]:SetText(
                         UI.STRATEGY_NOTE[s] and L(UI.STRATEGY_NOTE[s]) or UI.common.lowValue(w) and L("low value") or ""
                     )
                 end

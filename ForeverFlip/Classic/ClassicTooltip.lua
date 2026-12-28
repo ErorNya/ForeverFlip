@@ -161,6 +161,7 @@ ForeverFlip.classicWindow(function()
             if low then
                 line("Lowest AH price", U.money(low), UI.age(lowAt) .. (lowOwn and (", " .. L("yours")) or ""))
             end
+            UI.common.tipMerchant(line, id, low or F.Market.usual(h))
             UI.common.tipUsual(tooltip, line, grey, key, h, stack, advice, now)
         end
         if prefs.tooltipWarnings ~= false then
@@ -192,8 +193,12 @@ ForeverFlip.classicWindow(function()
         end
         local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
         local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
+        local way, open
+        if prefs.tooltipRecommendation ~= false then
+            way, open = UI.common.tipWay(key, id, bound)
+        end
         local best, _, bestRoute, bestEntry, close =
-            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan))
+            recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan), way)
         if selling and deal and U.finite(deal.cost) and (deal.qty or 0) > 0 then
             UI.common.tipDealLots(tooltip, deal, grey)
         end
@@ -205,6 +210,9 @@ ForeverFlip.classicWindow(function()
             tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. best .. "|r", 1, 0.82, 0)
             if close and bestRoute == "auction" and why then
                 tooltip:AddLine("    " .. why, 1, 1, 1, true)
+            end
+            if open then
+                tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
             end
         elseif bestEntry and bestEntry.unlikely then
             tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. L("hold, nothing sells now") .. "|r", 1, 0.82, 0)
@@ -235,7 +243,16 @@ ForeverFlip.classicWindow(function()
             )
         end
         if prefs.tooltipStock ~= false then
-            UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice, (U.parseKey(key) or {}).id)
+            UI.common.tipStock(
+                tooltip,
+                section,
+                lastSold,
+                position,
+                onSale,
+                onSalePrice,
+                (U.parseKey(key) or {}).id,
+                key
+            )
         end
         UI.tipCache = {
             classic = true,

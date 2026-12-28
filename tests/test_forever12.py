@@ -731,7 +731,7 @@ class TooltipTests(unittest.TestCase):
             each = '%dc' % ((2 * cost + 3) // 6)
             with self.subTest(cost=cost):
                 self.assertIn('stock ' + each, text)
-                self.assertIn('You hold = 3, paid %s each' % each, text)
+                self.assertIn('You hold = 3, paid %s%s each' % ('~' if cost % 3 else '', each), text)
                 self.assertRegex(text, r'Your last sale = [^#]*%s each' % each)
 
     def test_an_item_without_history_still_shows_stock_and_vendor(self):

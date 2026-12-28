@@ -69,7 +69,7 @@ class CraftShareTests(unittest.TestCase):
     def test_my_items_says_how_many(self):
         code = SHARE + '''C.have = function() return 0 end
         UI.show('sell'); UI.sellSelected = F.AH.bagItems()[1]; UI.refreshSell()
-        local text = UI.sellTable.rows[1].cols[2]:GetText()
+        local text = UI.sellTable.rows[1].cols[3]:GetText()
         assert(text:find('Craft', 1, true) and text:find('6', 1, true), text)
         local lines = table.concat(UI.bestLines(UI.sellTable.rows[1].bestWay), ' ')
         assert(lines:find('only 6 of 15', 1, true), lines)'''

@@ -213,6 +213,8 @@ spend nothing.
 | `professionPanel` | `true` | The panel beside the game's profession window. |
 | `hideUnlearned` | `false` | Hide recipes that the current character has not learned. |
 | `craftProfitOnly` | `false` | Crafting lists only recipes with a profit above 0. |
+| `craftHideCooldown` | `true` | Crafting leaves out recipes until their cooldown is over. |
+| `merchantCompare` | `true` | Buy materials, the shopping list and item tooltips say whether a merchant or the auction house is cheaper. |
 | `logEcho` | `{ error = true }` | Message categories echoed to the main chat. |
 | `logSound` | `true` | Play an alert on an error. |
 | `soundSold` | `true` | Play a sound on a confirmed sold auction. |
@@ -316,9 +318,9 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | Field | Meaning |
 |---|---|
 | `homeScope` | On WoW Forever, the region, ruleset (including ` (HC)` where applicable) and home faction saved on entering the world or opening an auction house. Sync uses it even if the last visit was to a neutral house. |
-| `positions[key]` | Stock bought and not sold: `{ qty, cost, name, since, mode = "vendor" \| "flip" \| "shop" \| "disenchant", exit, hidden }`. `cost` is the total cost of the remaining units. `hidden` = units the player removed by right-click in Stock review or By item; `Data.stockLeft` leaves them out, Settings → Data → Bring back clears it. |
+| `positions[key]` | Stock bought and not sold: `{ qty, cost, name, since, mode = "vendor" \| "flip" \| "shop" \| "disenchant", exit, hidden }`. `cost` is the total cost of the remaining units, `lost` the part of it that is lost deposits (`Data.paidEach` leaves it out). `hidden` = units the player removed by right-click in Stock review or By item; `Data.stockLeft` leaves them out, Settings → Data → Bring back clears it. |
 | `lots` | The purchases, the rows of the Journal page: `{ id, key, name, at, qty, cost, mode, bid, left, sold, received, lost, soldAt, events }`. A lot some units of which were made into other items has `converted` (units) and `convertedCost` (what they took along). `chain` = the craft or disenchant that made the lot. |
-| `chains` | The latest 200 crafts and disenchants of held materials: `{ id, op = "craft" \| "disenchant", at, cost, inputs, outputs }`, inputs and outputs `{ key, name, qty, cost }`. Inputs also name the lots they came from. No outputs: an enchant put on an item. A run of the same craft is one chain. |
+| `chains` | The latest 200 crafts and disenchants of held materials: `{ id, op = "craft" \| "disenchant", at, cost, inputs, outputs }`, inputs and outputs `{ key, name, qty, cost }`. Inputs also name the lots they came from. No outputs: an enchant put on an item. A run of the same craft is one chain. `each` = the exact price of one product, absent when it is an average. `partial` = a material of it was never bought. |
 | `chainsJoined` | `1` once the crafts saved one by one were joined into runs. |
 | `enchants` | `enchants[recipeID]` = `{ name, r, slots }`: enchants that make no item, read from the Enchanting window. |
 | `journal` | Up to 500 entries, oldest first. Entries include `{ at, kind, key, name, qty, amount, profit }`. A buy or a post also keeps `mkt` (the usual price then) and `low` (the cheapest lot of the last scan), when that house has a record of the item. Buys, posts, cancels and sales with a known house carry `scope`. A sale by mail can lack a house if the original listing is ambiguous. Other kinds are `vendor`, `expired` and `return`. A return corrects a purchase that was actually a post coming back by mail. Expiries, cancels and returns record lost deposits and fees. A loss booked without stock has negative `profit`. |
@@ -336,13 +338,16 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `craftNames` | `1` once `Trade.repairCrafts` put the item's name on crafted stock saved under its recipe's name and booked the invoices that missed it. |
 | `rates` | `rates[lower-case item name]` = `{ sold, failed }` posts, from auction mail. |
 | `profile` | `{ at, class, level, faction, profs = { { line, rank, max }, ... } }`, saved on entering the world and when a profession window is read. A client that answers no professions keeps the last list. Only a linked maintainer build sends it to the site. |
-| `recipes` | `recipes[recipeID]` = `{ name, out = itemID, n = units made, r = { { itemID, count }, ... } }`, read from profession windows. |
+| `recipes` | `recipes[recipeID]` = `{ name, out = itemID, n = units made, r = { { itemID, count }, ... }, line }`, read from profession windows. `line` = the skill line of its profession. |
+| `craftLine` | The skill line of the profession Crafting lists. Absent: all of them. |
+| `merchantPrices` | `merchantPrices[itemID]` = the price per unit this character saw at a merchant, after its discounts. Read before the table of the same name shared by all characters. |
+| `discounts` | `discounts[merchant]` = `{ off = percent below the full price, at }` for the last five merchants with profession supplies (WoW Forever). |
 | `stock` | Advisor: the character's `{ bags = { [itemID] = units }, bank = {...}, mail = {...}, at }` (the bank and the mailbox as seen last time they were open). |
 | `reposts` | Cancelled auctions whose items are still to come back: `reposts[key] = { at, name, base = units in the bags, ids }` (kept 30 days). |
 | `activity` | Advisor: seconds at the auction house by day, kept 30 days. |
 | `lastSeen` | Advisor: the time of the last logout, for the report after the next visit to the mailbox. |
 | `mailEnds` | When the game deletes the first of the auction letters last seen in the mailbox. Absent: none seen, or that time passed. |
-| `cooldowns` | `cooldowns[recipeID]` = when the craft is ready again, `0` with no cooldown running. Read with the recipes and after a craft, for the recipes known to have a cooldown and for any the game showed one of. |
+| `cooldowns` | `cooldowns[recipeID]` = when the craft is ready again, `0` with no cooldown running. Read with the recipes and set when the craft is cast, for the recipes known to have a cooldown and for any the game showed one of. |
 | `keep` | `keep[recipeID]` = the units of its product the player wants in stock. |
 | `stockDays` | `stockDays[day]` = what the stock bought for sale cost at the end of that day, units on sale included, kept 60 days. The chart Gold over time adds it to `gold`. |
 | `bids` | `bids[auctionID]` = open bid `{ key, name, qty, amount, value, at }`; a bid first seen in the game's own window may also keep `id` and `link` until its key is known, and `missed` marks a bid the game's bids list never showed. |

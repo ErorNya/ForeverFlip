@@ -4567,6 +4567,19 @@ function M.widerRange(chosen, has)
     return range or chosen
 end
 
+-- Units sold a day at any price: the mean of the bars the week's chart shows, from the first of them to
+-- yesterday, days without a sale included. Nil before a day is over.
+function M.soldADay(h, now)
+    local points, _, _, today = M.salesPoints(h, now, "week")
+    local units, first = 0, nil
+    for _, point in ipairs(points) do
+        if point.d < today then
+            units, first = units + point.v, math.min(first or point.d, point.d)
+        end
+    end
+    return first and units / (today - first) or nil
+end
+
 -- A scan pair may appear in the log, the daily count and the website's scans.
 -- Keep the larger count per slot. Never spread a daily total across invented hours.
 function M.salesPoints(h, now, range)

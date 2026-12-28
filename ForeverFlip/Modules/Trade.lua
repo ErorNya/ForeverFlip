@@ -389,6 +389,7 @@ function T.buy(key, mode, one)
         op.shopMin, op.one = deal.shopMin, one
         op.sellerLots = deal.sellerLots
         op.state, op.qty, op.cost, op.estimate = "quote", deal.qty, deal.cost, deal.cost
+        op.maxUnit = deal.maxUnit
         -- The price event can arrive before the quote call returns: the operation is set first.
         T.op = op
         if not pcall(F.AH.quote, deal.id, deal.qty) then
@@ -912,7 +913,9 @@ local function bookPurchase(c, op, name, source)
         source,
         nil,
         op.strategy,
-        op.link
+        op.link,
+        nil,
+        op.maxUnit and op.maxUnit * op.qty ~= op.cost or nil
     )
     F.Data.log(c, {
         at = clock(),
@@ -2113,8 +2116,13 @@ function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
     local fixed = T.DURATION_HOURS[setting] and setting or nil
     local h = F.Data.market(F.db, F.Engine.scope()).history[key]
     local usual = M.usual(h)
-    quick = quick and math.max(U.stepDown(quick), U.stepUp(floor or 0)) or 0
+    local market = quick and U.stepDown(quick) or 0
+    quick = quick and math.max(market, U.stepUp(floor or 0)) or 0
     local plan = { key = key, qty = qty, quick = quick, fixed = fixed, horizon = T.DURATION_HOURS[fixed or 3] }
+    if quick > market then
+        -- The market is below what the player asks at least: the modes start from there (UI.common.modeTip).
+        plan.minimum, plan.market = quick, market
+    end
     if quick > 0 then
         plan.vendor = (item.id and F.AH.vendorPrice(item.id) or 0) * qty
         local rows = listedRows(key, h, now)

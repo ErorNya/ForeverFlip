@@ -14,6 +14,7 @@ MODERN_ONLY = ('UITheme.lua', 'UIWindow.lua', 'UIScanCard.lua', 'UIHouseBuy.lua'
 # A new entry needs the same look at the code around it.
 NEVER_REACHED = {
     # Classic takes the other branch of `if UI.classic` right there.
+    'UI.common.craftFilter': 'theme',
     'UI.common.bidRows': 'bindRowItem showSaleChance theme',  # the theme: UI.bidKpis, tiles only Modern draws
     'UI.common.myBidRows': 'bindRowItem pageStep',  # pageStep: only tables with `explain`, Modern's
     'UI.common.paintInfo': 'bindRowItem showSaleChance',

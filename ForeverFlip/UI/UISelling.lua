@@ -384,6 +384,74 @@ function UI.common.autoDurationTip(control, preview)
     end)
 end
 
+-- Paid/each: what the units in the bags were bought for, also after a craft or a disenchant (F.Data.paidEach).
+UI.common.PAID_TIP =
+    "What you paid for one unit. ~ marks an average of several prices. A crafted item carries the price of its materials, and a disenchanted item passes its price on to what it gave. A dash means no purchase is known."
+function UI.common.paidPrice(item)
+    local each = F.Data.paidEach(F.Engine.char(), item.key)
+    return each and each > 0 and each or nil
+end
+-- Units beyond the purchases known: found, sent by mail, or bought before the addon was there.
+local function paidUnits(item)
+    local p = F.Engine.char().positions[item.key]
+    return p and math.min(p.qty, item.count or 0) or 0
+end
+function UI.common.paidText(item, money)
+    local each, average = F.Data.paidEach(F.Engine.char(), item.key)
+    if not each or each <= 0 then
+        return UI.classic and "-" or "—"
+    end
+    average = average or paidUnits(item) < (item.count or 0)
+    return (average and "~" or "") .. money(math.floor(each + 0.5))
+end
+function UI.common.paidHover(row, cell)
+    UI.hoverOnly(cell)
+    cell:SetScript("OnEnter", function(self)
+        local item = row.item
+        local each, average, why = nil, nil, nil
+        if item then
+            each, average, why = F.Data.paidEach(F.Engine.char(), item.key)
+        end
+        if not GameTooltip or not each or each <= 0 then
+            return
+        end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L("Paid/each") .. ": " .. UI.common.paidText(item, U.money), 1, 0.82, 0)
+        local function say(words)
+            GameTooltip:AddLine(words, 1, 1, 1, true)
+        end
+        if why.made == "craft" then
+            say(L("You made it: this is what its materials cost."))
+        elseif why.made == "disenchant" then
+            say(L("From a disenchant: the price of the item, shared by what each material sells for."))
+        end
+        if average then
+            say(L("An average: the units did not all cost the same, or the price does not divide evenly."))
+        end
+        if why.partial then
+            say(L("Some of its materials have no known purchase, so their cost is not in it."))
+        end
+        local known = paidUnits(item)
+        if known < (item.count or 0) then
+            say(string.format(L("A purchase is known for %d of %d units."), known, item.count))
+        end
+        if why.lost >= 0.5 then
+            say(
+                string.format(
+                    L("Lost deposits add %s to each. Your minimum price counts them, this column does not."),
+                    U.money(math.floor(why.lost + 0.5))
+                )
+            )
+        end
+        GameTooltip:Show()
+    end)
+    cell:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+end
+
 UI.common.SELL_CHANCE_TIP =
     "The chance of selling this quantity at the price and duration shown. Craft uses the product, Disenchant uses the materials. A vendor pays immediately."
 
@@ -395,12 +463,13 @@ function UI.createSell(p)
         {
             { "Name" },
             -- Sells at follows the form. Patient stays visible for comparison.
-            { "Qty", 60.3 },
-            { "Best", 95.1 },
+            { "Qty", 52.1 },
+            { "Paid/each", 104, nil, UI.common.PAID_TIP, money = true },
+            { "Best", 90 },
             { "Sells at", 113.8, money = true },
-            { "Patient", 113.8, money = true },
-            { "Sale chance", 158.2 },
-            { "Note", 155.7 },
+            { "Patient", 104, money = true },
+            { "Sale chance", 130 },
+            { "Note", 146 },
         },
         SELL_ROWS,
         function(row)
@@ -409,16 +478,16 @@ function UI.createSell(p)
         nil,
         UI.PAGE_SIZE
     )
-    UI.addChanceBars(UI.sellTable, 5)
+    UI.addChanceBars(UI.sellTable, 6)
     UI.sellInsight = UI.buildInsight(p)
     UI.sellFoot = UI.tableFoot(list, { UI.sellTable })
     UI.tip(
-        UI.sellTable.headers[5],
+        UI.sellTable.headers[6],
         "Patient",
         "The higher price Patient would use. A dash means there is no higher price to suggest."
     )
-    UI.tip(UI.sellTable.headers[6], "Sale chance", UI.common.SELL_CHANCE_TIP)
-    local noteHeader = UI.sellTable.headers[7]
+    UI.tip(UI.sellTable.headers[7], "Sale chance", UI.common.SELL_CHANCE_TIP)
+    local noteHeader = UI.sellTable.headers[8]
     UI.tip(
         noteHeader,
         "Note",
@@ -433,7 +502,8 @@ function UI.createSell(p)
         end
     end
     for _, row in ipairs(UI.sellTable.rows) do
-        for _, cell in ipairs({ row.cols[2], row.cols[3] }) do
+        UI.common.paidHover(row, row.cols[2])
+        for _, cell in ipairs({ row.cols[3], row.cols[4] }) do
             UI.hoverOnly(cell)
             cell:SetScript("OnEnter", function(self)
                 if row.bestWay then
@@ -442,30 +512,10 @@ function UI.createSell(p)
             end)
             cell:SetScript("OnLeave", hide)
         end
-        local note = row.cols[6]
+        local note = row.cols[7]
         UI.hoverOnly(note)
         note:SetScript("OnEnter", function(self)
-            if GameTooltip and row.bestWay and row.bestWay.name == "undecided" then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(L("Choose a route"), 1, 0.38, 0.38, 1, true)
-                GameTooltip:AddLine(
-                    L(
-                        "The auction house and a vendor both pay, and neither is clearly better. Select the item and press Choose AH or Choose vendor."
-                    ),
-                    1,
-                    1,
-                    1,
-                    true
-                )
-                GameTooltip:AddLine(
-                    L("Until a route is chosen, the item is not offered at a vendor and Post AH-worthy skips it."),
-                    1,
-                    0.82,
-                    0,
-                    true
-                )
-                UI.tipShow(GameTooltip)
-            end
+            UI.common.choiceTip(self, row.bestWay)
         end)
         note:SetScript("OnLeave", hide)
     end
@@ -755,6 +805,7 @@ function UI.createSell(p)
         captions[i]:SetFontObject(UI.theme.tracked("ForeverFlipPostCaption", 9.7, UI.theme.rgb.muted))
         captions[i]:SetText(UI.theme.caps(L(caption)))
     end
+    UI.sellPriceCaption = captions[2]
     for i = 1, 3 do
         rules[i] = UI.theme.rect(fields, "ARTWORK", 0, UI.theme.rgb.line)
         rules[i]:SetSize(1, 43)
@@ -1256,9 +1307,56 @@ local function routeText(w)
     return label .. UI.common.craftShare(w)
 end
 
--- Behind "Craft": how many units its product's sales take, when that is not the whole stack.
+-- Whether some units of a row wait for the player to choose between the auction house and a merchant.
+function UI.common.choiceOpen(w)
+    return w.name == "undecided" or w.vendorUnits ~= nil
+end
+
+-- The hover of the Note cell of such a row: what to choose and what happens until then.
+function UI.common.choiceTip(owner, w)
+    if not GameTooltip or not w or not UI.common.choiceOpen(w) then
+        return
+    end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L("Choose a route"), 1, 0.38, 0.38, 1, true)
+    if w.vendorUnits then
+        GameTooltip:AddLine(
+            string.format(
+                L(
+                    "Sell to vendor takes %d of %d: those you bought for a merchant. The others may bring more on the auction house. Select the item and press Choose vendor to sell them all to a merchant, or Choose AH."
+                ),
+                w.vendorUnits,
+                w.count
+            ),
+            1,
+            1,
+            1,
+            true
+        )
+    else
+        GameTooltip:AddLine(
+            L(
+                "The auction house and a vendor both pay, and neither is clearly better. Select the item and press Choose AH or Choose vendor."
+            ),
+            1,
+            1,
+            1,
+            true
+        )
+        GameTooltip:AddLine(
+            L("Until a route is chosen, the item is not offered at a vendor and Post AH-worthy skips it."),
+            1,
+            0.82,
+            0,
+            true
+        )
+    end
+    UI.tipShow(GameTooltip)
+end
+
+-- Behind "Craft" and "Vendor": how many units go that way, when that is not the whole stack.
 function UI.common.craftShare(w)
-    local units = w.name == "craft" and w.quote and w.quote.craftUnits
+    local units = w.name == "craft" and w.quote and w.quote.craftUnits or w.vendorUnits
     return units and units < (w.count or 0) and " (" .. units .. ")" or ""
 end
 
@@ -1336,6 +1434,30 @@ local MODE_TIPS = {
     auto = "The most money for one listing. Compares the prices between the other sellers by Sale chance, lost deposits and what unsold stock is still worth.",
     patient = "The highest price likely to sell if you post again for 3 days, or one the item was at on half of the last 14 days.",
 }
+-- Why a mode asks more than the market: the player's minimum, and what it has to bring back.
+function UI.common.minimumNote(item, plan)
+    local note = string.format(
+        L("Your minimum is %s, above the %s the market allows now."),
+        U.money(plan.minimum),
+        U.money(plan.market)
+    )
+    local p = F.Engine.char().positions[item.key]
+    local _, source = F.Trade.floorFor(item)
+    if source == "cost" and p then
+        note = note
+            .. " "
+            .. string.format(
+                L("It returns the %s each one cost you, after the cut and with your minimum profit."),
+                U.money(math.floor(p.cost / p.qty + 0.5))
+            )
+        if (p.lost or 0) > 0 then
+            note = note
+                .. " "
+                .. string.format(L("%s of that cost is lost deposits."), U.money(math.floor(p.lost / p.qty + 0.5)))
+        end
+    end
+    return note
+end
 function UI.common.modeTip(mode, item, qty)
     local text = L(MODE_TIPS[mode])
     local plan = item and F.Trade.modePlan(item, qty)
@@ -1343,6 +1465,10 @@ function UI.common.modeTip(mode, item, qty)
         return text
     end
     local price, hours = plan.best, plan.horizon
+    local minimum = plan.minimum and UI.common.minimumNote(item, plan)
+    if minimum and plan.soon == plan.minimum and plan.best == plan.minimum and not plan.patient then
+        return text .. "\n\n" .. minimum .. " " .. L("Best, Quick and Patient all ask it.")
+    end
     if mode == "quick" then
         price, hours = plan.soon, F.Trade.DURATION_HOURS[plan.fixed or 2]
     elseif mode == "patient" then
@@ -1364,6 +1490,9 @@ function UI.common.modeTip(mode, item, qty)
     end
     if mode == "quick" and price == plan.best then
         now = now .. "\n" .. L("Best asks the same now.")
+    end
+    if minimum and price == plan.minimum then
+        now = now .. "\n" .. minimum
     end
     return text .. "\n\n" .. now
 end
@@ -1445,6 +1574,10 @@ function UI.common.saleWays(slice)
             local p = item.position
             w = { name = name, value = value, quote = quote, routes = routes, chosen = chosen, strategy = strategy }
             w.count = item.count
+            if name == "vendor" and not item.away then
+                local units = F.Trade.vendorShare(item.key, item.id, item.count)
+                w.vendorUnits = units < item.count and units or nil
+            end
             local selected = UI.sellSelected and UI.sellSelected.key == item.key and UI.sellView ~= "hidden"
             local manual = selected and UI.sellManual and (U.parseMoney(UI.sellPrice:GetText()) or 0) or nil
             w.selected = selected
@@ -1662,17 +1795,19 @@ local function refreshSell(slice)
             return item.name or U.linkName(item.link) or nameOf(item.key)
         elseif column == 2 then
             return item.count
-        elseif column == 7 then
+        elseif column == 3 then
+            return UI.common.paidPrice(item)
+        elseif column == 8 then
             return item.position and item.position.mode
         end
         local w = way(item)
-        if column == 3 then
+        if column == 4 then
             return w.name
-        elseif column == 4 then
-            return sortPrice(w)
         elseif column == 5 then
-            return w.plan and w.plan.patient
+            return sortPrice(w)
         elseif column == 6 then
+            return w.plan and w.plan.patient
+        elseif column == 7 then
             return (saleChanceOf(item))
         end
     end)
@@ -1698,32 +1833,33 @@ local function refreshSell(slice)
             local w = way(item)
             r.bestWay = w
             r.bestName = item.name or U.linkName(item.link) or nameOf(item.key)
-            r.cols[2]:SetText(routeText(w))
+            r.cols[2]:SetText(UI.common.paidText(item, S.rowMoney))
+            r.cols[3]:SetText(routeText(w))
             local price = priceText(w)
             local patient = w.plan and w.plan.patient
             local active = w.plan
                 and w.plan.price
                 and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen or UI.common.sellsOnAH(w))
-            r.cols[3]:SetText(active and UI.C.good .. price .. "|r" or price)
-            r.cols[4]:SetText(patient and U.money(patient) or "—")
+            r.cols[4]:SetText(active and UI.C.good .. price .. "|r" or price)
+            r.cols[5]:SetText(patient and U.money(patient) or "—")
             local ready = w.name == "vendor" and "Sell to vendor"
                 or w.name == "craft" and "Craft"
                 or w.name == "disenchant" and "Disenchant"
                 or routePrice(w, w.name) and "Ready"
                 or UI.common.lowValue(w) and "Low value"
                 or "No price"
-            UI.showSaleChance(r, 5, saleChanceOf(item))
+            UI.showSaleChance(r, 6, saleChanceOf(item))
             if hiddenView then
-                r.cols[6]:SetText(item.away and L("Not in the bags") or L("Hidden"))
-            elseif w.name == "undecided" then
-                r.cols[6]:SetText(UI.C.bad .. L("Choose") .. "|r")
+                r.cols[7]:SetText(item.away and L("Not in the bags") or L("Hidden"))
+            elseif UI.common.choiceOpen(w) then
+                r.cols[7]:SetText(UI.C.bad .. L("Choose") .. "|r")
             elseif w.chosen then
-                r.cols[6]:SetText(L("Your choice"))
+                r.cols[7]:SetText(L("Your choice"))
             else
                 -- The Deals strategy it was bought for (it holds the route, Trade.boughtWay), else
                 -- how it came; the header's tooltip says what each means.
                 local s = w.routes and w.routes.strategy or w.strategy or p and p.mode
-                r.cols[6]:SetText(L(STRATEGY_NAME[s] or ready))
+                r.cols[7]:SetText(L(STRATEGY_NAME[s] or ready))
             end
             if UI.sellSelected and UI.sellSelected.key == item.key then
                 r.selected:Show()
@@ -1767,6 +1903,10 @@ local function refreshSell(slice)
     for _, b in ipairs(UI.saleModes) do
         UI.theme.variant(b, not UI.sellManual and UI.saleMode() == b.mode and "seg-on" or "seg", true)
     end
+    local plan = not hiddenView and UI.sellSelected and way(UI.sellSelected).plan
+    local atMinimum = plan and not plan.manual and plan.minimum and plan.price == plan.minimum
+    local caption = UI.theme.caps(L(atMinimum and "Price per unit: your minimum" or "Price per unit"))
+    UI.sellPriceCaption:SetText(atMinimum and UI.C.warn .. caption .. "|r" or caption)
     local measured = UI.measure(UI.sellTable, UI.sellView, "Estimated gross", function(entry)
         if entry.away then
             return 0
@@ -1940,8 +2080,11 @@ function UI.common.postTip(b)
     add(L("Deposit"), deposit and U.money(deposit))
     if U.finite(q.cost) and q.cost > 0 then
         local cost = math.floor(q.cost * qty + 0.5)
+        local _, _, why = F.Data.paidEach(F.Engine.char(), item.key)
+        local lost = why and math.floor(why.lost * qty + 0.5) or 0
         gap()
-        add(L("You paid"), U.money(cost))
+        add(L("You paid"), U.money(cost - lost))
+        add(L("Lost deposits"), lost > 0 and U.money(lost))
         add(L("Profit"), UI.signed(net - cost))
     end
     gap()

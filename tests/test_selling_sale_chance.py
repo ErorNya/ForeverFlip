@@ -12,7 +12,7 @@ ROWS = """
 local function cell(name)
     for _, r in ipairs(UI.sellTable.rows) do
         if r.item and r:IsShown() and r.name:GetText():find(name, 1, true) then
-            local col = UI.classic and 4 or 5
+            local col = UI.classic and 5 or 6
             return (r.cols[col]:GetText():gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')), r
         end
     end
@@ -58,14 +58,14 @@ class SellingSaleChanceTests(unittest.TestCase):
         assert(approx and math.abs(saleChance-0.7)<1e-9,tostring(saleChance))
         local boots,row=cell('Rough Boots')
         assert(boots=='~70%',boots)
-        assert(row.cols[3]:GetText()~='—' and UI.common.routePrice(row.bestWay,'disenchant')==700,'its materials have a price')
+        assert(row.cols[4]:GetText()~='—' and UI.common.routePrice(row.bestWay,'disenchant')==700,'its materials have a price')
         assert(T.waySaleChance('vendor','c:10',10)==1)
         UI.sellView='hidden'
         assert(UI.common.rowSaleChance({key='c:10',id=10,away=true},{name='vendor'})==nil,'nothing for an item that left the bags')
         """
 
     def test_craft_and_disenchant_rows_show_the_sale_chance_of_the_products(self):
-        run(CRAFTED_MATERIAL + self.ROUTES + "assert(row.cols[6]:GetText()=='Disenchant',row.cols[6]:GetText())")
+        run(CRAFTED_MATERIAL + self.ROUTES + "assert(row.cols[7]:GetText()=='Disenchant',row.cols[7]:GetText())")
 
     def test_classic_shows_the_same(self):
         lua = classic()

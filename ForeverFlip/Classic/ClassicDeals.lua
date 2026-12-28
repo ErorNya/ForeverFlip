@@ -657,7 +657,12 @@ ForeverFlip.classicWindow(function()
                 { "Qty", 44 },
                 { "Cheapest", 90, nil, "The cheapest lot seen today; - when the item was not scanned today." },
                 { "Status", 106, "LEFT" },
-                { "Vendor buy", 86, nil, "What a merchant charges per unit. A tilde marks an estimate." },
+                {
+                    "Vendor buy",
+                    86,
+                    nil,
+                    "What a merchant charges per unit. A tilde marks an estimate. Green is less than the cheapest lot.",
+                },
                 { "Craft", 76, nil, "Estimated material cost per unit. Select the item to see its ingredients." },
             },
             SHOP_ROWS,

@@ -29,9 +29,9 @@ class QuoteTests(unittest.TestCase):
         tooltipLines = {}
         GameTooltip.itemLink = link(30)
         for _, fn in ipairs(tooltipCalls) do fn(GameTooltip) end
-        return r.cols[2]:GetText() .. ' @@ ' .. table.concat(tooltipLines, ' ## ') .. ' @@ ' .. UI.sellText:GetText()
+        return r.cols[3]:GetText() .. ' @@ ' .. table.concat(tooltipLines, ' ## ') .. ' @@ ' .. UI.sellText:GetText()
             .. ' @@ ' .. U.money(q.post) .. ' @@ ' .. U.money(q.net)
-            .. ' @@ ' .. r.cols[3]:GetText() .. ' @@ ' .. U.money(q.profit)""".replace('U.', 'F.Util.'))
+            .. ' @@ ' .. r.cols[4]:GetText() .. ' @@ ' .. U.money(q.profit)""".replace('U.', 'F.Util.'))
         best, tip, sell, post, net, profit, expected = (plain(x) for x in out.split(' @@ '))
         self.assertEqual(best, 'AH', 'Best column names the route')
         self.assertEqual(profit, post, 'Sells at column shows the price the box gets')

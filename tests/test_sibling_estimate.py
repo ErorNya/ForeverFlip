@@ -148,7 +148,7 @@ class MyItemsSaleChanceTests(unittest.TestCase):
         F.Deals.saleChanceAt = function() return nil end
         F.Deals.otherEstimate = function() return { saleChance = 0.5, perDay = 1, n = 2 } end
         UI.refresh()
-        local text = row('i:30').cols[5]:GetText()
+        local text = row('i:30').cols[6]:GetText()
         assert(text:find('~50%', 1, true) and text:find(UI.C.warn, 1, true), text)''')
 
 if __name__ == '__main__':

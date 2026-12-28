@@ -845,9 +845,6 @@ function DE.onLoot()
     end
     local _, _, quality, level, _, _, _, _, _, _, _, classID, _, _, expansion = U.itemInfo(c.id)
     local band, row = DE.band(quality, level, classID, expansion)
-    if not band then
-        return false
-    end
     local got = {}
     for i = 1, (GetNumLootItems() or 0) do
         local link = GetLootSlotLink(i)
@@ -858,6 +855,10 @@ function DE.onLoot()
         end
     end
     if not next(got) then
+        return false
+    elseif not band then
+        -- The game had not loaded the item: no results are learned, but its price still goes into the materials.
+        DE.chain(c, got)
         return false
     end
     local seen = F.db.deSeen[band] or { n = 0 }

@@ -34,7 +34,7 @@ ForeverFlip.classicWindow(function()
         positions = {
             { "Name", nil, nil, "Stock you bought and have not sold." },
             { "Qty", 44, nil, "Units held." },
-            { "Cost each", 80, nil, "What one unit cost you." },
+            { "Cost each", 80, nil, "What one unit cost you, lost deposits included." },
             {
                 "Sells at",
                 80,

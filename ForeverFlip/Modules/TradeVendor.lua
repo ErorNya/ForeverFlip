@@ -151,17 +151,14 @@ end
 -- each unit bought.
 local WAYS_KEPT = 60
 local vendorWays = { at = 0, whole = {}, loose = {} }
-function T.vendorSellList(items, again)
-    local c, tools = char(), {}
-    local age = clock() - vendorWays.at
-    if not again or age < 0 or age > WAYS_KEPT then
-        vendorWays = { at = clock(), whole = {}, loose = {} }
-    end
-    items = items or F.AH.merchantItems()
-    -- Vendor-deal stock is the units bought: the smallest stacks of the item that hold them (bought
-    -- units merged into a stack of looted ones cannot be told apart). The item's other stacks are
-    -- judged like any bag item: else farmed units worth more at the auction house went too.
-    local smallest, stock, held = {}, {}, {}
+
+-- Vendor-deal stock is the units bought: the smallest stacks of the item that hold them (bought
+-- units merged into a stack of looted ones cannot be told apart). The item's other stacks are
+-- judged like any bag item: else farmed units worth more at the auction house went too.
+-- Returns stack -> true, and the units those stacks hold by key.
+local function vendorStock(items)
+    local positions = char().positions
+    local smallest, stock, units = {}, {}, {}
     for i, b in ipairs(items) do
         smallest[i] = b
     end
@@ -175,21 +172,63 @@ function T.vendorSellList(items, again)
         return a.slot < b.slot
     end)
     for _, b in ipairs(smallest) do
-        local p = c.positions[b.key]
-        if p and p.qty > 0 and p.mode == "vendor" and (held[b.key] or 0) < p.qty then
-            held[b.key], stock[b] = (held[b.key] or 0) + b.count, true
+        local p = positions[b.key]
+        if p and p.qty > 0 and p.mode == "vendor" and (units[b.key] or 0) < p.qty then
+            units[b.key], stock[b] = (units[b.key] or 0) + b.count, true
         end
     end
+    return stock, units
+end
+
+-- How many of the `count` units in the bags Sell to vendor takes when Best is "vendor". Fewer than all when only
+-- some were bought for a merchant and the others may bring more on the auction house: those wait for the player.
+function T.vendorShare(key, id, count)
+    local p = char().positions[key]
+    if not p or p.mode ~= "vendor" or p.qty >= count or T.routeChoice(key) then
+        return count
+    end
+    if T.sellWay(key, id, count, nil, true) == "vendor" then
+        return count
+    end
+    local _, units = vendorStock(F.AH.merchantItems())
+    return math.min(count, units[key] or 0)
+end
+
+-- The items the last list left in the bags until the player chooses between the auction house and a merchant.
+local waiting = {}
+function T.waitingNames()
+    return waiting
+end
+
+function T.vendorSellList(items, again)
+    local c, tools = char(), {}
+    local age = clock() - vendorWays.at
+    if not again or age < 0 or age > WAYS_KEPT then
+        vendorWays = { at = clock(), whole = {}, loose = {} }
+    end
+    items = items or F.AH.merchantItems()
+    local stock = vendorStock(items)
     local out, refused, names, told = {}, 0, {}, {}
     local needed = keeper("all", items, stock)
     local counts, slice, spare = bagCounts(items), {}, {}
-    local function toVendor(b, loose)
+    local function wayOf(b, loose)
         local cache = loose and vendorWays.loose or vendorWays.whole
         local kept, count = cache[b.key], counts[b.key]
         if not kept or kept.count ~= count then
             local name, _, q = T.sellWay(b.key, b.id, count, slice, loose)
-            kept = { count = count, vendor = T.unitsFor("vendor", name, q, count) }
+            kept = { count = count, name = name, vendor = T.unitsFor("vendor", name, q, count) }
             cache[b.key] = kept
+        end
+        return kept
+    end
+    waiting = {}
+    local waits = {}
+    local function toVendor(b, loose)
+        local kept = wayOf(b, loose)
+        -- Selling asks the player, or says Vendor for units of which only some were bought for one.
+        local open = kept.name == "undecided" or loose and kept.name ~= "vendor" and wayOf(b, false).name == "vendor"
+        if open and not waits[b.key] and not T.concealed(b.key, b.id, slice) then
+            waits[b.key], waiting[#waiting + 1] = true, U.linkName(b.link) or U.itemInfo(b.id) or b.key
         end
         -- A stack goes whole, so one that would take units a recipe needs stays.
         local left = (spare[kept] or kept.vendor) - b.count
@@ -219,7 +258,7 @@ function T.vendorSellList(items, again)
             elseif p and p.mode == "disenchant" then
                 eligible = not b.bound and T.routeChoice(b.key) == "vendor"
             else
-                -- An item both routes pay for waits for the player's choice (T.sellWay). A bound
+                -- An item both routes pay for waits for the player's choice (T.sellWay, T.waitingNames). A bound
                 -- item stays, unless a merchant is all it is good for (AH.vendorJunk: read cards).
                 eligible = F.AH.vendorJunk(b.id)
                     or not b.bound

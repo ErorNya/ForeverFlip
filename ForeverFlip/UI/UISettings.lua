@@ -2377,6 +2377,7 @@ function UI.createDisplaySettings(p)
 
     local game = block(p, "In the game", 2)
     choice(p, game, "highlight", "Mark deals in the Buy tab", false, "Mark deals in the game's Buy tab")
+    choice(p, game, "merchantCompare", "Compare with merchants", false, UI.common.COMPARE_TIP)
     choice(
         p,
         game,

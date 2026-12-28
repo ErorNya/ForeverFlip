@@ -35,6 +35,139 @@ function UI.common.toggleProfitOnly(on)
     UI.refresh()
 end
 
+-- A recipe's name on the page, with what keeps it from being made now.
+function UI.common.craftName(e, name)
+    local left = F.Crafting.waits(e.id)
+    local mark = e.learned == false and L("(not learned)")
+        or left and string.format(L("(ready in %s)"), UI.duration(left))
+    return mark and UI.C.dim .. name .. " " .. mark .. "|r" or name
+end
+
+function UI.common.toggleCooldowns()
+    F.db.settings.craftHideCooldown = F.db.settings.craftHideCooldown == false
+    UI.craftSelected = nil
+    F.Engine.changed()
+    UI.refresh()
+end
+
+-- The list is empty because every recipe left in it waits for its cooldown.
+function UI.common.craftAllWait(recipes)
+    return F.db.settings.craftHideCooldown ~= false and #F.Crafting.listed(recipes, nil, true) > 0
+end
+
+-- The button that names the profession the page lists, and its menu: a row for each profession and one
+-- for the recipes on cooldown. `side`: which end of the button the menu keeps to.
+function UI.common.craftFilter(bar, height, side)
+    local b, menu
+    b = button(bar, "All professions", 110, function()
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            menu.fill()
+            menu:Show()
+        end
+    end)
+    menu = CreateFrame("Frame", nil, bar, UI.classic and "InsetFrameTemplate" or nil)
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:SetClampedToScreen(true)
+    menu:EnableMouse(true)
+    if UI.classic then
+        UI.skin("inset", menu)
+    else
+        UI.theme.panel(menu, UI.theme.rgb.panel, UI.theme.rgb.line)
+    end
+    menu:SetPoint("BOTTOM" .. side, b, "TOP" .. side, 0, 4)
+    menu:Hide()
+    menu:SetScript("OnShow", function(self)
+        pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN")
+    end)
+    menu:SetScript("OnHide", function(self)
+        self:UnregisterAllEvents()
+        self:Hide()
+    end)
+    menu:SetScript("OnEvent", function(self)
+        if not self:IsMouseOver() and not b:IsMouseOver() then
+            self:Hide()
+        end
+    end)
+    menu.rows = {}
+    local function choose(line)
+        F.Engine.char().craftLine = line
+        UI.craftSelected = nil
+        F.Engine.changed()
+        UI.refresh()
+    end
+    function menu.fill()
+        local list, now = {}, F.Crafting.craftLine()
+        local function add(caption, on, act)
+            list[#list + 1] = { on and UI.C.good .. caption .. "|r" or caption, act }
+        end
+        add(L("All professions"), not now, function()
+            choose(nil)
+        end)
+        for _, p in ipairs(F.Crafting.lines()) do
+            add(string.format("%s (%d)", p.name, p.n), p.line == now, function()
+                choose(p.line)
+            end)
+        end
+        local waiting = #F.Crafting.waiting()
+        if F.db.settings.craftHideCooldown == false then
+            add(L("Hide recipes on cooldown"), false, UI.common.toggleCooldowns)
+        elseif waiting > 0 then
+            add(string.format(L("Show recipes on cooldown (%d)"), waiting), false, UI.common.toggleCooldowns)
+        end
+        local width = 130
+        for i, entry in ipairs(list) do
+            local r = menu.rows[i]
+            if not r then
+                r = button(menu, "", 130, function(self)
+                    menu:Hide()
+                    self.act()
+                end)
+                r:SetFrameLevel((menu:GetFrameLevel() or 1) + 2)
+                r.labelHeight, r.minWidth = height, 130
+                r:SetPoint("TOPLEFT", menu, "TOPLEFT", 5, -5 - (i - 1) * (height + 3))
+                menu.rows[i] = r
+            end
+            r.act = entry[2]
+            r:SetText(entry[1])
+            r.fitWidth()
+            width = math.max(width, tonumber((r:GetWidth())) or 0)
+            r:Show()
+        end
+        for i, r in ipairs(menu.rows) do
+            r:SetWidth(width)
+            r:SetShown(i <= #list)
+        end
+        menu:SetSize(width + 10, #list * (height + 3) + 7)
+    end
+    -- One profession and nothing on cooldown leave nothing to choose.
+    function b.sync()
+        local line, lines, waiting = F.Crafting.craftLine(), F.Crafting.lines(), F.Crafting.waiting()
+        local name = L("All professions")
+        for _, p in ipairs(lines) do
+            name = p.line == line and p.name or name
+        end
+        b:SetText(name)
+        b.fitWidth()
+        b:SetShown(#lines > 1 or waiting[1] ~= nil or F.db.settings.craftHideCooldown == false)
+        if not b:IsShown() then
+            menu:Hide()
+        end
+        local tip = { L("Lists the recipes of one profession.") }
+        if waiting[1] and F.db.settings.craftHideCooldown ~= false then
+            tip[2] = L("Left out until their cooldown is over:")
+            for i = 1, math.min(#waiting, 8) do
+                tip[#tip + 1] =
+                    string.format(L("%s, ready in %s"), recipeName(waiting[i]), UI.duration(waiting[i].left))
+            end
+        end
+        UI.tip(b, nil, table.concat(tip, "\n"), "ANCHOR_TOP")
+    end
+    UI.craftFilter, UI.craftFilterMenu = b, menu
+    return b
+end
+
 -- Crafting page
 local CRAFT_ROWS = 14
 function UI.createCrafting(p)
@@ -157,6 +290,7 @@ function UI.createCrafting(p)
     -- Recipes the character has not learned cannot be crafted: this leaves them out of the table.
     UI.craftHideButton = button(bar, "Learned recipes only", 130, toggleUnlearned)
     UI.barButton(UI.craftHideButton)
+    UI.barButton(UI.common.craftFilter(bar, UI.PAGE_ROW, "LEFT"))
     local profit = CreateFrame("Frame", nil, bar)
     local tick = UI.theme.tick(profit, 15.8)
     tick:SetPoint("LEFT")
@@ -204,7 +338,7 @@ function UI.createCrafting(p)
     function UI.layoutCraftActions()
         UI.barButtons(
             bar,
-            { UI.craftHelp, UI.craftHideButton, UI.craftProfit },
+            { UI.craftHelp, UI.craftFilter, UI.craftHideButton, UI.craftProfit },
             { UI.craftStop, UI.craftProducts, UI.craftShop }
         )
     end
@@ -443,7 +577,8 @@ function UI.refreshCrafting()
     end
     local unlearned = F.Crafting.unlearnedCount(recipes)
     local saved = #recipes
-    recipes = F.Crafting.profitable(recipes, UI.craftSelected and UI.craftSelected.id)
+    local priced = recipes
+    recipes = F.Crafting.listed(recipes, UI.craftSelected and UI.craftSelected.id)
     UI.craftLayout(#recipes > 0)
     local now = F.Engine.clock()
     local rows = UI.craftTable.sort(recipes, function(e, column)
@@ -469,11 +604,7 @@ function UI.refreshCrafting()
             r.icon:SetTexture(icon(e.out))
             -- A recipe not learned is greyed with a mark: with the setting off it is still listed,
             -- and the player must be able to tell it apart from one that can be crafted.
-            local name = recipeName(e)
-            setRowText(
-                r.name,
-                e.learned == false and (UI.C.dim .. name .. "|r " .. UI.C.dim .. L("(not learned)") .. "|r") or name
-            )
+            setRowText(r.name, UI.common.craftName(e, recipeName(e)))
             setRowText(r.cols[1], e.cost and U.tableMoney(e.cost) or "?")
             local upTo = F.Crafting.breakEven(e)
             setRowText(r.cols[2], upTo and U.tableMoney(upTo) or "—")
@@ -519,7 +650,13 @@ function UI.refreshCrafting()
         -- Every recipe is unlearned (not merely "some recipes exist"): a learned recipe with no
         -- material price is still a row, and the reason for an empty page must name the real one.
         local hiddenAll = saved == 0 and unlearned > 0
-        if saved > 0 then
+        if UI.common.craftAllWait(priced) then
+            UI.craftTable.explain(
+                L("Every recipe of this list waits for its cooldown."),
+                "Show them",
+                UI.common.toggleCooldowns
+            )
+        elseif saved > 0 then
             UI.craftTable.explain(L("No recipe brings a profit at the prices of now."), "All recipes", function()
                 UI.common.toggleProfitOnly(false)
             end)

@@ -1812,6 +1812,15 @@ function UI.rateSource(sale, compact)
     end
 end
 
+-- "Site • at 5g": where a sales rate comes from and the price it is for, since each price has its own.
+function UI.common.atPrice(price, source)
+    if not U.finite(price) or price <= 0 then
+        return source
+    end
+    local at = string.format(L("at %s"), U.money(price))
+    return source and source .. " • " .. at or at
+end
+
 function UI.siteDemandNote()
     return L("Site estimates use changes in listings. Cancelled or expired lots can look like sales.")
 end
@@ -2745,6 +2754,8 @@ function UI.recountChips()
         levelSteps(),
         s.craftProfitOnly == true,
         s.hideUnlearned == true,
+        F.Crafting.craftLine() or 0,
+        s.craftHideCooldown ~= false and #F.Crafting.waiting() or -1,
     }
     local same = not (UI.awaitingTransfer and not F.Advisor.housesJob)
     for i, value in ipairs(now) do

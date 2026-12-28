@@ -527,6 +527,7 @@ out.
 | Column | Meaning |
 |---|---|
 | Qty | Units in the bags. |
+| Paid/each | What you paid for one unit, without lost deposits. `~` marks an average: the units cost different amounts, the price does not divide evenly, or the bags hold more units than you bought. A crafted item costs what its materials did, and the materials of a disenchanted item share its price. A dash means that no purchase is known. Hover the price for the details. |
 | Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. **Craft (12)** means the product sells slowly, so only 12 of your units go into it for a day of sales. The hover of the item's price says where the rest goes. |
 | Sells at | The price per unit for the selected way to sell. For an auction, it follows your price mode. Type a price to preview that auction in the selected row. |
 | Patient | The higher price to try if you can post again for three days. A dash means that nothing backs a higher price now. |
@@ -548,6 +549,7 @@ back. Hidden items that are no longer in your bags stay listed there.
   deposits you may lose, and often stands just under a higher seller. **Patient** asks more: a price that likely sells if you post
   again for three days, or one the item was at on half of the last 14 days. Hover a button for its price now and
   the reason. The modes agree when only one price makes sense, and the hint says so.
+  If sellers ask less than your minimum, all three ask the minimum and the label above reads **Price per unit: your minimum**.
   Type your own price to clear the highlight. Changing the quantity or duration keeps your price and
   updates **Sale chance**. Pick a mode or another item to go back to suggestions.
   **Check price** reads the listings again. A price stays fresh for 5 minutes.
@@ -590,7 +592,9 @@ How the two posting queues work:
 Selling remembers why you bought a deal. When the returns are close, the original strategy
 wins. A fresh price check can favor another option if the original sale stops paying or the
 alternative pays substantially more. For an item marked **AH / V**, press **Choose AH** or **Choose vendor**
-beside the page buttons; **Reset** returns to the automatic recommendation.
+beside the page buttons; **Reset** returns to the automatic recommendation. Until you choose, the item stays off the merchant's list.
+The item tooltip and the merchant window say so too. **Vendor (6)** means that you bought six of the units for a merchant
+and the rest wait for the same choice.
 
 The **Best** route compares vendor proceeds with auction proceeds at observed market prices.
 Raising a suggested post to your minimum profit or global floor does not prove buyers will pay it.
@@ -794,9 +798,10 @@ prices. Switch to **All recipes** to include recipes this character cannot craft
 | Est./day | Measured sales of the product per day. |
 | Sell to | Auction or vendor. |
 
-A merchant's price is the one you saw in a merchant window. Profession supplies sold in any quantity
-(threads, vials, flux, dyes) have the game's price built in; other merchant reagents not seen yet are
-estimated and marked so. Transmutes and Mooncloth are never
+A merchant's price is the one this character saw in a merchant window. Profession supplies sold in any quantity
+(threads, vials, flux, dyes) have WoW Forever's price built in, less the discount merchants give you. Forever Flip reads that
+discount from the supplies of the last five merchants you opened and takes the smallest, because reputation counts only with its own
+faction. Other merchant reagents not seen yet are estimated and marked so. Transmutes and Mooncloth are never
 counted as a way to get a material: their cooldown cannot supply a run of crafts.
 
 Item and recipe tooltips warn when the market is flooded (twice the usual units listed), has more
@@ -807,12 +812,16 @@ If a material has no price yet, the row shows `?`: it needs a full scan or a mer
 If auxForever is installed, its prices fill in materials Forever Flip has not seen.
 
 **Only with a profit** under the list hides the recipes that bring no more than their materials cost.
+**All professions** opens a menu to list the recipes of one profession. Recipes on cooldown are left out until they are
+ready; **Show recipes on cooldown** in the same menu lists them with the time left. The button is there when you have recipes of two
+professions or one on cooldown.
 
 Select a learned recipe and enter the number of **Products**. **Buy materials** also opens for
 a recipe that loses gold. Hover over a disabled button to see which requirement is missing.
 
 1. The window lists every material of the plan: **Need** for all of it, **Have** and what to **Buy**. Rows without a tick are
-   not bought here, because you have the material or a merchant sells it for less.
+   not bought here, because you have the material or a merchant sells it for less. If both sell a material, its row names the
+   other price too, and in orange when that one is lower. The button on the row switches between them.
    Compare what you have with the **Buy** amount. Change the quantity or turn off
    materials you intend to get elsewhere. Raise **Products** if your bags already cover the plan.
 2. Set **Price limit** to the plan price, **+10%** or **+25%**. Set **Buy order** to plan order,
@@ -907,7 +916,8 @@ source. With one price or no variation, it says so.
 scans are sparse, Sync can supply enough history for a preliminary **Site estimate**. Changing
 the chart period leaves this forecast unchanged.
 
-The card over the chart shows the cheapest price of your last scan, the usual price, sales a day, the days
+The card over the chart shows the cheapest price of your last scan, the usual price, **Est./day** at that price beside all
+the units sold a day at any price, the days
 to buy and sell, how soon a unit sells and how far the price swings. **Listed now, by price** on the right
 is the order book of your newest price check or scan, with its age: click a price to add all units up to it to your shopping list.
 Scroll it with the mouse wheel or the bar beside it.
@@ -1073,6 +1083,7 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Wait for a better price | off | Off: an item whose market is below its floor is posted at the floor. On: it is skipped and stays in your bags. |
 | Learn from my searches | on | Your searches in the game's Buy tab update prices and check deals. |
 | Mark deals in the game's Buy tab | on | See [Marks in the Buy tab](#marks-in-the-buy-tab). |
+| Compare with merchants | on | Says whether a merchant or the auction house sells an item for less: in Buy materials, on the shopping list (green in **Vendor buy**) and in item tooltips (**A merchant asks**). Your discount is counted. |
 | Disenchant deals | on | Only for a character who knows Disenchant. **Settings → Buying → Strategies in All → Disenchant** decides whether they also show in All. |
 | Language | client | English or Ukrainian. Ukrainian clients start in Ukrainian; other clients start in English. Takes effect after `/reload`. |
 
@@ -1407,7 +1418,7 @@ stay.
 | **Cheapest today** (N listed) | The lowest price seen today, and how many units the last scan listed. |
 | **Sold per day** … at … | Units measured sold per day between scans, and the median price of the sales seen. Until two scans measured it: *Sales: not measured yet*. |
 | **cheapest / dearest time** | When the time-of-week pattern is known. It names the time without a percentage. Single hours come from the site and only for the few items where they differ by more than chance. |
-| **You hold** | Stock you bought (through Forever Flip, a bid, or elsewhere) and what it cost each. |
+| **You hold** | Stock you bought (through Forever Flip, a bid, or elsewhere) and what you paid for each, as **Paid/each** on Selling. Lost deposits stand beside it. |
 | **On sale by you** | Your auctions of the item now, and the lowest price among them. |
 | **Deal lots, price each** | What one unit of the lots in the item's current deal costs (the average, and the dearest when it differs). The count and the profit are on the deal's row. |
 | **Vendor pays** | What a merchant pays: the game's Sell Price, marked `*` only when the safety margin is set. |

@@ -17,11 +17,11 @@ ForeverFlip.classicWindow(function()
     local text = S.text
 
     -- Crafting page ------------------------------------------------------------------------------------
-    local CRAFT_ROWS = 15
+    local CRAFT_ROWS = 14
     function UI.createCrafting(p)
         local list = CreateFrame("Frame", nil, p)
         list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-        list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 108)
+        list:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 128)
         UI.craftTable = table_(
             list,
             {
@@ -45,10 +45,10 @@ ForeverFlip.classicWindow(function()
                 return true
             end
         end
-        -- 104 px: four text rows of 14 from 20 below the top end at 76, above the buttons (22 high, 4
-        -- above the bottom: their top is 78). At 72 px the rows and the bar ran into the buttons. The
-        -- table keeps its 15 rows: 432 - 108 = 324 = 24 + 15 x 20.
-        local bar = footer(p, 104)
+        -- 124 px: four text rows of 14 from 20 below the top end at 76, above the profession filter (22
+        -- high, its top at 74 beside the end of the last row) and the buttons under it. The table has 14
+        -- rows: 432 - 128 = 304 = 24 + 14 x 20.
+        local bar = footer(p, 124)
         UI.craftText = bar.text
         -- The professions are a list as long as the character has professions: a plain font string ran
         -- off the bottom of the window. The scrolling block reaches every line (the box height is its 4
@@ -85,6 +85,7 @@ ForeverFlip.classicWindow(function()
             "ANCHOR_TOP"
         )
         UI.craftProfitTick = box
+        UI.common.craftFilter(bar, 22, "LEFT"):SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 28)
         UI.craftShop = button(bar, "Buy materials", 156, UI.craftStartRun)
         UI.craftShop:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
         UI.craftCount = editbox(bar, 54)
@@ -105,7 +106,7 @@ ForeverFlip.classicWindow(function()
         end)
     end
 
-    local function refreshCraftRows(rows, saved)
+    local function refreshCraftRows(rows, saved, recipes)
         for i, r in ipairs(UI.craftTable.rows) do
             local e = rows[i]
             if e then
@@ -113,10 +114,7 @@ ForeverFlip.classicWindow(function()
                 r.icon:SetTexture(icon(e.out))
                 -- A recipe not learned is greyed with a mark: with the setting off it is still listed,
                 -- and the player must be able to tell it apart from one that can be crafted.
-                local name = e.name or ("#" .. e.id)
-                r.name:SetText(
-                    e.learned == false and (UI.C.dim .. name .. "|r " .. UI.C.dim .. L("(not learned)") .. "|r") or name
-                )
+                r.name:SetText(UI.common.craftName(e, e.name or ("#" .. e.id)))
                 r.cols[1]:SetText(e.cost and U.tableMoney(e.cost) or "?")
                 r.cols[2]:SetText(e.value and U.tableMoney(e.value) or "?")
                 if e.profit then
@@ -146,7 +144,8 @@ ForeverFlip.classicWindow(function()
             -- material price is still a row, and the reason for an empty page must name the real one.
             local hiddenAll = F.Crafting.allUnlearned()
             empty:SetText(
-                saved > 0 and L("No recipe brings a profit at the prices of now.")
+                UI.common.craftAllWait(recipes) and L("Every recipe of this list waits for its cooldown.")
+                    or saved > 0 and L("No recipe brings a profit at the prices of now.")
                     or hiddenAll and L(
                         "Every saved recipe is one this character has not learned. Press All recipes to list them anyway."
                     )
@@ -216,11 +215,12 @@ ForeverFlip.classicWindow(function()
         if UI.craftSelected then
             UI.craftSelected = F.Crafting.rowByID(recipes, UI.craftSelected.id)
         end
-        local shown = F.Crafting.profitable(recipes, UI.craftSelected and UI.craftSelected.id)
+        local shown = F.Crafting.listed(recipes, UI.craftSelected and UI.craftSelected.id)
         local rows = UI.craftTable.sort(shown, function(e, column)
             return ({ e.name, e.cost, e.value, e.profit, e.perDay, UI.common.craftChance(e) or -1, e.route })[column]
         end)
-        refreshCraftRows(rows, #recipes)
+        refreshCraftRows(rows, #recipes, recipes)
+        UI.craftFilter.sync()
         UI.craftProfitTick:SetChecked(F.db.settings.craftProfitOnly == true)
         local unlearned = F.Crafting.unlearnedCount(recipes)
         UI.craftHideButton:SetText(

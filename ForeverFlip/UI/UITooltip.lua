@@ -941,8 +941,26 @@ end
 
 -- The recommendation: the best route of the production chain, and the routes within 3% of it
 -- ("A or B": either is as good; then the item is a close call and the reason is shown).
-local function recommendation(chain)
+-- `way`: how Selling sells the item in the bags (UI.common.tipWay). It is the answer here too: the tooltip said
+-- Vendor for items the merchant was not offered. An open choice names both ways.
+local function recommendation(chain, way)
     local best = chain and chain.routes[1]
+    local of = {}
+    for _, r in ipairs(way and chain and chain.routes or {}) do
+        of[r.route] = of[r.route] or r
+    end
+    if way == "undecided" and of.auction and of.vendor then
+        return shortLabel(of.auction) .. " " .. L("or") .. " " .. shortLabel(of.vendor), nil, way, of.auction
+    elseif of[way] then
+        local r, close = of[way], false
+        if r.unlikely then
+            return nil, nil, way, r
+        end
+        for _, other in ipairs(chain.routes) do
+            close = close or other ~= r and other.value >= r.value * 0.97
+        end
+        return shortLabel(r), r.value, way, r, close
+    end
     if not best or best.unlikely then
         -- Only the auction house is left, and it is unlikely to sell: nothing to recommend.
         return nil, nil, best and best.route, best
@@ -955,6 +973,22 @@ local function recommendation(chain)
         end
     end
     return table.concat(names, " " .. L("or") .. " "), best.value, best.route, best, #names > 1
+end
+
+-- How Selling sells the units in the bags (Trade.sellWay), and whether some of them wait for the player to choose
+-- between the auction house and a merchant. Nil for an item that is not in the bags.
+function UI.common.tipWay(key, id, bound)
+    local count = bound and 0 or F.Trade.bagCount(key)
+    if count <= 0 then
+        return nil, false
+    end
+    local way = F.Trade.sellWay(key, id, count)
+    local open = way == "undecided" or way == "vendor" and F.Trade.vendorShare(key, id, count) < count
+    return way, open and not F.Trade.hidden(key)
+end
+
+function UI.common.choiceNote()
+    return L("Press Choose AH or Choose vendor on Selling, For sale. Until then the item is not offered to a merchant.")
 end
 
 -- What the player pays to make one, when they know a recipe for it.
@@ -1064,6 +1098,23 @@ function UI.common.tipVendor(line, id, stack, advice)
         end
         line("Vendor price", U.money(vendor * stack), #notes > 0 and table.concat(notes, ", ") or nil)
     end
+end
+
+-- What a merchant asks for one, beside the auction house: `auction`, its cheapest lot or usual price.
+function UI.common.tipMerchant(line, id, auction)
+    local where, less, shop, off = F.Crafting.cheaperSource(id, auction)
+    if not where then
+        return
+    end
+    local notes = {}
+    if where ~= "same" then
+        local words = where == "merchant" and L("%s less than the auction house") or L("%s more than the auction house")
+        notes[1] = string.format(words, U.money(less))
+    end
+    if off and off > 0 then
+        notes[#notes + 1] = string.format(L("with your %d%% discount"), off)
+    end
+    line("A merchant asks", U.money(shop), #notes > 0 and table.concat(notes, ", ") or nil)
 end
 
 -- The usual auction price, whose it is, the whole stack at it, and what buyers really pay.
@@ -1205,7 +1256,7 @@ function UI.common.tipDemand(tooltip, line, grey, key, h, at, sellQty, now, plan
             or L("%d other versions")
         line("Estimated sales / day", "~" .. UI.perDayText(s.perDay), string.format(from, s.sibling))
     elseif s.known then
-        line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.rateSource(s))
+        line("Estimated sales / day", UI.perDayText(s.perDay, q, s), UI.common.atPrice(at, UI.rateSource(s)))
         if s.siteAt then
             tipLine(tooltip, " ", grey(UI.siteDemandNote()))
         end
@@ -1473,7 +1524,7 @@ function UI.common.holders(others)
     return table.concat(names, ", ")
 end
 
-function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePrice, id)
+function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePrice, id, key)
     local others = id and F.Advisor.others(id) or {}
     if (position and position.qty > 0) or onSale > 0 or sale or others[1] then
         section("Yours")
@@ -1494,10 +1545,13 @@ function UI.common.tipStock(tooltip, section, sale, position, onSale, onSalePric
             )
         end
         if position and position.qty > 0 then
+            -- The price of Selling's Paid/each: lost deposits stand beside it, not in it.
+            local each, average = F.Data.paidEach(F.Engine.char(), key)
+            local paid = (average and "~" or "") .. U.money(math.floor((each or 0) + 0.5))
             tipLine(
                 tooltip,
                 "  " .. L("You hold"),
-                string.format(L("%d, paid %s each"), position.qty, U.money(position.cost / position.qty))
+                string.format(L("%d, paid %s each"), position.qty, paid)
                     .. (
                         (position.lost or 0) > 0
                             and (" " .. string.format(L("(%s lost on reposts)"), U.money(position.lost)))
@@ -1671,6 +1725,7 @@ function UI.tooltipLines(tooltip, data)
         if low then
             line("Lowest AH price", U.exactMoney(low), UI.age(lowAt) .. (lowOwn and (", " .. L("yours")) or ""))
         end
+        UI.common.tipMerchant(line, id, low or F.Market.usual(h))
         UI.common.tipUsual(tooltip, line, grey, key, h, stack, advice, now)
     end
     if prefs.tooltipWarnings ~= false then
@@ -1706,8 +1761,12 @@ function UI.tooltipLines(tooltip, data)
     end
     local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
     local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
+    local way, open
+    if not view and prefs.tooltipRecommendation ~= false then
+        way, open = UI.common.tipWay(key, id, bound)
+    end
     local best, _, bestRoute, bestEntry, close =
-        recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan))
+        recommendation(UI.chainFor(key, id, chainAdvice, now, sellQty, crafts, plan), way)
     if view and U.finite(view.cost) and (view.qty or 0) > 0 then
         offerLines(view, section, line)
         if view.exit > 0 then
@@ -1741,6 +1800,9 @@ function UI.tooltipLines(tooltip, data)
         tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. best .. "|r", 0.9, 0.72, 0.3)
         if close and bestRoute == "auction" and why then
             tooltip:AddLine("    " .. why, 1, 1, 1, true)
+        end
+        if open then
+            tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
         end
     elseif not view and prefs.tooltipRecommendation ~= false and bestEntry and bestEntry.unlikely then
         tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. L("hold, nothing sells now") .. "|r", 0.9, 0.72, 0.3)
@@ -1786,7 +1848,7 @@ function UI.tooltipLines(tooltip, data)
         )
     end
     if prefs.tooltipStock ~= false then
-        UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice, (U.parseKey(key) or {}).id)
+        UI.common.tipStock(tooltip, section, lastSold, position, onSale, onSalePrice, (U.parseKey(key) or {}).id, key)
     end
     UI.tipCache = {
         key = key,

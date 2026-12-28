@@ -41,8 +41,8 @@ class FallbackTests(unittest.TestCase):
         run(BASE + '''putBag(0,1,30,1);F.UI.show('sell')
         assert(T.bestWay('i:30',30)=='unknown','the merchant list never acts on a guess')
         local r;for _,x in ipairs(F.UI.sellTable.rows) do if x.key=='i:30' and x:IsShown() then r=x end end
-        assert(r and r.cols[2]:GetText():find('?',1,true),'a greyed likely route: '..tostring(r and r.cols[2]:GetText()))
-        assert(r.cols[3]:GetText()~='-','a guessed profit: '..r.cols[3]:GetText())''')
+        assert(r and r.cols[3]:GetText():find('?',1,true),'a greyed likely route: '..tostring(r and r.cols[3]:GetText()))
+        assert(r.cols[4]:GetText()~='-','a guessed profit: '..r.cols[4]:GetText())''')
 
 
 class NotListedTests(unittest.TestCase):

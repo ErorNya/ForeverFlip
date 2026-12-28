@@ -52,7 +52,7 @@ class TooltipTests(unittest.TestCase):
         local h = market.history['c:10']
         h.sales = nil; M.recordSales(h, {[100] = 2}, 900, now); D.chanceCache = {}''' + TOOLTIP))
         # The same Est./day as the Deals column, marked "~", and why it is thin.
-        self.assertRegex(text, r'Estimated sales / day = ~[\d.]+')
+        self.assertRegex(text, r'Estimated sales / day = \(at \S+\)  ~[\d.]+')
         self.assertIn('too few scan pairs compared yet', text)
         self.assertNotIn('Sale chance to sell one', text)
 

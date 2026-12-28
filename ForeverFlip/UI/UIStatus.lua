@@ -1319,11 +1319,16 @@ local function fillFigures(w, key, h, now, imported)
     end
     local sale = usual and F.Deals.rateOf(key, h, usual, now) or {}
     local rate = not stale and sale.known and UI.dailyCell(sale.perDay, sale, true) or nil
+    -- The chart below counts what sold at any price, the rate only what sells at this one.
+    local sold = rate and F.Market.soldADay(h, now)
+    if sold and sold > (sale.perDay or 0) then
+        rate = string.format(L("%s of ~%s sold a day"), rate, UI.perDay(sold))
+    end
     local rows = {
         imported and { L("Auctionator median low"), U.money(imported.reference) }
             or { L("Cheapest in your last scan"), cheapest },
         { L("Usual price"), usual and U.money(usual) },
-        { L("Sales a day"), rate },
+        { rate and string.format(L("Est./day at %s"), U.money(usual)) or L("Est./day"), rate },
     }
     if stale then
         rows[1] = { UI.sentence(L("data out of date, not shown")), "" }

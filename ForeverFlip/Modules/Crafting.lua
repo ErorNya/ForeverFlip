@@ -89,6 +89,31 @@ local function validID(id)
     return U.finite(id) and id > 0 and math.floor(id) == id
 end
 
+-- The skill line of the profession a recipe belongs to (171 is Alchemy): the game's answer, or for a
+-- recipe saved before that was kept, the built-in list of WoW Forever. Kept with the recipe.
+local function lineFromGame(id)
+    local ask = C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoByRecipeID
+    local ok, info = pcall(ask or type, id)
+    if not ok or type(info) ~= "table" then
+        return nil
+    end
+    -- The profession itself, not its part of one expansion.
+    return validID(info.parentProfessionID) and info.parentProfessionID
+        or validID(info.professionID) and info.professionID
+        or nil
+end
+local lineless = {} -- recipes nothing knows the profession of, asked once a session
+function C.lineOf(id, r)
+    if not r or r.line or lineless[id] then
+        return r and r.line
+    end
+    local made = not F.AH.isRetail() and r.out and F.Static.recipeProducts(r.out)
+    local line = made and made[id]
+    r.line = type(line) == "table" and line[1] or line or lineFromGame(id)
+    lineless[id] = not r.line or nil
+    return r.line
+end
+
 local function personal(T)
     for _, key in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting" }) do
         if T[key] then
@@ -213,8 +238,10 @@ function C.learn()
             elseif validID(s.outputItemID) then
                 local r, slots = ingredients(s)
                 if r then
+                    lineless[id] = nil
                     saved[id] = {
                         name = type(s.name) == "string" and s.name or nil,
+                        line = lineFromGame(id) or saved[id] and saved[id].line,
                         out = s.outputItemID,
                         n = validID(s.quantityMin) and s.quantityMin or 1,
                         nMax = validID(s.quantityMax) and s.quantityMax
@@ -241,15 +268,49 @@ function C.learn()
     return n, loading
 end
 
--- Prices merchants ask, remembered from merchant windows (per unit).
+-- Prices merchants ask, remembered from merchant windows (per unit). The game's price is after the
+-- discounts of the character at the window, so each character keeps its own beside the shared one.
 function C.rememberMerchantPrice(id, unit)
     if F.db and U.finite(unit) and unit > 0 then
-        F.db.merchantPrices = F.db.merchantPrices or {}
         local price = math.floor(unit + 0.5)
-        if F.db.merchantPrices[id] ~= price then
-            F.db.merchantPrices[id] = price
-            C.priceChanged(id)
+        for _, owner in ipairs({ F.db, F.Engine.char() }) do
+            owner.merchantPrices = owner.merchantPrices or {}
+            if owner.merchantPrices[id] ~= price then
+                owner.merchantPrices[id] = price
+                C.priceChanged(id)
+            end
         end
+    end
+end
+
+-- How much less than the full price a merchant asked, in percent: what reputation and the legacy
+-- perks take off together. The least of the last DISCOUNTS_KEPT merchants is what one not visited yet is
+-- expected to give, because reputation counts only with its own faction. Nil before the first visit.
+C.DISCOUNTS_KEPT = 5
+function C.merchantDiscount()
+    local least
+    for _, e in pairs(F.Engine.char().discounts or {}) do
+        least = math.min(least or e.off, e.off)
+    end
+    return least
+end
+function C.rememberDiscount(npc, off, now)
+    local char, before = F.Engine.char(), C.merchantDiscount()
+    char.discounts = char.discounts or {}
+    char.discounts[npc] = { off = off, at = now }
+    local n, oldest = 0, nil
+    for name, e in pairs(char.discounts) do
+        n = n + 1
+        if not oldest or e.at < char.discounts[oldest].at then
+            oldest = name
+        end
+    end
+    if n > C.DISCOUNTS_KEPT then
+        char.discounts[oldest] = nil
+    end
+    if C.merchantDiscount() ~= before then
+        C.kept, C.few = nil, nil -- every supply costs another price now
+        F.Engine.changed()
     end
 end
 
@@ -280,31 +341,101 @@ function C.hidden(learnedFlag)
     return learnedFlag == false and (F.db.settings.hideUnlearned or false) and true or false
 end
 
+-- Seconds until the character can make the recipe again, nil when it can now.
+function C.waits(id, now)
+    local ready = (F.Engine.char().cooldowns or {})[id]
+    local left = ready and ready - (now or F.Engine.clock()) or 0
+    return left > 0 and left or nil
+end
+
+-- The recipes that wait for their cooldown, the first to be ready first: { id, name, left }.
+function C.waiting()
+    local out, now = {}, F.Engine.clock()
+    for id, r in pairs(recipes()) do
+        local left = C.waits(id, now)
+        if left then
+            out[#out + 1] = { id = id, name = r.name, left = left }
+        end
+    end
+    table.sort(out, function(a, b)
+        return a.left < b.left or a.left == b.left and a.id < b.id
+    end)
+    return out
+end
+
+-- The professions of the recipes the page can list, by name: { line, name, n = recipes }.
+function C.lines()
+    local names, found, out = {}, {}, {}
+    for _, p in ipairs(C.professions()) do
+        if p.line then
+            names[p.line] = p.name
+        end
+    end
+    local learnedMap = F.db.settings.hideUnlearned and C.learnedMap()
+    for id, r in pairs(recipes()) do
+        local line = (not learnedMap or learnedMap[id] ~= false) and C.lineOf(id, r)
+        if line then
+            found[line] = (found[line] or 0) + 1
+        end
+    end
+    local ask = C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID
+    for line, n in pairs(found) do
+        local name = names[line]
+        if not name then
+            -- One the character has given up: its recipes are still saved.
+            local ok, info = pcall(ask or type, line)
+            name = ok and type(info) == "table" and info.professionName or nil
+        end
+        out[#out + 1] = { line = line, name = name and name ~= "" and name or "#" .. line, n = n }
+    end
+    table.sort(out, function(a, b)
+        return a.name < b.name or a.name == b.name and a.line < b.line
+    end)
+    return out
+end
+
+-- The profession the player chose on the page. Each character has a choice of its own, and one
+-- without recipes left filters nothing.
+function C.craftLine()
+    local line = F.Engine.char().craftLine
+    for id, r in pairs(line and recipes() or {}) do
+        if C.lineOf(id, r) == line then
+            return line
+        end
+    end
+end
+
+-- `cooling`: count the recipes on cooldown as well.
+local function passes(id, line, now, cooling)
+    return (not line or C.lineOf(id, recipes()[id]) == line)
+        and (cooling or F.db.settings.craftHideCooldown == false or not C.waits(id, now))
+end
+
 function C.visibleCount()
     if F.db.settings.craftProfitOnly then
         -- The rows of the last reckoning: the chip of the page is drawn with every page.
         local kept = C.kept
-        return #C.profitable(kept and kept.owner == F.Engine.owner() and kept.rows or C.profits())
+        return #C.listed(kept and kept.owner == F.Engine.owner() and kept.rows or C.profits())
     end
-    local n = 0
+    local n, line, now = 0, C.craftLine(), F.Engine.clock()
     local learnedMap = F.db.settings.hideUnlearned and C.learnedMap()
     for id in pairs(recipes()) do
-        if not learnedMap or learnedMap[id] ~= false then
+        if (not learnedMap or learnedMap[id] ~= false) and passes(id, line, now) then
             n = n + 1
         end
     end
     return n
 end
 
--- The rows the page lists: with "Only with a profit" those that bring more than 0, and the recipe
--- `keep`, so that a price that moves does not take the selected one away.
-function C.profitable(rows, keep)
-    if not F.db.settings.craftProfitOnly then
-        return rows
-    end
-    local out = {}
+-- The rows the page lists: of the profession chosen, without those on cooldown, and with "Only with a
+-- profit" those that bring more than 0. The recipe `keep` stays, so that a price that moves does not
+-- take the selected one away.
+function C.listed(rows, keep, cooling)
+    local out, line, now = {}, C.craftLine(), F.Engine.clock()
+    local paying = F.db.settings.craftProfitOnly
     for _, row in ipairs(rows) do
-        if U.finite(row.profit) and row.profit > 0 or keep ~= nil and row.id == keep then
+        local pays = not paying or U.finite(row.profit) and row.profit > 0
+        if keep ~= nil and row.id == keep or pays and passes(row.id, line, now, cooling) then
             out[#out + 1] = row
         end
     end
@@ -442,12 +573,22 @@ C.VENDOR_MARKUP = 4
 
 -- What a merchant asks for one unit: the price seen, then the game's price of a profession supply
 -- (F.Static.supplies), else for the other reagents merchants sell an estimate and true.
+-- The character's own visits come first. A supply it has not seen costs the game's price less the discount
+-- it gets (C.merchantDiscount), which is the third answer.
 function C.merchantPrice(id)
+    local own = F.Engine.char().merchantPrices
+    if own and own[id] then
+        return own[id], false
+    end
+    local listed = not F.AH.isRetail() and F.Static.supplies[id]
+    local off = listed and C.merchantDiscount()
+    if off then
+        return math.floor(listed * (100 - off) / 100 + 0.5), false, off
+    end
     local seen = F.db.merchantPrices and F.db.merchantPrices[id]
     if seen then
         return seen, false
     end
-    local listed = not F.AH.isRetail() and F.Static.supplies[id]
     if listed then
         return listed, false
     end
@@ -458,6 +599,22 @@ function C.merchantPrice(id)
         end
     end
     return nil
+end
+
+-- Which of the two sells a unit for less when the auction house asks `auction`: "merchant", "auction" or
+-- "same", by how much, and what the merchant asks. Nil without a merchant, with a price that is only an
+-- estimate, or with the comparison switched off.
+function C.cheaperSource(id, auction)
+    if F.db.settings.merchantCompare == false or not U.finite(auction) or auction <= 0 then
+        return nil
+    end
+    local shop, estimated, off = C.merchantPrice(id)
+    if not shop or estimated then
+        return nil
+    end
+    auction = math.floor(auction + 0.5)
+    local where = shop < auction and "merchant" or shop > auction and "auction" or "same"
+    return where, math.abs(auction - shop), shop, off
 end
 
 -- Cost of one unit bought: the cheaper of the auction house and a merchant, and where from
@@ -1264,12 +1421,14 @@ end
 -- `products` at all: an enchant put on an item.
 local function bookCraft(r, products, used)
     local char = F.Engine.char()
-    local inputs = {}
+    local inputs, missing = {}, false
     local function spend(id, qty)
         local key = F.AH.keyFor(id)
-        if key and char.positions[key] then
+        local held = key and char.positions[key]
+        if held then
             inputs[#inputs + 1] = { key = key, qty = qty }
         end
+        missing = missing or not held or held.qty < qty
     end
     used = used or {}
     for _, slot in ipairs(recipeSlots(r)) do
@@ -1285,7 +1444,7 @@ local function bookCraft(r, products, used)
         spend(id, qty)
     end
     if #inputs > 0 then
-        F.Data.convert(char, "craft", inputs, products, F.Engine.clock())
+        F.Data.convert(char, "craft", inputs, products, F.Engine.clock(), missing)
     end
 end
 
@@ -1356,6 +1515,12 @@ function C.onCast(spellID)
     if type(r) ~= "table" or type(r.r) ~= "table" then
         return
     end
+    if C.COOLDOWN[spellID] then
+        -- The profession window says the exact time when it reads its recipes again (readCooldown).
+        local char = F.Engine.char()
+        char.cooldowns = char.cooldowns or {}
+        char.cooldowns[spellID] = F.Engine.clock() + C.COOLDOWN[spellID]
+    end
     local retail = F.AH.isRetail()
     local order = retail and C_CraftingOrders.GetClaimedOrder()
     -- What is made for a crafting order goes to the customer.
@@ -1377,6 +1542,10 @@ function C.onCast(spellID)
     end
     local products = {}
     addProduct(products, r.out, r.n or 1)
+    if products[1] then
+        -- A craft that makes two to four is booked as two: how many it made is not told here.
+        products[1].varies = (r.nMax or 1) > (r.n or 1) or nil
+    end
     bookCraft(r, products)
 end
 

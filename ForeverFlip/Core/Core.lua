@@ -2164,6 +2164,7 @@ function E.handle(event, ...)
             F.Merchant.learnBuyback()
             F.Merchant.learnLimited()
             F.Merchant.learnSellers()
+            F.Merchant.learnDiscount()
         else
             F.Merchant.settle(true)
         end

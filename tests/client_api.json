@@ -110,6 +110,8 @@
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
    "C_TradeSkillUI.CraftRecipe",
+   "C_TradeSkillUI.GetProfessionInfoByRecipeID",
+   "C_TradeSkillUI.GetProfessionInfoBySkillLineID",
    "C_TradeSkillUI.GetRecipeInfo",
    "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"
@@ -306,6 +308,8 @@
    "C_Timer.NewTicker",
    "C_TooltipInfo.GetItemByID",
    "C_TradeSkillUI.CraftRecipe",
+   "C_TradeSkillUI.GetProfessionInfoByRecipeID",
+   "C_TradeSkillUI.GetProfessionInfoBySkillLineID",
    "C_TradeSkillUI.GetRecipeInfo",
    "C_TradeSkillUI.GetRecipeQualityItemIDs",
    "C_TradeSkillUI.GetRecipeSchematic"

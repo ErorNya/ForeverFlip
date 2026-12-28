@@ -346,9 +346,9 @@ class SiteDemand(unittest.TestCase):
                 original(i,value,note)
             end
             UI.fillInsight(v,{key=key,qty=2,price=10},h,now)
-            assert(v.metrics[3]:GetText()=='~7 h' and label=='Site',v.metrics[3]:GetText())
+            assert(v.metrics[3]:GetText()=='~7 h' and label=='Site • at '..F.Util.money(100),label)
             UI.fillInsight(v,{key=key,qty=2,sellPrice=200},h,now)
-            assert(v.metrics[3]:GetText()=='~4.4 d' and label=='Site',v.metrics[3]:GetText())
+            assert(v.metrics[3]:GetText()=='~4.4 d' and label=='Site • at '..F.Util.money(200),label)
             UI.fillInsight(v,{key=key,qty=2,perDay=2},h,now)
             assert(v.metrics[3]:GetText()=='~1.0 d' and not label)
             UI.fillInsight(v,{key=key,qty=10,perDay=5.3e-17},h,now)

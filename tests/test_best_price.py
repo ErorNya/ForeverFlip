@@ -69,20 +69,20 @@ class BestPriceTests(unittest.TestCase):
         end
         UI.saleModes[1]:Click()
         UI.durations[3]:Click()
-        assert(read(3)=='10s' and read(5)=='50%',read(3)..' '..read(5))
+        assert(read(4)=='10s' and read(6)=='50%',read(4)..' '..read(6))
         UI.saleModes[2]:Click()
-        assert(read(3)=='15s' and read(5)=='33%',read(3)..' '..read(5))
+        assert(read(4)=='15s' and read(6)=='33%',read(4)..' '..read(6))
         UI.saleModes[3]:Click()
         assert(UI.saleModes[3]:GetText()=='Best' and UI.durations[4]:GetText()=='Best')
         edit(UI.sellCoins[2],'20')
         for _,b in ipairs(UI.saleModes) do assert(b.ffSlice.name=='seg') end
-        assert(read(3)=='20s' and read(5)=='25%',read(3)..' '..read(5))
+        assert(read(4)=='20s' and read(6)=='25%',read(4)..' '..read(6))
         UI.durations[2]:Click()
-        assert(read(3)=='20s' and read(5)=='8%',read(5))
+        assert(read(4)=='20s' and read(6)=='8%',read(6))
         edit(UI.sellQty,'5')
-        assert(read(5)=='33%',read(5))
+        assert(read(6)=='33%',read(6))
         UI.saleModes[1]:Click()
-        assert(U.parseMoney(UI.sellPrice:GetText())==1000 and read(3)=='10s')
+        assert(U.parseMoney(UI.sellPrice:GetText())==1000 and read(4)=='10s')
         assert(UI.saleModes[1].ffSlice.name=='seg-on')
         assert(not lastCall('PostCommodity'))
         """)
@@ -101,9 +101,9 @@ class BestPriceTests(unittest.TestCase):
         UI.durations[3]:Click()
         local w=row().bestWay
         assert(w.selected and w.plan and w.plan.price,'selected vendor preview has a plan')
-        assert(read(3)==U.plainMoney(w.plan.price),read(3)..' ~= '..U.plainMoney(w.plan.price))
-        assert(read(5):find(string.format('%d%%',math.floor(w.plan.chance*100+0.5)),1,true),read(5))
-        assert(read(3)~='87c','the row no longer shows the vendor price as the auction preview')
+        assert(read(4)==U.plainMoney(w.plan.price),read(4)..' ~= '..U.plainMoney(w.plan.price))
+        assert(read(6):find(string.format('%d%%',math.floor(w.plan.chance*100+0.5)),1,true),read(6))
+        assert(read(4)~='87c','the row no longer shows the vendor price as the auction preview')
         """)
 
     def test_real_book_prefers_middle_and_rewards_queue_position(self):
@@ -228,7 +228,7 @@ class BestPriceTests(unittest.TestCase):
             if it.id==30 then UI.selectSell(it) end
         end
         assert(UI.sellSelected.id==30 and not UI.sellManual)
-        assert(not row().bestWay.plan.manual and read(3)~='22s')
+        assert(not row().bestWay.plan.manual and read(4)~='22s')
         assert(UI.saleModes[3].ffSlice.name=='seg-on')
         assert(not lastCall('PostCommodity'))
         """)
@@ -245,7 +245,7 @@ class BestPriceTests(unittest.TestCase):
             local plan=row().bestWay.plan
             assert(plan.price==1700 and plan.hours==length)
             assert(plan.chance==D.saleChanceOf(k,1700,20,now,nil,length))
-            assert(read(3)=='17s' and plan.manual)
+            assert(read(4)=='17s' and plan.manual)
         end
         """)
 

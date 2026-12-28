@@ -9,8 +9,34 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Paid/each on Selling: what one unit cost you.** ~ marks an average, for units bought at different prices or bags that hold more than you
+  bought. A crafted item shows what its materials cost, and the materials from a disenchant share the price of the item. A dash means that no purchase is
+  known. Hover the price to see how it was counted and how much lost deposits add to each unit.
+- **Crafting lists one profession at a time.** The button All professions under the list opens a menu with yours. Each character keeps its own choice.
+- **Recipes on cooldown stay out of Crafting until they are ready.** The same menu shows them again, with the time left beside the name. This is on
+  after the update, so a transmute can be missing from the list: hover the button to see what is left out.
+- **You see whether a merchant or the auction house is cheaper.** Buy materials names the other price on each row and warns when it is lower, the shopping
+  list shows a cheaper merchant in green, and the item tooltip has A merchant asks with the difference. Forever Flip reads your discount from the prices
+  at the last five merchants you opened, so reputation and the Bartering perk are in it. In Retail it knows only prices you have seen. The switch is
+  Compare with merchants in Settings.
+
 ### Fixed
 
+- **A disenchanted item no longer loses its price.** If the game had not loaded the item yet, its price did not pass to the materials, so their
+  profit came out too high.
+- **The item tooltip, Selling and the merchant give one answer.** The tooltip could recommend a vendor for an item Selling sends to the auction house, so
+  the merchant was not offered it. For an item in your bags the tooltip now recommends what Best on Selling says.
+- **You are told when an item waits for your choice.** When the auction house and a vendor both pay, the item stays in your bags until you press Choose AH
+  or Choose vendor on Selling. Only Selling said so. Now the tooltip and the merchant window do too, and the merchant window names the items.
+- **Selling shows how many units go to the merchant.** If you bought only some of the units for a merchant, Best reads Vendor (6) and the note asks what to
+  do with the rest. It said Vendor for all of them, and the merchant took only those you bought for him.
+- **Best, Quick and Patient say when your minimum decides the price.** If sellers ask less than your minimum, all three ask that minimum, and the buttons seemed
+  not to work. Now the post bar says so, and hovering a button shows what your minimum has to return, lost deposits included.
+- **Every sales rate names its price.** Price history showed Sales a day ~0.9 while the chart showed hundreds sold and Selling showed 0, because each counted
+  at another price. Sales a day there is now Est./day at 12s 80c, as on the other pages, with all the units sold a day beside it. Sells in and the
+  item tooltip name their price too.
 - **Sell to vendor offers what Selling calls Vendor, also after lost deposits.** If you bought an item for a merchant, tried it on the auction house and
   lost deposits there, they counted as part of its price. It then seemed to sell at a loss, so the button left it out without a word. Those deposits
   are gone either way and no longer count here. Choosing Vendor on Selling now works for such stock too.

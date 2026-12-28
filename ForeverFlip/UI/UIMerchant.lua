@@ -232,8 +232,9 @@ function UI.common.merchantSaleTip(owner)
     local words = rawget(owner, "saleWords") or SALE_WORDS
     tip:SetOwner(owner, "ANCHOR_TOP")
     tip:SetText(L(words.title), 1, 1, 1, 1, true)
+    local wait = words == SALE_WORDS and UI.common.waitNote("\n")
     if not sale or #sale == 0 then
-        tip:AddLine(L(words.empty), 0.8, 0.8, 0.8, true)
+        tip:AddLine(wait or L(words.empty), 0.8, 0.8, 0.8, true)
         UI.tipShow(tip)
         return
     end
@@ -270,6 +271,10 @@ function UI.common.merchantSaleTip(owner)
     tip:AddDoubleLine(L("You receive"), U.money(total), 0.8, 0.8, 0.8, 1, 1, 1)
     tip:AddLine(" ")
     tip:AddLine(L(words.note), 0.8, 0.8, 0.8, true)
+    if wait then
+        tip:AddLine(" ")
+        tip:AddLine(wait, 0.8, 0.8, 0.8, true)
+    end
     UI.tipShow(tip)
 end
 function UI.common.leaveSaleTip(owner)
@@ -1431,6 +1436,10 @@ local function refreshSales(view, sale, kept, selling)
         #list > 0 and ""
             or view.keptMode and L("None of the kept items are in your bags. Return them on Selling, My items, Hidden.")
             or #gear > 0 and ""
+            or #F.Trade.waitingNames() > 0 and string.format(
+                L("Choose AH or vendor on Selling first: %s"),
+                table.concat(F.Trade.waitingNames(), ", ")
+            )
             or L("No item in your bags is worth more to a merchant.")
     )
     -- The total stands under the list; with nothing on it the line is there for the gear alone.
@@ -1469,20 +1478,25 @@ function UI.common.listOffer(o)
         L("Cost") .. " " .. U.money(math.ceil(o.unit * o.qty))
 end
 
--- What the player needs and the lists left in the bags (Trade.heldNames), as one text; nil with nothing left.
-function UI.common.heldNote(gap)
-    local names = F.Trade.heldNames()
+local function named(title, names, gap)
     if #names == 0 then
-        return nil, 0
+        return nil
     end
     local more = #names > 6 and ", …" or ""
-    return L("Left in your bags for a quest or an equipment set:") .. gap .. table.concat(
-        names,
-        ", ",
-        1,
-        math.min(6, #names)
-    ) .. more,
-        #names
+    return L(title) .. gap .. table.concat(names, ", ", 1, math.min(6, #names)) .. more
+end
+
+-- The items a merchant is not offered until the player chooses a way to sell them (Trade.waitingNames).
+function UI.common.waitNote(gap)
+    return named("Press Choose AH or Choose vendor on Selling, For sale, for:", F.Trade.waitingNames(), gap)
+end
+
+-- What the lists left in the bags and why, as one text, and how many items; nil with nothing left.
+function UI.common.heldNote(gap)
+    local names = F.Trade.heldNames()
+    local held = named("Left in your bags for a quest or an equipment set:", names, gap)
+    local wait = UI.common.waitNote(gap)
+    return held and wait and held .. gap .. wait or held or wait, #names + #F.Trade.waitingNames()
 end
 
 local function refreshOffers(view, offers)

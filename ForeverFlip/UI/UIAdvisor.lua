@@ -33,7 +33,7 @@ local VIEWS = {
     positions = {
         { "Name", nil, nil, "Stock you bought and have not sold." },
         { "Qty", 61.4, nil, "Units held." },
-        { "Cost each", 124.1, nil, "What one unit cost you.", money = true },
+        { "Cost each", 124.1, nil, "What one unit cost you, lost deposits included.", money = true },
         {
             "Sells at",
             115.9,

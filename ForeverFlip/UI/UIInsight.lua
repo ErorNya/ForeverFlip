@@ -1407,7 +1407,8 @@ local function observedTiming(view, h, now)
     }
 end
 
-function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
+-- `price`: the price `perDay` units a day sell at. Two windows showed ~1.1 d and >1 year for one item, each at its own.
+function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource, price)
     local setMetric = view.setMetric
     local timing = h and F.Market.timing(h, now)
     local observed = observedTiming(view, view and view.h or h, now)
@@ -1443,7 +1444,7 @@ function UI.insightFacts(view, h, now, qty, perDay, vendor, points, rateSource)
             or days < 1 / 24 and L("<1 h")
             or days < 1 and string.format(L("~%d h"), math.floor(days * 24 + 0.5))
             or string.format(L("~%.1f d"), days)
-        setMetric(3, shown, rateSource)
+        setMetric(3, shown, UI.common.atPrice(price, rateSource))
     else
         setMetric(3, "—")
     end
@@ -1603,13 +1604,13 @@ function UI.fillInsight(view, o, h, now)
     view.emptyText = not display and L("No prices in this range yet.") or nil
     -- A bid, spending limit or crafting cost is not a resale target. Only
     -- use an explicit sale price or the item's usual market price.
-    local perDay, sale = o.perDay, o.sale
+    local perDay, sale, at = o.perDay, o.sale, o.sellPrice
     if not o.vendor and not perDay and o.key and h and not imported then
         local price = o.sellPrice or F.Market.usual(h)
         if U.finite(price) and price > 0 then
             sale = F.Deals.rateOf(o.key, h, price, now, o.qty)
             if sale.known then
-                perDay = sale.perDay
+                perDay, at = sale.perDay, price
             end
         end
     end
@@ -1618,7 +1619,7 @@ function UI.fillInsight(view, o, h, now)
         local tint = sale.stale and UI.theme.rgb.dim or UI.theme.rgb.amber
         value:SetTextColor(tint[1], tint[2], tint[3])
     end
-    UI.insightFacts(view, h, now, o.qty, perDay, o.vendor, points, UI.rateSource(sale, true))
+    UI.insightFacts(view, h, now, o.qty, perDay, o.vendor, points, UI.rateSource(sale, true), at)
     view.estimate = not o.vendor and U.finite(perDay) and perDay > 0 and perDay or false
     view.paintView()
 end

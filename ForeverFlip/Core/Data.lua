@@ -86,6 +86,8 @@ D.DEFAULTS = {
     reviewLeads = true,
     hideUnlearned = false, -- Crafting: leave out recipes the character has not learned
     craftProfitOnly = false, -- Crafting: leave out recipes that bring no profit
+    craftHideCooldown = true, -- Crafting: leave out recipes until their cooldown is over
+    merchantCompare = true, -- say whether a merchant or the auction house sells an item for less
     -- The messages chat tab (Log.lua), which already reads a missing value as these.
     logEcho = { error = true }, -- categories also printed to the general chat
     logSound = true, -- a sound for an error
@@ -2169,6 +2171,7 @@ local function movement(lot, e, qty, amount)
         accounted = e.accounted,
         chain = e.chain,
         average = e.average ~= amount and e.average or nil,
+        mixed = e.mixed,
     })
 end
 
@@ -3187,7 +3190,8 @@ end
 -- remembers the way it was bought for (p.strategy, p.bought) so Selling keeps it (Trade.sellWay).
 -- `link`: kept with a lot of gear, whose key names its ending and not the item as the game shows it.
 -- `lotCost`: what the lot takes where it is not the position's cost (D.convert).
-function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link, lotCost)
+-- `mixed`: one purchase took units at several prices (D.paidEach).
+function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link, lotCost, mixed)
     local p = char.positions[key]
     if not p then
         p = { qty = 0, cost = 0, name = name, since = at }
@@ -3229,7 +3233,7 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
         source = source or (bid and "bid" or "buyout")
         local event = movement(
             into,
-            { at = at, kind = "buy", mode = mode, bid = bid, source = source, average = cost },
+            { at = at, kind = "buy", mode = mode, bid = bid, source = source, average = cost, mixed = mixed },
             qty,
             paid
         )
@@ -3288,22 +3292,53 @@ function D.sale(char, key, name, qty, amount, at)
     return cost
 end
 
--- Removes `qty` units at average cost; returns that cost.
+-- What one unit of the stock was paid for: the money, and whether that is an average. Lost deposits joined
+-- the stock's cost and are no price, so they come apart, in the third answer: { lost = deposits a unit,
+-- made = "craft" or "disenchant", partial = a material of it was never bought }. A product costs what
+-- its materials did. Nil when no purchase is known.
+function D.paidEach(char, key)
+    local p = char.positions[key]
+    local qty = p and p.qty or 0
+    if qty <= 0 then
+        return nil
+    end
+    local lost = math.min(p.lost or 0, p.cost or 0)
+    local each = ((p.cost or 0) - lost) / qty
+    local left, exact, why = qty, each == math.floor(each), { lost = lost / qty }
+    for _, lot in ipairs(openLots(char, key)) do
+        left = left - lot.left
+        if lot.chain then
+            local chain = type(char.chains) == "table" and char.chains[lot.chain] or {}
+            why.made, why.partial = chain.op or why.made, why.partial or chain.partial
+            exact = exact and chain.each == each and not chain.partial
+        else
+            exact = exact and lot.cost == each * lot.qty
+            for _, e in ipairs(lot.events or {}) do
+                exact = exact and (e.kind ~= "buy" or not e.mixed and e.amount == each * e.qty)
+            end
+        end
+    end
+    -- Units no purchase in the journal covers can have cost anything.
+    return each, not (exact and left <= 0), why
+end
+
+-- Removes `qty` units at average cost; returns that cost, and what of it is lost deposits.
 function D.takePosition(char, key, qty)
     local p = char.positions[key]
     if not p or p.qty <= 0 then
-        return 0
+        return 0, 0
     end
     qty = math.min(qty, p.qty)
-    local cost = math.floor(p.cost * qty / p.qty + 0.5)
+    local cost, lost = math.floor(p.cost * qty / p.qty + 0.5), 0
     if p.lost then
-        p.lost = p.lost - math.floor(p.lost * qty / p.qty + 0.5)
+        lost = math.floor(p.lost * qty / p.qty + 0.5)
+        p.lost = p.lost - lost
     end
     p.qty, p.cost = p.qty - qty, p.cost - cost
     if p.qty <= 0 then
         char.positions[key] = nil
     end
-    return cost
+    return cost, lost
 end
 
 -- Units of `key` leave their oldest lots for a chain. Each lot passes on what it cost with the deposits
@@ -3355,8 +3390,9 @@ end
 -- lots at the cost of those (lot.converted, lot.convertedCost and a movement of kind `op`). The outputs
 -- join the stock at the first and become a lot of their own (lot.chain) at the second, so their sale
 -- shows what the chain earned. No `outputs` at all: an enchant, which uses its materials up and makes no
--- item. Only held units count: none held, no chain (nil).
-function D.convert(char, op, inputs, outputs, at)
+-- item. Only held units count: none held, no chain (nil). `missing`: a material was used that was never
+-- bought, so the products cost more than is known.
+function D.convert(char, op, inputs, outputs, at, missing)
     local used, made = {}, {}
     for _, input in ipairs(inputs or {}) do
         local p = input.key and char.positions[input.key]
@@ -3380,34 +3416,53 @@ function D.convert(char, op, inputs, outputs, at)
         return nil
     end
     D.lots(char) -- the chains saved before are put in order first
+    -- The price of a product is exact only when that of each material is, and nothing shares it.
+    local exact = #made == 1 and not made[1].varies
+    for _, item in ipairs(used) do
+        local _, average, why = D.paidEach(char, item.key)
+        exact, missing = exact and not average, missing or why and why.partial
+    end
     char.chains = type(char.chains) == "table" and char.chains or {}
     local chain = chainToJoin(char.chains, char.chainSeq or 0, { op = op, at = at, inputs = used, outputs = made })
+    local begun = chain ~= nil
     if not chain then
         char.chainSeq = (char.chainSeq or 0) + 1
         chain = { id = char.chainSeq, op = op, at = at, cost = 0, inputs = {}, outputs = {} }
         char.chains[chain.id] = chain
         char.chains[chain.id - D.CHAINS] = nil
     end
-    local held, cost = 0, 0
+    local held, cost, lost = 0, 0, 0
     for _, item in ipairs(used) do
-        local average = D.takePosition(char, item.key, item.qty)
+        local average, deposits = D.takePosition(char, item.key, item.qty)
         item.cost, item.lots = useLots(char, item.key, item.qty, average, chain, at)
-        held, cost = held + average, cost + item.cost
+        held, cost, lost = held + average, cost + item.cost, lost + deposits
     end
     chain.cost = chain.cost + cost
+    local each = exact and (held - lost) / made[1].qty or nil
+    if not begun then
+        chain.each = each
+    elseif chain.each ~= each then
+        chain.each = nil -- the crafts of this run cost different amounts
+    end
+    chain.partial = chain.partial or missing and true or nil
     addItems(chain.inputs, used)
     local weights, total = {}, 0
     for i, o in ipairs(made) do
         weights[i] = (U.finite(o.value) and o.value > 0 and o.value or 1) * o.qty
         total = total + weights[i]
     end
-    local heldLeft, costLeft, products = held, cost, {}
+    local heldLeft, costLeft, lostLeft, products = held, cost, lost, {}
     for i, o in ipairs(made) do
         local last = i == #made
         local average = last and heldLeft or math.floor(held * weights[i] / total)
         local share = last and costLeft or math.floor(cost * weights[i] / total)
-        heldLeft, costLeft = heldLeft - average, costLeft - share
-        D.addPosition(char, o.key, o.name, o.qty, average, "flip", nil, at, nil, op, chain.id, nil, nil, share)
+        local deposits = last and lostLeft or math.floor(lost * weights[i] / total)
+        heldLeft, costLeft, lostLeft = heldLeft - average, costLeft - share, lostLeft - deposits
+        local p =
+            D.addPosition(char, o.key, o.name, o.qty, average, "flip", nil, at, nil, op, chain.id, nil, nil, share)
+        if deposits > 0 then
+            p.lost = (p.lost or 0) + deposits
+        end
         products[i] = { key = o.key, name = o.name, qty = o.qty, cost = share }
     end
     addItems(chain.outputs, products)

@@ -218,7 +218,7 @@ function UI.createShop(p)
                 "Vendor buy",
                 119.3,
                 nil,
-                "What a merchant charges per unit. A tilde marks an estimate.",
+                "What a merchant charges per unit. A tilde marks an estimate. Green is less than the cheapest lot.",
                 money = true,
             },
             {
@@ -530,10 +530,11 @@ function UI.common.shoppingRows(history)
                         or L(UI.classic and "watching" or "Watching")
                 )
                 local source = e.source or F.Shopping.sources(e.key, history, context)
-                setRowText(
-                    r.cols[5],
-                    source.merchant and (source.estimated and "~" or "") .. rowMoney(source.merchant) or "—"
-                )
+                local shop = source.merchant and (source.estimated and "~" or "") .. rowMoney(source.merchant) or "—"
+                if F.Crafting.cheaperSource((U.parseKey(e.key) or {}).id, e.cheap) == "merchant" then
+                    shop = UI.C.good .. shop:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r"
+                end
+                setRowText(r.cols[5], shop)
                 setRowText(r.cols[6], source.craft and "~" .. rowMoney(math.ceil(source.craft)) or "—")
                 if not UI.classic then
                     UI.shopTable.rowNote(r, UI.common.planNote(e.key))

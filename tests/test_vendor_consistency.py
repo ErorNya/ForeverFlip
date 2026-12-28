@@ -38,7 +38,7 @@ class VendorConsistencyTests(unittest.TestCase):
         assert(T.sellWay('c:10',10)=='craft')
         UI.show('sell');UI.sellSelected=F.AH.bagItems()[1];UI.refreshSell()
         local row=UI.sellTable.rows[1]
-        assert(row.cols[2]:GetText():find('Craft',1,true),row.cols[2]:GetText())
+        assert(row.cols[3]:GetText():find('Craft',1,true),row.cols[3]:GetText())
         assert(#T.vendorSellList()==0,'the merchant list must not sell a material whose recipe pays more')
         for _, item in ipairs(T.toPostAll()) do assert(item.key ~= 'c:10','the material must stay for crafting') end
         tooltipLines={};GameTooltip.itemLink=link(10)
@@ -51,7 +51,7 @@ class VendorConsistencyTests(unittest.TestCase):
         run(WOOL + '''UI.show('sell');UI.sellSelected=F.AH.bagItems()[1];UI.refreshSell()
         local row
         for _,r in ipairs(UI.sellTable.rows) do if r.key==key then row=r end end
-        assert(row and row.cols[2]:GetText():find('Vendor',1,true))
+        assert(row and row.cols[3]:GetText():find('Vendor',1,true))
         F.Data.market(F.db,F.Engine.scope()).scannedAt=now -- the tooltip needs a scan of today (T31)
         tooltipLines={};GameTooltip.itemLink=link(3530)
         for _,fn in ipairs(tooltipCalls) do fn(GameTooltip) end

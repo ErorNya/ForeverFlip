@@ -1113,6 +1113,7 @@ ForeverFlip.classicWindow(function()
 
         right.heading("In the game")
         right.switch("highlight", "Mark deals in the Buy tab", "Mark deals in the game's Buy tab")
+        right.switch("merchantCompare", "Compare with merchants", UI.common.COMPARE_TIP)
         right.switch(
             "merchantWindow",
             "Forever Flip merchant window",
