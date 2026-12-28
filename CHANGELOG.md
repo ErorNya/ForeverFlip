@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [3.9.0-beta.2] - 2026-12-28
+
 ### Added
 
 - **Send my scan to the community, in Settings → Scanning.** The button lights up after a full scan. It asks first, then reloads the interface,
@@ -4267,7 +4269,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.9.0-beta.1...HEAD
+[Unreleased]: ../../compare/v3.9.0-beta.2...HEAD
+[3.9.0-beta.2]: ../../compare/v3.9.0-beta.1...v3.9.0-beta.2
 [3.9.0-beta.1]: ../../compare/v3.8.0...v3.9.0-beta.1
 [3.8.0]: ../../compare/v3.8.0-beta.2...v3.8.0
 [3.8.0-beta.2]: ../../compare/v3.8.0-beta.1...v3.8.0-beta.2
