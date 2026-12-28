@@ -57,7 +57,7 @@ Form.HELP = {
     spendLimit = "Buying stops when the deals of one auction house visit reach it.",
     vendorMargin = "Vendor prices of deals count less by this safety margin.",
     leaveLots = "The dearest of the cheap units stay on the auction house for other buyers.",
-    sellMinReturn = "The least a sale brings over the real cost of the item: the price paid plus the deposits lost on reposts. Posts never go below it.",
+    sellMinReturn = "The least a sale brings over the price paid for the item. Deposits lost on reposts do not raise it. Posts never go below it.",
     minPricePercent = "The lowest price of a post, whatever others ask. 0 = only the cost of your stock limits it.",
     reserveShare = "The suggested quantity, Post next and Post all leave these units in your bags. Units on auction count as held. A quantity you type yourself is posted as typed.",
     stackShare = "One click posts at most this many units of an item. The next click posts the rest.",

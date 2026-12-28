@@ -892,9 +892,9 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   - **minimum:** one price step (1 copper on WoW Forever).
 - **Floor** (`T.floorFor`), the highest of:
   - the break-even price of the stock plus the least profit (`sellMinReturn`, 12% on Balanced): the price
-    that returns the real unit cost × 1.12 after the cut (`Market.breakEven`). The real cost is the
-    price paid plus the deposits lost on expired and cancelled posts and the cancel fees
-    (`Data.addCost`), so reposts never hide a loss;
+    that returns the price paid per unit × 1.12 after the cut (`Market.breakEven`). Deposits and cancel
+    fees already lost stay out (`Data.paidUnit`), because they are gone at any price and each failed post
+    would raise the next one. The profit of a sale still counts them (`Data.addCost`);
   - `minPricePercent` × the usual price, or the price typed there.
 - **Selling preference.** Close decisions favor the original Deals strategy. A fresh, reliable
   market check can redirect a purchase when its intended sale no longer pays or the alternative

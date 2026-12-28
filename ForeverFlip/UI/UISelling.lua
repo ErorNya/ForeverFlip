@@ -98,6 +98,14 @@ end
 -- The hover of "Approve once" on a posting button: every selling limit (F.Trade.overLimits) the post
 -- goes beyond, as Settings, Selling name them. `item` is named when the page has none selected.
 local FLOOR_LIMIT = { cost = "Minimum profit", percent = "Price floor", plan = "Site plan" }
+-- The setting an item's lowest price comes from, as "Minimum profit 8%". A value typed in money stays out,
+-- because its coins would break in capitals.
+local function floorSetting(item)
+    local s, _, source = F.db.settings, F.Trade.floorFor(item)
+    local key = source == "cost" and "sellMinReturn" or source == "percent" and "minPricePercent"
+    local share = key and F.Market.unit(s, key) ~= "exact" and " " .. UI.pct(s[key]) .. "%" or ""
+    return L(FLOOR_LIMIT[source] or "Price floor") .. share
+end
 function UI.common.limitText(over, price, item)
     local lines = {
         UI.C.gold .. L("Approve once") .. "|r" .. (item and "  " .. nameOf(item.key, item.link) or ""),
@@ -438,7 +446,7 @@ function UI.common.paidHover(row, cell)
         if why.lost >= 0.5 then
             say(
                 string.format(
-                    L("Lost deposits add %s to each. Your minimum price counts them, this column does not."),
+                    L("Lost deposits add %s to each. Neither this column nor your minimum price counts them."),
                     U.money(math.floor(why.lost + 0.5))
                 )
             )
@@ -1434,7 +1442,7 @@ local MODE_TIPS = {
     auto = "The most money for one listing. Compares the prices between the other sellers by Sale chance, lost deposits and what unsold stock is still worth.",
     patient = "The highest price likely to sell if you post again for 3 days, or one the item was at on half of the last 14 days.",
 }
--- Why a mode asks more than the market: the player's minimum, and what it has to bring back.
+-- Why a mode asks more than the market: the player's minimum, and the setting it comes from.
 function UI.common.minimumNote(item, plan)
     local note = string.format(
         L("Your minimum is %s, above the %s the market allows now."),
@@ -1443,20 +1451,26 @@ function UI.common.minimumNote(item, plan)
     )
     local p = F.Engine.char().positions[item.key]
     local _, source = F.Trade.floorFor(item)
-    if source == "cost" and p then
-        note = note
-            .. " "
-            .. string.format(
-                L("It returns the %s each one cost you, after the cut and with your minimum profit."),
-                U.money(math.floor(p.cost / p.qty + 0.5))
-            )
-        if (p.lost or 0) > 0 then
-            note = note
-                .. " "
-                .. string.format(L("%s of that cost is lost deposits."), U.money(math.floor(p.lost / p.qty + 0.5)))
-        end
+    local s = F.db.settings
+    local function setting(key)
+        return F.Market.unit(s, key) == "exact" and U.money(s[key]) or UI.pct(s[key]) .. "%"
     end
-    return note
+    local why
+    if source == "cost" and p then
+        why = string.format(
+            L("It returns the %s you paid for each after the cut, with your Minimum profit of %s (Settings > Selling)."),
+            U.money(math.floor(F.Data.paidUnit(p) + 0.5)),
+            setting("sellMinReturn")
+        )
+    elseif source == "percent" then
+        local exact = F.Market.unit(s, "minPricePercent") == "exact"
+        why = exact and L("It is your Price floor (Settings > Selling).")
+            or string.format(
+                L("It is your Price floor: %s of the usual price (Settings > Selling)."),
+                setting("minPricePercent")
+            )
+    end
+    return why and note .. " " .. why or note
 end
 function UI.common.modeTip(mode, item, qty)
     local text = L(MODE_TIPS[mode])
@@ -1905,7 +1919,11 @@ local function refreshSell(slice)
     end
     local plan = not hiddenView and UI.sellSelected and way(UI.sellSelected).plan
     local atMinimum = plan and not plan.manual and plan.minimum and plan.price == plan.minimum
-    local caption = UI.theme.caps(L(atMinimum and "Price per unit: your minimum" or "Price per unit"))
+    local caption = L("Price per unit")
+    if atMinimum then
+        caption = caption .. ": " .. floorSetting(UI.sellSelected)
+    end
+    caption = UI.theme.caps(caption)
     UI.sellPriceCaption:SetText(atMinimum and UI.C.warn .. caption .. "|r" or caption)
     local measured = UI.measure(UI.sellTable, UI.sellView, "Estimated gross", function(entry)
         if entry.away then

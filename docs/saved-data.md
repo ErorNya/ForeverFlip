@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`19`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. Migration 18 gives the settings and My profiles the checks of `Market.CHECKS` with the values they had in the code; settings equal to All Deals get that profile's values. Migration 19 moves settings equal to what Opportunity, Capital guard or Vendor hunter set in 3.7.0 to what the card sets now (`Rules.renewProfile`). A setting the old card did not have moves only from its start value. |
+| `schemaVersion` | number | Number of completed migrations (`20`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. Migration 18 gives the settings and My profiles the checks of `Market.CHECKS` with the values they had in the code; settings equal to All Deals get that profile's values. Migration 19 moves settings equal to what Opportunity, Capital guard or Vendor hunter set in 3.7.0 to what the card sets now (`Rules.renewProfile`). A setting the old card did not have moves only from its start value. Migration 20 takes the lost deposits of units already sold out of `positions[key].lost`, from the movements in `lots`. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -114,7 +114,7 @@ spend nothing.
 | `minROI` | `0.2` | Minimum resale return (profit / cost). |
 | `spendShare` | `0.8` | Share of the gold on hand one deal may use. |
 | `tellAuctions` | `true` | Chat lines when an auction is undercut or a cancelled one is back in the bags. |
-| `sellMinReturn` | `0.05` | Minimum return on selling owned stock over actual cost, including lost deposits. |
+| `sellMinReturn` | `0.05` | Minimum return on selling owned stock over the price paid. Lost deposits do not count. |
 | `itemShare` | `0.3` | Share of the gold one item may hold (stock plus the new resale). |
 | `duration` | `0` | `0` = Auto. Values 1 to 3 select a listing time from `auctionDurations` in ascending order. Changing this choice leaves the maximum used by Deals alone. |
 | `sniper` | `false` | Watch for deals between scans. |

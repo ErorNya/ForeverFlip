@@ -20,7 +20,7 @@ D.DEFAULTS = {
     minProfit = F.Market.THRESHOLDS.minProfit, -- copper per resale deal
     minROI = F.Market.THRESHOLDS.minROI, -- resale return on the money spent
     disenchantMaxLoss = F.Market.THRESHOLDS.disenchantMaxLoss, -- chance of a loss of a disenchant deal
-    sellMinReturn = 0.05, -- the least a sale of own stock brings over its real cost (price, lost deposits)
+    sellMinReturn = 0.05, -- the least a sale of own stock brings over the price paid
     spendShare = 0.8, -- share of the money on hand one deal may use
     -- 0 = automatic from the item's sales (the model's Auto), 1 = 2 h, 2 = 8 h, 3 = 24 h.
     duration = 0,
@@ -590,6 +590,54 @@ function D.reset(db)
     return fresh
 end
 
+-- Until 3.9.0-beta.2 a sale left the lost deposits of its units in p.lost of the stock that stayed (p.cost gave up
+-- their share), so the price paid came out too low. The movements of the purchases replay what stayed. Without all
+-- of them, each purchase gives up the share of the units it no longer holds.
+local EXITS = { sell = true, vendor = true, craft = true, disenchant = true }
+local function repairLost(char)
+    for key, p in pairs(char.positions) do
+        local held = type(p) == "table" and tonumber(p.qty) or 0
+        if held > 0 and (tonumber(p.lost) or 0) > 0 then
+            local events, left, share = {}, 0, 0
+            for _, lot in ipairs(char.lots) do
+                if type(lot) == "table" and lot.key == key then
+                    local open, sold = tonumber(lot.left) or 0, tonumber(lot.sold) or 0
+                    if open > 0 then
+                        left = left + open
+                        share = share
+                            + (tonumber(lot.lost) or 0) * open / (open + sold + (tonumber(lot.converted) or 0))
+                    end
+                    for _, e in ipairs(type(lot.events) == "table" and lot.events or {}) do
+                        events[#events + 1] = { e = e, at = tonumber(e.at) or 0, order = #events }
+                    end
+                end
+            end
+            table.sort(events, function(a, b)
+                if a.at ~= b.at then
+                    return a.at < b.at
+                end
+                return a.order < b.order
+            end)
+            local qty, lost = 0, 0
+            for _, row in ipairs(events) do
+                local e = row.e
+                local n = tonumber(e.qty) or 0
+                if e.kind == "buy" then
+                    qty = qty + n
+                elseif EXITS[e.kind] then
+                    n = math.min(n, qty)
+                    lost = n > 0 and lost - lost * n / qty or lost
+                    qty = qty - n
+                elseif qty > 0 then
+                    lost = lost + (tonumber(e.amount) or 0)
+                end
+            end
+            local kept = qty == held and lost or left == held and share or p.lost
+            p.lost = math.min(p.lost, math.floor(kept + 0.5))
+        end
+    end
+end
+
 -- Schema of ForeverFlipData: db.schemaVersion is the number of D.MIGRATIONS already applied. Each
 -- migration runs once, in order, from the file's version up; each is idempotent too (it keeps its
 -- own older marker), so a file without schemaVersion, written before migrations had numbers, is
@@ -769,6 +817,14 @@ D.MIGRATIONS = {
     -- Core tells the player once.
     function(db)
         db.profileMoved = F.Rules.renewProfile(db.settings)
+    end,
+    -- 20: the lost deposits of units already sold leave the stock (repairLost).
+    function(db)
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.positions) == "table" and type(c.lots) == "table" then
+                repairLost(c)
+            end
+        end
     end,
 }
 D.SCHEMA_VERSION = #D.MIGRATIONS
@@ -3292,6 +3348,11 @@ function D.sale(char, key, name, qty, amount, at)
     return cost
 end
 
+-- What a unit of the stock `p` was bought for, without the deposits its posts lost.
+function D.paidUnit(p)
+    return ((p.cost or 0) - math.min(p.lost or 0, p.cost or 0)) / p.qty
+end
+
 -- What one unit of the stock was paid for: the money, and whether that is an average. Lost deposits joined
 -- the stock's cost and are no price, so they come apart, in the third answer: { lost = deposits a unit,
 -- made = "craft" or "disenchant", partial = a material of it was never bought }. A product costs what
@@ -3303,7 +3364,7 @@ function D.paidEach(char, key)
         return nil
     end
     local lost = math.min(p.lost or 0, p.cost or 0)
-    local each = ((p.cost or 0) - lost) / qty
+    local each = D.paidUnit(p)
     local left, exact, why = qty, each == math.floor(each), { lost = lost / qty }
     for _, lot in ipairs(openLots(char, key)) do
         left = left - lot.left

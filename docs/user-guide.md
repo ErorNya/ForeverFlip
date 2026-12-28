@@ -549,7 +549,8 @@ back. Hidden items that are no longer in your bags stay listed there.
   deposits you may lose, and often stands just under a higher seller. **Patient** asks more: a price that likely sells if you post
   again for three days, or one the item was at on half of the last 14 days. Hover a button for its price now and
   the reason. The modes agree when only one price makes sense, and the hint says so.
-  If sellers ask less than your minimum, all three ask the minimum and the label above reads **Price per unit: your minimum**.
+  If sellers ask less than your minimum, all three ask the minimum and the label above names its setting, such as **Price per unit: Minimum profit 8%**.
+  Deposits you already lost do not raise it.
   Type your own price to clear the highlight. Changing the quantity or duration keeps your price and
   updates **Sale chance**. Pick a mode or another item to go back to suggestions.
   **Check price** reads the listings again. A price stays fresh for 5 minutes.

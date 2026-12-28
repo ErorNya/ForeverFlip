@@ -342,9 +342,9 @@ end
 function T.floorFor(item)
     local s = F.db.settings
     local position = char().positions[item.key]
-    -- The stock's real cost per unit (its price plus the deposits and cancel fees its posts lost,
-    -- Data.addCost) and the least margin a sale must bring over it (Settings, 5% by default).
-    local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, position.cost / position.qty), 1) or nil
+    -- The price paid per unit and the least margin a sale must bring over it (Settings, 5% by default). Deposits
+    -- its posts lost stay out: they are gone at any price, and with them each failed post raised the next one.
+    local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, F.Data.paidUnit(position)), 1) or nil
     local source = floor and "cost"
     local least = M.priceLimit(s, "minPricePercent", F.Deals.usualOf(item.key))
     least = least and U.stepUp(least)
@@ -453,7 +453,7 @@ function T.fallbackPrice(item)
     end
     local position = char().positions[item.key]
     if position and position.qty > 0 then
-        return math.floor(M.breakEven(position.cost / position.qty, 1) * 1.25), "cost"
+        return math.floor(M.breakEven(F.Data.paidUnit(position), 1) * 1.25), "cost"
     end
     local vendor = F.AH.vendorPrice(item.id)
     if vendor then

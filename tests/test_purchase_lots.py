@@ -32,13 +32,14 @@ class PurchaseLotTests(unittest.TestCase):
         T.onFailedPost('Linen Bag', 1)
         assert(c.positions['i:30'].lost == 300 and c.journal[#c.journal].amount == 300)''')
 
-    def test_the_floor_counts_lost_deposits_and_the_margin(self):
+    def test_the_floor_counts_the_price_and_the_margin_but_no_lost_deposits(self):
         run(LOTS + '''F.Data.addPosition(c, 'i:30', 'Linen Bag', 1, 20000, 'flip', 29900, now)
         F.Data.addCost(c, 'i:30', 1000, now)
         F.db.settings.sellMinReturn = 0.1
         local floor = T.floorFor({ key = 'i:30', kind = 'item' })
-        assert(floor == F.Market.breakEven(21000 * 1.1, 1), tostring(floor))
-        assert(F.Market.net(floor, 1) >= 21000 * 1.1)''')
+        assert(floor == F.Market.breakEven(20000 * 1.1, 1), tostring(floor))
+        assert(F.Market.net(floor, 1) >= 20000 * 1.1)
+        assert(c.positions['i:30'].cost == 21000, 'the profit of the sale still counts them')''')
 
     def test_old_trades_become_lots_from_the_journal(self):
         run(LOTS + '''c.lots = nil

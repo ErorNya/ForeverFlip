@@ -32,8 +32,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   or Choose vendor on Selling. Only Selling said so. Now the tooltip and the merchant window do too, and the merchant window names the items.
 - **Selling shows how many units go to the merchant.** If you bought only some of the units for a merchant, Best reads Vendor (6) and the note asks what to
   do with the rest. It said Vendor for all of them, and the merchant took only those you bought for him.
+- **Lost deposits no longer raise your minimum price.** Each failed post added its deposit to the price Best, Quick and Patient may not go below, so the next
+  one was dearer and sold even worse. An item bought for 9s 90c asked at least 18s 8c after one lost deposit of 6s each. Now it asks 11s 26c. The
+  journal and the profit still count what you lost.
 - **Best, Quick and Patient say when your minimum decides the price.** If sellers ask less than your minimum, all three ask that minimum, and the buttons seemed
-  not to work. Now the post bar says so, and hovering a button shows what your minimum has to return, lost deposits included.
+  not to work. Now the post bar names the setting, such as Minimum profit 8%, and hovering a button shows what it has to return.
 - **Every sales rate names its price.** Price history showed Sales a day ~0.9 while the chart showed hundreds sold and Selling showed 0, because each counted
   at another price. Sales a day there is now Est./day at 12s 80c, as on the other pages, with all the units sold a day beside it. Sells in and the
   item tooltip name their price too.
@@ -42,7 +45,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   are gone either way and no longer count here. Choosing Vendor on Selling now works for such stock too.
 - **Selling says Auction for stock bought for a merchant that cost more than he pays, if the auction house brings more.** It said Vendor for two weeks,
   and the merchant window did not offer the item.
-- **You hold in the item tooltip shows the lost deposits of the units you still have.** After you sold some, it kept the sum for all of them.
+- **You hold in the item tooltip shows the lost deposits of the units you still have.** After you sold some, it kept the sum for all of them. Stock you
+  already hold is corrected once at login.
 - **A sales recount no longer writes every item in one frame.** After a change to the sales formulas, the addon uses saved full scans
   to count sales again. One player saw the game freeze for 2.4 seconds about a minute after login. The addon now saves the results
   a few items at a time and puts the old figures back if the write fails.

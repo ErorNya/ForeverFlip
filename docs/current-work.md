@@ -80,7 +80,8 @@ The maintainer published the first beta on 26 December and the second on 28 Dece
   from a player's comment, both on 28 December. The discount is read from prices at merchants, because sources disagree on what a
   rank of Bartering gives. Not checked in the game.
 - Open: buying an item back from a merchant does not return it to the stock, so You hold counts too few and the journal keeps the sale.
-- Open: the minimum price counts deposits already lost, so each failed post raises it. Whether it should is the maintainer's decision.
+- The minimum price no longer counts deposits already lost, after the maintainer's Silithid Chitin stood at 18s 8c in a market of 11s on 28 December.
+  Schema 20 also corrects the lost deposits of stock sold in part before, or Paid/each showed 8s 10c for units bought at 9s 90c. Not checked in the game.
 - Three optional rows of the same list, asked for by the maintainer on 28 December: sounds for an undercut and an unsold auction (T215), several names
   with ; in the search line of Buy and the last 8 searches (T216). The searches are in the Modern Buy tab only, because Classic uses the game's own.
   The 24 December plan had left the sound of an unsold auction out. Not checked in the game.

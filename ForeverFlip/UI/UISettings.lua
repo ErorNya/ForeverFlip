@@ -250,7 +250,7 @@ local PURPOSE = {
     },
     ["Price protection"] = {
         "Required",
-        "Use minimum profit to cover cost, fees and lost deposits. The price floor protects you when a market drops. The higher minimum wins. Wait to leave the item in your bags instead of posting it at your floor.",
+        "Use minimum profit to cover the price paid and the fees. Deposits already lost do not count. The price floor protects you when a market drops. The higher minimum wins. Wait to leave the item in your bags instead of posting it at your floor.",
     },
     ["My auctions"] = {
         "Optional",
