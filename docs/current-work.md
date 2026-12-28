@@ -39,11 +39,17 @@ uses the same names as the welcome page and the Windows app.
 - [#19](https://github.com/ErorNya/ForeverFlip/pull/19). A change to the sales formulas triggers one recount per house with saved raw scans.
   The final write took 415 ms on one save outside the game. A player recorded a 2,404 ms frame in the game. The write now shares the
   replay's 4 ms frame budget. A failed write restores the previous figures so the next login can try again.
+- [#20](https://github.com/ErorNya/ForeverFlip/pull/20). The first tooltip for gear without measured sales could spend 62 ms
+  estimating what share of disappearing auctions sold. The background pass now prepares it as it reads prices. An early tooltip
+  and the hourly refresh use the same first 400 qualifying commodities. An older pass keeps a newer tooltip result.
 
 | Client | Checks still open on this build |
 |---|---|
-| WoW Forever | Time the first recount, reload midway through the write and check the saved sales and `/ff stats rollback` on a test profile. |
-| Retail | Time the first recount, reload midway through the write and check the saved sales and `/ff stats rollback` on a test profile. |
+| WoW Forever | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). |
+| Retail | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). |
+
+On a test profile, time the first recount, reload midway through the write and check saved sales and `/ff stats rollback`.
+Time the first gear tooltip both during and after the background pass. Compare the estimate again after an hour without a scan.
 
 ## In the 0x39 beta, not in a stable release
 

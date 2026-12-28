@@ -14,6 +14,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **A sales recount no longer writes every item in one frame.** After a change to the sales formulas, the addon uses saved full scans
   to count sales again. One player saw the game freeze for 2.4 seconds about a minute after login. The addon now saves the results
   a few items at a time and puts the old figures back if the write fails.
+- **The first tooltip for gear without sales data opens faster.** After login and after a scan, the addon estimates how many
+  missing auctions sold while it reads prices in the background. Once that finishes, the tooltip can use the estimate straight away.
+  When more than 400 commodities qualify, the hourly refresh now uses the same sample.
 
 ## [3.9.0-beta.2] - 2026-12-28
 

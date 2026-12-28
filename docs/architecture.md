@@ -491,8 +491,9 @@ or while a purchase is under way (`UI.common.simpleDeals`). `UI.common.releaseSi
    a string of `m.hz3`. A read or a write by field name loads it into the same table. Inside `Data.reading`
    the fields come from a scratch copy and the record stays unread. `Data.setCold(h, key, nil)` does not load a
    record that has no such field. Call `Data.thaw(h)` before `rawget` or `pairs`, or `Data.plainRecord(h)`
-   where nothing is changed. A walk that needs only part of a house takes its keys from `Data.sampleKeys`,
-   because each string is unpacked whole. `Data.restChunks` drops unpacked texts that were not read for a few minutes.
+   where nothing is changed. For a partial read prefer `Data.sampleKeys` because each string is unpacked whole.
+   `Deals.churnShare` uses `Data.keysOf(history).plain` so a tooltip, a background pass and the hourly refresh
+   all use the same first 400 qualifying commodities. `Data.restChunks` drops unpacked texts after a few idle minutes.
    A packed record left unused for `Data.FREEZE_AFTER` seconds keeps its strings compressed
    in `h.cz` (in memory only, through `Compat.deflate`). A read by field name, `Data.openHistory`
    and every logout step bring them back first. A full scan's records are packed as soon as its deals are shown
