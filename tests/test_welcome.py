@@ -180,7 +180,8 @@ class WelcomeTests(unittest.TestCase):
                     w.notes:GetScript('OnMouseWheel')(w.notes, -1)
                 until w.noteBox.offset == last
                 for _, row in ipairs(w.noteBox.wrapped) do assert(seen[row], row) end
-                local all = table.concat(w.noteBox.wrapped, ' '):gsub('%%s+', ' ')
+                -- Plain spaces only: on Windows %%s also takes a byte of the letter Р.
+                local all = table.concat(w.noteBox.wrapped, ' '):gsub(' +', ' ')
                 for _, entry in ipairs(entries) do
                     for _, line in ipairs(entry.lines) do
                         assert(all:find(F.Locale.text(line), 1, true), line)
