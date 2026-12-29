@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [3.9.0-beta.4] - 2026-12-29
+
 ### Added
 
 - **Sync has a Linux version.** Take `ForeverFlipSync-linux-x86_64` from the release, allow it to run and start it. **Install Sync…** under its Settings
@@ -4392,7 +4394,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.9.0-beta.3...HEAD
+[Unreleased]: ../../compare/v3.9.0-beta.4...HEAD
+[3.9.0-beta.4]: ../../compare/v3.9.0-beta.3...v3.9.0-beta.4
 [3.9.0-beta.3]: ../../compare/v3.9.0-beta.2...v3.9.0-beta.3
 [3.9.0-beta.2]: ../../compare/v3.9.0-beta.1...v3.9.0-beta.2
 [3.9.0-beta.1]: ../../compare/v3.8.0...v3.9.0-beta.1
