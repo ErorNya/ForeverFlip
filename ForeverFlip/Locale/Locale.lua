@@ -156,6 +156,8 @@ local function ukrainian() return {
     ["Place a bid of %s for one item?"] = "Зробити ставку %s за один предмет?",
     ["Bid at least the next bid and stay below the buyout."] = "Ставка має бути не нижче наступної ставки й нижче ціни викупу.",
     ["Each bid or buyout is for one auction."] = "Ставка чи викуп стосується одного лота.",
+    ["Price check only, not a purchase."] = "Лише перевірка ціни, не купівля.",
+    ["Only %d can be bought out."] = "Викупити можна лише %d.",
     ["Right-click an item in your bags to prepare a sale."] = "Клацніть правою кнопкою предмет у сумці для підготовки продажу.",
     ["In bags %d  •  Available %d"] = "У сумках %d  •  Доступно %d",
     ["No units available to post yet."] = "Поки немає предметів для виставлення.",

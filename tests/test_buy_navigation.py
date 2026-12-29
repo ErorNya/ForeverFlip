@@ -147,6 +147,132 @@ local function lot(id)
 end
 """
 
+BAGS = BUY + """
+addItem(71,'Runecloth Bag',18,'item')
+local bag=addAuction(71,5000,1,'First')
+addAuction(71,5000,1,'First')
+addAuction(71,5000,1,'First')
+addAuction(71,5100,1,'Second')
+addAuction(71,6000,1,'Third')
+addAuction(71,0,1,'Fourth').minBid=3200
+addAuction(71,10,1,'Me')
+input:SetText('Bag')
+search:Click()
+browseAnswer()
+label('Runecloth Bag').parent:Click()
+answer()
+-- What stands beside the Quantity box: the average, the total and the note.
+local function beside()
+    local out={}
+    for _,w in ipairs(widgets) do
+        if w.kind=='FontString' and w:IsVisible() and w.parent==quantityField().parent then out[#out+1]=w:GetText() end
+    end
+    return (table.concat(out,'|'):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r',''))
+end
+local NOTE='Price check only, not a purchase.'
+local function expect(typed,each,total,note)
+    if typed then quantityField():SetText(typed) end
+    local want='QUANTITY|AVG EACH|'..each..'|TOTAL|'..total..'|'..note
+    assert(beside()==want, tostring(typed)..': '..beside())
+end
+"""
+
+
+class PriceCheck(unittest.TestCase):
+    """The Quantity box of bags and other single auctions, asked for by a player on 29 December 2026.
+    It adds up the cheapest auctions and leaves the purchase alone: the server sells one per click."""
+
+    def test_the_cheapest_auctions_are_added_up(self):
+        run(BAGS + """
+        assert(visible('6 available'))
+        expect(nil,'50s','50s',NOTE)
+        expect('3','50s','1g 50s',NOTE)
+        expect('4','50s 25c','2g 1s',NOTE)
+        expect('5','52s 20c','2g 61s',NOTE)
+        expect('25','52s 20c','2g 61s','Only 5 can be bought out.\\n'..NOTE)
+        expect('','-','—',NOTE)
+        expect('0','-','—',NOTE)
+        -- The order of the table is the player's own.
+        local seller=label('SELLER').parent
+        seller:Click()
+        seller:Click()
+        expect('4','50s 25c','2g 1s',NOTE)
+        """)
+
+    def test_an_uneven_average_is_marked_as_rounded(self):
+        run(BAGS + """
+        addAuction(71,5001,1,'Fifth')
+        button('Refresh'):Click()
+        run(1)
+        answer()
+        quantityField():SetText('6')
+        assert(beside():find('AVG EACH|~',1,true),beside())
+        """)
+
+    def test_a_check_buys_nothing_and_buyout_still_takes_one(self):
+        run(BAGS + """
+        local request=lastCall('SendSearchQuery')
+        local offer=F.Deals.browseOffer
+        quantityField():SetText('4')
+        assert(F.Deals.browseOffer==offer and offer.qty==1 and offer.cost==5000)
+        assert(not lastCall('PlaceBid') and not T.op and lastCall('SendSearchQuery')==request)
+        button('Buyout'):Click()
+        assert(T.op.qty==1 and T.op.cost==5000 and lastCall('PlaceBid')[3]==5000)
+        T.onItemBought(T.op.auctionID)
+        UI.refreshHousePage()
+        assert(F.Engine.spent==5000)
+        -- The list is old after a purchase, so there is nothing to add up until Refresh.
+        expect(nil,'-','—',NOTE)
+        for i,a in ipairs(auctions) do if a==bag then table.remove(auctions,i) break end end
+        button('Refresh'):Click()
+        run(1)
+        answer()
+        assert(quantityField():GetText()=='4')
+        expect(nil,'52s 75c','2g 11s',NOTE)
+        """)
+
+    def test_ignored_sellers_are_left_out(self):
+        run(BAGS + """
+        F.Sellers.set('First',true)
+        expect('2','55s 50c','1g 11s',NOTE)
+        expect('3','55s 50c','1g 11s','Only 2 can be bought out.\\n'..NOTE)
+        """)
+
+    def test_auctions_without_a_buyout_have_no_price_to_add_up(self):
+        run(BAGS + """
+        for i=#auctions,1,-1 do if auctions[i].buyout>0 then table.remove(auctions,i) end end
+        button('Refresh'):Click()
+        run(1)
+        answer()
+        assert(visible('1 available'))
+        expect('5','-','—',NOTE)
+        """)
+
+    def test_only_single_auctions_have_the_note(self):
+        run(BAGS + """
+        quantityField():SetText('4')
+        button('Back'):Click()
+        assert(not visible(NOTE))
+        addItem(72,'Runecloth',8,'commodity')
+        addAuction(72,100,20)
+        input:SetText('Runecloth')
+        search:Click()
+        browseAnswer()
+        label('Runecloth').parent:Click()
+        run(1)
+        answer()
+        assert(quantityField():GetText()=='1' and not visible(NOTE) and button('Buy (2 clicks)'))
+        button('Back'):Click()
+        input:SetText('Bag')
+        search:Click()
+        browseAnswer()
+        label('Runecloth Bag').parent:Click()
+        run(1)
+        answer()
+        expect(nil,'50s','50s',NOTE)
+        """)
+
+
 class ListingControls(unittest.TestCase):
     def test_partial_pages_wait_for_throttle_and_do_not_create_partial_orders(self):
         run(BUY + """

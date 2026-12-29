@@ -9,6 +9,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **See what 25 bags cost before you buy the first one.** Open a bag, a piece of gear or any other single auction on Buy and type a number under the
+  list. It adds up the cheapest auctions and shows the total and the average price, and says so when fewer can be bought out. It is only a price check:
+  the game sells these one auction at a time, so Buyout still buys the one you chose.
+
 ### Fixed
 
 - **An update from 0x38 says which switches are gone.** If you had Repeat full scans, Check deals automatically, Keep scans for Forever Flip Sync or

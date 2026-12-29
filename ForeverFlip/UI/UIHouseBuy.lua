@@ -993,7 +993,7 @@ local function listingTables(view, selectLot)
         if not tables[kind] then
             local grid = {
                 frame = view.frame,
-                height = 478.5,
+                height = kind == "commodity" and 478.5 or 419.5, -- single auctions: the price check is under it
                 inset = 70,
                 top = 35.2,
                 offset = 0,
@@ -1028,24 +1028,64 @@ local function listingTables(view, selectLot)
     return showTable
 end
 
-local function listingForms(footer)
-    local function caption(parent, x, width, key)
-        local text = label(parent, x, 14, width, theme.caps(L(key)))
-        text:SetFontObject(theme.tracked("ForeverFlipBuyCaption", 9, colors.muted))
-        return text
+-- A Quantity box with the average and the total beside it.
+local function quantityLine(form)
+    local function caption(x, width, key)
+        label(form, x, 14, width, theme.caps(L(key))):SetFontObject(
+            theme.tracked("ForeverFlipBuyCaption", 9, colors.muted)
+        )
     end
-    local form = CreateFrame("Frame", nil, footer)
-    form:SetAllPoints()
-    caption(form, 15, 100, "Quantity")
+    caption(15, 100, "Quantity")
     local qty = field(form, 108, 10, 78, "1")
     qty:SetJustifyH("RIGHT")
     qty:SetNumeric(true)
     qty:SetMaxLetters(9)
-    caption(form, 212, 90, "Avg each")
+    caption(212, 90, "Avg each")
     local each = label(form, 304, 14, 144)
-    caption(form, 459, 76, "Total")
+    caption(459, 76, "Total")
     local total = label(form, 533, 14, 146)
     total:SetFontObject(theme.strong("ForeverFlipOrderCost", 13))
+    -- `n` units for `cost`; without a cost both are dashes.
+    local function show(cost, n)
+        each:SetText(cost and ((cost % n ~= 0 and "~" or "") .. money(cost / n)) or "-")
+        total:SetText(money(cost))
+    end
+    return qty, show
+end
+
+-- What a number of single auctions costs, cheapest first. The server sells them one per click, so this
+-- strip only adds up and says so: a total beside a quantity reads like an order.
+local function priceCheck(view)
+    local strip = panel(view.frame, 0, 498, 916, 51)
+    local qty, show = quantityLine(strip)
+    local note = label(strip, 690, 0, 214)
+    note:SetHeight(51)
+    note:SetJustifyH("RIGHT")
+    note:SetJustifyV("MIDDLE")
+    note:SetFontObject(theme.text("ForeverFlipPriceCheck", 11, colors.amber))
+    local function refresh(rows, scope)
+        local n, cost, have = tonumber(qty:GetText()) or 0, 0, 0
+        for _, lot in ipairs(rows and F.Sellers.buyRows(rows, "item", scope) or {}) do
+            local take = math.min(lot.qty, n - have)
+            cost, have = cost + take * lot.unit, have + take
+            if have >= n then
+                break
+            end
+        end
+        show(have > 0 and cost or nil, have)
+        local text = L("Price check only, not a purchase.")
+        if have > 0 and have < n then
+            text = string.format(L("Only %d can be bought out."), have) .. "\n" .. text
+        end
+        note:SetText(text)
+    end
+    return strip, qty, refresh
+end
+
+local function listingForms(footer)
+    local form = CreateFrame("Frame", nil, footer)
+    form:SetAllPoints()
+    local qty, showCost = quantityLine(form)
     local bidForm = CreateFrame("Frame", nil, footer)
     bidForm:SetAllPoints()
     local minimum = label(bidForm, 12, 14, 228)
@@ -1053,7 +1093,7 @@ local function listingForms(footer)
     local bidInput = field(bidForm, 248, 10, 153)
     bidInput:SetJustifyH("RIGHT")
     bidInput:SetMaxLetters(23)
-    return form, bidForm, qty, each, total, minimum, bidInput
+    return form, bidForm, qty, showCost, minimum, bidInput
 end
 
 local function buyListings(p, fav, close)
@@ -1096,7 +1136,8 @@ local function buyListings(p, fav, close)
     local feedback = label(view.frame, 0, 611, 916)
     feedback:SetFontObject(theme.text("ForeverFlipBrowseStatus", 11, colors.amber))
     feedback:SetWordWrap(false)
-    local form, bidForm, qty, each, total, minimum, bidInput = listingForms(footer)
+    local form, bidForm, qty, showCost, minimum, bidInput = listingForms(footer)
+    local check, checkQty, checkPrice = priceCheck(view)
     local function bidValue()
         local value = bidInput:GetText() or ""
         return U.parseMoney(value, true)
@@ -1250,6 +1291,7 @@ local function buyListings(p, fav, close)
         back:SetEnabled(true)
         form:SetShown(commodity)
         bidForm:SetShown(not commodity)
+        check:SetShown(not commodity)
         local valid = ready and ready == D.forPurchase(selected.key, "browse")
         local other = op and op ~= sent
         local busy = op and op.state == "awaiting"
@@ -1273,10 +1315,8 @@ local function buyListings(p, fav, close)
         end
         if commodity then
             local cost = quoted and op.cost or valid and ready.cost
-            local n = valid and ready.qty
             qty:SetEnabled(not busy and not other and rows and view.available > 0 or false)
-            each:SetText(cost and ((cost % n ~= 0 and "~" or "") .. money(cost / n)) or "-")
-            total:SetText(money(cost))
+            showCost(cost, valid and ready.qty)
             if quoted then
                 message = UI.quoteText(op)
             elseif valid and not message then
@@ -1284,6 +1324,7 @@ local function buyListings(p, fav, close)
                     string.format(L("Cheapest units first. Highest price per item %s."), U.tradeMoney(ready.maxUnit))
             end
         else
+            checkPrice(rows, scope)
             local bid = picked and picked.bid
             local value = bid and bidValue()
             local canBid, why = F.Bids.canBid(selected.key, bid, value)
@@ -1332,6 +1373,7 @@ local function buyListings(p, fav, close)
         draw = showTable(commodity and "commodity" or "item")
         if not refreshing then
             qty:SetText("1")
+            checkQty:SetText("1")
         end
         bidInput:SetText("")
         icon:SetTexture(S.icon(item.id))
@@ -1368,6 +1410,11 @@ local function buyListings(p, fav, close)
         if selected and commodity and rows and not (sent and sent.state == "awaiting") then
             reprice()
             view.refresh()
+        end
+    end)
+    checkQty:SetScript("OnTextChanged", function()
+        if selected and not commodity then
+            checkPrice(rows, scope)
         end
     end)
     bidInput:SetScript("OnTextChanged", function()

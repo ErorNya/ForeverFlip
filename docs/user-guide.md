@@ -96,6 +96,8 @@ checks and purchase confirmation.
   of weapons and armor is the item level. Click an item to open its listings, choose
   a lot and press **Buyout**, or **Buy** for a commodity after you type the quantity. The prices that quantity
   buys from are lit, and the last one is dimmer when you buy only a part of it. **Back** returns to the results. Right-click an item to keep it among your favorites.
+  Bags, gear and other single auctions have a **Quantity** box of their own under the list. It adds up that many of the cheapest auctions and shows the
+  total and the average price, without bid-only auctions and the sellers you ignore. It only checks the price: **Buyout** still buys the one auction you chose.
   The results stay while you look at another tab, until you search again or close the auction house. Before a search the list holds the prices
   of your last full scan, and the line under it says so. The number beside a category counts the items loaded so far. A **+** means that
   the auction house has more: scroll down to load them.

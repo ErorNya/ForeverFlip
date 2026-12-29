@@ -348,7 +348,7 @@ class BuyVersions(unittest.TestCase):
         assert(not visible('Northern Shortsword • View variants'))
         label(nature).parent:Click()
         assert(visible('Back') and not next(F.Shopping.orders))
-        assert(not visible('QUANTITY') and visible('CURRENT BID'))
+        assert(visible('Price check only, not a purchase.') and visible('CURRENT BID'))
         assert(not button('Buyout'):IsEnabled())
         assert(not visible('Buy','Button'))
         noPurchase()
