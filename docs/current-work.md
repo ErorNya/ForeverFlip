@@ -67,7 +67,8 @@ The maintainer asked for this beta on 29 December with the checks below still op
   asking price of a post for a loss. Sync, the site and Studio have their own fixes, listed in their changelogs and Studio's README.
   - The names of community price files change for realms with letters outside ASCII. The aggregator follows Sync's `main`. A Sync up to 0xAGb2 asks for
     the old name and would find no file for such a realm. On 29 December the data repository had no scan from one.
-  - The site and Studio on the VPS run the old code until they are deployed, `site/deploy/aucodex.nginx.conf` included.
+  - The VPS runs these fixes since 29 December: the site `8866bce` with this beta's `ffscan.py`, Studio `26d6b78` with the addon of `v3.9.0-beta.3`.
+    What ran before is kept on the server.
 - Fixes from the two outside audits of `76c1f7e` on 29 December: `output/full-audit-76c1f7e.bcc15y` and
   `output/deeper-audit-76c1f7e.LfE7zD` in the workspace. Every claim was run again with the audits' own scripts. The confirmed ones are fixed with
   tests: purchases without an answer, the limits at the click, trips, posting queues, letters of equal sales, buying back, crafts, Remove purchase,
