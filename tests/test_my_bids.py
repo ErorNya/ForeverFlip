@@ -270,5 +270,26 @@ class MyBidsTests(unittest.TestCase):
         assert(asked)''')
 
 
+class ShownAmountTests(unittest.TestCase):
+    def test_a_click_bids_no_more_than_the_row_showed(self):
+        run(BIDS + '''live(700, 650, 'Player-2')
+        UI.show('mybids'); UI.refresh()
+        UI.myBidTable.rows[1]:Click(); UI.refresh()
+        live(750, 700, 'Player-2') -- outbid again, not drawn yet
+        local ok, why = B.answer(77, 'rebid', 700)
+        assert(not ok and why == 'bid_changed' and not lastCall('PlaceBid'), tostring(why))
+        UI.refresh()
+        assert(B.answer(77, 'rebid', 750) and lastCall('PlaceBid')[3] == 750)''')
+
+    def test_the_buttons_pass_the_amount_they_show(self):
+        run(BIDS + '''live(700, 650, 'Player-2')
+        UI.show('mybids'); UI.refresh()
+        UI.myBidTable.rows[1]:Click(); UI.refresh()
+        local shown
+        B.answer = function(id, how, amount) shown = amount; return true end
+        UI.myBidAgain:Click()
+        assert(shown == 700, tostring(shown))''')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -53,7 +53,7 @@ class AccountingTests(unittest.TestCase):
     def test_settle_invoice_once_and_spend(self):
         self.check(
             '''
-            c.unknown={{at=now,key='i:30',name='Linen Bag',qty=1,cost=500,mode='flip'}}
+            c.unknown={{at=now,key='i:30',name='Linen Bag',qty=1,cost=500,mode='flip',visit=F.Engine.visit}}
             T.settle(1,true);T.onBuyerInvoice({item='Linen Bag',count=1,bid=500},link(30,'Linen Bag'))
             assert(c.positions['i:30'].qty==1 and F.Engine.spent==500)
             '''

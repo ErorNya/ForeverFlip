@@ -160,6 +160,23 @@ class BreakEvenTests(unittest.TestCase):
         end
         M.CUT=0.05''')
 
+    def test_a_percent_limit_lands_on_its_own_copper(self):
+        # In binary 540 / 1.08 is a hair below 500 and 900 * 1.08 a hair above 972.
+        run('''local M,U=ForeverFlip.Market,ForeverFlip.Util
+        for _,pct in ipairs({1,2,3,5,8,10,12,15,20,25,40,75}) do
+            local s={minProfit=0,minROI=pct/100,sellMinReturn=pct/100,settingsUnits={sellMinReturn='percent'}}
+            for i=1,100 do
+                for off=-1,1 do
+                    local v=i*(100+pct)+off
+                    assert(M.maxBuy(v,'auction',s)==math.floor(v*100/(100+pct)),v..' at '..pct)
+                    local cost=100*i+off
+                    local least=math.ceil(cost*(100+pct)/100)
+                    local p=M.breakEven(M.sellCost(s,cost),1)
+                    assert(M.net(p,1)>=least and (p==least or M.net(p-1,1)<least),cost..' at '..pct..' -> '..p)
+                end
+            end
+        end''')
+
 
 class EvaluateTests(unittest.TestCase):
     def test_a_deal_comes_without_a_reason(self):

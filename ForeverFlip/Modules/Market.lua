@@ -402,7 +402,13 @@ function M.sellCost(s, cost)
     if M.unit(s, "sellMinReturn") == "exact" then
         return cost + value
     end
-    return cost * (1 + value)
+    return M.tidy(cost * (1 + value))
+end
+
+-- Copper worked out with a percent, without the noise of binary fractions: 900 * 1.08 came out a hair above
+-- 972 and 540 / 1.08 a hair below 500, so a price or a bid at the limit went a whole step off.
+function M.tidy(copper)
+    return math.floor(copper * 10000 + 0.5) / 10000
 end
 
 -- A price limit of the Selling page (undercutPercent, minPricePercent, maxPricePercent) in copper:
@@ -513,9 +519,9 @@ function M.maxBuy(value, route, s, perUnit)
     local minProfit, minROI = M.resaleFloors(s)
     local byReturn = value / (1 + math.max(0, minROI))
     if perUnit then
-        return math.floor(byReturn)
+        return math.floor(M.tidy(byReturn))
     end
-    return math.floor(math.min(value - minProfit, byReturn))
+    return math.floor(M.tidy(math.min(value - minProfit, byReturn)))
 end
 
 local function qtyAbove(buckets, price)

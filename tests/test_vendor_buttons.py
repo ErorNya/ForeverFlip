@@ -41,6 +41,18 @@ class StopVendorTests(unittest.TestCase):
         assert(not T.sellingToVendor(), 'the sale ended')
         assert(#soldToVendor == sent, 'nothing more sent after Stop: ' .. #soldToVendor)''')
 
+    def test_a_stack_the_merchant_did_not_answer_is_not_sent_again_after_stop(self):
+        run(GEAR + '''local sent = 0
+        C_Container.UseContainerItem = function() sent = sent + 1 end
+        MerchantFrame:Show(); fire('MERCHANT_SHOW')
+        T.sellUnusableGear()
+        local first = sent
+        D.stopAll()
+        assert(first > 0 and T.sellingToVendor(), 'the sent stacks can still sell')
+        for _ = 1, 100 do run(0.1); if not T.sellingToVendor() then break end end
+        assert(not T.sellingToVendor() and sent == first, 'sent after Stop: ' .. sent - first)
+        assert(not next(ForeverFlip.db.refused or {}), 'one try does not tell what a merchant refuses')''')
+
     def test_a_queued_stack_whose_late_answer_sold_it_is_booked(self):
         run(SLOW + '''D.stopAll()
         assert(not T.vendorJob, 'nothing left to wait for')

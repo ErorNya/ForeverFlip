@@ -431,6 +431,8 @@ local function bookVendorSale(job, v)
             qty = qty,
             amount = amount,
             profit = amount - cost,
+            -- The price is what the merchant was expected to pay, until the buyback list shows it.
+            sold = { qty = v.count, price = v.price, guess = true },
         })
     end
 end
@@ -470,7 +472,7 @@ local function dropQueue(job)
 end
 
 -- One sent stack as a merchant transaction: booked once it left its slot; not taken in time, it
--- is sent again (up to 3 tries) or counted as not sold; the merchant closed, it stays unsold.
+-- is sent again (up to 3 tries) or counted as not sold; the merchant closed or the sale stopped, it stays unsold.
 local function sendStack(job, v)
     job.out = job.out + 1
     F.Compat.useBagItem(v.bag, v.slot)
@@ -487,12 +489,13 @@ local function sendStack(job, v)
         end,
         onGiveUp = function(_, closing)
             job.out = job.out - 1
-            if not closing and v.tries < 3 then
+            if not closing and not job.stopped and v.tries < 3 then
                 table.insert(job.queue, 1, v) -- not taken: sent again
                 return
             end
             F.Merchant.cancelExpectedSale(v.id, v.count)
-            if not closing then
+            -- After Stop a stack with tries left says nothing about the merchant: it only stays in the bags.
+            if not closing and v.tries >= 3 then
                 job.failed = job.failed + 1
                 -- Three tries over a stack the merchant never took: it does not buy the item. Its
                 -- deals go with it, so it is not bought again for a merchant that refuses it.
@@ -583,12 +586,14 @@ function T.sellJunk()
     return startVendorJob(T.junkList, "junk")
 end
 
--- Stop (Deals.stopAll): nothing more is sent; the stacks already sent are booked by the next steps.
+-- Stop (Deals.stopAll): nothing is sent any more, not even a stack the merchant did not take the first time. Those
+-- he did take are booked by the next steps.
 function T.stopVendor()
     local job = T.vendorJob
     if not job then
         return
     end
+    job.stopped = true
     dropQueue(job)
     if job.out == 0 then
         finishVendorJob(job)

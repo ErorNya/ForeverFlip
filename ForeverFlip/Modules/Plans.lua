@@ -177,20 +177,28 @@ function P.find(key, scope)
 end
 
 -- Units bought for a plan's item by every character of the account (the journal keeps 500 entries
--- each, so a very old plan can count fewer).
+-- each, so a very old plan can count fewer). A purchase without an answer (Trade.keepUnknown) may have
+-- gone through and counts until it is settled.
 function P.bought(planID, itemID)
     if not boughtOf then
         boughtOf = {}
         local chars = F.db and type(F.db.chars) == "table" and F.db.chars or {}
         for _, c in pairs(chars) do
-            local journal = type(c) == "table" and type(c.journal) == "table" and c.journal or {}
-            for _, e in ipairs(journal) do
+            local function count(e)
                 -- A player's own plan was once written here as its table (3.7.0-beta.3).
-                local item = e.kind == "buy" and e.plan and type(e.plan) ~= "table" and U.parseKey(e.key)
+                local item = e.plan and type(e.plan) ~= "table" and U.parseKey(e.key)
                 if item then
                     local k = e.plan .. ":" .. item.id
                     boughtOf[k] = (boughtOf[k] or 0) + (tonumber(e.qty) or 1)
                 end
+            end
+            for _, e in ipairs(type(c) == "table" and type(c.journal) == "table" and c.journal or {}) do
+                if e.kind == "buy" then
+                    count(e)
+                end
+            end
+            for _, u in ipairs(type(c) == "table" and type(c.unknown) == "table" and c.unknown or {}) do
+                count(u)
             end
         end
     end

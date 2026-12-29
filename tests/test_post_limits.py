@@ -206,7 +206,43 @@ class LimitTests(unittest.TestCase):
         local item, qty, unit, over = T.limitedPost(ready, kept)
         assert(item and item.key == 'c:10' and qty == 20 and unit == 149 and over[1].id == 'floor', tostring(unit))
         assert(not T.postNext())
-        assert(T.postNext('c:10') and posted() == 20)
+        local shown = { item = item, qty = qty, price = unit }
+        price('c:10', 120)
+        local ok, why = T.postNext(shown)
+        assert(not ok and why == 'post_changed' and posted() == nil, 'only the price the button showed: ' .. tostring(why))
+        shown.price = 119
+        assert(T.postNext(shown) and posted() == 20)
+        """)
+
+    def test_a_price_that_changed_under_the_button_is_shown_first(self):
+        run(BASE + r"""
+        T.wayFree = function() return true end
+        putBag(0, 1, 10, 20)
+        F.Data.addPosition(c, 'c:10', 'Linen Cloth', 20, 10000, 'flip', 150, now)
+        price('c:10', 150)
+        s.belowMin = 'hold'
+        UI.show('sell:sale'); UI.refresh()
+        assert(UI.postNext:GetText() == 'Approve once' and UI.postNext.approve.price == 149)
+        T.rememberPrice('c:10', { { unit = 120, qty = 100 } })
+        UI.postNext:Click()
+        assert(posted() == nil and F.Engine.message == 'post_changed', tostring(F.Engine.message))
+        UI.refresh()
+        assert(UI.postNext.approve.price == 119)
+        UI.postNext:Click()
+        local qty, each = posted()
+        assert(qty == 20 and each == 119, tostring(each))
+        """)
+
+    def test_the_least_price_covers_the_cut_of_the_whole_lot(self):
+        # The cut is rounded down to the copper: one unit at 19 pays none of it, 26 of them pay 24.
+        run(BASE + r"""
+        T.wayFree = function() return true end
+        s.sellMinReturn = 0
+        local function floor(kind, key) return (T.floorFor({ key = key, kind = kind })) end
+        F.Data.addPosition(c, 'c:10', 'Linen Cloth', 26, 26 * 19, 'flip', 40, now)
+        F.Data.addPosition(c, 'i:30', 'Linen Bag', 26, 26 * 19, 'flip', 40, now)
+        assert(floor('commodity', 'c:10') == 20 and F.Market.net(20, 26) == 494)
+        assert(floor('item', 'i:30') == 19, 'items sell one by one')
         """)
 
     def test_an_item_within_the_limits_goes_first(self):
@@ -219,7 +255,7 @@ class LimitTests(unittest.TestCase):
         local ready, kept = T.toPost()
         assert(#ready == 1 and ready[1].key == 'c:10' and #kept == 1 and kept[1].key == 'i:30', #ready .. ' ' .. #kept)
         assert(T.limitedPost(ready, kept) == nil, 'the cloth can still be posted')
-        assert(T.postNext('i:30') == false, 'a stale approval posts nothing')
+        assert(T.postNext({ item = kept[1], qty = 1, price = 90000 }) == false, 'a stale approval posts nothing')
         """)
 
 

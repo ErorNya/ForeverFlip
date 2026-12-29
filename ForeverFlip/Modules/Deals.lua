@@ -148,10 +148,25 @@ function D.spendable()
     return limit and math.min(wallet, limit - (F.Engine.spent or 0)) or wallet
 end
 
+-- What purchases without an answer cost (Trade.keepUnknown). They may have gone through, so the limits count
+-- them until the player or their mail settles them.
+local function unanswered(counts)
+    local cost = 0
+    for _, u in ipairs(F.Engine.char().unknown or {}) do
+        if counts(u) then
+            cost = cost + (u.cost or 0)
+        end
+    end
+    return cost
+end
+
 -- One item may hold at most this share of the money (in stock plus the new purchase).
-local function itemRoom(key)
+function D.itemRoom(key)
     local p = F.Engine.char().positions[key]
-    return math.max(0, D.itemBudget() - (p and p.cost or 0)), p and p.qty or 0
+    local waiting = unanswered(function(u)
+        return u.key == key
+    end)
+    return math.max(0, D.itemBudget() - (p and p.cost or 0) - waiting), p and p.qty or 0
 end
 
 -- How far the scan estimate of sales is trusted for an item, from own results: stock bought a
@@ -209,13 +224,18 @@ function D.medianSpent(now)
         from = math.floor(now / 86400) * 86400
         to = from + 86400
     end
-    local spent = 0
-    for _, e in ipairs(F.Engine.char().journal) do
-        if e.kind == "buy" and e.strategy == "median" and (e.at or 0) >= from and (e.at or 0) < to then
-            spent = spent + (e.amount or 0)
+    local spent, char = 0, F.Engine.char()
+    for _, list in ipairs({ char.journal, F.Data.earlierToday(char, from, to) }) do
+        for _, e in ipairs(list) do
+            if e.kind == "buy" and e.strategy == "median" and (e.at or 0) >= from and (e.at or 0) < to then
+                spent = spent + (e.amount or 0)
+            end
         end
     end
     return spent
+        + unanswered(function(u)
+            return u.strategy == "median" and (u.at or 0) >= from and (u.at or 0) < to
+        end)
 end
 
 -- Copper the resale below the median may still spend: the day's limit less today's
@@ -339,7 +359,7 @@ local function saleBook(ctx)
 end
 
 local function evaluation(g, history, now, slice)
-    local room, held = itemRoom(g.key)
+    local room, held = D.itemRoom(g.key)
     local saleCap, s = F.Market.saleCap(history), settings()
     local cap, neverSold = resaleCap(g.market, history, saleCap, s)
     return {
@@ -3446,19 +3466,12 @@ local function observe(key, kind, rows, searchKey)
     end
 end
 
--- The search Stop ended with its answer still on the way. That answer is of a check the player called
--- off: taken for a search of theirs (D.learn), it marked the deal checked and lit Buy.
-local dropped
+-- An answer to a search Stop ended, or to one sent at another auction house, while the item was not searched
+-- again since, by the player or here. Taken for a search of the player's (D.learn), it marked the deal
+-- checked and lit Buy: after Stop, or with another house's price.
 local function lateAnswer(itemID)
-    if not dropped then
-        return false
-    elseif clock() - dropped.at > F.AH.FOREIGN_WAIT then
-        dropped = nil
-        return false
-    end
-    local last = F.AH.lastItemSearch
-    -- The item was searched again since, by the player or here: the listings are of that search.
-    return dropped.id == itemID and not (last and last.id == itemID and last ~= dropped.search)
+    local house = F.AH.searchedAt[itemID]
+    return F.AH.calledOff[itemID] or house ~= nil and house ~= F.Engine.scope()
 end
 
 -- Search results arrived (commodity: itemID; item or gear: item key table).
@@ -3766,7 +3779,7 @@ function D.clear()
     if active and (active.phase == "browse" or active.phase == "prices") then
         browseLeft(active) -- its answer may still come, as after a timeout
     elseif active and not active.waitKey then
-        dropped = { id = active.item.id, at = clock(), search = F.AH.lastItemSearch }
+        F.AH.calledOff[active.item.id] = true
     end
     if active or requests[1] or background then
         F.Log.trace(

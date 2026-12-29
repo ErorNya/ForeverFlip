@@ -593,6 +593,7 @@ local function import(over, rest, job)
     local revisions = type(data.revisions) == "table" and data.revisions or {}
     local accepted, unchanged, now = {}, {}, F.Engine.clock()
     local saleInputs, saleStamps, salesOf = {}, {}, {}
+    local rejected = {} -- houses with a scan that did not arrive whole
     -- The same scans as at the last import that ran to its end, every one of them merged since: the
     -- history already holds them and the community's sales made of them. Each login decoded all
     -- twelve again (720 MB of tables, thousands of frames) to merge nothing.
@@ -667,6 +668,7 @@ local function import(over, rest, job)
                     end
                     if not bodies[i] then
                         complete = false
+                        rejected[own] = true
                     elseif not site then
                         current[id] = bodies[i]
                     end
@@ -815,9 +817,11 @@ local function import(over, rest, job)
             }
         end
         -- A site pack a logout cut short continues at the item it stopped at (R.stopImport), when
-        -- it is the same pack: same scan, revision and length, and the record's month unchanged.
+        -- it is the same pack: same scan, revision, length and content, and the record's month unchanged.
         local resumes = type(F.db.importResume) == "table" and F.db.importResume or {}
-        local resumeKey = site and full and table.concat({ raw, at, full, #text, tostring(market.siteAt) }, "|")
+        local resumeKey = site
+            and full
+            and table.concat({ raw, at, full, #text, tostring(body), tostring(market.siteAt) }, "|")
         for key in pairs(resumes) do
             -- Only the entry of this exact pack: an older pack of the house starts over.
             if type(key) ~= "string" or key ~= resumeKey and key:sub(1, #raw + 1) == raw .. "|" then
@@ -842,6 +846,7 @@ local function import(over, rest, job)
         -- A sale compares two scans. For longer series, keep just the source
         -- offsets until the pair is due, even when Sync supplied it out of order.
         local units = not hasSales and #inputs <= 2 and {} or nil
+        reading.unknown = units
         local reader = not (hasSales or units)
             and { body = reading.body, pos = reading.pos, snap = { history = snap.history, items = {} } }
         local ctx, why, finished
@@ -874,6 +879,7 @@ local function import(over, rest, job)
                             ctx.sales = salesOf[scope]
                         end
                         ctx.resumeKey = resumeKey
+                        ctx.failedBefore = resume and resume.failed
                         if resume then
                             ctx.merged, ctx.resumed = resume.merged, resume.merged
                         end
@@ -891,8 +897,8 @@ local function import(over, rest, job)
                 count = count + n
                 for i = 1, n do
                     local it = snap.items[i]
-                    if units and it.key and U.finite(it.n) then
-                        units[it.key] = it.n
+                    if units and it.key then
+                        units[it.key] = U.finite(it.n) and it.n or false
                     end
                     snap.items[i] = nil
                 end
@@ -995,7 +1001,7 @@ local function import(over, rest, job)
         if not accepted[scope] then
             local market = F.db.markets[scope]
             market.siteSalesRevision = nil
-            if not R.communitySales(market.history, list, over, rest) then
+            if not R.communitySales(market.history, list, over, rest, rejected[scope]) then
                 complete = false
             end
         end
@@ -1174,7 +1180,7 @@ function R.startImport()
         if not ok then
             -- Where it stopped is in the job's own stack, which is gone once the job is dropped.
             local told, stack = pcall(debugstack or tostring, job, 1, 6, 0)
-            R.stopImport()
+            R.stopImport(true)
             F.Engine.changed()
             error(tostring(err) .. (debugstack and told and " | " .. tostring(stack) or ""), 0)
         elseif coroutine.status(job) == "dead" then
@@ -1231,7 +1237,9 @@ function R.step()
 end
 
 -- Logout in the middle: the scan half merged is not held as merged, so the next login takes it.
-function R.stopImport()
+-- `failed`: an error in an item ended it. The next import tries that item once more, then leaves it out, so
+-- one bad item does not keep the rest of the pack away.
+function R.stopImport(failed)
     local ctx = R.merging
     if ctx and F.db and F.db.sharedSeen then
         F.db.sharedSeen[ctx.snap.scope .. "@" .. ctx.snap.at] = nil
@@ -1239,10 +1247,16 @@ function R.stopImport()
     -- A site pack continues where it stopped: the items merged so far are saved with the records.
     if ctx and F.db and ctx.resumeKey and ctx.batchStart then
         F.db.importResume = type(F.db.importResume) == "table" and F.db.importResume or {}
+        local done = math.max(0, ctx.i - 1)
+        local place = ctx.batchStart .. ":" .. done
+        if failed and ctx.failedBefore == place then
+            done, failed = done + 1, false
+        end
         F.db.importResume[ctx.resumeKey] = {
             pos = ctx.batchStart,
-            skip = math.max(0, ctx.i - 1),
+            skip = done,
             merged = ctx.merged,
+            failed = failed and place or nil,
         }
     end
     if R.job then
@@ -1274,11 +1288,13 @@ local function setCommunity(entry, value)
     return false
 end
 
-function R.communitySales(history, list, over, rest)
+-- `partial`: a scan of the house did not arrive whole, so an item these scans say nothing about keeps the
+-- figure it has. So does an item with a damaged row, whose count is unknown (false).
+function R.communitySales(history, list, over, rest, partial)
     table.sort(list, function(a, b)
         return a.at < b.at
     end)
-    local sold, hours = {}, {}
+    local sold, hours, unknown = {}, {}, {}
     local function counts(point)
         if point.units then
             return point.units
@@ -1300,9 +1316,13 @@ function R.communitySales(history, list, over, rest)
             local before, after = previous or counts(a), counts(b)
             previous = after
             for key, n in pairs(before) do
-                local remaining = after[key] or 0
-                sold[key] = (sold[key] or 0) + math.max(0, n - remaining)
-                hours[key] = (hours[key] or 0) + dt / 3600
+                local remaining = after[key]
+                if n == false or remaining == false then
+                    unknown[key] = true
+                else
+                    sold[key] = (sold[key] or 0) + math.max(0, n - (remaining or 0))
+                    hours[key] = (hours[key] or 0) + dt / 3600
+                end
                 if over and over() then
                     rest()
                 end
@@ -1317,7 +1337,11 @@ function R.communitySales(history, list, over, rest)
         -- figure. Only items seen selling are kept: the saved file has a limit (Data.fitSave).
         if type(entry) == "table" then
             local h, s = hours[key], sold[key] or 0
-            if not setCommunity(entry, h and s > 0 and { s = s, h = math.floor(h * 10 + 0.5) / 10 } or nil) then
+            local figure = h and s > 0 and { s = s, h = math.floor(h * 10 + 0.5) / 10 } or nil
+            if (partial or unknown[key]) and entry.community then
+                figure = entry.community
+            end
+            if not setCommunity(entry, figure) then
                 complete = false
             end
         end

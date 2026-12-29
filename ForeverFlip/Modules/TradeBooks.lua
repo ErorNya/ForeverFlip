@@ -324,6 +324,29 @@ function T.repairCrafts()
     end
 end
 
+-- The purchase without an answer (T.keepUnknown) this letter can belong to: the one of the same units and price,
+-- else one it is a part of, as an order can arrive in several letters. A letter with more units, more money or
+-- a dearer unit than the order had is another purchase of the item.
+local function unknownOf(c, inv, count)
+    local lower, part = string.lower(inv.item), nil
+    local each = (inv.bid or 0) / math.max(1, inv.count or 1)
+    for i, u in ipairs(type(c.unknown) == "table" and c.unknown or {}) do
+        local qty, cost = u.qty or 1, u.cost or 0
+        if
+            string.lower(u.name or "") == lower
+            and count <= qty
+            and (inv.bid or 0) <= cost
+            and each <= (u.maxUnit or cost)
+        then
+            if inv.count == qty and inv.bid == cost then
+                return i
+            end
+            part = part or i
+        end
+    end
+    return part
+end
+
 -- A buyer invoice (the mail with an item bought on the auction house). A won bid closes the bid;
 -- a purchase Forever Flip made is only matched; any other purchase (the game's Buy tab, another
 -- addon) is booked as stock bought elsewhere ("other": counted, never posted automatically).
@@ -333,15 +356,11 @@ function T.onBuyerInvoice(inv, link)
     -- A purchase kept as unknown (no answer in 30 seconds) went through after all: this is its
     -- mail. It is booked as Forever Flip's purchase, at its own cost, mode and exit, and is no
     -- longer listed to settle (else "It was bought" would book it a second time).
-    local lower, i = string.lower(inv.item), 1
-    while count > 0 and type(c.unknown) == "table" and c.unknown[i] do
-        if string.lower(c.unknown[i].name or "") == lower then
-            T.settle(i, true)
-            F.Engine.notify("bought")
-            count = takeAwaited(c, inv.item, count)
-        else
-            i = i + 1
-        end
+    local i = count > 0 and unknownOf(c, inv, count)
+    if i then
+        T.settle(i, true)
+        F.Engine.notify("bought")
+        count = takeAwaited(c, inv.item, count)
     end
     if count <= 0 then
         F.Engine.changed()
@@ -373,8 +392,9 @@ function T.onBuyerInvoice(inv, link)
 end
 
 -- Something was sold to a merchant without Forever Flip's button (seen in the buyback list): stock
--- of it is booked as a vendor sale. `each` is what the merchant paid for one.
-function T.onVendorSale(key, qty, each)
+-- of it is booked as a vendor sale. `each` is what the merchant paid for one, `sold` the stack as the
+-- buyback list shows it ({ qty, price }; nil when a full list hides it).
+function T.onVendorSale(key, qty, each, sold)
     -- Sold by hand: a mark of the anti-undercut (T.fight "vendor") is done with, also for an item
     -- without stock (else the next stock of it, bought for resale, would go to the merchant).
     if type(F.db.toVendor) == "table" then
@@ -396,6 +416,7 @@ function T.onVendorSale(key, qty, each)
         qty = qty,
         amount = amount,
         profit = amount - cost,
+        sold = sold,
     })
     F.Engine.changed()
     return true
@@ -543,6 +564,7 @@ function T.recount()
     if done then
         c.recount = T.RECOUNT
         recountDue = nil
+        F.Plans.changed() -- purchases of a plan may have turned out to be returns
         F.Engine.changed()
     end
 end

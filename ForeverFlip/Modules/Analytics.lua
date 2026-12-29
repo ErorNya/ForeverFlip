@@ -234,36 +234,42 @@ function A.results(days, now, scope, hourFilter)
         end
         -- Units sold on the auction house per hour of the local day (0-23), for the chart of when
         -- things sell.
+        local function count(e)
+            if r.hours then
+                addEntry(r, e)
+                local h = math.min(24, math.floor((e.at - rangeStart) / 3600) + 1)
+                addEntry(r.hours[h], e)
+            end
+            local sale = e.kind == "sell" or e.kind == "vendor"
+            local hour
+            if e.kind == "sell" and e.at and date then
+                hour = tonumber(date("%H", e.at))
+                if hour and r.saleHours[hour] then
+                    r.saleHours[hour] = r.saleHours[hour] + (e.qty or 1)
+                end
+            end
+            local profit = sale and (e.profit or 0) or nil
+            if LOSS[e.kind] and e.key and U.finite(e.profit) then
+                -- A deposit or fee lost while none of the item was held left its profit at once
+                -- (Data.addCost) and the entry carries that as its profit; one lost on stock joined
+                -- the stock's cost and counts with the sale.
+                profit = e.profit
+            end
+            if profit and e.key then
+                recordItem(byItem, e, sale, profit)
+                if selected and hour == hourFilter then
+                    recordItem(selected, e, sale, profit)
+                end
+            end
+        end
+        -- Today is counted from the entries alone, those that left the journal since midnight included.
+        for _, e in ipairs(r.hours and F.Data.earlierToday(c, rangeStart, rangeStop) or {}) do
+            count(e)
+        end
         local index = A.journalBlocks(c, rangeStart, rangeStop)
         for _, block in ipairs(index and index.blocks or {}) do
             for i = block.first, block.last do
-                local e = c.journal[i]
-                if r.hours then
-                    addEntry(r, e)
-                    local h = math.min(24, math.floor((e.at - rangeStart) / 3600) + 1)
-                    addEntry(r.hours[h], e)
-                end
-                local sale = e.kind == "sell" or e.kind == "vendor"
-                local hour
-                if e.kind == "sell" and e.at and date then
-                    hour = tonumber(date("%H", e.at))
-                    if hour and r.saleHours[hour] then
-                        r.saleHours[hour] = r.saleHours[hour] + (e.qty or 1)
-                    end
-                end
-                local profit = sale and (e.profit or 0) or nil
-                if LOSS[e.kind] and e.key and U.finite(e.profit) then
-                    -- A deposit or fee lost while none of the item was held left its profit at once
-                    -- (Data.addCost) and the entry carries that as its profit; one lost on stock joined
-                    -- the stock's cost and counts with the sale.
-                    profit = e.profit
-                end
-                if profit and e.key then
-                    recordItem(byItem, e, sale, profit)
-                    if selected and hour == hourFilter then
-                        recordItem(selected, e, sale, profit)
-                    end
-                end
+                count(c.journal[i])
             end
         end
     end
@@ -998,8 +1004,11 @@ function A.realm(back, now)
     local out = { gold = 0, before = 0, stock = 0, chars = 0 }
     for owner, days in pairs(F.db.gold or {}) do
         if onRealm(owner, realm) and type(days) == "table" then
-            local latest, latestDay, past, pastDay
+            local latest, latestDay, past, pastDay, first, firstDay
             for d, v in pairs(days) do
+                if not firstDay or d < firstDay then
+                    first, firstDay = v, d
+                end
                 if not latestDay or d > latestDay then
                     latest, latestDay = v, d
                 end
@@ -1009,7 +1018,8 @@ function A.realm(back, now)
             end
             out.chars = out.chars + 1
             out.gold = out.gold + (latest or 0)
-            out.before = out.before + (past or latest or 0)
+            -- First seen since then: its first amount, as the chart counts it (A.goldDays).
+            out.before = out.before + (past or first or 0)
         end
     end
     for owner, c in pairs(F.db.chars or {}) do

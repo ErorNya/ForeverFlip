@@ -190,6 +190,19 @@ local function trackListing(snap, id, key, price, qty, expires)
     snap.rows[index] = { key = key, price = price, qty = qty, expires = expires }
 end
 
+-- Whether a gear auction shows another ending than the listing. Only a name the game gave with the auction
+-- counts: without one its key is made of the item's own name, which every ending shares.
+local function anotherEnding(a, l)
+    local name = a.title or U.linkName(a.link)
+    if not name or name == "" or not l.name or a.key == l.key then
+        return false
+    end
+    return U.keyName(name) ~= U.keyName(l.name)
+end
+
+-- Auctions the game reported as created that no list of the player's auctions showed yet, by ID (T.onSale).
+T.unlisted = {}
+
 function T.onAuctionCreated(auctionID)
     local l = T.lastPost
     if not l or clock() - l.at > 30 or not U.finite(auctionID) or auctionID < 1 or auctionID % 1 ~= 0 then
@@ -228,6 +241,7 @@ function T.onAuctionCreated(auctionID)
         end
     end
     l.ids[#l.ids + 1] = auctionID
+    T.unlisted[auctionID] = { key = l.key, scope = l.scope, at = clock(), qty = l.auctions == 1 and l.qty or 1 }
     if auctionID and l.scope and l.hours then
         local snap = listingSnapshot(char(), l.scope, false)
         trackListing(snap, auctionID, l.key, l.price, l.auctions == 1 and l.qty or 1, l.at + l.hours * 3600)
@@ -485,6 +499,12 @@ function T.onOwned()
             end
         end
     end
+    for id, post in pairs(T.unlisted) do
+        -- A list asked for before the post does not hold it yet.
+        if byId[id] or clock() - post.at > 60 or complete ~= false and T.ownedAsked and T.ownedAsked > post.at then
+            T.unlisted[id] = nil
+        end
+    end
     local shortBy, now, cancelled = nil, clock(), {}
     for _, l in ipairs(c.listings) do
         local here = l.scope == nil or l.scope == scope
@@ -492,7 +512,7 @@ function T.onOwned()
         for i = #(l.ids or {}), 1, -1 do
             local id = l.ids[i]
             local a = byId[id]
-            if a and item and a.id ~= item.id then
+            if a and item and (a.id ~= item.id or item.kind == "gear" and anotherEnding(a, l)) then
                 table.remove(l.ids, i)
             elseif here then
                 named[id] = true
@@ -667,9 +687,23 @@ end
 function T.noRepost(key)
     if T.hidden(key) then
         return "kept"
+    elseif not F.Shopping.blocked(key) then
+        return nil
     end
+    -- Of an ignored item only the stock bought to resell is posted (T.toPost). What was bought to use, to
+    -- disenchant or for a merchant stays in the bags unless its way is the auction house now.
     local p = char().positions[key]
-    return F.Shopping.blocked(key) and not (p and (p.qty or 0) > 0) and "ignored" or nil
+    if not p or (p.qty or 0) <= 0 or p.mode == "shop" or p.mode == "other" then
+        return "ignored"
+    end
+    local way = "auction"
+    if p.mode == "disenchant" then
+        way = T.routeChoice(key)
+    elseif p.mode == "vendor" then
+        local item = U.parseKey(key)
+        way = T.routeChoice(key) or item and T.sellWay(key, item.id, p.qty)
+    end
+    return way ~= "auction" and "ignored" or nil
 end
 
 -- Undercut own auctions worth reposting: the repost price would still reach the item's floor.

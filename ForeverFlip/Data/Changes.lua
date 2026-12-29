@@ -6,6 +6,21 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.9.0-beta.3",
+        lines = {
+            "Selling shows what one unit cost you under Paid/each, also when you crafted or disenchanted it.",
+            "Crafting lists one profession at a time and leaves out recipes on cooldown. The button under the list changes both.",
+            "Buy materials, the shopping list and the item tooltip say whether a merchant or the auction house is cheaper.",
+            "Lost deposits no longer raise your minimum price, and Best, Quick and Patient say when your minimum decides the price.",
+            "A purchase without an answer counts toward your limits until you settle it in the Journal, so you do not pay twice.",
+            "Confirm, Bid again and Approve once take only the price you saw. If it changed, they ask you to look again.",
+            "What you bought for a trip stays in your bags until you reach the other auction house.",
+            "An item you buy back from a merchant returns to your stock at the price you paid.",
+            "Two sales of the same item for the same price stay two sales, also after a reload or with a full mailbox.",
+            "Today counts every sale of the day, and a craft keeps the cost of its materials.",
+        },
+    },
+    {
         version = "3.9.0-beta.2",
         lines = {
             "A full scan starts only when you press the button, and the button counts down after another addon's scan too.",

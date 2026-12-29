@@ -19,6 +19,22 @@ fullScan()
 
 
 class CraftingTests(unittest.TestCase):
+    def test_an_item_still_loading_leaves_no_material_or_product_out(self):
+        for missing in (11, 12):
+            with self.subTest(missing=missing):
+                run(SETUP + '''local F = ForeverFlip
+                local c, D = F.Engine.char(), F.Data
+                for id = 10, 12 do addItem(id, 'Item ' .. id, 1, 'commodity') end
+                c.recipes = { [900] = { name = 'Bar', out = 12, n = 1, nMax = 1, learned = true, r = { { 10, 1 }, { 11, 1 } } } }
+                D.addPosition(c, 'c:10', 'Ore', 1, 100, 'flip', nil, now)
+                D.addPosition(c, 'c:11', 'Coal', 1, 200, 'flip', nil, now)
+                items[%d].cached = false
+                fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'craft-1', 900)
+                items[%d].cached = true
+                fire('ITEM_KEY_ITEM_INFO_RECEIVED', %d); run(2)
+                assert(not c.positions['c:10'] and not c.positions['c:11'], 'both materials are used')
+                assert(c.positions['c:12'].cost == 300, c.positions['c:12'].cost)''' % ((missing,) * 3))
+
     def test_recipes_are_learned_when_the_profession_window_opens(self):
         run(CRAFT + '''fire('TRADE_SKILL_SHOW')
         local c=F.Data.char(F.db,F.Engine.owner());local r=c.recipes[2963]

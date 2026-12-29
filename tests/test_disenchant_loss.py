@@ -142,7 +142,30 @@ class OwnResultTests(unittest.TestCase):
         F.Engine.char().positions[key] = { qty = 1, cost = 500, mode = 'disenchant' }
         F.Log.say = function() end
         disenchant({ 10940, 1 }, { 11083, 2 })
-        assert(booked and booked.from[1].key == key and #booked.to == 2)''')
+        run(F.Crafting.KIND_WAIT + 1) -- the game never says what kind of item the two are
+        assert(booked and booked.from[1].key == key and #booked.to == 2)
+        assert(booked.to[1].key == 'c:10940' and booked.to[2].key == 'c:11083', tostring(booked.to[1].key))''')
+
+    def test_a_material_still_loading_gets_its_share_of_the_cost(self):
+        run(LOSS + '''local c = F.Engine.char()
+        for id = 10, 14 do addItem(id, 'Item ' .. id, 1, 'commodity') end
+        F.Data.addPosition(c, 'c:10', 'Item', 1, 1000, 'disenchant', nil, now)
+        items[14].cached = false
+        DE.chain({ id = 10, link = link(10) }, { [13] = 1, [14] = 1 })
+        assert(c.positions['c:10'], 'booked only when both are known')
+        items[14].cached = true
+        fire('ITEM_KEY_ITEM_INFO_RECEIVED', 14); run(2)
+        assert(not c.positions['c:10'] and c.positions['c:13'] and c.positions['c:14'], 'both are stock')
+        assert(c.positions['c:13'].cost + c.positions['c:14'].cost == 1000)''')
+
+    def test_a_logout_books_what_still_waits(self):
+        run(LOSS + '''local c = F.Engine.char()
+        for id = 10, 14 do addItem(id, 'Item ' .. id, 1, 'commodity') end
+        F.Data.addPosition(c, 'c:10', 'Item', 1, 1000, 'disenchant', nil, now)
+        items[14].cached = false
+        DE.chain({ id = 10, link = link(10) }, { [13] = 1, [14] = 1 })
+        fire('PLAYER_LOGOUT')
+        assert(not c.positions['c:10'] and c.positions['c:14'].cost + c.positions['c:13'].cost == 1000)''')
 
     def test_retail_learns_every_material(self):
         run(RetailTests.RETAIL + LEARN + '''gear[40] = { 2, 197, 4, 11 }

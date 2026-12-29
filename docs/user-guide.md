@@ -429,7 +429,8 @@ vendor deals** never sells an item whose average cost is above the vendor price.
 If the game does not answer within 30 seconds, the purchase is kept as **unknown**. Settle it on the
 [Journal](#journal-and-profit) page with **It was bought** or **Not bought**. The chat line *You won
 an auction for ...* tells you which one is right. When the game says so, Forever Flip settles the
-purchase by itself.
+purchase by itself. Until then its gold and units count toward your limits, the shopping list and its plans, because
+you may already have paid. **Not bought** gives them back.
 
 **Check price** next to Buy runs an exact search for the selected item without buying.
 
@@ -566,8 +567,8 @@ back. Hidden items that are no longer in your bags stay listed there.
 - The [selling rules](#selling-rules) apply to every item alike: the price floor, the reserve, units per
   post and the listing cap. The quantity filled in follows them, and the hover of **Post** says when a part
   stays in the bags. You can type another quantity or price. If the post then goes beyond a limit, the button
-  reads **Approve once** and its hover names the limit. The click posts that item once and changes no limit.
-  Post all, the mouse wheel and the keys never go beyond them.
+  reads **Approve once** and its hover names the limit. The click posts that item once and changes no limit. If the
+  price or the quantity changed since you looked, nothing is posted and the button asks again. Post all, the mouse wheel and the keys never go beyond them.
 - **Post next** handles purchased items directed to the auction house, oldest first.
 - **Post all** also handles other sellable bag items. It is on a [key](#key-bindings), in Simple mode and
   in Classic. Both queues protect shopping stock,

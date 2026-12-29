@@ -41,6 +41,42 @@ class MerchantTests(unittest.TestCase):
         UI.merchantView.sellAll:Click()
         assert(#soldToVendor == 1, 'one click sells it all')''')
 
+OFFER = QUIET_SETUP + '''local h = F.Data.market(F.db, F.Engine.scope()).history
+addItem(601, 'Ware A', 5, 'commodity'); addItem(602, 'Ware B', 5, 'commodity')
+h['c:601'] = { scan = { at = now, market = 501 },
+    flow = { hours = 20, sold = { 48, 48, 48, 48 }, pairs = 3, at = now, market = 501 } }
+merchantItems = { { id = 601, price = 100 } }
+local sent = {}
+function BuyMerchantItem(i, n) sent[#sent + 1] = n end
+MerchantFrame:Show(); fire('MERCHANT_SHOW'); UI.merchantTab:Click()
+local row = UI.merchantView.rows[1]
+local offer = row.buy.offer
+'''
+
+
+class MerchantOfferTests(unittest.TestCase):
+    def test_a_second_click_does_not_count_the_first_delivery_again(self):
+        run(OFFER + '''row.buy:Click()
+        assert(#F.Merchant.offers() == 0, 'what is on its way is a day of sales already')
+        assert(F.Merchant.buy(offer), 'a click on the row as it was')
+        putBag(0, 1, 601, offer.qty); fire('BAG_UPDATE_DELAYED') -- the merchant refused the second one
+        run(12); fire('BAG_UPDATE_DELAYED')
+        local c = F.Engine.char()
+        assert(#sent == 2 and #c.journal == 1 and c.positions['c:601'].qty == offer.qty, c.positions['c:601'].qty)''')
+
+    def test_both_purchases_are_booked_when_both_arrive(self):
+        run(OFFER + '''assert(F.Merchant.buy(offer) and F.Merchant.buy(offer))
+        putBag(0, 1, 601, offer.qty); fire('BAG_UPDATE_DELAYED')
+        putBag(0, 2, 601, offer.qty); fire('BAG_UPDATE_DELAYED')
+        local c = F.Engine.char()
+        assert(c.positions['c:601'].qty == 2 * offer.qty and c.positions['c:601'].cost == 200 * offer.qty)''')
+
+    def test_a_row_the_merchant_changed_buys_nothing(self):
+        for change in ('price = 1000', 'id = 602'):
+            with self.subTest(change=change):
+                run(OFFER + 'merchantItems[1].%s\nrow.buy:Click()\nassert(#sent == 0, sent[1])' % change)
+
+
 class MerchantLayoutTests(unittest.TestCase):
     def test_one_sell_button_at_a_time_and_tooltips_on_rows(self):
         run(QUIET_SETUP + '''F.db.settings.vendorMargin = 0

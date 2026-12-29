@@ -184,8 +184,8 @@ class RebuildTests(unittest.TestCase):
             return n
         end
         local function whole()
-            local b = market.statsBackup
-            return market.statsVersion == D.STATS_VERSION and b and #b.legacy == 30 and b.items['c:10'].sales.pairs == 99
+            local items, legacy = D.backupItems(market.statsBackup)
+            return market.statsVersion == D.STATS_VERSION and items and #legacy == 30 and items['c:10'].sales.pairs == 99
         end
         '''
 

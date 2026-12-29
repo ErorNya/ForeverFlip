@@ -57,6 +57,28 @@ class CraftShareTests(unittest.TestCase):
         local last = T.lastPost
         assert(last and last.key == 'c:10' and last.qty == 9, last and last.qty)''')
 
+    def test_simple_shows_and_posts_only_the_rest(self):
+        for cap in (2, 1):
+            with self.subTest(cap=cap):
+                run(SHARE + '''C.have = function() return 0 end
+                T.prices['c:10'] = { at = now, rows = { { unit = 400, qty = 10 } } }
+                quoted(300, 'auction')
+                F.Rules.apply(F.db.settings, { listingCap = %d }, { listingCap = 'exact' })
+                owned = { { auctionID = 11, itemKey = { itemID = 10 }, quantity = 1, buyoutAmount = 399, status = 0,
+                    timeLeftSeconds = 7200 } }
+                fire('OWNED_AUCTIONS_UPDATED')
+                UI.frame:Hide(); UI.setMode('simple'); UI.showSimple()
+                UI.simple.tabs.sell:Click()
+                T.prices['c:10'] = { at = now, rows = { { unit = 400, qty = 10 } } }
+                UI.refresh()
+                local w = UI.simple
+                assert(w.main:GetText() == '%s', w.main:GetText())
+                local total = w.total:GetText()
+                w.main:Click()
+                local p = lastCall('PostCommodity')
+                assert(p[4] == 9, 'six stay for the recipe: ' .. p[4])
+                assert(total:gsub('|c%%x%%x%%x%%x%%x%%x%%x%%x', ''):gsub('|r', '') == '5s 40c', total)''' % (cap, 'Post next' if cap == 2 else 'Approve once'))
+
     def test_the_rest_goes_to_the_merchant_in_whole_stacks(self):
         run(SHARE + '''C.have = function() return 0 end
         putBag(0, 1, 10, 5); putBag(0, 2, 10, 5); putBag(0, 3, 10, 5)

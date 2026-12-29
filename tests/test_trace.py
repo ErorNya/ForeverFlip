@@ -371,7 +371,7 @@ class TraceTests(unittest.TestCase):
         fire('PLAYER_LOGOUT')
         assert(has('logout%.step Scan%.save %d+ ms'))
         assert(has('logout%.step Data%.chunkHistories %d+ ms'))
-        assert(has('logout%.step Data%.fitSave %d+ ms %(packing %d+ ms, counting %d+ ms%), %d+ constants, 0 items dropped'))
+        assert(has('logout%.step Data%.fitSave %d+ ms %(packing %d+ ms, counting %d+ ms%), %d+ constants, 0 items and 0 backups dropped'))
         assert(has('census logout '))''')
 
     def test_the_shared_import_says_what_it_merged_and_why(self):

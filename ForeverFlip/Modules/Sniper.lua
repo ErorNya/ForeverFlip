@@ -446,6 +446,16 @@ local function removeCandidate(i)
     return c.key
 end
 
+-- The player ignored the item: its waiting check would only cost a request.
+function S.forget(key)
+    for i, c in ipairs(S.candidates) do
+        if c.key == key then
+            removeCandidate(i)
+            return
+        end
+    end
+end
+
 local function enqueue(key, score)
     local queue = S.candidates
     if #queue >= 200 and score <= queue[#queue].score then

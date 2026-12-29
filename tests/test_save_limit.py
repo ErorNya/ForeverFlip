@@ -3,6 +3,7 @@
 import unittest
 
 from test_addon import runtime
+from test_persistence_recovery import SAVED
 
 # Writes the saved globals as the game does (one chunk of table constructors) and loads the text
 # back with the client's Lua: true, or false and the error.
@@ -207,6 +208,98 @@ class SaveLimitTests(unittest.TestCase):
         end
         assert(told, 'the player is told in the log')''')
 
+
+    # A house of `count` items with thirty sales each, rebuilt by the current formulas from two raw scans.
+    REBUILT = SAVED + r'''
+    local F = ForeverFlip
+    local D, S, M, R = F.Data, F.Scan, F.Market, F.Raw
+    local function rebuilt(scope, count)
+        local m, rows = D.market(F.db, scope), {}
+        for i = 1, count do
+            local price = 10000 + i
+            local h = { scan = { at = now - 1800, market = price, low = price }, units = 1 }
+            for n = 1, M.SALE_LOG do
+                M.recordSales(h, { [price] = 1 }, 920, now - (M.SALE_LOG + 2 - n) * 920, { [price] = 1 })
+            end
+            h.sales.hours = i / 7
+            m.history['i:' .. i] = h
+            rows[i] = i .. ',1,' .. price .. ',,,3,0,i,'
+        end
+        m.statsVersion = 1
+        for i = 1, 2 do
+            ForeverFlipRaw.scans[#ForeverFlipRaw.scans + 1] =
+                { scope = scope, at = now - (3 - i) * 920, count = count, rows = table.concat(rows, '\n') }
+        end
+        return m
+    end
+    local function rebuild()
+        S.rebuild, S.rebuildChecked = nil, nil
+        S.planRebuild(now)
+        for _ = 1, 5000 do
+            if not S.rebuild then return end
+            S.rebuildStep()
+        end
+        error('the rebuild never ends')
+    end
+    ForeverFlipRaw = { format = R.FORMAT, scans = {} }
+    '''
+
+    def test_the_backup_of_a_rebuild_fits_the_file_and_still_rolls_back(self):
+        lua = runtime()
+        lua.execute(WRITE)
+        lua.execute(self.REBUILT + r'''
+        local here, other = F.Engine.scope(), 'Other-Horde'
+        rebuilt(here, 4500); rebuilt(other, 4500)
+        rebuild()
+        for _, scope in ipairs({ here, other }) do
+            assert(F.db.markets[scope].statsBackup.items['i:77'], 'rebuilt ' .. scope)
+        end
+        fire('PLAYER_LOGOUT')
+        assert(not F.db.fitDropped)
+        assert(D.countConstants(F.db, ForeverFlipRaw) < 2000, D.countConstants(F.db, ForeverFlipRaw))
+        local ok, err = loads(savedText(F.db, ForeverFlipRaw))
+        assert(ok, err)
+        F.db = D.open(saved(F.db)); ForeverFlipData = F.db
+        D.openChunks(F.db)
+        for _, scope in ipairs({ here, other }) do
+            local m = F.db.markets[scope]
+            assert(m.history['i:77'].sales.hours ~= 11, 'the rebuilt figures')
+            assert(D.rollbackStats(m), 'rolled back ' .. scope)
+            local s = m.history['i:77'].sales
+            assert(s.hours == 11 and #s.log > 0, 'the figures from before')
+            assert(not m.statsBackup and not D.rollbackStats(m))
+        end''')
+
+    def test_a_backup_that_cannot_be_packed_goes_before_any_item(self):
+        lua = runtime()
+        lua.execute(WRITE)
+        lua.execute(r'''
+        local F, D = ForeverFlip, ForeverFlip.Data
+        local m, old, newer = bigHouse(100, 1000000), { at = 1, items = {} }, { at = 2, items = {} }
+        for i = 1, 400 do old.items['i:' .. i] = { sales = { hours = i + 0.5 } } end
+        old.items['i:1'].sales.bad = 1 / 0
+        newer.items['i:1'] = { sales = { hours = 1 / 0 } }
+        m.statsBackup = old
+        D.market(F.db, 'Other-Horde').statsBackup = newer
+        local full = D.fitSave(F.db)
+        local n, dropped = D.fitSave(F.db, nil, full - 100, full - 200)
+        assert(n <= full - 100 and dropped == 0 and D.lastFit.backups == 1, n .. ' ' .. dropped)
+        assert(m.statsBackup == nil and D.market(F.db, 'Other-Horde').statsBackup == newer, 'the oldest first')
+        assert(n == D.countConstants(F.db), n .. ' ' .. D.countConstants(F.db))''')
+
+    def test_an_unreadable_backup_is_no_rollback(self):
+        lua = runtime()
+        lua.execute(r'''
+        local D = ForeverFlip.Data
+        local h = { sales = { pairs = 5 } }
+        local market = { statsVersion = 2, history = { ['c:10'] = h },
+            statsBackup = { version = 1, items = { ['c:10'] = { sales = { pairs = 9 }, s = {} } }, legacy = {} } }
+        assert(D.packBackup(market.statsBackup) and not market.statsBackup.items)
+        local text = market.statsBackup.packed[1]
+        market.statsBackup.packed[1] = text:sub(1, -3)
+        assert(not D.rollbackStats(market) and h.sales.pairs == 5 and market.statsVersion == 2)
+        market.statsBackup.packed[1] = text
+        assert(D.rollbackStats(market) and h.sales.pairs == 9 and market.statsVersion == 1)''')
 
     def test_logout_keeps_every_item_in_a_few_strings(self):
         lua = runtime()

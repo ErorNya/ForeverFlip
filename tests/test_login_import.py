@@ -18,6 +18,15 @@ R.RECORDS=10
 local history=F.Data.market(F.db,scope).history
 '''
 
+# A pack of the site with four commodities, 11 to 14, at 10 copper.
+SITE = BASE + '''
+local at = now - 60
+local text = 'FF3|' .. scope .. '|' .. S.enc(at) .. '|c:11,a,8,3,;c:12,a,9,4,;c:13,a,9,2,;c:14,a,8,2,'
+ForeverFlipShared = { scans = { text }, official = { [scope] = at }, revisions = { [scope] = 'ab.11' },
+    siteBlocks = { [scope .. '@' .. at] = { version = 1, bytes = #text, rows = 4, checksum = R.hash(text) } } }
+R.IMPORT_BATCH, R.RECORDS = 4, 1
+'''
+
 
 class LoginImportTests(unittest.TestCase):
     def test_login_releases_only_consumed_pack_bodies_and_keeps_status(self):
@@ -207,6 +216,64 @@ class LoginImportTests(unittest.TestCase):
         decoded=0
         F.db.sharedSeen[scope..'@'..(now-600)]=nil
         assert(R.importCommunity()==1 and decoded==3, decoded)''')
+
+
+class FailedRowTests(unittest.TestCase):
+    PACK = SITE + '''
+    local usual, failing = F.Market.usual, 0
+    history['c:12'] = { scan = { at = at - 80, market = 9 } }
+    F.Market.usual = function(h, ...)
+        if failing > 0 and h == history['c:12'] then failing = failing - 1; error('one item') end
+        return usual(h, ...)
+    end
+    local function import()
+        R.startImport()
+        return pcall(function() while R.job do R.step() end end)
+    end
+    local function price(id)
+        local h = history['c:' .. id]
+        return h and h.shared and h.shared.m
+    end
+    '''
+
+    def test_the_import_goes_on_with_the_item_an_error_stopped_at(self):
+        run(self.PACK + '''failing = 1
+        assert(not import() and price(11) == 10 and not price(12))
+        assert(import())
+        for id = 11, 14 do assert(price(id) == 10, id) end''')
+
+    def test_an_item_that_fails_twice_is_left_out(self):
+        run(self.PACK + '''failing = 2
+        assert(not import() and not import())
+        assert(import() and not price(12))
+        assert(price(11) == 10 and price(13) == 10 and price(14) == 10, 'the rest of the pack is in')''')
+
+
+class DamagedScanTests(unittest.TestCase):
+    SCANS = BASE + '''
+    local function pack(after, damaged)
+        local out = { scans = {}, blocks = {} }
+        for i, at in ipairs({ now - 900, now - 300 }) do
+            local text = 'FF1|' .. scope .. '|' .. S.enc(at) .. '|c:11,a,8,' .. (i == 1 and '9' or after) .. ';c:12,a,9,4'
+            out.scans[i] = text
+            out.blocks[scope .. '@' .. at] = { version = 1, rows = 2, checksum = R.hash(text),
+                bytes = #text + (damaged == i and 1 or 0) }
+        end
+        ForeverFlipShared = out
+        R.startImport()
+        while R.job do R.step() end
+        return history['c:11'].community and history['c:11'].community.s
+    end
+    assert(pack('3') == 6)
+    '''
+
+    def test_a_scan_that_did_not_arrive_whole_keeps_the_sales_known(self):
+        run(self.SCANS + '''assert(pack('3', 2) == 6)
+        assert(F.db.communitySignature == nil, 'and is read again')
+        assert(pack('5') == 4, 'the whole one counts')''')
+
+    def test_a_row_without_its_count_is_not_a_sale_of_everything(self):
+        run(self.SCANS + "local s = pack('') assert(s == 6, tostring(s))")
 
 
 if __name__ == '__main__':

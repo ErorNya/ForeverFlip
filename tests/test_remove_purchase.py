@@ -48,6 +48,13 @@ local function books(c)
     table.sort(out)
     return table.concat(out, '; ')
 end
+-- The journal does not keep how many deposits a sale took along, so working them back can round one copper off.
+local function sameLost(a, b)
+    for key, p in pairs(a.positions) do
+        local other = b.positions[key]
+        assert(math.abs((p.lost or 0) - (other.lost or 0)) <= 1, key .. ' lost ' .. (p.lost or 0) .. ' | ' .. (other.lost or 0))
+    end
+end
 '''
 
 
@@ -60,6 +67,38 @@ class RemovePurchaseTests(unittest.TestCase):
         assert(books(a) == books(b), books(a) .. ' | ' .. books(b))
         assert(#a.removed == 1 and a.removed[1].amount == 9000 and a.removed[1].kind == 'buy')
         assert(a.removed[1].removedAt == t0 + 6000 and a.removed[1].booked == nil)''')
+
+    def test_a_craft_after_a_sale_keeps_the_deposits_it_brought(self):
+        # The materials had lost 600 in deposits. Units sold before the craft took none of them.
+        for sold in (0, 1, 5, 9, 10):
+            with self.subTest(sold=sold):
+                run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
+                local wrong
+                for _, c in ipairs({ a, b }) do
+                    buy(c, 'c:12', 10, 1000, 0); lose(c, 'c:12', 10, 600, 1000)
+                    buy(c, 'c:10', 10, 1000, 2000)
+                    if c == a then wrong = buy(c, 'c:10', 10, 1000, 5000) end
+                    if %d > 0 then sell(c, 'c:10', %d, 190 * %d, 5500) end
+                    craft(c, 'c:12', 10, 'c:10', 10, 6000)
+                end
+                assert(D.removePurchase(a, wrong.id, t0 + 9000))
+                assert(books(a) == books(b), books(a) .. ' | ' .. books(b))
+                assert(a.positions['c:10'].lost == 600 and D.paidEach(a, 'c:10') == 100, a.positions['c:10'].lost)'''
+                    % (sold, sold, sold))
+
+    def test_the_stock_goes_back_to_what_it_was_bought_for(self):
+        run(SETUP + BOOKS + '''buy(me, 'c:10', 10, 1000, 0)
+        D.addPosition(me, 'c:10', 'Linen Cloth', 1, 500, 'shop', nil, t0 + 5000)
+        D.log(me, { at = t0 + 5000, kind = 'buy', key = 'c:10', name = 'Linen Cloth', qty = 1, amount = 500, mode = 'shop' })
+        local p = me.positions['c:10']
+        assert(p.mode == 'shop')
+        assert(D.removePurchase(me, me.lots[2].id, t0 + 6000))
+        assert(p.mode == 'flip' and p.strategy == 'flip' and p.bought == t0, tostring(p.mode))
+        -- The purchase removed decided nothing: the stock stays for the player's own use.
+        D.addPosition(me, 'c:10', 'Linen Cloth', 1, 500, 'shop', nil, t0 + 7000)
+        D.log(me, { at = t0 + 7000, kind = 'buy', key = 'c:10', name = 'Linen Cloth', qty = 1, amount = 500, mode = 'shop' })
+        assert(D.removePurchase(me, me.lots[1].id, t0 + 8000))
+        assert(p.mode == 'shop' and p.qty == 1, tostring(p.mode))''')
 
     def test_later_sales_get_their_real_cost_back(self):
         run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
@@ -192,6 +231,27 @@ class RemovePurchaseTests(unittest.TestCase):
         assert(#a.lots == 1 and a.lots[1].lost == 50, a.lots[1].lost)
         assert(a.positions['c:10'].cost == 1050 and a.positions['c:10'].qty == 10)''')
 
+    def test_the_deposits_sold_units_took_along_leave_the_price_paid(self):
+        run(SETUP + BOOKS + '''local a = fresh()
+        buy(a, 'c:10', 10, 1000, 0)
+        local wrong = buy(a, 'c:10', 10, 1000, 4000)
+        lose(a, 'c:10', 20, 200, 5000); sell(a, 'c:10', 5, 900, 6000)
+        assert(D.removePurchase(a, wrong.id, t0 + 7000))
+        local p = a.positions['c:10']
+        assert(p.qty == 5 and p.cost == 600 and p.lost == 100, p.lost)
+        assert(D.paidEach(a, 'c:10') == 100, D.paidEach(a, 'c:10'))''')
+
+    def test_the_deposits_leave_with_the_units_when_a_profit_is_unknown(self):
+        run(SETUP + BOOKS + '''local a = fresh()
+        buy(a, 'c:10', 10, 1000, 0)
+        local wrong = buy(a, 'c:10', 10, 1000, 4000)
+        lose(a, 'c:10', 20, 200, 5000); sell(a, 'c:10', 5, 900, 6000)
+        a.journal[#a.journal].profit = nil
+        assert(D.removePurchase(a, wrong.id, t0 + 7000))
+        local p = a.positions['c:10']
+        assert(p.qty == 5 and p.lost == 50, p.lost)
+        assert(D.paidEach(a, 'c:10') == 100, D.paidEach(a, 'c:10'))''')
+
     def test_purchases_joined_in_one_row_leave_together(self):
         run(SETUP + BOOKS + '''local a, b = fresh(), fresh()
         buy(a, 'c:10', 5, 500, 0); local wrong = buy(a, 'c:10', 5, 600, 60)
@@ -243,7 +303,8 @@ class RemovePurchaseTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 run(SETUP + BOOKS + 'local a, b, wrong = fresh(), fresh()\n' + '\n'.join(code) + '''
                 assert(D.removePurchase(a, wrong.id, t0 + 30000))
-                assert(books(a) == books(b), books(a) .. ' | ' .. books(b))''')
+                assert(books(a) == books(b), books(a) .. ' | ' .. books(b))
+                sameLost(a, b)''')
 
     PAGE = '''buy(me, 'c:10', 5, 500, 0); buy(me, 'c:11', 2, 700, 5000)
         UI.show('journal')

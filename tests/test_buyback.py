@@ -197,6 +197,57 @@ class BuybackTests(unittest.TestCase):
         BuybackItem(1); deliver(1)
         assert(c.positions['c:10'].qty == 2 and c.positions['c:10'].cost == 200 and sales() == 0)''')
 
+    def test_a_stack_brings_back_only_what_it_took(self):
+        # Six in stock: the first stack was five of them, the second one of them and two looted ones.
+        run(SHOP + '''stock(6, 600); putBag(0, 1, 10, 5); putBag(0, 2, 10, 3)
+        sell(1, 500); now = now + 1; sell(2, 300)
+        BuybackItem(2); deliver(2)
+        local p, s = c.positions['c:10'], c.stats['c:10']
+        assert(p.qty == 1 and p.cost == 100 and s.sold == 5 and s.earned == 500 and c.lots[1].left == 1, p.qty)''')
+
+    def test_the_row_clicked_decides_the_sale(self):
+        run(SHOP + '''D.addPosition(c, 'i:30', 'Linen Bag', 1, 1000, 'flip', nil, now - DAY)
+        putBag(0, 1, 30, 1); putBag(0, 2, 30, 1)
+        sell(1, 2000); now = now + 1; sell(2, 700)
+        BuybackItem(2); deliver(2)
+        assert(not c.positions['i:30'] and sales() == 1 and c.stats['i:30'].earned == 2000, 'a looted one came back')''')
+        # Two purchases of one item at different prices, sold for the same price each.
+        run(SHOP + '''stock(2, 200); putBag(0, 1, 10, 2); sell(1, 200); now = now + 5
+        stock(3, 600, 'flip', nil, now); putBag(0, 2, 10, 3); sell(2, 300)
+        BuybackItem(1); deliver(1)
+        local p = c.positions['c:10']
+        assert(p.qty == 2 and p.cost == 200 and c.lots[1].left == 2 and c.lots[2].left == 0, p.cost)''')
+
+    def test_equal_stacks_come_back_in_their_order(self):
+        run(SHOP + '''stock(2, 200); putBag(0, 1, 10, 2); sell(1, 300); now = now + 5
+        stock(2, 500, 'flip', nil, now); putBag(0, 2, 10, 2); sell(2, 300)
+        BuybackItem(1); deliver(1)
+        assert(c.positions['c:10'].cost == 200, c.positions['c:10'].cost)
+        BuybackItem(1); deliver(2)
+        assert(c.positions['c:10'].cost == 700 and sales() == 0)''')
+
+    def test_no_sale_stays_the_last_one_after_all_came_back(self):
+        for first in (1, 2):
+            with self.subTest(first=first):
+                run(SHOP + '''D.addPosition(c, 'i:30', 'Linen Bag', 2, 1000, 'flip', nil, now - 4 * DAY)
+                putBag(0, 1, 30, 1); putBag(0, 2, 30, 1)
+                sell(1, 2000); now = now + 5; sell(2, 700)
+                BuybackItem(%d); deliver(1); BuybackItem(1); deliver(2)
+                assert(sales() == 0 and not c.stats['i:30'].lastSale and T.staleCount() == 1)''' % first)
+
+    def test_another_ending_of_the_item_is_no_answer(self):
+        run(SHOP + '''local a, b = 'Northern Shortsword of Healing', 'Northern Shortsword of Nature Protection'
+        local key = F.AH.keyFor(20, link(20, a))
+        D.addPosition(c, key, a, 1, 500, 'flip', nil, now - DAY)
+        putBag(0, 1, 20, 1, a)
+        bags[0][1] = nil; money = money + 900; list[1] = { link = link(20, a), qty = 1, price = 900 }
+        fire('PLAYER_MONEY'); fire('MERCHANT_UPDATE'); fire('BAG_UPDATE_DELAYED')
+        BuybackItem(1); now = now + 1
+        putBag(0, 2, 20, 1, b); fire('BAG_UPDATE_DELAYED')
+        assert(not c.positions[key] and sales() == 1, 'the merchant gave nothing back yet')
+        putBag(0, 3, 20, 1, a); fire('BAG_UPDATE_DELAYED')
+        assert(c.positions[key].qty == 1 and sales() == 0)''')
+
     def test_an_item_never_in_stock_stays_out(self):
         run(SHOP + '''putBag(0, 1, 10, 5); sell(1, 300)
         BuybackItem(1); deliver(1)

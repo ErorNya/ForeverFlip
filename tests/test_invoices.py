@@ -37,6 +37,93 @@ class InvoiceTests(unittest.TestCase):
         F.Trade.onInvoice=real;fire('MAIL_INBOX_UPDATE')
         assert(#c.journal==1 and c.journal[1].kind=='sell','invoice retried')''')
 
+    # A /reload or a new login leaves F.Mail.snap empty. The game lists no letters yet at MAIL_SHOW.
+    AGAIN = MAIL + '''
+    local function letter(days) return {sender='Auction House',subject='Auction successful: Copper Bar (5)',money=900,days=days,
+      invoice={kind='seller',item='Copper Bar',bid=1000,cut=50,count=5}} end
+    local function visit(letters,relog)
+      if relog then F.Mail.snap={} end
+      inbox={};fire('MAIL_SHOW');inbox=letters;fire('MAIL_INBOX_UPDATE') end
+    local function held() local p=c.positions['c:10'];return p and p.qty or 0 end
+    addItem(10,'Copper Bar',5,'commodity');F.Data.addPosition(c,'c:10','Copper Bar',20,2000,'flip',nil,now)
+    '''
+
+    def test_a_letter_left_in_the_mailbox_is_booked_once(self):
+        run(self.AGAIN + '''visit({letter(29.5)});assert(held()==15 and #c.invoices==1,held())
+        visit({letter(29.5)},true);assert(held()==15 and #c.invoices==1,'after a relog '..held())
+        now=now+86400;visit({letter(28.5)},true);assert(held()==15,'a day later '..held())
+        visit({letter(28.5)});assert(held()==15,'the second visit of a session '..held())
+        assert(#c.mailBooked==1,#c.mailBooked)''')
+
+    def test_another_sale_with_the_same_figures_is_booked(self):
+        run(self.AGAIN + '''visit({letter(29.5)});visit({letter(29.6),letter(29.5)},true)
+        assert(held()==10 and #c.invoices==2,'one of two is new '..held())
+        now=now+7200;visit({letter(29.9)},true)
+        assert(held()==5,'sold after both letters were taken '..held())''')
+
+    def test_the_same_sale_minutes_after_its_letter_was_taken_is_booked(self):
+        run(self.AGAIN + '''visit({letter(30)});inbox={};fire('MAIL_INBOX_UPDATE')
+        assert(c.mailBooked==nil,'the letter is gone')
+        now=now+600;visit({letter(30)},true);assert(held()==10,held())''')
+
+    def test_a_letter_a_full_mailbox_does_not_list_is_remembered(self):
+        run(self.AGAIN + '''visit({letter(29)});local real=GetInboxNumItems
+        GetInboxNumItems=function() return #inbox,#inbox+1 end
+        visit({{sender='Friend',subject='Hi',days=30}},true);assert(#c.mailBooked==1,'it can be behind the listed ones')
+        GetInboxNumItems=real;visit({letter(29)},true);assert(held()==15,held())
+        visit({{sender='Friend',subject='Hi',days=30}});assert(c.mailBooked==nil,'taken')''')
+
+    # Two sales with the same figures: A came a day before B.
+    TWINS = AGAIN + '''
+    local function A() return letter(28.5) end
+    local function B() return letter(29.5) end
+    local function sold() return (20-held())/5 end
+    local function ends() local out={}
+      for _,b in ipairs(c.mailBooked or {}) do out[#out+1]=math.floor((b.ends-now)/86400+0.5) end
+      table.sort(out);return table.concat(out,',') end
+    '''
+
+    def test_two_letters_with_the_same_figures_keep_their_own_times(self):
+        for order in ('A(),B()', 'B(),A()'):
+            with self.subTest(order=order):
+                run(self.TWINS + '''visit({A()});inbox={%s};fire('MAIL_INBOX_UPDATE')
+                assert(sold()==2 and ends()=='29,30',ends())
+                visit({B(),A()},true);assert(sold()==2,'after a relog '..sold())
+                visit({A()},true);assert(sold()==2 and ends()=='29',ends())''' % order)
+
+    def test_only_the_letter_taken_is_forgotten(self):
+        run(self.TWINS + '''visit({B(),A()});assert(sold()==2)
+        table.remove(inbox,1);fire('MAIL_INBOX_UPDATE');assert(ends()=='29',ends())
+        visit({A()},true);assert(sold()==2)''')
+
+    def test_a_letter_behind_a_full_mailbox_is_another_sale(self):
+        # The mailbox lists B only. A comes into view as B leaves, in the same update or in a later one.
+        for gap in ('', "fire('MAIL_INBOX_UPDATE');"):
+            with self.subTest(gap=gap):
+                run(self.TWINS + '''local total=2
+                GetInboxNumItems=function() return #inbox,total end
+                visit({B()});mailEvents=false;assert(F.Mail.start());local job=F.Mail.job
+                run(0.1);assert(#mailTaken==1 and #inbox==0 and job.taking)
+                total=1;%sinbox={A()};fire('MAIL_INBOX_UPDATE')
+                assert(sold()==2 and job.gold==900,sold()..' '..job.gold)
+                run(0.5);assert(#mailTaken==2);total=0;fire('MAIL_INBOX_UPDATE')
+                assert(sold()==2 and job.gold==1800 and c.mailBooked==nil,job.gold)''' % gap)
+
+    def test_an_invoice_missing_for_a_moment_changes_nothing(self):
+        for change in ('invoice=nil', 'invoice.item=nil', 'invoice.cut=0'):
+            with self.subTest(change=change):
+                run(self.TWINS + '''visit({A()});local l=A();l.%s
+                inbox={l};fire('MAIL_INBOX_UPDATE');inbox={A()};fire('MAIL_INBOX_UPDATE')
+                assert(sold()==1 and #c.mailBooked==1,sold())
+                visit({l},true);visit({A()});assert(sold()==1,'after a relog '..sold())''' % change)
+
+    def test_a_refused_take_is_not_counted_when_the_invoice_goes_missing(self):
+        run(self.TWINS + '''visit({A()});mailEvents=false
+        TakeInboxMoney=function() end
+        assert(F.Mail.start());local job=F.Mail.job;run(0.1);assert(job.taking)
+        inbox[1].invoice=nil;fire('MAIL_INBOX_UPDATE')
+        assert(job.gold==0 and job.taking and sold()==1,job.gold)''')
+
     def test_invoice_does_not_book_twice_after_the_auction_list(self):
         run(MAIL + '''F.Data.addPosition(c,'i:30','Linen Bag',1,20000,'flip',29900,now-3600)
         c.listings={{key='i:30',name='Linen Bag',qty=1,price=30000,at=now,ids={7},open=1,auctions=1}}

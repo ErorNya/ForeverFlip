@@ -1660,7 +1660,9 @@ local function openHouse()
     step("Engine.wallet", function()
         E.visitGold = E.wallet()
     end)
-    E.visit = (E.visit or 0) + 1
+    -- The time makes the number the visit's own: bids and purchases are saved with the visit that counted them,
+    -- and counted from 1 again after a reload an old bid gave its money back to a later visit.
+    E.visit = math.max(E.clock(), (E.visit or 0) + 1)
     step("AH.refreshPlayer", F.AH.refreshPlayer)
     step("Engine.rehome", E.rehome) -- the rules or the region may not have been told at login
     step("rememberHomeScope", rememberHomeScope)
@@ -1849,12 +1851,13 @@ local function logout()
         local fit = F.Data.lastFit or {}
         F.Log.trace(
             "logout.step",
-            "Data.fitSave %.0f ms (packing %.0f ms, counting %.0f ms), %d constants, %d items dropped",
+            "Data.fitSave %.0f ms (packing %.0f ms, counting %.0f ms), %d constants, %d items and %d backups dropped",
             spent,
             fit.packMs or 0,
             fit.countMs or 0,
             count or 0,
-            dropped or 0
+            dropped or 0,
+            fit.backups or 0
         )
     end
 end
@@ -1874,7 +1877,7 @@ local function mailChanged(event)
         end
         F.Advisor.report()
     else
-        F.Mail.snapshot()
+        F.Mail.snapshot(event == "MAIL_INBOX_UPDATE")
         -- Not at MAIL_SHOW: the inbox is still empty then.
         if event == "MAIL_INBOX_UPDATE" and F.Mail.open then
             F.Mail.keepDeadline()

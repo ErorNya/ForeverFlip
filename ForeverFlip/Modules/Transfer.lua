@@ -285,20 +285,39 @@ function T.order(key)
     if not e or e.bought >= e.qty or F.Engine.scope() ~= trip.from then
         return nil
     end
+    local left = e.qty - e.bought
+    for _, u in ipairs(F.Engine.char().unknown or {}) do
+        -- No answer yet (Trade.keepUnknown): it may have been bought.
+        if u.key == key and u.strategy == "transfer" and u.shopMax == e.max and u.resell == e.sell then
+            left = left - (u.qty or 0)
+        end
+    end
+    if left < 1 then
+        return nil
+    end
     return {
         max = e.max,
-        qty = e.qty - e.bought,
+        qty = left,
         name = e.name,
         resell = e.sell,
-        net = e.net,
         transfer = true,
     }
 end
 
-function T.bought(key, qty, paid)
+-- What `qty` more units bring at the other house, with the deposit of the lot bought by then. The plan's
+-- figure shares the deposit among all its units, and a small lot can pay as much as the whole one.
+function T.net(key, qty)
+    local trip = T.trip()
+    local e = trip.items[key]
+    local units = e.bought + qty
+    return F.Advisor.tripNet({ key = key, to = trip.to, sell = e.sell }, units) * qty / units
+end
+
+-- `scope`: where it was bought. A purchase can be settled later, by its mail or in the Journal, at another house.
+function T.bought(key, qty, paid, scope)
     local trip = T.trip()
     local e = trip and trip.items[key]
-    if not e or F.Engine.scope() ~= trip.from then
+    if not e or (scope or F.Engine.scope()) ~= trip.from then
         return
     end
     qty = qty or 1

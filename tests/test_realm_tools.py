@@ -111,7 +111,7 @@ class RealmTests(unittest.TestCase):
                 assert(d.profit == a.days[i].profit + b.days[i].profit)
             end
         end
-        assert(A.results(1,now,true).profit==998)
+        assert(A.results(1,now,true).profit==1002, 'the sales the journal dropped today count too')
         assert(A.realm(7,now).chars==2)
         local csv=A.csv(true)
         assert(csv:find('last_500') and csv:find('Realm%-Alt') and csv:find('Realm%-Me'))

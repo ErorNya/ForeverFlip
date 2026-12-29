@@ -1115,7 +1115,9 @@ function B.setCap(auctionID, cap)
     return true
 end
 
-function B.answer(auctionID, how)
+-- `shown`: the amount the page names for it. The list of bids can raise the next bid a moment before the page is
+-- drawn again, and that click would have bid the new amount unseen.
+function B.answer(auctionID, how, shown)
     local c = char()
     local b = c.bids and c.bids[auctionID]
     -- An auction gone from the game's Bids list is over: a bid would fail, and its amount would
@@ -1139,6 +1141,11 @@ function B.answer(auctionID, how)
     local amount, reason = answerAmount(b, how, F.Engine.wallet())
     if not amount then
         return false, reason
+    end
+    if shown and amount > shown then
+        F.Engine.urgent = true
+        F.Engine.changed()
+        return false, "bid_changed"
     end
     if not F.AH.isOpen() or not F.Trade.wayFree() then
         return false, "buy_busy"

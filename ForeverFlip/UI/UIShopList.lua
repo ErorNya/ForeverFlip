@@ -21,6 +21,7 @@ function UI.shopWaitText(why, arg)
         or why == "best" and string.format(L("waits for the %s"), L(PARTS[arg] or "day"))
         or why == "budget" and L("budget spent")
         or why == "today" and L("today's buys made")
+        or why == "unanswered" and L("settle in the Journal")
         or L("waiting")
     return UI.C.soft .. text .. "|r"
 end

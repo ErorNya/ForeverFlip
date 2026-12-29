@@ -24,6 +24,10 @@ ForeverFlip_Shared addon  ◀────  downloads the summaries    ◀──�
 (read at /reload or login)       of your realms                   (confirmed scans only)
 ```
 
+A realm whose name has letters outside ASCII, Cyrillic or Korean ones on Retail, gets dashes in their place and eight
+characters of a hash of the name at the end, so two such realms never share a file. `status.json` names the
+file of each house, and Sync reads the name there.
+
 The game gives addons no network access, so a small program, the **Forever Flip Sync** helper, runs
 next to the game and moves the files.
 

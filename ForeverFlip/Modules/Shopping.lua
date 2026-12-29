@@ -278,20 +278,55 @@ function S.setPlan(key, plan)
     return true
 end
 
+-- What purchases still without an answer (Trade.keepUnknown) would take from the saved rule: copper and buys of
+-- today from its plan, and units. They may have gone through, so they count until the Journal or the mail
+-- settles them.
+local function unanswered(key, e, now)
+    local cost, today, units = 0, 0, 0
+    if e ~= S.saved(key) then
+        return cost, today, units -- the plan of a bid (Bids.planWaiting)
+    end
+    for _, u in ipairs(F.Engine.char().unknown or {}) do
+        if u.key == key and u.planned then
+            cost = cost + (u.cost or 0)
+            today = today + (math.floor((u.at or 0) / 86400) == math.floor(now / 86400) and 1 or 0)
+        end
+        if u.key == key and u.rule and u.rule == e.id then
+            units = units + (u.qty or 0)
+        end
+    end
+    return cost, today, units
+end
+
 -- Why the entry waits now, or nil when it may be bought: "hours" (and the hour it opens), "best"
--- (and the part of the day, 1 night .. 4 evening), "budget", "today" (the day's buys are made).
+-- (and the part of the day, 1 night .. 4 evening), "budget", "today" (the day's buys are made),
+-- "unanswered" (a purchase without an answer may have used up the rest).
 function S.waiting(key, now, e)
     e = e or S.saved(key)
-    local p = e and e.plan
-    if type(p) ~= "table" then
+    if not e then
         return nil
     end
     now = now or F.Engine.clock()
+    local cost, buys, units = unanswered(key, e, now)
+    if units > 0 and e.qty and units >= e.qty then
+        return "unanswered"
+    end
+    local p = e.plan
+    if type(p) ~= "table" then
+        return nil
+    end
     if p.budget and (p.spent or 0) >= p.budget then
         return "budget"
     end
-    if p.perDay and p.day == math.floor(now / 86400) and (p.today or 0) >= p.perDay then
+    local today = p.day == math.floor(now / 86400) and p.today or 0
+    if p.perDay and today >= p.perDay then
         return "today"
+    end
+    if
+        cost > 0 and p.budget and (p.spent or 0) + cost >= p.budget
+        or buys > 0 and p.perDay and today + buys >= p.perDay
+    then
+        return "unanswered"
     end
     if p.from and p.to and not F.Market.inHours(hourOf(now), p.from, p.to) then
         return "hours", p.from
@@ -306,14 +341,16 @@ function S.waiting(key, now, e)
     return nil
 end
 
--- The units the plan still lets the entry buy, at most `qty`: what is left of its budget at its
--- price limit.
-local function plannedQty(e, max, qty)
-    local p = e and e.plan
+-- The units the entry still lets the player buy, at most `qty`: what is left of its plan's budget at
+-- its price limit, without what a purchase with no answer yet may have taken.
+local function plannedQty(key, e, max, qty)
+    local cost, _, units = unanswered(key, e, F.Engine.clock())
+    qty = qty and qty - units
+    local p = e.plan
     if type(p) ~= "table" or not p.budget or not U.finite(max) or max <= 0 then
         return qty
     end
-    local left = math.floor((p.budget - (p.spent or 0)) / max)
+    local left = math.floor((p.budget - (p.spent or 0) - cost) / max)
     return qty and math.min(qty, left) or left
 end
 
@@ -328,7 +365,7 @@ function S.atPrice(key, unit)
     if not S.inRange(math.floor(unit + 0.5), e.min, max) then
         return nil
     end
-    return e, max, plannedQty(e, max, e.qty)
+    return e, max, plannedQty(key, e, max, e.qty)
 end
 
 function S.validRange(min, max)
@@ -409,6 +446,22 @@ function S.planBought(key, cost)
     end
 end
 
+-- A purchase whose outcome is not known yet is saved with the rule it was made for. The rule is named by an ID,
+-- because after a reload it is another table. An edit makes a new rule (S.add), which starts without one.
+local ruleCount = 0
+function S.ruleID(e)
+    if not e.id then
+        ruleCount = ruleCount + 1
+        e.id = F.Engine.clock() .. "-" .. ruleCount
+    end
+    return e.id
+end
+
+function S.ruleByID(key, id)
+    local e = id and S.saved(key)
+    return e and e.id == id and e or nil
+end
+
 -- Units of the item were bought: a buy-out entry counts them down. `strategy`: the purchase's; only
 -- one made for a trip between houses counts toward the trip.
 function S.bought(key, qty, strategy, op)
@@ -416,8 +469,10 @@ function S.bought(key, qty, strategy, op)
     -- same item, or a purchase for another route, must leave that target intact.
     if op and op.shoppingRule then
         local e = S.saved(key)
-        local p = e == op.shoppingRule and e.plan
-        if p then
+        -- An edit of the price or the quantity keeps the plan (S.add): its money and its buys of the day are
+        -- counted also when the edit came before the answer to the purchase.
+        local p = e and e.plan
+        if type(p) == "table" and type(op.shoppingRule.plan) == "table" then
             countPlan(p, op.cost)
         end
         if e == op.shoppingRule and e.qty then
@@ -434,7 +489,7 @@ function S.bought(key, qty, strategy, op)
         if op and (not item or item.max ~= op.shopMax or item.sell ~= op.resell) then
             return
         end
-        return F.Transfer.bought(key, qty, op and op.cost)
+        return F.Transfer.bought(key, qty, op and op.cost, op and op.scope)
     end
     if strategy then
         return
@@ -499,22 +554,30 @@ function S.entry(key)
         return transfer
     end
     local own = list()[key]
-    if own and own.plan then
+    if own then
         -- A planned entry outside its hours, best time, budget or day's buys is no deal now.
         if S.waiting(key, nil, own) then
             return nil
         end
         local e = resolved(key, own)
-        local qty = plannedQty(own, e.max, e.qty)
+        local qty = plannedQty(key, own, e.max, e.qty)
         if qty and qty < 1 then
             return nil
         end
         if qty ~= e.qty then
-            e = { min = e.min, max = e.max, percent = e.percent, qty = qty, name = e.name, plan = e.plan }
+            e = {
+                min = e.min,
+                max = e.max,
+                percent = e.percent,
+                qty = qty,
+                name = e.name,
+                resell = e.resell,
+                plan = e.plan,
+            }
         end
         return e
     end
-    return resolved(key, own) or F.Plans.order(key) or nil
+    return F.Plans.order(key) or nil
 end
 
 -- The rule the player saved for the item, never a session order: what the list page shows and
@@ -726,6 +789,7 @@ function S.block(key, name, origin)
     blockedList()[key] = name or key
     S.revision = (S.revision or 0) + 1
     F.Deals.remove(key)
+    F.Sniper.forget(key)
     F.Bids.offers[key] = nil -- shown again, the item is checked before a bid
     F.Engine.changed()
 end
@@ -1036,7 +1100,7 @@ function S.evaluate(rows, key, budget, request, most)
     end
     local profit = saving
     if e.transfer then
-        profit = e.net * qty - cost -- the other house's cut and deposit
+        profit = math.floor(F.Transfer.net(key, qty) - cost + 0.5) -- the other house's cut and deposit
     elseif e.resell then
         profit = F.Market.net(e.resell, qty) - cost
     end

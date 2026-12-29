@@ -756,7 +756,7 @@ function UI.createSell(p)
     -- Nothing selected: the same place reads Post next and posts the next item bought.
     UI.postNext = button(fields, "Post next", 88, function()
         local approve = rawget(UI.postNext, "approve")
-        local _, why = F.Trade.postNext(approve and approve.item.key)
+        local _, why = F.Trade.postNext(approve)
         F.Engine.notify(why)
     end)
     -- Post all and Post AH-worthy stay for key bindings and the simple window.

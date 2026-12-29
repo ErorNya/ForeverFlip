@@ -253,5 +253,20 @@ class JournalTests(unittest.TestCase):
         assert(kept.scope == 'Elsewhere-Horde')''')
 
 
+class PlanCountTests(unittest.TestCase):
+    def test_a_purchase_found_to_be_a_return_leaves_its_plan(self):
+        run(DATA + '''local key, scope = 'c:10', F.Engine.scope()
+        ForeverFlipPlans = { generated = now, plans = { { id = 7, title = 'Cloth', state = 'active', scope = scope, items = {
+            { item = 10, action = 'buy_and_sell', quantity = 40, max = 300, target = 500 } } } } }
+        c.returnsMarked, c.recount = nil, nil
+        cloth(now - 90, 'post', 40, 8000)
+        cloth(now - 50, 'buy', 20, 4000); cloth(now - 45, 'buy', 20, 4000)
+        F.Shopping.entry(key)
+        assert(F.Plans.bought(7, 10) == 40, 'read before the correction')
+        T.recount()
+        assert(c.journal[2].kind == 'return')
+        assert(F.Plans.bought(7, 10) == 0 and F.Shopping.entry(key).qty == 40)''')
+
+
 if __name__ == '__main__':
     unittest.main()

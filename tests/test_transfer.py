@@ -2,6 +2,7 @@
 import unittest
 
 from test_addon import SETUP, run, runtime
+from test_purchase_preferences import PURCHASE
 from test_classic_ui import classic as classic_client
 
 TWO_HOUSES = """local F, UI = ForeverFlip, ForeverFlip.UI
@@ -277,6 +278,52 @@ class BetweenHousesTests(unittest.TestCase):
                     F.db.settings.RETURN = share
                     assert(F.Transfer.maxTip():find(text, 1, true), share .. ': ' .. F.Transfer.maxTip())
                 end""".replace('RETURN', 'tripMinReturn'))
+
+
+class TripBookingTests(unittest.TestCase):
+    TRIP = SETUP + TWO_HOUSES.replace("key = 'c:100', name = 'Cloth'", "key = 'c:10', name = 'Linen Cloth'") + (
+        "local Sh, D, T, c = F.Shopping, F.Deals, F.Trade, F.Engine.char()\n" + PURCHASE + '''
+        assert(F.Transfer.start('out'))
+        local trip = F.Transfer.trip()
+        local function deal() return assert(Sh.evaluate(rows, key, 100000)) end
+        ''')
+
+    def test_a_small_lot_shows_the_deposit_it_pays_itself(self):
+        run(SETUP + TWO_HOUSES + '''F.Market.postDeposit = function() return 20 end
+        assert(F.Transfer.start('out'))
+        local item = F.Transfer.trip().items['c:100']
+        local function shown(qty) return F.Shopping.evaluate({ { unit = 150, qty = qty } }, 'c:100', 100000).profit end
+        local row = { key = 'c:100', to = neutral, sell = 260 }
+        for _, qty in ipairs({ 10, 4, 1 }) do
+            assert(shown(qty) == F.Advisor.tripNet(row, qty) - 150 * qty, qty .. ': ' .. shown(qty))
+        end
+        assert(shown(1) < 0, 'one unit does not cover the deposit')
+        item.bought = 9
+        assert(shown(1) == math.floor(F.Advisor.tripNet(row, 10) / 10 - 150 + 0.5), 'the last of ten shares it')''')
+
+    def test_a_purchase_settled_at_home_is_booked_where_it_was_made(self):
+        run(self.TRIP + '''order(deal(), 'shop'); run(32)
+        assert(#c.unknown == 1)
+        fire('AUCTION_HOUSE_CLOSED')
+        F.Engine.detectHouse = function() return 'Neutral' end
+        fire('AUCTION_HOUSE_SHOW')
+        assert(F.Engine.scope() == neutral)
+        T.settle(1, true)
+        assert(trip.items[key].bought == 3, 'the trip counts it')
+        assert(c.journal[#c.journal].scope == home, tostring(c.journal[#c.journal].scope))''')
+
+    def test_stock_of_a_trip_is_not_posted_after_another_purchase(self):
+        for mode in ('flip', 'vendor'):
+            with self.subTest(mode=mode):
+                run(self.TRIP + f'''settled(deal(), 'shop')
+                run(1.2); if D.search then answer() end; run(.5)
+                settled({{ mode = '{mode}', qty = 3, cost = 180, exit = 100, lots = rows, profit = 120 }}, '{mode}')
+                assert(c.positions[key].qty == 6 and F.Transfer.carrying(key))
+                putBag(0, 1, 10, 6); fire('BAG_UPDATE_DELAYED')
+                T.prices[key] = {{ at = now, rows = {{ {{ unit = 180, qty = 100 }} }} }}
+                T.setRouteChoice(key, 'auction')
+                assert(#T.toPost() == 0 and not T.postNext() and not T.postAll())
+                assert(not lastCall('PostCommodity'), 'nothing is posted at the house it was bought at')''')
 
 
 if __name__ == "__main__":

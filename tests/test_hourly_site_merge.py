@@ -182,5 +182,41 @@ class HourlySiteMergeTests(unittest.TestCase):
         """)
 
 
+# A pack cut short after four items, then the same hour again with a corrected price for two of them.
+CORRECTED = FIXTURE + r"""
+R.IMPORT_BATCH, R.RECORDS = 2, 1
+local function step(merged)
+    for _ = 1, 10000 do
+        if not R.job or R.merging and R.merging.merged >= merged then return end
+        R.step()
+    end
+end
+if CUT then
+    R.startImport()
+    step(4)
+    assert(R.job and R.merging)
+    R.stopImport()
+end
+local text = ForeverFlipShared.scans[1]
+for _, key in ipairs({'c:1', 'c:4'}) do
+    local n
+    text, n = text:gsub(key .. ',[^,]+,', key .. ',' .. enc(120) .. ',', 1)
+    assert(n == 1)
+end
+ForeverFlipShared.scans[1], ForeverFlipShared.revisions[home] = text, 'ab.02'
+R.startImport()
+step(math.huge)
+assert(not R.job and m.siteRevision == '30s:ab')
+return D.openHistory(m.history['c:1']).shared.m, D.openHistory(m.history['c:4']).shared.m, m.history['c:9'] ~= nil
+"""
+
+
+class CorrectedPackTests(unittest.TestCase):
+    def test_a_corrected_pack_replaces_what_an_import_cut_short_merged(self):
+        for cut in ("false", "true"):
+            with self.subTest(cut=cut):
+                self.assertEqual(run(f"CUT = {cut}\n" + CORRECTED), (120, 120, True))
+
+
 if __name__ == "__main__":
     unittest.main()

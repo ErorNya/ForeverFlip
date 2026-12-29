@@ -73,6 +73,17 @@ class UndercutTests(unittest.TestCase):
         T.unhide('c:10')
         assert(left()=='5' and T.fightCount()==1)''')
 
+    def test_an_ignored_auction_no_queue_would_post_again_stays(self):
+        for mode, offered in (('shop', False), ('disenchant', False), ('vendor', False), ('flip', True)):
+            with self.subTest(mode=mode):
+                run(self.TWO + '''T.hide('i:30','Linen Bag');F.db.ignored['c:10']='Linen Cloth'
+                F.Data.addPosition(c,'c:10','Linen Cloth',20,20,'%s',150,now)
+                T.sellWay=function() return 'vendor' end
+                assert(left()=='%s',left())
+                T.setRouteChoice('c:10','auction')
+                assert(left()=='%s','the player sells it at the auction house: '..left())''' % (
+                    mode, '5' if offered else '', '' if mode == 'shop' else '5'))
+
     ROW = '''local UI=F.UI
         local function advice()
             UI.show('undercuts');UI.refresh()

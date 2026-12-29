@@ -54,8 +54,9 @@ Mail.pending = {}
 local FAILED = { "AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT" }
 
 local function read(i)
-    local _, _, sender, subject, money = GetInboxHeaderInfo(i)
+    local _, _, sender, subject, money, _, days = GetInboxHeaderInfo(i)
     local snap = { subject = subject, money = money, sender = sender }
+    snap.ends = U.finite(days) and F.Engine.clock() + days * 86400 or nil
     if GetInboxItemLink then
         local ok, link = pcall(GetInboxItemLink, i, 1)
         snap.link = ok and link or nil
@@ -103,73 +104,226 @@ end
 local settleJob
 local book
 
--- Match surviving mail as a multiset: identical letters remain distinct occurrences.
-function Mail.snapshot()
-    local previous, current, counts = {}, {}, {}
-    for _, snap in pairs(Mail.snap) do
-        local sig = signature(snap)
-        local p = previous[sig] or { count = 0, recorded = 0 }
-        p.count = p.count + 1
-        p.recorded = p.recorded + (snap.recorded and 1 or 0)
-        previous[sig] = p
+-- Sales are booked while their letter still waits in the mailbox, and Mail.snap is empty after a /reload or a new
+-- login. So the character keeps which letters are booked: mailBooked = { { sig, ends } }, `ends` = when the game
+-- deletes the letter. Letters with the same figures are told apart by that time only, and it stays the same to a
+-- few seconds. In this session a letter carries its entry along (snap.mark).
+local LIFE, SAME_END, SAME_LETTER = 31 * 86400, 3600, 60
+-- A letter asked for this many seconds ago and gone now was taken, not only left out of a full mailbox's list.
+local TAKE_ANSWER = 10
+
+local function plain(sig)
+    return (sig:gsub("%c", "|"))
+end
+
+local function keepBooked(snap)
+    local c = F.Engine.char()
+    c.mailBooked = type(c.mailBooked) == "table" and c.mailBooked or {}
+    snap.mark = {
+        sig = plain(signature(snap)),
+        ends = math.floor(snap.ends or F.Engine.clock() + LIFE),
+    }
+    c.mailBooked[#c.mailBooked + 1] = snap.mark
+end
+
+local function forgetBooked(snap)
+    local c = snap.mark and F.db and F.Engine.char()
+    for i, b in ipairs(c and type(c.mailBooked) == "table" and c.mailBooked or {}) do
+        if b == snap.mark then
+            table.remove(c.mailBooked, i)
+            break
+        end
+    end
+    snap.mark = nil
+    if c and type(c.mailBooked) == "table" and #c.mailBooked == 0 then
+        c.mailBooked = nil
+    end
+end
+
+-- Pairs the letters known before with those listed now, each once, the closest end times first: `oldName` and
+-- `newName` tell what must be equal, `within` how many seconds the ends may differ. Paired ones leave both lists.
+local function pairUp(old, new, oldName, newName, within, onPair)
+    local byName, close = {}, {}
+    for i, o in ipairs(old) do
+        local name = oldName(o)
+        byName[name] = byName[name] or {}
+        table.insert(byName[name], i)
+    end
+    for j, n in ipairs(new) do
+        for _, i in ipairs(byName[newName(n)] or {}) do
+            local apart = old[i].ends and n.ends and math.abs(old[i].ends - n.ends) or 0
+            if apart <= within then
+                close[#close + 1] = { i = i, j = j, apart = apart }
+            end
+        end
+    end
+    table.sort(close, function(a, b)
+        if a.apart ~= b.apart then
+            return a.apart < b.apart
+        elseif a.i ~= b.i then
+            return a.i < b.i
+        end
+        return a.j < b.j
+    end)
+    local usedOld, usedNew = {}, {}
+    for _, c in ipairs(close) do
+        if not usedOld[c.i] and not usedNew[c.j] then
+            usedOld[c.i], usedNew[c.j] = true, true
+            onPair(old[c.i], new[c.j])
+        end
+    end
+    for list, used in pairs({ [old] = usedOld, [new] = usedNew }) do
+        local left = 0
+        for i = 1, #list do
+            local item = list[i]
+            list[i] = nil
+            if not used[i] then
+                left = left + 1
+                list[left] = item
+            end
+        end
+    end
+end
+
+local function headline(snap)
+    return table.concat({ tostring(snap.sender), tostring(snap.subject), tostring(snap.money) }, "\031")
+end
+
+-- A booked letter's signature without the deposit and the cut.
+local function figures(sig)
+    return sig:match("^(.*)|[^|]*|[^|]*$") or sig
+end
+
+local function sellerLetter(snap)
+    return snap.invoice and snap.invoice.kind == "seller" and type(snap.invoice.item) == "string"
+end
+
+-- Marks the letters of `current` the character booked in an earlier session or before the mailbox left them out
+-- of its list. Entries of letters that left are dropped once the whole mailbox is on view (`seen`): the game
+-- lists only the first letters of a full one.
+local function recallBooked(current, seen)
+    local c = F.db and F.Engine.char()
+    if not c or type(c.mailBooked) ~= "table" then
+        return
+    end
+    local owned, kept, free, open, unread = {}, {}, {}, {}, {}
+    for _, snap in ipairs(current) do
+        if snap.mark then
+            owned[snap.mark] = true
+        elseif sellerLetter(snap) and not snap.recorded then
+            open[#open + 1] = snap
+        elseif not snap.invoice or not snap.invoice.item then
+            unread[#unread + 1] = snap
+        end
+    end
+    local now = F.Engine.clock()
+    for _, b in ipairs(c.mailBooked) do
+        if owned[b] then
+            kept[#kept + 1] = b
+        elseif type(b) == "table" and type(b.sig) == "string" and U.finite(b.ends) and b.ends + SAME_END > now then
+            free[#free + 1] = b
+        end
+    end
+    local function known(b, snap)
+        snap.recorded, snap.mark = true, b
+        kept[#kept + 1] = b
+    end
+    pairUp(free, open, function(b)
+        return b.sig
+    end, function(snap)
+        return plain(signature(snap))
+    end, SAME_END, known)
+    pairUp(free, open, function(b)
+        return figures(b.sig)
+    end, function(snap)
+        return figures(plain(signature(snap)))
+    end, SAME_LETTER, known)
+    for _, b in ipairs(free) do
+        local keep = not seen
+        for _, snap in ipairs(unread) do
+            -- The game can still owe this letter its invoice.
+            keep = keep or snap.ends ~= nil and math.abs(snap.ends - b.ends) <= SAME_END
+        end
+        if keep then
+            kept[#kept + 1] = b
+        end
+    end
+    c.mailBooked = #kept > 0 and kept or nil
+end
+
+-- Follows each letter from the last inbox update to this one. `loaded`: the game has sent the letters (at
+-- MAIL_SHOW the inbox can still be empty).
+function Mail.snapshot(loaded)
+    local job, now = Mail.job, F.Engine.clock()
+    local taking = job and job.taking
+    local previous, inFlight, current, left = {}, {}, {}, {}
+    local before = next(Mail.snap) ~= nil
+    local places = {}
+    for i in pairs(Mail.snap) do
+        places[#places + 1] = i
+    end
+    table.sort(places)
+    local function asked(snap)
+        return taking and taking.snap == snap or snap.taken and now - snap.taken <= TAKE_ANSWER
+    end
+    for _, i in ipairs(places) do
+        local snap = Mail.snap[i]
+        table.insert(asked(snap) and inFlight or previous, snap)
     end
     for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
         local ok, snap = pcall(read, i)
         if ok then
             current[i] = snap
-            local sig = signature(snap)
-            counts[sig] = (counts[sig] or 0) + 1
+            left[#left + 1] = snap
         else
             F.Engine.report("Mail.read: " .. tostring(snap))
         end
     end
-    for sig, p in pairs(previous) do
-        -- Removed letters were the recorded ones whose attachments the player took.
-        p.recorded = math.max(0, p.recorded - math.max(0, p.count - (counts[sig] or 0)))
-    end
-    for _, snap in ipairs(current) do
-        local p = previous[signature(snap)]
-        if p and p.recorded > 0 then
-            snap.recorded = true
-            p.recorded = p.recorded - 1
+    local function follow(old, snap)
+        snap.recorded, snap.mark, snap.taken = old.recorded, old.mark, old.taken
+        if old.recorded and old.invoice then
+            snap.invoice = old.invoice -- booked with these figures, whatever a later answer leaves out
+        end
+        if taking and taking.snap == old then
+            taking.snap, taking.sig = snap, signature(snap)
         end
     end
+    -- Of equal letters one that was asked for is the one that left. A letter whose invoice changed or is missing
+    -- for a moment is still the same letter while its gold and its end stay.
+    pairUp(previous, left, signature, signature, SAME_END, follow)
+    pairUp(inFlight, left, signature, signature, SAME_END, follow)
+    pairUp(previous, left, headline, headline, SAME_LETTER, follow)
+    pairUp(inFlight, left, headline, headline, SAME_LETTER, follow)
+    local gone
+    for _, snap in ipairs(inFlight) do
+        if taking and taking.snap == snap then
+            gone = snap
+        end
+        if snap == gone or loaded then
+            forgetBooked(snap)
+        end
+    end
+    local shown, total = 0, nil
+    if GetInboxNumItems then
+        shown, total = GetInboxNumItems()
+    end
+    recallBooked(current, loaded and (total or shown) <= shown and #current == shown and (shown > 0 or before))
     Mail.snap = current
-    local job = Mail.job
-    if job and job.taking and settleJob then
-        local sig = job.taking.sig
-        -- Identical letters have the same signature.  A taken one can therefore
-        -- still be present after the inbox update, but the multiset count drops.
-        -- Treat that decrease as confirmation of this take instead of retrying the
-        -- first remaining letter until the run is marked stuck.
-        local before = previous[sig] and previous[sig].count or 0
-        local after = counts[sig] or 0
-        if after < before then
-            settleJob(job, nil)
-            -- A successful take starts a fresh retry budget for the next identical
-            -- letter. Without this reset, eight equal mails look like one refused
-            -- mail after the fifth removal.
-            if job.tries then
-                job.tries[sig] = nil
-            end
-        else
-            local same = false
-            for _, snap in pairs(current) do
-                if signature(snap) == sig then
-                    same = true
-                    break
-                end
-            end
-            if not same then
-                settleJob(job, nil)
-            end
+    if gone and settleJob then
+        local sig = taking.sig
+        settleJob(job, nil)
+        forgetBooked(gone)
+        -- A letter like it starts with all its tries. Without this, eight equal letters look like one the
+        -- game refuses after the fifth.
+        if job.tries then
+            job.tries[sig] = nil
         end
     end
     -- A seller invoice proves the sale before its gold is taken. Book it here so a player who reads
     -- the mailbox with the game's own buttons does not leave a sale and its stock open until a
     -- second visit. Buyer and failed-post mails still wait for the item or gold to be taken.
     for _, snap in ipairs(current) do
-        if not snap.recorded and snap.invoice and snap.invoice.kind == "seller" then
+        if not snap.recorded and sellerLetter(snap) then
             local ok, err = pcall(book, snap)
             if not ok then
                 F.Engine.report("Mail.book: " .. tostring(err))
@@ -230,6 +384,7 @@ book = function(snap)
     if inv and inv.kind == "seller" and type(inv.item) == "string" then
         F.Trade.onInvoice(inv)
         snap.recorded = true
+        keepBooked(snap)
         return
     end
     -- A buyer invoice comes with every item bought on the auction house, also through the game's
@@ -262,6 +417,7 @@ settleJob = function(job, sig)
     job.items = job.items + (t.items or 0)
     if t.snap then
         book(t.snap)
+        t.snap.taken = F.Engine.clock()
     end
     return true
 end
@@ -271,6 +427,7 @@ function Mail.record(i)
     local snap = snapAt(i)
     if snap then
         book(snap)
+        snap.taken = F.Engine.clock()
     end
 end
 

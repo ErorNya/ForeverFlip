@@ -69,6 +69,12 @@ class GoldChartTests(unittest.TestCase):
         UI.overview.projections:Click()
         assert(not chart:IsShown() and UI.overview.strategyBars:IsShown())'''
 
+    def test_the_summary_counts_a_new_character_as_the_chart_does(self):
+        run(SETUP + BOOKS + '''F.db.gold = { [E.realmName() .. '-Alt'] = { [today - 2] = 5000, [today] = 8500 } }
+        A.recordGold(now - 10 * 86400); A.recordGold(now)
+        local r, s = A.realm(7, now), A.goldDays(7, now)
+        assert(r.gold - r.before == 3500 and s[7].gold - s[1].gold == 3500, r.gold - r.before)''')
+
     def test_the_overview_draws_it(self):
         run(SETUP + BOOKS + self.MODERN)
 

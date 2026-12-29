@@ -23,6 +23,26 @@ class TodayTests(unittest.TestCase):
         assert(start <= now and now < stop and stop - start >= 23 * 3600 and stop - start <= 25 * 3600)
         assert(date('*t', stop).hour == 0 and date('*t', stop).day ~= t.day, 'the next local day')''')
 
+    def test_a_day_longer_than_the_journal_counts_whole(self):
+        run(BASE + '''local start = A.dayStart(now)
+        sell(start - 60, 700)
+        sell(start + 1, 10000)
+        for i = 1, 520 do sell(start + 1 + i, -10) end
+        local r = A.results(1, now)
+        assert(#c.journal == 500 and r.profit == 4800 and r.sales == 521, r.profit .. ' ' .. r.sales)
+        assert(r.hours[1].profit + r.hours[2].profit == 4800 and r.items[1].sales == 521, 'by the hour and by item')
+        assert(#c.earlierToday == 21, 'yesterday is not kept')
+        now = now + 86400
+        assert(A.results(1, now).sales == 0)
+        F.Data.log(c, { at = now, kind = 'sell', key = 'c:10', qty = 1, amount = 5, profit = 5 })
+        assert(c.earlierToday == nil, 'gone with the day')''')
+
+    def test_the_day_limit_of_market_resets_counts_whole(self):
+        run(BASE + '''local start = A.dayStart(now)
+        F.Data.log(c, { at = start + 1, kind = 'buy', key = 'c:10', qty = 1, amount = 900, strategy = 'median' })
+        for i = 1, 500 do sell(start + 1 + i, 1) end
+        assert(F.Deals.medianSpent(now) == 900, F.Deals.medianSpent(now))''')
+
     def test_today_counts_only_what_came_after_midnight(self):
         run(BASE + '''local start = A.dayStart(now)
         sell(start - 1, 500)           -- one second before midnight: yesterday

@@ -197,5 +197,16 @@ class KindsInDealsTests(unittest.TestCase):
         assert(D.shown() == D.list, 'no copy when nothing is skipped')''')
 
 
+class IgnoredTests(unittest.TestCase):
+    def test_an_item_ignored_after_the_sniper_saw_it_is_not_checked(self):
+        run(SETUP + '''local F = ForeverFlip
+        local D, Sh, S = F.Deals, F.Shopping, F.Sniper
+        D.replace({}, F.Engine.scope()); enableBrowse(); F.db.settings.sniper = true
+        assert(Sh.add('c:10', 90, 15, 'Linen Cloth'))
+        assert(S.judge('c:10', 10, 60, {}))
+        Sh.block('c:10', 'Linen Cloth')
+        assert(not D.snipe() and not D.search, 'its candidate left with it')''')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -412,10 +412,10 @@ local function sellTarget(list, kept)
     return list[1], false
 end
 
--- The units a click posts of the item when no quantity is typed.
+-- The units a click posts of the item when no quantity is typed. What a recipe takes stays in the bags.
 local function stackOf(item)
     local held = F.Trade.bagCount(item.key) or 0
-    return F.Trade.approvedQuantity(item, held, held, true)
+    return F.Trade.approvedQuantity(item, held - (item.forCraft or 0), held, true)
 end
 
 -- What the post bar's boxes hold: the price typed in the coin boxes and the quantity, or nil.
@@ -484,7 +484,7 @@ local function primary()
         -- Past the limits only what the button named: it read "Approve once" for this item.
         local shown = rawget(w, "approve")
         local named = shown and approve and shown.item.key == approve.item.key
-        local _, why = F.Trade.postAll(true, named and approve.item.key or nil)
+        local _, why = F.Trade.postAll(true, named and shown or nil)
         say(why)
     else
         local a = cancelTarget()

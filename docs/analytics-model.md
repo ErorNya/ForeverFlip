@@ -34,8 +34,9 @@ vanished whole is a suspect only if its time band guarantees it could not have e
 (`M.BAND_MIN`) and it was not dearer than the cheapest lot still there (else: cancelled); it is
 confirmed by the next scan within 3 h unless the same lot or a new one of the same seller shows up (a repost).
 At most one commodity lot is left bought in part, and all under it was bought. The player's
-own purchases (`S.ownBought`) are taken out. Partial scans and scans with unreadable rows are not
-used for vanished items.
+own purchases (`S.ownBought`) are taken out. Partial scans and scans with more than 0.5% unreadable rows are
+not used for vanished items. A row without an item ID below that share can hide a lot, so it can add at most
+its own number of false sales.
 
 **Est./day** (`lotDemand`): `(part units + 0.85 · whole-lot units, at ≥ 85% of price) /
 (hours + 4) · 24` (`M.LOT_WEIGHT`). Fallback `demandAt` on `h.flow` (disappearances at levels 0.6/0.75/0.9/1.05 ×
@@ -200,5 +201,5 @@ after 8 × 2.0), `M.RELIABLE_AGE` = 3 days,
   (`test_rebuild_measures_from_raw_and_leaves_raw_journals_and_settings_alone`). Replaying twice
   gives the same tables (`test_rebuild_is_idempotent`).
 - An item no raw scan covers keeps its earlier sales marked `legacy` until new scans measure it.
-- Rollback: `market.statsBackup` keeps the replaced tables for 7 days; `D.rollbackStats(market)`
+- Rollback: `market.statsBackup` keeps the replaced tables for 7 days, as strings in the saved file; `D.rollbackStats(market)`
   puts them back and sets `statsHold`, so the same version is not rebuilt again.

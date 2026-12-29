@@ -402,7 +402,7 @@ ForeverFlip.classicWindow(function()
             end
         elseif state.tab == "sell" then
             local approve = rawget(UI.simple, "approve")
-            local _, why = F.Trade.postAll(true, approve and approve.item.key)
+            local _, why = F.Trade.postAll(true, approve or nil)
             say(why)
         else
             local _, why = F.Trade.cancelNextUndercut()

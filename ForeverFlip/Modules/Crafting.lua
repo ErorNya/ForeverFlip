@@ -1419,11 +1419,15 @@ end
 -- are not counted. Nothing when no material is held. `used` ({ [itemID] = units }, C.watchCrafts): the
 -- materials of a choice the craft was started with; a slot without one counts its first quality. No
 -- `products` at all: an enchant put on an item.
-local function bookCraft(r, products, used)
+local function bookCraft(r, products, used, at)
     local char = F.Engine.char()
     local inputs, missing = {}, false
     local function spend(id, qty)
+        -- The game can still be loading what kind of item it is; the stock knows it already.
         local key = F.AH.keyFor(id)
+        for _, kind in ipairs(not key and { "commodity", "item" } or {}) do
+            key = key or char.positions[U.key(kind, id)] and U.key(kind, id)
+        end
         local held = key and char.positions[key]
         if held then
             inputs[#inputs + 1] = { key = key, qty = qty }
@@ -1444,8 +1448,37 @@ local function bookCraft(r, products, used)
         spend(id, qty)
     end
     if #inputs > 0 then
-        F.Data.convert(char, "craft", inputs, products, F.Engine.clock(), missing)
+        F.Data.convert(char, "craft", inputs, products, at or F.Engine.clock(), missing)
     end
+end
+
+-- What was made is booked once the game has loaded what kind of item each of `items` ({ id, link }) is, in
+-- the order it was made: a product without a key would drop out of the books and leave its cost to the others. After
+-- C.KIND_WAIT seconds, or at logout, it is booked with what is known. `book` gets the time it was made.
+C.unbooked = {}
+C.KIND_WAIT = 10
+local function kindsKnown(items)
+    local known = true
+    for _, item in ipairs(items) do
+        known = F.AH.keyFor(item.id, item.link) ~= nil and known -- asks for each of them
+    end
+    return known
+end
+
+local function bookKnown(all)
+    local now = GetTime()
+    while C.unbooked[1] and (all or now >= C.unbooked[1].due or kindsKnown(C.unbooked[1].items)) do
+        local made = table.remove(C.unbooked, 1)
+        made.book(made.at)
+        F.Engine.changed()
+    end
+end
+
+function C.whenKnown(items, book)
+    if not C.unbooked[1] and kindsKnown(items) then
+        return book(F.Engine.clock())
+    end
+    C.unbooked[#C.unbooked + 1] = { items = items, book = book, at = F.Engine.clock(), due = GetTime() + C.KIND_WAIT }
 end
 
 -- A product goes by its item's name, which its sale's mail carries: a recipe can have another one
@@ -1528,7 +1561,10 @@ function C.onCast(spellID)
     -- WoW Forever has no scrolls: an enchant there is always put on an item.
     if not r.out or r.enchant and not retail then
         if not ordered then
-            bookCraft(r, nil, chosenBy[spellID])
+            local used = chosenBy[spellID]
+            C.whenKnown({}, function(at)
+                bookCraft(r, nil, used, at)
+            end)
         end
         return
     end
@@ -1540,13 +1576,15 @@ function C.onCast(spellID)
         end
         return
     end
-    local products = {}
-    addProduct(products, r.out, r.n or 1)
-    if products[1] then
-        -- A craft that makes two to four is booked as two: how many it made is not told here.
-        products[1].varies = (r.nMax or 1) > (r.n or 1) or nil
-    end
-    bookCraft(r, products)
+    C.whenKnown({ { id = r.out } }, function(at)
+        local products = {}
+        addProduct(products, r.out, r.n or 1)
+        if products[1] then
+            -- A craft that makes two to four is booked as two: how many it made is not told here.
+            products[1].varies = (r.nMax or 1) > (r.n or 1) or nil
+        end
+        bookCraft(r, products, nil, at)
+    end)
 end
 
 -- `data` is the event's CraftingItemResultData. Its quantity includes the units of a multicraft. The
@@ -1585,29 +1623,36 @@ local function takeCast(craft)
 end
 
 function C.settleDue(now)
-    return C.results[1] ~= nil and now >= C.results[1].due
+    return C.results[1] ~= nil and now >= C.results[1].due or C.unbooked[1] ~= nil
 end
 
 -- Books the crafts whose results are in; `all`: also those that could still get another one (logout).
 function C.settle(all)
     local now = GetTime()
     forgetCasts(now)
-    while C.results[1] and (all or C.settleDue(now)) do
+    while C.results[1] and (all or now >= C.results[1].due) do
         local craft = table.remove(C.results, 1)
         local cast = takeCast(craft)
         if cast then
-            local products = {}
+            local items = {}
             for _, made in ipairs(craft) do
                 if cast.items[made.id] then
-                    addProduct(products, made.id, made.qty, made.link)
+                    items[#items + 1] = made
                 end
             end
-            bookCraft(cast.recipe, not craft.enchant and products or nil, cast.used)
+            C.whenKnown(items, function(at)
+                local products = {}
+                for _, made in ipairs(items) do
+                    addProduct(products, made.id, made.qty, made.link)
+                end
+                bookCraft(cast.recipe, not craft.enchant and products or nil, cast.used, at)
+            end)
             F.Engine.changed()
         else
             F.Log.devTrace("craft.result", "item %d x%d fits no cast", craft[1].id, craft[1].qty)
         end
     end
+    bookKnown(all)
 end
 
 -- Units of an item the player already has, in the bags, the bank and the mail (the bank and the

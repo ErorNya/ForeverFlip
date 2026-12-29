@@ -574,8 +574,8 @@ class OwnedAuctionTests(unittest.TestCase):
     def test_bid_again_asks_the_same_rule_as_my_bids(self):
         run(BASE + """
         local answered
-        F.Bids.answer = function(id, answer) answered = { id, answer } return true end
-        F.Bids.mine = function() return {{ auctionID=703, canBid=can }} end
+        F.Bids.answer = function(id, answer, shown) answered = { id, answer, shown } return true end
+        F.Bids.mine = function() return {{ auctionID=703, canBid=can, next=140 }} end
         F.Trade.wayShown = function() return true end
         F.AH.bids = function()
             return {{ id=30, key='c:30', auctionID=703, qty=1, bid=130, minBid=140, buyout=900, timeLeft=3600 }}
@@ -590,7 +590,7 @@ class OwnedAuctionTests(unittest.TestCase):
         UI.refresh()
         r:Click(); r:Click()
         again:Click()
-        assert(answered and answered[1]==703 and answered[2]=='rebid')
+        assert(answered and answered[1]==703 and answered[2]=='rebid' and answered[3]==140, 'the amount its hint names')
         """)
 
     def test_bid_only_owned_listing_has_no_buyout(self):

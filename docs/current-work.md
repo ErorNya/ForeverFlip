@@ -1,14 +1,14 @@
 # Current development status
 
-Updated 28 December 2026.
+Updated 29 December 2026.
 
 ## Releases
 
 The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
 In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x39b2 + Sync 0xAGb2** (`v3.9.0-beta.2`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.9.0-beta.2.md) names what players should try.
+The current beta is **Forever Flip 0x39b3 + Sync 0xAGb3** (`v3.9.0-beta.3`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.9.0-beta.3.md) names what players should try.
 
 **Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
 `ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
@@ -34,7 +34,9 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
-## After 0x39b2, unreleased
+## New in 0x39b3
+
+The maintainer asked for this beta on 29 December with the checks below still open.
 
 - [#19](https://github.com/ErorNya/ForeverFlip/pull/19). A change to the sales formulas triggers one recount per house with saved raw scans.
   The final write took 415 ms on one save outside the game. A player recorded a 2,404 ms frame in the game. The write now shares the
@@ -42,18 +44,33 @@ uses the same names as the welcome page and the Windows app.
 - [#20](https://github.com/ErorNya/ForeverFlip/pull/20). The first tooltip for gear without measured sales could spend 62 ms
   estimating what share of disappearing auctions sold. The background pass now prepares it as it reads prices. An early tooltip
   and the hourly refresh use the same first 400 qualifying commodities. An older pass keeps a newer tooltip result.
+- Fixes from a review of the whole project on 28 and 29 December. In the addon: a sale whose letter stays in the mailbox is booked
+  once (`mailBooked`), Stop ends a sale to the merchant, Remove purchase works out the lost deposits again, and migration 20 no longer takes the
+  asking price of a post for a loss. Sync, the site and Studio have their own fixes, listed in their changelogs and Studio's README.
+  - The names of community price files change for realms with letters outside ASCII. The aggregator follows Sync's `main`. A Sync up to 0xAGb2 asks for
+    the old name and would find no file for such a realm. On 29 December the data repository had no scan from one.
+  - The site and Studio on the VPS run the old code until they are deployed, `site/deploy/aucodex.nginx.conf` included.
+- Fixes from the two outside audits of `76c1f7e` on 29 December: `output/full-audit-76c1f7e.bcc15y` and
+  `output/deeper-audit-76c1f7e.LfE7zD` in the workspace. Every claim was run again with the audits' own scripts. The confirmed ones are fixed with
+  tests: purchases without an answer, the limits at the click, trips, posting queues, letters of equal sales, buying back, crafts, Remove purchase,
+  Today, the size of the saved file, late answers, imports and rounding. Four were left as they are:
+  - AH-02, a purchase reported twice. The event carries no purchase ID and nothing shows that the client sends it twice.
+  - SCAN-03, sales counted for rows without an item ID. The client's API documentation says the ID is always there, and a scan with more than 0.5%
+    of such rows is not used.
+  - PRICE-03, Sale chance steps by 0.09 points between a queue of 20,000 and 20,001. The switch to the faster formula is on purpose and shared with the site.
+  - SHARE-01, a paused shared scan can live up to 60 seconds longer than 300. Nothing outdated is merged.
 
 | Client | Checks still open on this build |
 |---|---|
-| WoW Forever | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). |
-| Retail | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). |
+| WoW Forever | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). Review fixes (T225 to T227). Audit fixes (T228 to T234). |
+| Retail | Recount, reload and rollback (#19). First tooltip and hourly refresh (#20, T138). Review fixes (T225 to T227). Audit fixes (T228, T230 to T234). |
 
 On a test profile, time the first recount, reload midway through the write and check saved sales and `/ff stats rollback`.
 Time the first gear tooltip both during and after the background pass. Compare the estimate again after an hour without a scan.
 
 ## In the 0x39 beta, not in a stable release
 
-The maintainer published the first beta on 26 December and the second on 28 December with the checks named below still open. The site runs the matching change
+The maintainer published the first beta on 26 December, the second on 28 December and the third on 29 December with the checks named below still open. The site runs the matching change
 (`2f28b71`) since the same evening, so the maintainer's linked Sync gets the site's Est./day in the new format. The public Sync does not ask for it.
 
 - Buy materials: an Auction / Merchant switch and a "?" with a map pin (`Data/Merchants.lua`, read from ForeverDB on

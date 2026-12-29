@@ -5,7 +5,7 @@ results the answer holds, and a new browse list learned from its first row."""
 
 import unittest
 
-from test_addon import SETUP, run
+from test_addon import CHECK_SETUP, SETUP, run
 from test_buy_run import RUN
 
 
@@ -735,6 +735,40 @@ class BrowseLearnTests(unittest.TestCase):
         -- A list as long as the last one, of a browse no hook told about (the tests have no hooks).
         fill(2000); fire('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
         assert(F.db.itemKeys[2001] and F.db.itemKeys[2003], 'a new list is read from its first row')''')
+
+
+class LateAnswerTests(unittest.TestCase):
+    STOPPED = CHECK_SETUP + '''fullScan()
+    local function check(key)
+        T.checkSelection(key)
+        assert(D.search and D.search.key == key)
+    end
+    local function late()
+        fire('COMMODITY_SEARCH_RESULTS_UPDATED', 10)
+        local d = D.get('c:10')
+        return d and d.verified
+    end
+    '''
+
+    def test_the_answer_of_a_stopped_check_checks_nothing(self):
+        run(self.STOPPED + '''check('c:10'); D.stopAll(); run(0.35)
+        assert(not late())
+        check('i:30'); D.stopAll(); run(0.35)
+        assert(not late(), 'a second stopped check does not free the first')
+        now = now + 60
+        assert(not late(), 'however late it comes')''')
+
+    def test_the_next_search_of_the_item_counts_again(self):
+        run(self.STOPPED + '''check('c:10'); D.stopAll(); run(0.35)
+        F.AH.noteItemSearch({ itemID = 10 }) -- the player's search in the game's Buy tab (A.hookBrowse)
+        assert(late() == math.floor(now), tostring(late()))''')
+
+    def test_an_answer_from_another_house_checks_nothing(self):
+        run(self.STOPPED + '''F.AH.noteItemSearch({ itemID = 10 })
+        fire('AUCTION_HOUSE_CLOSED'); now = now + 75
+        F.Engine.detectHouse = function() return 'Neutral' end
+        fire('AUCTION_HOUSE_SHOW')
+        assert(not late() and not D.get('c:10'))''')
 
 
 if __name__ == '__main__':

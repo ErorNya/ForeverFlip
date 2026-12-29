@@ -344,7 +344,10 @@ function T.floorFor(item)
     local position = char().positions[item.key]
     -- The price paid per unit and the least margin a sale must bring over it (Settings, 5% by default). Deposits
     -- its posts lost stay out: they are gone at any price, and with them each failed post raised the next one.
-    local floor = position and position.qty > 0 and M.breakEven(M.sellCost(s, F.Data.paidUnit(position)), 1) or nil
+    -- For the whole stock where it sells as one lot: the cut of one unit alone is rounded down, up to nothing.
+    local held = position and position.qty > 0
+    local units = held and item.kind == "commodity" and position.qty or 1
+    local floor = held and M.breakEven(M.tidy(M.sellCost(s, F.Data.paidUnit(position)) * units), units) or nil
     local source = floor and "cost"
     local least = M.priceLimit(s, "minPricePercent", F.Deals.usualOf(item.key))
     least = least and U.stepUp(least)

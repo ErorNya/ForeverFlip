@@ -88,6 +88,24 @@ function T.carryRoom(id, key)
     return math.max(0, limit - math.max(waiting, F.Compat.itemCount(id, true)))
 end
 
+-- Why the purchase may not go on, or nil. The check of a deal worked its units out from the gold, the stock and
+-- the bags of that moment, and all three can change before the click and again before the confirmation. An
+-- order has a quantity of the player's own, and a deal for a merchant or for disenchanting has no item limit.
+local function outgrown(d, qty, cost)
+    local D = F.Deals
+    local route = d.route or D.routeOf(d)
+    if (route == "flip" or route == "median") and cost > D.itemRoom(d.key) then
+        return "spend_limit"
+    elseif route == "median" and cost > D.medianRoom(d.key) then
+        return "spend_limit"
+    elseif d.id and not d.order and F.Market.check(F.db.settings, "carryLimit") then
+        local room = T.carryRoom(d.id, d.key)
+        if room and qty > room then
+            return "carry_limit"
+        end
+    end
+end
+
 function T.canBuy(deal)
     return deal
         and not deal.review
@@ -342,10 +360,14 @@ function T.buy(key, mode, one)
         end
         return false, "spend_limit"
     end
-    -- A resale below the median keeps to its own limits as well (a day's spending, a share
-    -- of the money on hand).
-    if deal.strategy == "median" and cost > F.Deals.medianRoom() then
-        return false, "spend_limit"
+    -- A resale keeps to One item's limit, a market reset to its own limits as well (a day's spending, a
+    -- share of the money on hand): the units are worked out again from what is left of them.
+    local over = outgrown(deal, one and 1 or deal.kind == "commodity" and deal.qty or 1, cost)
+    if over then
+        if not deal.browseOrder then
+            F.Deals.verify(deal.key)
+        end
+        return false, over
     end
     if not T.wayFree(deal.key) then
         return false, "buy_busy"
@@ -382,7 +404,16 @@ function T.buy(key, mode, one)
         exit = deal.resell or deal.exit,
         link = deal.link,
         at = clock(),
+        scope = F.Engine.scope(),
+        visit = F.Engine.visit,
     }
+    -- An earlier purchase reported as not gone through can still be answered before this one, unless this is
+    -- the same lot again.
+    local last = T.noReply
+    local lot1 = deal.kind ~= "commodity" and deal.lots and deal.lots[1]
+    if last and clock() - last.at <= T.LATE_WATCH and not (lot1 and lot1.auctionID == last.op.auctionID) then
+        op.before = last.op
+    end
     if deal.kind == "commodity" then
         op.shopMin, op.one = deal.shopMin, one
         op.sellerLots = deal.sellerLots
@@ -406,19 +437,18 @@ function T.buy(key, mode, one)
         end
         op.state, op.qty, op.cost, op.auctionID = "awaiting", 1, firstLot.unit, firstLot.auctionID
         op.money = F.Engine.wallet() -- the price leaving the wallet confirms the purchase (T.onMoney)
+        -- The answer can come before the call returns: the operation is set first.
+        T.op = op
         if not pcall(F.AH.buyItem, firstLot.auctionID, firstLot.unit) then
+            if T.op == op then
+                T.op = nil
+            end
             return false, "error"
         end
-        T.op = op
     end
     -- Money leaving the wallet from now on may be this purchase: an earlier one reported as not gone
-    -- through is no longer watched for (T.onMoney). Its answer can still come before this one's, unless
-    -- this is the same lot again.
+    -- through is no longer watched for (T.onMoney).
     T.late = nil
-    local last = T.noReply
-    if last and clock() - last.at <= T.LATE_WATCH and not (op.auctionID and op.auctionID == last.op.auctionID) then
-        op.before = last.op
-    end
     F.Engine.changed()
     return true
 end
@@ -443,6 +473,8 @@ function T.onQuote(unit, total)
         and total <= (op.state == "quoted" and op.estimate or op.cost)
         and F.Shopping.rangeAllows(op, unit, total)
     then
+        -- A key can confirm before the page draws a dearer price: it waits like a double click (T.confirm).
+        op.raised = op.state == "quoted" and total > op.cost or nil
         op.state, op.cost, op.at = "quoted", total, clock()
         op.quotedAt = GetTime and GetTime() or nil
         F.Engine.notify("quote_ready")
@@ -478,6 +510,9 @@ function T.confirm()
     if not op or op.state ~= "quoted" then
         return false
     end
+    if op.raised and T.confirmTooSoon() then
+        return false, "quote_ready"
+    end
     local why
     if
         not F.Sellers.allowed(op)
@@ -488,13 +523,12 @@ function T.confirm()
         why = "verify_first"
     elseif op.cost > F.Engine.wallet() then
         why = "no_money"
-    elseif
-        T.overLimit(op.cost)
-        or op.route ~= "vendor" and op.cost > F.Deals.budget()
-        or op.strategy == "median" and op.cost > F.Deals.medianRoom()
-    then
+    elseif T.overLimit(op.cost) or op.route ~= "vendor" and op.cost > F.Deals.budget() then
         why = "spend_limit"
-    elseif not F.AH.isOpen() or F.AH.restricted() then
+    else
+        why = outgrown(op, op.qty, op.cost)
+    end
+    if not why and (not F.AH.isOpen() or F.AH.restricted()) then
         why = "restricted"
     end
     if why then
@@ -519,11 +553,13 @@ function T.confirm()
         return false, quoteStatus
     end
     op.walletBefore = F.Engine.wallet()
+    -- The answer can come before the call returns.
+    op.state, op.at = "awaiting", clock()
     if not pcall(F.AH.confirm, op.id, op.qty) then
+        op.state = "quoted"
         F.Engine.notify("error")
         return false, "error"
     end
-    op.state, op.at = "awaiting", clock()
     F.Engine.changed()
     return true
 end
@@ -895,8 +931,17 @@ local function forgetOwnLines()
     end
 end
 
+-- The visit's spending takes a purchase once: when it is booked, or already while nobody knows whether it went
+-- through (keepUnknown), because its money may be gone. A purchase of an earlier visit is not this one's.
+local function countSpent(op)
+    if not op.spent and op.visit == F.Engine.visit then
+        op.spent = true
+        F.Engine.spent = (F.Engine.spent or 0) + (op.cost or 0)
+    end
+end
+
 local function bookPurchase(c, op, name, source)
-    F.Engine.spent = (F.Engine.spent or 0) + (op.cost or 0)
+    countSpent(op)
     awaitInvoice(c, name, op.qty)
     F.Data.addPosition(
         c,
@@ -925,6 +970,7 @@ local function bookPurchase(c, op, name, source)
         mode = op.mode,
         strategy = op.strategy,
         plan = op.plan or false,
+        scope = op.scope,
     })
     if op.planned and not op.shoppingRule then
         F.Shopping.planBought(op.key, op.cost)
@@ -1007,6 +1053,7 @@ end
 -- line or its mail does.
 local function keepUnknown(op, why)
     local c = char()
+    countSpent(op)
     c.unknown = c.unknown or {}
     c.unknown[#c.unknown + 1] = {
         at = op.at,
@@ -1023,8 +1070,15 @@ local function keepUnknown(op, why)
         order = op.order,
         shopMax = op.shopMax,
         resell = op.resell,
+        rule = op.shoppingRule and F.Shopping.ruleID(op.shoppingRule),
+        -- The dearest unit of the order: a letter with a dearer one is another purchase's (T.onBuyerInvoice).
+        maxUnit = op.kind == "commodity" and op.maxUnit or nil,
+        scope = op.scope,
+        visit = op.visit,
+        spent = op.spent,
     }
     T.op = nil
+    F.Plans.changed() -- its units may be bought already
     F.Engine.notify(why or "buy_unknown")
     F.Engine.changed()
 end
@@ -1369,9 +1423,13 @@ function T.settle(index, wasBought)
         return
     end
     table.remove(c.unknown, index)
+    F.Plans.changed()
     T.noReply = nil
     if wasBought then
+        u.shoppingRule = F.Shopping.ruleByID(u.key, u.rule)
         bookPurchase(c, u, u.name, "unknown_settled")
+    elseif u.spent and u.visit == F.Engine.visit then
+        F.Engine.spent = math.max(0, (F.Engine.spent or 0) - (u.cost or 0))
     end
     F.Engine.changed()
 end
@@ -1633,6 +1691,32 @@ local function postingBags(slice)
     return slice.bags, slice.counts
 end
 
+-- The stack of `b`'s item a post names. The game does not take one it is still moving, so another one goes first.
+local function freeStack(items, b)
+    if b.locked then
+        for _, other in ipairs(items) do
+            if other.key == b.key and not other.locked and (b.kind ~= "gear" or other.link == b.link) then
+                return other
+            end
+        end
+    end
+    return b
+end
+
+-- Whether the game is moving every stack of the item now, so a click can post it a moment later.
+local function allLocked(key)
+    local found = false
+    for _, b in ipairs(F.AH.bagRows()) do
+        if b.key == key and not b.bound then
+            if not b.locked then
+                return false
+            end
+            found = true
+        end
+    end
+    return found
+end
+
 -- `b.forCraft`: the units of it that stay in the bags for a recipe.
 local function postableRoute(b, p, count, auctionOnly, slice)
     b.forCraft = nil
@@ -1684,8 +1768,8 @@ local function postableRoute(b, p, count, auctionOnly, slice)
     return way ~= "vendor"
 end
 
--- Units of an item on sale now and the lots they make: what the game lists, or the posts booked
--- here when they are more (the game's list is empty until the auction house sends it).
+-- Units of an item on sale now and the lots they make: what the game lists with the posts it reported since,
+-- or the posts booked here when they are more (the game's list is empty until the auction house sends it).
 function T.onSale(key)
     local units, lots = 0, 0
     for a in T.eachOwned(key) do
@@ -1695,6 +1779,11 @@ function T.onSale(key)
     end
     local item = U.parseKey(key)
     local scope, booked, posts = F.Engine.scope(), 0, 0
+    for id, post in pairs(T.unlisted) do
+        if post.key == key and post.scope == scope and not T.cancelSent(id) then
+            units, lots = units + post.qty, lots + 1
+        end
+    end
     for _, l in ipairs(char().listings) do
         if l.key == key and (l.open or 0) > 0 and (l.scope == nil or l.scope == scope) then
             booked = booked + l.open
@@ -1827,6 +1916,7 @@ function T.toPost(slice)
         local own = p and p.mode == "other"
         if p and not own and not T.hidden(b.key) and not seen[b.key] and not F.Transfer.carrying(b.key) then
             seen[b.key] = true
+            b = freeStack(items, b)
             local unposted = math.min(p.qty - (listed[b.key] or 0), bags[b.key])
             if
                 unposted >= 1
@@ -2238,7 +2328,9 @@ function T.limitedPost(queue, kept, only)
         for _, item in ipairs(list) do
             local match = not only or item.key == only
             local held = match and T.bagCount(item.key)
-            local qty = match and T.approvedQuantity(item, math.min(F.AH.postCount(item), item.unposted or held), held)
+            -- What a recipe takes stays in the bags here too: the button names only the selling limits.
+            local free = match and (item.unposted or held - (item.forCraft or 0))
+            local qty = match and T.approvedQuantity(item, math.min(F.AH.postCount(item), free), held)
             local price = match and T.clickPrice(item, true, qty)
             if price or list == kept and match and not T.priceRead(item.key) then
                 local over = T.overLimits(item, qty, price or nil, held)
@@ -2257,7 +2349,7 @@ end
 -- the break-even price. Without a fresh price the click reads the listings first; the next click
 -- posts.
 local function postFirst(list, quantity)
-    local waiting = false
+    local waiting, locked = false, false
     for _, item in ipairs(list) do
         if not T.held[item.key] then
             local qty = quantity(item)
@@ -2289,7 +2381,11 @@ local function postFirst(list, quantity)
                     return T.post(item, qty, price, T.durationFor(item.key, qty, price))
                 end
                 F.Log.devTrace("post.held", "%s: price %s (%s), qty %d", item.key, tostring(price), tostring(why), qty)
-                T.held[item.key] = true
+                if price and allLocked(item.key) then
+                    locked = true
+                else
+                    T.held[item.key] = true
+                end
             end
         end
     end
@@ -2298,7 +2394,7 @@ local function postFirst(list, quantity)
     if waiting then
         return true, "checking"
     end
-    return false, "nothing_to_post"
+    return false, locked and "bag_locked" or "nothing_to_post"
 end
 
 -- Whether a click on the posting buttons would post: some item of the list has a price to post at
@@ -2328,8 +2424,9 @@ local function shownOrder(name)
     return order and order(name) or nil
 end
 
--- A click on a posting button. `approved`: the key of the item the button offered beyond the
--- player's limits ("Approve once"); a key press or a button that did not say so posts within them.
+-- A click on a posting button. `approved`: what the button offered beyond the player's limits ("Approve
+-- once", UI.common.approvePost): { item, qty, price }. The click posts only that: with another price or
+-- quantity by now the page shows it first. A key press or a button that did not say so posts within them.
 local function postQueue(queue, kept, approved, quantity)
     local rank = shownOrder("sell")
     queue, kept = U.inOrder(queue, rank), U.inOrder(kept, rank)
@@ -2342,12 +2439,15 @@ local function postQueue(queue, kept, approved, quantity)
         end
         return ok, why
     end
-    local item, qty, price = T.limitedPost(queue, kept, approved)
+    local item, qty, price = T.limitedPost(queue, kept, approved.item.key)
     if not item then
         return false, "nothing_to_post"
     elseif not price then
         readAhead({ item })
         return true, "checking"
+    elseif price ~= approved.price or qty ~= approved.qty then
+        F.Engine.changed()
+        return false, "post_changed"
     end
     return T.post(item, qty, price, T.durationFor(item.key, qty, price))
 end
@@ -2673,6 +2773,7 @@ function T.toPostAll(auctionOnly, slice)
     for _, b in ipairs(bags) do
         if not seen[b.key] then
             seen[b.key] = true
+            b = freeStack(bags, b)
             if
                 not T.hidden(b.key)
                 and not (F.Shopping and F.Shopping.blocked(b.key))

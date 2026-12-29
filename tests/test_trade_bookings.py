@@ -352,6 +352,42 @@ class LateCreatedTests(unittest.TestCase):
         T.onInvoice({ item = 'Linen Bag', count = 1, bid = 29900, cut = 1495 })
         assert(not c.positions['i:30'] and c.positions['c:10'].qty == 5)''')
 
+    def test_a_late_created_auction_does_not_book_the_sale_of_another_ending(self):
+        run(BASE + '''local n1, n2 = 'Northern Shortsword of Nature Protection', 'Northern Shortsword of Healing'
+        local k1, k2 = F.Util.key('gear', 20, n1), F.Util.key('gear', 20, n2)
+        F.Data.addPosition(c, k1, n1, 1, 1000, 'flip', 3000, now - 3600)
+        F.Data.addPosition(c, k2, n2, 1, 1200, 'flip', 5000, now - 3600)
+        putBag(0, 1, 20, 1, n1); putBag(0, 2, 20, 1, n2)
+        local a, b
+        for _, it in ipairs(F.AH.bagItems()) do
+            if it.key == k1 then a = it elseif it.key == k2 then b = it end
+        end
+        assert(T.post(a, 1, 3000, 3)); run(11)
+        assert(T.post(b, 1, 5000, 3))
+        fire('AUCTION_HOUSE_AUCTION_CREATED', 111) -- the first sword's answer, late
+        fire('AUCTION_HOUSE_AUCTION_CREATED', 222)
+        owned = { { auctionID = 111, itemKey = { itemID = 20, itemSuffix = 1 }, itemLink = link(20, n1), quantity = 1,
+                buyoutAmount = 3000, status = 1 },
+            { auctionID = 222, itemKey = { itemID = 20, itemSuffix = 2 }, itemLink = link(20, n2), quantity = 1,
+                buyoutAmount = 5000, status = 0, timeLeftSeconds = 3600 } }
+        fire('OWNED_AUCTIONS_UPDATED')
+        assert(c.positions[k2].qty == 1 and entries('sell') == 0, 'the other sword is not booked as sold')
+        now = now + 31; fire('OWNED_AUCTIONS_UPDATED')
+        assert(c.listings[#c.listings].ids[1] == 222, 'the listing takes its own auction')
+        T.onInvoice({ item = n1, count = 1, bid = 3000, cut = 150 })
+        assert(not c.positions[k1] and c.positions[k2].qty == 1 and entries('sell') == 1)''')
+
+
+    def test_an_auction_listed_without_its_name_keeps_its_listing(self):
+        run(BASE + '''local name = 'Northern Shortsword of Healing'
+        local key = F.Util.key('gear', 20, name)
+        c.listings = { { key = key, name = name, qty = 1, price = 5000, at = now - 60, ids = { 222 }, open = 1,
+            auctions = 1, scope = F.Engine.scope() } }
+        owned = { { auctionID = 222, itemKey = { itemID = 20 }, quantity = 1, buyoutAmount = 5000, status = 0,
+            timeLeftSeconds = 3600 } }
+        fire('OWNED_AUCTIONS_UPDATED')
+        assert(c.listings[1].ids[1] == 222, 'the game did not say which ending it is')''')
+
 
 class CancelTests(unittest.TestCase):
     def test_a_cancel_without_a_listing_charges_its_deposit_once(self):

@@ -922,6 +922,16 @@ end
 -- An item bought for disenchanting (a held position) and disenchanted: the materials carry
 -- its cost as a chain (F.Data.convert), shared by their prices. Nothing for an item not held.
 function DE.chain(c, got)
+    local items = { { id = c.id, link = c.link } }
+    for id in pairs(got) do
+        items[#items + 1] = { id = id }
+    end
+    return F.Crafting.whenKnown(items, function(at)
+        return DE.bookChain(c, got, at)
+    end)
+end
+
+function DE.bookChain(c, got, at)
     local key = F.AH.keyFor(c.id, c.link)
     local char = F.Engine.char()
     if not key or not char.positions[key] then
@@ -931,7 +941,8 @@ function DE.chain(c, got)
     local outputs = {}
     for id, quantity in pairs(got) do
         outputs[#outputs + 1] = {
-            key = F.AH.keyFor(id),
+            -- What a disenchant leaves is sold by the unit. Its kind is only missing when the game never told it.
+            key = F.AH.keyFor(id) or U.key("commodity", id),
             name = U.itemInfo(id),
             qty = quantity,
             value = DE.materialPrice(history, id),
@@ -940,5 +951,5 @@ function DE.chain(c, got)
     table.sort(outputs, function(a, b)
         return tostring(a.key) < tostring(b.key)
     end)
-    return F.Data.convert(char, "disenchant", { { key = key, qty = 1 } }, outputs, F.Engine.clock())
+    return F.Data.convert(char, "disenchant", { { key = key, qty = 1 } }, outputs, at)
 end

@@ -18,6 +18,50 @@ class PostingQuantityTests(unittest.TestCase):
         assert(T.lastPost.qty==40 and T.lastPost.auctions==1)
         """)
 
+    def test_a_stack_the_game_is_moving_does_not_hold_the_item(self):
+        run(POST + """putBag(0,1,10,10);putBag(0,2,10,10);bags[0][1].isLocked=true;fire('BAG_UPDATE_DELAYED')
+        T.prices['c:10']={at=now,rows={{unit=150,qty=100}}}
+        C_AuctionHouse.GetAvailablePostCount=function() return 10 end
+        assert(T.toPostAll()[1].slot==2,'the free stack stands for the item')
+        assert(T.postAll() and lastCall('PostCommodity')[4]==10)
+        """)
+
+    def test_an_item_the_game_is_moving_is_posted_once_it_is_free(self):
+        run(POST + """putBag(0,1,10,10);bags[0][1].isLocked=true;fire('BAG_UPDATE_DELAYED')
+        T.prices['c:10']={at=now,rows={{unit=150,qty=100}}}
+        C_AuctionHouse.GetAvailablePostCount=function() return 10 end
+        local ok,why=T.postAll()
+        assert(not ok and why=='bag_locked' and not T.held['c:10'],tostring(why))
+        bags[0][1].isLocked=false;fire('ITEM_LOCK_CHANGED',0,1);fire('BAG_UPDATE_DELAYED')
+        assert(T.postAll() and lastCall('PostCommodity')[4]==10)
+        """)
+
+    def test_a_post_the_list_does_not_show_yet_counts_for_the_cap(self):
+        run(POST + """local key='c:10'
+        putBag(0,1,10,20);fire('BAG_UPDATE_DELAYED')
+        F.Data.addPosition(c,key,'Linen Cloth',20,1000,'flip',150,now)
+        T.prices[key]={at=now,rows={{unit=150,qty=100}}}
+        F.Rules.apply(F.db.settings,{listingCap=2,stackShare=5},{listingCap='exact',stackShare='exact'})
+        owned={{auctionID=11,itemKey={itemID=10},quantity=5,buyoutAmount=149,status=0,timeLeftSeconds=7200}}
+        fire('OWNED_AUCTIONS_UPDATED')
+        assert(T.postNext())
+        fire('AUCTION_HOUSE_AUCTION_CREATED',12)
+        putBag(0,1,10,15);fire('BAG_UPDATE_DELAYED');now=now+1
+        local function onSale(units,lots)
+            local u,l=T.onSale(key)
+            assert(u==units and l==lots,u..' in '..l)
+            assert(not T.postNext() and not T.postAll())
+        end
+        onSale(10,2)
+        fire('OWNED_AUCTIONS_UPDATED') -- the answer to a request sent before the post
+        onSale(10,2)
+        owned[2]={auctionID=12,itemKey={itemID=10},quantity=5,buyoutAmount=149,status=0,timeLeftSeconds=7200}
+        fire('OWNED_AUCTIONS_UPDATED')
+        onSale(10,2)
+        owned[2].status=1;fire('OWNED_AUCTIONS_UPDATED')
+        assert(select(2,T.onSale(key))==1,'sold: one place is free')
+        """)
+
     def test_posting_uses_all_available_units_across_stacks(self):
         run(POST + """putBag(0,1,10,10);putBag(0,2,10,10);putBag(1,1,10,20)
         C_AuctionHouse.GetAvailablePostCount=function() return 40 end

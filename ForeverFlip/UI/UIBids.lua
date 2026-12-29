@@ -363,14 +363,7 @@ function UI.createMyBids(p)
     -- The advice on the selected bid, in its buttons' tooltips (the model shows none on the page).
     UI.myBidText = text(p, "GameFontHighlightSmall")
     UI.myBidText:Hide()
-    local function answer(how)
-        if UI.myBidSelected then
-            local ok, why = F.Bids.answer(UI.myBidSelected, how)
-            if not ok then
-                F.Engine.notify(why)
-            end
-        end
-    end
+    local answer = UI.common.answerBid
     UI.myBidBuyout = button(bar, "Buy out", 90, function()
         answer("buyout")
     end)
@@ -518,6 +511,18 @@ local function bidColumn(b, column)
     return b.profit
 end
 
+-- Buys the selected auction out or bids on it again, for no more than the page names (UI.common.myBidRows).
+function UI.common.answerBid(how)
+    local id, shown = UI.myBidSelected, UI.myBidShown
+    if not id then
+        return
+    end
+    local ok, why = F.Bids.answer(id, how, shown and shown.id == id and shown[how] or nil)
+    if not ok then
+        F.Engine.notify(why)
+    end
+end
+
 -- Both windows show the same auctions. Classic leaves the limit in the
 -- editor and has no column for the time left.
 function UI.common.myBidRows()
@@ -590,6 +595,7 @@ function UI.common.myBidRows()
         end
     end
     local chosen = selected and selected.auctionID
+    UI.myBidShown = selected and { id = chosen, rebid = selected.next, buyout = selected.buyout } or nil
     if UI.myBidCapFor ~= chosen or UI.myBidSavedCap ~= (selected and selected.cap) then
         UI.myBidCapFor, UI.myBidSavedCap = chosen, selected and selected.cap
         UI.myBidCap:SetText(selected and selected.cap and U.plainMoney(selected.cap) or "")

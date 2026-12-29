@@ -1206,8 +1206,12 @@ end
 -- The server sells an auction of gear or an item only from the last item search: once another item
 -- was searched (Check all, the game's Buy tab, another addon), a purchase of the earlier one is
 -- dropped without an answer (seen in game). Every item search is noted, whoever sends it.
+-- The house each item was searched at last, and the items whose last search was called off with its answer
+-- still on the way (Deals.lateAnswer), by item ID. The game does not say which search an answer is for.
+A.searchedAt, A.calledOff = {}, {}
 function A.noteItemSearch(itemKey)
     if type(itemKey) == "table" and itemKey.itemID then
+        A.searchedAt[itemKey.itemID], A.calledOff[itemKey.itemID] = F.Engine.scope(), nil
         A.lastItemSearch = {
             id = itemKey.itemID,
             level = itemKey.itemLevel or 0,

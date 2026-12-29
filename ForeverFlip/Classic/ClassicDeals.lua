@@ -1245,14 +1245,7 @@ ForeverFlip.classicWindow(function()
         perDayLabel:SetPoint("LEFT", UI.myBidPerDay, "RIGHT", 3, 0)
         UI.myBidPlanSave = button(bar, "Save plan", 88, UI.common.saveBidPlan)
         UI.myBidPlanSave:SetPoint("LEFT", perDayLabel, "RIGHT", 8, 0)
-        local function answer(how)
-            if UI.myBidSelected then
-                local ok, why = F.Bids.answer(UI.myBidSelected, how)
-                if not ok then
-                    F.Engine.notify(why)
-                end
-            end
-        end
+        local answer = UI.common.answerBid
         UI.myBidBuyout = button(bar, "Buy out", 110, function()
             answer("buyout")
         end)

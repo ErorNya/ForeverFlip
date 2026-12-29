@@ -634,7 +634,7 @@ function S.onError(code)
     end
     F.AH.releaseQuery(j)
     S.job = nil
-    S.late = j.at
+    S.late, S.lateScope = j.at, j.scope
     settle("refused by the server", 0)
     F.Engine.notify("scan_refused")
 end
@@ -693,6 +693,10 @@ function S.onReplicate()
         -- counted from that call lets no other answer come before its end.
         local foreign = S.foreign
         if foreign and foreign.scope ~= F.Engine.scope() and clock() - (foreign.at or 0) <= S.GROW_WAIT then
+            return
+        end
+        -- The same for a request that was refused or not answered in time there.
+        if S.late and S.lateScope ~= F.Engine.scope() and clock() - S.late <= S.GROW_WAIT then
             return
         end
         if not U.finite(total) or total <= 0 then
@@ -1776,6 +1780,11 @@ local function unread(last, key)
     return item ~= nil and last.unread[item.id] == true
 end
 
+-- Did the last scan hold rows without an item ID? Any item it did not see may be in one of them.
+local function nameless(last)
+    return (last.unreadable or 0) > 0
+end
+
 -- Units of an item in a recent full scan (up to 20 minutes old) of this auction house; nil when
 -- there is no such scan, or it could not read the item's rows.
 -- `maxAge` (optional): how old the scan may be, 20 minutes by default.
@@ -1790,7 +1799,7 @@ function S.listedUnits(key, maxAge)
     then
         return nil
     end
-    return last.listed[key] or 0
+    return last.listed[key] or not nameless(last) and 0 or nil
 end
 
 -- True when a recent full scan (up to 20 minutes old) of this auction house saw no lot of the item
@@ -1808,9 +1817,9 @@ function S.notListed(key, maxAge)
         return false
     end
     if last.listed then
-        return not last.listed[key] and not unread(last, key)
+        return not last.listed[key] and not unread(last, key) and not nameless(last)
     end
-    if not maxAge or last.partial or unread(last, key) then
+    if not maxAge or last.partial or unread(last, key) or nameless(last) then
         return false
     end
     local h = F.Data.market(F.db, last.scope).history[key]
@@ -2999,7 +3008,7 @@ local function stepScan()
             -- again and keeps the answer away. Whether the server sent nothing or a list that kept
             -- changing tells the two cases apart.
             endWait(j)
-            S.late = F.db.lastScan == j.at and j.at or nil
+            S.late, S.lateScope = F.db.lastScan == j.at and j.at or nil, j.scope
             F.db.lastScan = math.max(F.db.lastScan or 0, j.at)
             local seen = j.seen or 0
             settle(seen > 0 and "list kept changing" or "no answer", seen)
@@ -3332,6 +3341,7 @@ function S.save()
         read = last.read,
         skipped = last.skipped,
         unread = last.unread,
+        unreadable = last.unreadable,
         own = last.own,
         ownersKnown = last.ownersKnown,
         ownUnits = last.ownUnits,
@@ -3521,6 +3531,7 @@ function S.restore(scope)
         read = saved.read or 0,
         skipped = saved.skipped or 0,
         unread = type(saved.unread) == "table" and saved.unread or nil,
+        unreadable = tonumber(saved.unreadable),
         own = saved.own or 0,
         ownersKnown = saved.ownersKnown == true,
         ownUnits = type(saved.ownUnits) == "table" and saved.ownUnits or {},

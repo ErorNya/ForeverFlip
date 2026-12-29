@@ -1379,9 +1379,10 @@ local function mine()
     end)
     theme.variant(cancel, "danger", true)
     -- The same answer Shopping > My bids gives for the auction: the next bid, within your limits.
+    local offered -- the amount the button's hint names: a click bids no more than that
     local again = button(bar, "Bid again", UI.PAGE_ROW, function()
         if chosen and bids then
-            local _, why = F.Bids.answer(chosen, "rebid")
+            local _, why = F.Bids.answer(chosen, "rebid", offered)
             if why then
                 notice = actionMessage(why)
             end
@@ -1509,11 +1510,13 @@ local function mine()
         cancel:SetEnabled(not bids and selected and fee ~= nil and T.wayShown() or false)
         if bids then
             local answer
+            offered = nil
             for _, b in ipairs(chosen and F.Bids.mine() or {}) do
                 answer = b.auctionID == chosen and b or answer
             end
             again:SetEnabled(answer and answer.canBid and T.wayShown() or false)
             if answer and answer.canBid and answer.next then
+                offered = answer.next
                 about = about .. "\n" .. string.format(L("Next bid %s"), U.tradeMoney(answer.next))
             end
         end

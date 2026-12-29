@@ -73,5 +73,64 @@ class OwnPlanTests(unittest.TestCase):
         Sh.remove('c:10');assert(not D.forPurchase('c:10','shop'))''')
 
 
+class LateAnswerTests(unittest.TestCase):
+    BOUGHT = SETUP + PLAN + '''local c = F.Engine.char()
+    UI.show('shop'); UI.refresh(); UI.shopTable.rows[1]:Click(); check()
+    UI.shopBuy:Click(); fire('COMMODITY_PRICE_UPDATED', 60, 600); now = now + 1
+    assert(T.confirm() and T.op.cost == 600)
+    '''
+
+    def test_a_purchase_settled_later_counts_toward_the_list_and_the_plan(self):
+        run(self.BOUGHT + '''run(32)
+        assert(#c.unknown == 1)
+        T.settle(1, true)
+        assert(Sh.saved('c:10').qty == 10, 'ten of the twenty are here')
+        assert(plan().spent == 600 and plan().today == 1, tostring(plan().spent))''')
+
+    def test_a_purchase_without_an_answer_holds_the_budget_and_the_units(self):
+        run(self.BOUGHT + '''run(32)
+        assert(#c.unknown == 1 and not plan().spent)
+        local e = assert(Sh.entry('c:10'))
+        assert(e.qty == 3, '300 of the 900 are left at 90: ' .. tostring(e.qty))
+        check()
+        local d = Sh.savedDeal('c:10')
+        assert(d and d.qty == 3 and d.cost == 180, d and d.qty)
+        Sh.setPlan('c:10', { budget = 600 })
+        assert(Sh.waiting('c:10') == 'unanswered' and not Sh.entry('c:10'), tostring(Sh.waiting('c:10')))
+        Sh.setPlan('c:10', { perDay = 1 })
+        assert(Sh.waiting('c:10') == 'unanswered')
+        Sh.setPlan('c:10', nil)
+        assert(Sh.entry('c:10').qty == 10, 'ten of the twenty may be here')
+        Sh.saved('c:10').qty = 10
+        assert(Sh.waiting('c:10') == 'unanswered' and not Sh.entry('c:10'))
+        T.settle(1, false)
+        assert(not Sh.waiting('c:10') and Sh.entry('c:10').qty == 10)''')
+
+    def test_a_site_plan_and_a_trip_hold_the_units_too(self):
+        run(SITE + '''local c = F.Engine.char()
+        Sh.remove('c:10')
+        assert(Sh.entry('i:30').qty == 2)
+        c.unknown = { { key = 'i:30', name = 'Linen Bag', qty = 1, cost = 30000, plan = 7, at = now } }
+        F.Plans.changed()
+        assert(Sh.entry('i:30').qty == 1)
+        T.settle(1, false)
+        assert(Sh.entry('i:30').qty == 2)
+        local trip = { from = F.Engine.scope(), items = { ['c:10'] = { qty = 10, bought = 3, max = 90, sell = 150 } } }
+        F.Transfer.trip = function() return trip end
+        c.unknown = { { key = 'c:10', qty = 5, cost = 300, strategy = 'transfer', shopMax = 90, resell = 150, at = now } }
+        assert(F.Transfer.order('c:10').qty == 2)''')
+
+    def test_not_bought_leaves_the_list_and_the_plan(self):
+        run(self.BOUGHT + '''run(32); T.settle(1, false)
+        assert(Sh.saved('c:10').qty == 20 and (plan().spent or 0) == 0)''')
+
+    def test_the_plan_counts_a_purchase_answered_after_an_edit(self):
+        run(self.BOUGHT + '''local rule = Sh.saved('c:10')
+        assert(Sh.add('c:10', 95, 20, 'Linen Cloth'))
+        assert(Sh.saved('c:10') ~= rule and plan(), 'the edited row keeps its plan')
+        T.onCommodityBought()
+        assert(plan().spent == 600 and plan().today == 1, tostring(plan().spent))''')
+
+
 if __name__ == '__main__':
     unittest.main()

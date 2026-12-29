@@ -179,7 +179,10 @@ class CheckAllTests(unittest.TestCase):
         run(VENDOR + '''UI.bulkButton:Click();UI.refresh()
         now=now+120
         fire('COMMODITY_SEARCH_RESULTS_UPDATED',id)
-        assert(D.get(key).verified, 'long after Stop the answer is to another search')''')
+        assert(not D.get(key).verified, 'the answer of the stopped search, however late')
+        F.AH.noteItemSearch({itemID=id}) -- the player's search in the game's Buy tab (A.hookBrowse)
+        fire('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        assert(D.get(key).verified, 'the answer to another search')''')
 
     def test_the_menu_counts_a_new_scan_on_every_page_of_the_group(self):
         run(BASE + '''local UI=F.UI

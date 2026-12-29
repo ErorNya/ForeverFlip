@@ -519,6 +519,14 @@ function S.decodeSome(ctx, done, limit)
         if finish ~= stop then
             key, m, min, n, days = nil
         end
+        if not key and (ctx.units or ctx.unknown) then
+            -- A damaged row of an item: how many are listed is not known, which is not "none".
+            local name = body:match("^([^,;]+),", start)
+            name = name and unesc(name)
+            if name and canonical(name) then
+                (ctx.units or ctx.unknown)[U.currentKey(name)] = false
+            end
+        end
         key = key and unesc(key)
         local valid = key and canonical(key)
         if ctx.strict and (not valid or stop == #body or not completeDays(days)) then
@@ -1029,15 +1037,14 @@ local function mergeItem(ctx, it, real, view)
             profile.at = snap.at
             h.hp = profile
         end
-        local soldBefore = snap.site and not soldHours and not ctx.refresh and siteSoldOn(h, day)
+        -- A pack of this very time gave the item its price already: an import cut short, and a corrected pack
+        -- read from its start since. The correction replaces it, as after an import that ended.
+        local again = ctx.refresh or snap.site and type(h.shared) == "table" and h.shared.at == snap.at
+        local soldBefore = snap.site and not soldHours and not again and siteSoldOn(h, day)
         if current then
             if
                 not ctx.own
-                and (
-                    type(h.shared) ~= "table"
-                    or snap.at > (h.shared.at or 0)
-                    or ctx.refresh and snap.at == h.shared.at
-                )
+                and (type(h.shared) ~= "table" or snap.at > (h.shared.at or 0) or again and snap.at == h.shared.at)
             then
                 local q = h.shared
                 -- Not when the pack gives that hour again, as every hourly one does.
@@ -1056,7 +1063,7 @@ local function mergeItem(ctx, it, real, view)
                 end
             end
             S.mergeDay(h, day, current, ctx.own, snap.site)
-            if not ctx.refresh and ((current.n or 0) >= 10 or h.t) then
+            if not again and ((current.n or 0) >= 10 or h.t) then
                 F.Market.recordTiming(h, current.m, snap.at)
             end
         end
@@ -1118,11 +1125,11 @@ function S.mergeSome(ctx, done)
     local hourly = S.MERGE_HOUR and view and not ctx.refresh
     while ctx.i <= #items do
         local it = items[ctx.i]
-        ctx.i = ctx.i + 1
         local real = history[it.key]
         if not (hourly and real and it.siteHistory and mergeHour(ctx, it, real, view)) then
             mergeItem(ctx, it, real, view)
         end
+        ctx.i = ctx.i + 1 -- after the work: an import an error ended goes on with this item
         if done and done() then
             return false
         end

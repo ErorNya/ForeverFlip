@@ -1,6 +1,6 @@
 import unittest
 
-from test_addon import SETUP, run
+from test_addon import QUIET_SETUP, SETUP, run
 
 
 BASE = SETUP + """
@@ -207,3 +207,49 @@ class SellerControlTests(unittest.TestCase):
         w.close:Click()
         assert(not w:IsShown())
         """)
+
+
+class LateListTests(unittest.TestCase):
+    def test_a_list_asked_for_at_another_house_is_not_read_here(self):
+        for ended in ('refused', 'timeout'):
+            for house in ('Neutral', 'Alliance'):
+                with self.subTest(ended=ended, house=house):
+                    run(QUIET_SETUP + f'''local F = ForeverFlip
+                    local S = F.Scan
+                    replicateDeferred = true
+                    assert(S.start())
+                    if '{ended}' == 'refused' then
+                        Enum.AuctionHouseError = {{ DatabaseError = 4 }}
+                        fire('AUCTION_HOUSE_SHOW_ERROR', 4)
+                    else
+                        now = now + S.ANSWER_WAIT + 2; run(0.1)
+                    end
+                    assert(not S.job and S.late)
+                    fire('AUCTION_HOUSE_CLOSED'); now = now + 75
+                    F.Engine.detectHouse = function() return '{house}' end
+                    fire('AUCTION_HOUSE_SHOW')
+                    replicateAnswer(); fire('REPLICATE_ITEM_LIST_UPDATE')
+                    for _ = 1, 300 do if not S.busy() then break end; run(0.05) end
+                    if '{house}' == 'Neutral' then
+                        assert(not S.last, 'another house, another list')
+                        assert(not next(F.Data.market(F.db, F.Engine.scope()).history))
+                    else
+                        assert(S.last and S.last.scope == F.Engine.scope(), 'the same house: read after all')
+                    end''')
+
+
+class NamelessRowTests(unittest.TestCase):
+    def test_a_row_without_an_item_does_not_prove_that_nobody_sells(self):
+        run(QUIET_SETUP + '''local F = ForeverFlip
+        local S, T = F.Scan, F.Trade
+        addItem(70, 'Recipe: Crispy Bat Wing', 25, 'item'); addAuction(70, 25000, 1, 'Rival')
+        local get, last = C_AuctionHouse.GetReplicateItemInfo, #auctions - 1
+        C_AuctionHouse.GetReplicateItemInfo = function(i)
+            if i ~= last then return get(i) end
+        end
+        fullScan()
+        assert(S.last.unreadable == 1)
+        assert(not S.notListed('i:70') and S.listedUnits('i:70') == nil, 'not known')
+        assert(S.listedUnits('i:30') and S.listedUnits('i:30') > 0, 'what was read stays')
+        S.save(); S.last = nil; S.restore(F.Engine.scope())
+        assert(S.last.unreadable == 1 and not S.notListed('i:70', 7200), 'nor after a reload')''')

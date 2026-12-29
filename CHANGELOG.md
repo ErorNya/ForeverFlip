@@ -47,6 +47,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   and the merchant window did not offer the item.
 - **You hold in the item tooltip shows the lost deposits of the units you still have.** After you sold some, it kept the sum for all of them. Stock you
   already hold is corrected once at login.
+- **Remove purchase keeps lost deposits apart from the price.** If you had lost deposits on an item and then removed one of its purchases, the rest
+  of your stock showed the wrong share of them, and with it a wrong minimum price.
+- **A sale is counted once, also if you leave its letter in the mailbox.** After `/reload` or a new login the addon no longer knew that it had booked the
+  letter, so taking the gold then put the sale into the journal a second time.
+- **Stop ends a sale to the merchant at once.** An item the merchant did not take the first time was offered again after Stop, up to two more times.
 - **An item you buy back from a merchant is in your stock again.** It comes back with the price you paid, and its sale leaves the journal and the
   results. Before, the units stayed sold: You hold and Paid/each counted too few, and a loss you had undone stayed in the profit. This works for sales
   made after the update. What you bought back earlier stays out of the stock.
@@ -58,6 +63,45 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **The first tooltip for gear without sales data opens faster.** After login and after a scan, the addon estimates how many
   missing auctions sold while it reads prices in the background. Once that finishes, the tooltip can use the estimate straight away.
   When more than 400 commodities qualify, the hourly refresh now uses the same sample.
+- **A purchase without an answer counts toward your limits until you settle it.** The visit budget, the limits per item and per day and the plans on
+  Shopping list left it out, so you could buy the same thing again and pay for both. The list now says settle in the Journal when nothing more may be
+  bought. Not bought in the Journal gives the gold and the units back.
+- **A purchase confirmed late is booked where you made it.** When its letter or the Journal settles it, it takes its units off your shopping list and
+  its gold off the plan, and it stays with its auction house and its trip. Editing the item on the list in the meantime no longer loses the gold spent.
+- **A letter from another purchase no longer settles the one without an answer.** One cloth bought elsewhere could book fifteen you never got.
+- **Buy checks your limits once more when you click.** Your gold, your stock or the units of a unique item can change after the price check. The
+  addon now looks at them again at Buy and at Confirm.
+- **Confirm and Bid again take only the price you saw.** If the price goes up just before your click, Confirm waits until the new one has been on the
+  button for a moment, and Bid again asks you to look at the new amount.
+- **An old bid no longer adds to the visit budget.** If you were outbid on a bid from an earlier visit, its gold counted as given back in this one, and
+  you could spend more than the limit.
+- **What you bought for a trip stays in your bags until you arrive.** If you also bought the same item to resell, Post next and Post all put all of
+  it up at home. The profit of a small lot for a trip now counts the whole deposit that lot pays.
+- **Approve once posts what it showed you.** If the price or the quantity changes before your click, the button asks again. Units kept for a recipe stay in
+  your bags, and Simple mode counts the total without them.
+- **Post waits for a stack the game is still moving.** The item was skipped until you opened the auction house again. Now other free stacks go first,
+  and the next click takes the rest.
+- **The listing cap counts an auction as soon as it is posted.** Until the list of your auctions was read again, one more could go out.
+- **Cancel undercut leaves ignored items you bought to use or to disenchant.** Post next would not put them up again, so you only lost the deposit.
+- **An ignored item leaves the sniper at once.** It could still offer the find it had made before.
+- **Sales of the same item for the same price are told apart in the mailbox.** After `/reload` or with a full mailbox one of two such letters could be
+  counted twice or not at all. Gold the game refused to hand over is no longer reported as collected.
+- **A sword of Healing is no longer sold when the sword of Nature Protection was.** If the game confirmed a post late, the sale could go to the same item
+  with another ending.
+- **A craft keeps the cost of its materials when the game has not loaded them yet.** Like the disenchant above, it could make an item that seemed free.
+- **Remove purchase puts the rest of your stock back on its own way.** If you removed an item bought for yourself from stock you resell, the rest
+  stayed out of Post next. Lost deposits also stay right when you sold or crafted some of it in between.
+- **Today counts every sale of the day.** The journal keeps 500 entries, so after more than that the profit of Today left out the first ones.
+- **Gold over time and the total above it agree.** They differed by the gold of a character you started to play during the period.
+- **The saved file stays readable after a sales recount.** The copy kept for `/ff stats rollback` could make the file of a large auction house too big for
+  the game to load. It now takes a small part of that space, and if the file still grows too large it goes before any price history.
+- **An item is not called gone from the auction house when the scan could not read every row.** Selling could then suggest a price as if nobody else sold it.
+- **A late answer no longer counts for another auction house.** This holds for a full scan and for a price check, also after Stop. The prices of one house
+  could show up as checked ones at the other.
+- **Prices from the site are complete after an interrupted import.** If you logged out halfway and the site had corrected its prices, some old ones stayed.
+  An item that causes an error is tried again and no longer lost, and a damaged scan from another player keeps the sales you already had.
+- **The minimum price covers the auction cut of the whole lot.** The game rounds the cut for the lot, not for one unit, so 26 units at 19c brought less
+  than they cost. A percent limit no longer misses by a copper either.
 
 ## [3.9.0-beta.2] - 2026-12-28
 

@@ -343,7 +343,7 @@ class TradeTests(unittest.TestCase):
         T.op.strategy='median';local cost=T.op.cost
         assert(T.confirm());run(31)
         local c=ForeverFlip.Data.char(ForeverFlip.db,ForeverFlip.Engine.owner())
-        assert(D.medianSpent()==0);T.settle(1,true)
+        assert(D.medianSpent()==cost,'the money of an unanswered purchase is held in the day limit');T.settle(1,true)
         assert(c.journal[#c.journal].strategy=='median','the journal names the strategy')
         assert(D.medianSpent()==cost,'the day limit of the market reset counts it')''')
 

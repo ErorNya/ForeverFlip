@@ -419,6 +419,48 @@ local function validPurchase(e, cutoff)
         and e.at >= cutoff
 end
 
+-- What left the journal today (char.earlierToday), oldest first: Today and the day's limit for market resets
+-- count the local day from the journal, which a busy day outgrows. Gone with the day.
+D.TODAY_MAX = 3000
+local function dropOldToday(char, start)
+    local list = char.earlierToday
+    local last = type(list) == "table" and list[#list]
+    if list ~= nil and not (type(last) == "table" and U.finite(last.at) and last.at >= start) then
+        char.earlierToday = nil
+    end
+end
+
+local function keepToday(char, e, start)
+    if e.at and e.at >= start then
+        local list = char.earlierToday or {}
+        char.earlierToday = list
+        list[#list + 1] = {
+            at = e.at,
+            kind = e.kind,
+            key = e.key,
+            name = e.name,
+            qty = e.qty,
+            amount = e.amount,
+            profit = e.profit,
+            strategy = e.strategy,
+        }
+        if #list > D.TODAY_MAX then
+            table.remove(list, 1)
+        end
+    end
+end
+
+-- The entries of the local day from `start` to `stop` that left the journal.
+function D.earlierToday(char, start, stop)
+    local out = {}
+    for _, e in ipairs(type(char.earlierToday) == "table" and char.earlierToday or {}) do
+        if type(e) == "table" and U.finite(e.at) and e.at >= start and e.at < stop then
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
 local function trimPurchases(char, cutoff)
     local ledger = char.purchaseLedger
     if not ledger then
@@ -449,6 +491,7 @@ end
 -- login, because a gap in a wrapped ring could count another slot twice.
 local function openPurchases(char, cutoff)
     trimPurchases(char, cutoff)
+    dropOldToday(char, F.Engine and F.Engine.clock and F.Analytics and F.Analytics.dayStart(F.Engine.clock()) or cutoff)
     local ledger = char.purchaseLedger
     if not ledger then
         return
@@ -594,21 +637,67 @@ end
 -- their share), so the price paid came out too low. The movements of the purchases replay what stayed. Without all
 -- of them, each purchase gives up the share of the units it no longer holds.
 local EXITS = { sell = true, vendor = true, craft = true, disenchant = true }
+-- The movements whose amount is money lost. A post has its asking price there.
+local LOSSES = { cancel = true, expired = true, ["return"] = true, loss = true }
+-- The lost deposits the products of a chain took over from their materials: what the lots used up passed on
+-- above their price. Nil when the chain or one of those lots is no longer kept.
+local function takenOver(char, byId, id, seen)
+    local chain = type(char.chains) == "table" and char.chains[id]
+    if type(chain) ~= "table" or type(chain.inputs) ~= "table" or seen[id] then
+        return nil
+    end
+    seen[id] = true
+    local total = 0
+    for _, input in ipairs(chain.inputs) do
+        for _, ref in ipairs(type(input.lots) == "table" and input.lots or {}) do
+            local lot = byId[ref.id]
+            local qty = lot and tonumber(lot.qty) or 0
+            local before = qty > 0 and (lot.chain and takenOver(char, byId, lot.chain, seen) or not lot.chain and 0)
+            if not before then
+                return nil
+            end
+            local n = (tonumber(ref.qty) or 0) / qty
+            total = total + math.max(0, (tonumber(ref.amount) or 0) - (tonumber(lot.cost) or 0) * n) + before * n
+        end
+    end
+    seen[id] = nil
+    return total
+end
+-- Tells for a lot of `char` the lost deposits a unit of it came with: none for a purchase, nil when unknown.
+local function cameWith(char)
+    local byId = {}
+    for _, lot in ipairs(type(char.lots) == "table" and char.lots or {}) do
+        if type(lot) == "table" and lot.id then
+            byId[lot.id] = lot
+        end
+    end
+    return function(lot)
+        if not lot.chain then
+            return 0
+        end
+        local total = takenOver(char, byId, lot.chain, {})
+        local of = total and tonumber(char.chains[lot.chain].cost) or 0
+        return total and (of > 0 and total * (tonumber(lot.cost) or 0) / of or 0) / math.max(1, tonumber(lot.qty) or 1)
+    end
+end
 local function repairLost(char)
+    local came = cameWith(char)
     for key, p in pairs(char.positions) do
         local held = type(p) == "table" and tonumber(p.qty) or 0
         if held > 0 and (tonumber(p.lost) or 0) > 0 then
-            local events, left, share = {}, 0, 0
+            local events, left, share, known = {}, 0, 0, true
             for _, lot in ipairs(char.lots) do
                 if type(lot) == "table" and lot.key == key then
-                    local open, sold = tonumber(lot.left) or 0, tonumber(lot.sold) or 0
+                    local open, sold, with = tonumber(lot.left) or 0, tonumber(lot.sold) or 0, came(lot)
+                    known = known and with ~= nil
                     if open > 0 then
                         left = left + open
                         share = share
                             + (tonumber(lot.lost) or 0) * open / (open + sold + (tonumber(lot.converted) or 0))
+                            + (with or 0) * open
                     end
                     for _, e in ipairs(type(lot.events) == "table" and lot.events or {}) do
-                        events[#events + 1] = { e = e, at = tonumber(e.at) or 0, order = #events }
+                        events[#events + 1] = { e = e, at = tonumber(e.at) or 0, order = #events, with = with or 0 }
                     end
                 end
             end
@@ -623,16 +712,16 @@ local function repairLost(char)
                 local e = row.e
                 local n = tonumber(e.qty) or 0
                 if e.kind == "buy" then
-                    qty = qty + n
+                    qty, lost = qty + n, lost + row.with * n
                 elseif EXITS[e.kind] then
                     n = math.min(n, qty)
                     lost = n > 0 and lost - lost * n / qty or lost
                     qty = qty - n
-                elseif qty > 0 then
+                elseif LOSSES[e.kind] and qty > 0 then
                     lost = lost + (tonumber(e.amount) or 0)
                 end
             end
-            local kept = qty == held and lost or left == held and share or p.lost
+            local kept = known and (qty == held and lost or left == held and share) or p.lost
             p.lost = math.min(p.lost, math.floor(kept + 0.5))
         end
     end
@@ -1064,9 +1153,67 @@ function D.commitStats(c, done)
     return true
 end
 
+-- The saved file keeps a backup as a few strings. As tables the sales of 9,000 items were 288,000
+-- constants, more than the client can read back (D.SAVE_LIMIT), and D.fitSave found nothing left to drop:
+-- the items themselves are in strings already (D.chunkHistories). Left as tables when a value cannot be kept.
+D.BACKUP_VERSION = "1"
+D.BACKUP_BYTES = 256 * 1024
+function D.packBackup(b)
+    if type(b) ~= "table" or type(b.items) ~= "table" then
+        return false
+    end
+    local legacy = D.encodeValue(b.legacy or {}, true)
+    local out, parts, bytes = {}, {}, 0
+    local function flush()
+        out[#out + 1] = D.BACKUP_VERSION .. ":{" .. table.concat(parts) .. "}"
+        parts, bytes = {}, 0
+    end
+    for key, old in pairs(b.items) do
+        local name, body = D.encodeValue(key, true), D.encodeValue(old, true)
+        if not legacy or not name or not body then
+            return false
+        end
+        if bytes > 0 and bytes + #name + #body > D.BACKUP_BYTES then
+            flush()
+        end
+        parts[#parts + 1], parts[#parts + 2] = name, body
+        bytes = bytes + #name + #body
+    end
+    if #parts > 0 then
+        flush()
+    end
+    b.packed, b.packedLegacy = out, D.BACKUP_VERSION .. ":" .. legacy
+    b.items, b.legacy = nil, nil
+    return true
+end
+
+-- The items of a backup and the keys it marked legacy; nil when a string of it cannot be read.
+function D.backupItems(b)
+    if type(b) ~= "table" then
+        return nil
+    elseif type(b.items) == "table" then
+        return b.items, b.legacy or {}
+    elseif type(b.packed) ~= "table" then
+        return nil
+    end
+    local items, legacy = {}, D.decodeTagged(b.packedLegacy, D.BACKUP_VERSION)
+    for _, text in ipairs(b.packed) do
+        local part = D.decodeTagged(text, D.BACKUP_VERSION)
+        if type(part) ~= "table" then
+            return nil
+        end
+        for key, old in pairs(part) do
+            F.Release38.sales(old.sales)
+            items[key] = old
+        end
+    end
+    return type(legacy) == "table" and items or nil, legacy
+end
+
 -- A failed write uses the same backup as /ff stats rollback, but the next login must try again.
 function D.restoreStats(history, b)
-    for key, old in pairs(b.items) do
+    local items, legacy = D.backupItems(b)
+    for key, old in pairs(items) do
         local h = history[key]
         if type(h) == "table" then
             -- The rebuilt values are kept in the backup even when the history was packed between
@@ -1096,7 +1243,7 @@ function D.restoreStats(history, b)
             end
         end
     end
-    for _, key in ipairs(b.legacy or {}) do
+    for _, key in ipairs(legacy) do
         local h = history[key]
         if type(h) == "table" and type(h.sales) == "table" then
             h.sales.legacy, h.sales.newPairs = nil, nil
@@ -1107,10 +1254,11 @@ end
 -- A player who rolled back keeps the earlier sales until the formulas change again.
 function D.rollbackStats(market)
     local b = type(market) == "table" and market.statsBackup
-    if type(b) ~= "table" or type(b.items) ~= "table" then
+    local items, legacy = D.backupItems(b)
+    if not items then
         return false
     end
-    D.restoreStats(market.history, b)
+    D.restoreStats(market.history, { items = items, legacy = legacy, localDays = b.localDays })
     market.statsHold = market.statsVersion
     market.statsVersion = b.version
     market.statsBackup, market.statsBuilt = nil, nil
@@ -1248,6 +1396,11 @@ function D.fitSave(db, raw, limit, target)
     -- One string per item for its daily records (D.packHistory): fewer constants, a smaller file.
     D.packHistories(db)
     D.packItemKeys(db)
+    for _, m in pairs(db.markets) do
+        if type(m) == "table" then
+            D.packBackup(m.statsBackup)
+        end
+    end
     local t1 = clockMs and clockMs()
     D.lastFit.packMs = t1 and t1 - t0
     local histories = {}
@@ -1294,6 +1447,25 @@ function D.fitSave(db, raw, limit, target)
             if n <= limit then
                 return n, 0
             end
+        end
+    end
+    -- A backup still in tables is a copy, and only /ff stats rollback needs it: the oldest goes first.
+    local backups = {}
+    for _, m in pairs(db.markets) do
+        if type(m) == "table" and type(m.statsBackup) == "table" then
+            backups[#backups + 1] = m
+        end
+    end
+    table.sort(backups, function(a, b)
+        return (tonumber(a.statsBackup.at) or 0) < (tonumber(b.statsBackup.at) or 0)
+    end)
+    for _, m in ipairs(backups) do
+        constants(m.statsBackup, drop, 0)
+        drop("statsBackup")
+        m.statsBackup = nil
+        D.lastFit.backups = (D.lastFit.backups or 0) + 1
+        if n <= limit then
+            return n, 0
         end
     end
     -- Records a D.chunkHistories that failed left unread. Each was counted as its number, and its text is
@@ -1402,14 +1574,6 @@ function D.fitSave(db, raw, limit, target)
         x.m.history[x.key] = nil
         x.m.siteRevision = nil
         x.m.siteSalesRevision = nil
-        if type(x.m.statsBackup) == "table" and type(x.m.statsBackup.items) == "table" then
-            local old = x.m.statsBackup.items[x.key]
-            if type(old) == "table" then
-                constants(old, drop, 0)
-                drop(x.key)
-                x.m.statsBackup.items[x.key] = nil
-            end
-        end
         dropped = dropped + 1
     end
     return n, dropped
@@ -1582,7 +1746,7 @@ end
 
 -- Adds to `have` what only `old` knows, two levels down (an item's history, a day, a position);
 -- the journal, invoices and listings are lists in time and are joined in their own order.
-local LISTS = { journal = true, listings = true, invoices = true }
+local LISTS = { journal = true, earlierToday = true, listings = true, invoices = true }
 local function fill(have, old)
     for k, v in pairs(old) do
         local mine = have[k]
@@ -2071,8 +2235,9 @@ function D.marketContext(entry)
     end
 end
 
-local function saveOverflow(char, e, cutoff)
+local function saveOverflow(char, e, cutoff, today)
     F.Season.dropped(char, e)
+    keepToday(char, e, today)
     if not validPurchase(e, cutoff) or e.kind ~= "buy" then
         return
     end
@@ -2120,7 +2285,13 @@ function D.log(char, entry, late)
         F.Plans.changed()
     end
     D.marketContext(entry)
+    -- The stack a sale to a merchant went in is only needed for buying it back (F.Merchant.onBuyback).
+    local sold = entry.sold
+    entry.sold = nil
     D.logLotEvent(char, entry)
+    if entry.held then
+        entry.held.sold = sold
+    end
     D.daily(char)
     local place = #char.journal + 1
     while late and place > 1 and (char.journal[place - 1].at or 0) > entry.at do
@@ -2131,13 +2302,17 @@ function D.log(char, entry, late)
     local cutoff = (entry.at or 0) - D.PURCHASE_KEEP
     trimPurchases(char, cutoff)
     local excess = #char.journal - 500
+    local today = excess > 0 and F.Analytics.dayStart() or 0
+    if excess > 0 then
+        dropOldToday(char, today)
+    end
     if excess == 1 then
-        saveOverflow(char, table.remove(char.journal, 1), cutoff)
+        saveOverflow(char, table.remove(char.journal, 1), cutoff, today)
     elseif excess > 1 then
         -- An owner merge can join two whole journals. Move the retained rows just once.
         local journal = char.journal
         for i = 1, excess do
-            saveOverflow(char, journal[i], cutoff)
+            saveOverflow(char, journal[i], cutoff, today)
         end
         for i = 1, 500 do
             journal[i] = journal[excess + i]
@@ -2203,6 +2378,7 @@ local function appendEvent(lot, event)
             last.average = (last.average or last.amount) + (event.average or event.amount)
         end
         last.qty, last.amount = last.qty + event.qty, last.amount + event.amount
+        last.lost = (last.lost or event.lost) and (last.lost or 0) + (event.lost or 0) or nil
         return last
     end
     lot.events[#lot.events + 1] = event
@@ -2230,6 +2406,7 @@ local function movement(lot, e, qty, amount)
         chain = e.chain,
         average = e.average ~= amount and e.average or nil,
         mixed = e.mixed,
+        lost = e.lost,
     })
 end
 
@@ -2975,7 +3152,7 @@ end
 -- from the events of its lots: the journal names a craft by its first material only. A made one reads as a
 -- purchase at what it brought to the stock's cost, a used one holds what left that cost in `average`.
 local function movementsFrom(char, key, from)
-    local journal, out = char.journal, {}
+    local journal, out, came = char.journal, {}, cameWith(char)
     for i = from, #journal do
         if journal[i].key == key and not MADE[journal[i].kind] then
             out[#out + 1] = journal[i]
@@ -2995,6 +3172,8 @@ local function movementsFrom(char, key, from)
                     qty = event.qty,
                     amount = made and average or event.amount,
                     average = not made and average or nil,
+                    -- Sales made before this was kept name no deposits: the chain's lots tell them.
+                    lost = made and (event.lost or (came(lot) or 0) * event.qty) or nil,
                     chain = event.chain,
                     lots = { { id = lot.id, qty = event.qty, amount = event.amount } },
                 })
@@ -3019,6 +3198,9 @@ local function unbookReturns(char, key, from)
     end
     local p, s = char.positions[key], D.itemStats(char, key)
     local qty, cost, units, price, known = p and p.qty or 0, p and p.cost or 0, 0, 0, true
+    -- The deposits in that cost (p.lost) are worked back and booked again with it. `gave` = those a craft's products
+    -- brought along.
+    local lost, gave = p and p.lost or 0, {}
     local byId = lotsById(char, key, qty, entries)
     for i = #entries, 1, -1 do
         local e = entries[i]
@@ -3026,27 +3208,34 @@ local function unbookReturns(char, key, from)
             qty, cost, units, price = qty - e.qty, cost - e.posted, units + e.qty, price + e.posted
         elseif e.kind == "buy" then
             qty, cost = qty - (e.qty or 0), cost - (e.amount or 0)
+            -- Units sold before a craft took none of the deposits its products came with.
+            local with = qty <= 0 and lost or math.min(lost, e.lost or 0)
+            gave[e], lost = math.floor(with + 0.5), lost - with
         elseif e.kind == "sell" or e.kind == "vendor" then
             known = known and e.profit ~= nil
             local n = byId and 0 or e.qty or 0
             for _, ref in ipairs(byId and e.lots or {}) do
                 n = n + ref.qty -- the rest were found items
             end
+            lost = qty > 0 and lost * (qty + n) / qty or 0
             qty, cost = qty + n, cost + (e.amount or 0) - (e.profit or 0)
         elseif MADE[e.kind] then
+            lost = qty > 0 and lost * (qty + e.qty) / qty or 0
             qty, cost = qty + e.qty, cost + e.average
         elseif joined(e) then
-            cost = cost - e.amount
+            cost, lost = cost - e.amount, math.max(0, lost - e.amount)
         end
     end
     known = known and qty >= 0 and cost >= 0
+    lost = math.floor(lost + 0.5)
     if known then
         for _, e in ipairs(entries) do
             if e.kind == "buy" then
-                qty, cost = qty + (e.qty or 0), cost + (e.amount or 0)
+                qty, cost, lost = qty + (e.qty or 0), cost + (e.amount or 0), lost + (gave[e] or 0)
             elseif TAKES[e.kind] then
                 local n = math.min(e.qty or 0, qty)
                 local taken = n > 0 and math.floor(cost * n / qty + 0.5) or 0
+                lost = n > 0 and lost - math.floor(lost * n / qty + 0.5) or lost
                 qty, cost = qty - n, cost - taken
                 if MADE[e.kind] then
                     e.average = taken
@@ -3054,7 +3243,7 @@ local function unbookReturns(char, key, from)
                     reprofit(char, s, e, (e.amount or 0) - taken)
                 end
             elseif joined(e) and qty > 0 then
-                cost = cost + e.amount
+                cost, lost = cost + e.amount, lost + e.amount
             elseif joined(e) then
                 -- Lost on the returned units alone: a loss of its own day, as D.addCost books one without stock.
                 e.profit, s.profit = -e.amount, s.profit - e.amount
@@ -3098,9 +3287,11 @@ local function unbookReturns(char, key, from)
             qty = qty + lot.left
         end
         cost = p and math.floor(p.cost * qty / p.qty + 0.5) or 0
+        lost = p and math.floor((p.lost or 0) * qty / p.qty + 0.5) or 0
     end
     if p and qty > 0 then
         p.qty, p.cost = qty, cost
+        p.lost = (p.lost or lost > 0) and lost or nil
     elseif p then
         char.positions[key] = nil
     end
@@ -3178,6 +3369,29 @@ function D.recount(char, deposit)
     return true
 end
 
+-- The stock of a removed purchase `gone` is held for what the purchases that stay were made for, in the order
+-- D.addPosition took them. Left alone when units no purchase covers are among it, or when `gone` decided nothing.
+local function wayWithout(char, gone)
+    local p, left = char.positions[gone.key], 0
+    if not p or p.mode ~= gone.mode and p.bought ~= gone.at then
+        return
+    end
+    local mode, strategy, bought
+    for _, lot in ipairs(openLots(char, gone.key)) do
+        left = left + lot.left
+        local kept = mode and (lot.mode == "vendor" and mode ~= "vendor" or mode == "shop" and lot.mode ~= "shop")
+        if not kept then
+            mode = lot.mode or mode
+            if not lot.chain then
+                strategy, bought = lot.bid and "bid" or lot.strategy or lot.mode, lot.at
+            end
+        end
+    end
+    if left >= p.qty and mode then
+        p.mode, p.strategy, p.bought = mode, strategy, bought
+    end
+end
+
 -- Takes a purchase the player never made (a lot of D.lots) out of the books, the way a returned post
 -- booked as one leaves them: the sales since get the cost they really had. Its journal entries move to
 -- char.removed, so nothing is lost for good. False, with the books untouched, when part of it can no
@@ -3217,6 +3431,7 @@ function D.removePurchase(char, id, at)
             break
         end
     end
+    wayWithout(char, lot)
     char.removed = char.removed or {}
     local kept = {}
     for _, e in ipairs(char.journal) do
@@ -3257,7 +3472,25 @@ end
 -- `link`: kept with a lot of gear, whose key names its ending and not the item as the game shows it.
 -- `lotCost`: what the lot takes where it is not the position's cost (D.convert).
 -- `mixed`: one purchase took units at several prices (D.paidEach).
-function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, chain, strategy, link, lotCost, mixed)
+-- `lost`: the part of `cost` that is lost deposits, for products that take them over (D.convert).
+function D.addPosition(
+    char,
+    key,
+    name,
+    qty,
+    cost,
+    mode,
+    exit,
+    at,
+    bid,
+    source,
+    chain,
+    strategy,
+    link,
+    lotCost,
+    mixed,
+    lost
+)
     local p = char.positions[key]
     if not p then
         p = { qty = 0, cost = 0, name = name, since = at }
@@ -3297,12 +3530,16 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
             lots[#lots + 1] = into
         end
         source = source or (bid and "bid" or "buyout")
-        local event = movement(
-            into,
-            { at = at, kind = "buy", mode = mode, bid = bid, source = source, average = cost, mixed = mixed },
-            qty,
-            paid
-        )
+        local event = movement(into, {
+            at = at,
+            kind = "buy",
+            mode = mode,
+            bid = bid,
+            source = source,
+            average = cost,
+            mixed = mixed,
+            lost = lost,
+        }, qty, paid)
         if not chain then
             remember(char, "buy", key, { { lot = into, event = event } }, at)
         end
@@ -3316,7 +3553,12 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
     if kept then
         mode, exit = p.mode, p.exit
     elseif at and not chain then
-        p.strategy, p.bought = bid and "bid" or strategy or mode, at
+        -- Units bought for a trip keep the item off sale here until they arrive, whichever were bought first
+        -- (F.Transfer.carrying).
+        if not (p.strategy == "transfer" and F.Transfer.carrying(key)) then
+            p.strategy = bid and "bid" or strategy or mode
+        end
+        p.bought = at
     end
     if p.hidden then
         -- Units sold since then were among those said to be gone. With none left, the wait for a sale
@@ -3325,6 +3567,7 @@ function D.addPosition(char, key, name, qty, cost, mode, exit, at, bid, source, 
         p.since = D.stockLeft(p) <= 0 and at or p.since
     end
     p.qty, p.cost = p.qty + qty, p.cost + cost
+    p.lost = lost and (p.lost or 0) + lost or p.lost
     p.mode, p.exit, p.name = mode or p.mode, exit or p.exit, name or p.name
     return p
 end
@@ -3443,7 +3686,19 @@ local function unsellEntry(char, i, n)
         s.days = math.max(0, s.days - (e.at - held.since) / 86400 * n)
     end
     if n == sold then
-        if s.lastSale == e.at then
+        -- The next sale to a merchant remembers this one as the last before it. Bought back oldest first, that
+        -- left the item with a last sale that no longer exists.
+        local after
+        for j = i + 1, #char.journal do
+            local next = char.journal[j]
+            if next.key == key and next.held and next.held.lastSale == e.at then
+                after = next.held
+                break
+            end
+        end
+        if after then
+            after.lastSale = held.lastSale
+        elseif s.lastSale == e.at then
             s.lastSale = held.lastSale
         end
         table.remove(char.journal, i)
@@ -3455,26 +3710,18 @@ local function unsellEntry(char, i, n)
     D.addEntry(day, e)
 end
 
--- `qty` units of `key` were bought back from a merchant for `each`. The newest sales at that price return
--- first (damaged gear sells for less than the same piece in good repair), then the newest others. Units that
--- were never in the stock (found ones) stay out of it. Returns how many came back.
-function D.unsell(char, key, qty, each)
+-- `qty` units of the stack sold as `sale` (F.Merchant finds it) were bought back from the merchant. Units of
+-- the stack that were never in the stock (found ones) stay out of it. Returns how many came back.
+function D.unsell(char, sale, qty)
     D.daily(char) -- built before an entry leaves the journal
-    local left = qty
-    for _, any in ipairs({ false, true }) do
-        for i = #char.journal, 1, -1 do
-            local e = char.journal[i]
-            if left <= 0 then
-                break
-            end
-            if e.held and e.key == key and (any or math.floor(e.amount / e.qty) == each) then
-                local n = math.min(left, e.qty)
-                unsellEntry(char, i, n)
-                left = left - n
-            end
+    for i = #char.journal, 1, -1 do
+        if char.journal[i] == sale and sale.held then
+            local n = math.min(qty, sale.qty)
+            unsellEntry(char, i, n)
+            return n
         end
     end
-    return qty - left
+    return 0
 end
 
 -- A sale whose item the merchant no longer offers back (`offered` has its keys) stays a sale.
@@ -3650,18 +3897,33 @@ function D.convert(char, op, inputs, outputs, at, missing)
         weights[i] = (U.finite(o.value) and o.value > 0 and o.value or 1) * o.qty
         total = total + weights[i]
     end
-    local heldLeft, costLeft, lostLeft, products = held, cost, lost, {}
+    -- What was paid and the deposits are shared apart, so the rounding of one never eats into the other.
+    local paid = held - lost
+    local paidLeft, costLeft, lostLeft, products = paid, cost, lost, {}
     for i, o in ipairs(made) do
         local last = i == #made
-        local average = last and heldLeft or math.floor(held * weights[i] / total)
+        local price = last and paidLeft or math.floor(paid * weights[i] / total)
         local share = last and costLeft or math.floor(cost * weights[i] / total)
         local deposits = last and lostLeft or math.floor(lost * weights[i] / total)
-        heldLeft, costLeft, lostLeft = heldLeft - average, costLeft - share, lostLeft - deposits
-        local p =
-            D.addPosition(char, o.key, o.name, o.qty, average, "flip", nil, at, nil, op, chain.id, nil, nil, share)
-        if deposits > 0 then
-            p.lost = (p.lost or 0) + deposits
-        end
+        paidLeft, costLeft, lostLeft = paidLeft - price, costLeft - share, lostLeft - deposits
+        D.addPosition(
+            char,
+            o.key,
+            o.name,
+            o.qty,
+            price + deposits,
+            "flip",
+            nil,
+            at,
+            nil,
+            op,
+            chain.id,
+            nil,
+            nil,
+            share,
+            nil,
+            deposits > 0 and deposits or nil
+        )
         products[i] = { key = o.key, name = o.name, qty = o.qty, cost = share }
     end
     addItems(chain.outputs, products)

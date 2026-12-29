@@ -244,5 +244,28 @@ class TestBuyTests(unittest.TestCase):
         assert(said:find(BUY, 1, true), said)''')
 
 
+class RecheckTests(unittest.TestCase):
+    def test_units_that_came_into_the_bags_count_at_the_click(self):
+        for step in ('buy', 'confirm'):
+            with self.subTest(step=step):
+                run(UNIQUE + f'''tip(42, 'Unique (5)'); addAuction(42, 150, 30)
+                local T, key = F.Trade, 'c:42'
+                F.Shopping.add(key, 200, nil, 'Mana Agate')
+                D.verify(key); run(0.1); answer()
+                assert(D.forPurchase(key, 'shop').qty == 5)
+                local function got() putBag(0, 1, 42, 3); fire('BAG_UPDATE_DELAYED') end
+                local ok, why
+                if '{step}' == 'buy' then
+                    got()
+                    ok, why = T.buy(key, 'shop')
+                else
+                    assert(T.buy(key, 'shop')); fire('COMMODITY_PRICE_UPDATED', 150, 750)
+                    got(); now = now + 1
+                    ok, why = T.confirm()
+                end
+                assert(not ok and why == 'carry_limit', tostring(why))
+                assert(not lastCall('ConfirmCommoditiesPurchase'))''')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -36,6 +36,19 @@ local function underWay(key)
     return n
 end
 
+-- Units of the item in the bags. Gear is counted by its ending too: another ending of the same item is
+-- another thing, and its arrival is no answer of the merchant.
+local function inBags(key, id)
+    if U.parseKey(key).kind ~= "gear" then
+        return F.Crafting.have(id, true)
+    end
+    local n = 0
+    for _, item in ipairs(F.AH.merchantItems()) do
+        n = n + (item.key == key and item.count or 0)
+    end
+    return n
+end
+
 -- The goods as a row of the shopping list: whole lots of the merchant's, or one lot when the entry
 -- names no quantity. What the wallet does not cover at all still stands: the click says why.
 local function listed(id, link, unit, bundle, available)
@@ -102,7 +115,7 @@ local function offers(now)
                 -- it, every click (or visit) bought one more day of sales.
                 local perDay = d.known and d.perDay * F.Deals.trust(key, now) or 0
                 if each > 0 and perDay >= 0.5 then
-                    local held = positions[key] and positions[key].qty or 0
+                    local held = (positions[key] and positions[key].qty or 0) + underWay(key)
                     local qty = math.max(1, math.floor(perDay)) - held
                     if (available or -1) >= 0 then
                         qty = math.min(qty, available * quantity)
@@ -260,15 +273,16 @@ local function bookPurchase(w, n)
     F.Engine.changed()
 end
 
--- Books a purchase as its units reach the bags, counted from the `before` they held.
-local function awaitPurchase(w, id, qty, before)
+-- Books a purchase as its units reach the bags. Units already on their way belong to the click before.
+local function awaitPurchase(w, id, qty)
+    local before = inBags(w.key, id) + underWay(w.key)
     V.track({
         kind = "buy",
         key = w.key,
         qty = qty,
         wait = V.BUY_WAIT,
         seen = function()
-            return F.Crafting.have(id, true) - before
+            return inBags(w.key, id) - before
         end,
         onDone = function(n)
             bookPurchase(w, n)
@@ -279,13 +293,19 @@ end
 -- Buys the suggested quantity of one offer (a click) and books it as stock for resale. In calls of at
 -- most one stack each: one call for more than a stack ends in "Internal Bag Error", and items that do
 -- not stack need a bag slot each. Never more than the free slots of the general bags hold. Returns
--- true and the units bought, or false and a reason.
+-- true and the units bought, or false and a reason (none when the merchant's row is no longer the one
+-- offered: the page is only drawn again, as after a click on the goods).
 function V.buy(offer)
     if not offer or not BuyMerchantItem then
         return false
     end
     local id = tonumber(offer.link and offer.link:match("item:(%d+)"))
     if not id then
+        return false
+    end
+    local _, price, lot = merchantInfo(offer.index)
+    local link = GetMerchantItemLink and GetMerchantItemLink(offer.index)
+    if link ~= offer.link or (price or 0) / math.max(1, lot or 1) ~= offer.unit then
         return false
     end
     local stack = stackOf(offer.index, id)
@@ -306,7 +326,7 @@ function V.buy(offer)
         exit = offer.exit,
         shop = offer.shop,
     }
-    awaitPurchase(w, id, qty, F.Crafting.have(id, true))
+    awaitPurchase(w, id, qty)
     V.sending = true
     send(offer.index, qty, stack, bundle)
     V.sending = nil
@@ -340,7 +360,7 @@ function V.onBuy(index, quantity)
         name = U.linkName(link) or name or key,
         unit = price / stack,
         mode = held and held.mode or "shop",
-    }, id, quantity or stack, F.Crafting.have(id, true) + underWay(key))
+    }, id, quantity or stack)
 end
 
 -- Refused by hand
@@ -471,6 +491,50 @@ local function settleSales(list)
     F.Data.settleSales(F.Engine.char(), offered)
 end
 
+-- The journal's sale a row of the buyback list stands for, nil when it was never in the stock. The list and
+-- the journal keep the sales in the same order, so of several equal stacks the row counts from the newest.
+local function saleOf(row, key)
+    local journal, back = F.Engine.char().journal, {}
+    for _, t in ipairs(V.pending) do
+        back[t.sale or false] = true
+    end
+    local same, unlisted, guess = {}, nil, nil
+    for i = #journal, 1, -1 do
+        local e = journal[i]
+        local sold = e.held and e.key == key and e.held.sold
+        if sold == nil and e.held and e.key == key then
+            -- Seen only by the bags and the money, or sold before the stack was kept: known by its price.
+            if not unlisted and math.floor(e.amount / e.qty) == math.floor(row.price / row.qty) then
+                unlisted = e
+            end
+        elseif sold and sold.qty == row.qty and not back[e] then
+            if sold.price == row.price then
+                same[#same + 1] = e
+            elseif sold.guess then
+                guess = guess or e
+            end
+        end
+    end
+    local place = 1
+    for _, other in ipairs(V.buyback) do
+        place = place + (other.index > row.index and other.sig == row.sig and 1 or 0)
+    end
+    return same[math.min(place, #same)] or unlisted or guess
+end
+
+-- The list shows what the merchant paid for a stack the Sell button sold.
+local function pricePaid(key, sold)
+    local journal = F.Engine.char().journal
+    for i = #journal, 1, -1 do
+        local e = journal[i]
+        local kept = e.key == key and e.held and e.held.sold
+        if kept and kept.guess and kept.qty == sold.qty then
+            e.held.sold = sold
+            return
+        end
+    end
+end
+
 -- An item bought back, in the game's own window or in ours: its units return to the stock once they are in
 -- the bags, and their sale leaves the journal. Runs after the game's BuybackItem, whose list may have moved
 -- up already, so the row is taken from the list seen before the click.
@@ -483,18 +547,21 @@ function V.onBuyback(index)
     if not key then
         return
     end
-    local before, at = F.Crafting.have(row.id, true) + underWay(key), preciseNow()
+    local before, at, sale = inBags(key, row.id) + underWay(key), preciseNow(), saleOf(row, key)
     V.track({
         kind = "buyback",
         key = key,
+        sale = sale,
         qty = row.qty,
         wait = V.BUY_WAIT,
         seen = function()
             -- The merchant may have refused (no money, no room). Units that come later are others.
-            return preciseNow() - at < V.BUY_WAIT and F.Crafting.have(row.id, true) - before or 0
+            return preciseNow() - at < V.BUY_WAIT and inBags(key, row.id) - before or 0
         end,
         onDone = function(n)
-            F.Data.unsell(F.Engine.char(), key, n, math.floor(row.price / row.qty))
+            if sale then
+                F.Data.unsell(F.Engine.char(), sale, n)
+            end
             -- V.watchBuyback finds sales a full list hides by the money they brought: this was no sale.
             V.knownMoney = (V.knownMoney or 0) - math.floor(row.price * n / row.qty)
             F.Engine.changed()
@@ -539,7 +606,8 @@ function V.watchBuyback(first)
                     qty, credit.qty = qty - n, credit.qty - n
                 end
             end
-            sales[#sales + 1] = { key = key, id = e.id, qty = qty, each = each }
+            local sold = { qty = e.qty, price = e.price }
+            sales[#sales + 1] = { key = key, id = e.id, qty = qty, each = each, sold = sold }
             visibleQty[key] = (visibleQty[key] or 0) + qty
             visibleMoney = visibleMoney + qty * each
         end
@@ -591,7 +659,10 @@ function V.watchBuyback(first)
     for _, e in ipairs(sales) do
         local n = math.min(V.expected[e.id] or 0, e.qty)
         V.expected[e.id], e.qty = (V.expected[e.id] or 0) - n, e.qty - n
-        if e.qty > 0 and F.Trade.onVendorSale(e.key, e.qty, e.each) then
+        if n > 0 and e.sold then
+            pricePaid(e.key, e.sold)
+        end
+        if e.qty > 0 and F.Trade.onVendorSale(e.key, e.qty, e.each, e.sold) then
             booked = booked + 1
         end
     end
