@@ -331,9 +331,20 @@ local function reasonOf(why, price, cheapest)
 end
 
 -- A cheapest seller above this is ignored when pricing: the setting maxPricePercent (of the usual price, or
--- typed in copper), and a fake price (Market.fakeAbove) without it too.
-function T.postLimit(usual, h, paidTop)
-    local limit, fake = M.priceLimit(F.db.settings, "maxPricePercent", usual), M.fakeAbove(h, paidTop)
+-- typed in copper), and a fake price (Market.fakeAbove) without it too. A share of the usual price never leaves
+-- out a seller who asks what buyers paid (Market.salePrice): a wall of cheap ore had made 31c the usual price, and
+-- once it was bought the next seller at 1s 31c was ignored while buyers paid 1s 99c. `paidTop`, `paid`: from
+-- Market.saleLevels, for a caller that has read them.
+function T.postLimit(usual, h, paidTop, paid)
+    local s = F.db.settings
+    if not paidTop then
+        local top, _, median = M.saleLevels(h)
+        paidTop, paid = top or 0, median
+    end
+    local limit, fake = M.priceLimit(s, "maxPricePercent", usual), M.fakeAbove(h, paidTop)
+    if limit and paid and M.unit(s, "maxPricePercent") ~= "exact" then
+        limit = math.max(limit, paid)
+    end
     return limit and fake and math.min(limit, fake) or limit or fake
 end
 

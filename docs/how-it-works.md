@@ -394,7 +394,8 @@ Try every prefix of the cheapest listings the scan kept. For a prefix that ends 
    `exitWhy = "median"`): the next lot shows what a seller asks, not what a buyer pays.
 
    `Trade.postLimit` is the lower of **Ignore prices above** and `Market.fakeAbove`: 3 × the usual price, the 30-day price
-   or what buyers really paid, whichever is highest. On one house 4.4% of the units listed asked more than 3 times the usual or 30-day price, and
+   or what buyers really paid, whichever is highest. A share of the usual price is raised to the median sale
+   (`Market.salePrice`): after a wall of cheap lots is bought, the usual price of the last scan is still theirs. A limit typed in money stands. On one house 4.4% of the units listed asked more than 3 times the usual or 30-day price, and
    0.6% of the units seen going did. With the setting off, 33 of about 4,200 resales aimed at more than 50 times the usual price
    and made 40,000g of the 65,000g of profit listed.
 2. **Profit** = `net(exit, qty) − cost − deposit risk`.
@@ -880,7 +881,7 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     that price does not;
   - **own** (`skipOwn` off): the price of the player's own cheapest auction, when it is the lowest;
   - **normal price:** the usual price. It is used when nobody else sells, or when the cheapest
-    other seller asks more than `maxPricePercent` × the usual price (200% by default) or a fake price (`Market.fakeAbove`);
+    other seller asks more than `maxPricePercent` × the usual price (200% by default) and more than the median sale, or a fake price (`Market.fakeAbove`);
   - **fallback** (`T.fallbackPrice`) when nobody else sells and there is no normal price, in this
     order:
     1. the last price the player posted the item at (`F.db.lastPosted`);
@@ -908,7 +909,8 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
     the floor (`belowMin = "min"`) or skipped for the session (`"hold"`).
 - **Quantity** (`T.postQuantity`): the units in the bags less the reserve (a share of the units held and
   on sale, rounded down), at most the units per post, and none once the item has as many lots as
-  its cap. The queues use it and the Sell page fills it in; a typed quantity is posted as typed.
+  its cap. The queues use it and the Sell page fills it in, at most what `C_AuctionHouse.GetAvailablePostCount`
+  allows; a typed quantity is posted as typed, or refused with the number the game takes.
 - **Hidden from the queues** (`T.concealed`): items without a usual price or below their floor, when the
   switches ask for it. Stock bought for a merchant is never hidden.
 - **Price per unit** (`T.salePlan`). All three modes start from the competitive price and never go below the

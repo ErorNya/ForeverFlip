@@ -68,6 +68,48 @@ class PostPriceTests(unittest.TestCase):
         s.maxPricePercent = 2
         assert(F.Trade.postLimit(10000, h) == 20000, 'a lower limit of the player stands')''')
 
+    # Incendicite Ore: a wall at 31c made the usual price, the player bought it, and the next seller asked 1s 31c.
+    ORE = SETUP + """local F, M = ForeverFlip, ForeverFlip.Market
+        local T, UI, s = F.Trade, F.UI, F.db.settings
+        fullScan()
+        F.Scan.last.groups = nil
+        local h = F.Data.market(F.db, F.Engine.scope()).history['c:10']
+        h.scan.market, h.lp, h.days, h.flow = 31, nil, nil, nil
+        h.sales = { pairs = 3, hours = 24, b = {} }
+        M.bucketAdd(h.sales.b, 199, 50)
+        s.maxPricePercent, s.minPricePercent, s.sellMinReturn, s.matchPrice, s.saleMode = 1.8, 0, .01, false, 'quick'
+        putBag(0, 1, 10, 20); fire('BAG_UPDATE_DELAYED')
+        F.Data.addPosition(F.Data.char(F.db, F.Engine.owner()), 'c:10', 'Linen Cloth', 20, 640, 'flip', nil, now)
+        local item = { key = 'c:10', id = 10, kind = 'commodity', count = 20 }
+        local function next(unit) T.prices['c:10'] = { at = now, rows = { { unit = unit, qty = 200 } } } end
+        """
+
+    def test_a_seller_below_what_buyers_paid_is_not_ignored(self):
+        run(self.ORE + """assert(M.usual(h) == 31 and M.salePrice(h) == 199)
+        next(131)
+        local price, floor, cheapest, why = T.suggest(item)
+        assert(price == 130 and floor == 35 and cheapest == 131 and why == 'undercut', price .. ' ' .. floor .. ' ' .. why)
+        assert(not T.quote('c:10', 10).belowFloor)
+        next(250)
+        price, floor, cheapest, why = T.suggest(item)
+        assert(price == 31 and why == 'normal', 'above what buyers paid the limit holds: ' .. price)
+        F.Rules.apply(s, { maxPricePercent = 60 }, { maxPricePercent = 'exact' })
+        assert(T.postLimit(31, h) == 60, 'a limit typed in money stands')
+        """)
+
+    def test_the_minimum_names_the_seller_left_out(self):
+        run(self.ORE + """next(250)
+        UI.show('sell:sale'); UI.selectSell(UI.common.sellItems()[1]); next(250); UI.refresh()
+        local text, market = UI.sellBox.full(), 'The market is below your minimum'
+        local left_out = 'Only the usual price of 31c is below your minimum: the cheapest seller asks 2s 50c, more than'
+        text = text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
+        assert(text:find(left_out, 1, true) and not text:find(market, 1, true), text)
+        h.sales.b = {}; M.bucketAdd(h.sales.b, 31, 50)
+        next(32); UI.refresh()
+        text = UI.sellBox.full()
+        assert(text:find(market, 1, true), 'a seller below the minimum is the market: ' .. text)
+        """)
+
     def test_without_a_sale_seen_resale_asks_no_more_than_the_usual_price_of_the_week(self):
         # Massacre Sword of the Gorilla: 4g 75s, the next lot at 60g 50s, 7g 60s in the middle of the week.
         def pick(days, sale_cap='nil'):

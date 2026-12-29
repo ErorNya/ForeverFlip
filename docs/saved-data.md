@@ -153,7 +153,7 @@ spend nothing.
 | `matchPrice` | `false` | Post at the cheapest seller's own price instead of under it; `undercutPercent` is then unused. |
 | `skipOwn` | `true` | Compare with other sellers only. `false`: a new post joins the player's own cheapest auction. |
 | `minPricePercent` | `0` | Floor as a share of the usual price; `0` = off. |
-| `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored. |
+| `maxPricePercent` | `2` | A cheapest seller above this share of the usual price is ignored, unless buyers paid as much. |
 | `belowMin` | `"min"` | Below the floor: `"min"` posts at the floor, `"hold"` keeps the item. |
 | `reserveShare` | `0` | Units of each item kept in the bags, a share of those held and on sale, rounded down. |
 | `stackShare` | `1` | The most units one click posts, a share of those held; `1` = all. |

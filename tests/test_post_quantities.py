@@ -75,7 +75,8 @@ class PostingQuantityTests(unittest.TestCase):
         C_AuctionHouse.GetAvailablePostCount=function() return 12 end
         T.prices['c:10']={at=now,rows={{unit=150,qty=100}}}
         local item=F.AH.bagItems()[1]
-        local ok,why=T.post(item,13,149,3);assert(not ok and why=='values')
+        local ok,why=T.post(item,13,149,3)
+        assert(not ok and why=='The game lets you post 12 of 30 now.',why)
         assert(T.postAll(true));assert(lastCall('PostCommodity')[4]==12)
         """)
 
@@ -112,6 +113,48 @@ class PostingQuantityTests(unittest.TestCase):
         local ok,why=T.postAll(true);assert(not ok and why=='busy')
         fire('AUCTION_HOUSE_AUCTION_CREATED',123);run(0.2)
         assert(not lastCall('PostItem'),'confirmation cannot trigger an unattended post')
+        """)
+
+
+class PickedItemTests(unittest.TestCase):
+    """An item picked under For sale: 590 ore stood in the box, the game took fewer, and Post only said
+    "Check the quantity and the price."."""
+
+    PICK = POST + """local UI=F.UI
+        local free=12
+        C_AuctionHouse.GetAvailablePostCount=function() return free end
+        putBag(0,1,10,10);putBag(0,2,10,20);fire('BAG_UPDATE_DELAYED')
+        UI.show('sell:sale')
+        T.wayFree=function() return true end
+        local function pick()
+            T.prices['c:10']={at=now,rows={{unit=150,qty=100}}}
+            UI.selectSell(UI.common.sellItems()[1])
+        end
+        """
+
+    def test_the_box_holds_what_the_game_takes(self):
+        run(self.PICK + """pick()
+        assert(UI.sellSelected.count==30 and UI.sellQty:GetText()=='12',UI.sellQty:GetText())
+        assert(UI.common.quantityNote(UI.sellSelected)=='The game lets you post 12 of 30 now.')
+        free=30;UI.refresh()
+        assert(UI.sellQty:GetText()=='30','the box follows the game: '..UI.sellQty:GetText())
+        assert(UI.common.quantityNote(UI.sellSelected)==nil)
+        """)
+
+    def test_the_players_limit_below_the_games_is_the_one_named(self):
+        run(self.PICK + """F.Rules.apply(F.db.settings,{stackShare=5},{stackShare='exact'});pick()
+        assert(UI.sellQty:GetText()=='5',UI.sellQty:GetText())
+        assert(UI.common.quantityNote(UI.sellSelected)=='One post takes 5 of 30 (Settings > Selling).')
+        """)
+
+    def test_a_stack_on_the_move_says_so(self):
+        run(self.PICK + """free=30;pick()
+        bags[0][2].isLocked=true;fire('ITEM_LOCK_CHANGED',0,2);fire('BAG_UPDATE_DELAYED')
+        local item=F.AH.bagItems()[1]
+        local ok,why=T.post(item,30,149,3);assert(not ok and why=='bag_locked',why)
+        bags[0][1].isLocked=true;fire('ITEM_LOCK_CHANGED',0,1);fire('BAG_UPDATE_DELAYED')
+        ok,why=T.post(F.AH.bagItems()[1],10,149,3);assert(not ok and why=='bag_locked',why)
+        pick();assert(UI.sellQty:GetText()=='30','nothing is free for a moment: the bags stand')
         """)
 
 

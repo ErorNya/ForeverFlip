@@ -25,6 +25,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **What's new no longer runs over its page.** Long notes, above all in Ukrainian, went past the lower edge. The page scrolls now.
 - **Tooltips no longer advise the auction house for soulbound items.** A piece you have worn still has an auction price, so Recommendation could say
   Auction at 5g for it. It now names a merchant, disenchanting if your character can do it, or a recipe you know, whichever brings more.
+- **Selling no longer asks 34c for ore that others sell at 1s 31c.** After you bought up a wall of cheap lots, their price was still the usual one, and
+  **Ignore prices above** left out the next seller as too dear. A seller who asks no more than buyers paid lately always counts now. A limit you typed in
+  money works as before. Deals plans its resale prices the same way.
+- **The red "market is below your minimum" no longer appears when the market is above it.** If only the usual price is below your minimum, the page says so
+  and names the dearer seller and the setting that leaves that seller out.
+- **Selling fills in a quantity the game accepts.** It offered everything in your bags even when the game took fewer in one post, and Post answered only
+  "Check the quantity and the price." Now the box holds the number the game takes, and a larger one says how many you can post. If the game is still
+  moving a stack, it says that.
+- **A Vendor row on Selling shows the merchant's price and 100%.** Selecting it swapped in the auction price and its Sale chance, so Best said Vendor beside
+  0%. Type a price and the row shows that auction.
 
 ### Development
 

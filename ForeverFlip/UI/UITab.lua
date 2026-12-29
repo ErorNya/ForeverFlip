@@ -786,11 +786,12 @@ function UI.bestTooltip(cell, w, name)
         GameTooltip:AddLine(L("Vendor price after the safety margin in Settings > Buying."), 1, 0.82, 0, true)
     end
     if q.belowFloor then
+        local ignored = UI.common.ignoredSeller(q.market, q.floor, q.cheapest, q.why)
         GameTooltip:AddLine(
-            L("The market is below your minimum: wait, change the settings, or choose another route."),
+            ignored or L("The market is below your minimum: wait, change the settings, or choose another route."),
             1,
-            0.4,
-            0.4,
+            ignored and 0.73 or 0.4,
+            ignored and 0.3 or 0.4,
             true
         )
     end

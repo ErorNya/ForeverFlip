@@ -1462,6 +1462,23 @@ local function depositShort(item, qty, duration)
     )
 end
 
+-- Why the game does not take `qty` units of the item in one post, or nil when it does.
+local function tooMany(item, qty)
+    local free, held = F.AH.postCount(item)
+    if qty <= free then
+        return nil
+    end
+    for _, b in ipairs(F.AH.bagRows()) do
+        if b.key == item.key and b.locked and not b.bound then
+            return "bag_locked"
+        end
+    end
+    if free < 1 or qty > held then
+        return "values"
+    end
+    return string.format(F.Locale.text("The game lets you post %d of %d now."), free, held)
+end
+
 -- A third value, true, comes with a post the deposit stopped.
 function T.post(item, qty, price, duration, bid)
     if T.postingNow() or not F.AH.isOpen() then
@@ -1477,9 +1494,12 @@ function T.post(item, qty, price, duration, bid)
     if not T.wayFree() then
         return false, "post_busy"
     end
+    if item and item.locked then
+        T.dismissPostWarning()
+        return false, "bag_locked"
+    end
     if
         not item
-        or item.locked
         or item.bound
         or not U.finite(qty)
         or qty < 1
@@ -1502,9 +1522,10 @@ function T.post(item, qty, price, duration, bid)
         T.dismissPostWarning()
         return false, reason or "bag_changed"
     end
-    if qty > F.AH.postCount(item) then
+    local over = tooMany(item, qty)
+    if over then
         T.dismissPostWarning()
-        return false, "values"
+        return false, over
     end
     -- On the game's price grid (U.stepDown): a price off it is dropped by the server without an answer.
     price = U.stepDown(price)
@@ -2221,7 +2242,7 @@ function T.salePlan(item, qty, quick, floor, manual, slice, priceOnly)
             -- Best asks at most what buyers paid, or without sales seen the 14-day median. Patient may ask
             -- as much more as still counts as a sale at the price (M.SOLD_FLOOR).
             local median = T.patientPrice(key, quick)
-            local limit = T.postLimit(usual, h, cap or 0) or math.huge
+            local limit = T.postLimit(usual, h, cap or 0, typical) or math.huge
             local most = U.stepDown(math.min(cap or median or 0, limit))
             local top = U.stepDown(math.min(cap and cap / M.SOLD_FLOOR or median or 0, limit))
             local target = median and inFront(rows, math.min(median, top))

@@ -343,7 +343,7 @@ ForeverFlip.classicWindow(function()
     local routePrice = UI.common.routePrice
     local priceText = UI.common.priceText
     local function sortPrice(w)
-        if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+        if w.plan and w.plan.manual then
             return w.plan.price
         end
         if w.name == "undecided" then
@@ -551,7 +551,7 @@ ForeverFlip.classicWindow(function()
         for _, line in ipairs(routes) do
             lines[#lines + 1] = line
         end
-        UI.common.marketLines(lines, item, price, floor)
+        UI.common.marketLines(lines, item, price, floor, cheapest, why)
         UI.sellBox.set(lines, item.key)
         local qty = UI.common.sellQuantity(item)
         UI.postButton.gate(qty ~= nil and UI.sellPrice:GetText() ~= "", true)

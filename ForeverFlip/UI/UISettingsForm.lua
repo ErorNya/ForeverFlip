@@ -67,7 +67,7 @@ Form.HELP = {
     sniperMaxPrice = "The sniper and the quick scan leave out what costs more a unit. The shopping list keeps its own prices.",
     sniperMinUnits = "Goods that stack need at least this many units on sale, so a single cheap herb does not take a check. Weapons, armor and other single items are not counted.",
     undercutPercent = "How far below the cheapest other seller your posts go. Used when you post and when Undercuts reposts. 0 = one price step.",
-    maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. 0 = only when they ask over 3 times the usual price.",
+    maxPricePercent = "When the cheapest seller asks more than this, post at the usual price instead of just under them. A percentage never leaves out a seller who asks no more than buyers paid lately. 0 = only when they ask over 3 times the usual price.",
     alertRepeatMinutes = "The same deal is told again only after this time.",
     resaleMinSales = "An item that sells less often than this at the resale price is left out. The sniper uses it too.",
     resaleDays = "One resale buys at most the units that sell in this many days. One unit is always possible.",

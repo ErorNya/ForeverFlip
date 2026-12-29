@@ -70,9 +70,13 @@ end
 
 -- The quantity suggested for an item picked under For sale: what Settings, Selling let one post of
 -- it take, the listing cap aside. The box stays the player's to change. When the reserve leaves
--- nothing, the least a post takes stands there and the button reads "Approve once".
+-- nothing, the least a post takes stands there and the button reads "Approve once". Never more than the
+-- game takes in one post: the box held all 590 ore of the bags, and Post refused them. While every stack is
+-- on the move nothing is free, and the bags stand.
 function UI.common.suggestQuantity(item)
-    local qty = F.Trade.approvedQuantity(item, item.count or 0, item.count, true)
+    local count = item.count or 0
+    local free = F.AH.postCount(item)
+    local qty = F.Trade.approvedQuantity(item, free >= 1 and math.min(free, count) or count, item.count, true)
     return qty >= 1 and tostring(qty) or ""
 end
 
@@ -188,6 +192,10 @@ function UI.common.quantityNote(item)
         return L("Your reserve keeps every unit in the bags (Settings > Selling).")
     elseif why == "cap" then
         return L("This item has as many auctions as your listing cap allows (Settings > Selling).")
+    end
+    local free = F.AH.postCount(item)
+    if free >= 1 and free < qty then
+        return string.format(L("The game lets you post %d of %d now."), free, held)
     elseif qty < held then
         return string.format(L("One post takes %d of %d (Settings > Selling)."), qty, held)
     end
@@ -1280,14 +1288,7 @@ function UI.common.rowSaleChance(item, w)
     if item.away then
         return nil, false
     end
-    if
-        w.plan
-        and (
-            w.plan.manual
-            or w.selected and w.name == "vendor" and not w.chosen
-            or UI.common.sellsOnAH(w) and w.name ~= "undecided"
-        )
-    then
+    if w.plan and (w.plan.manual or UI.common.sellsOnAH(w) and w.name ~= "undecided") then
         return w.plan.chance, w.plan.approx
     end
     local q = w.quote
@@ -1391,7 +1392,7 @@ end
 -- The Sells at column: one unit's price on the chosen route, both when the player still has to
 -- choose; a guess (no auction price yet) greyed with "~". The profit is on hover and below.
 local function priceText(w)
-    if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+    if w.plan and w.plan.manual then
         return w.plan.price and U.money(w.plan.price) or "—"
     end
     if w.name == "undecided" then
@@ -1411,7 +1412,7 @@ local function priceText(w)
     return x and U.money(x) or "—"
 end
 local function sortPrice(w)
-    if w.plan and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen) then
+    if w.plan and w.plan.manual then
         return w.plan.price
     end
     if w.name == "undecided" then
@@ -1594,7 +1595,6 @@ function UI.common.saleWays(slice)
             end
             local selected = UI.sellSelected and UI.sellSelected.key == item.key and UI.sellView ~= "hidden"
             local manual = selected and UI.sellManual and (U.parseMoney(UI.sellPrice:GetText()) or 0) or nil
-            w.selected = selected
             if not item.away and (manual or quote and not quote.guess and (selected or UI.common.sellsOnAH(w))) then
                 local qty = selected and UI.common.sellQuantity(item)
                 local unit = quote and not quote.guess and (quote.market or quote.post) or nil
@@ -1679,7 +1679,7 @@ function UI.common.priceLines(lines, item, price, floor, cheapest, why, passed, 
         lines[#lines + 1] = gold("Price")
             .. " "
             .. string.format(
-                L("The cheapest other seller asks %s, above the maximum. Suggested: the normal price %s."),
+                L("The cheapest other seller asks %s, above the maximum. Suggested: %s."),
                 U.money(cheapest),
                 U.money(math.max(price, floor or 0))
             )
@@ -1736,9 +1736,24 @@ function UI.common.noPriceLine(item)
     end
 end
 
+-- What stands below the player's minimum while the cheapest seller asks more than it, or nil: Ignore prices above
+-- leaves that seller out, so the usual price counts. The market itself is not below the minimum then.
+function UI.common.ignoredSeller(price, floor, cheapest, why)
+    if why ~= "normal" or not (price and floor and cheapest) or price >= floor or cheapest < floor then
+        return nil
+    end
+    return string.format(
+        L(
+            "Only the usual price of %s is below your minimum: the cheapest seller asks %s, more than Settings > Selling > Ignore prices above allows."
+        ),
+        U.money(price),
+        U.money(cheapest)
+    )
+end
+
 -- What the market says of the price asked: what buyers paid, how many a day, a better time, and the least the
 -- player takes after the cut.
-function UI.common.marketLines(lines, item, price, floor)
+function UI.common.marketLines(lines, item, price, floor, cheapest, why)
     local h = F.Data.market(F.db, F.Engine.scope()).history[item.key]
     -- What buyers really paid (sales seen between full scans), and how much sells a day at the price.
     local sale = h and F.Market.salePrice(h)
@@ -1775,8 +1790,11 @@ function UI.common.marketLines(lines, item, price, floor)
             U.money(floor)
         )
         if price and price < floor then
-            lines[#lines + 1] = UI.C.bad
-                .. L("The market is below your minimum: wait, change the settings, or choose another sale route.")
+            local ignored = UI.common.ignoredSeller(price, floor, cheapest, why)
+            lines[#lines + 1] = (ignored and UI.C.warn or UI.C.bad)
+                .. (ignored or L(
+                    "The market is below your minimum: wait, change the settings, or choose another sale route."
+                ))
                 .. "|r"
         end
     end
@@ -1851,9 +1869,7 @@ local function refreshSell(slice)
             r.cols[3]:SetText(routeText(w))
             local price = priceText(w)
             local patient = w.plan and w.plan.patient
-            local active = w.plan
-                and w.plan.price
-                and (w.plan.manual or w.selected and w.name == "vendor" and not w.chosen or UI.common.sellsOnAH(w))
+            local active = w.plan and w.plan.price and (w.plan.manual or UI.common.sellsOnAH(w))
             r.cols[4]:SetText(active and UI.C.good .. price .. "|r" or price)
             r.cols[5]:SetText(patient and U.money(patient) or "—")
             local ready = w.name == "vendor" and "Sell to vendor"
@@ -2006,7 +2022,7 @@ local function refreshSell(slice)
     for _, line in ipairs(routes) do
         lines[#lines + 1] = line
     end
-    UI.common.marketLines(lines, item, price, floor)
+    UI.common.marketLines(lines, item, price, floor, cheapest, why)
     if measured then
         table.insert(lines, 1, measured)
     end
@@ -2119,7 +2135,11 @@ function UI.common.postTip(b)
     add(L("Your minimum"), floor and U.money(floor))
     gap()
     if floor and suggested and suggested < floor then
-        note(L("The market is below your minimum: wait, change the settings, or choose another sale route."), "bad")
+        local ignored = UI.common.ignoredSeller(suggested, floor, cheapest, why)
+        note(
+            ignored or L("The market is below your minimum: wait, change the settings, or choose another sale route."),
+            ignored and "warn" or "bad"
+        )
     end
     if w.name == "vendor" then
         note(L("A merchant is the better way to sell this item now."), "warn")

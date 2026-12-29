@@ -46,6 +46,10 @@ uses the same names as the welcome page and the Windows app.
   The maintainer chose the total alone, with a note that it is not a purchase. Buying several with one click is impossible, because `PlaceBid` takes one
   auction and needs a click each time, on both clients. A run of purchases without Refresh between them was offered and not asked for. Not checked in the
   game.
+- Three faults of Selling the maintainer showed on 29 December (T241, T242). 590 ore was refused and a smaller number went through: the page offered the count of
+  the bags, and the post checks `GetAvailablePostCount` and moving stacks. Which of the two it was is not known, because the message did not say; it does
+  now. The ore was suggested at 34c with the next seller at 1s 31c, because the usual price was still that of the lots just bought. The usual price itself is
+  not worked out again after a purchase, only after the next scan. A selected vendor row showed the auction's Sale chance. Not checked in the game.
 
 ## New in 0x39b4
 

@@ -534,7 +534,7 @@ out.
 | Qty | Units in the bags. |
 | Paid/each | What you paid for one unit, without lost deposits. `~` marks an average: the units cost different amounts, the price does not divide evenly, or the bags hold more units than you bought. A crafted item costs what its materials did, and the materials of a disenchanted item share its price. A dash means that no purchase is known. Hover the price for the details. |
 | Best | Where one unit brings the most: **Vendor** (a merchant pays at least what the auction house leaves after the cut and the deposits), **AH** (the auction house pays more), **AH / V** (both pay; you decide), **Disenchant** (a character who can disenchant), **Craft** (a recipe you know makes more of it), or *no price yet* when no scan priced the item. It is the same comparison as the item tooltip. **Craft (12)** means the product sells slowly, so only 12 of your units go into it for a day of sales. The hover of the item's price says where the rest goes. |
-| Sells at | The price per unit for the selected way to sell. For an auction, it follows your price mode. Type a price to preview that auction in the selected row. |
+| Sells at | The price per unit for the selected way to sell. For an auction, it follows your price mode. A **Vendor** row shows what the merchant pays, also while it is selected. Type a price to preview that auction in the selected row. |
 | Patient | The higher price to try if you can post again for three days. A dash means that nothing backs a higher price now. |
 | Sale chance | The chance of selling the whole quantity at the proposed price. A **Craft** row uses the product and a **Disenchant** row uses the materials (marked `~`). **Vendor** is 100%. When you post, the forecast uses the actual quantity, price and duration of that listing. |
 | Note | Whether the item was bought for resale or as a vendor deal, **Low value** for an item that brings almost nothing on the auction house, and other warnings. |
@@ -547,7 +547,8 @@ back. Hidden items that are no longer in your bags stay listed there.
 **Selecting an item** reads its current listings at once. The bar at the bottom then holds:
 
 - **Quantity**, filled with the suggested number. It follows your bags, for example while you empty the mail,
-  until you type your own.
+  until you type your own. When the game takes fewer in one post than your bags hold, that number stands there. The hover
+  of **Post** names both. Post the rest with the next click.
 - **Price per unit** in gold, silver and copper boxes. **Quick** wants the money soon and
   goes in front of the cheapest seller when that sells sooner, within your selling rules.
   **Best** brings the most from one listing. It weighs what you receive against the chance of selling and the
@@ -604,7 +605,8 @@ and the rest wait for the same choice.
 
 The **Best** route compares vendor proceeds with auction proceeds at observed market prices.
 Raising a suggested post to your minimum profit or global floor does not prove buyers will pay it.
-When the market is below that minimum, the tooltip shows market proceeds separately.
+When the market is below that minimum, the tooltip shows market proceeds separately. When only the usual price is
+below it and **Ignore prices above** leaves out a dearer seller, the page names that seller and the setting.
 
 The **suggested price** is one legal step below the cheapest other seller, or the **Undercut by**
 of Settings. Prices go to the copper on WoW Forever, gear too.
@@ -1078,7 +1080,7 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Profit for an alert | 50c | Smaller deals are listed without an alert. |
 | Undercut by | 0% | How far below the cheapest other seller to post. 0 means one legal price step. |
 | Price floor | 90% | A floor for every post, of the usual price. 0 turns it off. |
-| Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. With 0 only a fake price, over 3 times the usual, is ignored. |
+| Ignore prices above | 180% | A cheapest seller above this share of the usual price is ignored, and the item is posted at its usual price. A seller who asks no more than buyers paid lately always counts, unless you typed the limit in money. With 0 only a fake price, over 3 times the usual, is ignored. |
 | Search in the background | on | Off: Sniper waits for a player action. Deal checks are started by a click, Check all, Quick Scan or Sniper. |
 | Clear deals after closing | on, 3 minutes | Offers expire while the auction house is closed. |
 | Clear deals on exit | on | Quitting the game clears offers from all houses. |
@@ -1286,7 +1288,7 @@ next bought** and **Post all** do. A price or a quantity you type yourself is po
 | Undercut by, Match at the floor | How far below the cheapest seller to post. When that would go below your floor, **Match at the floor** posts at the seller's own price if your floor allows it. |
 | Match instead of undercutting | Posts at the cheapest seller's own price instead of under it. Players report that at an equal price the newest auction sells first. Off by default; while it is on, **Undercut by** is not used. |
 | Skip my own auctions | On: only other sellers count. Off: a new post joins your own cheapest auction at its price and never undercuts it. |
-| Ignore prices above | Sellers asking more than this are ignored. At 0 only fake prices are, over 3 times the usual price. |
+| Ignore prices above | Sellers asking more than this are ignored. A percentage never leaves out a seller who asks no more than buyers paid lately. At 0 only fake prices are, over 3 times the usual price. |
 | Hide items without price history, Hide items below the floor | Leaves such items out of **For sale**, **Post next** and **Post all**. Stock you bought for a merchant stays in the list. |
 
 ### Settings package

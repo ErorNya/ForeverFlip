@@ -73,7 +73,10 @@ UI.common.priceWhy = UI.priceWhy
 -- One way to say where a post price (F.Trade.quote) comes from, on the tooltip and the Sell page.
 function UI.quoteWhy(q)
     if q.belowFloor then
-        return string.format(L("the market %s is below your minimum"), U.money(q.market))
+        local ignored = UI.common.ignoredSeller(q.market, q.floor, q.cheapest, q.why)
+        local text = ignored and L("the usual price %s is below your minimum")
+            or L("the market %s is below your minimum")
+        return string.format(text, U.money(q.market))
     end
     -- The normal price also stands when nobody else sells the item: there is no seller to name.
     if q.why == "normal" and not q.cheapest then

@@ -87,7 +87,8 @@ class BestPriceTests(unittest.TestCase):
         assert(not lastCall('PostCommodity'))
         """)
 
-    def test_selected_vendor_row_shows_the_auction_preview_for_fixed_duration(self):
+    def test_a_vendor_row_shows_the_merchant_until_a_price_is_typed(self):
+        # Best said Vendor, and beside it stood the auction price of the post bar with a Sale chance of 0%.
         run(FORM + """
         local original=T.sellWay
         T.sellWay=function(key,...)
@@ -96,14 +97,15 @@ class BestPriceTests(unittest.TestCase):
             end
             return original(key,...)
         end
-        D.saleChanceOf=function() return .8,false end
+        D.saleChanceOf=function() return .02,false end
         UI.refreshSell()
         UI.durations[3]:Click()
         local w=row().bestWay
-        assert(w.selected and w.plan and w.plan.price,'selected vendor preview has a plan')
-        assert(read(4)==U.plainMoney(w.plan.price),read(4)..' ~= '..U.plainMoney(w.plan.price))
-        assert(read(6):find(string.format('%d%%',math.floor(w.plan.chance*100+0.5)),1,true),read(6))
-        assert(read(4)~='87c','the row no longer shows the vendor price as the auction preview')
+        assert(w.plan and w.plan.price,'the post bar still has a price')
+        assert(U.parseMoney(UI.sellPrice:GetText())==w.plan.price)
+        assert(read(4)=='87c' and read(6)=='100%',read(4)..' '..read(6))
+        edit(UI.sellCoins[2],'20')
+        assert(read(4)=='20s' and read(6)=='2%','a typed price previews its auction: '..read(4)..' '..read(6))
         """)
 
     def test_real_book_prefers_middle_and_rewards_queue_position(self):
