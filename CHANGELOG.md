@@ -9,6 +9,47 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+**Forever Flip 0x39 + Sync 0xAG** brings the changes since 0x38 to the stable channel.
+[Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.8.0...v3.9.0). The betas have their own notes:
+[0x39b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0-beta.1),
+[0x39b2](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0-beta.2),
+[0x39b3](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0-beta.3) and
+[0x39b4](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0-beta.4).
+
+### Upgrading from 0x38 or a beta
+
+1. Exit WoW and quit Sync from the tray. Back up the addon folder and each account's
+   `WTF/Account/<ACCOUNT>/SavedVariables/` folder.
+2. If you use Sync, update it first: **ForeverFlipSync.exe** on Windows, **ForeverFlipSync-linux-x86_64** on Linux. Then replace
+   `Interface/AddOns/ForeverFlip` with the folder from **ForeverFlip-3.9.0.zip** or let Sync install it.
+3. Start WoW again. `/reload` does not load the new files. Check `/ff diag` for `3.9.0`.
+
+Your settings, journal, stock and price history stay. Four switches are gone, because that work now starts with your click: Repeat full scans,
+Check deals automatically, Keep scans for Forever Flip Sync and Send my scans to the guild. If you had one on, the chat names it at login with the
+button that does it now.
+
+### New since 0x38, first out in the betas
+
+- **Deals lists fewer offers.** A price far above the usual one no longer makes a deal, and Est./day above the usual price is much lower.
+- **One Sale chance for everything you have to sell** stands on Deals and Selling. It follows the price and the listing time you choose.
+- **A full scan starts only when you press the button,** and your scans go to other players only when you send them under Settings, Scanning.
+- **Deals clear 3 minutes after you leave the auction house,** because an old list held lots that had already sold. Settings, Scanning, Saved deals changes the time.
+- **Selling shows Paid/each,** what one unit cost you, also for what you crafted or disenchanted. Lost deposits no longer raise your minimum price.
+- **Crafting lists one profession at a time** and leaves out recipes on cooldown.
+- **You see whether a merchant or the auction house is cheaper** in Buy materials, on the shopping list and in the item tooltip.
+- **Buy searches for several items at once.** Type their names with ; between them. It also remembers your last 8 searches.
+- **A sound tells you that you were undercut,** and another that an auction ended unsold.
+- **The Journal follows materials into what you made of them,** and an item you buy back from a merchant returns to your stock.
+- **The Sniper page of Settings is gone.** Kinds of items is on Buying, and the unit prices are on Scanning.
+
+### Sync 0xAG
+
+- **Sync has a Linux version,** one file that finds the game in Wine, Lutris, Faugus, Bottles, Heroic and Steam prefixes and can update itself.
+- **It shares only the scans you send** with **Send my scan to the community** in the settings of Forever Flip.
+- **It tells you when GitHub ends your sign-in** and keeps your settings when another program holds their file.
+
+The rest is in [Sync's changelog](https://github.com/ErorNya/ForeverFlipSync/blob/v3.9.0/CHANGELOG.md). Everything below is new since 0x39b4.
+
 ### Added
 
 - **See what 25 bags cost before you buy the first one.** Open a bag, a piece of gear or any other single auction on Buy and type a number under the
@@ -40,7 +81,6 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Changing the game's language right after a full scan keeps more of your gear prices.** The addon had just learned which gear has no ending, such as
   "of the Boar", and forgot it at the first login in the new language, so that gear lost its prices and what you paid for it. Now it keeps both, and the
   next full scan adds to them. In Retail, gear with an ending still starts again after a change of language.
-
 - **Sale chance no longer promises 100% on the auction house.** Commodities shown at 99% or more sold in 96 cases of 100, so the most you see now is 97%.
   Only a merchant is 100%. Chances up to 90% are the same as before.
 - **Crafting shows the chance for the listing time its profit counts.** It took off the deposit of a 2 hour auction and showed the chance for 24 hours, so
@@ -62,7 +102,7 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 ### Development
 
 - `M.likely` caps the shown chance without making two prices equal, and `calibrated` reads the forecast from before it. `M.auctionNet` returns the hours of the
-  listing time, and `Crafting.planSale` serves both windows. The site has the same `likely` in `forecasts.py`, not deployed.
+  listing time, and `Crafting.planSale` serves both windows.
 - `U.learnedSince` tells an index which items had an ending named, so the gear estimates and the sniper's index no longer start over for one name.
 - The name of the merchant or trainer goes through `Compat.npcName`, because both clients may hide it (`UnitName` is a secret when names are
   restricted), and a secret cannot be a table key or be saved.

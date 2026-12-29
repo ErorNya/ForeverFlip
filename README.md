@@ -30,8 +30,8 @@ sale within two days. The addon checks the live price before you buy. Your own s
   <br /><sub>Forever Flip 0x37 simulator with sample data. <a href=".github/assets/screenshots/deals.png">View the resale table</a> · <a href="#classic-layout">Find Classic 3.5</a></sub>
 </p>
 
-The current stable release is [Forever Flip 0x38 + Sync 0xAF](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
-See the [release verification record](docs/release-3.8.0.md) for what was checked and the live-client
+The current stable release is [Forever Flip 0x39 + Sync 0xAG](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0).
+See the [release verification record](docs/release-3.9.0.md) for what was checked and the live-client
 checks that remain open.
 
 <p align="center">
@@ -49,9 +49,9 @@ checks that remain open.
 > For a manual install, get the ZIP from [Releases](https://github.com/ErorNya/ForeverFlip/releases).
 > GitHub shows each file's SHA-256 on the release page. Compare it with
 > `certutil -hashfile ForeverFlip-<version>.zip SHA256` (Windows) or `sha256sum` (Linux, macOS).
-> **Sync 0xAF for 3.8.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
-> compare `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` in PowerShell with the
-> SHA-256 shown beside the EXE on GitHub.
+> **Sync 0xAG for 3.9.0 is unsigned.** Windows cannot verify its publisher. Before you run it,
+> compare `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` in PowerShell, or
+> `sha256sum ForeverFlipSync-linux-x86_64` on Linux, with the SHA-256 shown beside the file on GitHub.
 
 > **AI disclosure**
 > AI coding tools help write the code, tests and documentation. The examples in Deals use the
@@ -206,12 +206,12 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
 **Current stable release: [0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0)**.
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
-### Forever Flip 0x38 + Sync 0xAF
+### Forever Flip 0x39 + Sync 0xAG
 
-The two files share version `3.8.0`. The app is optional. Releases since `3.9.0-beta.4` also have it for
-[Linux](https://github.com/ErorNya/ForeverFlipSync#linux) as `ForeverFlipSync-linux-x86_64`.
+The addon and the app share version `3.9.0`. The app is optional. It is `ForeverFlipSync.exe` on Windows and
+`ForeverFlipSync-linux-x86_64` on [Linux](https://github.com/ErorNya/ForeverFlipSync#linux).
 
-1. Download the addon ZIP and, if you use it, `ForeverFlipSync.exe` from the same
+1. Download the addon ZIP and, if you use it, the app from the same
    [release](https://github.com/ErorNya/ForeverFlip/releases/latest).
 2. Exit WoW and quit Sync from the tray. Back up `Interface/AddOns/ForeverFlip` and each account's
    `WTF/Account/<ACCOUNT>/SavedVariables/` folder. Keep a copy of your Sync profile too.
@@ -221,6 +221,9 @@ The two files share version `3.8.0`. The app is optional. Releases since `3.9.0-
    once to load your recipes. Set shortcuts under **Key Bindings → AddOns → Forever Flip**.
 
 > [!IMPORTANT]
+> **Upgrading from 0x38** keeps your settings, journal, stock and price history. Full scans and sending them now start only with
+> your click. If you had a switch for that on, the chat names it at login with the button that does it now.
+>
 > **Upgrading from 0x37** keeps your settings, journal, stock and price history. 0x37 cannot read the compressed price
 > history, so keep your backup.
 >
@@ -243,14 +246,14 @@ The two files share version `3.8.0`. The app is optional. Releases since `3.9.0-
 | Requirement | |
 |---|---|
 | Game | WoW Forever 1.60.1 (Interface `16001`). Retail (`120105`, `120107`) still needs in-game verification. |
-| Dependencies | LibStub, [LibAHTab](https://www.curseforge.com/wow/addons/libahtab), CallbackHandler and LibDataBroker are bundled. The optional Windows helper shares the addon's version number. |
+| Dependencies | LibStub, [LibAHTab](https://www.curseforge.com/wow/addons/libahtab), CallbackHandler and LibDataBroker are bundled. The optional Sync app shares the addon's version number. |
 | Optional | [auxForever](https://github.com/TylerHampton/aux-forever) prices fill in materials Forever Flip has not seen yet |
 | Works next to | Auctionator, TradeSkillMaster and other auction addons |
 
 ## Quick start
 
 1. Open the auction house. Choose **Expert mode** in Forever Flip for the full list of strategies.
-2. Click **Full scan** and let the progress bar finish. Automatic scans and the sniper can be enabled in Settings.
+2. Click **Full scan** and let the progress bar finish. The sniper can be enabled in Settings.
 3. Open **Deals → To vendor** and select a qualifying deal. After a live check shows **ready**,
    click **Buy**. For stackable goods, also click **Confirm purchase** once the game quotes the price.
 4. Sell vendor deals, and everything else a merchant pays the most for, at any merchant with

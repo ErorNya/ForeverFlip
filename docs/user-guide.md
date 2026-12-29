@@ -30,8 +30,8 @@ how the numbers are calculated, read [How it works](how-it-works.md).
 
 ## Version names
 
-**Forever Flip 0x38 + Sync 0xAF** is release `3.8.0`. The archive is `ForeverFlip-3.8.0.zip`,
-the Windows app is `ForeverFlipSync.exe` and both source tags are `v3.8.0`. A **b** marks a beta.
+**Forever Flip 0x39 + Sync 0xAG** is release `3.9.0`. The archive is `ForeverFlip-3.9.0.zip`,
+the app is `ForeverFlipSync.exe` or `ForeverFlipSync-linux-x86_64`, and both source tags are `v3.9.0`. A **b** marks a beta.
 Check the number the game loaded with `/ff diag`.
 
 If you are [upgrading from 0x34](saved-data.md#upgrading-from-0x34), close WoW and Sync, back up

@@ -7,17 +7,15 @@ Updated 29 December 2026.
 The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
 In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x39b4 + Sync 0xAGb4** (`v3.9.0-beta.4`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.9.0-beta.4.md) names what players should try.
-
-**Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
-`ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
-covers the changes since 0x37 and its two betas. The [English and Ukrainian announcement](../.github/announcements/3.8.0.md)
-uses the same names as the welcome page and the Windows app.
+**Forever Flip 0x39 + Sync 0xAG** is the stable pair for `v3.9.0` of 29 December 2026. The downloads are `ForeverFlip-3.9.0.zip` and the public Sync,
+`ForeverFlipSync.exe` for Windows and `ForeverFlipSync-linux-x86_64` for Linux. Both Sync files are unsigned. The [changelog](../CHANGELOG.md)
+covers the changes since 0x38 and its four betas. The [English and Ukrainian announcement](../.github/announcements/3.9.0.md)
+uses the same names as the welcome page and Sync.
 
 - The maintainer released it with most in-game checks open. The sections below list them with their T numbers.
-- An update from 0x37 keeps the settings, journal, stock and price history. 0x37 cannot read the compressed price history that 0x38 saves.
-- Sync got **Auto-update Sync** (T144): off by default, one try for each version, and a restart only when no sync, sign-in or dialog is open.
+- An update from 0x38 keeps the settings, journal, stock and price history, and 0x38 can open the file again (checked in the simulated client, T238).
+  0x37 and older cannot read the compressed price history.
+- 0x39 lists fewer deals than 0x38 on purpose: a price far above the usual one no longer makes a deal, and Est./day above the usual price is lower.
 - An update from 0x36 keeps the settings, journal, stock and price history. After
   [an update from 0x34](saved-data.md#upgrading-from-0x34) confirm them at the first login: the old craft
   queue and per-item posting rules are removed by migrations 9 and 11.
@@ -27,14 +25,14 @@ uses the same names as the welcome page and the Windows app.
 - The [release procedure](../CONTRIBUTING.md#releasing) keeps the public release links on
   the published version while the local package is being tested. Verify both repositories'
   CI and the Windows signing policy before tagging. The maintainer approved
-  [unsigned Sync 0xAF](../CONTRIBUTING.md#unsigned-sync-0xaf) for `v3.8.0` only. Other
+  [unsigned Sync 0xAG](../CONTRIBUTING.md#unsigned-sync-0xag) for `v3.9.0` only. Other
   stable releases require SignPath or Azure.
 - [In-game checks](testing.md#in-game-checklist): the maintainer confirmed T58 to T60 in the client on
   23 December 2026 and T152 on 25 December. The others are open. Record the build, language, layout, test IDs and any skipped
   steps when they are run.
-- The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
+- The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
 
-## After 0x39b4
+## New in 0x39 since 0x39b4, in-game checks open
 
 - Updating from 0x38 (T238), checked for the maintainer on 29 December with the code of `v3.8.0` in the simulated client: settings, journal, stock and
   prices stay, both versions exchange scans, and 0x38 opens the file again. Two things were missing. The player was not told that four
@@ -79,7 +77,7 @@ The maintainer asked for this beta on 29 December with the checks below still op
   - The file CI built from Sync `deb27f3` was tried on Fedora 45 before the tag: its self-test, the install, the window with the desktop's font, and
     finding the game. Its older fontconfig prints warnings about Fedora's font settings in a terminal, and the text looks right.
   - Not tried: another distribution, GNOME, a screen with scaling, the start at login.
-  - The site still says "Optional Sync for Windows" (`site/app.js`). Change it when a stable release has the Linux file.
+  - The site still says "Optional Sync for Windows" (`site/app.js`). 0x39 is the first stable release with the Linux file, so it can be changed now.
   - The updater of a copy that runs from the sources stays off. Its owner installs the packaged file once.
 - Settings has no Sniper page (T235), asked for by the maintainer on 29 December. Kinds of items stands on Buying, because the switches hold for Deals
   too. The unit prices and the units on sale stand on Scanning. The saved keys are the same, and `settings:sniper` opens Scanning. Not checked in the game.
@@ -125,7 +123,7 @@ The maintainer asked for this beta on 29 December with the checks below still op
 On a test profile, time the first recount, reload midway through the write and check saved sales and `/ff stats rollback`.
 Time the first gear tooltip both during and after the background pass. Compare the estimate again after an hour without a scan.
 
-## In the 0x39 beta, not in a stable release
+## In 0x39 since its first betas, in-game checks open
 
 The maintainer published the first beta on 26 December, the second on 28 December and the third on 29 December with the checks named below still open. The site runs the matching change
 (`2f28b71`) since the same evening, so the maintainer's linked Sync gets the site's Est./day in the new format. The public Sync does not ask for it.

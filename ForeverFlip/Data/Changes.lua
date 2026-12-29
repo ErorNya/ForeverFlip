@@ -3,10 +3,28 @@
 -- notes fails the tests. A few lines each, in the player's words: the full notes are CHANGELOG.md.
 -- Every line needs its Ukrainian in Locale/Locale.lua.
 -- `changed` names the lines, by number, about what the player already used and now finds different.
--- A beta shows them to a player who comes from a stable release and never saw the betas between.
+-- A beta shows them to a player who comes from a stable release and never saw the betas between. A stable
+-- release after betas names none, because theirs would be listed twice.
 local F = ForeverFlip
 
 F.CHANGES = {
+    {
+        version = "3.9.0",
+        lines = {
+            "Deals lists fewer offers than 0x38, because a price far above the usual one no longer makes a deal.",
+            "Deals shows one Sale chance for everything you have to sell, and Selling updates it as you change the price or duration.",
+            "A full scan starts only when you press the button, and the button counts down after another addon's scan too.",
+            "Deals clear 3 minutes after you leave the auction house. Settings, Scanning, Saved deals changes that.",
+            "Your scans go to other players only when you press Server, Guild, Group or Send in Settings, Scanning.",
+            "Sale chance on Crafting and Levelling is for everything you make, in the listing time its profit counts.",
+            "Crafting lists one profession at a time and leaves out recipes on cooldown. The button under the list changes both.",
+            "Selling shows what one unit cost you under Paid/each, also when you crafted or disenchanted it.",
+            "Buy materials, the shopping list and the item tooltip say whether a merchant or the auction house is cheaper.",
+            "Buy searches for several items at once when you type ; between their names, and it remembers your last 8 searches.",
+            "Settings has no Sniper page any more. Kinds of items is on Buying, and the unit prices are on Scanning.",
+            "Sync has a Linux version: one file that finds the game by itself and can update itself.",
+        },
+    },
     {
         version = "3.9.0-beta.4",
         lines = {

@@ -162,31 +162,38 @@ class WelcomeTests(unittest.TestCase):
         end""")
 
     def test_every_line_of_the_notes_can_be_read(self):
-        for language in ('enUS', 'uk'):
-            with self.subTest(language=language):
+        # Two releases in full, and the newest of a beta with what the betas before it changed.
+        for language, beta in ((a, b) for a in ('enUS', 'uk') for b in ('false', 'true')):
+            with self.subTest(language=language, beta=beta):
                 run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
                 F.Locale.apply('%s')
                 fire('AUCTION_HOUSE_CLOSED')
-                F.db.seenVersion = '3.8.0'
+                local beta = %s
+                local seen = beta and '3.8.0' or '3.7.0'
+                if beta then
+                    F.version = '3.9.0-beta.9'
+                    F.CHANGES[1].version = F.version
+                end
+                F.db.seenVersion = seen
                 fire('AUCTION_HOUSE_SHOW')
                 local w = UI.welcomeFrame
                 w.newsButton:Click()
-                local entries = F.changesSince('3.8.0', 2)
-                assert(#entries == 2)
-                local seen, last = {}, nil
+                local entries = F.changesSince(seen, 2)
+                assert(#entries == 2 and (entries[2].since == '3.8.0') == beta)
+                local shown, last = {}, nil
                 repeat
                     last = w.noteBox.offset
-                    for _, row in ipairs(w.noteLines) do seen[row:GetText() or ''] = true end
+                    for _, row in ipairs(w.noteLines) do shown[row:GetText() or ''] = true end
                     w.notes:GetScript('OnMouseWheel')(w.notes, -1)
                 until w.noteBox.offset == last
-                for _, row in ipairs(w.noteBox.wrapped) do assert(seen[row], row) end
+                for _, row in ipairs(w.noteBox.wrapped) do assert(shown[row], row) end
                 -- Plain spaces only: on Windows %%s also takes a byte of the letter Р.
                 local all = table.concat(w.noteBox.wrapped, ' '):gsub(' +', ' ')
                 for _, entry in ipairs(entries) do
                     for _, line in ipairs(entry.lines) do
                         assert(all:find(F.Locale.text(line), 1, true), line)
                     end
-                end""" % language)
+                end""" % (language, beta))
 
     def test_the_setup_is_a_draft_until_the_last_step(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI

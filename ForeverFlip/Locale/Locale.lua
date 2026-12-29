@@ -363,6 +363,8 @@ local function ukrainian() return {
     ["Match each interface pixel to a physical pixel. The window shrinks only when it cannot fit on screen."] = "Один піксель інтерфейсу відповідає одному пікселю екрана. Вікно зменшується, лише якщо не вміщується на екрані.",
     ["Resale limits"] = "Ліміти перепродажу",
     ["Every deal"] = "Будь-яка угода",
+    ["Deals lists fewer offers than 0x38, because a price far above the usual one no longer makes a deal."] = "«Угоди» показують менше пропозицій, ніж у 0x38, бо ціна, набагато вища за звичайну, більше не створює угоду.",
+    ["Sale chance on Crafting and Levelling is for everything you make, in the listing time its profit counts."] = "Шанс продажу в «Ремеслі» й «Прокачуванні» — для всього, що ви виготовите, за час виставлення, з яким пораховано прибуток.",
     ["Sync has a Linux version: one file that finds the game by itself and can update itself."] = "Sync тепер є й для Linux: це один файл, який сам знаходить гру й може сам оновлюватися.",
     ["The panel beside the profession window no longer covers the profession tabs. Drag it by its top to either side."] = "Панель біля вікна професії більше не закриває вкладки професій. Перетягніть її за верх на будь-який бік вікна.",
     ["The same panel counts cost and profit for the number of crafts you type, and can use the lowest price now."] = "Та сама панель рахує вартість і прибуток для введеної кількості й може брати найнижчу ціну на аукціоні.",
