@@ -44,7 +44,7 @@ data adds everyone's history and keeps the full scans.
    **Sync 0xAF is unsigned.** Before running it, compare the PowerShell result of
    `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` with the EXE digest on the release
    page. If they differ, stop. Start the verified file to open the desktop window.
-   On Linux, take **ForeverFlipSync-linux-x86_64** from a release after 0x39b3, compare it with `sha256sum`
+   On Linux, take **ForeverFlipSync-linux-x86_64** from 0x39b4 or a later release, compare it with `sha256sum`
    and allow it to run. [Sync's README](https://github.com/ErorNya/ForeverFlipSync#linux) has the details.
 2. Check **Game**. The helper remembers your selection. It looks at running clients,
    Windows installation records and common folders on local drives; it does not recursively scan

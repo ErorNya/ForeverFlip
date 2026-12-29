@@ -7,8 +7,8 @@ Updated 29 December 2026.
 The latest stable release is [Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0).
 In it the TOC and `Core/Util.lua` both declare `3.8.0`, as does Sync's `VERSION`.
 
-The current beta is **Forever Flip 0x39b3 + Sync 0xAGb3** (`v3.9.0-beta.3`), with an unsigned Sync and the work listed below.
-The [announcement](../.github/announcements/3.9.0-beta.3.md) names what players should try.
+The current beta is **Forever Flip 0x39b4 + Sync 0xAGb4** (`v3.9.0-beta.4`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/3.9.0-beta.4.md) names what players should try.
 
 **Forever Flip 0x38 + Sync 0xAF** is the stable pair for `v3.8.0`, the Christmas update of 25 December 2026. The two downloads are
 `ForeverFlip-3.8.0.zip` and the public `ForeverFlipSync.exe`, which is unsigned. The [changelog](../CHANGELOG.md)
@@ -34,7 +34,9 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
-## After 0x39b3, not released
+## New in 0x39b4
+
+The maintainer asked for this beta on 29 December with the checks below still open.
 
 - Sync for Linux as one file, `ForeverFlipSync-linux-x86_64`, asked for by the maintainer on 29 December. The release workflow builds it on
   Ubuntu 22.04 and starts the same file on the newest Ubuntu before anything is published. `ubuntu-22.04` is due to go from GitHub in April 2027.

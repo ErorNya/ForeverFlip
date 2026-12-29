@@ -6,6 +6,16 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "3.9.0-beta.4",
+        lines = {
+            "Sync has a Linux version: one file that finds the game by itself and can update itself.",
+            "The panel beside the profession window no longer covers the profession tabs. Drag it by its top to either side.",
+            "The same panel counts cost and profit for the number of crafts you type, and can use the lowest price now.",
+            "Settings has no Sniper page any more. Kinds of items is on Buying, and the unit prices are on Scanning.",
+            "Item tooltips no longer print errors in chat during a fight in an instance.",
+        },
+    },
+    {
         version = "3.9.0-beta.3",
         lines = {
             "Selling shows what one unit cost you under Paid/each, also when you crafted or disenchanted it.",
