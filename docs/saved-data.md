@@ -211,6 +211,8 @@ spend nothing.
 | `medianDayGold` | `200` | Daily spending cap for Market reset. |
 | `medianShare` | `0.5` | Share of available gold for Market reset (0 disables it). |
 | `professionPanel` | `true` | The panel beside the game's profession window. |
+| `professionLowest` | `false` | That panel counts Sells at and Profit with the lowest price now instead of the usual one. |
+| `professionPanelAt` | `nil` | `{ side = "LEFT" or "RIGHT", x, y }`: where the panel was dragged to, from that upper corner of the profession window. `nil` = right of the window and its tabs. |
 | `hideUnlearned` | `false` | Hide recipes that the current character has not learned. |
 | `craftProfitOnly` | `false` | Crafting lists only recipes with a profit above 0. |
 | `craftHideCooldown` | `true` | Crafting leaves out recipes until their cooldown is over. |

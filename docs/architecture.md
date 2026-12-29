@@ -111,7 +111,7 @@ namespace, here written as `F`.
 | `UISettingsForm.lua` | `F.UI.common.form` | What both windows' Settings pages share: number boxes with their unit and draft, saving all or nothing, profile cards' texts, the package dialogs, the switches' words. |
 | `UISettings.lua` | `F.UI` | Settings pages of the Modern window; `ClassicSettings.lua` draws the Classic ones. |
 | `UISettingSearch.lua` | `F.UI.common` | The search field of Settings in both windows: it reads the names and explanations off the pages and leads to the row. |
-| `UIProfession.lua` | `F.UI.common` | The panel beside the game's profession window, in every look. The chosen recipe comes from the game's `EventRegistry`, so nothing of that window is called or written. |
+| `UIProfession.lua` | `F.UI.common` | The panel beside the game's profession window, in every look. The chosen recipe comes from the game's `EventRegistry`, so none of that window's own functions are called and nothing in it is written. The place of its profession tabs is read through the widget API, to stand clear of them. |
 | `UIScanCard.lua` | `F.UI` | The foot of the side menu: the last scan, the sniper's state, Discord and Sync. |
 | `UIPageFoot.lua` | `F.UI` | What stands under a page's table: the foot with totals and pages, and the action bar. |
 | `UIDialog.lua` | `F.UI` | The shell of the pop-up windows: header, list panel and the panel of buttons. |

@@ -1304,6 +1304,12 @@ function C.craftCard(id, crafts)
     return row
 end
 
+-- What one craft of the row leaves when its products are sold on the auction house at `price` a unit.
+function C.profitAt(row, price)
+    local kind = row.key and U.parseKey(row.key)
+    return F.Market.auctionNet(row.out, kind and kind.kind, row.key, price, row.n) - row.cost
+end
+
 -- Puts what the row lacks on the shopping list at its usual price, or at a merchant's with room for the
 -- 20% a reputation takes off: another merchant may ask the full price. Returns the number listed, and
 -- how many of those a merchant sells (Merchant.offers shows them there).

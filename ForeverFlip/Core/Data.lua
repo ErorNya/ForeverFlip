@@ -31,6 +31,7 @@ D.DEFAULTS = {
     itemShare = 0.3, -- share of the money one item may hold (stock and new resale)
     sniper = false, -- browse for cheap listings between scans
     professionPanel = true, -- cost, profit and what is missing beside the game's profession window
+    professionLowest = false, -- that panel counts with the lowest price now instead of the usual one
     sniperNoGear = false, -- the sniper and the quick scan leave equipment out
     sniperNoMaterials = false, -- the same for the other kinds of items (Sniper.lua, KINDS)
     sniperNoConsumables = false,

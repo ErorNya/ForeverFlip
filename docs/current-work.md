@@ -45,6 +45,9 @@ uses the same names as the welcome page and the Windows app.
   - The updater of a copy that runs from the sources stays off. Its owner installs the packaged file once.
 - Settings has no Sniper page (T235), asked for by the maintainer on 29 December. Kinds of items stands on Buying, because the switches hold for Deals
   too. The unit prices and the units on sale stand on Scanning. The saved keys are the same, and `settings:sniper` opens Scanning. Not checked in the game.
+- The panel beside the profession window (T236), after a player's message on Discord of 29 December: it stands clear of the profession tabs of WoW
+  Forever, can be dragged to either side, counts for the typed amount and can use the lowest price now. The game opens the profession window at
+  the left edge of the screen, so there is room on its left only after the window was moved. Not checked in the game.
 - Item tooltips in a fight in an instance (T237), from the same message. Values the game keeps secret still raised an error in five places: `GetItem`,
   the tooltip's data, its list of lines, one line and the tooltip's owner. Each is guarded now. They were found with made-up secret values,
   so which of them that player met is not known. Not checked in the game.

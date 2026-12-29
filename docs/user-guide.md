@@ -1537,10 +1537,15 @@ The merchant's prices are remembered for the [Crafting](#crafting) page.
 
 Opening a profession window saves its recipes for the Crafting page.
 
-A panel beside the window shows what the chosen recipe costs to make, what the product sells at, the profit and how many sell a day. Set the number of
-crafts and press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant
+A panel beside the window shows what the chosen recipe costs to make, what the product sells at, the profit and how many sell a day. Type the number of
+crafts, and the cost, the profit and the missing materials are counted for all of them. **Sells at** then reads `5 x 97s 99c`: the units made and the price of one.
+Press **Add missing** to put the materials you lack on the shopping list at their usual price. What a merchant
 sells, such as vials and thread, then stands under **Buy here** in the [merchant window](#merchant).
 **Keep in stock** sets how many of the product you want to [have at all times](#keep-a-product-in-stock).
+**Use the lowest price now** counts **Sells at** and **Profit** with the lowest price on the auction house instead of the usual one. The time beside the
+switch says how long ago it was seen. A dash means none was seen today: scan the auction house or search for the item.
+Drag the panel by its top to either side of the window, and it opens there from then on. A right-click on the top puts it back to the right of the window
+and its profession tabs.
 The cross closes the panel for this visit. Turn off **Always open** at its foot and it no longer opens from the next visit on.
 **Settings → Tooltips → Professions** has the same switch and turns it back on.
 

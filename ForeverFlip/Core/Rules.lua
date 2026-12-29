@@ -997,6 +997,7 @@ R.OPTIONS = {
     sniper = BOOLEAN,
     sniperNoGear = BOOLEAN,
     professionPanel = BOOLEAN,
+    professionLowest = BOOLEAN,
     sniperNoMaterials = BOOLEAN,
     sniperNoConsumables = BOOLEAN,
     sniperNoRecipes = BOOLEAN,

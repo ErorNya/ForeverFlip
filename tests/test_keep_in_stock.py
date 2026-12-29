@@ -66,6 +66,7 @@ class KeepInStockTests(unittest.TestCase):
         error('not in the plan')''')
 
     PANEL = '''ProfessionsFrame = CreateFrame('Frame', 'ProfessionsFrame', UIParent)
+        ProfessionsFrame.rightProfessionTabs = {}
         EventRegistry:TriggerEvent('ProfessionsRecipeListMixin.Event.OnRecipeSelected', { recipeID = 2963 })
         EventRegistry:TriggerEvent('ProfessionsFrame.Show')
         local w = UI.common.professionPanel

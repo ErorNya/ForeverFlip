@@ -14,15 +14,21 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Sync has a Linux version.** Take `ForeverFlipSync-linux-x86_64` from the release, allow it to run and start it. **Install Sync…** under its Settings
   puts it into the application menu. It finds the game in Wine, Lutris, Faugus, Bottles, Heroic and Steam prefixes, and with **Auto-update Sync** on it
   updates itself. It needs a 64-bit system as new as Ubuntu 22.04. If you ran Sync from its sources, quit that copy first. Your settings stay.
+- **The panel beside the profession window can stand on either side.** Drag it by its top, and it opens there again. A right-click on the top puts it back.
+- **The same panel can count with the lowest price on the auction house now.** Switch on **Use the lowest price now** on it. It says how long ago that
+  price was seen, and shows a dash if none was seen today.
 
 ### Changed
 
 - **The Sniper page of Settings is gone, and its settings stand where they work.** **Kinds of items** is on **Buying**, because the switches also take
   those items off Deals. **Lowest unit price**, **Highest unit price** and **Least units on sale** are on **Scanning**, under **Sniper and quick scan**.
   Your values stay, and **Find a setting** leads to them.
+- **The panel beside the profession window counts for the number of crafts you type.** Cost to make and Profit are for all of them, and Sells at shows
+  the units made and the price of one. Before, the number changed only the missing materials.
 
 ### Fixed
 
+- **The panel no longer covers the profession tabs on WoW Forever.** It stands to the right of them.
 - **Item tooltips no longer print errors in chat during a fight in an instance.** The game hides parts of the tooltip from addons there. If it hides the
   item itself, the tooltip has no Forever Flip lines until it can be read again.
 
