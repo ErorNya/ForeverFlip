@@ -321,6 +321,7 @@ local function ukrainian() return {
     ["No complete reply. Use Check price to retry."] = "Немає повної відповіді. Натисніть «Перевірити ціну» ще раз.",
     ["Deal sound"] = "Звук угоди",
     ["What's new in %s"] = "Що нового у %s",
+    ["Changed since %s"] = "Що змінилося після %s",
     ["Choose Modern or Classic 3.5 and set your spending limits during setup."] = "Оберіть сучасний або класичний вигляд 3.5 і задайте ліміти витрат.",
     ["Compare prices over 24 hours, 7 days or 30 days."] = "Порівнюйте ціни за 24 години, 7 або 30 днів.",
     ["Buy materials lets you pick amounts, order and a price limit."] = "У вікні «Купити матеріали» виберіть кількість, порядок і граничну ціну.",

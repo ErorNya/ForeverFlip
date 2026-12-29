@@ -14,6 +14,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **An update from 0x38 says which switches are gone.** If you had Repeat full scans, Check deals automatically, Keep scans for Forever Flip Sync or
   Send my scans to the guild on, that work stopped after the update without a word. Now each of them is named once in chat at login, with the button
   that does it now. Your other settings, journal, stock and prices were never affected.
+- **What's new tells you about every beta you skipped.** It showed only the two newest, so a player from 0x38 never read that full scans wait for a click
+  or that Deals clear 3 minutes after you leave. After the newest notes there is now a list of what changed since your version.
+- **What's new no longer runs over its page.** Long notes, above all in Ukrainian, went past the lower edge. The page scrolls now.
 
 ## [3.9.0-beta.4] - 2026-12-29
 

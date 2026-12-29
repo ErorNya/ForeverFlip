@@ -140,6 +140,53 @@ class WelcomeTests(unittest.TestCase):
         F.CHANGES[1].version = F.version
         assert(F.changesSince('3.4.0')[2].version == '3.6.0-beta.4')""")
 
+    def test_a_beta_tells_who_comes_from_a_stable_release_what_the_other_betas_changed(self):
+        run(SETUP + """local F = ForeverFlip
+        F.version = '3.6.0-beta.3'
+        F.CHANGES = {
+            {version=F.version, changed={1}, lines={'c1', 'c2'}},
+            {version='3.6.0-beta.2', changed={2}, lines={'b1', 'b2'}},
+            {version='3.6.0-beta.1', changed={1, 3}, lines={'a1', 'a2', 'a3'}},
+            {version='3.5.0', changed={1}, lines={'s1'}},
+        }
+        local found = F.changesSince('3.5.0', 2)
+        assert(#found == 2 and found[1] == F.CHANGES[1], 'the newest release in full')
+        assert(found[2].since == '3.5.0' and table.concat(found[2].lines, ' ') == 'b2 a1 a3', table.concat(found[2].lines, ' '))
+        assert(F.changesSince('3.6.0-beta.1', 2)[2].version == '3.6.0-beta.2', 'from beta to beta: the notes themselves')
+        F.CHANGES[2].changed, F.CHANGES[3].changed = nil, nil
+        assert(F.changesSince('3.5.0', 2)[2].version == '3.6.0-beta.2', 'nothing collected')""")
+
+    def test_the_lines_named_as_changed_exist(self):
+        run(SETUP + """for _, entry in ipairs(ForeverFlip.CHANGES) do
+            for _, n in ipairs(entry.changed or {}) do assert(entry.lines[n], entry.version .. ' ' .. n) end
+        end""")
+
+    def test_every_line_of_the_notes_can_be_read(self):
+        for language in ('enUS', 'uk'):
+            with self.subTest(language=language):
+                run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+                F.Locale.apply('%s')
+                fire('AUCTION_HOUSE_CLOSED')
+                F.db.seenVersion = '3.8.0'
+                fire('AUCTION_HOUSE_SHOW')
+                local w = UI.welcomeFrame
+                w.newsButton:Click()
+                local entries = F.changesSince('3.8.0', 2)
+                assert(#entries == 2)
+                local seen, last = {}, nil
+                repeat
+                    last = w.noteBox.offset
+                    for _, row in ipairs(w.noteLines) do seen[row:GetText() or ''] = true end
+                    w.notes:GetScript('OnMouseWheel')(w.notes, -1)
+                until w.noteBox.offset == last
+                for _, row in ipairs(w.noteBox.wrapped) do assert(seen[row], row) end
+                local all = table.concat(w.noteBox.wrapped, ' '):gsub('%%s+', ' ')
+                for _, entry in ipairs(entries) do
+                    for _, line in ipairs(entry.lines) do
+                        assert(all:find(F.Locale.text(line), 1, true), line)
+                    end
+                end""" % language)
+
     def test_the_setup_is_a_draft_until_the_last_step(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         UI.showWelcome()

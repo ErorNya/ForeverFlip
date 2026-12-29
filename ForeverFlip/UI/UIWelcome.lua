@@ -1133,40 +1133,27 @@ end
 -- The release notes, over the step that opened them.
 local function notesPage()
     local p = overPage("sparkles", "What's new")
-    w.notes, w.notesBack, w.noteLines = p, p.back, {}
+    -- Scrolls, because the notes of two releases are longer than the page, in Ukrainian most of all.
+    local box = UI.scrollText(p, 20, 46, 0, 358, 18, INSET)
+    p:SetScript("OnEnter", nil) -- the page is the text: no tooltip repeats it
+    for _, line in ipairs(box.rowTexts) do
+        line:SetFontObject(T.text("ForeverFlipSetupNews", 11.4, C.white))
+        line:SetWidth(SPAN - INSET - 22) -- the lines are fitted before the page first shows
+    end
+    w.notes, w.notesBack, w.noteLines, w.noteBox = p, p.back, box.rowTexts, box
     function w.fillNotes(entries)
-        for _, line in ipairs(w.noteLines) do
-            line:Hide()
-        end
-        local index, last = 0, nil
-        local function add(font, value, gap)
-            index = index + 1
-            local line = w.noteLines[index]
-            if not line then
-                line = words(p, font)
-                line:SetWordWrap(true)
-                line:SetJustifyV("TOP")
-                line:SetSpacing(3)
-                line:SetWidth(SPAN - 2 * INSET)
-                w.noteLines[index] = line
-            end
-            line:SetFontObject(font)
-            line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", last or p, last and "BOTTOMLEFT" or "TOPLEFT", last and 0 or INSET, -gap)
-            line:SetText(value)
-            line:Show()
-            last = line
-        end
+        local lines = {}
         for n, entry in ipairs(entries) do
-            add(
-                T.strong("ForeverFlipSetupPlan", 12.3, C.white),
-                string.format(L("What's new in %s"), U.brand(entry.version)),
-                n > 1 and 18 or 48
-            )
+            if n > 1 then
+                lines[#lines + 1] = ""
+            end
+            local title = entry.since and L("Changed since %s") or L("What's new in %s")
+            lines[#lines + 1] = UI.C.gold .. string.format(title, U.brand(entry.since or entry.version)) .. "|r"
             for _, item in ipairs(entry.lines) do
-                add(T.text("ForeverFlipSetupNews", 11.4, C.white), "•  " .. L(item), 8)
+                lines[#lines + 1] = "• " .. L(item)
             end
         end
+        box.set(lines)
     end
     function w.showNotes(on)
         w.showOver(on and p)

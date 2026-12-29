@@ -2,6 +2,8 @@
 -- first; its version must be F.version (tests/test_welcome.py holds this), so a release without its
 -- notes fails the tests. A few lines each, in the player's words: the full notes are CHANGELOG.md.
 -- Every line needs its Ukrainian in Locale/Locale.lua.
+-- `changed` names the lines, by number, about what the player already used and now finds different.
+-- A beta shows them to a player who comes from a stable release and never saw the betas between.
 local F = ForeverFlip
 
 F.CHANGES = {
@@ -17,6 +19,7 @@ F.CHANGES = {
     },
     {
         version = "3.9.0-beta.3",
+        changed = { 2, 4 },
         lines = {
             "Selling shows what one unit cost you under Paid/each, also when you crafted or disenchanted it.",
             "Crafting lists one profession at a time and leaves out recipes on cooldown. The button under the list changes both.",
@@ -32,6 +35,7 @@ F.CHANGES = {
     },
     {
         version = "3.9.0-beta.2",
+        changed = { 1, 2 },
         lines = {
             "A full scan starts only when you press the button, and the button counts down after another addon's scan too.",
             "Send my scan to the community in Settings, Scanning hands a full scan to Sync. Before that nothing is saved for it.",
@@ -47,6 +51,7 @@ F.CHANGES = {
     },
     {
         version = "3.9.0-beta.1",
+        changed = { 1, 2, 3, 4, 5, 6 },
         lines = {
             "Deals shows one Sale chance for everything you have to sell, and Selling updates it as you change the price or duration.",
             "A price far above the usual one no longer makes a deal, and Est./day above the usual price is much lower.",
@@ -60,6 +65,7 @@ F.CHANGES = {
     },
     {
         version = "3.8.0",
+        changed = { 3 },
         lines = {
             "Merry Christmas. Until 4 January the coin wears snow, and Analytics shows your 2026 in gold.",
             "Deals appear sooner after a full scan. Sales estimates were checked against actual sales and corrected.",
@@ -188,10 +194,32 @@ F.CHANGES = {
     },
 }
 
+-- What the releases between `seen` and the newest changed, as one entry, or nil.
+local function changedSince(seen)
+    local lines = {}
+    for i, entry in ipairs(F.CHANGES) do
+        if entry.version == seen then
+            break
+        elseif i > 1 then
+            for _, n in ipairs(entry.changed or {}) do
+                lines[#lines + 1] = entry.lines[n]
+            end
+        end
+    end
+    return lines[1] and { since = seen, lines = lines } or nil
+end
+
 -- The notes newer than `seen` (a version string, nil: only the newest), at most `most` releases.
+-- From a stable release to a beta: the newest, and one entry (`since`) of what the others changed.
 function F.changesSince(seen, most)
     local out = {}
     local prerelease = F.version:find("-", 1, true)
+    if prerelease and seen and not seen:find("-", 1, true) and F.CHANGES[1].version ~= seen then
+        local changed = changedSince(seen)
+        if changed then
+            return { F.CHANGES[1], changed }
+        end
+    end
     for _, entry in ipairs(F.CHANGES) do
         if entry.version == seen or #out >= (most or 2) then
             break

@@ -34,6 +34,12 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
+## After 0x39b4
+
+- Updating from 0x38 (T238), checked for the maintainer on 29 December with the code of `v3.8.0` in the simulated client: settings, journal, stock and
+  prices stay, both versions exchange scans, and 0x38 opens the file again. Two things were missing. The player was not told that four
+  switches are gone, and What's new left out the older betas. Both are fixed and not checked in the game.
+
 ## New in 0x39b4
 
 The maintainer asked for this beta on 29 December with the checks below still open.
