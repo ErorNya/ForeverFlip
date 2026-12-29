@@ -208,7 +208,8 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 ### Forever Flip 0x38 + Sync 0xAF
 
-The two files share version `3.8.0`. The Windows app is optional.
+The two files share version `3.8.0`. The app is optional. Releases after `3.9.0-beta.3` also have it for
+[Linux](https://github.com/ErorNya/ForeverFlipSync#linux) as `ForeverFlipSync-linux-x86_64`.
 
 1. Download the addon ZIP and, if you use it, `ForeverFlipSync.exe` from the same
    [release](https://github.com/ErorNya/ForeverFlip/releases/latest).

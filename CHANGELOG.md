@@ -9,6 +9,16 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Sync has a Linux version.** Take `ForeverFlipSync-linux-x86_64` from the release, allow it to run and start it. **Install Sync…** under its Settings
+  puts it into the application menu. It finds the game in Wine, Lutris, Faugus, Bottles, Heroic and Steam prefixes, and with **Auto-update Sync** on it
+  updates itself. It needs a 64-bit system as new as Ubuntu 22.04. If you ran Sync from its sources, quit that copy first. Your settings stay.
+
+### Development
+
+- **The release waits for a Linux build of Sync.** It is built and tested on Ubuntu 22.04, then the same file is started on the newest Ubuntu.
+
 ## [3.9.0-beta.3] - 2026-12-29
 
 ### Added

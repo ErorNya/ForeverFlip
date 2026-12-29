@@ -403,6 +403,17 @@ class PackageTests(unittest.TestCase):
             for ref in used:
                 self.assertRegex(ref, r'^[0-9a-f]{40}$', name)
 
+    def test_a_release_waits_for_both_sync_files_and_publishes_them_under_the_names_sync_looks_for(self):
+        build = tool('build')
+        text = (build.ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf-8')
+        release = text.split('\n  release:\n', 1)[1]
+        self.assertIn("needs.verify.result == 'success' && needs.linux-verify.result == 'success'", release)
+        attested, published = release.split('subject-path: |', 1)[1].split('gh release create', 1)
+        for name in ('ForeverFlipSync.exe', 'ForeverFlipSync-linux-x86_64'):
+            self.assertIn(f"dist/{name}\\n' \"$EXPECTED\" | sha256sum --check --strict", release)
+            self.assertIn(f'dist/{name}\n', attested)
+            self.assertIn(f'"dist/{name}#', published)
+
     def test_the_toc_names_the_addon_on_its_sites(self):
         build = tool('build')
         toc = (build.ADDON / 'ForeverFlip.toc').read_text(encoding='utf-8')

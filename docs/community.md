@@ -44,6 +44,8 @@ data adds everyone's history and keeps the full scans.
    **Sync 0xAF is unsigned.** Before running it, compare the PowerShell result of
    `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` with the EXE digest on the release
    page. If they differ, stop. Start the verified file to open the desktop window.
+   On Linux, take **ForeverFlipSync-linux-x86_64** from a release after 0x39b3, compare it with `sha256sum`
+   and allow it to run. [Sync's README](https://github.com/ErorNya/ForeverFlipSync#linux) has the details.
 2. Check **Game**. The helper remembers your selection. It looks at running clients,
    Windows installation records and common folders on local drives; it does not recursively scan
    every drive. If several clients are found, choose the one you play.
@@ -118,14 +120,14 @@ The helper is built from the same tag as the addon and carries the same version:
 it into Sync's `foreverflip_sync.py`, and the build stops when it differs from the TOC.
 
 
-Download **ForeverFlipSync.exe** from the
+Download **ForeverFlipSync.exe**, or **ForeverFlipSync-linux-x86_64** on Linux, from the
 [latest release](https://github.com/ErorNya/ForeverFlip/releases/latest), alongside the addon ZIP.
 The window shows its version as a short name (3.8.0 is **0xAF**). When a newer helper is available,
 choose **Download** next to **Sync app** under **GitHub updates**. The helper checks the file against
 the SHA-256 GitHub publishes and runs the new build on the next start. With **Auto-update Sync** on under
 **Settings** (off by default) it does both by itself: it restarts once no sync, sign-in or dialog is open, and
 stays in the tray or the taskbar if it was there. A version that was taken back, refused or cancelled waits for **Download**. Your game choice, sign-in and sharing
-preferences remain under `%APPDATA%\ForeverFlipSync` or in the portable copy's `data` folder.
+preferences remain under `%APPDATA%\ForeverFlipSync` (`~/.config/ForeverFlipSync` on Linux) or in the portable copy's `data` folder.
 
 The helper can update the addon and publish the available release version through the shared-data
 addon; the game itself cannot query GitHub. **Show activity** shows upload submissions and the

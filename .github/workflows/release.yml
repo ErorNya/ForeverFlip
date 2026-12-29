@@ -227,9 +227,82 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath dist/ForeverFlipSync.exe).Hash.ToLowerInvariant()
           "sha256=$hash" >> $env:GITHUB_OUTPUT
 
+  linux:
+    name: Build Sync for Linux
+    needs: helper
+    # The file runs only where glibc is as new as here or newer, so this is the oldest Ubuntu GitHub offers
+    # (glibc 2.35). Its image is due to go in April 2027: move to the next oldest one then.
+    runs-on: ubuntu-22.04
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: addon
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SYNC_REPOSITORY || 'ErorNya/ForeverFlipSync' }}
+          ref: ${{ needs.helper.outputs.sync_commit }}
+          path: sync
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install locked Sync test and build dependencies
+        working-directory: sync
+        run: python -m pip install --require-hashes -r requirements-lock.txt
+
+      - name: Test Sync with a virtual display for Tk
+        working-directory: sync
+        env:
+          FF_ADDON: ${{ github.workspace }}/addon
+        run: xvfb-run -a python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Build and self-test ForeverFlipSync-linux-x86_64
+        run: xvfb-run -a python sync/tools/build_sync_helper.py --edition public --output dist
+
+      - name: Record the tested build
+        id: hash
+        run: echo "sha256=$(sha256sum dist/ForeverFlipSync-linux-x86_64 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: helper-linux
+          path: dist/ForeverFlipSync-linux-x86_64
+          if-no-files-found: error
+
+  linux-verify:
+    name: Verify the exact Linux release file on a newer system
+    needs: [helper, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.SYNC_REPOSITORY || 'ErorNya/ForeverFlipSync' }}
+          ref: ${{ needs.helper.outputs.sync_commit }}
+          path: sync
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: helper-linux
+          path: dist
+
+      - name: Compare with the tested build and check its frozen runtime
+        env:
+          EXPECTED: ${{ needs.linux.outputs.sha256 }}
+        run: |
+          printf '%s  dist/ForeverFlipSync-linux-x86_64\n' "$EXPECTED" | sha256sum --check --strict
+          chmod +x dist/ForeverFlipSync-linux-x86_64
+          xvfb-run -a python3 -c "from pathlib import Path; from sync.tools.build_sync_helper import check_runtime; check_runtime(Path('dist/ForeverFlipSync-linux-x86_64').resolve())"
+
   release:
-    needs: [helper, verify]
-    if: "!cancelled() && needs.verify.result == 'success'"
+    needs: [helper, verify, linux, linux-verify]
+    if: "!cancelled() && needs.verify.result == 'success' && needs.linux-verify.result == 'success'"
     permissions:
       contents: write
       # The build attestation below.
@@ -279,6 +352,20 @@ jobs:
           name: ${{ needs.helper.outputs.artifact }}
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: helper-linux
+          path: dist
+
+      - name: Compare with the verified Linux file
+        env:
+          EXPECTED: ${{ needs.linux.outputs.sha256 }}
+        run: |
+          printf '%s  dist/ForeverFlipSync-linux-x86_64\n' "$EXPECTED" | sha256sum --check --strict
+          # The backticks are Markdown for the release notes, not a command.
+          # shellcheck disable=SC2016
+          printf '\n**Sync for Linux** is `ForeverFlipSync-linux-x86_64`. Allow it to run in its properties or with `chmod +x`, then start it.\n' >> release-notes.md
+
       - name: Compare with the verified Windows file
         env:
           EXPECTED: ${{ needs.verify.outputs.sha256 }}
@@ -291,8 +378,8 @@ jobs:
             printf '\n**Sync 0xAF is unsigned.** Windows cannot verify the publisher. Compare the SHA-256 of ForeverFlipSync.exe with the digest on this release page.\n' >> release-notes.md
           fi
 
-      # Players get the zip and the executable. The sources stay on GitHub: the tag's own "Source
-      # code" archives for the addon, and the Sync repository at the exact commit the executable was
+      # Players get the zip and the two executables. The sources stay on GitHub: the tag's own "Source
+      # code" archives for the addon, and the Sync repository at the exact commit the executables were
       # built from. Attached copies of both and a checksum file only repeated them; the release page
       # shows each file's SHA-256, which Sync checks before it installs an update.
       - name: Link the corresponding sources
@@ -310,11 +397,13 @@ jobs:
             printf 'The addon and Sync use GPL version 3 only for their original code. '
             printf 'See the [addon source and notices](https://github.com/%s/tree/%s) ' "$GITHUB_REPOSITORY" "$GITHUB_SHA"
             printf 'and the [Sync source](https://github.com/%s/tree/%s) ' "$SYNC_REPOSITORY" "$SYNC_COMMIT"
-            printf '([tar.gz](https://github.com/%s/archive/%s.tar.gz)) the executable was built from. ' "$SYNC_REPOSITORY" "$SYNC_COMMIT"
+            printf '([tar.gz](https://github.com/%s/archive/%s.tar.gz)) the executables were built from. ' "$SYNC_REPOSITORY" "$SYNC_COMMIT"
             # The backticks are Markdown for the release notes, not a command.
             # shellcheck disable=SC2016
             printf 'Use `ForeverFlipSync.exe --export-licenses Sync-Licenses` to read bundled notices. '
-            printf 'See the [pystray source](https://github.com/moses-palmer/pystray/tree/1907f8681d6d421517c63d94f425f9cdd74d0034) for the tray library.\n'
+            # shellcheck disable=SC2016
+            printf 'On Linux: `./ForeverFlipSync-linux-x86_64 --export-licenses Sync-Licenses`. '
+            printf 'See the [pystray source](https://github.com/moses-palmer/pystray/tree/1907f8681d6d421517c63d94f425f9cdd74d0034) for the Windows tray library.\n'
           } >> release-notes.md
 
       # Anyone can check that a downloaded file came out of this workflow:
@@ -326,6 +415,7 @@ jobs:
           subject-path: |
             dist/ForeverFlip-*.zip
             dist/ForeverFlipSync.exe
+            dist/ForeverFlipSync-linux-x86_64
 
       - name: Publish the release
         env:
@@ -340,6 +430,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" $prerelease \
             "dist/ForeverFlip-${GITHUB_REF_NAME#v}.zip#ForeverFlip-$addon.zip" \
             "dist/ForeverFlipSync.exe#ForeverFlipSync-$sync.exe" \
+            "dist/ForeverFlipSync-linux-x86_64#ForeverFlipSync-$sync-linux" \
             "dist/release.json" \
             --title "Forever Flip $addon + Sync $sync" \
             --notes-file release-notes.md

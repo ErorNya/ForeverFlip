@@ -40,7 +40,8 @@ week. Once a fix is released, the advisory is published, with credit to you if y
 - Download Forever Flip only from the
   [releases page](https://github.com/ErorNya/ForeverFlip/releases) and compare the SHA-256 GitHub
   shows there. **Sync 0xAF for v3.8.0 is unsigned.** Windows cannot verify the publisher.
-  Check `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` before launch. If the values
+  Check `Get-FileHash .\ForeverFlipSync.exe -Algorithm SHA256` before launch, or
+  `sha256sum ForeverFlipSync-linux-x86_64` for the Linux file, which is never signed. If the values
   differ, do not run the file. Report the download URL and the two hashes privately.
 - The Sync helper needs a GitHub sign-in only to upload scans (see
   [community scans](docs/community.md#contributing-your-scans)). Downloading community data needs none. Never give your token to anyone.

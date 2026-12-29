@@ -34,6 +34,16 @@ uses the same names as the welcome page and the Windows app.
   steps when they are run.
 - The [0x38 record](release-3.8.0.md) says what was checked before and after publication.
 
+## After 0x39b3, not released
+
+- Sync for Linux as one file, `ForeverFlipSync-linux-x86_64`, asked for by the maintainer on 29 December. The release workflow builds it on
+  Ubuntu 22.04 and starts the same file on the newest Ubuntu before anything is published. `ubuntu-22.04` is due to go from GitHub in April 2027.
+  - Tried on Fedora 45 with a build made there, a separate home folder and a made-up GitHub: install, menu entry, icon, automatic update
+    and restart, going back after two broken starts, uninstall, and the tray icon reaching the panel. A download from the real GitHub needs a second release with the Linux file.
+  - Not tried: the file built by CI on a desktop, another distribution, GNOME, a screen with scaling, the start at login.
+  - The site still says "Optional Sync for Windows" (`site/app.js`). Change it when a stable release has the Linux file.
+  - The updater of a copy that runs from the sources stays off. Its owner installs the packaged file once.
+
 ## New in 0x39b3
 
 The maintainer asked for this beta on 29 December with the checks below still open.

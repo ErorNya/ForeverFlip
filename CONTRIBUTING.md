@@ -196,8 +196,10 @@ back to the `x.y.z` notes. Empty or missing notes stop publication. Set the vers
 `x.y.z` for the stable release itself.
 
 The `Release` workflow checks that the tag matches the TOC version, runs the tests, builds
-`ForeverFlip-x.y.z.zip` and `ForeverFlipSync.exe` and publishes a GitHub release (GitHub shows the
-SHA-256 of each file). The release notes
+`ForeverFlip-x.y.z.zip`, `ForeverFlipSync.exe` and `ForeverFlipSync-linux-x86_64` and publishes a GitHub
+release (GitHub shows the SHA-256 of each file). The Linux file is built on Ubuntu 22.04, because it runs only
+where glibc is as new as there, and is not signed. The `linux` job says when that image goes. Installed copies
+of Sync look for the two Sync files by these names. The release notes
 come from that version's section of the changelog.
 
 GitHub also attests which workflow built the files. To check a downloaded one:
@@ -227,7 +229,7 @@ release for new features, a major release for changes that break saved data or r
 
 ### Source for binary releases
 
-The release notes link the Sync source at the exact commit `ForeverFlipSync.exe` was built
+The release notes link the Sync source at the exact commit both Sync files were built
 from, and GitHub attaches the addon's source to every tag: keep both repositories public and
 never rewrite a released tag. Preserve access to the build scripts and dependency sources. Check the tray library version and source link when updating it.
 The signing and packaging checks do not establish rights to third-party assets.
