@@ -186,7 +186,6 @@ ForeverFlip.classicWindow(function()
         "checks",
         "safety",
         "scan",
-        "sniper",
         "messages",
         "display",
         "tooltips",
@@ -225,7 +224,6 @@ ForeverFlip.classicWindow(function()
         UI.createCheckSettings(pages.checks)
         UI.createSellingSettings(pages.safety)
         UI.createScanSettings(pages.scan)
-        UI.createSniperSettings(pages.sniper)
         UI.createMessageSettings(pages.messages)
         UI.createDisplaySettings(pages.display)
         UI.createTooltipSettings(pages.tooltips)
@@ -311,7 +309,6 @@ ForeverFlip.classicWindow(function()
         checks = true,
         safety = true,
         scan = true,
-        sniper = true,
         messages = true,
     }
 
@@ -459,20 +456,29 @@ ForeverFlip.classicWindow(function()
         left.switch("reviewLeads")
         left.heading("Market reset")
         left.fields("reset", route)
+        left.heading("Purchase limits")
+        left.fields("purchase", route)
         right.heading("Strategies in All")
         UI.strategyCount = text(p, "GameFontHighlightSmall")
         UI.strategyCount:SetPoint("TOPRIGHT", p, "TOPLEFT", COL[2] + WIDTH, -8)
         UI.strategySwitches = {}
-        for _, strategy in ipairs(R.STRATEGIES) do
+        -- Two to a row, so the kinds of items fit under them.
+        local pair = { column(p, 2, right.y, 146), column(p, 2, right.y, 146) }
+        pair[2].x = COL[2] + 150
+        pair[1].section, pair[2].section = right.section, right.section
+        for i, strategy in ipairs(R.STRATEGIES) do
             local key = strategy[1]
-            UI.strategySwitches[key] = right.check(strategy[2], Form.STRATEGY_TIP, true, function(self)
+            UI.strategySwitches[key] = pair[(i - 1) % 2 + 1].check(strategy[2], Form.STRATEGY_TIP, true, function(self)
                 F.db.settings[key] = self:GetChecked() and true or false
                 UI.refreshStrategySwitches()
                 UI.refresh()
             end)
         end
-        right.heading("Purchase limits")
-        right.fields("purchase", route)
+        right.y = pair[1].y
+        right.heading("Kinds of items")
+        for _, key in ipairs(Form.SNIPER_KINDS) do
+            right.switch(key)
+        end
         right.heading("Vendor safeguards")
         right.fields("safeguards", route)
     end
@@ -571,17 +577,6 @@ ForeverFlip.classicWindow(function()
         right.switch("sellHideBelowFloor")
     end
 
-    -- What the sniper and the quick scan look at.
-    function UI.createSniperSettings(p)
-        local left, right = column(p, 1), column(p, 2)
-        left.heading("Prices and units")
-        left.fields("sniper", "settings:sniper")
-        right.heading("Kinds of items")
-        for _, key in ipairs(Form.SNIPER_KINDS) do
-            right.switch(key)
-        end
-    end
-
     -- Scans, what runs between them, and sharing their history with other players.
     function UI.createScanSettings(p)
         local left, right = column(p, 1), column(p, 2)
@@ -664,7 +659,9 @@ ForeverFlip.classicWindow(function()
             },
         })
         UI.shareExport, UI.shareImport = textButtons[1], textButtons[2]
-        local below = math.min(left.y, right.y) - 6
+        right.heading("Sniper and quick scan")
+        right.fields("sniper", "settings:scan")
+        local below = math.min(left.y, right.y)
         heading(p, "Sync status", 12, below)
         UI.shareStatusPage, UI.shareTop = p, below - HEAD
         UI.shareLines = {}
@@ -676,7 +673,7 @@ ForeverFlip.classicWindow(function()
 
     -- The status as a table of two columns: a gold name and its facts beside it on one line. The
     -- tooltip has the facts one under the other for a line too long for the page.
-    local SHARE_LINE, SHARE_LABEL = 20, 116
+    local SHARE_LINE, SHARE_LABEL = 18, 116
     local function shareLine(n)
         local row = UI.shareLines[n]
         if row then

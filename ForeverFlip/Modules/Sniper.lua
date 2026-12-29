@@ -521,7 +521,7 @@ local function limits(s)
     }
 end
 
--- Whether the player switched off any kind of item, and whether the kind of this one is (Settings, Sniper).
+-- Whether the player switched off any kind of item, and whether the kind of this one is (Settings, Buying).
 -- F.Deals.listsKind asks it for the pages of Deals.
 function S.skipsKinds()
     local s = F.db.settings
@@ -541,7 +541,7 @@ function S.skipsKind(key, id)
     return class and s[KINDS[class] or "sniperNoOther"]
 end
 
--- What the player asked the sniper and the quick scan to leave out (Settings, Sniper): `price` of a
+-- What the player asked the sniper and the quick scan to leave out (Settings, Scanning): `price` of a
 -- unit and `qty`, the units on sale, are judged when known. What the shopping list or a buy-out order
 -- names is still looked for.
 local function skipped(key, id, price, qty, l)

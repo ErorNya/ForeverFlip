@@ -2534,7 +2534,7 @@ function UI.common.hiddenNote(hidden)
     end
     if hidden and hidden.kind then
         notes[#notes + 1] =
-            string.format(L("Of the kinds you skip in Settings > Sniper: %d deals, not listed."), hidden.kind)
+            string.format(L("Of the kinds you skip in Settings > Buying: %d deals, not listed."), hidden.kind)
     end
     return notes[1] and table.concat(notes, " ")
 end

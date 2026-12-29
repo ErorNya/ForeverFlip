@@ -1,4 +1,4 @@
-"""The limits of Settings, Sniper: the price of a unit, the units on sale and the kinds of items."""
+"""What the sniper leaves out: the price of a unit and the units on sale (Settings, Scanning) and the kinds of items (Buying)."""
 import unittest
 
 from test_addon import SETUP, run
@@ -63,16 +63,18 @@ class SniperLimitTests(unittest.TestCase):
 
     def test_the_page_saves_them_in_both_windows(self):
         code = '''local F, UI = ForeverFlip, ForeverFlip.UI
-        UI.show('settings:sniper')
-        assert(UI.settingFrames.sniper:IsVisible() and UI.settingsBar:IsShown())
+        UI.show('settings:sniper') -- the page they had before
+        assert(UI.settingsTab == 'scan' and not UI.settingFrames.sniper and UI.settingsBar:IsShown())
         local box = UI.common.form.byKey
+        assert(box.sniperMinPrice:IsVisible() and box.sniperMaxPrice:IsVisible() and box.sniperMinUnits:IsVisible())
         box.sniperMaxPrice:SetText('2g'); box.sniperMinUnits:SetText('20')
         UI.saveButton:Click()
         assert(F.db.settings.sniperMaxPrice == 20000 and F.db.settings.sniperMinUnits == 20)
+        UI.show('settings')
         local found = {}
-        for _, b in ipairs(UI.settingFrames.sniper.optionBoxes) do found[b.setting] = b end
+        for _, b in ipairs(UI.settingFrames.general.optionBoxes) do found[b.setting] = b end
         for _, key in ipairs({'sniperNoGear', 'sniperNoMaterials', 'sniperNoConsumables', 'sniperNoRecipes', 'sniperNoOther'}) do
-            assert(found[key], key)
+            assert(found[key] and found[key]:IsVisible(), key)
             found[key]:SetChecked(true); found[key]:Click()
             assert(F.db.settings[key] == true, key)
         end
@@ -182,7 +184,7 @@ class KindsInDealsTests(unittest.TestCase):
         local counts = {}
         UI.dealsForView('all', nil, nil, counts)
         local note = UI.common.hiddenNote(counts.hidden)
-        assert(note == 'Of the kinds you skip in Settings > Sniper: 3 deals, not listed.', tostring(note))
+        assert(note == 'Of the kinds you skip in Settings > Buying: 3 deals, not listed.', tostring(note))
         UI.show('deals:all'); UI.refresh()'''
         run(SETUP + code)
         lua = classic()

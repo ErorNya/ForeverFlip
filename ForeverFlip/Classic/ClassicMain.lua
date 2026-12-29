@@ -1423,7 +1423,6 @@ ForeverFlip.classicWindow(function()
                 { "settings:checks", "Deal checks" },
                 { "settings:safety", "Selling" },
                 { "settings:scan", "Scanning" },
-                { "settings:sniper", "Sniper" },
                 { "settings:messages", "Alerts" },
                 { "settings:display", "Interface" },
                 { "settings:tooltips", "Tooltips" },
@@ -1600,6 +1599,7 @@ ForeverFlip.classicWindow(function()
             ["settings:general"] = "settings",
             ["settings:auto"] = "settings:scan",
             ["settings:share"] = "settings:scan",
+            ["settings:sniper"] = "settings:scan",
             ["settings:developer"] = "settings:messages",
         })[id] or id
         if F.Log.dev() then

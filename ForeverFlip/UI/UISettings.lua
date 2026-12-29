@@ -40,8 +40,8 @@ local sectionIcons = {
     ["Market limits"] = "filter",
     Visibility = "eye",
     Scanning = "search",
+    ["Sniper and quick scan"] = "crosshair",
     ["Saved deals"] = "clock",
-    ["Prices and units"] = "coins",
     Professions = "book-open",
     ["Kinds of items"] = "filter",
     ["Scan sharing"] = "upload",
@@ -128,13 +128,13 @@ local PURPOSE = {
         "Optional",
         "Full scans start only when you press Full scan. Use Sniper for items close to a deal. Turn off learning if your manual searches should leave price history alone.",
     },
-    ["Prices and units"] = {
+    ["Sniper and quick scan"] = {
         "Optional",
         "What the sniper and the quick scan look at. The full scan and the shopping list are not limited by these.",
     },
     ["Kinds of items"] = {
         "Optional",
-        "Skip the kinds you do not trade. They leave the pages of Deals, and the checks go to the rest. What is on the shopping list is still looked for.",
+        "Skip the kinds you do not trade. They leave the pages of Deals, and the checks go to the rest. What is on the shopping list is still looked for. Profiles do not change these switches.",
     },
     ["Saved deals"] = {
         "Optional",
@@ -765,8 +765,8 @@ for i, page in ipairs(UI.groupOf("settings").pages) do
 end
 
 function UI.settingTabOf(id)
-    -- Names the pages had before; Sharing is part of Scanning now.
-    if id == "settings:auto" or id == "settings:share" then
+    -- Names the pages had before; Sharing and Sniper are part of Scanning now.
+    if id == "settings:auto" or id == "settings:share" or id == "settings:sniper" then
         return "settings:scan"
     end
     if id == "settings:developer" then
@@ -806,7 +806,6 @@ function UI.createSettings(p)
     UI.createCheckSettings(pages.checks)
     UI.createSellingSettings(pages.safety)
     UI.createScanSettings(pages.scan)
-    UI.createSniperSettings(pages.sniper)
     UI.createMessageSettings(pages.messages)
     UI.createDisplaySettings(pages.display)
     UI.createDeveloperSettings(pages.developer)
@@ -1172,11 +1171,14 @@ end
 -- Buying ------------------------------------------------------------------------------------
 function UI.createBuyingSettings(p)
     local route = "settings"
+    -- Four headings in each column end above the Save bar only with lower rows.
+    p.dense, p.rowHeight = true, 41 * K
     local filters = block(p, "Filters for Deals", 1, place("Deals", "shared"))
     choices(p, filters, "allReadyOnly", "allHideWeak")
     fields(filters, "filters", route)
     choices(p, block(p, "Checks and buying", 1, place("Deals", "shared")), "profileLimits", "reviewLeads")
     fields(block(p, "Market reset", 1, place("Deals", 3, "Market reset")), "reset", route)
+    fields(block(p, "Purchase limits", 1, place("Deals", "shared")), "purchase", route)
 
     -- Seven strategies in two columns; what the switches do stands in the eighth cell.
     local strategies = block(p, "Strategies in All", 2)
@@ -1217,7 +1219,7 @@ function UI.createBuyingSettings(p)
     note:SetPoint("LEFT", strategies, "TOPLEFT", x, mid)
     note:SetWidth(width)
     UI.strategyCount = strategies.subtitle
-    fields(block(p, "Purchase limits", 2, place("Deals", "shared")), "purchase", route)
+    choices(p, block(p, "Kinds of items", 2, place("Deals", "shared")), unpack(Form.SNIPER_KINDS))
     fields(block(p, "Vendor safeguards", 2, place("Deals", 5, "To vendor")), "safeguards", route)
     UI.refreshStrategySwitches()
 end
@@ -1568,7 +1570,6 @@ local EDIT_PAGES = {
     checks = true,
     safety = true,
     scan = true,
-    sniper = true,
     messages = true,
     display = true,
 }
@@ -1959,15 +1960,11 @@ function UI.refreshKeys()
     end
 end
 
--- What the sniper and the quick scan look at.
-function UI.createSniperSettings(p)
-    fields(block(p, "Prices and units", 1), "sniper", "settings:sniper")
-    choices(p, block(p, "Kinds of items", 2), unpack(Form.SNIPER_KINDS))
-end
-
 -- Scanning ----------------------------------------------------------------------------------
 -- Scans, what runs between them, and sharing their history with other players.
 function UI.createScanSettings(p)
+    -- Three blocks on the right and Sync status under them end above the Save bar only with lower rows.
+    p.dense, p.rowHeight = true, 40 * K
     local scanning = block(p, "Scanning", 1)
     choices(p, scanning, "sniper", "learnBrowsing")
     fields(scanning, "scan", "settings:scan")
@@ -1981,6 +1978,7 @@ function UI.createScanSettings(p)
     expiry.row("Keep for (minutes)").put(minutes)
     Form.dealMinutes(minutes)
     choices(p, expiry, "clearDealsOnQuit", "clearDealsOnSwitch")
+    fields(block(p, "Sniper and quick scan", 2), "sniper", "settings:scan")
     local sharing = block(p, "Scan sharing", 2)
     UI.shareCommunityRow = sharing.row("Send my scan to the community", "")
     UI.shareCommunity = UI.shareCommunityRow.put(rowButton(sharing, "Send", UI.common.sendScan))

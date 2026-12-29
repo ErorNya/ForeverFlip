@@ -36,6 +36,11 @@ class ProfileTests(unittest.TestCase):
                     end
                 end
                 for key in pairs(UI.strategySwitches) do keys[key] = true end
+                -- What the player trades stands on Buying too, and no profile changes it.
+                for _, key in ipairs(Form.SNIPER_KINDS) do
+                    assert(keys[key] and D.PRESETS.balanced[key] == nil, key)
+                    keys[key] = nil
+                end
                 for _, name in ipairs(UI.PRESET_ORDER) do
                     for key in pairs(keys) do assert(D.PRESETS[name][key] ~= nil, name .. ' leaves out ' .. key) end
                     for key in pairs(D.PRESETS[name]) do assert(D.DEFAULTS[key] ~= nil, key) end

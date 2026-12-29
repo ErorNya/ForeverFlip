@@ -268,7 +268,8 @@ end
 -- UISettings.PRESET_LABELS: aggressive is Opportunity, hardcore Capital guard.
 --
 -- Every profile names every setting of Settings' Profile, Buying, Deal checks and Selling pages and Lots
--- kept on Scanning, so a choice leaves nothing of the one before it. The rules between the columns:
+-- kept on Scanning, so a choice leaves nothing of the one before it. Only Kinds of items on Buying is in
+-- no profile: it says what the player trades. The rules between the columns:
 -- a limit gets looser from Capital guard over Balanced and Opportunity to All Deals; a profile only limits
 -- what is worth buying and never turns on a filter that hides the rest (Only deals ready to buy, limited
 -- data, no history, below the floor), because on three saved scans those alone left All empty; what a merchant

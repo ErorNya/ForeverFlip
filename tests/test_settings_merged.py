@@ -128,7 +128,7 @@ class MergedSettingsTests(unittest.TestCase):
 
     def test_all_settings_are_reachable_without_a_scrollbar(self):
         run(BASE + r'''local settings = UI.categories[#UI.categories]
-        local pages = {'presets', 'general', 'checks', 'safety', 'scan', 'sniper', 'messages', 'display', 'tooltips', 'keys', 'data'}
+        local pages = {'presets', 'general', 'checks', 'safety', 'scan', 'messages', 'display', 'tooltips', 'keys', 'data'}
         assert(settings.group.label == 'Settings')
         assert(#settings.subs == #pages and not UI.settingScrolls and not UI.advancedSettings)
         UI.show('settings:display')
@@ -147,7 +147,7 @@ class MergedSettingsTests(unittest.TestCase):
             end
             assert(UI.section == 'settings' and not UI.devBox:IsVisible())
             local edit = id == 'general' or id == 'safety' or id == 'presets' or id == 'messages' or id == 'display'
-                or id == 'sniper' or id == 'checks' or id == 'scan'
+                or id == 'checks' or id == 'scan'
             assert(UI.settingsBar:IsVisible() == edit and UI.saveButton:IsVisible() == edit, id)
         end
         assert(seen.soundSold == 'messages' and seen.belowMin == 'safety')
@@ -201,7 +201,7 @@ class MergedSettingsTests(unittest.TestCase):
                 assert(table.concat(UI.PRESET_ORDER, ' ') == 'balanced aggressive allDeals hardcore vendorHunter')
                 b.alertDuration:SetText('7,5')
                 UI.show('settings:presets')
-                UI.show('settings:sniper')
+                UI.show('settings:scan')
                 b.sniperMinPrice:SetText('12')
                 UI.show('settings:presets')
                 local independent = {}

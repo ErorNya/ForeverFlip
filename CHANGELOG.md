@@ -15,6 +15,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   puts it into the application menu. It finds the game in Wine, Lutris, Faugus, Bottles, Heroic and Steam prefixes, and with **Auto-update Sync** on it
   updates itself. It needs a 64-bit system as new as Ubuntu 22.04. If you ran Sync from its sources, quit that copy first. Your settings stay.
 
+### Changed
+
+- **The Sniper page of Settings is gone, and its settings stand where they work.** **Kinds of items** is on **Buying**, because the switches also take
+  those items off Deals. **Lowest unit price**, **Highest unit price** and **Least units on sale** are on **Scanning**, under **Sniper and quick scan**.
+  Your values stay, and **Find a setting** leads to them.
+
 ### Development
 
 - **The release waits for a Linux build of Sync.** It is built and tested on Ubuntu 22.04, then the same file is started on the newest Ubuntu.

@@ -70,7 +70,7 @@ sellers and what to know before buying.
 | **Selling** | For sale · Hidden · My auctions · Undercuts |
 | **Advisor** | Plan · Stock review · Gathering · To learn · Houses · Rivals · Warehouse |
 | **Analytics** | Overview · By item · Journal and profit |
-| **Settings** | Profile · Buying · Deal checks · Selling · Scanning · Sniper · Alerts · Interface · Tooltips · Shortcuts · Data |
+| **Settings** | Profile · Buying · Deal checks · Selling · Scanning · Alerts · Interface · Tooltips · Shortcuts · Data |
 
 Forever Flip remembers the last page you opened, and each entry opens the tab you used last.
 
@@ -259,13 +259,15 @@ A partial scan keeps usable results and reports missing data. The house says whi
 item a price belongs to. While the addon does not know the name of that version, only a sale to a
 merchant is listed before the exact check.
 
-**Settings → Sniper** says what the sniper and the quick scan look at, so their checks go to what you trade:
+You can narrow what the sniper and the quick scan look at, so their checks go to what you trade. Under **Settings → Scanning → Sniper and
+quick scan**:
 
 - **Lowest unit price** and **Highest unit price** leave out what costs less or more a unit.
 - **Least units on sale** leaves out goods that stack while fewer units than that are listed. Weapons, armor and other single
   items are not counted.
-- The switches under **Kinds of items** skip weapons and armor, materials, consumables, recipes and everything else. They also take
-  those items off the pages of Deals. **Disenchant** still lists its gear.
+
+The switches under **Settings → Buying → Kinds of items** skip weapons and armor, materials, consumables, recipes and everything else. They
+also take those items off the pages of Deals. **Disenchant** still lists its gear.
 
 What is on your shopping list is still looked for, whatever these say. The full scan reads everything, so a kind is back in Deals
 as soon as you turn its switch off.
@@ -997,12 +999,12 @@ one you meant. The field searches names and explanations, in Classic too.
   smallest profit worth an alert. **Every deal** sets a minimum profit and return across strategies.
   These two raise lower limits and stay in place when you switch profiles. Set either to zero to
   turn it off.
-- **Buying** chooses which [strategies](#strategies-in-all) All shows, the [filters for Deals](#filters-for-deals), the Market reset
-  budgets, the [visit budget and vendor safeguards](#limits) and the review rows.
+- **Buying** chooses which [strategies](#strategies-in-all) All shows, the [filters for Deals](#filters-for-deals), the
+  [kinds of items](#quick-scan) you skip, the Market reset budgets, the [visit budget and vendor safeguards](#limits) and the review rows.
 - **Deal checks** holds what an offer must pass before it is listed as a deal. See [Deal checks](#deal-checks).
 - **Selling** holds the price floor, the reserve, stack size, the listing cap, undercutting and what For
   sale leaves out. Badges name the page each group works on. See [Selling rules](#selling-rules).
-- **Scanning** controls full scans, how many auctions of an item they keep, the sniper, sending a scan to the community and learning from your searches.
+- **Scanning** controls full scans, how many auctions of an item they keep, the sniper and [its limits](#quick-scan), sending a scan to the community and learning from your searches.
   [Scan sharing](#sharing-scans) and the Sync status are on the same page.
   **Clear deals after closing** keeps offers for 3 minutes by default. Change the number of minutes
   here. Reopening the same auction house in time stops the timer. Changing characters or using
@@ -1091,8 +1093,9 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 
 ### Trading presets
 
-A profile sets every number and switch of the Profile, Buying, Deal checks and Selling pages, and **Lots kept** on the
-Scanning page. Nothing on those pages keeps a value from the profile before it. Click a card under
+A profile sets the numbers and switches of the Profile, Buying, Deal checks and Selling pages, and **Lots kept** on the
+Scanning page. Only **Kinds of items** on Buying stays as you set it, because it says what you trade. Nothing else on those pages keeps a
+value from the profile before it. Click a card under
 **Settings → Profile** and it applies at once. If you have numbers you did not save, Forever Flip
 asks first. A new install and **Reset settings** start on **Balanced**; an update keeps your numbers.
 

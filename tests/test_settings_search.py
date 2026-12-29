@@ -27,14 +27,14 @@ class SettingsSearchTests(unittest.TestCase):
         code = FIND + '''assert(box and box:IsVisible(), 'the field stands under Settings')
         local found = find('skip weapons')
         assert(#found == 1 and found[1] == 'Skip weapons and armor', table.concat(found, ', '))
-        assert(box.list.rows[1].page:GetText() == 'Sniper', box.list.rows[1].page:GetText())
+        assert(box.list.rows[1].page:GetText() == 'Buying', box.list.rows[1].page:GetText())
         box.list.rows[1]:Click()
-        assert(UI.settingsTab == 'sniper' and UI.settingFrames.sniper:IsVisible(), UI.settingsTab)
+        assert(UI.settingsTab == 'general' and UI.settingFrames.general:IsVisible(), UI.settingsTab)
         assert(box:GetText() == '' and not box.list:IsShown(), 'the list goes with the choice')
         local on = box.mark:GetParent()
-        assert(box.mark:IsVisible() and (on == UI.settingFrames.sniper or on:GetParent() == UI.settingFrames.sniper))
+        assert(box.mark:IsVisible() and (on == UI.settingFrames.general or on:GetParent() == UI.settingFrames.general))
         box.mark.scripts.OnHide(box.mark) -- the game hides it with its page
-        UI.show('settings:data'); UI.show('settings:sniper')
+        UI.show('settings:data'); UI.show('settings')
         assert(not box.mark:IsShown(), 'another page takes the mark away')
         UI.show('deals:all')
         assert(not box:IsVisible(), 'only under Settings')'''

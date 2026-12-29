@@ -43,6 +43,8 @@ uses the same names as the welcome page and the Windows app.
   - Not tried: the file built by CI on a desktop, another distribution, GNOME, a screen with scaling, the start at login.
   - The site still says "Optional Sync for Windows" (`site/app.js`). Change it when a stable release has the Linux file.
   - The updater of a copy that runs from the sources stays off. Its owner installs the packaged file once.
+- Settings has no Sniper page (T235), asked for by the maintainer on 29 December. Kinds of items stands on Buying, because the switches hold for Deals
+  too. The unit prices and the units on sale stand on Scanning. The saved keys are the same, and `settings:sniper` opens Scanning. Not checked in the game.
 
 ## New in 0x39b3
 
@@ -90,7 +92,7 @@ The maintainer published the first beta on 26 December, the second on 28 Decembe
   without a product, supplies bought in the game's own merchant window (T174). Not checked in the game. Two things are still not followed:
   materials mailed to a crafter on another character stay in the buyer's stock and cost the crafter nothing, and the site's private stock review
   gets no crafts, because Sync does not send them.
-- The switches under Kinds of items (Settings, Sniper) also hold for Deals (T175), after a player's comment that weapons and armor stayed in All.
+- The switches under Kinds of items (Settings, Buying) also hold for Deals (T175), after a player's comment that weapons and armor stayed in All.
   Not checked in the game.
 - Full scans start only by a click, one of another addon only starts the countdown, and **Send my scan to the community** replaces
   the kept scans (T210, T211). Asked for by the maintainer on 28 December. Not checked in the game. A scan now takes 8 to 11 MB

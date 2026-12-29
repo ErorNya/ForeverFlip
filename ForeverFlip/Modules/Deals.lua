@@ -1465,7 +1465,7 @@ function D.profileAllows(d, limits)
     return D.meetsLimits(d, limits)
 end
 
--- Whether a page lists an item of this kind. One switched off in Settings, Sniper is on no page but
+-- Whether a page lists an item of this kind. One switched off in Settings, Buying is on no page but
 -- Disenchant, which has nothing but gear. What the shopping list, an order or a trip asks for stays.
 -- A redraw asks about each deal five times, so the answers are kept for it: 4,500 deals took 9 ms more.
 local kindKept = {}

@@ -678,7 +678,7 @@ the page of every strategy. Crafting and Levelling have none, and neither does t
 
 Each filter counts what it hides, and `UI.common.hiddenNote` names the settings under the table.
 
-A kind of item switched off in **Settings → Sniper** is on no page but Disenchant (`Deals.listsKind`). The deals stay in `Deals.list`, so
+A kind of item switched off in **Settings → Buying** is on no page but Disenchant (`Deals.listsKind`). The deals stay in `Deals.list`, so
 they are back when the switch is turned off. What counts or buys deals outside a page walks `Deals.shown`.
 
 **Only deals within profile limits** compares a row with `Market.thresholds`, as a scan does, so a
@@ -824,7 +824,7 @@ in one request.
      from the site (`Shopping.entry`; an entry outside its plan's hours or budget has none);
    - for gear, when disenchant deals are on: the disenchant value − the minimum profit.
 
-   The limits of **Settings → Sniper** (the price of a unit, the units on sale, the kinds of items) take an item out before this, unless an order,
+   The limits of **Settings → Scanning** (the price of a unit, the units on sale) and the kinds of items of **Settings → Buying** take an item out before this, unless an order,
    a trip, the shopping list or a plan from the site names it (`skipped`). The kind comes from the item's class (`Sniper.skipsKind`), and
    the pages of Deals [go by it too](#which-rows-deals-shows). The units are judged
    for commodities only. A limit set while candidates wait takes those out of the queue too.
