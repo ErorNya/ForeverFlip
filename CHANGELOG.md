@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-29
+
 **Forever Flip 0x39 + Sync 0xAG** brings the changes since 0x38 to the stable channel.
 [Compare the two releases](https://github.com/ErorNya/ForeverFlip/compare/v3.8.0...v3.9.0). The betas have their own notes:
 [0x39b](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0-beta.1),
@@ -4496,7 +4498,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.9.0-beta.4...HEAD
+[Unreleased]: ../../compare/v3.9.0...HEAD
+[3.9.0]: ../../compare/v3.9.0-beta.4...v3.9.0
 [3.9.0-beta.4]: ../../compare/v3.9.0-beta.3...v3.9.0-beta.4
 [3.9.0-beta.3]: ../../compare/v3.9.0-beta.2...v3.9.0-beta.3
 [3.9.0-beta.2]: ../../compare/v3.9.0-beta.1...v3.9.0-beta.2

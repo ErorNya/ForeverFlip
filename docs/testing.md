@@ -3,10 +3,10 @@
 For developers, follow the [QA protocol](qa/QA_PROTOCOL.md) and the [native checklist](qa/WOW_RUNTIME_TESTING.md)
 alongside the case IDs below. Keep simulated, client-reported and manually verified results separate.
 
-## Поточна версія: 0x38
+## Поточна версія: 0x39
 
 Актуальний стабільний випуск —
-[Forever Flip 0x38](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.8.0)
+[Forever Flip 0x39](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0)
 
 Автоматичні тести працюють із симульованим клієнтом і не підтверджують поведінку справжнього
 аукціону, захищених дій чи вигляд вікон: це перевіряється в грі за списком нижче.
