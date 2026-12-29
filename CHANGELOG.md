@@ -9,6 +9,12 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update from 0x38 says which switches are gone.** If you had Repeat full scans, Check deals automatically, Keep scans for Forever Flip Sync or
+  Send my scans to the guild on, that work stopped after the update without a word. Now each of them is named once in chat at login, with the button
+  that does it now. Your other settings, journal, stock and prices were never affected.
+
 ## [3.9.0-beta.4] - 2026-12-29
 
 ### Added

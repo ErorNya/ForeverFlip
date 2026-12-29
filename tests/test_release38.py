@@ -54,6 +54,49 @@ class Release38Tests(unittest.TestCase):
         assert(not s.allMinSure and not s.resetMinSure)
         """)
 
+    def test_each_switch_that_is_gone_is_told_once_to_who_had_it_on(self):
+        told = r"""
+        function told()
+            local n = 0
+            for _, line in ipairs(ForeverFlip.Log.history) do
+                for _, switch in ipairs(ForeverFlip.Release38.GONE) do
+                    if line.text == ForeverFlip.Locale.text(switch[2]) then n = n + 1 end
+                end
+            end
+            return n
+        end
+        function said() return select(2, table.concat(printed, ' '):gsub(' is gone', '')) end
+        """
+        switches = ('autoScan', 'autoVerify', 'rawScans', 'shareAuto')
+        for on in ((), ('rawScans',), switches):
+            with self.subTest(on=on):
+                saved = ','.join(f"{name}={'true' if name in on else 'false'}" for name in switches)
+                lua = client()
+                lua.execute(told + f"ForeverFlipData={{settings={{{saved}}},schemaVersion=19}}"
+                            "fire('ADDON_LOADED','ForeverFlip')")
+                self.assertEqual(lua.eval('told()'), len(on))
+                self.assertEqual(lua.eval('said()'), len(on), 'in chat, where a player sees it without the log')
+                lua.execute("""local db = ForeverFlip.db
+                assert(db.switchesGone == nil and db.settings.autoScan == nil and db.settings.rawScans == nil)
+                assert(ForeverFlip.Data.open(db).switchesGone == nil, 'once')""")
+
+    def test_a_new_profile_hears_nothing_of_the_old_switches(self):
+        client().execute("""
+        fire('ADDON_LOADED','ForeverFlip')
+        assert(ForeverFlip.db.switchesGone == nil)
+        for _, line in ipairs(ForeverFlip.Log.history) do
+            assert(not line.text:find(' is gone', 1, true), line.text)
+        end""")
+
+    def test_the_messages_about_the_old_switches_are_translated(self):
+        lua = client()
+        self.assertEqual(lua.eval("""(function()
+            for _, switch in ipairs(ForeverFlip.Release38.GONE) do
+                if not ForeverFlip.Locale.uk[switch[2]] then return switch[1] end
+            end
+            return 'all'
+        end)()"""), 'all')
+
     def test_legacy_packages_import_but_export_only_current_keys(self):
         run("""
         local F=ForeverFlip

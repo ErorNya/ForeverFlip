@@ -43,6 +43,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `chars` | table | `chars[owner]`, one per character, where owner = `<realm>-<character>`. |
 | `bidCandidates` | optional table | `bidCandidates[scope] = { at, list }` holds offers from the last full scan for Bids and All. Clearing deals removes the entry for that house. The character keeps placed bids, their limits and plans in `chars[owner].bids`. |
 | `profileMoved` | string | The profile migration 19 moved. Cleared once the chat has said so. |
+| `switchesGone` | table, absent otherwise | [Switches of 0x38](#profiles-and-prices-from-0x38) that were on before the update. Cleared once the chat has named them. |
 | `ui` | table | `ui.section`: the last opened page. |
 | `cuts` | table | `cuts[scope]` = the auction cut learned from invoices (for example `0.05` or `0.15`). |
 | `deposits` | table | `deposits[itemID][duration]` = deposit per unit the game charged for the last post of an item; `deposits[itemID].neutral[duration]` the same at a neutral house. |
@@ -414,6 +415,11 @@ leave the rate unknown. The addon estimates Sale chance for the requested batch 
 before defaults are filled in. The same translation covers `settingsUnits`, the three saved profiles,
 their units and imported settings packages. On logout only upgraded profiles get copies of the
 old setting keys so 0x38 can read them. New profiles use the current names.
+
+Up to 0x39b1 every file has `autoScan` and `rawScans`, and versions since 0x39b2 remove both. A file that still has either
+comes from before. `takeSwitches` then keeps in `switchesGone` which of `autoScan`, `autoVerify`,
+`rawScans` and `shareAuto` were on, and the login names each once in chat and clears the list. After going back to 0x38 the
+first and the third are off, because the file no longer has them.
 
 The confirmed quantity from partial sales is `h.sales.confirmedUnits`. The reader converts the
 0x38 counter when the item opens, so an upgrade leaves unopened `hz3` records packed.

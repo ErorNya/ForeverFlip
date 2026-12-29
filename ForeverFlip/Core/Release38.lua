@@ -11,6 +11,43 @@ function R.setting(key)
     return names[key] or key
 end
 
+-- Switches of 0x38 for work that takes a click now, and what the player is told who had one on.
+R.GONE = {
+    {
+        "autoScan",
+        "Repeat full scans is gone, because a full scan starts only with a click now. Press Full scan when you want one.",
+    },
+    {
+        "autoVerify",
+        "Check deals automatically is gone. Select a deal or press Check all, and Forever Flip checks its price.",
+    },
+    {
+        "rawScans",
+        "Keep scans for Forever Flip Sync is gone. To share a full scan, press Send my scan to the community in Settings, Scanning.",
+    },
+    {
+        "shareAuto",
+        "Send my scans to the guild is gone. After a full scan press Guild in Settings, Scanning.",
+    },
+}
+
+-- Up to 0x39b1 every file has the first and the third switch, on or off, and no version since keeps
+-- them, so a file with either is opened here for the first time. Returns what was on, or nil.
+function R.takeSwitches(s)
+    if s.autoScan == nil and s.rawScans == nil then
+        return nil
+    end
+    local on
+    for _, switch in ipairs(R.GONE) do
+        if s[switch[1]] == true then
+            on = on or {}
+            on[switch[1]] = true
+        end
+    end
+    s.autoScan, s.rawScans = nil, nil
+    return on
+end
+
 local function translate(t, saving)
     if type(t) ~= "table" then
         return false

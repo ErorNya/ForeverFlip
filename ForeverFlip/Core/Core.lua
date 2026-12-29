@@ -1517,6 +1517,15 @@ local function addonLoaded(addon)
                 "The %s profile has new limits and checks. Yours moved to them, because you had not changed it."
             F.Log.add("info", string.format(L(text), L(F.UI.PRESET_LABELS[moved])), { chat = true })
         end
+        local gone = F.db.switchesGone
+        if type(gone) == "table" then
+            F.db.switchesGone = nil
+            for _, switch in ipairs(F.Release38.GONE) do
+                if gone[switch[1]] then
+                    F.Log.add("info", F.Locale.text(switch[2]), { chat = true })
+                end
+            end
+        end
         step("Engine.hookReplicate", E.hookReplicate)
         step("AH.hookBrowse", F.AH.hookBrowse)
         step("AH.hookRequests", F.AH.hookRequests)

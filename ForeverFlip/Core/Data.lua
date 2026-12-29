@@ -527,8 +527,7 @@ function D.open(saved)
     if not fresh and (tonumber(db.schemaVersion) or 0) <= D.SCHEMA_VERSION then
         F.Release38.open(db)
     end
-    -- Switches of 0x38: a full scan starts only with a click, and so does sending one to the community.
-    db.settings.autoScan, db.settings.rawScans = nil, nil
+    db.switchesGone = F.Release38.takeSwitches(db.settings) or db.switchesGone
     -- The old sound switch also controlled the taskbar. Keep that choice on upgrade.
     if db.settings.alertFlash == nil then
         db.settings.alertFlash = db.settings.alertSound ~= false
