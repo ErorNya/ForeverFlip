@@ -63,8 +63,7 @@ uses the same names as the welcome page and Sync.
   2s 7c less the cut, the deposit and 3s 57c of materials leave 32c. The chance was for 24 hours beside the deposit of 2, and it could reach 100%. Both are fixed, on
   Levelling too, which also set one unit's price before the cut against the materials of a craft and counted the same held cloth in two steps.
   In the hourly data of the house, 200 bars posted at the lowest price of the moment sold within 24 hours in about 97% of the last 20 days' hours and above cost in 95%.
-  The profit counts the deposit as spent, though a sale returns it. The site has the same limit in `site/forecasts.py`, which is not deployed, so its
-  percentages differ from the addon's above 90% until it is. T246 is not checked in WoW Forever or in Retail.
+  The profit counts the deposit as spent, though a sale returns it. The site has the same limit since 29 December (`f8fb53c`). T246 is not checked in WoW Forever or in Retail.
 
 ## New in 0x39b4
 
