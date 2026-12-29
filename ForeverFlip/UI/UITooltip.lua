@@ -1046,11 +1046,12 @@ local function stackOf(data, id)
     return 1
 end
 
--- Bind types the auction house never takes: bind on pickup, quest, heirloom, warband.
-local NEVER_AUCTIONED = { [1] = true, [4] = true, [7] = true, [8] = true }
+-- Bind types the auction house never takes: bind on pickup, quest, heirloom, warband, warband until equipped.
+local NEVER_AUCTIONED = { [1] = true, [4] = true, [7] = true, [8] = true, [9] = true }
 
--- A bind-on-equip piece can be traded until the player wears this copy.
-local function boundCopy(data)
+-- A bind-on-equip piece can be traded until the player wears this copy. The bag slot under the mouse is asked
+-- too, because in combat in an instance the game hides the lines.
+local function boundCopy(data, tooltip, id)
     for _, l in ipairs(linesOf(data)) do
         local text = F.Compat.readable(l) and l.leftText
         if
@@ -1062,11 +1063,16 @@ local function boundCopy(data)
             return true
         end
     end
-    return false
+    if not tooltip then
+        return false
+    end
+    local bag, slot = F.Compat.tooltipSlot(tooltip)
+    local info = bag and F.Compat.bagItem(bag, slot)
+    return type(info) == "table" and info.itemID == id and info.isBound == true
 end
 
-function UI.neverAuctioned(data, id)
-    return NEVER_AUCTIONED[select(14, U.itemInfo(id))] or boundCopy(data)
+function UI.neverAuctioned(data, id, tooltip)
+    return NEVER_AUCTIONED[select(14, U.itemInfo(id))] or boundCopy(data, tooltip, id)
 end
 
 -- The parts of an item's tooltip both windows write. `line`, `grey`: the writers of UI.common.tooltipWriters;
@@ -1197,8 +1203,12 @@ function UI.common.tipResale(deal, key)
 end
 
 -- What the auction house brings and why at that price. A resale on Deals sets it: once its lots are bought, its
--- exit is what the Sell page will suggest (both Market.postPrice).
-function UI.common.tipAdvice(id, key, h, advice, flip)
+-- exit is what the Sell page will suggest (both Market.postPrice). A bound copy (`bound`) cannot be posted, so
+-- only a merchant and its materials are left to recommend.
+function UI.common.tipAdvice(id, key, h, advice, flip, bound)
+    if bound then
+        return advice and { vendor = advice.vendor, disenchant = advice.disenchant }
+    end
     local chainAdvice, why = advice, nil
     if flip and U.finite(flip.exit) then
         local at = F.Market.advice(id, key, h, flip.exit)
@@ -1629,7 +1639,7 @@ function UI.tooltipLines(tooltip, data)
     end
     -- Different bag slots can have the same item link but different counts or binding.
     local stack = prefs.tooltipSelling ~= false and stackOf(data, id) or 1
-    local worn = boundCopy(data)
+    local worn = boundCopy(data, tooltip, id)
     local scope, owner = F.Engine.scope(), F.Engine.owner()
     local sameHouse = not F.Deals.scope or F.Deals.scope == scope
     view = sameHouse and view or nil
@@ -1761,7 +1771,7 @@ function UI.tooltipLines(tooltip, data)
     if plan then
         flip, advice = nil, listing.display or listing.quote
     end
-    local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
+    local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip, bound)
     local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
     local way, open
     if not view and prefs.tooltipRecommendation ~= false then

@@ -1430,7 +1430,7 @@ stay.
 | **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first. The number of posts comes from the Sale chance for the whole lot and the selected listing duration. Commodities pay the deposit of a stack of 20, per unit. The deposit uses the Duration setting or Best's choice for the item. |
 | **Disenchant** | The materials' value after the cut, for a character who can disenchant. |
 | **Cost to make** | For a product of a recipe this character has learned: what its materials cost now, and the profit or loss of one. |
-| **Best: …** | Which of these pays the most. |
+| **Best: …** | Which of these pays the most. The auction house is left out for a soulbound or warbound item. |
 | **30-day price** | The item's long price (its usual price averaged over about a month) and how far today's usual price is from it, once a week of scans kept it. 30% or more above it, the tooltip warns of a **peak** (buying to resell is riskier, and resales count that); 25% or more below it, a **dip** (cheap to buy, sell without hurry). |
 
 ### Marks in the Buy tab

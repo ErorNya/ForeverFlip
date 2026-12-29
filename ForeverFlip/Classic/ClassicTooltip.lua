@@ -103,7 +103,7 @@ ForeverFlip.classicWindow(function()
         -- are written again until the data changes (F.Engine.version) or UI.TIP_KEEP passes. The parts
         -- are compared one by one: joining them into one string made a table on every redraw.
         -- Two stacks of one item share a link, not their count or whether the player wears a copy.
-        local stack, bound = stackOf(data, id), UI.neverAuctioned(data, id)
+        local stack, bound = stackOf(data, id), UI.neverAuctioned(data, id, tooltip)
         local scope, version = F.Engine.scope(), F.Engine.version
         local moment = GetTime and GetTime() or F.Engine.clock()
         local kept = UI.tipCache
@@ -191,7 +191,7 @@ ForeverFlip.classicWindow(function()
         if plan then
             flip, advice = nil, listing.display or listing.quote
         end
-        local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip)
+        local chainAdvice, why = UI.common.tipAdvice(id, key, h, advice, flip, bound)
         local sellQty = plan and plan.qty or F.Deals.sellQty(flip, key)
         local way, open
         if prefs.tooltipRecommendation ~= false then

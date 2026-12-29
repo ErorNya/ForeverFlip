@@ -39,6 +39,9 @@ uses the same names as the welcome page and the Windows app.
 - Updating from 0x38 (T238), checked for the maintainer on 29 December with the code of `v3.8.0` in the simulated client: settings, journal, stock and
   prices stay, both versions exchange scans, and 0x38 opens the file again. Two things were missing. The player was not told that four
   switches are gone, and What's new left out the older betas. Both are fixed and not checked in the game.
+- The tooltip's recommendation for soulbound items (T239), after a player's message on Discord of 29 December. A worn bind-on-equip piece has an auction
+  price, so it could be sent to the auction house. The bag slot is asked too, because the game hides the lines in a fight in an instance. There a
+  worn piece on the character can still be taken for a free one. Selling, Mail and the merchant's list never took bound items. Not checked in the game.
 
 ## New in 0x39b4
 

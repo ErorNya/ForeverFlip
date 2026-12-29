@@ -17,6 +17,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **What's new tells you about every beta you skipped.** It showed only the two newest, so a player from 0x38 never read that full scans wait for a click
   or that Deals clear 3 minutes after you leave. After the newest notes there is now a list of what changed since your version.
 - **What's new no longer runs over its page.** Long notes, above all in Ukrainian, went past the lower edge. The page scrolls now.
+- **Tooltips no longer advise the auction house for soulbound items.** A piece you have worn still has an auction price, so Recommendation could say
+  Auction at 5g for it. It now names a merchant, disenchanting if your character can do it, or a recipe you know, whichever brings more.
 
 ### Development
 
