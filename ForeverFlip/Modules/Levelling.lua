@@ -789,7 +789,7 @@ function P.learnTrainer()
             mine[spell] = {
                 cost = service.cost,
                 skill = U.finite(service.skill) and service.skill or nil,
-                name = UnitName and UnitName("npc") or nil,
+                name = F.Compat.npcName(),
                 at = F.Engine.clock(),
             }
         end

@@ -431,12 +431,31 @@ local KEY_CACHE_KEEP = 4096
 -- The keys written by name this session, because the ending's number was not known.
 local named = {}
 
+-- Which item each step of U.itemRevision named an ending of. Without it an index of the whole house
+-- was built again for one name: the estimates of 52,000 gear records took 470 frames each time the
+-- pointer met a new ending.
+local learnedAt = {}
+
 -- After D.adoptEndings changed the pairs.
 U.itemRevision = 0
 function U.endingsChanged()
     reverse, reverseOf = {}, nil
     keyIDs, keyVariants, keyValues, keyCount, keyEndings = {}, {}, {}, 0, F.db and F.db.gearEndings
+    learnedAt = {}
     U.itemRevision = U.itemRevision + 1
+end
+
+-- The IDs of the items whose endings were named since `revision`; nil when all pairs changed meanwhile.
+function U.learnedSince(revision)
+    local ids = {}
+    for at = revision + 1, U.itemRevision do
+        local id = learnedAt[at]
+        if not id then
+            return nil
+        end
+        ids[#ids + 1] = id
+    end
+    return ids
 end
 
 -- The ending number an item link tells: one of its bonus IDs is in the table of endings
@@ -510,6 +529,7 @@ function U.learnEnding(id, number, name)
     if active[number] == nil then
         active[number], all[id], reverse[id] = name, active, nil
         U.itemRevision = U.itemRevision + 1
+        learnedAt[U.itemRevision] = id
     end
 end
 

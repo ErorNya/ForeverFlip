@@ -1611,8 +1611,7 @@ function UI.merchant(open, again)
             MW.tabs[k].choose(k == "goods")
         end
     end
-    local npc = UnitName and UnitName("npc")
-    MW.name:SetText(not F.Compat.secret(npc) and npc or L("Merchant"))
+    MW.name:SetText(F.Compat.npcName() or L("Merchant"))
     MW.updateMoney()
     MW.always:SetChecked(F.db.settings.merchantWindow ~= false)
     MW.buyable:SetChecked(F.db.settings.merchantBuyable == true)

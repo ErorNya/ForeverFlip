@@ -2046,23 +2046,14 @@ T.PATIENT_HOURS, T.PATIENT_CHANCE, T.PATIENT_DAYS = 72, 0.5, 5
 T.OFFERS, T.OFFER_STEP = 5, 0.03
 
 -- The others' lots known now, cheapest first: a price check, or all lots of today's full scan (a price
--- read from the scan holds only the cheapest). The rows of a scan are unpacked once.
-local scanRows = setmetatable({}, { __mode = "k" })
+-- read from the scan holds only the cheapest).
 local function listedRows(key, h, now)
     local check = T.prices[key]
     check = check and now - check.at <= 300 and check or nil
     if check and not check.scan or not (h and h.lots and U.finite(h.lotsAt) and now - h.lotsAt < 86400) then
         return check and check.rows or {}
     end
-    local kept = scanRows[h]
-    if not kept or kept.lots ~= h.lots then
-        kept = { lots = h.lots, rows = T.scanLots(h) }
-        table.sort(kept.rows, function(a, b)
-            return a.unit < b.unit
-        end)
-        scanRows[h] = kept
-    end
-    return kept.rows
+    return T.scanRows(h)
 end
 
 -- `price` on the grid, and in front of a seller who asks the same.
@@ -2633,7 +2624,7 @@ end
 -- Sale chance of an item on the way it is sold, for the Selling page: 1 at a vendor (paid at once), of what
 -- it is made into (the product at the recipe's price) or gives when disenchanted (its materials), else
 -- of `count` units at `post` on the auction house. Returns saleChance, approx; nil when it is not known.
-function T.waySaleChance(way, key, id, post, count, selling)
+function T.waySaleChance(way, key, id, post, count, selling, slice)
     if way == "vendor" then
         return 1, false
     elseif way == "craft" then
@@ -2647,7 +2638,7 @@ function T.waySaleChance(way, key, id, post, count, selling)
         return F.Disenchant.saleChance(id, count, selling)
     end
     local qty = math.max(1, count or 1)
-    selling = selling or F.Compat.auctionHours(T.durationFor(key, qty, post))
+    selling = selling or F.Compat.auctionHours(T.durationFor(key, qty, post, slice))
     return F.Deals.saleChanceOf(key, post, qty, nil, nil, selling)
 end
 
@@ -2741,7 +2732,7 @@ function T.sellWay(key, id, count, slice, loose)
         -- when the player chose, so the page knows the choice settled a doubtful item.
         local post = q.belowFloor and q.marketPost or q.post
         local h = F.Data.market(F.db, F.Engine.scope()).history[key]
-        local saleChance = T.waySaleChance("auction", key, id, post, n)
+        local saleChance = T.waySaleChance("auction", key, id, post, n, nil, slice)
         local quality = F.Deals.qualityAt(key, post, clock())
         verdict = M.routeVerdict(routes, {
             saleChance = saleChance,

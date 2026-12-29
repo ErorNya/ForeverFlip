@@ -38,8 +38,18 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **A Vendor row on Selling shows the merchant's price and 100%.** Selecting it swapped in the auction price and its Sale chance, so Best said Vendor beside
   0%. Type a price and the row shows that auction.
 
+### Changed
+
+- **Selling, the Advisor's plan and the merchant window redraw faster with full bags.** The same item was priced up to three times in one redraw. Measured
+  outside the game with 120 stacks in the bags, the plan takes 23 ms instead of 54, My items 18 instead of 26 and the merchant window 14 instead of 21.
+- **Pointing at gear you have not seen before no longer starts a long calculation.** Each new ending, such as "of the Boar", made the addon work out the
+  estimates of all gear on your auction house again, for about 460 frames. Now only that item is worked out, and the tooltip has its estimate at once.
+
 ### Development
 
+- `U.learnedSince` tells an index which items had an ending named, so the gear estimates and the sniper's index no longer start over for one name.
+- The name of the merchant or trainer goes through `Compat.npcName`, because both clients may hide it (`UnitName` is a secret when names are
+  restricted), and a secret cannot be a table key or be saved.
 - A file saved by 3.8.0 is among the saves every build must open, and its settings are compared one by one. The check for files added over a running
   game also starts from the last stable release.
 

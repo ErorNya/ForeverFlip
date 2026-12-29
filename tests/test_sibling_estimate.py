@@ -98,6 +98,32 @@ class SiblingEstimateTests(unittest.TestCase):
         local text = UI.dealSaleChanceText(d, now)
         assert(text:find('~60%', 1, true) and text:find(UI.C.warn, 1, true), text)''')
 
+    def test_an_ending_named_later_joins_its_item_without_a_new_build(self):
+        run(BASE + r'''local U = F.Util
+        F.db.gearEndings = {}
+        U.endingsChanged()
+        history['g:500:#77'] = { scan = { at = now, market = 20000 } }
+        history['g:501:#78'] = { scan = { at = now, market = 30000 } }
+        local reads, usual = {}, F.Market.saleability
+        F.Market.saleability = function(h, ...)
+            for key, record in pairs(history) do if record == h then reads[key] = (reads[key] or 0) + 1 end end
+            return usual(h, ...)
+        end
+        assert(D.siblingEstimate('g:500:sword of the eagle', now).n == 3, 'no name, no peer')
+        assert(D.siblingEstimate('g:501:axe of the owl', now) == nil)
+        reads = {}
+        U.learnEnding(500, 77, 'Sword of the Boar')
+        local e = D.siblingEstimate('g:500:sword of the eagle', now)
+        assert(e.n == 4 and math.abs(e.perDay - 9 / 4) < 1e-9, 'the named ending counts: ' .. e.n)
+        assert(reads['g:500:#77'] == 1)
+        assert(not reads['g:501:axe of the owl'] and not reads['g:501:#78'], 'the other items are not read again')
+        U.learnEnding(501, 78, 'Axe of the Boar')
+        assert(D.siblingEstimate('g:501:axe of the owl', now).n == 1)
+        U.endingsChanged()
+        reads = {}
+        assert(D.siblingEstimate('g:500:sword of the eagle', now).n == 4)
+        assert(reads['g:501:#78'], 'all pairs changed: everything is read again')''')
+
 
 class TooltipTests(unittest.TestCase):
     def test_gear_without_data_of_its_own_shows_its_other_versions(self):

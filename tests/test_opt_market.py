@@ -112,3 +112,14 @@ class MarketWorkTests(unittest.TestCase):
         assert(M.salePrice(h)==100 and M.saleCap(h)==200 and M.paidTop(h)==300)
         assert(select('#',M.salePrice(h))==1 and select('#',M.medianTarget(h,now))==2)
         ''')
+
+    def test_units_listed_below_follow_the_item_and_its_newest_scan(self):
+        run('''
+        local M = ForeverFlip.Market
+        local a={lots=M.packLots({100,1,0,200,2,0,300,4,0}),lotsAt=now,scan={at=now,market=200}}
+        local b={lots=M.packLots({100,10,0,200,20,0}),lotsAt=now,scan={at=now,market=200}}
+        assert(M.listedBelow(a,250,now)==3 and M.listedBelow(a,150,now)==1)
+        assert(M.listedBelow(b,250,now)==30 and M.listedBelow(a,350,now)==7)
+        a.lots=M.packLots({100,5,0})
+        assert(M.listedBelow(a,350,now)==5, 'the lots of a newer scan')
+        ''')

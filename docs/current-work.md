@@ -53,6 +53,9 @@ uses the same names as the welcome page and the Windows app.
 - A switch for the Auction mail window (T243), after a player's comment of 29 December who wanted fewer windows. The window in the player's screenshot was Simple
   mode's, which **Start in** already turns off. A block with a switch for every window was offered; the maintainer chose this one switch.
   **Forever Flip merchant window** does nothing in Classic 3.5, where nothing reads it. Not fixed. T243 is not checked in the game.
+- An optimization check asked for by the maintainer on 29 December (T244). One redraw priced the same bag item up to three times, and one newly named gear
+  ending threw away the estimates of the whole house. Prices, chances and page texts are the same as before on the maintainer's save. The figures, and what
+  was looked at and left, are in `docs/audits/optimization-audit-2026-12-29.md` of the workspace. T244 is not checked in WoW Forever or in Retail.
 
 ## New in 0x39b4
 

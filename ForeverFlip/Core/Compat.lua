@@ -222,6 +222,13 @@ function C.secret(v)
     return not ok or s == true
 end
 
+-- The name of the merchant or trainer at the open window; nil while the game hides it (UnitName is a
+-- secret when names are restricted, and a secret cannot be a table key or be saved).
+function C.npcName()
+    local name = UnitName and UnitName("npc")
+    return not C.secret(name) and name or nil
+end
+
 -- Whether `t` is a table the addon may look into. type() calls a secret table a table too, and the game keeps
 -- some others closed to addons (canaccesstable). It answers for the function that calls it, not for pcall.
 local function open(t)

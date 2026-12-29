@@ -684,7 +684,7 @@ end
 function V.learnLimited(now)
     now = now or F.Engine.clock()
     F.db.limited = type(F.db.limited) == "table" and F.db.limited or {}
-    local npc = UnitName and UnitName("npc") or nil
+    local npc = F.Compat.npcName()
     local zone = GetRealZoneText and GetRealZoneText() or nil
     for i = 1, (GetMerchantNumItems and GetMerchantNumItems() or 0) do
         local name, price, quantity, available, _, extended = merchantInfo(i)
@@ -706,7 +706,7 @@ end
 -- F.db.sellers[itemID][name] = { map, x, y, at }.
 function V.learnSellers(now)
     now = now or F.Engine.clock()
-    local npc = UnitName and UnitName("npc")
+    local npc = F.Compat.npcName()
     local map, x, y = F.Compat.playerSpot()
     if not npc or not map then
         return
@@ -726,7 +726,7 @@ end
 -- What this merchant takes off the full price for the character at the window. The dearest stack tells it
 -- best, because the game rounds the price of a stack to whole copper. The full prices are WoW Forever's.
 function V.learnDiscount(now)
-    local npc = UnitName and UnitName("npc")
+    local npc = F.Compat.npcName()
     if not npc or F.AH.isRetail() then
         return
     end

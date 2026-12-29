@@ -415,6 +415,23 @@ local function readPeers(job)
     F.Data.reading(readPeersSome, job)
 end
 
+-- An ending got its name since the build, so its records count now: the endings of that item are read
+-- again when a page asks. The averages of the price bands take it in at the next refresh.
+local function readLearned(job)
+    local ids = job and job.itemRevision ~= U.itemRevision and U.learnedSince(job.itemRevision)
+    if not ids then
+        return
+    end
+    for _, id in ipairs(ids) do
+        for _, key in ipairs(job.ids[id] or {}) do
+            job.values[key] = nil
+        end
+        job.items[id] = nil
+    end
+    D.siblingCache = {}
+    job.itemRevision = U.itemRevision
+end
+
 -- Built after the player's own scan, after the site's prices are merged and every D.PEER_REFRESH
 -- seconds; not while the merge runs (the login built it twice, before and after the merge), nor
 -- for each scan another player shares (the next refresh takes those in).
@@ -428,6 +445,7 @@ local function gearEstimates(now)
         return peers and peers.history == history and not peers.keys and peers or nil
     end
     local imported = F.Raw and F.Raw.community
+    readLearned(peers)
     if
         not F.Data.sameMarket(peers, scope, market)
         or peers.stamp ~= stamp

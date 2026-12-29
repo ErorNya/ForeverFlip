@@ -59,6 +59,40 @@ class QuoteTests(unittest.TestCase):
         assert(q.belowFloor and q.market == 1999, tostring(q.market))
         assert(q.post >= q.breakEven and q.post == q.floor, q.post .. ' ' .. tostring(q.floor))""")
 
+    def test_a_slice_with_quotes_works_an_item_out_once(self):
+        run(self.SETUP + """local slice = { quotes = {} }
+        local q = T.quote('i:30', 30, slice)
+        assert(q.post == T.quote('i:30', 30).post, 'the same answer')
+        T.prices['i:30'] = { rows = { { unit = 4000, qty = 1 } }, at = now }
+        assert(T.quote('i:30', 30, slice) == q, 'kept for the slice')
+        assert(T.quote('i:30', 30).post == 3999, 'and only for it')
+        assert(T.quote('nonsense', 1, slice) == nil and T.quote('nonsense', 1, slice) == nil)""")
+
+    def test_the_lots_of_a_scan_are_kept_sorted_until_the_next_one(self):
+        run(self.SETUP + """local M = F.Market
+        local h = { lots = M.packLots({ 900, 2, 0, 500, 1, 0, 700, 4, 0 }) }
+        local rows = T.scanRows(h)
+        assert(#rows == 3 and rows[1].unit == 500 and rows[2].unit == 700 and rows[3].unit == 900)
+        assert(T.scanRows(h) == rows)
+        h.lots = M.packLots({ 300, 1, 0 })
+        assert(#T.scanRows(h) == 1 and T.scanRows(h)[1].unit == 300, 'a new scan')
+        h.lots = nil
+        assert(#T.scanRows(h) == 0)""")
+
+    def test_the_plan_shares_one_slice_of_quotes(self):
+        run(self.SETUP + """putBag(0, 1, 30, 1)
+        local asked, slices, n, quote = 0, {}, 0, T.quote
+        T.quote = function(key, id, slice)
+            if key == 'i:30' then
+                assert(slice and slice.quotes, 'asked without the quotes of the plan')
+                asked, slices[slice] = asked + 1, true
+            end
+            return quote(key, id, slice)
+        end
+        F.Advisor.plan()
+        for _ in pairs(slices) do n = n + 1 end
+        assert(asked >= 2 and n == 1, asked .. ' questions, ' .. n .. ' slices')""")
+
 
 if __name__ == '__main__':
     unittest.main()

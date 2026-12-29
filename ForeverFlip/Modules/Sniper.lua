@@ -193,6 +193,24 @@ end
 
 -- Gear keys by item ID: one item ID covers several endings, told apart only by the exact search.
 local gear
+-- An ending got its name since the index was built: only the keys of that item are looked up again.
+local function indexLearned(index)
+    local ids = index and not index.pending and U.learnedSince(index.itemRevision)
+    if not ids or not ids[1] then
+        return
+    end
+    local byId = F.Data.keysOf(index.history).byId
+    for _, id in ipairs(ids) do
+        local keys, known = {}, byId[id]
+        for _, key in ipairs(type(known) == "string" and { known } or known or {}) do
+            if key:find("^g:%d+:") and index.history[key] then
+                keys[#keys + 1] = key
+            end
+        end
+        index.keys[id], index.checked[id] = keys[1] and keys, nil
+    end
+    index.itemRevision = U.itemRevision
+end
 local function indexGear(ctx, deadline)
     local last = F.Scan.last
     local scope, history = ctx.scope, ctx.history
@@ -203,6 +221,7 @@ local function indexGear(ctx, deadline)
     if not market or market.history ~= history then
         market = { history = history }
     end
+    indexLearned(gear)
     local hit = F.Data.sameMarket(gear, scope, market)
         and at == gear.at
         and shared == gear.shared

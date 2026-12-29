@@ -578,6 +578,25 @@ class QuickJudgementTests(unittest.TestCase):
         assert(#S.candidates==0)
         """)
 
+    def test_an_ending_named_later_joins_the_index_without_reading_the_house_again(self):
+        run(QUICK + """
+        local U=F.Util
+        F.db.gearEndings={}
+        U.endingsChanged()
+        local history=F.Data.market(F.db,F.Engine.scope()).history
+        history['g:80:club of strength']={}
+        history['g:80:#77']={}
+        history['g:81:#78']={}
+        assert(#S.gearFor(80)==1 and S.gearFor(81)==nil)
+        local walks, walk = 0, pairs
+        pairs=function(t) if t==history then walks=walks+1 end return walk(t) end
+        U.learnEnding(80,77,'Club of the Boar')
+        assert(#S.gearFor(80)==2 and S.gearFor(81)==nil)
+        U.learnEnding(81,78,'Axe of the Boar')
+        assert(#S.gearFor(81)==1 and S.gearFor(81)[1]=='g:81:#78' and #S.gearFor(80)==2)
+        assert(walks<=1, 'read '..walks..' times')
+        """)
+
     def test_item_ready_ignores_a_row_from_an_older_quick_scan_generation(self):
         run(QUICK + """
         S.backlog, S.backlogAt = {}, 1

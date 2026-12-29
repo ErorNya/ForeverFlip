@@ -2069,6 +2069,8 @@ M.LISTED_AGE = 24 * 3600
 -- older than M.LISTED_AGE. Buyers take the cheapest lot first, so these units sell before a lot
 -- posted at `price` (the queue, below): posting cheaper jumps them, posting dearer adds them.
 -- `queue.ahead`: the units counted by a price check newer than that scan (Trade.unitsBelow).
+-- One quote asks at several prices of the same item in a row, so the lots read last are kept.
+local readLots, readSeq
 function M.listedBelow(h, price, now, queue)
     if queue and U.finite(queue.ahead) then
         return queue.ahead
@@ -2088,7 +2090,10 @@ function M.listedBelow(h, price, now, queue)
         end
         return units
     end
-    local seq = M.unpackLots(h.lots)
+    if readLots ~= h.lots or not readSeq then
+        readLots, readSeq = h.lots, M.unpackLots(h.lots)
+    end
+    local seq = readSeq
     for i = 1, #seq, 3 do
         if seq[i] < price then
             units = units + seq[i + 1]

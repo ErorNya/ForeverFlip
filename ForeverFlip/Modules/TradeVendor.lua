@@ -200,7 +200,8 @@ function T.waitingNames()
     return waiting
 end
 
-function T.vendorSellList(items, again)
+-- `slice`: what the caller's redraw has worked out already (T.quote).
+function T.vendorSellList(items, again, slice)
     local c, tools = char(), {}
     local age = clock() - vendorWays.at
     if not again or age < 0 or age > WAYS_KEPT then
@@ -210,7 +211,8 @@ function T.vendorSellList(items, again)
     local stock = vendorStock(items)
     local out, refused, names, told = {}, 0, {}, {}
     local needed = keeper("all", items, stock)
-    local counts, slice, spare = bagCounts(items), {}, {}
+    local counts, spare = bagCounts(items), {}
+    slice = slice or {}
     local function wayOf(b, loose)
         local cache = loose and vendorWays.loose or vendorWays.whole
         local kept, count = cache[b.key], counts[b.key]

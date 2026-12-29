@@ -307,14 +307,14 @@ end
 -- verdict: sell_now (sells below its cost and slowly, nothing of it sold for days, or holiday goods), vendor (a
 -- merchant pays more), slow (over a week to sell), wait (below cost, but it sells fast), hold.
 A.STALE_DAYS, A.SLOW_DAYS = 3, 7
-function A.review(p, key, now)
+function A.review(p, key, now, slice)
     now = now or clock()
     local item = U.parseKey(key)
     local qty = math.max(1, p.qty or 1)
     local unit = (p.cost or 0) / qty
     local usual, perDay, h = A.estimate(key)
     -- One price for an item on every page, with the player's rules and the expected lost deposits.
-    local q = F.Trade.quote(key, item and item.id)
+    local q = F.Trade.quote(key, item and item.id, slice)
     local exit, net, floored
     if q and not q.guess then
         if q.belowFloor then
@@ -366,7 +366,7 @@ function A.review(p, key, now)
     }
 end
 
-function A.positions(now)
+function A.positions(now, slice)
     local out, seen = {}, {}
     for key, p in pairs(char().positions) do
         local left, cost = 0, 0
@@ -374,7 +374,7 @@ function A.positions(now)
             left, cost = F.Data.stockLeft(p)
         end
         if left > 0 then
-            out[#out + 1] = A.review({ qty = left, cost = cost, since = p.since, name = p.name }, key, now)
+            out[#out + 1] = A.review({ qty = left, cost = cost, since = p.since, name = p.name }, key, now, slice)
 
             local item = U.parseKey(key)
             if item then
@@ -389,7 +389,7 @@ function A.positions(now)
             seen[row.item] = true
             local key = F.AH.keyFor(row.item)
             if key then
-                local e = A.review({ qty = row.held, cost = row.cost }, key, now)
+                local e = A.review({ qty = row.held, cost = row.cost }, key, now, slice)
                 e.site = true
                 e.siteScope, e.siteItem = row.scope, row.item
                 if row.expired >= 2 and (e.verdict == "hold" or e.verdict == "slow" or e.verdict == "wait") then
@@ -1678,19 +1678,22 @@ function A.plan()
     for _, b in ipairs(F.AH.bagRows()) do
         counts[b.key] = (counts[b.key] or 0) + b.count
     end
+    -- The stock held, the posts, the merchant's list and the gains below ask for the same items: each is
+    -- priced once.
+    local slice = { quotes = {} }
     -- What loses value has its own line: not counted under posting too.
-    local positions = A.positions()
+    local positions = A.positions(nil, slice)
     local losingKey = {}
     for _, r in ipairs(positions) do
         losingKey[r.key] = r.verdict == "sell_now" or nil
     end
-    local toPost = F.Trade.toPostAll(true)
+    local toPost = F.Trade.toPostAll(true, slice)
     local seasonal = {}
     for _, b in ipairs(toPost) do
         local holiday = F.Season.sellNow(b.id)
         seasonal[b.key] = holiday or nil
         if holiday or not losingKey[b.key] then
-            local q = F.Trade.quote(b.key, b.id)
+            local q = F.Trade.quote(b.key, b.id, slice)
             local gain
             if q and U.finite(q.net) then
                 -- What the selling limits let go, as toPostAll counts it: the reserve brings nothing.
@@ -1711,7 +1714,7 @@ function A.plan()
     add("winter", winterGold, winter * 0.15, winter, goods)
     local junk, junkGold, junkOf, junkItems = 0, 0, {}, {}
     local held, costed = char().positions, {}
-    for _, v in ipairs(F.Trade.vendorSellList()) do
+    for _, v in ipairs(F.Trade.vendorSellList(nil, nil, slice)) do
         local gain = v.price or 0
         local p = held[v.key]
         if p and p.mode == "vendor" and (p.qty or 0) > 0 then

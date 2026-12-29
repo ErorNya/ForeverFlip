@@ -194,16 +194,28 @@ local function scanLots(h)
 end
 T.scanLots = scanLots
 
+-- The same lots, cheapest first, unpacked once for each scan: every quote of an item asks for them, and a
+-- redraw of My items unpacked and sorted the lots of 120 items again. Read only.
+local scanRows = setmetatable({}, { __mode = "k" })
+local function cheaper(a, b)
+    return a.unit < b.unit
+end
+function T.scanRows(h)
+    local kept = scanRows[h]
+    if not kept or kept.lots ~= h.lots then
+        kept = { lots = h.lots, rows = scanLots(h) }
+        table.sort(kept.rows, cheaper)
+        scanRows[h] = kept
+    end
+    return kept.rows
+end
+
 -- The price level of the last full scan's lots, when they are of today; nil without them.
 local function scanLevel(key, h)
     if not (h and h.lotsAt and math.floor(h.lotsAt / 86400) == math.floor(clock() / 86400)) then
         return nil
     end
-    local rows = scanLots(h)
-    table.sort(rows, function(a, b)
-        return a.unit < b.unit
-    end)
-    return (T.priceLevel(key, rows))
+    return (T.priceLevel(key, T.scanRows(h)))
 end
 
 -- The newest lots known of an item, when they were seen and how many units that scan had, for the Price
@@ -633,7 +645,7 @@ end
 --   profit    net - what you paid each (stock only)
 -- and the vendor price and disenchanting to compare with. Returns a table (see below) or nil when
 -- the key is not an item.
-function T.quote(key, id, slice)
+local function workQuote(key, id, slice)
     local item = U.parseKey(key)
     if not item then
         return nil
@@ -746,6 +758,20 @@ function T.quote(key, id, slice)
     end
     q.post = q.post or price
     return q
+end
+
+-- With `slice.quotes` (a table) each item is worked out once for the slice.
+function T.quote(key, id, slice)
+    local quotes = slice and slice.quotes
+    if not quotes then
+        return workQuote(key, id, slice)
+    end
+    local q = quotes[key]
+    if q == nil then
+        q = workQuote(key, id, slice) or false
+        quotes[key] = q
+    end
+    return q or nil
 end
 
 -- The same three client periods price an actual post and a hypothetical resale.
