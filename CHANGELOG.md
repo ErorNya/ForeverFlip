@@ -21,6 +21,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   those items off Deals. **Lowest unit price**, **Highest unit price** and **Least units on sale** are on **Scanning**, under **Sniper and quick scan**.
   Your values stay, and **Find a setting** leads to them.
 
+### Fixed
+
+- **Item tooltips no longer print errors in chat during a fight in an instance.** The game hides parts of the tooltip from addons there. If it hides the
+  item itself, the tooltip has no Forever Flip lines until it can be read again.
+
 ### Development
 
 - **The release waits for a Linux build of Sync.** It is built and tested on Ubuntu 22.04, then the same file is started on the newest Ubuntu.

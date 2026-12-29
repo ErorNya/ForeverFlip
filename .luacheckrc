@@ -64,7 +64,7 @@ read_globals = {
     "StaticPopup_Show", "StaticPopup_Visible", "TakeInboxMoney", "TooltipDataProcessor", "UIParent",
     "UISpecialFrames", "UNKNOWN", "UNKNOWNOBJECT", "UnitCastingInfo", "UnitClass", "UnitExists",
     "UnitFactionGroup", "UnitGUID", "UnitLevel", "UnitName", "UpdateAddOnMemoryUsage", "date",
-    "debugprofilestop", "debugstack", "hooksecurefunc", "issecretvalue", "issecurevariable", "time",
+    "debugprofilestop", "debugstack", "canaccesstable", "hooksecurefunc", "issecretvalue", "issecurevariable", "time",
     table = { fields = { "create", "freeze" } }, -- the game adds them
 }
 

@@ -3254,8 +3254,8 @@ end
 -- row. There it stands on top of the tooltip: the right side is where the game compares equipped gear.
 local RIGHT_OF_OWNER = { ANCHOR_RIGHT = true, ANCHOR_BOTTOMRIGHT = true }
 function T.tooltipIcon(tip, surface)
-    local link = tip.GetItem and select(2, tip:GetItem())
-    if F.Compat.secret(link) or type(link) ~= "string" then
+    local link = tip.GetItem and F.Compat.tooltipLink(tip)
+    if type(link) ~= "string" then
         return
     end
     local id = tonumber(link:match("item:(%d+)"))

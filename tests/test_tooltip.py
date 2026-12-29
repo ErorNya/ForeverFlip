@@ -19,6 +19,7 @@ tooltip data's id is the recipe itself (issue #15): the tooltip describes the re
 import unittest
 
 from test_addon import SETUP, clean, run, runtime, TOOLTIP
+from test_classic_ui import classic
 
 
 HOVER_BODY = r'''local F, UI = ForeverFlip, ForeverFlip.UI
@@ -554,6 +555,39 @@ class SecretTooltipTests(unittest.TestCase):
                     self.assertIn('FOREVER FLIP', again)
                     self.assertFalse(lua.eval('holdsSecret(ForeverFlip.db.tipSkew)'))
                     self.assertFalse(lua.eval('holdsSecret(ForeverFlip.UI.tipFit)'))
+
+
+    # What the game may close to addons in a fight in an instance -> whether the item can still be told.
+    CLOSED = {
+        """GameTooltip.GetItem = function() error("attempt to compare field 'type' (a secret number value)") end""": False,
+        "GameTooltip.GetItem = function() return secret('string'), secret('string') end": False,
+        "DATA = secret('table')": True,
+        "DATA = { id = secret('number'), lines = {} }": True,
+        "DATA = { lines = secret('table') }": True,
+        "DATA = { lines = { secret('table') } }": True,
+        "DATA = { lines = {} }; canaccesstable = function(t) return t ~= DATA end": True,
+        "DATA = { lines = { {} } }; canaccesstable = function(t) return t ~= DATA.lines[1] end": True,
+        "GameTooltip.GetOwner = function() return secret('table') end": True,
+    }
+    HOVER = '''
+        local said, say = 0, print
+        print = function() said = said + 1 end
+        for _ = 1, 3 do
+            tooltipLines = {}
+            GameTooltip.itemLink = link(10)
+            for _, fn in ipairs(tooltipCalls) do fn(GameTooltip, DATA or { lines = {} }) end
+        end
+        print = say
+        assert(tooltipErrors() == '' and said == 0, tooltipErrors())
+        return #tooltipLines > 0'''
+
+    def test_a_tooltip_closed_to_addons_is_no_error(self):
+        for code, told in self.CLOSED.items():
+            with self.subTest(code=code):
+                self.assertEqual(instance().execute(code + self.HOVER), told)
+                lua = classic()
+                lua.execute(SETUP + "fullScan()\n" + SECRETS + "measureText = false")
+                self.assertEqual(lua.execute(code + self.HOVER), told)
 
 
 RECIPE = r'''fullScan()

@@ -57,7 +57,7 @@ function E.keepClick(bag, slot, click)
 end
 -- The item a row of our own lists shows: { key, link }. `keepRow` marks the rows that take the click.
 function E.rowItem(frame)
-    local row = type(frame) == "table" and rawget(frame, "keepRow")
+    local row = type(frame) == "table" and not F.Util.secret(frame) and rawget(frame, "keepRow")
     local item = row and (rawget(row, "entry") or row)
     return item and rawget(item, "key") and item or nil
 end

@@ -1012,6 +1012,14 @@ local function lastSale(key)
     end
 end
 
+-- The lines of the tooltip's data the addon may read. In combat in an instance the game keeps the data, the
+-- list of lines or one of them secret, and any look inside those raises.
+local NO_LINES = {}
+local function linesOf(data)
+    local readable = F.Compat.readable
+    return readable(data) and readable(data.lines) and data.lines or NO_LINES
+end
+
 -- The client's Sell Price line is for the whole stack.
 local SELL_PRICE_LINE = 11 -- Enum.TooltipDataLineType.SellPrice
 local function stackOf(data, id)
@@ -1019,14 +1027,11 @@ local function stackOf(data, id)
     if U.finite(UI.tooltipCount) and UI.tooltipCount > 1 then
         return math.floor(UI.tooltipCount)
     end
-    if type(data) ~= "table" or type(data.lines) ~= "table" then
-        return 1
-    end
     local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice or SELL_PRICE_LINE
-    for _, l in ipairs(data.lines) do
+    for _, l in ipairs(linesOf(data)) do
         -- In an instance the Sell Price line's price may be secret: the stack then counts as one item.
         if
-            type(l) == "table"
+            F.Compat.readable(l)
             and not F.Compat.secret(l.type)
             and l.type == kind
             and U.finite(l.price)
@@ -1046,11 +1051,8 @@ local NEVER_AUCTIONED = { [1] = true, [4] = true, [7] = true, [8] = true }
 
 -- A bind-on-equip piece can be traded until the player wears this copy.
 local function boundCopy(data)
-    if type(data) ~= "table" or type(data.lines) ~= "table" then
-        return false
-    end
-    for _, l in ipairs(data.lines) do
-        local text = type(l) == "table" and l.leftText
+    for _, l in ipairs(linesOf(data)) do
+        local text = F.Compat.readable(l) and l.leftText
         if
             type(text) == "string"
             and not F.Compat.secret(text)

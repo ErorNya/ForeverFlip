@@ -222,6 +222,22 @@ function C.secret(v)
     return not ok or s == true
 end
 
+-- Whether `t` is a table the addon may look into. type() calls a secret table a table too, and the game keeps
+-- some others closed to addons (canaccesstable). It answers for the function that calls it, not for pcall.
+local function open(t)
+    return canaccesstable(t)
+end
+function C.readable(t)
+    if type(t) ~= "table" or C.secret(t) then
+        return false
+    end
+    if type(canaccesstable) ~= "function" then
+        return true
+    end
+    local ok, can = pcall(open, t)
+    return ok and can == true
+end
+
 -- A diagnostic reading only. A missing or unreadable flag is unknown.
 function C.combatLockdown()
     if type(InCombatLockdown) == "function" then
@@ -685,12 +701,14 @@ end
 -- GetItem and at times the data's hyperlink, while the tooltip data's id is the recipe the player
 -- points at; without this check the recipe showed the crafted item's prices (issue #15).
 function C.tooltipLink(tooltip, data)
-    local _, link = tooltip:GetItem()
     local secret = C.secret
-    if secret(link) then
+    -- GetItem is the game's own Lua. In combat in an instance it looks into values kept secret and raises
+    -- in the addon's name: this tooltip cannot be read then, which is no error to report.
+    local ok, _, link = pcall(tooltip.GetItem, tooltip)
+    if not ok or secret(link) then
         return nil
     end
-    local want = type(data) == "table" and data.id or nil
+    local want = C.readable(data) and data.id or nil
     if secret(want) or type(want) ~= "number" then
         return type(link) == "string" and link or nil
     end
@@ -1131,7 +1149,7 @@ end
 -- where a click keeps an item.
 function C.tooltipSlot(tooltip)
     local owner = tooltip.GetOwner and tooltip:GetOwner()
-    if type(owner) ~= "table" then
+    if C.secret(owner) or type(owner) ~= "table" then
         return nil
     end
     local bag, slot
