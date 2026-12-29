@@ -1,5 +1,6 @@
 -- The auction mail beside the game's mailbox: what each letter holds and one button that takes them
--- all. Closed for this visit, it leaves its button on the mailbox (UI.mail in UITab.lua).
+-- all. Closed for this visit, or switched off in Settings > Interface, it leaves its button on the mailbox
+-- (UI.mail in UITab.lua).
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L = S.F, S.U, S.L
@@ -172,6 +173,7 @@ end
 -- Shows, repaints or hides the window. True while it stands in for the button on the mailbox.
 function UI.showMail(open)
     local w = UI.mailWindow
+    open = open and F.db.settings.mailWindow ~= false
     local letters = open and F.Mail.list() or {}
     if #letters == 0 and not (open and F.Mail.job) then
         if w then

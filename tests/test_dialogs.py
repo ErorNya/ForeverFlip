@@ -240,6 +240,42 @@ class MailWindowTests(unittest.TestCase):
         checkErrors()
         """)
 
+    def test_a_player_can_keep_the_window_from_opening(self):
+        # A player asked how to get rid of the windows Forever Flip opens. This one had no switch.
+        run(MAIL + """
+        assert(F.db.settings.mailWindow == true, 'it opens by default')
+        UI.show('settings:display')
+        local box
+        for _, b in ipairs(UI.settingFrames.display.optionBoxes) do
+            if b.setting == 'mailWindow' then box = b end
+        end
+        assert(box and box:GetChecked(), 'Settings > Interface has the switch')
+        local function switch(on)
+            box:SetChecked(on)
+            box:Click()
+            assert(F.db.settings.mailWindow == on)
+        end
+        switch(false)
+        for i = 1, 3 do letter('Auction expired: Wolf Meat', { items=1, attach={ { 2672, i } } }) end
+        MailFrame:Show()
+        fire('MAIL_SHOW')
+        fire('MAIL_INBOX_UPDATE')
+        assert(not UI.mailWindow or not UI.mailWindow:IsShown(), 'the window stays away')
+        assert(UI.mailButton:IsShown() and UI.mailButton:GetText()=='Take auction mail (3)', 'the button is there at once')
+        UI.mailButton:Click()
+        assert(F.Mail.job and not UI.mailButton:IsEnabled(), 'and takes the mail')
+        fire('MAIL_INBOX_UPDATE')
+        assert(not UI.mailWindow or not UI.mailWindow:IsShown(), 'also while it takes them')
+        F.Mail.stop()
+        switch(true)
+        fire('MAIL_INBOX_UPDATE')
+        assert(UI.mailWindow:IsShown() and not UI.mailButton:IsShown(), 'switched on again')
+        switch(false)
+        fire('MAIL_INBOX_UPDATE')
+        assert(not UI.mailWindow:IsShown() and UI.mailButton:IsShown(), 'and off with the window open')
+        checkErrors()
+        """)
+
     def test_a_mailbox_without_auction_mail_has_no_window(self):
         run(MAIL + """
         inbox[1] = { sender='Friend', subject='Hello', money=5 }

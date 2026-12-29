@@ -1027,6 +1027,7 @@ R.OPTIONS = {
     highlight = BOOLEAN,
     merchantWindow = BOOLEAN,
     merchantBuyable = BOOLEAN,
+    mailWindow = BOOLEAN,
     minimapButton = BOOLEAN,
     windowEdgeDock = BOOLEAN,
     tooltipPrices = BOOLEAN,

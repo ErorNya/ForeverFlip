@@ -14,6 +14,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **See what 25 bags cost before you buy the first one.** Open a bag, a piece of gear or any other single auction on Buy and type a number under the
   list. It adds up the cheapest auctions and shows the total and the average price, and says so when fewer can be bought out. It is only a price check:
   the game sells these one auction at a time, so Buyout still buys the one you chose.
+- **The Auction mail window can be switched off.** Turn off **Auction mail window** under Settings > Interface, and at a mailbox only the
+  **Take auction mail** button appears. It takes the letters as before. Until now you could only close the window, and it came back at the next visit.
 
 ### Fixed
 

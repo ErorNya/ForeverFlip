@@ -61,6 +61,7 @@ D.DEFAULTS = {
     learnBrowsing = true, -- the player's own searches update prices and deals
     highlight = true, -- mark deals in the game's Buy tab
     merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
+    mailWindow = true, -- the auction letters open beside the mailbox; false leaves the button on it
     merchantBuyable = false, -- that window lists only what the player can buy now
 
     disenchant = true, -- disenchant deals (only for a character who knows Disenchant)

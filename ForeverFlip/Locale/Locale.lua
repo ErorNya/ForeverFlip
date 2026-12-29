@@ -2175,6 +2175,8 @@ local function ukrainian() return {
     ["Sniper between scans"] = "Снайпер між сканами",
     ["Deals, the sniper and the quick scan leave out weapons and armor, except those on the shopping list. The Disenchant page still lists them."] = "«Угоди», снайпер і швидке сканування пропускають зброю та обладунки, крім тих, що у списку покупок. Сторінка «Руйнування чарів» показує їх і далі.",
     ["Mark deals in the Buy tab"] = "Позначати угоди на вкладці «Купити»",
+    ["Auction mail window"] = "Вікно пошти аукціону",
+    ["List your auction letters beside the mailbox. Off: only the Take auction mail button on the mailbox."] = "Показувати листи аукціону поруч зі скринькою. Вимкнено: лише кнопка «Забрати пошту аукціону» на скриньці.",
     ["Forever Flip merchant window"] = "Вікно торговця Forever Flip",
     ["Open merchants on Forever Flip's window. Off: the game's own window, with a Forever Flip button beside it."] = "Відкривати торговців у вікні Forever Flip. Вимкнено: власне вікно гри з кнопкою Forever Flip поруч.",
     ["Learn from my searches"] = "Вчитися з моїх пошуків",

@@ -165,6 +165,7 @@ spend nothing.
 | `learnBrowsing` | `true` | The player's own searches update prices and deals. |
 | `highlight` | `true` | Marks in the game's Buy tab. |
 | `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
+| `mailWindow` | `true` | The auction letters open in a window beside the mailbox; `false` leaves only the **Take auction mail** button on it. |
 | `merchantBuyable` | `false` | Forever Flip's merchant window lists only goods in stock that the player can pay for. |
 | `disenchant` | `true` | Disenchant deals (only for a character who knows Disenchant). |
 | `shareReceive` | `false` | Merge full scans shared by guild and group members. |

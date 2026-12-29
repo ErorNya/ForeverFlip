@@ -2384,6 +2384,14 @@ function UI.createDisplaySettings(p)
         false,
         "Open merchants on Forever Flip's window. Off: the game's own window, with a Forever Flip button beside it."
     )
+    choice(
+        p,
+        game,
+        "mailWindow",
+        "Auction mail window",
+        false,
+        "List your auction letters beside the mailbox. Off: only the Take auction mail button on the mailbox."
+    )
     local look = choiceRow(
         game,
         "Interface",

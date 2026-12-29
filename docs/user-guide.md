@@ -1454,7 +1454,8 @@ gets no mark: there is no profit in it.
 At a mailbox, the **Auction mail** window opens beside the game's own and lists the auction house letters:
 what sold, what you bought or won, and what came back. **Take auction mail** takes everything in them:
 gold and items. Close the window and its button stays on the mailbox for that visit. The window closes with
-the mailbox.
+the mailbox. Turn off **Auction mail window** under **Settings → Interface → In the game** and it never opens; the button
+stays. Classic 3.5 has only the button.
 
 - It takes one mail every 0.4 seconds, because faster looting causes errors.
 - It skips player mail and any mail with cash on delivery.

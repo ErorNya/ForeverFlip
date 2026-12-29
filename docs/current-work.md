@@ -50,6 +50,9 @@ uses the same names as the welcome page and the Windows app.
   the bags, and the post checks `GetAvailablePostCount` and moving stacks. Which of the two it was is not known, because the message did not say; it does
   now. The ore was suggested at 34c with the next seller at 1s 31c, because the usual price was still that of the lots just bought. The usual price itself is
   not worked out again after a purchase, only after the next scan. A selected vendor row showed the auction's Sale chance. Not checked in the game.
+- A switch for the Auction mail window (T243), after a player's comment of 29 December who wanted fewer windows. The window in the player's screenshot was Simple
+  mode's, which **Start in** already turns off. A block with a switch for every window was offered; the maintainer chose this one switch.
+  **Forever Flip merchant window** does nothing in Classic 3.5, where nothing reads it. Not fixed. T243 is not checked in the game.
 
 ## New in 0x39b4
 
