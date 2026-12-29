@@ -90,6 +90,28 @@ class GearKeyTests(unittest.TestCase):
         local h = market.history['g:527:#14307']
         assert(#h.days == 2 and h.days[1].d == 5 and market.history['g:527:' .. ru] == nil)""")
 
+    def test_what_the_last_scan_learned_is_used_before_the_language_changes(self):
+        run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
+        F.db.gearEndings, F.db.gearPending, F.db.gearLocale = {}, nil, 'enUS'
+        U.endingsChanged()
+        local history = F.Data.market(F.db, F.Engine.scope()).history
+        local char = F.Engine.char()
+        history['g:20:northern shortsword'] = { days = { { d = 5, m = 100 } } }
+        char.positions['g:20:northern shortsword'] = { qty = 1, cost = 500 }
+        history['g:20:northern shortsword of the aurora'] = { days = { { d = 5, m = 300 } } }
+        F.AH.keyFor(20, '|cff1eff00|Hitem:20::::::::22:1484::1:0|h[Northern Shortsword]|h|r')
+        GetLocale = function() return 'ruRU' end
+        assert(F.Data.adoptEndings(F.db) == 1)
+        assert(history['g:20:#0'].days[1].m == 100 and not history['g:20:northern shortsword'])
+        assert(char.positions['g:20:#0'].cost == 500)
+        assert(history['g:20:northern shortsword of the aurora'], 'its number is not known')
+        assert(F.db.gearLocale == 'ruRU' and next(F.db.gearEndings) == nil and F.db.gearPending == nil)
+        assert(U.endingName(20, 0) == nil, 'an English name would match no Russian lot')
+        -- The first Russian scan finds the English scan's prices.
+        items[20].name = 'Северный короткий меч'
+        local key = F.AH.keyFor(20, '|cff1eff00|Hitem:20::::::::22:1484::1:0|h[Северный короткий меч]|h|r')
+        assert(key == 'g:20:#0' and not U.otherLanguage(key))""")
+
     def test_exact_name_precedes_a_case_folded_alias(self):
         run(SETUP + """local F, U = ForeverFlip, ForeverFlip.Util
         F.db.gearEndings = { [527] = { [1] = 'клинок', [2] = 'Клинок' } }

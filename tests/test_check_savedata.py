@@ -60,21 +60,44 @@ class SavedDataCheckTests(unittest.TestCase):
             self.assertTrue(any('EU-Alliance: 101 price entries' in n for n in notes), notes)
             self.assertIn('reopened 101 price entries from chunks, 0 unread chunks', notes)
 
+    def played(self, locale, *names, endings=''):
+        """A save last played in that language, its newest scan holding gear of these names."""
+        folder, game, saved = account('g:527:' + names[0].lower())
+        with folder:
+            text = saved.read_text(encoding='utf-8')
+            more = ''.join('["g:%d:%s"] = { scan = { at = 1000, market = 500 } }, ' % (600 + i, name.lower())
+                           for i, name in enumerate(names[1:]))
+            text = text.replace('history = { ', 'history = { ' + more)
+            text = text.replace('ForeverFlipData = {', 'ForeverFlipData = { gearLocale = "%s", gearEndings = { %s },'
+                                % (locale, endings))
+            saved.write_text(text, encoding='utf-8')
+            return check_savedata.check(game, saved)
+
     def test_an_account_is_read_in_the_language_it_was_played_in(self):
         # The game's language is one setting for all accounts. A save last played in Russian was
         # read as an English one, and 29,738 good entries were reported.
-        for locale, name, fault in (('ruRU', '\u041a\u043b\u0438\u043d\u043e\u043a', False),
-                                    ('ruRU', 'Blade', True), ('enUS', 'Blade', False)):
-            with self.subTest(locale=locale, name=name):
-                folder, game, saved = account('g:527:' + name.lower())
-                with folder:
-                    text = saved.read_text(encoding='utf-8')
-                    saved.write_text(text.replace('ForeverFlipData = {', 'ForeverFlipData = { gearLocale = "%s",' % locale),
-                                     encoding='utf-8')
-                    notes, errors = check_savedata.check(game, saved)
-                    self.assertEqual(any('not in the client' in e for e in errors), fault, (notes, errors))
-                    self.assertEqual(any('last played in ruRU, the game is set to enUS' in n for n in notes),
-                                     locale == 'ruRU', notes)
+        blade = '\u041a\u043b\u0438\u043d\u043e\u043a'
+        for locale, names, fault in (('ruRU', (blade,), False), ('ruRU', ('Blade', blade), True),
+                                     ('enUS', ('Blade',), False)):
+            with self.subTest(locale=locale, names=names):
+                notes, errors = self.played(locale, *names)
+                self.assertEqual(any('not in the client' in e for e in errors), fault, (notes, errors))
+                self.assertEqual(any('last played in ruRU, the game is set to enUS' in n for n in notes),
+                                 locale == 'ruRU', notes)
+
+    def test_a_scan_made_before_the_language_changed_is_no_fault(self):
+        # The maintainer scanned Retail in English and logged in in Russian: 18,960 entries were reported.
+        notes, errors = self.played('ruRU', 'Blade', 'Axe')
+        self.assertFalse(any('not in the client' in e for e in errors), errors)
+        self.assertTrue(any('newest scan was made in another language' in n and '2 gear entries' in n
+                            for n in notes), notes)
+        # A few names learned from tooltips since do not make it a scan of this language, many do.
+        learned = '[527] = { [0] = "blade" }'
+        many = ['Axe %d' % i for i in range(20)]
+        for names, fault in ((('Blade', 'Axe'), True), (('Blade', *many), False)):
+            with self.subTest(names=len(names)):
+                notes, errors = self.played('ruRU', *names, endings=learned)
+                self.assertEqual(any('not in the client' in e for e in errors), fault, (notes, errors))
 
     def test_literal_reader_keeps_binary_strings_and_numeric_keys(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -251,8 +274,8 @@ shared.scans = kept
         self.assertFalse(any('language' in line for line in found), found)
 
     def test_names_of_another_language_in_the_newest_scan_are_told(self):
-        found = self.broken('g:7:меч')
-        self.assertTrue(any('language' in line for line in found), found)
+        _, found = self.played('enUS', 'меч', 'Blade')
+        self.assertTrue(any('1 gear entries of the newest scan' in line for line in found), found)
 
 
 if __name__ == '__main__':

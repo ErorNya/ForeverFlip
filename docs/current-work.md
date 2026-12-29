@@ -56,6 +56,11 @@ uses the same names as the welcome page and the Windows app.
 - An optimization check asked for by the maintainer on 29 December (T244). One redraw priced the same bag item up to three times, and one newly named gear
   ending threw away the estimates of the whole house. Prices, chances and page texts are the same as before on the maintainer's save. The figures, and what
   was looked at and left, are in `docs/audits/optimization-audit-2026-12-29.md` of the workspace. T244 is not checked in WoW Forever or in Retail.
+- 18,960 gear entries the addon ignored in the maintainer's Retail save (T245). They were scanned in English on 21 December, and the client was in Russian by the
+  login of 24 December. A login in English uses all of them. The addon made it worse: it dropped the ending numbers of the last scan at a change of language before
+  it used them. `Data.adoptEndings` uses them first now, which on a copy of that save keeps 7,845 entries when their numbers are still waiting. That save has lost
+  its numbers already, so its gear needs one full scan in Russian. Retail gear with an ending stays by name, because `Data/Suffixes.lua` holds WoW Forever's bonus
+  IDs only. T245 is not checked in WoW Forever or in Retail.
 
 ## New in 0x39b4
 

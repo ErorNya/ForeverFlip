@@ -2066,16 +2066,7 @@ local NO_KEYS = {
 -- the session had written them by name) and moves everything saved under
 -- those names to the numbered keys. Only at login: during a session purchases, posts and lists
 -- hold the keys they were made with. Returns how many keys moved.
-function D.adoptEndings(db)
-    local locale = GetLocale and GetLocale() or "enUS"
-    if db.gearLocale ~= locale then
-        -- Names of another client language name nothing here: learned again from this one's links.
-        -- The numbered keys keep their data.
-        if db.gearLocale then
-            db.gearEndings, db.gearPending, db.gearSeeded = nil, nil, true
-        end
-        db.gearLocale = locale
-    end
+local function adoptPending(db)
     db.gearEndings = type(db.gearEndings) == "table" and db.gearEndings or {}
     local pending = type(db.gearPending) == "table" and db.gearPending or {}
     if not db.gearSeeded then
@@ -2143,6 +2134,24 @@ function D.adoptEndings(db)
                 end
             end
         end
+    end
+    return count
+end
+
+-- What the last session learned is used first, also when the client's language has changed since: its
+-- names are in the language of the saved keys. Dropped unused, they left the prices of an English scan
+-- under English names, which match no lot in a Russian client.
+function D.adoptEndings(db)
+    local count = adoptPending(db)
+    local locale = GetLocale and GetLocale() or "enUS"
+    if db.gearLocale ~= locale then
+        -- Names of another client language name nothing here: learned again from this one's links.
+        -- The numbered keys keep their data.
+        if db.gearLocale then
+            db.gearEndings = {}
+            U.endingsChanged()
+        end
+        db.gearLocale = locale
     end
     return count
 end

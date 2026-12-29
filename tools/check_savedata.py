@@ -141,21 +141,25 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
         broken.append(f"a frame of the shared import took {worst:.0f} ms, over {BUDGET['import frame']} ms")
 
     # The house of the newest scan, as the client plays it now; another one may have been scanned
-    # with the client in another language.
+    # with the client in another language. So may the newest scan itself, when the language changed
+    # after it: then the present one knows no more of its gear (`own`) than tooltips taught since.
     lua.execute("if HOUSE then ForeverFlip.Scan.restore(HOUSE) end")
     result = lua.eval("""(function()
         local F, U = ForeverFlip, ForeverFlip.Util
         local out = {}
         for scope, market in pairs(ForeverFlipData.markets or {}) do
             local history, last = market.history or {}, market.last
-            local entries, foreign, fresh = 0, 0, 0
+            local entries, foreign, fresh, own = 0, 0, 0, 0
             for key, h in pairs(history) do
                 entries = entries + 1
+                local newest = last and h.scan and h.scan.at == last.at
                 if U.otherLanguage(key) then
                     foreign = foreign + 1
-                    if last and h.scan and h.scan.at == last.at then
-                        fresh = fresh + 1
-                    end
+                    fresh = fresh + (newest and 1 or 0)
+                end
+                local gear = newest and tonumber(key:match("^g:(%d+):"))
+                if gear and (not U.otherLanguage(key) or (ForeverFlipData.gearEndings or {})[gear]) then
+                    own = own + 1
                 end
             end
             -- What the Deals page would list. A vendor deal needs no history: the merchant's price.
@@ -169,7 +173,7 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
                     end
                 end
             end
-            out[#out + 1] = { scope = scope, entries = entries, foreign = foreign, fresh = fresh,
+            out[#out + 1] = { scope = scope, entries = entries, foreign = foreign, fresh = fresh, own = own,
                 current = scope == HOUSE, deals = deals, unknown = #unknown, unknownKey = unknown[1] }
         end
         table.sort(out, function(a, b) return a.scope < b.scope end)
@@ -183,7 +187,10 @@ def check(game: pathlib.Path, saved: pathlib.Path) -> tuple[list[str], list[str]
         notes.append(f"{m.scope}: {m.entries} price entries, "
                      f"{m.foreign} gear entries in another language (ignored)"
                      + (f", {m.deals} deals listed" if m.current else ""))
-        if m.current and m.fresh:
+        if m.current and m.fresh > 10 * m.own:
+            notes.append(f"{m.scope}: the newest scan was made in another language, so its {m.fresh} gear entries "
+                         f"wait for a scan in {locale}")
+        elif m.current and m.fresh:
             broken.append(f"{m.scope}: {m.fresh} gear entries of the newest scan are not in the client's "
                           f"language ({locale})")
         if m.unknown:

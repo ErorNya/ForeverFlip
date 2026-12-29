@@ -37,6 +37,9 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   moving a stack, it says that.
 - **A Vendor row on Selling shows the merchant's price and 100%.** Selecting it swapped in the auction price and its Sale chance, so Best said Vendor beside
   0%. Type a price and the row shows that auction.
+- **Changing the game's language right after a full scan keeps more of your gear prices.** The addon had just learned which gear has no ending, such as
+  "of the Boar", and forgot it at the first login in the new language, so that gear lost its prices and what you paid for it. Now it keeps both, and the
+  next full scan adds to them. In Retail, gear with an ending still starts again after a change of language.
 
 ### Changed
 
@@ -52,6 +55,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   restricted), and a secret cannot be a table key or be saved.
 - A file saved by 3.8.0 is among the saves every build must open, and its settings are compared one by one. The check for files added over a running
   game also starts from the last stable release.
+- `tools/check_savedata.py` notes a newest scan made before the client changed its language instead of calling it broken. It still fails when the present
+  language's scan holds names of another one.
 
 ## [3.9.0-beta.4] - 2026-12-29
 
