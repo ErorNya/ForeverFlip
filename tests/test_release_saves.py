@@ -5,9 +5,16 @@ import json
 import pathlib
 import unittest
 
+import lupa.lua51 as lupa
+
 from test_simulation import fresh_runtime, load_lua, HERE
 
 SAVES = sorted((pathlib.Path(__file__).resolve().parent / 'saves').glob('*.lua.gz'))
+
+
+# What 3.8.0 saved under a name this version replaced or dropped (Core/Release38.lua).
+RENAMED = {'allMinSure': 'allMinSaleChance', 'resetMinSure': 'resetMinSaleChance'}
+DROPPED = {'autoScan', 'rawScans'}
 
 
 class ReleaseSaveTests(unittest.TestCase):
@@ -53,6 +60,19 @@ class ReleaseSaveTests(unittest.TestCase):
                     local seen = ForeverFlip.db.errors and ForeverFlip.db.errors[1]
                     assert(not seen, seen and seen.message)
                 """)
+
+    def test_the_settings_of_the_last_stable_release_stay_as_they_were(self):
+        path = next(p for p in SAVES if p.name == '3.8.0.lua.gz')
+        body = gzip.decompress(path.read_bytes()).decode('utf-8').split('\n', 1)[1]
+        before = lupa.LuaRuntime(unpack_returned_tuples=True)
+        before.execute(body)
+        saved = dict(before.eval('ForeverFlipData.settings').items())
+        now = dict(self.open(path)[0].eval('ForeverFlip.db.settings').items())
+        self.assertTrue(DROPPED <= set(saved) and set(RENAMED) <= set(saved), 'a file of 3.8.0 as it is')
+        for key, value in saved.items():
+            if key not in DROPPED and lupa.lua_type(value) is None:
+                self.assertEqual(now.get(RENAMED.get(key, key)), value, key)
+        self.assertFalse((DROPPED | set(RENAMED)) & set(now))
 
 
 if __name__ == '__main__':

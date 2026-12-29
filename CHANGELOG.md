@@ -18,6 +18,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   or that Deals clear 3 minutes after you leave. After the newest notes there is now a list of what changed since your version.
 - **What's new no longer runs over its page.** Long notes, above all in Ukrainian, went past the lower edge. The page scrolls now.
 
+### Development
+
+- A file saved by 3.8.0 is among the saves every build must open, and its settings are compared one by one. The check for files added over a running
+  game also starts from the last stable release.
+
 ## [3.9.0-beta.4] - 2026-12-29
 
 ### Added

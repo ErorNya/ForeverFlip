@@ -31,12 +31,15 @@ def client(*without):
 
 
 def new_files():
-    """The files the addon lists now and did not when its version was released; None without the release's tag."""
+    """The files the addon lists now and did not in the release of its version, or in the last stable one, from
+    which most players come; None without either tag."""
     version = re.search(r'^## Version: *(\S+)', TOC.read_text(encoding='utf-8'), re.M).group(1)
-    git = subprocess.run(['git', 'show', f'v{version}:ForeverFlip/ForeverFlip.toc'], cwd=ADDON, capture_output=True)
-    if git.returncode:
-        return None
-    return sorted(listed(TOC.read_bytes()) - listed(git.stdout))
+    tags = subprocess.run(['git', 'tag', '--list', 'v*', '--sort=-version:refname'], cwd=ADDON, capture_output=True, text=True)
+    stable = [tag for tag in tags.stdout.split() if '-' not in tag and tag != f'v{version}']
+    released = [subprocess.run(['git', 'show', f'{tag}:ForeverFlip/ForeverFlip.toc'], cwd=ADDON, capture_output=True)
+                for tag in (f'v{version}', *stable[:1])]
+    released = [listed(git.stdout) for git in released if not git.returncode]
+    return sorted(listed(TOC.read_bytes()) - set.intersection(*released)) if released else None
 
 
 def listed(toc):
