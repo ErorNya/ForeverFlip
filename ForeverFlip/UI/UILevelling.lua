@@ -106,9 +106,20 @@ function UI.createLevelling(p)
             { "Crafts", 77.1, nil, "On average, and how many to be ready for so it is enough 49 times in 50." },
             { "Each", 105.1, nil, "Materials of one craft at today's prices.", money = true },
             { "To learn", 118.1 },
-            { "Sells at", 105.1, nil, "What the product sells for on the auction house.", money = true },
+            {
+                "Product",
+                105.1,
+                nil,
+                "What the products of one craft bring on the auction house after its cut and the deposit. Compare it with Each.",
+                money = true,
+            },
             { "Est./day", 94.4, nil, "Units a day of the product sold on the auction house." },
-            { "Sale chance", 124.5, nil, "The chance a lot of the product sells at that price." },
+            {
+                "Sale chance",
+                124.5,
+                nil,
+                "The chance that everything this step makes sells at today's price in the listing time Selling picks.",
+            },
         },
         ROWS,
         function(row)
@@ -396,9 +407,19 @@ local function showMaterial(row, plan)
     return lines
 end
 
--- What one step of the plan takes. Returns the first material, whose prices the chart shows.
-local function showStep(step, byItem)
+-- What one step of the plan takes. Returns the first material, whose prices the chart shows. The steps before
+-- it use up what the bags hold first: each step showed all of it, so two of them could both need nothing.
+local function showStep(step, byItem, steps)
     local rows, lines, first = {}, {}, nil
+    local before = {}
+    for _, earlier in ipairs(steps) do
+        if earlier == step then
+            break
+        end
+        for _, reagent in ipairs(earlier.materials or {}) do
+            before[reagent[1]] = (before[reagent[1]] or 0) + reagent[2]
+        end
+    end
     if step.kind == "rank" then
         state.detail.fill(
             "Training for this step",
@@ -412,7 +433,7 @@ local function showStep(step, byItem)
         local item, count = reagent[1], reagent[2]
         first = first or item
         local row = byItem[item]
-        local have, unit = row and row.have or 0, row and row.unit
+        local have, unit = math.max(0, (row and row.have or 0) - (before[item] or 0)), row and row.unit
         local buy = math.max(0, count - have)
         rows[#rows + 1] = {
             id = item,
@@ -475,10 +496,11 @@ local function fill(t, shown, draw)
     end
 end
 
--- What a step's product brings on the auction house: its sell price (Deals.sellPriceOf, after the
--- cut as every page reads it), Est./day and Sale chance there; nil for what is not sold there (gear,
--- items with no price).
-local function productSale(id)
+-- What a step's product brings on the auction house at its sell price (Deals.sellPriceOf): `value` of one craft after
+-- the cut and the deposit, as Crafting's Product, Est./day, and the Sale chance of all the step makes. One unit was
+-- judged before, so a step of 60 bars had the chance of one. nil for what has no price there.
+local function productSale(step)
+    local id, makes = step.recipe.item, math.max(1, step.recipe.makes or 1)
     local key = F.AH.keyFor(id)
     if not key then
         return nil
@@ -488,9 +510,17 @@ local function productSale(id)
         return nil
     end
     local now = F.Engine.clock()
-    local sale = F.Deals.rateOf(key, h, sellPrice, now, 1)
-    local saleChance, approx = F.Deals.saleChanceOf(key, sellPrice, 1, now)
-    return { price = sellPrice, perDay = sale.known and sale.perDay or nil, saleChance = saleChance, approx = approx }
+    local units = makes * math.max(1, step.crafts or 1)
+    local sale = F.Deals.rateOf(key, h, sellPrice, now, units)
+    local d = F.Market.duration(key, units, sellPrice)
+    local saleChance, approx = F.Deals.saleChanceOf(key, sellPrice, units, now, nil, F.Compat.auctionHours(d))
+    local item = U.parseKey(key)
+    return {
+        value = F.Market.net(sellPrice, makes) - F.Market.postDeposit(id, item and item.kind, makes, d),
+        perDay = sale.known and sale.perDay or nil,
+        saleChance = saleChance,
+        approx = approx,
+    }
 end
 
 function UI.refreshLevelling()
@@ -563,7 +593,7 @@ function UI.refreshLevelling()
             id, unit, preview = row.item, row.unit, current == nil
             more = showMaterial(row, plan)
         elseif step then
-            id, more = showStep(step, byItem)
+            id, more = showStep(step, byItem, plan.steps)
             unit, preview = id and byItem[id] and byItem[id].unit, state.step == nil
         else
             state.detail.fill("Materials for this step", "", {}, L("No recipe gives points past this skill."))
@@ -592,12 +622,8 @@ function UI.refreshLevelling()
                 s.costPerCraft and U.tableMoney(math.floor(s.costPerCraft)) or s.kind == "rank" and "" or "?"
             )
             setRowText(r.cols[4], learnText(s))
-            local sale = s.kind ~= "rank"
-                and s.recipe
-                and s.recipe.item
-                and s.recipe.item > 0
-                and productSale(s.recipe.item)
-            setRowText(r.cols[5], sale and U.tableMoney(sale.price) or "—")
+            local sale = s.kind ~= "rank" and s.recipe and s.recipe.item and s.recipe.item > 0 and productSale(s)
+            setRowText(r.cols[5], sale and U.tableMoney(sale.value) or "—")
             setRowText(r.cols[6], UI.perDay(sale and sale.perDay))
             UI.showSaleChance(r, 7, sale and sale.saleChance, sale and sale.approx)
         end)

@@ -524,7 +524,8 @@ Each post with a forecast records `saleChance` and `saleHours` in the journal. O
 has elapsed, Analytics compares the whole posted quantity with the sales booked for that item
 during those hours. Older entries without both fields stay out of that comparison.
 
-A merchant pays immediately (100%). For Craft, the figure refers to the product. For a Disenchant
+A merchant pays immediately (100%). No auction shows more than 97%, because lots with a computed chance of 99% or more
+[sold in 96 cases of 100](analytics-model.md#2-formulas). For Craft, the figure refers to the product. For a Disenchant
 deal, the estimate uses demand for the expected quantity of each material, weighted by its
 share of the proceeds.
 
@@ -1143,7 +1144,10 @@ Every merchant price seen is remembered (`F.db.merchantPrices`) as a material pr
 3. **Product value.** The higher of:
    - `net(usual price, units) − deposit` on the auction house;
    - the vendor price × units.
-4. **Profit** = value − materials, with the product's measured sales per day.
+4. **Profit** = value − materials for one craft, with the product's measured sales per day. The Sale chance beside it is for the
+   products of one craft in the listing time whose deposit the value counts (`Market.auctionNet` returns its hours).
+   `Crafting.planSale` gives the chance for everything a plan makes, in that time and in the longest one, and the lowest price
+   that returns the materials. Levelling counts a step the same way: the value of one craft, the chance for all the step makes.
 5. **Stock.** A craft of a saved recipe passes the cost of the materials held in stock to its product (`Data.convert`).
    - WoW Forever books it when the cast ends, with the units the recipe usually makes.
    - Retail books it from `TRADE_SKILL_ITEM_CRAFTED_RESULT`, which tells the item, its quality and the units but not the recipe.

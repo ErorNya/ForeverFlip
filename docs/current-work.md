@@ -61,6 +61,12 @@ uses the same names as the welcome page and the Windows app.
   it used them. `Data.adoptEndings` uses them first now, which on a copy of that save keeps 7,845 entries when their numbers are still waiting. That save has lost
   its numbers already, so its gear needs one full scan in Russian. Retail gear with an ending stays by name, because `Data/Suffixes.lua` holds WoW Forever's bonus
   IDs only. T245 is not checked in WoW Forever or in Retail.
+- The 100% Sale chance of Smelt Bronze on Deals > Crafting, which the maintainer doubted on 29 December (T246). Its price, cost and profit were right: 2 bars at
+  2s 7c less the cut, the deposit and 3s 57c of materials leave 32c. The chance was for 24 hours beside the deposit of 2, and it could reach 100%. Both are fixed, on
+  Levelling too, which also set one unit's price before the cut against the materials of a craft and counted the same held cloth in two steps.
+  In the hourly data of the house, 200 bars posted at the lowest price of the moment sold within 24 hours in about 97% of the last 20 days' hours and above cost in 95%.
+  The profit counts the deposit as spent, though a sale returns it. The site has the same limit in `site/forecasts.py`, which is not deployed, so its
+  percentages differ from the addon's above 90% until it is. T246 is not checked in WoW Forever or in Retail.
 
 ## New in 0x39b4
 

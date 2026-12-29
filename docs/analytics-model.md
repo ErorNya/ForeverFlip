@@ -56,6 +56,14 @@ The prior is half a purchase over four hours. The player's results adjust the ra
 factor is `0.5^(age/30 days)`. With no observed sales at this price the base estimate is capped
 at 50%. The fallback from `h.flow` also has a 50% ceiling.
 
+**No sale is certain.** `M.likely` draws every chance above 90% (`M.CHANCE_RIGHT`) together under 97% (`M.CHANCE_MAX`), and
+only a merchant is 100%. Forecasts from 12 full scans of the maintainer's EU Normal-Alliance save in December 2026 were compared
+with the hourly auction data that followed, for commodities, 1, 20 and 200 units and 2, 8 and 24 hours, at the lowest price and at the
+addon's sell price. Of 9,536 forecasts of 99% or more, 96.0% sold: 93.3% in 2 hours, 96.3% in 8 and 96.1% in 24. Without the lots that vanished whole,
+which can be cancellations, it is 91.6%. Forecasts of 85 to 95% (90.5% on average) sold in 90.6%, and those of 70 to 85% (77.9%) in 85.3%, for 20 and 200 units in 89.9%.
+The order of two prices stays, because at a plain limit Best would see equal chances and take
+the dearer price. The fits below read the forecast from before this step. The figures say that the market bought enough units, not whose.
+
 **Calibration of local resales.** The 24 h correction in `M.saleFromScan` applies only to
 EU Normal-Alliance. The tested purchase (`buyBelow90`) takes every unit below 90% of the
 scan's usual price and lists that exact quantity at the usual price. It requires a commodity

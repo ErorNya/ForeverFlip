@@ -1118,6 +1118,29 @@ function C.saleChanceOf(e)
     end
 end
 
+-- How everything a plan makes sells at the price the plan counts with: `qty` units at `price`, the Sale chance of
+-- them all in the listing time Auto picks for that many (`hours`), in the longest one too when that is
+-- longer (`longest`, `longChance`), and `least`, the lowest price a unit that returns the materials.
+-- nil for a merchant, who takes any number, and for a plan that makes nothing.
+function C.planSale(row, plan)
+    local qty = plan and plan.output or 0
+    if qty < 1 or not row.key or not row.exit or row.route == "vendor" then
+        return nil
+    end
+    local M, D, now = F.Market, F.Deals, F.Engine.clock()
+    local sale = { qty = qty, price = row.exit, hours = F.Compat.auctionHours(M.duration(row.key, qty, row.exit)) }
+    sale.chance, sale.approx = D.saleChanceOf(row.key, row.exit, qty, now, nil, sale.hours)
+    if not sale.chance then
+        return nil
+    end
+    local longest = F.Compat.maxAuctionHours()
+    if longest > sale.hours then
+        sale.longest, sale.longChance = longest, D.saleChanceOf(row.key, row.exit, qty, now, nil, longest)
+    end
+    sale.least = plan.cost > 0 and M.breakEven(plan.cost, qty) or nil
+    return sale
+end
+
 function C.materialRoute(id)
     return C.materialRoutes(id, 1)[1]
 end
@@ -1206,10 +1229,11 @@ function rowOf(id, r, ctx, history, now, prices)
             local s = key and F.Deals.rateOf(key, h, price, now, r.n) or {}
             perDay = s.known and s.perDay or nil
             local kind = key and U.parseKey(key)
-            local left, _, paid = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
-            auction, deposit = left, paid
-            -- Sale chance of selling one craft's products at the usual price (as Selling's).
-            row.saleChance, row.approx = F.Deals.saleChanceOf(key, price, r.n, now)
+            local left, _, paid, hours = F.Market.auctionNet(r.out, kind and kind.kind, key, price, r.n)
+            auction, deposit, row.hours = left, paid, hours
+            -- The chance of the listing time whose deposit is counted, as on Selling. For the longest one it read 100%
+            -- beside the deposit of 2 hours, in which 71% was right.
+            row.saleChance, row.approx = F.Deals.saleChanceOf(key, price, r.n, now, nil, hours)
             -- Watched long enough and nobody bought one: its asking price earns nothing.
             if perDay == 0 and (F.Market.watched(h) or F.Market.watched({ sales = h and h.flow })) then
                 auction, row.saleChance, row.neverSold = nil, nil, true

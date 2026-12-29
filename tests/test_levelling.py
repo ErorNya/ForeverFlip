@@ -325,9 +325,55 @@ class LevellingPageTests(unittest.TestCase):
 
     def test_the_route_shows_where_a_product_sells(self):
         run(self.PLAN + '''local t = UI.levelTable
-        assert(#t.headers >= 7 or t.headers[7], 'Sells at, Est./day and Sale chance columns')
+        assert(#t.headers >= 7 or t.headers[7], 'Product, Est./day and Sale chance columns')
         local r = t.rows[1]
         assert(r.cols[5]:GetText() and r.cols[6]:GetText() and r.cols[7]:GetText())''')
+
+    def test_the_product_and_its_chance_are_what_the_step_makes(self):
+        run(self.PLAN + '''local M, D = F.Market, F.Deals
+        F.db.settings.duration = 1
+        local step
+        for _, s in ipairs(state.plan.steps) do
+            if s.recipe and s.recipe.item > 0 and s.crafts > 1 then step = step or s end
+        end
+        local id, key = step.recipe.item, 'c:' .. step.recipe.item
+        step.recipe = setmetatable({ makes = 2 }, { __index = step.recipe })
+        addItem(id, 'Bandage', 50, 'commodity')
+        local s = { pairs = 20, hours = 24, at = now - 60, confirmedUnits = 60, lots = 0, b = {}, bl = {}, log = {} }
+        M.bucketAdd(s.b, 200, 60)
+        F.Data.market(F.db, F.Engine.scope()).history[key] =
+            { scan = { market = 200, low = 200, at = now - 60 }, sales = s }
+        F.AH.resetDeposits()
+        F.Engine.changed(); UI.refresh()
+        local row
+        for _, r in ipairs(UI.levelTable.rows) do if r.step == step then row = r end end
+        assert(UI.levelTable.headers[6]:GetText():upper() == 'PRODUCT', UI.levelTable.headers[6]:GetText())
+        local units = step.crafts * 2
+        local value = M.net(200, 2) - M.postDeposit(id, 'commodity', 2, 1)
+        assert(row.cols[5]:GetText() == F.Util.tableMoney(value), row.cols[5]:GetText())
+        local all, one = D.saleChanceOf(key, 200, units, now, nil, 2), D.saleChanceOf(key, 200, 1, now, nil, 24)
+        assert(all < one)
+        assert(row.cols[7]:GetText() == UI.saleChanceText(all), row.cols[7]:GetText() .. ' for ' .. units)''')
+
+    def test_steps_share_the_materials_in_the_bags(self):
+        run(self.PLAN + '''UI.levelTo:SetText('90'); UI.levelPlan:Click()
+        local need, steps = {}, {}
+        for _, s in ipairs(state.plan.steps) do
+            for _, m in ipairs(s.materials or {}) do
+                if m[1] == 2589 then steps[#steps + 1], need[#need + 1] = s, m[2] end
+            end
+        end
+        assert(#steps > 1, 'two steps take the same cloth')
+        P.have = function(id) return id == 2589 and need[1] + 1 or 0 end
+        local shown = {}
+        local fill = state.detail.fill
+        state.detail.fill = function(caption, note, rows, about)
+            for _, r in ipairs(rows) do if r.id == 2589 then shown[#shown + 1] = r end end
+            return fill(caption, note, rows, about)
+        end
+        for i = 1, 2 do state.step = steps[i]; UI.refresh() end
+        assert(shown[1].buy == 0, 'the first step has enough')
+        assert(shown[2].have == 1 and shown[2].buy == need[2] - 1, shown[2].have .. ' left for the second')''')
 
 if __name__ == "__main__":
     unittest.main()

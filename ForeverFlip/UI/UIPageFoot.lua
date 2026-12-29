@@ -775,8 +775,8 @@ function UI.materialPanel(p)
 
     local setRowText, icon = UI.common.setRowText, S.icon
     local dash = "—"
-    -- `rows`: { id, name, have, need, buy, each, cost } in whole copper; `about` replaces the rows when
-    -- there is nothing to list. `note` is the line at the right of the head.
+    -- `rows`: { id, name, have, need, buy, make, each, cost } in whole copper; `about` replaces the rows when
+    -- there is nothing to list. `make`: units the player makes instead of buying them. `note` is the line at the right of the head.
     function panel.fill(caption, message, rows, about)
         title:SetText(T.caps(L(caption)))
         note:SetText(message)
@@ -799,7 +799,12 @@ function UI.materialPanel(p)
                 setRowText(r.name, e.name)
                 setRowText(r.cols[1], tostring(e.have))
                 setRowText(r.cols[2], tostring(e.need))
-                setRowText(r.cols[3], e.buy <= 0 and dash or e.short and UI.C.bad .. e.buy .. "|r" or tostring(e.buy))
+                setRowText(
+                    r.cols[3],
+                    e.buy <= 0 and (e.make and string.format(L("make %d"), e.make) or dash)
+                        or e.short and UI.C.bad .. e.buy .. "|r"
+                        or tostring(e.buy)
+                )
                 setRowText(r.cols[4], e.each and S.U.tableMoney(math.floor(e.each + 0.5)) or "?")
                 setRowText(r.cols[5], e.buy <= 0 and dash or e.cost and S.U.tableMoney(math.floor(e.cost + 0.5)) or "?")
                 r:Show()

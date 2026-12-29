@@ -256,9 +256,14 @@ ForeverFlip.classicWindow(function()
             ),
         }
         if plan.crafts > 0 then
-            for _, mat in ipairs(plan.materials) do
+            -- Before the materials, because only four lines show without scrolling.
+            for _, line in ipairs(UI.common.planSaleLines(s, plan)) do
+                lines[#lines + 1] = line
+            end
+            -- With what a self-made material is made of, because that is what has to be bought.
+            for _, mat in ipairs(plan.all) do
                 local name = mat.name or ("#" .. mat.id)
-                local needed = mat.needed or mat.per * plan.crafts
+                local needed = mat.needed or 0
                 local line = string.format(
                     L("%s: %d needed, %d held, buy %d"),
                     name,

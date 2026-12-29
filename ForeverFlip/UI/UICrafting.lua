@@ -191,16 +191,33 @@ function UI.createCrafting(p)
                 "The most the materials of one craft may cost while the product still makes a profit.",
                 money = true,
             },
-            { "Product", 104, money = true },
-            { "Profit", 118.9, money = true },
+            {
+                "Product",
+                104,
+                nil,
+                "What the products of one craft bring after the auction house's cut and the deposit, or at a merchant.",
+                money = true,
+            },
+            {
+                "Profit",
+                118.9,
+                nil,
+                "Product less Materials: what one craft leaves once its products sell.",
+                money = true,
+            },
             {
                 "Can make",
                 80.2,
                 nil,
                 "Products that can be made at a profit from the lots, merchants and stock there are now.",
             },
-            { "Est./day", 80.2 },
-            { "Sale chance", 105.7 },
+            { "Est./day", 80.2, nil, "Units a day of the product sold on the auction house." },
+            {
+                "Sale chance",
+                105.7,
+                nil,
+                "The chance that the products of one craft sell at today's price in the listing time Selling picks. Select a recipe for the chance of the whole batch.",
+            },
             { "Best", 50.8 },
         },
         CRAFT_ROWS,
@@ -569,6 +586,36 @@ end
 local craftChance = F.Crafting.saleChanceOf
 UI.common.craftChance = craftChance
 
+local function planChance(chance, approx)
+    return approx and UI.saleChanceEstimateText(chance) or UI.saleChanceText(chance)
+end
+
+-- How likely everything the plan makes sells, and the price where it starts to lose money: the row's
+-- figures are for one craft.
+function UI.common.planSaleLines(s, plan)
+    local sale = F.Crafting.planSale(s, plan)
+    if not sale then
+        return {}
+    end
+    local lines = {
+        gold("Sale chance") .. " " .. string.format(
+            L("%s for all %d at %s each in %d h"),
+            planChance(sale.chance, sale.approx),
+            sale.qty,
+            U.money(sale.price),
+            sale.hours
+        ) .. (sale.longChance and ", " .. string.format(
+            L("%s in %d h"),
+            planChance(sale.longChance, sale.approx),
+            sale.longest
+        ) or ""),
+    }
+    if sale.least then
+        lines[2] = string.format(L("Below %s each they bring less than their materials cost."), U.money(sale.least))
+    end
+    return lines
+end
+
 function UI.refreshCrafting()
     local recipes = F.Crafting.profits()
     -- Keep a selected recipe across pages, but never show an old product after it disappears.
@@ -689,22 +736,25 @@ function UI.refreshCrafting()
     if s then
         UI.craftPlanText.set(UI.craftPlanLines(s, plan))
         local gap = "   •   "
-        local unknown = UI.C.warn .. L("no price") .. "|r"
+        local sale = F.Crafting.planSale(s, plan)
         UI.craftDetail.fill(
             "Materials for this craft",
+            -- One line: Materials and Product are in the recipe's row above, and with them the chance was cut off.
             recipeName(s)
-                .. gap
-                .. L("Materials")
-                .. " "
-                .. (s.cost and U.tableMoney(s.cost) or unknown)
-                .. gap
-                .. L("Product")
-                .. " "
-                .. (s.value and U.tableMoney(s.value) or unknown)
                 .. gap
                 .. L("Profit per craft")
                 .. " "
-                .. (s.profit and U.tableMoney(s.profit) or "—"),
+                .. (s.profit and U.tableMoney(s.profit) or "—")
+                .. (
+                    sale
+                        and gap .. L("Sale chance") .. " " .. string.format(
+                            L("%s for all %d in %d h"),
+                            planChance(sale.chance, sale.approx),
+                            sale.qty,
+                            sale.hours
+                        )
+                    or ""
+                ),
             UI.craftMaterials(s, plan)
         )
     end
@@ -773,7 +823,13 @@ function UI.craftTooltip(owner, e)
     if not e.missing then
         section("Product")
         local product = e.out and U.itemInfo(e.out) or nil
-        line("  " .. (e.n or 1) .. " x " .. (product or ("#" .. tostring(e.out))), "", 0.85, 0.85, 0.85)
+        line(
+            "  " .. (e.n or 1) .. " x " .. (product or ("#" .. tostring(e.out))),
+            e.exit and string.format(L("%s each"), U.money(e.exit)) or "",
+            0.85,
+            0.85,
+            0.85
+        )
         if e.value then
             line(
                 "  "
@@ -795,6 +851,15 @@ function UI.craftTooltip(owner, e)
                 tip:AddLine("  " .. news, 0.8, 0.8, 0.8, true)
             end
             line("  " .. L("Bought a day"), e.perDay and string.format("~%.1f", e.perDay) or L("not measured yet"))
+            if e.saleChance and e.hours then
+                line(
+                    "  "
+                        .. L("Sale chance")
+                        .. " "
+                        .. grey("(" .. string.format(L("one craft in %d h"), e.hours) .. ")"),
+                    planChance(e.saleChance, e.approx)
+                )
+            end
         end
         if e.profit then
             local good = e.profit >= 0
@@ -831,9 +896,14 @@ local PLAN_LIMIT = {
     max = "the most one plan makes",
     selected = "selected number of crafts",
 }
--- The rows of the materials panel: what the plan of `s` takes, or one lot of the products asked for
--- when no number of crafts pays.
+-- The rows of the materials panel: what the plan of `s` takes, or the crafts asked for when no number of them
+-- pays. A material the player makes is followed by what it is made of, because that is what has to be bought.
 function UI.craftMaterials(s, plan)
+    local crafts = UI.craftSelected == s and requestedCrafts(s) or 1
+    if (not plan or plan.crafts == 0) and crafts <= F.Crafting.PLAN_MAX then
+        local forced = F.Crafting.plan(s.id, s, crafts, { anySales = true, force = true })
+        plan = forced and forced.crafts == crafts and forced or nil
+    end
     local rows = {}
     local history = F.Data.market(F.db, F.Engine.scope()).history
     local ctx = F.Crafting.context()
@@ -841,20 +911,22 @@ function UI.craftMaterials(s, plan)
         return (F.Crafting.materialCost(history, id, ctx, s.out))
     end
     if plan and plan.crafts > 0 then
-        for _, mat in ipairs(plan.materials) do
-            rows[#rows + 1] = {
-                id = mat.id,
-                name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id),
-                have = mat.held,
-                need = mat.needed or mat.per * plan.crafts,
-                buy = mat.buy,
-                each = mat.buy > 0 and mat.spend and mat.spend / mat.buy or each(mat.id),
-                cost = mat.spend,
-            }
+        for _, mat in ipairs(plan.all) do
+            if (mat.needed or 0) > 0 then
+                rows[#rows + 1] = {
+                    id = mat.id,
+                    name = U.itemInfo(mat.id) or mat.name or ("#" .. mat.id),
+                    have = mat.held,
+                    need = mat.needed,
+                    buy = mat.buy,
+                    make = mat.make > 0 and mat.make or nil,
+                    each = mat.buy > 0 and mat.spend and mat.spend / mat.buy or each(mat.id),
+                    cost = mat.spend,
+                }
+            end
         end
         return rows
     end
-    local crafts = UI.craftSelected == s and requestedCrafts(s) or 1
     for _, m in ipairs(s.reagents or {}) do
         local id, need = m[1], m[2] * crafts
         local have, unit = F.Levelling.have(id), each(id)
@@ -897,7 +969,7 @@ function UI.craftPlanLines(s, plan)
             .. "|r"
     end
     if plan and plan.crafts > 0 then
-        for _, mat in ipairs(plan.materials) do
+        for _, mat in ipairs(plan.all) do
             local notes = {}
             if mat.make > 0 then
                 notes[#notes + 1] = string.format(L("make %d"), mat.make)
@@ -930,6 +1002,9 @@ function UI.craftPlanLines(s, plan)
                 plan.crafts,
                 U.money(plan.spend)
             )
+        for _, line in ipairs(UI.common.planSaleLines(s, plan)) do
+            lines[#lines + 1] = line
+        end
     end
     local sale = UI.saleLine(s.key or F.AH.keyFor(s.out), s.out)
     if sale then

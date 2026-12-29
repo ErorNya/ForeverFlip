@@ -34,7 +34,7 @@ class SaleChanceTests(unittest.TestCase):
         assert(math.abs(parts.buys - 21 / 4) < 1e-9 and parts.start == 0.5, parts.buys)
         local q = 12 / (12 + M.MAX_LISTING_HOURS)
         local none = q ^ 5.75
-        assert(math.abs(saleChance - (1 - none - 5.75 * (1 - q) * none)) < 1e-9, saleChance)
+        assert(math.abs(saleChance - M.likely(1 - none - 5.75 * (1 - q) * none)) < 1e-9, saleChance)
         -- Half after 30 days: the age is shown beside it.
         assert(math.abs(M.saleChance(h, 100, 1, 30 * 86400, 1) / saleChance - 0.5) < 0.02)""")
 

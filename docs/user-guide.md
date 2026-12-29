@@ -804,7 +804,13 @@ prices. Switch to **All recipes** to include recipes this character cannot craft
 | Product | What one craft brings: the usual auction price of the product after the cut and the deposit, or its vendor price, whichever is higher. |
 | Profit | Product minus materials. |
 | Est./day | Measured sales of the product per day. |
+| Sale chance | The chance that the products of one craft sell at today's price in the listing time Selling picks. Only a vendor is 100%. |
 | Sell to | Auction or vendor. |
+
+The table counts one craft. Select a recipe and the line above its materials says how likely the whole batch sells, for example
+*Sale chance 71% for all 200 in 2 h*. Hover over that line for the chance in the longest listing time and the price below which the products bring
+less than their materials cost. Classic 3.5 shows all of it under the table. If you make a material
+yourself, the list shows it as **make** and adds what it is made of.
 
 A merchant's price is the one this character saw in a merchant window. Profession supplies sold in any quantity
 (threads, vials, flux, dyes) have WoW Forever's price built in, less the discount merchants give you. Forever Flip reads that
@@ -854,6 +860,8 @@ want to reach under **Target**, then press **Plan**. **From** holds your current
 number to plan for a character that is further on. It lists what to craft for each stretch of skill, what to learn on the
 way and what the materials cost at today's prices. **Materials** shows what you need.
 **Buy materials** opens the same [purchase window](#crafting) for the whole plan.
+**Product** is what the products of one craft bring after the auction house's cut and the deposit, so you can compare it with **Each**.
+**Sale chance** is for everything the step makes. A step counts only what the steps before it leave in your bags.
 Crafts are averages. The number in brackets is enough 49 times in 50.
 The materials are counted the same way: choose one under **Materials** in the Modern look to see the recipes that use it and the
 **Reserve for unlucky crafts** the plan adds.

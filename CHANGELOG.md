@@ -41,6 +41,17 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   "of the Boar", and forgot it at the first login in the new language, so that gear lost its prices and what you paid for it. Now it keeps both, and the
   next full scan adds to them. In Retail, gear with an ending still starts again after a change of language.
 
+- **Sale chance no longer promises 100% on the auction house.** Commodities shown at 99% or more sold in 96 cases of 100, so the most you see now is 97%.
+  Only a merchant is 100%. Chances up to 90% are the same as before.
+- **Crafting shows the chance for the listing time its profit counts.** It took off the deposit of a 2 hour auction and showed the chance for 24 hours, so
+  Smelt Bronze read 100% where the chance for 2 hours was 71% for two bars and 47% for two hundred. Select a recipe to see the chance for the whole batch
+  above its materials. Hover over that line for the chance in the longest listing time and the price below which you lose gold.
+- **Crafting lists what your own materials are made of.** If it is cheaper to smelt Tin Bar yourself, the list named the bar and left out the Tin Ore you have
+  to buy. The ore has its own row now, and the bar says how many to make. A tooltip on Product, Profit, Est./day and Sale chance says what they count.
+- **Levelling compares like with like.** Sells at was the price of one unit before the auction house's cut, beside the materials of a whole craft. It is
+  **Product** now: what one craft brings after the cut and the deposit. Sale chance is for everything the step makes, where it was for a single unit, and
+  two steps that need the same cloth no longer both count the cloth in your bags.
+
 ### Changed
 
 - **Selling, the Advisor's plan and the merchant window redraw faster with full bags.** The same item was priced up to three times in one redraw. Measured
@@ -50,6 +61,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Development
 
+- `M.likely` caps the shown chance without making two prices equal, and `calibrated` reads the forecast from before it. `M.auctionNet` returns the hours of the
+  listing time, and `Crafting.planSale` serves both windows. The site has the same `likely` in `forecasts.py`, not deployed.
 - `U.learnedSince` tells an index which items had an ending named, so the gear estimates and the sniper's index no longer start over for one name.
 - The name of the merchant or trainer goes through `Compat.npcName`, because both clients may hide it (`UnitName` is a secret when names are
   restricted), and a secret cannot be a table key or be saved.

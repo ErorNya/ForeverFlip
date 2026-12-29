@@ -2052,13 +2052,25 @@ end
 --         fewer units before it) and a higher one lowers it twice
 --   P     P(B >= ceil((qty + ahead) / m)) for B, the purchases in H hours, a negative binomial with
 --         a Gamma((n x real / m + 0.5) x trust, (h + 4) / 24 days) rate (M.saleChances)
---   saleChance  = P x the age of the data (M.freshness), at most M.UNSEEN_CHANCE_MAX while n is 0
+--   saleChance  = P x the age of the data (M.freshness), at most M.UNSEEN_CHANCE_MAX while n is 0, and never
+--         certain (M.likely)
 -- Rivals, a price war and one buyer clearing the shelf take nothing off. The sales were counted
 -- while rivals undercut, and their cheaper lots are the queue: taking buyers away once more said
 -- 25% where 72% of 48,000 posts sold (docs/analytics-model.md).
 -- Returns saleChance, and its parts for the explanation.
 M.MAX_LISTING_HOURS = 48
 M.SALE_PRIOR, M.SALE_PRIOR_HOURS = 0.5, 4
+-- No auction is certain to sell. Lots the formula gives 99% or more sold in 96 cases of 100, in 2 hours in 93, and up to
+-- 90% it promises no more than what sold (docs/analytics-model.md). So what is above 90% is drawn together
+-- under M.CHANCE_MAX. A plain limit would make neighbouring prices equal, and Best would take the dearer one.
+-- Only a merchant buys for certain.
+M.CHANCE_RIGHT, M.CHANCE_MAX = 0.9, 0.97
+function M.likely(p)
+    if p <= M.CHANCE_RIGHT then
+        return p
+    end
+    return M.CHANCE_RIGHT + (math.min(1, p) - M.CHANCE_RIGHT) * (M.CHANCE_MAX - M.CHANCE_RIGHT) / (1 - M.CHANCE_RIGHT)
+end
 -- The most Sale chance says while nobody was seen paying the price. Such lots sold in 56% of cases for items
 -- listed most of the day and in 41 to 45% for the rarely listed ones.
 M.UNSEEN_CHANCE_MAX = 0.5
@@ -2120,7 +2132,7 @@ local function batchProbability(buys, start, hours, m, qty, ahead, age, top, mor
         -- Undercuts also values partial fills. One distribution supplies
         -- both expected units and the chance of selling the entire lot.
         return function(k)
-            return k <= 0 and 1 or math.min(top, tail(math.ceil((k + ahead) / m)) * fresh)
+            return k <= 0 and 1 or M.likely(math.min(top, tail(math.ceil((k + ahead) / m)) * fresh))
         end
     end
     local need = math.max(1, math.ceil(((qty or 1) + ahead) / m))
@@ -2128,7 +2140,7 @@ local function batchProbability(buys, start, hours, m, qty, ahead, age, top, mor
     more.p, more.buys, more.start, more.need, more.perBuy = p, buys, start, need, m
     more.hours, more.selling, more.ahead = hours, selling, ahead
     more.age, more.fresh, more.top = age, fresh, top
-    return math.min(top, p * fresh), more
+    return M.likely(math.min(top, p * fresh)), more
 end
 
 -- Seconds since `at`, 0 when either time is not known.
@@ -2402,7 +2414,8 @@ local function calibrated(item, price, qty, bought, ahead, p, parts)
         return p
     end
     local log = math.log
-    local clipped = math.min(0.999, math.max(0.001, p))
+    -- The fits were made on the forecast as it was before M.likely.
+    local clipped = math.min(0.999, math.max(0.001, math.min(parts.top, parts.p * parts.fresh)))
     local z = b[1]
         + b[2] * log(clipped / (1 - clipped))
         + b[3] * log(qty)
@@ -2413,7 +2426,7 @@ local function calibrated(item, price, qty, bought, ahead, p, parts)
         z = z + b[7] * log(1 + s.hours) + b[8] * log(1 + (item.at - s.at) / 3600)
     end
     parts.calibrated = true
-    return 1 / (1 + math.exp(-math.min(60, math.max(-60, z))))
+    return M.likely(1 / (1 + math.exp(-math.min(60, math.max(-60, z)))))
 end
 
 -- Keep only the inputs a resale can ask for after the scan. The history is
@@ -2468,12 +2481,9 @@ function M.rateTail(rate, shelf, ahead, selling, trust, age)
     if ahead > 0 then
         tail = M.behind(tail, M.rateChances(shelf * trust, selling), ahead)
     end
-    if not age or age <= 0 then
-        return tail
-    end
     local fresh = M.freshness(age)
     return function(k)
-        return k <= 0 and 1 or tail(k) * fresh
+        return k <= 0 and 1 or M.likely(tail(k) * fresh)
     end
 end
 
@@ -3410,12 +3420,13 @@ function M.unitNet(id, kind, key, price)
 end
 
 -- What a post of `units` at `price` brings after the cut and the deposit, for the duration it would
--- go for (M.duration): net minus deposit, the net and the deposit.
+-- go for (M.duration): net minus deposit, the net, the deposit and that duration's hours.
 function M.auctionNet(id, kind, key, price, units)
     units = math.max(1, units or 1)
-    local deposit = M.postDeposit(id, kind, units, M.duration(key, units, price))
+    local d = M.duration(key, units, price)
+    local deposit = M.postDeposit(id, kind, units, d)
     local net = M.net(price, units)
-    return net - deposit, net, deposit
+    return net - deposit, net, deposit, M.env.durationHours(d)
 end
 
 -- Lowest legal listing price that returns `cost` for `qty` units after the cut.
