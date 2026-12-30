@@ -9,6 +9,21 @@ local F = ForeverFlip
 
 F.CHANGES = {
     {
+        version = "4.0.0-beta.1",
+        changed = { 1, 2, 3, 4, 5 },
+        lines = {
+            "Retail gear has a price, a Sale chance and stock of its own for each item level, and caged pets for each species.",
+            "Prices of gear start again on Retail, because the old ones mixed the levels. Run a full scan after the update.",
+            "Quick scan checks only the deals your filters show. The others stay listed as Quick until you check them.",
+            "Buying out an undercut takes one button that names each step and its price. Cancel stops it before you pay.",
+            "Post next also posts loot and crafted goods, after what you bought. Hide an item to keep it out.",
+            "The chat says what price your auction sold for. Settings, Alerts turns the line off.",
+            "The item tooltip says why Sell all leaves an item in your bags.",
+            "Settings, Scanning keeps a history of the last 12 scans you shared, received or imported.",
+            "Sync gets seven days of prices on Retail too. Choose your _retail_ folder there and press the prices button.",
+        },
+    },
+    {
         version = "3.9.0",
         lines = {
             "Deals lists fewer offers than 0x38, because a price far above the usual one no longer makes a deal.",

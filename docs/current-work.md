@@ -1,11 +1,14 @@
 # Current development status
 
-Updated 29 December 2026.
+Updated 30 December 2026.
 
 ## Releases
 
 The latest stable release is [Forever Flip 0x39](https://github.com/ErorNya/ForeverFlip/releases/tag/v3.9.0).
 In it the TOC and `Core/Util.lua` both declare `3.9.0`, as does Sync's `VERSION`.
+
+The current beta is **Forever Flip 0x40b + Sync 0xAHb** (`v4.0.0-beta.1`), with an unsigned Sync and the work listed below.
+The [announcement](../.github/announcements/4.0.0-beta.1.md) names what players should try.
 
 **Forever Flip 0x39 + Sync 0xAG** is the stable pair for `v3.9.0` of 29 December 2026. The downloads are `ForeverFlip-3.9.0.zip` and the public Sync,
 `ForeverFlipSync.exe` for Windows and `ForeverFlipSync-linux-x86_64` for Linux. Both Sync files are unsigned. The [changelog](../CHANGELOG.md)
@@ -32,7 +35,13 @@ uses the same names as the welcome page and Sync.
   steps when they are run.
 - The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
 
-## Since 0x39, not released, in-game checks open
+## In the 0x40 beta, not in a stable release
+
+The maintainer asked for this beta on 30 December with the checks below still open.
+
+- A review of the changes since 0x39 on 30 December found four faults of Retail gear saved without an item level, all from this beta's own change of keys (T254).
+  A way chosen in 0x39, AH or Vendor, no longer counted, so Sell all could sell what was meant for the auction house. A removed rule left its offers in Deals, a hidden
+  item stayed on the page until the next scan, and a rule typed by ID held for one level when the game loaded the item late. Each is fixed with a test. Not checked in the game.
 
 - Quick scan spent over 3 minutes on checks (T247), after the maintainer's report of 30 December. One exact check takes 1.1 to 1.3 seconds from start to
   start in the saved trace of 22 December, of which the answer is 0.15 seconds and the rest the server's throttle, so only fewer checks make it
