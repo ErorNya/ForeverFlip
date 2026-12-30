@@ -413,7 +413,7 @@ local OPTIONS = {
     { "alerts", "Sound and screen notice when a deal can be bought" },
     {
         "tellAuctions",
-        "A chat line when an auction of yours is undercut, and when a cancelled one is back in your bags",
+        "Chat lines when an auction of yours sells, is undercut or is back in your bags",
     },
     { "minimapButton", "A button on the minimap" },
 }

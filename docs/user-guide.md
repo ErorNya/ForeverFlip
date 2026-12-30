@@ -696,6 +696,11 @@ Buttons:
   Each cancel still costs the deposit. When the items are back from
   the mail, post them again with **Post next** or **Post all**.
 
+When a buyer is found, a chat line under the game's own names the price you listed at, before the auction house's cut, wherever you are:
+**Linen Bag sold for 12s 50c.** The game does not say how many units of a stack were bought, so a stack shows the price of one unit and of all. There is no
+line for an auction the addon has not seen in your list, and none for a sale in its last minute, which can be a bid.
+**Settings → Alerts → Chat lines about my auctions** turns it off.
+
 When an auction is marked sold, the sale is booked once with its real quantity and price. The
 profit is calculated against the average cost of your stock. The mail invoice later confirms it
 without booking it twice.

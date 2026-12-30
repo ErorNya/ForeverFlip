@@ -115,7 +115,7 @@ spend nothing.
 | `minProfit` | `100` | Minimum profit of a resale. |
 | `minROI` | `0.2` | Minimum resale return (profit / cost). |
 | `spendShare` | `0.8` | Share of the gold on hand one deal may use. |
-| `tellAuctions` | `true` | Chat lines when an auction is undercut or a cancelled one is back in the bags. |
+| `tellAuctions` | `true` | Chat lines when an auction sells, with its price, when one is undercut or a cancelled one is back in the bags. |
 | `sellMinReturn` | `0.05` | Minimum return on selling owned stock over the price paid. Lost deposits do not count. |
 | `itemShare` | `0.3` | Share of the gold one item may hold (stock plus the new resale). |
 | `duration` | `0` | `0` = Auto. Values 1 to 3 select a listing time from `auctionDurations` in ascending order. Changing this choice leaves the maximum used by Deals alone. |

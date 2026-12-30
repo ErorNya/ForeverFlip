@@ -366,6 +366,51 @@ local function tell(text)
     end
 end
 
+-- What the auction told as sold was listed at: { key, price = one unit, qty }, with `total` once the list
+-- shows it sold. The kept listings also answer away from the auction house. Without the ID the name
+-- answers when all its listings have one price and quantity.
+T.BID_END = 60
+local function listedAs(name, auctionID)
+    local id, now, found = auctionID and tostring(auctionID), clock(), nil
+    for _, snap in pairs(char().ownedSnapshots or {}) do
+        for rowID, row in pairs(snap.rows) do
+            if id == rowID or not id and name and string.lower(displayName(row.key)) == string.lower(name) then
+                -- A bid wins when the auction ends, and its amount is not the listed price.
+                if row.expires - now <= T.BID_END or found and (found.price ~= row.price or found.qty ~= row.qty) then
+                    return nil
+                end
+                found = row
+            end
+        end
+    end
+    if found or not id then
+        return found
+    end
+    for a in T.eachOwned() do
+        if a.auctionID == auctionID and a.sold and a.key and a.total then
+            return a
+        end
+    end
+end
+
+-- The game's line about a sale has no price, and its notice does not say how many units of a stack went.
+function T.tellSale(name, count, auctionID)
+    local row = listedAs(name, auctionID)
+    if not row then
+        return
+    end
+    local L, qty = F.Locale.text, count or (row.total or row.qty == 1) and row.qty
+    name = name or displayName(row.key)
+    if qty == 1 then
+        tell(string.format(L("%s sold for %s."), name, U.exactMoney(row.price)))
+    elseif qty then
+        tell(string.format(L("%s x%d sold for %s."), name, qty, U.exactMoney(row.total or row.price * qty)))
+    else
+        local all = U.exactMoney(row.price * row.qty)
+        tell(string.format(L("%s sold for %s each, %s if all %d went."), name, U.exactMoney(row.price), all, row.qty))
+    end
+end
+
 -- Units of the item in the bags. Gear by its ending: another one is not the cancelled auction.
 local function inBags(key, item, bags)
     if item.kind ~= "gear" then

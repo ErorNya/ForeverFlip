@@ -984,6 +984,10 @@ auction with `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`, `AUCTION_HOUSE_SHOW_NO
 with it. The chat line is still read for a client that sends it. A notice told both ways within two seconds
 (`T.NOTICE_PAIR`) counts once. With the auction ID an outbid or a win is matched to the bid on that auction, else by name.
 
+The notice of a sale has no price and, as far as other addons report, no quantity: a stack sends one notice per buyer with the same ID.
+`Trade.tellSale` takes the price from the auction's row in `ownedSnapshots` of any house, or from the list when that already shows it sold. A stack
+gets the price of one unit and of the whole stack. Within `T.BID_END` seconds of the auction's end no price is told, because a bid may have won it.
+
 ## Accounting
 
 `Data.lua`, separately for each character:

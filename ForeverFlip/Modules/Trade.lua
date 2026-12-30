@@ -1271,9 +1271,10 @@ function notices.won(name, count, auctionID)
         F.Bids.won(name, nil, nil, auctionID)
     end
 end
-function notices.sold()
+function notices.sold(name, count, auctionID)
     T.ownedDue = 0
     F.Log.sound("sold")
+    T.tellSale(name, count, auctionID)
     -- One greeting a year, after the game's own line about the sale.
     if F.db.settings.tellAuctions ~= false and F.Season.firstSale() then
         F.Log.add("trade", F.Locale.text("Merry Christmas. Your first sale of the day."), { chat = true })

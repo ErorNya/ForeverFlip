@@ -85,6 +85,85 @@ class SaleTests(unittest.TestCase):
         assert(F.Bids.liveDue == 0, 'so the list of bids is asked for')""")
 
 
+class SalePriceTests(unittest.TestCase):
+    """The notice names the item and the auction's ID. The price is the one this character listed it at."""
+
+    LISTED = BASE + """local scope = F.Engine.scope()
+    local function listed(id, key, price, qty, left, house)
+        house = house or scope
+        c.ownedSnapshots = c.ownedSnapshots or {}
+        c.ownedSnapshots[house] = c.ownedSnapshots[house] or { at = now, revision = 1, rows = {} }
+        c.ownedSnapshots[house].rows[tostring(id)] =
+            { key = key, price = price, qty = qty, expires = now + (left or 7200) }
+    end
+    local function told()
+        local out = {}
+        for _, line in ipairs(printed) do
+            if line:find('sold for', 1, true) then out[#out + 1] = line:match('^Forever Flip: (.*)$') end
+        end
+        printed = {}
+        return table.concat(out, ' / ')
+    end
+    local money = F.Util.exactMoney
+    printed = {}
+    """
+
+    def test_one_unit_names_its_price_to_the_copper(self):
+        run(self.LISTED + """listed(77, 'i:30', 123456, 1)
+        notice(N.AuctionSold, 'Linen Bag', 77)
+        assert(told() == 'Linen Bag sold for ' .. money(123456) .. '.')""")
+
+    def test_a_stack_names_the_unit_price_because_the_notice_has_no_quantity(self):
+        run(self.LISTED + """listed(77, 'c:10', 55, 20)
+        notice(N.AuctionSold, 'Linen Cloth', 77)
+        assert(told() == 'Linen Cloth sold for ' .. money(55) .. ' each, ' .. money(1100) .. ' if all 20 went.')""")
+
+    def test_a_quantity_in_the_notice_counts(self):
+        run(self.LISTED + """listed(77, 'c:10', 55, 20)
+        notice(N.AuctionSold, 'Linen Cloth (x5)', 77)
+        assert(told() == 'Linen Cloth x5 sold for ' .. money(275) .. '.')""")
+
+    def test_a_listing_of_another_house_and_a_hidden_name_are_found_by_the_auction(self):
+        run(self.LISTED + """listed(77, 'i:30', 900, 1, 7200, 'Realm-Neutral')
+        local hidden, secret = {}, F.Util.secret
+        F.Util.secret = function(v) return v == hidden or secret(v) end
+        notice(N.AuctionSold, hidden, 77)
+        assert(told() == 'Linen Bag sold for ' .. money(900) .. '.')""")
+
+    def test_the_list_that_came_before_the_notice_has_the_whole_sale(self):
+        run(self.LISTED + """owned = { { auctionID = 77, itemKey = { itemID = 10 }, quantity = 4, status = 1, buyoutAmount = 221 } }
+        T.onOwned(); printed = {}
+        notice(N.AuctionSold, 'Linen Cloth', 77)
+        assert(told() == 'Linen Cloth x4 sold for ' .. money(221) .. '.')""")
+
+    def test_an_unknown_auction_tells_no_price(self):
+        run(self.LISTED + """listed(77, 'i:30', 900, 1)
+        notice(N.AuctionSold, 'Linen Bag', 78)
+        assert(told() == '' and sounds() == 'sold')""")
+
+    def test_a_sale_at_the_end_can_be_a_bid_and_tells_no_price(self):
+        run(self.LISTED + """listed(77, 'i:30', 900, 1, 30)
+        notice(N.AuctionSold, 'Linen Bag', 77)
+        assert(told() == '')""")
+
+    def test_without_the_auction_the_name_tells_only_when_its_listings_agree(self):
+        run(self.LISTED + """listed(77, 'i:30', 900, 1); listed(78, 'i:30', 900, 1)
+        chat('A buyer has been found for your auction of Linen Bag.')
+        assert(told() == 'Linen Bag sold for ' .. money(900) .. '.')
+        now = now + 5; listed(79, 'i:30', 800, 1)
+        chat('A buyer has been found for your auction of Linen Bag.')
+        assert(told() == '', 'one of two prices')""")
+
+    def test_a_sale_told_both_ways_and_the_switch(self):
+        run(self.LISTED + """listed(77, 'i:30', 900, 1)
+        notice(N.AuctionSold, 'Linen Bag', 77)
+        chat('A buyer has been found for your auction of Linen Bag.')
+        assert(told() == 'Linen Bag sold for ' .. money(900) .. '.')
+        F.db.settings.tellAuctions = false; now = now + 5
+        notice(N.AuctionSold, 'Linen Bag', 77)
+        assert(told() == '' and sounds() == 'sold sold')""")
+
+
 class OutbidTests(unittest.TestCase):
     def test_an_outbid_finds_its_bid_by_the_auction(self):
         run(BASE + """bid(77); bid(78)

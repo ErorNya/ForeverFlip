@@ -1298,7 +1298,7 @@ function UI.createMessageSettings(p)
         "Errors, deals, sales and scan notes go to the Forever Flip tab of your chat. It is made once; if you close it, make it again here or with /ff log."
     )
     UI.logTabState = shown.note
-    choice(p, tab, "tellAuctions", "Chat lines about my auctions", "Undercuts and returned auctions")
+    choice(p, tab, "tellAuctions", "Chat lines about my auctions", "Sales, undercuts and returned auctions")
 
     local notices = block(p, "Auction notices", 1)
     choice(

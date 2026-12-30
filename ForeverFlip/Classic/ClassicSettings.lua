@@ -755,7 +755,7 @@ ForeverFlip.classicWindow(function()
             "tellAuctionsBox",
             "tellAuctions",
             "Chat lines about my auctions",
-            "Show a line when one of your auctions is undercut or returns to your bags."
+            "Show a line with the price when one of your auctions sells, and one when it is undercut or returns to your bags."
         )
         left.heading("Also in the general chat")
         UI.logEchoBoxes = {}

@@ -19,6 +19,11 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   last 12 scans you sent, offered, received or imported, with the number of items, the time and how many players asked for yours. It stays after
   a reload. The game does not tell whether a scan arrived whole, and on the realm channel one request can serve several players, so more of them
   may have it. The list starts with this version. Before, the page named only the scans received since the last login.
+- **The chat says what your auction sold for.** The game only tells that a buyer has been found. Now Forever Flip adds a line with the price,
+  such as **Linen Bag sold for 12s 50c**, also when you are away from the auction house. It is the price you listed at, before the auction
+  house takes its cut. The game does not say how many units of a stack were bought, so a stack shows the price of one and of all of them. The addon has to have seen
+  the auction in your list first, and it names no price for a sale in the auction's last minute, because that can be a bid. **Chat lines about my auctions**
+  on **Settings > Alerts** turns the line off together with the ones about undercuts and returned auctions.
 
 ### Changed
 

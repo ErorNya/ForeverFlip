@@ -65,6 +65,10 @@ uses the same names as the welcome page and Sync.
   settings, as the player suggested. Checked in pictures of both looks in English and Ukrainian. Not checked in the game.
 - A history of shared scans (T258), from the same player. **Shared scans** in the Sync status keeps the last 12 in `F.db.shareLog`. It counts who asked for
   a scan, from the answers older versions already give. Whether it arrived whole would need a new message between players and was left out. Not checked in the game.
+- The chat names the price of a sale (T259), a player's comment seen on 30 December. The game's notice brings the item's name and the auction's ID, so the price is
+  the one the auction was listed at. The game's own line stays as it is, because the client writes it itself and changing its text could taint it.
+  The line is on for everyone under the existing switch **Chat lines about my auctions**. Not checked in the game: whether the notice always has the
+  ID, and whether it says how many units of a stack went.
 
 ## New in 0x39 since 0x39b4, in-game checks open
 
