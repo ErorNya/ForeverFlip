@@ -2693,7 +2693,8 @@ end
 -- The route the player chose for an item both routes pay for (F.db.routeChoice[key], "auction" or
 -- "vendor"), or nil. Forever Flip does not choose between two good sales: the player does.
 function T.routeChoice(key)
-    local c = type(F.db.routeChoice) == "table" and F.db.routeChoice[key] or nil
+    local choices = F.db.routeChoice
+    local c = type(choices) == "table" and choices[U.covering(choices, key)] or nil
     return (c == "auction" or c == "vendor") and c or nil
 end
 
@@ -2705,8 +2706,12 @@ function T.setRouteChoice(key, way)
     if way and type(F.db.routeChoice) ~= "table" then
         F.db.routeChoice = {}
     end
-    if type(F.db.routeChoice) == "table" then
-        F.db.routeChoice[key] = way
+    local choices = F.db.routeChoice
+    if type(choices) == "table" then
+        if not way then
+            key = U.covering(choices, key)
+        end
+        choices[key] = way
     end
 end
 

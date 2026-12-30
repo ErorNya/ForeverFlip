@@ -32,8 +32,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 - **Retail gear has a price for each item level.** A vest at 610 and one at 623 shared one price, one sale chance and one place in your stock, so a
   cheap low one looked like a deal on the other. Scans, deals, Buy, Selling and tooltips now keep them apart and write the level after the name.
   Caged pets are kept apart by species in the same way. What you saved before stays: your stock and listings move to the level the game shows
-  in your bags and auctions, and an item on your shopping list or among the hidden ones still means every level. Prices of gear start again on
-  Retail, because the old ones mixed the levels. WoW Forever is unchanged.
+  in your bags and auctions, and an item on your shopping list, among the hidden ones or with **AH** or **Vendor** chosen on Selling still means every level. Prices of gear
+  start again on Retail, because the old ones mixed the levels. WoW Forever is unchanged.
 - **Quick scan checks only the deals your filters show.** The auction house lets one check through in a little over a second, so a scan
   that found 163 items spent more than 3 minutes on them, most of them below your Minimum sale chance or over your Maximum deal cost. Those
   now stay unchecked as **Quick** and give no deal notice. Relax the filter to see them, and choose one or press **Check all** to check it.

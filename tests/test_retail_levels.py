@@ -180,6 +180,56 @@ class Lists(unittest.TestCase):
         S.find('81',function(key) found=key end)
         assert(found==U.key('gear',81,'Oilskin Vest'),tostring(found))""")
 
+    def test_an_id_of_an_item_the_game_loads_late_is_for_all_levels_too(self):
+        run(RETAIL + """local S,keyFor=F.Shopping,F.AH.keyFor
+        local loaded,found
+        F.AH.keyFor=function(...) if loaded then return keyFor(...) end end
+        S.find('81',function(key) found=key end)
+        assert(not found and S.lookup)
+        loaded=true; S.step()
+        assert(found==U.key('gear',81,'Oilskin Vest'),tostring(found))""")
+
+    def test_a_removed_rule_takes_its_offers_at_every_level(self):
+        setup = SCAN + """local S,D=F.Shopping,F.Deals
+        local whole=U.key('gear',81,'Oilskin Vest')
+        local function offered(key) local d=D.get(key,'all'); return d and D.route(d,'shop') end
+        assert(S.add(whole,25000,nil,'Oilskin Vest'))
+        """
+        run(setup + """fullScan()
+        assert(offered(LOW),'listed under its level')
+        S.remove(whole)
+        assert(not offered(LOW),'the offer of a removed rule stayed')""")
+        run(setup + """S.add(LOW,25000,nil,'Oilskin Vest')
+        fullScan()
+        S.remove(whole)
+        assert(offered(LOW),'the rule for one level keeps its offer')""")
+
+    def test_an_item_hidden_at_every_level_leaves_the_pages_at_once(self):
+        run(SCAN + """local S,D=F.Shopping,F.Deals
+        local whole=U.key('gear',81,'Oilskin Vest')
+        S.add(whole,25000,nil,'Oilskin Vest')
+        fullScan()
+        assert(D.get(LOW,'all'))
+        F.Sniper.putBack(LOW); F.Bids.offers[LOW]={}; F.Bids.offers['g:82:@610']={}
+        S.block(whole,'Oilskin Vest')
+        assert(not D.get(LOW,'all'),'its deal stayed on the list')
+        for _,c in ipairs(F.Sniper.candidates) do assert(c.key~=LOW,'still waits for a check') end
+        assert(not F.Bids.offers[LOW] and F.Bids.offers['g:82:@610'],'other items keep their bids')""")
+
+    def test_a_way_chosen_before_holds_for_every_level(self):
+        run(RETAIL + """local T=F.Trade
+        local whole=U.key('gear',81,'Oilskin Vest')
+        putBag(0,1,81,1,'Oilskin Vest@610')
+        T.sellWay=function() return 'vendor',nil,{auctionUnits=0,vendorUnits=1} end
+        local function offered() for _,v in ipairs(T.vendorSellList()) do if v.key==LOW then return true end end end
+        assert(offered())
+        F.db.routeChoice={[whole]='auction'}
+        assert(T.routeChoice(LOW)=='auction' and not offered(),'the merchant took what was chosen for the auction house')
+        T.setRouteChoice(HIGH,'vendor')
+        assert(T.routeChoice(HIGH)=='vendor' and T.routeChoice(LOW)=='auction','a level can have its own')
+        T.setRouteChoice(LOW,nil)
+        assert(not T.routeChoice(LOW) and offered(),'the reset takes the old choice back')""")
+
 
 class OldSaves(unittest.TestCase):
     def test_the_name_behind_the_level_goes_at_the_login_and_only_once(self):

@@ -63,12 +63,13 @@ function S.find(text, done)
         id = link and tonumber(link:match("item:(%d+)"))
     end
     if id then
+        -- A name or an ID says no item level: the rule is for all of them.
+        local whole = not text:find("|h", 1, true)
         local key, name = byID(id, link)
         if key then
-            -- A name or an ID says no item level: the rule is for all of them.
-            return done(text:find("|h", 1, true) and key or U.wholeKey(key), name)
+            return done(whole and U.wholeKey(key) or key, name)
         end
-        S.lookup = { id = id, link = link, done = done, at = F.Engine.clock() }
+        S.lookup = { id = id, link = link, whole = whole, done = done, at = F.Engine.clock() }
     elseif F.AH.isOpen() and F.AH.canBrowse() then
         S.lookup = { text = text, done = done, at = F.Engine.clock(), pages = 1 }
     else
@@ -146,7 +147,7 @@ function S.step()
     if p.id then
         local key, name = byID(p.id, p.link)
         if key then
-            finish(key, name)
+            finish(p.whole and U.wholeKey(key) or key, name)
         end
     elseif not p.sent or not F.AH.ownsQuery(p) then
         if p.sent then
@@ -514,11 +515,27 @@ function S.bought(key, qty, strategy, op)
     end
 end
 
+-- `key`, and the keys of `rows` it stands for: an entry without a Retail item level holds for each level, while
+-- what was found for it is kept under the key of its own level.
+local function covered(key, rows)
+    local out, entry = { key }, { [key] = true }
+    for _, row in ipairs(rows) do
+        if row.key ~= key and U.covering(entry, row.key) == key then
+            out[#out + 1] = row.key
+        end
+    end
+    return out
+end
+
 function S.remove(key)
     key = U.covering(list(), key)
     list()[key] = nil
     S.checked[key] = nil
-    F.Deals.removeShop(key)
+    for _, k in ipairs(covered(key, F.Deals.list)) do
+        if k == key or not S.saved(k) then
+            F.Deals.removeShop(k)
+        end
+    end
     F.Engine.changed()
 end
 
@@ -811,9 +828,19 @@ function S.block(key, name, origin)
     end
     blockedList()[key] = name or key
     S.revision = (S.revision or 0) + 1
-    F.Deals.remove(key)
-    F.Sniper.forget(key)
-    F.Bids.offers[key] = nil -- shown again, the item is checked before a bid
+    for _, k in ipairs(covered(key, F.Deals.list)) do
+        F.Deals.remove(k)
+    end
+    for _, k in ipairs(covered(key, F.Sniper.candidates)) do
+        F.Sniper.forget(k)
+    end
+    local bids = {}
+    for k in pairs(F.Bids.offers) do
+        bids[#bids + 1] = { key = k }
+    end
+    for _, k in ipairs(covered(key, bids)) do
+        F.Bids.offers[k] = nil -- shown again, the item is checked before a bid
+    end
     F.Engine.changed()
 end
 
