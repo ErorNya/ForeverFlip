@@ -2323,7 +2323,113 @@ local ADVICE = {
 }
 local BANNER, OPTIONS, OPTION = 42.1, 5, 21.95
 UI.FIGHT_PAUSE = 0.7
-UI.UCARD = 260.6
+UI.UCARD, UI.ORDER_CARD = 260.6, 125.1
+
+-- What the order still buys by the lots last read, cheapest first. A gear deal holds only the auctions of its
+-- lowest price, so its own total left the dearer ones out.
+local function orderRest(entry, rows)
+    local units, cost = 0, 0
+    for _, row in ipairs(rows) do
+        local take = row.unit <= entry.max and math.min(row.qty or 1, entry.qty - units) or 0
+        units, cost = units + take, cost + take * row.unit
+    end
+    return units, cost
+end
+
+-- The buy-out under way (T.fightOrder) as both looks show it, nil without one. `plan`: the selected
+-- auction's. step.open says that the order's item stands in the panel: only then does the step button buy.
+function UI.fightStep(plan)
+    local state, from = F.Trade.fightOrderState()
+    if (state ~= nil) ~= (UI.fightRuns or false) then
+        UI.fightRuns, UI.fightTurned = state ~= nil, GetTime()
+    end
+    if not state then
+        UI.fightOpen = nil
+        return nil
+    end
+    local job = F.Trade.fightOrder
+    local single = U.parseKey(job.key).kind ~= "commodity"
+    local op = from == F.Trade.op and from
+    local deal = F.Deals.forPurchase(job.key, "shop")
+    deal = deal and deal.order and deal or nil
+    UI.fightOpen = plan and plan.key == job.key or UI.fightSelected == job.auctionID
+    local entry = F.Shopping.orderEntry(job.key)
+    local step = {
+        job = job,
+        state = state,
+        open = UI.fightOpen,
+        single = single,
+        enabled = F.Trade.fightOrderClickable(),
+        units = entry.qty,
+    }
+    step.bought = job.units - step.units
+    if op and not single then
+        step.units, step.cost, step.final = op.qty, op.cost, state ~= "asking"
+    elseif deal and single and deal.rows then
+        step.units, step.cost = orderRest(entry, deal.rows)
+    elseif deal then
+        step.units, step.cost = deal.qty, deal.cost
+    elseif step.bought == 0 then
+        step.cost = job.cost
+    end
+    if state == "checking" then
+        step.caption, step.hint = L("Checking..."), L("Reading the cheaper auctions again before you buy.")
+    elseif state == "asking" then
+        step.caption, step.hint =
+            L("Asking the price..."), L("The auction house works out the final price. Nothing is bought yet.")
+    elseif state == "confirm" then
+        step.caption = L("Confirm") .. " " .. U.tradeMoney(op.cost)
+        step.hint = L("This is the final price. Confirm pays it.")
+    elseif state == "buying" then
+        step.caption, step.hint = L("Buying…"), L("Buying: waiting for the auction house...")
+    elseif state == "recheck" then
+        step.caption = L("Check again")
+        step.hint = job.limited and L("Your gold or your limits do not allow these units now.")
+            or L("The last check is too old or got no answer.")
+    elseif from then
+        local units, cost = UI.common.purchaseLot(from)
+        step.caption = string.format(L("Buy %d for %s"), units or step.units, U.tradeMoney(cost or step.cost))
+        step.hint = single and L("Each click buys one auction, the cheapest first.")
+            or L("A click asks for the final price. Nothing is bought yet.")
+    else
+        step.caption, step.hint = L("One moment…"), L("The auction house is busy for a moment.")
+    end
+    return step
+end
+
+-- The buttons change places when a buy-out starts or ends: the second click of a double click was meant for
+-- the one that stood there.
+function UI.fightPaused()
+    return GetTime() - (UI.fightTurned or 0) < UI.FIGHT_PAUSE
+end
+
+-- Answer next, which carries a running buy-out on while its item is open. With another one open, or none,
+-- the click only leads back to it: the price it would pay is not in sight.
+function UI.fightClick()
+    local job = F.Trade.fightOrderActive()
+    local why
+    if (job ~= nil) == (UI.fightRuns or false) and not UI.fightPaused() then
+        if job and UI.fightOpen then
+            why = select(2, F.Trade.fightOrderClick())
+        elseif not job then
+            why = select(2, F.Trade.fightNext())
+            job = F.Trade.fightOrder
+        end
+        if job then
+            UI.fightSelected, UI.fightReveal, UI.fightClosed = job.auctionID, job.auctionID, nil
+        end
+        F.Engine.notify(why)
+    end
+    UI.refresh()
+end
+
+function UI.fightCancelClick()
+    local _, why = F.Trade.fightOrderCancel()
+    if why then
+        F.Engine.notify(why)
+    end
+    UI.refresh()
+end
 
 function UI.createUndercuts(p)
     local T = UI.theme
@@ -2380,8 +2486,9 @@ function UI.createUndercuts(p)
     local body = CreateFrame("Frame", nil, card)
     body:SetAllPoints(card)
     card.body = body
+    local holder = body
     local function line(font, x, y, right)
-        local fs = text(body, "GameFontHighlightSmall")
+        local fs = text(holder, "GameFontHighlightSmall")
         fs:SetFontObject(font)
         fs:SetPoint("LEFT", card, "TOPLEFT", x, -y + T.TEXT_LIFT)
         if right then
@@ -2427,6 +2534,18 @@ function UI.createUndercuts(p)
     local rule = T.rect(body, "ARTWORK", 0, C.hair)
     T.panelRule(rule, card, 35.5, 12.3)
     card.rule = rule
+    -- Under the head: the ways out with what they are worth, or the figures of the buy-out under way.
+    card.answers = CreateFrame("Frame", nil, body)
+    card.answers:SetAllPoints(card)
+    holder = card.answers
+    card.order = T.kpis(body, {
+        { "layers", L("Units"), "word" },
+        { "coins", L("Avg each"), "word" },
+        { "wallet", L("Estimated total"), "amber" },
+        { "tag", L("Sell at"), "green" },
+    }, UI.KPI_HEIGHT)
+    card.order:SetPoint("TOPLEFT", card, "TOPLEFT", 12.3, -47.8)
+    card.order:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12.3, -47.8)
     card.facts = {}
     for i, caption in ipairs({ "Sales", "Rivals", "Unsold", "Cancel cost" }) do
         local y = i % 2 == 1 and 49.8 or 67.9
@@ -2457,7 +2576,7 @@ function UI.createUndercuts(p)
     end
     card.costs = line(T.text("ForeverFlipDetailCosts", 11.4, C.soft), 12.3, 85.9, 928)
     -- Every answer with what it is worth.
-    local head = T.rect(body, "BACKGROUND", 2, C.head)
+    local head = T.rect(holder, "BACKGROUND", 2, C.head)
     head:SetPoint("TOPLEFT", card, "TOPLEFT", 12.3, -99.8)
     head:SetSize(915.7, OPTION)
     local captions = T.tracked("ForeverFlipHeadCaps", 9.2, C.muted)
@@ -2468,7 +2587,7 @@ function UI.createUndercuts(p)
     worth:SetText(T.caps(L("Value")))
     card.options = {}
     for i = 1, OPTIONS do
-        local r = CreateFrame("Frame", nil, body)
+        local r = CreateFrame("Frame", nil, holder)
         r:SetSize(915.7, OPTION)
         r:SetPoint("TOPLEFT", card, "TOPLEFT", 12.3, -99.8 - i * OPTION)
         r.back = T.rect(r, "BACKGROUND", 1, C.advised, 0.106)
@@ -2522,23 +2641,14 @@ function UI.createUndercuts(p)
         local b = button(bar, ADVICE[id][2], 87, function()
             -- The panel moved to the next auction under the pointer: the second click of a double
             -- click was meant for the one just answered.
-            if UI.fightMoved and GetTime() - UI.fightMoved < UI.FIGHT_PAUSE then
+            if UI.fightPaused() or UI.fightMoved and GetTime() - UI.fightMoved < UI.FIGHT_PAUSE then
                 return
             end
-            local job = F.Trade.fightOrderActive()
             for _, plan in ipairs(F.Trade.fightPlans()) do
                 if plan.auction.auctionID == UI.fightSelected then
-                    if job and id == "buyout" then
-                        -- One buy-out runs at a time: the button carries it on (as Answer next does)
-                        -- for its own item only; another item's would replace it, nothing bought.
-                        if plan.key == job.key then
-                            F.Trade.fightOrderClick()
-                        end
-                    else
-                        local _, why = F.Trade.fight(plan, id)
-                        if why then
-                            F.Engine.notify(why)
-                        end
+                    local _, why = F.Trade.fight(plan, id)
+                    if why then
+                        F.Engine.notify(why)
                     end
                 end
             end
@@ -2550,10 +2660,14 @@ function UI.createUndercuts(p)
         UI.fightButtons[id] = b
         left[#left + 1] = b
     end
-    UI.fightNext = button(bar, "Answer next", 117, function()
-        local _, why = F.Trade.fightNext()
-        F.Engine.notify(why)
-    end)
+    -- In the place of the answers while the buy-out of the open item runs.
+    UI.fightCancel = button(bar, "Cancel", 87, UI.fightCancelClick)
+    UI.barButton(UI.fightCancel)
+    UI.fightCancel.labelHeight = 28.1
+    UI.fightCancel.fitWidth()
+    UI.fightCancel:Hide()
+    left[#left + 1] = UI.fightCancel
+    UI.fightNext = button(bar, "Answer next", 117, UI.fightClick)
     UI.barButton(UI.fightNext, true)
     UI.fightNext.labelHeight, UI.fightNext.minWidth = 28.1, 136.1
     UI.fightNext.fitWidth()
@@ -2645,14 +2759,50 @@ local function optionNote(plan, o)
     return L("Cancel and sell to a merchant immediately.")
 end
 
-local function fightDetails(plan, measured)
+-- The head of the panel: the item and how it stands, at the left.
+local function fightHead(key, link, note)
+    local card, item = UI.fightCard, U.parseKey(key)
+    local name = nameOf(key, link)
+    local id = item and item.id
+    card.owner.historyID = id
+    card.icon:SetTexture(icon(id))
+    card.title:SetText(U.linkName(name) or name)
+    card.count:SetText(note)
+end
+
+-- The figures of the buy-out under way. The total is an estimate until the auction house has named it.
+local function orderDetails(step, said)
+    local card, job = UI.fightCard, step.job
+    fightHead(job.key, job.link, UI.C.info .. L("buy out running") .. "|r")
+    card.metrics:SetText("")
+    local tiles, cost = card.order.tiles, step.cost
+    local progress = (step.single and job.units > 1 or step.bought > 0)
+        and string.format(L("Bought %d of %d"), step.bought, job.units)
+    tiles[1]:set(tostring(step.units), nil, progress)
+    tiles[2]:set(cost and UI.averageCost({ qty = step.units, cost = cost }, U.tileMoney) or "—")
+    tiles[3].label:SetText(UI.theme.caps(L(step.final and "Final total" or "Estimated total")))
+    tiles[3]:set(cost and U.tileMoney(cost) or "—", step.final and UI.theme.rgb.amber or nil)
+    local gain = cost and F.Market.net(job.resell, step.units) - cost
+    local resale = gain and (gain < 0 and UI.theme.minus() or "") .. U.noteMoney(math.abs(gain))
+    tiles[4]:set(U.tileMoney(job.resell), nil, gain and string.format(L("%s on resale if sold"), resale))
+    for _, tile in ipairs(tiles) do
+        said[#said + 1] = tile.label:GetText() .. "    " .. tile.value:GetText() .. "    " .. tile.sub:GetText()
+    end
+    said[#said + 1] = step.hint
+end
+
+local function fightDetails(plan, measured, step)
     local card, said = UI.fightCard, UI.fightBox.lines
     for i = #said, 1, -1 do
         said[i] = nil
     end
     UI.fightFoot.note:SetText(measured or "")
-    if not plan then
-        card.prompt:SetText(L("Select an item to compare your options."))
+    UI.fightBar.say(step and step.open and step.hint or "")
+    if step and step.open then
+        orderDetails(step, said)
+        return
+    elseif not plan then
+        card.prompt:SetText(L(step and "A buy out is running." or "Select an item to compare your options."))
         return
     end
     local function say(fs, shown)
@@ -2662,13 +2812,7 @@ local function fightDetails(plan, measured)
         end
     end
     local a = plan.auction
-    local name = nameOf(plan.key, a.link)
-    local item = U.parseKey(plan.key)
-    local id = item and item.id
-    card.owner.historyID = id
-    card.icon:SetTexture(icon(id))
-    card.title:SetText(U.linkName(name) or name)
-    card.count:SetText("× " .. (a.qty or 1))
+    fightHead(plan.key, a.link, "× " .. (a.qty or 1))
     local function quiet(caption)
         return UI.C.dim .. caption .. "|r"
     end
@@ -2739,7 +2883,7 @@ local function fightDetails(plan, measured)
         local o = plan.options[i]
         r:SetShown(o ~= nil)
         if o then
-            local best = plan.best == o and not plan.ordering
+            local best = plan.best == o
             local caption = L(ADVICE[o.id][2])
             r.name:SetText(best and UI.C.good .. caption .. "   " .. L("(advised)") .. "|r" or caption)
             local value = o.blocked and L("not offered") or U.finite(o.ev) and U.money(math.floor(o.ev)) or "—"
@@ -2754,23 +2898,18 @@ local function fightDetails(plan, measured)
     end
     say(
         card.note,
-        plan.ordering
-                and UI.C.info .. string.format(
-                    L("Buy out in progress • %d cheaper units. Press Buy out again to continue."),
-                    (plan.buyout and plan.buyout.units) or 0
-                ) .. "|r"
-            or plan.verdict == "wait" and L(
-                "Answer next skips auctions where waiting is advised. You can still choose another action."
-            )
+        plan.verdict == "wait"
+                and L("Answer next skips auctions where waiting is advised. You can still choose another action.")
             or ""
     )
 end
 
--- The panel under the list: whole with a plan, one line without one, and gone with the buttons when
--- nobody is below the player. Returns true when the list's room changed.
-local function placeFight(selected, none)
+-- The panel under the list: whole with a plan, the order's figures while its buy-out is open, one line
+-- without either, and gone with the buttons when nobody is below the player. Returns true when the
+-- list's room changed.
+local function placeFight(selected, none, ordered)
     local card, list = UI.fightCard, UI.fightList
-    local height = none and 0 or selected and UI.UCARD or 54
+    local height = none and 0 or ordered and UI.ORDER_CARD or selected and UI.UCARD or 54
     if rawget(card, "activeHeight") == height then
         return false
     end
@@ -2778,17 +2917,21 @@ local function placeFight(selected, none)
     card:SetShown(not none)
     UI.fightBar:SetShown(not none)
     for _, b in pairs(UI.fightButtons) do
-        b:SetShown(not none)
+        b:SetShown(not none and not ordered)
     end
+    UI.fightCancel:SetShown(not none and ordered)
     UI.fightNext:SetShown(not none)
     if none then
         list:SetPoint("BOTTOMRIGHT", list:GetParent(), "BOTTOMRIGHT", 0, 0)
         return true
     end
+    local whole = ordered or selected ~= nil
     card:SetHeight(height)
-    card.body:SetShown(selected ~= nil)
-    card.close:SetShown(selected ~= nil)
-    card.prompt:SetShown(not selected)
+    card.body:SetShown(whole)
+    card.answers:SetShown(not ordered)
+    card.order:SetShown(ordered)
+    card.close:SetShown(whole)
+    card.prompt:SetShown(not whole)
     list:SetPoint("BOTTOMRIGHT", card, "TOPRIGHT", 0, UI.PAGE_GAP)
     return true
 end
@@ -2833,9 +2976,11 @@ function UI.refreshUndercuts()
             })[column]
         end)
     end
-    -- The panel opens on the first row until the player closes it.
+    -- The panel opens on the first row until the player closes it. A raise cancels its own auction, so the
+    -- buy-out it started has no row and keeps the panel by its number.
     local shown
-    if not selected then
+    local step = UI.fightStep(selected)
+    if not selected and not (step and step.open) then
         local answered = UI.fightSelected ~= nil
         UI.fightSelected = nil
         if #ordered == 0 then
@@ -2846,10 +2991,11 @@ function UI.refreshUndercuts()
             UI.fightSelected = selected.auction.auctionID
             UI.fightMoved = answered and GetTime() or nil
         end
+        step = UI.fightStep(selected)
     end
     -- The rows show the sorted part in view, over what the panel leaves; the counts below stay over
     -- every plan.
-    if placeFight(selected, #ordered == 0) or not shown then
+    if placeFight(selected, #ordered == 0 and not step, step ~= nil and step.open) or not shown then
         shown = sorted()
     end
     if UI.fightReveal then
@@ -2911,7 +3057,7 @@ function UI.refreshUndercuts()
         local a = plan.auction
         return a.qty, a.total or a.price and a.price * a.qty
     end)
-    fightDetails(selected, measured)
+    fightDetails(selected, measured, step)
     -- The war bar: the items whose rivals answer within hours, in red; else how many are undercut.
     local wars, first = 0, nil
     for _, plan in ipairs(plans) do
@@ -2942,18 +3088,17 @@ function UI.refreshUndercuts()
         )
     end
     -- Every offered way out stays clickable, whatever is advised (the advice is a recommendation, not
-    -- a lock). One buy-out runs at a time, so while a job runs only its own item's "buy out" goes on:
-    -- a click acts on the selection, and another item's would replace the order that is running.
-    local job = F.Trade.fightOrderActive()
+    -- a lock). One buy-out runs at a time: another item's would take the place of the running one.
     for id, b in pairs(UI.fightButtons) do
         local o = selected and selected[id]
         local offers = o ~= nil and not o.blocked and (id == "wait" or F.Trade.wayReady())
-        if job and id == "buyout" then
-            offers = selected ~= nil and selected.key == job.key and F.Trade.fightOrderClickable()
+        if step and (id == "buyout" or id == "raise") then
+            offers = false
         end
         b:SetEnabled(offers or false)
     end
     -- DEV log: why a way out cannot be clicked, once per change of the selection or of its state.
+    local job = step and step.job
     if selected then
         local why = {}
         for _, id in ipairs({ "wait", "undercut", "buyout", "raise", "vendor" }) do
@@ -2983,15 +3128,16 @@ function UI.refreshUndercuts()
             )
         end
     end
-    UI.fightNext:SetText(L("Answer next") .. " (" .. act .. ")")
-    UI.layoutFightBar()
-    UI.fightNext:SetEnabled(
-        act > 0
-            and (
-                F.Trade.fightOrderActive() and F.Trade.fightOrderClickable()
-                or not F.Trade.fightOrderActive() and F.Trade.wayReady()
-            )
+    UI.fightNext:SetText(
+        step and (step.open and step.caption or L("Back to the buy out")) or L("Answer next") .. " (" .. act .. ")"
     )
+    UI.fightCancel:SetEnabled(step ~= nil and step.state ~= "buying")
+    UI.layoutFightBar()
+    if step then
+        UI.fightNext:SetEnabled(not step.open or step.enabled)
+    else
+        UI.fightNext:SetEnabled(act > 0 and F.Trade.wayReady())
+    end
 end
 
 -- The hover of Cancel auction: what the click gives up, before it is made.

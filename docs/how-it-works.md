@@ -798,8 +798,15 @@ Deals can show provisional finds immediately. The item key of a browse row carri
 ending (`itemSuffix`), so a gear price is judged against that ending's history alone (`Sniper`, `rowKeys`).
 If the row has no number, or one without a name in this client, the price could belong to several endings and
 only a vendor deal can appear before verification. Once the last page arrives and all rows have
-been evaluated, the addon checks up to 200 highest-ranked candidates by exact search. A better
-score moves a key up the queue without duplicating it. Buying still requires a fresh exact check.
+been evaluated, the addon takes the finds no page of Deals shows out of the queue (`Sniper`, `siftQuick`):
+Minimum sale chance, Maximum deal cost, resales with limited data, the kinds of items switched off and, with
+that setting on, the limits of the profile. The rest, up to the 200 highest-ranked, get an exact search each.
+The server lets one through in about 1.2 seconds (measured on WoW Forever, 22 December 2026), so a scan with
+163 finds took over 3 minutes while the filters hid most of them. Items of the shopping list, of an order or
+a trip and the chosen row are always checked. A find left out stays listed as **Quick** and is checked when
+the player chooses it or runs Check all. A find that makes no deal from one unit is judged by the Sale chance
+of one unit at the price it would sell for. A better score moves a key up the queue without duplicating it.
+Buying still requires a fresh exact check.
 
 The scan finishes when candidates, queued searches, active checks and background retries have
 cleared. Browsing and verification each have a 3-minute limit, excluding player pauses shown in

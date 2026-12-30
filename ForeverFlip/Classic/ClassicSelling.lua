@@ -667,41 +667,56 @@ ForeverFlip.classicWindow(function()
         UI.fightBox = UI.scrollText(bar, 7, 6, 26)
         UI.fightText = UI.fightBox.text
         UI.fightButtons = {}
-        local last
         for _, id in ipairs({ "wait", "undercut", "buyout", "raise", "vendor" }) do
             local b = button(bar, OPTION[id][2], 96, function()
-                local job = F.Trade.fightOrderActive()
+                -- The buy out button carries the running one on while its item is open.
+                if id == "buyout" and UI.fightRuns and UI.fightOpen then
+                    UI.fightClick()
+                    return
+                elseif UI.fightPaused() then
+                    return
+                end
                 for _, plan in ipairs(F.Trade.fightPlans()) do
                     if plan.auction.auctionID == UI.fightSelected then
-                        if job and id == "buyout" then
-                            -- One buy-out runs at a time: the button carries it on (as Answer next does)
-                            -- for its own item only; another item's would replace it, nothing bought.
-                            if plan.key == job.key then
-                                F.Trade.fightOrderClick()
-                            end
-                        else
-                            local _, why = F.Trade.fight(plan, id)
-                            if why then
-                                F.Engine.notify(why)
-                            end
+                        local _, why = F.Trade.fight(plan, id)
+                        if why then
+                            F.Engine.notify(why)
                         end
                     end
                 end
                 UI.refresh()
             end)
-            if last then
-                b:SetPoint("LEFT", last, "RIGHT", 4, 0)
-            else
-                b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
-            end
             UI.fightButtons[id] = b
-            last = b
         end
-        UI.fightNext = button(bar, "Answer next", 130, function()
-            local _, why = F.Trade.fightNext()
-            F.Engine.notify(why)
-        end)
+        UI.fightCancel = button(bar, "Cancel", 96, UI.fightCancelClick)
+        UI.fightCancel:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
+        UI.fightNext = button(bar, "Answer next", 130, UI.fightClick)
         UI.fightNext:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -6, 4)
+        local ordered
+        -- While the buy-out of the open item runs, its step with the price and Cancel stand alone.
+        function UI.layoutFight(open)
+            if open == ordered then
+                return
+            end
+            ordered = open
+            local last
+            for _, id in ipairs({ "wait", "undercut", "buyout", "raise", "vendor" }) do
+                local b = UI.fightButtons[id]
+                b:SetShown(not open or id == "buyout")
+                b:ClearAllPoints()
+                if open then
+                    b:SetPoint("LEFT", UI.fightCancel, "RIGHT", 4, 0)
+                elseif last then
+                    b:SetPoint("LEFT", last, "RIGHT", 4, 0)
+                else
+                    b:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 6, 4)
+                end
+                last = b
+            end
+            UI.fightButtons.buyout:SetWidth(open and 230 or 96)
+            UI.fightCancel:SetShown(open)
+        end
+        UI.layoutFight(false)
     end
 
     local function percent(p)
@@ -930,6 +945,9 @@ ForeverFlip.classicWindow(function()
                 selected = plan
             end
         end
+        local step = UI.fightStep(selected)
+        local open = step ~= nil and step.open
+        UI.layoutFight(open)
         -- The rows show the sorted part in view; the counts below stay over every plan.
         local shown = UI.undercutTable.sort(plans, function(plan, column)
             local a = plan.auction
@@ -987,7 +1005,17 @@ ForeverFlip.classicWindow(function()
             empty:Hide()
         end
         local lines = {}
-        if selected then
+        if open then
+            local job = step.job
+            lines[1], lines[2] = gold(nameOf(job.key, job.link)), step.hint
+            if step.cost then
+                lines[3] = UI.quoteText({ qty = step.units, cost = step.cost })
+            end
+            lines[#lines + 1] = L("Sell at") .. " " .. U.money(job.resell)
+            if step.bought > 0 then
+                lines[#lines + 1] = string.format(L("Bought %d of %d"), step.bought, job.units)
+            end
+        elseif selected then
             lines = situationLines(selected)
             for _, o in ipairs(selected.options) do
                 for _, line in ipairs(optionLines(selected, o)) do
@@ -997,16 +1025,7 @@ ForeverFlip.classicWindow(function()
             -- Why Answer next has nothing to do when the advice is "wait": the button is not blocked,
             -- there is simply no action it would take (waiting is the action). Said in words, since a
             -- count of 0 next to a list of undercuts otherwise reads as a broken button.
-            if selected.ordering then
-                lines[#lines + 1] = UI.C.info
-                    .. string.format(
-                        L(
-                            "A buy out of this auction is running: %d cheaper units are on the shopping list. Press buy out again for the next one; the row leaves this list once it is done."
-                        ),
-                        (selected.buyout and selected.buyout.units) or 0
-                    )
-                    .. "|r"
-            elseif selected.verdict == "wait" then
+            if selected.verdict == "wait" then
                 lines[#lines + 1] = UI.C.dim
                     .. L(
                         "Answer next leaves this one alone: keeping it is what pays most, and it takes only the auctions whose advice is an action (undercut, buy out, raise, a merchant). The buttons above work whichever is advised, if you prefer another way out."
@@ -1022,20 +1041,21 @@ ForeverFlip.classicWindow(function()
             lines[1] = L("Anti-undercut: when another seller lists your item cheaper, every way out is priced")
             lines[2] = L("from the measured sales (wait, undercut, buy out, raise, a merchant), and you choose.")
         end
-        UI.fightBox.set(lines, selected and selected.auction.auctionID or #plans)
+        UI.fightBox.set(lines, open and "order" or selected and selected.auction.auctionID or #plans)
         -- Every offered way out stays clickable, whatever is advised (the advice is a recommendation, not
-        -- a lock). One buy-out runs at a time, so while a job runs only its own item's "buy out" goes on:
-        -- a click acts on the selection, and another item's would replace the order that is running.
-        local job = F.Trade.fightOrderActive()
+        -- a lock). One buy-out runs at a time: another item's would take the place of the running one.
         for id, b in pairs(UI.fightButtons) do
             local o = selected and selected[id]
             local offers = o ~= nil and not o.blocked and (id == "wait" or F.Trade.wayReady())
-            if job and id == "buyout" then
-                offers = selected ~= nil and selected.key == job.key and F.Trade.fightOrderClickable()
+            if step and (id == "buyout" or id == "raise") then
+                offers = open and step.enabled
             end
             b:SetEnabled(offers or false)
         end
+        UI.fightButtons.buyout:SetText(open and step.caption or L(OPTION.buyout[2]))
+        UI.fightCancel:SetEnabled(step ~= nil and step.state ~= "buying")
         -- DEV log: why a way out cannot be clicked, once per change of the selection or of its state.
+        local job = step and step.job
         if selected then
             local why = {}
             for _, id in ipairs({ "wait", "undercut", "buyout", "raise", "vendor" }) do
@@ -1069,14 +1089,9 @@ ForeverFlip.classicWindow(function()
                 )
             end
         end
-        UI.fightNext:SetText(L("Answer next") .. " (" .. act .. ")")
-        UI.fightNext:SetEnabled(
-            act > 0
-                and (
-                    F.Trade.fightOrderActive() and F.Trade.fightOrderClickable()
-                    or not F.Trade.fightOrderActive() and F.Trade.wayReady()
-                )
-        )
+        UI.fightNext:SetText(step and L("Back to the buy out") or L("Answer next") .. " (" .. act .. ")")
+        UI.fightNext:SetShown(not open)
+        UI.fightNext:SetEnabled(step ~= nil or act > 0 and F.Trade.wayReady())
     end
 
     function UI.refreshAuctions()

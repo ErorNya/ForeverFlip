@@ -541,6 +541,9 @@ function S.order(key, max, qty, name, resell)
     S.orders[key] = { max = math.floor(max), qty = math.floor(qty), name = name, resell = resell, origin = "undercuts" }
     return true
 end
+function S.dropOrder(key)
+    S.orders[key] = nil
+end
 function S.entry(key)
     -- The player's own rule comes before a site plan's row (F.Plans) for the same item.
     if S.orders[key] then

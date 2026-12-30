@@ -256,7 +256,9 @@ price for two minutes.
 ### Quick scan
 
 Quick scan reads the house once, including during the Full scan cooldown. It can fetch the next
-page while processing the current one. It checks up to 200 leading candidates against live lots.
+page while processing the current one. Then it checks up to 200 leading finds against live lots, only those your
+filters in **Settings → Buying** let a page of Deals show, and what you look for on the shopping list. The other finds
+stay unchecked as **Quick**: relax a filter to see them, and choose one or press **Check all** to check it.
 A partial scan keeps usable results and reports missing data. The house says which version of a gear
 item a price belongs to. While the addon does not know the name of that version, only a sale to a
 merchant is listed before the exact check.
@@ -695,8 +697,8 @@ waits a moment so a double click cannot answer it too. With no undercut auctions
 |---|---|---|
 | **wait** | Keep the auction. | The units of yours expected to sell before it ends, behind the cheaper units and your own cheaper lots of the item, at your price after the cut, with the deposit back; unsold units come back and are worth posting again. |
 | **undercut** | Cancel (the deposit is lost, and the game may charge more) and post again one step below the cheaper seller. The item comes back by mail; post it from For sale. | The units expected to sell at the new price, less what cancelling costs and the new deposit. Not offered below the item's floor. |
-| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. They go on the shopping list and are bought from **Shopping list → My list**. | Yours and the bought units sold at your price, less what they cost. Not offered for more than 50 units or more money than one deal may use. |
-| **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. The lots go on the shopping list; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target during the new listing, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
+| **buy out** | Buy the cheaper units, so yours is the cheapest again, and sell them at your price too. You buy them [on this page](#buying-the-cheaper-units). | Yours and the bought units sold at your price, less what they cost. Not offered for more than 50 units or more money than one deal may use. |
+| **raise** | Buy every other seller's lot below a higher target (the next seller above you less a step, at most the price sales reach), cancel yours and post everything at the target. You buy the lots [on this page](#buying-the-cheaper-units) after the cancel; once they are bought, posting again lands just below the next seller. | The units expected to sell at the target during the new listing, less the lots' cost, what cancelling costs and the new deposit. Offered only when the target is above your price; same limits as buy out. |
 | **to a vendor** | Cancel and sell to a merchant (the item joins the merchant's Sell all). | The merchant's price less what cancelling costs. |
 
 **Wait** uses the time left on your auction. Posting again uses the new listing time.
@@ -716,6 +718,22 @@ others undercut.
   every 4 hours or sooner. Each round costs a deposit.
 - After each full scan your auctions are checked against it without searches (when the scan names
   the owners), and the chat says how many are worth answering.
+
+### Buying the cheaper units
+
+**Buy out** and **Raise** turn the panel into the buy out: units, average price, total and the price you sell them for. The main button at
+the right says what the next click does and what it costs. The line beside **Cancel** explains it.
+
+1. A commodity checked in the last 5 minutes: **Buy out** asks the auction house for the final price, and **Confirm** with that price pays it.
+   After an older check the page reads the price again first, and you press **Buy 2 for 13s 96c** before **Confirm**.
+2. Gear and single items: the page always reads the auctions first. Then each click on **Buy 1 for …** buys one auction, the cheapest
+   first, and the panel counts them (**Bought 1 of 3**).
+
+If the price went up since the check, nothing is bought and the page reads it again. **Cancel** stops the buy out until you pay. After **Raise** it
+does not bring your cancelled auction back. The buy out ends by itself when its units are bought or nobody sells below your price any more.
+
+One buy out runs at a time. You can open other auctions meanwhile: the main button then reads **Back to the buy out** and buys nothing. **Check again** appears
+when the last check is too old or got no answer, or your gold or limits do not allow the units.
 
 ## Statistics by item
 

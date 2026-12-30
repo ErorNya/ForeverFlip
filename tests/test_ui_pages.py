@@ -255,14 +255,15 @@ class UndercutOrderTests(unittest.TestCase):
         for _ = 1, 30 do if D.search then break end run(0.2) end
         if D.search then answer() end
         run(0.1); UI.refresh()
-        assert(T.fightOrderReady(), 'X can be bought')
+        assert(T.fightOrderState() == 'buy', 'X can be bought')
         select(102); UI.refresh()
         local b = UI.fightButtons.buyout
         assert(not b:IsEnabled(), 'Y selected: buy out would act on Y, not on the running order')
         b.scripts.OnClick(b)
         assert(T.fightOrder.key == 'i:901' and not F.Shopping.orderEntry('i:902'), "X's order stays")
         select(101); UI.refresh()
-        assert(b:IsEnabled(), 'X selected: its order goes on')''')
+        assert(not b:IsShown() and UI.fightNext:IsEnabled(), 'X selected: its order goes on')
+        assert(UI.fightNext:GetText() == 'Buy 1 for 2g', UI.fightNext:GetText())''')
 
 
     def test_an_order_whose_check_got_no_answer_can_be_checked_again(self):
@@ -277,7 +278,8 @@ class UndercutOrderTests(unittest.TestCase):
         assert(UI.fightNext:IsEnabled(), 'Answer next sends the check again')
         for _, r in ipairs(shownRows(UI.undercutTable)) do if r.plan.auction.auctionID == 103 then r:Click() end end
         UI.refresh()
-        assert(UI.fightButtons.buyout:IsEnabled(), 'buy out on another lot of the item carries the order on')
+        assert(UI.fightNext:GetText() == 'Check again' and UI.fightNext:IsEnabled(),
+            'another lot of the item carries the order on')
         UI.fightNext:Click()
         assert(F.Deals.pending('i:901') or (D.search and D.search.key == 'i:901'), 'checked again')''')
 

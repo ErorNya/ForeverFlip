@@ -453,6 +453,16 @@ function T.buy(key, mode, one)
     return true
 end
 
+-- A purchase that did not go through: its item is read again. The order of Undercuts reads it itself, to know
+-- when nothing is left to buy.
+local function readAgain(op)
+    if op.order and T.fightOrder and T.fightOrder.key == op.key then
+        T.checkOrder()
+    elseif not op.browseOrder then
+        F.Deals.verify(op.key)
+    end
+end
+
 -- COMMODITY_PRICE_UPDATED (unit price, total price). The game's own dialog also takes a price that
 -- comes after the one shown: a confirmed purchase pays the server's last one, so Confirm must name it.
 function T.onQuote(unit, total)
@@ -483,9 +493,7 @@ function T.onQuote(unit, total)
         T.op = nil
         op.result = "price_changed"
         F.Engine.notify(op.result)
-        if not op.browseOrder then
-            F.Deals.verify(op.key)
-        end
+        readAgain(op)
     end
     F.Engine.changed()
 end
@@ -497,9 +505,7 @@ function T.onQuoteFailed()
         T.op = nil
         op.result = "price_changed"
         F.Engine.notify(op.result)
-        if not op.browseOrder then
-            F.Deals.verify(op.key)
-        end
+        readAgain(op)
         F.Engine.changed()
     end
 end
@@ -1029,9 +1035,7 @@ local function failed(op, why)
     T.op = nil
     op.result = why or "buy_failed"
     F.Engine.notify(op.result)
-    if not op.browseOrder then
-        F.Deals.verify(op.key)
-    end
+    readAgain(op)
     F.Engine.changed()
 end
 

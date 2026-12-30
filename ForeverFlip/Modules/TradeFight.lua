@@ -391,7 +391,7 @@ end
 
 -- Plans of every undercut auction: those where acting pays most first. An auction whose buy-out is
 -- running is marked (plan.ordering) rather than dropped: it is no longer an undercut to answer, but
--- the row must stay so its own "buy out" can carry the order on (buying the next unit). The mark
+-- the row must stay, because the panel of its item carries the order on. The mark
 -- goes for good once the order ends: T.fightOrderActive clears the job, or T.fightOrderDone says
 -- the buy-out was carried out and the position is no longer that undercut.
 local ORDER = { undercut = 1, raise = 2, buyout = 3, vendor = 4, wait = 5 }
@@ -420,7 +420,9 @@ end
 -- T.waiting: the undercut auctions left as they are (Wait, or a buy-out that ended), by auction ID,
 -- with the cheapest price they were left at. Another price asks for an answer again.
 
--- A pending direct buyout stays in this tab until all requested units are purchased.
+-- T.fightOrder: the buy-out under way, one at a time, for Buy out and Raise:
+-- { key, auctionID, link, cheapest, units, cost (as the plan had them), resell }.
+-- It runs until its units are bought, none is left at its price, or the player cancels it.
 function T.fightOrderActive()
     local job = T.fightOrder
     if job and not F.Shopping.orderEntry(job.key) then
@@ -486,56 +488,165 @@ function T.unanswered(plans)
     return n
 end
 
-function T.fightOrderReady()
+local OP_STEP = { quote = "asking", quoted = "confirm", awaiting = "buying" }
+
+-- What the running order waits for, and the purchase or the deal its figures come from:
+--   checking  a search reads the cheaper units;
+--   buy       a click buys the next auction, or asks the final price of a commodity;
+--   asking    the auction house works out that price;
+--   confirm   a click pays it;
+--   buying    the purchase waits for its answer;
+--   recheck   nothing can be bought by the last check: a click sends another one;
+--   busy      something else has the way for a moment.
+function T.fightOrderState()
     local job = T.fightOrderActive()
     if not job then
-        return false
+        return nil
     end
-    if T.op and T.op.key == job.key and T.op.order and T.op.state == "quoted" then
-        return true
+    local op = T.op
+    if op and op.key == job.key and op.order and OP_STEP[op.state] then
+        return OP_STEP[op.state], op
+    elseif T.busy() then
+        return "busy"
+    elseif F.Deals.pending(job.key) then
+        return "checking"
     end
     local deal = F.Deals.forPurchase(job.key, "shop")
-    return deal and deal.order and T.readyToBuy(deal)
+    if deal and deal.order and T.checked(job.key, "shop") then
+        return T.buyShown(deal) and "buy" or "busy", deal
+    end
+    return "recheck"
 end
 
--- Whether a click on the running order's button does something: buys when its check is ready, or
--- sends the check again when the last one ended without a lot to buy (no answer, the lots gone).
--- The button stayed disabled for good after such a check: nothing was pending, nothing ready.
+-- Whether a click on the running order's button does something.
 function T.fightOrderClickable()
-    local job = T.fightOrderActive()
+    local state = T.fightOrderState()
+    return state == "buy" or state == "confirm" or state == "recheck" and T.wayShown() or false
+end
+
+-- The item's deal worked out from rows read at `at`, without a search.
+local function evaluate(key, rows, at)
+    F.Deals.verifyCallback(key, rows, true)
+    for route in F.Deals.eachRoute(F.Deals.get(key, "all")) do
+        route.verified = not route.pendingDeposit and at or nil
+    end
+end
+
+-- Takes the running order back. The item's deal is worked out again, so none is left that asks for its units.
+local function dropOrder(job)
+    local deal = F.Deals.forPurchase(job.key, "shop")
+    F.Shopping.dropOrder(job.key)
+    T.fightOrder, T.answerCount = nil, nil
+    if deal and deal.order and type(deal.rows) == "table" then
+        evaluate(job.key, deal.rows, deal.verified)
+    end
+    F.Engine.changed()
+end
+
+function T.fightOrderCancel()
+    local job = T.fightOrder
     if not job then
         return false
     end
-    return T.fightOrderReady() or not T.busy() and not F.Deals.pending(job.key) and T.wayReady()
+    local op = T.op
+    if op and op.key == job.key and op.order then
+        if op.state == "awaiting" then
+            return false, "busy"
+        end
+        T.cancel()
+    end
+    F.Log.trace("fight.cancel", "%s auction %s", tostring(job.key), tostring(job.auctionID))
+    dropOrder(job)
+    return true
+end
+
+-- Reads the order's lots again. An order that finds no unit left at its price ends here: it stayed for
+-- the whole visit, and no other item could be bought out.
+function T.checkOrder()
+    local job = T.fightOrder
+    job.limited = nil
+    job.checked = job.checked
+        or function(live, _, rows)
+            if T.fightOrder ~= job or not rows then
+                return
+            end
+            T.rememberPrice(job.key, rows)
+            local entry = F.Shopping.orderEntry(job.key)
+            local deal = F.Deals.forPurchase(job.key, "shop")
+            if not entry or live and deal and deal.order then
+                return
+            end
+            for _, r in ipairs(rows) do
+                if r.unit <= entry.max then
+                    job.limited = true
+                    return
+                end
+            end
+            F.Log.trace("fight.gone", "%s auction %s", tostring(job.key), tostring(job.auctionID))
+            dropOrder(job)
+            F.Engine.notify("fight_gone")
+        end
+    F.Deals.verify(job.key, job.checked)
 end
 
 function T.fightOrderClick()
-    local job = T.fightOrderActive()
-    if not job then
+    local state = T.fightOrderState()
+    if not state then
         return false, "nothing_to_fight"
+    elseif state == "confirm" then
+        return T.confirmClick()
+    elseif state == "buy" then
+        return T.buy(T.fightOrder.key, "shop")
+    elseif state == "recheck" then
+        F.Log.trace("fight.recheck", "%s auction %s", tostring(T.fightOrder.key), tostring(T.fightOrder.auctionID))
+        T.checkOrder()
+        F.Engine.changed()
+        return true
     end
-    if T.op and T.op.key == job.key and T.op.order and T.op.state == "quoted" then
-        local ok, why = T.confirmClick()
-        return ok, why or "confirm"
-    end
-    if not T.fightOrderReady() then
-        if not T.busy() and not F.Deals.pending(job.key) then
-            F.Log.trace("fight.recheck", "%s auction %s", tostring(job.key), tostring(job.auctionID))
-            F.Deals.verify(job.key)
-        end
-        return false, "run_checking"
-    end
-    return T.buy(job.key, "shop")
+    return false
 end
 
-local function startFightOrder(plan, target, units)
-    if not F.Shopping.order(plan.key, U.below(target), units, U.linkName(plan.auction.link), target) then
+-- The rows of the item's last search and its time, while they are fresh enough to buy by.
+local function freshRows(key)
+    local check = T.prices[key]
+    if check and not (check.scan or check.silent) and clock() - check.at <= F.Deals.FRESH and check.rows[1] then
+        return check.rows, check.at
+    end
+end
+
+local function startFightOrder(plan, id)
+    local a, o = plan.auction, plan[id]
+    local target = o.target or a.price or 0
+    if not F.Shopping.order(plan.key, U.below(target), o.units, U.linkName(a.link), target) then
         return false
     end
-    T.fightOrder = { key = plan.key, auctionID = plan.auction.auctionID, cheapest = plan.cheapest }
-    F.Deals.verify(plan.key)
+    T.fightOrder = {
+        key = plan.key,
+        auctionID = a.auctionID,
+        link = a.link,
+        cheapest = plan.cheapest,
+        units = o.units,
+        cost = o.cost,
+        resell = target,
+    }
+    -- A commodity is bought by the price the auction house confirms, and Confirm shows it: lots read a moment ago
+    -- are enough to ask for it at once. Buying an auction spends the money, so an item is always checked first.
+    local item = U.parseKey(plan.key)
+    local rows, at = freshRows(plan.key)
+    if item.kind == "commodity" and rows then
+        evaluate(plan.key, rows, at)
+        local deal = F.Deals.forPurchase(plan.key, "shop")
+        if deal and deal.order and T.canBuy(deal) then
+            if T.readyToBuy(deal) then
+                T.buy(plan.key, "shop")
+            end
+            F.Engine.changed()
+            return true
+        end
+    end
+    T.checkOrder()
     F.Engine.changed()
-    return true, "run_checking"
+    return true
 end
 
 local function remember(key)
@@ -553,9 +664,8 @@ end
 
 -- Carries out an option of a plan. undercut: cancels (the item comes back by mail and is posted
 -- again from My items, one step below the cheaper seller). vendor: cancels and marks the item for
--- the merchant's Sell all. buyout: puts the cheaper units on the shopping list (up to one step
--- below your price) and checks them: they are bought from Shopping list, Deals from the list.
--- raise: puts every lot below the target on the shopping list and cancels the auction.
+-- the merchant's Sell all. buyout: starts the order for the cheaper units (T.fightOrder), up to one
+-- step below your price. raise: cancels the auction and starts the order for every lot below the target.
 -- wait: nothing changes; the auction is left out of Answer next until the prices change.
 function T.fight(plan, id)
     id = id or plan.verdict
@@ -564,6 +674,10 @@ function T.fight(plan, id)
         return false
     end
     F.Log.trace("fight.click", "%s auction %s: %s", tostring(plan.key), tostring(plan.auction.auctionID), id)
+    local job = (id == "buyout" or id == "raise") and T.fightOrderActive()
+    if job and job.key ~= plan.key then
+        return false, "busy" -- one order at a time: another would take its place, nothing bought
+    end
     if id == "wait" then
         T.waiting = T.waiting or {}
         T.waiting[plan.auction.auctionID] = plan.cheapest
@@ -573,29 +687,28 @@ function T.fight(plan, id)
         return true
     end
     if id == "buyout" then
-        local job = T.fightOrderActive()
-        if job and job.key == plan.key then
+        if job then
             return T.fightOrderClick()
         end
         if T.busy() then
             return false, "buy_busy"
         end
-        return startFightOrder(plan, plan.auction.price or 0, o.units)
+        return startFightOrder(plan, id)
     end
     if id == "raise" then
         -- The order is checked before the cancel: a refused order (a target with no price below it,
         -- no units left) after the cancel lost the auction and its deposit and bought nothing.
         local item = U.parseKey(plan.key)
         local max = U.finite(o.target) and U.below(o.target)
-        if not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
-            return false, "nothing_to_fight"
+        if job or not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
+            return false, job and "busy" or "nothing_to_fight"
         end
         local sent, why = T.cancelClick(plan.auction)
         if not sent then
             return false, why or "post_busy"
         end
         remember(plan.key)
-        return startFightOrder(plan, o.target, o.units)
+        return startFightOrder(plan, id)
     end
     local sent, why = T.cancelClick(plan.auction)
     if not sent then
@@ -632,7 +745,10 @@ function T.fightNext()
             and not T.noRepost(plan.key)
         then
             local ok, why = T.fight(plan)
-            return ok, why or (ok and (plan.verdict == "wait" and "fight_wait" or "cancelled") or "post_busy")
+            if not ok then
+                return false, why or "post_busy"
+            end
+            return true, why or plan.verdict ~= "buyout" and "cancelled" or nil
         end
     end
     return false, "nothing_to_fight"

@@ -28,6 +28,10 @@ S.PER_FRAME = 300 -- browse rows read per frame where the game has no profiler t
 S.backlog, S.backlogAt, S.outsideRead = {}, 1, 0
 
 S.candidates = {} -- keys waiting for an exact check, best first: { key, score }
+S.KEPT = 200 -- how many of them wait at most
+-- And while a quick scan reads the house: siftQuick drops the finds the filters hide only after that,
+-- and with 200 places those, often the best by return, left none for the finds the pages show.
+S.QUICK_KEPT = 1000
 S.judged = {} -- key -> { price, at } of the last judgement
 S.rounds, S.items, S.found = 0, 0, 0
 
@@ -48,7 +52,7 @@ local function columns(fields)
 end
 local liveLow = columns({ price = 1, qty = 2, at = 3, own = 4 })
 local judged = columns({ price = 1, at = 2 })
-local candidateRow = columns({ key = 1, score = 2 })
+local candidateRow = columns({ key = 1, score = 2, sifted = 3 })
 
 local function now()
     return GetTime and GetTime() or F.Engine.clock()
@@ -61,7 +65,8 @@ end
 -- Quick scan: one round of the whole house asked by the player, the way TSM scans (a browse gives
 -- every item's lowest price in about 16 requests, against one full scan per 15 minutes). It runs
 -- with the sniper off: its candidates get the same exact check before anything can be bought, and
--- it ends once the round is read and they are checked. { at, items, found, done } while it runs.
+-- it ends once the round is read and they are checked. { at, items, found, done, sift } while it
+-- runs (sift: candidates wait for siftQuick).
 S.quick = nil
 S.quickGeneration = 0
 S.QUICK_MAX = 180 -- seconds a quick scan may take before it is given up
@@ -114,13 +119,13 @@ function S.startQuick()
 end
 
 -- The quick scan running: items read and candidates found so far, or nil; once the house is read,
--- also the candidates still waiting for their exact check (only the best 200 are kept).
+-- also the candidates still waiting for their exact check (only the best S.KEPT are kept).
 function S.quickProgress()
     local q = S.quick
     if not q then
         return nil
     end
-    return S.items - q.items, S.found - q.found, q.done and #S.candidates or nil
+    return S.items - q.items, S.found - q.found, q.done and not q.sift and #S.candidates or nil
 end
 
 -- Only an exact answer can replace the saved low. An empty answer means the item
@@ -166,6 +171,7 @@ local function endQuick(message)
         F.AH.releaseQuery(S.query)
         S.query, S.candidates = nil, {}
     end
+    S.keepBest()
     if q.confirmed and next(q.confirmed) then
         F.Analytics.onQuickConfirmed(q.scope, q.confirmed)
     end
@@ -475,9 +481,18 @@ function S.forget(key)
     end
 end
 
-local function enqueue(key, score)
-    local queue = S.candidates
-    if #queue >= 200 and score <= queue[#queue].score then
+-- Drops what waits past S.KEPT. It may be judged again by the next round.
+function S.keepBest()
+    for i = #S.candidates, S.KEPT + 1, -1 do
+        S.judged[removeCandidate(i)] = nil
+    end
+end
+
+-- `sifted`: it was already found worth its check (siftQuick).
+local function enqueue(key, score, sifted)
+    local queue, quick = S.candidates, S.quick
+    local most = quick and (not quick.done or quick.sift) and S.QUICK_KEPT or S.KEPT
+    if #queue >= most and score <= queue[#queue].score then
         return
     end
     if not queue.byKey then
@@ -497,7 +512,7 @@ local function enqueue(key, score)
                 break
             end
         end
-    elseif #queue >= 200 then
+    elseif #queue >= most then
         removeCandidate(#queue)
     end
     local lo, hi = 1, #queue + 1
@@ -509,9 +524,11 @@ local function enqueue(key, score)
             lo = mid + 1
         end
     end
-    local candidate = old or setmetatable({ key, score }, candidateRow)
+    local candidate = old or setmetatable({ key, score, sifted }, candidateRow)
     if old then
         candidate.score = score
+    elseif quick and quick.done and not sifted then
+        quick.sift = true -- its kind loaded after the last page
     end
     queue.byKey[key] = candidate
     table.insert(queue, lo, candidate)
@@ -583,6 +600,52 @@ function S.dropSkipped()
             removeCandidate(i)
         end
     end
+end
+
+-- Whether a find of a quick scan is worth an exact check: only when a page of Deals shows it with the
+-- filters of now. The server lets one check through in about 1.2 seconds, so the 163 finds of one scan
+-- took over three minutes, and most of them were below Minimum sale chance or over Maximum deal cost.
+-- A find left out stays listed as Quick, and choosing it or Check all checks it.
+local function worthChecking(key, t, rules)
+    if F.Shopping.entry(key) or F.Engine.screen().selected == key then
+        return true
+    end
+    local d = F.Deals.get(key, "all")
+    if d then
+        return F.DealAll.onSomePage(d, t, rules)
+    end
+    -- One unit made no deal, and only the check says how many more there are at this price. What a
+    -- merchant or the disenchant value pays for has no Sale chance to ask.
+    local item, seen = U.parseKey(key), S.judged[key]
+    local h = F.Data.market(F.db, F.Engine.scope()).history[key]
+    if not item or not seen or type(h) ~= "table" or seen.price <= itemLimit(item.id, item.kind, F.db.settings) then
+        return true
+    end
+    local exit, sells = F.Data.reading(exitOf, h)
+    return not sells or F.DealAll.resaleOnPage(key, exit, seen.price, t, rules)
+end
+
+-- Takes the finds not worth a check out of the queue, once the house is read and as many a frame as
+-- S.BUDGET allows. What it takes out may be judged again by the next scan.
+local function siftQuick(quick)
+    local deadline = debugprofilestop and debugprofilestop() + F.Engine.workSlice(S.BUDGET)
+    local t, rules = F.Engine.clock(), F.DealAll.rules({}, "all")
+    for i = #S.candidates, 1, -1 do
+        local c = S.candidates[i]
+        if not c.sifted then
+            if worthChecking(c.key, t, rules) then
+                c.sifted = true
+            else
+                S.judged[removeCandidate(i)] = nil
+            end
+            if deadline and debugprofilestop() >= deadline then
+                return
+            end
+        end
+    end
+    quick.sift = false
+    S.keepBest()
+    F.Engine.changed()
 end
 
 -- Judges one lowest price. Also used for prices the player's own browsing shows. `isGear`: one key
@@ -912,7 +975,7 @@ end
 
 -- A candidate whose search could not start (the request budget): first again next time.
 function S.putBack(key)
-    enqueue(key, math.huge)
+    enqueue(key, math.huge, true)
 end
 
 local function idle()
@@ -1135,6 +1198,9 @@ function S.step(alreadyRead)
                 quick.incomplete, quick.pending = true, nil
             end
         end
+        if quick.done and quick.sift and #S.backlog == 0 then
+            siftQuick(quick)
+        end
         -- Done once the last candidate's check is answered too: the end of a quick scan says
         -- its deals are checked.
         if
@@ -1353,6 +1419,7 @@ function S.onResults(first, rows, whole, incomplete)
         elseif S.quick then
             -- Read: its candidates are checked next (S.step ends it), with time of their own.
             S.quick.done, S.quick.at, S.quick.incomplete = true, S.roundAt, q.incomplete
+            S.quick.sift = true
         end
     end
     F.AH.releaseQuery(q)

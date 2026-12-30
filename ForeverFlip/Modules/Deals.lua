@@ -4588,9 +4588,10 @@ function D.snipe()
     if not F.Sniper.active() or not D.scope then
         return false
     end
-    -- A quick scan checks its candidates once every page is read (Sniper.step).
+    -- A quick scan checks its candidates once every page is read and the ones no page shows are out
+    -- (Sniper.step).
     local quick = F.Sniper.quick
-    if #F.Sniper.candidates == 0 or quick and (not quick.done or #F.Sniper.backlog > 0) then
+    if #F.Sniper.candidates == 0 or quick and (not quick.done or quick.sift or #F.Sniper.backlog > 0) then
         return false
     end
     -- The throttle is only looked at (AH.available): with a stuck throttle AH.ready lets one message
@@ -4615,7 +4616,7 @@ end
 -- A profit increase of more than a fifth can trigger an earlier notice for the same item.
 D.alerted = {}
 function D.alert(d)
-    if d.review or d.limitsChanged or d.pendingDeposit or d.over then
+    if d.review or d.limitsChanged or d.pendingDeposit or d.over or d.order then
         return false
     end
     local s = settings()

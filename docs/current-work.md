@@ -32,6 +32,16 @@ uses the same names as the welcome page and Sync.
   steps when they are run.
 - The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
 
+## Since 0x39, not released, in-game checks open
+
+- Quick scan spent over 3 minutes on checks (T247), after the maintainer's report of 30 December. One exact check takes 1.1 to 1.3 seconds from start to
+  start in the saved trace of 22 December, of which the answer is 0.15 seconds and the rest the server's throttle, so only fewer checks make it
+  shorter. It now checks the finds a page of Deals shows with the filters of now and leaves the rest as Quick. The sniper still checks everything it
+  finds. How long a scan takes now is not measured in the game.
+- Buying out an undercut took several presses of Buy out with the price in the status line (T248), the maintainer's report of 30 December. The panel now shows the
+  order's figures and one button carries it on, with the step and the price on it. Checked in the simulated client and in pictures of both looks in English and
+  Ukrainian. Not checked in the game: that the first click may ask a commodity's price right after Raise has cancelled, and how fast the server answers the steps.
+
 ## New in 0x39 since 0x39b4, in-game checks open
 
 - Updating from 0x38 (T238), checked for the maintainer on 29 December with the code of `v3.8.0` in the simulated client: settings, journal, stock and

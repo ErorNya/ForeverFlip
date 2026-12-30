@@ -394,7 +394,9 @@ longer starts price requests for bag contents; explicit checks and posting queue
 - **Quick Scan.** `Sniper.query` tracks browse ownership by serial. A displaced query yields
   without completing the round. `pageStart` allows one page of prefetch while processing the
   current page. `quick.done` means every page arrived. `Deals.snipe` waits for the local backlog
-  to drain before checking the best 200 candidates. Completion also waits for queued and active
+  to drain and for `siftQuick` to drop the finds no page of Deals shows (`DealAll.onSomePage`), a slice a
+  frame, before checking the best 200 candidates. Up to 1000 wait while the house is read, so hidden finds
+  take no place from the shown ones. Completion also waits for queued and active
   searches and the background retry slot. On replacement pages the scanner compares price,
   quantity and ownership per item version. It removes withdrawn offers from the unread rows,
   retries and provisional deals, keeping exact checks. Item events return unresolved rows to the same

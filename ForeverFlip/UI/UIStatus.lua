@@ -264,6 +264,12 @@ function UI.refreshStatus()
     UI.sniperButton.fitWidth()
     UI.bulkButton.fitWidth()
     local op = F.Trade.op
+    local job = F.Trade.fightOrder
+    if op and op.order and job and job.key == op.key and UI.section == "undercuts" and UI.fightOpen then
+        -- The panel of Undercuts shows this price beside the button that pays it.
+        UI.common.paintCrumb()
+        return
+    end
     if op and (op.state == "quote" or op.state == "quoted" or op.state == "awaiting") then
         UI.status:SetText(
             op.state == "quoted" and L("Confirm") .. "  •  " .. UI.quoteText(op)

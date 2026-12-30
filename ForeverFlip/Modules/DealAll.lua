@@ -583,6 +583,35 @@ local function onPage(d, now, score, rules)
     return passes(d, now, score, true, rules)
 end
 
+-- Whether any page of Deals shows a find of Quick scan with the filters of now, so the scan spends its checks
+-- on those alone (Sniper.lua). "Ready to buy" is not asked, because the check is what makes a find ready, and
+-- a strategy switched off in All still has its own page. `rules`: A.rules of All.
+function A.onSomePage(d, now, rules)
+    for route in F.Deals.eachRoute(d) do
+        if
+            route.transfer
+            or F.Deals.listsKind(d, F.Deals.routeOf(route))
+                and (not rules.limits or F.Deals.profileAllows(route, rules.limits))
+                and worthShowing(route, now, nil, rules)
+        then
+            return true
+        end
+    end
+    return false
+end
+
+-- The same for a resale that is no deal yet, by what one unit costs and the price it would sell at.
+function A.resaleOnPage(key, exit, price, now, rules)
+    if rules.cap and price > rules.cap then
+        return false
+    elseif not rules.sale then
+        return true
+    end
+    return (saleAllowed(key, exit, now, function()
+        return (F.Deals.saleChanceOf(key, exit, 1, now))
+    end))
+end
+
 -- Whether the filters hide `d` on the page of a strategy the player looks at.
 function A.hidesOnPage(view, d, now)
     local route = FILTERED[view.page] and F.Deals.route(d, view.page)

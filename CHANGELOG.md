@@ -9,6 +9,26 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Changed
+
+- **Quick scan checks only the deals your filters show.** The auction house lets one check through in a little over a second, so a scan
+  that found 163 items spent more than 3 minutes on them, most of them below your Minimum sale chance or over your Maximum deal cost. Those
+  now stay unchecked as **Quick** and give no deal notice. Relax the filter to see them, and choose one or press **Check all** to check it.
+  Your shopping list, orders and trips are always checked.
+- **Buying out an undercut takes one button that names each step and its price.** You had to press **Buy out** several times, and the total stood
+  in the status line at the top. Now the panel under the list shows the units, the average price, the total and what you sell them for. The main
+  button at the right says what a click does: **Buy 2 for 13s 96c**, then **Confirm 13s 96c**. When the item was checked in the last 5 minutes, a commodity
+  takes two clicks: **Buy out** and **Confirm**. Gear is always checked first and bought one auction per click. **Cancel** stops the buy out at any step
+  before you pay. With another auction open that button only leads back to the buy out and buys nothing. The Classic look has the same steps on its **buy out** button.
+
+### Fixed
+
+- **A buy out on Undercuts ends when the cheaper units are gone.** It stayed open for the whole visit, and you could not buy out any other item.
+- **After Raise the page stays open until the cheaper lots are bought.** Raise cancels your auction, and when it was the only undercut one, the panel and its
+  buttons disappeared with the buying unfinished.
+- **A second buy out or raise no longer takes the place of the one that is running.** The first one was dropped without a word.
+- **Units you are buying out on Undercuts are not announced as a new deal.** The notice covered the panel.
+
 ## [3.9.0] - 2026-12-29
 
 **Forever Flip 0x39 + Sync 0xAG** brings the changes since 0x38 to the stable channel.
