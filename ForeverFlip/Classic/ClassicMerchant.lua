@@ -468,7 +468,10 @@ ForeverFlip.classicWindow(function()
         end
         if #list + #better == 0 then
             view.sellNote:SetText(
-                L("Nothing to sell here: no item in the bags is worth more to a merchant (hidden items are left out).")
+                F.Trade.vendorBound and L("Nothing to list. Sell soulbound items by hand.")
+                    or L(
+                        "Nothing to sell here: no item in the bags is worth more to a merchant (hidden items are left out)."
+                    )
             )
         else
             view.sellNote:SetText("")
@@ -508,7 +511,7 @@ ForeverFlip.classicWindow(function()
             if o then
                 local id = tonumber(o.link and o.link:match("item:(%d+)"))
                 row.icon:SetTexture(icon(id or 0))
-                row.text:SetText(U.linkName(o.link) or o.name or "?")
+                row.text:SetText(U.linkTitle(o.link) or o.name or "?")
                 local quality = id and select(3, U.itemInfo(id))
                 local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
                 if color then

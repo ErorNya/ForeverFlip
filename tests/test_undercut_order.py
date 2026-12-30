@@ -98,7 +98,8 @@ class CommodityOrderTests(unittest.TestCase):
         run(ORDER + r'''cloth(1, 901, 'Wool'); undercut(2, 902, 'Yew Staff'); listed(); open(101)
         UI.fightButtons.buyout:Click(); fire('COMMODITY_PRICE_UPDATED', 20000, 40000); run(1); UI.refresh(); step()
         fire('COMMODITY_PURCHASE_SUCCEEDED'); UI.refresh(); shows('Answer next')
-        T.wayReady = function() return true end
+        assert(not UI.fightNext:IsEnabled(), 'what is left of it is read first')
+        T.wayShown = function() return true end
         UI.refresh(); assert(UI.fightNext:IsEnabled())
         local answered = 0
         T.fightNext = function() answered = answered + 1 end
@@ -194,7 +195,7 @@ class OpenRowTests(unittest.TestCase):
         assert(UI.fightCard.order:IsShown() and not UI.fightCard.answers:IsShown())
         open(102)
         assert(not UI.fightCard.order:IsShown() and UI.fightCard.answers:IsShown() and not UI.fightCancel:IsShown())
-        assert(not UI.fightButtons.buyout:IsEnabled(), 'one buy out runs at a time')
+        assert(UI.fightCard.note:GetText():find('Wool', 1, true), 'the open buy out is named: ' .. UI.fightCard.note:GetText())
         assert(not caption():find('4g', 1, true), caption())
         step(); assert(spent() == 0 and UI.fightSelected == 101, 'back to it, nothing bought')
         shows('Confirm 4g')
@@ -231,19 +232,78 @@ class OpenRowTests(unittest.TestCase):
         fire('COMMODITY_PURCHASE_SUCCEEDED'); UI.refresh()
         assert(not T.fightOrder and not UI.fightCard:IsShown() and not UI.fightNext:IsShown())''')
 
-    def test_one_order_at_a_time(self):
-        run(ORDER + r'''cloth(1, 901, 'Wool'); cloth(2, 902, 'Silk')
+    # Seen in the game on Retail: Buy out was advised and grey, because a buy out of an item five pages away was open.
+    OTHER = ORDER + r'''cloth(1, 901, 'Wool'); cloth(2, 902, 'Silk')
         T.prices['c:902'].rows[2] = { unit = 40000, qty = 1 }
-        listed(); open(101); UI.fightButtons.buyout:Click(); T.cancel()
-        open(102); assert(not UI.fightButtons.raise:IsEnabled())
-        local plan
-        for _, p in ipairs(T.fightPlans()) do if p.key == 'c:902' then plan = p end end
-        assert(plan.raise and not plan.raise.blocked)
-        for _, id in ipairs({ 'raise', 'buyout' }) do
-            local ok, why = T.fight(plan, id)
-            assert(not ok and why == 'busy', tostring(why))
+        listed(); open(101); UI.fightButtons.buyout:Click()
+        local function plan(key)
+            for _, p in ipairs(T.fightPlans()) do if p.key == key then return p end end
         end
-        assert(T.fightOrder.key == 'c:901' and not lastCall('CancelAuction'))''')
+        '''
+
+    def test_a_buy_out_of_another_item_takes_the_place_of_an_unpaid_one(self):
+        for state, before in {'asking': 'run(1)', 'confirm': "fire('COMMODITY_PRICE_UPDATED', 20000, 40000); run(1)",
+                              'recheck': "T.cancel(); T.prices['c:901'].at = 0; run(400)"}.items():
+            with self.subTest(state):
+                run(self.OTHER + before + r'''; UI.refresh(); assert(T.fightOrderState() == '%s', T.fightOrderState())
+                open(102); assert(UI.fightButtons.buyout:IsEnabled())
+                UI.fightButtons.buyout:Click(); UI.refresh()
+                assert(T.fightOrder.key == 'c:902' and UI.fightSelected == 102)
+                assert(not F.Shopping.orderEntry('c:901') and spent() == 0)
+                assert(F.Engine.message == 'fight_switched', tostring(F.Engine.message))''' % state)
+
+    def test_a_raise_of_another_item_does_too_and_only_once_its_auction_is_cancelled(self):
+        run(self.OTHER + r'''open(102); assert(UI.fightButtons.raise:IsEnabled())
+        local cancel = C_AuctionHouse.CancelAuction
+        C_AuctionHouse.CancelAuction = function() error('refused') end
+        local ok = T.fight(plan('c:902'), 'raise')
+        assert(not ok and T.fightOrder.key == 'c:901', 'nothing changed')
+        C_AuctionHouse.CancelAuction = cancel
+        run(8); UI.refresh(); UI.fightButtons.raise:Click(); UI.refresh()
+        assert(lastCall('CancelAuction')[2] == 102 and T.fightOrder.key == 'c:902')
+        assert(not F.Shopping.orderEntry('c:901'))''')
+
+    def test_a_purchase_being_paid_keeps_its_place(self):
+        run(self.OTHER + r'''fire('COMMODITY_PRICE_UPDATED', 20000, 40000); run(1); UI.refresh(); step()
+        assert(T.fightOrderState() == 'buying'); open(102)
+        for _, id in ipairs({ 'raise', 'buyout', 'undercut', 'vendor' }) do
+            assert(not UI.fightButtons[id]:IsEnabled(), id)
+            local ok = T.fight(plan('c:902'), id)
+            assert(not ok, id)
+        end
+        assert(T.fightOrder.key == 'c:901' and not lastCall('CancelAuction'))
+        assert(UI.fightButtons.wait:IsEnabled())''')
+
+    def test_other_answers_give_an_unpaid_price_back_and_leave_the_buy_out_open(self):
+        run(self.OTHER + r'''fire('COMMODITY_PRICE_UPDATED', 20000, 40000); run(8); UI.refresh(); open(102)
+        assert(UI.fightButtons.undercut:IsEnabled()); UI.fightButtons.undercut:Click()
+        assert(lastCall('CancelAuction')[2] == 102 and count('CancelCommoditiesPurchase') == 1)
+        assert(not T.op and T.fightOrder.key == 'c:901')''')
+
+    def test_background_searches_do_not_grey_the_answers(self):
+        run(ORDER + r'''undercut(1, 902, 'Yew Staff'); listed(); open(101)
+        F.Deals.searching = function() return true end
+        UI.refresh()
+        for _, id in ipairs({ 'undercut', 'buyout', 'vendor' }) do assert(UI.fightButtons[id]:IsEnabled(), id) end''')
+
+
+class UnmeasuredTests(unittest.TestCase):
+    # A quick scan minutes after a full one gives a pair with no hours in it. Undercuts read "0 sold in 0 h" and advised to
+    # pay 31g to ask 380g for both.
+    def test_a_pair_of_scans_minutes_apart_measures_no_sales(self):
+        run(ORDER + r'''undercut(1, 902, 'Yew Staff')
+        T.prices['i:902'].rows = { { unit = 2000, qty = 1 }, { unit = 90000, qty = 3 } }
+        h['i:902'].flow = { hours = 0.2, sold = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, pairs = 1, at = now, market = 25000 }
+        listed(); open(101)
+        local p = T.fightPlans()[1]
+        assert(not p.rate and p.verdict == 'wait', p.verdict)
+        assert(p.buyout.unknown and not p.buyout.ev and not p.raise)
+        assert(UI.fightButtons.buyout:IsEnabled(), 'still the player\'s choice')
+        assert(UI.fightCard.facts[1]:GetText():find('None measured', 1, true), UI.fightCard.facts[1]:GetText())
+        h['i:902'].flow.hours = 5
+        assert(T.fightPlans()[1].rate == 0, 'five hours without a sale say something')
+        h['i:902'].flow.hours, h['i:902'].flow.sold = 0.2, { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 }
+        assert(T.fightPlans()[1].rate > 0, 'so does a sale')''')
 
 
 class OrderPriceTests(unittest.TestCase):
@@ -279,7 +339,8 @@ class ClassicOrderTests(unittest.TestCase):
         fire('COMMODITY_PRICE_UPDATED', 20000, 40000); run(1); UI.refresh()
         assert(b:GetText():find('Confirm 4g', 1, true) and b:IsEnabled(), b:GetText())
         assert(UI.fightBox.full():find('Confirm', 1, true), UI.fightBox.full())
-        open(102); assert(b:GetText() == 'buy out' and not b:IsEnabled())
+        open(102); assert(b:GetText() == 'buy out' and b:IsEnabled())
+        assert(UI.fightBox.full():find('Wool', 1, true), UI.fightBox.full())
         UI.fightNext:Click(); UI.refresh()
         assert(spent() == 0 and UI.fightSelected == 101, 'Answer next leads back to it')
         UI.fightCancel:Click(); UI.refresh()

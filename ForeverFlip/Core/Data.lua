@@ -2062,6 +2062,32 @@ local NO_KEYS = {
     log = true,
 }
 
+-- Moves everything saved under the old keys of `renames` (old -> new) to the new ones.
+local function renameKeys(db, renames)
+    for name, t in pairs(db) do
+        if type(t) == "table" and not NO_KEYS[name] then
+            rekey(t, renames)
+        end
+    end
+    for _, market in pairs(type(db.markets) == "table" and db.markets or {}) do
+        for field, t in pairs(type(market) == "table" and market or {}) do
+            if type(t) == "table" then
+                if field == "history" then
+                    local found = {}
+                    for key in pairs(t) do
+                        if renames[key] then
+                            found[#found + 1] = key
+                        end
+                    end
+                    move(t, renames, found)
+                else
+                    rekey(t, renames)
+                end
+            end
+        end
+    end
+end
+
 -- Takes the ending numbers learned since the last login into use (those U.learnEnding could not, because
 -- the session had written them by name) and moves everything saved under
 -- those names to the numbered keys. Only at login: during a session purchases, posts and lists
@@ -2113,35 +2139,95 @@ local function adoptPending(db)
             end
         end
     end
-    for name, t in pairs(db) do
-        if type(t) == "table" and not NO_KEYS[name] then
-            rekey(t, renames)
-        end
-    end
-    for _, market in pairs(type(db.markets) == "table" and db.markets or {}) do
-        for field, t in pairs(type(market) == "table" and market or {}) do
-            if type(t) == "table" then
-                if field == "history" then
-                    local found = {}
-                    for key in pairs(t) do
-                        if renames[key] then
-                            found[#found + 1] = key
-                        end
-                    end
-                    move(t, renames, found)
-                else
-                    rekey(t, renames)
-                end
-            end
-        end
-    end
+    renameKeys(db, renames)
     return count
+end
+
+-- Retail writes the icon of a crafting quality into the names of its links, and up to 3.9 the icon went into the keys
+-- of crafted gear ("g:245751:medallion |a:professions-chaticon-quality-tier5:17:15::1|a"). Once, at login: what was
+-- saved under them moves to the key without the icon.
+local function dropIcons(db)
+    if db.plainKeys then
+        return
+    end
+    db.plainKeys = true
+    renameKeys(
+        db,
+        setmetatable({}, {
+            __index = function(_, key)
+                if type(key) == "string" and key:find("|a", 1, true) and key:find("^g:%d+:") then
+                    return U.currentKey((key:gsub("%s*|a.-|a", "")))
+                end
+            end,
+        })
+    )
+end
+
+-- Up to 3.9 the Buy page of Retail wrote the name behind the item level ("g:1:@610:oilskin vest"), which made another
+-- key of the piece in each client language. Once, at login: what was saved under them moves to the key without the name.
+local function dropLevelNames(db)
+    if db.levelKeys then
+        return
+    end
+    db.levelKeys = true
+    renameKeys(
+        db,
+        setmetatable({}, {
+            __index = function(_, key)
+                if type(key) == "string" and key:find("^g:%d+:@%d+:") then
+                    return U.currentKey(key)
+                end
+            end,
+        })
+    )
+end
+
+-- Up to 3.9 every item level of a Retail piece was saved under one key, and every caged pet under another. The bags
+-- and the player's own auctions show which one a character holds: `seen()` lists their keys, and the stock, listings
+-- and journal of the shared key go to the first level found. Its price history stays, as it is of all levels.
+-- Returns whether anything moved.
+function D.adoptLevels(db, char, seen)
+    local held = {}
+    local function note(key)
+        if type(key) == "string" and (key == "i:82800" or U.wholeGear(key)) then
+            held[key] = true
+        end
+    end
+    for _, field in ipairs({ "positions", "reposts" }) do
+        for key in pairs(type(char[field]) == "table" and char[field] or {}) do
+            note(key)
+        end
+    end
+    for _, field in ipairs({ "listings", "cancels" }) do
+        for _, l in pairs(type(char[field]) == "table" and char[field] or {}) do
+            note(type(l) == "table" and l.key)
+        end
+    end
+    if not next(held) then
+        return false
+    end
+    local renames = {}
+    for _, key in ipairs(seen()) do
+        local old = U.covering(held, key)
+        if old ~= key and not renames[old] then
+            renames[old] = key
+        end
+    end
+    if not next(renames) then
+        return false
+    end
+    for _, t in ipairs({ char, db.lastPosted or {}, db.toVendor or {} }) do
+        rekey(t, renames)
+    end
+    return true
 end
 
 -- What the last session learned is used first, also when the client's language has changed since: its
 -- names are in the language of the saved keys. Dropped unused, they left the prices of an English scan
 -- under English names, which match no lot in a Russian client.
 function D.adoptEndings(db)
+    dropIcons(db)
+    dropLevelNames(db)
     local count = adoptPending(db)
     local locale = GetLocale and GetLocale() or "enUS"
     if db.gearLocale ~= locale then

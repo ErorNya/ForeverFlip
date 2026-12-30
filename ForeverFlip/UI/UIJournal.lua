@@ -280,7 +280,7 @@ function UI.common.removePurchase()
     local detail = qty and string.format(L("Bought %d for %s"), qty, U.money(cost))
     UI.common.ask("FOREVERFLIP_REMOVE_PURCHASE", {
         title = L("Take this purchase out of the journal?"),
-        item = { glyph = "book-open", name = U.linkName(name) or name, detail = detail },
+        item = { glyph = "book-open", name = U.linkTitle(name) or name, detail = detail },
         note = L("For a purchase you never made. Its units leave your stock, and later sales get their real cost."),
         accept = "Remove",
         danger = true,
@@ -318,7 +318,7 @@ local function productNames(char, id)
     local names = {}
     for _, o in ipairs(chain.outputs or {}) do
         local name = nameOf(o.key, nil, o.name)
-        names[#names + 1] = U.linkName(name) or name
+        names[#names + 1] = U.linkTitle(name) or name
     end
     return table.concat(names, ", ")
 end
@@ -750,7 +750,7 @@ function UI.refreshJournal()
     foot.sums:SetPoint("RIGHT", foot, "BOTTOMRIGHT", -10.5, (selected and 48 or 71.1) + UI.theme.TEXT_LIFT)
     if selected then
         local name = nameOf(selected.key or "", nil, selected.name)
-        foot.lot.name:SetText(U.linkName(name) or name)
+        foot.lot.name:SetText(U.linkTitle(name) or name)
         foot.lot.about:SetText(UI.lotLine(selected))
     end
     local keys = {}

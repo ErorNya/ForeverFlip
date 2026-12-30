@@ -40,6 +40,25 @@ function C.isRetail()
     return type(interface) == "number" and interface >= C.RETAIL_INTERFACE, interface
 end
 
+-- Whether this client prices gear by item level. On Retail one item ID is sold at many levels, each with a
+-- price of its own; on WoW Forever the ending of the name tells the pieces of one ID apart.
+function C.gearByLevel()
+    return C.isRetail() and type(C_Item) == "table" and C_Item.GetDetailedItemLevelInfo ~= nil
+end
+
+-- The level of the piece behind a link, with its upgrades and bonuses (an ID alone gives the item's own
+-- level); nil while the game has not loaded the item.
+function C.itemLevel(link)
+    if not link or type(C_Item) ~= "table" or not C_Item.GetDetailedItemLevelInfo then
+        return nil
+    end
+    local ok, level = pcall(C_Item.GetDetailedItemLevelInfo, link)
+    if not ok or C.secret(level) or not U.finite(level) or level < 1 then
+        return nil
+    end
+    return math.floor(level)
+end
+
 -- The Sell frame uses three localized labels, in the same order as the posting API.
 -- Accept a whole number and one known unit only. A partial read must never become
 -- a permanent duration or change which of the three buttons the player chose.
@@ -794,6 +813,27 @@ function C.itemCount(id, bank)
     end
     local ok, n = pcall(count, id, bank)
     return ok and U.finite(n) and n or 0
+end
+
+-- The icon of an item's crafting quality (its tier) as text, the way the game's own auction house writes it behind
+-- the name; nil for an item without one. A reagent's comes with its ID, a crafted piece's with the bonuses of its link.
+function C.tierIcon(id, link)
+    local T = C_TradeSkillUI
+    if not T or not C.isRetail() then
+        return nil
+    end
+    local item = link or id
+    for _, name in ipairs({ "GetItemReagentQualityInfo", "GetItemCraftedQualityInfo" }) do
+        local ok, info
+        if item and T[name] then
+            ok, info = pcall(T[name], name == "GetItemReagentQualityInfo" and id or item)
+        end
+        if ok and type(info) == "table" and type(info.iconChat) == "string" and CreateAtlasMarkup then
+            return CreateAtlasMarkup(info.iconChat, 17, 15, 1, 0)
+        end
+    end
+    local title = U.linkTitle(link)
+    return title and title:match("|A.-|a")
 end
 
 function C.itemIcon(id)

@@ -799,8 +799,9 @@ function UI.bestTooltip(cell, w, name)
 end
 
 -- What Post next offers once only the player's selling limits keep the rest in the bags, or nil.
-function UI.common.approvePost(queue, kept)
-    local rank = UI.order("sell")
+-- `ordered`: the lists are in the order they are posted in already.
+function UI.common.approvePost(queue, kept, ordered)
+    local rank = not ordered and UI.order("sell") or nil
     local item, qty, price, over = F.Trade.limitedPost(U.inOrder(queue, rank), U.inOrder(kept, rank))
     if item then
         return { item = item, qty = qty, price = price, text = UI.common.limitText(over, price, item) }
@@ -816,8 +817,8 @@ function UI.common.nextPosts(approve, queue)
 end
 
 function UI.refreshPostNext(slice)
-    local queue, kept = F.Trade.toPost(slice)
-    local approve = UI.common.approvePost(queue, kept)
+    local queue, kept = F.Trade.toPostNext(slice, UI.order("sell"))
+    local approve = UI.common.approvePost(queue, kept, true)
     UI.postNext.approve = approve
     UI.postNext:SetText(L(approve and "Approve once" or "Post next"))
     UI.postNext.gate((approve or #queue > 0) and not F.Trade.posting, UI.common.nextPosts(approve, queue))

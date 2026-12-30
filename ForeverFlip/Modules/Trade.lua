@@ -946,12 +946,18 @@ local function countSpent(op)
     end
 end
 
+-- A purchase made for a shopping rule without an item level (U.wholeGear) is stock of the level it bought.
+local function stockKey(op)
+    return U.wholeGear(op.key) and op.link and F.AH.keyFor(U.keyID(op.key), op.link) or op.key
+end
+
 local function bookPurchase(c, op, name, source)
+    local key = stockKey(op)
     countSpent(op)
     awaitInvoice(c, name, op.qty)
     F.Data.addPosition(
         c,
-        op.key,
+        key,
         name,
         op.qty,
         op.cost,
@@ -969,7 +975,7 @@ local function bookPurchase(c, op, name, source)
     F.Data.log(c, {
         at = clock(),
         kind = "buy",
-        key = op.key,
+        key = key,
         name = name,
         qty = op.qty,
         amount = op.cost,
@@ -1062,6 +1068,7 @@ local function keepUnknown(op, why)
     c.unknown[#c.unknown + 1] = {
         at = op.at,
         key = op.key,
+        link = U.wholeGear(op.key) and op.link or nil,
         name = displayName(op.key, op.link),
         qty = op.qty,
         cost = op.cost,
@@ -2443,9 +2450,8 @@ end
 -- A click on a posting button. `approved`: what the button offered beyond the player's limits ("Approve
 -- once", UI.common.approvePost): { item, qty, price }. The click posts only that: with another price or
 -- quantity by now the page shows it first. A key press or a button that did not say so posts within them.
+-- The lists come in the order they are posted in.
 local function postQueue(queue, kept, approved, quantity)
-    local rank = shownOrder("sell")
-    queue, kept = U.inOrder(queue, rank), U.inOrder(kept, rank)
     if not approved then
         local ok, why, short = postFirst(queue, quantity)
         if not ok and why == "nothing_to_post" and T.limitedPost(queue, kept) then
@@ -2468,11 +2474,48 @@ local function postQueue(queue, kept, approved, quantity)
     return T.post(item, qty, price, T.durationFor(item.key, qty, price))
 end
 
+-- The units one click of Post next posts of an item of its queue: of a purchase what is not on sale yet,
+-- of anything else what the bags hold less what a recipe takes.
+function T.nextQuantity(item)
+    local held = T.bagCount(item.key)
+    local free = item.unposted or held - (item.forCraft or 0)
+    return (T.postQuantity(item, math.min(F.AH.postCount(item), free), held))
+end
+
 function T.postNext(approved)
+    local rank = shownOrder("sell")
     local queue, kept = T.toPost()
-    return postQueue(queue, kept, approved, function(item)
-        return (T.postQuantity(item, math.min(F.AH.postCount(item), item.unposted)))
-    end)
+    return postQueue(U.inOrder(queue, rank), U.inOrder(kept, rank), approved, T.nextQuantity)
+end
+
+-- What Post next of the Modern window goes through: the purchases, then everything else For sale can
+-- post, each part in the order of `rank` (the rows as the page shows them). That window has no Post all,
+-- so with only loot or crafted goods in the bags the purchases alone left the button grey.
+function T.toPostNext(slice, rank)
+    slice = slice or {}
+    local queue, kept = T.toPost(slice)
+    local bought = {}
+    for _, list in ipairs({ queue, kept }) do
+        for _, item in ipairs(list) do
+            bought[item.key] = true
+        end
+    end
+    local function followedBy(first, rest)
+        local out = U.inOrder(first, rank)
+        for _, item in ipairs(U.inOrder(rest, rank)) do
+            if not bought[item.key] then
+                out[#out + 1] = item
+            end
+        end
+        return out
+    end
+    local all, allKept = T.toPostAll(false, slice)
+    return followedBy(queue, all), followedBy(kept, allKept)
+end
+
+function T.postNextShown(approved)
+    local queue, kept = T.toPostNext(nil, shownOrder("sell"))
+    return postQueue(queue, kept, approved, T.nextQuantity)
 end
 
 -- Items the player does not want to sell: hidden from the Sell page and skipped by the posting queues.
@@ -2487,12 +2530,12 @@ function T.hide(key, name)
 end
 
 function T.unhide(key)
-    hiddenList()[key] = nil
+    hiddenList()[U.covering(hiddenList(), key)] = nil
     F.Engine.changed()
 end
 
 function T.hidden(key)
-    return F.db ~= nil and key ~= nil and hiddenList()[key] ~= nil
+    return F.db ~= nil and key ~= nil and hiddenList()[U.covering(hiddenList(), key)] ~= nil
 end
 
 -- Keeps an item, or puts it back for sale. The key is the one the sale lists use. Returns the item's name
@@ -2822,8 +2865,9 @@ function T.bagCount(key)
 end
 
 function T.postAll(auctionOnly, approved)
+    local rank = shownOrder("sell")
     local queue, kept = T.toPostAll(auctionOnly)
-    return postQueue(queue, kept, approved, function(item)
+    return postQueue(U.inOrder(queue, rank), U.inOrder(kept, rank), approved, function(item)
         local spare = T.bagCount(item.key)
         return (T.postQuantity(item, math.min(F.AH.postCount(item), spare - (item.forCraft or 0)), spare))
     end)

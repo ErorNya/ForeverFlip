@@ -80,6 +80,12 @@ function T.answerRate(key, h)
     return math.max(own, scans), seen
 end
 
+-- Two scans minutes apart that saw no sale measure nothing: "0 sold in 0 h" still got a 50% Sale chance, and
+-- the page advised to pay 31g and ask twelve times that for both.
+local function measured(d)
+    return (d.sold or 0) > 0 or (d.hours or 0) >= M.PRIOR_HOURS
+end
+
 -- Demand at `price` when the player's own scans do not lead: the Est./day every page shows (the site's
 -- sales, similar items, the falls of its listings; Deals.rateOf). Nil when nothing at all is known.
 function T.estimatedDemand(key, h, price, qty)
@@ -91,6 +97,9 @@ function T.estimatedDemand(key, h, price, qty)
         return nil
     end
     local source = e.siteAt and "site" or e.churn and "listings" or (e.sibling or e.peers) and "similar" or "scans"
+    if source == "scans" and not measured(e) then
+        return nil
+    end
     return {
         perDay = e.perDay,
         estimated = source,
@@ -176,7 +185,7 @@ function T.fightPlan(a)
     -- Demand at a price: the sales Deals goes by, nil when none are known.
     local function demandAt(at)
         local own = not siteLeads and M.demandAt(h, at)
-        if own and (own.pairs or 0) > 0 then
+        if own and (own.pairs or 0) > 0 and measured(own) then
             return own
         end
         return T.estimatedDemand(a.key, h, at, qty)
@@ -490,6 +499,28 @@ end
 
 local OP_STEP = { quote = "asking", quoted = "confirm", awaiting = "buying" }
 
+-- The final price asked for the running order, not paid yet. It holds the way to the auction house for up to a
+-- minute, and an answer to another undercut gives it back.
+local function unpaidOffer()
+    local job, op = T.fightOrder, T.op
+    if job and op and op.key == job.key and op.order and (op.state == "quote" or op.state == "quoted") then
+        return op
+    end
+end
+
+-- Whether the button of a way out is shown pressable. Background searches make way at the click, so they do not
+-- turn it off (T.wayShown). A buy out only starts with a check, which waits for its turn by itself.
+function T.fightShown(id)
+    if id == "wait" then
+        return true
+    end
+    local offer = unpaidOffer()
+    if not F.AH.isOpen() or F.AH.restricted() or T.postingNow() or T.busy() and not offer then
+        return false
+    end
+    return id == "buyout" or offer ~= nil or T.wayShown()
+end
+
 -- What the running order waits for, and the purchase or the deal its figures come from:
 --   checking  a search reads the cheaper units;
 --   buy       a click buys the next auction, or asks the final price of a commodity;
@@ -649,6 +680,15 @@ local function startFightOrder(plan, id)
     return true
 end
 
+-- One order runs at a time. The player's newer choice takes the place of an order that is not being paid for: it
+-- kept Buy out and Raise of every other item off until it was found again, pages away, and finished.
+local function switchOrder(plan, id, other)
+    if other then
+        dropOrder(T.fightOrder)
+    end
+    return startFightOrder(plan, id), other and "fight_switched" or nil
+end
+
 local function remember(key)
     local list = fights()[key]
     list = type(list) == "table" and list or {}
@@ -674,10 +714,6 @@ function T.fight(plan, id)
         return false
     end
     F.Log.trace("fight.click", "%s auction %s: %s", tostring(plan.key), tostring(plan.auction.auctionID), id)
-    local job = (id == "buyout" or id == "raise") and T.fightOrderActive()
-    if job and job.key ~= plan.key then
-        return false, "busy" -- one order at a time: another would take its place, nothing bought
-    end
     if id == "wait" then
         T.waiting = T.waiting or {}
         T.waiting[plan.auction.auctionID] = plan.cheapest
@@ -686,21 +722,26 @@ function T.fight(plan, id)
         F.Engine.changed()
         return true
     end
+    local job = T.fightOrderActive()
+    local other = job and job.key ~= plan.key
+    if other and unpaidOffer() then
+        T.cancel()
+    end
     if id == "buyout" then
-        if job then
+        if job and not other then
             return T.fightOrderClick()
         end
         if T.busy() then
             return false, "buy_busy"
         end
-        return startFightOrder(plan, id)
+        return switchOrder(plan, id, other)
     end
     if id == "raise" then
         -- The order is checked before the cancel: a refused order (a target with no price below it,
         -- no units left) after the cancel lost the auction and its deposit and bought nothing.
         local item = U.parseKey(plan.key)
         local max = U.finite(o.target) and U.below(o.target)
-        if job or not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
+        if job and not other or not (item and U.finite(max) and max > 0 and U.finite(o.units) and o.units >= 1) then
             return false, job and "busy" or "nothing_to_fight"
         end
         local sent, why = T.cancelClick(plan.auction)
@@ -708,7 +749,7 @@ function T.fight(plan, id)
             return false, why or "post_busy"
         end
         remember(plan.key)
-        return startFightOrder(plan, id)
+        return switchOrder(plan, id, other)
     end
     local sent, why = T.cancelClick(plan.auction)
     if not sent then

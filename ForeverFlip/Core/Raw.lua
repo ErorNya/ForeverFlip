@@ -8,7 +8,8 @@
 --   itemID,count,buyout,minBid,bid,timeLeftBand,own,kind,name
 -- buyout is for the whole stack; timeLeftBand is 0 (< 30 min) to 3 (> 12 h); own is 1 for the
 -- player's own auction when the server tells; kind is c (commodity), i (item) or g (gear), empty
--- while the game has not loaded the item; name is the full item name, for gear only.
+-- while the game has not loaded the item; name is the full item name, for gear only. On Retail it
+-- starts with the item level ("@610:Oilskin Vest"), and a caged pet carries its species ("p1155").
 local F = ForeverFlip
 local U = F.Util
 local R = {}
@@ -110,6 +111,7 @@ end
 function R.open(j)
     j.raw = {}
     j.rawParts, j.rawLines, j.rawSeal, j.rawWait, j.rawOpen, j.rawPrevious = nil, nil, nil, nil, nil, nil
+    j.rawLevels = F.Compat.gearByLevel()
 end
 
 -- Lines are joined a slice at a time while the scan is read: joining all lines of a large scan
@@ -172,7 +174,7 @@ local function rawLine(j, r)
         prior = {}
         j.rawPrevious = prior
     end
-    local gearLink = kind == "gear" and r.link or nil
+    local gearLink = (kind == "gear" or kind == "item" and j.rawLevels) and r.link or nil
     if
         prior.id == r.id
         and prior.count == r.count
@@ -188,10 +190,22 @@ local function rawLine(j, r)
         r.name = prior.name
         return prior.line, prior.hash, prior.missing
     end
-    r.name = gearLink and U.linkName(gearLink) or nil
-    local name = ""
+    r.name = kind == "gear" and gearLink and U.linkName(gearLink) or nil
+    local name, waits = "", kind == "gear" and (not r.name or r.name == "")
     if r.name then
         name = r.name:gsub("[,\n]", " ")
+    end
+    if j.rawLevels and gearLink and not waits then
+        local key = F.AH.keyFor(r.id, gearLink, nil, r.name)
+        local level = U.levelOf(key)
+        if level then
+            name = "@" .. level .. ":" .. name
+        elseif not key then
+            -- Without its level the line would stand for every level of the piece: it is read again.
+            name, waits = "", true
+        elseif kind == "item" then
+            name = key:match(":(p%d+)$") or ""
+        end
     end
     local line = r.id
         .. ","
@@ -213,7 +227,7 @@ local function rawLine(j, r)
     prior.id, prior.count, prior.buyout, prior.minBid = r.id, r.count, r.buyout, r.minBid
     prior.bid, prior.band, prior.own, prior.kind = r.bid, r.band, r.own, kind
     prior.link, prior.name = gearLink, r.name
-    prior.missing = not kind or kind == "gear" and (not r.name or r.name == "")
+    prior.missing = not kind or waits
     prior.line, prior.hash = line, not prior.missing and R.hash(line)
     return line, prior.hash, prior.missing
 end
@@ -1467,6 +1481,10 @@ function R.parse(line)
         return nil
     end
     local kinds = { c = "commodity", i = "item", g = "gear" }
+    local level, plain = name:match("^@(%d+):(.*)$")
+    if level then
+        name = plain
+    end
     return {
         id = id,
         count = tonumber(count) or 0,
@@ -1474,25 +1492,42 @@ function R.parse(line)
         band = tonumber(band),
         own = own == "1",
         kind = kinds[kind],
-        name = name ~= "" and name or nil,
+        name = kind == "g" and name ~= "" and name or nil,
+        level = tonumber(level),
+        species = kind == "i" and tonumber(name:match("^p(%d+)$")) or nil,
     }
 end
 
+-- The key the lot of a parsed line is priced under.
+function R.keyOf(r)
+    if r.level then
+        return U.levelKey(r.id, r.level)
+    elseif r.species then
+        return "i:" .. r.id .. ":p" .. r.species
+    end
+    return U.key(r.kind, r.id, r.name)
+end
+
+-- Whether a parsed line is the version asked for (F.AH.variant). A name stands for every level of the piece.
+local function sameVersion(r, wanted)
+    if not wanted then
+        return true
+    elseif wanted:sub(1, 1) == "@" then
+        return r.level ~= nil and "@" .. r.level == wanted
+    elseif r.kind == "item" then
+        return r.species ~= nil and "p" .. r.species == wanted
+    end
+    return not r.name or U.keyName(r.name) == wanted
+end
+
 -- Calls fn(unit, count) for every lot of item `id` in a raw scan's text that is the market's: with a
--- buyout, not the player's own. `name` (optional, lower case): only gear of that name.
+-- buyout, not the player's own. `name` (optional): only that version of it (F.AH.variant).
 local function eachLot(text, id, name, fn)
     local prefix = tostring(id) .. ","
     local function take(start)
         local stop = text:find("\n", start, true)
         local r = R.parse(text:sub(start, (stop or #text + 1) - 1))
-        if
-            r
-            and r.id == id
-            and not r.own
-            and r.count > 0
-            and r.buyout > 0
-            and (not name or not r.name or U.keyName(r.name) == name)
-        then
+        if r and r.id == id and not r.own and r.count > 0 and r.buyout > 0 and sameVersion(r, name) then
             fn(math.floor(r.buyout / r.count + 0.5), r.count)
         end
     end

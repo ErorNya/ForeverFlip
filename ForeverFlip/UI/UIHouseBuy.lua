@@ -73,12 +73,20 @@ local function namesIn(text)
     end
     return #out > 0 and out or { "" }
 end
-local function name(v)
-    return known(v) or L("Loading item data…")
+-- A name as the game's own auction house writes it: Retail's gear with its item level, then the crafting quality.
+local function name(v, level)
+    local title = known(v)
+    if not title then
+        return L("Loading item data…")
+    end
+    local tier = F.Compat.tierIcon(v.id, v.link)
+    return title .. (level and " (" .. level .. ")" or "") .. (tier and " " .. tier or "")
 end
 -- The Name cell of a Buy row, written again when the name of an item the game had not loaded arrives.
-local function setTitle(v)
-    local title = name(v)
+-- `leveled`: the page has a Level column, so the name needs no level.
+local function setTitle(v, leveled)
+    local item = not leveled and v.key and U.parseKey(v.key)
+    local title = name(v, item and item.level)
     v.unnamed = not known(v)
     if v.version then
         title = title .. " • " .. L("View variants")
@@ -1757,8 +1765,12 @@ function UI.houseBuyPage()
             return
         end
         if linking and IsShiftKeyDown() then
-            local link = v.link or select(2, U.itemInfo(v.id))
-            if v.key:sub(1, 2) == "g:" and U.key("gear", v.id, U.linkName(link)) ~= v.key then
+            local link = v.link
+            if not U.linkName(link) then
+                -- The link came before the game had loaded the item, with no name in it.
+                link = select(2, U.itemInfo(link or v.id))
+            end
+            if v.key:sub(1, 2) == "g:" and F.AH.keyFor(v.id, link) ~= v.key then
                 return
             end
             p.linked = nil
@@ -1884,7 +1896,7 @@ function UI.houseBuyPage()
             p.arrived = nil
             for _, v in ipairs(data) do
                 if v.unnamed then
-                    setTitle(v)
+                    setTitle(v, p.extra() == "Level")
                     p.resort = true
                 end
             end
@@ -2026,7 +2038,7 @@ function UI.houseBuyPage()
                 count = count,
                 values = { price > 0 and price or math.huge, "", count },
             }
-            setTitle(v)
+            setTitle(v, p.extra() == "Level")
             data[#data + 1] = v
         end
         p.updateCounts(groups)

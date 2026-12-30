@@ -267,7 +267,7 @@ local function reasonOf(a)
     elseif text[1] and best then
         local value = best.note or (best.gold or 0) > 0 and money(best.gold)
         if value then
-            return string.format(L(text[1]), U.linkName(best.name) or best.name, value)
+            return string.format(L(text[1]), U.linkTitle(best.name) or best.name, value)
         end
     end
     return text[2] and L(text[2]) or nil

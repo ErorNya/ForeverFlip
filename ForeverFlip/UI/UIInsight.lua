@@ -757,6 +757,15 @@ function UI.buildInsight(p, bottom, size)
     insightEmpty:SetText(L("Select an item to see its prices."))
     view.insightEmpty = insightEmpty
 
+    -- Whose days the chart shows when they are not the site's own. In the corner of the oldest days, as a map
+    -- names its maker: those are the days it is about, and they have no units sold for it to cover.
+    local credit = text(spark, "GameFontHighlightSmall")
+    credit:SetFontObject(UI.theme.text("ForeverFlipChartCredit", 9.7, ink.soft))
+    credit:SetPoint("BOTTOMLEFT", spark, "BOTTOMLEFT", 4, 3)
+    credit:SetWordWrap(false)
+    credit:Hide()
+    view.credit = credit
+
     -- Display individual observed prices. The separate summary to the right is a
     -- forecast from the weekday model. Empty hours keep their place on the axis.
     -- The bars drawn are the first `used` of the pool. Kept by hour, the pool had gaps, and hiding it
@@ -1108,7 +1117,10 @@ function UI.buildInsight(p, bottom, size)
             local p = view.slots ~= view.sold and view.slots[d]
             local external = p and p.auctionator
                 or not on.sales and view.unit == 86400 and view.h.externalDays and view.h.externalDays[d]
-            local source = external and "Auctionator • " or (p or s) and (p or s).site and L("Site") .. " • " or ""
+            local source = external and "Auctionator • "
+                or p and p.filled and "AzerothAuctions • "
+                or (p or s) and (p or s).site and L("Site") .. " • "
+                or ""
             local shown = p and U.exactMoney(p.v)
             if s then
                 local units = string.format(L("%d units sold"), math.floor(s.v + 0.5))
@@ -1143,7 +1155,10 @@ function UI.buildInsight(p, bottom, size)
         end
         local external = points[best].auctionator
             or view.h and view.h.externalDays and view.unit == 86400 and view.h.externalDays[points[best].d]
-        local source = external and "Auctionator • " or points[best].site and L("Site") .. " • " or ""
+        local source = external and "Auctionator • "
+            or points[best].filled and "AzerothAuctions • "
+            or points[best].site and L("Site") .. " • "
+            or ""
         return xy[best].x,
             source .. UI.slotDay(points[best].d, view.unit) .. " • " .. U.money(points[best].v),
             step or curveState.width / #xy,
@@ -1323,6 +1338,9 @@ function UI.buildInsight(p, bottom, size)
                 source = view.siteLabel .. " • " .. view.coverage
             end
         end
+        local past = (on.history or on.buy or on.sell) and UI.common.pastCredit((pricePoints(view.range)))
+        credit:SetText(past or "")
+        credit:SetShown(past and true or false)
         if all == 0 then
             view.empty:SetText(
                 mode == "sales"
@@ -1557,7 +1575,7 @@ function UI.fillInsight(view, o, h, now)
     view.icon:SetTexture(id and icon(id))
     view.icon:SetAlpha(id and 1 or 0)
     local rawName = nameOf(o.key, o.link, o.name)
-    local title = U.linkName(rawName) or rawName or o.key
+    local title = U.linkTitle(rawName) or rawName or o.key
     view.name:SetText(title)
     view.name:SetFontObject(UI.theme.strong(view.nameKey, view.nameSize, UI.theme.rgb.white))
     local imported = UI.localHistory(o.key, h, now)

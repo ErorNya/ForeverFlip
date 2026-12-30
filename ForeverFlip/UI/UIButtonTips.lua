@@ -336,7 +336,11 @@ end
 -- of a dozen sentences, with every seller of a commodity by the full name.
 function UI.common.detailTip(d, estimate, h, now)
     local name = UI.common.nameOf(d.key, d.link, d.name)
-    return UI.common.dealTip(U.linkName(name) or name, d, { brief = true, estimate = estimate, history = h, now = now })
+    return UI.common.dealTip(
+        U.linkTitle(name) or name,
+        d,
+        { brief = true, estimate = estimate, history = h, now = now }
+    )
 end
 
 -- The hover of Check price: what it reads. An offer that cannot be bought yet has no Buy button to

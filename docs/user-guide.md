@@ -93,7 +93,8 @@ checks and purchase confirmation.
   **Filter** sets the level range, the rarity, usable items and the least units available. Each change is kept and
   searched for by itself, and a click outside the panel closes it. Weapons, Armor and Consumables show a **Level** column
   before the number available, Containers show **Slots** and Recipes **Skill**, as the game's own list does. On Retail the level
-  of weapons and armor is the item level. Click an item to open its listings, choose
+  of weapons and armor is the item level, which also stands in brackets behind the name. Reagents and crafted gear show the game's quality icon there,
+and a caged pet has the name of its species. Click an item to open its listings, choose
   a lot and press **Buyout**, or **Buy** for a commodity after you type the quantity. The prices that quantity
   buys from are lit, and the last one is dimmer when you buy only a part of it. **Back** returns to the results. Right-click an item to keep it among your favorites.
   Bags, gear and other single auctions have a **Quantity** box of their own under the list. It adds up that many of the cheapest auctions and shows the
@@ -225,6 +226,13 @@ In public Sync, choose **Auction prices → Get 7 day prices [Beta]**. No sign-i
 Restart WoW after the first download so it discovers the price addon. Use `/reload` for later
 downloads. Sync detects your characters' markets, including the matching neutral auction house.
 The [public site download](community.md#site-prices) covers up to seven dates per item.
+
+On Retail, choose the `_retail_` folder under **Game** first. The pack holds the stackable goods of your region and the gear,
+pets and other items of up to six realms you played on last. The site collects a realm once somebody asks for it, so the first
+time the goods come at once and the rest within about two hours. Days from before the site's first own day come from
+AzerothAuctions, only for stackable goods. The chart then says **Data: AzerothAuctions**. These days have prices and no sales, so
+**Est./day** and **Sale chance** leave them out.
+
 **Site • 7/30 days** means the site has prices for seven dates in the selected 30-day window.
 Choose **7 D** for the last week or **24 H** for hourly prices. An item with fewer than two prices in the chosen
 period opens on the next longer one that has them, until you click a period. Local scans take priority where
@@ -455,6 +463,15 @@ item only right after a search of that same item, so deals cannot all be checked
 the run goes on, Check all and the sniper wait. A deal that cannot be confirmed after two checks
 is skipped. **Stop** ends the run. Sell what you bought at any merchant with **Sell all**.
 
+### Item levels on Retail
+
+Retail sells the same piece of gear at many item levels, each with its own price. The addon keeps them apart and writes the level after
+the name: **Oilskin Vest (610)**. Prices, deals, your stock and the tooltip are of that level alone. Caged pets are kept apart by species.
+When the game has not loaded a level yet, the piece waits for it and is not priced.
+
+An entry added to the shopping list by name or item ID is for every level. Shift-click a link instead to want one level. Items you put on the
+list, hid or ignored before this version still mean every level. Gear with a random ending such as "of the Quickblade" keeps one price per ending.
+
 ## Shopping list and ignored items
 
 The **Shopping list** page holds items you want to buy and the most you pay for one.
@@ -576,7 +593,8 @@ back. Hidden items that are no longer in your bags stay listed there.
   stays in the bags. You can type another quantity or price. If the post then goes beyond a limit, the button
   reads **Approve once** and its hover names the limit. The click posts that item once and changes no limit. If the
   price or the quantity changed since you looked, nothing is posted and the button asks again. Post all, the mouse wheel and the keys never go beyond them.
-- **Post next** handles purchased items directed to the auction house, oldest first.
+- **Post next** posts what the bar shows: first the items you bought to resell, then everything else under **For sale** that
+  has a price, from the top of the list. In Classic the button reads **Post next bought** and stops after the purchases.
 - **Post all** also handles other sellable bag items. It is on a [key](#key-bindings), in Simple mode and
   in Classic. Both queues protect shopping stock,
   items directed to a merchant and active transfers. Disenchant
@@ -704,7 +722,8 @@ waits a moment so a double click cannot answer it too. With no undercut auctions
 **Wait** uses the time left on your auction. Posting again uses the new listing time.
 Buyers take cheaper lots first, so every buyer helps clear the queue. Then your lot needs
 buyers at your price. **Sale chance** covers the whole lot. The expected number of units sold
-also counts partial sales. With no sales estimate, the page suggests waiting unless a merchant pays more.
+also counts partial sales. With no sales estimate, the page suggests waiting unless a merchant pays more. Scans that watched less than 4 hours and saw
+no sale count as no estimate.
 
 **Rivals.** Some sellers answer every undercut. How often the item is undercut between full scans
 (new lots posted below the cheapest) and how often you answered it in the last day give the rivals'
@@ -732,7 +751,9 @@ the right says what the next click does and what it costs. The line beside **Can
 If the price went up since the check, nothing is bought and the page reads it again. **Cancel** stops the buy out until you pay. After **Raise** it
 does not bring your cancelled auction back. The buy out ends by itself when its units are bought or nobody sells below your price any more.
 
-One buy out runs at a time. You can open other auctions meanwhile: the main button then reads **Back to the buy out** and buys nothing. **Check again** appears
+One buy out runs at a time. You can open other auctions meanwhile: the main button then reads **Back to the buy out** and buys nothing, and a line in the
+card names the item. **Buy out** or **Raise** on another auction stops the open buy out and starts the new one. Units you already bought stay yours. While a
+purchase waits for the auction house, only **Wait** works. **Check again** appears
 when the last check is too old or got no answer, or your gold or limits do not allow the units.
 
 ## Statistics by item
@@ -1533,8 +1554,10 @@ merchant's name in the header. The buttons under the list repair your gear and s
   are gone either way. Sales of stock are booked in the journal. Left out:
   **Hidden** items, items without an auction price yet, stock bought
   for resale (it goes to the auction house), lockboxes and other containers you have not opened (unless
-  bought as a vendor deal), and items a merchant has been seen to refuse (a
+  bought as a vendor deal), soulbound items, and items a merchant has been seen to refuse (a
   rogue's poisons). The Forever Flip tab says how many of your items no merchant buys and names them on hover.
+  When an item's tooltip recommends **Vendor** and **Sell all** leaves the item in your bags, the line under the recommendation says why.
+  Sell a soulbound item with a right-click at the merchant.
 - **Gear I can't use (N): total** (below it) sells the equipment in your bags your class can never
   wear or wield (a druid's axes, a mage's mail): bound pieces, which never go on the list above, and
   unbound ones the auction house would not pay more for. Cloaks, rings, necks, trinkets and off-hand

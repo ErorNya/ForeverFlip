@@ -227,7 +227,7 @@ function T.lotsSeen(key)
         return nil
     end
     local scope = F.Engine.scope()
-    local lots, at, units = F.Raw.lots(scope, item.id, item.kind == "gear" and item.name or nil)
+    local lots, at, units = F.Raw.lots(scope, item.id, F.AH.variant(item))
     local h = F.Data.market(F.db, scope).history[key]
     if h and h.lots and (h.lotsAt or 0) > (at or 0) then
         local held

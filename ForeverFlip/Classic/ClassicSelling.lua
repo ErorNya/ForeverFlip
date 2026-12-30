@@ -414,7 +414,7 @@ ForeverFlip.classicWindow(function()
                 r.item, r.key, r.link = item, item.key, item.link
                 r.icon:SetTexture(icon(item.id))
                 -- nameOf: a bag link named "[]" (the item not loaded, as during a scan) showed as "|...".
-                local linked = item.link and U.linkName(item.link) ~= "" and item.link
+                local linked = U.linkName(item.link) and UI.common.withLevel(item.key, item.link)
                 r.name:SetText(linked or nameOf(item.key, nil, item.name))
                 r.cols[1]:SetText(item.away and "-" or item.count)
                 local p = item.position
@@ -1022,6 +1022,7 @@ ForeverFlip.classicWindow(function()
                     lines[#lines + 1] = line
                 end
             end
+            lines[#lines + 1] = UI.fightElsewhere(step)
             -- Why Answer next has nothing to do when the advice is "wait": the button is not blocked,
             -- there is simply no action it would take (waiting is the action). Said in words, since a
             -- count of 0 next to a list of undercuts otherwise reads as a broken button.
@@ -1043,12 +1044,12 @@ ForeverFlip.classicWindow(function()
         end
         UI.fightBox.set(lines, open and "order" or selected and selected.auction.auctionID or #plans)
         -- Every offered way out stays clickable, whatever is advised (the advice is a recommendation, not
-        -- a lock). One buy-out runs at a time: another item's would take the place of the running one.
+        -- a lock), while a buy-out of another item is open too: it gives way (Trade.fight).
         for id, b in pairs(UI.fightButtons) do
             local o = selected and selected[id]
-            local offers = o ~= nil and not o.blocked and (id == "wait" or F.Trade.wayReady())
-            if step and (id == "buyout" or id == "raise") then
-                offers = open and step.enabled
+            local offers = o ~= nil and not o.blocked and F.Trade.fightShown(id)
+            if open and (id == "buyout" or id == "raise") then
+                offers = step.enabled
             end
             b:SetEnabled(offers or false)
         end
@@ -1091,7 +1092,7 @@ ForeverFlip.classicWindow(function()
         end
         UI.fightNext:SetText(step and L("Back to the buy out") or L("Answer next") .. " (" .. act .. ")")
         UI.fightNext:SetShown(not open)
-        UI.fightNext:SetEnabled(step ~= nil or act > 0 and F.Trade.wayReady())
+        UI.fightNext:SetEnabled(step ~= nil or act > 0 and F.Trade.wayShown())
     end
 
     function UI.refreshAuctions()

@@ -9,8 +9,20 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Prices from Sync on Retail, seven days of them.** Choose your `_retail_` folder in Sync, press the prices button and type `/reload`. You get the
+  stackable goods of your region and the gear, pets and other items of your own realms, with the days before. The site starts to collect a realm
+  when somebody asks for it, so its own items come within about two hours of the first request. Days from before the site's first own day come from
+  AzerothAuctions. The chart names them, and they never count as days without a sale. Update Sync together with the addon.
+
 ### Changed
 
+- **Retail gear has a price for each item level.** A vest at 610 and one at 623 shared one price, one sale chance and one place in your stock, so a
+  cheap low one looked like a deal on the other. Scans, deals, Buy, Selling and tooltips now keep them apart and write the level after the name.
+  Caged pets are kept apart by species in the same way. What you saved before stays: your stock and listings move to the level the game shows
+  in your bags and auctions, and an item on your shopping list or among the hidden ones still means every level. Prices of gear start again on
+  Retail, because the old ones mixed the levels. WoW Forever is unchanged.
 - **Quick scan checks only the deals your filters show.** The auction house lets one check through in a little over a second, so a scan
   that found 163 items spent more than 3 minutes on them, most of them below your Minimum sale chance or over your Maximum deal cost. Those
   now stay unchecked as **Quick** and give no deal notice. Relax the filter to see them, and choose one or press **Check all** to check it.
@@ -23,10 +35,30 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Fixed
 
+- **Post next also posts what you did not buy.** It took only items bought through the addon, so with loot or crafted goods in your bags
+  the button on Selling stayed grey next to a full list, on WoW Forever and on Retail. Now your purchases go first and the rest of **For sale**
+  follows. The bar shows the item, the quantity and the price before you click. Hide an item, or choose **Vendor** for it, to keep it out.
+- **The tooltip says why the merchant page does not offer an item.** It recommended **Vendor** for a soulbound bag, and the Forever Flip page at
+  the merchant said that nothing in your bags is worth more there. Soulbound items stay out of **Sell all**, so one click never sells a piece
+  you wear. Now a line under the recommendation says so, and that a right-click at a merchant sells the item. It also names the other reasons:
+  a quest or an equipment set, a profession tool, a closed box, and items you bought for your own use, to disenchant or for another
+  auction house. The empty page mentions your soulbound items too. This was the same on WoW Forever and on Retail.
+- **Buy names every item on Retail and shows its quality tier.** Gear the game had not loaded yet stood there with an icon and a price but no name,
+  because its link comes with empty brackets. Reagents and crafted gear now have the game's own quality icon behind the name, so you can tell three
+  rows of the same oil apart. Gear shows its item level in brackets, as in the game's own list, and a caged pet the name of its species.
+- **Crafted gear on Retail is one item for the addon again.** The game writes the quality icon into the name, and the addon took it for a part
+  of the name. Prices, stock and kept items of such a piece were saved apart and matched nothing on the auction house. They move to
+  the right name at the first login.
 - **A buy out on Undercuts ends when the cheaper units are gone.** It stayed open for the whole visit, and you could not buy out any other item.
 - **After Raise the page stays open until the cheaper lots are bought.** Raise cancels your auction, and when it was the only undercut one, the panel and its
   buttons disappeared with the buying unfinished.
-- **A second buy out or raise no longer takes the place of the one that is running.** The first one was dropped without a word.
+- **Buy out and Raise on Undercuts work while another buy out is open.** One unfinished buy out turned both buttons grey on every other auction,
+  often with **Buy out** as the advice, and the page did not say why. The buy out could be pages away in a long list. Now your new choice stops the
+  open one, a message says so, and nothing is paid without your click. A line in the card names the item whose buy out is open. Only a purchase
+  already sent to the auction house keeps its place. This was the same on WoW Forever and on Retail.
+- **The answers on Undercuts stay lit during Check all and the sniper.** Each background search turned them grey for a moment.
+- **Undercuts no longer advises Buy out or Raise without sales to go by.** Two scans a few minutes apart that saw no sale were taken for a measured
+  market, so the page advised to pay 31g and ask 380g for both. It now says that nothing is measured yet and advises to wait. You can still buy out.
 - **Units you are buying out on Undercuts are not announced as a new deal.** The notice covered the panel.
 
 ## [3.9.0] - 2026-12-29

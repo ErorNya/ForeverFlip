@@ -467,7 +467,7 @@ ForeverFlip.classicWindow(function()
             local out = {}
             for _, item in ipairs(list) do
                 local name = nameOf(item.key, nil, item.name)
-                out[#out + 1] = (U.linkName(name) or name) .. " " .. UI.compactMoney(math.abs(item.profit), level)
+                out[#out + 1] = (U.linkTitle(name) or name) .. " " .. UI.compactMoney(math.abs(item.profit), level)
             end
             return table.concat(out, ", ")
         end

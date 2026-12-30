@@ -242,8 +242,8 @@ function UI.common.merchantSaleTip(owner)
     for _, v in ipairs(sale) do
         local g = of[v.key]
         if not g then
-            g = { name = U.linkName(v.link), count = 0, price = 0 }
-            if not g.name or g.name == "" then
+            g = { name = U.linkTitle(v.link), count = 0, price = 0 }
+            if not g.name then
                 g.name = UI.common.nameOf(v.key, v.link)
             end
             of[v.key], goods[#goods + 1] = g, g
@@ -1440,6 +1440,7 @@ local function refreshSales(view, sale, kept, selling)
                 L("Choose AH or vendor on Selling first: %s"),
                 table.concat(F.Trade.waitingNames(), ", ")
             )
+            or F.Trade.vendorBound and L("Nothing to list. Sell soulbound items by hand.")
             or L("No item in your bags is worth more to a merchant.")
     )
     -- The total stands under the list; with nothing on it the line is there for the gear alone.
@@ -1508,7 +1509,7 @@ local function refreshOffers(view, offers)
         if o then
             local id = tonumber(o.link and o.link:match("item:(%d+)"))
             row.icon:SetTexture(icon(id or 0))
-            row.text:SetText(U.linkName(o.link) or o.name or "?")
+            row.text:SetText(U.linkTitle(o.link) or o.name or "?")
             if o.shop then
                 local prices, cost = UI.common.listOffer(o)
                 fitLine(row.prices, prices, U.money(o.unit))

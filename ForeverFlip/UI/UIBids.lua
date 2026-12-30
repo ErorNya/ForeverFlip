@@ -721,7 +721,7 @@ function UI.refreshMyBids()
     UI.myBidPlanButton:SetEnabled(selected ~= nil)
     if open then
         UI.myBidPlanner.title:SetText(
-            string.format(L("Bid plan: %s"), U.linkName(selected.displayName) or selected.displayName or "")
+            string.format(L("Bid plan: %s"), U.linkTitle(selected.displayName) or selected.displayName or "")
         )
     end
     UI.layoutMyBids((UI.myBidTable.total or 0) > UI.myBidTable.size)

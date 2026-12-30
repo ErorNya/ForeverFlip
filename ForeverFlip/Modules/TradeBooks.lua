@@ -60,7 +60,32 @@ function T.onInvoice(inv)
     while #c.invoices > 200 do
         table.remove(c.invoices)
     end
-    bookInvoice(c, inv.item, inv.count, net, clock())
+    bookInvoice(c, inv.item, inv.count, net, clock(), inv.bid / math.max(1, inv.count))
+end
+
+-- The listings an invoice can be of. The mail names no item level, so of a Retail piece posted at several the one
+-- with the price paid (`unit`, before the cut) comes first.
+local function listingsOf(c, name, unit)
+    local out, key, several = {}, nil, false
+    for _, l in ipairs(c.listings) do
+        if string.lower(l.name or "") == name then
+            out[#out + 1] = l
+            several = several or U.levelOf(l.key) ~= nil and key ~= nil and key ~= l.key
+            key = key or l.key
+        end
+    end
+    if several and unit then
+        local first, rest = {}, {}
+        for _, l in ipairs(out) do
+            local to = l.price == unit and first or rest
+            to[#to + 1] = l
+        end
+        for _, l in ipairs(rest) do
+            first[#first + 1] = l
+        end
+        out = first
+    end
+    return out
 end
 
 -- Invoices saved before the count was read right (qty 0): their sales were never booked, so the
@@ -116,7 +141,7 @@ local function bookSold(c, key, name, qty, amount, at, listing, late)
     }, late)
 end
 
-function bookInvoice(c, item, count, net, at)
+function bookInvoice(c, item, count, net, at, unit)
     local inv = { item = item, count = count }
     local r = rateOf(inv.item)
     r.sold = r.sold + inv.count
@@ -126,9 +151,9 @@ function bookInvoice(c, item, count, net, at)
     -- already booked the sale.
     settleAwaited(c, name, inv.count)
     -- Units already booked from the owned-auction list (T.onOwned) are only matched here.
-    local remaining = inv.count
-    for _, l in ipairs(c.listings) do
-        if remaining > 0 and string.lower(l.name or "") == name and (l.awaiting or 0) > 0 then
+    local remaining, listings = inv.count, listingsOf(c, name, unit)
+    for _, l in ipairs(listings) do
+        if remaining > 0 and (l.awaiting or 0) > 0 then
             local n = math.min(remaining, l.awaiting)
             l.awaiting, remaining = l.awaiting - n, remaining - n
         end
@@ -139,8 +164,8 @@ function bookInvoice(c, item, count, net, at)
     end
     local allocations, order = {}, {}
     local listing, ambiguous
-    for _, l in ipairs(c.listings) do
-        if string.lower(l.name or "") == name and l.open > 0 then
+    for _, l in ipairs(listings) do
+        if l.open > 0 then
             ambiguous = ambiguous or listing ~= nil
             listing = l
         end
@@ -156,8 +181,8 @@ function bookInvoice(c, item, count, net, at)
         allocations[key] = allocations[key] + qty
         remaining = remaining - qty
     end
-    for _, l in ipairs(c.listings) do
-        if remaining > 0 and string.lower(l.name or "") == name and l.open > 0 then
+    for _, l in ipairs(listings) do
+        if remaining > 0 and l.open > 0 then
             local qty = math.min(remaining, l.open)
             l.open = l.open - qty
             allocate(l.key, qty)

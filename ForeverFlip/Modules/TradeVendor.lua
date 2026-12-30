@@ -63,7 +63,8 @@ end
 -- What the player needs stays out of a sale made with one click: a piece of an equipment set, and as many units as
 -- the quests in the log ask for. A stack goes whole, so one that would take a needed unit stays. An item the
 -- player sends to a merchant goes all the same. This makes the check for one list: true, the stack stays.
--- `items`: the bags. `stock`: stacks bought for a merchant, which leave whatever the quests ask for.
+-- `items`: the bags. `stock`: stacks bought for a merchant, which leave whatever the quests ask for. `what`: the list
+-- whose names the merchant page shows, nil for a check that is only asked about one item.
 local held = {} -- list -> the names it left in the bags (T.heldNames)
 -- The quest log is read once a frame: the merchant page makes three lists at each unit bought.
 local questFrame, questItems
@@ -76,7 +77,9 @@ local function questsAsk()
 end
 local function keeper(what, items, stock)
     local asked, spare, names, told = nil, {}, {}, {}
-    held[what] = names
+    if what then
+        held[what] = names
+    end
     -- Units of the item in the bags beyond what the quests take.
     local function beyond(key, need)
         local units = -need
@@ -200,21 +203,18 @@ function T.waitingNames()
     return waiting
 end
 
--- `slice`: what the caller's redraw has worked out already (T.quote).
-function T.vendorSellList(items, again, slice)
+-- Why Sell to vendor leaves a stack in the bags, one after another for the stacks of `items`; nil for a stack it
+-- takes. The list and the item's tooltip (T.vendorLeaves) ask the same function: the tooltip said Vendor for a
+-- soulbound bag, and the merchant page had nothing to sell. The reasons: "refused" (no merchant buys it, or it has
+-- no price), "kept" (the player keeps it), "moving" (the game moves the stack now), "trip" (bought for another
+-- house), "own" (bought for the player's own use), "disenchant" (bought for its materials), "bound", "tool",
+-- "closed" (a box not opened yet), "needed" (a quest or an equipment set) and "way" (sold another way, or the player
+-- has to choose). `ways`: the ways found so far, `needed`: a keeper, `onOpen(stack)`: told of an open choice.
+local function leaver(items, stock, needed, ways, slice, onOpen)
     local c, tools = char(), {}
-    local age = clock() - vendorWays.at
-    if not again or age < 0 or age > WAYS_KEPT then
-        vendorWays = { at = clock(), whole = {}, loose = {} }
-    end
-    items = items or F.AH.merchantItems()
-    local stock = vendorStock(items)
-    local out, refused, names, told = {}, 0, {}, {}
-    local needed = keeper("all", items, stock)
     local counts, spare = bagCounts(items), {}
-    slice = slice or {}
     local function wayOf(b, loose)
-        local cache = loose and vendorWays.loose or vendorWays.whole
+        local cache = loose and ways.loose or ways.whole
         local kept, count = cache[b.key], counts[b.key]
         if not kept or kept.count ~= count then
             local name, _, q = T.sellWay(b.key, b.id, count, slice, loose)
@@ -223,14 +223,11 @@ function T.vendorSellList(items, again, slice)
         end
         return kept
     end
-    waiting = {}
-    local waits = {}
     local function toVendor(b, loose)
         local kept = wayOf(b, loose)
         -- Selling asks the player, or says Vendor for units of which only some were bought for one.
-        local open = kept.name == "undecided" or loose and kept.name ~= "vendor" and wayOf(b, false).name == "vendor"
-        if open and not waits[b.key] and not T.concealed(b.key, b.id, slice) then
-            waits[b.key], waiting[#waiting + 1] = true, U.linkName(b.link) or U.itemInfo(b.id) or b.key
+        if kept.name == "undecided" or loose and kept.name ~= "vendor" and wayOf(b, false).name == "vendor" then
+            onOpen(b)
         end
         -- A stack goes whole, so one that would take units a recipe needs stays.
         local left = (spare[kept] or kept.vendor) - b.count
@@ -239,45 +236,81 @@ function T.vendorSellList(items, again, slice)
         end
         return left >= 0
     end
+    return function(b, price)
+        local choice = T.routeChoice(b.key)
+        if not (price and price > 0 and F.AH.accepts(b)) then
+            return "refused"
+        elseif T.hidden(b.key) then
+            return "kept"
+        elseif b.locked then
+            return "moving"
+        elseif F.Transfer.carrying(b.key) then
+            return "trip"
+        elseif choice == "auction" then
+            return b.bound and "bound" or "way"
+        elseif stock[b] then
+            return not toVendor(b) and "way" or nil
+        end
+        local p = c.positions[b.key]
+        local mode = p and p.mode
+        if mode == "shop" then
+            return "own"
+        elseif mode == "disenchant" then
+            if b.bound or choice ~= "vendor" then
+                return b.bound and "bound" or "disenchant"
+            end
+        elseif not F.AH.vendorJunk(b.id) then
+            -- An item both routes pay for waits for the player's choice (T.sellWay, T.waitingNames). A bound
+            -- item stays, unless a merchant is all it is good for (AH.vendorJunk: read cards).
+            if b.bound then
+                return "bound"
+            elseif not vendorMarked(b.key) then
+                if T.keepsTool(b.key, b.id, tools) then
+                    return "tool"
+                elseif not toVendor(b, mode == "vendor") then
+                    return "way"
+                end
+            end
+        end
+        if choice == "vendor" then
+            return nil
+        elseif F.AH.unopened(b) then
+            return "closed"
+        end
+        return needed(b) and "needed" or nil
+    end
+end
+
+-- Whether the last list left bound items in the bags that a merchant would buy.
+T.vendorBound = false
+
+-- `slice`: what the caller's redraw has worked out already (T.quote).
+function T.vendorSellList(items, again, slice)
+    local age = clock() - vendorWays.at
+    if not again or age < 0 or age > WAYS_KEPT then
+        vendorWays = { at = clock(), whole = {}, loose = {} }
+    end
+    items = items or F.AH.merchantItems()
+    slice = slice or {}
+    local stock = vendorStock(items)
+    local out, refused, names, told = {}, 0, {}, {}
+    local waits = {}
+    waiting, T.vendorBound = {}, false
+    local leaves = leaver(items, stock, keeper("all", items, stock), vendorWays, slice, function(b)
+        if not waits[b.key] and not T.concealed(b.key, b.id, slice) then
+            waits[b.key], waiting[#waiting + 1] = true, U.linkName(b.link) or U.itemInfo(b.id) or b.key
+        end
+    end)
     for _, b in ipairs(items) do
         local price = F.AH.vendorPrice(b.id, true)
-        -- The item data prices some items a merchant refuses (poisons): left off the list rather
-        -- than offered and refused, and counted so the page can say why they are missing.
-        local takes = price and price > 0 and F.AH.accepts(b)
-        if
-            takes
-            and not T.hidden(b.key)
-            and not b.locked
-            and not F.Transfer.carrying(b.key)
-            and T.routeChoice(b.key) ~= "auction"
-        then
-            local p = c.positions[b.key]
-            local eligible
-            if stock[b] then
-                eligible = toVendor(b)
-            elseif p and p.mode == "shop" then
-                eligible = false
-            elseif p and p.mode == "disenchant" then
-                eligible = not b.bound and T.routeChoice(b.key) == "vendor"
-            else
-                -- An item both routes pay for waits for the player's choice (T.sellWay, T.waitingNames). A bound
-                -- item stays, unless a merchant is all it is good for (AH.vendorJunk: read cards).
-                eligible = F.AH.vendorJunk(b.id)
-                    or not b.bound
-                        and (vendorMarked(b.key) or not T.keepsTool(b.key, b.id, tools) and toVendor(
-                            b,
-                            p and p.mode == "vendor"
-                        ))
-            end
-            if
-                eligible
-                and (stock[b] or T.routeChoice(b.key) == "vendor" or not F.AH.unopened(b) and not needed(b))
-            then
-                out[#out + 1] = saleRow(b, price)
-            end
-        elseif not F.AH.accepts(b) and (F.AH.clientVendorPrice(b.id) or 0) > 0 then
-            -- Priced by the item data, but a merchant was seen to refuse it: the one case the page
-            -- explains (a hidden item needs no line).
+        local why = leaves(b, price)
+        if not why then
+            out[#out + 1] = saleRow(b, price)
+        elseif why == "bound" then
+            T.vendorBound = true
+        elseif why == "refused" and not F.AH.accepts(b) and (F.AH.clientVendorPrice(b.id) or 0) > 0 then
+            -- Priced by the item data (poisons), but a merchant was seen to refuse it: left off the list rather
+            -- than offered and refused, and counted so the page can say why it is missing.
             refused = refused + 1
             local name = U.linkName(b.link) or U.itemInfo(b.id)
             if name and not told[name] then
@@ -288,6 +321,36 @@ function T.vendorSellList(items, again, slice)
     table.sort(out, dearestFirst)
     T.vendorRefusedCount, T.vendorRefusedNames = refused, names
     return out
+end
+
+-- Why the merchant page does not offer an item of the bags whose best way is a merchant (the reasons of leaver), or
+-- nil when it offers a stack, or the item is not in the bags. `bound`: the copy looked at is bound, so the free
+-- copies beside it do not answer for it. Two more reasons for a bound one, which a button of its own sells: "gear"
+-- (the class cannot use it) and "junk" (grey).
+function T.vendorLeaves(key, id, bound)
+    local items = {}
+    for _, b in ipairs(F.AH.merchantItems(id)) do
+        if b.key == key then
+            items[#items + 1] = b
+        end
+    end
+    local stock = vendorStock(items)
+    local leaves = leaver(items, stock, keeper(nil, items, stock), { whole = {}, loose = {} }, {}, function() end)
+    local why
+    for _, b in ipairs(items) do
+        local reason = leaves(b, F.AH.vendorPrice(b.id, true))
+        if (b.bound and true or false) == (bound and true or false) then
+            if not reason then
+                return nil
+            elseif reason == "bound" and F.AH.unusableGear(b.id, b.link, b.loc) then
+                reason = "gear"
+            elseif reason == "bound" and (b.quality or select(3, U.itemInfo(b.link or b.id))) == 0 then
+                reason = "junk"
+            end
+            why = why or reason
+        end
+    end
+    return why
 end
 
 -- Every grey item in the bags, as the Sell All Junk button of the game's merchant window takes them:

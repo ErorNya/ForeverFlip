@@ -2287,7 +2287,7 @@ local function readRaw(job, line)
     if r.own or r.buyout <= 0 or r.count <= 0 then
         return
     end
-    local key = U.key(r.kind, r.id, r.name)
+    local key = F.Raw.keyOf(r)
     if type(job.market.history[key]) ~= "table" then
         return
     end

@@ -617,15 +617,17 @@ ForeverFlip.classicWindow(function()
         w.selectedRange:ClearAllPoints()
         w.selectedRange:SetPoint("BOTTOMLEFT", w.ranges[w.range], "BOTTOMLEFT", 8, 0)
         w.selectedRange:SetPoint("BOTTOMRIGHT", w.ranges[w.range], "BOTTOMRIGHT", -8, 0)
-        local scans = item and F.Raw.pricePoints(F.Engine.scope(), item.id, item.kind == "gear" and item.name or nil)
-            or {}
+        local scans = item and F.Raw.pricePoints(F.Engine.scope(), item.id, F.AH.variant(item)) or {}
         local days, slots, unit, first, count, top, most = F.historyBuckets(key, h, scans, now, w.range)
         F.historyBars(w, slots, unit, first, count, top, most)
         local series = F.Market.priceSeries(days, scans, now, count, unit)
         UI.drawPriceChart(w, series)
         w.summary:SetText(F.historySummary(key, h, now, series, top, nil, most))
         w.timing:SetText(F.observedTimes(series))
-        w.reference:SetText(UI.referenceText(key, h, now) .. "\n" .. UI.postTimeText(h, now))
+        local credit = UI.common.pastCredit((F.Market.rangePrices(h, now, w.range)))
+        w.reference:SetText(
+            UI.referenceText(key, h, now) .. "\n" .. UI.postTimeText(h, now) .. (credit and "\n" .. credit or "")
+        )
         UI.fillBook(w, key)
         UI.common.showWindow(w)
     end

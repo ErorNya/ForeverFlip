@@ -909,7 +909,9 @@ holds is removed. Gear is evaluated for every known ending of the item ID.
   market check can redirect a purchase when its intended sale no longer pays or the alternative
   has a clear advantage. Choosing **AH** or **Vendor** overrides that preference until **Reset**.
 - **Posting queues** (`postFirst`)
-  - **Post next bought** handles purchased stock directed to the auction house, oldest first.
+  - **Post next bought** (Classic, the key) handles purchased stock directed to the auction house, oldest first.
+  - **Post next** (Modern, `T.toPostNext`) takes the same purchases and then what **Post all** would post, because that window
+    has no Post all button.
   - **Post all** also considers other sellable bag items. Both queues respect shopping stock,
     vendor decisions, active transfers and hidden items.
     Disenchant stock needs an explicit auction choice before it can enter a posting queue.
@@ -1243,7 +1245,8 @@ player's own realm on import; prices from unrelated realms are rejected.
 - **Acceptance** (`S.merge`):
   - the scope must be a recognized house of the player's realm (or a connected realm):
     `<realm>-Alliance`, `<realm>-Horde`, `<realm>-Neutral` on WoW Forever, or
-    `<realm>-Server` when the client has one shared Retail auction house; every item key must be canonical;
+    `<realm>-Server` when the client has one shared Retail auction house; every item key must be canonical. Retail adds two forms: gear at an
+    item level (`g:<id>:@<level>`) and a caged pet (`i:<id>:p<species>`);
   - the scan must be at most 7 days old, and no more than 10 minutes in the future;
   - each scan is merged once (`F.db.sharedSeen`);
   - a scan within 2 minutes of the player's own scan is the same server scan, and is skipped.
@@ -1253,6 +1256,8 @@ player's own realm on import; prices from unrelated realms are rejected.
      and the records stay in day order; a cheapest price or a usual price more than 10 times off the
      usual price known is dropped, and the units sold are capped at 96 times the units listed;
   3. the time-of-week pattern, for items with 10 or more units listed.
+- **Filled days on Retail.** The tag `fd.<age>` behind an item's days says that the days from that age on come from AzerothAuctions and carry
+  no sales. `h.fd` keeps the youngest of them, `Market.dailySales` starts after it, and the charts name the source (`UI.common.pastCredit`).
 - **Overlapping sales.** A daily chart shows the larger of the local and shared counts.
   The addon tracks those counts separately when they overlap. If the site shows three units
   and two local scans each add two units, the displayed count progresses from three to three

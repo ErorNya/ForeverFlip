@@ -1234,7 +1234,7 @@ local function paintEntry()
     if open then
         local id = e and (e.id or (U.parseKey(e.key) or {}).id)
         panel.icon:SetTexture(id and icon(id) or 134400)
-        panel.name:SetText(U.linkName(typed) or typed)
+        panel.name:SetText(U.linkTitle(typed) or typed)
         local parts = {}
         if e then
             local history = F.Data.market(F.db, F.Engine.scope()).history

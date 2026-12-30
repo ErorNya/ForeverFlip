@@ -662,7 +662,8 @@ function UI.lowestFor(history, key, id, now, deal)
         end
     end
     local kind = id and F.AH.kindOf(id)
-    local low = kind and kind ~= "gear" and F.Sniper.low(id)
+    -- One low is kept for an item ID, whatever pet is in the cage.
+    local low = kind and kind ~= "gear" and not (key and key:find(":p", 1, true)) and F.Sniper.low(id)
     if low and U.finite(low.price) and low.price > 0 and (not U.finite(at) or low.at >= at) then
         price, at = low.price, low.at
         -- The game says only that you have a lot among them: "yours" is said when it is that cheap.
@@ -992,6 +993,24 @@ end
 
 function UI.common.choiceNote()
     return L("Press Choose AH or Choose vendor on Selling, For sale. Until then the item is not offered to a merchant.")
+end
+
+-- Why the merchant page does not offer an item the tooltip sends to a merchant (Trade.vendorLeaves), as a line for
+-- the recommendation. Nothing for an item the player keeps, because the tooltip's last lines say that, and nothing
+-- for one that Sell junk or Gear I can't use sells.
+local LEFT_IN_BAGS = {
+    bound = "Soulbound items stay out of Sell all. Right-click it at a merchant to sell it.",
+    needed = "Sell all leaves it in your bags for a quest or an equipment set.",
+    tool = "Sell all leaves one of each profession tool in your bags.",
+    closed = "Sell all leaves closed boxes in your bags, because they can hold more.",
+    own = "You bought it for your own use, so Sell all leaves it in your bags.",
+    disenchant = "You bought it to disenchant, so Sell all leaves it in your bags.",
+    trip = "You bought it for another auction house, so Sell all leaves it in your bags.",
+}
+UI.common.leftInBags = LEFT_IN_BAGS
+function UI.common.leftNote(key, id, bound)
+    local note = LEFT_IN_BAGS[F.Trade.vendorLeaves(key, id, bound)]
+    return note and L(note)
 end
 
 -- What the player pays to make one, when they know a recipe for it.
@@ -1414,7 +1433,7 @@ function UI.common.tipOrder(tooltip, id, section, grey)
     for _, r in ipairs(rows) do
         local key = F.AH.keyFor(r.id)
         local shown = key and UI.common.nameOf(key)
-        local name = U.linkName(shown) or U.itemInfo(r.id) or shown or "#" .. r.id
+        local name = U.linkTitle(shown) or U.itemInfo(r.id) or shown or "#" .. r.id
         local note = r.have >= r.count and L("in your bags")
             or r.have > 0 and r.cost and string.format(L("have %d, the rest %s"), r.have, U.money(r.cost))
             or r.have > 0 and string.format(L("have %d"), r.have)
@@ -1816,8 +1835,11 @@ function UI.tooltipLines(tooltip, data)
         if close and bestRoute == "auction" and why then
             tooltip:AddLine("    " .. why, 1, 1, 1, true)
         end
+        local left = not open and bestRoute == "vendor" and UI.common.leftNote(key, id, bound)
         if open then
             tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
+        elseif left then
+            tooltip:AddLine("    " .. grey(left), 1, 1, 1, true)
         end
     elseif not view and prefs.tooltipRecommendation ~= false and bestEntry and bestEntry.unlikely then
         tipLine(tooltip, "  " .. L("Recommendation"), TIP_GOLD .. L("hold, nothing sells now") .. "|r", 0.9, 0.72, 0.3)
@@ -1844,9 +1866,14 @@ function UI.tooltipLines(tooltip, data)
     if h and not bound and prefs.tooltipChart ~= false then
         -- The model's sparkline under the trend: the last 14 days' prices as small bars, drawn with
         -- the game's plain white texture tinted the model's violet, bottom-aligned on the line.
-        local spark = UI.tipSpark((F.Market.rangePrices(h, now, "month")))
+        local points = F.Market.rangePrices(h, now, "month")
+        local spark = UI.tipSpark(points)
         if spark then
             tipLine(tooltip, " ", spark, 1, 1, 1)
+            local credit = UI.common.pastCredit(points, #points - 13)
+            if credit then
+                tooltip:AddLine("  " .. grey(credit), 1, 1, 1, true)
+            end
         end
     end
     if ref and prefs.tooltipReferences ~= false then

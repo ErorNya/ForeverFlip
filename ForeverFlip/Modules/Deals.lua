@@ -2389,7 +2389,7 @@ local function seenPrices(id, keys)
     if found and clock() - found.at < D.VERSION_FRESH and found.scope == F.Engine.scope() then
         local prices = found.prices
         for _, k in ipairs(keys) do
-            if (k.itemSuffix or 0) == 0 or not prices[versionName(k)] then
+            if (k.itemSuffix or 0) == 0 and not F.AH.levelOf(k) or not prices[versionName(k)] then
                 prices = nil
                 break
             end
@@ -2511,7 +2511,7 @@ local function refusal(r, now)
 end
 
 local function searchFeedback(r, finished)
-    if r.source == "sniper" and not r.selectedAt and not (F.db.shopping and F.db.shopping[r.key]) then
+    if r.source == "sniper" and not r.selectedAt and not F.Shopping.saved(r.key) then
         local screen = F.Engine.screen()
         if
             screen.section == "deals"
@@ -3157,7 +3157,7 @@ function D.shareSweep(id, done, shared, keys, readAt)
     local siblings = batch and batch.nextFirst and batch.gearByID and batch.gearByID[id]
     for _, i in ipairs(siblings or {}) do
         local key = batch.keys[i]
-        local rows = shared[batch.items[i].name]
+        local rows = not batch.items[i].level and shared[batch.items[i].name]
         if rows and rows[1] and key ~= done and deferred(batch, key) then
             collect(key, rows)
         end
@@ -3645,9 +3645,11 @@ function D.learn(itemID, searchKey)
     if not kind then
         return
     end
-    local keys = {}
+    local keys, level = {}, kind == "gear" and F.AH.levelOf(searchKey)
     if type(searchKey) == "table" and (searchKey.battlePetSpeciesID or 0) ~= 0 then
         keys[1] = F.AH.browseIdentity({ id = itemID, itemKey = searchKey })
+    elseif level then
+        keys[1] = U.levelKey(itemID, level)
     elseif kind == "gear" then
         local history = F.Data.market(F.db, D.scope).history
         keys = F.Sniper.gearFor(itemID, { scope = D.scope, history = history }) or keys
@@ -3663,8 +3665,9 @@ function D.learn(itemID, searchKey)
                 observe(key, kind, rows, searchKey)
             end
             -- One gear ending is spread over several item-key versions: a search of one version
-            -- is never a complete check of the ending (prices are still learned below).
-            D.verifyCallback(key, rows, kind ~= "gear" and (complete or #rows >= 40))
+            -- is never a complete check of the ending (prices are still learned below). A Retail
+            -- item level is one version.
+            D.verifyCallback(key, rows, (kind ~= "gear" or level ~= nil) and (complete or #rows >= 40))
         end
     end
     return observed

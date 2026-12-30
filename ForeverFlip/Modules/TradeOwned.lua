@@ -193,6 +193,10 @@ end
 -- Whether a gear auction shows another ending than the listing. Only a name the game gave with the auction
 -- counts: without one its key is made of the item's own name, which every ending shares.
 local function anotherEnding(a, l)
+    local shown, listed = U.levelOf(a.key), U.levelOf(l.key)
+    if shown and listed then
+        return shown ~= listed
+    end
     local name = a.title or U.linkName(a.link)
     if not name or name == "" or not l.name or a.key == l.key then
         return false
@@ -390,11 +394,26 @@ local function awaitReturn(c, key, name, auctionID)
 end
 
 -- BAG_UPDATE_DELAYED.
+-- Stock saved before Retail gear had its level in the key moves to the level the game shows (F.Data.adoptLevels).
+-- Not while a purchase is under way, which holds the key it was made with.
+local function adoptLevels(c, seen)
+    if F.Compat.gearByLevel() and not T.op then
+        F.Data.adoptLevels(F.db, c, function()
+            local keys = {}
+            for i, thing in ipairs(seen()) do
+                keys[i] = thing.key or ""
+            end
+            return keys
+        end)
+    end
+end
+
 function T.onBags()
     if not F.db then
         return
     end
     local c = char()
+    adoptLevels(c, F.AH.merchantItems)
     local bags
     for key, e in pairs(type(c.reposts) == "table" and c.reposts or {}) do
         local item = U.parseKey(key)
@@ -471,6 +490,9 @@ function T.onOwned()
     end
     local c = char()
     c.booked = c.booked or {}
+    adoptLevels(c, function()
+        return owned
+    end)
     local changed = false
     -- A post confirmed late, after the next one was sent, gave its auction ID to that post's listing
     -- (T.onAuctionCreated): the list tells each auction's item. An ID of another item leaves the

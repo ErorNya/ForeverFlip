@@ -135,7 +135,12 @@ local function canonical(key)
     if k == nil or key:find("[%z\1-\31\127]") then
         return false
     end
-    if k.suffix then
+    -- Up to 3.9 a level key carried the name too. U.currentKey takes it off.
+    if k.level then
+        return k.level > 0 and key:find("^g:" .. k.id .. ":@" .. k.level .. "%f[:%z]") ~= nil
+    elseif k.battlePetSpeciesID then
+        return k.battlePetSpeciesID > 0 and key == "i:" .. k.id .. ":p" .. k.battlePetSpeciesID
+    elseif k.suffix then
         return false
     end
     return key == (k.kind == "gear" and "g:" .. k.id .. ":" .. U.keyName(k.name) or U.key(k.kind, k.id))
@@ -285,7 +290,7 @@ local function dayRecords(text, noSales, site, since, pool)
     local rows = pool and pool.rows or {}
     local rowCount = 0
     local chart, hours = nil, nil
-    local forecast, soldHours, soldDays, profile
+    local forecast, soldHours, soldDays, profile, filled
     text = text or ""
     local newDays, newHours = since and since.days, since and since.hours
     local split = site and text:find("//", 1, true)
@@ -309,6 +314,9 @@ local function dayRecords(text, noSales, site, since, pool)
                         forecast = { perDay = round(rate / 1e4), hours = round(tenths / 10) }
                     end
                 end
+            elseif o == "fd" and to == after then
+                -- Retail: the days from this age on are another collector's prices, without sales.
+                filled = S.dec(m)
             elseif o == "hp" then
                 local counted, factors, finish = text:match(HOUR_PROFILE, pos)
                 counted = finish == after and S.dec(counted)
@@ -339,7 +347,7 @@ local function dayRecords(text, noSales, site, since, pool)
                     end
                     o, m, to = text:match("^/([0-9A-Za-z]+)%.([0-9A-Za-z]+)()", after)
                     local ends = o and (to > last or text:byte(to) == 47) -- "/"
-                    if not ends or o == "fr" or o == F.Release38.forecastTag or o == "hp" or o == "sh" then
+                    if not ends or o == "fr" or o == F.Release38.forecastTag or o == "hp" or o == "sh" or o == "fd" then
                         break
                     end
                     after = to
@@ -413,7 +421,7 @@ local function dayRecords(text, noSales, site, since, pool)
     if pool then
         pool.rows = rows
     end
-    return days, chart, hours, forecast, soldHours, soldDays, profile
+    return days, chart, hours, forecast, soldHours, soldDays, profile, U.finite(filled) and filled or nil
 end
 S.dayRecords = dayRecords
 
@@ -982,7 +990,7 @@ local function mergeItem(ctx, it, real, view)
             n = listedUnits(it.n, strange, most),
         }
     local records = it.days
-    local chart, hours, forecast, soldHours, soldDays, profile
+    local chart, hours, forecast, soldHours, soldDays, profile, filled
     if it.historyText then
         ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
         records = dayRecords(it.historyText, snap.oldSales, false, nil, ctx.dayScratch)
@@ -990,7 +998,7 @@ local function mergeItem(ctx, it, real, view)
         -- An item the history lacks gets the whole month, not just the new days.
         local since = type(history[it.key]) == "table" and ctx.siteSince or nil
         ctx.dayScratch = ctx.dayScratch or { days = {}, rows = {} }
-        records, chart, hours, forecast, soldHours, soldDays, profile =
+        records, chart, hours, forecast, soldHours, soldDays, profile, filled =
             dayRecords(it.siteHistory, snap.oldSales, true, since, ctx.dayScratch)
     end
     local days = it.siteHistory and records or {}
@@ -1036,6 +1044,9 @@ local function mergeItem(ctx, it, real, view)
         if profile then
             profile.at = snap.at
             h.hp = profile
+        end
+        if filled then
+            h.fd = day - filled
         end
         -- A pack of this very time gave the item its price already: an import cut short, and a corrected pack
         -- read from its start since. The correction replaces it, as after an import that ended.

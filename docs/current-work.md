@@ -42,6 +42,22 @@ uses the same names as the welcome page and Sync.
   order's figures and one button carries it on, with the step and the price on it. Checked in the simulated client and in pictures of both looks in English and
   Ukrainian. Not checked in the game: that the first click may ask a commodity's price right after Raise has cancelled, and how fast the server answers the steps.
 
+- Post next stayed grey on Selling with a full list (T249), the maintainer's report of 30 December on Retail. The button took only stock bought through the
+  addon, on both clients. It now goes on with the rest of For sale. Not checked in the game.
+- The merchant page did not offer what the tooltip advised to sell to a vendor (T250), the same day. The item was soulbound, and Sell all leaves those out on
+  purpose. The tooltip and the empty page now say why. Both clients. Not checked in the game.
+- Buy on Retail listed gear without names and showed no quality tier (T251), the same day. Retail only. Not checked in the game.
+- Buy out and Raise on Undercuts were grey on Retail (T252), the same day. One unfinished buy out held both buttons on every row, on both clients. A new
+  choice now replaces a buy out that is not paid yet. Before, also unreleased, the open one kept its place. Not checked in the game.
+- Retail prices from Sync and gear by item level (T253 to T256). The maintainer approved the design (`docs/design/retail-prices-2026-12-30.md` in the workspace) on 30 December
+  and set 7 days for everyone and 30 for the site's owner account only. Written in all three repositories. A pack built by the site's code was read by Sync's
+  check and by the addon in the simulated client. Open before it can be called supported:
+  - The server does not run it yet. The first pass has to show the size and time of a region's goods, which no one has measured.
+  - Blizzard's data names the bonus lists of gear and not its level. The site works the level out from six tables of the game, which are not on the
+    server. Without them gear with bonus lists stays out of the packs.
+  - Nothing was checked in the Retail client, above all that `itemKey.itemLevel` of a lot equals `C_Item.GetDetailedItemLevelInfo` of its link.
+  - Left out by agreement: Retail pages on the site, and Levelling.
+
 ## New in 0x39 since 0x39b4, in-game checks open
 
 - Updating from 0x38 (T238), checked for the maintainer on 29 December with the code of `v3.8.0` in the simulated client: settings, journal, stock and

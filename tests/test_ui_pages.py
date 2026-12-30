@@ -258,12 +258,13 @@ class UndercutOrderTests(unittest.TestCase):
         assert(T.fightOrderState() == 'buy', 'X can be bought')
         select(102); UI.refresh()
         local b = UI.fightButtons.buyout
-        assert(not b:IsEnabled(), 'Y selected: buy out would act on Y, not on the running order')
-        b.scripts.OnClick(b)
-        assert(T.fightOrder.key == 'i:901' and not F.Shopping.orderEntry('i:902'), "X's order stays")
+        assert(UI.fightNext:GetText() == 'Back to the buy out', UI.fightNext:GetText())
         select(101); UI.refresh()
         assert(not b:IsShown() and UI.fightNext:IsEnabled(), 'X selected: its order goes on')
-        assert(UI.fightNext:GetText() == 'Buy 1 for 2g', UI.fightNext:GetText())''')
+        assert(UI.fightNext:GetText() == 'Buy 1 for 2g', UI.fightNext:GetText())
+        select(102); UI.refresh(); run(1); b:Click(); UI.refresh()
+        assert(T.fightOrder.key == 'i:902' and not F.Shopping.orderEntry('i:901'), 'Buy out on Y buys out Y')
+        assert(F.Engine.message == 'fight_switched' and count('PlaceBid') == 0, 'said, and nothing paid')''')
 
 
     def test_an_order_whose_check_got_no_answer_can_be_checked_again(self):

@@ -656,15 +656,15 @@ local function lowestOf(pre)
             quantities[id] = (quantities[id] or 0) + qty
         end
         if endings and endings[id] ~= false then
-            local suffix = k and k.itemSuffix
-            local name = U.finite(suffix) and suffix > 0 and U.endingName(id, suffix)
-            local byName = name and (endings[id] or endingPrices(id))
+            local suffix, level = k and k.itemSuffix, F.AH.levelOf(k)
+            local name = level and "@" .. level or U.finite(suffix) and suffix > 0 and U.endingName(id, suffix)
+            local byName = name and (endings[id] or level and {} or endingPrices(id))
             if byName then
                 byName[name] = math.min(byName[name] or price, price)
             end
             endings[id] = byName or false
         end
-        if prices and k and U.finite(k.itemSuffix) and k.itemSuffix ~= 0 and U.finite(k.itemLevel) then
+        if prices and k and U.finite(k.itemLevel) and (F.AH.levelOf(k) or (k.itemSuffix or 0) ~= 0) then
             local version = versionName(k)
             local seen = prices[id] or {}
             prices[id] = seen
@@ -791,7 +791,7 @@ local function screenReview(batch, pre, low, i, d, now)
     local unit = price
     if item.kind == "gear" then
         local endings = pre.endings[item.id]
-        unit = endings and endings[item.name]
+        unit = endings and endings[F.AH.variant(item)]
         if not unit then
             return "exact"
         end
@@ -835,7 +835,7 @@ local function bulkResults(batch, pre, low)
             local retry = uncertain(pre, low, item)
             local price = not retry and low[item.id]
             local endings = price and item.kind == "gear" and not d.anyEnding and pre.endings[item.id]
-            local unit = item.kind == "commodity" and price or endings and endings[item.name]
+            local unit = item.kind == "commodity" and price or endings and endings[F.AH.variant(item)]
             price = unit or price
             if d.verified and d.verified >= batch.startAt and batch.wasVerified[d] ~= d.verified then
                 batch.live[d.key] = nil

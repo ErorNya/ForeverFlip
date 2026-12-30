@@ -719,6 +719,7 @@ local MESSAGES = {
     requote = "The price offer was about to expire; a new one was asked. Press Confirm when it arrives.",
     nothing_to_fight = "No undercut auction is worth answering now.",
     fight_gone = "The buy out ended: nobody sells below your price any more.",
+    fight_switched = "The other buy out stopped. Nothing more of it is bought.",
     bought = "Purchase recorded.",
     bought_more = "Bought one lot. The resale price counts on the other cheap lots too: press Buy again.",
     buy_failed = "The auction house reported a purchase failure. The deal is checked again.",
@@ -1423,25 +1424,38 @@ local function gearWords(item, name, stored)
     return name .. ending
 end
 
+-- Retail sells one piece at many item levels, so its name is followed by the level: "Oilskin Vest (610)".
+local function withLevel(key, shown)
+    local level = U.levelOf(key)
+    if not level or shown:find("(" .. level .. ")", 1, true) then
+        return shown
+    end
+    local words, count = shown:gsub("%]|h", " (" .. level .. ")]|h", 1)
+    return count > 0 and words or shown .. " (" .. level .. ")"
+end
+UI.common.withLevel = withLevel
+
 -- Names come from the client, in its language: a link or a name saved by an earlier session (the
 -- journal, the shopping list, recipes) may be in another one, and showed Russian names on an English
 -- client. `stored` is used only while the client has not loaded the item.
 local function nameOf(key, link, stored)
     -- A stored link is asked again: the client answers with its own words, the suffix kept.
-    if U.linkName(link) and U.linkName(link) ~= "" then
+    if U.linkName(link) then
         local _, live = U.itemInfo(link)
-        if U.linkName(live) and U.linkName(live) ~= "" then
-            return rememberName(key, live)
+        if U.linkName(live) then
+            return rememberName(key, withLevel(key, live))
         end
-        return rememberName(key, link)
+        return rememberName(key, withLevel(key, link))
     end
     local item = U.parseKey(key)
     if item then
         stored = U.realName(stored, key)
         local name, itemLink = U.itemInfo(item.id)
-        local found = itemLink or name
-        if found and U.linkName(found) ~= "" then
-            if item.kind == "gear" then
+        local found = U.linkName(itemLink) and itemLink or name
+        if found and found ~= "" then
+            if item.level then
+                found = withLevel(key, found)
+            elseif item.kind == "gear" then
                 local words = gearWords(item, name, stored)
                 -- The item's link brings the colour of its quality.
                 found = found:gsub("|h%[.-%]|h", function()
@@ -1458,6 +1472,16 @@ local function nameOf(key, link, stored)
         return UI.common.cachedName(key) or stored or ("item:" .. item.id)
     end
     return stored or key
+end
+
+-- The past days of a Retail price pack come from AzerothAuctions, which asks to be named with its address wherever
+-- they are shown. Nil when none of the chart's points (Market.rangePrices), from number `first` on, is one of them.
+function UI.common.pastCredit(points, first)
+    for i = math.max(1, first or 1), #points do
+        if points[i].filled then
+            return string.format(L("Data: %s"), "AzerothAuctions (azerothauctions.com)")
+        end
+    end
 end
 
 -- The game's tooltip of a row that has no link. An item ID alone shows gear without its ending's bonuses.
@@ -2143,10 +2167,7 @@ function UI.common.tableScroll(t, parent, header, rows, height)
             local v = value(e, index)
             if type(v) == "string" then
                 -- An item link sorts by the name it shows, not by its "|Hitem:<id>:..." text.
-                local shown = U.linkName(v)
-                if shown and shown ~= "" then
-                    v = shown
-                end
+                v = U.linkTitle(v) or v
                 v = string.lower(v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
             end
             keys[i] = v

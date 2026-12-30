@@ -57,9 +57,9 @@ local function previewNext(queue)
     if approve then
         return approve.item, approve.qty, approve.price
     end
-    for _, item in ipairs(U.inOrder(queue, UI.order("sell"))) do
+    for _, item in ipairs(queue) do
         if not F.Trade.held[item.key] then
-            local qty = F.Trade.postQuantity(item, math.min(F.AH.postCount(item), item.unposted))
+            local qty = F.Trade.nextQuantity(item)
             local price = qty >= 1 and F.Trade.clickPrice(item, nil, qty)
             if price then
                 return item, qty, price
@@ -761,10 +761,10 @@ function UI.createSell(p)
             UI.clearSellSelection()
         end
     end)
-    -- Nothing selected: the same place reads Post next and posts the next item bought.
+    -- Nothing selected: the same place reads Post next and posts what the bar previews.
     UI.postNext = button(fields, "Post next", 88, function()
         local approve = rawget(UI.postNext, "approve")
-        local _, why = F.Trade.postNext(approve)
+        local _, why = F.Trade.postNextShown(approve)
         F.Engine.notify(why)
     end)
     -- Post all and Post AH-worthy stay for key bindings and the simple window.
@@ -1855,7 +1855,7 @@ local function refreshSell(slice)
             UI.bindRowItem(r, item.key, item.link, item.count)
             r.icon:SetTexture(icon(item.id))
             -- nameOf: a bag link named "[]" (the item not loaded, as during a scan) showed as "|...".
-            local linked = item.link and U.linkName(item.link) ~= "" and item.link
+            local linked = U.linkName(item.link) and UI.common.withLevel(item.key, item.link)
             r.name:SetText(linked or nameOf(item.key, nil, item.name))
             r.cols[1]:SetText(item.away and "—" or item.count)
             local p = item.position
@@ -2397,6 +2397,17 @@ function UI.fightStep(plan)
     return step
 end
 
+-- What another open row says of the running buy-out, which can be pages away.
+function UI.fightElsewhere(step)
+    if not step or step.open then
+        return nil
+    end
+    local name = nameOf(step.job.key, step.job.link)
+    local text = step.state == "buying" and L("Buying %s: waiting for the auction house.")
+        or L("The buy out of %s is still open. Buy out or Raise here stops it.")
+    return string.format(text, U.linkTitle(name) or name)
+end
+
 -- The buttons change places when a buy-out starts or ends: the second click of a double click was meant for
 -- the one that stood there.
 function UI.fightPaused()
@@ -2766,7 +2777,7 @@ local function fightHead(key, link, note)
     local id = item and item.id
     card.owner.historyID = id
     card.icon:SetTexture(icon(id))
-    card.title:SetText(U.linkName(name) or name)
+    card.title:SetText(U.linkTitle(name) or name)
     card.count:SetText(note)
 end
 
@@ -2898,8 +2909,10 @@ local function fightDetails(plan, measured, step)
     end
     say(
         card.note,
-        plan.verdict == "wait"
-                and L("Answer next skips auctions where waiting is advised. You can still choose another action.")
+        UI.fightElsewhere(step)
+            or plan.verdict == "wait" and L(
+                "Answer next skips auctions where waiting is advised. You can still choose another action."
+            )
             or ""
     )
 end
@@ -3088,14 +3101,10 @@ function UI.refreshUndercuts()
         )
     end
     -- Every offered way out stays clickable, whatever is advised (the advice is a recommendation, not
-    -- a lock). One buy-out runs at a time: another item's would take the place of the running one.
+    -- a lock), while a buy-out of another item is open too: it gives way (Trade.fight).
     for id, b in pairs(UI.fightButtons) do
         local o = selected and selected[id]
-        local offers = o ~= nil and not o.blocked and (id == "wait" or F.Trade.wayReady())
-        if step and (id == "buyout" or id == "raise") then
-            offers = false
-        end
-        b:SetEnabled(offers or false)
+        b:SetEnabled(o ~= nil and not o.blocked and F.Trade.fightShown(id))
     end
     -- DEV log: why a way out cannot be clicked, once per change of the selection or of its state.
     local job = step and step.job
@@ -3136,7 +3145,7 @@ function UI.refreshUndercuts()
     if step then
         UI.fightNext:SetEnabled(not step.open or step.enabled)
     else
-        UI.fightNext:SetEnabled(act > 0 and F.Trade.wayReady())
+        UI.fightNext:SetEnabled(act > 0 and F.Trade.wayShown())
     end
 end
 

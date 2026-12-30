@@ -27,7 +27,7 @@ read_globals = {
     "CanAffordMerchantItem", "CanMerchantRepair", "ChatEdit_GetActiveWindow", "ChatEdit_InsertLink",
     "ChatFontNormal", "ChatFrame1", "ChatFrameUtil", "ChatFrame_AddMessageEventFilter", "ClearCursor",
     "ClearOverrideBindings", "ClickSendMailItemButton", "CloseMerchant", "CommunitiesFrame", "Constants",
-    "ContainerFrameItemButton_OnClick", "CreateColor", "CreateFont", "CreateFrame", "CreateVector2D",
+    "ContainerFrameItemButton_OnClick", "CreateAtlasMarkup", "CreateColor", "CreateFont", "CreateFrame", "CreateVector2D",
     "CursorHasItem",
     "DEFAULT_CHAT_FRAME", "DressUpFrame", "ERR_CHAT_PLAYER_NOT_FOUND_S", "ERR_INV_FULL",
     "ERR_ITEM_MAX_COUNT", "ERR_VENDOR_NOT_INTERESTED", "EllesmereUI", "ElvUI", "Enum", "EventRegistry",

@@ -1230,7 +1230,7 @@ local function paintItems(o, r)
             local known = item.key and U.parseKey(item.key)
             row.icon:SetTexture(known and icon(known.id) or 134400)
             local name = nameOf(item.key, nil, item.name)
-            setRowText(row.name, U.linkName(name) or name or item.key)
+            setRowText(row.name, U.linkTitle(name) or name or item.key)
             local colour = item.profit < 0 and rgb.red or rgb.bone
             row.value:SetTextColor(colour[1], colour[2], colour[3])
             row.value:SetText(overviewMoney(row.value, item.profit, 96))

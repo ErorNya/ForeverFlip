@@ -87,6 +87,11 @@ It needs no account. GitHub sign-in is for sharing scans. The public helper has 
 private journal upload or linked plans. **30 D** in the addon changes the chart range. Your
 own scans and existing history can cover more than one week.
 
+With a `_retail_` folder chosen the same button gets Retail prices: your region's stackable goods and the other items of up to six
+realms you played on last. The site collects a realm only while somebody asks for it, so its items come within about two hours of the
+first request. Past prices of stackable goods from before the site's first own day come from
+[AzerothAuctions](https://azerothauctions.com).
+
 ### Installation and profiles
 
 Run the EXE directly or choose **Settings → Install Sync…** to install a copy. Both installation
@@ -203,7 +208,7 @@ remembered and applies to command-line runs too, unless an explicit command-line
 | `--console` | Use the console instead of the window |
 | `--once` | Run one sync and exit; a failure returns a nonzero exit code |
 | `--download-only` | Never upload, regardless of the saved sharing setting |
-| `--site-prices` | Fetch up to seven days of site prices for detected Forever markets and exit |
+| `--site-prices` | Fetch up to seven days of site prices for the detected markets of the chosen game and exit |
 | `--setup` | Choose a portable or full installation. Both keep the public seven-day limit. |
 | `--install portable` / `--install full` | Install the packaged app offline. Supply `--destination <folder>` outside the running copy's folder. |
 | `--tray` | Start hidden in the notification area. |

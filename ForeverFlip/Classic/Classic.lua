@@ -334,6 +334,7 @@ function F.selectInterface()
         estimateSource = true,
         fightStep = true,
         fightPaused = true,
+        fightElsewhere = true,
         fightClick = true,
         fightCancelClick = true,
         FIGHT_PAUSE = true,

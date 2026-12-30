@@ -786,7 +786,11 @@ end
 -- only when the row has no number, or one this client has no name for yet.
 local function rowKeys(r, ctx)
     local wanted = ctx.shopping[r.id]
-    local suffix = r.itemKey and r.itemKey.itemSuffix
+    local suffix, level = r.itemKey and r.itemKey.itemSuffix, F.AH.levelOf(r.itemKey)
+    if level then
+        -- A rule for every level of the piece is found from this level's key (Shopping.entry).
+        return { U.levelKey(r.id, level) }, true
+    end
     local name = suffix and suffix ~= 0 and U.endingName(r.id, suffix)
     if not name then
         return wanted or S.gearFor(r.id, ctx), false
@@ -912,7 +916,7 @@ local function readRow(r, ctx, kind)
             judgeGear(keys, r.id, r.minPrice, ctx, exact)
         end
     elseif kind then
-        local key = U.key(kind, r.id)
+        local key = F.AH.petOf(r.itemKey) or U.key(kind, r.id)
         if kind == "commodity" and F.Market.learnLow then
             F.Market.learnLow(history, r, t, kind, key)
         end

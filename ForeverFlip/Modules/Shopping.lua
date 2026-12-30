@@ -65,7 +65,8 @@ function S.find(text, done)
     if id then
         local key, name = byID(id, link)
         if key then
-            return done(key, name)
+            -- A name or an ID says no item level: the rule is for all of them.
+            return done(text:find("|h", 1, true) and key or U.wholeKey(key), name)
         end
         S.lookup = { id = id, link = link, done = done, at = F.Engine.clock() }
     elseif F.AH.isOpen() and F.AH.canBrowse() then
@@ -264,7 +265,7 @@ function S.cleanPlan(plan)
 end
 
 function S.setPlan(key, plan)
-    local e = list()[key]
+    local e = S.saved(key)
     if not e then
         return false
     end
@@ -286,12 +287,14 @@ local function unanswered(key, e, now)
     if e ~= S.saved(key) then
         return cost, today, units -- the plan of a bid (Bids.planWaiting)
     end
+    local rule = U.covering(list(), key)
     for _, u in ipairs(F.Engine.char().unknown or {}) do
-        if u.key == key and u.planned then
+        local same = u.key == key or U.covering(list(), u.key) == rule
+        if same and u.planned then
             cost = cost + (u.cost or 0)
             today = today + (math.floor((u.at or 0) / 86400) == math.floor(now / 86400) and 1 or 0)
         end
-        if u.key == key and u.rule and u.rule == e.id then
+        if same and u.rule and u.rule == e.id then
             units = units + (u.qty or 0)
         end
     end
@@ -411,7 +414,7 @@ end
 -- `qty` units more are needed: an item already on the list keeps the price and the rest the player
 -- set, and only its number of units grows to that. An entry for any number stays one.
 function S.want(key, max, qty, name)
-    local old = list()[key]
+    local old = S.saved(key)
     if not old then
         return S.add(key, max, qty, name)
     end
@@ -494,7 +497,7 @@ function S.bought(key, qty, strategy, op)
     if strategy then
         return
     end
-    local e = S.orders[key] or F.db and list()[key]
+    local e = S.orders[key] or S.saved(key)
     if not e or not e.resell or not e.qty then
         return
     end
@@ -512,6 +515,7 @@ function S.bought(key, qty, strategy, op)
 end
 
 function S.remove(key)
+    key = U.covering(list(), key)
     list()[key] = nil
     S.checked[key] = nil
     F.Deals.removeShop(key)
@@ -556,7 +560,7 @@ function S.entry(key)
     if transfer then
         return transfer
     end
-    local own = list()[key]
+    local own = S.saved(key)
     if own then
         -- A planned entry outside its hours, best time, budget or day's buys is no deal now.
         if S.waiting(key, nil, own) then
@@ -586,11 +590,11 @@ end
 -- The rule the player saved for the item, never a session order: what the list page shows and
 -- removes (S.entry, order first, is what deals are evaluated with).
 function S.saved(key)
-    return F.db and list()[key] or nil
+    return F.db and key and list()[U.covering(list(), key)] or nil
 end
 
 function S.maxPrice(key)
-    local e = F.db and list()[key]
+    local e = S.saved(key)
     return e and S.maxOf(e, key)
 end
 
@@ -607,7 +611,7 @@ end
 -- Keep just the lowest unit price, including an explicit empty market.
 S.checked = {}
 function S.observe(key, rows, scope, now)
-    if F.db.shopping and F.db.shopping[key] then
+    if S.saved(key) then
         S.checked[key] = { at = now, scope = scope, unit = rows[1] and rows[1].unit }
     end
 end
@@ -623,8 +627,24 @@ function S.cheapest(key, history, now)
     then
         return checked.unit, true
     end
-    local last = h and h.days and h.days[#h.days]
-    return last and last.d == math.floor(now / 86400) and last.min or nil
+    return S.lowestOf(key, history, math.floor(now / 86400))
+end
+
+-- The cheapest price scans saw since day `since`: of a rule without a Retail item level, at any level of the piece.
+function S.lowestOf(key, history, since)
+    local function low(h)
+        local last = h and h.days and h.days[#h.days]
+        return last and (last.d or 0) >= since and last.min or nil
+    end
+    local best = low(history[key])
+    if U.wholeGear(key) then
+        local ctx = { history = history, scope = F.Engine.scope() }
+        for _, version in ipairs(F.Sniper.gearFor(U.parseKey(key).id, ctx) or {}) do
+            local unit = U.levelOf(version) and low(history[version])
+            best = unit and math.min(best or unit, unit) or best
+        end
+    end
+    return best
 end
 
 function S.sourceContext()
@@ -798,6 +818,7 @@ function S.block(key, name, origin)
 end
 
 function S.unblock(key, restore)
+    key = U.covering(blockedList(), key)
     local rule = origins()[key]
     if restore and S.blocked(key) and type(rule) == "table" and not S.saved(key) then
         -- Its plan comes back with what it has spent: without it the item was free to buy at once.
@@ -812,7 +833,7 @@ function S.unblock(key, restore)
 end
 
 function S.blocked(key)
-    return F.db ~= nil and key ~= nil and blockedList()[key] ~= nil
+    return F.db ~= nil and key ~= nil and blockedList()[U.covering(blockedList(), key)] ~= nil
 end
 
 function S.blockedKeys()
@@ -1024,10 +1045,8 @@ local function loginCheck()
     local today = math.floor(F.Engine.clock() / 86400)
     local hits = {}
     for _, key in ipairs(S.keys()) do
-        local h = history[key]
-        local last = h and h.days and h.days[#h.days]
         local max = S.maxOf(list()[key], key)
-        if last and today - (last.d or 0) <= 1 and S.inRange(last.min, list()[key].min, max) then
+        if S.inRange(S.lowestOf(key, history, today - 1), list()[key].min, max) then
             hits[#hits + 1] = list()[key].name or U.itemInfo((U.parseKey(key) or {}).id or 0) or key
         end
     end

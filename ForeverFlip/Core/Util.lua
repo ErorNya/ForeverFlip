@@ -533,6 +533,56 @@ function U.learnEnding(id, number, name)
     end
 end
 
+-- The item level a Retail gear key names, or nil.
+function U.levelOf(key)
+    local level = type(key) == "string" and key:match("^g:%d+:@(%d+)")
+    return level and tonumber(level) or nil
+end
+function U.levelKey(id, level)
+    return "g:" .. id .. ":@" .. level
+end
+
+-- The key of `t` that stands for `key`: itself, or on Retail the entry of the whole item. Up to 3.9 every level of
+-- a piece shared one key, and a list still names gear without a level: such an entry holds for each of them, as one
+-- for a pet cage does for every species.
+function U.covering(t, key)
+    if type(key) ~= "string" or t[key] ~= nil then
+        return key
+    end
+    local id, level = key:match("^g:(%d+):@(%d+)$")
+    if level then
+        local whole = "g:" .. id .. ":#0"
+        if t[whole] ~= nil then
+            return whole
+        end
+        local base = U.itemInfo(tonumber(id))
+        whole = base and "g:" .. id .. ":" .. U.keyName(base)
+        return whole and t[whole] ~= nil and whole or key
+    end
+    local cage = key:match("^(i:%d+):p%d+$")
+    return cage and t[cage] ~= nil and cage or key
+end
+
+-- The key of a Retail piece at every level (U.covering), as a list names it without a level. Others stay.
+function U.wholeKey(key)
+    local id = U.levelOf(key) and tonumber(key:match("^g:(%d+)"))
+    local base = id and U.itemInfo(id)
+    return base and U.key("gear", id, base) or key
+end
+
+-- Whether the key names Retail gear without its level (U.covering).
+function U.wholeGear(key)
+    local item = F.Compat.gearByLevel() and U.parseKey(key)
+    if not item or item.kind ~= "gear" or item.level then
+        return false
+    end
+    if item.suffix == 0 then
+        return true
+    end
+    local base = U.itemInfo(item.id)
+    return base ~= nil and U.keyName(base) == item.name
+end
+
 -- Item keys are strings:
 --   "c:<itemID>"          commodity (stackable goods, bought by quantity)
 --   "i:<itemID>"          plain item (bags, recipes, ...), one auction per purchase
@@ -542,6 +592,9 @@ end
 --   "g:<itemID>:<name>"   gear whose ending number is not known yet: the full name in lower case.
 --                         It moves to the numbered key at the login after the number was learned
 --                         (D.adoptEndings).
+--   "g:<itemID>:@<level>" gear on Retail, where one item ID is sold at many item levels. Up to 3.9 the
+--                         Buy page added the name (":@610:oilskin vest"); D.adoptEndings shortens those.
+--   "i:<itemID>:p<n>"     a caged battle pet: <n> is its species.
 function U.key(kind, id, name)
     local variant = kind == "commodity"
     if kind == "gear" then
@@ -582,6 +635,10 @@ end
 -- A key written by name (a shared scan, an old string) as this client writes it now.
 function U.currentKey(key)
     local id, name = tostring(key):match("^g:(%d+):([^#].*)$")
+    local level = name and (name:match("^@(%d+)$") or name:match("^@(%d+):"))
+    if level then
+        return U.levelKey(id, level)
+    end
     if id then
         return U.key("gear", tonumber(id), name)
     end
@@ -594,6 +651,14 @@ function U.keyID(key)
         return tonumber((key:match("^[cig]:(%d+)")))
     end
 end
+
+-- A level key names no piece by its words. The item's own name is read only when it is asked for, because
+-- asking the game for the name of an item it has not loaded sends a request to the server.
+local byLevel = {
+    __index = function(item, field)
+        return field == "name" and U.keyName(U.itemInfo(rawget(item, "id")) or "") or nil
+    end,
+}
 
 function U.parseKey(key)
     if type(key) ~= "string" then
@@ -614,9 +679,12 @@ function U.parseKey(key)
         item.battlePetSpeciesID = tonumber(species)
     end
     if kind == "gear" then
-        local level, variant = rest:match("^@(%d+):(.+)$")
+        local level, variant = rest:match("^@(%d+):?(.*)$")
         if level then
             item.level = tonumber(level)
+            if variant == "" then
+                return setmetatable(item, byLevel)
+            end
             rest = variant
         end
         local number = tonumber(rest:match("^#(%d+)$"))
@@ -639,7 +707,7 @@ local FAR_SCRIPT = "[\208-\211\227-\237]"
 local FAR_LOCALES = { ruRU = true, koKR = true, zhCN = true, zhTW = true }
 function U.otherLanguage(key)
     local id, name = tostring(key):match("^g:(%d+):(.+)$")
-    if not name then
+    if not name or name:find("^@%d+$") then
         return false
     end
     local number = tonumber(name:match("^#(%d+)$"))
@@ -655,8 +723,21 @@ function U.stamp(at)
     return date and date("%d.%m %H:%M", at) or tostring(at)
 end
 
+-- The name in an item link as the game writes it. Retail puts the icon of the crafting quality behind it
+-- ("Algari Mana Oil |A:Professions-ChatIcon-Quality-Tier3:17:15::1|a"). Nil for the empty brackets of an item the
+-- game has not loaded: taken for a name, they left the Buy page's rows blank.
+function U.linkTitle(link)
+    local title = type(link) == "string" and link:match("|h%[(.-)%]|h")
+    return title and title ~= "" and title or nil
+end
+
+-- The name alone, for keys, searches and comparisons.
 function U.linkName(link)
-    return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
+    local title = U.linkTitle(link)
+    if title and title:find("|A", 1, true) then
+        title = title:gsub("%s*|A.-|a", "")
+    end
+    return title
 end
 
 -- WoW Forever lists every price to the copper, gear and single items too: until mid-November 2026

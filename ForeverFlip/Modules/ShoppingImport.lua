@@ -139,7 +139,7 @@ local function indexNames()
         end
         local folded = U.fold(name)
         names[folded] = names[folded] or {}
-        names[folded][U.currentKey(key)] = name
+        names[folded][U.wholeKey(U.currentKey(key))] = name
     end
     local last = F.Scan.last
     if last and last.scope == scope then
@@ -173,7 +173,7 @@ local function choices(e, names, results)
             return
         end
         if U.fold(name) == wanted or not e.exact and U.searchText(name):find(part, 1, true) then
-            matches[U.currentKey(key)] = name
+            matches[U.wholeKey(U.currentKey(key))] = name
         end
     end
     for key, name in pairs(names[wanted] or {}) do

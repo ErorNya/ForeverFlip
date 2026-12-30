@@ -64,6 +64,8 @@ ForeverFlip.classicWindow(function()
     local stackOf = UI.common.stackOf
 
     local recommendation = UI.common.recommendation
+    -- The Classic merchant page has no Sell junk button.
+    UI.common.leftInBags.junk = UI.common.leftInBags.bound
     local lastSale = UI.common.lastSale
 
     UI.TIP_KEEP = 2
@@ -211,8 +213,11 @@ ForeverFlip.classicWindow(function()
             if close and bestRoute == "auction" and why then
                 tooltip:AddLine("    " .. why, 1, 1, 1, true)
             end
+            local left = not open and bestRoute == "vendor" and UI.common.leftNote(key, id, bound)
             if open then
                 tooltip:AddLine("    " .. UI.C.warn .. UI.common.choiceNote() .. "|r", 1, 1, 1, true)
+            elseif left then
+                tooltip:AddLine("    " .. grey(left), 1, 1, 1, true)
             end
         elseif bestEntry and bestEntry.unlikely then
             tipLine(tooltip, "  " .. L("Recommendation"), UI.C.gold .. L("hold, nothing sells now") .. "|r", 1, 0.82, 0)

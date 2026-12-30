@@ -68,7 +68,7 @@ function UI.common.showYear()
         if y.item then
             local name = S.nameOf(y.item.key, nil, y.item.name)
             lines[#lines + 1] =
-                string.format(L("Best item: %s, %s profit."), U.linkName(name) or name, money(y.item.profit))
+                string.format(L("Best item: %s, %s profit."), U.linkTitle(name) or name, money(y.item.profit))
         end
         return lines
     end

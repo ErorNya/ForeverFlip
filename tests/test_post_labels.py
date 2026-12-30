@@ -27,6 +27,21 @@ assert(not UI.sellSelected and UI.sellTable.sorted[1].key=='c:11')
 local auto=UI.durations[4]
 """
 
+# Three stacks nobody bought, all with a price: 5, 2 and 3 units.
+LOOT = SORT + """local T,c=F.Trade,F.Engine.char()
+F.db.settings.duration=0
+for i,n in ipairs({5,2,3}) do
+    local key='c:'..(30+i)
+    addItem(30+i,'Loot '..i,1,'commodity')
+    putBag(0,i,30+i,n)
+    T.prices[key]={at=now,rows={{unit=500,qty=20}}}
+end
+UI.show('sell')
+"""
+RETAIL = """GetBuildInfo=function() return '12.1.7','71586','Dec 1 2026',120107 end
+T.readDurations()
+"""
+
 
 class PostLabelTests(unittest.TestCase):
     def test_auto_and_price_preview_the_bought_quantity_in_shown_order(self):
@@ -60,13 +75,65 @@ class PostLabelTests(unittest.TestCase):
         UI.postNext:Click()
         assert(lastCall('PostCommodity')[4]==4)""")
 
-    def test_no_ready_purchase_clears_the_previous_preview(self):
+    def test_nothing_ready_clears_the_previous_preview(self):
         run(NEXT + """
-        T.held['c:10'],T.held['c:15']=true,true
+        T.held['c:10'],T.held['c:15'],T.held['c:11']=true,true,true
         UI.refreshSell()
         assert(auto:GetText()=='Best' and UI.sellQtyGhost:GetText()=='')
         for _,box in ipairs(UI.sellCoins) do assert(box.ghost:GetText()=='0') end
         assert(not T.held['c:14'] and #calls==0 and #F.Deals.requests==0)""")
+
+    def test_post_next_goes_on_with_what_was_not_bought(self):
+        # Loot has no purchase behind it: with only loot in the bags the button stayed grey under a
+        # full list, and no other button of the Modern window posts one item after another.
+        for client in ("", RETAIL):
+            with self.subTest(client=client and "Retail" or "Forever"):
+                run(LOOT + client + """
+                UI.refresh()
+                assert(#T.toPost()==0)
+                assert(UI.postNext:IsShown() and UI.postNext:IsEnabled())
+                assert(UI.postNext:GetText()=='Post next' and UI.sellQtyGhost:GetText()=='5')
+                assert(UI.sellCoins[2].ghost:GetText()=='4' and UI.sellCoins[3].ghost:GetText()=='99')
+                UI.postNext:Click()
+                local post=lastCall('PostCommodity')
+                assert(post and post[4]==5 and post[5]==499)
+                assert(not lastCall('PostItem'))""")
+
+    def test_post_next_takes_purchases_first_and_then_the_rest_in_shown_order(self):
+        run(LOOT + """
+        F.Data.addPosition(c,'c:32','Bought',2,100,'flip',100,now)
+        UI.refresh()
+        assert(UI.sellQtyGhost:GetText()=='2',UI.sellQtyGhost:GetText())
+        T.held['c:32']=true
+        UI.refresh()
+        assert(UI.sellQtyGhost:GetText()=='5',UI.sellQtyGhost:GetText())
+        T.held['c:31']=true
+        UI.refresh()
+        assert(UI.sellQtyGhost:GetText()=='3',UI.sellQtyGhost:GetText())""")
+
+    def test_a_click_that_finds_no_price_for_a_purchase_posts_the_rest(self):
+        # The purchase has no seller and no history, so its price is a guess and a click passes it over.
+        run(LOOT + """
+        F.Data.addPosition(c,'c:32','Bought',2,100,'flip',100,now)
+        T.prices['c:32']={at=now,rows={}}
+        UI.refresh()
+        UI.postNext:Click()
+        assert(T.held['c:32'] and lastCall('PostCommodity')[4]==5)""")
+
+    def test_post_next_leaves_hidden_items_and_what_a_merchant_pays_more_for(self):
+        run(LOOT + """
+        T.hide('c:31','Loot')
+        T.setRouteChoice('c:32','vendor')
+        UI.refresh()
+        assert(UI.sellQtyGhost:GetText()=='3',UI.sellQtyGhost:GetText())
+        T.hide('c:33','Loot')
+        UI.refresh()
+        assert(not UI.postNext:IsEnabled() and UI.sellQtyGhost:GetText()=='')""")
+
+    def test_classic_and_the_key_keep_their_purchases_first_queue(self):
+        run(LOOT + """
+        local ok,why=T.postNext()
+        assert(not ok and why=='nothing_to_post' and not lastCall('PostCommodity'))""")
 
     def test_hidden_page_tracks_sale_and_duration_choices_and_clears_old_estimate(self):
         run(HIDE + """

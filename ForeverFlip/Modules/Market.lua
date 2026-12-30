@@ -1082,6 +1082,14 @@ function M.dailySales(h, now, span, site)
     end
     local today = math.floor((now or M.env.clock()) / 86400)
     span = span or M.MONTH_KEPT
+    if site and h.fd then
+        -- The days up to this one hold prices of another collector and no sales (F.Share, "fd"). Counted as
+        -- days without a sale, they made the item look hard to sell.
+        span = math.min(span, today - h.fd)
+        if span < 1 then
+            return nil
+        end
+    end
     local first = today - span + 1
     local units, covered, last = 0, 0, nil
     for _, day in ipairs(days) do
@@ -4524,7 +4532,8 @@ end
 
 -- The chart's points of an item for one range: "hours" (the last 24 hours, one point an hour),
 -- "week" or "month" (the last 7 or 30 days, one a day; the days' own records fill the days the
--- month string has not seen yet). Oldest first: { { d, v } }; `unit` 3600 or 86400; then the
+-- month string has not seen yet). Oldest first: { { d, v } }, with `filled` on the days of another
+-- collector (h.fd), which the charts name; `unit` 3600 or 86400; then the
 -- range's first and last slot, so the chart sets each point at its own time across the whole range.
 function M.rangePrices(h, now, range, site)
     local unit = range == "hours" and 3600 or 86400
@@ -4553,6 +4562,7 @@ function M.rangePrices(h, now, range, site)
     else
         if h.sharedDays then
             for _, p in ipairs(M.ringPoints(h.sharedDays, top, size)) do
+                p.filled = h.fd and p.d <= h.fd or nil
                 slots[p.d] = p
             end
         end
@@ -4561,7 +4571,8 @@ function M.rangePrices(h, now, range, site)
                 -- External minima are a display fallback. An official market price
                 -- already in the slot is a better comparison with our own scans.
                 if not day.auctionator or not slots[day.d] then
-                    slots[day.d] = { d = day.d, v = day.m, auctionator = day.auctionator }
+                    local filled = h.fd and day.d <= h.fd and U.dayShared(day) or nil
+                    slots[day.d] = { d = day.d, v = day.m, auctionator = day.auctionator, filled = filled }
                 end
             end
         end

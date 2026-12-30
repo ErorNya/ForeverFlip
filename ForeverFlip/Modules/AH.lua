@@ -28,8 +28,27 @@ local function petKey(id, species)
     return "i:" .. tostring(id) .. ":p" .. tostring(species)
 end
 
-local function levelKey(id, level, name)
-    return "g:" .. tostring(id) .. ":@" .. tostring(level) .. ":" .. U.keyName(name or "")
+-- The item level a Retail item key sells gear at; nil where the key names an ending or no level. The game
+-- lists every level of one ID as an item of its own.
+function A.levelOf(key)
+    if type(key) == "table" and (key.itemSuffix or 0) == 0 and U.finite(key.itemLevel) and key.itemLevel > 0 then
+        return C.isRetail() and key.itemLevel or nil
+    end
+end
+
+-- The key of the pet an item key sells in a cage, or nil.
+function A.petOf(key)
+    local species = type(key) == "table" and key.battlePetSpeciesID
+    return U.finite(species) and species > 0 and petKey(key.itemID, species) or nil
+end
+
+-- What tells the versions of one item ID apart in answers and scans read together: the level or the ending of
+-- gear, the species of a caged pet. Nil for an item sold in one version.
+function A.variant(item)
+    if item.kind == "gear" then
+        return item.level and "@" .. item.level or item.name
+    end
+    return item.battlePetSpeciesID and "p" .. item.battlePetSpeciesID or nil
 end
 
 -- kinds: the auction house's own answer (item-key info). guesses: a bag item's kind worked out
@@ -92,10 +111,49 @@ local function hasEndings(id, base)
     return false
 end
 
--- Whether a result lot is the item asked for: gear by its ending. A key whose name is not known
--- here ("") matches no lot.
-local function sameEnding(item, link, name)
-    return item.kind ~= "gear" or item.name ~= "" and (name or U.keyName(U.linkName(link) or "")) == item.name
+-- Whether a result lot is the item asked for: gear by its level or its ending. A key whose name is not known
+-- here ("") matches no lot. `key`: the item key of the lot or of its search.
+local function sameEnding(item, link, name, key)
+    if item.kind ~= "gear" then
+        return true
+    elseif item.level then
+        local level = A.levelOf(key) or C.itemLevel(link)
+        return not level or level == item.level
+    end
+    return item.name ~= "" and (name or U.keyName(U.linkName(link) or "")) == item.name
+end
+
+-- The key of a piece of Retail gear by its item level. False when its name carries an ending of its own, which
+-- names it as on WoW Forever; nil while the game has not loaded what tells the two apart. Such a piece waits
+-- for its data: saved without its level, its price would join those of every other level.
+-- The last answer is kept: a full scan asks twice for a lot, and lots of one piece often follow each other.
+local lastLink, lastKey
+local function byLevel(id, link, name)
+    if link and link == lastLink then
+        return lastKey
+    end
+    local base = U.itemInfo(id)
+    if not base or base == "" then
+        A.requestItem(id)
+        return nil
+    end
+    if name and name ~= "" then
+        if U.keyName(name) ~= U.keyName(base) then
+            return false
+        end
+    elseif (U.endingFromLink(id, link) or 0) ~= 0 then
+        return false
+    end
+    local level = C.itemLevel(link or id)
+    if not level then
+        A.requestItem(id)
+        return nil
+    end
+    local key = U.levelKey(id, level)
+    if link then
+        lastLink, lastKey = link, key
+    end
+    return key
 end
 
 -- "id:name" of the links already read for their ending's number: a full scan has some 120,000 gear
@@ -116,6 +174,10 @@ function A.keyFor(id, link, cache, name)
     local known = cache and cache[id]
     if kind == "gear" then
         name = name or U.linkName(link)
+        local levelled = C.gearByLevel() and byLevel(id, link, name)
+        if levelled ~= false then
+            return levelled, levelled and kind or nil
+        end
         if name and name ~= "" then
             if known and known[name] then
                 return known[name], kind
@@ -151,6 +213,11 @@ function A.keyFor(id, link, cache, name)
             return nil
         end
         return U.key(kind, id, name), kind
+    end
+    -- Every caged pet is the same item. Its link names the species, which has a price of its own.
+    local species = kind == "item" and type(link) == "string" and link:match("|Hbattlepet:(%d+)")
+    if species then
+        return petKey(id, species), kind
     end
     if not known then
         known = U.key(kind, id)
@@ -1597,7 +1664,7 @@ local function readItems(searchKey, item, collect, page)
             and not r.containsOwnerItem
             and not r.containsAccountItem
         then
-            local keep = item and sameEnding(item, r.itemLink, name)
+            local keep = item and sameEnding(item, r.itemLink, name, r.itemKey or searchKey)
             if keep or version then
                 local owner, names = itemSellers(r)
                 local row = pageRow(
@@ -2179,8 +2246,13 @@ end
 -- What GameTooltip:SetItemKey takes to show gear with its ending: item ID, level, suffix, required level.
 -- All versions of an item seen so far share one level (1,621 items of a saved cache), so any of them tells
 -- it. nil for other items and before the first version was seen.
+-- A Retail key names the level itself.
 function A.versionOf(item)
     local suffix = item.suffix or 0
+    if item.level then
+        local key = { itemID = item.id, itemLevel = item.level, itemSuffix = 0, battlePetSpeciesID = 0 }
+        return item.id, item.level, 0, browseRequiredLevel(item.id, key) or 0
+    end
     local known = suffix ~= 0 and type(F.db.itemKeys) == "table" and F.db.itemKeys[item.id]
     for _, v in ipairs(type(known) == "table" and known.list or {}) do
         if (v.s or 0) ~= 0 then
@@ -2377,6 +2449,9 @@ function A.dealKey(item)
             end
         end
     end
+    if item.kind == "gear" and item.level then
+        return { itemID = item.id, itemLevel = item.level, itemSuffix = 0, battlePetSpeciesID = 0 }
+    end
     if item.kind ~= "gear" or not item.suffix or item.suffix <= 0 then
         return plainKey(item.id)
     end
@@ -2494,8 +2569,11 @@ function A.browseIdentity(row)
     end
     if key and U.finite(key.battlePetSpeciesID) and key.battlePetSpeciesID > 0 then
         -- Species is part of the auction identity. An item ID alone can represent
-        -- several battle pets, so never merge those rows into i:<id>.
-        return petKey(id, key.battlePetSpeciesID), nil
+        -- several battle pets, so never merge those rows into i:<id>. The game names the species by the key.
+        local ok, info = pcall(AH.GetItemKeyInfo, key)
+        local species = ok and type(info) == "table" and info.itemName
+        species = not U.secret(species) and type(species) == "string" and species ~= "" and species or nil
+        return petKey(id, key.battlePetSpeciesID), nil, species
     end
     if kind ~= "gear" or not key then
         return A.keyFor(id), nil
@@ -2505,7 +2583,7 @@ function A.browseIdentity(row)
         A.requestItem(id)
         return
     end
-    local level, suffix = key.itemLevel or 0, key.itemSuffix or 0
+    local level, suffix, versioned = key.itemLevel or 0, key.itemSuffix or 0, A.levelOf(key)
     local lower = U.keyName(base)
     local sample
     if AH.GetItemKeySampleLink then
@@ -2515,15 +2593,8 @@ function A.browseIdentity(row)
         end
     end
     local title = U.linkName(sample)
-    if
-        A.isRetail
-        and A.isRetail()
-        and suffix == 0
-        and U.finite(level)
-        and level > 0
-        and (not title or title == "" or U.keyName(title) == lower)
-    then
-        return levelKey(id, level, base), sample, base
+    if versioned and (not title or title == "" or U.keyName(title) == lower) then
+        return U.levelKey(id, versioned), sample, base
     end
     if title and title ~= "" and U.keyName(title) ~= lower then
         return U.key(kind, id, title), sample, title
@@ -2626,7 +2697,7 @@ function A.bidRows(item, searchKey)
             and r.minBid > 0
             and not r.containsOwnerItem
             and not r.containsAccountItem
-            and sameEnding(item, r.itemLink)
+            and sameEnding(item, r.itemLink, nil, r.itemKey or key)
         then
             local current = U.finite(r.bidAmount) and r.bidAmount > 0 and r.bidAmount or nil
             local increment = U.finite(r.bidIncrement) and math.max(1, r.bidIncrement) or 1
@@ -2883,12 +2954,12 @@ function A.bagItems()
     return out
 end
 
--- Merchant sales must not depend on the auction house's posting validation/cache.
-function A.merchantItems()
-    return A.readBags(true)
+-- Merchant sales must not depend on the auction house's posting validation/cache. `id`: the stacks of one item.
+function A.merchantItems(id)
+    return A.readBags(true, id)
 end
 
-function A.readBags(merchant)
+function A.readBags(merchant, id)
     local out = {}
     if not C.caps.container or not ItemLocation then
         return out
@@ -2896,7 +2967,7 @@ function A.readBags(merchant)
     for _, bag in ipairs(bagList()) do
         for slot = 1, C.bagSlots(bag) do
             local info = C.bagItem(bag, slot)
-            if info and info.itemID and (merchant or not info.isBound) then
+            if info and info.itemID and (merchant or not info.isBound) and (not id or info.itemID == id) then
                 local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
                 ---@diagnostic disable-next-line: param-type-mismatch
                 local valid = merchant or not AH.IsSellItemValid or AH.IsSellItemValid(loc, false)
