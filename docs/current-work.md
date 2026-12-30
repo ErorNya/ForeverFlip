@@ -52,11 +52,19 @@ uses the same names as the welcome page and Sync.
 - Retail prices from Sync and gear by item level (T253 to T256). The maintainer approved the design (`docs/design/retail-prices-2026-12-30.md` in the workspace) on 30 December
   and set 7 days for everyone and 30 for the site's owner account only. Written in all three repositories. A pack built by the site's code was read by Sync's
   check and by the addon in the simulated client. Open before it can be called supported:
-  - The server does not run it yet. The first pass has to show the size and time of a region's goods, which no one has measured.
-  - Blizzard's data names the bonus lists of gear and not its level. The site works the level out from six tables of the game, which are not on the
-    server. Without them gear with bonus lists stays out of the packs.
+  - The server runs it since 30 December (site `68c720f`). A pass takes 34 seconds and 147 MB for the goods of EU and US and 4 seconds more for a realm.
+    Sync's check and the addon in the simulated client read the real Silvermoon pack. The past days are filled by about 4 January.
+  - Blizzard's data names the bonus lists of gear and not its level. The site works the level out from six tables of the game. They are downloaded for
+    12.1.7.71586 and wait beside the site until the fixed `levels.py` and `retail.py` go live with them. Until then 13,621 of the 15,412 items on
+    Silvermoon have no price, and 6,223 after it.
+  - The levels were compared with a scan the Retail client had saved of the same houses. The first rules were wrong for older crafted and dungeon gear.
+    With the fix 7,048 of 7,049 items by level agree.
   - Nothing was checked in the Retail client, above all that `itemKey.itemLevel` of a lot equals `C_Item.GetDetailedItemLevelInfo` of its link.
   - Left out by agreement: Retail pages on the site, and Levelling.
+- **Keep settings** after an update was plain text and easy to miss (T257), a player's message on Discord of 29 December. It is a button called Keep previous
+  settings, as the player suggested. Checked in pictures of both looks in English and Ukrainian. Not checked in the game.
+- A history of shared scans (T258), from the same player. **Shared scans** in the Sync status keeps the last 12 in `F.db.shareLog`. It counts who asked for
+  a scan, from the answers older versions already give. Whether it arrived whole would need a new message between players and was left out. Not checked in the game.
 
 ## New in 0x39 since 0x39b4, in-game checks open
 

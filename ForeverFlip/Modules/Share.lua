@@ -71,6 +71,7 @@ S.outbox = {}
 local outHead, outTail = 1, 0
 S.inbox = {}
 S.received = {} -- the latest merged scans: { from, at, items, how }
+S.LOG = 12 -- exchanges with other players db.shareLog keeps
 
 -- Two digits at a time, from tables made at the first use: a text to share holds about 40 numbers an
 -- item, and a string for every digit was most of what writing it cost.
@@ -1148,6 +1149,18 @@ function S.mergeSome(ctx, done)
     return true
 end
 
+-- db.shareLog, newest first. `what`: "in", "sent", "none" (nobody asked, so nothing went) or "stopped".
+-- `takers`: how many players asked for the scan. Whether it reached them the game does not tell.
+local function note(what, how, who, items, takers)
+    local log = type(F.db.shareLog) == "table" and F.db.shareLog or {}
+    F.db.shareLog = log
+    table.insert(log, 1, { what = what, how = how, who = who, items = items, takers = takers, t = F.Engine.clock() })
+    log[S.LOG + 1] = nil
+end
+local function noteSend(what, m, items)
+    note(what, m.channel, m.channel == "WHISPER" and m.target or nil, items or m.items, m.takers)
+end
+
 function S.mergeEnd(ctx)
     local snap, merged = ctx.snap, ctx.merged
     if merged > 0 then
@@ -1165,6 +1178,9 @@ function S.mergeEnd(ctx)
     )
     while #S.received > 10 do
         table.remove(S.received)
+    end
+    if ctx.how ~= ctx.from then -- what Sync brought is named by its source in both (Raw.lua)
+        note("in", ctx.how, ctx.from, merged)
     end
     return merged
 end
@@ -1713,16 +1729,19 @@ local function settle(id)
     S.asks[id] = nil
     F.Engine.changed()
     local built = ask.built
-    local silent, sections = silentReader(ask), ask.wanted and built.sections
+    local wanted = ask.takers > 0
+    local silent, sections = silentReader(ask), wanted and built.sections
     -- The packed text is as long as three copies in sections, and only the two betas of 3.8.0 read it.
     local older = silent and not (built.packed and ask.answers > 0)
-    local text = built.text and (older or ask.wanted and not sections)
+    local text = built.text and (older or wanted and not sections)
     if sections then
-        queue(built, ask.channel, ask.target, true)
+        queue(built, ask.channel, ask.target, true).takers = ask.takers
     end
     if text then
-        queue(built, ask.channel, ask.target).again = sections and true or nil
+        local copy = queue(built, ask.channel, ask.target)
+        copy.again, copy.takers = sections and true or nil, ask.takers
     elseif not sections then
+        noteSend("none", ask, built.items)
         F.Engine.notify(built.text and "share_declined" or "share_too_large")
     end
 end
@@ -1734,6 +1753,7 @@ local function askReaders(built, channel, target)
         target = target,
         built = built,
         answers = 0,
+        takers = 0,
         from = {},
     }
     pushOutboxFront({
@@ -1758,6 +1778,7 @@ local function finishOffer()
     end
     offer = nil
     if not o.sections and not o.text then
+        noteSend("none", o, o.built.items)
         F.Engine.notify("share_declined")
         return
     end
@@ -1767,6 +1788,7 @@ local function finishOffer()
     if o.text then
         queue(o.built, "CHANNEL", S.channelID())
     end
+    S.outbox[outTail].takers = o.takers -- the copy that is not marked `again`
 end
 
 local function announce(built)
@@ -1888,11 +1910,15 @@ local function stepOutbox(now)
             end
         elseif m.announcement and how == "sent" then
             local wait = S.ANSWER + 2
-            offer = { built = m.announcement, untilTime = tick() + wait }
+            offer = { channel = "CHANNEL", built = m.announcement, untilTime = tick() + wait, from = {}, takers = 0 }
             S.later(wait, finishOffer)
         elseif m.total and how == "sent" and not m.again then
+            noteSend("sent", m)
             F.Engine.notify("share_sent")
         elseif (m.total or m.announcement) and how ~= "sent" then
+            if m.total and not m.again then
+                noteSend("stopped", m)
+            end
             F.Engine.notify("error")
         end
     end
@@ -1919,6 +1945,9 @@ function S.onSystem(text)
         local m = S.outbox[i]
         if absent(m) then
             stopped = stopped or m.total ~= nil
+            if m.total and not m.again then
+                noteSend("stopped", m)
+            end
         else
             kept[#kept + 1] = m
         end
@@ -2581,7 +2610,9 @@ function S.onControl(text, sender, channel)
         local ask = S.asks[fields[2]]
         if ask and ask.till and not ask.from[sender] then
             ask.from[sender], ask.answers = true, ask.answers + 1
-            ask.wanted = ask.wanted or (S.dec(fields[3] or "") or 0) >= S.SECTIONS
+            if (S.dec(fields[3] or "") or 0) >= S.SECTIONS then
+                ask.takers = ask.takers + 1
+            end
         end
         return
     end
@@ -2637,6 +2668,11 @@ function S.onControl(text, sender, channel)
             offer.sections = true
         elseif built.text and (not built.packed or reads >= S.PACKED) then
             offer.text = true
+        else
+            return
+        end
+        if not offer.from[sender] then
+            offer.from[sender], offer.takers = true, offer.takers + 1
         end
     end
 end

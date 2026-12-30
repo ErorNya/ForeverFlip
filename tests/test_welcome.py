@@ -54,6 +54,19 @@ class WelcomeTests(unittest.TestCase):
                 assert((UI.simple and UI.simple:IsShown() or false) == {str(simple).lower()}, 'as the player starts it')
                 assert(UI.win.view == '{"buy" if simple or start == "buy" else "codex"}', UI.win.view)""")
 
+    def test_keeping_the_settings_after_an_update_is_a_button_like_the_others(self):
+        run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
+        F.db.seenVersion = '3.4.0'
+        UI.showWelcome('update')
+        local w = UI.welcomeFrame
+        assert(w.skip:GetText() == 'Keep previous settings', w.skip:GetText())
+        assert(w.skip.ffVariant == 'plain' and w.back.ffVariant == 'plain' and w.nextButton.ffVariant == 'primary')
+        assert(w.skip:GetHeight() == w.nextButton:GetHeight())
+        w.skip:Click()
+        assert(not w:IsShown())
+        UI.showWelcome()
+        assert(w.skip:GetText() == 'Cancel', w.skip:GetText())""")
+
     def test_the_welcome_step_offers_discord_and_github(self):
         run(SETUP + """local F, UI = ForeverFlip, ForeverFlip.UI
         local shown

@@ -262,6 +262,57 @@ class WhoGetsWhatTests(unittest.TestCase):
         self.assertEqual(realm.copies('Ann'), ['sections', 'text'])
 
 
+class HistoryTests(unittest.TestCase):
+    def test_both_sides_keep_what_was_shared_and_how_many_asked(self):
+        channel = 'F.db.settings.shareChannel = true '
+        for send, how, takers in (('"GUILD"', 'GUILD', 2), ('"PARTY"', 'PARTY', 2), ('"WHISPER", "Bob"', 'WHISPER', 1),
+                                  ('"CHANNEL"', 'CHANNEL', 1)):
+            with self.subTest(how=how):
+                realm = Realm()
+                ann = realm.join('Ann', 'house(20)' + channel)
+                bob = realm.join('Bob', 'knows(20)' + channel)
+                realm.join('Cid', 'knows(20)' + channel)
+                ann.execute(f'assert(ForeverFlip.Share.send({send}))'.encode())
+                realm.run(900, ('Ann', 'not ForeverFlip.Share.busy()'))
+                ann.execute(f"""local log = ForeverFlip.db.shareLog
+                local e = log[1]
+                assert(#log == 1 and e.what == 'sent' and e.how == '{how}' and e.items >= 80, #log)
+                assert(e.takers == {takers}, e.takers)
+                assert(e.who == {"'Bob'" if how == 'WHISPER' else 'nil'}, tostring(e.who))""".encode())
+                realm.run(60, ('Bob', '#ForeverFlip.Share.received == 1'))
+                bob.execute(b"""local log = ForeverFlip.db.shareLog
+                assert(#log == 1 and log[1].what == 'in' and log[1].who:find('^Ann') and log[1].items >= 80)""")
+
+    def test_an_offer_nobody_takes_is_kept_as_not_sent(self):
+        for send in ('"WHISPER", "Bob"', '"CHANNEL"'):
+            with self.subTest(send=send):
+                realm = Realm()
+                ann = realm.join('Ann', 'house(20) F.db.settings.shareChannel = true')
+                realm.join('Bob', 'F.db.settings.shareReceive = false')
+                ann.execute(f'assert(ForeverFlip.Share.send({send}))'.encode())
+                realm.run(30, ('Ann', 'not ForeverFlip.Share.busy()'))
+                ann.execute(b"""local log = ForeverFlip.db.shareLog
+                assert(#log == 1 and log[1].what == 'none' and log[1].takers == 0 and log[1].items >= 80)""")
+
+    def test_a_refused_part_is_kept_as_stopped_and_the_list_is_short(self):
+        realm = Realm()
+        ann = realm.join('Ann', 'house(200)')
+        realm.join('Bob', 'knows(200)')
+        ann.execute(b'assert(ForeverFlip.Share.send("WHISPER", "Bob"))')
+        realm.run(400, ('Bob', 'got() >= 250'))
+        ann.execute(b"""local S, log = ForeverFlip.Share
+        C_ChatInfo.SendAddonMessage = function() return 9 end
+        run(5)
+        log = ForeverFlip.db.shareLog
+        assert(#log == 1 and log[1].what == 'stopped' and log[1].who == 'Bob')
+        for i = 1, S.LOG + 3 do
+            S.mergeEnd({ snap = { scope = scope, at = now }, merged = i, from = 'P' .. i, how = 'GUILD' })
+        end
+        assert(#log == S.LOG and log[1].who == 'P' .. S.LOG + 3, #log)
+        S.mergeEnd({ snap = { scope = scope, at = now }, merged = 5, from = 'community', how = 'community' })
+        assert(log[1].who ~= 'community', 'Sync has cells of its own')""")
+
+
 class BrokenTransferTests(unittest.TestCase):
     def test_no_encoded_copy_survives_the_transfer_or_a_cancelled_offer(self):
         realm = Realm()

@@ -356,6 +356,30 @@ class MergedSettingsTests(unittest.TestCase):
             assert(height - status.designTop <= 623)
         """)
 
+    def test_shared_scans_are_listed_in_both_looks(self):
+        log = """F.db.shareLog = {
+            { what = 'sent', how = 'GUILD', items = 80, takers = 2, t = now },
+            { what = 'none', how = 'CHANNEL', items = 80, takers = 0, t = now },
+            { what = 'stopped', how = 'WHISPER', who = 'Bob', items = 80, takers = 1, t = now },
+            { what = 'in', how = 'CHANNEL', who = 'Ann', items = 70, t = now },
+            { what = 'in', how = 'import', who = 'text', items = 60, t = now } }
+        """
+        lines = """for _, line in ipairs({ 'Sent to Guild (80 items, asked for by 2, ', 'Offered to Server (80 items, nobody asked for it, ',
+            'Stopped sending to Bob (80 items, asked for by 1, ', 'Received from Ann (70 items, ', 'Imported text (60 items, ' }) do
+            assert(UI.shareStatus:find(line, 1, true), UI.shareStatus)
+        end
+        """
+        show = "UI.show('settings:scan')\n" + log + "UI.refreshShare()\n" + lines
+        run(BASE + show)
+        classic().execute(show)
+        run(BASE + "UI.show('settings:scan')\n" + log + """UI.refreshShare()
+        local cell = UI.shareLines[4]
+        assert(cell.label:GetText() == 'Shared scans' and cell.value:GetText():find('^Sent • '), cell.value:GetText())
+        local tip = {}
+        GameTooltip.AddLine = function(_, line) tip[#tip + 1] = line end
+        cell:GetScript('OnEnter')(cell)
+        assert(tip[1]:find('Received from Ann', 1, true), tip[1])""")
+
     def test_what_was_learned_is_on_the_data_page(self):
         run(BASE + r'''UI.show('settings:data')
         local rows = {}

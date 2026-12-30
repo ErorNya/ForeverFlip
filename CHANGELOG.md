@@ -15,9 +15,15 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   stackable goods of your region and the gear, pets and other items of your own realms, with the days before. The site starts to collect a realm
   when somebody asks for it, so its own items come within about two hours of the first request. Days from before the site's first own day come from
   AzerothAuctions. The chart names them, and they never count as days without a sale. Update Sync together with the addon.
+- **A history of the scans you share with other players.** Point at **Shared scans** in the Sync status on **Settings > Scanning**: it lists the
+  last 12 scans you sent, offered, received or imported, with the number of items, the time and how many players asked for yours. It stays after
+  a reload. The game does not tell whether a scan arrived whole, and on the realm channel one request can serve several players, so more of them
+  may have it. The list starts with this version. Before, the page named only the scans received since the last login.
 
 ### Changed
 
+- **Keep previous settings is a button now.** After an update the way to leave your settings alone was the words **Keep settings** in small grey
+  letters beside **Continue**, and they were easy to miss. **Skip setup** and **Cancel** in the same window are buttons too.
 - **Retail gear has a price for each item level.** A vest at 610 and one at 623 shared one price, one sale chance and one place in your stock, so a
   cheap low one looked like a deal on the other. Scans, deals, Buy, Selling and tooltips now keep them apart and write the level after the name.
   Caged pets are kept apart by species in the same way. What you saved before stays: your stock and listings move to the level the game shows

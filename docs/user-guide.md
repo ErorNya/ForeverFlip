@@ -132,7 +132,7 @@ window follows when you finish or close the setup. If the auction house closes f
 After an update the window opens once with a line about what changed; click it for the full notes.
 When the version has new default settings, a second line says how many of yours they change. **See what changes**
 lists each one with what you have now and what it becomes, and **Apply settings** shows that list first if you have
-not opened it. Turn a scanning switch back on its step to keep it. **Keep settings** closes the window
+not opened it. Turn a scanning switch back on its step to keep it. **Keep previous settings** closes the window
 without changes and is not asked again; closing it with the cross asks the next time the setup opens. Tick **Don't show setup after updates** to skip it from then
 on, or turn **Show setup after updates** off under **Settings → Interface**. **Open setup** on the same
 page and **Welcome window** in the [launcher](#launcher-options-and-bug-reports) open it at any time.
@@ -1393,7 +1393,7 @@ On the **Settings → Scanning** page:
 | Send my scan to the community | **Send** lights up after a full scan. After your consent the interface reloads, because the game writes files only then, and Forever Flip Sync puts the scan on GitHub for the [community prices](community.md). Sync has to be running, signed in to GitHub and with its sharing switch on. A scan you do not send is not saved for Sync. A partial answer cannot be sent. |
 
 **Sync status** on the page shows the community data the Sync helper wrote, the newest scan of this
-house, how many of your scans wait for Sync and what you received.
+house, how many of your scans wait for Sync and the scans you exchanged with other players.
 
 How a scan is sent and received:
 
@@ -1407,7 +1407,9 @@ How a scan is sent and received:
 - **What is accepted:** scans of your own realm, at most 7 days old, each scan once, and never your
   own scan back. An item whose shared price is more than 10 times off the usual price you know is
   left out.
-- **Received** in the Sync status lists the scans you got.
+- **Shared scans** in the Sync status lists the last 12 scans you sent, offered, received or imported. **asked for by 2** counts the players
+  who answered that they want your scan. The game does not tell whether it arrived whole. On the realm channel one request can serve several
+  players, and versions before 0x38 do not answer in a guild, a group or a whisper, so more of them may have it. Prices from Sync are not in this list.
 
 ## Outside the auction house
 

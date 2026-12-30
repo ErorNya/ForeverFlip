@@ -1361,6 +1361,21 @@ function Form.communityHint()
     ) .. "\n\n" .. Form.communityState()
 end
 
+-- One line of db.shareLog. The places are called what their Send buttons are.
+local PLACES = { CHANNEL = "Server", GUILD = "Guild", PARTY = "Group", RAID = "Group" }
+local SENT = { sent = "Sent to %s", none = "Offered to %s", stopped = "Stopped sending to %s" }
+local function exchanged(e)
+    local place = SENT[e.what] and PLACES[e.how]
+    local line = e.how == "import" and L("Imported text")
+        or string.format(L(SENT[e.what] or "Received from %s"), place and L(place) or e.who)
+    local facts = { string.format(L("%d items"), e.items) }
+    if e.takers then
+        facts[2] = e.takers > 0 and string.format(L("asked for by %d"), e.takers) or L("nobody asked for it")
+    end
+    facts[#facts + 1] = UI.age(e.t)
+    return line .. " (" .. table.concat(facts, ", ") .. ")"
+end
+
 -- What sharing did: groups of a name and its facts, for the Sync status of the Scanning page.
 function Form.shareGroups()
     local function grey(s)
@@ -1425,16 +1440,11 @@ function Form.shareGroups()
             string.format(L("Shared by the helper: %d of your scans, the newest %s"), shared, UI.age(newest))
     end
     groups[#groups + 1] = { "My scans", own }
-    if #F.Share.received > 0 then
-        local got = {}
-        for i = 1, math.min(3, #F.Share.received) do
-            local r = F.Share.received[i]
-            got[#got + 1] = string.format(L("%s (%d items, %s)"), r.from, r.items, UI.age(r.at))
-        end
-        groups[#groups + 1] = { "Received", got }
-    else
-        groups[#groups + 1] = { "Received", { grey(L("nothing yet")) } }
+    local log = {}
+    for i, e in ipairs(F.db.shareLog or {}) do
+        log[i] = exchanged(e)
     end
+    groups[#groups + 1] = { "Shared scans", log[1] and log or { grey(L("nothing yet")) } }
     return groups
 end
 
@@ -1457,14 +1467,12 @@ function Form.shareCells()
             or L("Only your scans")
     end
     local mine = F.Raw.fresh and L("Ready to send") or Form.communityState()
-    local last = F.Share.received[1]
+    local last = F.db.shareLog and F.db.shareLog[1]
+    local word = last and (last.what == "in" and "Received" or last.what == "sent" and "Sent" or "Not sent")
     return {
         { official and "Blizzard" or "Community", whole },
         { "This house", house },
         { "My scans", mine },
-        {
-            "Received",
-            last and string.format(L("%d items"), last.items) .. " • " .. UI.age(last.at) or L("Nothing yet"),
-        },
+        { "Shared scans", last and L(word) .. " • " .. UI.age(last.t) or L("Nothing yet") },
     }
 end

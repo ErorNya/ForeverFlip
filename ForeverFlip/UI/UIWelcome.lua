@@ -1,6 +1,6 @@
 -- The setup window: five steps on the first opening, after an update and from Settings. Everything
 -- chosen here is a draft, a copy of the settings, until Apply settings on the last step. Skip setup,
--- Keep settings, Cancel and the close button leave the settings as they were. Nothing here buys or
+-- Keep previous settings, Cancel and the close button leave the settings as they were. Nothing here buys or
 -- posts. A player who has not answered the starting settings of Data.START yet has them in the draft,
 -- and the window lists what of theirs that changes before Apply settings changes it.
 local UI = ForeverFlip.UI
@@ -27,7 +27,7 @@ local STEPS = {
 -- How the window was opened: the word in its header and the button that leaves without applying.
 local MODES = {
     first = { "First setup", "Skip setup" },
-    update = { "After update", "Keep settings" },
+    update = { "After update", "Keep previous settings" },
     manual = { "Setup", "Cancel" },
 }
 -- The limits of the third step, five for buying and three for selling. For the ones that cap
@@ -1397,30 +1397,14 @@ local function buildFoot()
     T.variant(back, "plain", true)
     back.fitWidth()
     back:SetPoint("RIGHT", go, "LEFT", -7.9, 0)
-    local skip = CreateFrame("Button", nil, foot)
-    skip:SetHeight(31.2)
-    local label = words(skip, lineFont(), "", "CENTER")
-    label:SetPoint("CENTER", 0, LIFT)
-    function skip.say(value)
-        label:SetText(value)
-        skip:SetWidth(width(label) + 22.8)
-    end
-    function skip.GetText()
-        return label:GetText()
-    end
-    skip:SetScript("OnEnter", function()
-        ink(label, C.white)
-    end)
-    skip:SetScript("OnLeave", function()
-        ink(label, C.soft)
-    end)
-    skip:SetScript("OnClick", function()
-        F.Engine.input()
+    local skip = button(foot, "Cancel", 75.5, function()
         if w.mode ~= "manual" then
             F.db.startSet = D.START_SET -- the answer to the new defaults: they are not offered again
         end
         w.leave()
     end)
+    skip.labelHeight, skip.labelPad, skip.minWidth = 31.6, 24, 75.5
+    T.variant(skip, "plain", true)
     w.nextButton, w.back, w.skip = go, back, skip
 end
 
@@ -1699,7 +1683,8 @@ end
 local function fill(mode)
     w.mode = mode
     w.context:SetText(L(MODES[mode][1]))
-    w.skip.say(L(MODES[mode][2]))
+    w.skip:SetText(L(MODES[mode][2]))
+    w.skip.fitWidth()
     local entries = F.changesSince(mode == "update" and F.db.seenVersion or nil, 2)
     local first = entries[1] and entries[1].lines[1]
     w.news:SetShown(mode ~= "first" and first ~= nil)
