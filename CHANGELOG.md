@@ -9,6 +9,8 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+## [4.0.0-beta.1] - 2026-12-30
+
 ### Added
 
 - **Prices from Sync on Retail, seven days of them.** Choose your `_retail_` folder in Sync, press the prices button and type `/reload`. You get the
@@ -4561,7 +4563,8 @@ First public release.
 - English and Ukrainian interface.
 - Slash commands `/ff`, `/ff diag`, `/ff rescan`, `/ff lang`.
 
-[Unreleased]: ../../compare/v3.9.0...HEAD
+[Unreleased]: ../../compare/v4.0.0-beta.1...HEAD
+[4.0.0-beta.1]: ../../compare/v3.9.0...v4.0.0-beta.1
 [3.9.0]: ../../compare/v3.9.0-beta.4...v3.9.0
 [3.9.0-beta.4]: ../../compare/v3.9.0-beta.3...v3.9.0-beta.4
 [3.9.0-beta.3]: ../../compare/v3.9.0-beta.2...v3.9.0-beta.3
