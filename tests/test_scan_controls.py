@@ -36,8 +36,9 @@ class ScanControlTests(unittest.TestCase):
         assert(UI.scanMetrics.vendorDeals:GetText() == tostring(S.last.stats.vendorDeals))
         """)
 
-    def test_another_addons_scan_while_the_house_opens_starts_the_wait(self):
+    def test_another_addons_scan_while_the_house_opens_only_starts_the_wait_with_reading_off(self):
         run(SETUP + '''local F, S = ForeverFlip, ForeverFlip.Scan
+        F.db.settings.readOtherScans = false
         local function sent() local n = 0; for _, c in ipairs(calls) do if c[1] == 'ReplicateItems' then n = n + 1 end end return n end
         enableHooks(); F.Engine.replicateHooked = nil; F.Engine.hookReplicate()
         fire('AUCTION_HOUSE_CLOSED'); AuctionHouseFrame:Hide()

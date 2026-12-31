@@ -1,6 +1,6 @@
 # Current development status
 
-Updated 30 December 2026.
+Updated 31 December 2026.
 
 ## Releases
 
@@ -34,6 +34,21 @@ uses the same names as the welcome page and Sync.
   23 December 2026 and T152 on 25 December. The others are open. Record the build, language, layout, test IDs and any skipped
   steps when they are run.
 - The [0x39 record](release-3.9.0.md) says what was checked before and after publication, as the [0x38 record](release-3.8.0.md) does for 0x38.
+
+## After 0x40b, not released
+
+Four reports two players made on Discord on 31 December. The maintainer asked to check and fix all of them. Each was traced in the simulated client first.
+
+- The sniper showed no resale or market reset deals until a full scan (T260). It judged items by the player's own scans alone, while a full scan also counts the
+  site's sales and lists resets. With sales from the site only, the old sniper never listed the item, and a check by hand did. On a house without a saved
+  scan its finds were never checked. What a full scan offers with no sale seen stays out of the sniper on purpose. Not checked in the game.
+- Profit days changed at midnight UTC (T261). They follow the player's clock now, and migration 21 moves what the journal still holds. Price history stays on UTC
+  days, because it is shared with other players and the site. Tested under six time zones. Not checked in the game.
+- The window opens away from the auction house (T262). The table headers came from a template the game loads with its auction house, so they use another one now.
+  The Classic 3.5 look cannot do it, because its page is a part of the game's window. Not checked in the game.
+- Full scans of other addons are read again (T263). The maintainer decided on 31 December that **Read other addons' full scans** is on for everyone, also after an
+  update, which replaces the second half of the rule of 28 December: only a click starts a scan of ours, and one of another addon is now read too. With the
+  switch off it only starts the countdown. Nothing is held back while the list is on its way. What's new of the next release has to name it. Not checked in the game.
 
 ## In the 0x40 beta, not in a stable release
 
@@ -183,8 +198,8 @@ The maintainer published the first beta on 26 December, the second on 28 Decembe
   gets no crafts, because Sync does not send them.
 - The switches under Kinds of items (Settings, Buying) also hold for Deals (T175), after a player's comment that weapons and armor stayed in All.
   Not checked in the game.
-- Full scans start only by a click, one of another addon only starts the countdown, and **Send my scan to the community** replaces
-  the kept scans (T210, T211). Asked for by the maintainer on 28 December. Not checked in the game. A scan now takes 8 to 11 MB
+- Full scans start only by a click, one of another addon only starts the countdown (it is read too since 31 December, T263), and
+  **Send my scan to the community** replaces the kept scans (T210, T211). Asked for by the maintainer on 28 December. Not checked in the game. A scan now takes 8 to 11 MB
   more memory until the next scan or `/reload`, because any scan may be sent. `Raw.capture` seals it while reading.
 - Merchant sales leave quest items and pieces of equipment sets (T213), and Cancel undercut and Answer next pass over kept and ignored items
   (T214). They came out of the workspace's

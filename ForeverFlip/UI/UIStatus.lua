@@ -180,6 +180,12 @@ function UI.common.scanHint()
         )
         .. " "
         .. L("Quick scan reads the lowest prices meanwhile.")
+        .. (
+            by
+                and not F.db.settings.readOtherScans
+                and " " .. L("To use such scans here too, turn on Read other addons' full scans in Settings, Scanning.")
+            or ""
+        )
 end
 
 -- Whether a press of the scan button does something now.

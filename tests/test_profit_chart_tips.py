@@ -10,13 +10,13 @@ DAYS = r"""
 local F = ForeverFlip
 local A, UI = F.Analytics, F.UI
 local c = F.Data.char(F.db, F.Engine.owner())
-local day = math.floor(now / 86400)
+local start = A.dayStart(now)
 local function sell(at, profit, key)
     F.Data.log(c, { at = at, kind = 'sell', key = key or 'c:10', name = 'Linen Cloth', qty = 1,
         amount = profit + 100, profit = profit })
 end
-sell(day * 86400 + 3600, 500)                  -- today
-sell((day - 2) * 86400 + 3600, -40, 'c:20')    -- two days ago, a loss
+sell(start + 3600, 500)                  -- today
+sell(start - 2 * 86400 + 3600, -40, 'c:20')    -- two days ago, a loss
 UI.show('analytics')
 UI.analyticsDays = 7
 UI.refreshAnalytics()
@@ -56,7 +56,7 @@ class ProfitChartTipTests(unittest.TestCase):
     def test_modern_bars_show_the_sales_for_an_hour(self):
         run(SETUP + DAYS + """
         local o = UI.overview
-        local h = assert(tonumber(date("%H", day * 86400 + 3600)))
+        local h = assert(tonumber(date("%H", start + 3600)))
         assert(o.hourBars[h]:IsVisible() and o.hours[h]:IsVisible())
         o.hours[h]:GetScript("OnEnter")(o.hours[h])
         assert(o.hourReadout:GetText():find("2",1,true),o.hourReadout:GetText())

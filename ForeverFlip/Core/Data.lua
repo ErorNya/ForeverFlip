@@ -59,6 +59,7 @@ D.DEFAULTS = {
     belowMin = "min", -- below the floor: "min" posts at the floor, "hold" keeps the item
     keepClick = "ALT-BUTTON1", -- the click that keeps an item or puts it back for sale; false = none
     learnBrowsing = true, -- the player's own searches update prices and deals
+    readOtherScans = true, -- the list of a full scan another addon asked for is read here too
     highlight = true, -- mark deals in the game's Buy tab
     merchantWindow = true, -- a merchant opens on Forever Flip's window; false keeps the game's
     mailWindow = true, -- the auction letters open beside the mailbox; false leaves the button on it
@@ -914,6 +915,14 @@ D.MIGRATIONS = {
         for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
             if type(c) == "table" and type(c.positions) == "table" and type(c.lots) == "table" then
                 repairLost(c)
+            end
+        end
+    end,
+    -- 21: profit, purchases and sales are counted by the player's own days, not by UTC days (D.localDays).
+    function(db)
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.daily) == "table" then
+                D.localDays(c)
             end
         end
     end,
@@ -2247,11 +2256,11 @@ end
 -- profit (negative) the part of it that left the item's profit at once (no stock was held).
 -- Journal kinds of a post that came back: its deposit (amount) was lost.
 local FAILED_KINDS = { expired = true, ["return"] = true, cancel = true }
--- Daily totals of the journal, kept D.DAILY_DAYS days: the journal keeps only its last 500
--- entries, and a busy week of Analytics read from it alone came out short.
+-- Daily totals of the journal by the player's own days (Util.localDay), kept D.DAILY_DAYS days: the journal
+-- keeps only its last 500 entries, and a busy week of Analytics read from it alone came out short.
 D.DAILY_DAYS = 60
 local function dayOf(char, at)
-    local day = math.floor((at or 0) / 86400)
+    local day = U.localDay(at)
     local d = char.daily[day]
     if not d then
         d = { spent = 0, buys = 0, earned = 0, profit = 0, cost = 0, sales = 0, wins = 0, vendor = 0, auction = 0 }
@@ -2261,11 +2270,11 @@ local function dayOf(char, at)
 end
 
 -- One journal entry booked into a record of totals: a day of D.daily, or the Today view and its
--- hours in Analytics. `sign` -1 takes a sale out again.
+-- hours in Analytics. `sign` -1 takes it out again.
 function D.addEntry(d, e, sign)
     sign = sign or 1
     if e.kind == "buy" then
-        d.spent, d.buys = d.spent + (e.amount or 0), d.buys + 1
+        d.spent, d.buys = d.spent + sign * (e.amount or 0), d.buys + sign
     elseif e.kind == "sell" or e.kind == "vendor" then
         local profit = sign * (e.profit or 0)
         local amount = sign * (e.amount or 0)
@@ -2280,12 +2289,41 @@ function D.addEntry(d, e, sign)
     elseif FAILED_KINDS[e.kind] and U.finite(e.profit) then
         -- A deposit or fee lost while none of the item was held (D.addCost); one lost on stock joins
         -- its cost and reaches the profit with the sale.
-        d.profit = d.profit + e.profit
+        d.profit = d.profit + sign * e.profit
     end
 end
 
 local function addDay(char, e)
     D.addEntry(dayOf(char, e.at), e)
+end
+
+-- Migration 21: the entries of the journal move from the total of their UTC day to that of the player's own
+-- day. A total also holds entries the journal has dropped, which stay where they were counted.
+local DAY_FIELDS = { "spent", "buys", "earned", "profit", "cost", "sales", "wins", "vendor", "auction" }
+function D.localDays(char)
+    for _, d in pairs(char.daily) do
+        for _, field in ipairs(type(d) == "table" and DAY_FIELDS or {}) do
+            d[field] = U.finite(d[field]) and d[field] or 0 -- the first versions kept fewer figures
+        end
+    end
+    for _, e in ipairs(type(char.journal) == "table" and char.journal or {}) do
+        local at = type(e) == "table" and U.finite(e.at) and e.at or 0
+        local utc = math.floor(at / 86400)
+        local d = char.daily[utc]
+        local held = type(d) == "table"
+            and (
+                e.kind == "buy" and d.buys >= 1 and d.spent >= (e.amount or 0)
+                or (e.kind == "sell" or e.kind == "vendor") and d.sales >= 1 and d.earned >= (e.amount or 0)
+                or FAILED_KINDS[e.kind] and U.finite(e.profit)
+            )
+        if held and U.localDay(at) ~= utc then
+            D.addEntry(d, e, -1)
+            addDay(char, e)
+            if d.buys == 0 and d.sales == 0 and d.spent == 0 and d.earned == 0 and d.profit == 0 then
+                char.daily[utc] = nil
+            end
+        end
+    end
 end
 
 -- The character's daily totals, built once from the journal when they do not exist yet.
@@ -2418,7 +2456,7 @@ function D.log(char, entry, late)
             journal[i] = nil
         end
     end
-    local oldest = math.floor((entry.at or 0) / 86400) - D.DAILY_DAYS
+    local oldest = U.localDay(entry.at) - D.DAILY_DAYS
     for day in pairs(char.daily) do
         if day < oldest then
             char.daily[day] = nil
@@ -3073,7 +3111,7 @@ local function reprofit(char, s, e, profit)
         return
     end
     s.profit, e.profit = s.profit + profit - old, profit
-    local d = type(char.daily) == "table" and char.daily[math.floor((e.at or 0) / 86400)]
+    local d = type(char.daily) == "table" and char.daily[U.localDay(e.at)]
     if d then
         d.profit, d.cost = d.profit + profit - old, d.cost - (profit - old)
         d.wins = d.wins + (profit > 0 and 1 or 0) - (old > 0 and 1 or 0)
@@ -3344,7 +3382,7 @@ local function unbookReturns(char, key, from)
             elseif joined(e) then
                 -- Lost on the returned units alone: a loss of its own day, as D.addCost books one without stock.
                 e.profit, s.profit = -e.amount, s.profit - e.amount
-                local d = type(char.daily) == "table" and char.daily[math.floor((e.at or 0) / 86400)]
+                local d = type(char.daily) == "table" and char.daily[U.localDay(e.at)]
                 if d then
                     d.profit = d.profit - e.amount
                 end
@@ -3363,7 +3401,7 @@ local function unbookReturns(char, key, from)
     end
     for _, e in ipairs(entries) do
         if returned(e) then
-            local d = type(char.daily) == "table" and char.daily[math.floor((e.at or 0) / 86400)]
+            local d = type(char.daily) == "table" and char.daily[U.localDay(e.at)]
             if d then
                 d.spent, d.buys = math.max(0, d.spent - e.posted), math.max(0, d.buys - 1)
             end

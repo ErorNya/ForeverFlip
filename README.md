@@ -143,7 +143,8 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
   Restore sellers in Settings. Their prices still count when listing your own goods.
 - **Full scans:** Forever Flip reads the auction house in small batches. The server allows one full
   scan every 15 minutes, and each one starts with your click. If another addon used it, the button
-  counts down the rest of that time and offers **Quick scan** meanwhile.
+  counts down the rest of that time and offers **Quick scan** meanwhile. Such a scan updates your prices and
+  deals too, and a switch in Settings, Scanning turns that off.
 - **Fast sniper:** browse rounds read the lowest price of every item in seconds; hot items and your
   shopping list are re-read 100 at a time; every suspicious price is checked at once. Equipment can
   be left out.
@@ -189,7 +190,7 @@ or the [journal in Ukrainian](.github/assets/screenshots/journal-uk.png).
   in [Forever Flip community data](https://github.com/ErorNya/ForeverFlip-Data).
 - Use **This character / All characters** in Analytics or the Journal to see one character or
   everyone on this realm. The combined Journal is read-only. **Next character** filters it further.
-  Today uses local time. Seven and thirty days use UTC daily totals. The CSV includes the owner,
+  Days begin at your own midnight. The CSV includes the owner,
   house and retained interval for each character, up to 500 events each. A purchase can be filtered
   by its house. An invoice without a recorded house stays under **Unknown**.
 - Ctrl-click rows to toggle them and Shift-click to select a range in the Journal, Selling or

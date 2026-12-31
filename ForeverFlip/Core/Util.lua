@@ -110,6 +110,23 @@ function U.keepNewest(list, limit)
     end
 end
 
+-- The player's calendar day at `at` as a number: times 86400 and read as UTC it names that date. The player's
+-- own days are counted by it (profit, gold, buys a day), because an evening in California is the next day in
+-- UTC. Price days stay UTC days: they are shared with other players and the site. The date is counted from
+-- its year, month and day, with January and February at the end of the year before, so a leap day comes last.
+function U.localDay(at)
+    if not at or at < 86400 then
+        return 0
+    end
+    local t = date("*t", math.floor(at))
+    local y, m = t.year, t.month
+    if m <= 2 then
+        y, m = y - 1, m + 12
+    end
+    local leap = math.floor(y / 4) - math.floor(y / 100) + math.floor(y / 400)
+    return 365 * y + leap + math.floor((153 * (m - 3) + 2) / 5) + t.day - 1 - 719468
+end
+
 -- The fixed judgements of the addon, in one place. They are not settings (the player never sees
 -- them), but each is a choice about money that could be one: change them here, never in a module.
 --   routeGain, routeChance, routeFair: when held stock goes to a vendor instead of the auction house

@@ -7,7 +7,8 @@ from test_addon import SETUP, run
 DATA = SETUP + '''local F, D, T = ForeverFlip, ForeverFlip.Data, ForeverFlip.Trade
 local c = D.char(F.db, F.Engine.owner())
 c.journal, c.positions, c.stats, c.lots, c.daily = {}, {}, {}, nil, nil
-local today = math.floor(now / 86400)
+now = now + 4 * 3600 -- not midnight in California, where the entries of a minute ago would be yesterday's
+local today = F.Util.localDay(now)
 -- Books an entry as the addon did when it happened: stock, statistics, lots, daily totals, journal.
 local function book(e)
     if e.kind == 'buy' then
@@ -65,7 +66,7 @@ class RecountTests(unittest.TestCase):
         assert(sale.profit == 1800, 'the sale keeps its real cost')
         local lots = lotsOf('c:10')
         assert(#lots == 1 and lots[1].left == 130 and lots[1].sold == 70, 'the old purchase keeps its lot')
-        assert(c.daily[math.floor(t0 / 86400)].spent == 12000, 'days before the journal stay')''')
+        assert(c.daily[F.Util.localDay(t0)].spent == 12000, 'days before the journal stay')''')
 
     def test_returns_leave_the_books_and_the_sales_since_get_their_real_cost(self):
         # The cloth was bought before the journal's window; inside it, 40 of it were posted and the

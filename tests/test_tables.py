@@ -17,7 +17,7 @@ local function click(label)
     -- table in view, the one the page is showing.
     local header = UI.dealView().frame
     for _,w in ipairs(widgets) do
-        if w.template=='AuctionHouseTableHeaderStringTemplate' and w.parent==header and w:GetText()==label then w:Click();return end
+        if w.template=='ColumnDisplayButtonShortTemplate' and w.parent==header and w:GetText()==label then w:Click();return end
     end
     error('missing deal header '..label)
 end
@@ -306,17 +306,17 @@ class TableTests(unittest.TestCase):
         local dealHeader = UI.dealView().frame
         local before = {}
         for _,w in ipairs(widgets) do
-            if w.template=='AuctionHouseTableHeaderStringTemplate' then before[w] = w.Arrow:IsShown() end
+            if w.template=='ColumnDisplayButtonShortTemplate' then before[w] = w.Arrow:IsShown() end
         end
         for _,w in ipairs(widgets) do
-            if w.template=='AuctionHouseTableHeaderStringTemplate' and w.parent~=dealHeader then
+            if w.template=='ColumnDisplayButtonShortTemplate' and w.parent~=dealHeader then
                 w:Click()
                 assert(w.Arrow:IsShown()==before[w], 'another table must not sort')
             end
         end
         local active=0
         for _,w in ipairs(widgets) do
-            if w.template=='AuctionHouseTableHeaderStringTemplate' and w.parent==dealHeader and w.Arrow:IsShown() then active=active+1 end
+            if w.template=='ColumnDisplayButtonShortTemplate' and w.parent==dealHeader and w.Arrow:IsShown() then active=active+1 end
         end
         assert(active==1)
         ''')

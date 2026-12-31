@@ -710,6 +710,7 @@ local MESSAGES = {
     scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
     scan_resumed = "Waiting again for the full scan sent before.",
     scan_other = "Another addon started a full scan, so the next one is possible in 15 minutes. Quick scan works meanwhile.",
+    scan_other_read = "Reading the full scan another addon asked for.",
     scan_stopped = "Full scan stopped. The server allows the next one 15 minutes after this one started.",
     quote_ready = "Price confirmed. Press Confirm purchase.",
     price_changed = "The price changed. The deal is checked again.",
@@ -1988,7 +1989,11 @@ function UI.common.tableColumns(t, header, columns, onSort, size)
     end
     -- A column's fourth field (optional) explains it in a tooltip over its header.
     local function headerCell(label, width, align, index, tip, padding)
-        local h = CreateFrame("Button", nil, header, "AuctionHouseTableHeaderStringTemplate")
+        -- The base of the auction house's own header and an arrow like its: that template itself comes
+        -- with the first auction house, and the window also opens without one (UI.openAway).
+        local h = CreateFrame("Button", nil, header, "ColumnDisplayButtonShortTemplate")
+        h.Arrow = h:CreateTexture(nil, "OVERLAY")
+        h.Arrow:SetAtlas("auctionhouse-ui-sortarrow")
         if tip then
             UI.tip(h, label, tip, "ANCHOR_TOP")
         end
@@ -3784,8 +3789,13 @@ function UI.show(id, reveal)
     else
         F.Deals.view = nil
     end
+    -- The page the next visit to the auction house opens on: one read away from it is not that.
     F.db.ui = F.db.ui or {}
-    F.db.ui.section = id
+    if UI.win.away then
+        UI.common.keepAwayRoute(id)
+    else
+        F.db.ui.section = id
+    end
     local group = UI.groupOf(id)
     group.current = id
     F.Log.uiTime("prepare", start, page)

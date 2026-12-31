@@ -54,7 +54,7 @@ local function commitPlan(b, extra)
         return
     end
     p.spent = (p.spent or 0) + math.floor(extra)
-    local today = math.floor(F.Engine.clock() / 86400)
+    local today = U.localDay(F.Engine.clock())
     if p.day ~= today then
         p.day, p.today = today, 0
     end
@@ -937,7 +937,7 @@ function B.planWaiting(b, now)
     end
     local why, arg = F.Shopping.waiting(b.key, now, { plan = p })
     now = now or F.Engine.clock()
-    local today = math.floor(now / 86400)
+    local today = U.localDay(now)
     local reserved = b.pending and b.pending.planExtra or 0
     if p.budget and (p.spent or 0) + reserved >= p.budget then
         return "budget"

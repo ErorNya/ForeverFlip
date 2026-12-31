@@ -1003,6 +1003,7 @@ R.OPTIONS = {
     sniperNoRecipes = BOOLEAN,
     sniperNoOther = BOOLEAN,
     learnBrowsing = BOOLEAN,
+    readOtherScans = BOOLEAN,
     alerts = BOOLEAN,
     alertSound = BOOLEAN,
     alertFlash = BOOLEAN,

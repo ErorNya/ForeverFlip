@@ -106,7 +106,7 @@ end
 -- what January earned is kept with the item once its entry is gone.
 function S.dropped(char, e)
     local s = e.key and char.stats[e.key]
-    if s and U.finite(e.profit) and S.closing(e.at) and date("!*t", e.at).year > S.YEAR then
+    if s and U.finite(e.profit) and S.closing(e.at) and date("*t", e.at).year > S.YEAR then
         s.january = (s.january or 0) + e.profit
     end
 end
@@ -121,7 +121,7 @@ function S.year(now)
     for _, who in ipairs(F.Analytics.characters(true)) do
         local c = who.data
         for d, t in pairs(F.Data.readDaily(c)) do
-            -- The daily records are kept by UTC day, as Analytics shows them.
+            -- A day's number times 86400 names the player's own date in UTC (Util.localDay).
             if date("!*t", d * 86400).year == year then
                 byDay[d] = (byDay[d] or 0) + (t.profit or 0)
                 r.profit, r.sales = r.profit + (t.profit or 0), r.sales + (t.sales or 0)
@@ -139,7 +139,7 @@ function S.year(now)
         -- The totals of an item go on into January: what the journal has from there is taken off.
         for _, e in ipairs(c.journal or {}) do
             local item = e.key and byItem[e.key]
-            if item and U.finite(e.profit) and date("!*t", e.at or 0).year > year then
+            if item and U.finite(e.profit) and date("*t", e.at or 0).year > year then
                 item.profit = item.profit - e.profit
             end
         end

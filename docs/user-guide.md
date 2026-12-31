@@ -191,8 +191,10 @@ to that interval and extends it after unanswered requests. A full scan starts on
 **Stop scan** ends it for good. If you close the auction house during a scan, it goes on when you open it again.
 
 If another addon (Auctionator, TSM, auxForever, ...) requests a full scan, its request uses up the 15 minutes.
-Forever Flip leaves that scan alone, counts the time that is left on its own button and offers **Quick scan**
-meanwhile. Hover the button to see whose scan it was. The game does not tell addons whether
+Forever Flip counts the time that is left on its own button and offers **Quick scan** meanwhile. Hover the button to
+see whose scan it was. Such a scan also updates your prices, sales and deals, once all of it has arrived. Forever Flip starts none
+by itself and shares nothing without your click. Turn off **Read other addons' full scans** in Settings, Scanning to use only
+your own scans. The game does not tell addons whether
 the server would answer now, so the wait is counted from every request Forever Flip can see. If the game holds a
 scan nobody told it of, the whole wait counts from that moment.
 
@@ -952,7 +954,8 @@ An existing entry keeps its settings. New materials open as drafts with a sugges
 Drag the title bar to move the window and order book together.
 
 The window starts on **30 D**. Choose **7 D** for the past week or **24 H** for hourly prices; the charts on
-the pages keep their own choice. Hours use local time and calendar days use UTC. The market reference keeps its 14-day window;
+the pages keep their own choice. Hours use local time. Price days are UTC days, because
+they are shared with other players and the site; your own profit is counted by your own days. The market reference keeps its 14-day window;
 hover it for every figure.
 
 In Modern the curve is the price of each hour or day; a missing stretch has no price. Rest the pointer on
@@ -1142,6 +1145,7 @@ A new install starts on **Balanced**. An update keeps the numbers you had.
 | Forever Flip lines in item tooltips | on | See [Item tooltips](#item-tooltips). |
 | Wait for a better price | off | Off: an item whose market is below its floor is posted at the floor. On: it is skipped and stays in your bags. |
 | Learn from my searches | on | Your searches in the game's Buy tab update prices and check deals. |
+| Read other addons' full scans | on | A full scan Auctionator, TSM or another addon starts also updates prices, sales and deals here. |
 | Mark deals in the game's Buy tab | on | See [Marks in the Buy tab](#marks-in-the-buy-tab). |
 | Compare with merchants | on | Says whether a merchant or the auction house sells an item for less: in Buy materials, on the shopping list (green in **Vendor buy**) and in item tooltips (**A merchant asks**). Your discount is counted. |
 | Disenchant deals | on | Only for a character who knows Disenchant. **Settings → Buying → Strategies in All → Disenchant** decides whether they also show in All. |
@@ -1420,8 +1424,13 @@ How a scan is sent and received:
 
 ### Launcher, options and bug reports
 
-A click on the add-on compartment entry or the minimap button opens Forever Flip at the auction house and
-the launcher anywhere else. A right-click always opens the launcher: three quick switches, links to
+A click on the add-on compartment entry or the minimap button opens Forever Flip anywhere, and so does `/ff show`. Away
+from the auction house the window opens on **Analytics**, or on the page you left it on, and holds only Forever Flip's own pages.
+Buying, posting, cancelling and scanning need the auction house and stay off. A second click, the close button or Escape closes it. At the auction
+house it goes on with the page of your last visit. Before the first visit, while the setup is still to come, the click opens the launcher. The
+**Classic 3.5** look is part of the game's auction window, so away from it the click opens the game's options.
+
+A right-click always opens the launcher: three quick switches, links to
 Discord and GitHub, the **Welcome window** and **Open Settings**. The game's **Options → AddOns → Forever
 Flip** page has the common switches too. `/ff bug` gives one block of text to copy into a bug report.
 Reading the mailbox ends with one chat line of what it brought.
@@ -1631,6 +1640,7 @@ A key press is an action of yours, like a click, so it may buy, post and cancel.
 | Command | Action |
 |---|---|
 | `/ff`, `/foreverflip` | Version and a short hint. |
+| `/ff show` | Opens Forever Flip, also away from the auction house. The same command closes it there. |
 | `/ff dump` | How the auction house window is built, frame by frame (sizes, anchors, textures, fonts, colours), in a box to copy: for rebuilding Forever Flip's look. Open it on the Buy tab. |
 | `/ff bug` | One block of text to copy into a bug report: the version and game build, the last full scan, changed settings, other addons, recent errors, blocked actions and the newest requests and messages. |
 | `/ff probe` | After a full scan, saves item links for work on language-independent gear prices. |

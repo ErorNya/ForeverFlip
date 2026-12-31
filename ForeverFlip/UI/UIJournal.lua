@@ -700,7 +700,7 @@ function UI.refreshJournal()
         UI.journalSelected = nil
     end
     local foot = UI.journalFoot
-    local about = { L("Daily totals in UTC • events in local time • CSV up to 500 events per character") }
+    local about = { L("Days and times are local • CSV up to 500 events per character") }
     -- Resolving a purchase is for this character's own, and once.
     local enabled = not scope and selected ~= nil and not selected.reconciled
     for _, b in pairs(UI.journalResolve or {}) do

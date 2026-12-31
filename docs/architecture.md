@@ -127,7 +127,7 @@ namespace, here written as `F`.
 | `UINotice.lua` | `F.UI` | The banner over the game when a deal reaches the player's limits. |
 | `UIMail.lua` | `F.UI` | The auction letters beside the mailbox. `F.Mail.list` reads them. |
 | `UIMerchant.lua` | `F.UI` | The Forever Flip window at a merchant; the game's frame waits off screen. |
-| `UILauncher.lua` | `F.UI` | Add-on compartment and minimap button with the launcher they open, the page in the game's Options, bug report window. |
+| `UILauncher.lua` | `F.UI` | Add-on compartment and minimap button, the window away from the auction house they open (`UI.openAway`, `UI.win.away`), the launcher, the page in the game's Options, bug report window. |
 | `UITransfer.lua` | `F.UI` | The Between houses page. |
 | `UIButtonTips.lua` | `F.UI` | The hovers of the buttons that buy and bid. `UI.common.showCard` in `UIPageFoot.lua` draws them. |
 | `UISimple.lua` | `F.UI` | Simple mode's window; `Engine.screen` reports it (`simple`) while it is the window in use. |
@@ -216,7 +216,7 @@ Events ──► Engine.handle ──► Scan / Deals / Sniper / Trade / Mail / 
   UNIT_SPELLCAST_START / LOOT_OPENED: Disenchant.onCast / onLoot (own disenchant results)
   UNIT_SPELLCAST_SUCCEEDED: Crafting.onCast (books the craft on WoW Forever)
   TRADE_SKILL_ITEM_CRAFTED_RESULT: Crafting.onResult (Retail, what the craft gave)
-C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan (starts the wait, reads nothing)
+C_AuctionHouse.ReplicateItems (hooked): Scan.onOtherScan when another addon starts a full scan (starts the wait, and reads the list unless readOtherScans is off)
 ```
 
 `F.Engine.changed()` marks the UI dirty and raises `E.version`, which drops the caches made from bags,
@@ -360,8 +360,9 @@ longer starts price requests for bag contents; explicit checks and posting queue
   `Scan.last.stats.timing` separates queue, server, reading and evaluation times. Only the
   server wait sets `Scan.blocking()`. During that wait, new exact
   searches require a direct player click. Local reading and evaluation can overlap searches.
-  Only a click starts a scan. One of another addon is never read: `Scan.onOtherScan` starts the
-  window and `F.db.scanOther` tells the button whose it is. A list in the client that no call explains
+  Only a click starts a scan. `Scan.onOtherScan` starts the window for one of another addon and
+  `F.db.scanOther` tells the button whose it is. Unless `readOtherScans` is off, `Scan.awaited` watches the
+  list once a second and makes it a job when it is whole, so nothing is blocked before. A list in the client that no call explains
   (`Scan.canStart`) starts it too. **Stop scan** ends the job for good, closing the house does not.
   Recovery keeps a cursor over item IDs and a row position per ID to preserve lot order. Its
   idle limit is 30 s, reduced to 5 s for at most 100 remaining rows, with a 300 s absolute cap.

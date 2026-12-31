@@ -226,10 +226,50 @@ function UI.showLauncher()
     UI.common.showWindow(w)
 end
 
--- The Forever Flip tab while the auction house is open, else the launcher.
+-- The window away from the auction house, or closed again if it is open there. False when there is
+-- nothing to show yet: the setup comes with the first visit, and an account the auction house is
+-- closed to has no data.
+local awayRoute, openedAway
+function UI.openAway()
+    local W = UI.win
+    if W.away then
+        W.hide()
+        return true
+    elseif F.AH.isOpen() or not F.db.introSeen or F.Compat.limitedAccount() then
+        return false
+    end
+    W.setAway(true)
+    if not UI.frame then
+        UI.create(true)
+    end
+    openedAway = true
+    -- As at the auction house: the page is drawn once, after the window is there to measure it.
+    W.show("codex", nil, true)
+    UI.show(awayRoute or "analytics", true)
+    W.refreshHouse()
+    return true
+end
+
+-- The auction house opened: it starts on the page of the last visit, not on the one read meanwhile.
+function UI.leaveAway()
+    UI.win.setAway(false)
+    if openedAway then
+        openedAway, UI.section = nil, nil
+    end
+end
+
+function UI.common.keepAwayRoute(id)
+    awayRoute = id
+end
+
+-- The Forever Flip tab while the auction house is open, else the window on its own (UI.openAway).
 function UI.openFromButton(mouse)
-    if mouse == "RightButton" or not F.AH.isOpen() then
+    if mouse == "RightButton" then
         UI.showLauncher()
+    elseif not F.AH.isOpen() then
+        if not UI.openAway() then
+            UI.showLauncher()
+        end
     elseif UI.simpleMode() then
         UI.setMode("expert")
     else
@@ -251,7 +291,13 @@ function UI.launcherTooltip(owner)
         0.9,
         0.9
     )
-    GameTooltip:AddLine(L("Click: the Forever Flip tab at the auction house, else the launcher."), 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(
+        L("Click: open Forever Flip. Away from the auction house it shows your statistics."),
+        0.7,
+        0.7,
+        0.7,
+        true
+    )
     GameTooltip:AddLine(L("Right-click: the launcher."), 0.7, 0.7, 0.7, true)
     UI.tipShow(GameTooltip)
 end
@@ -515,7 +561,7 @@ function UI.initBroker()
             tip:AddLine("Forever Flip", 1, 0.82, 0)
             UI.common.greet(tip)
             tip:AddLine(UI.broker and UI.broker.text or L("No full scan yet."))
-            tip:AddLine(L("Click: the Forever Flip tab at the auction house, else the launcher."))
+            tip:AddLine(L("Click: open Forever Flip. Away from the auction house it shows your statistics."))
             tip:AddLine(L("Right-click: the launcher."))
         end,
     })

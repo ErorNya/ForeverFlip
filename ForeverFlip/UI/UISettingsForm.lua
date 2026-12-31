@@ -216,6 +216,11 @@ Form.SWITCHES = {
         "Use manual Buy-tab searches to update prices",
         "Learn prices and deals from my own searches in the Buy tab",
     },
+    readOtherScans = {
+        "Read other addons' full scans",
+        "Use the list Auctionator or TSM asked for",
+        "When another addon starts a full scan, its list also updates prices, sales and deals here. Nothing is scanned or shared without your click.",
+    },
     backgroundSearch = {
         "Search in the background",
         "Turn off to search only when you click",

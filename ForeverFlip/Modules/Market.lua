@@ -3909,24 +3909,46 @@ function M.resetLoses(d, vendor)
     return U.finite(ev) and ev <= 0
 end
 
+-- The price a reset relists at before the gap rule: the usual price (at most `market`), never above what
+-- buyers were seen paying (most of them), because an asking-price median nobody paid was a reset that sat
+-- on the shelf. Returns it, what was paid and whether that lowered it, then what M.usualTarget returns.
+local function resetTarget(h, now, s, market)
+    local median, days, short = M.usualTarget(h, now)
+    if not median then
+        return nil
+    end
+    local target = median
+    if U.finite(market) and market > 0 then
+        target = math.min(target, market)
+    end
+    local paid = M.paidTop(h)
+    local paidCap = check(s, "capPaid") and U.finite(paid) and paid > 0 and paid < target
+    return paidCap and paid or target, paid, paidCap, median, days, short
+end
+
+-- The relist price of a reset for the sniper, which knows an item's lowest price and none of its lots: nil
+-- unless at least one unit sells there within resetDays by the player's scans or the site (`siteDemand`).
+-- The unit a full scan offers on trust is left out, because every item nobody buys would take a price check.
+function M.resetExit(h, now, s, siteDemand)
+    local target, _, _, _, _, short = resetTarget(h, now, s)
+    local exit = target and U.stepDown(target)
+    if not exit or exit <= 0 or check(s, "capSources") and M.sourcesDisagree(h, now) then
+        return nil
+    end
+    local q = M.quality(h, exit, now)
+    local site = M.leadingDemand(siteDemand(exit), q.pairs)
+    local perDay = site and site.perDay or q.perDay or 0
+    local weak = short or not (site and site.pairs >= 2 or not site and q.reliable)
+    return perDay > 0 and resetMost(perDay, checkMost(s, "resetDays"), weak, true) >= 1 and exit or nil
+end
+
 function M.evaluateMedian(rows, ctx)
     local s = ctx.settings or {}
     local h = ctx.history
     local now = ctx.now or 0
-    local median, medianDays, short = M.usualTarget(h, now)
-    if not median then
+    local target, paid, paidCap, median, medianDays, short = resetTarget(h, now, s, ctx.market)
+    if not target then
         return nil, "no_median"
-    end
-    local target = median
-    if U.finite(ctx.market) and ctx.market > 0 then
-        target = math.min(target, ctx.market)
-    end
-    -- Never above what buyers were seen paying (most of them): an asking-price median nobody paid
-    -- was a reset that sat on the shelf.
-    local paid = M.paidTop(h)
-    local paidCap = check(s, "capPaid") and U.finite(paid) and paid > 0 and paid < target
-    if paidCap then
-        target = paid
     end
     -- The gap rule: lots far dearer than the cheap ones are asking prices nobody pays, and a usual
     -- price drawn up by them is no price to relist at. Sales seen above the jump prove it wrong.

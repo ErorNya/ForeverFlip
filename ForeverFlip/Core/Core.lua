@@ -3118,6 +3118,12 @@ SlashCmdList.FOREVERFLIP = function(msg)
         end
         return
     end
+    if msg == "show" then
+        if F.UI and F.UI.openFromButton then
+            F.UI.openFromButton()
+        end
+        return
+    end
     if msg == "bug" then
         if F.UI and F.UI.showReport then
             F.UI.showReport()
@@ -3401,7 +3407,7 @@ SlashCmdList.FOREVERFLIP = function(msg)
             .. U.brand(F.version)
             .. ": "
             .. L("open the auction house and use the Forever Flip tab.")
-            .. " /ff guide, /ff log, /ff diag, /ff bug, /ff trace"
+            .. " /ff show, /ff guide, /ff log, /ff diag, /ff bug, /ff trace"
     )
 end
 

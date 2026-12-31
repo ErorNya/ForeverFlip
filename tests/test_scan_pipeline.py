@@ -474,7 +474,7 @@ class FullScanPipelineTests(unittest.TestCase):
             end
         end
         assert(#c.journal==500 and c.journal[1].kind=='post' and c.purchaseLedger.count==1)
-        assert(c.daily[math.floor((first+30)/86400)].buys==1)
+        assert(c.daily[ForeverFlip.Util.localDay(first+30)].buys==1)
         assert(S.trackLots(h,{60,3,3},now,nil,key,scope,{})==0)
         assert(M.demandAt(h,60,now).sold==0)
         assert(S.observeSearch(key,{{unit=60,qty=3,band=3}},scope,'')==0)

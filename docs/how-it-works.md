@@ -127,8 +127,9 @@ existing report with prices confirmed by exact searches. It can also include cha
 scan named. A site import without a list of changes waits for the next full update. Opening a page
 or reading its count starts no comparison. The reports last until logout or reload.
 
-If another addon requests a full scan, Forever Flip counts the 15-minute window from that request and
-leaves the result to that addon. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
+If another addon requests a full scan, Forever Flip counts the 15-minute window from that request and reads the list once
+all of it has arrived, as it would its own: sales, prices and deals follow. With **Read other addons' full scans** off
+(Settings, Scanning) it leaves the result to that addon. The call itself is watched (`C_AuctionHouse.ReplicateItems` is hooked), because the
 event that announces the answer is not always sent.
 
 ## Auction houses and the cut
@@ -828,7 +829,11 @@ in one request.
    which the item can still hold a deal (`S.threshold`). The threshold is the highest of:
    - the vendor price − the minimum vendor profit;
    - for an item selling 0.5+ units a day at its exit price (usual price, sale cap):
-     `(net(exit) − deposit) / (1 + minimum return)`;
+     `(net(exit) − deposit) / (1 + minimum return)`. Where the player's own scans show fewer sales, those of the site
+     count, as in a full scan (`otherExits`);
+   - while Market reset is on, the same from the price a reset relists at (`Market.resetExit`), when at least one unit
+     sells there within the days of **Settings → Deal checks**. The one unit a full scan offers on trust, with no sale seen, is left
+     out, because every item nobody buys would take a price check;
    - the price you buy it up to: a buy-out order, a trip between houses, the shopping list or a plan
      from the site (`Shopping.entry`; an entry outside its plan's hours or budget has none);
    - for gear, when disenchant deals are on: the disenchant value − the minimum profit.
@@ -1027,7 +1032,8 @@ gets the price of one unit and of the whole stack. Within `T.BID_END` seconds of
   included. While the pointer is on a row the list keeps its order, so that a second click on Buy cannot buy the item that
   would slide under it.
 - **Journal:** buy, post, sell, vendor, expired, cancel and return entries, the latest 500. Daily totals of it
-  (`Data.daily`, 60 days) feed Analytics, so a busy week is not cut short by the 500-entry limit.
+  (`Data.daily`, 60 days) feed Analytics, so a busy week is not cut short by the 500-entry limit. A day begins at the
+  player's own midnight (`Util.localDay`). Price history keeps UTC days, because it is shared with other players and the site.
 - **Remove purchase** (`Data.removePurchase`): the item's stock before the purchase is worked back from today's, and every movement since is
   booked again without it, so later sales, the item's totals and the days get their real figures. That is how a returned post booked as a
   purchase leaves the books (`unbookReturns`). A sale or a craft moves only to units held by then (`takeAgain`). Sales nothing else covers count as

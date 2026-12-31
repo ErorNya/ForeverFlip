@@ -159,7 +159,7 @@ function UI.common.fillPlan(f)
         lines[#lines + 1] = string.format(L("Spent %s of %s"), U.money(p.spent or 0), U.money(p.budget))
     end
     if p.perDay then
-        local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
+        local today = p.day == U.localDay(F.Engine.clock()) and p.today or 0
         lines[#lines + 1] = string.format(L("%d of %d buys today"), today, p.perDay)
     end
     local waits, opens = F.Shopping.waiting(key)
@@ -179,7 +179,7 @@ function UI.common.planNote(key)
         parts[1] = U.money(p.spent or 0) .. " / " .. U.money(p.budget)
     end
     if p.perDay then
-        local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
+        local today = p.day == U.localDay(F.Engine.clock()) and p.today or 0
         parts[#parts + 1] = string.format(L("%d/%d today"), today, p.perDay)
     end
     return parts[1] and table.concat(parts, "  •  ") or nil

@@ -9,6 +9,37 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ## [Unreleased]
 
+### Added
+
+- **Forever Flip opens anywhere, not only at the auction house.** Click it in the add-on menu by the minimap, on the minimap button, or type `/ff show`.
+  The window opens on Analytics, and the next click brings back the page you left. Everything you can read is there: profit, sales by item, the journal,
+  stock, crafting and settings. Buying, posting and scanning stay off until you are at the auction house. Escape or a second click closes the window. A
+  right-click still opens the launcher. The Classic 3.5 look lives inside the game's auction window, so it still opens the options there.
+- **Forever Flip uses the full scans of other addons again.** When Auctionator, TSM or another addon starts a full scan, its list also updates prices, sales
+  and deals here. 0x39 stopped reading them, so a player who scans with another addon saw their last scan here grow older by the day. The list is read once
+  all of it has arrived, and you can search and buy until then. Forever Flip still starts no scan by itself and shares nothing without your click. Turn
+  off **Read other addons' full scans** on **Settings > Scanning** if you want only your own scans here.
+
+### Fixed
+
+- **The sniper finds resale and market reset deals that only a full scan showed.** It looked at what your own scans had seen sell and skipped the rest. A full scan
+  also counts the sales Sync brings from the site, and it lists market resets, so such lots appeared only after one, often when they were gone. The sniper now
+  uses the same prices for both. An item that nobody has been seen buying still needs a full scan.
+- **The sniper checks its finds before your first full scan.** On an auction house without a saved scan they waited in line and never reached the list.
+- **A find the sniper had no time to check is looked at again on your next visit.** It was passed over for up to two minutes after you came back.
+- **Your profit is counted by the days of your own clock.** Days used to change at midnight UTC, so a sale at 17:30 in California landed on the next day. Analytics, the
+  journal, gold over time, the 2026 card and the daily limits of the shopping list and bids now change at your midnight. The last 500 journal entries of each
+  character move to their right day by themselves. Older days keep the totals they had. The days of a price chart still follow UTC, because
+  those prices are shared between players.
+
+### Development
+
+- Migration 21 (`Data.localDays`) rebuilds the daily totals of the entries still in the journal by `Util.localDay`. An older Forever Flip can open the file again.
+- `Market.resetExit` gives the sniper the relist price of a reset from the same rules as `Market.evaluateMedian`. Judging 14,001 items the first time takes
+  653 ms instead of 286 ms, spread over frames, and 95 to 99 ms in later rounds instead of about 80 ms.
+- Table headers use `ColumnDisplayButtonShortTemplate`, because the auction house's own template is loaded with the first visit only. `tests/mock.lua` refuses
+  templates of `Blizzard_AuctionHouseUI` before that when a test sets `houseLoads`.
+
 ## [4.0.0-beta.1] - 2026-12-30
 
 ### Added

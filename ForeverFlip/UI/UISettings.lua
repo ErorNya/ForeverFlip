@@ -1966,7 +1966,7 @@ function UI.createScanSettings(p)
     -- Three blocks on the right and Sync status under them end above the Save bar only with lower rows.
     p.dense, p.rowHeight = true, 40 * K
     local scanning = block(p, "Scanning", 1)
-    choices(p, scanning, "sniper", "learnBrowsing")
+    choices(p, scanning, "sniper", "learnBrowsing", "readOtherScans")
     fields(scanning, "scan", "settings:scan")
     choice(p, scanning, "backgroundSearch")
     local expiry = block(p, "Saved deals", 1)

@@ -85,14 +85,21 @@ function A.dayStart(now)
     return start, midnight(start + 36 * 3600)
 end
 
+-- The last `days` local days, today included: the first one's midnight and the end of today. Counted back
+-- from noon, which summer time never moves to another day.
+function A.lastDays(days, now)
+    local start, stop = A.dayStart(now)
+    return days == 1 and start or midnight(start + 12 * 3600 - (days - 1) * DAY), stop
+end
+
 local addEntry = F.Data.addEntry
 
 -- Own results over `days` days: totals, per-day profit, return, hit rate and the best and worst
 -- items. Profit is booked when a sale is recorded (cost of the units sold is subtracted), and when
 -- a deposit or fee is lost with none of the item in stock.
 -- `days` 1 is Today: the local calendar day so far (from local midnight), worked out from the
--- journal. The daily records are kept by UTC day, which for a player away from UTC starts hours
--- off; 7 and 30 days still use them (they outlive the 500-entry journal).
+-- journal with its hours. 7 and 30 days use the daily records (they outlive the 500-entry journal), which
+-- are kept by local day too.
 local function recordItem(byItem, e, sale, profit)
     local item = byItem[e.key]
     if not item then
@@ -172,8 +179,8 @@ function A.results(days, now, scope, hourFilter)
     days = days or 7
     now = now or F.Engine.clock()
     local characters = A.characters(scope)
-    local today = math.floor(now / DAY)
-    local rangeStart, rangeStop = (today - days + 1) * DAY, (today + 1) * DAY
+    local today = U.localDay(now)
+    local rangeStart, rangeStop = A.lastDays(days, now)
     local r = {
         days = {},
         spent = 0,
@@ -190,7 +197,6 @@ function A.results(days, now, scope, hourFilter)
         r.days[i] = { day = today - days + i, profit = 0, earned = 0, spent = 0, sales = 0, buys = 0 }
     end
     if days == 1 then
-        rangeStart, rangeStop = A.dayStart(now)
         r.since = rangeStart
         -- Today's chart is by the hour: 24 buckets from local midnight (a 25-hour day puts its
         -- last hour into the 24th).
@@ -354,12 +360,7 @@ end
 function A.strategies(days, now, scope)
     days = days or 7
     now = now or F.Engine.clock()
-    -- Match the overview's calendar buckets, including the local midnight for Today.
-    local stop = (math.floor(now / DAY) + 1) * DAY
-    local since = stop - days * DAY
-    if days == 1 then
-        since, stop = A.dayStart(now)
-    end
+    local since, stop = A.lastDays(days, now) -- the same days as the overview
     local by = {}
     for _, who in ipairs(A.characters(scope)) do
         -- Units the player said are gone leave the oldest lots first, as a sale would.
@@ -931,14 +932,15 @@ function A.recordGold(now)
     local owner = F.Engine.owner()
     local days = type(F.db.gold[owner]) == "table" and F.db.gold[owner] or {}
     F.db.gold[owner] = days
-    local day = math.floor(now / DAY)
+    local day = U.localDay(now)
     days[day] = F.Engine.wallet()
     local c = char()
     c.stockDays = c.stockDays or {}
     c.stockDays[day] = stockCost(c)
     for _, kept in ipairs({ days, c.stockDays }) do
         for d in pairs(kept) do
-            if d < day - 60 then
+            -- A later day is a UTC day of an earlier version, or of the time zone the player came from.
+            if d < day - 60 or d > day then
                 kept[d] = nil
             end
         end
@@ -962,7 +964,7 @@ end
 -- known, `stock` while no character's stock was written down.
 function A.goldDays(count, now)
     now = now or F.Engine.clock()
-    local realm, today = F.Engine.realmName(), math.floor(now / DAY)
+    local realm, today = F.Engine.realmName(), U.localDay(now)
     local out, from, start = {}, math.huge, today - count + 1
     for i = 1, count do
         out[i] = { day = start + i - 1 }
@@ -1000,7 +1002,7 @@ end
 function A.realm(back, now)
     now = now or F.Engine.clock()
     local realm = F.Engine.realmName()
-    local today = math.floor(now / DAY)
+    local today = U.localDay(now)
     local out = { gold = 0, before = 0, stock = 0, chars = 0 }
     for owner, days in pairs(F.db.gold or {}) do
         if onRealm(owner, realm) and type(days) == "table" then

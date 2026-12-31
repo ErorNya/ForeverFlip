@@ -25,7 +25,7 @@ local function chartTip(zone)
     if d.hour then
         title = string.format("%02d:00 - %02d:00", d.hour, (d.hour + 1) % 24)
     else
-        -- The daily records are kept by UTC day (Analytics.results).
+        -- A day's number times 86400 names the player's own date in UTC (Util.localDay).
         title = date and date("!%d.%m", d.day * 86400) or tostring(d.day)
     end
     GameTooltip:SetText(title, 1, 0.82, 0)

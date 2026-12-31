@@ -94,7 +94,8 @@ function S.reading()
 end
 
 -- The scan log: the last 20 requests and how each ended (shown by /ff diag).
-function S.log(outcome, count)
+-- `other`: another addon asked for it (its name, or true).
+function S.log(outcome, count, other)
     local p = F.db.scanPending
     F.db.scanLog = type(F.db.scanLog) == "table" and F.db.scanLog or {}
     table.insert(F.db.scanLog, 1, {
@@ -102,6 +103,7 @@ function S.log(outcome, count)
         ended = clock(),
         outcome = outcome,
         count = count or F.AH.replicateCount(),
+        other = other,
     })
     while #F.db.scanLog > 20 do
         table.remove(F.db.scanLog)
@@ -284,7 +286,7 @@ function S.start(queued)
     }
     local before, pending = F.db.lastScan, F.db.scanPending
     F.db.lastScan = clock()
-    S.late = nil
+    S.late, S.awaited = nil, nil
     S.job.requests = F.AH.requestCount()
     F.AH.claimQuery(S.job, "replicate", "full", 1)
     remember(S.job)
@@ -523,6 +525,7 @@ end
 
 local function beginReading(j, total)
     F.AH.releaseQuery(j)
+    S.awaited = nil -- the list read now is the one another addon waited for too
     j.readAt = j.readAt or clock()
     if F.db.scanPending then
         F.db.scanPending.answered = true
@@ -595,6 +598,9 @@ function S.stop(clicked)
     if clicked then
         settle("stopped")
         F.Engine.notify("scan_stopped")
+    elseif j.other then
+        -- The list stays in the client: the next visit to this house reads it from the start.
+        S.awaited = { at = j.at, by = j.other, scope = j.scope, baseMark = "stopped" }
     else
         F.Engine.notify(j.state == "waiting" and "scan_paused" or "scan_paused_reading")
     end
@@ -639,8 +645,50 @@ function S.onError(code)
     F.Engine.notify("scan_refused")
 end
 
+-- The list of a scan another addon asked for is read here too, unless Settings, Scanning, "Read other
+-- addons' full scans" (readOtherScans) is off. Nothing is held back while it is on its way: this
+-- is no job of ours until the list is whole (watchOther), so the player's own searches and the quick
+-- scan go on. `list`: the list is known to have arrived, so any list in the client is the new one.
+local function awaitOther(by, list)
+    if not F.db.settings.readOtherScans then
+        return
+    end
+    local base = not list and F.AH.replicateCount() or nil
+    S.awaited = {
+        at = clock(),
+        by = by or true,
+        -- A call from the opening event comes before the house is known: the first look fills it in.
+        scope = F.AH.isOpen() and F.Engine.scope() or nil,
+        baseMark = base and F.AH.replicateMark(base) or "arrived",
+    }
+end
+
+local function watchOther(now)
+    local w = S.awaited
+    if not w or not F.AH.isOpen() then
+        return
+    end
+    w.scope = w.scope or now - w.at <= 5 and F.Engine.scope() or nil
+    if
+        not F.db.settings.readOtherScans
+        or not w.scope
+        or now - w.at > ((w.seen or 0) > 0 and S.GROW_WAIT or S.ANSWER_WAIT)
+    then
+        S.awaited = nil
+        return
+    end
+    -- Another house's list says nothing about this one, and one long job runs at a time.
+    if w.scope ~= F.Engine.scope() or S.rebuild or F.Sniper.quick or not polled(w, now) then
+        return
+    end
+    S.awaited, S.otherAt, S.known = nil, nil, w.last
+    S.job = { state = "waiting", at = w.at, waitFrom = now, scope = w.scope, other = w.by }
+    beginReading(S.job, w.last)
+    F.Engine.notify("scan_other_read")
+end
+
 -- Another addon called ReplicateItems (Core: E.hookReplicate); `by` is its name when the client tells.
--- Its list is not read: a full scan runs here only after a click on Full scan. Each call starts the
+-- A full scan is asked for here only after a click on Full scan. Each call starts the
 -- server's 15 minutes again, also one made while a scan of ours runs or before the auction house
 -- window shows (addons that scan on their own send it from the opening event), so the button counts
 -- down from this one.
@@ -653,6 +701,7 @@ function S.onOtherScan(by)
         return
     end
     S.known = nil
+    awaitOther(by)
     -- A call inside the window counted from the call before is not answered: nothing to rest for.
     if answered then
         S.otherAt = clock()
@@ -721,6 +770,7 @@ function S.onReplicate()
         if clock() - (F.db.lastScan or 0) > S.GROW_WAIT then
             othersWindow()
             F.Engine.notify("scan_other")
+            awaitOther(nil, true)
         end
         S.known = total
         if not S.isPart(total) then
@@ -1873,6 +1923,10 @@ local function beginFinish(j, now)
     -- The history is written from here on: the request is over, so nothing reads the list again
     -- (S.resume after a reload) and books its sales a second time.
     settle("read", j.total)
+    if j.other then
+        S.log("read", j.total, j.other)
+        F.db.scanLog[1].at = j.at
+    end
 end
 
 -- Units of the player's own auctions per item key when the scan was read (S.last.ownUnits): the
@@ -2857,6 +2911,10 @@ function S.stepDue()
     if S.job or S.loose or S.wanted or S.repricing or S.rebuild or not S.rebuildChecked then
         return true
     end
+    -- Another addon's list is looked at once a second (polled), so the frames between cost nothing.
+    if S.awaited and F.AH.isOpen() and clock() - (S.awaited.polled or 0) >= 1 then
+        return true
+    end
     if S.pruneLooksAt and clock() > S.pruneLooksAt then
         return true
     end
@@ -2938,6 +2996,9 @@ local function stepScan()
         if last.profileGroups and not last.packed and not F.Data.held(last.profileGroups) then
             packProfiles(last)
         end
+    end
+    if not S.job then
+        watchOther(clock())
     end
     local j = S.job
     if not j then
@@ -3474,7 +3535,10 @@ function S.restore(scope)
         S.save()
         S.last, S.hot = nil, {}
         F.Deals.replace({}, scope)
-    elseif F.Deals.scope and F.Deals.scope ~= scope then
+    elseif not F.Deals.scope then
+        -- The sniper checks its finds for the house of the list. Without one they waited for the first full scan.
+        F.Deals.scope = scope
+    elseif F.Deals.scope ~= scope then
         -- A Quick Scan can have a list before the first full scan.
         F.Deals.replace({}, scope)
     end

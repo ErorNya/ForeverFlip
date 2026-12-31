@@ -321,16 +321,15 @@ end
 function CreateFrame(kind, name, parent, template)
     local w = widget(kind, parent)
     w.template = template
-    if template == "AuctionHouseTableHeaderStringTemplate" then
+    -- These come with Blizzard_AuctionHouseUI, which the game loads at the first auction house only.
+    if type(template) == "string" and template:find("AuctionHouse", 1, true) and AuctionHouseFrame == nil and houseLoads then
+        error("Couldn't find inherited node: " .. template, 2)
+    end
+    if template == "ColumnDisplayButtonShortTemplate" then
         w.Text = widget("FontString", w)
-        w.Arrow = widget("Texture", w)
         w.GetFontString = function(self)
             return self.Text
         end
-        -- The real XML template inherits this handler and starts with a visible arrow.
-        w:SetScript("OnClick", function(self)
-            self.owner:SetSortOrder(self.sortOrder)
-        end)
     end
     if name then
         _G[name] = w

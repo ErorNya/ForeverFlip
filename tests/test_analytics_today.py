@@ -67,10 +67,8 @@ class TodayTests(unittest.TestCase):
             amount = 0, profit = 0 / 0 })
         local r = A.results(1, now)
         assert(r.profit == 260, 'today: ' .. tostring(r.profit))
-        local day = F.Data.daily(c)[math.floor((start + 60) / 86400)]
-        local day2 = F.Data.daily(c)[math.floor((start + 180) / 86400)]
-        local booked = day.profit + (day2 ~= day and day2.profit or 0)
-        assert(booked == 260, 'daily record: ' .. tostring(booked))''')
+        local day = F.Data.daily(c)[F.Util.localDay(start + 60)]
+        assert(day.profit == 260, 'daily record: ' .. tostring(day.profit))''')
 
     def test_today_is_split_by_the_hour_for_the_chart(self):
         run(BASE + '''local start = A.dayStart(now)

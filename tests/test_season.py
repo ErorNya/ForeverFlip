@@ -252,7 +252,7 @@ class Greetings(unittest.TestCase):
 class Year(unittest.TestCase):
     RECORDS = '''
         local c = F.Data.char(F.db, F.Engine.owner())
-        local function day(y, m, d) return math.floor(os.time({ year = y, month = m, day = d, hour = 12 }) / 86400) end
+        local function day(y, m, d) return F.Util.localDay(os.time({ year = y, month = m, day = d, hour = 12 })) end
         c.daily = {
             [day(2026, 12, 12)] = { profit = 5000, sales = 3 },
             [day(2026, 12, 13)] = { profit = -800, sales = 1 },

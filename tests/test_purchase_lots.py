@@ -105,7 +105,7 @@ class PurchaseLotTests(unittest.TestCase):
         assert(p.cost == 500 + s.lost, p.cost)
         local lot = F.Data.lots(c)[1]
         assert(#F.Data.lots(c) == 1 and lot.qty == 10 and lot.left == 5 and lot.lost == s.lost)
-        local d = c.daily[math.floor(now / 86400)]
+        local d = c.daily[F.Util.localDay(now - 50)]
         assert(d.spent == 1000 and d.buys == 1 and d.profit == 400, d.spent)
         assert(c.recount == T.RECOUNT)''')
 

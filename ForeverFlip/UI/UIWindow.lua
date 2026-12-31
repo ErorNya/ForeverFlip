@@ -193,7 +193,7 @@ end
 
 function W.placeHouse()
     local house, win = AuctionHouseFrame, W.frame
-    if type(house) ~= "table" or not win or W.placing then
+    if type(house) ~= "table" or not win or W.placing or W.away then
         return
     end
     W.placing = true
@@ -433,7 +433,7 @@ end
 -- tabs (named AuctionHouseFrame...) never are: More shows only when such an addon is running.
 local function otherTabs()
     local house, list = AuctionHouseFrame, {}
-    if type(house) ~= "table" then
+    if type(house) ~= "table" or W.away then
         return list
     end
     local lib = UI.tabLib
@@ -711,13 +711,9 @@ local function buildHeader(win)
     if th.warcraft then
         close = UI.closeControl(head) -- the game's red button with the gold cross
         close:ClearAllPoints()
-        close:SetScript("OnClick", function()
-            F.AH.close()
-        end)
+        close:SetScript("OnClick", W.closeClicked)
     else
-        close = squareButton(head, "control-close", nil, function()
-            F.AH.close()
-        end, true)
+        close = squareButton(head, "control-close", nil, W.closeClicked, true)
     end
     close:SetSize(24.6, 24.6)
     close:SetPoint("RIGHT", head, "RIGHT", -12.3, 0)
@@ -795,12 +791,26 @@ local function buildHeader(win)
     local modeLine = th.rect(head, "ARTWORK", 0, C.line)
     modeLine:SetPoint("RIGHT", mode, "LEFT", -W.HEAD_RULE_GAP, 0)
     W.headRules = { line, modeLine }
+    -- Away from the auction house (W.away) there is no Simple mode beside it: the gold moves up to Close.
+    function W.placePurse()
+        local beside = W.away and close or mode
+        mode:SetShown(not W.away)
+        purse:ClearAllPoints()
+        purse:SetPoint("RIGHT", beside, "LEFT", -2 * W.HEAD_RULE_GAP, 0)
+        modeLine:ClearAllPoints()
+        modeLine:SetPoint("RIGHT", beside, "LEFT", -W.HEAD_RULE_GAP, 0)
+    end
+    W.placePurse()
     -- The tabs follow the width their captions are drawn at, which changes with the window's scale.
     function W.placeTabs()
         local exact = F.db and F.db.settings.pixelPerfect or false
         local x = exact and 246 or th.metrics.header.start
         for _, b in ipairs(tabs) do
-            x = x + b.place(x) + (exact and 3 or th.metrics.header.gap)
+            local here = not W.away or b.key == "codex"
+            b:SetShown(here)
+            if here then
+                x = x + b.place(x) + (exact and 3 or th.metrics.header.gap)
+            end
             b:select(b.key == W.view)
         end
         more.place(x)
@@ -1362,6 +1372,49 @@ local function restoreOtherHeader()
     end
 end
 
+-- Away from the auction house (UI.openAway) the window holds our pages alone: the house's tabs, More
+-- and Simple mode leave its header, and the game's frame is not touched. Escape reaches the window
+-- through a frame of its own in UISpecialFrames, shown only meanwhile, because at the auction house
+-- the game closes its own frame first and the window follows.
+function W.setAway(on)
+    on = on and true or nil
+    if W.away == on then
+        return
+    end
+    W.away = on
+    local catcher = W.awayCatcher
+    if on and not catcher then
+        catcher = CreateFrame("Frame", "ForeverFlipAway", UIParent)
+        catcher:Hide()
+        catcher:SetScript("OnHide", function(self)
+            -- A hidden interface (Alt+Z) hides its children too, but they stay shown.
+            if W.away and not self:IsShown() then
+                W.hide()
+            end
+        end)
+        if type(UISpecialFrames) == "table" then
+            table.insert(UISpecialFrames, "ForeverFlipAway")
+        end
+        W.awayCatcher = catcher
+    end
+    if catcher then
+        catcher:SetShown(on == true)
+    end
+    if W.head then
+        W.placePurse()
+        W.placeTabs()
+        W.moreList = nil
+    end
+end
+
+function W.closeClicked()
+    if W.away then
+        W.hide()
+    else
+        F.AH.close()
+    end
+end
+
 -- Which page the window shows: "codex" (ours), "buy", "sell", "mine" (the game's), or "other" with
 -- another addon's tab to click.
 W.view = "codex"
@@ -1526,6 +1579,7 @@ function W.hide()
     if W.frame then
         W.frame:Hide()
     end
+    W.setAway(false)
     return W.placeHouse()
 end
 

@@ -24,11 +24,8 @@ function IsShiftKeyDown() return shift end
 class RealmTests(unittest.TestCase):
     def test_strategy_period_matches_the_overview_on_both_boundaries(self):
         run(BASE + '''
-        local day = 86400
         for _,days in ipairs({1,7,30}) do
-            local stop = (math.floor(now / day) + 1) * day
-            local start = stop - days * day
-            if days == 1 then start,stop = A.dayStart(now) end
+            local start,stop = A.lastDays(days, now)
             local owner = 'Realm-Edge'..days
             local c = D.char(F.db, owner)
             buy(c, 'c:10', start - 1, 1, 500)
@@ -92,7 +89,7 @@ class RealmTests(unittest.TestCase):
     def test_calendar_boundaries_daily_records_and_no_gold_requirement(self):
         run(BASE + '''
         local day = 86400
-        local start = math.floor(now / day) * day
+        local start = A.dayStart(now)
         sale(D.char(F.db, 'Realm-Two-Alt'), now, 9999, 9999)
         sale(D.char(F.db, 'Other-Alt'), now, 9999, 9999)
         sale(me, start - 30 * day, 100, 19)

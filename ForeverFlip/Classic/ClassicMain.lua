@@ -162,6 +162,7 @@ ForeverFlip.classicWindow(function()
         scan_paused_reading = "The auction house closed during the full scan: it is read again when you open it.",
         scan_resumed = "Waiting again for the full scan sent before.",
         scan_other = "Another addon started a full scan, so the next one is possible in 15 minutes. Quick scan works meanwhile.",
+        scan_other_read = "Reading the full scan another addon asked for.",
         scan_stopped = "Full scan stopped. The server allows the next one 15 minutes after this one started.",
         quote_ready = "Price confirmed. Press Confirm purchase.",
         price_changed = "The price changed. The deal is checked again.",

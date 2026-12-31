@@ -52,7 +52,7 @@ class JournalEventTests(unittest.TestCase):
         local lot=c.lots[1]
         assert(#lot.events==4 and lot.events[2].kind=='post' and lot.events[2].deposit==20)
         assert(lot.events[3].kind=='cancel' and lot.events[3].estimated and lot.events[4].kind=='return')
-        assert(lot.lost==20 and c.positions['c:10'].cost==420 and c.daily[math.floor(now/86400)].spent==400)''')
+        assert(lot.lost==20 and c.positions['c:10'].cost==420 and c.daily[ForeverFlip.Util.localDay(now)].spent==400)''')
 
     def test_history_survives_global_journal_retention_and_is_bounded(self):
         run(EVENTS + '''buy('c:10',1,100,now)

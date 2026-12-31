@@ -25,7 +25,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | number | Number of completed migrations (`20`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. Migration 18 gives the settings and My profiles the checks of `Market.CHECKS` with the values they had in the code; settings equal to All Deals get that profile's values. Migration 19 moves settings equal to what Opportunity, Capital guard or Vendor hunter set in 3.7.0 to what the card sets now (`Rules.renewProfile`). A setting the old card did not have moves only from its start value. Migration 20 takes the lost deposits of units already sold out of `positions[key].lost`, from the movements in `lots`. |
+| `schemaVersion` | number | Number of completed migrations (`21`). Migration 9 removes per-item posting rules and groups, 10 records character identity, 11 removes the craft queue, 12 marks saves that can hold compact history, 13 marks saves that can hold purchases after they leave the journal, 14 adds the unit of every numeric setting and a switch per strategy of All, 15 marks saves that can hold history in `hz3`, 16 turns a reserve that was switched off (`protectStock`) into a `reserveShare` of 0 and drops `diag`, `tooltipCompact`, `allCraft` and `allLevel`. Migration 17 deletes `merchantPrices` of every item in `limited`. Migration 18 gives the settings and My profiles the checks of `Market.CHECKS` with the values they had in the code; settings equal to All Deals get that profile's values. Migration 19 moves settings equal to what Opportunity, Capital guard or Vendor hunter set in 3.7.0 to what the card sets now (`Rules.renewProfile`). A setting the old card did not have moves only from its start value. Migration 20 takes the lost deposits of units already sold out of `positions[key].lost`, from the movements in `lots`. Migration 21 moves the journal's entries in `daily` from UTC days to the player's own (`Data.localDays`). Entries no longer in the journal stay in the day they were counted in. |
 | `salesModel` | number | Sales-estimation model (`4`). Older derived sales/flow/pending values and daily sold counts are reset once; prices, positions and journals are retained. |
 | `vendorMarginReset` | boolean | The one-time default vendor-margin migration has run. |
 | `settings` | table | User settings, see below. |
@@ -64,7 +64,7 @@ All money values are in **copper**. All times are Unix timestamps in seconds (`t
 | `refused` | table | `refused[itemID]` = true: a merchant did not take it in three tries. `/ff refused clear` empties it. |
 | `blockedActions` | list | The last game reports of "Forever Flip has been blocked from an action" (time, version, event, function, what the addon was doing), newest first, bounded. `/ff diag` shows them. Until schema 5 both lived in one `blocked` table; migration 5 split it. |
 | `merchantPrices` | table | `merchantPrices[itemID]` = price per unit of a merchant who sells any number of the item. |
-| `gold` | table | `gold[owner][day]` = the character's money on that day (day = Unix time / 86400), kept 60 days. |
+| `gold` | table | `gold[owner][day]` = the character's money on that day of the player's own clock (`Util.localDay`: days since 1970), kept 60 days. |
 | `errors` | array | The latest 20 addon errors, newest first: `{ at, version, message }`. |
 | `gearEndings`, `gearPending`, `gearLocale`, `gearSeeded` | table, table, string, boolean | The ending numbers of gear names learned from lots (`gearLocale` = the client language of the names), pairs waiting for the next login to rekey saved tables, and whether `itemKeys` was already read for them. |
 | `trip` | table, while a trip is under way | `{ direction = "out" \| "back", from, to, at, items = { [key] = { name, qty, bought, max, sell, net } } }` (Between houses). |
@@ -164,6 +164,7 @@ spend nothing.
 | `sellHideNoHistory` | `false` | Leave items without a usual price out of For sale and the posting queues. |
 | `sellHideBelowFloor` | `false` | Leave items whose market is below their floor out of For sale and the posting queues. |
 | `learnBrowsing` | `true` | The player's own searches update prices and deals. |
+| `readOtherScans` | `true` | The list of a full scan another addon asked for is read too. |
 | `highlight` | `true` | Marks in the game's Buy tab. |
 | `merchantWindow` | `true` | A merchant opens on Forever Flip's window; `false` keeps the game's own, with a Forever Flip button beside it. |
 | `mailWindow` | `true` | The auction letters open in a window beside the mailbox; `false` leaves only the **Take auction mail** button on it. |
@@ -357,7 +358,7 @@ Sync. TSM is an optional input to the offline calibration tool only.
 | `mailBooked` | `{ { sig, ends }, ... }`: the sale letters already booked that may still wait in the mailbox, so a sale is not booked again after `/reload`. `sig` = the letter's text, money and item, `ends` = when the game deletes it. An entry goes with its letter, at the latest after 31 days. |
 | `cooldowns` | `cooldowns[recipeID]` = when the craft is ready again, `0` with no cooldown running. Read with the recipes and set when the craft is cast, for the recipes known to have a cooldown and for any the game showed one of. |
 | `keep` | `keep[recipeID]` = the units of its product the player wants in stock. |
-| `stockDays` | `stockDays[day]` = what the stock bought for sale cost at the end of that day, units on sale included, kept 60 days. The chart Gold over time adds it to `gold`. |
+| `stockDays` | `stockDays[day]` = what the stock bought for sale cost at the end of that day of the player's own clock, units on sale included, kept 60 days. The chart Gold over time adds it to `gold`. |
 | `bids` | `bids[auctionID]` = open bid `{ key, name, qty, amount, value, at }`; `counted` is the gold it took from the budget of the visit `countedVisit`. A bid first seen in the game's own window may also keep `id` and `link` until its key is known, and `missed` marks a bid the game's bids list never showed. |
 
 ### Private listing updates

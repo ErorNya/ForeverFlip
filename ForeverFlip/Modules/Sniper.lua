@@ -18,6 +18,7 @@ S.TIMEOUT = 10 -- seconds without an answer before a query is given up
 S.CHECK_WAIT = 10 -- seconds the next page of a round waits for the checks of what it found
 S.BETWEEN = 30 -- seconds of checks between two rounds, before the next one starts anyway
 S.REJUDGE = 120 -- seconds before an unchanged lowest price is judged again
+S.OTHERS_KEPT = 600 -- seconds an exit by the site's sales or of a market reset is kept (otherExits)
 S.BUDGET = 3 -- milliseconds of browse rows read per frame
 S.PER_FRAME = 300 -- browse rows read per frame where the game has no profiler to time them
 
@@ -333,12 +334,16 @@ end
 -- Read in place (Data.reading): a gear row asks for every ending of the item, and the records read
 -- back for it stayed unpacked as long as the sniper ran (27,000 of 34,000 items at one logout, and
 -- 11 seconds of /reload to pack them).
-local function computeExit(h, minSales)
+local function computeExit(h, minSales, siteDemand)
     local exit, sells = nil, false
     local market = F.Market.usual(h)
     if U.finite(market) and market > 0 then
         local function sellsAt(price)
             local d = F.Market.saleability(h, price, F.Engine.clock())
+            if siteDemand then
+                d = F.Market.leadingDemand(siteDemand(price), d.pairs)
+                return d and d.perDay >= minSales
+            end
             return d.known and d.perDay >= minSales
         end
         exit = U.stepDown(math.min(market, F.Market.saleCap(h) or market))
@@ -392,7 +397,49 @@ local function exitOf(h)
     return c[7], c[8]
 end
 
--- The most an exit can be (computeExit never sells above the usual price or the sales' median),
+-- The other prices a full scan lists a deal at: a resale by the site's sales where the player's own scans
+-- have none or fewer (Market.leadingDemand), and the relist price of a market reset. By the own sales alone
+-- the sniper passed over every such lot, and it was on Resale and Market reset only after a full scan.
+local function computeOthers(h, key, s, sells, reset)
+    local t = F.Engine.clock()
+    local function siteDemand(price)
+        return F.Deals.siteDemand(key, h, price, t)
+    end
+    local exit, siteSells
+    if not sells then
+        exit, siteSells = computeExit(h, F.Market.check(s, "resaleMinSales"), siteDemand)
+    end
+    return siteSells and exit or nil, reset and F.Market.resetExit(h, t, s, siteDemand) or nil
+end
+
+-- Kept as exitOf keeps its own, and also until the site's data or a setting behind them changes. Sales
+-- and daily prices age without a change, so they are worked out again after S.OTHERS_KEPT.
+local OTHER_CHECKS = { "resaleMinSales", "resetDays", "capPaid", "capSources" }
+local function otherExits(h, key, s)
+    local _, sells = exitOf(h)
+    local c, t = entryOf(h), F.Engine.clock()
+    local reset = not F.Deals.medianOff()
+    local market = F.db.markets[F.Engine.scope()]
+    local siteAt = market and market.siteAt
+    local o = c.others
+    local same = o and t - o.at < S.OTHERS_KEPT and o.reset == reset and o.siteAt == siteAt
+    for i = 1, same and #OTHER_CHECKS or 0 do
+        same = same and o[i] == F.Market.check(s, OTHER_CHECKS[i])
+    end
+    if not same then
+        o = o or {}
+        o.at, o.reset, o.siteAt = t, reset, siteAt
+        for i, name in ipairs(OTHER_CHECKS) do
+            o[i] = F.Market.check(s, name)
+        end
+        o.resale, o.relist = F.Data.reading(computeOthers, h, key, s, sells, reset)
+        c.others = o
+    end
+    return o.resale, o.relist
+end
+
+-- The most an exit can be (computeExit never sells above the usual price or the sales' median, and a
+-- market reset never above the usual price of the last days),
 -- after the cut and before the deposit, as the most a deal may cost per unit. A browse row above it
 -- can hold no resale deal, so its sell-through is not worked out: that walked the item's daily
 -- rows for every known ending of a gear row, 1.8 ms and 34 KB a row, and a quick scan of 14,000
@@ -400,11 +447,15 @@ end
 local function exitCeiling(h, settings)
     local c = entryOf(h)
     local _, roi = F.Market.resaleFloors(settings)
-    if c.ceiling == nil or c.roi ~= roi then
+    local reset = not F.Deals.medianOff()
+    if c.ceiling == nil or c.roi ~= roi or c.reset ~= reset then
         local market = F.Market.usual(h)
         local top = math.max(U.finite(market) and market or 0, F.Market.salePrice(h) or 0)
+        if reset then
+            top = math.max(top, (F.Market.usualTarget(h, F.Engine.clock())) or 0)
+        end
         c.ceiling = top > 0 and F.Market.maxBuy(F.Market.net(top, 1), "auction", settings, true) or false
-        c.roi = roi -- the one setting the ceiling holds (Market.maxBuy per unit)
+        c.roi, c.reset = roi, reset -- the settings the ceiling holds (Market.maxBuy per unit)
     end
     return c.ceiling
 end
@@ -417,7 +468,9 @@ local function auctionLimit(h, id, kind, key, settings, price)
         end
     end
     local exit, sells = exitOf(h)
-    if sells then
+    local resale, relist = otherExits(h, key, settings)
+    exit = math.max(sells and exit or 0, resale or 0, relist or 0)
+    if exit > 0 then
         return F.Market.maxBuy(F.Market.unitNet(id, kind, key, exit), "auction", settings, true)
     end
 end
@@ -621,8 +674,15 @@ local function worthChecking(key, t, rules)
     if not item or not seen or type(h) ~= "table" or seen.price <= itemLimit(item.id, item.kind, F.db.settings) then
         return true
     end
-    local exit, sells = F.Data.reading(exitOf, h)
-    return not sells or F.DealAll.resaleOnPage(key, exit, seen.price, t, rules)
+    local exit, sells = exitOf(h)
+    local resale, relist = otherExits(h, key, F.db.settings)
+    if not (sells or resale or relist) then
+        return true
+    end
+    local function shown(price)
+        return F.DealAll.resaleOnPage(key, price, seen.price, t, rules)
+    end
+    return sells and shown(exit) or resale and shown(resale) or relist and shown(relist) or false
 end
 
 -- Takes the finds not worth a check out of the queue, once the house is read and as many a frame as
@@ -1461,7 +1521,8 @@ end
 function S.reset()
     S.quick = nil
     F.AH.releaseQuery(S.query)
-    S.query, S.candidates, S.nextRound, S.roundAt = nil, {}, nil, nil
+    -- What waited for its check goes, so its price is judged again on the next visit.
+    S.query, S.candidates, S.judged, S.nextRound, S.roundAt = nil, {}, {}, nil, nil
     S.backlog, S.backlogAt, S.outsideRead = {}, 1, 0
     S.backlogContext = nil
     exits = newExitCache()

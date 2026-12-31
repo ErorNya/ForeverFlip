@@ -99,6 +99,7 @@ local function setupMode()
 end
 
 function UI.auctionHouseShown()
+    UI.leaveAway()
     local setup = setupMode()
     local s = F.db.settings
     if not setup and (s.openSimple or s.startTab == "buy") then

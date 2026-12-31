@@ -666,7 +666,7 @@ function UI.common.myBidRows()
                 lines[#lines + 1] = string.format(L("Spent %s of %s"), U.money(p.spent or 0), U.money(p.budget))
             end
             if p.perDay then
-                local today = p.day == math.floor(F.Engine.clock() / 86400) and p.today or 0
+                local today = p.day == U.localDay(F.Engine.clock()) and p.today or 0
                 lines[#lines + 1] = string.format(L("%d of %d buys today"), today, p.perDay)
             end
         end

@@ -293,7 +293,7 @@ local function unanswered(key, e, now)
         local same = u.key == key or U.covering(list(), u.key) == rule
         if same and u.planned then
             cost = cost + (u.cost or 0)
-            today = today + (math.floor((u.at or 0) / 86400) == math.floor(now / 86400) and 1 or 0)
+            today = today + (U.localDay(u.at) == U.localDay(now) and 1 or 0)
         end
         if same and u.rule and u.rule == e.id then
             units = units + (u.qty or 0)
@@ -322,7 +322,7 @@ function S.waiting(key, now, e)
     if p.budget and (p.spent or 0) >= p.budget then
         return "budget"
     end
-    local today = p.day == math.floor(now / 86400) and p.today or 0
+    local today = p.day == U.localDay(now) and p.today or 0
     if p.perDay and today >= p.perDay then
         return "today"
     end
@@ -429,7 +429,7 @@ end
 -- The money and the buys of the day a purchase takes from the player's own plan.
 local function countPlan(p, cost)
     p.spent = (p.spent or 0) + (U.finite(cost) and cost or 0)
-    local today = math.floor(F.Engine.clock() / 86400)
+    local today = U.localDay(F.Engine.clock())
     if p.day ~= today then
         p.day, p.today = today, 0
     end

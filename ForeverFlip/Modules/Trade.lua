@@ -2968,7 +2968,7 @@ end
 -- Analytics: the journal keeps its last 500 entries only, and posts alone fill it in a busy day.
 function T.summary(days, character)
     local c = character or char()
-    local today = math.floor(clock() / 86400)
+    local today = U.localDay(clock())
     local s = { spent = 0, earned = 0, profit = 0, sales = 0, buys = 0 }
     local daily = character and F.Data.readDaily(c) or F.Data.daily(c)
     for day = today - (days or 7) + 1, today do

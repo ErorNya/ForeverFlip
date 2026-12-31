@@ -632,8 +632,9 @@ class ScanAnswerTests(unittest.TestCase):
         ForeverFlip.db.scanMisses=1;ForeverFlip.db.lastScan=0;fullScan()
         assert(ForeverFlip.db.scanMisses==nil and S.window()==S.COOLDOWN)''')
 
-    def test_a_full_scan_of_another_addon_only_starts_the_wait(self):
+    def test_a_full_scan_of_another_addon_only_starts_the_wait_with_reading_off(self):
         run(SETUP + '''local F=ForeverFlip
+        F.db.settings.readOtherScans=false
         C_AuctionHouse.ReplicateItems();fire('REPLICATE_ITEM_LIST_UPDATE')
         assert(not F.Scan.busy() and F.Scan.cooldown()>800)
         run(5);assert(not F.Scan.last and not F.Scan.busy())''')
