@@ -134,6 +134,7 @@ local ACTION = {
     goodday = "Good day to sell (%d)",
     cooldown = "Craft what is off its cooldown (%d)",
     restock = "Restock what you keep (%d)",
+    essences = "Turn essences (%d)",
 }
 local GOTO = {
     buy = "deals:all",
@@ -162,6 +163,7 @@ local ACTION_ICON = {
     goodday = "trending-up",
     cooldown = "refresh-cw",
     restock = "layers",
+    essences = "refresh-cw",
     details = "layers",
 }
 
@@ -177,6 +179,7 @@ local REASON = {
     goodday = { "%s sells dearer than usual now: %s.", nil },
     cooldown = { "Best: %s, %s profit.", nil },
     restock = { nil, "You hold fewer than the number you set." },
+    essences = { "Buy %d %s for %s, make %d %s and post them at %s.", nil },
     sniper = { nil, "It watches for cheap new lots between full scans." },
     scan = { nil, "No prices here yet: the other advice needs them." },
     details = { nil, "The deals that fit your budget, with what they should bring." },
@@ -264,6 +267,9 @@ local function reasonOf(a)
     local best = a.items and a.items[1]
     if a.id == "undercut" then
         return (a.gold or 0) > 0 and string.format(L(text[1]), money(a.gold)) or L(text[2])
+    elseif a.id == "essences" and best then
+        local from, into = U.linkTitle(best.from) or best.from, U.linkTitle(best.into) or best.into
+        return string.format(L(text[1]), best.qty, from, money(best.cost), best.makes, into, money(best.sell))
     elseif text[1] and best then
         local value = best.note or (best.gold or 0) > 0 and money(best.gold)
         if value then
@@ -439,6 +445,8 @@ function UI.createAdvisor(p)
                 UI.refresh()
             elseif GOTO[row.action] then
                 UI.show(GOTO[row.action])
+            elseif row.action == "essences" then
+                UI.openHouseItem(row.items[1].key, row.items[1].qty)
             elseif row.action == "sniper" then
                 F.Deals.setSniper(true)
                 F.Advisor.cache.plan = nil
@@ -723,7 +731,7 @@ function refresh.plan(t)
             break
         end
     end
-    local basket = not t.brief and A.basket()
+    local basket = not t.brief and A.shownBasket()
     if basket and basket.deals[1] then
         rows[#rows + 1] = { id = "header" }
         local all = {}
@@ -731,7 +739,8 @@ function refresh.plan(t)
             if i <= 5 then
                 rows[#rows + 1] = { id = "fast", fast = f }
             end
-            all[i] = { name = nameOf(f.deal.key, f.deal.link), gold = f.gain }
+            -- The hover names five of them.
+            all[i] = { name = i <= A.PLAN_NAMED and nameOf(f.deal.key, f.deal.link) or nil, gold = f.gain }
         end
         rows[#rows + 1] = { id = "total", items = all, basket = basket }
     end

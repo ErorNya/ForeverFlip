@@ -481,7 +481,7 @@ end
 -- Nothing of the list is read yet: whatever was read of an earlier one is dropped.
 local function openRows(j)
     j.index = 0
-    j.groups, j.order, j.deferred, j.materials = {}, {}, {}, 0
+    j.groups, j.order, j.endings, j.deferred, j.materials = {}, {}, {}, {}, 0
     j.row, j.keys, j.ownerTags, j.links = {}, {}, {}, {}
     j.read, j.skipped, j.own, j.retainedRows = 0, 0, 0, 0
     j.named, j.unreadable, j.missing, j.bids, j.keptRows = nil, nil, nil, nil, nil
@@ -502,7 +502,7 @@ end
 local function dropRows(j)
     releaseGroups(j)
     j.index, j.arrived = nil, 0
-    j.groups, j.order, j.deferred, j.anchors, j.anchorOwners = nil, nil, nil, nil, nil
+    j.groups, j.order, j.endings, j.deferred, j.anchors, j.anchorOwners = nil, nil, nil, nil, nil, nil
     j.waitBy, j.waitHead, j.waitTail, j.waitLeft, j.bids = nil, nil, nil, nil, nil
     F.Raw.open(j)
 end
@@ -996,6 +996,15 @@ local function ingest(j, r, held, mine, name)
         end
         j.groups[key] = g
         j.order[#j.order + 1] = key
+        if kind == "gear" and not F.AH.isRetail() then
+            -- The endings of one item, for the rare ones among them. Most items have one: no table for those.
+            local same = j.endings[r.id]
+            if type(same) == "table" then
+                same[#same + 1] = key
+            else
+                j.endings[r.id] = same and { same, key } or key
+            end
+        end
         -- Record this scan's material prices before valuing gear, even if the server sent
         -- weapons first. Only swap the group keys, preserving each item's lot order.
         if F.Disenchant.isMaterial(r.id) then
@@ -1253,6 +1262,62 @@ function S.historyAdded(history)
     end
 end
 
+-- An ending's price beside the item's others: its cheapest auction, or its usual price where that is lower. One
+-- that is asked for far more than it goes for would make any other look cheap.
+local function endingPrice(h, low, now)
+    local usual = M.usualTarget(h, now)
+    local shared = type(h) == "table" and type(h.shared) == "table" and h.shared.m
+    return math.min(low, usual or low, U.finite(shared) and shared > 0 and shared or low)
+end
+
+-- The prices of the item's other endings in this scan, once `g` is cheap enough beside their auctions alone.
+-- Hardly any ending is, and a scan asks about each one with few auctions, so the figures are collected in two
+-- tables kept for it.
+local endingKeys, endingLows = {}, {}
+local function otherEndings(j, g, history, now)
+    local same = j.endings[g.id]
+    if type(same) ~= "table" or not g.rows[1] or j.ownUnits[g.key] then
+        return nil
+    end
+    local unit, n, dear = g.rows[1].unit, 0, 0
+    for _, key in ipairs(same) do
+        local other = key ~= g.key and j.groups[key]
+        local lots, low = other and rawget(other, "lots"), nil
+        if lots then
+            for i = 1, #lots, 3 do
+                if not low or lots[i] < low then
+                    low = lots[i]
+                end
+            end
+        elseif other then
+            local rows = rawget(other, "rows")
+            low = rawget(other, "keptLow") or rows and rows[1] and rows[1].unit
+        end
+        if low then
+            n = n + 1
+            endingKeys[n], endingLows[n] = key, low
+            if unit <= low * M.ENDING_SHARE then
+                dear = dear + 1
+            end
+        end
+    end
+    -- The middle price is dear enough only if half of the prices are.
+    if n < M.ENDING_PEERS or dear * 2 < n then
+        return nil
+    end
+    local prices = {}
+    for i = 1, n do
+        prices[i] = endingLows[i]
+    end
+    if unit > M.median(prices) * M.ENDING_SHARE then
+        return nil
+    end
+    for i = 1, n do
+        prices[i] = F.Data.reading(endingPrice, history[endingKeys[i]], endingLows[i], now)
+    end
+    return prices
+end
+
 local function finish(j, done)
     if j.rawWait and not F.Raw.sealRecovered(j, budget(4, 4, 1)) then
         return false
@@ -1283,6 +1348,9 @@ local function finish(j, done)
         end
     end
     local slice = { why = {}, reviews = j.reviews, waitGear = j.waitGear }
+    function slice.endings(g)
+        return otherEndings(j, g, history, now)
+    end
     local dayPool = j.compact and {}
     local scratch = {}
     while j.cursor <= #j.order do

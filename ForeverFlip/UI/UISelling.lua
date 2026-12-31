@@ -440,6 +440,8 @@ function UI.common.paidHover(row, cell)
             say(L("You made it: this is what its materials cost."))
         elseif why.made == "disenchant" then
             say(L("From a disenchant: the price of the item, shared by what each material sells for."))
+        elseif why.made == "essence" then
+            say(L("You turned essences: this is what the ones you used cost."))
         end
         if average then
             say(L("An average: the units did not all cost the same, or the price does not divide evenly."))

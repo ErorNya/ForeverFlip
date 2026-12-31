@@ -460,6 +460,7 @@ ForeverFlip.classicWindow(function()
         end
         F.AH.playerBrowse(name)
     end
+    UI.common.lookUp = lookUp
 
     local function createRow(page, i)
         local r = CreateFrame("Button", nil, page)

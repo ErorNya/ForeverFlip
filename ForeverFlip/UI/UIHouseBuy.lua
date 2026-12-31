@@ -3,7 +3,7 @@
 local UI = ForeverFlip.UI
 local S = UI.shared
 local F, U, L = S.F, S.U, S.L
-local A, D, T = F.AH, F.Deals, F.Trade
+local A, D, T, M = F.AH, F.Deals, F.Trade, F.Market
 local theme, colors = UI.theme, UI.theme.rgb
 local function at(w, x, y)
     w:SetPoint("TOPLEFT", x, -y)
@@ -396,6 +396,9 @@ local function list(p, x, w, cols, click)
                     if cols[j].item then
                         cell:SetTextColor(qualityColor(v.id, v.link))
                     end
+                end
+                if p.paint then
+                    p.paint(v, r.cells)
                 end
             end
         end
@@ -1001,12 +1004,15 @@ local function listingTables(view, selectLot)
         if not tables[kind] then
             local grid = {
                 frame = view.frame,
-                height = kind == "commodity" and 478.5 or 419.5, -- single auctions: the price check is under it
-                inset = 70,
+                height = kind == "commodity" and 420 or 361, -- single auctions: the price check is under it
+                inset = 128.5, -- under the advice
                 top = 35.2,
                 offset = 0,
                 refresh = function()
                     view.refresh()
+                end,
+                paint = function(entry, cells)
+                    view.advice.paint(entry, cells, kind == "commodity" and 1 or 2, kind == "commodity" and 2 or 3)
                 end,
             }
             local cols = kind == "commodity"
@@ -1090,6 +1096,180 @@ local function priceCheck(view)
     return strip, qty, refresh
 end
 
+-- Why there is no resale in these auctions (Deals.advise). A reason without a sentence shows no line.
+local NO_DEAL = {
+    no_gap = "Nothing is listed far enough under the selling price.",
+    collecting = "Not enough sales seen yet.",
+    thin = "It sells, but too few purchases were seen to buy this many.",
+    not_selling = "It has not been selling.",
+    enough_stock = "You already hold as many as it sells in time.",
+    budget = "It costs more than you allow for one item.",
+    small = "The profit is under your smallest deal.",
+    carried = "You cannot carry more of it.",
+    blocked = "The item or its sellers are ignored.",
+}
+local DOT = "  •  "
+local function units(n)
+    return BreakUpLargeNumbers and BreakUpLargeNumbers(n) or tostring(n)
+end
+
+-- The strip above an item's auctions: what they sell at, how much to pay and for how many, as Deals
+-- counts it. The selling price can be typed over. `fill` puts the units into the Quantity box.
+local function adviceStrip(view, fill)
+    local strip = panel(view.frame, 0, 70, 916, 50)
+    local caption = label(strip, 12, 5, 132)
+    caption:SetFontObject(theme.tracked("ForeverFlipBuyCaption", 9, colors.muted))
+    caption:SetWordWrap(false)
+    local price = field(strip, 146, 4, 112)
+    price:SetHeight(24)
+    price:SetJustifyH("RIGHT")
+    price:SetMaxLetters(23)
+    local take = button(strip, 780, 4, 124, "Fill quantity", nil)
+    take.labelHeight = 24
+    local wide = math.max(100, math.ceil(UI.labelWidth(take)) + 24)
+    take:SetSize(wide, 24)
+    take:ClearAllPoints()
+    take:SetPoint("TOPRIGHT", strip, "TOPRIGHT", -12, -4)
+    local room = 916 - 270 - 24 - wide
+    local line = label(strip, 270, 5, room)
+    line:SetWordWrap(false)
+    local under = label(strip, 12, 27, 892)
+    under:SetFontObject(theme.text("ForeverFlipBuyUnder", 11, colors.muted))
+    under:SetWordWrap(false)
+    UI.tip(
+        price,
+        nil,
+        "Type another selling price to see what it would bring. An empty field goes back to the addon's price."
+    )
+    UI.tip(
+        strip,
+        nil,
+        "Green prices are at or under what this line says to pay. The orange quantity is the price with the most units: other sellers go just under it."
+    )
+    strip:EnableMouse(true)
+
+    local item, rows, route, why, wall, shown, written
+    local function limit()
+        return shown and shown.maxUnit
+    end
+    local function write()
+        written = route and U.tradeMoney(route.exit) or ""
+        price:SetText(written)
+        if price.SetCursorPosition then
+            price:SetCursorPosition(0)
+        end
+    end
+    -- A vendor deal too dear for the purse has no units of its own yet: its offer has them.
+    local function figures(d)
+        local o = (d.qty or 0) == 0 and d.offer or d
+        return { mode = d.mode, exit = d.exit, maxUnit = d.maxUnit, qty = o.qty, cost = o.cost, profit = o.profit }
+    end
+    local function typed()
+        local text = price:GetText() or ""
+        local value = text ~= written and U.parseMoney(text, true) or nil
+        if value and value > 0 and not (route and value == route.exit) then
+            return M.flipAt(rows, value, { id = item.id, key = item.key, kind = item.kind, settings = F.db.settings })
+        end
+    end
+    -- The first line takes what fits beside the button; the rest goes under it.
+    local function lay(first, second)
+        local function width(parts)
+            line:SetText(table.concat(parts, DOT))
+            return line.GetUnboundedStringWidth and line:GetUnboundedStringWidth() or textWidth(line)
+        end
+        while #first > 1 and width(first) > room do
+            table.insert(second, 1, table.remove(first))
+        end
+        width(first)
+        under:SetText(table.concat(second, DOT))
+    end
+    local function draw()
+        shown = nil
+        if not rows then
+            return
+        end
+        shown = typed() or route and figures(route) or nil
+        local first, second = {}, {}
+        caption:SetText(theme.caps(L(shown and shown.mode == "vendor" and "A merchant pays" or "Sells at")))
+        if shown then
+            first[1] = string.format(L("buy up to %s"), U.exactMoney(shown.maxUnit))
+            if shown.qty > 0 then
+                first[2] = string.format(L("%s under it for %s"), units(shown.qty), U.exactMoney(shown.cost))
+                first[3] = string.format(L("profit %s"), U.exactMoney(shown.profit))
+            else
+                first[2] = L(NO_DEAL.no_gap)
+            end
+        else
+            first[1] = NO_DEAL[why] and L(NO_DEAL[why])
+        end
+        local now, history = F.Engine.clock(), F.Data.market(F.db, F.Engine.scope()).history
+        if shown and shown.mode == "flip" then
+            local sale = D.rateOf(item.key, history[item.key], shown.exit, now, math.max(1, shown.qty))
+            if sale.known then
+                second[1] = string.format(L("about %s sell a day"), UI.perDayText(sale.perDay, nil, sale))
+            end
+            local floor = UI.merchantFloor(item.id, shown.qty, shown.cost)
+            second[#second + 1] = floor and floor:gsub("%.$", "") or nil
+        end
+        local timing = history[item.key] and M.timing(history[item.key], now)
+        if M.showTimes(timing) then
+            second[#second + 1] = string.format(L("Usually cheapest: %s"), UI.slotName(timing.low))
+        end
+        lay(first, second)
+    end
+
+    local advice = { frame = strip, price = price, line = line, under = under, fill = take }
+    UI.buyAdvice = advice
+    -- The auctions just read of `v`, or nothing while they load and once they are too old to buy from.
+    function advice.read(v, answer, entries, scope)
+        item = v and { key = v.key, id = v.id, kind = U.parseKey(v.key).kind }
+        rows, route, why, wall = answer, nil, nil, nil
+        if rows then
+            route, why = D.advise(v.key, rows, scope)
+            for _, entry in ipairs(entries) do
+                if entry.count > (wall and wall.count or 1) then
+                    wall = entry
+                end
+            end
+        end
+        write()
+        draw()
+    end
+    function advice.show(on, busy)
+        on = on and rows ~= nil
+        for _, w in ipairs({ caption, price, line, under, take }) do
+            w:SetShown(on)
+        end
+        price:SetEnabled(on and not busy)
+        take:SetEnabled(on and not busy and shown ~= nil and shown.qty > 0)
+    end
+    function advice.paint(entry, cells, unit, count)
+        local most = limit()
+        local cheap = most and entry.price and entry.price <= most
+        cells[unit]:SetTextColor(unpack(cheap and colors.green or colors.white))
+        cells[count]:SetTextColor(unpack(entry == wall and colors.amber or colors.white))
+    end
+    take:SetScript("OnClick", function()
+        F.Engine.input()
+        if shown and shown.qty > 0 then
+            fill(shown.qty)
+        end
+    end)
+    price:SetScript("OnTextChanged", function()
+        if rows then
+            draw()
+            view.refresh()
+        end
+    end)
+    price:SetScript("OnEditFocusLost", function()
+        if rows and not typed() then
+            write()
+            draw()
+        end
+    end)
+    return advice
+end
+
 local function listingForms(footer)
     local form = CreateFrame("Frame", nil, footer)
     form:SetAllPoints()
@@ -1138,7 +1318,7 @@ local function buyListings(p, fav, close)
     local refresh = refreshButton(head, function()
         view.open(selected, true)
     end)
-    local empty = label(view.frame, 20, 169, 876)
+    local empty = label(view.frame, 20, 227, 876)
     empty:SetJustifyH("CENTER")
     empty:SetFontObject(theme.text("ForeverFlipLotEmpty", 13, colors.dim))
     local feedback = label(view.frame, 0, 611, 916)
@@ -1146,6 +1326,9 @@ local function buyListings(p, fav, close)
     feedback:SetWordWrap(false)
     local form, bidForm, qty, showCost, minimum, bidInput = listingForms(footer)
     local check, checkQty, checkPrice = priceCheck(view)
+    view.advice = adviceStrip(view, function(n)
+        (commodity and qty or checkQty):SetText(tostring(n))
+    end)
     local function bidValue()
         local value = bidInput:GetText() or ""
         return U.parseMoney(value, true)
@@ -1306,6 +1489,7 @@ local function buyListings(p, fav, close)
         local quoted = valid and sent and op == sent and op.state == "quoted"
         local reveal = view.reveal
         view.reveal = nil
+        view.advice.show(rows ~= nil, busy or other or quoted)
         draw(entries, picked, quoted and op or valid and ready, quoted, commodity and taken or nil, reveal)
         local captionText, enabled = commodity and L("Buy") or L("Buyout"), false
         local message = status
@@ -1369,19 +1553,20 @@ local function buyListings(p, fav, close)
         selected, rows, picked, entries, atTime, view.pending = nil, nil, nil, {}, nil, nil
         view.frame:Hide()
     end
-    function view.open(item, refreshing)
+    function view.open(item, refreshing, units)
         if not item then
             return
         end
         release()
         selected, rows, picked, entries, atTime = item, nil, nil, {}, nil
+        view.advice.read(item)
         scope = F.Engine.scope()
         commodity = item.key:sub(1, 2) == "c:"
         view.frame:Show()
         draw = showTable(commodity and "commodity" or "item")
         if not refreshing then
-            qty:SetText("1")
-            checkQty:SetText("1")
+            qty:SetText(tostring(units or 1))
+            checkQty:SetText(tostring(units or 1))
         end
         bidInput:SetText("")
         icon:SetTexture(S.icon(item.id))
@@ -1398,6 +1583,7 @@ local function buyListings(p, fav, close)
                 atTime = F.Engine.clock()
                 entries, view.available = listingRows(key, answer, atTime, scope, selected.link)
                 rows = answer
+                view.advice.read(selected, #entries > 0 and rows or nil, entries, scope)
                 if #entries > 0 then
                     if commodity then
                         reprice()
@@ -1682,6 +1868,8 @@ local function browseReplies(p, sameSearch, currentQuery, expired, clear)
     end
 end
 
+local LEVEL_MATERIALS = 30 -- as many as still fit a look down the list
+
 function UI.houseBuyPage()
     local p = page()
     p.inset, p.height = 55.5, 548.5
@@ -1751,13 +1939,7 @@ function UI.houseBuyPage()
         end
         chosen = nil
     end
-    local draw = list(p, 245, 916, {
-        { "Price", 0, 164, "RIGHT" },
-        { "Name", 164, 590, "LEFT", item = true, narrow = 480 },
-        { "Available", 754, 162, "RIGHT" },
-        -- Between the two, as in the game's own Buy tab.
-        { "Level", 644, 110, "RIGHT", extra = true },
-    }, function(v, b)
+    local function choose(v, b)
         if v.version then
             if b == "LeftButton" then
                 p.inspect(v)
@@ -1787,6 +1969,111 @@ function UI.houseBuyPage()
             p.search()
             return
         end
+        p.openListings(v)
+    end
+    local draw = list(p, 245, 916, {
+        { "Price", 0, 164, "RIGHT" },
+        { "Name", 164, 590, "LEFT", item = true, narrow = 480 },
+        { "Available", 754, 162, "RIGHT" },
+        -- Between the two, as in the game's own Buy tab.
+        { "Level", 644, 110, "RIGHT", extra = true },
+    }, choose)
+    p.sort = 1
+    -- The favorites have a table of their own, with what each is worth. It sorts and scrolls by itself.
+    local all = p.listFrame
+    local watch = setmetatable({ sort = 1, offset = 0 }, { __index = p })
+    local drawWatch = list(watch, 245, 916, {
+        { "Price", 0, 140, "RIGHT" },
+        { "Name", 140, 300, "LEFT", item = true },
+        { "Available", 440, 106, "RIGHT" },
+        { "Buy up to", 546, 138, "RIGHT" },
+        { "Sells at", 684, 138, "RIGHT" },
+        { "Pays", 822, 94, "LEFT" },
+    }, choose)
+    function watch.paint(v, cells)
+        cells[1]:SetTextColor(unpack(v.pays and colors.green or v.checkedAt and colors.white or colors.dim))
+        cells[6]:SetTextColor(unpack(colors.green))
+    end
+    -- What the favorites and the shopping list are worth: their live prices come from one check of them all
+    -- (Shopping.checkList), and only those say that an item pays.
+    local function judge()
+        local now = F.Engine.clock()
+        local history = F.Data.market(F.db, F.Engine.scope()).history
+        local paying, old = 0, false
+        for _, v in ipairs(data) do
+            if v.key and not v.version then
+                local price = v.price > 0 and v.price or nil
+                if not v.verdict or v.judged ~= price then
+                    v.judged = price
+                    v.verdict = F.Shopping.verdict(v.key, { price = price, own = v.own }, history, now)
+                end
+                local fresh = v.checkedAt and now - v.checkedAt <= D.FRESH
+                old = old or v.checkedAt and not fresh
+                v.pays = fresh and v.verdict.pays or nil
+                paying = paying + (v.pays and 1 or 0)
+            end
+            local w = v.verdict or {}
+            v[4], v[5], v[6] = money(w.buyUpTo), money(w.sells), v.pays and L("Pays") or ""
+            -- A figure that is not known stands last in both directions.
+            local none = watch.desc and -1 or math.huge
+            v.values[4], v.values[5], v.values[6] = w.buyUpTo or none, w.sells or none, v.pays and 1 or 0
+        end
+        return paying, old
+    end
+    local checkButton, levelButton
+    -- The materials the button starred are marked so, and only those are taken off by it.
+    local function levelled()
+        for _, how in pairs(fav) do
+            if how == "levelling" then
+                return true
+            end
+        end
+        return false
+    end
+    local function levelMaterials()
+        local failure
+        if levelled() then
+            for key, how in pairs(fav) do
+                if how == "levelling" then
+                    fav[key] = nil
+                end
+            end
+        else
+            local market = F.Data.market(F.db, F.Engine.scope())
+            local keys = F.Levelling.materials(market.history, F.Engine.clock(), LEVEL_MATERIALS)
+            for _, key in ipairs(keys) do
+                fav[key] = fav[key] or "levelling"
+            end
+            failure = #keys == 0 and L("Not enough sales seen yet.") or nil
+        end
+        p.search()
+        p.failure = failure or p.failure
+        p.refresh()
+    end
+    local function checkList()
+        local wanted = F.Shopping.watchKeys(fav)
+        local asked = {}
+        for _, key in ipairs(wanted) do
+            asked[key] = true
+        end
+        local started = F.Shopping.checkList(wanted, function(answer)
+            p.checking = nil
+            if answer then
+                answer.asked = asked
+                p.answer, p.read, p.failure = answer, {}, nil
+            else
+                p.failure = L("The auction house is busy. Try again in a moment.")
+            end
+            if p.frame:IsShown() then
+                p.search(false, true, true)
+            end
+        end)
+        if started then
+            p.checking, p.failure = F.Shopping.lookup, nil
+        end
+        p.refresh()
+    end
+    function p.openListings(v, qty)
         clear()
         chosen = v
         if not detail then
@@ -1802,11 +2089,24 @@ function UI.houseBuyPage()
                 UI.common.transition(p.frame, "tab", p.listFrame)
             end)
         end
-        detail.open(v)
+        detail.open(v, nil, qty)
         p.refresh()
         UI.common.transition(p.frame, "tab", detail.frame)
-    end)
-    p.sort = 1
+    end
+    -- Another page sends the player to an item's auctions, with the units it asks to buy.
+    function p.openItem(key, qty)
+        local item = U.parseKey(key)
+        local g = F.Scan.last and F.Scan.last.groups and F.Scan.last.groups[key]
+        local v =
+            { "", "", 0, key = key, id = item.id, link = g and g.link, price = 0, count = 0, values = { 0, "", 0 } }
+        for saved, active in pairs(fav) do
+            if active and U.currentKey(saved) == key then
+                v.favorite = saved
+            end
+        end
+        setTitle(v)
+        p.openListings(v, qty)
+    end
     function p.extra()
         return not p.stars and A.DETAILS[p.spec.class] or nil
     end
@@ -1905,14 +2205,39 @@ function UI.houseBuyPage()
         if favoriteBorder then
             favoriteBorder(p.stars)
         end
-        p.listFrame:SetShown(not chosen)
+        p.listFrame = p.stars and watch.listFrame or all
+        all:SetShown(not chosen and not p.stars)
+        watch.listFrame:SetShown(not chosen and p.stars)
         footer:SetShown(not chosen)
+        if p.checking and p.checking ~= F.Shopping.lookup then
+            p.checking = nil -- the auction house closed before the answer
+        end
+        checkButton:SetShown(p.stars)
+        levelButton:SetShown(p.stars and not A.isRetail())
+        if p.stars then
+            checkButton:SetEnabled(not F.Shopping.listBusy() and F.Shopping.watching(fav))
+            levelButton:SetText(L(levelled() and "Remove levelling materials" or "Add levelling materials"))
+        end
         hint:SetShown(not chosen)
         if chosen then
             detail.refresh()
             return
         end
-        draw(data)
+        local paying, old
+        if p.stars then
+            paying, old = judge()
+            if p.resort then
+                p.resort, watch.resort = nil, true
+            end
+            drawWatch(data)
+        else
+            draw(data)
+        end
+        if p.checking then
+            local done = (p.checking.part - 1) * F.Shopping.LIST_KEYS
+            info:SetText(string.format(L("Checking prices %d/%d"), done, #p.checking.keys))
+            return
+        end
         if p.inspecting then
             info:SetText(L("Loading item data…"))
             return
@@ -1939,10 +2264,19 @@ function UI.houseBuyPage()
             info:SetText(searching()) -- until the answer these rows are the last full scan's
             return
         end
+        if p.stars and p.answer then
+            info:SetText(
+                old and L("These prices are over 5 minutes old. Check the list again.")
+                    or string.format(L("Checked %d items • %d worth buying now"), #p.answer.keys, paying)
+            )
+            return
+        end
         info:SetText(
             UI.C.dim
                 .. L(
-                    not p.live and A.canBrowse() and "Saved prices • press Search to see live ones"
+                    not p.live
+                            and A.canBrowse()
+                            and (p.stars and "Saved prices • press Check my list to see live ones" or "Saved prices • press Search to see live ones")
                         or p.stars and "Favorites • select an item to buy it"
                         or p.live and p.live == p.request and "Select an item to buy • scroll down to load the rest of the counts with +"
                         or "Select an item to buy"
@@ -1960,6 +2294,10 @@ function UI.houseBuyPage()
         data = {}
         local last = F.Scan.last
         local groups = last and last.scope == F.Engine.scope() and last.groups or {}
+        if p.answer and p.answer.scope ~= F.Engine.scope() then
+            p.answer = nil
+        end
+        local answer = p.stars and p.answer or nil
         local live = p.live
         if sameSearch(live) then
             groups = live.groups
@@ -1993,16 +2331,21 @@ function UI.houseBuyPage()
                 end
             end
         end
-        local function add(k, g, price, count)
+        -- `listed`: an item of the player's own list, which stays in the table with no auction to show.
+        local function add(k, g, price, count, listed)
             local read = p.read[k]
             if read then
                 price, count = read.price, read.count
             end
             local favorite = byKey[k]
-            if p.stars and not favorite and not (g.version and gear[g.id]) then
+            if p.stars and not favorite and not listed and not (g.version and gear[g.id]) then
                 return
             end
-            if not price or not count or count < (p.minimum or 1) then
+            local absent = listed and not price
+            if absent and not p.minimum then
+                price, count = 0, 0
+            end
+            if not price or not count or count < (p.minimum or 1) and not absent then
                 return
             end
             local match = A.matchesBrowse(g.id, p.spec, p.live ~= nil)
@@ -2024,9 +2367,11 @@ function UI.houseBuyPage()
                 return
             end
             local v = {
-                price > 0 and money(price) or L("Bid only"),
+                price > 0 and money(price) or absent and "—" or L("Bid only"),
                 "",
                 count,
+                checkedAt = g.checkedAt,
+                own = not read and g.own or nil,
                 id = g.id,
                 link = g.link,
                 name = g.name,
@@ -2042,7 +2387,7 @@ function UI.houseBuyPage()
             data[#data + 1] = v
         end
         p.updateCounts(groups)
-        for k, g in pairs(groups) do
+        local function saved(k, g)
             local count, price = g.keptUnits or 0, g.keptLow
             if not g.keptUnits then
                 for _, r in ipairs(g.rows or {}) do
@@ -2053,9 +2398,32 @@ function UI.houseBuyPage()
                     end
                 end
             end
-            add(k, g, price or (count > 0 and 0 or nil), count)
+            return price or (count > 0 and 0 or nil), count
         end
-        for _, d in ipairs(D.list) do
+        for _, k in ipairs(answer and F.Shopping.watchKeys(fav) or {}) do
+            local item, low, g = U.parseKey(k), answer.prices[k], groups[k]
+            if answer.asked[k] then
+                local e = F.Shopping.saved(k)
+                local title = low and low.name or g and g.name or e and e.name
+                if item.kind == "gear" and not item.level then
+                    title = S.nameOf(k, nil, title) -- a numbered key says no ending
+                    title = U.linkName(title) or title
+                end
+                add(k, {
+                    id = item.id,
+                    link = low and low.link or g and g.link,
+                    name = title,
+                    own = low and low.own,
+                    checkedAt = answer.at,
+                }, low and low.price, low and low.qty, true)
+            elseif g then
+                add(k, g, saved(k, g)) -- starred since the check
+            end
+        end
+        for k, g in pairs(answer and {} or groups) do
+            add(k, g, saved(k, g))
+        end
+        for _, d in ipairs(answer and {} or D.list) do
             if not p.live and not groups[d.key] and d.qty > 0 then
                 -- The column shows the lowest price, as an answer does, and not the average of the deal.
                 local low
@@ -2085,7 +2453,7 @@ function UI.houseBuyPage()
         end
         p.resultCount = #data
         if not append then
-            p.offset = 0
+            p.offset, watch.offset = 0, 0
         end
         if unknown then
             p.empty = L("Filters unavailable")
@@ -2095,6 +2463,8 @@ function UI.houseBuyPage()
                 and (p.spec.sub or p.spec.rarities or p.minimum or p.spec.minLevel or p.spec.maxLevel or p.spec.usable or p.spec.uncollected or query ~= "")
         then
             p.empty = L("No items found")
+        elseif p.stars and F.Shopping.watching(fav) then
+            p.empty = L("Press Check my list to see live prices.")
         else
             p.empty = L("Enter an item name or press Search to browse live auctions.")
         end
@@ -2168,6 +2538,26 @@ function UI.houseBuyPage()
     favoriteIcon:SetSize(16, 16)
     favoriteIcon:SetPoint("CENTER")
     UI.tip(favorites, nil, "Shows only your favorite items.")
+    checkButton = button(footer, 0, 10, 120, "Check my list", checkList)
+    checkButton:SetSize(math.max(120, math.ceil(UI.labelWidth(checkButton)) + 28), 31)
+    checkButton:ClearAllPoints()
+    checkButton:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -12, -10)
+    UI.tip(
+        checkButton,
+        nil,
+        "Asks the auction house for the lowest price of every favorite item and of your shopping list. Pays marks the ones no dearer than the price worth paying."
+    )
+    levelButton = button(footer, 0, 10, 120, "Remove levelling materials", levelMaterials)
+    local widest = UI.labelWidth(levelButton)
+    levelButton:SetText(L("Add levelling materials"))
+    levelButton:SetSize(math.max(120, math.ceil(math.max(widest, (UI.labelWidth(levelButton)))) + 28), 31)
+    levelButton:ClearAllPoints()
+    levelButton:SetPoint("TOPRIGHT", checkButton, "TOPLEFT", -8, 0)
+    UI.tip(
+        levelButton,
+        nil,
+        "Stars the materials that sell in this house and that levelling players buy. Press again to take off the ones it starred."
+    )
     local search = button(p.frame, 1095, 12, 66, "Search", function()
         p.stars = false
         p.newSearch()
@@ -2226,7 +2616,7 @@ function UI.houseBuyPage()
         p.newSearch()
     end
     function p.forget()
-        p.soon, p.request, p.live, p.failure, p.read = nil, nil, nil, nil, {}
+        p.soon, p.request, p.live, p.failure, p.read, p.answer = nil, nil, nil, nil, {}, nil
     end
     -- Another tab opens. The answer stays for the way back: without it the page showed the last scan and the
     -- average price of a found deal as if they were on sale now.

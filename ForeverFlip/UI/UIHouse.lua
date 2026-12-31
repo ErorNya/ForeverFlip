@@ -1540,6 +1540,17 @@ function UI.searchHouseItem(text)
     return A.canBrowse()
 end
 
+-- The auctions of one item on the Buy tab, with `qty` units filled in. The Classic window keeps the
+-- game's own Buy tab, which has no page of ours to open.
+function UI.openHouseItem(key, qty)
+    if not UI.win or not U.parseKey(key) or not A.canBrowse() then
+        return false
+    end
+    UI.win.show("buy")
+    pages.buy.openItem(key, qty)
+    return true
+end
+
 function UI.housePage(key)
     for k, p in pairs(pages) do
         if k ~= key and p.frame:IsShown() then

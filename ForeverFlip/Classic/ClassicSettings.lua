@@ -1187,6 +1187,9 @@ ForeverFlip.classicWindow(function()
         option(right, "tooltipTimes", "Best and worst time", "Hours the item is cheap and dear")
         option(right, "tooltipReferences", "References", "Community price, 14-day median and trend")
         option(right, "tooltipWarnings", "Warnings", "Flooded, many sellers, price fell")
+        if not F.AH.isRetail() then
+            option(right, "tooltipLevelling", "Levelling", "Which professions level on the item, and at what skill")
+        end
         right.heading("Professions")
         right.switch("professionPanel")
         UI.tooltipSwitches = switches

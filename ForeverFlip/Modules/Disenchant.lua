@@ -414,6 +414,85 @@ function DE.materialPrice(history, id)
     return price
 end
 
+-- What an essence turns into, how many of it are taken and how many come out.
+local function turn(pair)
+    if pair[2] < 1 then
+        return pair[1], 3, 1
+    end
+    return pair[1], 1, 3
+end
+
+-- The other form of an essence, how many units of this one it takes for how many of the other, and what one
+-- unit of this one brings sold as the other, after the cut (nil without its price). Nil for other items.
+function DE.otherForm(id, history)
+    local pair = ESSENCE_PAIRS[id]
+    if not pair then
+        return nil
+    end
+    local other, take, give = turn(pair)
+    history = history or F.Data.market(F.db, F.Engine.scope()).history
+    local price = usualOf(history, other)
+    return other, take, give, U.finite(price) and math.floor(F.Market.net(price, give) / take) or nil
+end
+
+-- What is on sale of an item: a check or a scan of the last minutes, else the lots of a scan of the last
+-- hour. After a purchase the scan still lists what was bought, so then only a check counts.
+DE.LOTS_AGE = 3600
+local function lotsNow(key, h, now)
+    local check, last = F.Trade.prices[key], F.Scan.last
+    local source = check and now - check.at <= F.Deals.FRESH and check or F.Trade.scanPrice(key)
+    if source then
+        return source.rows
+    elseif last and type(last.purchased) == "table" and last.purchased[key] then
+        return nil
+    end
+    return h and h.lots and U.finite(h.lotsAt) and now - h.lotsAt <= DE.LOTS_AGE and F.Trade.scanRows(h) or nil
+end
+
+-- The essences that pay to buy, turn into their other form and sell, the best first: Market.convert's
+-- figures with { id, key, goalID, goal }. The other form's own price counts here and not DE.materialPrice,
+-- which already keeps one form at what the other allows. What the player holds of either is sold first.
+function DE.conversions()
+    local history, now = F.Data.market(F.db, F.Engine.scope()).history, F.Engine.clock()
+    local out = {}
+    for id, pair in pairs(ESSENCE_PAIRS) do
+        local goalID, take, give = turn(pair)
+        local key, goal = materialKey(history, id), materialKey(history, goalID)
+        local lots = not F.Shopping.blocked(key) and not F.Shopping.blocked(goal) and lotsNow(key, history[key], now)
+        local sell, h = F.Deals.sellPriceOf(goal, history)
+        -- Of two forms one is mostly the dearer: without a lot under what it makes there is nothing to work out.
+        local pays = false
+        for _, lot in ipairs(lots and sell and lots or {}) do
+            pays = pays or lot.unit * take < sell * give
+        end
+        local rate = pays and F.Deals.rateOf(goal, h, sell, now, 1)
+        if rate and rate.known and not rate.sibling then
+            local ready = F.Crafting.have(goalID) + math.floor(F.Crafting.have(id) / take) * give
+            local found = F.Market.convert({
+                lots = lots,
+                sell = sell,
+                perDay = (rate.perDay or 0) - ready,
+                take = take,
+                give = give,
+                deposit = F.Market.unitDeposit(goalID, U.parseKey(goal).kind, nil, goal, sell),
+                settings = F.db.settings,
+            })
+            if found then
+                found.id, found.key, found.goalID, found.goal = id, key, goalID, goal
+                found.perDay = rate.perDay
+                out[#out + 1] = found
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.profit ~= b.profit then
+            return a.profit > b.profit
+        end
+        return a.id < b.id
+    end)
+    return out
+end
+
 -- The outcomes (DE.outcomes) of an item by its ID; nil when it cannot be disenchanted, with "loading"
 -- while the game has not read the item.
 local function outcomesOf(id)
@@ -787,6 +866,9 @@ end
 -- second press while casting fails with its own cast GUID and leaves the running cast alone. The
 -- loot window may come before or after _SUCCEEDED. (event, unit, cast GUID, spell ID)
 function DE.onCast(event, unit, castGUID, spellID)
+    if event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then
+        DE.onUse(spellID)
+    end
     if unit ~= "player" or spellID ~= DE.SPELL then
         return
     end
@@ -800,6 +882,86 @@ function DE.onCast(event, unit, castGUID, spellID)
         end
     elseif c and (not c.guid or not castGUID or c.guid == castGUID) and not c.done then
         DE.casting = nil
+    end
+end
+
+-- Essences turned into their other form. The game sends no result, only the cast of the item's own spell and
+-- then the bags: the cost moves (F.Data.convert) once exactly what those casts take has gone and what they
+-- make has come. With the mail, a merchant or a trade open the same essences can move for another reason, so
+-- nothing is booked then.
+DE.TURN_WAIT = 5 -- seconds from the use to the bags
+local turning -- { id, runs, at, from = units of each essence before the first use }
+local counted -- units of each essence at the last bag update
+local function essences()
+    local out = {}
+    for id in pairs(ESSENCE_PAIRS) do
+        out[id] = F.Compat.itemCount(id)
+    end
+    return out
+end
+
+local function tradingWindow()
+    for _, name in ipairs({ "MailFrame", "MerchantFrame", "TradeFrame" }) do
+        local frame = _G[name]
+        if frame and frame:IsShown() then
+            return true
+        end
+    end
+    return false
+end
+
+function DE.onUse(spellID)
+    if U.secret(spellID) or not U.finite(spellID) then
+        return
+    end
+    counted = counted or essences()
+    for id, units in pairs(counted) do
+        if units > 0 and F.Compat.itemSpell(id) == spellID then
+            local now = F.Engine.clock()
+            if turning and turning.id == id and now - turning.at <= DE.TURN_WAIT then
+                turning.runs, turning.at = turning.runs + 1, now
+            else
+                turning = { id = id, runs = 1, at = now, from = counted }
+            end
+            return
+        end
+    end
+end
+
+function DE.onBags()
+    local t, have = turning, essences()
+    counted = have
+    if not t then
+        return
+    elseif F.Engine.clock() - t.at > DE.TURN_WAIT or tradingWindow() then
+        turning = nil
+        return
+    end
+    local goal, take, give = DE.otherForm(t.id)
+    local gone, made = t.from[t.id] - have[t.id], have[goal] - t.from[goal]
+    local runs = gone / take
+    if gone < 0 or made < 0 or runs > t.runs or made > t.runs * give or runs % 1 ~= 0 then
+        turning = nil
+    elseif runs > 0 and made == runs * give then
+        turning = runs < t.runs and { id = t.id, runs = t.runs - runs, at = t.at, from = have } or nil
+        DE.bookTurn(t.id, gone, goal, made)
+    end
+end
+
+function DE.bookTurn(id, used, goal, made)
+    local char = F.Engine.char()
+    local key = F.AH.keyFor(id) or U.key("commodity", id)
+    local held = char.positions[key]
+    local chain = F.Data.convert(
+        char,
+        "essence",
+        { { key = key, qty = used } },
+        { { key = F.AH.keyFor(goal) or U.key("commodity", goal), name = U.itemInfo(goal), qty = made } },
+        F.Engine.clock(),
+        not held or held.qty < used
+    )
+    if chain then
+        F.Engine.changed()
     end
 end
 

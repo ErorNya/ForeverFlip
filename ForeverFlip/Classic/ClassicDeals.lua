@@ -534,6 +534,7 @@ ForeverFlip.classicWindow(function()
         end
         if d then
             local lines = UI.dealDetail(d, estimate(d), history[d.key], now)
+            lines[#lines + 1] = UI.common.levellersLine(d.id)
             local lost, sold, got = F.Advisor.record(d.key)
             if lost then
                 local warning = string.format(

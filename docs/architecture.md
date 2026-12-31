@@ -31,6 +31,7 @@ tools/                  developer tools (Python)
   backtest.py           replays the buying strategies on saved full scans
   calibrate.py          compares the sales estimates with TradeSkillMaster's region data
   make_static.py        generates ForeverFlip/Data/*.lua (never edit those by hand)
+  make_levelling.py     writes Data/Levellers.lua from the recipe book; make_static.py runs it
   make_icon.py          draws ForeverFlip/Media/Logo.tga
   probe_official.py     tries Blizzard's web API for official auction data
 .githooks/              the git hooks that call tools/devflow.py (git config core.hooksPath .githooks)
@@ -56,7 +57,7 @@ namespace, here written as `F`.
 | `Rules.lua` | `F.Rules` | The numbers of Settings: each field's unit, range, hint and how a typed text is read and shown, applying a profile in one step, the seven strategies of All, the checks of a deal and which of them are exclusive (`Rules.EXCLUSIVE`; their starting values are `Market.CHECKS`), and the settings package (`Rules.export`, `Rules.import`), which checks every line and never runs text. Calls no game API. |
 | `Data.lua` | `F.Data` | SavedVariables layout, ordered migrations in `Data.open`, positions, journal and item statistics. At logout `D.fitSave` rounds history estimates while counting Lua constants. |
 | `History.lua` | `F.Data` | The price history as it is held and saved: daily records packed into strings, cold, warm and frozen fields, a house's saved chunks, and the census of them. Loads after `Data.lua`. A file may hold 200 locals; `tests/test_local_limit.py` asks for a split before that. |
-| `Shopping.lua` | `F.Shopping` | Shopping list, ignored items, shopping deals. Looks an item up by link, ID or name, the last through an auction house search. |
+| `Shopping.lua` | `F.Shopping` | Shopping list, ignored items, shopping deals. Looks an item up by link, ID or name, the last through an auction house search. Check my list (`S.checkList`) is a lookup of the same queue, so whatever waits for one waits for it. |
 | `AH.lua` | `F.AH` | **The only file that calls the auction house API** (`C_AuctionHouse`: full scan, browse and key queries, exact searches, buying, bidding, posting, deposits, own auctions; bags; item data). It also notes every auction house request, whoever sent it (`AH.hookRequests`, secure hooks), so a refused full scan can be told from a request of another add-on. Everything else goes through it. |
 | `Scan.lua` | `F.Scan` | Full scan job: request, paced reading, grouping, lot sequences, evaluation, sales tracking, history update, save and restore, hot list. |
 | `Deals.lua` | `F.Deals` | The deal list, the exact-search queue, live verification started by player actions or scans, learning from the player's searches, trust factor, alerts. |
@@ -73,9 +74,9 @@ namespace, here written as `F`.
 | `Analytics.lua` | `F.Analytics` | Own results, market lists (cached per scan), realm gold and stock, CSV export. |
 | `Season.lua` | `F.Season` | 25 December to 4 January: the dates, the Winter Veil goods and when they stop being a resale, the greeting, the figures of the 2026 card. |
 | `Merchant.lua` | `F.Merchant` | What the shopping list wants from a merchant, merchant → auction house offers, buying from a merchant, items bought back, what merchants really pay (buyback list). |
-| `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. |
+| `Disenchant.lua` | `F.Disenchant` | Disenchanting table, own disenchant results, material value (essence forms), disenchant deals. Essences that pay to turn into their other form (`DE.conversions`), and the journal entry once they are turned. |
 | `Crafting.lua` | `F.Crafting` | Recipes from profession windows, merchant prices, recipe profits, materials to the shopping list. |
-| `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices and the recipes worth learning now. |
+| `Levelling.lua` | `F.Levelling` | The profession levelling plan: which recipes to craft from the current skill to a target, ranks, what to learn and buy. Also trainers' prices, the recipes worth learning now, and who levels on a material (`P.users`, `P.materials`). |
 | `Bids.lua` | `F.Bids` | Bid candidates, checks, placing bids, won and outbid bids. |
 | `Share.lua` | `F.Share` | Shared scans: snapshot, text form, addon messages, the realm channel (ask / have / request), receiving and merging. |
 | `ShareSections.lua` | `F.Share` | The binary form of a scan between two clients with 0x38 (FF5): writing and reading a section, a slice at a time. Sends nothing and merges nothing. |
@@ -239,6 +240,11 @@ settle the original listing. Runtime holds never enter the journal or SavedVaria
 
 Deals schedules a redraw for the first second after a check, a price or a scan expires.
 Each full redraw replaces the previous deadline.
+
+A redraw of Deals goes through every deal of the scan several times, so its loops ask once for what is the same for all of them: the limits (`Deals.limitsNow`), whether any kind is
+switched off (`Sniper.skipsKinds`) and, for the reviews, the index of the deals. `Deals.eachRoute` skips the search for other routes of a deal that has one. The Advisor keeps its plan and
+its best buys (`Advisor.shownPlan`, `shownBasket`) for 2 seconds while nothing changes, puts in order and names only the five items the hover shows, and does not ask again for
+10 seconds (`Advisor.SILENT_KEEP`) about a deal without a Sale chance. `tests/test_page_cost.py` holds the cost of each.
 
 `Compat.readAuctionHours` checks the saved triple for this client on login. A valid triple
 needs no game text. When the three auction duration labels are late, each remaining startup

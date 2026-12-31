@@ -130,6 +130,7 @@ ForeverFlip.classicWindow(function()
         goodday = "Good day to sell (%d)",
         cooldown = "Craft what is off its cooldown (%d)",
         restock = "Restock what you keep (%d)",
+        essences = "Turn essences (%d)",
     }
     local GOTO = {
         buy = "deals:all",
@@ -158,6 +159,7 @@ ForeverFlip.classicWindow(function()
         goodday = "Interface\\Icons\\INV_Misc_PocketWatch_02",
         cooldown = "Interface\\Icons\\INV_Alchemy_Elixir_04",
         restock = "Interface\\Icons\\INV_Crate_01",
+        essences = "Interface\\Icons\\INV_Enchant_EssenceAstralLarge",
     }
 
     local GROUP = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", cloth = "Cloth" }
@@ -206,6 +208,8 @@ ForeverFlip.classicWindow(function()
             local t = table_(list, columns, 15, function(row)
                 if row.action and GOTO[row.action] then
                     UI.show(GOTO[row.action])
+                elseif row.action == "essences" then
+                    UI.common.lookUp(row.items[1].key)
                 elseif row.action == "sniper" then
                     F.Deals.setSniper(true)
                     F.Advisor.cache.plan = nil
@@ -381,7 +385,7 @@ ForeverFlip.classicWindow(function()
         for _, a in ipairs(A.shownPlan()) do
             rows[#rows + 1] = a
         end
-        local basket = A.basket()
+        local basket = A.shownBasket()
         if basket.deals[1] then
             rows[#rows + 1] = { id = "header" }
             local all = {}
@@ -389,7 +393,8 @@ ForeverFlip.classicWindow(function()
                 if i <= 5 then
                     rows[#rows + 1] = { id = "fast", fast = f }
                 end
-                all[i] = { name = nameOf(f.deal.key, f.deal.link), gold = f.gain }
+                -- The hover names five of them.
+                all[i] = { name = i <= A.PLAN_NAMED and nameOf(f.deal.key, f.deal.link) or nil, gold = f.gain }
             end
             rows[#rows + 1] = { id = "total", items = all, basket = basket }
         end

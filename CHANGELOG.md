@@ -11,6 +11,24 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
 
 ### Added
 
+- **The Buy page says whether an item is worth flipping.** Open an item, and the line over its auctions says what it sells at, the most to pay for one, how
+  many stand at or under that and for how much, the profit, and how many sell a day. It uses the figures of Deals, so the two never disagree. When it does
+  not pay, one sentence says why. **Fill quantity** writes the number into the box, and Buy still needs its own click. Type another selling price to see what
+  it would bring. Under it stand what a merchant gives back if nobody buys, and when the item is usually cheapest. The Classic 3.5 look buys in the game's
+  own tab, so it has no such line.
+- **Check my list reads the live prices of all your favorites and your shopping list in one go.** Press the star on Buy, then the button. Each item shows its lowest
+  price, the most to pay and what it sells at. **Pays** marks the ones worth buying now, for 5 minutes after the check. Up to 100 items go into one request, so
+  thirty favorites no longer need thirty searches.
+- **The Advisor finds essences that pay to turn into their other form.** **Turn essences** in Plan says how many to buy, what to make of them and the price to post
+  at, and a click opens Buy with the number filled in. The tooltip of an essence says what it brings as the other form. After you turn them, the journal
+  moves what you paid to the essences you made, so their sale shows the right profit.
+- **A line in the tooltip names the professions that level on an item, on WoW Forever.** Linen Cloth reads *Engineering 1-125, First Aid 1-100, Blacksmithing 15-105 +1*.
+  Deals say it too. Turn it off with **Levelling** on **Settings > Tooltips**. **Add levelling materials** on the favorites page stars the 30 that bring the most gold a
+  day in your auction house, and a second press takes them off again.
+- **Resale lists rare endings to review, on WoW Forever.** That is gear with one or two auctions of its ending at half or less of what the item's other endings are
+  listed at. In the site's data 56% of such auctions sold, and 41 to 50% of those at about the price of the others, so it is never counted as a deal. The
+  row shows the deposit you can lose, and **Approve once** allows a single purchase. A minimum Sale chance above 45% hides these rows, as the Balanced
+  preset does with its 60%.
 - **Forever Flip opens anywhere, not only at the auction house.** Click it in the add-on menu by the minimap, on the minimap button, or type `/ff show`.
   The window opens on Analytics, and the next click brings back the page you left. Everything you can read is there: profit, sales by item, the journal,
   stock, crafting and settings. Buying, posting and scanning stay off until you are at the auction house. Escape or a second click closes the window. A
@@ -40,8 +58,19 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   character move to their right day by themselves. Older days keep the totals they had. The days of a price chart still follow UTC, because
   those prices are shared between players.
 
+### Changed
+
+- **The Advisor and Deals draw faster after a big scan.** With 2,600 deals on the list, the Advisor's plan is ready in less than half the time, and **Best buys for your gold** is no
+  longer worked out again on every redraw. Deals takes about a seventh less. The game's frame waits for a page while it is drawn, so scrolling and clicking are smoother while a scan or
+  the sniper brings new prices.
+
 ### Development
 
+- `tests/test_page_cost.py` counts the Lua steps and calls of a redraw of Deals, the Advisor and Buy, so a change that makes one of them dear fails a test. On a made-up house with 2,600 deals
+  the plan went from 1.73 to 1.20 million steps (12.8 to 5.5 ms), Deals from 2.36 to 2.02 million (9.8 to 8.4 ms) and an open Best buys without news from 1.77 to 0.04 million.
+- `Deals.advise` judges the auctions open on Buy with `Deals.evaluate` and lists nothing. `Market.flipAt`, `Market.convert`, `Market.listVerdict` and `Market.endingLead` are
+  pure and have tests with figures worked out by hand.
+- `Data/Levellers.lua` is written by `tools/make_levelling.py`, which `tools/make_static.py` runs, from the recipes a trainer teaches everyone or a merchant sells.
 - Migration 21 (`Data.localDays`) rebuilds the daily totals of the entries still in the journal by `Util.localDay`. An older Forever Flip can open the file again.
 - `Market.resetExit` gives the sniper the relist price of a reset from the same rules as `Market.evaluateMedian`. Judging 14,001 items the first time takes
   653 ms instead of 286 ms, spread over frames, and 95 to 99 ms in later rounds instead of about 80 ms.

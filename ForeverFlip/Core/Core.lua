@@ -1354,7 +1354,7 @@ end
 -- name of each file added since the release of this version (test_startup_steps.py reads the list off its tag).
 local function filesMissing()
     local deals, trade, ui = F.Deals, F.Trade, F.UI
-    return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.merchants)
+    return not (F.Release38 and F.Rules and F.Data.openChunks and F.Static.merchants and F.Static.levellers)
         or not (F.QA and F.QA.command and F.QA.cases)
         or not (deals.dealSaleChance and deals.startBatch and F.DealAll)
         or not (trade.scanPrice and trade.eachOwned and trade.onInvoice and trade.fightPlan and trade.stepVendor)
@@ -1939,6 +1939,7 @@ local function bagsChanged()
     E.emit("inventoryChanged")
     F.Advisor.bagsChanged()
     F.Trade.onBags()
+    F.Disenchant.onBags()
     F.Merchant.settle() -- merchant purchases are booked as their units arrive
     F.UI.common.refreshProfession()
     -- Items sold to a merchant leave the bags a moment after the click: the merchant lists

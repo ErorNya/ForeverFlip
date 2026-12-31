@@ -188,6 +188,7 @@ D.START = {
     { "tooltipReferences", true },
     { "tooltipWarnings", true },
     { "tooltipStock", true },
+    { "tooltipLevelling", true },
     { "trace", false },
     { "dev", false },
 }

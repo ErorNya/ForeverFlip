@@ -255,7 +255,7 @@ spend nothing.
 
 The [tooltip controls](user-guide.md#item-tooltips) also save optional switches for individual
 lines. `tooltipHeading`, `tooltipSelling`, `tooltipTimes`, `tooltipRecommendation`, `tooltipDemand`,
-`tooltipReferences`, `tooltipChart`, `tooltipStock` and `tooltipWarnings` default to visible when absent.
+`tooltipReferences`, `tooltipChart`, `tooltipStock`, `tooltipWarnings` and `tooltipLevelling` default to visible when absent.
 
 ## `markets[scope]`
 

@@ -40,7 +40,7 @@ local housesPending
 local function cached(name, fn, seconds)
     local scope, now = F.Engine.scope(), clock()
     local owner = F.Engine.owner()
-    local live = name == "plan" or name == "counts"
+    local live = name == "plan" or name == "counts" or name == "basket"
     local wallet = live and F.Engine.wallet()
     local version = live and F.Engine.version
     local c = cache[name]
@@ -224,9 +224,29 @@ end
 
 -- What a deal is expected to bring: a resale's profit weighted by Sale chance
 -- and what is left when it does not (Market.expectedProfit); a merchant always pays.
+-- A market reset of an item nobody was seen to buy has no Sale chance, and looking for one again in the site's
+-- figures and in similar items took a third of the plan's time. No answer stands for A.SILENT_KEEP seconds while
+-- the deal stays the same, as the Expected figure of Deals does.
+A.SILENT_KEEP = 10
+local silent = setmetatable({}, { __mode = "k" })
 function A.gain(d)
     if d.forecast and (d.mode == "flip" or d.mode == "median") then
+        local kept, now = silent[d], clock()
+        if
+            kept
+            and kept.forecast == d.forecast
+            and kept.exit == d.exit
+            and kept.qty == d.qty
+            and now >= kept.at
+            and now - kept.at < A.SILENT_KEEP
+        then
+            return 0
+        end
         local p = F.Deals.dealSaleChance(d)
+        silent[d] = not p
+                and not F.Deals.estimatesDue()
+                and { forecast = d.forecast, exit = d.exit, qty = d.qty, at = now }
+            or nil
         -- A missing forecast cannot justify spending the projected profit.
         return p and F.Market.dealExpected(d, p) or 0
     end
@@ -1639,6 +1659,43 @@ end
 
 A.GOOD_DAY = 1.07 -- as Analytics' "Sell now"
 
+-- The hover shows the first A.PLAN_NAMED items: the ones that bring the most, then by name. Only those are put
+-- in order and named. Sorting and naming all 2,600 deals took half of the plan's time, and every item the game
+-- had not loaded was asked of the server.
+A.PLAN_NAMED = 5
+local function named(e)
+    if not e.name and e.key then
+        e.name = nameOf(e.key)
+    end
+    return e.name
+end
+local function bringsMore(a, b)
+    local x, y = a.gold or -1, b.gold or -1
+    if x ~= y then
+        return x > y
+    end
+    return tostring(named(a)) < tostring(named(b))
+end
+local function nameFirst(items)
+    local last = A.PLAN_NAMED
+    for i = 2, #items do
+        local e, at = items[i], math.min(i, last + 1)
+        if bringsMore(e, items[at - 1]) then
+            if i > last then
+                items[i], at = items[last], last
+            end
+            while at > 1 and bringsMore(e, items[at - 1]) do
+                items[at] = items[at - 1]
+                at = at - 1
+            end
+            items[at] = e
+        end
+    end
+    for i = 1, math.min(last, #items) do
+        named(items[i])
+    end
+end
+
 -- The plan: what to do now, best gold a minute first
 -- { id, gold (copper, nil when not known), minutes, count, items = { { name, gold, count } } }.
 -- Gold is what doing it gains: the profit of a purchase; for posting and losing stock, what the
@@ -1649,13 +1706,7 @@ function A.plan()
     local function add(id, gold, minutes, count, items)
         if (count or 0) > 0 then
             items = items or {}
-            table.sort(items, function(a, b)
-                local x, y = a.gold or -1, b.gold or -1
-                if x ~= y then
-                    return x > y
-                end
-                return tostring(a.name) < tostring(b.name)
-            end)
+            nameFirst(items)
             out[#out + 1] = { id = id, gold = gold, minutes = math.max(0.5, minutes), count = count, items = items }
         end
     end
@@ -1664,7 +1715,7 @@ function A.plan()
         if not d.over and U.finite(d.profit) and d.profit > 0 and (d.qty or 0) > 0 then
             local gain = math.max(0, A.gain(d))
             deals, dealGold = deals + 1, dealGold + gain
-            bought[#bought + 1] = { name = d.name or nameOf(d.key), gold = gain }
+            bought[#bought + 1] = { name = d.name, key = d.key, gold = gain }
         end
     end
     add("buy", dealGold, deals * 0.2, deals, bought)
@@ -1802,6 +1853,25 @@ function A.plan()
     if ready > 0 then
         out[#out + 1] = { id = "cooldown", gold = readyGold, minutes = ready, count = ready, items = crafts }
     end
+    -- One form of an essence bought to be sold as the other.
+    local turns, turnGold = {}, 0
+    for i, e in ipairs(F.Disenchant.conversions()) do
+        local from, into = nameOf(e.key, e.id), nameOf(e.goal, e.goalID)
+        turnGold = turnGold + e.profit
+        turns[i] = {
+            name = string.format(F.Locale.text("%d %s into %d %s"), e.qty, from, e.makes, into),
+            gold = e.profit,
+            key = e.key,
+            goal = e.goal,
+            from = from,
+            into = into,
+            qty = e.qty,
+            makes = e.makes,
+            cost = e.cost,
+            sell = e.sell,
+        }
+    end
+    add("essences", turnGold, #turns, #turns, turns)
     local short = {}
     for _, e in ipairs(F.Crafting.restock()) do
         short[#short + 1] = { name = e.name, note = e.have .. "/" .. e.want }
@@ -1834,6 +1904,11 @@ end
 A.PLAN_SECONDS = 2
 function A.shownPlan()
     return cached("plan", A.plan, A.PLAN_SECONDS)
+end
+
+-- And the best buys under it (A.basket), which go through every deal as well.
+function A.shownBasket()
+    return cached("basket", A.basket, A.PLAN_SECONDS)
 end
 
 -- The kinds of items ready to sell in the bags, merged as For sale merges them. `slice` keeps the

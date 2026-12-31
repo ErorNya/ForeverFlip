@@ -59,6 +59,10 @@ local function resale(rows, d, o)
     local net = M.net(d.exit, qty)
     local risk = U.finite(d.risk) and math.floor(d.risk * qty / d.qty + 0.5) or M.postDeposit(d.id, d.kind, qty)
     add(rows, L("Sells at"), U.money(d.exit) .. (qty > 1 and " " .. L("each") or ""))
+    add(rows, L("Other endings"), d.siblingPrice and "~" .. U.money(d.siblingPrice) or nil)
+    if o.brief and d.siblingPrice then
+        add(rows, L("Deposit at risk"), U.money(risk))
+    end
     if not o.brief then
         add(rows, string.format(L("Cut %d%%"), UI.pct(M.CUT)), UI.common.minus() .. U.money(qty * d.exit - net))
         add(rows, L("Deposit at risk"), U.money(risk))
@@ -327,6 +331,9 @@ function UI.common.dealTip(title, d, o)
     end
     if not o.brief or d.mode ~= "flip" then
         add(rows, #sellers > 1 and L("Sellers") or L("Seller"), sellers[1] and sellerNames(sellers) or nil)
+    end
+    if o.brief then
+        add(rows, L("Levellers use it"), UI.common.levellers(d.id))
     end
     return card
 end

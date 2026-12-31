@@ -177,6 +177,7 @@ ForeverFlip.classicWindow(function()
             UI.common.costToMake(line, id)
             UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
         end
+        UI.common.tipLevellers(line, id)
         local timing = h and F.Market.timing(h, now)
         if prefs.tooltipTimes ~= false and F.Market.showTimes(timing) then
             tooltip:AddLine(" ")

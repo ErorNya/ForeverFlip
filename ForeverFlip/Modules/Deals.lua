@@ -481,8 +481,18 @@ local function nextRoute(d, previous)
     end
 end
 
+-- Most deals have one route, and a redraw of Deals walks the routes of every deal three times.
+local function onlyRoute(d, previous)
+    if not previous then
+        return d
+    end
+end
+
 function D.eachRoute(d)
-    return nextRoute, d
+    if d and (d.alt or d.others or type(d.median) == "table") then
+        return nextRoute, d
+    end
+    return onlyRoute, d -- nothing for no deal
 end
 
 function D.route(d, mode)
@@ -638,8 +648,23 @@ local function disenchantRoute(g, rows, vendor, now, ctx, slice)
     return de
 end
 
+-- What the other endings of a green go for, when so few of this one are listed that it may be a rare one. A full
+-- scan has them all (slice.endings); a later check reads this item alone and keeps the scan's answer.
+local function otherEndings(g, before, slice)
+    local M = F.Market
+    if g.kind ~= "gear" or #g.rows > M.ENDING_LOTS or F.AH.isRetail() then
+        return nil
+    end
+    if before and before.review == "ending" then
+        return before.siblingPrice
+    end
+    local prices = slice.endings and slice.endings(g)
+    return prices and #prices >= M.ENDING_PEERS and math.floor(M.median(prices)) or nil
+end
+
 function D.evaluate(g, vendor, history, now, slice)
     local reviews = slice and slice.reviews
+    local before = reviews and reviews.flip[g.key]
     if reviews then
         slice.hadReview = clearReviews(reviews, g.key)
     end
@@ -694,6 +719,12 @@ function D.evaluate(g, vendor, history, now, slice)
                 preview.lots = nil
                 reviews.flip[g.key] = preview
             end
+        end
+        local others = not D.route(deal, "flip") and not reviews.flip[g.key] and otherEndings(g, before, slice)
+        local rare = others and F.Market.endingLead(rows, ctx, others)
+        if rare and not overCarry(rare, g, ctx) then
+            finishRoute(rare, g, vendor, now, rows, ctx)
+            reviews.flip[g.key] = rare
         end
     end
     local de = disenchantRoute(g, rows, vendor, now, ctx, slice)
@@ -1505,13 +1536,19 @@ end
 
 -- One selection only. This never enters D.list, saved scans, Buy first, alerts
 -- or Buy next. Replacing the underlying review invalidates its approval.
--- The pages whose review rows can be approved once: To vendor and Disenchant.
-D.APPROVABLE = { vendor = true, disenchant = true }
+-- The pages whose review rows can be approved once: To vendor, Disenchant, and Resale for a rare ending.
+D.APPROVABLE = { vendor = true, disenchant = true, flip = true }
+function D.approvable(d)
+    return d and D.APPROVABLE[d.mode] and (d.mode ~= "flip" or d.review == "ending") or false
+end
 
--- What the approved row is worth now: the vendor's price, or the disenchant value of the item.
+-- What the approved row is worth now: the vendor's price, the disenchant value of the item, or for a rare ending
+-- the price of the others, which only the next scan can change.
 local function approvedExit(d)
     if d.mode == "disenchant" then
         return (F.Disenchant.value(d.id))
+    elseif d.mode == "flip" then
+        return d.exit
     end
     return F.AH.vendorPrice(d.id)
 end
@@ -1613,10 +1650,24 @@ end
 -- `allow`: the filters of All (DealAll.route). An item two strategies found is one row, the first that
 -- passes them: a resale under Minimum Sale chance once took the place of the vendor offer behind it.
 D.REVIEW_MODES = { "flip", "vendor", "disenchant" }
--- Sets of keys rebuilt on every redraw of a Deals page (twice on All). Lua keeps a table's room
--- after its keys are cleared, so one reused set costs nothing after the first redraw, where a new
--- one for 400 deals was 10 KB of garbage each time. Cleared after use, so no deal is kept alive.
-local listedScratch, placedScratch, busyScratch = {}, {}, {}
+-- The listed deal of an item, for a walk over the reviews on every redraw: 260 reviews had a set of all 2,900
+-- deals made for them each time. A list that did not come from a scan has no lasting index.
+local function listedDeals()
+    if D.list == managedList then
+        return indexedDeal
+    end
+    local listed = {}
+    for _, d in ipairs(D.list) do
+        listed[d.key] = d
+    end
+    return function(key)
+        return listed[key]
+    end
+end
+
+-- A set of keys rebuilt on every redraw of a Deals page. Lua keeps a table's room after its keys are cleared,
+-- so one reused set costs nothing after the first redraw. Cleared after use, so no deal is kept alive.
+local placedScratch = {}
 local function clearSet(t)
     for k in pairs(t) do
         t[k] = nil
@@ -1624,8 +1675,8 @@ local function clearSet(t)
 end
 local function appendAllReviews(out, enabled, counts, current, page, allow, counted)
     -- Taken out while in use: a nested call (an enabled() that counts) gets a set of its own.
-    local listed, placed, n, now = listedScratch or {}, placedScratch or {}, 0, clock()
-    listedScratch, placedScratch = nil, nil
+    local placed, n, now = placedScratch or {}, 0, clock()
+    placedScratch = nil
     -- The row of an item: its first review, else the first one the filters of All let through, also in
     -- place of a deal they hide.
     local function place(k, d, deal)
@@ -1652,16 +1703,13 @@ local function appendAllReviews(out, enabled, counts, current, page, allow, coun
             end
         end
     end
-    for _, d in ipairs(D.list) do
-        listed[d.key] = d
-    end
-    local limits = D.limitsNow()
+    local limits, listed = D.limitsNow(), listedDeals()
     for _, mode in ipairs(D.REVIEW_MODES) do
         local show = not enabled or enabled(mode)
         local rows = (counts or show) and reviewRows(mode)
         local total = 0
         for k, d in pairs(rows or {}) do
-            local existing = listed[k]
+            local existing = listed(k)
             -- A deal by the same strategy stands for its review.
             if
                 not (existing and D.route(existing, mode))
@@ -1684,9 +1732,8 @@ local function appendAllReviews(out, enabled, counts, current, page, allow, coun
             counts[mode] = total
         end
     end
-    clearSet(listed)
     clearSet(placed)
-    listedScratch, placedScratch = listed, placed
+    placedScratch = placed
     return n
 end
 
@@ -1705,34 +1752,35 @@ function D.appendReviews(mode, out, enabled, counts, allow, counted)
     if not rows or not next(rows) then
         return 0
     end
-    local busy, n = busyScratch or {}, 0
-    busyScratch = nil
-    for _, d in ipairs(D.list) do
-        if rows[d.key] and D.route(d, mode) then
-            busy[d.key] = true
-        end
-    end
-    local limits, now = D.limitsNow(), clock()
+    local n, limits, now, listed = 0, D.limitsNow(), clock(), listedDeals()
     for k, d in pairs(rows) do
-        if not busy[k] and D.profileAllows(d, limits) and reviewAllowed(d) and D.listsKind(d, mode) then
+        local existing = listed(k)
+        if
+            not (existing and D.route(existing, mode))
+            and D.profileAllows(d, limits)
+            and reviewAllowed(d)
+            and D.listsKind(d, mode)
+        then
             n = n + ((not counted or counted(d, mode, now)) and 1 or 0)
             if out then
                 out[#out + 1] = D.APPROVABLE[mode] and approvedReview(k, mode) or d
             end
         end
     end
-    clearSet(busy)
-    busyScratch = busy
     return n
 end
 
 function D.visible(filter)
-    local out, limits = {}, D.limitsNow()
+    local out, limits, kinds = {}, D.limitsNow(), F.Sniper.skipsKinds()
     for _, d in ipairs(D.list) do
         -- Deals of the last scan stay listed until the next one; buying checks them first. A lot
         -- that pays both ways is listed on the Resale and the To vendor page, each with its route.
         local shown = filter == "all" and d or D.route(d, filter)
-        if shown and D.listsKind(d, filter) and (filter == "all" or D.profileAllows(shown, limits)) then
+        if
+            shown
+            and (not kinds or D.listsKind(d, filter))
+            and (filter == "all" or not limits or D.profileAllows(shown, limits))
+        then
             out[#out + 1] = shown
         end
     end
@@ -3975,6 +4023,19 @@ local function disenchantApproval(lead, rows, now)
     return d
 end
 
+-- The same for a rare ending: the auction the player approved, at its price or less.
+local function endingApproval(lead, rows, now)
+    local first = rows[1]
+    if lead.review ~= "ending" or not first or first.unit ~= lead.cost or first.qty ~= 1 then
+        return nil
+    end
+    local d = U.copy(lead)
+    d.review, d.checkedAt = nil, nil
+    d.lots = { { unit = first.unit, qty = 1, auctionID = first.auctionID } }
+    finishRoute(d, lead, lead.vendor, now, rows)
+    return d
+end
+
 -- Explicit, one-use exception to the profit thresholds (To vendor) or to the profit, return and
 -- spending limits (Disenchant). The item must already have a real price. Check it again and refuse
 -- any increase in cost or quantity.
@@ -3984,8 +4045,9 @@ function D.approveReview(key, mode)
     end
     local lead, screen = D.review(key, mode), F.Engine.screen()
     if
-        not lead
+        not D.approvable(lead)
         or lead.mode ~= mode
+        or lead.pendingDeposit
         or not lead.checkedAt
         or lead.limitsChanged
         or lead.provisional
@@ -4031,6 +4093,8 @@ function D.approveReview(key, mode)
         local d
         if mode == "disenchant" then
             d = disenchantApproval(current, usable, clock())
+        elseif mode == "flip" then
+            d = endingApproval(current, usable, clock())
         else
             d = vendorLead(current.review, current, current.vendor, clock(), usable)
         end
@@ -4123,6 +4187,41 @@ function D.afterPurchase(op)
     end
 end
 
+-- The item with the auctions just read, as a price check and the Buy page's advice both judge it.
+local function checkedGroup(k, rows, scope)
+    local d, item = D.get(k), U.parseKey(k)
+    local history = F.Data.market(F.db, scope).history[k]
+    return {
+        key = k,
+        kind = item.kind,
+        id = item.id,
+        rows = rows,
+        market = d and d.market or (history and history.scan and history.scan.market),
+        link = d and d.link or (rows[1] and rows[1].link),
+    },
+        history
+end
+
+-- What Deals would say of the auctions the player has open on the Buy page: the resale, or the merchant
+-- who pays more, else nil and why there is no resale. Nothing is listed, reviewed or announced, because
+-- the player looked at an item and did not ask for a deal.
+function D.advise(k, rows, scope)
+    if not rows or not rows[1] or not U.parseKey(k) or scope ~= F.Engine.scope() then
+        return nil
+    end
+    local g, history = checkedGroup(k, rows, scope)
+    local why = {}
+    local lead, reason = D.evaluate(g, F.AH.vendorPrice(g.id), history, clock(), { why = why })
+    local flip, vendor = D.route(lead, "flip"), D.route(lead, "vendor")
+    if flip and vendor then
+        return flip.profit > vendor.profit and flip or vendor
+    end
+    if flip or vendor then
+        return flip or vendor
+    end
+    return nil, why.resale or reason
+end
+
 function D.verifyCallback(k, rows, complete, callback)
     if rows and complete then
         local shared = sharedVerification
@@ -4149,17 +4248,8 @@ function D.verifyCallback(k, rows, complete, callback)
                 return
             end
         end
-        local d = D.get(k)
         local item = U.parseKey(k)
-        local history = F.Data.market(F.db, scope).history[k]
-        local g = {
-            key = k,
-            kind = item.kind,
-            id = item.id,
-            rows = rows,
-            market = d and d.market or (history and history.scan and history.scan.market),
-            link = d and d.link or (rows[1] and rows[1].link),
-        }
+        local g, history = checkedGroup(k, rows, scope)
         if tracked and rows[1] then
             -- A negative check supersedes the old scan too. Keep only the prefix evaluation
             -- uses (40 lots and the following price), so a wallet gain can reuse the newest rows.

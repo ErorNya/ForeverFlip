@@ -60,6 +60,23 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   it for 30 days, one line of text a day (`Data.eachPastSale`). In the simulated client 4,031 sales in 30 days took 114 KB, and the period was worked out in 0.6 ms
   instead of 0.3 to 0.4, after 4 ms the first time. Days from before the update stay without items.
 
+### From the study of nine auction videos
+
+The maintainer approved the plan of 31 December (`docs/plans/ff-videos-plan-2026-12-31.md` in the workspace, outside this repository), and it was built the same day on the
+branch `ff-videos-plan` of the addon, Sync and the site. Nothing of it was checked in the game, and the server was not updated.
+
+- Buy says whether an open item is worth flipping, with the figures of Deals (T265, T266). `Deals.advise` runs the same evaluation and lists nothing.
+- Check my list reads the lowest prices of the favorites and the shopping list, 100 items a request (T267). It is a lookup of `Shopping.lua`, so scans, Check all and the sniper wait for it.
+- Turn essences in the Advisor, and the journal entry once they are turned (T268, T269). The cast is recognised by the item's own spell. Which events the client sends then
+  was not recorded before building, so T268 decides whether the entry works. If the client reports another spell, nothing is booked and the cost stays where it was.
+- Hour prices in the free pack (T270). They need a deploy of the site and a new Sync. Every released Sync refuses a public pack with hours, so a Sync has to ask for them.
+- Who levels on a material, and a button that stars such materials (T271).
+- Rare endings as review rows on Resale (T272). 125 of 224 lone auctions at half the others' price sold, which is just over the half the plan asked for.
+- Not built: crates between houses. In the site's data none of the 30 crates was missing from the comparison.
+- Speed was compared with the version before the branch on a made-up house with 2,600 deals. Scans, tooltips and memory are level. The Advisor's plan, Deals and the favorites on Buy were made cheaper
+  (`tests/test_page_cost.py`). The times are from the simulated client, so how the pages feel in the game is not checked.
+- Open: equal prices (T80) still have to be tried before `matchPrice` can become the default.
+
 ## In the 0x40 beta, not in a stable release
 
 The maintainer asked for this beta on 30 December with the checks below still open.

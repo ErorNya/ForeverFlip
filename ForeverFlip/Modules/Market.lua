@@ -524,6 +524,105 @@ function M.maxBuy(value, route, s, perUnit)
     return math.floor(M.tidy(math.min(value - minProfit, byReturn)))
 end
 
+-- A ladder at a selling price the player typed: what one unit may cost for the return the settings ask,
+-- how many stand at or under that, and what they bring after the cut and the deposit. The sales are not
+-- asked, because the price is the player's own guess. `item`: { id, key, kind, settings }.
+function M.flipAt(rows, price, item)
+    if not U.finite(price) or price <= 0 then
+        return nil
+    end
+    local value = M.unitNet(item.id, item.kind, item.key, price)
+    local limit = math.max(0, M.maxBuy(value, "flip", item.settings, true) or 0)
+    local qty, cost = 0, 0
+    for _, r in ipairs(rows) do
+        if r.unit <= limit then
+            qty, cost = qty + r.qty, cost + r.qty * r.unit
+        end
+    end
+    local deposit = qty > 0 and M.postDeposit(item.id, item.kind, qty) or 0
+    return {
+        mode = "flip",
+        exit = price,
+        maxUnit = limit,
+        qty = qty,
+        cost = cost,
+        profit = M.net(price, qty) - cost - deposit,
+    }
+end
+
+-- One item turned into another by hand: `take` units of what is bought make `give` of what is sold.
+-- `o`: { lots = { { unit, qty } }, sell = price of one made, perDay = units of it that still sell in a day,
+-- take, give, cut, deposit = expected loss on one made, settings }. Buys the cheapest lots that leave the
+-- return the settings ask, in whole runs, and makes no more than a day sells. Nil when it does not pay.
+function M.convert(o)
+    if not U.finite(o.sell) or o.sell <= 0 then
+        return nil
+    end
+    local deposit = o.deposit or 0
+    local value = (M.net(o.sell, o.give, o.cut) - deposit * o.give) / o.take
+    local limit = M.maxBuy(value, "flip", o.settings, true)
+    local runs = math.floor((o.perDay or 0) / o.give)
+    if not limit or runs < 1 then
+        return nil
+    end
+    local lots, there = {}, 0
+    for _, lot in ipairs(o.lots or {}) do
+        if lot.unit <= limit then
+            lots[#lots + 1], there = lot, there + lot.qty
+        end
+    end
+    runs = math.min(runs, math.floor(there / o.take))
+    if runs < 1 then
+        return nil
+    end
+    table.sort(lots, function(a, b)
+        return a.unit < b.unit
+    end)
+    local qty, makes = runs * o.take, runs * o.give
+    local left, cost, maxUnit = qty, 0, nil
+    for _, lot in ipairs(lots) do
+        local n = math.min(left, lot.qty)
+        if n <= 0 then
+            break
+        end
+        left, cost, maxUnit = left - n, cost + n * lot.unit, lot.unit
+    end
+    local profit = math.floor(M.net(o.sell, makes, o.cut) - deposit * makes - cost)
+    if profit <= 0 or profit < M.resaleFloors(o.settings) then
+        return nil
+    end
+    return {
+        qty = qty,
+        makes = makes,
+        maxUnit = maxUnit,
+        cost = cost,
+        sell = o.sell,
+        profit = profit,
+        perDay = o.perDay,
+    }
+end
+
+-- An item the player watches, at its lowest price now. `sells`: what one unit sells for, nil while that is
+-- not known. `facts`: { id, key, kind, max = the player's own most for it, measured = its sales were seen,
+-- own = the lowest auction is the player's }. It pays at or under the limit, and without a price of the
+-- player's own only where buyers were seen, because an asking price alone is no buyer.
+function M.listVerdict(lowest, sells, facts, settings)
+    local out = { sells = U.finite(sells) and sells > 0 and sells or nil }
+    if facts.max then
+        out.buyUpTo = facts.max
+    elseif out.sells then
+        local value = M.unitNet(facts.id, facts.kind, facts.key, out.sells)
+        out.buyUpTo = math.max(0, M.maxBuy(value, "flip", settings, true) or 0)
+    end
+    out.pays = out.buyUpTo ~= nil
+        and U.finite(lowest)
+        and lowest > 0
+        and lowest <= out.buyUpTo
+        and not facts.own
+        and (facts.max ~= nil or facts.measured == true)
+    return out
+end
+
 local function qtyAbove(buckets, price)
     local qty = 0
     for b, q in pairs(buckets) do
@@ -3505,9 +3604,16 @@ local function expectedOf(net, cost, deposit, saleChance, vendor, worth)
     if not U.finite(saleChance) then
         return net - deposit - cost
     end
-    saleChance = math.max(0, math.min(1, saleChance))
-    local usual = U.finite(worth) and math.min(net, worth) or net
-    local left = math.max(vendor, usual * M.UNSOLD_SHARE)
+    -- Compared here and not with math.min and math.max: a redraw of Deals asks once for each deal.
+    if saleChance < 0 then
+        saleChance = 0
+    elseif saleChance > 1 then
+        saleChance = 1
+    end
+    local left = (U.finite(worth) and worth < net and worth or net) * M.UNSOLD_SHARE
+    if vendor > left then
+        left = vendor
+    end
     return saleChance * net + (1 - saleChance) * (left - deposit) - cost
 end
 
@@ -4960,6 +5066,52 @@ function M.listingLead(rows, ctx)
         maxUnit = first.unit,
         exitNext = nextLot.unit,
         lots = lotPrefix(rows, count, rows[count].qty),
+    }
+end
+
+-- A rare ending: a green with one or two auctions of its ending, at no more than half of what the item's other
+-- endings go for (`others`, the middle one of at least ENDING_PEERS). Counted in the site's data, 125 of 224 such
+-- lone auctions sold (56%), and 41 to 50% of those at about the others' price: a row to review, never a deal.
+M.ENDING_LOTS, M.ENDING_PEERS, M.ENDING_SHARE = 2, 3, 0.5
+M.ENDING_CHANCE = 0.45 -- the middle of those 41 to 50%: it is posted at about the others' price
+function M.endingLead(rows, ctx, others)
+    local first, second = rows[1], rows[2]
+    if
+        not first
+        or not U.finite(first.unit)
+        or first.unit <= 0
+        or first.qty ~= 1
+        or first.unit > others * M.ENDING_SHARE
+        or first.unit > math.min(ctx.budget, ctx.itemBudget)
+        or ctx.noResale
+        or (ctx.held or 0) > 0
+    then
+        return
+    end
+    local rival = math.min(second and second.unit or math.huge, ctx.excludedUnit or math.huge)
+    local exit = U.stepDown(rival < math.huge and math.min(others, (ctx.undercut or U.below)(rival)) or others)
+    if exit <= first.unit then
+        return
+    end
+    local risk = M.depositRisk(ctx.kind, ctx.depositVendor or ctx.vendor, 1, ctx.deposit, ctx.duration)
+    local profit = M.net(exit, 1) - first.unit - risk
+    local t = M.thresholds(ctx.settings)
+    if profit <= 0 or profit < t.minProfit or profit / first.unit < t.minROI then
+        return
+    end
+    return {
+        mode = "flip",
+        review = "ending",
+        siblingPrice = others,
+        duration = ctx.duration or 3,
+        qty = 1,
+        cost = first.unit,
+        exit = exit,
+        profit = profit,
+        roi = profit / first.unit,
+        risk = risk,
+        maxUnit = first.unit,
+        exitNext = second and second.unit or nil,
     }
 end
 

@@ -265,6 +265,7 @@ function F.selectInterface()
         dealSaleChanceText = true,
         dealStateText = true,
         dealDetail = true,
+        merchantFloor = true,
         medianDetail = true,
         saleChanceSentence = true,
         saleChanceText = true,

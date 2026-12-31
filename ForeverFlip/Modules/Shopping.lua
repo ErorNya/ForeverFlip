@@ -24,7 +24,10 @@ end
 -- house, whose answer names every item listed, in the client's own language.
 S.LOOKUP_TIMEOUT = 8 -- seconds
 S.LOOKUP_PAGES = 3
-S.lookup = nil -- { text or id, done, at, sent, answered, pages }
+S.lookup = nil -- { text or id, done, at, sent, answered, pages }, or a list check (S.checkList)
+S.LIST_KEYS = 100 -- items one request asks for, as the sniper's
+S.LIST_PAGES = 20
+S.LIST_NAMES = 2 -- seconds an answer waits for the names of its gear
 
 local function finish(key, name, message)
     local p = S.lookup
@@ -128,6 +131,186 @@ local function read(p)
     end
 end
 
+-- The answer to a part of the list. Gear comes one row per version, and a row names its ending or level
+-- only once the game has loaded the item, so a complete answer is read again until it does.
+local function readList(p)
+    local now = F.Engine.clock()
+    if not F.AH.browseFull() then
+        if p.pages >= S.LIST_PAGES then
+            return finish(nil, nil, "search_failed")
+        end
+        p.pages, p.answered, p.at = p.pages + 1, false, now
+        F.Engine.try("AH.browseMore", F.AH.browseMore)
+        return
+    end
+    if p.readAt and now - p.readAt < 0.2 then
+        return
+    end
+    local rows, asked = F.AH.browseResults(), {}
+    for _, id in ipairs(p.parts[p.part]) do
+        asked[id] = true
+    end
+    for _, row in ipairs(rows) do
+        if not asked[row.id] then
+            p.answered = false -- the late answer to another search: an event does not name its request
+            return
+        end
+    end
+    p.readAt, p.fullAt = now, p.fullAt or now
+    local low, unnamed = {}, false
+    for _, row in ipairs(rows) do
+        local key, link, title = F.AH.browseIdentity(row)
+        if key then
+            local known = low[key]
+            if not known then
+                known = { price = row.minPrice, qty = 0, link = link, name = title }
+                low[key] = known
+            end
+            -- The lowest price of a row can be the player's own auction, which nobody can buy from themself.
+            if row.minPrice <= known.price then
+                known.price, known.own = row.minPrice, row.containsOwnerItem and true or nil
+            end
+            known.qty = known.qty + row.qty
+        else
+            unnamed = true
+        end
+    end
+    if unnamed and now - p.fullAt < S.LIST_NAMES then
+        return
+    end
+    for key, v in pairs(low) do
+        p.low[key] = v
+    end
+    if p.part < #p.parts then
+        F.AH.releaseQuery(p)
+        p.part, p.pages, p.at = p.part + 1, 1, now
+        p.sent, p.answered, p.readAt, p.fullAt = nil, nil, nil, nil
+        return
+    end
+    local wanted, prices = {}, {}
+    for _, key in ipairs(p.keys) do
+        wanted[key] = true
+        prices[key] = p.low[key]
+    end
+    -- A rule for a Retail piece at every level, or for every pet of a cage, takes the lowest of them.
+    for key, v in pairs(p.low) do
+        local rule = not wanted[key] and U.covering(wanted, key)
+        if rule and wanted[rule] and (not prices[rule] or v.price < prices[rule].price) then
+            prices[rule] = v
+        end
+    end
+    finish({ keys = p.keys, prices = prices, at = now, scope = p.scope })
+end
+
+-- Every item the player watches: the starred ones, under the key this client writes now, then the
+-- shopping list. Each once, and none that is ignored.
+local function watched(key)
+    key = U.currentKey(key)
+    return U.parseKey(key) and not S.blocked(key) and key or nil
+end
+function S.watchKeys(favorites)
+    local out, seen = {}, {}
+    local function add(key)
+        key = watched(key)
+        if key and not seen[key] then
+            seen[key] = true
+            out[#out + 1] = key
+        end
+    end
+    local starred = {}
+    for key, on in pairs(favorites or {}) do
+        if on and type(key) == "string" then
+            starred[#starred + 1] = key
+        end
+    end
+    table.sort(starred)
+    for _, key in ipairs(starred) do
+        add(key)
+    end
+    for _, key in ipairs(S.keys()) do
+        add(key)
+    end
+    return out
+end
+
+-- Whether that list has anything in it. The Buy page asks on every redraw, so it is not built for the answer.
+function S.watching(favorites)
+    for key, on in pairs(favorites or {}) do
+        if on and type(key) == "string" and watched(key) then
+            return true
+        end
+    end
+    for _, key in ipairs(S.keys()) do
+        if watched(key) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Whether something else asks the auction house, so that the list has to wait.
+function S.listBusy()
+    local batch = F.Deals.batch
+    return not F.AH.isOpen()
+        or not F.AH.canSearchKeys()
+        or S.lookup ~= nil
+        or F.Scan.busy()
+        or batch ~= nil and batch.active == true
+        or F.Sniper.quick ~= nil
+        or F.Trade.busy()
+        or F.Trade.postingNow()
+        or false
+end
+
+-- Asks for the lowest price of every key: done({ keys, prices[key] = { price, qty, own, link, name }, at,
+-- scope }), a key nobody sells without a price, or done(nil, nil, message). False when it cannot start.
+function S.checkList(keys, done)
+    if #keys == 0 or S.listBusy() then
+        return false
+    end
+    local parts, seen = { {} }, {}
+    for _, key in ipairs(keys) do
+        local id = U.parseKey(key).id
+        if not seen[id] then
+            seen[id] = true
+            if #parts[#parts] >= S.LIST_KEYS then
+                parts[#parts + 1] = {}
+            end
+            table.insert(parts[#parts], id)
+        end
+    end
+    S.lookup = {
+        parts = parts,
+        part = 1,
+        pages = 1,
+        low = {},
+        keys = keys,
+        scope = F.Engine.scope(),
+        done = done,
+        at = F.Engine.clock(),
+    }
+    F.Engine.changed()
+    return true
+end
+
+-- What a watched item is worth buying at. `low` is its answer of the list check, or a saved price.
+function S.verdict(key, low, history, now)
+    local item, s = U.parseKey(key), F.db.settings
+    local sells, h = F.Deals.sellPriceOf(key, history)
+    local sale = sells and F.Deals.rateOf(key, h, sells, now, 1)
+    local e = S.saved(key)
+    local max = e and S.maxOf(e, key)
+    return F.Market.listVerdict(low and low.price, sells, {
+        id = item.id,
+        key = key,
+        kind = item.kind,
+        own = low and low.own,
+        max = U.finite(max) and max > 0 and max or nil,
+        -- Sales of the item itself: the other endings' say nothing certain about this one.
+        measured = sale and sale.known and not sale.sibling and sale.perDay >= F.Market.check(s, "resaleMinSales"),
+    }, s)
+end
+
 -- Every frame: sends the waiting lookup when the way is free, and gives up after a while.
 function S.step()
     S.stepImport()
@@ -142,7 +325,7 @@ function S.step()
         p.retryAfter = p.retryAfter or math.min(p.at + F.AH.FOREIGN_WAIT, F.AH.foreignAt + F.AH.FOREIGN_WAIT)
     end
     if now - math.max(p.at, p.retryAfter or 0) > S.LOOKUP_TIMEOUT then
-        return finish(nil, nil, "unknown_item")
+        return finish(nil, nil, p.parts and "search_failed" or "unknown_item")
     end
     if p.id then
         local key, name = byID(p.id, p.link)
@@ -160,11 +343,15 @@ function S.step()
         F.Sniper.yield()
         F.AH.claimQuery(p, "browse", "shopping", 0)
         p.sent, p.at = true, F.Engine.clock()
-        if not pcall(F.AH.nameBrowse, p.text) then
+        if p.parts then
+            if not pcall(F.AH.searchKeys, p.parts[p.part]) then
+                finish(nil, nil, "search_failed")
+            end
+        elseif not pcall(F.AH.nameBrowse, p.text) then
             finish(nil, nil, "unknown_item")
         end
     elseif p.answered then
-        read(p)
+        (p.parts and readList or read)(p)
     end
 end
 
@@ -175,7 +362,7 @@ function S.onBrowse()
         return false
     end
     p.answered = true
-    read(p)
+    (p.parts and readList or read)(p)
     return true
 end
 
@@ -184,7 +371,7 @@ function S.onBrowseFailure()
     if not p or not p.sent then
         return false
     end
-    finish(nil, nil, "unknown_item")
+    finish(nil, nil, p.parts and "search_failed" or "unknown_item")
     return true
 end
 

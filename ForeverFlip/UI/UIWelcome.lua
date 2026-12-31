@@ -96,6 +96,7 @@ local START_PAGES = {
         { "tooltipReferences", "References" },
         { "tooltipWarnings", "Warnings" },
         { "tooltipStock", "Your stock" },
+        { "tooltipLevelling", "Levelling" },
     },
     {
         "Data",

@@ -1441,6 +1441,10 @@ function D.dealSaleChance(d, now)
     if d and d.mode == "vendor" then
         return 1, false
     end
+    -- A rare ending has no sales of its own to count, and the other endings' say nothing of a lone auction.
+    if d and d.siblingPrice then
+        return F.Market.ENDING_CHANCE, true
+    end
     if
         not d
         or (d.mode ~= "flip" and d.mode ~= "median")

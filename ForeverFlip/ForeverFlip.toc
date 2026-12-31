@@ -33,6 +33,7 @@ Data\Supplies.lua
 Data\Merchants.lua
 Data\Orders.lua
 Data\RecipeBook.lua
+Data\Levellers.lua
 Data\Changes.lua
 Core\Compat.lua
 Core\Release38.lua

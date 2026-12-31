@@ -22,6 +22,7 @@ M.showTimes = function() return true end
 M.longTrend = function() return 'peak', 1.5, 100 end
 M.warnings = function() return { flood = { units = 900, usual = 20 } } end
 F.Engine.char().positions['c:10'] = { qty = 3, cost = 150, name = 'Linen Cloth', since = now }
+F.Static.levellers[10] = '129:1:100'
 GameTooltip.itemLink = link(10)
 local function hover()
     F.Engine.changed()
@@ -41,6 +42,7 @@ class TooltipSwitchTests(unittest.TestCase):
         'tooltipReferences': ['Community data', 'Trend 3d / 7d / 14d', '30-day price', 'above its 30-day price'],
         'tooltipWarnings': ['Flooded'],
         'tooltipStock': ['You hold'],
+        'tooltipLevelling': ['Levellers use it'],
     }
 
     def test_each_switch_hides_its_own_part_and_no_other(self):

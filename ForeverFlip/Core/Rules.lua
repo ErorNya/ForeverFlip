@@ -1042,6 +1042,7 @@ R.OPTIONS = {
     tooltipChart = BOOLEAN,
     tooltipStock = BOOLEAN,
     tooltipWarnings = BOOLEAN,
+    tooltipLevelling = BOOLEAN,
 }
 for _, strategy in ipairs(R.STRATEGIES) do
     R.OPTIONS[strategy[1]] = BOOLEAN

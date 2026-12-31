@@ -102,6 +102,17 @@ and a caged pet has the name of its species. Click an item to open its listings,
   The results stay while you look at another tab, until you search again or close the auction house. Before a search the list holds the prices
   of your last full scan, and the line under it says so. The number beside a category counts the items loaded so far. A **+** means that
   the auction house has more: scroll down to load them.
+  The line over the auctions says whether the item is worth flipping: what it **sells at**, the most to pay for one, how many stand at or
+  under that and for how much, the profit, and how many sell a day. When it does not pay, it says why. These are the figures of Deals.
+  **Fill quantity** writes that number into the quantity box and buys nothing. Type another selling price to see what it would bring;
+  an empty field goes back to the addon's price. Green prices are at or under the limit, and the orange quantity is the price with the
+  most units. The second line says what a merchant gives back if it never sells, and when the item is usually cheapest. The line needs a
+  complete search of the last 5 minutes. The Classic 3.5 look has none, because it buys in the game's own tab.
+  The **star** beside the search line shows your favorites. **Check my list** there asks for the lowest price of every favorite and of
+  your shopping list in one go. **Pays** marks the items no dearer than **Buy up to**: your own price for an item of the shopping list, and for the
+  others the price that leaves the profit your settings ask, if sales of the item were seen. It waits while a full scan, **Check all** or
+  another search is running, and the mark goes away after 5 minutes, because the auction may be gone. On WoW Forever **Add levelling materials** stars the 30
+  materials levelling players buy that bring the most gold a day in this house. Press it again to take off the ones it starred.
 - **Sell.** Drop an item on the slot, right-click it in your bags or pick it under **Items in bags**. Set
   the quantity, the price and the duration, and press **Post auction**. Past your [selling
   rules](#selling-rules) the button reads **Approve once**; hover it to see which limit. The page shows the total, the
@@ -325,12 +336,20 @@ materials are worth less than you pay at today's prices, for all the items of th
 **Disenchant risk** in **Settings → Profile → Resale limits** sets the highest chance you accept.
 [Between houses](#between-houses) has its own planning page.
 
-**Show leads for review** in **Settings → Buying** adds two types of rows below the qualifying
+**Show leads for review** in **Settings → Buying** adds rows below the qualifying
 deals. **No sales** indicates a possible resale based on competing listings while sales data
 is still missing. **Below limits** indicates a positive vendor margin that passes the per-unit
 minimum but misses your total profit or return. Review rows contribute to the strategy's tab
 count. Check all includes the review rows you see. They stay out of profit totals and need
 a live check before you can buy. Use **Vendor limits** to inspect your thresholds.
+
+<a id="rare-endings"></a>
+**Rare ending** on Resale is the third type, on WoW Forever only: gear such as *Northern Shortsword of the Whale* with one or two auctions of
+its ending, at half or less of the middle price of the item's other endings. At least three others have to be listed. Nobody
+has seen this ending sell, so it is a guess: in the site's data 56% of such auctions sold, and 41 to 50% of those at about the price of the others.
+The row carries 45% as its Sale chance, so a higher **Minimum sale chance** hides it. The details name the
+deposit you can lose and what a merchant pays. Check the price, then **Approve once** allows one purchase at that price. Type the selling price on the Sell page
+yourself, because Sell only knows what this ending was asked for.
 
 **Settings → Data → Diagnostics** shows the last scan's rejection counts. When no rows are available,
 the strategy page explains common exclusions.
@@ -385,6 +404,7 @@ change pages.
 | **Over limits** (red) | The deal costs more than your spending limits allow. |
 | **Old scan** | Found by a scan more than 20 minutes ago. The lots may be gone. |
 | **Review** | A lead below your limits or without sales. It needs a live check and stays out of the totals. |
+| **Rare ending** | One or two auctions of a random ending, far under the item's other endings. See [Rare endings](#rare-endings). |
 | **Funds** (red) | The deal costs more than you carry. |
 
 Unchecked deals remain leads until refreshed or removed. A deal that no longer holds when checked
@@ -1003,7 +1023,7 @@ cancels nothing: it shows where to do it.
 
 - **Plan.** What to do now, the most gold a minute first: buy the deals found, post your items, sell
   junk to a merchant, repost undercut auctions, sell stock that loses value, craft profitable
-  products, make what is off its cooldown and restock what you [keep](#keep-a-product-in-stock). Cooldowns count for all your characters
+  products, make what is off its cooldown, turn essences into their other form and restock what you [keep](#keep-a-product-in-stock). Cooldowns count for all your characters
   of the realm once each has opened its profession window; the hover names the ones still running. **Gold**
   is what doing it gains: the profit of a purchase; for posting and losing stock, what the auction
   house pays above a merchant; for junk, what the merchant pays less what it cost. Hover a line to
@@ -1013,6 +1033,10 @@ cancels nothing: it shows where to do it.
   Sniper and price-learning controls are in Settings, where their current values and explanations are
   kept with the other scan and posting rules. On a hardcore realm, the plan also offers the Hardcore
   limits preset.
+  **Turn essences** says how many lesser or greater essences to buy, what to make of them and the price to post at, when that pays after the cut and
+  the deposit. It needs prices of the last hour and seen sales of what you make, and it buys no more than a day's sales. Its click opens Buy
+  with the quantity filled in (the Classic 3.5 look searches the name only). You turn the essences yourself, away from an open mailbox, merchant or trade. The journal then moves what
+  you paid to the ones you made.
   The small line under each action says why it is there. Before the first full scan the plan starts with
   **Run a full scan**, because the other advice needs prices. Beside the plan, **Trading budget** shows
   your gold, what is left of the visit budget and what one deal may use, and **Stock** counts what is
@@ -1502,6 +1526,8 @@ stay.
 | **Vendor pays** | What a merchant pays: the game's Sell Price, marked `*` only when the safety margin is set. |
 | **Auction house, after the cut and N deposits** | One unit's money from the auction house: the usual (or sale) price after the cut, less the deposits of the posts expected to expire first. The number of posts comes from the Sale chance for the whole lot and the selected listing duration. Commodities pay the deposit of a stack of 20, per unit. The deposit uses the Duration setting or Best's choice for the item. |
 | **Disenchant** | The materials' value after the cut, for a character who can disenchant. |
+| **As …** | For an essence: what one brings after the cut when it is turned into its other form and sold as that. |
+| **Levellers use it** | WoW Forever only: the professions that level on the item and at what skill, up to three and how many more. Only recipes a trainer teaches or a merchant sells count, up to skill 300. |
 | **Cost to make** | For a product of a recipe this character has learned: what its materials cost now, and the profit or loss of one. |
 | **Best: …** | Which of these pays the most. The auction house is left out for a soulbound or warbound item. |
 | **30-day price** | The item's long price (its usual price averaged over about a month) and how far today's usual price is from it, once a week of scans kept it. 30% or more above it, the tooltip warns of a **peak** (buying to resell is riskier, and resales count that); 25% or more below it, a **dip** (cheap to buy, sell without hurry). |

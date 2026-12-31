@@ -20,7 +20,7 @@ local function wanted(F)
         assert(s[key] == value, key .. ' ' .. tostring(s[key]))
     end
     for _, key in ipairs({ 'Selling', 'Recommendation', 'Demand', 'Chart', 'Heading', 'Times', 'References',
-        'Warnings', 'Stock' }) do
+        'Warnings', 'Stock', 'Levelling' }) do
         assert(s['tooltip' .. key] ~= false, key)
     end
     assert(s.openPage == nil and Log.echoes('error'))

@@ -815,6 +815,16 @@ function C.itemCount(id, bank)
     return ok and U.finite(n) and n or 0
 end
 
+-- The spell that using the item casts; nil without one, or while the game has not loaded the item.
+function C.itemSpell(id)
+    local read = C_Item and C_Item.GetItemSpell
+    if not read then
+        return nil
+    end
+    local ok, _, spell = pcall(read, id)
+    return ok and U.finite(spell) and spell or nil
+end
+
 -- The icon of an item's crafting quality (its tier) as text, the way the game's own auction house writes it behind
 -- the name; nil for an item without one. A reagent's comes with its ID, a crafted piece's with the bonuses of its link.
 function C.tierIcon(id, link)

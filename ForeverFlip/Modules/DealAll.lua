@@ -855,16 +855,18 @@ end
 -- but each badge counts it once, using the same route as the table. With a `view` the filters count too.
 local seenScratch = {}
 function A.countRoutes(skip, view)
-    -- seen is cleared and kept (see Deals.lua, listedScratch); totals goes back to the caller.
+    -- seen is cleared and kept (see Deals.lua, placedScratch); totals goes back to the caller.
     local totals, seen = {}, seenScratch
     for k in pairs(seen) do
         seen[k] = nil
     end
     local D, now = F.Deals, F.Engine.clock()
-    local limits = D.limitsNow()
+    local limits, kinds = D.limitsNow(), F.Sniper.skipsKinds()
     local rules = {}
-    local function counted(route, mode)
-        if not view then
+    local function counted(d, route, mode)
+        if kinds and not D.listsKind(d, mode) or limits and not D.profileAllows(route, limits) then
+            return false
+        elseif not view then
             return true
         end
         rules[mode] = rules[mode] or A.rules(view, mode)
@@ -875,7 +877,7 @@ function A.countRoutes(skip, view)
             local mode = D.routeOf(route)
             if mode and mode ~= skip and seen[mode] ~= i and (route == d or D.route(d, mode) == route) then
                 seen[mode] = i
-                if D.listsKind(d, mode) and (not limits or D.profileAllows(route, limits)) and counted(route, mode) then
+                if counted(d, route, mode) then
                     totals[mode] = (totals[mode] or 0) + 1
                 end
             end

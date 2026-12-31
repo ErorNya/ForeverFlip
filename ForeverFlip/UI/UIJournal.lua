@@ -323,6 +323,13 @@ local function productNames(char, id)
     return table.concat(names, ", ")
 end
 
+local MADE = {
+    disenchant = "Made by disenchanting",
+    craft = "Made by crafting",
+    essence = "Made from essences",
+}
+local CHAIN = { disenchant = "disenchant", essence = "essences" }
+
 -- Each line is one observed movement, with the purchase's original intent kept on the buy.
 -- Old aggregate totals are never presented as invented historical transactions.
 function UI.lotHistory(lot)
@@ -343,6 +350,7 @@ function UI.lotHistory(lot)
         loss = "Holding loss",
         disenchant = "Disenchanted",
         craft = "Used in a craft",
+        essence = "Turned into another essence",
     }
     local c = lot.characterData or F.Engine.char()
     local chains = { lot.chain }
@@ -353,8 +361,8 @@ function UI.lotHistory(lot)
             local names = productNames(c, e.chain)
             label = (names or "") ~= "" and label .. " (" .. names .. ")" or label
         end
-        if e.kind == "buy" and (e.source == "disenchant" or e.source == "craft") then
-            label = L(e.source == "disenchant" and "Made by disenchanting" or "Made by crafting")
+        if e.kind == "buy" and MADE[e.source] then
+            label = L(MADE[e.source])
         elseif e.kind == "buy" then
             label = L(e.source == "buyer_invoice" and "Purchase confirmed by mail" or e.bid and "Bid won" or "Buyout")
                 .. " • "
@@ -424,7 +432,7 @@ function UI.chainSummary(char, id, lots)
     if p.done and p.received == 0 and p.passed > 0 then
         return string.format(
             L("Chain (%s): cost %s, all of it used for %s"),
-            L(p.op == "disenchant" and "disenchant" or "craft"),
+            L(CHAIN[p.op] or "craft"),
             U.money(p.cost),
             later
         ),
@@ -435,7 +443,7 @@ function UI.chainSummary(char, id, lots)
             p.done and "Chain (%s): cost %s, products brought %s, profit %s"
                 or "Chain (%s): cost %s, products brought %s so far, profit %s (%d unsold)"
         ),
-        L(p.op == "disenchant" and "disenchant" or "craft"),
+        L(CHAIN[p.op] or "craft"),
         U.money(p.cost),
         U.money(p.received - p.lost),
         U.money(p.profit),

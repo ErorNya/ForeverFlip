@@ -150,7 +150,7 @@ function UI.common.reviewClick()
     end
     local lead = UI.selected and F.Deals.review(UI.selected, UI.filter)
     -- To vendor and Disenchant reviews are approved on their own page: All opens it on the row.
-    if lead and F.Deals.APPROVABLE[lead.mode] then
+    if F.Deals.approvable(lead) then
         if UI.filter == "all" then
             UI.show("deals:" .. lead.mode)
             UI.selectDeal(lead.key, true)
@@ -166,7 +166,7 @@ end
 function UI.common.canApprove(d)
     return d
         and d.review
-        and F.Deals.APPROVABLE[d.mode]
+        and F.Deals.approvable(d)
         and UI.filter == d.mode
         and d.profit > 0
         and d.checkedAt
@@ -184,7 +184,7 @@ end
 -- setting's name, its value now and this row's figure. A player asked which setting it is, and what
 -- it is set to, before approving once.
 function UI.common.reviewLimits(d)
-    if not (d and d.review and F.Deals.APPROVABLE[d.mode]) then
+    if not (d and d.review and F.Deals.approvable(d)) then
         return {}
     end
     local s, out = F.db.settings, {}
@@ -262,7 +262,10 @@ function UI.common.approveTip(owner, d)
     GameTooltip:SetText(L("Approve once"), 1, 0.82, 0, 1, true)
     GameTooltip:AddLine(
         L(
-            "Recheck this offer and allow one purchase below your profit limits. A higher price or a different quantity requires another review. Buying still needs a separate click."
+            d
+                    and d.review == "ending"
+                    and "Rechecks this auction and allows one purchase of it. A higher price requires another review. Buying still needs a separate click."
+                or "Recheck this offer and allow one purchase below your profit limits. A higher price or a different quantity requires another review. Buying still needs a separate click."
         ),
         1,
         1,
@@ -312,6 +315,8 @@ function UI.buyState(d, reviewList)
             return L("To vendor"), not F.Trade.busy()
         elseif d.mode == "disenchant" and UI.filter == "all" then
             return L("Disenchant"), not F.Trade.busy()
+        elseif d.review == "ending" and UI.filter == "all" then
+            return L("Resale"), not F.Trade.busy()
         elseif UI.classic and UI.common.canApprove(d) then
             return L("Approve once"), true
         end
@@ -1164,6 +1169,9 @@ local function statusText(d, compact)
     if d.limitsChanged then
         return UI.C.warn .. L(compact and "recheck" or "check again") .. "|r"
     end
+    if d.review == "ending" then
+        return UI.C.warn .. L(UI.classic and "rare ending" or "Rare ending") .. "|r"
+    end
     if d.review then
         return UI.C.warn .. L(compact and "review" or "Review only") .. "|r"
     end
@@ -1393,9 +1401,11 @@ function UI.dealExpected(d, now, score)
     if d.mode == "flip" and d.strategy ~= "median" and not d.forecast and not storedSaleChance(d) then
         return U.finite(d.ev) and d.ev or nil
     end
-    local saleChance, approx = storedSaleChance(d), false
+    local saleChance, approx
     if d.key then
         saleChance, approx = (score or UI.dealSaleChance)(d, now)
+    else
+        saleChance, approx = storedSaleChance(d), false
     end
     if not U.finite(saleChance) then
         return nil
@@ -1472,15 +1482,12 @@ function UI.dealTotals(list, now, vendor, score, paint)
     local t = {
         vendorView = vendor,
         count = #list,
-        expected = 0,
-        -- The breakdown separates gains from losses. The tiles include both.
-        positiveExpected = 0,
-        known = 0,
         infos = 0,
-        losses = 0,
-        approximate = 0,
     }
     local cost, profit, positiveProfit, qualified = 0, 0, 0, 0
+    -- addExpected in the loop's own variables: a page of 2,600 deals goes through it on every redraw.
+    local expected, positiveExpected, losses, known, approximate = 0, 0, 0, 0, 0
+    local toVendor, disenchants, resale = false, false, false
     for _, d in ipairs(list) do
         if d.info then
             t.infos = t.infos + 1
@@ -1492,9 +1499,16 @@ function UI.dealTotals(list, now, vendor, score, paint)
                 positiveProfit = positiveProfit + rowProfit
             end
             qualified = qualified + 1
-            t.vendor = t.vendor or vendor or d.mode == "vendor"
-            t.disenchant = t.disenchant or d.mode == "disenchant"
-            t.resale = t.resale or d.mode == "flip" or d.strategy == "median"
+            local mode, amount, approx, _ = d.mode, nil, nil, nil
+            if mode == "flip" or d.strategy == "median" then
+                resale = true
+            end
+            if mode == "vendor" or vendor then
+                toVendor = true
+            end
+            if mode == "disenchant" then
+                disenchants = true
+            end
             if batch and d.strategy == "median" and d.key then
                 local c = forecasts[d]
                 if
@@ -1509,17 +1523,32 @@ function UI.dealTotals(list, now, vendor, score, paint)
                     and c.ev == d.ev
                     and c.saleChance == storedSaleChance(d)
                 then
-                    addExpected(t, c.amount, c.approx)
+                    amount, approx = c.amount, c.approx
                 else
                     pending = pending or {}
                     pending[#pending + 1] = d
                 end
             else
-                local amount, _, approx = UI.dealExpected(d, now, score)
-                addExpected(t, vendor and o.profit or amount, approx)
+                amount, _, approx = UI.dealExpected(d, now, score)
+                amount = vendor and o.profit or amount
+            end
+            if U.finite(amount) then
+                expected, known = expected + amount, known + 1
+                if amount > 0 then
+                    positiveExpected = positiveExpected + amount
+                else
+                    losses = losses + amount
+                end
+                if approx then
+                    approximate = approximate + 1
+                end
             end
         end
     end
+    -- The breakdown separates gains from losses. The tiles include both.
+    t.expected, t.positiveExpected, t.losses = expected, positiveExpected, losses
+    t.known, t.approximate = known, approximate
+    t.vendor, t.disenchant, t.resale = toVendor, disenchants, resale
     t.cost, t.profit, t.positiveProfit, t.qualified = cost, profit, positiveProfit, qualified
     if pending then
         t.pending = true
@@ -2196,11 +2225,55 @@ local function limitReason(d)
     return limit and L(limit.where) .. ": " .. L(limit.label) .. " " .. limit.now
 end
 
+-- What is left of the money when nothing of a resale sells: a merchant's price for all of it.
+function UI.merchantFloor(id, qty, cost)
+    local price = F.AH.vendorPrice(id)
+    if not price or price <= 0 or not U.finite(qty) or qty < 1 or not U.finite(cost) then
+        return nil
+    end
+    return string.format(
+        L("If it never sells, a merchant gets you back %s of %s."),
+        U.exactMoney(price * qty),
+        U.exactMoney(cost)
+    )
+end
+
 -- The selected deal under the table, one subject per line, each line led by its subject:
 --   Buy / Sell / Profit   what it costs, where it goes, what it brings
 --   Demand                buyers a day at the price, how long the units take, how old the data is
 --   Seen                  the purchases the demand rests on
 --   Sale chance                  how likely the batch is to sell (UI.saleChanceSentence)
+local function endingDetail(d)
+    local risk = d.vendor
+            and d.vendor > 0
+            and string.format(
+                L("If nobody buys it, a merchant pays %s and the deposit of %s is lost."),
+                U.money(d.vendor),
+                U.money(d.risk)
+            )
+        or string.format(L("If nobody buys it, the deposit of %s is lost."), U.money(d.risk))
+    return {
+        UI.C.warn .. L("Rare ending") .. "|r  •  " .. string.format(
+            L("Costs %s, and the other endings of this item are listed at about %s."),
+            U.money(d.cost),
+            U.money(d.siblingPrice)
+        ),
+        string.format(
+            L("Profit %s if it sells at %s. Of auctions like this one, 4 to 5 in 10 sold."),
+            U.money(d.profit),
+            U.money(d.exit)
+        ),
+        risk,
+        L("Type that price on the Sell page yourself: it only knows what this ending was asked for."),
+        L("Approve once checks the exact price again. Buy is a separate step."),
+    }
+end
+
+function UI.common.levellersLine(id)
+    local users = UI.common.levellers(id)
+    return users and L("Levellers use it") .. ": " .. users or nil
+end
+
 function UI.dealDetail(d, estimate, h, now)
     if d.pendingDeposit then
         return {
@@ -2233,6 +2306,9 @@ function UI.dealDetail(d, estimate, h, now)
                     ),
                 L("Approve once checks the exact price again. Buy is a separate step."),
             }
+        end
+        if d.review == "ending" then
+            return endingDetail(d)
         end
         local reason
         if d.mode == "disenchant" then
@@ -2353,6 +2429,7 @@ function UI.dealDetail(d, estimate, h, now)
         ),
     }
     lines[#lines + 1] = UI.expectedLine(d, estimate and estimate.known and estimate.perDay)
+    lines[#lines + 1] = UI.merchantFloor(d.id, d.qty, d.cost)
     local why = UI.exitWhy(d, h)
     if why then
         lines[#lines + 1] = why
@@ -3051,7 +3128,9 @@ function UI.common.dealReaders(history, now)
     local function score(d)
         -- Even a missing score has a boolean approximation flag.
         if approximate[d] == nil then
-            saleChances[d], approximate[d], parts[d] = UI.dealSaleChance(d, now)
+            local saleChance, approx, why = UI.dealSaleChance(d, now)
+            saleChances[d], approximate[d], parts[d] = saleChance, approx, why
+            return saleChance, approx, why
         end
         return saleChances[d], approximate[d], parts[d]
     end
@@ -3508,6 +3587,7 @@ function UI.refreshDeals(scrolled)
     if d then
         local lines = UI.dealDetail(d, estimate(d), history[d.key], now)
         lines[#lines + 1] = UI.saleLine(d.key, d.id)
+        lines[#lines + 1] = UI.common.levellersLine(d.id)
         local lost, sold, got = F.Advisor.record(d.key)
         if lost then
             local warning = string.format(
@@ -3607,16 +3687,16 @@ function UI.refreshDeals(scrolled)
         price.each:SetText((war and UI.C.warn .. L("Price war") .. "|r  •  " or "") .. each)
     end
     local vendorReview = vendor and d and d.review
-    -- A disenchant review on the Disenchant page can be approved once too (a player could not get
-    -- past Review only on items under the profit, return or spending limits).
-    local disenchantReview = d and d.review and d.mode == "disenchant" and UI.filter == "disenchant"
-    local approve = (vendorReview or disenchantReview) and d.profit > 0 and not run and not op
+    -- A disenchant review and a rare ending can be approved once too, each on its own page (a player could not
+    -- get past Review only on items under the profit, return or spending limits).
+    local ownPageReview = d and d.review and d.mode ~= "vendor" and UI.filter == d.mode and F.Deals.approvable(d)
+    local approve = (vendorReview or ownPageReview) and d.profit > 0 and not run and not op
     local approveReady = approve and UI.common.canApprove(d)
     -- A vendor review is read-only until its exact check is complete.  Hide
     -- the inactive Buy/Review-only button for that state and put the one-use
     -- approval in its primary slot once it can actually be pressed. A disenchant review keeps its
     -- Review only until then.
-    UI.buyButton:SetShown(not vendorReview and not (disenchantReview and approveReady) and not UI.runButton:IsShown())
+    UI.buyButton:SetShown(not vendorReview and not (ownPageReview and approveReady) and not UI.runButton:IsShown())
 
     UI.approveVendor:SetShown(approveReady and true or false)
     UI.approveVendor:SetEnabled(approveReady and true or false)

@@ -1189,6 +1189,22 @@ function UI.common.tipWarnings(tooltip, id, h, now)
 end
 
 -- What the item brings crafted into something else or disenchanted.
+-- Who levels on the item: "First Aid 1-100, Tailoring 1-50", the longest three and how many more there are.
+function UI.common.levellers(id)
+    local users, parts = F.Levelling.users(id), {}
+    for i = 1, math.min(3, #users) do
+        parts[i] = string.format("%s %d-%d", L(F.Levelling.NAMES[users[i].line]), users[i].from, users[i].to)
+    end
+    return #parts > 0 and table.concat(parts, ", ") .. (#users > 3 and " +" .. #users - 3 or "") or nil
+end
+
+function UI.common.tipLevellers(line, id)
+    local users = F.db.settings.tooltipLevelling ~= false and UI.common.levellers(id)
+    if users then
+        line("Levellers use it", users)
+    end
+end
+
 function UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
     if #crafts > 0 then
         local values, lows, lower = {}, {}, false
@@ -1211,6 +1227,12 @@ function UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
         if deLow and deLow < de then
             tipLine(tooltip, "    " .. grey(L("AH lower price")), U.money(deLow))
         end
+    end
+    -- Three lesser essences make a greater one, and a greater splits into three.
+    local other, _, _, worth = F.Disenchant.otherForm(id)
+    local name = worth and U.itemInfo(other)
+    if name then
+        tipLine(tooltip, "  " .. string.format(L("As %s"), name), U.money(worth))
     end
 end
 
@@ -1773,6 +1795,7 @@ function UI.tooltipLines(tooltip, data)
     end
     local crafts = UI.craftRoutes(id, 3, now)
     UI.common.tipMade(tooltip, line, grey, id, crafts, advice, now)
+    UI.common.tipLevellers(line, id)
     local timing = h and F.Market.timing(h, now)
     if prefs.tooltipTimes ~= false and F.Market.showTimes(timing) then
         tooltip:AddLine(" ")

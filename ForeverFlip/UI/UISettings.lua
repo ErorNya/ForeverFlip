@@ -2502,6 +2502,14 @@ function UI.createTooltipSettings(p)
     option("tooltipWarnings", "Warnings", "Show market and stock warnings", "Flooded, many sellers, price fell")
     card = block(p, "Your data", 2)
     option("tooltipStock", "Your stock", "What you hold, sold and have on sale", "What you hold, sold and have on sale")
+    if not F.AH.isRetail() then
+        option(
+            "tooltipLevelling",
+            "Levelling",
+            "Which professions level on the item, and at what skill",
+            "Which professions level on the item, and at what skill"
+        )
+    end
     card.hint("References and warnings appear automatically when the data is strong enough.")
     choices(p, block(p, "Professions", 2), "professionPanel")
     function refreshOptions()

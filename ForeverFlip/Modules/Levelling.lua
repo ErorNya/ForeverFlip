@@ -193,6 +193,53 @@ function P.recipe(line, spell)
     return r
 end
 
+-- The professions an item is a material of on the way to MAX_SKILL, each with the skills it is used at
+-- ({ line, from, to }), the longest stretch first. Data/Levellers.lua is WoW Forever's: Retail has other recipes.
+function P.users(item)
+    local out = {}
+    local packed = not F.AH.isRetail() and F.Static.levellers[item]
+    for line, from, to in (packed or ""):gmatch("(%d+):(%d+):(%d+)") do
+        out[#out + 1] = { line = tonumber(line), from = tonumber(from), to = tonumber(to) }
+    end
+    table.sort(out, function(a, b)
+        local wide, other = a.to - a.from, b.to - b.from
+        if wide ~= other then
+            return wide > other
+        end
+        return a.line < b.line
+    end)
+    return out
+end
+
+-- The materials levellers buy that sell in this house, the most gold a day first, at most `most` keys. What a
+-- merchant sells is left out: nobody has to buy it from a player.
+function P.materials(history, now, most)
+    local found, least = {}, F.Market.check(F.db.settings, "resaleMinSales")
+    for id in pairs(not F.AH.isRetail() and F.Static.levellers or {}) do
+        for _, kind in ipairs({ "c:", "i:" }) do
+            local key = kind .. id
+            if history[key] and not F.Shopping.blocked(key) and not F.Crafting.merchantPrice(id) then
+                local sells, h = F.Deals.sellPriceOf(key, history)
+                local sale = sells and F.Deals.rateOf(key, h, sells, now, 1)
+                if sale and sale.known and sale.perDay >= least then
+                    found[#found + 1] = { key = key, gold = sells * sale.perDay }
+                end
+            end
+        end
+    end
+    table.sort(found, function(a, b)
+        if a.gold ~= b.gold then
+            return a.gold > b.gold
+        end
+        return a.key < b.key
+    end)
+    local keys = {}
+    for i = 1, math.min(most, #found) do
+        keys[i] = found[i].key
+    end
+    return keys
+end
+
 -- The recipe item teaching it: { items, A, H (cheapest vendor price of the side) }.
 function P.pattern(line, spell)
     local patterns = F.Static.recipePatterns(line)
