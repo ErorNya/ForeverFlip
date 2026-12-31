@@ -364,10 +364,12 @@ function A.results(days, now, scope, hourFilter, dayFilter)
         r.days[1].profit, r.days[1].earned, r.days[1].spent = r.profit, r.earned, r.spent
         r.days[1].sales, r.days[1].buys = r.sales, r.buys
     end
-    -- Units of a day are known when all its sales are: versions before pastSales let some go.
+    -- Units sold each day. Versions before pastSales let some sales go: each of those counts as one unit, and the
+    -- day is marked, because more may have been sold.
     for _, d in ipairs(r.days) do
         local on = sold.days[d.day]
-        d.units = on.sales >= d.sales and on.units or nil
+        local gone = math.max(0, d.sales - on.sales)
+        d.units, d.partial = on.units + gone, gone > 0
     end
     r.roi = r.cost > 0 and r.profit / r.cost or nil
     r.hitRate = r.sales > 0 and r.wins / r.sales or nil

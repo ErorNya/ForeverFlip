@@ -787,12 +787,10 @@ local function dayFigures(d)
         L("Earned") .. "  " .. U.money(d.earned),
         L("Spent") .. "  " .. U.money(d.spent),
         L("Sales") .. "  " .. d.sales,
+        L("Units sold") .. "  " .. (d.partial and string.format(L("at least %d"), d.units) or d.units),
         L("Bought") .. "  " .. d.buys,
         L("Select a day to see its items."),
     }
-    if d.units then
-        table.insert(lines, 5, L("Units sold") .. "  " .. d.units)
-    end
     return table.concat(lines, "\n")
 end
 
@@ -973,20 +971,33 @@ function UI.buildOverview(p)
         UI.refresh()
     end)
     o.resetDay:SetPoint("RIGHT", hours, "TOPRIGHT", -HEAD, -200)
-    local function show(byHour)
-        return function(b)
-            if (o.hoursChosen == true) ~= byHour then
-                o.hoursChosen, o.hour, o.day = byHour, nil, nil
-                UI.refresh()
-                UI.common.transition(UI.frame, "tab", o.plot, b, not byHour)
+    -- What the bars show over more than a day, kept until the game is left.
+    o.chart, o.charts = "profit", {}
+    local function show(b)
+        if o.chart ~= b.chart then
+            local back = b.place < o.charts[o.chart].place
+            o.chart, o.hour = b.chart, nil
+            if b.chart == "hours" then
+                o.day = nil
             end
+            UI.refresh()
+            UI.common.transition(UI.frame, "tab", o.plot, b, back)
         end
     end
-    o.byHour = choice(hours, "By hour", 23.7, show(true))
-    o.byHour:SetPoint("RIGHT", hours, "TOPRIGHT", -HEAD, -19.3)
-    o.byDay = choice(hours, "By day", 23.7, show(false))
-    o.byDay:SetPoint("RIGHT", o.byHour, "LEFT", -3.5, 0)
-    UI.tip(o.byDay, "By day", "The profit of each day of the period. Purchases count once they are sold.")
+    local last
+    for i, v in ipairs({ { "hours", "By hour" }, { "units", "Sold" }, { "profit", "Profit" } }) do
+        local b = choice(hours, v[2], 23.7, show)
+        b.chart, b.place = v[1], -i
+        b:SetPoint("RIGHT", last or hours, last and "LEFT" or "TOPRIGHT", last and -3.5 or -HEAD, last and 0 or -19.3)
+        o.charts[v[1]], last = b, b
+    end
+    o.byProfit, o.bySold, o.byHour = o.charts.profit, o.charts.units, o.charts.hours
+    UI.tip(o.byProfit, "Profit by day", "The profit of each day of the period. Purchases count once they are sold.")
+    UI.tip(
+        o.bySold,
+        "Sold by day",
+        "Units sold on each day of the period, at auction and to merchants. A pale bar is the least that was sold: an earlier version did not keep all sales of that day."
+    )
     UI.tip(o.byHour, "By hour", "Units sold at auction by hour of the day, all days of the period together.")
     -- The bars stand on the plot's lower edge: 128.9 high, an hour every 19.44.
     local plot = CreateFrame("Frame", nil, hours)
@@ -1334,14 +1345,19 @@ local function paintItems(o, r)
     o.itemsEmpty:SetShown(#items == 0)
 end
 
--- The room beside the card's name and its two buttons, so a long readout does not cut the name.
-local function readoutRoom(o)
+-- The first of `forms`, longest first, that leaves the card's name whole, else the last.
+local function setReadout(o, forms)
     local card = tonumber((o.hoursCard:GetWidth())) or 0
     local room = (card > 200 and card or 498) - 2 * (HEAD + 8.8)
-    for _, b in ipairs({ o.byDay, o.byHour }) do
-        room = room - (b:IsShown() and (tonumber((b:GetWidth())) or 0) + 1.75 or 0)
+    for _, b in pairs(o.charts) do
+        room = room - (b:IsShown() and (tonumber((b:GetWidth())) or 0) + 3.5 or 0)
     end
-    return room - UI.textWidth(o.hoursCard.lbl, o.hoursCard.lbl:GetText())
+    room = room - UI.textWidth(o.hoursCard.lbl, o.hoursCard.lbl:GetText())
+    local i = 1
+    while i < #forms and UI.textWidth(o.hourReadout, forms[i]) > room do
+        i = i + 1
+    end
+    o.hourReadout:SetText(forms[i] or "")
 end
 
 local function paintHours(o, r)
@@ -1356,13 +1372,15 @@ local function paintHours(o, r)
             best, most = h, n
         end
     end
-    local readout = hour and hourSummary(hour, counts[hour] or 0)
-        or best and string.format(L("Best hour • %02d:00 • %d sold"), best, most)
-        or ""
-    if best and not hour and UI.textWidth(o.hourReadout, readout) > readoutRoom(o) then
-        readout = hourSummary(best, most) -- its bar is green
+    local named, forms = hour or best, {}
+    if named then
+        local n = counts[named] or 0
+        forms = { hourSummary(named, n), string.format("%02d:00 • %d", named, n) }
+        if not hour then -- without the words its green bar says that it is the best
+            table.insert(forms, 1, string.format(L("Best hour • %02d:00 • %d sold"), best, most))
+        end
     end
-    o.hourReadout:SetText(readout)
+    setReadout(o, forms)
     local card = tonumber((o.hoursCard:GetWidth())) or 0
     o.hourNote:SetWidth(math.max(120, (card > 200 and card or 498) - HEAD - (hour and 110 or HEAD)))
     o.hourNote:SetText(
@@ -1398,28 +1416,44 @@ local function paintHours(o, r)
     o.hoursEmpty:SetShown(most == 0)
 end
 
--- The profit of each day, from the daily totals: they hold what the journal has dropped since.
+-- The profit of each day or the units sold on it.
 local function paintDays(o, r)
     local rgb = UI.theme.rgb
-    local day, series = r.selectedDay, r.days
+    local day, series, field = r.selectedDay, r.days, o.chart
     local up, down, best, any, chosen = 0, 0, nil, false, nil
+    local all = { profit = r.profit, units = 0 }
     for _, d in ipairs(series) do
-        any = any or d.profit ~= 0 or d.sales > 0
-        if d.profit > up then
-            best, up = d, d.profit
+        any = any or d.sales > 0 or d[field] ~= 0
+        if d[field] > up then
+            best, up = d, d[field]
         end
-        down = math.max(down, -d.profit)
+        down = math.max(down, -d[field])
         chosen = d.day == day and d or chosen
+        all.units, all.partial = all.units + d.units, all.partial or d.partial
+    end
+    local function amount(d)
+        if field == "units" then
+            return string.format(L(d.partial and "at least %d sold" or "%d sold"), d.units)
+        end
+        return UI.compactMoney(d.profit, 2)
     end
     local function summary(d)
-        return dayText(d.day) .. " • " .. UI.compactMoney(d.profit, 2)
+        return dayText(d.day) .. " • " .. amount(d)
     end
     o.series = series
-    o.hourReadout:SetText(
-        chosen and summary(chosen) or best and string.format(L("Best day • %s"), summary(best)) or ""
-    )
+    local named, forms = chosen or best, {}
+    if named then
+        forms[1] = summary(named)
+        if field == "units" then
+            forms[2] = dayText(named.day) .. " • " .. named.units .. (named.partial and "+" or "")
+        end
+        if not chosen then
+            table.insert(forms, 1, string.format(L("Best day • %s"), summary(named)))
+        end
+    end
+    setReadout(o, forms)
     o.hourNote:SetText(
-        chosen and string.format(L("All days • %s"), UI.compactMoney(r.profit, 2))
+        chosen and string.format(L("All days • %s"), amount(all))
             or any and L("Choose a bar to see what was sold on that day.")
             or ""
     )
@@ -1432,10 +1466,11 @@ local function paintDays(o, r)
     for i, d in ipairs(series) do
         local bar, target = o.dayBars[i], o.days[i]
         bar:ClearAllPoints()
-        bar:SetSize(math.max(1, slot - between), math.max(2.6, ph * math.abs(d.profit) / range))
-        bar:SetPoint(d.profit < 0 and "TOPLEFT" or "BOTTOMLEFT", o.plot, "BOTTOMLEFT", (i - 1) * slot, base)
-        local c = d == chosen and rgb.word or d.profit < 0 and rgb.red or d == best and rgb.green or rgb.blue
-        bar:SetColorTexture(c[1], c[2], c[3], (d == best or d == chosen) and 1 or 0.62)
+        bar:SetSize(math.max(1, slot - between), math.max(2.6, ph * math.abs(d[field]) / range))
+        bar:SetPoint(d[field] < 0 and "TOPLEFT" or "BOTTOMLEFT", o.plot, "BOTTOMLEFT", (i - 1) * slot, base)
+        local c = d == chosen and rgb.word or d[field] < 0 and rgb.red or d == best and rgb.green or rgb.blue
+        local pale = field == "units" and d.partial and 0.5 or 1
+        bar:SetColorTexture(c[1], c[2], c[3], ((d == best or d == chosen) and 1 or 0.62) * pale)
         bar:SetShown(any)
         target:SetPoint("TOPLEFT", o.plot, "TOPLEFT", (i - 1) * slot - between / 2, 0)
         target:SetSize(math.max(1, slot), math.max(1, ph))
@@ -1464,18 +1499,20 @@ end
 
 -- Days for a week or a month, the hours of the day for today and on request.
 local function paintSales(o, r, days)
-    local byDay = days > 1 and not o.hoursChosen
-    for _, b in ipairs({ o.byDay, o.byHour }) do
+    local chart = days > 1 and o.chart or "hours"
+    local byDay = chart ~= "hours"
+    for name, b in pairs(o.charts) do
         b:SetShown(days > 1)
-        b.choose((b == o.byDay) == byDay)
+        b.choose(name == chart)
     end
     o.hourReadout:ClearAllPoints()
     if days > 1 then
-        o.hourReadout:SetPoint("RIGHT", o.byDay, "LEFT", -8.8, UI.theme.TEXT_LIFT)
+        o.hourReadout:SetPoint("RIGHT", o.byProfit, "LEFT", -8.8, UI.theme.TEXT_LIFT)
     else
         o.hourReadout:SetPoint("RIGHT", o.hoursCard, "TOPRIGHT", -HEAD, -19.3 + UI.theme.TEXT_LIFT)
     end
-    o.hoursCard.lbl:SetText(UI.theme.caps(L(byDay and "Profit by day" or "When things sell")))
+    local titles = { profit = "Profit by day", units = "Sold by day", hours = "When things sell" }
+    o.hoursCard.lbl:SetText(UI.theme.caps(L(titles[chart])))
     for i = byDay and #r.days + 1 or 1, #o.dayBars do
         o.dayBars[i]:Hide()
         o.days[i]:Hide()

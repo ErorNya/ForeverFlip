@@ -71,12 +71,14 @@ class PastSalesTests(unittest.TestCase):
             assert(#r.items == 1 and r.items[1].sales == 5 and r.profit == 400, days .. ' days')
         end''')
 
-    def test_units_are_known_only_for_a_day_with_all_its_sales(self):
+    def test_a_day_with_lost_sales_counts_at_least_a_unit_for_each(self):
         run(BASE + '''log(two, 'sell', 'c:20', 5, 900, 400)
         log(two, 'vendor', 'c:20', 2, 10, 1)
-        assert(A.results(7, now).days[5].units == 7 and A.results(7, now).days[4].units == 0)
+        local r = A.results(7, now)
+        assert(r.days[5].units == 7 and not r.days[5].partial and r.days[4].units == 0 and not r.days[4].partial)
         c.journal[1] = nil; c.journal = { c.journal[2] } -- a sale dropped by an earlier version
-        assert(A.results(7, now).days[5].units == nil)''')
+        local day = A.results(7, now).days[5]
+        assert(day.units == 3 and day.partial, day.units)''')
 
     def test_sales_older_than_the_longest_period_go(self):
         run(BASE + '''log(start - 29 * 86400 + 60, 'sell', 'c:20', 5, 900, 400)

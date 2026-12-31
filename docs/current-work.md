@@ -54,7 +54,8 @@ Four reports two players made on Discord on 31 December. The maintainer asked to
   sell adds the hours of all days together, so 7 and 30 days looked like Today. It now opens on days for those periods, with the hours behind a button. Days come from
   the daily totals and count merchant sales, as the Classic chart does. Hours count units sold at auction, as before. The pictures drawn for the check
   also showed sums left over in empty rows of Earned by item, which is fixed. Checked in pictures in English and Ukrainian. Not checked in the game.
-  Open: whether that player wants a bar to be the day's profit, as now, or the units sold.
+  The bars are the day's profit or the units sold, chosen by the buttons Profit and Sold. For a day with sales dropped before the update,
+  each of those counts as one unit and the bar is pale.
 - Items and hours of Analytics for 7 and 30 days came from the journal alone and ran short once it was full (T264). `char.pastSales` now keeps each sale that leaves
   it for 30 days, one line of text a day (`Data.eachPastSale`). In the simulated client 4,031 sales in 30 days took 114 KB, and the period was worked out in 0.6 ms
   instead of 0.3 to 0.4, after 4 ms the first time. Days from before the update stay without items.

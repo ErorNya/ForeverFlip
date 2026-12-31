@@ -19,9 +19,10 @@ Include the addon version and the step that went wrong. Use `/ff bug` to copy a 
   and deals here. 0x39 stopped reading them, so a player who scans with another addon saw their last scan here grow older by the day. The list is read once
   all of it has arrived, and you can search and buy until then. Forever Flip still starts no scan by itself and shares nothing without your click. Turn
   off **Read other addons' full scans** on **Settings > Scanning** if you want only your own scans here.
-- **Analytics shows your profit day by day.** With **7 days** or **30 days** chosen, the chart beside Earned by item has a bar for each day, with a loss hanging
-  under the line. Point at a day for its figures, or click it to see what was sold. It only had the hours of the day before, added up over the whole period, so
-  7 days looked the same as Today. The hours are still there under **By hour**. The Classic 3.5 look had the days already.
+- **Analytics shows each day, by profit or by units sold.** With **7 days** or **30 days** chosen, the chart beside Earned by item has a bar for each day.
+  **Profit** shows what the day brought, with a loss hanging under the line, and **Sold** how many units went, at auction and to merchants. Point at a day for
+  its figures, or click it to see what was sold. It only had the hours of the day before, added up over the whole period, so 7 days looked the same as Today.
+  The hours are still there under **By hour**. The Classic 3.5 look had the profit of each day already.
 
 ### Fixed
 
